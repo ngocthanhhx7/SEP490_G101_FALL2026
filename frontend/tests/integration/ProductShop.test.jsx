@@ -28,7 +28,7 @@ const customer = { id: 'customer-1', roles: ['CUSTOMER'] };
 function Where() { const location = useLocation(); return <p data-testid="where">{location.pathname}|{location.state?.from ?? ''}|{location.state?.placed ?? ''}</p>; }
 function show(api, path, user = customer) {
   const adapter = { resolve: async () => (user ? { status: 'authenticated', user } : { status: 'guest' }), getCsrfToken: () => 'csrf' };
-  render(<MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={api}>
+  const view = (currentApi) => <MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={currentApi}>
     <Routes>
       <Route path="/products" element={<ProductListPage />} />
       <Route path="/products/:productId" element={<ProductDetailsPage />} />
@@ -36,7 +36,9 @@ function show(api, path, user = customer) {
       <Route path="/customer/product-checkout" element={<ProductCheckoutPage />} />
       <Route path="/customer/product-orders" element={<><MyProductOrdersPage /><Where /></>} />
       <Route path="/sign-in" element={<Where />} />
-    </Routes></ProductCartProvider></SessionProvider></MemoryRouter>);
+    </Routes></ProductCartProvider></SessionProvider></MemoryRouter>;
+  const { rerender } = render(view(api));
+  return (nextApi) => rerender(view(nextApi));
 }
 
 describe('Product List', () => {
@@ -294,6 +296,58 @@ describe('Product Checkout', () => {
     expect(api.placeOrder).not.toHaveBeenCalled();
   });
 
+  test('ST-ORD-09 waits for a delayed address before showing the fee and allowing delivery', async () => {
+    const addresses = Promise.withResolvers();
+    const api = withCart({
+      addresses: jest.fn().mockReturnValue(addresses.promise),
+      placeOrder: jest.fn().mockResolvedValue(order())
+    });
+    show(api, '/customer/product-checkout');
+    const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
+    const submit = within(summary).getByRole('button', { name: 'Đặt hàng' });
+    fireEvent.click(submit);
+    expect(screen.queryByText('Vui lòng chọn địa chỉ nhận hàng.')).not.toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    addresses.resolve({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    expect(within(summary).getByText('525.000 đ')).toBeVisible();
+    expect(screen.getByLabelText('Địa chỉ nhận hàng')).toHaveValue('a1');
+    expect(screen.queryByText('Vui lòng chọn địa chỉ nhận hàng.')).not.toBeInTheDocument();
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
+    expect(api.placeOrder).toHaveBeenCalledWith({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: 'a1' }, expect.any(String));
+  });
+
+  test('ST-ORD-09 clears MSG101 when refreshed addresses auto-select the only valid address', async () => {
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValue({ data: [] }),
+      placeOrder: jest.fn().mockResolvedValue(order())
+    });
+    const rerender = show(api, '/customer/product-checkout');
+    await screen.findByText('Bạn chưa có địa chỉ.', { exact: false });
+    const summary = screen.getByRole('complementary', { name: 'Đơn hàng của bạn' });
+    fireEvent.click(within(summary).getByRole('button', { name: 'Đặt hàng' }));
+    const message = 'Vui lòng chọn địa chỉ nhận hàng.';
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    const addresses = Promise.withResolvers();
+    rerender({ ...api, addresses: jest.fn().mockReturnValue(addresses.promise) });
+    addresses.resolve({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] });
+    expect(await screen.findByRole('option', { name: 'Nhà' })).toBeVisible();
+    expect(screen.getByLabelText('Địa chỉ nhận hàng')).toHaveValue('a1');
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(within(summary).getByText('25.000 đ')).toBeVisible();
+    fireEvent.click(within(summary).getByRole('button', { name: 'Đặt hàng' }));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
+  });
+
   test('preselects the only saved address so the order can be placed without choosing', async () => {
     const api = withCart({ placeOrder: jest.fn().mockResolvedValue(order()) });
     show(api, '/customer/product-checkout');
@@ -332,9 +386,14 @@ describe('Product Checkout', () => {
   });
 
   test('pickup needs no address, has no delivery fee and is paid at the shop', async () => {
-    const api = withCart({ placeOrder: jest.fn().mockResolvedValue(order({ receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP', shippingFee: 0, total: 500000, deliveryAddress: null })) });
+    const addresses = Promise.withResolvers();
+    const api = withCart({
+      addresses: jest.fn().mockReturnValue(addresses.promise),
+      placeOrder: jest.fn().mockResolvedValue(order({ receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP', shippingFee: 0, total: 500000, deliveryAddress: null }))
+    });
     show(api, '/customer/product-checkout');
-    fireEvent.click(await screen.findByLabelText(/Nhận tại cửa hàng/));
+    expect(await screen.findByRole('button', { name: 'Đặt hàng' })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Nhận tại cửa hàng/));
     expect(screen.queryByLabelText('Địa chỉ nhận hàng')).not.toBeInTheDocument();
     expect(screen.getByText('Trả tại cửa hàng')).toBeVisible();
     expect(screen.queryByText('Phí giao hàng')).not.toBeInTheDocument();
@@ -420,6 +479,7 @@ describe('Product Checkout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
     const message = 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.';
     expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Đặt hàng' })).toBeDisabled();
     expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
 
     revalidation.resolve({ data: [address] });
