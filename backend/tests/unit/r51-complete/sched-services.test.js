@@ -662,7 +662,7 @@ describe('Employee Scheduling & Board Services', () => {
       repository: {
         col: n => cols[n] ?? fallbackDisp,
         uow: { run: fn => fn({}) },
-        employeeGuard: jest.fn(async () => ({})),
+        employeeGuard: jest.fn(async () => ({ displayName: 'Sitter 1' })),
         eligible: jest.fn(async () => ({ arrivalTravelMinutes: 5, adjacentTravelMinutes: 5, weeklyWorkMinutes: 120, workingHoursCovered: true })),
         contractAt: jest.fn(async () => ({ employmentType: 'PART_TIME' })),
         areaKeys: async () => ['HN_CAU_GIAY'],
@@ -686,7 +686,7 @@ describe('Employee Scheduling & Board Services', () => {
     });
 
     const inv = await svc.invite(STAFF, VID, { expectedVersion: 1, sitterId: S1 }, 'inv-key-0001');
-    expect(inv).toMatchObject({ state: 'PENDING', visitId: VID, sitterId: S1, invitationCount: 1 });
+    expect(inv).toMatchObject({ state: 'PENDING', visitId: VID, sitterId: S1, sitterName: 'Sitter 1', invitationCount: 1 });
 
     // EMP-DISPATCH-05 details
     const det = await svc.details(STAFF, VID);
