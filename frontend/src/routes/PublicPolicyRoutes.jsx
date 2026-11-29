@@ -2,7 +2,18 @@ import {
   PolicyIndexPage,
   PolicyArticlePage
 } from '../pages/public/policies/PolicyPages.jsx';
-import { Link, Route, useParams } from 'react-router-dom';
+import { Link, Navigate, Route, useLocation, useParams } from 'react-router-dom';
+
+function CurrentPolicyRedirect() {
+  const { slug } = useParams();
+  const location = useLocation();
+  // Old bookmarks may contain a version. Never show historic content in the
+  // public reader. Old section anchors may now point to a different section.
+  const params = new globalThis.URLSearchParams(location.search);
+  params.delete('policy-version');
+  return <Navigate to={{ pathname: '/policies/' + encodeURIComponent(slug), search: params.size ? '?' + params : '' }}
+    state={location.state} replace />;
+}
 
 function PublicPolicyUnavailable() {
   const { slug } = useParams();
@@ -46,6 +57,6 @@ export const publicPolicyRouteElements = (
   <>
     <Route path="/policies" element={<PolicyIndexPage />} />
     <Route path="/policies/:slug" element={<PolicyArticlePage />} />
-    <Route path="/policies/:slug/:version" element={<PolicyArticlePage />} />
+    <Route path="/policies/:slug/:version" element={<CurrentPolicyRedirect />} />
   </>
 );
