@@ -23,6 +23,13 @@ Mọi dòng version 09/10 → draft 14/10-v1.0; phần CHỐT theo EXT đã đư
 | UC-62–64 | Customer feedback; Sitter rating/read liên quan; Staff/Admin xử lý | Rating direction; complaint case → resolution → disagreement/escalation | Customer một rating/visit, 7 ngày complaint/một open, một disagree; Sitter chưa có create complaint | EXT-07/19/28; GBR-26 | 48–50 | Sitter rating window/visibility và response chưa chốt |
 | UC-30/39/46/65/66 | Role/record scoped | Dashboard queries → drilldown → notification; avatar hover/focus/pin | Admin inherits Staff; no data leakage; pending/empty/error riêng | EXT-09/12/23; GBR-02/03 | 51,52,54,67–69 | Chưa có Figma frame; tối ưu đo actual queries, không thêm reports backlog |
 
+### Quy tắc điều phối theo Report 3 v1.2 ngày 27/11/2026
+
+GBR-12 và JOB-02 thay phần ngưỡng tối thiểu 5 người trong [quyết định EXT-11/20 ngày 21/11/2026](p00-decisions-screens-v1.md#quyết-định-và-mâu-thuẫn) đối với buổi do hệ thống chọn người chăm sóc. [Xác nhận trên PR #567](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/pull/567#issuecomment-7257427070)
+
+- **Đợt đầu của buổi mới hoặc buổi được trả lại.** Mời 5 người có điểm cao nhất và tất cả người có điểm bằng đúng điểm của người thứ năm. Nếu chỉ 1–4 người qua điều kiện, mời tất cả. Nếu không có ai qua điều kiện, đưa buổi vào Cần xử lý ngay.
+- **Các đợt sau.** Khi mọi lời mời của đợt trước đã bị từ chối hoặc hết hạn, nếu còn dưới 5 người đủ điều kiện thì đưa buổi vào Cần xử lý.
+
 ## UC provisional: chưa có → UC-N01–08
 
 Precondition và actor chưa chốt được ghi rõ, không suy ra quyền mới từ tên màn. UI không tạo UC riêng nếu chỉ là màn của capability hiện hành: UC-N02 có thể gộp UC-33; UC-N06 có thể mở rộng UC-23/66. P37 cần ghi quyết định gộp/tách khi cập nhật canonical IDs.
