@@ -7,6 +7,8 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { primaryRole, roleLabel } from '../../utils/role-access.js';
+import { formatVnd } from '../../utils/product-format.js';
+import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerProfileAdapter } from '../../services/customer-profile-adapter.js';
 import './customer-profile.css';
@@ -27,6 +29,15 @@ function verifiedDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Đã xác minh';
   return `Đã xác minh ${new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(date)}`;
+}
+
+function tierLabel(code) {
+  return PRODUCT_TIER_LABELS[code] ?? code ?? '';
+}
+
+function formatDiscountPercent(discountBps) {
+  if (!Number.isSafeInteger(discountBps) || discountBps < 0) return '0%';
+  return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(discountBps / 100)}%`;
 }
 
 export function CustomerProfilePage({ apiRequest }) {
@@ -172,6 +183,29 @@ export function CustomerProfilePage({ apiRequest }) {
           <Button variant="secondary" onClick={profile.retry}>Đối chiếu hồ sơ</Button>
         </Notice>}
       </section>
+
+      {role === 'CUSTOMER' && <section className="customer-profile-card" aria-labelledby="profile-tier-title">
+        <div className="customer-profile-card-heading">
+          <h2 id="profile-tier-title">Hạng thành viên</h2>
+        </div>
+        {profile.data.tier && Array.isArray(profile.data.tier.tiers) && profile.data.tier.tiers.length > 0 ? <>
+          <div className="customer-profile-tier-current">
+            <strong>{tierLabel(profile.data.tier.code)} · giảm {formatDiscountPercent(profile.data.tier.discountBps)}</strong>
+            {profile.data.tier.discountBlocked && <p className="customer-profile-tier-blocked">Tạm thời chưa được giảm theo hạng</p>}
+          </div>
+          <ul className="customer-profile-tiers">
+            {profile.data.tier.tiers.map(item => <li key={item.code} data-tier-code={item.code}
+              aria-current={item.code === profile.data.tier.code ? 'true' : undefined}>
+              <span>
+                <strong>{tierLabel(item.code)}</strong>
+                <small>Từ {formatVnd(item.minSpendVnd)}</small>
+              </span>
+              <b>Giảm {formatDiscountPercent(item.discountBps)}</b>
+            </li>)}
+          </ul>
+          <p className="customer-profile-hint">Hạng được cập nhật mỗi đêm theo số tiền bạn đã thanh toán trong 12 tháng gần nhất.</p>
+        </> : <p className="customer-profile-hint">Chưa có thông tin hạng thành viên.</p>}
+      </section>}
 
       {!compact && <section className="customer-profile-card" aria-labelledby="profile-contacts-title">
         <div className="customer-profile-card-heading">

@@ -14,6 +14,13 @@ function renderPage(api) {
 }
 
 describe('account settings page', () => {
+  test('UC-04 explains what to do after losing the only verified contact', async () => {
+    renderPage({ getContacts: async () => [oldEmail] });
+    await screen.findByText('p*****@example.test');
+    expect(screen.getByText('Nếu bạn chỉ có một email hoặc số điện thoại đã xác minh và không còn truy cập được, hãy liên hệ Paw World Care. Phiên bản này chưa hỗ trợ khôi phục tài khoản.')).toBeVisible();
+    expect(screen.queryByText(/Admin kiểm tra danh tính và hỗ trợ khôi phục tài khoản/)).toBeNull();
+  });
+
   test.each([
     ['Đổi email', 'Email', 'new@example.test', 'n***@example.test'],
     ['Thêm số điện thoại', 'Số điện thoại', '0912345678', '+•••••••5678'],
