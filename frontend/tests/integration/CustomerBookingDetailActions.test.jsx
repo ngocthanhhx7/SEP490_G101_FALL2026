@@ -293,6 +293,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
             state: 'COMPLETED', sitterName: 'Nguyễn An',
             checkInAt: '2026-11-25T02:01:00.000Z', checkOutAt: '2026-11-25T03:02:00.000Z',
             reportReady: true,
+            customerNote: 'Milo ăn hết khẩu phần và ngủ ngoan.',
             checklist: [{ itemId: 'feed', label: 'Cho ăn đúng giờ', status: 'DONE' }]
           },
           { id: scheduledId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED', sitterName: null, reportReady: false },
@@ -334,7 +335,13 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
 
       const reportButtons = within(table).getAllByRole('button', { name: 'Xem' });
       expect(reportButtons).toHaveLength(1);
-      const firstReportCell = within(rows[1]).getAllByRole('cell')[4];
+      const firstCells = within(rows[1]).getAllByRole('cell');
+      expect(firstCells[3]).toHaveTextContent('Có báo cáo');
+      expect(firstCells[3].querySelector('.booking-details__status')).toHaveAttribute('data-state', 'REPORT_READY');
+      const noReportStatusCell = within(rows[6]).getAllByRole('cell')[3];
+      expect(noReportStatusCell).toHaveTextContent('Đã xong');
+      expect(noReportStatusCell.querySelector('.booking-details__status')).toHaveAttribute('data-state', 'COMPLETED');
+      const firstReportCell = firstCells[4];
       const viewButton = within(firstReportCell).getByRole('button', { name: 'Xem' });
 
       for (const rowIndex of [2, 3, 4, 5, 6]) {
@@ -346,6 +353,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       fireEvent.click(viewButton);
       const dialog = await screen.findByRole('dialog', { name: 'Báo cáo buổi chăm sóc' });
       expect(within(dialog).getByText('Cho ăn đúng giờ')).toBeVisible();
+      expect(within(dialog).getByText('Milo ăn hết khẩu phần và ngủ ngoan.')).toBeVisible();
       if (role === 'CUSTOMER') {
         expect(await within(dialog).findByRole('link', { name: 'Gửi khiếu nại' })).toBeVisible();
       } else {

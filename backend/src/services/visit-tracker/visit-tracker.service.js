@@ -4,6 +4,7 @@ import { financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
+import { isVisitReportReady } from '../care/visit-care-report.service.js';
 import { workflowProjection } from '../care/workflow-snapshot.service.js';
 import { isVisitTravelWindowOpen } from '../employee-scheduling/visit-travel.service.js';
 import { isDogWalkWindowOpen, TRAVEL_BOOKING_STATES } from '../employee-scheduling/dog-walk-location.service.js';
@@ -25,7 +26,7 @@ function projectProgress(booking, visit, checklistAt, asOf) {
   const checkOutAt = currentDate(visit.checkOutAt, asOf);
   const checklistSaved = Boolean(checkInAt && (checklistAt || visit.checklist?.length));
   const finished = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(checkOutAt));
-  const reportReady = finished && Boolean(checkOutAt) && (Boolean(visit.snapshots?.workflow) || Array.isArray(visit.checklist));
+  const reportReady = isVisitReportReady(visit, { asOf });
   const assigned = Boolean(visit.sitterId) && ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'ARRIVED'].includes(visit.state);
   const cancelled = visit.state === 'CANCELLED' || booking.state === 'CANCELLED';
   const blocked = ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED', 'CARE_PLAN_PENDING'].includes(booking.state);

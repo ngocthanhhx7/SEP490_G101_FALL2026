@@ -1,15 +1,22 @@
 import { workflowProjection } from './workflow-snapshot.service.js';
 
-function hasValidTimestamp(value) {
-  if (!value) return false;
+function validTimestampMs(value, limitMs = null) {
+  if (!value) return null;
   const ms = value instanceof Date ? value.getTime() : Date.parse(value);
-  return Number.isFinite(ms);
+  if (!Number.isFinite(ms)) return null;
+  if (limitMs !== null && ms > limitMs) return null;
+  return ms;
+}
+
+export function isVisitReportReady(visit, { asOf = null } = {}) {
+  if (!visit || visit.state !== 'COMPLETED') return false;
+  const limitMs = asOf instanceof Date ? asOf.getTime() : typeof asOf === 'number' && Number.isFinite(asOf) ? asOf : null;
+  if (validTimestampMs(visit.checkOutAt, limitMs) === null) return false;
+  return Boolean(visit.snapshots?.workflow) || Array.isArray(visit.checklist);
 }
 
 export function projectVisitCareReport(visit, { sitterName = null, customerView = true, includeCustomerNote = customerView } = {}) {
-  const reportReady = visit.state === 'COMPLETED'
-    && hasValidTimestamp(visit.checkOutAt)
-    && (Boolean(visit.snapshots?.workflow) || Array.isArray(visit.checklist));
+  const reportReady = isVisitReportReady(visit);
   return {
     id: String(visit._id),
     ...(visit.snapshots?.workflow ? { workflow: workflowProjection(visit, { customer: customerView }) } : {}),

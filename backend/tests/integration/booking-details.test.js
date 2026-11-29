@@ -262,7 +262,7 @@ test('UC-27 exposes reportReady only for checked-out visits with a saved care re
     endAt: new Date(`2026-11-18T0${hour + 1}:00:00Z`)
   });
   const visitSpecs = [
-    { _id: withChecklistId, ...visitAt(1), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T01:01:00Z'), checkOutAt: new Date('2026-11-18T02:01:00Z'), checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
+    { _id: withChecklistId, ...visitAt(1), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T01:01:00Z'), checkOutAt: new Date('2026-11-18T02:01:00Z'), customerNote: 'Milo ăn hết khẩu phần.', checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
     { _id: withWorkflowId, ...visitAt(2), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T02:01:00Z'), checkOutAt: new Date('2026-11-18T03:01:00Z'), snapshots: { ...baseSnapshot, workflow: { revision: 1, hash: 'h', definition: { title: 'Quy trình chuẩn', steps: [] } } } },
     { _id: missingReportId, ...visitAt(3), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T03:01:00Z'), checkOutAt: new Date('2026-11-18T04:01:00Z'), checklist: null, snapshots: baseSnapshot },
     { _id: missingCheckoutId, ...visitAt(4), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T04:01:00Z'), checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
@@ -292,10 +292,11 @@ test('UC-27 exposes reportReady only for checked-out visits with a saved care re
   })));
 
   const instance = app();
-  for (const [scope, actor] of [['checkout', 'owner'], ['staff', 'staff']]) {
+  for (const [scope, actor] of [['checkout', 'owner'], ['staff', 'staff'], ['staff', 'admin']]) {
     const response = await request(instance).get(`/api/v1/${scope}/bookings/${reportBookingId}`).set('x-test-actor', actor).expect(200);
     const byId = new Map(response.body.data.details.visits.map(v => [v.id, v]));
     expect(byId.get(String(withChecklistId)).reportReady).toBe(true);
+    expect(byId.get(String(withChecklistId)).customerNote).toBe('Milo ăn hết khẩu phần.');
     expect(byId.get(String(withWorkflowId)).reportReady).toBe(true);
     expect(byId.get(String(missingReportId)).reportReady).toBe(false);
     expect(byId.get(String(missingCheckoutId)).reportReady).toBe(false);
