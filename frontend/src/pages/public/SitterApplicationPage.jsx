@@ -14,6 +14,9 @@ import { ApplicationImagePreview } from './ApplicationImagePreview.jsx';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_SUPPORTING_FILES = 5;
 const ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png']);
+const MSG01 = 'Trường này là bắt buộc.';
+const MSG40_EMAIL = 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.';
+const MSG40_PHONE = 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.';
 const MSG49 = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.';
 const MSG49_DIMENSIONS = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và tối đa 4 megapixel.';
 const CONFLICT_FIELD_LABELS = {
@@ -26,13 +29,10 @@ function isValidImageFile(file) {
   return Boolean(file && ACCEPTED_TYPES.has(file.type) && file.size > 0 && file.size <= MAX_FILE_BYTES);
 }
 
-function formatVietnamDate(value) {
-  if (typeof value !== 'string') return null;
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return null;
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric'
-  }).format(new Date(timestamp));
+function reapplyMessage(date) {
+  return date
+    ? 'Bạn có thể nộp lại từ ' + date + '.'
+    : 'Hồ sơ trước chưa đủ 30 ngày kể từ ngày bị từ chối. Vui lòng ứng tuyển lại sau.';
 }
 
 function lines(value) {
@@ -67,10 +67,7 @@ function errorMessage(error) {
       : 'Hồ sơ dùng thông tin liên hệ hoặc số CCCD này vẫn đang được xét duyệt.';
   }
   if (error?.code === 'REAPPLY_NOT_AVAILABLE') {
-    const dateText = formatVietnamDate(error.reapplyAt);
-    return dateText
-      ? `Bạn có thể ứng tuyển lại từ ngày ${dateText}.`
-      : 'Hồ sơ trước chưa đủ 30 ngày kể từ ngày bị từ chối. Vui lòng ứng tuyển lại sau.';
+    return reapplyMessage(error.reapplyDate);
   }
   if (error?.code === 'VALIDATION_FAILED')
     return 'Một số thông tin chưa hợp lệ. Hãy kiểm tra lại các trường bắt buộc.';
@@ -103,12 +100,14 @@ function validate({
   else if (displayName.trim().length > 100)
     errors.displayName = 'Tối đa 100 ký tự.';
   if (!contactValue.trim())
-    errors.contactValue = 'Nhập email.';
+    errors.contactValue = MSG01;
   else if (
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue.trim())
   )
     errors.contactValue = 'Email chưa đúng định dạng.';
-  if (!/^(?:0[35789]\d{8}|\+84[35789]\d{8})$/.test((phone ?? '').trim()))
+  if (!(phone ?? '').trim())
+    errors.phone = MSG01;
+  else if (!/^(?:0[35789]\d{8}|\+84[35789]\d{8})$/.test((phone ?? '').trim()))
     errors.phone = 'Nhập số điện thoại Việt Nam hợp lệ, ví dụ 0912345678.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))
     errors.dateOfBirth = 'Chọn ngày sinh hợp lệ.';
@@ -143,7 +142,7 @@ function validate({
 
 export function SitterApplicationPage({
   api = sitterApplicationApi,
-  initialValues, uploadsAvailable = api.uploadsAvailable, previousApplication, onRefreshApplication
+  initialValues, uploadsAvailable = api.uploadsAvailable, reapplyBlocked = false, reapplyDate, onRefreshApplication
 }) {
   const policies = useRegistrationPolicies();
   const [agreementKey, setAgreementKey] = useState('');
@@ -171,7 +170,7 @@ export function SitterApplicationPage({
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState(previousApplication ?? false);
+  const [receipt, setReceipt] = useState(false);
   const idempotencyKey = useRef(null);
   const serverErrorsToFocus = useRef(null);
   useEffect(() => {
@@ -292,7 +291,7 @@ export function SitterApplicationPage({
 
   async function submit(event) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || reapplyBlocked) return;
     const nextErrors = validate({
       ...form,
       services: form.services,
@@ -385,12 +384,16 @@ export function SitterApplicationPage({
       setUploadedDocuments(null);
       idempotencyKey.current = null;
     } catch (error) {
-      const aliases = { requestedServices: 'services', workAreas: 'areas', documents: 'identityFile' };
+      const aliases = { requestedServices: 'services', workAreas: 'areas', documents: 'identityFile', email: 'contactValue' };
       const next = {};
       for (const [key, value] of Object.entries(error.fieldErrors ?? {})) {
         const field = aliases[key] ?? key;
-        if (['displayName', 'dateOfBirth', 'contactValue', 'identityNumber', 'experience', 'services', 'areas', 'identityFile', 'identityBackFile', 'portraitFile', 'supportingFiles', 'employmentType'].includes(field)
+        if (['displayName', 'dateOfBirth', 'contactValue', 'phone', 'identityNumber', 'experience', 'services', 'areas', 'identityFile', 'identityBackFile', 'portraitFile', 'supportingFiles', 'employmentType'].includes(field)
           && typeof value === 'string' && value.length <= 300) next[field] = value;
+      }
+      if (error.code === 'CONTACT_UNAVAILABLE') {
+        if (error.conflictField === 'phone' && !next.phone) next.phone = MSG40_PHONE;
+        if (error.conflictField === 'email' && !next.contactValue) next.contactValue = MSG40_EMAIL;
       }
       if (error.code === 'AGE_REQUIREMENT_NOT_MET') next.dateOfBirth = 'Bạn cần đủ 18 tuổi để ứng tuyển.';
       if (error.code === 'INVALID_DOCUMENT' && !next.identityFile && !next.supportingFiles) next.identityFile = MSG49;
@@ -426,7 +429,6 @@ export function SitterApplicationPage({
           <small>Lưu mã này để tra cứu hồ sơ và xác minh bằng mã OTP gửi tới email đã nộp.</small>
         </div>
         <Link className="registration-submit" to="/sitter/application-status">Theo dõi hồ sơ →</Link>
-        {onRefreshApplication && <Button variant="secondary" onClick={onRefreshApplication}>Cập nhật trạng thái hồ sơ</Button>}
         <Link to="/">Về trang chủ</Link>
       </div>
     </section>;
@@ -450,10 +452,14 @@ export function SitterApplicationPage({
         <p>Hoàn thiện hồ sơ để bắt đầu hành trình chăm sóc những người bạn nhỏ.</p>
         <p>Nhập cả email và số điện thoại. Bạn chưa cần có tài khoản để ứng tuyển.</p>
       </header>
-      {apiUnavailable && <Notice state="pending" title="Chưa mở tiếp nhận giấy tờ">Kho giấy tờ riêng tư hiện chưa sẵn sàng. Bạn có thể chuẩn bị thông tin; hồ sơ chỉ được gửi khi hệ thống tiếp nhận hoạt động.</Notice>}
+      {!reapplyBlocked && apiUnavailable && <Notice state="pending" title="Chưa mở tiếp nhận giấy tờ">Kho giấy tờ riêng tư hiện chưa sẵn sàng. Bạn có thể chuẩn bị thông tin; hồ sơ chỉ được gửi khi hệ thống tiếp nhận hoạt động.</Notice>}
       <form className="sitter-application__form" noValidate onSubmit={submit}>
+        {reapplyBlocked && <Notice state="warning" title="Chưa đến hạn nộp lại"
+          action={<Button type="button" variant="secondary" onClick={onRefreshApplication}>Cập nhật trạng thái hồ sơ</Button>}>
+          {reapplyMessage(reapplyDate)}
+        </Notice>}
         {notice && <Notice state={notice.state} title={notice.title}>{notice.message}</Notice>}
-        <fieldset className="sitter-application__body" disabled={busy}>
+        <fieldset className="sitter-application__body" disabled={busy || reapplyBlocked}>
           <legend className="pwc-visually-hidden">Thông tin ứng tuyển</legend>
           <div className="sitter-application__section-heading"><span>01</span><h3>Thông tin cá nhân</h3><small>Cần đủ 18 tuổi để ứng tuyển</small></div>
           <div className="sitter-application__grid">
@@ -546,7 +552,7 @@ export function SitterApplicationPage({
             {errors.agreement && <p className="sitter-application__error" role="alert">{errors.agreement}</p>}
           </div>
         </fieldset>
-        <Button className="sitter-application__submit" type="submit" loading={busy} loadingLabel="Đang gửi hồ sơ…" disabled={apiUnavailable || !policies.ready}>Gửi hồ sơ ứng tuyển →</Button>
+        <Button className="sitter-application__submit" type="submit" loading={busy} loadingLabel="Đang gửi hồ sơ…" disabled={reapplyBlocked || apiUnavailable || !policies.ready}>Gửi hồ sơ ứng tuyển →</Button>
         <p className="sitter-application__review-hint">PawWorld sẽ kiểm tra hồ sơ và liên hệ với bạn về bước tiếp theo.</p>
       </form>
     </div>

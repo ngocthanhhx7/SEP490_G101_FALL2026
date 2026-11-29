@@ -28,7 +28,7 @@ function makeDispatch({ scores = [], previous = [], requestedSitterId, review = 
   const offers = {
     collection: { name: 'testoffers' }, db: { models: { PayrollMonthGuard: {} }, model: () => ({}) },
     find: filter => query(filter.$or ? previous.map(sitterId => ({ sitterId })) : []),
-    exists: async () => false, updateMany: jest.fn(async () => ({ modifiedCount: 0 })),
+    exists: () => ({ session: async () => previous.length > 0 }), updateMany: jest.fn(async () => ({ modifiedCount: 0 })),
     create: jest.fn(async rows => rows.map((row, i) => ({ ...row, _id: oid(100 + i) })))
   };
   const visits = {

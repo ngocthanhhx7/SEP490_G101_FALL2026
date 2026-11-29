@@ -1,12 +1,12 @@
 import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from './booking-payment-attempt.js';
-import { HOME_BOOKING_NOTICE_MS } from '../../constants/booking-notice.js';
+import { BOOKING_NOTICE_MS } from '../../constants/booking-notice.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
 import { randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
@@ -122,9 +122,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         await assertNoUnpaidGrooming(connection, actor.userId, session);
         const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: at } }).select('+snapshot').session(session).lean();
         if (!quote) fail('RESOURCE_NOT_FOUND', 'Quote unavailable or expired', 404);
-        const result = quote.snapshot.result, selections = quote.snapshot.input?.items?.map(validatePricingSelection);
+        const maxPets = counter ? 10 : 1;
+        const result = quote.snapshot.result, selections = quote.snapshot.input?.items?.map(item => validatePricingSelection(item, { maxPets }));
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
+        if (!counter) assertSingleBookingPet(selections);
         if (result.tier) {
           const currentTier = await tierEligibility.read(actor.userId, { session, includeReason: true });
           if (currentTier.tierCode !== result.tier.code ||
@@ -172,15 +174,18 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             }
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
-            if (counter && (row.startAt.getTime() < at.getTime() + HOME_BOOKING_NOTICE_MS ||
+            if (counter && (row.startAt.getTime() < at.getTime() + BOOKING_NOTICE_MS ||
               row.startAt.getTime() > at.getTime() + 30 * 86400000))
               fail('VALIDATION_FAILED', 'Counter visits must start at least two hours and within thirty days');
-            if (row.location === 'HOME' && row.startAt.getTime() < at.getTime() + HOME_BOOKING_NOTICE_MS)
-              fail('HOME_BOOKING_NOTICE_REQUIRED', 'At-home care must be booked at least 2 hours in advance');
+            if (row.startAt.getTime() < at.getTime() + BOOKING_NOTICE_MS)
+              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', 'Booking must start at least 2 hours in advance', {
+                lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
+              });
             let privateAccessNotes = '', selectedAddress;
             let serviceAddress = facilityAddress, areaCode = 'DISTRICT_HAI_BA_TRUNG', point = facilityCoordinates ? { type: 'Point', coordinates: [...facilityCoordinates] } : undefined;
             if (row.location !== 'FACILITY') {
-              const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null } }).select('+location +point +privateAccessNotes').session(session).lean();
+              const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null },
+                ...(counter ? {} : { profileHidden: { $ne: true } }) }).select('+location +point +privateAccessNotes').session(session).lean();
               if (!address) fail('RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
               serviceAddress = address.location;
               areaCode = address.areaCode;
@@ -203,7 +208,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             const endAt = new Date(row.startAt.getTime() + (boarding ? selection.dayCount * 1440 : selection.durationMinutes) * 60000);
             const matchReference = await assertMatchSelection({ DecisionSnapshot, actor, row, selection, pets, address: selectedAddress, endAt, at, session });
             if (row.pickup && !pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
-            const pickupSnapshot = row.pickup ? await pickup.confirm(actor.userId, row.pickup, session) : null;
+            const pickupSnapshot = row.pickup ? await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) }) : null;
             visitInputs.push(row);
             visits.push({ _id: new Types.ObjectId(), bookingId, customerId: oid(actor.userId), serviceId: oid(selection.serviceId),
               petIds: pets.map(p => p._id), sitterId: null, state: 'SCHEDULED', version: 0, sequence: visits.length,

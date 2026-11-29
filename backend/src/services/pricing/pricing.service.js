@@ -5,7 +5,7 @@ import {
   digest,
   exact
 } from '../../validators/pet-care.validator.js';
-import { validatePricingSelection } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { calculateQuote } from './pricing-calculation.service.js';
 export function createPricingService({ repository, clock = Date.now }) {
   async function save(ownerId, kind, input, snapshot, ttl, session = null) {
@@ -23,8 +23,8 @@ export function createPricingService({ repository, clock = Date.now }) {
       expiresAt: decision.expiresAt.toISOString()
     };
   }
-  async function calculate(ownerId, body, deferOrderAdjustments = false, session = null) {
-    const input = validatePricingSelection(body),
+  async function calculate(ownerId, body, deferOrderAdjustments = false, session = null, { counter = false } = {}) {
+    const input = validatePricingSelection(body, { maxPets: counter ? 10 : 1 }),
       context = await repository.context(ownerId, input, ...(session ? [{ session }] : []));
     const missing = [...new Set(context.pets.flatMap(p => p.traits.filter(code =>
       !context.policy.rules.some(rule => rule.when?.traitCode === code))))];
@@ -74,12 +74,15 @@ export function createPricingService({ repository, clock = Date.now }) {
         'Báo giá dự kiến theo bảng giá đã duyệt; chưa tạo booking, chưa thu tiền. Cần xác nhận lại phiên bản và điều kiện khi đặt lịch.'
     };
   }
-  async function basket(ownerId, body, { session = null } = {}) {
+  async function basket(ownerId, body, { session = null, counter = false } = {}) {
     exact(body, ['items'], ['items']);
     if (!Array.isArray(body.items) || !body.items.length || body.items.length > 20)
       fail('VALIDATION_FAILED', 'One to twenty service items required');
+    const maxPets = counter ? 10 : 1;
+    const selections = body.items.map(item => validatePricingSelection(item, { maxPets }));
+    if (!counter) assertSingleBookingPet(selections);
     const computed = [];
-    for (const item of body.items) computed.push(await calculate(ownerId, item, true, session));
+    for (const item of body.items) computed.push(await calculate(ownerId, item, true, session, { counter }));
     const policies = computed.map(item => item.context.policy), policy = policies[0];
     const common = ['comboPerVisitBps', 'comboMaxBps'];
     if (policies.some(p => common.some(key => (p[key] ?? 0) !== (policy[key] ?? 0))))

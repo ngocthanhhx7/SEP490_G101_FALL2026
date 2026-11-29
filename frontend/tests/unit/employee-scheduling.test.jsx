@@ -79,6 +79,7 @@ test('employee sees scoped invitations and explicitly accepts their version', as
   fireEvent.click(await screen.findByRole('button', { name: 'Nhận việc' }));
   await waitFor(() => expect(api.respond).toHaveBeenCalledWith('offer', 'acceptances', 2, expect.stringMatching(/^schedule:/)));
   await waitFor(() => expect(api.offers.mock.calls.length).toBeGreaterThan(1));
+  expect(await screen.findByText('Bạn đã nhận buổi ngày 03/11/2026 lúc 09:00.')).toBeVisible();
 });
 
 test('employee can page through invitation history and return without changing assignment pagination', async () => {
@@ -99,6 +100,7 @@ test('uncertain invitation response freezes other commands and repeats exactly t
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại yêu cầu' }));
   await waitFor(() => expect(api.respond).toHaveBeenCalledTimes(2));
   expect(api.respond.mock.calls[0]).toEqual(api.respond.mock.calls[1]);
+  expect(await screen.findByText('Bạn đã nhận buổi ngày 03/11/2026 lúc 09:00.')).toBeVisible();
 });
 
 test('Staff sees automatic search and only intervenes on a dispatch escalation', async () => {
@@ -113,6 +115,25 @@ test('Staff sees automatic search and only intervenes on a dispatch escalation',
   fireEvent.click(screen.getByRole('button', {name:'Xem / xử lý'}));
   fireEvent.click(screen.getByRole('button', { name: 'Thử tìm lại' }));
   await waitFor(() => expect(api.invite).toHaveBeenCalledWith('review', 3, expect.any(String), undefined));
+});
+
+test('Staff sees MSG91 after sending an offer with the server deadline, including after retry', async () => {
+  const api = fixture(), sitterId = 'b'.repeat(24);
+  api.queue.mockResolvedValue({ data: { items: [
+    { id: 'review', serviceName: 'Ca cần xử lý', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED',
+      startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z' }
+  ] } });
+  api.candidates = jest.fn().mockResolvedValue({ data: { items: [{ sitterId, displayName: 'Nhật Hạ', employmentType: 'PART_TIME' }] } });
+  api.invite.mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValueOnce({ data: {
+    state: 'PENDING', sitterId, invitations: [{ sitterId, deadline: '2026-11-02T05:07:00Z' }]
+  } });
+  render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem / xử lý' }));
+  fireEvent.click(await screen.findByRole('radio', { name: /Nhật Hạ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại yêu cầu' }));
+  expect(await screen.findByText('Đã gửi lời mời cho Nhật Hạ. Hạn phản hồi là 12:07.')).toBeVisible();
+  expect(api.invite.mock.calls[0]).toEqual(api.invite.mock.calls[1]);
 });
 
 test('legacy dispatch fallback button "Mời người đã chọn" omits DIRECT_ASSIGN', async () => {

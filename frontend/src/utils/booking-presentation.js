@@ -1,7 +1,7 @@
 const states = {
   PENDING: ['Chờ xác nhận', 'PawWorld đang tiếp nhận yêu cầu của bạn.'],
   CONFIRMED: ['Đã xác nhận', 'Lịch chăm sóc đã được xác nhận.'],
-  DISPATCH_PENDING: ['Chờ người chăm sóc', 'PawWorld đang gửi lời mời. Bạn sẽ được thông báo khi sitter nhận ca.'],
+  DISPATCH_PENDING: ['Đã xác nhận', 'PawWorld đang gửi lời mời. Bạn sẽ được thông báo khi sitter nhận ca.'],
   CARE_PLAN_PENDING: ['Chờ kế hoạch chăm sóc', 'Nhân viên đang chuẩn bị các ca chăm sóc cho lịch của bạn.'],
   ASSIGNED: ['Đã có người chăm sóc', 'Sitter đã nhận ca. Xem chi tiết để kiểm tra lịch chăm sóc.'],
   IN_PROGRESS: ['Đang chăm sóc', 'Buổi chăm sóc đang diễn ra. Bạn có thể theo dõi trong chi tiết đơn.'],
@@ -19,3 +19,14 @@ export function bookingDate(value) {
 }
 export const bookingMoney = value => Number.isSafeInteger(value) && value >= 0
   ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value) : 'Xem trong chi tiết';
+
+
+const NOTICE_ERROR_CODES = new Set(['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED']);
+
+export function bookingNoticeVisitIndex(error, visits) {
+  if (!NOTICE_ERROR_CODES.has(error?.code) || !Array.isArray(visits) || !visits.length) return -1;
+  const marked = visits.findIndex((_, index) => error.lineFields?.[index]?.startAt);
+  return marked >= 0 ? marked : 0;
+}
+
+export const homeNoticeVisitIndex = bookingNoticeVisitIndex;

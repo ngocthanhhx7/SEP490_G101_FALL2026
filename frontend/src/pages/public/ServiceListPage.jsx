@@ -1,5 +1,5 @@
 import { Pagination } from '../../components/ui/Pagination.jsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -11,7 +11,6 @@ import {
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import './service-catalog.css';
 import { CatalogLayout } from '../../components/public/CatalogLayout.jsx';
-import { ServiceBasket } from './ServiceBasket.jsx';
 
 function normalizeSearch(value) {
   return value
@@ -43,8 +42,15 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
   const [location, setLocation] = useState('ALL');
   const [sort, setSort] = useState('DEFAULT');
   const [page, setPage] = useState(1);
+  const previousPage = useRef(page);
   const pageSize = 12;
   useEffect(() => { setPage(1); }, [query, species, category, location, sort]);
+  useLayoutEffect(() => {
+    if (previousPage.current === page) return;
+    previousPage.current = page;
+    // Scroll after the new cards render, before the browser paints their layout.
+    window.scrollTo(0, 0);
+  }, [page]);
   const hasFilters = query.trim() || species !== 'ALL' || category !== 'ALL' || location !== 'ALL' || sort !== 'DEFAULT';
   const resetFilters = () => { setQuery(''); setSpecies('ALL'); setCategory('ALL'); setLocation('ALL'); setSort('DEFAULT'); };
   const services = catalog.data?.services || [];
@@ -156,7 +162,7 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
       )}
 
       </CatalogLayout>
-      {catalog.data?.available && <><p className="pwc-photo-credits"><a href="/assets/services/credits.html">Nguồn ảnh dịch vụ</a></p><ServiceBasket services={services} /></>}
+      {catalog.data?.available && <p className="pwc-photo-credits"><a href="/assets/services/credits.html">Nguồn ảnh dịch vụ</a></p>}
       <section className="pwc-catalog-help">
         <div>
           <h2>Bạn cần tìm dịch vụ phù hợp?</h2>

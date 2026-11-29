@@ -1,5 +1,11 @@
 # Admin pages
 
+`PayrollContractDirectory.jsx` renders UC-21 in the contract section of
+`EmployeePayrollAdminPage.jsx` beside its form on wide screens and above it on
+narrow screens. It uses the Admin payroll
+API for status totals, search, employment type and pagination. An acknowledged
+contract save refreshes the current list.
+
 `StockAdjustmentPage.jsx` renders `/admin/stock-adjustments`: one product selected
 through the shared ProductSearch, authoritative stock outputs, decrease/increase,
 blank required quantity/reason, local preview and immutable paged records. Saves
@@ -95,6 +101,13 @@ reconciliation. Contract and statement printing use a selected body-level portal
 Payroll and settlement workspaces use full-width tables, server-derived reports and focused detail dialogs. Payroll retains automatic source-based preparation and selected payslip printing; legacy/advanced forms are collapsed. Settlement filtering is explicitly limited to the current cursor page. Reports are operational counts and persisted VND totals, never bank balances or proof of transfer. Policy/source gates remain authoritative; unknown commands freeze the modal and retry the original payload/key.
 
 AI Models includes a separate bounded source-readiness audit. It does not train from public research/demo data or automatically promote a model.
+
+`CounterBookingPage.jsx` owns the UC-96 service basket and customer lookup screen.
+`CounterAddressDialog.jsx` reuses the shared `AddressSearch` and `VietmapView` for
+new service and pickup addresses. It persists an address through the counter-only
+API and selects the returned ID for the current basket; the backend excludes it
+from Customer address-management lists. `services/counter-booking-api.js` owns
+the related transport.
 
 `CounterSalePage.jsx` ghép Tra sản phẩm, Đơn tại quầy và Đơn chưa xong; URL `?order=<id>` mở lại đơn trên máy khác. `counter-sale.css` dùng token sẵn có, không đổi theme. Sau tạo khoá dòng/khách; unpaid có thu tiền/huỷ, paid có hoàn tất, terminal có tạo đơn mới. UI chỉ hiện totals/audit tiền backend trả.
 `ServiceAreasPage` configures global home-care coverage with province/child paging, explicit selection/reason/confirmation and uncertain-result replay. It does not activate every child when a province is selected.
