@@ -55,7 +55,7 @@ function show({ readBooking = makeBooking, changeVisits = [], complaintVisits = 
       asOf: '2026-11-03T00:05:00Z',
       visit: { id: visitId, status: 'ASSIGNED', showProgress: true,
         serviceName, startAt: first.startAt, endAt: first.endAt, pets: [{ name: 'Milo' }, { name: 'Bơ' }] },
-      milestones: ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'FINISHED', 'REPORT_READY']
+      milestones: ['ASSIGNED', 'IN_PROGRESS', 'FINISHED', 'REPORT_READY']
         .map((key, index) => ({ key, reached: index === 0, at: index === 0 ? first.startAt : null })),
       updates: [], sitter: null, actions: { careReport: false }
     });

@@ -44,6 +44,8 @@ function Row({ label, children }) {
 
 export function BookingDetailsContent({ booking, visitActions }) {
   const { terms, visits, price, consentAt, servicePolicies, refunds = [] } = booking.details;
+  const savedDiscounts = [price.discountVnd, price.tierDiscountVnd].filter(Number.isSafeInteger);
+  const discount = savedDiscounts.length ? savedDiscounts.reduce((total, value) => total + value, 0) : null;
   const prepay = booking.paymentMode === 'PREPAY';
   const postpay = booking.paymentMode === 'POSTPAY';
   const payment = prepay
@@ -98,11 +100,7 @@ export function BookingDetailsContent({ booking, visitActions }) {
         <dl>
           <Row label="Số buổi">{price.visitCount ?? '—'}</Row>
           <Row label="Giá một buổi">{summary(price.visitPricesVnd.map(amount))}</Row>
-          <Row label="Giảm nhiều buổi">{price.discountVnd > 0 ? `− ${amount(price.discountVnd)}` : amount(price.discountVnd)}</Row>
-          {price.tierDiscountVnd !== null && price.tierDiscountVnd !== undefined &&
-            <Row label={`Giảm giá hạng ${({ MEMBER: 'Thành viên', SILVER: 'Bạc', GOLD: 'Vàng', DIAMOND: 'Kim cương' })[price.tierCode] ?? ''}`}>
-              {price.tierDiscountVnd > 0 ? `− ${amount(price.tierDiscountVnd)}` : amount(price.tierDiscountVnd)}
-            </Row>}
+          <Row label="Giảm giá">{discount > 0 ? `− ${amount(discount)}` : amount(discount)}</Row>
           <Row label="Tổng"><strong className="booking-details__total">{amount(price.totalVnd)}</strong></Row>
           <Row label="Thanh toán">{payment}</Row>
           {postpay && <Row label="Hoá đơn">Chưa có dữ liệu</Row>}

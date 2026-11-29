@@ -156,6 +156,19 @@ test('ST-CAS-01: Pet sitter incident with uploaded private photo notifies Staff 
   expect(recipients.some((r) => r.recipientId === String(sitterId))).toBe(false);
 });
 
+test('UC-47 returns 404 if a customer attempts to report an incident for another customer’s visit', async () => {
+  const response = await request(makeApp())
+    .post('/api/v1/visits/' + visitId + '/incidents')
+    .set('Host', '127.0.0.1')
+    .set('Origin', 'http://127.0.0.1')
+    .set('x-test-actor', 'outsider')
+    .set('X-CSRF-Token', 'synthetic-csrf')
+    .set('Idempotency-Key', 'incident-other-customer-visit-0001')
+    .send({ category: 'OTHER', severity: 'MEDIUM', urgency: 'ROUTINE', description: 'Báo cáo thử.' })
+    .expect(404);
+  expect(response.body.error.code).toBe('RESOURCE_NOT_FOUND');
+});
+
 test('ST-CAS-01: Customer incident without photo notifies Staff and assigned Pet Sitter', async () => {
   const res = await request(makeApp({}))
     .post('/api/v1/incidents')

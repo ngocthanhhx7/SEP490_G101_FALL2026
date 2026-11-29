@@ -26,7 +26,7 @@ const fullDay = new Intl.DateTimeFormat('en-GB', { ...vietnam, day: '2-digit', m
 const weekday = new Intl.DateTimeFormat('vi-VN', { ...vietnam, weekday: 'long' });
 const ratingFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const labels = {
-  ASSIGNED: 'Đã nhận', ARRIVED: 'Đã đến', IN_PROGRESS: 'Đang làm', FINISHED: 'Đã xong', REPORT_READY: 'Có báo cáo',
+  ASSIGNED: 'Đã nhận', IN_PROGRESS: 'Đang làm', FINISHED: 'Đã xong', REPORT_READY: 'Có báo cáo',
   FINDING_SITTER: 'Đang tìm người', CANCELLED: 'Đã huỷ', CLOSED: 'Đã đóng',
   AWAITING_PAYMENT: 'Chờ thanh toán trước', PAYMENT_EXPIRED: 'Hết hạn thanh toán',
   CARE_PLAN_PENDING: 'Chờ kế hoạch chăm sóc', OVERDUE: 'Quá hạn', PENDING: 'Đang cập nhật'

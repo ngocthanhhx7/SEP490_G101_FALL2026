@@ -100,9 +100,17 @@ test('UC-78 owner reads live times, first matching checklist and newest updates 
     actions: { profile: false, walkLocation: { eligible: true, available: true }, incident: true, careReport: false }
   });
   const { milestones, updates } = response.body.data;
-  expect(milestones.map(row => row.at)).toEqual([at('06:30').toISOString(), at('06:58').toISOString(),
-    at('07:03').toISOString(), null, null]);
-  expect(updates.map(row => row.key)).toEqual(['IN_PROGRESS', 'ARRIVED', 'ASSIGNED']);
+  expect(milestones).toEqual([
+    { key: 'ASSIGNED', reached: true, at: at('06:30').toISOString() },
+    { key: 'IN_PROGRESS', reached: true, at: at('06:58').toISOString() },
+    { key: 'FINISHED', reached: false, at: null },
+    { key: 'REPORT_READY', reached: false, at: null }
+  ]);
+  expect(updates).toEqual([
+    { key: 'IN_PROGRESS', at: at('07:03').toISOString() },
+    { key: 'ARRIVED', at: at('06:58').toISOString() },
+    { key: 'ASSIGNED', at: at('06:30').toISOString() }
+  ]);
   expect(response.text).not.toMatch(/SECRET_FIXTURE|coordinates|actorId/);
 });
 
@@ -113,6 +121,7 @@ test('UC-46 exposes the map only after dog walk check-in while travel is enabled
   try {
     const care = (await read(active).expect(200)).body.data.actions;
     expect(care.walkLocation).toEqual({ eligible: false, available: false });
+    expect(care.incident).toBe(true);
     const finished = (await read(complete).expect(200)).body.data.actions;
     expect(finished.walkLocation).toEqual({ eligible: false, available: false });
   } finally {
@@ -160,22 +169,39 @@ test('UC-78 rejects unauthenticated, other actors, mismatched and superseded vis
   await request(app).get(path(active, oid())).set('x-test-actor', 'owner').expect(404);
 });
 
-test('UC-78 reports waiting, arrived, ready report and cancelled without inventing timestamps', async () => {
+test('UC-78 reports waiting, check-in, ready report and cancelled without inventing timestamps', async () => {
   const waiting = (await read(scheduled).expect(200)).body.data;
-  expect(waiting.visit.status).toBe('FINDING_SITTER');
+  expect(waiting.visit).toMatchObject({ status: 'FINDING_SITTER', showProgress: false });
+  expect(waiting.milestones).toHaveLength(4);
   expect(waiting.milestones.every(row => row.at === null && !row.reached)).toBe(true);
   const checkedIn = (await read(arrived).expect(200)).body.data;
-  expect(checkedIn.visit.status).toBe('ARRIVED');
-  expect(checkedIn.milestones[2].at).toBeNull();
+  expect(checkedIn.visit.status).toBe('IN_PROGRESS');
+  expect(checkedIn.milestones).toEqual((await read(active).expect(200)).body.data.milestones);
   const finished = (await read(complete).expect(200)).body.data;
   expect(finished.visit.status).toBe('REPORT_READY');
-  expect(finished.milestones[2]).toMatchObject({ reached: true, at: null });
-  expect(finished.milestones.slice(3).map(row => row.at)).toEqual([at('07:31').toISOString(), at('07:31').toISOString()]);
+  expect(finished.milestones.slice(2)).toEqual([
+    { key: 'FINISHED', reached: true, at: at('07:31').toISOString() },
+    { key: 'REPORT_READY', reached: true, at: at('07:31').toISOString() }
+  ]);
   expect(finished.updates.filter(row => row.at === at('07:31').toISOString())).toHaveLength(1);
   expect(finished.actions).toMatchObject({ careReport: true, walkLocation: { eligible: false, available: false } });
   const closed = (await read(cancelled).expect(200)).body.data;
   expect(closed.visit.status).toBe('CANCELLED');
   expect(closed.actions.careReport).toBe(false);
+});
+
+test('UC-78 shows only the finished milestone after checkout without a care report', async () => {
+  const bookingId = oid(), visitId = oid();
+  const source = await col('visits').findOne({ _id: complete });
+  await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'COMPLETED', visitIds: [visitId] });
+  await col('visits').insertOne({ ...source, _id: visitId, bookingId, checklist: null });
+  const { data } = (await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200)).body;
+  expect(data.visit.status).toBe('FINISHED');
+  expect(data.milestones.slice(2)).toEqual([
+    { key: 'FINISHED', reached: true, at: at('07:31').toISOString() },
+    { key: 'REPORT_READY', reached: false, at: null }
+  ]);
+  expect(data.actions.careReport).toBe(false);
 });
 
 test('UC-78 walk eligibility starts at check-in and applies only to dog walking', async () => {
@@ -205,7 +231,10 @@ test('UC-78 offers the travel entry only inside the assigned pre-check-in window
   await col('visits').insertOne({ ...source, _id: visitId, bookingId, state: 'ASSIGNED',
     checkInAt: null, startAt: at('08:43'), endAt: at('09:15') });
   const get = () => request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200);
-  expect((await get()).body.data.actions.travel).toBeUndefined();
+  const assigned = (await get()).body.data;
+  expect(assigned.actions.travel).toBeUndefined();
+  expect(assigned.visit.status).toBe('ASSIGNED');
+  expect(assigned.milestones.map(row => row.reached)).toEqual([true, false, false, false]);
   await col('visits').updateOne({ _id: visitId }, { $set: { startAt: at('08:42') } });
   expect((await get()).body.data.actions.travel).toBe(true);
   await col('visits').updateOne({ _id: visitId }, { $set: { state: 'IN_PROGRESS', checkInAt: at('08:12') } });

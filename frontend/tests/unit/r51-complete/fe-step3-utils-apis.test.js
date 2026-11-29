@@ -525,21 +525,23 @@ describe('Frontend Transport & DTO Validators', () => {
       data: {
         asOf: '2026-11-26T08:00:00.000Z',
         booking: { id: OID1 },
-        visit: { id: OID2, status: 'ASSIGNED', showProgress: true, startAt: '2026-11-26T09:00:00.000Z', endAt: '2026-11-26T10:00:00.000Z', pets: [] },
+        visit: { id: OID2, status: 'IN_PROGRESS', showProgress: true, startAt: '2026-11-26T07:30:00.000Z', endAt: '2026-11-26T08:30:00.000Z', pets: [] },
         milestones: [
           { key: 'ASSIGNED', reached: true, at: '2026-11-26T07:00:00.000Z' },
-          { key: 'ARRIVED', reached: false, at: null },
-          { key: 'IN_PROGRESS', reached: false, at: null },
+          { key: 'IN_PROGRESS', reached: true, at: '2026-11-26T07:30:00.000Z' },
           { key: 'FINISHED', reached: false, at: null },
           { key: 'REPORT_READY', reached: false, at: null }
         ],
-        updates: [{ key: 'ASSIGNED', at: '2026-11-26T07:00:00.000Z' }],
+        updates: [{ key: 'ARRIVED', at: '2026-11-26T07:30:00.000Z' },
+          { key: 'ASSIGNED', at: '2026-11-26T07:00:00.000Z' }],
         careUpdates: null,
         actions: { careReport: false }
       }
     }));
     const res = await tracker(OID1, OID2);
-    expect(res.visit.status).toBe('ASSIGNED');
+    expect(res.visit.status).toBe('IN_PROGRESS');
+    expect(res.milestones.map(step => step.key)).toEqual(['ASSIGNED', 'IN_PROGRESS', 'FINISHED', 'REPORT_READY']);
+    expect(res.updates[0].key).toBe('ARRIVED');
     await expect(tracker('bad-id', OID2)).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
   });
 });
