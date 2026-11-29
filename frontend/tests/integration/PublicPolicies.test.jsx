@@ -3,6 +3,7 @@ import { beforeAll } from '@jest/globals';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { publicPolicyRouteElements } from '../../src/routes/PublicPolicyRoutes.jsx';
 import { PublicPolicyProvider } from '../../src/contexts/PublicPolicyContext.jsx';
+import { PublicFooter } from '../../src/components/public/PublicFooter.jsx';
 import {
   PolicyArticlePage,
   PolicyIndexPage
@@ -206,6 +207,42 @@ test('opening a policy page refreshes the live catalog to a newly published vers
   </MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Chính sách V2' })).toBeVisible();
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+});
+
+test('navigating between policy articles via the footer fetches newly published versions', async () => {
+  const terms = { ...approvedPolicyFixture, slug: 'terms', title: 'Terms V1' };
+  const termsV2 = { ...terms, title: 'Terms V2', version: '2.0', versionPath: 'v2' };
+  const privacyV1 = { ...approvedPolicyFixture, slug: 'privacy', title: 'Privacy V1' };
+  const privacyV2 = { ...privacyV1, title: 'Privacy V2', version: '2.0', versionPath: 'v2' };
+  let published = [terms, privacyV1];
+  const load = jest.fn(async () => published);
+
+  render(<MemoryRouter initialEntries={['/policies/terms']}>
+    <PublicPolicyProvider loadPolicies={load}>
+      <Routes>{publicPolicyRouteElements}</Routes>
+      <PublicFooter policyReading />
+      <CurrentPath />
+    </PublicPolicyProvider>
+  </MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Terms V1' })).toBeVisible();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+  // Privacy V2 is published after the Terms page has already loaded.
+  published = [terms, privacyV2];
+  fireEvent.click(screen.getByRole('link', { name: 'Chính sách bảo mật' }));
+  expect(screen.getByTestId('current-policy-path')).toHaveTextContent('/policies/privacy');
+  expect(await screen.findByRole('heading', { name: 'Privacy V2' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Privacy V1' })).not.toBeInTheDocument();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+
+  // Navigating back through the same mounted route must refresh Terms too.
+  published = [termsV2, privacyV2];
+  fireEvent.click(screen.getByRole('link', { name: 'Điều khoản sử dụng' }));
+  expect(screen.getByTestId('current-policy-path')).toHaveTextContent('/policies/terms');
+  expect(await screen.findByRole('heading', { name: 'Terms V2' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Terms V1' })).not.toBeInTheDocument();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(4));
 });
 
 test('policy dialog ignores a legacy version query and reads the current published text', async () => {

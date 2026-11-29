@@ -297,6 +297,8 @@ export function PolicyReader({ slug, policies = publicPolicies, embedded = false
 export function PolicyArticlePage({ policies }) {
   const { slug } = useParams();
   const state = usePublicPolicyState();
-  useEffect(() => { if (state.live) state.retry(); }, [state.live, state.retry]);
+  // React Router reuses this page when moving between two policy slugs. Refresh
+  // the catalog for every article navigation, not just the initial mount.
+  useEffect(() => { if (state.live) state.retry(); }, [slug, state.live, state.retry]);
   return <div className="public-policies"><PolicyReader key={slug} slug={slug} policies={policies} /></div>;
 }
