@@ -300,6 +300,49 @@ test('counter mixed checkout rolls back both orders if grooming slot becomes una
   expect(await db.collection('groomingappointments').countDocuments()).toBe(1);
 });
 
+test('counter checkout preserves multi-pet non-spa baskets as on develop (single multi-pet line and multi-line different pets)', async () => {
+  await sitter();
+  const counter = createCounterCheckout({ connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
+    grooming: counterGrooming });
+  const date = addDays(TODAY, 1), boId = String(pets.Bo._id), miloId = String(pets.Milo._id);
+
+  // Case 1: two non-spa lines for two different pets in one counter checkout
+  const twoLineInput = {
+    customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH',
+    lines: [
+      { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [boId], visitCount: 1, starts: [at(date, '14:00').toISOString()] },
+      { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [miloId], visitCount: 1, starts: [at(date, '15:00').toISOString()] }
+    ],
+    pickup: { enabled: false }, answers: []
+  };
+  const twoLineQuote = await counter.preview(actors.ADMIN, twoLineInput);
+  expect(twoLineQuote.totalVnd).toBeGreaterThan(0);
+  const twoLineResult = await counter.checkout(actors.ADMIN, { previewId: twoLineQuote.previewId }, 'counter-two-line-diff-pets');
+  expect(twoLineResult).toMatchObject({ paid: true, status: 'PAID', totalVnd: twoLineQuote.totalVnd });
+
+  // Case 2: one non-spa line selecting multiple pets when pricing policy allows maxPets >= 2
+  const healthId = new mongoose.Types.ObjectId(sid('basic-health-check'));
+  const policyDoc = await repository.models.PricingPolicy.findOne({ serviceId: healthId, status: 'APPROVED' }).sort({ version: -1 }).lean();
+  await repository.models.PricingPolicy.updateOne({ _id: policyDoc._id }, { $set: { maxPets: 4 } });
+  try {
+    const singleLineMultiPetInput = {
+      customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH',
+      lines: [
+        { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [boId, miloId], visitCount: 1, starts: [at(date, '16:00').toISOString()] }
+      ],
+      pickup: { enabled: false }, answers: []
+    };
+    const multiPetQuote = await counter.preview(actors.ADMIN, singleLineMultiPetInput);
+    expect(multiPetQuote.totalVnd).toBeGreaterThan(0);
+    const multiPetResult = await counter.checkout(actors.ADMIN, { previewId: multiPetQuote.previewId }, 'counter-one-line-multi-pet');
+    expect(multiPetResult).toMatchObject({ paid: true, status: 'PAID', totalVnd: multiPetQuote.totalVnd });
+  } finally {
+    await repository.models.PricingPolicy.updateOne({ _id: policyDoc._id }, { $set: { maxPets: policyDoc.maxPets } });
+  }
+});
+
 describe('options and access', () => {
   test('IT-FE22-UC58-01 gets the selected pet from Pet Profile and accepts a valid shop grooming service', async () => {
     const options = (await call('get', '/options').expect(200)).body.data;

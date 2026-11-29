@@ -3,7 +3,7 @@ import { listPreviousPetSitters } from '../customer-care-history.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { exact, fail } from '../../validators/pet-care.validator.js';
 import { readServicePresentation } from '../service-presentation.service.js';
 
@@ -28,9 +28,11 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
         fail('BOOKING_NOTICE_REQUIRED', 'Booking must start at least 2 hours in advance');
       const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: new Date(at) } }).select('+snapshot').lean();
       if (!quote) fail('RESOURCE_NOT_FOUND', 'Current owned quote required', 404);
-      const raw = quote.snapshot.input?.items?.[row.itemIndex];
-      if (!raw) fail('VALIDATION_FAILED', 'Quoted item required');
-      const selection = validatePricingSelection(raw), quoted = quote.snapshot.result?.items?.[row.itemIndex];
+      const rawItems = quote.snapshot.input?.items;
+      if (!Array.isArray(rawItems) || !rawItems.length || !rawItems[row.itemIndex]) fail('VALIDATION_FAILED', 'Quoted item required');
+      const selections = rawItems.map(item => validatePricingSelection(item));
+      assertSingleBookingPet(selections);
+      const selection = selections[row.itemIndex], quoted = quote.snapshot.result?.items?.[row.itemIndex];
       const presentation = await readServicePresentation(connection, selection.serviceId);
       if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
       const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).lean();

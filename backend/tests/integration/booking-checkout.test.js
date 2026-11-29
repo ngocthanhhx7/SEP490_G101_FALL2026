@@ -222,6 +222,54 @@ test('A2 / GBR-20 / ST-BKG-41: rejects bookings with more than one pet (422) wit
   expect(legacyRead.visits[0].petNames).toEqual(['Milo', 'Mimi']);
 });
 
+test('A2 / GBR-20: online basket and checkout reject multiple lines with different pets (including pre-existing quotes) before writing and allow multiple lines for one pet', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Mimi-multi-line', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 4, traits: [], careNeedsConfirmed: true });
+  const twoLineDifferentPets = {
+    items: [
+      { ...item('home-care', 1), petIds: [String(pet._id)] },
+      { ...item('home-care', 1), petIds: [String(secondPet._id)] }
+    ]
+  };
+  await expect(pricing.basket(owner.userId, twoLineDifferentPets))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+
+  // Pre-existing quote with two lines for two different pets (created before this rule)
+  const preExistingQuote = await pricing.basket(owner.userId, { items: [item('home-care', 1), item('home-care', 1)] });
+  await connection.models.DecisionSnapshot.updateOne(
+    { _id: preExistingQuote.quoteId },
+    {
+      $set: {
+        'snapshot.input.items.1.petIds': [String(secondPet._id)],
+        'snapshot.result.items.1.petVersions': [{ id: String(secondPet._id), version: secondPet.version }]
+      }
+    }
+  );
+  const preExistingBody = input(preExistingQuote);
+  await expect(availability.search(owner, { quoteId: preExistingQuote.quoteId, visit: preExistingBody.visits[0] }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  await expect(checkout.confirm(owner, preExistingBody, 'pre-existing-two-line-diff-pets'))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+
+  // Multiple lines for the SAME pet remain valid and persist a single unique pet in the booking
+  const samePetQuote = await pricing.basket(owner.userId, {
+    items: [item('home-care', 1), { ...item('dog-walking', 1), durationMinutes: 30 }]
+  });
+  const samePetBody = input(samePetQuote);
+  samePetBody.visits[1].location = 'OUTDOOR';
+  const saved = await checkout.confirm(owner, samePetBody, 'multi-line-same-pet-ok');
+  expect(saved.state).toBe('AWAITING_PAYMENT');
+  const savedVisits = await connection.collection('visits').find({ bookingId: new mongoose.Types.ObjectId(saved.id) }).toArray();
+  expect(savedVisits).toHaveLength(2);
+  const uniquePetIds = new Set(savedVisits.flatMap(row => row.petIds.map(String)));
+  expect(uniquePetIds.size).toBe(1);
+  expect([...uniquePetIds]).toEqual([String(pet._id)]);
+});
+
 test('different quotes for the same pet cannot reserve overlapping times, including concurrent checkout', async () => {
   const q1 = await quote('home-care', 1), q2 = await quote('home-care', 1);
   const results = await Promise.allSettled([

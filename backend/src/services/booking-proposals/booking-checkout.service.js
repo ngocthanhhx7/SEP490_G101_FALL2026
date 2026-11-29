@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
@@ -122,9 +122,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         await assertNoUnpaidGrooming(connection, actor.userId, session);
         const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: at } }).select('+snapshot').session(session).lean();
         if (!quote) fail('RESOURCE_NOT_FOUND', 'Quote unavailable or expired', 404);
-        const result = quote.snapshot.result, selections = quote.snapshot.input?.items?.map(validatePricingSelection);
+        const maxPets = counter ? 10 : 1;
+        const result = quote.snapshot.result, selections = quote.snapshot.input?.items?.map(item => validatePricingSelection(item, { maxPets }));
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
+        if (!counter) assertSingleBookingPet(selections);
         if (result.tier) {
           const currentTier = await tierEligibility.read(actor.userId, { session, includeReason: true });
           if (currentTier.tierCode !== result.tier.code ||

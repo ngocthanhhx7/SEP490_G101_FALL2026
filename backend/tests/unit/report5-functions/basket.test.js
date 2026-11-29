@@ -110,3 +110,17 @@ test("QUOTE-02-UTCID05 [B] Dòng dịch vụ không chọn pet bị từ chối"
   expect(repository.context).not.toHaveBeenCalled();
   expect(createSnapshot).not.toHaveBeenCalled();
 });
+
+// SRS: GBR-20 — một bé cho toàn bộ booking online, kể cả nhiều dòng khác pet.
+test("QUOTE-02-MULTI-PET-LINES [A] Nhiều dòng khác pet trong giỏ online bị từ chối trước khi đọc context", async () => {
+  const { basket, repository, createSnapshot } = subject();
+  const PET_2 = 'dddddddddddddddddddddddd';
+
+  await expect(basket(OWNER, {
+    items: [selection({ petIds: [PET_1] }), selection({ petIds: [PET_2] })],
+  })).rejects.toMatchObject({
+    name: 'AppError', status: 422, code: 'VALIDATION_FAILED',
+  });
+  expect(repository.context).not.toHaveBeenCalled();
+  expect(createSnapshot).not.toHaveBeenCalled();
+});

@@ -109,7 +109,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       selectedPickup = { addressId: input.pickup.addressId, policyVersion: fare.policyVersion, expectedFeeVnd: fare.feeVnd };
       pickupFeeVnd = fare.feeVnd * pickupCount;
     }
-    const visitQuote = items.length ? await pricing.basket(customerId, { items }, { session }) : null;
+    const visitQuote = items.length ? await pricing.basket(customerId, { items }, { session, counter: true }) : null;
     const shopQuote = spaPets.length ? await grooming.pricing.price(customerId, { pets: spaPets }, { session, counter: true }) : null;
     const subtotalVnd = (visitQuote?.subtotalVnd ?? 0) + (shopQuote?.subtotalVnd ?? 0);
     const tierDiscountVnd = (visitQuote?.tierDiscountVnd ?? 0) + (shopQuote?.tierDiscountVnd ?? 0);
