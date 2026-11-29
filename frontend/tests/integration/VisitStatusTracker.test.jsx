@@ -15,12 +15,17 @@ const phases = [
   { key: 'FINISHED', at: null, reached: false },
   { key: 'REPORT_READY', at: null, reached: false }
 ];
+function legacyMilestones([assigned, inProgress, finished, reportReady], checklistAt) {
+  return [assigned, { ...inProgress, key: 'ARRIVED' },
+    { key: 'IN_PROGRESS', at: checklistAt, reached: Boolean(checklistAt) }, finished, reportReady];
+}
+
 const active = { asOf: time('07:12'),
   booking: { id: bookingId, code: 'BK-0042', visitNumber: 3, visitCount: 10 },
   visit: { id: visitId, status: 'IN_PROGRESS', showProgress: true, startAt: time('07:00'), endAt: time('07:30'),
     serviceName: 'Dắt chó đi dạo', durationMinutes: 30, address: '12 Nguyễn Trãi',
     pets: [{ name: 'Milo', breed: 'Corgi' }, { name: 'Bơ', breed: 'Poodle' }] },
-  milestones: phases, updates: [
+  progress: phases, milestones: legacyMilestones(phases, time('07:03')), updates: [
     { key: 'IN_PROGRESS', at: time('07:03') },
     { key: 'ARRIVED', at: time('06:58') },
     { key: 'ASSIGNED', at: phases[0].at }
@@ -28,8 +33,9 @@ const active = { asOf: time('07:12'),
   sitter: { name: 'Lê Văn Minh', rating: 4.8 },
   actions: { profile: false, walkLocation: { eligible: true, available: false }, incident: false, careReport: false }
 };
+const completedPhases = phases.map((phase, index) => index < 2 ? phase : { ...phase, at: time('07:30'), reached: true });
 const done = { ...active, asOf: time('07:31'), visit: { ...active.visit, status: 'REPORT_READY' },
-  milestones: phases.map((phase, index) => index < 2 ? phase : { ...phase, at: time('07:30'), reached: true }),
+  progress: completedPhases, milestones: legacyMilestones(completedPhases, time('07:03')),
   actions: { ...active.actions, careReport: true }
 };
 const originalFetch = globalThis.fetch;
@@ -126,7 +132,7 @@ test('ST-CAS-01 opens the incident form from an eligible visit with no walk map'
   expect(await screen.findByRole('heading', { name: 'Báo cáo sự cố' })).toBeVisible();
 });
 
-test('UC-78 renders current progress and newest updates and returns to the booking', async () => {
+test('UC-78 renders four progress steps from the new response and returns to the booking', async () => {
   show(() => active);
   expect(await screen.findByRole('heading', { name: 'Theo dõi buổi chăm sóc' })).toBeVisible();
   expect(screen.queryByText('Hành trình đến điểm chăm sóc')).not.toBeInTheDocument();
@@ -148,12 +154,31 @@ test('UC-78 renders current progress and newest updates and returns to the booki
   expect(await screen.findByRole('heading', { name: 'Chi tiết đơn chăm sóc' })).toBeVisible();
 });
 
+test.each([['ARRIVED', null], ['IN_PROGRESS', time('07:03')]])(
+  'UC-78 renders four steps at check-in from a legacy %s response', async (status, checklistAt) => {
+    const legacy = { ...active, visit: { ...active.visit, status }, milestones: legacyMilestones(phases, checklistAt),
+      updates: checklistAt ? active.updates : active.updates.slice(1) };
+    delete legacy.progress;
+    show(() => legacy);
+    const panel = await screen.findByRole('region', { name: 'Tiến trình buổi' });
+    const steps = within(panel).getAllByRole('listitem');
+    expect(steps).toHaveLength(4);
+    expect(steps[1]).toHaveAttribute('aria-current', 'step');
+    expect(steps[1]).toHaveTextContent('Đang làm');
+    expect(steps[1]).toHaveTextContent('06:58');
+    expect(within(panel).queryByText('Đã đến')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Theo dõi buổi chăm sóc' }).parentElement).toHaveTextContent('Đang làm');
+  }
+);
+
 test.each([
   ['ASSIGNED', 'Đã nhận', [phases[0], ...phases.slice(1).map(phase => ({ ...phase, reached: false, at: null }))]],
-  ['FINISHED', 'Đã xong', [...done.milestones.slice(0, 3), phases[3]]],
-  ['REPORT_READY', 'Có báo cáo', done.milestones]
-])('UC-78 highlights the %s step and uses the same status beside the heading', async (status, label, milestones) => {
-  show(() => ({ ...active, visit: { ...active.visit, status }, milestones }));
+  ['FINISHED', 'Đã xong', [...completedPhases.slice(0, 3), phases[3]]],
+  ['REPORT_READY', 'Có báo cáo', completedPhases]
+])('UC-78 highlights the %s step and uses the same status beside the heading', async (status, label, stepsForStatus) => {
+  const checklistAt = status === 'ASSIGNED' ? null : time('07:03');
+  show(() => ({ ...active, visit: { ...active.visit, status },
+    progress: stepsForStatus, milestones: legacyMilestones(stepsForStatus, checklistAt) }));
   const progress = await screen.findByRole('region', { name: 'Tiến trình buổi' });
   const steps = within(progress).getAllByRole('listitem');
   expect(steps).toHaveLength(4);

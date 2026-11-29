@@ -10,6 +10,7 @@ import { isDogWalkWindowOpen, TRAVEL_BOOKING_STATES } from '../employee-scheduli
 
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const notFound = () => { throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy buổi chăm sóc.'); };
+const milestoneKeys = ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'FINISHED', 'REPORT_READY'];
 const currentDate = (value, asOf) => value instanceof Date && Number.isFinite(+value) && value <= asOf ? value : null;
 const timeLimit = { maxTimeMS: 2000 };
 
@@ -18,37 +19,35 @@ function trackerServiceLabel(visit) {
   return { serviceName: visit.snapshots?.serviceName ?? null, ...(serviceDisplayName && { serviceDisplayName }) };
 }
 
-function progress(booking, visit, checklistAt, asOf) {
+function projectProgress(booking, visit, checklistAt, asOf) {
   const assignedAt = visit.sitterId ? currentDate(visit.assignedAt, asOf) : null;
   const checkInAt = currentDate(visit.checkInAt, asOf);
   const checkOutAt = currentDate(visit.checkOutAt, asOf);
+  const checklistSaved = Boolean(checkInAt && (checklistAt || visit.checklist?.length));
   const finished = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(checkOutAt));
   const reportReady = finished && Boolean(checkOutAt) && (Boolean(visit.snapshots?.workflow) || Array.isArray(visit.checklist));
   const assigned = Boolean(visit.sitterId) && ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'ARRIVED'].includes(visit.state);
   const cancelled = visit.state === 'CANCELLED' || booking.state === 'CANCELLED';
   const blocked = ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED', 'CARE_PLAN_PENDING'].includes(booking.state);
   const closed = ['STAFF_CLOSED', 'CLOSED'].includes(visit.state);
-  const steps = [
-    { key: 'ASSIGNED', at: assignedAt, reached: assigned || Boolean(checkInAt) || finished },
-    { key: 'IN_PROGRESS', at: checkInAt, reached: Boolean(checkInAt) },
-    { key: 'FINISHED', at: checkOutAt, reached: finished },
-    { key: 'REPORT_READY', at: checkOutAt, reached: reportReady }
-  ];
-  const current = steps.findLast(step => step.reached);
+  const reached = [assigned || Boolean(checkInAt) || finished, Boolean(checkInAt), checklistSaved, finished, reportReady];
+  const times = [assignedAt, checkInAt, checklistAt, checkOutAt, reportReady ? checkOutAt : null];
+  const milestoneIndex = reached.lastIndexOf(true);
+  const legacyStatus = milestoneKeys[milestoneIndex];
+  const currentStatus = legacyStatus === 'ARRIVED' ? 'IN_PROGRESS' : legacyStatus;
   const status = cancelled ? 'CANCELLED' : closed ? 'CLOSED' : blocked ? booking.state
-    : current?.key ?? (visit.sitterId ? 'PENDING' : 'FINDING_SITTER');
-  const showProgress = !cancelled && !closed && !blocked && Boolean(current);
-  const milestones = steps.map(({ key, at, reached }) => ({
-    key, at: showProgress && reached ? at : null, reached: showProgress && reached
+    : currentStatus ?? (visit.sitterId ? 'PENDING' : 'FINDING_SITTER');
+  const showProgress = !cancelled && !closed && !blocked && milestoneIndex >= 0;
+  const milestones = milestoneKeys.map((key, index) => ({
+    key, at: showProgress && reached[index] ? times[index] : null, reached: showProgress && reached[index]
   }));
-
-  const updates = showProgress ? [
-    { key: reportReady ? 'REPORT_READY' : 'FINISHED', at: finished ? checkOutAt : null },
-    { key: 'IN_PROGRESS', at: checkInAt ? checklistAt : null },
-    { key: 'ARRIVED', at: checkInAt },
-    { key: 'ASSIGNED', at: assignedAt }
-  ].filter(row => row.at).sort((a, b) => b.at - a.at) : [];
-  return { status, showProgress, milestones, updates, reportReady: showProgress && reportReady,
+  // The legacy checklist milestone stays in milestones but never sets the start time for progress.
+  const [assignment, arrival, , completion, report] = milestones;
+  const progress = [assignment, { ...arrival, key: 'IN_PROGRESS' }, completion, report];
+  const updates = milestones.filter(row => row.at && !(reportReady && row.key === 'FINISHED'))
+    .sort((a, b) => b.at - a.at || milestoneKeys.indexOf(b.key) - milestoneKeys.indexOf(a.key))
+    .map(({ key, at }) => ({ key, at }));
+  return { status, showProgress, milestones, progress, updates, reportReady: showProgress && reportReady,
     inCare: showProgress && visit.state === 'IN_PROGRESS' && Boolean(checkInAt) && !visit.checkOutAt };
 }
 
@@ -132,7 +131,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
         const workflowAt = recorded.filter(task => task.step.phase === 'EXECUTION')
           .reduce((first, task) => !first || task.updatedAt < first ? task.updatedAt : first, null);
         const checklistAt = workflow ? workflowAt : await firstChecklist(booking, visit, asOf, session);
-        const { status, showProgress, milestones, updates, reportReady, inCare } = progress(booking, visit, checklistAt, asOf);
+        const { status, showProgress, milestones, progress, updates, reportReady, inCare } = projectProgress(booking, visit, checklistAt, asOf);
         const service = inCare && visit.serviceId ? await col('services').findOne({ _id: visit.serviceId },
           { session, ...timeLimit, projection: { code: 1 } }) : null;
         const walkEligible = inCare && service?.code === 'dog-walking';
@@ -148,7 +147,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
           visit: { id: String(visit._id), status, showProgress, startAt: visit.startAt ?? null, endAt: visit.endAt ?? null,
             ...trackerServiceLabel(visit), durationMinutes: visit.snapshots?.careMinutes ?? null,
             address: visit.snapshots?.serviceAddress ?? null, pets },
-          milestones, updates, sitter,
+          milestones, progress, updates, sitter,
           careUpdates: inCare && workflow ? recorded.map(task => ({
             taskKey: task.taskKey, petName: task.petName, title: task.step.title, status: task.status, at: task.updatedAt,
             photos: task.evidence.map(photo => ({ mediaId: photo.mediaId,

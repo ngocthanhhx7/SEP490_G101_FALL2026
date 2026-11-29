@@ -99,8 +99,8 @@ test('UC-78 owner reads live times, first matching checklist and newest updates 
     sitter: { name: 'Lê Văn Minh', rating: 4.5 },
     actions: { profile: false, walkLocation: { eligible: true, available: true }, incident: true, careReport: false }
   });
-  const { milestones, updates } = response.body.data;
-  expect(milestones).toEqual([
+  const { progress, updates } = response.body.data;
+  expect(progress).toEqual([
     { key: 'ASSIGNED', reached: true, at: at('06:30').toISOString() },
     { key: 'IN_PROGRESS', reached: true, at: at('06:58').toISOString() },
     { key: 'FINISHED', reached: false, at: null },
@@ -112,6 +112,23 @@ test('UC-78 owner reads live times, first matching checklist and newest updates 
     { key: 'ASSIGNED', at: at('06:30').toISOString() }
   ]);
   expect(response.text).not.toMatch(/SECRET_FIXTURE|coordinates|actorId/);
+});
+
+test('UC-78 keeps the five-milestone legacy response valid before and after saving the checklist', async () => {
+  const { data: checkedIn } = (await read(arrived).expect(200)).body;
+  const { data: checkedList } = (await read(active).expect(200)).body;
+  expect(checkedIn.milestones).toEqual([
+    { key: 'ASSIGNED', reached: true, at: at('06:30').toISOString() },
+    { key: 'ARRIVED', reached: true, at: at('06:58').toISOString() },
+    { key: 'IN_PROGRESS', reached: false, at: null },
+    { key: 'FINISHED', reached: false, at: null },
+    { key: 'REPORT_READY', reached: false, at: null }
+  ]);
+  expect(checkedList.milestones).toEqual(checkedIn.milestones.map(step => step.key === 'IN_PROGRESS'
+    ? { key: 'IN_PROGRESS', reached: true, at: at('07:03').toISOString() } : step));
+  expect(checkedIn.visit.status).toBe('IN_PROGRESS');
+  expect(checkedList.progress).toEqual(checkedIn.progress);
+  expect(checkedIn.progress[1]).toEqual({ key: 'IN_PROGRESS', reached: true, at: at('06:58').toISOString() });
 });
 
 test('UC-46 exposes the map only after dog walk check-in while travel is enabled', async () => {
@@ -172,14 +189,16 @@ test('UC-78 rejects unauthenticated, other actors, mismatched and superseded vis
 test('UC-78 reports waiting, check-in, ready report and cancelled without inventing timestamps', async () => {
   const waiting = (await read(scheduled).expect(200)).body.data;
   expect(waiting.visit).toMatchObject({ status: 'FINDING_SITTER', showProgress: false });
-  expect(waiting.milestones).toHaveLength(4);
-  expect(waiting.milestones.every(row => row.at === null && !row.reached)).toBe(true);
+  expect(waiting.milestones).toHaveLength(5);
+  expect(waiting.progress).toHaveLength(4);
+  expect([...waiting.milestones, ...waiting.progress].every(row => row.at === null && !row.reached)).toBe(true);
   const checkedIn = (await read(arrived).expect(200)).body.data;
   expect(checkedIn.visit.status).toBe('IN_PROGRESS');
-  expect(checkedIn.milestones).toEqual((await read(active).expect(200)).body.data.milestones);
+  expect(checkedIn.progress).toHaveLength(4);
+  expect(checkedIn.progress[1]).toEqual({ key: 'IN_PROGRESS', reached: true, at: at('06:58').toISOString() });
   const finished = (await read(complete).expect(200)).body.data;
   expect(finished.visit.status).toBe('REPORT_READY');
-  expect(finished.milestones.slice(2)).toEqual([
+  expect(finished.progress.slice(2)).toEqual([
     { key: 'FINISHED', reached: true, at: at('07:31').toISOString() },
     { key: 'REPORT_READY', reached: true, at: at('07:31').toISOString() }
   ]);
@@ -197,7 +216,7 @@ test('UC-78 shows only the finished milestone after checkout without a care repo
   await col('visits').insertOne({ ...source, _id: visitId, bookingId, checklist: null });
   const { data } = (await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200)).body;
   expect(data.visit.status).toBe('FINISHED');
-  expect(data.milestones.slice(2)).toEqual([
+  expect(data.progress.slice(2)).toEqual([
     { key: 'FINISHED', reached: true, at: at('07:31').toISOString() },
     { key: 'REPORT_READY', reached: false, at: null }
   ]);
@@ -234,7 +253,7 @@ test('UC-78 offers the travel entry only inside the assigned pre-check-in window
   const assigned = (await get()).body.data;
   expect(assigned.actions.travel).toBeUndefined();
   expect(assigned.visit.status).toBe('ASSIGNED');
-  expect(assigned.milestones.map(row => row.reached)).toEqual([true, false, false, false]);
+  expect(assigned.progress.map(row => row.reached)).toEqual([true, false, false, false]);
   await col('visits').updateOne({ _id: visitId }, { $set: { startAt: at('08:42') } });
   expect((await get()).body.data.actions.travel).toBe(true);
   await col('visits').updateOne({ _id: visitId }, { $set: { state: 'IN_PROGRESS', checkInAt: at('08:12') } });
