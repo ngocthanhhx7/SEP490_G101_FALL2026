@@ -1,5 +1,5 @@
 import { Pagination } from '../../components/ui/Pagination.jsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -43,8 +43,15 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
   const [location, setLocation] = useState('ALL');
   const [sort, setSort] = useState('DEFAULT');
   const [page, setPage] = useState(1);
+  const previousPage = useRef(page);
   const pageSize = 12;
   useEffect(() => { setPage(1); }, [query, species, category, location, sort]);
+  useLayoutEffect(() => {
+    if (previousPage.current === page) return;
+    previousPage.current = page;
+    // Scroll after the new cards render, before the browser paints their layout.
+    window.scrollTo(0, 0);
+  }, [page]);
   const hasFilters = query.trim() || species !== 'ALL' || category !== 'ALL' || location !== 'ALL' || sort !== 'DEFAULT';
   const resetFilters = () => { setQuery(''); setSpecies('ALL'); setCategory('ALL'); setLocation('ALL'); setSort('DEFAULT'); };
   const services = catalog.data?.services || [];
