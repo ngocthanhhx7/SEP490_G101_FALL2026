@@ -215,10 +215,36 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     expect(screen.queryByRole('button', { name: 'Đã đón' })).toBeNull();
   });
 
-  test('renders Vietnamese tier label on booking details', async () => {
+  test.each(['CUSTOMER', 'STAFF', 'ADMIN'])('UC-27 renders the saved combined discount once for %s', async role => {
     const payload = bookingPayload();
-    payload.details.price = { ...payload.details.price, tierCode: 'MEMBER', tierDiscountVnd: 0 };
-    mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
-    expect(await screen.findByText('Giảm giá hạng Thành viên')).toBeVisible();
+    payload.paymentMode = 'PREPAY';
+    payload.paymentState = 'PAID';
+    payload.details.visits.push({ ...payload.details.visits[0], id: '6b047c55e0b45d5aa4513d03' });
+    payload.details.price = { visitCount: 3, visitPricesVnd: [132000], discountVnd: 3000, tierDiscountVnd: 7800,
+      tierCode: 'MEMBER', orderFeeVnd: 0, totalVnd: 385200 };
+    if (role === 'CUSTOMER') {
+      mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
+    } else {
+      globalThis.fetch = jest.fn(async () => jsonReply(payload));
+      render(<MemoryRouter initialEntries={[`/staff/bookings/${bookingId}`]}>
+        <SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'operator', roles: [role] } }) }}>
+          <Routes><Route path="/staff/bookings/:bookingId" element={<StaffBookingDetailPage />} /></Routes>
+        </SessionProvider>
+      </MemoryRouter>);
+    }
+    const payment = within((await screen.findByRole('heading', { name: 'Giá và thanh toán' })).parentElement);
+    expect(payment.getAllByRole('term').filter(term => term.textContent.startsWith('Giảm'))).toHaveLength(1);
+    expect(payment.getByText('Giảm giá', { selector: 'dt' }).nextElementSibling).toHaveTextContent('− 10.800 ₫');
+    expect(payment.getByText('Tổng', { selector: 'dt' }).nextElementSibling).toHaveTextContent('385.200 ₫');
   });
+
+  test.each([[0, null, '0 ₫'], [null, null, '—'], [null, 7800, '− 7.800 ₫']])(
+    'UC-27 displays the discount when saved amounts are %s and %s', async (discountVnd, tierDiscountVnd, expected) => {
+      const payload = bookingPayload();
+      payload.details.price = { ...payload.details.price, discountVnd, tierDiscountVnd };
+      mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
+      const label = await screen.findByText('Giảm giá', { selector: 'dt' });
+      expect(label.nextElementSibling).toHaveTextContent(expected);
+    }
+  );
 });
