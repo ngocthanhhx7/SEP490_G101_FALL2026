@@ -38,7 +38,7 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
     : [];
   const hasSelection = Boolean(result?.items.some(item => item.sitterId === selected) || designatedSitter?.sitterId === selected);
   return <section className="dispatch-picker" aria-label="Chọn người chăm sóc cho lịch hiện tại"><h3>{additional ? 'Mời thêm người chăm sóc' : 'Chỉ định cho lịch hiện tại'}</h3>
-    <p>{additional ? 'Chọn một người chưa được mời. Người toàn thời gian đủ giờ làm sẽ được giao thẳng và các lời mời còn mở sẽ đóng.' : 'Giữ nguyên giờ khách đã đặt. Người toàn thời gian trong giờ đăng ký sẽ nhận ca ngay; trường hợp khác sẽ nhận lời mời.'}</p>
+    <p>{additional ? 'Chọn người không còn lời mời đang chờ cho buổi này. Người toàn thời gian đủ giờ làm sẽ được giao thẳng và các lời mời còn mở sẽ đóng.' : 'Giữ nguyên giờ khách đã đặt. Người toàn thời gian trong giờ đăng ký sẽ nhận ca ngay; trường hợp khác sẽ nhận lời mời.'}</p>
     {row.requestedSitterId && <p>Khách đã chỉ định người chăm sóc. Chọn người khác sẽ gửi đề xuất để khách xác nhận trước khi mời nhận ca.</p>}
     {loading && <p role="status">Đang kiểm tra lịch, năng lực và hợp đồng…</p>}{error && <p role="alert">{error}</p>}
     {result && <><p>{(displayItems.length + (designatedSitter ? 1 : 0))} người đủ điều kiện xét giao hoặc mời · {result.blocked?.length ?? 0} người cần bổ sung điều kiện</p>
@@ -54,7 +54,10 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
           onProposed?.(response.data); return response;
         }
         try {
-          return await api.invite(row.id, row.version, key, selected, expectedAction);
+          const response = await api.invite(row.id, row.version, key, selected, expectedAction);
+          return response.data?.state === 'PENDING' && !response.data.sitterName && selectedCandidate?.displayName
+            ? { ...response, data: { ...response.data, sitterName: selectedCandidate.displayName } }
+            : response;
         } catch (failure) {
           if (failure?.code === 'ACTION_CHANGED') find();
           throw failure;

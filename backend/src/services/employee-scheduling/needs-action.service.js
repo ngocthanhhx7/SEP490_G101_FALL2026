@@ -21,7 +21,7 @@ const compareReasons = (a, b) => (a.late !== b.late ? (a.late ? -1 : 1)
 
 export function reasonsOfVisit(row, now) {
   const start = row.startAt.getTime(), end = row.endAt.getTime(), out = [];
-  const noSitter = row.state === 'SCHEDULED' && !row.sitterId, code = row.dispatchReview?.code;
+  const noSitter = row.state === 'SCHEDULED' && !row.sitterId && !row.__openStaffOffers?.length, code = row.dispatchReview?.code;
   if (noSitter && code && code !== 'SHIFT_START_REACHED') out.push(reasonOf('NO_SITTER_TO_OFFER', start - now));
   if (noSitter && start - now <= NO_SITTER_WINDOW_MS) out.push(reasonOf('NO_SITTER_24H', start - now));
   if (row.state === 'ASSIGNED' && row.sitterId && !row.checkInAt && handoverPending(row) && now >= start - HANDOVER_WINDOW_MS)

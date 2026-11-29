@@ -18,6 +18,16 @@ test('shows a newcomer, explains blocked profiles and sends an invitation only a
   expect(screen.getByRole('link', { name: 'Mở hồ sơ để xử lý' })).toHaveAttribute('href', '/admin/sitters/' + blocked + '?tab=capability');
   fireEvent.click(invite); await waitFor(() => expect(api.invite).toHaveBeenCalledWith(row.id, row.version, 'stable-operation-key', id, 'INVITE'));
 });
+test('keeps the workload order supplied by the candidates API', async () => {
+  fixture([
+    { sitterId: id, displayName: 'Uyên' },
+    { sitterId: 'd'.repeat(24), displayName: 'Bình' },
+    { sitterId: 'e'.repeat(24), displayName: 'An' }
+  ]);
+  const people = await screen.findAllByRole('radio');
+  expect(people.map(person => person.value)).toEqual([id, 'd'.repeat(24), 'e'.repeat(24)]);
+});
+
 test('empty eligible pool keeps invitation disabled and offers a management action', async () => {
   fixture([]); await screen.findByText(/Chưa thể gửi lời mời/);
   expect(screen.getByRole('button', { name: 'Gửi lời mời' })).toBeDisabled();
