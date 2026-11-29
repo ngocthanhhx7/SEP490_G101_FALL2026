@@ -1,3 +1,4 @@
+import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import './booking-details.css';
@@ -37,6 +38,11 @@ const refundStateLabels = {
   TRANSFER_PENDING: 'Đang chờ chuyển khoản',
   PAID: 'Đã hoàn tiền'
 };
+
+function hasVisitReport(visit) {
+  if (typeof visit?.reportReady === 'boolean') return visit.reportReady;
+  return visit?.state === 'COMPLETED' && Boolean(visit?.checkOutAt && Number.isFinite(Date.parse(visit.checkOutAt)));
+}
 
 function Row({ label, children }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
@@ -140,7 +146,10 @@ export function BookingDetailsContent({ booking, visitActions }) {
                   {visit.pickup.returnedAt && <p>Đã trả về nhà</p>}
                 </div>}
               </td>
-              <td>{visitActions?.reportForVisit?.(visit) ?? '—'}</td>
+              <td>{hasVisitReport(visit)
+                ? <BookingVisitReport visit={visit} buttonLabel="Xem" readEvidence={visitActions?.readEvidence}
+                  complaintAction={visitActions?.complaintForVisit?.(visit) ?? null} />
+                : '—'}</td>
               {visitActions?.forVisit && visitActions.showColumn !== false && <td>{visitActions.forVisit(visit)}</td>}
             </tr>)}</tbody>
           </table>
