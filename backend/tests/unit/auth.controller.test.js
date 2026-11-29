@@ -348,7 +348,7 @@ describe('AUTH-CTL-02 createOtpChallenges', () => {
     expect(response.status).toHaveBeenCalledWith(202);
   });
 
-  test('TC-AUTH-CTL-02-04 rejects PHONE registration when SMS registration is unavailable', async () => {
+  test('TC-AUTH-CTL-02-04 PWC-UT-013 sends PHONE registration to the OTP service', async () => {
     const phoneRegister = {
       channel: 'PHONE',
       contact: '+84912345678',
@@ -356,12 +356,9 @@ describe('AUTH-CTL-02 createOtpChallenges', () => {
     };
     const { controller, otpService, response, req } = setup(phoneRegister);
 
-    await expect(controller.createOtpChallenges(req, response)).rejects.toMatchObject({
-      status: 503,
-      code: 'SMS_UNAVAILABLE'
-    });
-    expect(otpService.begin).not.toHaveBeenCalled();
-    expect(response.status).not.toHaveBeenCalled();
+    await controller.createOtpChallenges(req, response);
+    expect(otpService.begin).toHaveBeenCalledWith(phoneRegister);
+    expect(response.status).toHaveBeenCalledWith(202);
   });
 
   test('TC-AUTH-CTL-02-05 rejects a missing request body', async () => {
@@ -490,20 +487,19 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     });
   });
 
-  test('TC-AUTH-CTL-03-04 rejects PHONE registration because SMS registration is unavailable', async () => {
+  test('TC-AUTH-CTL-03-04 PWC-UT-013 verifies PHONE registration and issues a cookie', async () => {
     const phoneRegistration = {
       ...registrationVerification,
       channel: 'PHONE',
       contact: '+84912345678'
     };
-    const { controller, otpService, response, req } = setup(phoneRegistration);
+    const { controller, otpService, response, req, sessionService } = setup(phoneRegistration);
+    otpService.verify.mockResolvedValue({ status: 'VERIFIED', authenticated: true, session });
 
-    await expect(controller.createOtpVerifications(req, response)).rejects.toMatchObject({
-      status: 503,
-      code: 'SMS_UNAVAILABLE'
-    });
-    expect(otpService.verify).not.toHaveBeenCalled();
-    expect(response.status).not.toHaveBeenCalled();
+    await controller.createOtpVerifications(req, response);
+    expect(otpService.verify).toHaveBeenCalledWith(expect.objectContaining({ channel: 'PHONE', purpose: 'REGISTER' }));
+    expect(sessionService.setCookie).toHaveBeenCalledWith(response, session, expect.objectContaining({ persistent: false }));
+    expect(response.status).toHaveBeenCalledWith(200);
   });
 
   test('TC-AUTH-CTL-03-05 rejects a missing request body', async () => {

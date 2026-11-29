@@ -141,7 +141,9 @@ export function VisitExecution({ api, visitId, onChanged }) {
       {fileError && <p role="alert">{fileError}</p>}
       {file && <VisitEvidencePreview file={file} label="Ảnh bằng chứng đã chọn" onRemove={clearFile} disabled={locked} onInvalid={setFileError} />}
       {!api.uploadEvidence && <p role="alert">Chưa có kết nối tải ảnh bằng chứng.</p>}
-      <Button disabled={locked || checkInBlockedByInstructions || !workflowReady || !file || !!fileError || early || expired || !api.uploadEvidence || row.state === 'IN_PROGRESS' && !savedChecklist}
+      {row.state === 'IN_PROGRESS' && !row.customerNote?.trim() && <p>Lưu ghi chú cho khách trước khi check-out.</p>}
+      <Button disabled={locked || checkInBlockedByInstructions || !workflowReady || !file || !!fileError || early || expired || !api.uploadEvidence
+        || row.state === 'IN_PROGRESS' && (!savedChecklist || !row.customerNote?.trim())}
         onClick={() => evidence(row.state === 'ASSIGNED' ? 'check-ins' : 'check-outs')}>
         {row.state === 'ASSIGNED' ? <LogIn size={18} /> : <LogOut size={18} />}{row.state === 'ASSIGNED' ? 'Check-in bắt đầu ca' : 'Check-out hoàn tất ca'}
       </Button>

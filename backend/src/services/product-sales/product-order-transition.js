@@ -4,13 +4,13 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { productSalesErrors } from './product-sales-errors.js';
 
 // Shared changes for HANDED_TO_CARRIER -> DELIVERED across Sale Staff, Customer confirmation and JOB-04 (GBR-36).
-// Cash on delivery becomes paid at delivery; prepaid orders keep their existing payment state.
+// Only a person can confirm that the carrier collected the COD payment.
 export function deliveryCompletionChanges(order, { at, deliveredBy }) {
   return {
     status: 'DELIVERED',
     deliveredAt: at,
     deliveredBy,
-    ...(order.paymentMethod === 'COD' ? { paid: true } : {})
+    ...(order.paymentMethod === 'COD' && deliveredBy !== 'SYSTEM' ? { paid: true } : {})
   };
 }
 

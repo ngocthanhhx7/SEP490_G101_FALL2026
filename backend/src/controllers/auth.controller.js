@@ -40,16 +40,6 @@ export function createAuthController({
       if (!hasOnlyKeys(req.body, CHALLENGE_KEYS)) {
         throw new AppError(422, 'VALIDATION_FAILED', 'OTP request is invalid');
       }
-      if (
-        req.body.channel === 'PHONE' &&
-        req.body.purpose === 'REGISTER'
-      ) {
-        throw new AppError(
-          503,
-          'SMS_UNAVAILABLE',
-          'SMS verification is not currently available'
-        );
-      }
       const challenge = await otpService.begin(req.body);
       return respond(res, req, 202, {
         challengeId: challenge.challengeId,
@@ -65,12 +55,6 @@ export function createAuthController({
       ) {
         throw new AppError(422, 'VALIDATION_FAILED', 'OTP verification request is invalid');
       }
-      if (req.body.channel === 'PHONE')
-        throw new AppError(
-          503,
-          'SMS_UNAVAILABLE',
-          'SMS verification is not currently available'
-        );
       const displayName = normalizeCustomerDisplayName(req.body.displayName);
       const result = await otpService.verify({ ...req.body, displayName });
       if (

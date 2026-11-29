@@ -58,10 +58,11 @@ keeping `paymentMethod: 'PAY_AT_SHOP'` and storing VietQR receipts in
 `HANDED_TO_CARRIER -> DELIVERED` helper used by Sale Staff (`markDelivered`,
 `deliveredBy: 'STAFF'`), Customer confirmation (`confirmReceived`,
 `deliveredBy: 'CUSTOMER'`) and JOB-04 (`autoDeliverShippedOrders`,
-`deliveredBy: 'SYSTEM'`, 7 days after `handedToCarrierAt`). Cash-on-delivery
-orders become `paid: true` with `deliveredAt` in the same transaction across all
-three paths. Legacy in-transit orders without `handedToCarrierAt` are skipped by
-JOB-04.
+`deliveredBy: 'SYSTEM'`, 7 days after `handedToCarrierAt`). Customer and Sale
+Staff confirmation record cash on delivery as paid. JOB-04 confirms delivery
+only. Sale Staff can then use `markDelivered` to record carrier collection
+without overwriting the existing delivery confirmation. JOB-04 skips legacy
+in-transit orders without `handedToCarrierAt`.
 
 ## Faulty product claims
 

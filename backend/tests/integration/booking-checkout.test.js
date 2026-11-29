@@ -480,6 +480,52 @@ test('approved zero-fee handling policy repairs quoting and automatically plans 
   await expect(pricing.basket(owner.userId, selections)).rejects.toMatchObject({ code: 'PRICING_REVIEW_REQUIRED' });
 });
 
+test('PWC-UT-002 a timely payment received late transitions the pending booking only once', async () => {
+  const q = await quote('home-care', 1);
+  const booked = await checkout.confirm(owner, input(q), 'defect-002-booking');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const finance = createBookingFinanceSourceService({ connection });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository,
+    clock: () => new Date(+intent.expiresAt + 120000) });
+  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-paying-before-deadline',
+    amount: intent.amountVnd, currency: 'VND', code: '00', transactionDateTime: new Date(+intent.expiresAt - 300000).toISOString() };
+
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'PAYMENT_VERIFIED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(1);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+});
+
+test('PWC-UT-003 a failed attempt keeps the booking unpaid and retries with a new provider reference', async () => {
+  const q = await quote('home-care', 1);
+  const booked = await checkout.confirm(owner, input(q), 'defect-003-booking');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intents = connection.collection('paymentintents');
+  const intent = await intents.findOne({ bookingId });
+  const finance = createBookingFinanceSourceService({ connection });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository, clock: () => at });
+  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-payment-failed',
+    amount: intent.amountVnd, currency: 'VND', code: '99' };
+
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'PAYMENT_FAILED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await intents.findOne({ _id: intent._id })).toMatchObject({ state: 'FAILED' });
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId })).toBe(0);
+
+  const retryService = createBookingCheckoutService({ connection, clock: () => +at, provider: {
+    createPaymentLink: provider.createPaymentLink,
+    getPaymentLink: async orderCode => ({ orderCode, amount: intent.amountVnd, amountPaid: 0, providerStatus: 'FAILED' })
+  }, webOrigin: 'http://127.0.0.1:5188', facilityAddress: 'Synthetic facility address' });
+  await expect(retryService.paymentLink(owner, booked.id, 'defect-003-retry')).resolves.toHaveProperty('checkoutUrl');
+  const next = await intents.findOne({ bookingId, state: 'PENDING' });
+  expect(next.providerReference).not.toBe(intent.providerReference);
+  expect(next.expiresAt).toEqual(intent.expiresAt);
+});
+
 test('expired and uncertain provider requests never create another link or revive an unpaid order', async () => {
   const q = await quote(), booking = await checkout.confirm(owner, input(q), 'checkout-uncertain-001');
   provider.createPaymentLink.mockRejectedValueOnce(new Error('Synthetic lost acknowledgement'));
@@ -661,34 +707,34 @@ test('ST-BKG-14 refuses a home booking at an address outside the open service ar
   }
 });
 
-test('ST-BKG-12 allows 01/12 to 31/12 (30-day difference) and rejects 01/12 to 01/01 with MSG20', async () => {
+test('ST-BKG-12 allows 01/12 to 30/12 (30 occupied days) and rejects 01/12 to 31/12 with MSG20', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T09:00:00+07:00';
-  allowed.visits[1].startAt = '2026-12-31T09:00:00+07:00';
+  allowed.visits[1].startAt = '2026-12-30T09:00:00+07:00';
   const created = await checkout.confirm(owner, allowed, 'booking-span-30-days');
   expect(created.id).toBeTruthy();
 
   const nextQuote = await quote('home-care', 2);
   const rejected = input(nextQuote);
   rejected.visits[0].startAt = '2026-12-01T09:00:00+07:00';
-  rejected.visits[1].startAt = '2027-01-01T09:00:00+07:00';
+  rejected.visits[1].startAt = '2026-12-31T09:00:00+07:00';
   await expect(checkout.confirm(owner, rejected, 'booking-span-31-days'))
     .rejects.toMatchObject({ code: 'MSG20' });
 });
 
-test('ST-BKG-12 enforces 30-day calendar boundary regardless of time of day (01/12 08:00 -> 31/12 18:00 ok, -> 01/01 07:00 MSG20)', async () => {
+test('ST-BKG-12 enforces 30-day calendar boundary regardless of time of day (01/12 08:00 -> 30/12 18:00 ok, -> 31/12 07:00 MSG20)', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T08:00:00+07:00';
-  allowed.visits[1].startAt = '2026-12-31T18:00:00+07:00';
+  allowed.visits[1].startAt = '2026-12-30T18:00:00+07:00';
   const created = await checkout.confirm(owner, allowed, 'booking-span-30-days-diff-hours');
   expect(created.id).toBeTruthy();
 
   const nextQuote = await quote('home-care', 2);
   const rejected = input(nextQuote);
   rejected.visits[0].startAt = '2026-12-01T08:00:00+07:00';
-  rejected.visits[1].startAt = '2027-01-01T07:00:00+07:00';
+  rejected.visits[1].startAt = '2026-12-31T07:00:00+07:00';
   await expect(checkout.confirm(owner, rejected, 'booking-span-31-days-diff-hours'))
     .rejects.toMatchObject({ code: 'MSG20' });
 });

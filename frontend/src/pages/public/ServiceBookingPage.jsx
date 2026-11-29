@@ -71,7 +71,7 @@ export function BookingFlow({ service, api, onBooked }) {
   const setup = useApiResource(load);
   const pets = useMemo(() => (setup.data?.pets ?? []).filter(pet => service.species.includes(pet.species)), [setup.data, service.species]);
   const addresses = useMemo(() => setup.data?.addresses ?? [], [setup.data]);
-  const [petIds, setPetIds] = useState([]), [location, setLocation] = useState(() => homeLocations(service)[0] || 'HOME');
+  const [petIds, setPetIds] = useState([]), [location, setLocation] = useState(() => homeLocations(service)[0] ?? '');
   const [addressId, setAddressId] = useState(''), [units, setUnits] = useState('1'), [count, setCount] = useState('1');
   const [starts, setStarts] = useState(['']), [activeVisit, setActiveVisit] = useState(0), [editingRepeat, setEditingRepeat] = useState(false);
   const [step, setStep] = useState(0), [quote, setQuote] = useState(null);
@@ -457,6 +457,8 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
   if (isShopOnly(service) && !params.get('booking')) return service.groomingBookingEnabled === false
     ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>
     : <Navigate to={groomingPath(service)} replace />;
+  if (!params.get('booking') && !homeLocations(service).length)
+    return <main className="pwc-page"><h1>Dịch vụ chưa có địa điểm phục vụ</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>;
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p>{formatCatalogPrice(service.price)}</p></div></header>

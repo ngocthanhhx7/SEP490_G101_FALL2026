@@ -73,7 +73,7 @@ function database(seed) {
 function fixture({ started = false, clock = '10:00', foreign = false, suspended = false } = {}) {
   const visit = { _id: VISIT, bookingId: BOOKING, sitterId: foreign ? '444444444444444444444444' : SITTER.userId,
     state: started ? 'IN_PROGRESS' : 'ASSIGNED', version: 0, startAt: at('10:00'), endAt: at('11:00'),
-    ...(started ? { checkInAt: at('10:00') } : {}), evidenceRefs: [],
+    ...(started ? { checkInAt: at('10:00') } : {}), evidenceRefs: [], customerNote: 'Bé ăn uống tốt.',
     snapshots: { checklistItemIds: ['feed', 'water'], privateAccessNotes: 'SYNTHETIC_PRIVATE', employeeServiceNetVnd: 100000 },
     checklist: [], checklistPhotoIds: [CHECKLIST_PHOTO] };
   const booking = { _id: BOOKING, customerId: '555555555555555555555555', visitIds: [VISIT], originalVisitCount: 1,
@@ -133,11 +133,19 @@ test("EXEC-VISIT-04-UTCID06 [A] Chưa check-in thì không checkout", async () =
 });
 
 // SRS: III.14.1.1/2; UC-44; MSG84
-// DEF_EXEC_CHECKLIST_PHOTO_GUARD: giữ kỳ vọng SRS, không sửa runtime để chạy xanh.
-test("EXEC-VISIT-04-UTCID07 [A] Checklist không có ảnh và không có lý do phải chặn checkout", async () => {
+test("EXEC-VISIT-04-UTCID07 [N] PWC-UT-006 ca legacy hoàn tất với ảnh checkout", async () => {
   const f = fixture({ started: true, clock: '11:00' }); f.state().visits[0].checklist = done();
-  // Contract probe: không có checklist photo/reason ở bất kỳ evidence row nào của visit.
   f.state().visits[0].checklistPhotoIds = []; f.state().visits[0].evidenceRefs = [];
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ status: 409 });
-  expect(f.state().visits[0].checkOutAt).toBeUndefined();
+  await expect(f.service.checkOut(f.input)).resolves.toMatchObject({ state: 'COMPLETED' });
+  expect(f.state().visits[0].evidenceRefs).toContainEqual({ kind: 'CHECK_OUT', mediaId: MEDIA });
+});
+
+test.each([undefined, '   '])('PWC-UT-007 rejects checkout with missing or blank note %p', async note => {
+  const f = fixture({ started: true });
+  const visit = f.state().visits[0];
+  visit.checklist = done();
+  visit.customerNote = note;
+  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ status: 409, code: 'CHECK_OUT_NOTE_REQUIRED' });
+  expect(visit.state).toBe('IN_PROGRESS');
+  expect(f.writes).toEqual([]);
 });

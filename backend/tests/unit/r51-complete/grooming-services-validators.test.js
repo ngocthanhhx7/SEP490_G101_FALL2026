@@ -37,6 +37,7 @@ function chain(val) {
     session: () => q,
     option: () => Promise.resolve(val),
     lean: async () => val,
+    toArray: async () => val,
     then: (res, rej) => Promise.resolve(val).then(res, rej)
   };
   return q;
@@ -400,6 +401,7 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
     };
     const conn = wrapConn(models, {
       collection: (name) => ({
+        find: () => chain([]),
         findOne: async () => {
           if (name === 'customer_tiers') return { tier: 'SILVER' };
           if (name === 'customer_tier_policies') return {

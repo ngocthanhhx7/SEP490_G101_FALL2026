@@ -51,7 +51,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const { refresh } = useSession();
   const policies = useRegistrationPolicies();
   const [displayName, setDisplayName] = useState('');
-  const channel = 'EMAIL';
+  const [channel, setChannel] = useState('EMAIL');
   const [contact, setContact] = useState('');
   const [code, setCode] = useState('');
   const [agreement, setAgreement] = useState(false);
@@ -232,7 +232,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       <span className="registration-tape registration-tape--bottom" aria-hidden="true" />
       <header className="registration-header">
         <p className="registration-eyebrow">PawWorld · {intent === 'PET_SITTER' ? 'Ứng tuyển Pet Sitter' : 'Khách hàng'}</p>
-        <h2 id="registration-title">{phase === 'otp' ? 'Xác minh email của bạn' : 'Đăng ký tài khoản mới'}</h2>
+        <h2 id="registration-title">{phase === 'otp' ? `Xác minh ${contactLabel.toLowerCase()} của bạn` : 'Đăng ký tài khoản mới'}</h2>
         <p className="registration-intro">{phase === 'otp' ? 'Chỉ một bước nữa để bắt đầu đồng hành cùng PawWorld.' : 'Điền thông tin bên dưới để bắt đầu. Bạn sẽ đăng nhập bằng mã OTP.'}</p>
       </header>
 
@@ -248,7 +248,16 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         </div>
 
         <fieldset className="registration-contact-fieldset">
-          <legend>Email đăng ký</legend>
+          <legend>Thông tin liên hệ đăng ký</legend>
+          {phase === 'details' && <label>Nhận mã qua
+            <select value={channel} disabled={busy} onChange={event => {
+              setChannel(event.target.value);
+              changeContact('');
+            }}>
+              <option value="EMAIL">Email</option>
+              <option value="PHONE">Số điện thoại</option>
+            </select>
+          </label>}
           {phase === 'otp'
             ? <input type="text" aria-label={contactLabel} value={challenge?.maskedContact ?? ''} readOnly />
             : <input ref={contactRef} id="registration-contact" name="contact" type={contactType}

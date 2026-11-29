@@ -11,6 +11,7 @@ import { BookingCareInstructionsPage } from '../pages/customer/BookingCareInstru
 import { VisitSchedulePage } from '../pages/customer/visit-schedule/VisitSchedulePage.jsx';
 import { VisitStatusTrackerPage } from '../pages/customer/visit-status-tracker/VisitStatusTrackerPage.jsx';
 import { ComplaintSubmitPage } from '../pages/customer/ComplaintSubmitPage.jsx';
+import { ComplaintDetailsPage } from '../pages/customer/ComplaintDetailsPage.jsx';
 import { CustomerBookingsPage } from '../pages/customer/CustomerBookingsPage.jsx';
 import { NotificationsPage } from '../pages/notifications/NotificationsPage.jsx';
 import { createNotificationsApi } from '../services/notifications-api.js';
@@ -457,6 +458,7 @@ export function AppRoutes({
           <Route path="account/bookings/:bookingId/visits" element={<VisitSchedulePage />} />
           <Route path="account/bookings/:bookingId/visits/:visitId" element={<VisitStatusTrackerPage />} />
           <Route path="account/bookings/:bookingId/complaints/new" element={<ComplaintSubmitPage />} />
+          <Route path="account/complaints/:complaintId" element={<ComplaintDetailsPage />} />
           <Route path="account/schedule-proposals/:proposalId" element={<EmployeeScheduleRoute view="proposal" />} />
         </Route>
       </Route>

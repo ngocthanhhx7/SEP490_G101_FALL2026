@@ -54,7 +54,7 @@ function createRepository({ intent = createIntent(), commitOverride } = {}) {
       return result;
     }
 
-    current.state = 'PAID';
+    current.state = input.decision.type === 'MARK_FAILED' ? 'FAILED' : 'PAID';
     current.version += 1;
     const result = { status: 'APPLIED' };
     receipts.set(input.eventId, result);
@@ -159,7 +159,7 @@ describe('payOS payment result webhook', () => {
     ['missing currency', { currency: undefined }, 'CURRENCY_MISMATCH'],
     ['wrong provider order reference', { orderCode: 73106 }, 'UNKNOWN_REFERENCE'],
     ['missing transaction reference', { reference: '' }, 'TRANSACTION_REFERENCE_MISSING'],
-    ['non-success provider code', { code: '01' }, 'PROVIDER_PAYMENT_NOT_SUCCESSFUL']
+    ['unrecognized provider code', { code: 'unknown' }, 'PROVIDER_PAYMENT_NOT_SUCCESSFUL']
   ])('routes %s into reconciliation', async (_label, patch, reason) => {
     const { service, repository } = createService({ signedData: { ...requestBody.data, ...patch } });
 
@@ -171,7 +171,7 @@ describe('payOS payment result webhook', () => {
   });
 
   test.each([
-    ['late callback after intent expiry', createIntent({ expiresAt: '2026-10-14T05:00:00.000Z' }), 'INTENT_EXPIRED'],
+    ['transaction at or after intent expiry', createIntent({ expiresAt: '2026-10-14T04:59:20.000Z' }), 'INTENT_EXPIRED'],
     ['expired intent', createIntent({ state: 'EXPIRED' }), 'INTENT_EXPIRED'],
     ['paid intent with a different event', createIntent({ state: 'PAID' }), 'INTENT_NOT_PENDING'],
     ['cancelled booking', createIntent({ bookingState: 'CANCELLED' }), 'BOOKING_NOT_PAYABLE'],
@@ -201,11 +201,25 @@ describe('payOS payment result webhook', () => {
 
   test('does not trust the unsigned top-level success flag', async () => {
     const signedData = { ...requestBody.data, code: '01' };
-    const { service } = createService({ signedData });
+    const { service, repository } = createService({ signedData });
 
-    await expect(service.handleWebhook({ ...requestBody, success: true })).resolves.toEqual({
-      status: 'RECONCILIATION_REQUIRED', reason: 'PROVIDER_PAYMENT_NOT_SUCCESSFUL'
-    });
+    await expect(service.handleWebhook({ ...requestBody, success: true })).resolves.toEqual({ status: 'PAYMENT_FAILED' });
+    expect(repository.intents.get('73105')).toMatchObject({ state: 'FAILED', bookingState: 'AWAITING_PAYMENT' });
+  });
+
+  test('PWC-UT-002 applies a signed payment made before expiry even when the callback arrives later', async () => {
+    const { service, repository } = createService({ intent: createIntent({ expiresAt: '2026-10-14T04:59:30Z' }) });
+    await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'PAYMENT_VERIFIED' });
+    await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'DUPLICATE' });
+    expect(repository.intents.get('73105').state).toBe('PAID');
+  });
+
+  test('PWC-UT-003 records one failed attempt without marking the booking as paid', async () => {
+    const { service, repository } = createService({ signedData: { ...requestBody.data, code: '99' } });
+    await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'PAYMENT_FAILED' });
+    await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'DUPLICATE' });
+    expect(repository.intents.get('73105')).toMatchObject({ state: 'FAILED', bookingState: 'AWAITING_PAYMENT' });
+    expect(repository.outboxEvents.values().next().value.type).toBe('PaymentAttemptFailed');
   });
 
   test('checks the returned intent against the provider order reference', async () => {

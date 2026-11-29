@@ -219,6 +219,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
                 || !Array.isArray(allowedIds) || allowedIds.length > 100
                 || !Array.isArray(items) || items.length < 1 || items.length > allowedIds.length
                 || new Set(items.map(row => row?.itemId)).size !== items.length
+                || required.some(id => !items.some(row => row?.itemId === id))
                 || items.some(row => !allowedIds.includes(row?.itemId) || !['DONE', 'SKIPPED'].includes(row.status)
                   || (row.status === 'SKIPPED' && (typeof row.reason !== 'string' || !row.reason.trim() || row.reason.length > 1000)))) {
                 fail(422, 'CHECKLIST_INVALID');
@@ -237,11 +238,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             if ((!versioned || required.length > 0) && (!Array.isArray(required) || !Array.isArray(visit.checklist)
               || required.some(id => !visit.checklist.some(row => row.itemId === id && ['DONE', 'SKIPPED'].includes(row.status)
                 && (row.status !== 'SKIPPED' || row.reason?.trim()))))) fail(409, 'CHECKLIST_REQUIRED');
-            if (!visit.snapshots?.workflow && Array.isArray(visit.checklistPhotoIds) && visit.checklistPhotoIds.length === 0
-              && !(visit.evidenceRefs ?? []).some(row => row.kind === 'CHECKLIST')
-              && !(visit.checklist ?? []).some(row => row.photoSkipReason?.trim() || row.reason?.trim())) {
-              fail(409, 'CHECKLIST_PHOTO_REQUIRED');
-            }
+            if (typeof visit.customerNote !== 'string' || !visit.customerNote.trim()) fail(409, 'CHECK_OUT_NOTE_REQUIRED');
             await bindMedia(mediaId, visit, current, operation, session);
             fields = { state: 'COMPLETED', checkOutAt: at, completedAt: at };
           }

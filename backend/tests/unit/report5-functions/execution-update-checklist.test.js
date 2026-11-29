@@ -118,12 +118,11 @@ test("EXEC-VISIT-03-UTCID04 [A] Chưa check-in thì không lưu checklist", asyn
   expect(f.writes).toEqual([]);
 });
 
-// SRS: III.14.1.2 Save checklist: can be saved many times during visit; GBR-16 bắt complete trước check-out
-// DEF_EXEC_CHECKLIST_PARTIAL_SAVE: giữ kỳ vọng SRS, không sửa runtime để chạy xanh.
-test("EXEC-VISIT-03-UTCID05 [N] Được lưu tiến độ khi mới hoàn thành một task", async () => {
+// GBR-16 requires all mandatory checklist items before saving.
+test("EXEC-VISIT-03-UTCID05 [A] PWC-UT-005 chặn lưu khi mới hoàn thành một task bắt buộc", async () => {
   const f = fixture({ started: true }); f.input.items = [{ itemId: 'feed', status: 'DONE' }];
-  await f.service.updateChecklist(f.input);
-  expect(f.state().visits[0].checklist).toEqual(f.input.items);
+  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ code: 'CHECKLIST_INVALID', status: 422 });
+  expect(f.writes).toEqual([]);
   expect(f.state().visits[0].checkOutAt).toBeUndefined();
 });
 

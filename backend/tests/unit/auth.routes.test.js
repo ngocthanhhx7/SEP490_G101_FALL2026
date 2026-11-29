@@ -63,10 +63,11 @@ describe('auth route module HTTP contract', () => {
     expect(otpService.begin).not.toHaveBeenCalled();
     expect(otpService.verify).not.toHaveBeenCalled();
   });
-  test('keeps SMS registration gated and validates the remember-device flag', async () => {
+  test('forwards SMS registration to OTP handling and validates the remember-device flag', async () => {
     const { server, otpService } = appFixture();
-    await request(server).post('/api/v1/otp-challenges').send({ channel: 'PHONE', contact: '+84912345678', purpose: 'REGISTER' }).expect(503);
-    expect(otpService.begin).not.toHaveBeenCalled();
+    const registration = { channel: 'PHONE', contact: '+84912345678', purpose: 'REGISTER' };
+    await request(server).post('/api/v1/otp-challenges').send(registration).expect(202);
+    expect(otpService.begin).toHaveBeenCalledWith(registration);
     const body = { challengeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN', code: '123456' };
     await request(server).post('/api/v1/sessions').send({ ...body, rememberDevice: 'true' }).expect(422);
     await request(server).post('/api/v1/sessions').send({ ...body, rememberDevice: null }).expect(422);

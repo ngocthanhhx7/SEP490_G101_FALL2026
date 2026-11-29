@@ -56,7 +56,7 @@ export function createBookingPaymentExpiryService({ connection, provider, clock 
     for (const booking of bookings) {
       const intents = await col('paymentintents').find({ bookingId: booking._id, provider: 'PAYOS' },
         { maxTimeMS: 2000 }).limit(20).toArray();
-      if (!intents.length || intents.length >= 20 || !intents.some(intent => intent.state === 'PENDING')) {
+      if (!intents.length || intents.length >= 20 || !intents.some(intent => ['PENDING', 'FAILED'].includes(intent.state))) {
         deferred++; continue;
       }
       const pending = intents.filter(intent => intent.state === 'PENDING');

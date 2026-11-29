@@ -1,5 +1,5 @@
 import { test, expect, jest } from '@jest/globals';
-import { createPayosPaymentWebhookService } from '../../../src/services/providers/payos/payment-webhook.service.js';
+import { bookingPaymentTime, createPayosPaymentWebhookService } from '../../../src/services/providers/payos/payment-webhook.service.js';
 
 // Chữ ký đã được xác minh tại port provider; crypto có file test riêng verifyWebhook.
 const DATA = { orderCode: 345001, amount: 100000, currency: 'VND', code: '00',
@@ -22,22 +22,24 @@ function fixture({ now = '2026-11-12T03:00:00Z', invalidSignature = false } = {}
     recordWebhookOutcome: jest.fn(async input => {
       if (state.receipts.has(input.eventId)) return { status: 'DUPLICATE' };
       const { decision } = input;
-      if (decision.type === 'MARK_PAID') {
+      if (decision.type !== 'RECONCILE') {
+        const paid = decision.type === 'MARK_PAID';
         if (state.intent.state !== decision.expectedIntentState
           || state.intent.bookingState !== decision.expectedBookingState
           || state.intent.version !== decision.expectedIntentVersion
-          || new Date(now) >= new Date(state.intent.expiresAt)) {
+          || (paid ? bookingPaymentTime(input.receipt) : new Date(now)) >= new Date(state.intent.expiresAt)) {
           return { status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_CHANGED_DURING_WEBHOOK' };
         }
-        state.intent.state = 'PAID';
-        state.intent.bookingState = 'PAID';
+        state.intent.state = paid ? 'PAID' : 'FAILED';
         state.intent.version += 1;
-        state.payments.push({ orderCode: input.receipt.providerOrderCode,
-          amountVnd: input.receipt.amountVnd });
+        if (paid) {
+          state.intent.bookingState = 'PAID';
+          state.payments.push({ orderCode: input.receipt.providerOrderCode, amountVnd: input.receipt.amountVnd });
+        }
       }
       state.receipts.set(input.eventId, input.receipt);
       state.outbox.push(input.outboxEvent);
-      return decision.type === 'MARK_PAID' ? { status: 'APPLIED' }
+      return decision.type !== 'RECONCILE' ? { status: 'APPLIED' }
         : { status: 'RECONCILIATION_REQUIRED', reason: decision.reason };
     })
   };
@@ -82,22 +84,24 @@ test("PAY-WH-01-UTCID03 [N] Webhook lặp không tạo thêm payment", async () 
   expect(f.state.outbox).toHaveLength(1);
 });
 
-// SRS: UC-49; GBR-18; approved-decisions: callback đến sau khi hết hạn được đưa vào đối soát RECONCILIATION_REQUIRED, không tự kích hoạt lại booking hết hạn.
-test("PAY-WH-01-UTCID04 [A] Kết quả đến trễ sau hạn được chuyển sang đối soát không tự mở lại booking", async () => {
+// GBR-18 keeps an already expired booking closed even if a callback later reports payment.
+test("PAY-WH-01-UTCID04 [A] Không mở lại booking đã hết hạn khi có kết quả thanh toán", async () => {
   const f = fixture({ now: '2026-11-12T05:00:00Z' });
+  f.state.intent.state = 'EXPIRED';
   const actual = await f.handleWebhook(body());
   expect(actual).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
   expect(f.state.payments).toHaveLength(0);
   expect(f.state.receipts.size).toBe(1);
 });
 
-// SRS: UC-49 Alternative 5; GBR-18: mã trạng thái khác 00 được ghi đối soát và giữ booking chưa thanh toán.
-test("PAY-WH-01-UTCID05 [A] Kết quả thanh toán thất bại được chuyển đối soát và booking vẫn chưa trả", async () => {
+// GBR-18: failure ends the attempt while the booking stays payable.
+test("PAY-WH-01-UTCID05 [A] Ghi thất bại của lần trả và giữ booking chưa thanh toán", async () => {
   const f = fixture();
   const input = body();
   input.data.code = '99';
   const actual = await f.handleWebhook(input);
-  expect(actual).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'PROVIDER_PAYMENT_NOT_SUCCESSFUL' });
+  expect(actual).toEqual({ status: 'PAYMENT_FAILED' });
+  expect(f.state.intent.state).toBe('FAILED');
   expect(f.state.payments).toHaveLength(0);
   expect(f.state.intent.bookingState).toBe('AWAITING_PAYMENT');
 });

@@ -23,7 +23,7 @@ function paymentModeForOriginalVisitCount(originalVisitCount) {
   if (!Number.isSafeInteger(originalVisitCount) || originalVisitCount < 1) {
     fail(409, 'DECISION_REQUIRED', 'The booking visit-count snapshot is unavailable');
   }
-  return originalVisitCount > 1 ? PAYMENT_MODES.PREPAY : PAYMENT_MODES.POSTPAY;
+  return PAYMENT_MODES.PREPAY;
 }
 
 function requirePositiveVnd(amountVnd) {
@@ -114,9 +114,6 @@ export function createBillingService({ bookings, paymentIntents, postpayEligibil
           decisionIds: ['FIN-01-TIME'],
         });
       }
-      if (requiredMode !== PAYMENT_MODES.PREPAY) {
-        fail(409, 'INVALID_STATE', 'Single-visit bookings do not use prepayment intents');
-      }
       if (terms.quoteVersion !== command.quoteVersion) {
         fail(409, 'VERSION_CONFLICT', 'Quote changed; reload the booking before payment');
       }
@@ -181,8 +178,8 @@ export function createBillingService({ bookings, paymentIntents, postpayEligibil
       }
 
       const terms = context.paymentTerms;
-      const requiredMode = paymentModeForOriginalVisitCount(terms?.originalVisitCount);
-      if (terms.paymentMode !== requiredMode || requiredMode !== PAYMENT_MODES.POSTPAY) {
+      paymentModeForOriginalVisitCount(terms?.originalVisitCount);
+      if (terms.paymentMode !== PAYMENT_MODES.POSTPAY || terms.originalVisitCount !== 1) {
         fail(409, 'INVALID_STATE', 'Only an original single-visit postpay booking can receive this bill');
       }
       if (context.bookingState !== 'COMPLETED' || context.visitState !== 'COMPLETED') {
@@ -222,7 +219,7 @@ export function createBillingService({ bookings, paymentIntents, postpayEligibil
         dueAt,
         holdRefs: [],
       });
-      return Object.freeze({ bill, paymentMode: requiredMode });
+      return Object.freeze({ bill, paymentMode: PAYMENT_MODES.POSTPAY });
     },
   });
 }

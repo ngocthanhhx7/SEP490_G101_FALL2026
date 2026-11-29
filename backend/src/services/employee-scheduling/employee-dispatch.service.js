@@ -437,14 +437,14 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           }
         }
         const previous = await models.EmployeeVisitOffer.find({ visitId: visit._id, $or: [
-          { state: { $in: ['DECLINED', 'EXPIRED'] } }, { state: 'PENDING', deadline: { $lte: asOf } }
-        ] }, { sitterId: 1 }).session(session).lean();
-        const excluded = new Set(previous.map(row => row.sitterId));
+          { state: { $in: ['DECLINED', 'EXPIRED', 'REVOKED', 'ACCEPTED'] } }, { state: 'PENDING', deadline: { $lte: asOf } }
+        ] }, { sitterId: 1, state: 1 }).session(session).lean();
+        const excluded = new Set(previous.filter(row => !['REVOKED', 'ACCEPTED'].includes(row.state)).map(row => row.sitterId));
         const ranking = input.sitterId ? { sitterIds: [input.sitterId] } : await chooseCandidates(visit, excluded, preferred);
         const automatic = !input.sitterId && !preferred;
         const available = input.sitterId ? ranking.sitterIds : ranking.sitterIds.filter(id => !excluded.has(id));
         const selected = automatic ? invitationBatch(available, ranking.scoresBySitterId) : available;
-        if (automatic && available.length > 0 && available.length < MIN_AUTOMATIC_INVITATIONS) {
+        if (automatic && previous.length > 0 && available.length > 0 && available.length < MIN_AUTOMATIC_INVITATIONS) {
           throw new AppError(409, 'INSUFFICIENT_DISPATCH_CANDIDATES', 'Not enough eligible employees for a simultaneous invitation batch',
             { diagnostics: { ...ranking.diagnostics, eligible: available.length },
               dispatchRanking: rankingForVisit(visit, ranking, available, [], asOf) });

@@ -421,7 +421,7 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
     const elig = createProductPricingEligibility({
       connection: wrapConn({
         ProductCustomerRefusal: { collection: { countDocuments: async () => 0 } }
-      }, { collection: () => ({ findOne: async () => null }) }),
+      }, { collection: () => ({ findOne: async () => null, find: () => chain([]) }) }),
       refusalLimit: '2'
     });
     await expect(elig.readDiscountHold(CID)).resolves.toBeNull();

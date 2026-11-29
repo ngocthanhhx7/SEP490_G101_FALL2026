@@ -974,7 +974,7 @@ describe('customer confirm received & JOB-04 auto-delivery (GBR-36, JOB-04)', ()
     expect(await productOrderManagement.createProductOrderExpiryService({ connection, clock: () => autoMs }).runBatch())
       .toMatchObject({ delivered: 1, failed: 0 });
     expect(await models.ProductOrder.findById(order.id).lean()).toMatchObject({
-      status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM', deliveredAt: new Date(autoMs), version: 2
+      status: 'DELIVERED', paid: false, deliveredBy: 'SYSTEM', deliveredAt: new Date(autoMs), version: 2
     });
   });
 
@@ -1038,7 +1038,7 @@ describe('customer confirm received & JOB-04 auto-delivery (GBR-36, JOB-04)', ()
     expect(notes.some((n) => n.message === `Đơn ${order.code} đã giao thành công.`)).toBe(true);
   });
 
-  test('JOB-04 auto-delivers orders >= 7 days once, marks COD paid, skips 6d23h / BEING_RETURNED / missing handedToCarrierAt', async () => {
+  test('JOB-04 auto-delivers orders >= 7 days once, leaves COD awaiting carrier, skips 6d23h / BEING_RETURNED / missing handedToCarrierAt', async () => {
     const nowMs = Date.UTC(2026, 10, 26, 5, 0, 0);
     const dueOrder = await placeShipped('a', [['SP-0012', 1]]);
     const notYetOrder = await placeShipped('b', [['SP-0020', 1]]);
@@ -1054,12 +1054,16 @@ describe('customer confirm received & JOB-04 auto-delivery (GBR-36, JOB-04)', ()
     expect(summary).toMatchObject({ delivered: 1, failed: 0 });
     expect(await job.runBatch()).toMatchObject({ delivered: 0, failed: 0 });
     expect(await models.ProductOrder.findById(dueOrder.id).lean()).toMatchObject({
-      status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM', deliveredAt: new Date(nowMs), version: 2
+      status: 'DELIVERED', paid: false, deliveredBy: 'SYSTEM', deliveredAt: new Date(nowMs), version: 2
     });
     expect((await confirm('a', dueOrder).expect(200)).body.data).toMatchObject({
-      status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM'
+      status: 'DELIVERED', paid: false, deliveredBy: 'SYSTEM'
     });
     expect((await models.ProductOrder.findById(dueOrder.id).lean()).version).toBe(2);
+    const recorded = await act(dueOrder, 'mark-delivered').expect(200);
+    expect(recorded.body.data).toMatchObject({ status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM' });
+    expect(recorded.body.data.deliveredAt).toBe(new Date(nowMs).toISOString());
+    await act(dueOrder, 'mark-delivered').expect(409);
     expect(await models.ProductOrder.findById(notYetOrder.id).lean()).toMatchObject({ status: 'HANDED_TO_CARRIER', paid: false });
     expect(await models.ProductOrder.findById(returningOrder.id).lean()).toMatchObject({ status: 'BEING_RETURNED', paid: false });
     expect(await models.ProductOrder.findById(legacyOrder.id).lean()).toMatchObject({ status: 'HANDED_TO_CARRIER', paid: false });
