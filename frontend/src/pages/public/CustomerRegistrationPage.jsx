@@ -29,6 +29,9 @@ function messageForError(error) {
   if (error.code === 'CONTACT_UNAVAILABLE') {
     return 'Thông tin liên hệ này không thể dùng để đăng ký. Hãy đăng nhập bằng OTP nếu bạn đã có tài khoản.';
   }
+  if (error.code === 'POLICY_NOT_AVAILABLE') {
+    return 'Chính sách đã thay đổi. Vui lòng tải lại trang, đọc và xác nhận lại điều khoản hiện hành.';
+  }
   if (error.code === 'FORBIDDEN') return 'Yêu cầu này không được phép. Hãy tải lại trang và thử lại.';
   if (error.code === 'NETWORK_ERROR' || error.code === 'TIMEOUT') {
     return 'Không nhận được xác nhận từ máy chủ. Đừng gửi lại liên tục; hãy kiểm tra phiên hoặc bắt đầu lại bằng OTP.';

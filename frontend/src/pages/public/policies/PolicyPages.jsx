@@ -1,15 +1,12 @@
-import { ArrowLeft, ArrowRight, ChevronRight, Link2, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import { ArrowLeft, ArrowRight, ChevronRight, Search, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import {
   findPolicy,
   isUnpublishedPolicyPath,
-  policyHref,
   publicPolicies
 } from './policy-catalog.js';
 import { usePublicPolicyState } from '../../../contexts/PublicPolicyContext.jsx';
-import { useApiResource } from '../../../hooks/useApiResource.js';
-import { loadPublicPolicyVersion } from '../../../services/public-policy-api.js';
 import './public-policies.css';
 
 const normalize = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -45,7 +42,7 @@ function PolicyCard({ policy }) {
       </div>
       <Link
         className="policy-action"
-        to={policyHref(policy.slug, policy.versionPath)}
+        to={'/policies/' + policy.slug}
         state={{ policyFrom: '/policies' + search }}
         aria-label={`Đọc ${policy.title}`}
       >
@@ -57,6 +54,7 @@ function PolicyCard({ policy }) {
 
 export function PolicyIndexPage({ policies = publicPolicies }) {
   const state = usePublicPolicyState();
+  useEffect(() => { if (state.live) state.retry(); }, [state.live, state.retry]);
   const resolvedPolicies = policies === publicPolicies ? state.catalog : policies;
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
@@ -94,7 +92,7 @@ export function PolicyIndexPage({ policies = publicPolicies }) {
       <header className="policy-page-header">
         <h1 id="policy-index-title">Chính sách &amp; hướng dẫn</h1>
         <p>
-          Tìm các phiên bản chính sách đã được phê duyệt và đang có hiệu lực.
+          Tìm các chính sách đã được phê duyệt và đang có hiệu lực.
         </p>
       </header>
       {resolvedPolicies.length === 0 ? (
@@ -147,8 +145,8 @@ function PolicyNotFound() {
       className="public-policies policy-not-found"
       aria-labelledby="policy-not-found-title"
     >
-      <h1 id="policy-not-found-title">Không tìm thấy phiên bản này</h1>
-      <p>Đường dẫn chính sách hoặc phiên bản không tồn tại.</p>
+      <h1 id="policy-not-found-title">Không tìm thấy chính sách này</h1>
+      <p>Đường dẫn chính sách không tồn tại.</p>
       <PolicyBackLink />
     </section>
   );
@@ -184,7 +182,7 @@ function PolicyContent({ content }) {
   );
 }
 
-function PolicyArticle({ policy, versioned }) {
+function PolicyArticle({ policy }) {
   const { hash, pathname } = useLocation();
 
   useEffect(() => {
@@ -200,7 +198,6 @@ function PolicyArticle({ policy, versioned }) {
       <header className="policy-page-header">
         <h1 id="policy-article-title">{policy.title}</h1>
         <p>{policy.summary}</p>
-        {policy.archived && <p>Phiên bản lưu trữ</p>}
         {policy.purpose !== policy.summary && <p>{policy.purpose}</p>}
       </header>
       <div className="policy-publication">
@@ -214,10 +211,6 @@ function PolicyArticle({ policy, versioned }) {
             <dd>{policy.version}</dd>
           </div>
         </dl></details>
-        {!versioned && <Link className="policy-action" to={policyHref(policy.slug, policy.versionPath)}>
-          <Link2 size={17} aria-hidden="true" />
-          Mở bản cố định
-        </Link>}
       </div>
       <div className="policy-article-layout">
         {policy.sections.length > 0 && <nav className="policy-contents" aria-label="Mục lục bài viết">
@@ -268,8 +261,6 @@ function EmbeddedArticle({ policy, embedded }) {
     <header className="policy-page-header policy-page-header--article">
       <Title id={key + '-title'}>{policy.title}</Title>
       {formattedDate && <p>Ngày hiệu lực <time dateTime={policy.effectiveAt}>{formattedDate}</time></p>}
-      {policy.archived && <p><strong>Phiên bản lưu trữ</strong>{!embedded && policy.currentVersionId && <> ·
-        <Link to={policyHref(policy.slug, policy.currentVersionId)}>Đọc phiên bản hiện hành</Link></>}</p>}
       <p>{policy.summary ?? policy.purpose}</p>
       {policy.purpose && policy.summary && policy.purpose !== policy.summary && <p>{policy.purpose}</p>}
     </header>
@@ -288,33 +279,24 @@ function EmbeddedArticle({ policy, embedded }) {
     </section>)}</div>
     <details className="policy-version-row"><summary>Thông tin phiên bản</summary>
       <p>{policy.version}</p>
-      {!embedded && <Link to={policyHref(policy.slug, policy.versionPath)}>Mở liên kết phiên bản cố định</Link>}
     </details>
     {!embedded && <p><Link to="/contact" state={{ helpFrom: location.pathname }}>Cần giải thích thêm?</Link></p>}
   </article>;
 }
 
-export function PolicyReader({ slug, version, policies = publicPolicies, embedded = false }) {
+export function PolicyReader({ slug, policies = publicPolicies, embedded = false }) {
   const state = usePublicPolicyState();
   const resolved = policies === publicPolicies ? state.catalog : policies;
-  const current = findPolicy(slug, version, resolved);
-  const archived = Boolean(version && version !== 'draft-v1' && !current && policies === publicPolicies);
-  const load = useCallback(({ signal }) => archived
-    ? loadPublicPolicyVersion(slug, version, { signal }) : Promise.resolve({ data: null }), [archived, slug, version]);
-  const resource = useApiResource(load);
-  if (current) return embedded ? <EmbeddedArticle policy={current} embedded /> : <PolicyArticle policy={current} versioned={Boolean(version)} />;
-  if (archived) {
-    if (resource.status === 'success' && resource.data?.versionId === version && resource.data.slug === slug)
-      return embedded ? <EmbeddedArticle policy={resource.data} embedded /> : <PolicyArticle policy={resource.data} versioned={Boolean(version)} />;
-    if (resource.status !== 'empty') return <PolicyStatus state={resource} />;
-    return embedded ? <p>Không tìm thấy phiên bản này.</p> : <PolicyNotFound />;
-  }
   if (policies === publicPolicies && state.status !== 'ready') return <PolicyStatus state={state} />;
+  const current = findPolicy(slug, undefined, resolved);
+  if (current) return embedded ? <EmbeddedArticle policy={current} embedded /> : <PolicyArticle policy={current} />;
   if (embedded) return <p>Chính sách chưa được xuất bản.</p>;
-  return isUnpublishedPolicyPath(slug, version) ? <PolicyUnpublished /> : <PolicyNotFound />;
+  return isUnpublishedPolicyPath(slug) ? <PolicyUnpublished /> : <PolicyNotFound />;
 }
 
 export function PolicyArticlePage({ policies }) {
-  const { slug, version } = useParams();
-  return <div className="public-policies"><PolicyReader key={slug + ':' + (version ?? '')} slug={slug} version={version} policies={policies} /></div>;
+  const { slug } = useParams();
+  const state = usePublicPolicyState();
+  useEffect(() => { if (state.live) state.retry(); }, [state.live, state.retry]);
+  return <div className="public-policies"><PolicyReader key={slug} slug={slug} policies={policies} /></div>;
 }

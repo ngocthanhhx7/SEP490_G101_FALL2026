@@ -7,6 +7,7 @@ import { errorHandler, requestId } from '../../src/middlewares/http.js';
 import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 import { publicPolicyModule } from '../../src/routes/public-policy.routes.js';
 import { createPublicPolicyCatalog } from '../../src/services/public-policy-catalog.service.js';
+import { createRegistrationPolicyService } from '../../src/services/registration-policy.service.js';
 
 let replica, connection, Policy;
 const now = Date.parse('2026-10-29T00:00:00Z');
@@ -88,4 +89,21 @@ test('exact read exposes previously published content without admitting draft, f
   expect(body).toMatchObject({ data: { archived: true, currentVersionId: 'v120' }, meta: { schemaVersion: 1 } });
   const draft = await request(app).get('/api/v1/public/public-policies/booking/v2').expect(404);
   expect(draft.body.error.code).toBe('POLICY_VERSION_NOT_FOUND');
+});
+
+test('registration consents must use the unambiguous current versions, not historic approved versions', async () => {
+  const service = createRegistrationPolicyService({ connection, PolicyVersion: Policy, clock: () => now });
+  const consent = (terms, privacy) => service.validateAndBuildReceipt({ policyVersions: { terms, privacy } });
+  await expect(consent('v119', 'v2')).rejects.toMatchObject({ code: 'POLICY_NOT_AVAILABLE' });
+  await expect(consent('v120', 'v2')).rejects.toMatchObject({ code: 'POLICY_NOT_AVAILABLE' });
+  await Policy.updateOne({ slug: 'privacy', versionId: 'v3' }, { $set: { status: 'RETIRED' } });
+  try {
+    await expect(consent('v120', 'v2')).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ slug: 'terms', versionId: 'v120' }),
+      expect.objectContaining({ slug: 'privacy', versionId: 'v2' })
+    ]));
+    await expect(consent('v119', 'v2')).rejects.toMatchObject({ code: 'POLICY_NOT_AVAILABLE' });
+  } finally {
+    await Policy.updateOne({ slug: 'privacy', versionId: 'v3' }, { $set: { status: 'APPROVED' } });
+  }
 });

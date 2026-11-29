@@ -40,9 +40,10 @@ export function PublicPolicyProvider({ policies, loadPolicies, children }) {
     }).catch(() => { if (!abort.signal.aborted) setState({ status: 'error', catalog: EMPTY }); });
     return () => abort.abort();
   }, [loadPolicies, policies, revision]);
+  const live = !Array.isArray(policies) && typeof loadPolicies === 'function';
   const value = Array.isArray(policies) ? { status: 'ready', catalog: policies }
-    : typeof loadPolicies === 'function' ? state : { status: 'ready', catalog: EMPTY };
-  return <PublicPolicyContext.Provider value={{ ...value, retry }}>{children}</PublicPolicyContext.Provider>;
+    : live ? state : { status: 'ready', catalog: EMPTY };
+  return <PublicPolicyContext.Provider value={{ ...value, retry, live }}>{children}</PublicPolicyContext.Provider>;
 }
 
 export function useRegistrationPolicies() {
