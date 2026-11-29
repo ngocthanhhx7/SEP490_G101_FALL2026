@@ -97,9 +97,17 @@ export function createProductSalesApi(options) {
       return checkCart(response.data);
     },
     async addresses({ signal } = {}) {
-      const response = await request('/pet-care/addresses', { signal });
-      if (!Array.isArray(response.data)) invalid();
-      return response;
+      const [response, catalog] = await Promise.all([
+        request('/pet-care/addresses', { signal }),
+        request('/pet-care/catalog', { signal })
+      ]);
+      const areas = catalog.data?.workAreas;
+      if (!Array.isArray(areas) || areas.some(area => !text(area?.code))
+        || !Array.isArray(response.data) || response.data.some(address => !address || !text(address.id ?? address._id)
+          || !text(address.label) || !text(address.areaCode))) invalid();
+      // Delivery uses current coverage. The saved-address served flag also requires a confirmed pin.
+      const activeAreaCodes = new Set(areas.map(area => area.code));
+      return { ...response, data: response.data.map(address => ({ ...address, areaOpen: activeAreaCodes.has(address.areaCode) })) };
     },
     async placeOrder(body, idempotencyKey) {
       const response = notPending(await request('/product-orders', { method: 'POST', body, idempotencyKey }));
