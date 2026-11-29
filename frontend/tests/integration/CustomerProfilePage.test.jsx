@@ -121,4 +121,78 @@ test.each([
     familyAndMiddleName: 'Nguyễn', givenName: 'An', expectedVersion: 0
   } });
   await waitFor(() => expect(api.mock.calls.filter(([url, opts]) => url === path && !opts?.method)).toHaveLength(2));
+  expect(screen.queryByRole('heading', { name: 'Hạng thành viên' })).not.toBeInTheDocument();
+});
+
+const syntheticTiers = [
+  { code: 'MEMBER', minSpendVnd: 0, discountBps: 0 },
+  { code: 'SILVER', minSpendVnd: 1_500_000, discountBps: 400 },
+  { code: 'GOLD', minSpendVnd: 4_200_000, discountBps: 750 }
+];
+
+test('UC-11 displays the customer tier, discount, all three policy tiers and nightly note read-only', async () => {
+  const profileWithTier = {
+    ...initialProfile,
+    tier: {
+      code: 'SILVER',
+      discountBps: 400,
+      policyVersion: 2,
+      discountBlocked: false,
+      tiers: syntheticTiers
+    }
+  };
+  renderProfile(async () => ({ data: profileWithTier, meta: { schemaVersion: 1 } }));
+
+  const heading = await screen.findByRole('heading', { name: 'Hạng thành viên' });
+  const section = heading.closest('section');
+  expect(section).toBeTruthy();
+  expect(section).toHaveTextContent('Bạc · giảm 4%');
+  expect(section).toHaveTextContent('Thành viên');
+  expect(section).toHaveTextContent('0 đ');
+  expect(section).toHaveTextContent('Giảm 0%');
+  expect(section).toHaveTextContent('1.500.000 đ');
+  expect(section).toHaveTextContent('Giảm 4%');
+  expect(section).toHaveTextContent('Vàng');
+  expect(section).toHaveTextContent('4.200.000 đ');
+  expect(section).toHaveTextContent('Giảm 7,5%');
+  expect(section).toHaveTextContent('Hạng được cập nhật mỗi đêm theo số tiền bạn đã thanh toán trong 12 tháng gần nhất.');
+  expect(section).not.toHaveTextContent('Tạm thời chưa được giảm theo hạng');
+  expect(section.querySelectorAll('button')).toHaveLength(0);
+  expect(section).not.toHaveTextContent(/điểm|voucher/i);
+
+  const items = section.querySelectorAll('[data-tier-code]');
+  expect(items).toHaveLength(3);
+  expect(section.querySelector('[data-tier-code="SILVER"]')).toHaveAttribute('aria-current', 'true');
+  expect(section.querySelector('[data-tier-code="MEMBER"]')).not.toHaveAttribute('aria-current');
+  expect(section.querySelector('[data-tier-code="GOLD"]')).not.toHaveAttribute('aria-current');
+});
+
+test('GBR-42 keeps the current tier and discount while showing the temporary blocked notice', async () => {
+  const blockedProfile = {
+    ...initialProfile,
+    tier: {
+      code: 'SILVER',
+      discountBps: 400,
+      policyVersion: 2,
+      discountBlocked: true,
+      tiers: syntheticTiers
+    }
+  };
+  renderProfile(async () => ({ data: blockedProfile, meta: { schemaVersion: 1 } }));
+
+  const heading = await screen.findByRole('heading', { name: 'Hạng thành viên' });
+  const section = heading.closest('section');
+  expect(section).toHaveTextContent('Bạc · giảm 4%');
+  expect(section).toHaveTextContent('Tạm thời chưa được giảm theo hạng');
+  expect(section.querySelector('[data-tier-code="SILVER"]')).toHaveAttribute('aria-current', 'true');
+});
+
+test('shows the tier card with a fallback sentence when no approved tier policy is active', async () => {
+  renderProfile(async () => ({ data: { ...initialProfile, tier: null }, meta: { schemaVersion: 1 } }));
+
+  const heading = await screen.findByRole('heading', { name: 'Hạng thành viên' });
+  const section = heading.closest('section');
+  expect(section).toHaveTextContent('Chưa có thông tin hạng thành viên.');
+  expect(section.querySelectorAll('[data-tier-code]')).toHaveLength(0);
+  expect(section.querySelectorAll('button')).toHaveLength(0);
 });
