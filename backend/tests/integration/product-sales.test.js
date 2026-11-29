@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import express from 'express';
 import request from 'supertest';
 import { productSalesRuntimeModules } from '../../src/routes/product-sales.routes.js';
+import { createProductOrderController } from '../../src/controllers/product-order.controller.js';
+import { createProductOrderService } from '../../src/services/product-sales/product-order.service.js';
 import { provisionProductCatalog } from '../../src/services/product-sales/product-catalog-provisioning.service.js';
 import { productSalesModels } from '../../src/models/product.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
@@ -405,6 +407,61 @@ describe('placing an order', () => {
     expect(await models.ProductOrder.countDocuments()).toBe(1);
     expect((await product('SP-0012')).quantityHeld).toBe(2);
   });
+  test('returns the winning receipt when coverage closes during an identical delivery retry', async () => {
+    const { ServiceArea } = serviceAreaModels(connection);
+    const areaCode = 'DISTRICT_THANH_XUAN', productCode = 'SP-0012', key = idem();
+    const users = connection.db.collection('users');
+    const { insertedId: adminId } = await users.insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
+    const admin = { ...actors.admin, userId: String(adminId) };
+    await ServiceArea.create([{ _id: AREA_POLICY_ID, level: 'CONTROL' },
+      { _id: areaCode, level: 'DISTRICT', label: 'Thanh Xuân', enabled: true }]);
+
+    const enteredPreflight = Promise.withResolvers();
+    const resumePreflight = Promise.withResolvers();
+    const areaCatalog = createServiceAreaCatalog(connection);
+    const controller = createProductOrderController(createProductOrderService({
+      connection,
+      areaCatalog: {
+        async assertOpen(code, session) {
+          enteredPreflight.resolve();
+          await resumePreflight.promise;
+          return areaCatalog.assertOpen(code, session);
+        }
+      }
+    }));
+    const retryApp = express();
+    retryApp.use(express.json(), requestId, (req, _res, next) => { req.auth = actors.a; next(); });
+    retryApp.post('/api/v1/product-orders', controller.place);
+    retryApp.use(errorHandler(() => {}));
+
+    let pending;
+    try {
+      expect((await addToCart('a', productCode, 2)).status).toBe(201);
+      pending = request(retryApp).post('/api/v1/product-orders').set('Idempotency-Key', key)
+        .send({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: String(addressA._id) })
+        .then(response => response);
+      await Promise.race([enteredPreflight.promise, pending.then(response => {
+        throw new Error(`Request completed before it reached preflight (HTTP ${response.status})`);
+      })]);
+      const winner = await placeDelivery('a', addressA._id, key).expect(201);
+      await createServiceAreaManagement({ connection }).change(admin, {
+        codes: [areaCode], enabled: false, expectedVersion: 0, reason: 'Synthetic closure during checkout'
+      }, idem());
+      resumePreflight.resolve();
+
+      const replayed = await pending;
+      expect(replayed.status).toBe(201);
+      expect(replayed.body.data).toEqual(winner.body.data);
+      expect(await models.ProductOrder.countDocuments()).toBe(1);
+      expect(await product(productCode)).toMatchObject({ stockOnHand: 15, quantityHeld: 2 });
+    } finally {
+      resumePreflight.resolve();
+      await pending?.catch(() => {});
+      await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
+      await users.deleteOne({ _id: adminId });
+    }
+  });
+
   test('IT-FE23-UC62-01 creates an order and holds the ordered quantities', async () => {
     await addToCart('a', 'SP-0012', 2); await addToCart('a', 'SP-0031', 1);
     const placed = await placeDelivery('a', addressA._id);

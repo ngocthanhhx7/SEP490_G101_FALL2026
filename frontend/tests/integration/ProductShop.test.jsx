@@ -395,21 +395,64 @@ describe('Product Checkout', () => {
     expect(select.nextElementSibling).toBe(message);
     expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'Nhà Ba Đình — Ngoài khu vực phục vụ' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Đặt hàng' })).toBeDisabled();
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
     expect(api.createPaymentLink).not.toHaveBeenCalled();
+
+    api.addresses.mockResolvedValueOnce({ data: [address] });
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại địa chỉ' }));
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    expect(screen.queryByText(message.textContent)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đặt hàng' })).toBeEnabled();
+  });
+
+  test('ST-ORD-09 restores the delivery fee and allows ordering when address revalidation reopens the area', async () => {
+    const areaError = Object.assign(new Error('area closed'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+    const address = { id: 'a1', label: 'Nhà Ba Đình', areaOpen: true };
+    const revalidation = Promise.withResolvers();
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValueOnce({ data: [address] }).mockReturnValueOnce(revalidation.promise),
+      placeOrder: jest.fn().mockRejectedValueOnce(areaError).mockResolvedValueOnce(order())
+    });
+    show(api, '/customer/product-checkout');
+    const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+    const message = 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.';
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+
+    revalidation.resolve({ data: [address] });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    expect(within(summary).getByText('525.000 đ')).toBeVisible();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Đặt hàng' });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledTimes(2);
+    expect(api.placeOrder.mock.calls[1]).toEqual(api.placeOrder.mock.calls[0]);
   });
 
   test('says a service-area failure plainly', async () => {
     const error = Object.assign(new Error('x'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
-    show(withCart({ placeOrder: jest.fn().mockRejectedValue(error) }), '/customer/product-checkout');
-    fireEvent.change(await screen.findByLabelText('Địa chỉ nhận hàng'), { target: { value: 'a1' } });
+    const address = { id: 'a1', label: 'Nhà', areaOpen: true };
+    const addresses = jest.fn().mockResolvedValueOnce({ data: [address] })
+      .mockResolvedValue({ data: [{ ...address, areaOpen: false }] });
+    show(withCart({ addresses, placeOrder: jest.fn().mockRejectedValue(error) }), '/customer/product-checkout');
+    await screen.findByRole('option', { name: 'Nhà' });
     fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
     expect(await screen.findByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.')).toBeVisible();
   });
 
   test('ST-ORD-09 shows MSG101 and MSG18 under the delivery address field, not inside order summary', async () => {
     const error = Object.assign(new Error('x'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+    const address = { id: 'a1', label: 'Nhà ngoài vùng', areaOpen: true };
+    const otherAddress = { id: 'a2', label: 'Văn phòng', areaOpen: true };
     const api = withCart({
-      addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà ngoài vùng', areaOpen: true }, { id: 'a2', label: 'Văn phòng', areaOpen: true }] }),
+      addresses: jest.fn().mockResolvedValueOnce({ data: [address, otherAddress] })
+        .mockResolvedValue({ data: [{ ...address, areaOpen: false }, otherAddress] }),
       placeOrder: jest.fn().mockRejectedValue(error)
     });
     show(api, '/customer/product-checkout');

@@ -137,10 +137,9 @@ export function createProductOrderService({
         throw productSalesErrors.cartEmpty();
       }
       const delivery = input.receiveMethod === 'DELIVERY';
-      if (delivery) await loadDeliveryAddress(customerId, input.addressId);
-      const code = await nextOrderCode();
-
       try {
+        if (delivery) await loadDeliveryAddress(customerId, input.addressId);
+        const code = await nextOrderCode();
         const order = await unitOfWork.run(async (session) => {
           const committed = await ProductOrder.findOne({ customerId, idempotencyKey: key, channel: { $ne: COUNTER_CHANNEL } }).session(session).lean();
           if (committed) {
@@ -181,7 +180,8 @@ export function createProductOrderService({
       } catch (error) {
         if (error instanceof ProductOrderAmountError) throw productSalesErrors.amountOutOfRange();
         // A concurrent request with the same key committed first: return that order instead of failing.
-        if (error?.code === 11000 || error?.code === 'CART_EMPTY' || error?.code === 'PRODUCT_ORDER_PREPAY_REQUIRED') {
+        if (error?.code === 11000 || error?.code === 'CART_EMPTY' || error?.code === 'PRODUCT_ORDER_PREPAY_REQUIRED'
+          || error?.code === 'ADDRESS_OUT_OF_SERVICE_AREA') {
           const winner = await replay(customerId, key, fingerprint);
           if (winner) return winner;
         }

@@ -19,16 +19,25 @@ const addressIdOf = (address) => String(address.id ?? address._id);
 export function ProductCheckoutPage() {
   const { api, cart, status, refresh } = useProductCart();
   const navigate = useNavigate();
-  const loadAddresses = useCallback(({ signal }) => api.addresses({ signal }), [api]);
-  const addresses = useApiResource(loadAddresses);
   const [receiveMethod, setReceiveMethod] = useState('DELIVERY');
   const [chosenPayment, setChosenPayment] = useState('');
   const [addressId, setAddressId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [addressError, setAddressError] = useState('');
+  const [addressError, setAddressError] = useState(null);
   const [prepaidOnlyResponse, setPrepaidOnlyResponse] = useState(false);
   const command = useRef(null), locked = useRef(false);
+  const loadAddresses = useCallback(async ({ signal }) => {
+    const result = await api.addresses({ signal });
+    if (!signal.aborted) {
+      setAddressError(current => {
+        if (current?.code !== 'ADDRESS_OUT_OF_SERVICE_AREA') return current;
+        return result.data.some(address => addressIdOf(address) === current.addressId && address.areaOpen) ? null : current;
+      });
+    }
+    return result;
+  }, [api]);
+  const addresses = useApiResource(loadAddresses);
   useEffect(() => { refresh().catch(() => {}); }, [refresh]);
 
   const delivery = receiveMethod === 'DELIVERY';
@@ -41,20 +50,23 @@ export function ProductCheckoutPage() {
     ? addressOptions.find((address) => addressIdOf(address) === addressId)
     : addressOptions.length === 1 ? addressOptions[0] : undefined;
   const chosenAddressId = chosenAddress ? addressIdOf(chosenAddress) : '';
-  const addressUnavailable = chosenAddress?.areaOpen === false;
-  const fieldError = addressUnavailable ? productMessage('MSG18') : addressError;
+  const selectedAddressId = chosenAddressId || addressId;
+  const currentAddressError = addressError?.addressId && selectedAddressId && addressError.addressId !== selectedAddressId
+    ? null : addressError;
+  const addressUnavailable = chosenAddress?.areaOpen === false || currentAddressError?.code === 'ADDRESS_OUT_OF_SERVICE_AREA';
+  const fieldError = addressUnavailable ? productMessage('MSG18') : currentAddressError && productErrorText(currentAddressError);
   const shippingFee = delivery && chosenAddress?.areaOpen === true && !fieldError ? cart?.deliveryFee : undefined;
 
   async function submit() {
     if (locked.current) return;
     if (!cart || cart.lineCount === 0) { setError(productMessage('MSG100')); return; }
     if (delivery && addressUnavailable) return;
-    if (delivery && !chosenAddressId) { setAddressError(productMessage('MSG101')); setError(''); return; }
+    if (delivery && !chosenAddressId) { setAddressError({ code: 'ADDRESS_REQUIRED' }); setError(''); return; }
     const body = { receiveMethod, paymentMethod, ...(delivery ? { addressId: chosenAddressId } : {}) };
     // The same key is reused for an unchanged order so an uncertain retry can never create a second order.
     const fingerprint = JSON.stringify(body);
     if (command.current?.fingerprint !== fingerprint) command.current = { fingerprint, key: `product-order:${globalThis.crypto.randomUUID()}` };
-    locked.current = true; setBusy(true); setError(''); setAddressError('');
+    locked.current = true; setBusy(true); setError(''); setAddressError(null);
     try {
       const order = await api.placeOrder(body, command.current.key);
       command.current = null;
@@ -77,7 +89,7 @@ export function ProductCheckoutPage() {
       } else if (isUncertainOutcome(failure)) {
         setError('Chưa nhận được xác nhận đơn hàng. Hãy kiểm tra mục Đơn hàng của tôi trước khi đặt lại.');
       } else if (failure.code === 'ADDRESS_OUT_OF_SERVICE_AREA' || failure.code === 'ADDRESS_REQUIRED') {
-        setAddressError(productErrorText(failure));
+        setAddressError({ code: failure.code, addressId: chosenAddressId });
         if (failure.code === 'ADDRESS_OUT_OF_SERVICE_AREA') addresses.retry();
       } else {
         let available;
@@ -105,7 +117,7 @@ export function ProductCheckoutPage() {
           <div className="pwc-shop-option-grid" role="radiogroup" aria-label="Cách nhận hàng">
             {Object.keys(PRODUCT_RECEIVE_LABELS).map((method) => <label key={method} className="pwc-shop-option">
               <input type="radio" name="receiveMethod" value={method} checked={receiveMethod === method}
-                onChange={() => { setReceiveMethod(method); setChosenPayment(''); setError(''); setAddressError(''); }} />{' '}
+                onChange={() => { setReceiveMethod(method); setChosenPayment(''); setError(''); setAddressError(null); }} />{' '}
               <strong style={{ display: 'inline' }}>{PRODUCT_RECEIVE_LABELS[method]}</strong><br /><small>{receiveHints[method]}</small>
             </label>)}
           </div>
@@ -113,14 +125,17 @@ export function ProductCheckoutPage() {
             <label className="pwc-shop-label" htmlFor="delivery-address">Địa chỉ nhận hàng</label>
             <select id="delivery-address" className="pwc-shop-field" value={chosenAddressId}
               aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? 'delivery-address-error' : undefined}
-              onChange={(event) => { setAddressId(event.target.value); setError(''); setAddressError(''); }}>
+              onChange={(event) => { setAddressId(event.target.value); setError(''); setAddressError(null); }}>
               <option value="">Chọn địa chỉ</option>
               {addressOptions.map((address) => <option key={addressIdOf(address)} value={addressIdOf(address)} disabled={!address.areaOpen}>
                 {address.label}{address.areaOpen ? '' : ' — Ngoài khu vực phục vụ'}
               </option>)}
             </select>
             {fieldError && <p id="delivery-address-error" className="product-checkout-page__field-error" role="alert">{fieldError}</p>}
-            {addresses.status === 'error' && <p role="alert">Chưa tải được địa chỉ. <button type="button" className="pwc-shop-link-button" onClick={addresses.retry}>Tải lại địa chỉ</button></p>}
+            {(addresses.status === 'error' || addressUnavailable) && <p>
+              {addresses.status === 'error' && <span role="alert">Chưa tải được địa chỉ. </span>}
+              <button type="button" className="pwc-shop-link-button" disabled={addresses.status === 'loading'} onClick={addresses.retry}>Tải lại địa chỉ</button>
+            </p>}
             {addresses.status === 'empty' && <p>Bạn chưa có địa chỉ. <Link to="/account/addresses">Thêm địa chỉ</Link></p>}
           </>}
         </div>
@@ -146,7 +161,7 @@ export function ProductCheckoutPage() {
         {shippingFee !== undefined && <div className="pwc-shop-summary-row"><span>Phí giao hàng</span><span>{formatVnd(shippingFee)}</span></div>}
         <div className="pwc-shop-summary-row pwc-shop-summary-total"><span>Tổng</span><strong>{formatVnd(cart.total + (shippingFee ?? 0))}</strong></div>
         {error && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{error}</p>}
-        <button type="button" className="pwc-shop-primary-button" disabled={busy || cart.hasUnavailable} onClick={submit}>{busy ? 'Đang đặt hàng…' : 'Đặt hàng'}</button>
+        <button type="button" className="pwc-shop-primary-button" disabled={busy || cart.hasUnavailable || (delivery && addressUnavailable)} onClick={submit}>{busy ? 'Đang đặt hàng…' : 'Đặt hàng'}</button>
         <p className="pwc-shop-lead" style={{ marginTop: '.75rem' }}>Khi bạn đặt hàng, số lượng được giữ cho bạn.</p>
       </aside>
     </div>
