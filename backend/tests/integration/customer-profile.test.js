@@ -6,7 +6,10 @@ import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/environment.js';
 import { requireCsrf, requireSession } from '../../src/middlewares/session.js';
 import { identityModels } from '../../src/models/identity.model.js';
+import { CUSTOMER_TIER_COLLECTIONS } from '../../src/models/customer-tier.model.js';
+import { productSalesModels } from '../../src/models/product.model.js';
 import { userModel } from '../../src/models/user.model.js';
+import mongoose from 'mongoose';
 import { connectDatabase } from '../../src/config/database.js';
 import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
 import { customerProfileModule } from '../../src/routes/customer-profile.routes.js';
@@ -63,6 +66,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   await Promise.all(Object.values(models).map(model => model.deleteMany({})));
   await User.deleteMany({});
+  await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.tiers).deleteMany({});
+  await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.policies).deleteMany({});
+  await connection.db.collection('bookings').deleteMany({});
+  await connection.db.collection('groomingappointments').deleteMany({});
+  await productSalesModels(connection).ProductCustomerRefusal.deleteMany({});
   await User.create([
     { _id: sessions.get('customer-a').userId, displayName: 'Linh Customer', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0 },
     { _id: sessions.get('customer-b').userId, displayName: 'Minh Customer', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0 },
@@ -184,6 +192,128 @@ describe('P14 customer profile service against isolated MongoDB', () => {
     const response = await request(app).get('/api/v1/me/profile').set(customerRequest()).expect(503);
     expect(response.body.error.code).toBe('PROFILE_UNAVAILABLE');
     expect(JSON.stringify(response.body)).not.toContain('invalid');
+  });
+
+  describe('UC-11 and GBR-42 customer membership tier on /api/v1/me/profile', () => {
+    const approvedPolicy = {
+      _id: 'current',
+      version: 3,
+      state: 'APPROVED',
+      approvedAt: new Date('2026-11-15T00:00:00.000Z'),
+      approvedBy: 'synthetic-owner',
+      approvalReference: 'synthetic-prof11-policy',
+      thresholds: { MEMBER: 0, SILVER: 1_800_000, GOLD: 6_200_000 },
+      discountsBps: { MEMBER: 0, SILVER: 400, GOLD: 700 }
+    };
+
+    test('returns tier: null when no approved policy exists or policy is DRAFT', async () => {
+      const noPolicy = await request(app).get('/api/v1/me/profile').set(customerRequest()).expect(200);
+      expect(noPolicy.body.data.tier).toBeNull();
+
+      await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.policies).insertOne({
+        ...approvedPolicy,
+        state: 'DRAFT'
+      });
+      const draftPolicy = await request(app).get('/api/v1/me/profile').set(customerRequest()).expect(200);
+      expect(draftPolicy.body.data.tier).toBeNull();
+    });
+
+    test('returns default MEMBER and stored SILVER tiers with all three tiers from the active policy', async () => {
+      await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.policies).insertOne(approvedPolicy);
+      await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.tiers).insertOne({
+        _id: new mongoose.Types.ObjectId(sessions.get('customer-b').userId),
+        tier: 'SILVER'
+      });
+
+      const member = await request(app).get('/api/v1/me/profile').set(customerRequest('customer-a')).expect(200);
+      expect(member.body.data.tier).toEqual({
+        code: 'MEMBER',
+        discountBps: 0,
+        policyVersion: 3,
+        discountBlocked: false,
+        tiers: [
+          { code: 'MEMBER', minSpendVnd: 0, discountBps: 0 },
+          { code: 'SILVER', minSpendVnd: 1_800_000, discountBps: 400 },
+          { code: 'GOLD', minSpendVnd: 6_200_000, discountBps: 700 }
+        ]
+      });
+
+      const silver = await request(app).get('/api/v1/me/profile').set(customerRequest('customer-b')).expect(200);
+      expect(silver.body.data.tier).toEqual({
+        code: 'SILVER',
+        discountBps: 400,
+        policyVersion: 3,
+        discountBlocked: false,
+        tiers: [
+          { code: 'MEMBER', minSpendVnd: 0, discountBps: 0 },
+          { code: 'SILVER', minSpendVnd: 1_800_000, discountBps: 400 },
+          { code: 'GOLD', minSpendVnd: 6_200_000, discountBps: 700 }
+        ]
+      });
+    });
+
+    test('flags discountBlocked for GBR-36 prepaid-only and GBR-11 unpaid grooming while ignoring legacy OVERDUE bookings', async () => {
+      const customerBId = new mongoose.Types.ObjectId(sessions.get('customer-b').userId);
+      await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.policies).insertOne(approvedPolicy);
+      await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.tiers).insertOne({ _id: customerBId, tier: 'SILVER' });
+
+      const { ProductCustomerRefusal } = productSalesModels(connection);
+      await ProductCustomerRefusal.create([
+        { customerId: customerBId, orderId: new mongoose.Types.ObjectId(), reason: 'REFUSED_DELIVERY', occurredAt: new Date() },
+        { customerId: customerBId, orderId: new mongoose.Types.ObjectId(), reason: 'REFUSED_DELIVERY', occurredAt: new Date() },
+        { customerId: customerBId, orderId: new mongoose.Types.ObjectId(), reason: 'REFUSED_DELIVERY', occurredAt: new Date() }
+      ]);
+
+      const blockedByRefusal = await request(app).get('/api/v1/me/profile').set(customerRequest('customer-b')).expect(200);
+      expect(blockedByRefusal.body.data.tier).toMatchObject({
+        code: 'SILVER',
+        discountBps: 400,
+        discountBlocked: true
+      });
+      const unaffectedCustomer = await request(app).get('/api/v1/me/profile').set(customerRequest('customer-a')).expect(200);
+      expect(unaffectedCustomer.body.data.tier).toMatchObject({ code: 'MEMBER', discountBlocked: false });
+
+      await ProductCustomerRefusal.deleteMany({});
+      await connection.db.collection('groomingappointments').insertOne({
+        customerId: customerBId,
+        handedBackAt: new Date('2026-11-28T10:00:00.000Z'),
+        pricing: { totalVnd: 250_000 },
+        payment: { amountVnd: 100_000 }
+      });
+
+      const blockedByGrooming = await request(app).get('/api/v1/me/profile').set(customerRequest('customer-b')).expect(200);
+      expect(blockedByGrooming.body.data.tier).toMatchObject({
+        code: 'SILVER',
+        discountBps: 400,
+        discountBlocked: true
+      });
+
+      await connection.db.collection('groomingappointments').updateOne(
+        { customerId: customerBId },
+        { $set: { payment: { amountVnd: 250_000 } } }
+      );
+      await connection.db.collection('bookings').insertOne({
+        customerId: customerBId,
+        paymentState: 'OVERDUE',
+        state: 'OVERDUE'
+      });
+
+      const legacyOverdueNotBlocked = await request(app).get('/api/v1/me/profile').set(customerRequest('customer-b')).expect(200);
+      expect(legacyOverdueNotBlocked.body.data.tier).toMatchObject({
+        code: 'SILVER',
+        discountBps: 400,
+        discountBlocked: false
+      });
+    });
+
+    test('denies unauthenticated or non-customer access and omits tier from non-customer personal profiles', async () => {
+      await connection.db.collection(CUSTOMER_TIER_COLLECTIONS.policies).insertOne(approvedPolicy);
+      await request(app).get('/api/v1/me/profile').expect(401);
+      await request(app).get('/api/v1/me/profile').set(customerRequest('staff')).expect(403);
+
+      const staffProfile = await request(app).get('/api/v1/me/staff-personal-profile').set(customerRequest('staff')).expect(200);
+      expect(staffProfile.body.data).not.toHaveProperty('tier');
+    });
   });
 });
 
