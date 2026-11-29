@@ -23,7 +23,7 @@ test('PWC-UT-016 allows 60 visits, refuses 61, and still rejects an overlap', ()
   expect(scheduleViolation([visit(0), visit(HOUR), visit(1.5 * HOUR)]).code).toBe('MSG148');
 });
 
-test('PWC-UT-017 includes the first occupied Vietnamese calendar day in the 30-day limit', () => {
-  expect(scheduleViolation([visit(0), visit(29 * DAY)])).toBeNull();
-  expect(scheduleViolation([visit(0), visit(30 * DAY)])).toMatchObject({ code: 'MSG20' });
+test('PWC-UT-017 allows a 30-day calendar difference and rejects the next day', () => {
+  expect(scheduleViolation([visit(0), visit(30 * DAY)])).toBeNull();
+  expect(scheduleViolation([visit(0), visit(31 * DAY)])).toMatchObject({ code: 'MSG20' });
 });

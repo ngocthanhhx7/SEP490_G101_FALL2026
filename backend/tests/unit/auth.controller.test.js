@@ -10,7 +10,7 @@ const request = {
   }
 };
 
-function createFixture({ secureCookies = true } = {}) {
+function createFixture({ secureCookies = true, smsRegistrationEnabled } = {}) {
   const revoke = jest.fn();
   const clearCookie = jest.fn();
   const setCookie = jest.fn();
@@ -31,7 +31,8 @@ function createFixture({ secureCookies = true } = {}) {
     sessionService,
     accountSettingsService,
     otpService,
-    secureCookies
+    secureCookies,
+    smsRegistrationEnabled
   });
 
   return { controller, sessionService, accountSettingsService, otpService, response };
@@ -293,8 +294,8 @@ describe('AUTH-CTL-02 createOtpChallenges', () => {
     resendAfterSeconds: 60
   };
 
-  function setup(body = emailRegister) {
-    const { controller, otpService, response } = createFixture();
+  function setup(body = emailRegister, options) {
+    const { controller, otpService, response } = createFixture(options);
     const req = { requestId: 'request-02', body };
     otpService.begin.mockResolvedValue(challenge);
     return { controller, otpService, response, req };
@@ -354,7 +355,7 @@ describe('AUTH-CTL-02 createOtpChallenges', () => {
       contact: '+84912345678',
       purpose: 'REGISTER'
     };
-    const { controller, otpService, response, req } = setup(phoneRegister);
+    const { controller, otpService, response, req } = setup(phoneRegister, { smsRegistrationEnabled: true });
 
     await controller.createOtpChallenges(req, response);
     expect(otpService.begin).toHaveBeenCalledWith(phoneRegister);

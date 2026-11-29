@@ -10,9 +10,10 @@ const localDate = value => {
 };
 const dayNumber = value => Date.parse(localDate(value) + 'T00:00:00Z') / DAY;
 
-// GBR-09 counts the first occupied calendar day. End instants are exclusive.
+// GBR-09 allows a difference of up to 30 Vietnam calendar days.
+// An exclusive end at midnight does not occupy the next day.
 export function exceedsBookingSpan(first, last) {
-  return dayNumber(new Date(last.getTime() - 1)) - dayNumber(first) >= 30;
+  return dayNumber(new Date(last.getTime() - 1)) - dayNumber(first) > 30;
 }
 
 export function assertBookingSpan(visits) {

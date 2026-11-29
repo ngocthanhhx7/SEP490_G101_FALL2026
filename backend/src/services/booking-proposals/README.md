@@ -53,10 +53,11 @@ Booking details resolve saved area codes through a bounded `_id` lookup in the e
 
 `booking-cancellation.service.js` handles customer preview and transactional cancellation of a whole booking or a single unstarted visit (`startAt > now`) under GBR-15, GBR-17 and GBR-19: late fees (30% of pre-discount visit price when `< 24h` and accepted by a pet sitter), multi-visit combo discount recalculation on remaining visits using the snapshotted `pricingPolicyVersion`, offer revocation, pending booking-change reconciliation, `finalizeExceptionalBooking`, `refunds` (`RECORDED`, `BOOKING_CANCELLATION`) with GBR-30 cap enforcement, in-app sitter notifications, and Admin read listing for booking cancellation refunds.
 
-GBR-09 limits checkout and rescheduling to 30 occupied calendar days in Vietnam,
-counting the first service day. For example, 01/12 to 30/12 is allowed, and 01/12
-to 31/12 fails with `MSG20`. Both flows use `booking-span-policy.js` with the
-service duration of each visit.
+GBR-09 allows up to 30 Vietnam calendar days between the first and last occupied
+day. For example, 01/12 to 31/12 is allowed, and 01/12 to 01/01 fails with
+`MSG20`. Both checkout and rescheduling use `booking-span-policy.js` with the
+service duration of each visit. An exclusive end at midnight does not occupy
+the next day.
 The booking quote and checkout apply the approved, versioned customer-tier
 discount and retain an immutable snapshot with integer-VND allocation.
 

@@ -330,23 +330,23 @@ describe('UC-84 customer requests', () => {
   test('allows three non-overlapping visits on the same day and a 30-day span', async () => {
     const record = await booking([BASE + DAY, BASE + DAY + HOUR, BASE + 2 * DAY]);
     await submit(record, single(record.visits[2], BASE + DAY + HOUR / 2)).expect(201);
+    const allowed = await booking([BASE + DAY, BASE + 2 * DAY]);
+    await submit(allowed, single(allowed.visits[1], BASE + 31 * DAY)).expect(201);
     const tooLong = await booking([BASE + DAY, BASE + 2 * DAY]);
-    await submit(tooLong, single(tooLong.visits[1], BASE + 30 * DAY)).expect(201);
-    const thirtyOne = await booking([BASE + DAY, BASE + 2 * DAY]);
-    expect(errorCode(await submit(thirtyOne, single(thirtyOne.visits[1], BASE + 31 * DAY)).expect(422))).toBe('MSG20');
+    expect(errorCode(await submit(tooLong, single(tooLong.visits[1], BASE + 32 * DAY)).expect(422))).toBe('MSG20');
   });
 
   test('ST-BKG-12 rescheduling enforces the 30-day calendar boundary across explicit dates and different times of day', async () => {
     const dec01Morning = Date.parse('2030-12-01T08:00:00+07:00');
     const dec02Morning = Date.parse('2030-12-02T08:00:00+07:00');
-    const dec30Evening = Date.parse('2030-12-30T18:00:00+07:00');
-    const dec31Morning = Date.parse('2030-12-31T07:00:00+07:00');
+    const dec31Evening = Date.parse('2030-12-31T18:00:00+07:00');
+    const jan01Morning = Date.parse('2031-01-01T07:00:00+07:00');
 
     const allowed = await booking([dec01Morning, dec02Morning]);
-    await submit(allowed, single(allowed.visits[1], dec30Evening)).expect(201);
+    await submit(allowed, single(allowed.visits[1], dec31Evening)).expect(201);
 
     const rejected = await booking([dec01Morning, dec02Morning]);
-    expect(errorCode(await submit(rejected, single(rejected.visits[1], dec31Morning)).expect(422))).toBe('MSG20');
+    expect(errorCode(await submit(rejected, single(rejected.visits[1], jan01Morning)).expect(422))).toBe('MSG20');
   });
 
   test('checks pet collisions across bookings and accepts a boundary that only touches', async () => {

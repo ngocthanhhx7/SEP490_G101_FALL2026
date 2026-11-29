@@ -75,7 +75,7 @@ export function RegistrationPage({ initialSitter = false, registrationApi, appli
         <li><span>3</span>Cấp tài khoản khi được duyệt</li>
       </ol> : <ol className="pwc-registration-steps" aria-label="Các bước đăng ký">
         <li className={authenticated || phase === 'otp' ? 'is-done' : 'is-current'}><span>1</span>Thông tin tài khoản</li>
-        <li className={authenticated ? 'is-done' : phase === 'otp' ? 'is-current' : ''}><span>2</span>Xác minh email</li>
+        <li className={authenticated ? 'is-done' : phase === 'otp' ? 'is-current' : ''}><span>2</span>Xác minh liên hệ</li>
       </ol>}
       {sitter ? <SitterApplicationEntry api={applicationApi} session={session} />
           : authenticated ? <div className="pwc-registration-state">

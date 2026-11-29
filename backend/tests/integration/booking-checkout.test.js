@@ -938,34 +938,34 @@ test('ST-BKG-14 refuses a home booking at an address outside the open service ar
   }
 });
 
-test('ST-BKG-12 allows 01/12 to 30/12 (30 occupied days) and rejects 01/12 to 31/12 with MSG20', async () => {
+test('ST-BKG-12 allows 01/12 to 31/12 and rejects 01/12 to 01/01 with MSG20', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T09:00:00+07:00';
-  allowed.visits[1].startAt = '2026-12-30T09:00:00+07:00';
+  allowed.visits[1].startAt = '2026-12-31T09:00:00+07:00';
   const created = await checkout.confirm(owner, allowed, 'booking-span-30-days');
   expect(created.id).toBeTruthy();
 
   const nextQuote = await quote('home-care', 2);
   const rejected = input(nextQuote);
   rejected.visits[0].startAt = '2026-12-01T09:00:00+07:00';
-  rejected.visits[1].startAt = '2026-12-31T09:00:00+07:00';
+  rejected.visits[1].startAt = '2027-01-01T09:00:00+07:00';
   await expect(checkout.confirm(owner, rejected, 'booking-span-31-days'))
     .rejects.toMatchObject({ code: 'MSG20' });
 });
 
-test('ST-BKG-12 enforces 30-day calendar boundary regardless of time of day (01/12 08:00 -> 30/12 18:00 ok, -> 31/12 07:00 MSG20)', async () => {
+test('ST-BKG-12 enforces the 30-day calendar boundary regardless of time of day', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T08:00:00+07:00';
-  allowed.visits[1].startAt = '2026-12-30T18:00:00+07:00';
+  allowed.visits[1].startAt = '2026-12-31T18:00:00+07:00';
   const created = await checkout.confirm(owner, allowed, 'booking-span-30-days-diff-hours');
   expect(created.id).toBeTruthy();
 
   const nextQuote = await quote('home-care', 2);
   const rejected = input(nextQuote);
   rejected.visits[0].startAt = '2026-12-01T08:00:00+07:00';
-  rejected.visits[1].startAt = '2026-12-31T07:00:00+07:00';
+  rejected.visits[1].startAt = '2027-01-01T07:00:00+07:00';
   await expect(checkout.confirm(owner, rejected, 'booking-span-31-days-diff-hours'))
     .rejects.toMatchObject({ code: 'MSG20' });
 });

@@ -81,3 +81,9 @@ chunk lớn hơn 500 kB. Log/JSON cục bộ ở `tmp/report5-finance-review/` �
 Chưa chạy thanh toán payOS thật hoặc kiểm thử trình duyệt với provider thật.
 Không thay đổi schema, cấu hình môi trường, danh mục chính sách hay DB demo.
 Reviewer cần kiểm tra head cuối và Leader thực hiện merge theo quy trình.
+
+## Sửa bổ sung khi review cuối
+
+Đăng ký PHONE chỉ bắt đầu khi SMS_ENABLED=true; khi SMS chưa bật, API trả SMS_UNAVAILABLE trước OTP và giao diện giữ thông tin nhập, hướng dẫn dùng email. Giữ khả năng xác minh challenge đã cấp và luồng đăng nhập hiện hành.
+
+Giữ biên GBR-09 của develop: chênh lệch tối đa 30 ngày lịch Việt Nam, 01/12 đến 31/12 hợp lệ, đến 01/01 bị từ chối. Backend và frontend dùng cùng biên; giờ kết thúc độc quyền lúc nửa đêm không chiếm ngày sau. Không tự thay chính sách ngày cuối trong PR sửa defect này.
