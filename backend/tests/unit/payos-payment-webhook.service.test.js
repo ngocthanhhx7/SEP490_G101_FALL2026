@@ -207,11 +207,12 @@ describe('payOS payment result webhook', () => {
     expect(repository.intents.get('73105')).toMatchObject({ state: 'FAILED', bookingState: 'AWAITING_PAYMENT' });
   });
 
-  test('PWC-UT-002 applies a signed payment made before expiry even when the callback arrives later', async () => {
+  test('PWC-UT-002 reconciles a late callback even when the signed transaction predates expiry', async () => {
     const { service, repository } = createService({ intent: createIntent({ expiresAt: '2026-10-14T04:59:30Z' }) });
-    await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'PAYMENT_VERIFIED' });
+    await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
     await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'DUPLICATE' });
-    expect(repository.intents.get('73105').state).toBe('PAID');
+    expect(repository.intents.get('73105')).toMatchObject({ state: 'PENDING', bookingState: 'AWAITING_PAYMENT' });
+    expect(repository.outboxEvents.values().next().value.type).toBe('PaymentReconciliationRequired');
   });
 
   test('PWC-UT-003 records one failed attempt without marking the booking as paid', async () => {
@@ -220,6 +221,16 @@ describe('payOS payment result webhook', () => {
     await expect(service.handleWebhook(requestBody)).resolves.toEqual({ status: 'DUPLICATE' });
     expect(repository.intents.get('73105')).toMatchObject({ state: 'FAILED', bookingState: 'AWAITING_PAYMENT' });
     expect(repository.outboxEvents.values().next().value.type).toBe('PaymentAttemptFailed');
+  });
+
+  test.each([-1, 0, 1])('uses callback receipt time at the expiry boundary (remaining %s ms)', async remainingMs => {
+    const { service, repository } = createService({ intent: createIntent({
+      expiresAt: new Date(+receivedAt + remainingMs).toISOString()
+    }) });
+    await expect(service.handleWebhook(requestBody)).resolves.toEqual(remainingMs > 0
+      ? { status: 'PAYMENT_VERIFIED' }
+      : { status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+    expect(repository.intents.get('73105').state).toBe(remainingMs > 0 ? 'PAID' : 'PENDING');
   });
 
   test('checks the returned intent against the provider order reference', async () => {

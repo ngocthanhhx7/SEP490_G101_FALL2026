@@ -675,11 +675,20 @@ test('approved zero-fee handling policy repairs quoting and automatically plans 
   await expect(pricing.basket(owner.userId, selections)).rejects.toMatchObject({ code: 'PRICING_REVIEW_REQUIRED' });
 });
 
-test('PWC-UT-002 a timely payment received late transitions the pending booking only once', async () => {
+test.each([false, true])('PWC-UT-002 late callback reconciles without reviving slots (JOB-03 ran: %s)', async workerRan => {
   const q = await quote('home-care', 1);
-  const booked = await checkout.confirm(owner, input(q), 'defect-002-booking');
+  const booked = await checkout.confirm(owner, input(q), `defect-002-booking-${workerRan}`);
   const bookingId = new mongoose.Types.ObjectId(booked.id);
   const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  let replacement;
+  if (workerRan) {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+      clock: () => +intent.expiresAt + 1000 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 1 });
+    replacement = await checkout.confirm(owner, input(await quote('home-care', 1)), 'replacement-after-job03');
+  }
+  const beforeIntent = await connection.collection('paymentintents').findOne({ _id: intent._id });
+  const beforeVisits = await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray();
   const finance = createBookingFinanceSourceService({ connection });
   const repository = createMongoPaymentWebhookRepository({ connection, finance });
   const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository,
@@ -687,10 +696,37 @@ test('PWC-UT-002 a timely payment received late transitions the pending booking 
   const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-paying-before-deadline',
     amount: intent.amountVnd, currency: 'VND', code: '00', transactionDateTime: new Date(+intent.expiresAt - 300000).toISOString() };
 
-  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'PAYMENT_VERIFIED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
   await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
-  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(1);
-  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(beforeIntent);
+  expect(await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray()).toEqual(beforeVisits);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({
+    state: workerRan ? 'PAYMENT_EXPIRED' : 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(0);
+  if (replacement) expect(await checkout.read(owner, replacement.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  else {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+      clock: () => +intent.expiresAt + 180000 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
+  }
+});
+
+test('Mongo webhook repository independently rejects a late MARK_PAID decision', async () => {
+  const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'repository-late-guard');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) });
+  const result = await repository.recordWebhookOutcome({ eventId: 'synthetic-late-repository',
+    receipt: { receivedAt: new Date(+intent.expiresAt + 1), providerTransactionDateTime: new Date(+intent.expiresAt - 60000).toISOString(),
+      providerTransactionReference: 'synthetic-late-repository-bank', providerOrderCode: intent.providerReference,
+      providerCode: '00', amountVnd: intent.amountVnd, currency: 'VND' },
+    decision: { type: 'MARK_PAID', intentId: String(intent._id), expectedIntentVersion: intent.version } });
+  expect(result.status).toBe('RECONCILIATION_REQUIRED');
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(intent);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
 });
 
 test('PWC-UT-003 a failed attempt keeps the booking unpaid and retries with a new provider reference', async () => {

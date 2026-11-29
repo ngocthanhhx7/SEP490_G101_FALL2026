@@ -5,7 +5,6 @@ import { financeSourceModels } from '../../../models/finance-source.model.js';
 import { assertFinanceSourceStorage } from '../../settlements/source-provisioning.js';
 import { createDomainNotifications } from '../../notifications/domain-notifications.service.js';
 import { createProductOrderReceipts } from '../../product-sales/product-order-receipt.service.js';
-import { bookingPaymentTime } from './payment-webhook.service.js';
 
 // Called only after the provider signature verifier. Browser redirects cannot
 // reach this repository, and a verified signature still must match server intent.
@@ -68,7 +67,6 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
         const booking = intent ? await col('bookings').findOne({ _id: intent.bookingId }, { session }) : null;
         const at = new Date(receipt.receivedAt);
         const failedAttempt = decision.type === 'MARK_FAILED';
-        const paymentTime = failedAttempt ? at : bookingPaymentTime(receipt);
         let reason = decision.type === 'RECONCILE' ? decision.reason : null;
         if (!reason && booking?.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1' &&
           (booking.paymentSnapshot?.currency !== 'VND' || booking.paymentSnapshot.amountVnd !== intent?.amountVnd || booking.paymentMode !== 'PREPAY'))
@@ -77,7 +75,7 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
           || intent.state !== 'PENDING' || booking.state !== 'AWAITING_PAYMENT'
           || intent.providerReference !== receipt.providerOrderCode || intent.amountVnd !== receipt.amountVnd
           || intent.currency !== 'VND' || receipt.currency !== 'VND' || !(intent.expiresAt instanceof Date)
-          || !Number.isFinite(at.getTime()) || !paymentTime || paymentTime >= intent.expiresAt
+          || !Number.isFinite(at.getTime()) || at >= intent.expiresAt
           || (failedAttempt ? receipt.providerCode === '00' : receipt.providerCode !== '00' || !receipt.providerTransactionReference)
           || !Number.isSafeInteger(intent.amountVnd) || intent.amountVnd <= 0)) {
           reason = previous ? 'REFERENCE_ALREADY_RECORDED' : 'INTENT_CHANGED_DURING_WEBHOOK';

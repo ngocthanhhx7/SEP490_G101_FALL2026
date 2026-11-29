@@ -14,15 +14,6 @@ function asDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function bookingPaymentTime(receipt) {
-  const received = asDate(receipt.receivedAt);
-  const time = receipt.providerTransactionDateTime;
-  // A timezone-less provider value cannot prove that a late callback was paid before expiry.
-  if (typeof time !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(time)) return received;
-  const paid = asDate(time);
-  return paid && received && paid <= received ? paid : null;
-}
-
 function canonicalOrderCode(value) {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return String(value);
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
@@ -110,8 +101,9 @@ function classifyReceipt({ data, orderCode, receipt, intent, receivedAt }) {
   const expiresAt = asDate(intent.expiresAt);
   if (!isOrderIntent(intent)) {
     if (!expiresAt) return reconcile('INTENT_EXPIRY_UNAVAILABLE', intent);
-    const paymentTime = regularBooking && successful ? bookingPaymentTime(receipt) : receivedAt;
-    if (!paymentTime || paymentTime >= expiresAt) return reconcile('INTENT_EXPIRED', intent);
+    // Owner decision: a callback received at/after expiry requires reconciliation,
+    // even when the signed provider transaction time is before the deadline.
+    if (receivedAt >= expiresAt) return reconcile('INTENT_EXPIRED', intent);
   }
   if (intent.id === undefined || intent.id === null || String(intent.id).length === 0) {
     return reconcile('INTENT_ID_UNAVAILABLE', intent);

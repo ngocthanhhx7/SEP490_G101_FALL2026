@@ -18,4 +18,12 @@ signature/intent/booking guards and reconciliation still decide. Unmarked histor
 remains compatible, and marked reconciliation retains null/foreign/negative money
 evidence. No raw provider envelope is persisted or exposed by this marker.
 
+Booking callbacks received at or after the intent deadline require reconciliation,
+even if signed `transactionDateTime` predates the deadline. Both classification
+and the MongoDB transaction enforce receipt time, following the stored
+[financial decision](../../../../../doc/requirements/p51-financial-contract-v1.md).
+JOB-03 defers while a reconciliation receipt is unresolved. If JOB-03 already
+expired the booking and released visits, a late receipt never marks it paid,
+reopens visits or creates assignments. Product-order payment rules remain separate.
+
 The request fields and API paths follow payOS's [API reference](https://payos.vn/docs/api/), official [Node SDK and sample index](https://payos.vn/docs/sample/), and [Node sample](https://github.com/payOSHQ/payos-demo-nodejs). Signature verification follows payOS's [signature guide](https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/): HMAC-SHA256 over data keys sorted alphabetically, with null-like values normalized as documented. Unit tests use synthetic credentials and provider responses; no live payOS account or sandbox credentials are available for this worktree.

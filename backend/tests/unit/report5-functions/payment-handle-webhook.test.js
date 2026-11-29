@@ -1,5 +1,5 @@
 import { test, expect, jest } from '@jest/globals';
-import { bookingPaymentTime, createPayosPaymentWebhookService } from '../../../src/services/providers/payos/payment-webhook.service.js';
+import { createPayosPaymentWebhookService } from '../../../src/services/providers/payos/payment-webhook.service.js';
 
 // Chữ ký đã được xác minh tại port provider; crypto có file test riêng verifyWebhook.
 const DATA = { orderCode: 345001, amount: 100000, currency: 'VND', code: '00',
@@ -27,7 +27,7 @@ function fixture({ now = '2026-11-12T03:00:00Z', invalidSignature = false } = {}
         if (state.intent.state !== decision.expectedIntentState
           || state.intent.bookingState !== decision.expectedBookingState
           || state.intent.version !== decision.expectedIntentVersion
-          || (paid ? bookingPaymentTime(input.receipt) : new Date(now)) >= new Date(state.intent.expiresAt)) {
+          || new Date(input.receipt.receivedAt) >= new Date(state.intent.expiresAt)) {
           return { status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_CHANGED_DURING_WEBHOOK' };
         }
         state.intent.state = paid ? 'PAID' : 'FAILED';
