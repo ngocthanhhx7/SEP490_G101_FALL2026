@@ -457,9 +457,9 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
             { $inc: { version: 1 } }, { session, returnDocument: 'after' });
           if (!order) throw productSalesErrors.notFound();
           const { complaintVnd, faultyVnd } = await readProductOrderRefundTotals(connection, current.orderId, session);
-          const priorOrderRefund = order.refundMarked ? order.refundAmountVnd : 0;
-          const remaining = (order.paid ? order.total : 0) - priorOrderRefund - complaintVnd - faultyVnd;
-          if (complaintVnd > 0 && (!Number.isSafeInteger(remaining) || refundAmountVnd > remaining))
+          const priorOrderRefund = order.refundMarked === true ? order.refundAmountVnd : 0;
+          const remaining = (order.paid === true ? order.total : 0) - priorOrderRefund - complaintVnd - faultyVnd;
+          if (!Number.isSafeInteger(remaining) || !Number.isSafeInteger(refundAmountVnd) || refundAmountVnd <= 0 || refundAmountVnd > remaining)
             throw new AppError(422, 'REFUND_CAP_EXCEEDED', 'Amount exceeds the remaining paid order total', { messageCode: 'MSG44' });
         }
         const setFields = {

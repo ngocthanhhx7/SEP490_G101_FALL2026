@@ -94,6 +94,11 @@ New submissions serialize on the affected order and count existing claims for
 the purchased line inside the transaction. `product-order-refund-totals.service.js`
 reads approved faulty-product refunds and complaint decisions so both writers
 enforce the remaining paid-order refund cap under the same order guard.
+Every REFUND decision applies this cap, including the first faulty-item refund
+with no complaint. The basis is the collected order total after discounts (zero
+until `paid === true`), less marked order refunds, approved faulty-item refunds
+and complaint money decisions. A rejected decision rolls back the order guard
+and leaves the claim state/version unchanged.
 Pending, approved and fulfilled
 claims count against the purchased quantity. A rejected claim releases its
 quantity. Apply the additive claim index on `orderId, productId, status` as part
