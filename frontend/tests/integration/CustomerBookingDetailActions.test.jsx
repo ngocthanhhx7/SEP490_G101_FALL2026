@@ -247,4 +247,118 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       expect(label.nextElementSibling).toHaveTextContent(expected);
     }
   );
+
+  test.each([
+    ['CUSTOMER', 'CONFIRMED', 'Đã xác nhận'],
+    ['CUSTOMER', 'CLOSED', 'Đã đóng'],
+    ['STAFF', 'CONFIRMED', 'Đã xác nhận'],
+    ['STAFF', 'CLOSED', 'Đã đóng'],
+    ['ADMIN', 'CONFIRMED', 'Đã xác nhận'],
+    ['ADMIN', 'CLOSED', 'Đã đóng']
+  ])('UC-27 displays %s booking status label for %s as %s', async (role, state, expectedLabel) => {
+    const payload = bookingPayload({ state });
+    if (role === 'CUSTOMER') {
+      mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
+    } else {
+      globalThis.fetch = jest.fn(async () => jsonReply(payload));
+      render(
+        <MemoryRouter initialEntries={[`/staff/bookings/${bookingId}`]}>
+          <SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'operator', roles: [role] } }) }}>
+            <Routes><Route path="/staff/bookings/:bookingId" element={<StaffBookingDetailPage />} /></Routes>
+          </SessionProvider>
+        </MemoryRouter>
+      );
+    }
+    const header = await screen.findByRole('heading', { name: /Chăm sóc tại gia/ });
+    const statusBadge = header.closest('header').querySelector('.booking-details__status');
+    expect(statusBadge).toHaveTextContent(expectedLabel);
+  });
+
+  test.each(['CUSTOMER', 'STAFF', 'ADMIN'])(
+    'UC-27 shows the Xem report button only for visits with a ready care report for %s',
+    async role => {
+      window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+      window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+      const reportedId = '6b047c55e0b45d5aa4513d11';
+      const scheduledId = '6b047c55e0b45d5aa4513d12';
+      const assignedId = '6b047c55e0b45d5aa4513d13';
+      const inProgressId = '6b047c55e0b45d5aa4513d14';
+      const cancelledId = '6b047c55e0b45d5aa4513d15';
+      const noReportId = '6b047c55e0b45d5aa4513d16';
+      const payload = bookingPayload({
+        state: 'CONFIRMED',
+        visits: [
+          {
+            id: reportedId, startAt: '2026-11-25T02:00:00.000Z', endAt: '2026-11-25T03:00:00.000Z',
+            state: 'COMPLETED', sitterName: 'Nguyễn An',
+            checkInAt: '2026-11-25T02:01:00.000Z', checkOutAt: '2026-11-25T03:02:00.000Z',
+            reportReady: true,
+            customerNote: 'Milo ăn hết khẩu phần và ngủ ngoan.',
+            checklist: [{ itemId: 'feed', label: 'Cho ăn đúng giờ', status: 'DONE' }]
+          },
+          { id: scheduledId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED', sitterName: null, reportReady: false },
+          { id: assignedId, startAt: '2026-11-27T02:00:00.000Z', endAt: '2026-11-27T03:00:00.000Z', state: 'ASSIGNED', sitterName: 'Trần Bình', reportReady: false },
+          { id: inProgressId, startAt: '2026-11-28T02:00:00.000Z', endAt: '2026-11-28T03:00:00.000Z', state: 'IN_PROGRESS', sitterName: 'Trần Bình', checkInAt: '2026-11-28T02:00:00.000Z', reportReady: false },
+          { id: cancelledId, startAt: '2026-11-29T02:00:00.000Z', endAt: '2026-11-29T03:00:00.000Z', state: 'CANCELLED', sitterName: null, reportReady: false },
+          { id: noReportId, startAt: '2026-11-30T02:00:00.000Z', endAt: '2026-11-30T03:00:00.000Z', state: 'COMPLETED', sitterName: 'Trần Bình', checkOutAt: '2026-11-30T03:00:00.000Z', reportReady: false }
+        ]
+      });
+
+      if (role === 'CUSTOMER') {
+        mountCustomer({
+          [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload),
+          [`/complaints/eligibility/bookings/${bookingId}`]: () => jsonReply({
+            booking: { id: bookingId, state: 'CONFIRMED' },
+            wholeBooking: { eligible: false, aboveVisitTable: false },
+            visits: [{
+              id: reportedId, customerVisitId: reportedId, state: 'COMPLETED', canSubmit: true,
+              startAt: '2026-11-25T02:00:00.000Z',
+              eligibility: { eligible: true, reason: null, deadlineAt: '2026-12-02T03:00:00.000Z', deadlineSource: 'VISIT_END' }
+            }]
+          })
+        });
+      } else {
+        globalThis.fetch = jest.fn(async () => jsonReply(payload));
+        render(
+          <MemoryRouter initialEntries={[`/staff/bookings/${bookingId}`]}>
+            <SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'operator', roles: [role] } }) }}>
+              <Routes><Route path="/staff/bookings/:bookingId" element={<StaffBookingDetailPage />} /></Routes>
+            </SessionProvider>
+          </MemoryRouter>
+        );
+      }
+
+      const table = await screen.findByRole('table', { name: 'Các buổi chăm sóc' });
+      const rows = within(table).getAllByRole('row');
+      expect(rows).toHaveLength(7);
+      expect(within(table).queryByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeNull();
+
+      const reportButtons = within(table).getAllByRole('button', { name: 'Xem' });
+      expect(reportButtons).toHaveLength(1);
+      const firstCells = within(rows[1]).getAllByRole('cell');
+      expect(firstCells[3]).toHaveTextContent('Có báo cáo');
+      expect(firstCells[3].querySelector('.booking-details__status')).toHaveAttribute('data-state', 'REPORT_READY');
+      const noReportStatusCell = within(rows[6]).getAllByRole('cell')[3];
+      expect(noReportStatusCell).toHaveTextContent('Đã xong');
+      expect(noReportStatusCell.querySelector('.booking-details__status')).toHaveAttribute('data-state', 'COMPLETED');
+      const firstReportCell = firstCells[4];
+      const viewButton = within(firstReportCell).getByRole('button', { name: 'Xem' });
+
+      for (const rowIndex of [2, 3, 4, 5, 6]) {
+        const cell = within(rows[rowIndex]).getAllByRole('cell')[4];
+        expect(cell).toHaveTextContent('—');
+        expect(within(cell).queryByRole('button')).toBeNull();
+      }
+
+      fireEvent.click(viewButton);
+      const dialog = await screen.findByRole('dialog', { name: 'Báo cáo buổi chăm sóc' });
+      expect(within(dialog).getByText('Cho ăn đúng giờ')).toBeVisible();
+      expect(within(dialog).getByText('Milo ăn hết khẩu phần và ngủ ngoan.')).toBeVisible();
+      if (role === 'CUSTOMER') {
+        expect(await within(dialog).findByRole('link', { name: 'Gửi khiếu nại' })).toBeVisible();
+      } else {
+        expect(within(dialog).queryByRole('link', { name: 'Gửi khiếu nại' })).toBeNull();
+      }
+    }
+  );
 });

@@ -264,6 +264,7 @@
 }
 
 .booking-details__status[data-state="COMPLETED"],
+.booking-details__status[data-state="REPORT_READY"],
 .booking-details__status[data-state="STAFF_CLOSED"] {
   background: var(--bd-status-done-bg);
   color: var(--bd-status-done-ink);

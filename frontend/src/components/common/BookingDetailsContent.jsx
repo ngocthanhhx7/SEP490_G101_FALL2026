@@ -1,3 +1,4 @@
+import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import './booking-details.css';
@@ -37,6 +38,11 @@ const refundStateLabels = {
   TRANSFER_PENDING: 'Đang chờ chuyển khoản',
   PAID: 'Đã hoàn tiền'
 };
+
+function hasVisitReport(visit) {
+  if (typeof visit?.reportReady === 'boolean') return visit.reportReady;
+  return visit?.state === 'COMPLETED' && Boolean(visit?.checkOutAt && Number.isFinite(Date.parse(visit.checkOutAt)));
+}
 
 function Row({ label, children }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
@@ -127,22 +133,28 @@ export function BookingDetailsContent({ booking, visitActions }) {
         {visits.length > 0 ? <div className="booking-details__table" tabIndex={0} role="region" aria-label="Bảng các buổi chăm sóc">
           <table aria-label="Các buổi chăm sóc">
             <thead><tr>{['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo', ...(visitActions?.forVisit && visitActions.showColumn !== false ? [visitActions.columnLabel ?? 'Khiếu nại'] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-            <tbody>{visits.map(visit => <tr key={visit.id}>
+            <tbody>{visits.map(visit => {
+              const reportReady = hasVisitReport(visit);
+              return <tr key={visit.id}>
               <td><time dateTime={visit.startAt ?? undefined} title={date(visit.startAt)}>
                 {visitDay(visit.startAt)}
               </time></td>
               <td>{time(visit.startAt)} – {time(visit.endAt)}{visit.endAt && date(visit.startAt) !== date(visit.endAt) && ` (${date(visit.endAt)})`}</td>
               <td>{visit.sitterName ?? '—'}</td>
-              <td><span className="booking-details__status" data-state={visit.state}>{visitStatus[visit.state] ?? 'Đang cập nhật'}</span>
+              <td><span className="booking-details__status" data-state={reportReady ? 'REPORT_READY' : visit.state}>{reportReady ? 'Có báo cáo' : visitStatus[visit.state] ?? 'Đang cập nhật'}</span>
                 {visit.pickup && <div>
                   <p>Đón và trả tận nhà · {visit.pickup.addressText} · {(visit.pickup.distanceMeters / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km · {amount(visit.pickup.feeVnd)}</p>
                   {visit.pickup.pickedUpAt && <p>Đã đón</p>}
                   {visit.pickup.returnedAt && <p>Đã trả về nhà</p>}
                 </div>}
               </td>
-              <td>{visitActions?.reportForVisit?.(visit) ?? '—'}</td>
+              <td>{reportReady
+                ? <BookingVisitReport visit={visit} buttonLabel="Xem" readEvidence={visitActions?.readEvidence}
+                  complaintAction={visitActions?.complaintForVisit?.(visit) ?? null} />
+                : '—'}</td>
               {visitActions?.forVisit && visitActions.showColumn !== false && <td>{visitActions.forVisit(visit)}</td>}
-            </tr>)}</tbody>
+            </tr>;
+            })}</tbody>
           </table>
         </div> : <p>Chưa có dữ liệu buổi chăm sóc.</p>}
       </section>

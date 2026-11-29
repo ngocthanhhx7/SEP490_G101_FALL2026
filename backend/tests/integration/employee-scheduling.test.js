@@ -108,8 +108,9 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   const walkService = oid();
   await connection.collection('services').insertOne({ _id: walkService, code: 'dog-walking' });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { 'snapshots.checklistItemIds': ['pet-condition'] } });
+  const adminUser = actor('ADMIN'), saleStaff = actor('SALE_STAFF'), otherSitter = actor('PET_SITTER');
   const session = { authenticate: async req => {
-    const record = [sitter, customer, staff, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
+    const record = [sitter, customer, staff, adminUser, saleStaff, otherSitter, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
     return record && { ...record, expiresAt: clock() + 60000 };
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#38a178' } }).png().toBuffer();
@@ -223,7 +224,14 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherCustomer,'synthetic-other-customer')).expect(404);
   expect(Date.parse(finalRead.checkInOpensAt)).toBe(Date.parse(finalRead.startAt)-1800000);
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(customer,'synthetic-customer-image')).expect(200).expect('Cache-Control','private, no-store');
-  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-no-staff-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-staff-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(staff,'synthetic-staff-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(adminUser,'synthetic-admin-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(adminUser,'synthetic-admin-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(saleStaff,'synthetic-sale-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(saleStaff,'synthetic-sale-checkout-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkout-image')).expect(404);
   expect(await connection.collection('caremediabindings').countDocuments({ visitId: String(row._id) })).toBe(2);
 });
 
@@ -324,9 +332,10 @@ test('versioned visit notes are saved by the assigned sitter and visible only in
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await expect(checkout.read(actor('CUSTOMER'), String(row.bookingId))).rejects.toMatchObject({ status: 404 });
   const staffDetails = await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId));
-  expect(staffDetails.details.visits[0]).not.toHaveProperty('customerNote');
+  expect(staffDetails.details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await save(sitter, 'synthetic-versioned-note-clear', { expectedVersion: saved.body.data.version, customerNote: '' }).expect(200);
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
+  expect((await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
     startAt: new Date(clock() - 4 * 3600000), endAt: new Date(clock() - 2 * 3600000 - 1),
     checkInAt: new Date(clock() - 4 * 3600000)
