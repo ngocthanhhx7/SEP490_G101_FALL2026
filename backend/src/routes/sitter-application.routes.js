@@ -112,7 +112,7 @@ export function sitterApplicationModule({
   router.post(
     '/',
     requireSameOrigin,
-    ...(guestSubmission ? [guest.require] : []),
+    ...(guestSubmission ? [guest.require, guest.submitRateLimit] : []),
     ...(authenticatedSubmission ? [requireSession(sessionService, { clock }), csrf] : []),
     createSitterApplicationController({ service }).createRoot
   );

@@ -38,6 +38,16 @@ function formatVietnamDate(value) {
   }).format(new Date(timestamp));
 }
 
+function formatVietnamTime(value) {
+  if (typeof value !== 'string') return null;
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(timestamp)).map(part => [part.type, part.value]));
+  return parts.hour && parts.minute ? `${parts.hour}:${parts.minute}` : null;
+}
+
 function lines(value) {
   return [
     ...new Set(
@@ -52,6 +62,12 @@ function lines(value) {
 function errorMessage(error) {
   if (error?.code === 'POLICY_NOT_AVAILABLE') return 'Chính sách đăng ký đã thay đổi hoặc chưa có hiệu lực. Vui lòng tải lại trang và xác nhận chính sách hiện hành.';
   if (error?.code === 'INTAKE_VERIFICATION_REQUIRED') return 'Phiên nộp hồ sơ đã hết hạn. Hãy tải lại biểu mẫu trước khi thử lại.';
+  if (error?.code === 'APPLICATION_RATE_LIMITED') {
+    const timeText = formatVietnamTime(error.retryAfterAt);
+    return timeText
+      ? `Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau ${timeText}.`
+      : 'Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau.';
+  }
   if (error?.code === 'APPLICATION_SUBMISSION_UNAVAILABLE') {
     return 'Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.';
   }
