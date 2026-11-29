@@ -212,7 +212,7 @@ test("CHECKOUT-02-UTCID04 [B] Từ chối giờ bắt đầu ngay dưới 2 gi�
 test("CHECKOUT-02-UTCID05 [B] Chấp nhận lịch từ ngày đầu đến ngày cuối trong 30 ngày", async () => {
   const f = fixture({ count: 31 });
 
-  const actual = await f.service.confirm(f.actor, f.body, 'srs-confirm-30days');
+  const actual = await f.service.confirm(f.actor, f.body, 'srs-confirm-30day-difference');
 
   expect(actual.visits).toHaveLength(31);
   expect(f.collection('bookings').insertOne).toHaveBeenCalledTimes(1);
@@ -222,7 +222,7 @@ test("CHECKOUT-02-UTCID05 [B] Chấp nhận lịch từ ngày đầu đến ngà
 test("CHECKOUT-02-UTCID06 [B] Từ chối lịch vượt giới hạn 30 ngày", async () => {
   const f = fixture({ count: 32 });
 
-  await expect(f.service.confirm(f.actor, f.body, 'srs-confirm-31days')).rejects.toMatchObject({ name: 'AppError', code: 'MSG20' });
+  await expect(f.service.confirm(f.actor, f.body, 'srs-confirm-31day-difference')).rejects.toMatchObject({ name: 'AppError', code: 'MSG20' });
   noBookingWrites(f);
 });
 

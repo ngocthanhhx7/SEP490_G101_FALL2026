@@ -66,6 +66,7 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
         const intent = intentId ? await col('paymentintents').findOne({ _id: intentId, provider: 'PAYOS' }, { session }) : null;
         const booking = intent ? await col('bookings').findOne({ _id: intent.bookingId }, { session }) : null;
         const at = new Date(receipt.receivedAt);
+        const failedAttempt = decision.type === 'MARK_FAILED';
         let reason = decision.type === 'RECONCILE' ? decision.reason : null;
         if (!reason && booking?.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1' &&
           (booking.paymentSnapshot?.currency !== 'VND' || booking.paymentSnapshot.amountVnd !== intent?.amountVnd || booking.paymentMode !== 'PREPAY'))
@@ -74,11 +75,22 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
           || intent.state !== 'PENDING' || booking.state !== 'AWAITING_PAYMENT'
           || intent.providerReference !== receipt.providerOrderCode || intent.amountVnd !== receipt.amountVnd
           || intent.currency !== 'VND' || receipt.currency !== 'VND' || !(intent.expiresAt instanceof Date)
-          || !Number.isFinite(at.getTime()) || at >= intent.expiresAt || receipt.providerCode !== '00'
-          || !receipt.providerTransactionReference || !Number.isSafeInteger(intent.amountVnd) || intent.amountVnd <= 0)) {
+          || !Number.isFinite(at.getTime()) || at >= intent.expiresAt
+          || (failedAttempt ? receipt.providerCode === '00' : receipt.providerCode !== '00' || !receipt.providerTransactionReference)
+          || !Number.isSafeInteger(intent.amountVnd) || intent.amountVnd <= 0)) {
           reason = previous ? 'REFERENCE_ALREADY_RECORDED' : 'INTENT_CHANGED_DURING_WEBHOOK';
         }
         if (!reason && await col('payments').findOne({ bookingId: booking._id, state: 'VERIFIED' }, { session })) reason = 'BOOKING_ALREADY_PAID';
+        if (!reason && failedAttempt) {
+          const changed = await col('paymentintents').updateOne({ _id: intentId, version: intent.version, state: 'PENDING' },
+            { $set: { state: 'FAILED', failedAt: at }, $inc: { version: 1 } }, { session });
+          if (!changed.matchedCount) throw new Error('Payment intent transition lost its guard');
+          const result = { status: 'APPLIED' };
+          await events.create([{ _id: key, type: 'PaymentAttemptFailed', bookingId: String(booking._id),
+            resourceId: String(intentId), actorId: null, at }], { session });
+          await commands.create([{ _id: key, fingerprint, result, createdAt: at }], { session });
+          return result;
+        }
         const paymentId = new Types.ObjectId();
         await col('payments').insertOne({ _id: paymentId, bookingId: booking?._id ?? null, intentId,
           provider: 'PAYOS', providerEventId: eventId, providerTransactionReference: receipt.providerTransactionReference,

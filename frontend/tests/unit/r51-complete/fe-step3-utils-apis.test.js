@@ -131,8 +131,8 @@ describe('Frontend Grooming & Visit Format Utils', () => {
     expect(homeLocations(shopOnlySvc)).toEqual([]);
     expect(homeLocations(hybridSvc)).toEqual(['HOME']);
   });
-  test('FE-SHOP-GRM-02-UTCID02 [B] defaults to [HOME] when service.details.locations is missing', () => {
-    expect(homeLocations({ id: 'x' })).toEqual(['HOME']);
+  test('FE-SHOP-GRM-02-UTCID02 [B] has no booking location when service.details.locations is missing', () => {
+    expect(homeLocations({ id: 'x' })).toEqual([]);
   });
 
   test('FE-SHOP-GRM-03-UTCID01 [N] returns true only when service is shop grooming with no home locations', () => {
@@ -405,6 +405,12 @@ describe('Frontend Transport & DTO Validators', () => {
 
     const bad = createEmployeeSchedulingApi(async () => ({ data: { id: OID2, version: 0 } }));
     await expect(bad.dispatchDetails(OID1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    const positive = createEmployeeSchedulingApi(async () => ({ data: { id: OID1, version: 1 } }));
+    await expect(positive.dispatchDetails(OID1)).resolves.toMatchObject({ data: { version: 1 } });
+  });
+  test.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])('PWC-UT-022 dispatchDetails rejects invalid version %p', async version => {
+    const api = createEmployeeSchedulingApi(async () => ({ data: { id: OID1, version } }));
+    await expect(api.dispatchDetails(OID1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
 
   test('FE-EMP-API-04-UTCID01 [N] handover validates PENDING care sha256 and CONFIRMED/NOT_REQUIRED states', async () => {

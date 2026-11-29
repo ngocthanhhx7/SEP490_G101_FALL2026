@@ -467,24 +467,24 @@ describe('Customer cancel booking or visit (UC-39, GBR-15, GBR-17, GBR-19)', () 
       billTotalVnd: 235200
     });
 
-    // Cancel visit 2 (2 -> 1 visit): refund = 117,600 - 1,200 = 116,400
+    // The visit's paid share is still 116,400, less 1,200 combo clawback.
     const second = await request(app)
       .post(`/api/v1/checkout/bookings/${bookingId}/cancellations`)
       .set({ ...authHeaders(customerSession), 'Idempotency-Key': 'seq-cancel-002' })
       .send({ scope: 'VISIT', visitId: String(visits[1]._id) });
     expect(second.status).toBe(200);
     expect(second.body.data.comboDiscountAdjustmentVnd).toBe(1200);
-    expect(second.body.data.refundTotalVnd).toBe(116400);
+    expect(second.body.data.refundTotalVnd).toBe(115200);
 
-    // Cancel final visit 3 (1 -> 0 visits): refund = 118,800; sum = 349,200 exact!
+    // Full refund of the fixed share for the last visit.
     const third = await request(app)
       .post(`/api/v1/checkout/bookings/${bookingId}/cancellations`)
       .set({ ...authHeaders(customerSession), 'Idempotency-Key': 'seq-cancel-003' })
       .send({ scope: 'VISIT', visitId: String(visits[2]._id) });
     expect(third.status).toBe(200);
-    expect(third.body.data.refundTotalVnd).toBe(118800);
+    expect(third.body.data.refundTotalVnd).toBe(116400);
     expect(third.body.data.bookingState).toBe('CANCELLED');
-    expect(114000 + 116400 + 118800).toBe(349200);
+    expect([first, second, third].reduce((sum, response) => sum + response.body.data.refundTotalVnd, 0)).toBe(totalVnd - 3600);
   });
 
   test('GBR-19: cancelling a visit reconciles pending booking change request and closes it when empty', async () => {

@@ -65,7 +65,9 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
   const command = useRef(null), locked = useRef(false);
   const visits = quote.items.flatMap((item, itemIndex) => Array.from({ length: item.visitCount }, (_, index) => ({ itemIndex, index,
     service: services.find(service => service.id === item.serviceId) })));
-  const [selectedLocations, setSelectedLocations] = useState(() => visits.map(row => recommendation ? 'HOME' : row.service?.details?.locations?.[0] || 'HOME'));
+  const [selectedLocations, setSelectedLocations] = useState(() => visits.map(row =>
+    recommendation ? 'HOME' : row.service?.details?.locations?.[0] ?? ''));
+  const configuredLocations = visits.every((row, index) => row.service?.details?.locations?.includes(selectedLocations[index]));
   const [starts, setStarts] = useState(() => visits.map(() => recommendation ? vietnamDateTime(new Date(recommendation.startAt)) : ''));
   const [addressIds, setAddressIds] = useState(() => visits.map(() => recommendation?.addressId ?? ''));
   const [pickups, setPickups] = useState(() => visits.map(() => null));
@@ -77,7 +79,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
     2 * 3600000, quote.paymentMode === 'PREPAY' ? 15 * 60000 : 1
   )) / 60000) * 60000));
   const submit = async event => {
-    event.preventDefault(); if (locked.current || (!uncertain && !allPickupsReady)) return;
+    event.preventDefault(); if (locked.current || (!uncertain && (!allPickupsReady || !configuredLocations))) return;
     if (!uncertain) {
       if (!recommendation) {
         const nextVisitErrors = {};
@@ -160,7 +162,8 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
   return <form className="pwc-booking-checkout" onSubmit={submit}><h3>Lịch chăm sóc</h3>
     <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất 2 giờ.</p>
     {options.data?.groomingPaymentOutstanding && <p role="alert">{GROOMING_DEBT_BLOCKS_BOOKING}</p>}
-    <fieldset disabled={busy || uncertain}>
+    {!configuredLocations && <p role="alert">Có dịch vụ chưa cấu hình địa điểm đã chọn.</p>}
+    <fieldset disabled={busy || uncertain || !configuredLocations}>
       {visits.map((row, index) => <div className="pwc-checkout-visit" key={index}>
         <h4>{row.service?.name} · Buổi {row.index + 1}</h4>
         <BookingDateTime compact label="Bắt đầu (giờ Việt Nam)" name={`start:${index}`}
@@ -175,7 +178,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
           setSelectedLocations(current => current.map((value, i) => i === index ? event.target.value : value));
           setVisitErrors(current => current[index] ? { ...current, [index]: '' } : current);
         }}>
-          {(row.service?.details?.locations || ['HOME']).map(value => <option key={value} value={value}>{locations[value]}</option>)}
+          {(row.service?.details?.locations ?? []).map(value => <option key={value} value={value}>{locations[value]}</option>)}
         </select></label>
         {recommendation ? <label>Người chăm sóc mong muốn<select disabled value={recommendation.requestedSitterId}>
           <option value={recommendation.requestedSitterId}>{recommendation.displayName}</option></select></label>
@@ -206,7 +209,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
     {error && <p role="alert">{error}</p>}
     {options.status === 'error' && <p role="alert">Đặt lịch hiện chưa khả dụng. <button type="button" onClick={options.retry}>Thử lại</button></p>}
     {onEditQuote && <button type="button" disabled={busy || uncertain} onClick={onEditQuote}>Quay lại báo giá</button>}
-    <button type="submit" disabled={busy || (!uncertain && !allPickupsReady) || options.status !== 'success' || options.data?.groomingPaymentOutstanding}><CalendarCheck size={18} />{busy ? 'Đang xác nhận…' : uncertain ? 'Xác nhận lại' : 'Xác nhận đặt dịch vụ'}</button>
+    <button type="submit" disabled={busy || (!uncertain && (!allPickupsReady || !configuredLocations)) || options.status !== 'success' || options.data?.groomingPaymentOutstanding}><CalendarCheck size={18} />{busy ? 'Đang xác nhận…' : uncertain ? 'Xác nhận lại' : 'Xác nhận đặt dịch vụ'}</button>
     <Dialog open={busySlots.length > 0} onClose={() => setBusySlots([])} title="Người chăm sóc mong muốn không rảnh"
       description={busySlots.map(index => `Buổi ${index + 1} (${starts[index].replace('T', ' ')})`).join(', ')}
       footer={<><Button type="button" onClick={() => { command.current = null; setBusySlots([]); }}>Đổi ngày</Button>

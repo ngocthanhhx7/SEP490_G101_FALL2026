@@ -122,7 +122,7 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
     async dispatchDetails(id, { signal } = {}) {
       const result = await get(`/visits/${encodeURIComponent(id)}/dispatch`, signal);
       if (result.pending) return result;
-      if (result.data?.id !== id || !Number.isSafeInteger(result.data.version)) throw new ApiError('INVALID_RESPONSE');
+      if (result.data?.id !== id || !Number.isSafeInteger(result.data.version) || result.data.version < 0) throw new ApiError('INVALID_RESPONSE');
       return result;
     },
     async reassignment(id, { signal } = {}) {
