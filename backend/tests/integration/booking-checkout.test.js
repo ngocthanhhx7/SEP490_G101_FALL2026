@@ -8,6 +8,8 @@ import { createBookingCheckoutService } from '../../src/services/booking-proposa
 import { createBookingPaymentExpiryService } from '../../src/services/booking-proposals/booking-payment-expiry.service.js';
 import { createPayosProvider } from '../../src/services/providers/payos/payos.provider.js';
 import { bookingCheckoutRuntimeModule } from '../../src/routes/booking-checkout.routes.js';
+import { pricingRuntimeModule } from '../../src/routes/pricing.routes.js';
+import { createSessionService } from '../../src/services/session.service.js';
 import { createPricingRepository } from '../../src/services/pricing/pricing.repository.js';
 import { createPricingService } from '../../src/services/pricing/pricing.service.js';
 import { provisionDemoCatalog } from '../../src/services/demo-catalog-provisioning.service.js';
@@ -26,7 +28,7 @@ import { createBookingCarePlanService } from '../../src/services/booking-proposa
 
 const oid = () => new mongoose.Types.ObjectId();
 const owner = { userId: String(oid()), roles: ['CUSTOMER'], state: 'ACTIVE' }, other = { ...owner, userId: String(oid()) };
-let replica, connection, pricing, checkout, services, pet, address, app, scheduling, availability;
+let replica, connection, pricing, checkout, services, pet, address, app, pricingApp, pricingSession, scheduling, availability;
 let at = new Date('2026-11-02T03:00:00Z');
 const provider = { createPaymentLink: jest.fn(async input => ({ orderCode: input.orderCode, amount: input.amount, currency: 'VND',
   paymentLinkId: 'synthetic-provider-link', checkoutUrl: 'https://pay.payos.vn/web/synthetic-provider-link' })) };
@@ -47,9 +49,11 @@ beforeAll(async () => {
   await provisionEmployeeScheduling(connection);
   availability = createCheckoutAvailabilityService({ connection, repository: scheduling, clock: () => at.getTime(), facilityAddress: 'Synthetic facility address' });
   checkout = createBookingCheckoutService({ connection, clock: () => at.getTime(), selectionGuard: availability.guard, provider, webOrigin: 'http://127.0.0.1:5188', facilityAddress: 'Synthetic facility address' });
+  const pricingAuth = { enabled: true, tokenSecret: 'synthetic-booking-checkout-secret-32c', csrfSecret: 'synthetic-booking-checkout-csrf-32c' };
+  pricingSession = createSessionService({ connection, clock: () => at.getTime(), tokenSecret: pricingAuth.tokenSecret, csrfSecret: pricingAuth.csrfSecret });
   for (const model of Object.values(connection.models)) { await model.createCollection(); await model.createIndexes(); }
   for (const actor of [owner, other]) await connection.db.collection('users').updateOne(
-    { _id: new mongoose.Types.ObjectId(actor.userId) }, { $set: { roles: ['CUSTOMER'], state: 'ACTIVE' } }, { upsert: true });
+    { _id: new mongoose.Types.ObjectId(actor.userId) }, { $set: { displayName: 'Synthetic Customer', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0 } }, { upsert: true });
   services = await connection.models.Service.find().lean();
   await repository.models.PetBreed.create({ code: 'synthetic-checkout-dog', name: 'Synthetic dog', species: 'DOG', active: true, source: 'Synthetic fixture' });
   pet = await repository.models.Pet.create({ ownerId: owner.userId, name: 'Synthetic dog', species: 'DOG', breedCode: 'synthetic-checkout-dog', weightKg: 4, traits: [], careNeedsConfirmed: true });
@@ -64,7 +68,9 @@ beforeAll(async () => {
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const module = bookingCheckoutRuntimeModule({ config: { auth: { enabled: true } }, connection, clock: () => at.getTime(), provider, sessionService: session,
     env: { BOOKING_CHECKOUT_ENABLED: 'true', BOOKING_WEB_ORIGIN: 'http://127.0.0.1:5188', BOOKING_FACILITY_ADDRESS: 'Synthetic facility address' } });
+  const pricingModule = pricingRuntimeModule({ config: { auth: pricingAuth }, connection, clock: () => at.getTime() });
   app = express(); app.use(express.json(), requestId); app.use(module.mount, module.router); app.use(errorHandler(() => {}));
+  pricingApp = express(); pricingApp.use(express.json(), requestId); pricingApp.use(pricingModule.mount, pricingModule.router); pricingApp.use(errorHandler(() => {}));
 }, 600000);
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 // Scenarios share catalog fixtures, but must not inherit reservations at the same time.
@@ -268,6 +274,63 @@ test('A2 / GBR-20: online basket and checkout reject multiple lines with differe
   const uniquePetIds = new Set(savedVisits.flatMap(row => row.petIds.map(String)));
   expect(uniquePetIds.size).toBe(1);
   expect([...uniquePetIds]).toEqual([String(pet._id)]);
+});
+
+test('A2 / GBR-20: customer HTTP calls to /pricing/basket-quotes and /checkout/bookings with counter: true and two pets return 422 without writing bookings or visits', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Mimi-counter-spoof', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 4, traits: [], careNeedsConfirmed: true });
+  const ownerDoc = await connection.db.collection('users').findOne({ _id: new mongoose.Types.ObjectId(owner.userId) });
+  const issued = await connection.transaction(dbSession =>
+    pricingSession.issueInTransaction(ownerDoc, dbSession, { rememberDevice: false })
+  );
+  const pricingHeaders = {
+    Host: 'localhost',
+    Origin: 'http://localhost',
+    Cookie: `pwc_session=${issued.token}`,
+    'x-csrf-token': issued.csrfToken
+  };
+
+  // Sanity check: authenticated customer can quote a valid single-pet basket over HTTP
+  await request(pricingApp).post('/api/v1/pricing/basket-quotes')
+    .set(pricingHeaders)
+    .send({ items: [item('home-care', 1)] })
+    .expect(201);
+
+  const twoLineItems = [
+    { ...item('home-care', 1), petIds: [String(pet._id)] },
+    { ...item('home-care', 1), petIds: [String(secondPet._id)] }
+  ];
+  const basketTwoLinesSpoof = await request(pricingApp).post('/api/v1/pricing/basket-quotes')
+    .set(pricingHeaders)
+    .send({ counter: true, items: twoLineItems })
+    .expect(422);
+  expect(basketTwoLinesSpoof.body.error.code).toBe('VALIDATION_FAILED');
+
+  const basketSingleLineTwoPetsSpoof = await request(pricingApp).post('/api/v1/pricing/basket-quotes')
+    .set(pricingHeaders)
+    .send({ counter: true, items: [{ ...item('home-care', 1), petIds: [String(pet._id), String(secondPet._id)] }] })
+    .expect(422);
+  expect(basketSingleLineTwoPetsSpoof.body.error.code).toBe('VALIDATION_FAILED');
+
+  // Even when a multi-pet quote already exists in storage, customer checkout with counter: true is rejected with 422
+  const preExistingTwoPetQuote = await pricing.basket(owner.userId, { items: twoLineItems }, { counter: true });
+  const checkoutBody = input(preExistingTwoPetQuote);
+  const checkoutSpoof = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'customer-counter-spoof-checkout')
+    .send({ ...checkoutBody, counter: true })
+    .expect(422);
+  expect(checkoutSpoof.body.error.code).toBe('VALIDATION_FAILED');
+
+  const checkoutWithoutCounter = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'customer-two-pet-quote-checkout')
+    .send(checkoutBody)
+    .expect(422);
+  expect(checkoutWithoutCounter.body.error.code).toBe('VALIDATION_FAILED');
+
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
 });
 
 test('different quotes for the same pet cannot reserve overlapping times, including concurrent checkout', async () => {
