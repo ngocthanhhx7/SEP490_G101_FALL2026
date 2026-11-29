@@ -91,7 +91,10 @@ history reads the same claim that records the exchange and its stock deduction.
 | Submission quantity check for one purchased line | `orderId: 1, productId: 1, status: 1` |
 
 New submissions serialize on the affected order and count existing claims for
-the purchased line inside the transaction. Pending, approved and fulfilled
+the purchased line inside the transaction. `product-order-refund-totals.service.js`
+reads approved faulty-product refunds and complaint decisions so both writers
+enforce the remaining paid-order refund cap under the same order guard.
+Pending, approved and fulfilled
 claims count against the purchased quantity. A rejected claim releases its
 quantity. Apply the additive claim index on `orderId, productId, status` as part
 of product storage provisioning. Customer and staff claim photos use the

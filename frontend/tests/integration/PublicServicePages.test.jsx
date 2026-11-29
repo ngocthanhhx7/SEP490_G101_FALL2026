@@ -26,6 +26,7 @@ const services = [
       effectiveAt: '2026-10-01T00:00:00.000Z'
     },
     details: {
+      locations: ['OUTDOOR'],
       preparation: ['Chuẩn bị dây dắt phù hợp.'],
       exclusions: ['Không bao gồm huấn luyện.'],
       faq: [
@@ -39,6 +40,7 @@ const services = [
     description: 'Chăm sóc mèo trong không gian quen thuộc.',
     scope: 'Theo thông tin chủ nuôi cung cấp.',
     species: ['CAT'],
+    details: { locations: ['HOME'] },
     price: { amountVnd: 70000, currency: 'VND', unitLabel: 'mỗi lượt' },
     policy: {
       version: 3,
