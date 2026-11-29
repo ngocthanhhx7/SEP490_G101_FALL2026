@@ -3,7 +3,7 @@ import { NEEDS_ACTION_REASONS } from '../../validators/needs-action.validator.js
 
 export const VISIT_BOARD_FIELDS = { _id: 1, bookingId: 1, customerId: 1, sitterId: 1, state: 1, version: 1,
   startAt: 1, endAt: 1, areaCode: 1, checkInAt: 1, checkOutAt: 1, assignedAt: 1, withdrawalRequest: 1,
-  handoverRequired: 1, handoverAccepted: 1,
+  handoverRequired: 1, handoverAccepted: 1, customerScheduleConsent: 1,
   incidentOpen: 1, workflowProgress: 1, 'dispatchReview.code': 1, 'snapshots.serviceName': 1, 'completionAttention.code': 1 };
 const displayFields = { location: 1, 'snapshots.serviceScope': 1, 'snapshots.pets.name': 1 };
 const MINUTE = 60000, HOUR = 60 * MINUTE;
@@ -34,7 +34,8 @@ function candidateFilter(now) {
 // The same predicates feed the queue, count and filtered All tab. Filtering is done BEFORE
 // pagination, so neither the first page nor an artificial per-reason cap hides actionable work.
 export function visitReasonStages(now) {
-  const noSitter = and(eq('$state', 'SCHEDULED'), missing('$sitterId'),
+  const unassigned = and(eq('$state', 'SCHEDULED'), missing('$sitterId'));
+  const noSitter = and(unassigned, eq({ $size: '$__openStaffOffers' }, 0),
     eq('$__booking.carePlanState', 'APPROVED'), { $in: ['$__booking.state', ['DISPATCH_PENDING', 'ASSIGNED', 'IN_PROGRESS']] },
     { $or: [eq('$__booking.paymentMode', 'POSTPAY'), and(eq('$__booking.paymentMode', 'PREPAY'), eq('$__booking.paymentState', 'PAID'))] });
   const assigned = and(eq('$state', 'ASSIGNED'), missing('$checkInAt'));
@@ -45,6 +46,14 @@ export function visitReasonStages(now) {
     { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: '__booking',
       pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1 } }] } },
     { $set: { __booking: { $first: '$__booking' } } },
+    { $lookup: { from: 'employeevisitoffers', localField: '_id', foreignField: 'visitId',
+      let: { unassigned, noProposal: missing('$customerScheduleConsent') }, as: '__openStaffOffers', pipeline: [
+        { $match: { state: 'PENDING', deadline: { $gt: new Date(now) }, $expr: '$$unassigned',
+          $or: [{ staffInvitation: true },
+            // Legacy invitations sent before source was recorded by Staff. Customer-confirmed offers have a separate provenance.
+            { staffInvitation: { $exists: false }, originRouteRequired: false, $expr: '$$noProposal' }] } },
+        { $limit: 1 }, { $project: { _id: 1 } }
+      ] } },
     { $set: { __codes: { $concatArrays: [
       branch(and({ $in: ['$state', ['ASSIGNED', 'IN_PROGRESS']] }, { $or: [eq('$workflowProgress.blocked', true), eq('$incidentOpen', true)] }), 'WORKFLOW_BLOCKED'),
       branch(and(noSitter, { $ne: [{ $ifNull: ['$dispatchReview.code', null] }, null] },
@@ -112,6 +121,6 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
     stages.push({ $match: { $or: after } });
   }
   stages.push({ $sort: needs ? { __at: 1, __order: 1, startAt: 1, _id: 1 } : { startAt: direction, _id: direction } },
-    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1 } });
+    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1 } });
   return stages;
 }
