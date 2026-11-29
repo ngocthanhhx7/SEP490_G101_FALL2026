@@ -4,7 +4,7 @@ import { financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
-import { isVisitReportReady } from '../care/visit-care-report.service.js';
+import { isVisitReportReady, visitReportCheckoutAt } from '../care/visit-care-report.service.js';
 import { workflowProjection } from '../care/workflow-snapshot.service.js';
 import { isVisitTravelWindowOpen } from '../employee-scheduling/visit-travel.service.js';
 import { isDogWalkWindowOpen, TRAVEL_BOOKING_STATES } from '../employee-scheduling/dog-walk-location.service.js';
@@ -23,10 +23,10 @@ function trackerServiceLabel(visit) {
 function projectProgress(booking, visit, checklistAt, asOf) {
   const assignedAt = visit.sitterId ? currentDate(visit.assignedAt, asOf) : null;
   const checkInAt = currentDate(visit.checkInAt, asOf);
-  const checkOutAt = currentDate(visit.checkOutAt, asOf);
+  const checkOutAt = visitReportCheckoutAt(visit.checkOutAt, asOf);
   const checklistSaved = Boolean(checkInAt && (checklistAt || visit.checklist?.length));
   const finished = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(checkOutAt));
-  const reportReady = isVisitReportReady(visit, { asOf });
+  const reportReady = isVisitReportReady(visit, checkOutAt);
   const assigned = Boolean(visit.sitterId) && ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'ARRIVED'].includes(visit.state);
   const cancelled = visit.state === 'CANCELLED' || booking.state === 'CANCELLED';
   const blocked = ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED', 'CARE_PLAN_PENDING'].includes(booking.state);
@@ -59,7 +59,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
   async function firstChecklist(booking, visit, asOf, session) {
     const from = currentDate(visit.checkInAt, asOf);
     if (!from || !visit.sitterId || !Array.isArray(visit.checklist)) return null;
-    const until = currentDate(visit.checkOutAt, asOf) ?? asOf;
+    const until = visitReportCheckoutAt(visit.checkOutAt, asOf) ?? asOf;
     const { FinanceSourceEvent } = financeSourceModels(connection);
     const event = await FinanceSourceEvent.collection.findOne({
       type: 'VisitCHECKLIST', bookingId: String(booking._id), actorId: String(visit.sitterId),

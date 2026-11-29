@@ -1,29 +1,31 @@
 import { workflowProjection } from './workflow-snapshot.service.js';
 
-function validTimestampMs(value, limitMs = null) {
-  if (!value) return null;
-  const ms = value instanceof Date ? value.getTime() : Date.parse(value);
-  if (!Number.isFinite(ms)) return null;
-  if (limitMs !== null && ms > limitMs) return null;
-  return ms;
+export function visitReportCheckoutAt(value, asOf) {
+  if (typeof value === 'string') {
+    const isoDate = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1];
+    if (!isoDate) return null;
+    const calendarDay = new Date(isoDate);
+    if (!Number.isFinite(+calendarDay) || calendarDay.toISOString().slice(0, 10) !== isoDate) return null;
+    value = new Date(value);
+  }
+  return value instanceof Date && Number.isFinite(+value) && value <= asOf ? value : null;
 }
 
-export function isVisitReportReady(visit, { asOf = null } = {}) {
-  if (!visit || visit.state !== 'COMPLETED') return false;
-  const limitMs = asOf instanceof Date ? asOf.getTime() : typeof asOf === 'number' && Number.isFinite(asOf) ? asOf : null;
-  if (validTimestampMs(visit.checkOutAt, limitMs) === null) return false;
-  return Boolean(visit.snapshots?.workflow) || Array.isArray(visit.checklist);
+export function isVisitReportReady(visit, checkOutAt) {
+  return visit.state === 'COMPLETED' && Boolean(checkOutAt)
+    && (Boolean(visit.snapshots?.workflow) || Array.isArray(visit.checklist));
 }
 
-export function projectVisitCareReport(visit, { sitterName = null, customerView = true, includeCustomerNote = customerView } = {}) {
-  const reportReady = isVisitReportReady(visit);
+export function projectVisitCareReport(visit, { asOf, sitterName = null, customerView = true, includeCustomerNote = customerView } = {}) {
+  const checkOutAt = visitReportCheckoutAt(visit.checkOutAt, asOf);
+  const reportReady = isVisitReportReady(visit, checkOutAt);
   return {
     id: String(visit._id),
     ...(visit.snapshots?.workflow ? { workflow: workflowProjection(visit, { customer: customerView }) } : {}),
     startAt: visit.startAt ?? null,
     endAt: visit.endAt ?? null,
     checkInAt: visit.checkInAt ?? null,
-    checkOutAt: visit.checkOutAt ?? null,
+    checkOutAt,
     reportReady,
     ...(includeCustomerNote && visit.customerNote ? { customerNote: visit.customerNote } : {}),
     checklist: (visit.checklist ?? []).slice(0, 100).map(item => ({

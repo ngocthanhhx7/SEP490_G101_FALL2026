@@ -258,18 +258,25 @@ test('UC-27 exposes reportReady only for checked-out visits with a saved care re
     care: { pets: [] }
   };
   const visitAt = hour => ({
-    startAt: new Date(`2026-11-18T0${hour}:00:00Z`),
-    endAt: new Date(`2026-11-18T0${hour + 1}:00:00Z`)
+    startAt: new Date(`2026-11-09T0${hour}:00:00Z`),
+    endAt: new Date(`2026-11-09T0${hour + 1}:00:00Z`)
   });
+  const checkoutCases = [
+    { _id: oid(), checkOutAt: '2026-11-09T09:01:00+07:00', expected: '2026-11-09T02:01:00.000Z' },
+    { _id: oid(), checkOutAt: '2026-02-30T02:01:00Z', expected: null },
+    { _id: oid(), checkOutAt: new Date(now() + 1), expected: null }
+  ];
   const visitSpecs = [
-    { _id: withChecklistId, ...visitAt(1), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T01:01:00Z'), checkOutAt: new Date('2026-11-18T02:01:00Z'), customerNote: 'Milo ăn hết khẩu phần.', checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
-    { _id: withWorkflowId, ...visitAt(2), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T02:01:00Z'), checkOutAt: new Date('2026-11-18T03:01:00Z'), snapshots: { ...baseSnapshot, workflow: { revision: 1, hash: 'h', definition: { title: 'Quy trình chuẩn', steps: [] } } } },
-    { _id: missingReportId, ...visitAt(3), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T03:01:00Z'), checkOutAt: new Date('2026-11-18T04:01:00Z'), checklist: null, snapshots: baseSnapshot },
-    { _id: missingCheckoutId, ...visitAt(4), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-18T04:01:00Z'), checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
-    { _id: inProgressId, ...visitAt(5), state: 'IN_PROGRESS', sitterId, checkInAt: new Date('2026-11-18T05:01:00Z'), checklist: [], snapshots: baseSnapshot },
+    { _id: withChecklistId, ...visitAt(1), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T01:01:00Z'), checkOutAt: new Date('2026-11-09T02:01:00Z'), customerNote: 'Milo ăn hết khẩu phần.', checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
+    { _id: withWorkflowId, ...visitAt(2), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T02:01:00Z'), checkOutAt: new Date('2026-11-09T03:01:00Z'), snapshots: { ...baseSnapshot, workflow: { revision: 1, hash: 'h', definition: { title: 'Quy trình chuẩn', steps: [] } } } },
+    { _id: missingReportId, ...visitAt(3), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T03:01:00Z'), checkOutAt: new Date('2026-11-09T04:01:00Z'), checklist: null, snapshots: baseSnapshot },
+    { _id: missingCheckoutId, ...visitAt(4), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T04:01:00Z'), checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
+    { _id: inProgressId, ...visitAt(5), state: 'IN_PROGRESS', sitterId, checkInAt: new Date('2026-11-09T05:01:00Z'), checklist: [], snapshots: baseSnapshot },
     { _id: assignedId, ...visitAt(6), state: 'ASSIGNED', sitterId, snapshots: baseSnapshot },
     { _id: scheduledId, ...visitAt(7), state: 'SCHEDULED', sitterId: null, snapshots: baseSnapshot },
-    { _id: cancelledId, ...visitAt(8), state: 'CANCELLED', sitterId: null, snapshots: baseSnapshot }
+    { _id: cancelledId, ...visitAt(8), state: 'CANCELLED', sitterId: null, snapshots: baseSnapshot },
+    ...checkoutCases.map(({ _id, checkOutAt }) => ({ _id, checkOutAt, ...visitAt(1), state: 'COMPLETED',
+      sitterId, checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot }))
   ];
 
   await connection.db.collection('bookings').insertOne({
@@ -304,5 +311,9 @@ test('UC-27 exposes reportReady only for checked-out visits with a saved care re
     expect(byId.get(String(assignedId)).reportReady).toBe(false);
     expect(byId.get(String(scheduledId)).reportReady).toBe(false);
     expect(byId.get(String(cancelledId)).reportReady).toBe(false);
+    expect(byId.get(String(withChecklistId)).checkOutAt).toBe('2026-11-09T02:01:00.000Z');
+    for (const { _id, expected } of checkoutCases) {
+      expect(byId.get(String(_id))).toMatchObject({ checkOutAt: expected, reportReady: expected !== null });
+    }
   }
 });

@@ -223,6 +223,31 @@ test('UC-78 shows only the finished milestone after checkout without a care repo
   expect(data.actions.careReport).toBe(false);
 });
 
+test.each([
+  ['BSON Date', at('07:31'), at('07:31').toISOString()],
+  ['ISO string', '2026-11-04T07:31:00+07:00', at('07:31').toISOString()],
+  ['invalid checkout', '2026-02-30T07:31:00+07:00', null],
+  ['future checkout', at('08:13').toISOString(), null]
+])('UC-78 keeps completion, report readiness and timestamps in sync for %s', async (_label, checkOutAt, expected) => {
+  const bookingId = oid(), visitId = oid();
+  await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'COMPLETED', visitIds: [visitId] });
+  await col('visits').insertOne({ _id: visitId, bookingId, sitterId: sitter, state: 'COMPLETED',
+    checkOutAt, checklist: [{ itemId: 'walk', status: 'DONE' }] });
+
+  const { data } = (await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200)).body;
+  const reached = expected !== null;
+  const reportSteps = [
+    { key: 'FINISHED', reached, at: expected },
+    { key: 'REPORT_READY', reached, at: expected }
+  ];
+  expect(data.milestones).toHaveLength(5);
+  expect(data.progress).toHaveLength(4);
+  expect(data.milestones.slice(-2)).toEqual(reportSteps);
+  expect(data.progress.slice(-2)).toEqual(reportSteps);
+  expect(data.visit.status).toBe(reached ? 'REPORT_READY' : 'ASSIGNED');
+  expect(data.actions.careReport).toBe(reached);
+});
+
 test('UC-78 walk eligibility starts at check-in and applies only to dog walking', async () => {
   expect((await read(scheduled).expect(200)).body.data.actions.walkLocation.eligible).toBe(false);
   const homeCare = oid();

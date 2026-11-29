@@ -70,6 +70,7 @@ function savedPolicies(booking) {
 
 export function createBookingDetailsService({ connection, clock = Date.now }) {
   async function project(booking, { includeCustomerName = false } = {}) {
+    const asOf = clock();
     const original = booking.checkoutSnapshot?.customerVisits ?? [];
     const codes = [...new Set(original.map(visit => visit.areaCode).filter(code => typeof code === 'string'))];
     const areaRows = codes.length ? await connection.db.collection('serviceareas').find({ _id: { $in: codes } },
@@ -135,6 +136,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
         }).sort((a, b) => new Date(a.startAt) - new Date(b.startAt)),
         visits: visits.map(visit => ({
           ...projectVisitCareReport(visit, {
+            asOf,
             sitterName: personName(names, visit.sitterId),
             customerView: !includeCustomerName,
             includeCustomerNote: true
