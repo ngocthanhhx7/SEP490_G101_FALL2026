@@ -28,7 +28,8 @@ Mọi dòng version 09/10 → draft 14/10-v1.0; phần CHỐT theo EXT đã đư
 GBR-12 và JOB-02 thay phần ngưỡng tối thiểu 5 người trong [quyết định EXT-11/20 ngày 21/11/2026](p00-decisions-screens-v1.md#quyết-định-và-mâu-thuẫn) đối với buổi do hệ thống chọn người chăm sóc. [Xác nhận trên PR #567](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/pull/567#issuecomment-7257427070)
 
 - **Đợt đầu của buổi mới hoặc buổi được trả lại.** Mời 5 người có điểm cao nhất và tất cả người có điểm bằng đúng điểm của người thứ năm. Nếu chỉ 1–4 người qua điều kiện, mời tất cả. Nếu không có ai qua điều kiện, đưa buổi vào Cần xử lý ngay.
-- **Các đợt sau.** Khi mọi lời mời của đợt trước đã bị từ chối hoặc hết hạn, nếu còn dưới 5 người đủ điều kiện thì đưa buổi vào Cần xử lý.
+- **Các đợt sau.** Khi mọi lời mời của đợt trước đã bị từ chối hoặc hết hạn, nếu còn dưới 5 người đủ điều kiện thì đưa buổi vào Cần xử lý. Nếu còn từ 5 người trở lên thì mời 5 người tiếp theo và người bằng điểm người thứ năm. Không mời lại người đã từ chối hoặc không trả lời kịp.
+- Buổi có người chăm sóc do khách chỉ định giữ quy tắc riêng của GBR-12: chỉ mời người đó; người đó không nhận thì buổi vào Cần xử lý.
 
 ## UC provisional: chưa có → UC-N01–08
 
