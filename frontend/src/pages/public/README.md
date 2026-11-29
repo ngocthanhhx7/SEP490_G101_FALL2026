@@ -31,6 +31,8 @@ HomePage implements Figma 280:7416 using local exported images/icons and FC DK C
 
 ServiceListPage reads the `q` query parameter so header search and footer service links share the same Vietnamese search behavior. Only published catalog entries carry real prices and service-detail actions. The empty/error states remain explicit; illustrative care cards do not create unpublished offers.
 
+`ServiceAreasPage` filters published area names locally by the entered characters. Search is case-insensitive but accent-sensitive (`á` differs from `a`, `đ` differs from `d`); multiple whitespace-separated terms can appear in any order. Shared area descriptions and misspelling guesses do not affect matches.
+
 ServiceListPage and ProductListPage use CatalogLayout with the shared sidebar controls in `styles/catalog-layout.css`: labeled search with keyword clearing, species/category dropdowns and filter reset. Service location and sorting also live in the sidebar. Result totals appear only in the shared bottom pagination. Product filters retain URL state and debounced search; service sorting and filtering reset pagination.
 
 The catalog uses photo cards, price badges, server-owned scope lists and detail links. service-visuals.js gives each of the 13 demo service codes its own local photograph, shared by list cards and detail pages; name/species fallbacks remain for other published services. Photo sources and licenses are recorded in public/assets/services/credits.json and credits.html. Editable prices come from the API. Header label: Dịch vụ. frontend/index.html explicitly selects the PawWorld paw SVG favicon.
