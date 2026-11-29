@@ -206,10 +206,24 @@ test('ST-BKG-43 leaves an older checklist editable until it has valid photo evid
     .rejects.toMatchObject({ status: 422, code: 'CHECKLIST_INVALID' });
   expect(f.state().visits[0]).toMatchObject({ checklist: done(), version: 0 });
   expect(f.writes).toEqual([]);
+});
 
-  f.state().visits[0].evidenceRefs = [{ kind: 'CHECKLIST', mediaId: CHECKLIST_PHOTO }];
-  expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklistSaved: true });
-  await expect(f.service.updateChecklist({ ...save, items: done() })).resolves.toMatchObject({ version: 1 });
+test.each(['stored checklist photo', 'valid skip reason'])('ST-BKG-43 locks a complete legacy checklist with a %s', async evidence => {
+  const f = fixture({ started: true });
+  const checklist = [{ itemId: 'feed', status: 'SKIPPED', reason: 'Khách đã cho bé ăn trước ca' }, done()[1]];
+  const visit = f.state().visits[0];
+  Object.assign(visit, { checklist: evidence === 'stored checklist photo' ? done() : checklist, checklistPhotoIds: [],
+    evidenceRefs: evidence === 'stored checklist photo' ? [{ kind: 'CHECKLIST', mediaId: CHECKLIST_PHOTO }] : [] });
+  expect(visit).not.toHaveProperty('checklistFinalizedAt');
+  expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklistSaved: true, version: 0 });
+  const initialState = copy(f.state());
+  await expect(f.service.updateChecklist({ actor: SITTER, visitId: VISIT, expectedVersion: 0,
+    idempotencyKey: 'legacy-complete-checklist', items: checklist })).rejects.toMatchObject({
+    status: 409, code: 'CHECKLIST_ALREADY_SAVED'
+  });
+  expect(f.state()).toEqual(initialState);
+  expect(f.state().visits[0].version).toBe(0);
+  expect(f.writes).toEqual([]);
 });
 
 test('ST3-31 blocks check-out when customerNote is empty or whitespace and keeps visit IN_PROGRESS', async () => {

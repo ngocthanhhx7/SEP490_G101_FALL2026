@@ -44,6 +44,10 @@ function hasRequiredChecklistEvidence(visit, checklist = visit.checklist) {
     || (checklist ?? []).some(row => row.photoSkipReason?.trim() || row.reason?.trim());
 }
 
+function isVisitChecklistReady(visit, required = visitChecklistRequirements(visit).required) {
+  return isChecklistSaved(visit.checklist, required) && hasRequiredChecklistEvidence(visit);
+}
+
 // Only canonical primary rows are read here. No command accepts an earning,
 // fee, completion instant, eligibility flag or payment amount from a browser.
 export function createBookingFinanceSourceService({ connection, clock = () => new Date(), compensationModel = 'EMPLOYEE', walkTrackingEnabled = false }) {
@@ -180,7 +184,8 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
       payload: { mediaId, items, ...(customerNote !== undefined ? { customerNote } : {}) },
       authorize: session => visitContext(current, visitId, session, { operation }),
       work: async ({ visit, booking }, session) => {
-        if (operation === 'CHECKLIST' && !noteOnly && visit.checklistFinalizedAt instanceof Date) fail(409, 'CHECKLIST_ALREADY_SAVED');
+        if (operation === 'CHECKLIST' && !noteOnly
+          && (visit.checklistFinalizedAt instanceof Date || isVisitChecklistReady(visit))) fail(409, 'CHECKLIST_ALREADY_SAVED');
         if (!['ASSIGNED', 'IN_PROGRESS', ...(booking.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1' ? ['DISPATCH_PENDING'] : [])].includes(booking.state)) fail(409, 'INVALID_STATE');
         if (visit.version !== expectedVersion) fail(409, 'VERSION_CONFLICT');
         const at = now();
@@ -389,7 +394,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
           serverNow: now(), checkInOpensAt: new Date(+visit.startAt - CHECK_IN_EARLY_MS),
           checkInClosesAt: visit.endAt, checkOutClosesAt: new Date(+visit.endAt + CHECK_OUT_GRACE_MS),
           checklistItems: snapshotItems,
-          checklistSaved: isChecklistSaved(visit.checklist, checklistItemIds) && hasRequiredChecklistEvidence(visit),
+          checklistSaved: isVisitChecklistReady(visit, checklistItemIds),
           evidence: (visit.evidenceRefs ?? []).filter(item => ['CHECK_IN', 'CHECK_OUT'].includes(item.kind) && /^[a-f0-9]{64}$/i.test(item.mediaId)).slice(0, 2)
             .map(({ kind, mediaId }) => ({ kind, mediaId })),
           checkInAt: visit.checkInAt ?? null, checkOutAt: visit.checkOutAt ?? null,
