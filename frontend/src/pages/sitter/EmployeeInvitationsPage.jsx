@@ -5,6 +5,7 @@ import { CalendarDays, Check, ChevronRight, ClipboardList, RefreshCw } from 'luc
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
 import { Button, Dialog, Toast } from '../../components/ui/index.js';
+import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
 import { OperationsTable, OperationsBadge } from '../../components/common/OperationsWorkspace.jsx';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { sitterAreaLabel } from '../../utils/sitter-area-label.js';
@@ -55,7 +56,7 @@ export function EmployeeInvitationsPage({
     [declineReason, setDeclineReason] = useState(''),
     [declineNote, setDeclineNote] = useState(''),
     [declineError, setDeclineError] = useState(''),
-    [toastMessage, setToastMessage] = useState('');
+    [toastMessage, setToastMessage] = useState(null);
   const dismissToast = useCallback(() => setToastMessage(''), []);
   const offerCursor = offerPages.at(-1),
     assignmentCursor = assignmentPages.at(-1),
@@ -112,10 +113,15 @@ export function EmployeeInvitationsPage({
     if (initialOfferId) linkedOffer.retry();
   });
   const locked = command.busy || command.pending;
+  const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
   async function acceptOffer(row, key) {
-    setToastMessage('');
+    setToastMessage(null);
     try {
-      return await api.respond(row.id, 'acceptances', row.version, key);
+      const result = await api.respond(row.id, 'acceptances', row.version, key);
+      if (!result.pending && result.status !== 202 && result.data?.state === 'ASSIGNED' && row.startAt) {
+        setToastMessage(VISIT_OFFER_MESSAGES.MSG26(row.startAt));
+      }
+      return result;
     } catch (error) {
       if (error.code === 'VISIT_ALREADY_ASSIGNED') resource.retry();
       throw error;
@@ -141,7 +147,7 @@ export function EmployeeInvitationsPage({
       return;
     }
     setDeclineError('');
-    setToastMessage('');
+    setToastMessage(null);
     const trimmed = declineNote.trim();
     const payload = { reasonCode: declineReason, ...(trimmed ? { note: trimmed } : {}) };
     command.execute(key => api.respond(row.id, 'declines', row.version, key, payload));
@@ -226,8 +232,8 @@ export function EmployeeInvitationsPage({
         assignments.retry();
         if (historyOpen) history.retry();
       }}><RefreshCw size={18} aria-hidden="true" /><span>Tải lại</span></Button></header>
-    <Toast message={toastMessage} onClose={dismissToast} />
-    {!toastMessage && command.message && <p role="status">{command.message}</p>}{command.pending && <Button disabled={command.busy} onClick={command.retry}>Kiểm tra lại yêu cầu</Button>}
+    {!active && <Toast message={toastMessage} onClose={dismissToast} />}
+    {commandMessage && <p role="status">{commandMessage}</p>}{command.pending && <Button disabled={command.busy} onClick={command.retry}>Kiểm tra lại yêu cầu</Button>}
     <h2>Lời mời đang chờ</h2><ListStatus resource={resource} name="lời mời" />
     {['success', 'empty'].includes(resource.status) && !offerRows.length && <CompactEmpty icon={ClipboardList} title="Chưa có lời mời đang chờ">
       Lời mời mới sẽ xuất hiện ở đây khi bạn được mời nhận ca.
@@ -273,6 +279,7 @@ export function EmployeeInvitationsPage({
         }]} />}{pager(history, historyPages, setHistoryPages, 'lịch sử')}</>}
     </details>
     <Dialog open={Boolean(active)} title={active ? title(active) : 'Chi tiết ca chăm sóc'} onClose={() => { if (selected?.kind === 'linkedOffer') onCloseOffer?.(); setSelected(null); }} className="employee-assignment-dialog" dismissible={!locked}>
+      {active && <Toast message={toastMessage} onClose={dismissToast} />}
       {active && <><p>{time(active.startAt)} – {time(active.endAt)}</p><p>{states[active.state] ?? 'Đang cập nhật'} · {sitterAreaLabel(active)}</p>
         {['assignment', 'linked'].includes(selected.kind) ? <>{active.serviceAddress && <p>{active.serviceAddress}</p>}{googleMapsDirections(active.serviceAddress) && <a href={googleMapsDirections(active.serviceAddress)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a>}
           {active.state === 'ASSIGNED' && <VisitTravel api={api} visitId={active.id} employee startAt={active.startAt} endAt={active.endAt} />}

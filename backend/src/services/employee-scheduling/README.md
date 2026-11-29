@@ -77,8 +77,11 @@ window coverage, overnight handling, operational area ancestry and occupied cont
 
 `employee-dispatch.service.js` uses the existing invitation domain service. Its restart-safe
 worker invites the first five eligible, untried employees together, including
-ties at the fifth raw score. A smaller pool needs Staff review. The worker
-waits until no offers remain active before sending another round. It requires acceptance and rechecks payment,
+ties at the fifth raw score. The opening round of a new or returned visit invites
+all available employees when there are one to four. Later rounds require at least
+five. Declines and expired offers still exclude that employee after the visit is
+returned. The worker waits until no offers remain active before sending another
+round. It requires acceptance and rechecks payment,
 contract, approved capabilities, leave,
 registered area/time, overlaps, ordinary work hours and travel evidence. Candidate scanning
 is bounded to 100 registered employees with four concurrent checks and bounded provider requests.
@@ -89,7 +92,10 @@ Without ranking scores, the existing deterministic order supplies the batch. Aut
 when the visit starts in at most 24 hours, capped by the visit start. The first
 acceptance atomically revokes other offers.
 A shortage or exhausted roster escalates to Staff/Admin, once per review episode.
-Staff may also add a new eligible sitter during a pending system-selected round.
+Staff may send a separate offer during a pending system-selected round, including
+to a sitter whose earlier offer was declined or expired. A live Staff offer
+temporarily hides the visit from Needs action, including within 24 hours. Near-start
+automatic offers can remain active while the visit is on that list.
 The latest automatic ranking is embedded in the visit and exposed only in Staff/Admin dispatch detail.
 Checkout creates its own care plan;
 the worker also finalizes compatible legacy orders still awaiting the former manual step.

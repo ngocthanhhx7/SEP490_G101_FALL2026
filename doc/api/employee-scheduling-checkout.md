@@ -134,9 +134,12 @@ await dispatch. Moving a single boarding shift is rejected: whole-stay changes n
 visits/offers after restart; pending/declined/expired offers are not repeatedly sent to the same
 candidate automatically. Directed bookings retain the requested sitter; unavailability,
 decline or expiry escalates to Staff for a customer-confirmed replacement proposal.
-System-selected bookings send each automatic round simultaneously to the first five eligible, untried sitters,
-including any ties at the fifth raw score. With fewer than five, the visit goes to Staff with
-`INSUFFICIENT_DISPATCH_CANDIDATES`. The fallback ordering sends the same minimum without fabricating points.
+System-selected visits invite the first five eligible, untried sitters together with
+any ties at the fifth raw score. When a visit is created or returned, the opening
+round invites all eligible sitters if there are one to four. If nobody can take the
+visit or fewer than five untried sitters remain after a round, the worker sends the
+visit to Staff. Declined and expired sitters stay excluded from automatic offers
+across returns. The fallback uses the same batch rules without fabricating points.
 Dispatch waits until the current round has no live offer before starting another automatic round.
 The bounded search still checks up to 100 employees with four concurrent checks.
 Automatic and explicit Staff invitations have a two-hour deadline, or 30 minutes
@@ -150,8 +153,13 @@ quality prediction. The first accepted invitation revokes the others transaction
 When no eligible untried candidate and no live invitation remain, the transaction records
 DispatchReviewRequired and an in-app message for each active Staff/Admin, once per episode.
 A single decline does not notify operators while the system can continue.
-Staff may explicitly reinvite after escalation. Optional advisory ranking cannot
-bypass eligibility or create assignments. HouseBuddy was a read-only reference for the
+Staff may explicitly reinvite someone who declined or let the offer expire. The
+manual picker lists eligible sitters by ascending weekly work minutes and hides
+sitters with an open offer for that visit. A visit starting within 24 hours stays in
+Needs action during automatic offers. An open, explicitly addressed Staff offer
+temporarily removes it from that list, and the invitation result includes the sitter's
+display name and persisted reply deadline. Optional advisory ranking cannot bypass
+eligibility or create assignments. HouseBuddy was a read-only reference for the
 two-screen workflow, not a source of its contract/edit-frequency policies.
 
 `CITY_HANOI` and `DISTRICT_HAI_BA_TRUNG` are demo operational coverage codes, not a current legal
