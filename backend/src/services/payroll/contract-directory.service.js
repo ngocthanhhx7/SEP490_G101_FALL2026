@@ -3,6 +3,7 @@ import { identityModels } from '../../models/identity.model.js';
 import { payrollContractListInput } from '../../validators/payroll.validator.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
 import { normalizeVietnamPhone } from '../sms-template.service.js';
+import { CONTRACT_TIMELINE_ORDER, NEXT_CONTRACT_START, contractDisplayEndDate } from './contract-display.service.js';
 
 const PAGE_SIZE = 20;
 const escapeRegex = value => value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
@@ -22,9 +23,9 @@ export function createContractDirectory({ connection, Contract, phoneLookup }) {
       { $match: match },
       { $project: { employeeId: 1, employeeCode: 1, employmentType: 1, monthlyBaseVnd: 1, effectiveAt: 1, endsAt: 1, endsOn: 1, version: 1 } },
       { $setWindowFields: {
-        partitionBy: '$employeeId', sortBy: { effectiveAt: 1, version: 1 },
+        partitionBy: '$employeeId', sortBy: CONTRACT_TIMELINE_ORDER,
         output: {
-          nextEffectiveAt: { $shift: { output: '$effectiveAt', by: 1, default: null } },
+          nextEffectiveAt: NEXT_CONTRACT_START,
           sitterCode: { $max: '$employeeCode', window: { documents: ['unbounded', 'unbounded'] } }
         }
       } },
@@ -59,7 +60,7 @@ export function createContractDirectory({ connection, Contract, phoneLookup }) {
       if (count._id !== 'UPCOMING') counts[count._id.toLowerCase()] = count.total;
     }
     const items = result.items.map(row => {
-      const endsOn = row.endsOn ?? (row.endsAt ? vietnamDate(row.endsAt) : null);
+      const endsOn = contractDisplayEndDate(row, row.nextEffectiveAt);
       return {
         id: String(row._id), employeeId: String(row.employeeId), employeeName: row.employee.displayName ?? '—',
         employeeCode: row.employeeCode, employmentType: row.employmentType, monthlyBaseVnd: row.monthlyBaseVnd,

@@ -1,4 +1,5 @@
 import { createReferenceCatalogFacade } from './reference-catalog.service.js';
+import { contractDisplayEndDate, readNextContractStarts } from './payroll/contract-display.service.js';
 import { lateCheckInExemptExpression } from './care/visit-handover-policy.service.js';
 import { Types } from 'mongoose';
 import { AppError } from '../utils/app-error.js';
@@ -367,7 +368,11 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       const audit = admin && application ? await aggregate('sitterapplicationaudits', [{ $match: { resourceId: application._id,
         action: { $in: ['SITTER_SUSPENDED', 'SITTER_REINSTATED', 'APPLICATION_DECIDED'] } } },
       { $sort: { occurredAt: -1, _id: -1 } }, { $limit: 20 }, { $project: fields(['action', 'occurredAt', 'resultVersion']) }], session) : [];
-      return { ...row(user), rating: { available: ratingSource, count: ratingSource ? ratings[0]?.count ?? 0 : null,
+      const nextStarts = await readNextContractStarts(connection, target, [...user.contracts, ...user.upcomingContracts], now, session);
+      const endsOn = contract => contractDisplayEndDate(contract, nextStarts.get(String(contract._id)));
+      const summary = row(user);
+      const upcomingContract = summary.upcomingContract && { ...summary.upcomingContract, endsOn: endsOn(user.upcomingContracts[0]) };
+      return { ...summary, upcomingContract, rating: { available: ratingSource, count: ratingSource ? ratings[0]?.count ?? 0 : null,
         average: ratings[0]?.average ?? null }, areaCatalog: await createServiceAreaCatalog(connection).list(), asOf: now.toISOString(), profile: user.profiles[0] ? {
         bio: user.profiles[0].bio, areas: user.profiles[0].areas, state: user.profiles[0].state, updatedAt: iso(user.profiles[0].updatedAt)
       } : null, application: application ? { ...(admin ? { id: id(application._id) } : {}), experience: application.experience,
@@ -380,7 +385,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         areas: user.areas, maxPets: capability.maxPets, maxWeightKg: capability.maxWeightKg,
         allowedTraits: capability.allowedTraits ?? [], services: serviceIds.map(value => { const service = services.find(s => id(s._id) === id(value)); return { id: id(value), code: service?.code ?? null, name: service?.versions?.[0]?.name ?? service?.code ?? null }; }) } : null,
       contracts: user.contracts.map(c => ({ employmentType: c.employmentType, weeklyMinutes: c.weeklyMinutes,
-        effectiveAt: iso(c.effectiveAt), endsAt: iso(c.endsAt), endsOn: c.endsOn ?? null, version: c.version })),
+        effectiveAt: iso(c.effectiveAt), endsAt: iso(c.endsAt), endsOn: endsOn(c), version: c.version })),
       availability: availability ? { state: availability.state, version: availability.version, zone: availability.zone,
         effectiveFrom: availability.effectiveFrom ?? null, areas: availability.areas ?? [],
         workingWindows: (availability.workingWindows ?? []).map(w => ({ weekday: w.weekday,

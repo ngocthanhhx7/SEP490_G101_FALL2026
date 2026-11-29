@@ -296,6 +296,42 @@ test('ST-ONB-23 preserves the end date of a contract that already ends before th
   expect(await service.models.EmploymentContract.findById(prior.id).lean()).toMatchObject({ endsAt: new Date(endsAt) });
 });
 
+test.each([
+  ['no stored end', undefined, '2026-10-31'],
+  ['a stored end after replacement', '2026-12-01', '2026-10-31'],
+  ['a stored end before replacement', '2026-10-30', '2026-10-30']
+])('ST-ONB-23 projects the same legacy end day in the directory and sitter payroll with %s', async (_label, storedEndDay, expectedEndDay) => {
+  const employeeId = await onb23Employee();
+  const owner = { ...sitter, userId: employeeId };
+  const boundary = new Date('2026-11-01T00:00:00+07:00');
+  const history = connection.collection('employmentcontracts');
+  const original = { _id: oid(), employeeId: new mongoose.Types.ObjectId(employeeId), version: 1, employmentType: 'PART_TIME',
+    monthlyBaseVnd: 3000000, signedAt: new Date('2026-10-01T00:00:00+07:00'), effectiveAt: new Date('2026-10-01T00:00:00+07:00'),
+    ...(storedEndDay ? { endsAt: new Date(storedEndDay + 'T00:00:00+07:00') } : {}) };
+  const replacement = { ...original, _id: oid(), version: 4, effectiveAt: boundary, endsAt: new Date('2027-05-01T00:00:00+07:00') };
+  await history.insertMany([
+    original,
+    { ...original, _id: oid(), version: 2, effectiveAt: new Date('2026-10-31T12:00:00+07:00'), supersededAt: new Date('2026-10-29') },
+    { ...original, _id: oid(), version: 3, effectiveAt: new Date('2026-10-31T11:00:00+07:00'), signedAt: new Date('2026-12-31') },
+    replacement
+  ]);
+  const priorAt = at;
+  try {
+    at = new Date('2026-10-29T09:00:00+07:00');
+    const before = await service.own(owner);
+    expect(before.activeContractId).toBe(String(original._id));
+    expect(before.contracts.find(row => row.version === 1)).toMatchObject({ endsOn: expectedEndDay, endsAt: original.endsAt ?? null });
+    at = boundary;
+    const { body: { data: directory } } = await request(app).get('/api/v1/payroll/contracts')
+      .set('x-test-actor', 'admin').query({ userId: employeeId, tab: 'ENDED' }).expect(200);
+    expect(directory.items.find(row => row.id === String(original._id))).toMatchObject({ status: 'ENDED', endsOn: expectedEndDay });
+    const after = await service.own(owner);
+    expect(after.activeContractId).toBe(String(replacement._id));
+    expect(after.contracts.find(row => row.version === 1)).toMatchObject({ endsOn: expectedEndDay });
+    expect(await history.findOne({ _id: original._id })).toEqual(original);
+  } finally { at = priorAt; }
+});
+
 test('ST-ONB-23 lists all sitter contracts for Admin with status counts, filters and pagination', async () => {
   const path = '/api/v1/payroll/contracts';
   const get = query => request(app).get(path).set('x-test-actor', 'admin').query(query).expect(200).expect('Cache-Control', 'private, no-store');
@@ -322,7 +358,7 @@ test('ST-ONB-23 lists all sitter contracts for Admin with status counts, filters
     expect(all.items).toHaveLength(20);
     expect(all.items[0]).toMatchObject({ status: 'UPCOMING', employeeId, employmentType: 'FULL_TIME', monthlyBaseVnd: 3000000 });
     expect(all.items[1]).toMatchObject({ status: 'ACTIVE', endsOn: '2026-11-02' });
-    expect(all.items[2]).toMatchObject({ status: 'ENDED', endsOn: '2026-11-10' });
+    expect(all.items[2]).toMatchObject({ status: 'ENDED', endsOn: '2026-11-01' });
     expect((await get({ tab: 'ALL', search: 'ONB23', page: 2 })).body.data.items).toHaveLength(2);
     for (const search of ['Direct', 'T-ONB23-A', '0901 234 567', '+84901234567']) {
       const { data } = (await get({ search, tab: 'ALL', employmentType: 'FULL_TIME' })).body;

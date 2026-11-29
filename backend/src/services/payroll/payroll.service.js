@@ -16,6 +16,7 @@ import { createDomainNotifications } from '../notifications/domain-notifications
 import { createCommissionSources } from './commission-source.service.js';
 
 import { createContractDirectory } from './contract-directory.service.js';
+import { contractDisplayEndDate, readNextContractStarts } from './contract-display.service.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
 
 const DAY_MS = 86400000;
@@ -174,6 +175,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       const effective = await models.EmploymentContract.findOne({ employeeId: actor.userId, supersededAt: null, effectiveAt: { $lte: asOf } }).sort({ version: -1 }).lean();
       const active = effective && (!effective.endsAt || effective.endsAt > asOf) ? effective : null;
       if (active && !contracts.some(c => String(c._id) === String(active._id))) contracts.push(active);
+      const nextStarts = await readNextContractStarts(connection, contracts[0]?.employeeId, contracts, asOf);
       const advances = await page(models.SalaryAdvance, { employeeId: actor.userId }, actor,
         { limit: input.limit, cursor: input.advanceCursor }, 'requestedAt', 'own-advances', publicAdvance);
       const statements = await page(models.PayrollStatement, { employeeId: actor.userId }, actor,
@@ -181,7 +183,8 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       const adjustments = await page(models.PayrollAdjustment, { employeeId: actor.userId }, actor,
         { limit: input.limit, cursor: input.adjustmentCursor }, 'requestedAt', 'own-adjustments', publicPayrollAdjustment);
       return { contracts: contracts.map(c => ({ id: String(c._id), version: c.version, employmentType: c.employmentType, salaryBasis: c.salaryBasis,
-        monthlyBaseVnd: c.monthlyBaseVnd, payCycle: c.payCycle, weeklyMinutes: c.weeklyMinutes, workScheduleMode: c.workScheduleMode, minimumWeeklyMinutes: c.minimumWeeklyMinutes, signedAt: c.signedAt, effectiveAt: c.effectiveAt, endsAt: c.endsAt ?? null, endsOn: c.endsOn ?? null })),
+        monthlyBaseVnd: c.monthlyBaseVnd, payCycle: c.payCycle, weeklyMinutes: c.weeklyMinutes, workScheduleMode: c.workScheduleMode, minimumWeeklyMinutes: c.minimumWeeklyMinutes, signedAt: c.signedAt, effectiveAt: c.effectiveAt, endsAt: c.endsAt ?? null,
+        endsOn: contractDisplayEndDate(c, nextStarts.get(String(c._id))) })),
         activeContractId: active ? String(active._id) : null, advances: advances.items, statements: statements.items,
         advanceNextCursor: advances.nextCursor, statementNextCursor: statements.nextCursor,
         adjustments: adjustments.items, adjustmentNextCursor: adjustments.nextCursor };
