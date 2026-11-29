@@ -385,7 +385,7 @@ describe('UC-85 decisions and expiry', () => {
     expect(errorCode(await submit(record, single(moved, BASE + 2 * DAY)).expect(409))).toBe('MSG55');
   });
 
-  test('requeues a busy sitter, revokes old offers and flags the approved slot when fewer than five can be invited', async () => {
+  test('ST-BKG-18 requeues a busy sitter, revokes old offers and invites the only eligible replacement', async () => {
     const record = await booking([BASE + DAY], { assigned: true });
     await readySitter(record.serviceId);
     await readySitter(record.serviceId, [{ weekday: 4, startLocalTime: '06:30', endLocalTime: '19:00' }], replacement);
@@ -397,11 +397,13 @@ describe('UC-85 decisions and expiry', () => {
     expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({
       state: 'SCHEDULED', sitterId: null, startAt: new Date(newStart), handoverRequired: true,
       handoverNote: { reasonCode: 'BOOKING_RESCHEDULED', previousSitterId: visit.sitterId },
-      dispatchReview: { code: 'INSUFFICIENT_DISPATCH_CANDIDATES' },
-      dispatchRanking: { eligibleCount: 1, candidates: [{ sitterId: replacement.user.id }] }
+      dispatchRanking: { eligibleCount: 1, invitedCount: 1, candidates: [{ sitterId: replacement.user.id, invited: true }] }
     });
+    expect((await col('visits').findOne({ _id: visit._id })).dispatchReview).toBeUndefined();
     expect(await col('employeevisitoffers').findOne({ _id: insertedId })).toMatchObject({ state: 'REVOKED' });
-    expect(await col('employeevisitoffers').countDocuments({ visitId: visit._id, state: 'PENDING' })).toBe(0);
+    expect(await col('employeevisitoffers').find({ visitId: visit._id, state: 'PENDING' }).toArray()).toEqual([
+      expect.objectContaining({ sitterId: replacement.user.id, startAt: new Date(newStart) })
+    ]);
     expect(await col('bookings').findOne({ _id: record._id })).toMatchObject({ state: 'DISPATCH_PENDING' });
   });
 

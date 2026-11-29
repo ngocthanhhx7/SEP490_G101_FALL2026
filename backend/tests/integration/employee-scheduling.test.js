@@ -1300,6 +1300,170 @@ async function sequentialFixture({ scores = [4, 3], preferred = false, consent =
   return { row, workers, dispatch, offers, first, rerun };
 }
 
+const chooseBoardRow = async row => {
+  const { body } = await request(app).get(`${withdrawalRoot}/visit-board`)
+    .query({ search: String(row.bookingId).slice(-8) }).set('x-test-actor', staff.userId).expect(200);
+  return { item: body.data.items.find(item => item.id === String(row._id)), count: body.data.counts.needsAction };
+};
+const declineDispatchOffer = (dispatch, worker, offer) => dispatch.offers.decline(
+  worker, String(offer._id), offer.version, `bkg18-decline-${offer._id}`, { reasonCode: 'SCHEDULE_CONFLICT' }
+);
+
+test.each(['DECLINED', 'EXPIRED'])('ST-BKG-18 sends four first-round offers and escalates after all are %s', async ending => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({
+    scores: [100, 90, 80, 70], start: '2026-11-02T02:00:00Z'
+  });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial.map(offer => offer.sitterId)).toEqual(workers.map(worker => worker.userId));
+    expect(initial.every(offer => +offer.deadline - +offer.offeredAt === 120 * 60000)).toBe(true);
+    expect((await chooseBoardRow(row)).item).toBeUndefined();
+    if (ending === 'DECLINED') {
+      for (const [index, offer] of initial.entries()) await declineDispatchOffer(dispatch, workers[index], offer);
+    } else {
+      await module.repository.models.EmployeeVisitOffer.updateMany({ visitId: row._id }, { $set: { deadline: new Date(clock()) } });
+    }
+    await rerun();
+    expect(await offers(ending)).toHaveLength(4);
+    expect(await offers()).toHaveLength(4);
+    expect((await chooseBoardRow(row)).item.reasons).toEqual([expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' })]);
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test.each([[7, 0], [12, 5]])('ST-BKG-18 with %i candidates offers five first and %i after the round declines', async (count, nextSize) => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: Array.from({ length: count }, (_, index) => 100 - index) });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial.map(offer => offer.sitterId)).toEqual(workers.slice(0, 5).map(worker => worker.userId));
+    for (const [index, offer] of initial.entries()) await declineDispatchOffer(dispatch, workers[index], offer);
+    await rerun();
+    expect((await offers('PENDING')).map(offer => offer.sitterId)).toEqual(workers.slice(5, 5 + nextSize).map(worker => worker.userId));
+    expect(await offers()).toHaveLength(5 + nextSize);
+    if (!nextSize) expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 includes an exact fifth-place tie and skips a different score with the same display rounding', async () => {
+  const { workers, offers, rerun } = await sequentialFixture({ scores: [100, 90, 80, 75, 70.04, 70.04, 70.01] });
+  try {
+    await rerun();
+    expect((await offers('PENDING')).map(offer => offer.sitterId)).toEqual(workers.slice(0, 6).map(worker => worker.userId));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 sends a visit straight to Needs action when there are no eligible sitters', async () => {
+  const { row, offers, rerun } = await sequentialFixture({ scores: [] });
+  await rerun();
+  expect(await offers()).toHaveLength(0);
+  expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+});
+
+test.each([
+  ['2026-10-31T02:00:00Z', 30], ['2026-10-30T03:15:00Z', 15]
+])('ST-BKG-18 keeps three automatic offers and Needs action at %s until the first acceptance', async (start, minutes) => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: [90, 80, 70], start });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial).toHaveLength(3);
+    expect(initial.every(offer => +offer.deadline - +offer.offeredAt === minutes * 60000)).toBe(true);
+    expect((await chooseBoardRow(row)).item.reasons).toEqual([expect.objectContaining({ code: 'NO_SITTER_24H' })]);
+    await dispatch.offers.accept(workers[0], String(initial[0]._id), 0, 'bkg18-first-acceptance');
+    expect((await chooseBoardRow(row)).item).toBeUndefined();
+    expect(await offers('ACCEPTED')).toHaveLength(1);
+    expect(await offers('REVOKED')).toHaveLength(2);
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test.each(['decline', 'expiry'])('ST-BKG-18 hides a near-start visit during a Staff offer and restores it on %s', async ending => {
+  const { row, workers: [sitter], dispatch, offers } = await sequentialFixture({ scores: [90], start: '2026-10-31T02:00:00Z' });
+  try {
+    await connection.collection('users').updateOne({ _id: new mongoose.Types.ObjectId(sitter.userId) }, { $set: { displayName: 'Nguyễn Thị Lan' } });
+    if (ending === 'decline') await connection.collection('visits').updateOne({ _id: row._id }, { $unset: { dispatchReview: 1 } });
+    const initial = await chooseBoardRow(row);
+    expect(initial.item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_24H' }));
+    expect((await dispatch.details(staff, String(row._id))).dispatchState).toBe('NEEDS_STAFF');
+    const response = await dispatch.invite(staff, String(row._id), { expectedVersion: 0, sitterId: sitter.userId }, `bkg18-staff-offer-${ending}`);
+    const [offer] = await offers('PENDING');
+    expect(offer.staffInvitation).toBe(true);
+    const waiting = await dispatch.details(staff, String(row._id));
+    expect(waiting).toMatchObject({ dispatchState: 'AWAITING_RESPONSE', reviewCode: undefined });
+    expect(await chooseBoardRow(row)).toMatchObject({ item: undefined, count: initial.count - 1 });
+    if (ending === 'expiry') {
+      await module.repository.models.EmployeeVisitOffer.updateOne({ _id: offer._id }, { $unset: { staffInvitation: 1 } });
+      expect(await chooseBoardRow(row)).toMatchObject({ item: undefined, count: initial.count - 1 });
+    }
+    expect(response).toMatchObject({ sitterName: 'Nguyễn Thị Lan', invitations: [{ deadline: offer.deadline }] });
+    if (ending === 'decline') await declineDispatchOffer(dispatch, sitter, offer);
+    else await module.repository.models.EmployeeVisitOffer.updateOne({ _id: offer._id }, { $set: { deadline: new Date(clock()) } });
+    const restored = await chooseBoardRow(row);
+    expect(restored.item.reasons).toEqual(initial.item.reasons);
+    expect(restored.count).toBe(initial.count);
+  } finally {
+    await retire(sitter);
+  }
+});
+
+test('ST-BKG-18 withdrawal starts a new small round without forgetting earlier declines and expiries', async () => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({
+    scores: [100, 90, 80, 70, 60, 50], start: '2026-11-02T02:00:00Z'
+  });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial).toHaveLength(5);
+    await declineDispatchOffer(dispatch, workers[1], initial[1]);
+    await module.repository.models.EmployeeVisitOffer.updateOne({ _id: initial[2]._id }, { $set: { deadline: new Date(clock()) } });
+    await dispatch.offers.accept(workers[0], String(initial[0]._id), 0, 'bkg18-before-withdrawal');
+    expect((await offers('EXPIRED')).map(offer => offer.sitterId)).toEqual([workers[2].userId]);
+    const { version } = await connection.collection('visits').findOne({ _id: row._id });
+    await sendWithdrawal(row, workers[0], { expectedVersion: version, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'bkg18-withdrawal').expect(200);
+    const reopened = await offers('PENDING');
+    expect(reopened.map(offer => offer.sitterId).sort()).toEqual(workers.slice(3).map(worker => worker.userId).sort());
+    for (const offer of reopened) await declineDispatchOffer(dispatch, workers.find(worker => worker.userId === offer.sitterId), offer);
+    await rerun();
+    expect(await offers('PENDING')).toHaveLength(0);
+    expect(await offers()).toHaveLength(8);
+    expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 manual picker shows lower weekly workload first and allows a declined sitter alongside pending offers', async () => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: [100, 90, 80, 70, 60, 50, 40] });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    await declineDispatchOffer(dispatch, workers[0], initial[0]);
+    const people = [workers[0], ...workers.slice(5)];
+    for (const [index, minutes] of [120, 0, 60].entries()) {
+      if (!minutes) continue;
+      const existing = await visit({ start: '2026-10-30T06:00:00Z', minutes });
+      await connection.collection('visits').updateOne({ _id: existing._id }, {
+        $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(people[index].userId) }
+      });
+    }
+    const preview = await dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
+    expect(preview.items.map(item => item.sitterId)).toEqual([people[1].userId, people[2].userId, people[0].userId]);
+    const { version } = await connection.collection('visits').findOne({ _id: row._id });
+    await dispatch.invite(staff, String(row._id), { expectedVersion: version, sitterId: people[0].userId }, 'bkg18-reinvite-declined');
+    expect((await offers('PENDING')).filter(offer => offer.sitterId === people[0].userId)).toHaveLength(1);
+  } finally {
+    await retire(...workers);
+  }
+});
+
 test.each(['INELIGIBLE', 'DECLINED', 'EXPIRED'])('directed dispatch waits for customer consent after %s', async reason => {
   const { row, workers, dispatch, offers, first, rerun } = await sequentialFixture({ scores: [1, 9, 8], preferred: true });
   if (reason === 'INELIGIBLE') {

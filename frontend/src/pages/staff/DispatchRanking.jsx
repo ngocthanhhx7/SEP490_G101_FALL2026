@@ -30,7 +30,7 @@ export function DispatchRanking({ ranking, latestOffers = [], loading, failed, o
     {ranking && <>
       <h3>Xếp hạng tự động gần nhất</h3>
       <p>{ranking.eligibleCount} người phù hợp · {ranking.invitedCount} lời mời đã gửi</p>
-      <p className="ops-muted">{dateTime.format(new Date(ranking.at))} · Tối thiểu {ranking.minimumRequested} người mỗi đợt</p>
+      <p className="ops-muted">{dateTime.format(new Date(ranking.at))} · Mục tiêu đợt này là {ranking.minimumRequested} người</p>
       {ranking.invitedCount === 0 && <p>Chưa đủ người phù hợp để gửi đợt mời tự động.</p>}
       <ol className="dispatch-ranking-list">
         {ranking.candidates.map(candidate => <li key={candidate.sitterId}>
