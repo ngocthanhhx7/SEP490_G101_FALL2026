@@ -27,6 +27,7 @@ function renderPanel({ load, submitDayOffRequest, ...props } = {}) {
 function fillValidDates() {
   fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '2026-10-20' } });
   fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2026-10-22' } });
+  fireEvent.change(screen.getByLabelText(/Lý do nghỉ/), { target: { value: 'Nghỉ việc cá nhân' } });
 }
 
 test('uses the canonical Vietnam service zone when choosing the local calendar day', () => {
@@ -86,7 +87,8 @@ test('submits the current availability version and shows the server-confirmed pe
 
   expect(await screen.findByText('Yêu cầu đang chờ nhân viên duyệt. Lịch hiện có được giữ nguyên cho đến khi có quyết định.')).toBeVisible();
   expect(submitDayOffRequest).toHaveBeenCalledWith({
-    startDate: '2026-10-20', endDate: '2026-10-22', expectedVersion: 4, idempotencyKey: 'synthetic-request-key'
+    startDate: '2026-10-20', endDate: '2026-10-22', reason: 'Nghỉ việc cá nhân',
+    expectedVersion: 4, idempotencyKey: 'synthetic-request-key'
   });
   expect(screen.getByText('Yêu cầu gần đây')).toBeVisible();
   expect(screen.getByText('2026-10-20 đến 2026-10-22')).toBeVisible();

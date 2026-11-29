@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Input, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import './day-off-request.css';
@@ -35,6 +36,8 @@ function makeIdempotencyKey() {
 function safeErrorText(error) {
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã thay đổi. Tải lại dữ liệu trước khi gửi yêu cầu mới.';
   if (error?.code === 'INVALID_STATE') return 'Khoảng ngày này đã có một yêu cầu đang xử lý.';
+  if (error?.code === 'WITHDRAWAL_REQUIRED') return 'MSG69: Một buổi chăm sóc trong những ngày này bắt đầu trong vòng chưa đầy 12 giờ. Hãy rút khỏi buổi đó qua UC-82 thay vì gửi đơn nghỉ.';
+  if (error?.code === 'VALIDATION_FAILED') return 'Thông tin đơn không hợp lệ. Kiểm tra ngày và lý do nghỉ.';
   if (error?.status === 403) return 'Tài khoản hiện không có quyền gửi yêu cầu ngày nghỉ.';
   return 'Không thể gửi yêu cầu lúc này. Hãy kiểm tra thông tin và thử lại.';
 }
@@ -50,10 +53,7 @@ function isAcknowledgementUncertain(error) {
   return !error?.status || error.status >= 500 || error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR';
 }
 
-/**
- * P18 page-level control. The host injects load and submit adapters; this
- * component does not register a route or claim that the P01 API is wired.
- */
+/** UC-79 Pet Sitter screen; the production route injects its session-scoped API. */
 export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactory = makeIdempotencyKey }) {
   if (typeof api?.load !== 'function' || typeof api?.submitDayOffRequest !== 'function') {
     throw new TypeError('DayOffRequestPanel requires load and submitDayOffRequest adapters');
@@ -62,6 +62,8 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
   const resource = useApiResource(api.load);
   const today = getServiceCalendarDate(now);
   const [dates, setDates] = useState(() => ({ startDate: today, endDate: today }));
+  const [reason, setReason] = useState('');
+  const [affected, setAffected] = useState({ status: 'loading', visits: [], withdrawalRequired: false });
   const [fieldErrors, setFieldErrors] = useState({});
   const [submission, setSubmission] = useState({ status: 'idle' });
   const operation = useRef(null);
@@ -69,6 +71,25 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
   const loading = submission.status === 'submitting';
   const awaitingAcknowledgement = submission.status === 'awaiting-acknowledgement';
   const freezeForm = loading || awaitingAcknowledgement;
+  useEffect(() => {
+    if (!isCalendarDate(dates.startDate) || !isCalendarDate(dates.endDate) ||
+        dates.startDate < today || dates.endDate < dates.startDate) {
+      return;
+    }
+    if (typeof api.previewAffectedVisits !== 'function') {
+      setAffected({ status: 'success', visits: [], withdrawalRequired: false });
+      return;
+    }
+    const controller = new AbortController();
+    setAffected({ status: 'loading', visits: [], withdrawalRequired: false });
+    api.previewAffectedVisits({ ...dates, signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setAffected({ status: 'success', visits: result.visits ?? [],
+        withdrawalRequired: result.withdrawalRequired === true });
+    }).catch(() => {
+      if (!controller.signal.aborted) setAffected({ status: 'error', visits: [], withdrawalRequired: false });
+    });
+    return () => controller.abort();
+  }, [api, dates.startDate, dates.endDate, today]);
 
   function changeDate(field, value) {
     setDates(current => ({ ...current, [field]: value }));
@@ -90,6 +111,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
     if (isCalendarDate(dates.startDate) && isCalendarDate(dates.endDate) && dates.endDate < dates.startDate) {
       errors.endDate = 'Ngày kết thúc phải cùng ngày hoặc sau ngày bắt đầu.';
     }
+    if (!reason.trim() || reason.trim().length > 1000) errors.reason = 'Vui lòng nhập lý do nghỉ từ 1 đến 1000 ký tự.';
     const availabilityVersion = resource.data?.expectedVersion;
     if (!Number.isSafeInteger(availabilityVersion) || availabilityVersion < 0) {
       setSubmission({ status: 'error', message: 'Chưa tải được phiên bản lịch hợp lệ. Hãy tải lại lịch.' });
@@ -100,8 +122,14 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       setSubmission({ status: 'idle' });
       return;
     }
+    if (affected.status !== 'success' || affected.withdrawalRequired) {
+      setSubmission({ status: 'error', message: affected.withdrawalRequired
+        ? safeErrorText({ code: 'WITHDRAWAL_REQUIRED' })
+        : 'Chưa tải được các buổi chăm sóc bị ảnh hưởng. Vui lòng kiểm tra lại.' });
+      return;
+    }
 
-    const payload = { startDate: dates.startDate, endDate: dates.endDate, expectedVersion: availabilityVersion };
+    const payload = { startDate: dates.startDate, endDate: dates.endDate, reason: reason.trim(), expectedVersion: availabilityVersion };
     const signature = JSON.stringify(payload);
     if (!operation.current || operation.current.signature !== signature) {
       try {
@@ -131,6 +159,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       }
       operation.current = null;
       setSubmission({ status: 'accepted', result });
+      resource.retry();
     } catch (error) {
       if (error?.status === 403) {
         operation.current = null;
@@ -187,7 +216,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
     </Notice>
     : submission.status === 'accepted'
       ? <div className="day-off-request__accepted" aria-live="polite">
-        <Notice state="success" title="Yêu cầu đã được ghi nhận">
+        <Notice state="success" title="MSG70: Yêu cầu đã gửi đến Staff">
           <p>Yêu cầu đang chờ nhân viên duyệt. Lịch hiện có được giữ nguyên cho đến khi có quyết định.</p>
         </Notice>
         {submission.result.conflicts?.count > 0 && <Notice state="warning" title="Có lịch đã xác nhận trùng ngày">
@@ -213,10 +242,16 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       <h2 id="day-off-history-title">Yêu cầu gần đây</h2>
       {requests.length === 0
         ? <Notice state="empty" title="Chưa có yêu cầu ngày nghỉ"><p>Bạn có thể gửi yêu cầu cho ngày sắp tới bên dưới.</p></Notice>
-        : <ul className="day-off-request__list">{requests.map(request => <li key={request.id} className="day-off-request__item">
-          <div><strong>{request.startDate === request.endDate ? request.startDate : `${request.startDate} đến ${request.endDate}`}</strong>
-            <span>{requestStateLabel(request.state)}</span></div>
-        </li>)}</ul>}
+        : <div className="day-off-request__history-table"><table>
+          <thead><tr><th>Ngày nghỉ</th><th>Lý do</th><th>Gửi lúc</th><th>Trạng thái</th><th>Ghi chú Staff</th></tr></thead>
+          <tbody>{requests.map(request => <tr key={request.id}>
+            <td><strong>{request.startDate === request.endDate ? request.startDate : `${request.startDate} đến ${request.endDate}`}</strong></td>
+            <td>{request.reason ?? '—'}</td>
+            <td>{request.sentAt ? new Date(request.sentAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE }) : '—'}</td>
+            <td>{requestStateLabel(request.state)}</td>
+            <td>{request.staffNote || '—'}</td>
+          </tr>)}</tbody>
+        </table></div>}
     </section>
 
     <form ref={formRef} className="day-off-request__form" onSubmit={submit} noValidate>
@@ -230,8 +265,28 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
           onChange={event => changeDate('endDate', event.target.value)} error={fieldErrors.endDate}
           disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)} required />
       </div>
+      <label className="day-off-request__reason">Lý do nghỉ (bắt buộc)
+        <textarea name="reason" rows={3} maxLength={1000} required value={reason} disabled={freezeForm}
+          onChange={event => { setReason(event.target.value); setFieldErrors(current => ({ ...current, reason: undefined })); }} />
+        {fieldErrors.reason && <span role="alert">{fieldErrors.reason}</span>}
+      </label>
+      <section className="day-off-request__affected" aria-label="Buổi chăm sóc bị ảnh hưởng">
+        <h3>Buổi chăm sóc đã nhận trong những ngày chọn</h3>
+        {affected.status === 'loading' && <p>Đang kiểm tra các buổi bị ảnh hưởng…</p>}
+        {affected.status === 'error' && <p role="alert">Không tải được danh sách buổi. Vui lòng chọn lại ngày hoặc tải lại trang.</p>}
+        {affected.status === 'success' && affected.visits.length === 0 && <p>Không có buổi chăm sóc nào bị ảnh hưởng.</p>}
+        {affected.status === 'success' && affected.visits.length > 0 && <ul>
+          {affected.visits.map(visit => <li key={visit.id}>
+            {visit.serviceName} — {new Date(visit.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
+            {' '}<Link to={`/sitter/visits/${visit.id}`}>Xem buổi / rút ca</Link>
+          </li>)}
+        </ul>}
+        {affected.withdrawalRequired && <p role="alert">MSG69: Có buổi bắt đầu trong chưa đầy 12 giờ.
+          Vui lòng rút khỏi buổi chăm sóc đó (UC-82) thay vì gửi yêu cầu nghỉ.</p>}
+      </section>
       <Button type="submit" loading={loading} loadingLabel="Đang gửi yêu cầu…"
-        disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)}>
+        disabled={freezeForm || affected.status !== 'success' || affected.withdrawalRequired ||
+          !Number.isSafeInteger(resource.data?.expectedVersion)}>
         Gửi yêu cầu ngày nghỉ
       </Button>
     </form>

@@ -28,9 +28,21 @@ export function employeeSchedulingModels(connection) {
     sessionId: String, version: Number, updatedAt: Date, observedAt: Date,
     coordinates: [Number], accuracyMeters: Number, expiresAt: Date }, options);
   travel.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  const dayOff = new Schema({
+    sitterId: { type: String, required: true }, requestedBy: { type: String, required: true },
+    startDate: { type: String, required: true }, endDate: { type: String, required: true },
+    reason: { type: String, required: true, maxlength: 1000 },
+    state: { type: String, required: true, enum: ['PENDING', 'APPROVED', 'REJECTED'] },
+    sentAt: { type: Date, required: true }, decidedAt: Date, decidedBy: String,
+    staffNote: { type: String, maxlength: 1000 }, version: { type: Number, default: 0 },
+    affectedVisitCount: Number, affectedGroomingCount: Number
+  }, options);
+  dayOff.index({ sitterId: 1, sentAt: -1, _id: -1 });
+  dayOff.index({ state: 1, startDate: 1, _id: 1 });
+  dayOff.index({ sitterId: 1, state: 1, startDate: 1, endDate: 1 });
   const definitions = { EmployeeAvailability: availability, EmployeeAvailabilityRevision: revision,
     EmployeeScheduleCommand: command, EmployeeVisitOffer: offer, EmployeeScheduleEvent: event, EmployeeScheduleProposal: proposal,
-    EmployeeVisitTravel: travel };
+    EmployeeVisitTravel: travel, EmployeeDayOffRequest: dayOff };
   return Object.fromEntries(Object.entries(definitions).map(([name, schema]) => [name,
     connection.models[name] ?? connection.model(name, schema)]));
 }
