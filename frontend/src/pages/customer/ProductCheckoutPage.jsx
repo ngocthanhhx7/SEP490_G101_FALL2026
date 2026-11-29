@@ -41,9 +41,9 @@ export function ProductCheckoutPage() {
     ? addressOptions.find((address) => addressIdOf(address) === addressId)
     : addressOptions.length === 1 ? addressOptions[0] : undefined;
   const chosenAddressId = chosenAddress ? addressIdOf(chosenAddress) : '';
-  const addressUnavailable = chosenAddress?.served === false;
+  const addressUnavailable = chosenAddress?.areaOpen === false;
   const fieldError = addressUnavailable ? productMessage('MSG18') : addressError;
-  const shippingFee = delivery && chosenAddress?.served === true && !fieldError ? cart?.deliveryFee : undefined;
+  const shippingFee = delivery && chosenAddress?.areaOpen === true && !fieldError ? cart?.deliveryFee : undefined;
 
   async function submit() {
     if (locked.current) return;
@@ -115,8 +115,8 @@ export function ProductCheckoutPage() {
               aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? 'delivery-address-error' : undefined}
               onChange={(event) => { setAddressId(event.target.value); setError(''); setAddressError(''); }}>
               <option value="">Chọn địa chỉ</option>
-              {addressOptions.map((address) => <option key={addressIdOf(address)} value={addressIdOf(address)} disabled={address.served === false}>
-                {address.label}{address.served === false ? ' — Chưa phục vụ' : ''}
+              {addressOptions.map((address) => <option key={addressIdOf(address)} value={addressIdOf(address)} disabled={!address.areaOpen}>
+                {address.label}{address.areaOpen ? '' : ' — Ngoài khu vực phục vụ'}
               </option>)}
             </select>
             {fieldError && <p id="delivery-address-error" className="product-checkout-page__field-error" role="alert">{fieldError}</p>}

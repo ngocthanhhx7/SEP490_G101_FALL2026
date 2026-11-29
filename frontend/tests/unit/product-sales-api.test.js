@@ -24,15 +24,21 @@ test('rejects a product list that does not match the contract', async () => {
   await expect(api(fetchImpl).listProducts()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
 
-test('reads the current coverage flags from the existing saved-address endpoint', async () => {
-  const addresses = [{ _id: 'a1', label: 'Nhà Ba Đình', areaCode: 'DISTRICT_BA_DINH', served: false }];
-  const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope(addresses)));
-  expect((await api(fetchImpl).addresses()).data).toEqual(addresses);
-  expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/pet-care/addresses');
+test('derives delivery coverage from the active catalog even when an address has no confirmed pin', async () => {
+  const unconfirmed = { _id: 'a1', label: 'Nhà Ba Đình', areaCode: 'DISTRICT_BA_DINH', served: false, pointConfirmedAt: null };
+  const closed = { _id: 'a2', label: 'Văn phòng', areaCode: 'DISTRICT_DONG_DA', served: true };
+  const fetchImpl = jest.fn()
+    .mockResolvedValueOnce(reply(200, envelope([unconfirmed, closed])))
+    .mockResolvedValueOnce(reply(200, envelope({ workAreas: [{ code: 'DISTRICT_BA_DINH', label: 'Ba Đình' }] })));
+  const result = await api(fetchImpl).addresses();
+  expect(result.data).toEqual([{ ...unconfirmed, areaOpen: true }, { ...closed, areaOpen: false }]);
+  expect(fetchImpl.mock.calls.map(([path]) => path)).toEqual(['/api/v1/pet-care/addresses', '/api/v1/pet-care/catalog']);
 });
 
-test('rejects a saved-address response without coverage information', async () => {
-  const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope([{ _id: 'a1', label: 'Nhà', areaCode: 'DISTRICT_BA_DINH' }])));
+test('rejects a checkout quote without the active area catalog', async () => {
+  const fetchImpl = jest.fn()
+    .mockResolvedValueOnce(reply(200, envelope([{ _id: 'a1', label: 'Nhà', areaCode: 'DISTRICT_BA_DINH' }])))
+    .mockResolvedValueOnce(reply(200, envelope({})));
   await expect(api(fetchImpl).addresses()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
 

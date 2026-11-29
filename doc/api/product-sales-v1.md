@@ -19,7 +19,8 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | `GET /api/v1/products` | public | Shown products. Query: `search`, `category` (`FOOD`/`ACCESSORY`), `petType` (`DOG`/`CAT`), `limit` (1-50) |
 | `GET /api/v1/products/:productId` | public | One Shown product with `description`; Hidden or unknown ids return 404 |
 | `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, goods-only `total`, and the demo `deliveryFee` tariff |
-| `GET /api/v1/pet-care/addresses` | Customer | Existing saved-address list. Checkout uses `areaCode` and `served` from the current coverage catalog |
+| `GET /api/v1/pet-care/addresses` | Customer | Existing saved-address list. Checkout matches each `areaCode` to the current coverage catalog |
+| `GET /api/v1/pet-care/catalog` | Signed in | Existing catalog. Checkout uses `workAreas` for the Admin's active delivery areas |
 | `POST /api/v1/product-cart/lines` | Customer | `{ productId, quantity }` adds to the existing quantity |
 | `PATCH /api/v1/product-cart/lines/:productId` | Customer | `{ quantity }` sets the quantity |
 | `DELETE /api/v1/product-cart/lines/:productId` | Customer | Removes the line; removing an absent line succeeds |
@@ -31,7 +32,7 @@ Delivery needs the `addressId` of one of the caller's active addresses and accep
 
 Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) must order with `PREPAID`. Both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
 
-Checkout applies the cart's `deliveryFee` tariff only to a selected served delivery address. Pickup, a missing address and an unserved address have no fee in the preview. The placed order carries the authoritative `subtotal`, `shippingFee`, `total` and each line's price at the time of ordering.
+Checkout applies the cart's `deliveryFee` tariff only to a delivery address in an active area. The delivery quote uses area membership independently of map pin confirmation. Pickup, a missing address and an unserved address have no fee in the preview. The placed order carries the authoritative `subtotal`, `shippingFee`, `total` and each line's price at the time of ordering.
 
 ## Order handling (Admin and Sale Staff)
 

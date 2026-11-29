@@ -18,8 +18,8 @@ stored totals.
 
 Online delivery validates the saved address against the current service-area
 catalog. The order transaction rechecks coverage before it holds stock. The
-cart exposes the flat demo tariff for checkout. The address list supplies live
-coverage, and the checkout applies the tariff only to a served address.
+cart exposes the flat demo tariff for checkout. Checkout matches saved addresses
+to the active catalog before applying the tariff.
 
 ## Prepaid orders (payOS)
 

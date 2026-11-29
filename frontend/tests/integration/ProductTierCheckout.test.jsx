@@ -17,7 +17,7 @@ const cart = {
 function show(cartView, overrides = {}) {
   const api = {
     getCart: jest.fn().mockResolvedValue({ data: cartView }),
-    addresses: jest.fn().mockResolvedValue({ data: [{ id: 'synthetic-address', label: 'Nhà', served: true }] }),
+    addresses: jest.fn().mockResolvedValue({ data: [{ id: 'synthetic-address', label: 'Nhà', areaOpen: true }] }),
     placeOrder: jest.fn(),
     ...overrides
   };
