@@ -14,6 +14,7 @@ import './product-checkout.css';
 const PAYMENT_BY_RECEIVE = { DELIVERY: ['PREPAID', 'COD'], PICKUP: ['PREPAID', 'PAY_AT_SHOP'] };
 const PAYOS_CHECKOUT = /^https:\/\/pay\.payos\.vn\/web\//u;
 const receiveHints = { DELIVERY: 'Giao đến địa chỉ trong khu vực phục vụ', PICKUP: 'Đến cửa hàng lấy hàng khi đơn sẵn sàng' };
+const addressIdOf = (address) => String(address.id ?? address._id);
 
 export function ProductCheckoutPage() {
   const { api, cart, status, refresh } = useProductCart();
@@ -31,19 +32,23 @@ export function ProductCheckoutPage() {
   useEffect(() => { refresh().catch(() => {}); }, [refresh]);
 
   const delivery = receiveMethod === 'DELIVERY';
-  const shippingFee = delivery && cart ? cart.deliveryFee : 0;
   const prepaidOnly = prepaidOnlyResponse || cart?.prepaidOnly === true;
   const paymentOptions = prepaidOnly ? ['PREPAID'] : PAYMENT_BY_RECEIVE[receiveMethod];
   // Cash is the default for a customer who may use it; the customer who may not has only payOS.
   const paymentMethod = paymentOptions.includes(chosenPayment) ? chosenPayment : paymentOptions.at(-1);
   const addressOptions = addresses.data ?? [];
-  const idOf = (address) => String(address.id ?? address._id);
-  // A single saved address leaves nothing to choose, so it is preselected; with several the customer must pick one.
-  const chosenAddressId = addressId || (addressOptions.length === 1 ? idOf(addressOptions[0]) : '');
+  const chosenAddress = addressId
+    ? addressOptions.find((address) => addressIdOf(address) === addressId)
+    : addressOptions.length === 1 ? addressOptions[0] : undefined;
+  const chosenAddressId = chosenAddress ? addressIdOf(chosenAddress) : '';
+  const addressUnavailable = chosenAddress?.served === false;
+  const fieldError = addressUnavailable ? productMessage('MSG18') : addressError;
+  const shippingFee = delivery && chosenAddress?.served === true && !fieldError ? cart?.deliveryFee : undefined;
 
   async function submit() {
     if (locked.current) return;
     if (!cart || cart.lineCount === 0) { setError(productMessage('MSG100')); return; }
+    if (delivery && addressUnavailable) return;
     if (delivery && !chosenAddressId) { setAddressError(productMessage('MSG101')); setError(''); return; }
     const body = { receiveMethod, paymentMethod, ...(delivery ? { addressId: chosenAddressId } : {}) };
     // The same key is reused for an unchanged order so an uncertain retry can never create a second order.
@@ -73,6 +78,7 @@ export function ProductCheckoutPage() {
         setError('Chưa nhận được xác nhận đơn hàng. Hãy kiểm tra mục Đơn hàng của tôi trước khi đặt lại.');
       } else if (failure.code === 'ADDRESS_OUT_OF_SERVICE_AREA' || failure.code === 'ADDRESS_REQUIRED') {
         setAddressError(productErrorText(failure));
+        if (failure.code === 'ADDRESS_OUT_OF_SERVICE_AREA') addresses.retry();
       } else {
         let available;
         try { const latest = await refresh(); available = latest.lines.find((line) => line.available < line.quantity)?.available; } catch { /* keep going */ }
@@ -106,15 +112,16 @@ export function ProductCheckoutPage() {
           {delivery && <>
             <label className="pwc-shop-label" htmlFor="delivery-address">Địa chỉ nhận hàng</label>
             <select id="delivery-address" className="pwc-shop-field" value={chosenAddressId}
-              aria-invalid={Boolean(addressError)} aria-describedby={addressError ? 'delivery-address-error' : undefined}
+              aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? 'delivery-address-error' : undefined}
               onChange={(event) => { setAddressId(event.target.value); setError(''); setAddressError(''); }}>
               <option value="">Chọn địa chỉ</option>
-              {addressOptions.map((address) => <option key={idOf(address)} value={idOf(address)}>{address.label}</option>)}
+              {addressOptions.map((address) => <option key={addressIdOf(address)} value={addressIdOf(address)} disabled={address.served === false}>
+                {address.label}{address.served === false ? ' — Chưa phục vụ' : ''}
+              </option>)}
             </select>
-            {addressError && <p id="delivery-address-error" className="product-checkout-page__field-error" role="alert">{addressError}</p>}
+            {fieldError && <p id="delivery-address-error" className="product-checkout-page__field-error" role="alert">{fieldError}</p>}
             {addresses.status === 'error' && <p role="alert">Chưa tải được địa chỉ. <button type="button" className="pwc-shop-link-button" onClick={addresses.retry}>Tải lại địa chỉ</button></p>}
             {addresses.status === 'empty' && <p>Bạn chưa có địa chỉ. <Link to="/account/addresses">Thêm địa chỉ</Link></p>}
-            <p className="pwc-shop-lead" style={{ marginTop: '.5rem' }}>Xem phí giao hàng trong tổng tiền bên dưới trước khi đặt.</p>
           </>}
         </div>
         <div className="pwc-shop-panel">
@@ -136,8 +143,8 @@ export function ProductCheckoutPage() {
         <div className="pwc-shop-summary-row" style={{ borderTop: '1px solid var(--shop-border)', marginTop: '.5rem' }}><span>Tạm tính</span><span>{formatVnd(cart.subtotal)}</span></div>
         {cart.tierDiscount > 0 && <div className="pwc-shop-summary-row">
           <span>Giảm giá hạng {PRODUCT_TIER_LABELS[cart.tierCode]}</span><span>− {formatVnd(cart.tierDiscount)}</span></div>}
-        {delivery && <div className="pwc-shop-summary-row"><span>Phí giao hàng</span><span>{formatVnd(shippingFee)}</span></div>}
-        <div className="pwc-shop-summary-row pwc-shop-summary-total"><span>Tổng</span><strong>{formatVnd(cart.total + shippingFee)}</strong></div>
+        {shippingFee !== undefined && <div className="pwc-shop-summary-row"><span>Phí giao hàng</span><span>{formatVnd(shippingFee)}</span></div>}
+        <div className="pwc-shop-summary-row pwc-shop-summary-total"><span>Tổng</span><strong>{formatVnd(cart.total + (shippingFee ?? 0))}</strong></div>
         {error && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{error}</p>}
         <button type="button" className="pwc-shop-primary-button" disabled={busy || cart.hasUnavailable} onClick={submit}>{busy ? 'Đang đặt hàng…' : 'Đặt hàng'}</button>
         <p className="pwc-shop-lead" style={{ marginTop: '.75rem' }}>Khi bạn đặt hàng, số lượng được giữ cho bạn.</p>

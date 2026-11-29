@@ -16,6 +16,11 @@ Order creation recomputes pricing in the transaction and stores the tier,
 policy version and unit discounts. Later reads and cash collection use the
 stored totals.
 
+Online delivery validates the saved address against the current service-area
+catalog. The order transaction rechecks coverage before it holds stock. The
+cart exposes the flat demo tariff for checkout. The address list supplies live
+coverage, and the checkout applies the tariff only to a served address.
+
 ## Prepaid orders (payOS)
 
 A delivery is paid through payOS in advance (`PREPAID`) or on delivery (`COD`); a

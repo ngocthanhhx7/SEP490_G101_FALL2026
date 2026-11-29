@@ -8,7 +8,7 @@ Included: public catalog, Customer cart, order placement with stock reservation,
 
 This release includes online order handling, Product/Supplier Management, Goods Receipt and Stock List. Admin and Sale Staff share permitted sales operations; catalog/supplier management remains Admin-only. Online payment and membership discounts require their separate release/approval gates; Counter Sale is integrated through its reviewed dependent PR.
 
-Delivery fee is a flat 25,000 VND for every served area. This is a **demo value** in `constants/product-fields.js`; the per-area fee configured by Admin (R3 D-060) is not built. Money is integer VND.
+Eligible deliveries use the demo tariff of 25,000 VND from `constants/product-fields.js`. Admin-configured tariffs by area are tracked separately under UC-23. Money is integer VND.
 
 ## Endpoints
 
@@ -18,7 +18,8 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | --- | --- | --- |
 | `GET /api/v1/products` | public | Shown products. Query: `search`, `category` (`FOOD`/`ACCESSORY`), `petType` (`DOG`/`CAT`), `limit` (1-50) |
 | `GET /api/v1/products/:productId` | public | One Shown product with `description`; Hidden or unknown ids return 404 |
-| `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, `total`, `deliveryFee` |
+| `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, goods-only `total`, and the demo `deliveryFee` tariff |
+| `GET /api/v1/pet-care/addresses` | Customer | Existing saved-address list. Checkout uses `areaCode` and `served` from the current coverage catalog |
 | `POST /api/v1/product-cart/lines` | Customer | `{ productId, quantity }` adds to the existing quantity |
 | `PATCH /api/v1/product-cart/lines/:productId` | Customer | `{ quantity }` sets the quantity |
 | `DELETE /api/v1/product-cart/lines/:productId` | Customer | Removes the line; removing an absent line succeeds |
@@ -26,11 +27,11 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | `GET /api/v1/product-orders` | Customer | The caller's orders, newest first (`limit` 1-50) |
 | `GET /api/v1/product-orders/:orderId` | Customer | One of the caller's orders; another Customer's id is a 404 |
 
-Delivery needs `addressId` of one of the caller's active addresses inside the served areas (`DEMO_WORK_AREAS`) and `paymentMethod: COD`. Pickup takes no address and `paymentMethod: PAY_AT_SHOP`. Any other pairing is a 422.
+Delivery needs the `addressId` of one of the caller's active addresses and accepts `COD` or `PREPAID`. The order service checks the Admin's current coverage before reserving stock. A closed or outside area returns `422 ADDRESS_OUT_OF_SERVICE_AREA` (MSG18). That response creates no order and holds no stock. A missing address returns `422 ADDRESS_REQUIRED` (MSG101). Pickup needs no address and accepts `PAY_AT_SHOP` or `PREPAID`.
 
-Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) cannot place new online orders while advance-payment ordering is unavailable, because both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
+Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) must order with `PREPAID`. Both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
 
-`deliveryFee` in the cart is informational for the checkout preview. The placed order carries the authoritative `subtotal`, `shippingFee` and `total`, and the price of each line at the time of ordering.
+Checkout applies the cart's `deliveryFee` tariff only to a selected served delivery address. Pickup, a missing address and an unserved address have no fee in the preview. The placed order carries the authoritative `subtotal`, `shippingFee`, `total` and each line's price at the time of ordering.
 
 ## Order handling (Admin and Sale Staff)
 

@@ -24,6 +24,18 @@ test('rejects a product list that does not match the contract', async () => {
   await expect(api(fetchImpl).listProducts()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
 
+test('reads the current coverage flags from the existing saved-address endpoint', async () => {
+  const addresses = [{ _id: 'a1', label: 'Nhà Ba Đình', areaCode: 'DISTRICT_BA_DINH', served: false }];
+  const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope(addresses)));
+  expect((await api(fetchImpl).addresses()).data).toEqual(addresses);
+  expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/pet-care/addresses');
+});
+
+test('rejects a saved-address response without coverage information', async () => {
+  const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope([{ _id: 'a1', label: 'Nhà', areaCode: 'DISTRICT_BA_DINH' }])));
+  await expect(api(fetchImpl).addresses()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
 test('adds to the cart with CSRF and validates the returned cart', async () => {
   const fetchImpl = jest.fn().mockResolvedValue(reply(201, envelope(cart)));
   expect(await api(fetchImpl).addToCart('p1', 2)).toEqual(cart);

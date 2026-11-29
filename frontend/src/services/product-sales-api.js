@@ -98,7 +98,8 @@ export function createProductSalesApi(options) {
     },
     async addresses({ signal } = {}) {
       const response = await request('/pet-care/addresses', { signal });
-      if (!Array.isArray(response.data)) invalid();
+      if (!Array.isArray(response.data) || response.data.some(address => !address || !text(address.id ?? address._id)
+        || !text(address.label) || !text(address.areaCode) || typeof address.served !== 'boolean')) invalid();
       return response;
     },
     async placeOrder(body, idempotencyKey) {

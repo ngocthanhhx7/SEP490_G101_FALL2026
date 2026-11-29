@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { paginate } from '../pagination.service.js';
+import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { productSalesModels } from '../../models/product.model.js';
 import { createProductPricingEligibility } from './product-pricing-eligibility.service.js';
 import { petCareModels } from '../../models/pet-care.model.js';
@@ -72,9 +73,8 @@ export function toOrderView(doc) {
 const fingerprintOf = (customerId, input) =>
   createHash('sha256').update(JSON.stringify([customerId, input.receiveMethod, input.paymentMethod, input.addressId ?? null])).digest('hex');
 
-// serviceAreas is injected by route composition (the same demo work areas used by Customer addresses).
 export function createProductOrderService({
-  connection, serviceAreas = [], eligibility = createProductPricingEligibility({ connection }),
+  connection, areaCatalog = createServiceAreaCatalog(connection), eligibility = createProductPricingEligibility({ connection }),
   clock = Date.now, paymentDeadlineHours = DEFAULT_PRODUCT_PAYMENT_DEADLINE_HOURS, payments = null
 }) {
   const { Product, ProductCart, ProductOrder } = productSalesModels(connection);
@@ -92,11 +92,16 @@ export function createProductOrderService({
     return toOrderView(existing);
   }
 
-  async function loadDeliveryAddress(customerId, addressId) {
+  async function loadDeliveryAddress(customerId, addressId, session = null) {
     const address = await CustomerAddress.findOne({ _id: addressId, ownerId: customerId, state: 'ACTIVE', profileHidden: { $ne: true } })
-      .select('label areaCode +location').lean();
+      .select('label areaCode +location').session(session).lean();
     if (!address) throw productSalesErrors.addressNotFound();
-    if (!serviceAreas.some((area) => area.code === address.areaCode)) throw productSalesErrors.outsideServiceArea();
+    try {
+      await areaCatalog.assertOpen(address.areaCode, session);
+    } catch (error) {
+      if (error.code === 'WORK_AREA_CLOSED') throw productSalesErrors.outsideServiceArea();
+      throw error;
+    }
     return { addressId: address._id, label: address.label, location: address.location, areaCode: address.areaCode };
   }
 
@@ -131,8 +136,8 @@ export function createProductOrderService({
         if (winner) return winner;
         throw productSalesErrors.cartEmpty();
       }
-      const deliveryAddress = input.receiveMethod === 'DELIVERY'
-        ? await loadDeliveryAddress(customerId, input.addressId) : undefined;
+      const delivery = input.receiveMethod === 'DELIVERY';
+      if (delivery) await loadDeliveryAddress(customerId, input.addressId);
       const code = await nextOrderCode();
 
       try {
@@ -144,6 +149,8 @@ export function createProductOrderService({
           }
           const cart = await ProductCart.findOne({ customerId }).session(session).lean();
           if (!cart || cart.lines.length === 0) throw productSalesErrors.cartEmpty();
+          // Serialize the final coverage check with an Admin changing the area.
+          const deliveryAddress = delivery ? await loadDeliveryAddress(customerId, input.addressId, session) : undefined;
           const pricing = await eligibility.read(customerId, { session });
           // Over the refusal limit only payment in advance is offered (GBR-36); the order itself is still welcome.
           if (pricing.prepaidOnly && input.paymentMethod !== 'PREPAID') throw productSalesErrors.prepayRequired();

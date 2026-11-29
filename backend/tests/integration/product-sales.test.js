@@ -8,6 +8,10 @@ import { productSalesRuntimeModules } from '../../src/routes/product-sales.route
 import { provisionProductCatalog } from '../../src/services/product-sales/product-catalog-provisioning.service.js';
 import { productSalesModels } from '../../src/models/product.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
+import { serviceAreaModels } from '../../src/models/service-area.model.js';
+import { AREA_POLICY_ID, createServiceAreaCatalog } from '../../src/services/service-area-catalog.service.js';
+import { createServiceAreaManagement } from '../../src/services/service-area-management.service.js';
+import { createPetCareManagement } from '../../src/services/pet-care-management.service.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { provisionStorefrontCatalog, backfillStorefrontPhotos } from '../../src/services/product-sales/storefront-catalog-provisioning.service.js';
@@ -455,6 +459,58 @@ describe('placing an order', () => {
     const placed = await placeDelivery('a', addressA._id).expect(201);
     expect(placed.body.data).toMatchObject({ shippingFee: 25000, total: 275000,
       deliveryAddress: { areaCode: 'DISTRICT_THANH_XUAN' } });
+  });
+
+  test('ST-ORD-09 rejects a saved delivery address after Admin closes its area and allows pickup and reopened delivery', async () => {
+    const { ServiceArea } = serviceAreaModels(connection);
+    const { CustomerAddress } = petCareModels(connection);
+    const areaCode = 'DISTRICT_BA_DINH', productCode = 'SP-0012';
+    const { insertedId: adminId } = await connection.db.collection('users').insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
+    const admin = { ...actors.admin, userId: String(adminId) };
+    const areaManagement = createServiceAreaManagement({ connection });
+    const areaCatalog = createServiceAreaCatalog(connection);
+    const addresses = createPetCareManagement({ repository: { connection, models: petCareModels(connection) },
+      coverageAreas: () => areaCatalog.list() });
+    await ServiceArea.create([{ _id: AREA_POLICY_ID, level: 'CONTROL' },
+      { _id: areaCode, level: 'DISTRICT', label: 'Ba Đình', enabled: true }]);
+    try {
+      const address = await addresses.createAddress(actors.a.userId, {
+        label: 'Nhà tại Ba Đình', location: 'Địa chỉ tổng hợp, Ba Đình', areaCode,
+        coordinates: [105.82, 21.04], pointConfirmed: true
+      }, idem());
+      const saved = async () => (await addresses.listAddresses(actors.a.userId)).find(row => String(row._id) === address.id);
+      expect(await saved()).toMatchObject({ areaCode, served: true });
+      const changeArea = (enabled, expectedVersion) => areaManagement.change(admin, {
+        codes: [areaCode], enabled, expectedVersion, reason: 'Synthetic coverage change'
+      }, idem());
+      await changeArea(false, 0);
+      expect(await saved()).toMatchObject({ areaCode, served: false });
+
+      await addToCart('a', productCode, 1).then(response => expect(response.status).toBe(201));
+      const stock = await product(productCode);
+      const before = await models.ProductOrder.countDocuments();
+      const blocked = await api('a').post('/api/v1/product-orders').set('Idempotency-Key', idem())
+        .send({ receiveMethod: 'DELIVERY', paymentMethod: 'PREPAID', addressId: address.id });
+      expect(blocked.status).toBe(422);
+      expect(blocked.body.error.code).toBe('ADDRESS_OUT_OF_SERVICE_AREA');
+      expect(await models.ProductOrder.countDocuments()).toBe(before);
+      expect(await product(productCode)).toMatchObject({ stockOnHand: stock.stockOnHand, quantityHeld: stock.quantityHeld });
+      expect((await api('a').get('/api/v1/product-cart').expect(200)).body.data.lines[0].available)
+        .toBe(stock.stockOnHand - stock.quantityHeld);
+
+      const pickup = await placePickup('a').expect(201);
+      expect(pickup.body.data).toMatchObject({ receiveMethod: 'PICKUP', shippingFee: 0, deliveryAddress: null });
+
+      await changeArea(true, 1);
+      expect(await saved()).toMatchObject({ areaCode, served: true });
+      await addToCart('a', productCode, 1).then(response => expect(response.status).toBe(201));
+      const delivery = await placeDelivery('a', address.id).expect(201);
+      expect(delivery.body.data).toMatchObject({ shippingFee: 25000, deliveryAddress: { areaCode } });
+    } finally {
+      await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
+      await CustomerAddress.deleteOne({ ownerId: actors.a.userId, areaCode });
+      await connection.db.collection('users').deleteOne({ _id: adminId });
+    }
   });
 
   test('creates no order and holds nothing when one line no longer fits', async () => {

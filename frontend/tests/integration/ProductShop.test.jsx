@@ -22,7 +22,7 @@ const order = (over = {}) => ({ id: 'o1', code: 'DH-0031', createdAt: '2026-10-2
 function fakeApi(over = {}) {
   return { listProducts: jest.fn().mockResolvedValue({ data: [product()] }), getProduct: jest.fn().mockResolvedValue({ data: product() }),
     getCart: jest.fn().mockResolvedValue({ data: cartOf([]) }), addToCart: jest.fn(), setCartLine: jest.fn(), removeCartLine: jest.fn(),
-    addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà' }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
+    addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', served: true }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
 }
 const customer = { id: 'customer-1', roles: ['CUSTOMER'] };
 function Where() { const location = useLocation(); return <p data-testid="where">{location.pathname}|{location.state?.from ?? ''}|{location.state?.placed ?? ''}</p>; }
@@ -285,7 +285,7 @@ describe('Product Checkout', () => {
   const withCart = (over = {}) => fakeApi({ getCart: jest.fn().mockResolvedValue({ data: cartOf([line()]) }), ...over });
 
   test('asks for an address before a delivery order when there are several and does not call the API', async () => {
-    const api = withCart({ addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà' }, { id: 'a2', label: 'Văn phòng' }] }) });
+    const api = withCart({ addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', served: true }, { id: 'a2', label: 'Văn phòng', served: true }] }) });
     show(api, '/customer/product-checkout');
     await screen.findByRole('option', { name: 'Văn phòng' });
     expect(screen.getByLabelText('Địa chỉ nhận hàng')).toHaveValue('');
@@ -307,7 +307,7 @@ describe('Product Checkout', () => {
     const api = withCart({ placeOrder: jest.fn().mockResolvedValue(order()) });
     show(api, '/customer/product-checkout');
     const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
-    expect(within(summary).getByText('25.000 đ')).toBeVisible();
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
     expect(within(summary).getByText('525.000 đ')).toBeVisible();
     fireEvent.change(await screen.findByLabelText('Địa chỉ nhận hàng'), { target: { value: 'a1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
@@ -337,6 +337,51 @@ describe('Product Checkout', () => {
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
   });
 
+  test('ST-ORD-09 labels a closed saved address and blocks prepaid delivery without a fee or payOS link', async () => {
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà Ba Đình', served: false }] }),
+      createPaymentLink: jest.fn()
+    });
+    show(api, '/customer/product-checkout');
+    const option = await screen.findByRole('option', { name: 'Nhà Ba Đình — Chưa phục vụ' });
+    expect(option).toBeDisabled();
+    const select = screen.getByLabelText('Địa chỉ nhận hàng');
+    const summary = screen.getByRole('complementary', { name: 'Đơn hàng của bạn' });
+    fireEvent.click(screen.getByLabelText(/Thanh toán trước qua payOS/));
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+
+    const message = screen.getByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+    expect(select.nextElementSibling).toBe(message);
+    expect(select).toHaveAccessibleDescription(message.textContent);
+    expect(summary).not.toContainElement(message);
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+    expect(api.createPaymentLink).not.toHaveBeenCalled();
+  });
+
+  test('ST-ORD-09 clears the quoted fee and refreshes the address when delivery is refused after checkout loads', async () => {
+    const areaError = Object.assign(new Error('area closed'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+    const address = { id: 'a1', label: 'Nhà Ba Đình', served: true };
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValueOnce({ data: [address] })
+        .mockResolvedValue({ data: [{ ...address, served: false }] }),
+      placeOrder: jest.fn().mockRejectedValue(areaError),
+      createPaymentLink: jest.fn()
+    });
+    show(api, '/customer/product-checkout');
+    const select = await screen.findByLabelText('Địa chỉ nhận hàng');
+    const summary = screen.getByRole('complementary', { name: 'Đơn hàng của bạn' });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    fireEvent.click(screen.getByLabelText(/Thanh toán trước qua payOS/));
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+
+    const message = await screen.findByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+    expect(select.nextElementSibling).toBe(message);
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Nhà Ba Đình — Chưa phục vụ' })).toBeDisabled();
+    expect(api.createPaymentLink).not.toHaveBeenCalled();
+  });
+
   test('says a service-area failure plainly', async () => {
     const error = Object.assign(new Error('x'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
     show(withCart({ placeOrder: jest.fn().mockRejectedValue(error) }), '/customer/product-checkout');
@@ -348,7 +393,7 @@ describe('Product Checkout', () => {
   test('ST-ORD-09 shows MSG101 and MSG18 under the delivery address field, not inside order summary', async () => {
     const error = Object.assign(new Error('x'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
     const api = withCart({
-      addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà ngoài vùng' }, { id: 'a2', label: 'Văn phòng' }] }),
+      addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà ngoài vùng', served: true }, { id: 'a2', label: 'Văn phòng', served: true }] }),
       placeOrder: jest.fn().mockRejectedValue(error)
     });
     show(api, '/customer/product-checkout');
