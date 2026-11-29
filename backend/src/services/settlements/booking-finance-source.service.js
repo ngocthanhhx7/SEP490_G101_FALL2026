@@ -38,6 +38,12 @@ function isChecklistSaved(checklist, required) {
       || (item.status === 'SKIPPED' && typeof item.reason === 'string' && item.reason.trim()))));
 }
 
+function hasRequiredChecklistEvidence(visit, checklist = visit.checklist) {
+  return Boolean(visit.snapshots?.workflow) || !Array.isArray(visit.checklistPhotoIds) || visit.checklistPhotoIds.length > 0
+    || (visit.evidenceRefs ?? []).some(row => row.kind === 'CHECKLIST')
+    || (checklist ?? []).some(row => row.photoSkipReason?.trim() || row.reason?.trim());
+}
+
 // Only canonical primary rows are read here. No command accepts an earning,
 // fee, completion instant, eligibility flag or payment amount from a browser.
 export function createBookingFinanceSourceService({ connection, clock = () => new Date(), compensationModel = 'EMPLOYEE', walkTrackingEnabled = false }) {
@@ -174,6 +180,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
       payload: { mediaId, items, ...(customerNote !== undefined ? { customerNote } : {}) },
       authorize: session => visitContext(current, visitId, session, { operation }),
       work: async ({ visit, booking }, session) => {
+        if (operation === 'CHECKLIST' && !noteOnly && visit.checklistFinalizedAt instanceof Date) fail(409, 'CHECKLIST_ALREADY_SAVED');
         if (!['ASSIGNED', 'IN_PROGRESS', ...(booking.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1' ? ['DISPATCH_PENDING'] : [])].includes(booking.state)) fail(409, 'INVALID_STATE');
         if (visit.version !== expectedVersion) fail(409, 'VERSION_CONFLICT');
         const at = now();
@@ -224,7 +231,6 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             if (!noteOnly) {
               const { items: checklistItems, required } = visitChecklistRequirements(visit);
               if (visit.snapshots?.workflow && !checklistItems.length) fail(409, 'WORKFLOW_TASKS_REQUIRED');
-              if (isChecklistSaved(visit.checklist, required)) fail(409, 'CHECKLIST_ALREADY_SAVED');
               const allowedIds = checklistItems?.length
                 ? [...new Set([...(Array.isArray(required) ? required : []), ...checklistItems.map(row => row?.itemId).filter(Boolean)])]
                 : required;
@@ -237,8 +243,10 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
                   || (row.status === 'SKIPPED' && (typeof row.reason !== 'string' || !row.reason.trim() || row.reason.length > 1000)))) {
                 fail(422, 'CHECKLIST_INVALID');
               }
-              fields.checklist = items.map(row => ({ itemId: row.itemId, status: row.status,
+              const checklist = items.map(row => ({ itemId: row.itemId, status: row.status,
                 ...(row.status === 'SKIPPED' ? { reason: row.reason.trim() } : {}) }));
+              if (!hasRequiredChecklistEvidence(visit, checklist)) fail(409, 'CHECKLIST_PHOTO_REQUIRED');
+              fields = { ...fields, checklist, checklistFinalizedAt: at };
             }
           } else {
             if (!(visit.endAt instanceof Date) || at.getTime() > visit.endAt.getTime() + CHECK_OUT_GRACE_MS
@@ -248,11 +256,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             assertWorkflowGate(visit, ['CHECK_IN', 'EXECUTION', 'CHECK_OUT']);
             await workflow.verifyEvidence(visit, session);
             if ((!versioned || required.length > 0) && !isChecklistSaved(visit.checklist, required)) fail(409, 'CHECKLIST_REQUIRED');
-            if (!visit.snapshots?.workflow && Array.isArray(visit.checklistPhotoIds) && visit.checklistPhotoIds.length === 0
-              && !(visit.evidenceRefs ?? []).some(row => row.kind === 'CHECKLIST')
-              && !(visit.checklist ?? []).some(row => row.photoSkipReason?.trim() || row.reason?.trim())) {
-              fail(409, 'CHECKLIST_PHOTO_REQUIRED');
-            }
+            if (!hasRequiredChecklistEvidence(visit)) fail(409, 'CHECKLIST_PHOTO_REQUIRED');
             if (customerNote !== undefined && (typeof customerNote !== 'string' || customerNote.length > 2000
               || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(customerNote))) {
               throw new AppError(422, 'VALIDATION_FAILED', 'Customer note is invalid', {
@@ -384,7 +388,8 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
           } : {}),
           serverNow: now(), checkInOpensAt: new Date(+visit.startAt - CHECK_IN_EARLY_MS),
           checkInClosesAt: visit.endAt, checkOutClosesAt: new Date(+visit.endAt + CHECK_OUT_GRACE_MS),
-          checklistItems: snapshotItems, checklistSaved: isChecklistSaved(visit.checklist, checklistItemIds),
+          checklistItems: snapshotItems,
+          checklistSaved: isChecklistSaved(visit.checklist, checklistItemIds) && hasRequiredChecklistEvidence(visit),
           evidence: (visit.evidenceRefs ?? []).filter(item => ['CHECK_IN', 'CHECK_OUT'].includes(item.kind) && /^[a-f0-9]{64}$/i.test(item.mediaId)).slice(0, 2)
             .map(({ kind, mediaId }) => ({ kind, mediaId })),
           checkInAt: visit.checkInAt ?? null, checkOutAt: visit.checkOutAt ?? null,

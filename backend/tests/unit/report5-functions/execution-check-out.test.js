@@ -153,6 +153,65 @@ test("EXEC-VISIT-04-UTCID07 [A] Checklist không có ảnh và không có lý do
   expect(f.state().visits[0].checkOutAt).toBeUndefined();
 });
 
+test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once and checked out', async () => {
+  const f = fixture({ started: true, clock: '11:00' });
+  Object.assign(f.state().visits[0], { checklist: done(), checklistPhotoIds: [], evidenceRefs: [] });
+  const checkout = { ...f.input, customerNote: 'Bé đã uống đủ nước.' };
+  const corrected = [{ itemId: 'feed', status: 'SKIPPED', reason: 'Khách đã cho bé ăn trước ca' }, done()[1]];
+  const save = { actor: SITTER, visitId: VISIT, expectedVersion: 0, idempotencyKey: 'legacy-checklist-correction',
+    items: [{ ...corrected[0], reason: ` ${corrected[0].reason} ` }, corrected[1]] };
+  const initialState = copy(f.state());
+  await expect(f.service.checkOut(checkout)).rejects.toMatchObject({ status: 409, code: 'CHECKLIST_PHOTO_REQUIRED' });
+  expect(f.state()).toEqual(initialState);
+  expect(f.writes).toEqual([]);
+
+  const saved = await f.service.updateChecklist(save);
+  expect(saved).toEqual({ visitId: VISIT, state: 'IN_PROGRESS', version: 1 });
+  expect(f.state().visits[0]).toMatchObject({ checklist: corrected, checklistFinalizedAt: at('11:00'),
+    evidenceRefs: [], checklistPhotoIds: [], version: 1 });
+  expect(f.writes).toEqual(['visits', 'bookings', 'events', 'commands']);
+  expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklistSaved: true });
+  const started = copy(f.state());
+  const repeat = { ...save, expectedVersion: 1, idempotencyKey: 'legacy-checklist-second-save', items: done() };
+  await expect(f.service.updateChecklist(repeat)).rejects.toMatchObject({ status: 409, code: 'CHECKLIST_ALREADY_SAVED' });
+  expect(f.state()).toEqual(started);
+  await expect(f.service.checkOut({ ...checkout, expectedVersion: 1, mediaId: undefined })).rejects.toMatchObject({
+    status: 422, code: 'VALIDATION_FAILED'
+  });
+  expect(f.state()).toEqual(started);
+  expect(f.writes).toEqual(['visits', 'bookings', 'events', 'commands']);
+
+  await expect(f.service.checkOut({ ...checkout, expectedVersion: 1 })).resolves.toMatchObject({ state: 'COMPLETED', version: 2 });
+  expect(f.state().visits[0]).toMatchObject({ checklist: corrected, checkOutAt: at('11:00'),
+    evidenceRefs: [{ kind: 'CHECK_OUT', mediaId: MEDIA }], version: 2 });
+  const finished = copy(f.state());
+  const writesAfterCheckout = [...f.writes];
+  await expect(f.service.updateChecklist({ ...repeat, expectedVersion: 2 })).rejects.toMatchObject({
+    status: 409, code: 'CHECKLIST_ALREADY_SAVED'
+  });
+  expect(await f.service.updateChecklist(save)).toEqual(saved);
+  expect(f.state()).toEqual(finished);
+  expect(f.writes).toEqual(writesAfterCheckout);
+});
+
+test('ST-BKG-43 leaves an older checklist editable until it has valid photo evidence or a skip reason', async () => {
+  const f = fixture({ started: true });
+  Object.assign(f.state().visits[0], { checklist: done(), checklistPhotoIds: [], evidenceRefs: [] });
+  const save = { actor: SITTER, visitId: VISIT, expectedVersion: 0, idempotencyKey: 'legacy-checklist-still-incomplete' };
+  expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklist: done(), checklistSaved: false });
+  await expect(f.service.updateChecklist({ ...save, items: done() })).rejects.toMatchObject({
+    status: 409, code: 'CHECKLIST_PHOTO_REQUIRED'
+  });
+  await expect(f.service.updateChecklist({ ...save, items: [{ ...done()[0], status: 'SKIPPED', reason: ' ' }, done()[1]] }))
+    .rejects.toMatchObject({ status: 422, code: 'CHECKLIST_INVALID' });
+  expect(f.state().visits[0]).toMatchObject({ checklist: done(), version: 0 });
+  expect(f.writes).toEqual([]);
+
+  f.state().visits[0].evidenceRefs = [{ kind: 'CHECKLIST', mediaId: CHECKLIST_PHOTO }];
+  expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklistSaved: true });
+  await expect(f.service.updateChecklist({ ...save, items: done() })).resolves.toMatchObject({ version: 1 });
+});
+
 test('ST3-31 blocks check-out when customerNote is empty or whitespace and keeps visit IN_PROGRESS', async () => {
   const f = fixture({ started: true, clock: '11:00' });
   f.state().visits[0].checklist = done();
