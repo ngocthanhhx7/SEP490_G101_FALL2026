@@ -77,10 +77,7 @@ export function normalizeWorkingWindows(windows) {
       throw invalid('Each interval needs a weekday and valid local start and end times');
     }
     if (window.workLocation !== undefined && !['HOME', 'SHOP'].includes(window.workLocation)) throw invalid('Invalid work location');
-    if (window.startLocalTime === window.endLocalTime) {
-      throw new AppError(422, 'AVAILABILITY_WINDOW_END_NOT_AFTER_START', 'An interval cannot have zero duration',
-        { fields: { weekday: window.weekday } });
-    }
+    if (window.startLocalTime === window.endLocalTime) throw invalid('An interval cannot have zero duration');
     return Object.freeze({ weekday: window.weekday,
       startLocalTime: window.startLocalTime, endLocalTime: window.endLocalTime,
       ...(window.workLocation === 'SHOP' ? { workLocation: 'SHOP' } : {}) });
