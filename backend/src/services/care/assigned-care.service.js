@@ -44,7 +44,7 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
             tasks: instructions.tasks,
             customerInstructions: care.customerInstructions ?? ''
           },
-          accessOpensAt: new Date(visit.startAt.getTime() - 3600000), accessExpiresAt: visit.endAt };
+          accessOpensAt: new Date(visit.startAt.getTime() - 3600000), accessExpiresAt: null };
       });
     },
     async acknowledge(actor, visitId, body, key) {
@@ -91,7 +91,7 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
       return uow.run(async session => {
         const { visit } = await load(actor, visitId, session);
         const at = new Date(clock());
-        if (at.getTime() < visit.startAt.getTime() - 3600000 || at >= visit.endAt) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
+        if (at.getTime() < visit.startAt.getTime() - 3600000) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
         if (instructionPendingAck(visit) || visit.careAcknowledgement?.sitterId !== actor.userId || visit.careAcknowledgement.version !== fingerprint(visit))
           fail('CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED', 'Acknowledge current care snapshot', 403);
         const privateAccessNotes = visit.snapshots.care.privateAccessNotes ?? '';
@@ -100,7 +100,7 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
             type: ACCESS_NOTE_VIEWED, actorId: actor.userId, visitId: String(visit._id), at
           }], { session });
         }
-        return { visitId, privateAccessNotes, expiresAt: visit.endAt };
+        return { visitId, privateAccessNotes, expiresAt: null };
       });
     }
   };

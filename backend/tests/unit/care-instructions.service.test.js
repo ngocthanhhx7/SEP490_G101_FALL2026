@@ -79,6 +79,21 @@ test('requires a current instruction acknowledgement before a Sitter can read pr
     .resolves.toMatchObject({ privateAccessNotes: 'Mã cửa tổng hợp' });
 });
 
+test('legacy instruction port keeps UC-37 notes open past scheduled end and revokes them on check-out', async () => {
+  const { state, repository } = createRepository();
+  state.visit.state = 'IN_PROGRESS';
+  state.care.acknowledgements.push({ sitterId: SITTER, version: 1 });
+  const service = createCareInstructionsService({ repository, clock: () => new Date('2026-10-15T05:30:00.000Z') });
+  await expect(service.getAccessNotes({ actor: active(SITTER, ['PET_SITTER']), visitId: VISIT }))
+    .resolves.toMatchObject({ privateAccessNotes: 'Mã cửa tổng hợp', expiresAt: null });
+  const instructions = await service.getInstructions({ actor: active(SITTER, ['PET_SITTER']), visitId: VISIT });
+  expect(instructions.accessWindow.open).toBe(true);
+  state.visit.checkOutAt = '2026-10-15T05:31:00.000Z';
+  state.visit.state = 'COMPLETED';
+  await expect(service.getAccessNotes({ actor: active(SITTER, ['PET_SITTER']), visitId: VISIT }))
+    .rejects.toMatchObject({ status: 403, code: 'ACCESS_REVOKED' });
+});
+
 test('allows an eligible replacement offer to read instructions before handover', async () => {
   const { state, repository } = createRepository();
   state.visit.handoverRequired = true;
