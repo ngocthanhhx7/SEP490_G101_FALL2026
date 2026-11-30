@@ -15,6 +15,7 @@ import { GroomingUpcomingRow } from '../../components/grooming/GroomingUpcomingR
 import { GroomingCancelDialog } from '../../components/grooming/GroomingCancelDialog.jsx';
 import { BookingPaymentAction, canPayBooking } from '../../components/common/BookingPaymentAction.jsx';
 import { Button, Input, Notice } from '../../components/ui/index.js';
+import { VISIT_LATE_NOTICE } from '../../constants/visit-late-notice.js';
 import './customer-home.css';
 import './customer-bookings.css';
 
@@ -57,7 +58,9 @@ function CareOverview({ api, groomingApi, createGroomingApi, getCsrfToken, onRef
       <div><span className="customer-bookings__eyebrow">{next.state === 'IN_PROGRESS' || next.overdue ? 'Buổi cần theo dõi' : 'Buổi sắp tới'}</span>
         <strong>{next.serviceDisplayName || next.serviceName || 'Buổi chăm sóc'}</strong>
         <p><Clock3 size={15} aria-hidden="true" />{bookingDate(next.startsAt)}
-          {next.petNames?.length > 0 && <> · <PawPrint size={15} aria-hidden="true" />{next.petNames.join(', ')}</>}</p></div>
+          {next.petNames?.length > 0 && <> · <PawPrint size={15} aria-hidden="true" />{next.petNames.join(', ')}</>}</p>
+        {next.late === true && <p className="customer-home__visit-note">{VISIT_LATE_NOTICE}</p>}
+      </div>
       <Link to={nextHref}>Xem buổi <ArrowRight size={16} aria-hidden="true" /></Link>
     </div>}
     {grooming.toastMessage && <p role="status" className="grooming-upcoming__toast">{grooming.toastMessage}</p>}
