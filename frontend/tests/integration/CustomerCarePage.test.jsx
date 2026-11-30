@@ -412,7 +412,23 @@ test('does not create a pet until the owner confirms the reviewed information',a
   fillWizardToHealth();fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));fireEvent.click(screen.getByRole('button',{name:'Tiếp theo'}));
   fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
   expect(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/})).toBeInvalid();
+  expect(screen.getByRole('alert')).toHaveTextContent('Vui lòng xác nhận đã kiểm tra thông tin và nhu cầu chăm sóc trước khi lưu hồ sơ.');
   expect(api.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('pet editing shows a Vietnamese warning until care information is confirmed',async()=>{
+  const pet={id:'b'.repeat(24),name:'Mây',species:'DOG',breedCode:'dog-test',weightKg:5,version:0,careNeedsConfirmed:true};
+  const api={load:jest.fn().mockResolvedValue({data:{...catalog,items:[pet]}}),save:jest.fn()};
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage api={api}/></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sửa hồ sơ'}));
+  fireEvent.change(screen.getByLabelText('Tên thú cưng',{exact:false}),{target:{value:'Mây mới'}});
+  fireEvent.click(screen.getByRole('button',{name:'Lưu thú cưng'}));
+  expect(screen.getByRole('alert')).toHaveTextContent('Vui lòng xác nhận đã kiểm tra thông tin và nhu cầu chăm sóc trước khi lưu hồ sơ.');
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/}));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 
