@@ -113,3 +113,8 @@ the related transport.
 `ServiceAreasPage` configures global home-care coverage with province/child paging, explicit selection/reason/confirmation and uncertain-result replay. It does not activate every child when a province is selected.
 
 `ServiceWorkflowBuilder.jsx` extends the existing Services contextual dialog with draft steps, keyboard ordering, phase/scope/applicability, named photo slots, structured fields, preview, validation/publication/retirement and paginated immutable history. Transport lives in service-workflow-api; uncertain writes retain the same operation.
+
+`BookingPolicyPage` provides Admin control of the booking notice and maximum
+Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
+Admins find recorded opens of home access notes by visit. Transport is in
+`services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).

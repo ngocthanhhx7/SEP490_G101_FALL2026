@@ -4,7 +4,7 @@ const validDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value)
   && Number.isFinite(Date.parse(value + 'T12:00Z'))
   && new Date(value + 'T12:00Z').toISOString().slice(0, 10) === value;
 
-export function recurringVisits({ frequency, startDay, time, weekdays, ending, count, until }, minimum) {
+export function recurringVisits({ frequency, startDay, time, weekdays, ending, count, until }, minimum, maxSpanDays = 30) {
   const fail = error => ({ error, visits: [], skipped: [] });
   if (!validDay(startDay) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return fail('Chọn ngày bắt đầu và giờ chăm sóc.');
   if (frequency !== 'weekly') return fail('Chỉ hỗ trợ lịch lặp theo tuần.');
@@ -17,8 +17,8 @@ export function recurringVisits({ frequency, startDay, time, weekdays, ending, c
   const visits = [];
   let day = startDay;
   while (ending === 'count' || day <= until) {
-    if ((Date.parse(day + 'T12:00Z') - Date.parse(startDay + 'T12:00Z')) / 86400000 > 30)
-      return fail('Một lịch đặt kéo dài tối đa 30 ngày.');
+    if ((Date.parse(day + 'T12:00Z') - Date.parse(startDay + 'T12:00Z')) / 86400000 > maxSpanDays)
+      return fail(`Một lịch đặt kéo dài tối đa ${maxSpanDays} ngày.`);
     const date = new Date(day + 'T12:00Z');
     if (weekdays.includes(date.getUTCDay())) visits.push(day + 'T' + time);
     if (visits.length > 60) return fail('Lịch vượt quá 60 buổi. Hãy rút ngắn khoảng thời gian.');

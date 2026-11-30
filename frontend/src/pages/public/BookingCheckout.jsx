@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { bookingStatus, bookingDate, bookingNoticeVisitIndex } from '../../utils/booking-presentation.js';
+import { bookingStatus, bookingDate, bookingNoticeVisitIndex, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CalendarCheck, CreditCard, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -76,8 +76,10 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
   const allPickupsReady = pickups.every((value, index) => selectedLocations[index] !== 'FACILITY' || pickupReady(value));
   const [busySlots, setBusySlots] = useState([]);
   const today = vietnamDate();
+  const noticeHours = options.data?.bookingLimits?.noticeHours ?? 2;
+  const maxSpanDays = options.data?.bookingLimits?.maxSpanDays ?? 30;
   const minimumFor = () => vietnamDateTime(new Date(Math.ceil((Date.now() + Math.max(
-    2 * 3600000, quote.paymentMode === 'PREPAY' ? 15 * 60000 : 1
+    noticeHours * 3600000, quote.paymentMode === 'PREPAY' ? 15 * 60000 : 1
   )) / 60000) * 60000));
   const submit = async event => {
     event.preventDefault(); if (locked.current || (!uncertain && !allPickupsReady)) return;
@@ -104,7 +106,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
           if (!value) {
             nextVisitErrors[index] = 'Trường này là bắt buộc.';
           } else if (value < minimumFor(selectedLocations[index])) {
-            nextVisitErrors[index] = MSG19;
+            nextVisitErrors[index] = noticeMessage(noticeHours);
           }
         });
         if (Object.keys(nextVisitErrors).length > 0) {
@@ -128,8 +130,8 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
           const local = new Date(date.getTime() + 7 * 3600000);
           return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) / 86400000;
         };
-        if (vietnamDay(last) - vietnamDay(first) > 30) {
-          setError('Một lịch đặt kéo dài tối đa 30 ngày.');
+        if (vietnamDay(last) - vietnamDay(first) > maxSpanDays) {
+          setError(spanMessage(maxSpanDays));
           return;
         }
       }
@@ -163,7 +165,8 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
     catch (failure) {
       const visitIndex = bookingNoticeVisitIndex(failure, command.current.body.visits);
       if (visitIndex >= 0) {
-        setVisitErrors({ [visitIndex]: MSG19 });
+        setVisitErrors({ [visitIndex]: noticeMessage(failure.noticeHours ?? noticeHours) });
+        if (failure.noticeHours && failure.noticeHours !== noticeHours) options.retry();
         setUncertain(false);
         return;
       }
@@ -179,7 +182,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
     finally { locked.current = false; setBusy(false); }
   };
   return <form noValidate className="pwc-booking-checkout" onSubmit={submit}><h3>Lịch chăm sóc</h3>
-    <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất 2 giờ.</p>
+    <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeHours} giờ.</p>
     {options.data?.groomingPaymentOutstanding && <p role="alert">{GROOMING_DEBT_BLOCKS_BOOKING}</p>}
     {!configuredLocations && <p role="alert">Có dịch vụ chưa cấu hình địa điểm đã chọn.</p>}
     <fieldset disabled={busy || uncertain}>

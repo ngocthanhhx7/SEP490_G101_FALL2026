@@ -1,5 +1,6 @@
 import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from './booking-payment-attempt.js';
-import { BOOKING_NOTICE_MS } from '../../constants/booking-notice.js';
+import { DEFAULT_BOOKING_LIMITS } from '../../constants/booking-policy.js';
+import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
 import { randomInt } from 'node:crypto';
@@ -39,6 +40,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     Setting = systemSettingVersionModel(connection), { PricingPolicy } = pricingModels(connection);
   const col = name => connection.db.collection(name), oid = value => new Types.ObjectId(value), now = () => new Date(clock());
   const uow = createUnitOfWork(connection);
+  const bookingPolicy = createBookingPolicyService({ connection, clock });
   const details = createBookingDetailsService({ connection, clock });
   const tierEligibility = createProductPricingEligibility({ connection });
   function customer(actor) {
@@ -97,8 +99,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     },
     async options(actor) {
       customer(actor);
-      const sitters = await listPreviousPetSitters(connection.db, actor.userId);
-      return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters, groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId), paymentWindowMinutes: 15, policyVersion: CHECKOUT_POLICY_VERSION };
+      const [sitters, limits] = await Promise.all([
+        listPreviousPetSitters(connection.db, actor.userId), bookingPolicy.current()
+      ]);
+      return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters,
+        groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId),
+        paymentWindowMinutes: PREPAY_WINDOW_MS / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
+        bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays } };
     },
     async confirm(actor, body, key, { session: outerSession = null, counter = null } = {}) {
       customer(actor); const input = bookingCheckoutInput(body);
@@ -137,6 +144,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         }
         const money = checkoutVisitMoney(result);
         if (input.visits.length !== money.length) fail('VALIDATION_FAILED', 'Schedule every quoted visit');
+        const limits = counter ? DEFAULT_BOOKING_LIMITS : await bookingPolicy.current(at, session);
+        const noticeMs = limits.noticeHours * 3600000;
         const deadline = new Date(at.getTime() + PREPAY_WINDOW_MS);
         const visible = await Setting.findOne({ key: 'SERVICE_CATALOG_VISIBLE', effectiveAt: { $lte: at } }).sort({ effectiveAt: -1 }).session(session).lean();
         if (visible?.enabled !== true) fail('SERVICE_UNAVAILABLE', 'Catalogue unavailable', 409);
@@ -174,12 +183,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             }
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
-            if (counter && (row.startAt.getTime() < at.getTime() + BOOKING_NOTICE_MS ||
+            if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||
               row.startAt.getTime() > at.getTime() + 30 * 86400000))
               fail('VALIDATION_FAILED', 'Counter visits must start at least two hours and within thirty days');
-            if (row.startAt.getTime() < at.getTime() + BOOKING_NOTICE_MS)
-              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', 'Booking must start at least 2 hours in advance', {
-                lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
+            if (row.startAt.getTime() < at.getTime() + noticeMs)
+              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', `Vui lòng đặt lịch trước ít nhất ${limits.noticeHours} giờ.`, {
+                noticeHours: limits.noticeHours, lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
               });
             let privateAccessNotes = '', selectedAddress;
             let serviceAddress = facilityAddress, areaCode = 'DISTRICT_HAI_BA_TRUNG', point = facilityCoordinates ? { type: 'Point', coordinates: [...facilityCoordinates] } : undefined;
@@ -230,7 +239,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg, traits: p.traits, version: p.version })) } });
           }
         }
-        assertBookingSpan(visits);
+        assertBookingSpan(visits, limits.maxSpanDays);
         for (let a = 0; a < visits.length; a++) for (let b = a + 1; b < visits.length; b++) {
           if (visits[a].startAt < visits[b].endAt && visits[b].startAt < visits[a].endAt && visits[a].petIds.some(p => visits[b].petIds.some(q => String(p) === String(q))))
             fail('VISIT_SCHEDULE_OVERLAP', 'A pet cannot attend overlapping visits', 409);
@@ -282,7 +291,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             ...(counterPaid ? { paidAt: counter.paidAt } : {}) } : {}),
           paymentDeadlineAt: counter?.expiresAt ?? deadline, version: 0, financeGuardVersion: 0, createdAt: at,
           carePlanState: 'APPROVED', careVisitCount: visits.length,
-          checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION } };
+          checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION,
+            bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays, version: limits.version ?? 0 } } };
         const shifts = boardingCarePlan(booking, 480).map(row => ({ ...row, _id: new Types.ObjectId(), bookingId,
           customerId: booking.customerId, sitterId: null, state: 'SCHEDULED', version: 0, evidenceRefs: [] }));
         booking.careVisitCount = shifts.length;

@@ -21,11 +21,10 @@ import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
 import './service-booking.css';
 
-import { bookingNoticeVisitIndex } from '../../utils/booking-presentation.js';
+import { bookingNoticeVisitIndex, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
 
-const bookingNoticeMs = 2 * 60 * 60 * 1000;
 const MSG01 = 'Trường này là bắt buộc.';
-const MSG19 = 'Vui lòng đặt lịch trước ít nhất 2 giờ.';
+const MSG19 = noticeMessage(2);
 const scheduleLabel = value => new Date(value + '+07:00').toLocaleString('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'
 });
@@ -125,6 +124,9 @@ export function BookingFlow({ service, api, onBooked }) {
     }));
   }
 
+  const noticeHours = setup.data?.options.bookingLimits?.noticeHours ?? 2;
+  const maxSpanDays = setup.data?.options.bookingLimits?.maxSpanDays ?? 30;
+  const bookingNoticeMs = noticeHours * 3600000;
   const prepayNotice = 15 * 60000;
   const leadMs = Math.max(bookingNoticeMs, prepayNotice);
   const minimum = vietnamDateTime(new Date(Math.ceil((Date.now() + Math.max(leadMs, 1)) / 60000) * 60000));
@@ -204,7 +206,7 @@ export function BookingFlow({ service, api, onBooked }) {
         setError('');
         return;
       }
-      setScheduleError({ index: invalid, message: MSG19 });
+      setScheduleError({ index: invalid, message: noticeMessage(noticeHours) });
       setError('');
       return;
     }
@@ -214,8 +216,8 @@ export function BookingFlow({ service, api, onBooked }) {
     if (overlap) { setActiveVisit(overlap.index); setScheduleError({ index: overlap.index, message: `Buổi ${overlap.index + 1} trùng giờ chăm sóc với một buổi khác. Hãy đổi giờ.` }); return; }
     const first = ordered[0].at, last = ordered[ordered.length - 1].at + (boarding ? Number(units) * 1440 : durationMinutes) * 60000 - 1;
     const vietnamDay = at => Math.floor((at + 7 * 3600000) / 86400000);
-    if (vietnamDay(last) - vietnamDay(first) > 30) {
-      setScheduleError({ index: ordered[ordered.length - 1].index, message: 'Một lịch đặt kéo dài tối đa 30 ngày.' });
+    if (vietnamDay(last) - vietnamDay(first) > maxSpanDays) {
+      setScheduleError({ index: ordered[ordered.length - 1].index, message: spanMessage(maxSpanDays) });
       setActiveVisit(ordered[ordered.length - 1].index);
       return;
     }
@@ -291,8 +293,17 @@ export function BookingFlow({ service, api, onBooked }) {
       if (visitIndex >= 0) {
         setActiveVisit(visitIndex);
         setStep(0);
-        setScheduleError({ index: visitIndex, message: MSG19 });
+        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours) });
         setUncertain(false);
+        if (failure.noticeHours && failure.noticeHours !== noticeHours) setup.retry();
+        return;
+      }
+      if (failure.code === 'MSG20' && failure.maxSpanDays) {
+        setStep(0);
+        setScheduleError({ index: starts.length - 1, message: spanMessage(failure.maxSpanDays) });
+        setActiveVisit(starts.length - 1);
+        setUncertain(false);
+        if (failure.maxSpanDays !== maxSpanDays) setup.retry();
         return;
       }
       if (failure.status === 409 && failure.code === 'SITTER_AVAILABILITY_CONSENT_REQUIRED' && selectedSitter) {
@@ -354,13 +365,13 @@ export function BookingFlow({ service, api, onBooked }) {
       <div className="booking-compose">
         <fieldset className="booking-compose__schedule" disabled={busy}>
           <legend>Lịch chăm sóc</legend>
-          <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất 2 giờ.</p>
+          <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeHours} giờ.</p>
           {starts.length > 1 && <p className="booking-schedule-hint">Các buổi sẽ được đánh số theo thời gian từ sớm đến muộn khi xem báo giá.</p>}
           {!boarding && <>
             <button type="button" className="booking-repeat-trigger" aria-haspopup="dialog" onClick={() => setEditingRepeat(true)}>
               <RefreshCw size={16} aria-hidden="true" /> Tạo lịch lặp theo tuần
             </button>
-            {editingRepeat && <RecurringSchedule replacing={starts.some(Boolean)} initial={starts[activeVisit]} minimum={minimum} onCancel={() => setEditingRepeat(false)}
+            {editingRepeat && <RecurringSchedule replacing={starts.some(Boolean)} initial={starts[activeVisit]} minimum={minimum} maxSpanDays={maxSpanDays} onCancel={() => setEditingRepeat(false)}
               onApply={values => { invalidate(); setStarts(values); setCount(values.length); setPickupSlots(values.map(() => ({ id: nextPickupId.current++, value: null }))); setVisitLocations(values.map(() => activeLocation)); setActiveVisit(0); setEditingRepeat(false); }} />}
           </>}
           {starts.length > 1 && <label className="booking-visit-select">Buổi cần chỉnh

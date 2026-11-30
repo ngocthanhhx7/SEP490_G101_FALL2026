@@ -1,3 +1,6 @@
+import { BookingPolicyPage } from '../pages/admin/BookingPolicyPage.jsx';
+import { AuditLogPage } from '../pages/admin/AuditLogPage.jsx';
+import { createOperationsAdminApi } from '../services/operations-admin-api.js';
 import { IncidentReportPage } from '../pages/incidents/IncidentReportPage.jsx';
 import { IncidentDetailsPage } from '../pages/incidents/IncidentDetailsPage.jsx';
 import { IncidentListPage } from '../pages/incidents/IncidentListPage.jsx';
@@ -174,6 +177,12 @@ function SitterManagementRoute({ detail = false }) {
   return detail ? <SitterManagementDetailPage key={user?.id} api={api} payrollApi={payrollApi} /> : <SitterManagementPage key={user?.id} api={api} />;
 }
 
+function AdminOperationsRoute({ audit = false }) {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createOperationsAdminApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return audit ? <AuditLogPage key={user?.id} api={api} /> : <BookingPolicyPage key={user?.id} api={api} />;
+}
+
 function IncidentRoute({ view }) {
   const params = useParams();
   const { getCsrfToken, user } = useSession();
@@ -181,7 +190,7 @@ function IncidentRoute({ view }) {
   const imageApi = useMemo(() => createPrivateImageApi({ getCsrfToken }), [getCsrfToken]);
   if (view === 'report') return <IncidentReportPage key={`${user?.id}:${params.visitId}`} api={api} imageApi={imageApi} />;
   if (view === 'detail') return <IncidentDetailsPage key={`${user?.id}:${params.caseId}`} api={api} />;
-  return <IncidentListPage key={user?.id} api={api} />;
+  return <IncidentListPage key={user?.id} api={api} operational={hasRole(user, 'STAFF')} />;
 }
 
 function LegacyDispatchRoute() {
@@ -255,6 +264,7 @@ const navigationByRole = {
   ADMIN: [
     ['Tổng quan', '/admin/dashboard', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/admin/complaints', 'Công việc'],
     ['Người chăm sóc', '/admin/sitters', 'Nhân sự & hồ sơ'],
     ['Người dùng', '/admin/users', 'Nhân sự & hồ sơ'],
@@ -273,6 +283,8 @@ const navigationByRole = {
     ['Dịch vụ và giá', '/admin/services', 'Hệ thống'],
     ['Phạm vi phục vụ', '/admin/service-areas', 'Hệ thống'],
     ['Cấu hình hệ thống', '/admin/system-settings', 'Hệ thống'],
+    ['Chính sách đặt lịch', '/admin/booking-policies', 'Hệ thống'],
+    ['Nhật ký thao tác', '/admin/audit-log', 'Hệ thống'],
     ['Trọng số gợi ý sitter', '/admin/sitter-ranking', 'Hệ thống'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
     ['Liên hệ & bảo mật', '/account/settings', 'Cá nhân'],
@@ -314,6 +326,7 @@ const navigationByRole = {
   STAFF: [
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
@@ -377,6 +390,8 @@ export function AppRoutes({
     <Routes>
       <Route element={<RequireSession roles={['ADMIN']} />}>
         <Route element={<Workspace role="ADMIN" />}>
+          <Route path="admin/booking-policies" element={<AdminOperationsRoute />} />
+          <Route path="admin/audit-log" element={<AdminOperationsRoute audit />} />
           <Route path="admin/users" element={<AdminUsersPage embedded />} />
           <Route path="admin/dashboard" element={<AdminDashboardPage />} />
           <Route path="admin/complaints" element={<ComplaintManagementPage />} />

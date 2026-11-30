@@ -477,6 +477,27 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/access-notes`).set('x-test-actor', sitter.userId).expect(403);
   await connection.collection('visits').updateOne({ _id: early._id }, { $unset: { 'snapshots.care': 1 } });
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/care`).set('x-test-actor', sitter.userId).expect(503);
+  const auditPath = '/api/v1/employee-scheduling/access-note-audit';
+  const admin = actor('ADMIN');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
+  await request(app).get(auditPath).expect(401);
+  await request(app).get(auditPath).set('x-test-actor', staff.userId).expect(403);
+  await request(app).get(auditPath + '?cursor=invalid').set('x-test-actor', admin.userId).expect(422);
+  const audit = await request(app).get(auditPath).query({ visitId }).set('x-test-actor', admin.userId).expect(200);
+  expect(audit.headers['cache-control']).toBe('private, no-store');
+  expect(audit.body.data).toEqual({
+    items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
+      actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+      openedAt: new Date(clock()).toISOString() }],
+    nextCursor: null
+  });
+  expect(JSON.stringify(audit.body)).not.toContain('Synthetic private entry');
+  const events = connection.collection('employeescheduleevents');
+  expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
+  const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });
+  expect(event).not.toHaveProperty('detail');
+  expect((await events.listIndexes().toArray()).some(index => index.name === 'access_note_audit_page')).toBe(true);
+
 });
 
 test('travel rejects poor accuracy/future times, hides completed/reassigned/cancelled work, and honors end cutoff', async () => {
