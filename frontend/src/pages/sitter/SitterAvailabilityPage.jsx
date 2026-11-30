@@ -15,6 +15,33 @@ const DAYS = [
 ];
 
 const maxWindows = 14;
+const dailyLimitMinutes = 8 * 60;
+const endAfterStartMessage = 'Giờ kết thúc phải sau giờ bắt đầu.';
+const hourFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const hours = minutes => hourFormat.format(minutes / 60);
+
+function workingHourIssues(windows, weeklyLimitMinutes) {
+  const days = Array.from({ length: 7 }, () => []);
+  for (const { weekday, startLocalTime, endLocalTime } of windows) {
+    if (!startLocalTime || !endLocalTime) continue;
+    const start = timelineMinute(startLocalTime), end = timelineMinute(endLocalTime);
+    if (end < start) {
+      days[weekday - 1].push([start, 1440]);
+      if (end > 0) days[weekday % 7].push([0, end]);
+    } else {
+      days[weekday - 1].push([start, end]);
+    }
+  }
+  for (const day of days) {
+    day.sort((left, right) => left[0] - right[0]);
+    if (day.some(([start], index) => index > 0 && start < day[index - 1][1])) return { overlap: true };
+  }
+  const totals = days.map(day => day.reduce((sum, [start, end]) => sum + end - start, 0));
+  const daily = totals.flatMap((minutes, index) => minutes > dailyLimitMinutes ? [{ weekday: index + 1, minutes }] : []);
+  const minutes = totals.reduce((sum, value) => sum + value, 0);
+  const weekly = Number.isSafeInteger(weeklyLimitMinutes) && minutes > weeklyLimitMinutes ? { minutes, limitMinutes: weeklyLimitMinutes } : null;
+  return { daily, weekly };
+}
 const weekdayOf = date => new Date(date + 'T12:00:00Z').getUTCDay() || 7;
 
 function windowBlock(row, key, onOpen) {
@@ -97,6 +124,8 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
   const currentVersion = Number.isSafeInteger(resource.data?.expectedVersion) ? resource.data.expectedVersion : 0;
   const pendingAcknowledgement = commandStatus?.state === 'pending';
   const fieldsDisabled = saving || pendingAcknowledgement;
+  const hourLimits = commandStatus?.hourLimits;
+  const contract = resource.data?.registrationContract;
   const normalizedWindows = useMemo(() => windows.map(({ weekday, startLocalTime, endLocalTime, workLocation }) => ({
     weekday: Number(weekday), startLocalTime, endLocalTime, ...(workLocation === 'SHOP' ? { workLocation } : {})
   })), [windows]);
@@ -152,6 +181,23 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     event.preventDefault();
     if (typeof api?.saveAvailability !== 'function' || saving) return;
     setCommandStatus(null);
+    if (!pendingAcknowledgement) {
+      const invalidEnd = windows.find(row => row.startLocalTime && row.startLocalTime === row.endLocalTime);
+      if (invalidEnd) {
+        setCommandStatus({ state: 'error', invalidEnd: invalidEnd.rowId });
+        return;
+      }
+      const contractEnd = contract?.endsAt ? vietnamDate(new Date(contract.endsAt)) : null;
+      const limits = workingHourIssues(normalizedWindows, !contractEnd || effectiveFrom < contractEnd ? contract?.weeklyMinutes : null);
+      if (limits.overlap) {
+        setCommandStatus({ state: 'error', message: messageFor({ code: 'AVAILABILITY_WINDOW_OVERLAP' }) });
+        return;
+      }
+      if (limits.daily.length || limits.weekly) {
+        setCommandStatus({ state: 'error', hourLimits: limits });
+        return;
+      }
+    }
     setSaving(true);
     const command = {
       zone: 'Asia/Ho_Chi_Minh', effectiveFrom, expectedVersion: currentVersion,
@@ -172,7 +218,9 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
         calendarResource.retry();
       }
     } catch (error) {
-      if (error?.status === 403 || error?.code === 'FORBIDDEN') {
+      if (error?.code === 'WORKING_HOURS_LIMIT_EXCEEDED' && error.fields) {
+        setCommandStatus({ state: 'error', hourLimits: error.fields });
+      } else if (error?.status === 403 || error?.code === 'FORBIDDEN') {
         setCommandStatus({ state: 'forbidden', code: error?.code, message: messageFor(error) });
       } else if (!error?.status || error?.code === 'NETWORK_ERROR' || error?.code === 'TIMEOUT') {
         setCommandStatus({ state: 'pending', message: '\u004b\u0068\u00f4\u006e\u0067 nh\u1eadn \u0111\u01b0\u1ee3c x\u00e1c nh\u1eadn t\u1eeb m\u00e1y ch\u1ee7. H\u00e3y ki\u1ec3m tra l\u1ea1i c\u00f9ng y\u00eau c\u1ea7u; l\u1ecbch ch\u01b0a \u0111\u01b0\u1ee3c x\u00e1c minh l\u00e0 \u0111\u00e3 thay \u0111\u1ed5i.' });
@@ -226,7 +274,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     {isEmpty && <Notice state="empty" title="Bạn chưa khai báo giờ làm việc">
       Thêm các khung giờ lặp hằng tuần. Ngày nghỉ và khu vực phục vụ được quản lý riêng.
     </Notice>}
-    {commandStatus && <Notice state={commandStatus.state} title={commandStatus.state === 'success' ? 'Đã cập nhật lịch' :
+    {commandStatus && !hourLimits && !commandStatus.invalidEnd && <Notice state={commandStatus.state} title={commandStatus.state === 'success' ? 'Đã cập nhật lịch' :
       commandStatus.state === 'pending' ? 'Đang chờ máy chủ' : commandStatus.state === 'forbidden' ? 'Không được phép thay đổi' : 'Chưa lưu được lịch'} action={refreshAction}>
       {commandStatus.message}
     </Notice>}
@@ -284,6 +332,9 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
         <span className="sitter-availability__version">{windows.length}/{maxWindows} khung giờ</span>
       </div>
       <form onSubmit={submit}>
+        {hourLimits?.weekly && <p className="sitter-availability__limit-error" role="alert">
+          Tổng giờ làm trong tuần tối đa {hours(hourLimits.weekly.limitMinutes)} giờ theo hợp đồng. Hiện đang có {hours(hourLimits.weekly.minutes)} giờ.
+        </p>}
         <div className="sitter-availability__actions">
           <Input label="Áp dụng từ ngày" type="date" value={effectiveFrom} min={today}
             onChange={event => { setEffectiveFrom(event.target.value); operation.current = null; setCommandStatus(null); }} required disabled={fieldsDisabled} />
@@ -305,6 +356,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
         <div className="sitter-availability__window-list">
           {DAYS.map(({ value, label }) => {
             const dayWindows = windows.filter(window => window.weekday === value);
+            const dailyLimitError = hourLimits?.daily?.find(row => row.weekday === value);
             const canCopy = dayWindows.length > 0 && emptyWeekdays.length > 0
               && windows.length + dayWindows.length * emptyWeekdays.length <= maxWindows;
             return <section key={value} className="sitter-availability__weekday" aria-label={label}>
@@ -326,6 +378,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
                 <Input label="Bắt đầu" type="time" value={window.startLocalTime}
                   onChange={event => changeWindow(window.rowId, 'startLocalTime', event.target.value)} required disabled={fieldsDisabled} />
                 <Input label="Kết thúc" type="time" value={window.endLocalTime}
+                  error={commandStatus?.invalidEnd === window.rowId ? endAfterStartMessage : undefined}
                   onChange={event => changeWindow(window.rowId, 'endLocalTime', event.target.value)} required disabled={fieldsDisabled} />
                 <Select label="Nơi làm việc" value={window.workLocation ?? 'HOME'}
                   onChange={event => changeWindow(window.rowId, 'workLocation', event.target.value)} disabled={fieldsDisabled}>
@@ -334,6 +387,9 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
                 <Button variant="ghost" className="sitter-availability__remove" aria-label={`Xóa khung giờ ${index + 1} ${label}`}
                   onClick={() => removeWindow(window.rowId)} disabled={fieldsDisabled}>Xóa</Button>
               </fieldset>)}
+              {dailyLimitError && <p className="sitter-availability__limit-error" role="alert">
+                Một ngày làm tối đa 8 giờ. {label} đang có {hours(dailyLimitError.minutes)} giờ.
+              </p>}
             </section>;
           })}
         </div>
@@ -346,7 +402,8 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     {originOpened && api?.getOrigins && <div hidden={view !== 'origin'}><SitterDayOriginForm api={api} /></div>}
     <details className="sitter-availability__safety"><summary>Khi thay đổi lịch</summary>
       <p>Lịch rảnh chỉ giúp tìm ứng viên; thao tác lưu không tạo booking hoặc offer. Buổi đã xác nhận không bị xóa. Nếu lịch mới ảnh hưởng buổi đã nhận, Staff cần xử lý theo chính sách.</p>
-      <p>Hợp đồng ghi thời gian tối thiểu: toàn thời gian 40 giờ/tuần, bán thời gian 20 giờ/tuần. Lịch nhận việc không dùng để chấm công hoặc tự động trừ lương.</p>
+      <p>Tối đa 8 giờ mỗi ngày và {contract?.weeklyMinutes ? `${hours(contract.weeklyMinutes)} giờ mỗi tuần theo hợp đồng` :
+        'số giờ mỗi tuần ghi trong hợp đồng'}. Giờ tại nhà và tại cửa hàng được cộng chung.</p>
       <p>Ngày nghỉ và khu vực phục vụ được lưu như các phần cấu hình riêng; cập nhật giờ không thay đổi hai phần đó.</p>
     </details>
   </section>;
