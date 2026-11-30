@@ -43,7 +43,8 @@ const oid = name => new Types.ObjectId(IDS[name]);
 function query(value) {
   const result = {
     select: jest.fn(() => result), sort: jest.fn(() => result), limit: jest.fn(() => result),
-    session: jest.fn(() => result), lean: jest.fn(async () => value), toArray: jest.fn(async () => value),
+    session: jest.fn(() => result), maxTimeMS: jest.fn(() => result),
+    lean: jest.fn(async () => value), toArray: jest.fn(async () => value),
     then: (resolve, reject) => Promise.resolve(value).then(resolve, reject)
   };
   return result;
@@ -144,7 +145,7 @@ function fixture({ count = 1, serviceOptions = {} } = {}) {
   models.ServicePriceVersion.findOne.mockImplementation(() => query({ version: 1 }));
   models.ServicePresentation.findOne.mockImplementation(() => query(presentation));
   models.PricingPolicy.findOne.mockImplementation(() => query(pricing));
-  models.SystemSettingVersion.findOne.mockImplementation(() => query({ enabled: true }));
+  models.SystemSettingVersion.findOne.mockImplementation(({ key }) => query(key === 'SERVICE_CATALOG_VISIBLE' ? { enabled: true } : null));
   models.Pet.find.mockImplementation(filter => query(matches(pet, filter) ? [pet] : []));
   models.CustomerAddress.findOne.mockImplementation(filter => query(matches(address, filter) ? address : null));
   for (const name of ['sitterpublicprofiles', 'users', 'sitterstatuses']) collection(name).findOne.mockResolvedValue({});
