@@ -1447,3 +1447,45 @@ test('UC25 refuses a quote that priced two dog-walking units and saves a configu
   await expect(pricing.basket(owner.userId, { items: [item('dog-walking')] }, { onlineBooking: true }))
     .rejects.toMatchObject({ code: 'BOOKING_DURATION_CHANGED' });
 });
+
+test('UC25 queues only an accepted work-area mismatch for Staff after payment', async () => {
+  const sitterId = oid();
+  await connection.collection('users').insertOne({ _id: sitterId, state: 'ACTIVE', roles: ['PET_SITTER'] });
+  await connection.collection('sitterstatuses').insertOne({ userId: sitterId, status: 'ACTIVE' });
+  await employeeForCheckout(sitterId, item('home-care').serviceId);
+  await connection.collection('visits').insertOne({ _id: oid(), customerId: new mongoose.Types.ObjectId(owner.userId),
+    sitterId, petIds: [pet._id], state: 'COMPLETED', startAt: new Date(+at - 172800000), endAt: new Date(+at - 169200000) });
+  const otherArea = await connection.models.CustomerAddress.create({ ownerId: owner.userId, label: 'Synthetic second area',
+    location: 'Synthetic address', point: address.point, pointConfirmedAt: at, areaCode: 'DISTRICT_CAU_GIAY', version: 0 });
+  const q = await quote('home-care', 2), body = input(q);
+  body.visits = body.visits.map(row => ({ ...row, bookingMode: 'DIRECT', requestedSitterId: String(sitterId) }));
+  body.visits[1].addressId = String(otherArea._id);
+  const { requestedSitterId: ignored, bookingMode: mode, ...visit } = body.visits[1];
+  void ignored; void mode;
+  expect((await availability.search(owner, { quoteId: q.quoteId, visit })).sitters)
+    .toContainEqual(expect.objectContaining({ id: String(sitterId), unavailableReason: 'WORK_AREA_MISMATCH' }));
+  await expect(checkout.confirm(owner, body, 'outside-area-no-consent')).rejects.toMatchObject({
+    code: 'SITTER_AVAILABILITY_CONSENT_REQUIRED', details: { lineFields: { 1: { acceptUnavailableSitter: 'WORK_AREA_MISMATCH' } } }
+  });
+  body.visits[1].acceptUnavailableSitter = true;
+  const booked = await checkout.confirm(owner, body, 'outside-area-with-consent');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const shifts = await connection.collection('visits').find({ bookingId }).sort({ sequence: 1 }).toArray();
+  expect(shifts[0]).not.toHaveProperty('dispatchReview');
+  expect(shifts[1]).toMatchObject({ dispatchReview: { code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', reason: 'WORK_AREA_MISMATCH' } });
+  const staff = { userId: String(oid()), roles: ['STAFF'], state: 'ACTIVE' };
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(staff.userId), state: staff.state, roles: staff.roles });
+  const dispatch = createEmployeeDispatchService({ repository: scheduling, clock: () => +at });
+  expect((await dispatch.queue(staff, { visitId: String(shifts[1]._id) })).items).toEqual([]);
+  await checkout.paymentLink(owner, booked.id, 'outside-area-payment-link');
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: row => row },
+    repository: createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) }), clock: () => at });
+  const outcome = await webhook.handleWebhook({ orderCode: Number(intent.providerReference), reference: 'synthetic-outside-area',
+    amount: intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: intent.paymentLinkId });
+  expect(outcome.status).toBe('PAYMENT_VERIFIED');
+  expect((await dispatch.queue(staff, { visitId: String(shifts[1]._id) })).items[0]).toMatchObject({ dispatchState: 'NEEDS_STAFF' });
+  await expect(dispatch.invite(staff, String(shifts[1]._id), { expectedVersion: 0, sitterId: String(sitterId) }, 'outside-area-invite'))
+    .rejects.toMatchObject({ code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' });
+  expect(await scheduling.models.EmployeeVisitOffer.countDocuments({ visitId: shifts[1]._id })).toBe(0);
+});

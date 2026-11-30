@@ -602,7 +602,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
             {previousSitters.map(sitter => (
               <label key={sitter.id}>
                 <input type="radio" name="preferred-sitter" value={sitter.id} checked={selected === sitter.id}
-                  disabled={sitter.unavailableVisits.some(v => !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE'].includes(v.reason))}
+                  disabled={sitter.unavailableVisits.some(v => !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'].includes(v.reason))}
                   onChange={() => { setSelected(sitter.id); setError(''); }} />
                 <span>
                   <strong>{sitter.displayName}</strong>

@@ -185,10 +185,10 @@ test('pending setup stays recoverable instead of rendering incomplete customer d
   expect(screen.queryByText('Xem báo giá')).not.toBeInTheDocument();
 });
 
-test('a reversed schedule keeps unavailable-sitter consent on the correct chronological visit', async () => {
+test.each(['DAY_OFF', 'WORK_AREA_MISMATCH'])('a reversed schedule keeps %s consent on the correct chronological visit', async reason => {
   const api = fixture();
   api.availability.mockImplementation(async ({ visit }) => ({ sitters: [{ id: 'sitter', displayName: 'Sitter từng chăm',
-    eligible: !visit.startAt.startsWith('2098-11-05'), unavailableReason: 'DAY_OFF' }], complete: true }));
+    eligible: !visit.startAt.startsWith('2098-11-05'), unavailableReason: reason }], complete: true }));
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
