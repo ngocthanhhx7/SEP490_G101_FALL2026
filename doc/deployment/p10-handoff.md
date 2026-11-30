@@ -6,7 +6,7 @@ Date: 14/10/2026. Work items: WBS-006 User List and WBS-007 User Details, UC-10.
 
 - `/admin/users` is protected by the frontend ADMIN role gate. It has Paw World Care branding, responsive admin navigation, server search/filter pagination, masked contact display and a detail panel.
 - The header avatar opens its account dropdown on pointer hover, keyboard focus or activation. It links to the signed-in user's `/account` page and invokes the session adapter's logout action.
-- `GET /api/v1/users` filters by display name, role and state before signed cursor pagination. Contact values are never query text or returned unmasked; `GET /api/v1/users/:id` returns only the account projection and masked verified contacts.
+- `GET /api/v1/users` filters by display name, role and state before signed cursor pagination. The list and `GET /api/v1/users/:id` return masked verified contacts. When an Admin explicitly reveals contacts, `GET /api/v1/users/:id/contacts` returns the selected account's verified and unverified contacts with `Cache-Control: private, no-store`. The dialog labels unverified contacts using their stored verification status, regardless of the email provider.
 - `POST /api/v1/users/:id/lock-decisions` accepts `LOCK` or `UNLOCK`, a reason and expected version. Server authorization requires ADMIN; CSRF protects writes. The state/version/authEpoch update, session revocation and account decision audit record share one Mongo transaction.
 - UI state only reports success after the server returns the expected state. Pending, failed and conflicting operations require a status reload before another decision.
 

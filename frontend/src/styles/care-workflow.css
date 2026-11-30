@@ -56,6 +56,40 @@
   width: 100%;
   accent-color: var(--color-primary, #127c70);
 }
+.care-workflow-task-list {
+  display: grid;
+  gap: 0.5rem;
+}
+.care-workflow .care-workflow-task-link {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-items: center;
+  justify-content: stretch;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border, #ddd);
+  border-radius: 0.6rem;
+  background: #fff;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.care-workflow-task-link[aria-pressed='true'] {
+  border-color: var(--color-primary, #664090);
+  background: #f4eefb;
+}
+.care-workflow-task-number {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: #ede5f6;
+  font-weight: 700;
+}
+.care-workflow-task-copy { display: grid; gap: 0.2rem; min-width: 0; }
+.care-workflow-task-copy small { color: #5f526e; }
 .care-workflow :focus-visible {
   outline: 3px solid var(--color-primary, #127c70);
   outline-offset: 3px;

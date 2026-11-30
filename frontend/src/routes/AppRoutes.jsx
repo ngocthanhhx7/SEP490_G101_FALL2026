@@ -56,9 +56,7 @@ import { useSession } from '../contexts/SessionContext.jsx';
 import { ApplicantWorkspacePage } from '../pages/public/application-status/ApplicantWorkspacePage.jsx';
 import { applicationStatusApi } from '../services/application-status-api.js';
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage.jsx';
-import { MobileVisitAgenda } from '../pages/customer/MobileVisitAgenda.jsx';
 import { MobileCareHome } from '../pages/customer/MobileCareHome.jsx';
-import { CustomerDashboardPage } from '../pages/customer/CustomerDashboardPage.jsx';
 import { SitterListPage } from '../pages/customer/SitterListPage.jsx';
 import { SitterManagementPage } from '../pages/staff/SitterManagementPage.jsx';
 import { SitterManagementDetailPage } from '../pages/staff/SitterManagementDetailPage.jsx';
@@ -295,7 +293,6 @@ const navigationByRole = {
     ['Liên hệ & bảo mật', '/account/settings', 'Tài khoản của tôi'],
     ['Địa chỉ', '/account/addresses', 'Tài khoản của tôi'],
     ['Thú cưng của tôi', '/account/pets', 'Tài khoản của tôi'],
-    ['Chăm sóc của bạn', '/customer', 'Dịch vụ của tôi'],
     ['Đơn chăm sóc', '/account/bookings', 'Dịch vụ của tôi'],
     ['Thông báo', '/account/notifications', 'Dịch vụ của tôi'],
     ['Đơn mua sản phẩm', '/customer/product-orders', 'Mua sắm'],
@@ -453,7 +450,7 @@ export function AppRoutes({
       </Route>
       <Route element={<RequireSession roles={['CUSTOMER']} />}>
         <Route element={<Workspace role="CUSTOMER" />}>
-          <Route path="customer" element={phoneApp ? <MobileCareHome /> : <CustomerDashboardPage />} />
+          <Route path="customer" element={phoneApp ? <MobileCareHome /> : <Navigate replace to="/account/bookings" />} />
           <Route path="sitters" element={<SitterListPage />} />
           <Route path="account/addresses" element={<CustomerCarePage kind="addresses" />} />
           <Route
@@ -464,7 +461,7 @@ export function AppRoutes({
             path="account/pets/:petId"
             element={<CustomerFeaturePage page="pet" />}
           />
-          <Route path="account/bookings" element={<CustomerBookingsEntry mobile={phoneApp} />} />
+          <Route path="account/bookings" element={<CustomerBookingsPage />} />
           <Route path="customer/product-orders" element={<MyProductOrdersPage />} />
           <Route path="account/bookings/:bookingId" element={<CustomerBookingDetailPage />} />
           <Route path="account/bookings/:bookingId/care-instructions" element={<BookingCareInstructionsPage />} />
@@ -597,9 +594,4 @@ function ServiceEntry({ booking = false }) {
   const payment = query.get('payment');
   const suffix = payment === 'returned' || payment === 'cancelled' ? `?payment=${payment}` : '';
   return <Navigate replace to={`/account/bookings/${bookingId}${suffix}`} />;
-}
-
-function CustomerBookingsEntry({ mobile }) {
-  const [query] = useSearchParams();
-  return mobile && query.get('view') !== 'orders' ? <MobileVisitAgenda /> : <CustomerBookingsPage />;
 }

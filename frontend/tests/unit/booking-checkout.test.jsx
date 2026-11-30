@@ -127,7 +127,7 @@ test('checkout accepts only confirmed unavailable visits and reuses the last com
 });
 
 test('return URL reads actual unpaid state; a disabled provider never creates a fake payment link', async () => {
-  const api = apiFixture(); api.booking.mockResolvedValue({ id: 'booking', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+  const api = apiFixture(); api.booking.mockResolvedValue({ id: 'booking', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentMode: 'PREPAY', paymentState: 'UNPAID',
     paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] });
   api.paymentLink.mockRejectedValue({ code: 'PAYMENT_PROVIDER_UNAVAILABLE' });
   render(<MemoryRouter initialEntries={['/services?booking=booking']}><BookingConfirmation api={api} /></MemoryRouter>);
@@ -164,7 +164,7 @@ test('ST-BKG-02 shows MSG31 toast once on paid return and does not replay on rel
 test('ST-BKG-02 shows pending confirmation notice when returned from payOS before webhook completes', async () => {
   window.sessionStorage.clear();
   const api = apiFixture();
-  api.booking.mockResolvedValue({ id: 'booking-pending', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] });
+  api.booking.mockResolvedValue({ id: 'booking-pending', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentMode: 'PREPAY', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] });
   render(<MemoryRouter initialEntries={['/account/bookings/booking-pending?payment=returned']}>
     <BookingConfirmation api={api} bookingId="booking-pending" />
   </MemoryRouter>);
@@ -175,7 +175,7 @@ test('ST-BKG-02 shows pending confirmation notice when returned from payOS befor
 test('ST-BKG-16 shows inline MSG32 without code suffix on cancelled return and keeps payment button usable', async () => {
   window.sessionStorage.clear();
   const api = apiFixture();
-  api.booking.mockResolvedValue({ id: 'booking-cancel', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] });
+  api.booking.mockResolvedValue({ id: 'booking-cancel', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentMode: 'PREPAY', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] });
   render(<MemoryRouter initialEntries={['/account/bookings/booking-cancel?payment=cancelled']}>
     <BookingConfirmation api={api} bookingId="booking-cancel" />
   </MemoryRouter>);
@@ -253,7 +253,7 @@ test('ST-BKG-02 and ST-BKG-16 display Đã xác nhận with dispatch subtitle fo
   window.sessionStorage.clear();
   const api = apiFixture();
   api.booking
-    .mockResolvedValueOnce({ id: 'booking-retry', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] })
+    .mockResolvedValueOnce({ id: 'booking-retry', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentMode: 'PREPAY', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] })
     .mockResolvedValueOnce({ id: 'booking-retry', totalVnd: 120000, state: 'DISPATCH_PENDING', paymentState: 'PAID', visits: [] });
   render(<MemoryRouter initialEntries={['/account/bookings/booking-retry?payment=cancelled']}>
     <BookingConfirmation api={api} bookingId="booking-retry" />
@@ -332,7 +332,7 @@ test('A3 / ST-BKG-41: shows MSG22 toast once right after saving an AWAITING_PAYM
   window.sessionStorage.clear();
   const api = apiFixture();
   api.booking.mockResolvedValue({
-    id: 'booking-saved', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+    id: 'booking-saved', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentMode: 'PREPAY', paymentState: 'UNPAID',
     paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: []
   });
   markBookingSavedToast('booking-saved');

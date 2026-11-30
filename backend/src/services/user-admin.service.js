@@ -81,7 +81,7 @@ function normalizeListQuery(query, allowedKeys) {
   return { search: search.trim(), role, state, limit, cursor };
 }
 
-export function createUserAdminService({ connection, User, Contact, Audit, sessionService,
+export function createUserAdminService({ connection, User, Contact, Avatar, Audit, sessionService,
   contactCrypto, cursorSecret, clock = Date.now }) {
   if (!connection?.transaction || !User || !Contact || !Audit
     || typeof sessionService?.revokeUserSessions !== 'function'
@@ -89,14 +89,17 @@ export function createUserAdminService({ connection, User, Contact, Audit, sessi
     || typeof clock !== 'function') throw new TypeError('User administration dependencies are required');
   const cursor = createCursorCodec(cursorSecret);
 
-  async function contactViews(users) {
+  async function contactViews(users, reveal = false) {
     if (!users.length) return new Map();
-    const contacts = await Contact.find({ userId: { $in: users.map(user => user._id) }, state: 'VERIFIED' })
-      .select('userId channel +canonicalCiphertext').sort({ channel: 1, createdAt: 1 }).lean();
+    const state = reveal ? { $in: ['VERIFIED', 'UNVERIFIED'] } : 'VERIFIED';
+    const contacts = await Contact.find({ userId: { $in: users.map(user => user._id) }, state })
+      .select('userId channel state +canonicalCiphertext').sort({ channel: 1, createdAt: 1 }).lean();
     const grouped = new Map(users.map(user => [user._id.toString(), []]));
     for (const contact of contacts) {
       const value = contactCrypto.decrypt(contact.canonicalCiphertext);
-      grouped.get(contact.userId.toString())?.push({ channel: contact.channel, maskedValue: maskContact(contact.channel, value) });
+      grouped.get(contact.userId.toString())?.push(reveal
+        ? { channel: contact.channel, value, verified: contact.state === 'VERIFIED' }
+        : { channel: contact.channel, maskedValue: maskContact(contact.channel, value) });
     }
     return grouped;
   }
@@ -156,15 +159,43 @@ export function createUserAdminService({ connection, User, Contact, Audit, sessi
     const nextCursor = hasMore && page.length
       ? cursor.encode({ createdAt: new Date(page.at(-1).createdAt).toISOString(), id: page.at(-1)._id.toString() }, fingerprint)
       : null;
-    return { users: await views(page), nextCursor };
+    const [accounts, photos] = await Promise.all([
+      views(page),
+      page.length && Avatar
+        ? Avatar.find({ _id: { $in: page.map(user => `user:${user._id}`) }, present: true }).select('_id').lean()
+        : []
+    ]);
+    const photoIds = new Set(photos.map(photo => photo._id));
+    return {
+      users: accounts.map(account => photoIds.has(`user:${account.id}`) ? { ...account, hasAvatar: true } : account),
+      nextCursor
+    };
+  }
+
+  async function findAccount(userId, projection) {
+    if (!Types.ObjectId.isValid(userId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
+    const user = await User.findOne({ _id: new Types.ObjectId(userId), synthetic: { $ne: true } })
+      .select(projection).lean();
+    if (!user) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
+    return user;
   }
 
   async function getById(userId) {
-    if (!Types.ObjectId.isValid(userId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
-    const user = await User.findOne({ _id: new Types.ObjectId(userId), synthetic: { $ne: true } })
-      .select('displayName roles state version createdAt updatedAt').lean();
-    if (!user) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
-    return (await views([user]))[0];
+    const user = await findAccount(userId,
+      'displayName roles state version createdAt updatedAt +familyAndMiddleName +givenName +birthDate +gender');
+    const [account] = await views([user]);
+    return {
+      ...account,
+      fullName: [user.familyAndMiddleName, user.givenName].filter(Boolean).join(' ') || user.displayName,
+      birthDate: user.birthDate ?? null,
+      gender: user.gender ?? null
+    };
+  }
+
+  async function getContacts(userId) {
+    const user = await findAccount(userId, '_id');
+    const contacts = await contactViews([user], true);
+    return { contacts: contacts.get(user._id.toString()) };
   }
 
   async function decide({ userId, body, actor }) {
@@ -275,5 +306,5 @@ export function createUserAdminService({ connection, User, Contact, Audit, sessi
     }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
   }
 
-  return Object.freeze({ list, getById, decide, changeRoles });
+  return Object.freeze({ list, getById, getContacts, decide, changeRoles });
 }
