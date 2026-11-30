@@ -83,10 +83,29 @@ export function createCustomerRegistrationApi({ fetchImpl = (...args) => fetch(.
       }
       return result.data;
     },
-    async verifyAndRegister({ challengeId, channel, contact, code, displayName, policyVersions }) {
-      const result = await post('/otp-verifications', {
-        challengeId, channel, contact, purpose: 'REGISTER', code, displayName, policyVersions,
-      });
+    async verifyAndRegister({
+      challengeId,
+      channel,
+      contact,
+      code,
+      familyAndMiddleName,
+      givenName,
+      displayName,
+      policyVersions,
+    }) {
+      const payload = {
+        challengeId,
+        channel,
+        contact,
+        purpose: 'REGISTER',
+        code,
+        displayName,
+        policyVersions,
+        ...(typeof familyAndMiddleName === 'string' && typeof givenName === 'string'
+          ? { familyAndMiddleName, givenName }
+          : {}),
+      };
+      const result = await post('/otp-verifications', payload);
       if (result.data?.authenticated !== true || !result.data?.user?.id) {
         throw new RegistrationApiError('REGISTRATION_NOT_COMPLETED', result.status);
       }

@@ -11,8 +11,8 @@ test('owned pending application is direct without receipt code or OTP and expose
  wrap(api);await screen.findByRole('button',{name:'Sửa hồ sơ'});
  expect(screen.queryByLabelText(/Mã hồ sơ/)).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'Gửi mã xác minh'})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Sửa hồ sơ'}));expect(screen.getByLabelText('Ngày sinh')).toHaveValue('1998-04-12');
- fireEvent.change(screen.getByLabelText('Họ và tên'),{target:{value:'Tên đã sửa'}});fireEvent.click(screen.getByRole('button',{name:'Lưu thay đổi hồ sơ'}));
- await waitFor(()=>expect(api.updateMine).toHaveBeenCalledWith(expect.objectContaining({displayName:'Tên đã sửa',applicationId:application.id,expectedVersion:0,documents:application.documents.map(d=>({...d,storageRef:d.documentId}))}),{key:'synthetic-owned-key'}));
+ fireEvent.change(screen.getByLabelText('Họ và tên đệm'),{target:{value:'Tên đã'}});fireEvent.change(screen.getByLabelText('Tên'),{target:{value:'Sửa'}});fireEvent.click(screen.getByRole('button',{name:'Lưu thay đổi hồ sơ'}));
+ await waitFor(()=>expect(api.updateMine).toHaveBeenCalledWith(expect.objectContaining({familyAndMiddleName:'Tên đã',givenName:'Sửa',displayName:'Tên đã Sửa',applicationId:application.id,expectedVersion:0,documents:application.documents.map(d=>({...d,storageRef:d.documentId}))}),{key:'synthetic-owned-key'}));
 });
 test('uncertain update freezes inputs and retries the exact body/key',async()=>{
  const api={getMine:jest.fn().mockResolvedValue({data:{application}}),createIdempotencyKey:()=> 'synthetic-key',updateMine:jest.fn().mockRejectedValueOnce({status:503,code:'PROVIDER_UNAVAILABLE'}).mockResolvedValueOnce({data:{id:application.id,version:1}})};

@@ -35,3 +35,5 @@ Order Management tab links (`/admin/product-orders?tab=...`) remain valid login 
 Admin and Sale Staff also share `/admin/counter-sale`, `/admin/goods-receipts` and `/admin/stock`; product/supplier management and stock adjustments remain Admin-only.
 
 Incident report/list/detail routes compose account-scoped adapters with current CSRF. Care workflow monitoring stays in the existing Staff dispatch board; workflowId opens the task review dialog.
+
+Admin sidebar navigation (`ADMIN_NAVIGATION`) consolidates personal account/security/notification destinations into `AvatarMenu` in the workspace header and organizes the 26 operational destinations into standalone `Tổng quan` plus 7 collapsible groups (`Dịch vụ`, `Vận hành dịch vụ`, `Nhân sự & người dùng`, `Bán hàng`, `Sản phẩm & kho`, `Tài chính`, `Hệ thống`) with a dedicated `Dịch vụ` section and search keywords. Non-Admin role navigation menus keep their existing flat group structure.

@@ -31,7 +31,8 @@ function validImage(name = 'photo.jpg', type = 'image/jpeg', size = 1024) {
 
 async function fillRequiredFields() {
   await screen.findByText('Chăm sóc tại nhà');
-  fireEvent.change(screen.getByLabelText(/Họ và tên/), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByLabelText(/Họ và tên đệm/), { target: { value: 'Nguyễn' } });
+  fireEvent.change(screen.getByLabelText(/^Tên/), { target: { value: 'An' } });
   fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'an@example.test' } });
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: '1998-05-10' } });
