@@ -17,7 +17,7 @@ export function sitterManagementModule({ connection, sessionService, config, clo
   router.use(requireSession(sessionService), requireRoles('STAFF'));
   router.get('/', controller.list);
   router.get('/reports', controller.reports);
-  router.put('/:userId/capability', requireCsrf(sessionService), controller.capability);
+  router.put('/:userId/capability', requireRoles('ADMIN'), requireCsrf(sessionService), controller.capability);
   router.get('/:userId', controller.get);
   router.get('/:userId/activity', controller.activity);
   return { name: 'sitter-management', mount: '/api/v1/sitter-management', router };

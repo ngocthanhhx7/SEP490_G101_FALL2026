@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipt } from '../settlements/verified-booking-receipts.js';
 import { createDispatchWorkspaceService } from './dispatch-workspace.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 import { createVisitWithdrawalService, hasPendingWithdrawal } from './visit-withdrawal.service.js';
@@ -70,7 +71,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     if (!booking || booking.carePlanState !== 'APPROVED' || !['DISPATCH_PENDING', 'ASSIGNED', 'IN_PROGRESS'].includes(booking.state) || visit.state !== 'SCHEDULED' || visit.sitterId)
       fail('VISIT_UNAVAILABLE', 'Care plan must be finalized before sending invitations', 409);
     if (booking.paymentMode === 'PREPAY') {
-      const receipt = await col('payments').findOne({ bookingId: booking._id, state: 'VERIFIED' }, { session });
+      const receipt = await readVerifiedBookingReceipt(col('payments'), booking, { session });
       if (booking.paymentState !== 'PAID' || receipt?.receiptMoney?.currency !== 'VND' || receipt.receiptMoney.amountVnd !== booking.paymentSnapshot.amountVnd)
         fail('PAYMENT_REQUIRED', 'Full verified prepayment required before invitations', 409);
     }
@@ -402,7 +403,8 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const asOf = new Date(clock());
         const pending = await models.EmployeeVisitOffer.find({ visitId: visit._id, state: 'PENDING', deadline: { $gt: asOf } }).session(session).lean();
         const preferred = directedSitter(visit);
-        if (preferred && String(visit.withdrawalDispatch?.sitterId) === preferred)
+        if (preferred && (String(visit.withdrawalDispatch?.sitterId) === preferred
+          || visit.dispatchReview?.reason === 'WORK_AREA_MISMATCH'))
           fail('DIRECTED_SCHEDULE_REVIEW_REQUIRED', 'Customer must confirm a replacement employee', 409);
         if (input.sitterId && input.sitterId === String(visit.withdrawalDispatch?.sitterId))
           fail('SITTER_WITHDREW', 'Employee withdrew from this visit', 409);
@@ -559,7 +561,8 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
   async function queueRows(limit, actionable = false, overdue = false, visitId) {
     return col('visits').aggregate([
       { $match: { state: 'SCHEDULED', ...(visitId ? { _id: oid(visitId) } : actionable ? { startAt: { [overdue ? '$lte' : '$gt']: new Date(clock()) },
-        ...(overdue ? { 'dispatchReview.code': { $ne: 'SHIFT_START_REACHED' } } : {}) }
+        ...(overdue ? { 'dispatchReview.code': { $ne: 'SHIFT_START_REACHED' } }
+          : { 'dispatchReview.reason': { $ne: 'WORK_AREA_MISMATCH' } }) }
         : { $or: [{ startAt: { $gt: new Date(clock()) } }, { dispatchReview: { $exists: true } }] }) } },
       { $sort: { startAt: 1, _id: 1 } },
       { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: 'booking' } }, { $unwind: '$booking' },

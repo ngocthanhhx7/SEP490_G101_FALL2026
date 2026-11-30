@@ -185,7 +185,7 @@ test('selected sitter reaches invitation command and cannot replace customer dir
 });
 
 
-test('Staff can verify actual newcomer capability without manufacturing ratings or origins', async () => {
+test('Admin can verify actual newcomer capability without manufacturing ratings or origins', async () => {
   const api = fixture(), data = (await api.get()).data;
   data.permissions.manageCapability = true; data.capabilities = null;
   data.serviceCatalog = [{ id: 'd'.repeat(24), code: 'nail-trimming', name: 'Cắt móng' }];
@@ -194,11 +194,35 @@ test('Staff can verify actual newcomer capability without manufacturing ratings 
   mount(api, true); await screen.findByText('Kinh nghiệm mẫu');
   fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
   fireEvent.click(screen.getByLabelText('Cắt móng')); fireEvent.click(screen.getByLabelText('Chó'));
+  fireEvent.click(screen.getByLabelText('Cần làm quen chậm'));
   fireEvent.change(screen.getByLabelText(/Căn cứ xác minh \/ lý do/), { target: { value: 'Đã kiểm tra kỹ năng thực tế' } });
   fireEvent.submit(screen.getByRole('button', { name: 'Lưu xác minh năng lực' }).closest('form'));
-  await waitFor(() => expect(api.saveCapability).toHaveBeenCalledWith(id, expect.objectContaining({ expectedVersion: 0, species: ['DOG'], serviceIds: ['d'.repeat(24)], reason: 'Đã kiểm tra kỹ năng thực tế' }), expect.any(String)));
+  await waitFor(() => expect(api.saveCapability).toHaveBeenCalledWith(id, expect.objectContaining({ expectedVersion: 0, species: ['DOG'], serviceIds: ['d'.repeat(24)], allowedTraits: ['slow-introduction'], reason: 'Đã kiểm tra kỹ năng thực tế' }), expect.any(String)));
   expect(api.saveCapability.mock.calls[0][1]).not.toHaveProperty('starts');
   expect(api.saveCapability.mock.calls[0][1]).not.toHaveProperty('rating');
+});
+
+test.each(['admin', 'staff'])('%s profile uses catalog labels and keeps unknown trait codes out of the UI', async role => {
+  const api = fixture(), { data } = await api.get();
+  data.permissions.manageCapability = role === 'admin';
+  data.traitCatalog = [{ code: 'fleas', label: 'Lông có bọ' }, { code: 'retired-trait', label: 'Đặc điểm cũ', selectable: false }];
+  data.capabilities.allowedTraits = ['fleas', 'retired-trait', 'unlisted-trait'];
+  api.saveCapability = jest.fn();
+  const path = '/' + role + '/sitters';
+  render(<MemoryRouter initialEntries={[path + '/' + id + '?tab=capability']}><Routes>
+    <Route path={path + '/:userId'} element={<SitterManagementDetailPage api={api} />} />
+  </Routes></MemoryRouter>);
+  const traits = (await screen.findByText('Đặc điểm được hỗ trợ')).nextElementSibling;
+  expect(traits).toHaveTextContent('Lông có bọ, Đặc điểm cũ, Đặc điểm chưa có nhãn');
+  expect(traits).not.toHaveTextContent(/fleas|retired-trait|unlisted-trait/);
+  if (role === 'staff') {
+    expect(screen.queryByText('Xác minh năng lực nhận việc', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lưu xác minh năng lực', hidden: true })).not.toBeInTheDocument();
+  } else {
+    fireEvent.click(screen.getByText('Xác minh năng lực nhận việc', { exact: true }));
+    expect(screen.getByLabelText('Lông có bọ')).toBeChecked();
+    expect(screen.queryByLabelText('Đặc điểm cũ')).not.toBeInTheDocument();
+  }
 });
 
 function mountStaff(api) {

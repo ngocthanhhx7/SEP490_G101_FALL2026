@@ -21,7 +21,7 @@ export function SitterDayOriginForm({ api }) {
   }
   return <section className="sitter-availability__panel sitter-origin"><h2 id="sitter-origin-heading" tabIndex={-1}>Điểm xuất phát theo ngày</h2><p>Khai báo nơi bắt đầu và kết thúc ngày làm việc để hệ thống kiểm tra đường đi khi đề xuất ca. Không thay thế lịch rảnh đã đăng ký.</p>
     {resource.status === 'loading' && <p>Đang tải…</p>}{resource.status === 'error' && <Button variant="secondary" onClick={resource.retry}>Tải lại điểm xuất phát</Button>}
-    {resource.data && !resource.data.capabilityReady && <p>Nhờ Staff xác minh năng lực nhận việc trước khi khai báo điểm xuất phát.</p>}
+    {resource.data && !resource.data.capabilityReady && <p>Nhờ Admin xác minh năng lực nhận việc trước khi khai báo điểm xuất phát.</p>}
     {resource.data?.capabilityReady && <><ul>{resource.data.items.map(item => <li key={item.localDate}>{item.localDate} · {new Date(item.availableFrom).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })} – {new Date(item.availableUntil).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })}</li>)}</ul>
     <form onSubmit={save}><fieldset className="sitter-origin__fields" disabled={frozen}><legend>Khai báo hoặc thay thế một ngày</legend>
       <Input label="Ngày làm việc" type="date" required value={date} onChange={e => setDate(e.target.value)} />
