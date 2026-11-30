@@ -178,8 +178,11 @@ describe('UC-94 Sale Staff dashboard', () => {
     const { LOW_STOCK } = stock.body.data.counts;
     const dashboard = await api('saleStaff').get(DASHBOARD).expect(200)
       .expect('Cache-Control', 'private, no-store');
-    expect(dashboard.body.data).toEqual({ counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK, CLAIMS_TO_CHECK: 0 } });
+    expect(dashboard.body.data).toEqual(expect.objectContaining({ counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK, CLAIMS_TO_CHECK: 0 } }));
     expect(dashboard.body.data.counts).toEqual({ PREPARE: 2, AWAITING_PICKUP: 1, RETURNING: 1, LOW_STOCK, CLAIMS_TO_CHECK: 0 });
+    expect(dashboard.body.data.actionQueue).toHaveLength(4);
+    expect(dashboard.body.data.actionQueue[0]).toEqual(expect.objectContaining({ kind: 'ORDER_PICKUP', status: 'READY', isOverdue: false }));
+    expect(dashboard.body.data.lowStockItems).toHaveLength(LOW_STOCK);
   });
 
   test('IT-FE23-UC94-04 / IT-FE25-UC71-18 keeps the UC-94 Low Stock count consistent with UC-71', async () => {
@@ -219,7 +222,8 @@ describe('UC-94 Sale Staff dashboard', () => {
     expect(collections).toHaveLength(1);
     const list = await api('saleStaff').get(MANAGE).expect(200);
     expect(list.body.data.counts).toEqual({ ...NO_ORDERS, IN_TRANSIT: 0 });
-    expect((await api('saleStaff').get(DASHBOARD).expect(200)).body.data).toEqual({ counts: NO_COUNTS });
+    expect((await api('saleStaff').get(DASHBOARD).expect(200)).body.data).toEqual(expect.objectContaining({ counts: NO_COUNTS,
+      actionQueue: [], lowStockItems: [] }));
   });
 
   test('returns the same zeros as Order Management before order or product collections are created', async () => {
@@ -236,7 +240,7 @@ describe('UC-94 Sale Staff dashboard', () => {
       const list = await request(app).get(MANAGE).set('x-test-actor', 'saleStaff').expect(200);
       expect(list.body.data.counts).toEqual({ ...NO_ORDERS, IN_TRANSIT: 0 });
       const dashboard = await request(app).get(DASHBOARD).set('x-test-actor', 'saleStaff').expect(200);
-      expect(dashboard.body.data).toEqual({ counts: NO_COUNTS });
+      expect(dashboard.body.data).toEqual(expect.objectContaining({ counts: NO_COUNTS, actionQueue: [], lowStockItems: [] }));
       expect(await fresh.db.listCollections(orderFilter).toArray()).toEqual([]);
       expect(await fresh.db.listCollections(productFilter).toArray()).toEqual([]);
     } finally {
@@ -274,7 +278,7 @@ describe('UC-94 Sale Staff dashboard', () => {
     const stock = (await api('saleStaff').get('/api/v1/admin/stock-levels').expect(200)).body.data;
     const app = salesApp({ connection, includeCommonDashboard: true, commonFirst });
     expect((await request(app).get(DASHBOARD).set('x-test-actor', 'saleStaff').expect(200)).body.data)
-      .toEqual({ counts: { ...NO_ORDERS, LOW_STOCK: stock.counts.LOW_STOCK, CLAIMS_TO_CHECK: 0 } });
+      .toEqual(expect.objectContaining({ counts: { ...NO_ORDERS, LOW_STOCK: stock.counts.LOW_STOCK, CLAIMS_TO_CHECK: 0 } }));
     await request(app).get('/api/v1/dashboards/staff').set('x-test-actor', 'saleStaff').expect(403);
     await request(app).get('/api/v1/dashboards/staff').set('x-test-actor', 'staff').expect(202);
   });
