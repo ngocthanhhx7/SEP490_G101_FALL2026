@@ -1,6 +1,7 @@
 # Persistence models
 
 SitterApplication retains the existing collection and primary contact fields.
+Its private encrypted applicant particulars contain document gender, residence, identity number, issue date and issuer for contract draft hints. These values are not added as plaintext model fields or exposed in the Admin application list/detail.
 Guest intake adds encrypted phone/lookup fields and a sparse unique multikey
 `activePendingContactKeys` index for both pending contacts. Approval/rejection
 releases these pending keys; no account contact is marked VERIFIED until OTP.
@@ -160,3 +161,5 @@ via `upgrade-system-setting-validator.js`; see
 [system settings storage](../../../doc/database/system-settings-storage.md).
 
 `SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.
+
+Embedded `Service.presentation` permits Admin-entered locations without a provisioningRunId; serviceversions owns the Admin provenance. Legacy provisioning tooling retains its required run identifier. See [the location entry contract](../../../doc/architecture/service-location-admin-entry.md).

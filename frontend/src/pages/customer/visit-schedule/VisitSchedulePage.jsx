@@ -1,3 +1,4 @@
+import { VISIT_AWAITING_PAYMENT } from '../../../constants/booking-messages.js';
 import { useCallback, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Clock, Info, User } from 'lucide-react';
@@ -71,9 +72,10 @@ function ScheduleView({ bookingId, api: suppliedApi, now }) {
   const booking = resource.data;
   const bookingRef = bookingDisplayCode(booking, bookingId);
   const bookingCancelled = booking.state === 'CANCELLED';
+  const awaitingPayment = booking.state === 'AWAITING_PAYMENT';
   const dayColumns = groupVisitsByVietnamDay(booking.details.visits, {
     now: now ?? Date.now(),
-    bookingCancelled
+    bookingCancelled, awaitingPayment
   });
   const summaryLine = formatBookingScheduleSummary(booking, dayColumns);
 
@@ -91,7 +93,7 @@ function ScheduleView({ bookingId, api: suppliedApi, now }) {
       <span className="visit-schedule__legend-label">Trạng thái:</span>
       {VISIT_SCHEDULE_LEGEND.map(item => (
         <span key={item.key} className={`visit-schedule-badge visit-schedule-badge--${item.tone}`}>
-          {item.label}
+          {awaitingPayment && item.key === 'SCHEDULED' ? VISIT_AWAITING_PAYMENT : item.label}
         </span>
       ))}
     </div>

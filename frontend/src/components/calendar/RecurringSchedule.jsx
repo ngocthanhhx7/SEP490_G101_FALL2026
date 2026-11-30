@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BOOKING_VISIT_LIMIT_MESSAGE } from '../../constants/booking-messages.js';
 import { recurringVisits } from '../../utils/recurring-visits.js';
 
 const days = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -23,6 +24,7 @@ export function RecurringSchedule({ initial, minimum, maxSpanDays = 30, replacin
   }
   const update = patch => setRule(current => ({ ...current, ...patch }));
   const { visits, error } = recurringVisits(rule, minimum, maxSpanDays);
+  const tooManyVisits = error === BOOKING_VISIT_LIMIT_MESSAGE;
   return <dialog ref={dialog} className="booking-repeat" aria-labelledby="booking-repeat-title"
     onCancel={event => { event.preventDefault(); onCancel(); }}>
     <header className="booking-repeat__header"><h2 id="booking-repeat-title">Thiết lập lịch lặp</h2>
@@ -39,11 +41,11 @@ export function RecurringSchedule({ initial, minimum, maxSpanDays = 30, replacin
     </fieldset>
     <div className="booking-fields"><label>Kết thúc<select value={rule.ending} onChange={e => update({ ending: e.target.value })}>
       <option value="count">Sau số buổi</option><option value="date">Đến ngày</option></select></label>
-      {rule.ending === 'count' ? <label>Số buổi lặp<input type="number" min="1" max="60" value={rule.count} onChange={e => update({ count: e.target.value })} /></label>
+      {rule.ending === 'count' ? <label>Số buổi lặp<input type="number" min="1" value={rule.count} aria-invalid={tooManyVisits} aria-describedby={tooManyVisits ? 'booking-repeat-error' : undefined} onChange={e => update({ count: e.target.value })} /></label>
         : <label>Ngày cuối<input type="date" min={rule.startDay} value={rule.until} onChange={e => update({ until: e.target.value })} /></label>}
     </div>
     </div><aside className="booking-repeat__agenda" aria-live="polite"><h3>Lịch dự kiến</h3>
-    {error ? <p>{error}</p> : <><p>{visits.length} buổi · Giờ Việt Nam</p>
+    {error ? <p id="booking-repeat-error" className="booking-error">{error}</p> : <><p>{visits.length} buổi · Giờ Việt Nam</p>
       <ol className="booking-repeat__preview">{visits.map(value => <li key={value}><span>{labelDate(value.slice(0,10))}</span><time>{rule.time}</time></li>)}</ol>
       </>}</aside></div>
     <footer className="booking-repeat__footer">

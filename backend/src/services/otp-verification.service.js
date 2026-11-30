@@ -87,6 +87,12 @@ export function createOtpService({ connection, User, models = identityModels(con
       if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup }))
         throw new AppError(409, 'REGISTRATION_REQUIRED', 'Register an account before signing in');
     }
+    if (purpose === 'REGISTER' && await models.Contact.exists({
+      channel, lookupKey: identity.contactLookup, state: { $in: ['VERIFIED', 'UNVERIFIED'] }
+    })) {
+      // Reject before reserving/sending OTP so a known contact is actionable on the registration form.
+      throw new AppError(409, 'CONTACT_ALREADY_LINKED', 'Contact is already registered');
+    }
     if (purpose === 'APPLICATION_STATUS' && !Types.ObjectId.isValid(applicationId)) {
       throw new AppError(422, 'VALIDATION_FAILED', 'Application scope is required');
     }

@@ -8,6 +8,7 @@ import { createBookingCheckoutService } from '../../src/services/booking-proposa
 import { createBookingPaymentExpiryService } from '../../src/services/booking-proposals/booking-payment-expiry.service.js';
 import { createPayosProvider } from '../../src/services/providers/payos/payos.provider.js';
 import { bookingCheckoutRuntimeModule } from '../../src/routes/booking-checkout.routes.js';
+import { publicServiceAreasModule } from '../../src/routes/public-service-areas.routes.js';
 import { pricingRuntimeModule } from '../../src/routes/pricing.routes.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { createPricingRepository } from '../../src/services/pricing/pricing.repository.js';
@@ -348,7 +349,7 @@ test('different quotes for the same pet cannot reserve overlapping times, includ
     .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
     .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'cross-service-conflict')
     .send(input(next, 'OUTDOOR')).expect(409);
-  expect(response.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
+  expect(response.body.error).toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP', fieldErrors: { petName: 'Synthetic dog' } });
   expect(JSON.stringify(response.body)).not.toContain('Synthetic private address');
 });
 
@@ -585,7 +586,8 @@ test('rejects changed price/policy/pets, expired quote, missing consent, overlap
   await expect(checkout.confirm(owner, { ...body, acceptServicePolicies: false }, 'checkout-no-consent')).rejects.toMatchObject({ code: 'SERVICE_POLICY_CONSENT_REQUIRED' });
   await expect(checkout.confirm(other, body, 'checkout-foreign-quote')).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
   await expect(checkout.confirm(owner, { ...body, visits: body.visits.map(row => ({ ...row, addressId: String(oid()) })) }, 'checkout-foreign-address')).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
-  await expect(checkout.confirm(owner, { ...body, visits: body.visits.map(row => ({ ...row, startAt: body.visits[0].startAt })) }, 'checkout-overlap')).rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
+  await expect(checkout.confirm(owner, { ...body, visits: body.visits.map(row => ({ ...row, startAt: body.visits[0].startAt })) }, 'checkout-overlap')).rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP',
+    details: { lineFields: { 1: { startAt: 'VISIT_SCHEDULE_OVERLAP' } } } });
   await connection.models.Pet.updateOne({ _id: pet._id }, { $inc: { version: 1 } });
   await expect(checkout.confirm(owner, body, 'checkout-pet-change')).rejects.toMatchObject({ code: 'QUOTE_CHANGED' });
   const fresh = await quote();
@@ -1379,5 +1381,25 @@ test('published website limits govern new availability and checkout without rewr
     expect(stored.checkoutSnapshot.bookingLimits).toEqual({ noticeHours: 2, maxSpanDays: 30, version: 0 });
   } finally {
     await settings.collection.deleteOne({ _id: row._id });
+  }
+});
+
+test('guest policy endpoint returns only the active public booking limits', async () => {
+  const publicApp = express();
+  const module = publicServiceAreasModule({ config: { auth: { enabled: true } }, connection, clock: () => +at });
+  publicApp.use(module.mount, module.router);
+  const limits = '/api/v1/service-areas/booking-policy';
+  expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({ noticeHours: 2, maxSpanDays: 30 });
+
+  const settings = connection.model('SystemSettingVersion');
+  const common = { key: 'BOOKING_SCHEDULE_LIMITS', changedBy: oid(), reason: 'Synthetic internal note', recordedAt: at };
+  const rows = await settings.create([
+    { ...common, version: 1, bookingLimits: { noticeHours: 5, maxSpanDays: 21 }, effectiveAt: at },
+    { ...common, version: 2, bookingLimits: { noticeHours: 8, maxSpanDays: 12 }, effectiveAt: new Date(+at + 3600000) }
+  ]);
+  try {
+    expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({ noticeHours: 5, maxSpanDays: 21 });
+  } finally {
+    await settings.collection.deleteMany({ _id: { $in: rows.map(row => row._id) } });
   }
 });

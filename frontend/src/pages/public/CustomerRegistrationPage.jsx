@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Eye, EyeOff, Mail, Phone } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
@@ -55,6 +56,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const [agreement, setAgreement] = useState(false);
   const [agreementKey, setAgreementKey] = useState('');
   const [challenge, setChallenge] = useState(null);
+  const [contactVisible, setContactVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});
@@ -90,6 +92,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   function changeContact(next) {
     setContact(next);
     setChallenge(null);
+    setContactVisible(false);
     setCode('');
     clearNotice();
   }
@@ -147,6 +150,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       });
       setNow(startedAt);
       setPhase('otp');
+      setContactVisible(false);
       setCode('');
       setErrors({});
       setNotice({ state: 'pending', title: 'Đang chờ xác nhận gửi mã',
@@ -277,17 +281,25 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
 
         <fieldset className="registration-contact-fieldset">
           <legend>Thông tin liên hệ đăng ký</legend>
-          {phase === 'details' && <label>Nhận mã qua
-            <select value={channel} disabled={busy} onChange={event => {
-              setChannel(event.target.value);
-              changeContact('');
-            }}>
-              <option value="EMAIL">Email</option>
-              <option value="PHONE">Số điện thoại</option>
-            </select>
-          </label>}
+          {phase === 'details' && <div className="registration-channel-picker" role="group" aria-label="Nhận mã qua">
+            <span>Nhận mã qua</span>
+            <div>
+              <button type="button" aria-pressed={channel === 'EMAIL'} disabled={busy} onClick={() => {
+                if (channel !== 'EMAIL') { setChannel('EMAIL'); changeContact(''); }
+              }}><Mail size={17} aria-hidden="true" />Email</button>
+              <button type="button" aria-pressed={channel === 'PHONE'} disabled={busy} onClick={() => {
+                if (channel !== 'PHONE') { setChannel('PHONE'); changeContact(''); }
+              }}><Phone size={17} aria-hidden="true" />Số điện thoại</button>
+            </div>
+          </div>}
           {phase === 'otp'
-            ? <input type="text" aria-label={contactLabel} value={challenge?.maskedContact ?? ''} readOnly />
+            ? <div className="registration-contact-readonly">
+              <input type="text" aria-label={contactLabel} value={contactVisible ? contact : challenge?.maskedContact ?? ''} readOnly />
+              <button type="button" className="registration-contact-visibility" aria-label={contactVisible ? `Ẩn ${contactLabel.toLowerCase()}` : `Hiện ${contactLabel.toLowerCase()}`}
+                aria-pressed={contactVisible} onClick={() => setContactVisible(value => !value)}>
+                {contactVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+              </button>
+            </div>
             : <input ref={contactRef} id="registration-contact" name="contact" type={contactType}
               autoComplete={channel === 'EMAIL' ? 'email' : 'tel'} inputMode={channel === 'PHONE' ? 'tel' : undefined}
               value={contact} disabled={busy} required placeholder={channel === 'EMAIL' ? 'hello@pawworld.com' : '+84 912 345 678'}
@@ -299,7 +311,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
             {channel === 'EMAIL' ? 'Mã sẽ được gửi đến email này.' : 'Nhập số Việt Nam hoặc số quốc tế có mã vùng.'}
           </span>}
           {challenge && <button className="registration-text-button" type="button" disabled={busy} onClick={() => {
-            setChallenge(null); setCode(''); setPhase('details'); clearNotice();
+            setChallenge(null); setContactVisible(false); setCode(''); setPhase('details'); clearNotice();
           }}>Thay đổi thông tin liên hệ</button>}
         </fieldset>
         </div>
@@ -314,7 +326,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
           <div className="registration-otp-row">
             <input ref={codeRef} id="registration-code" name="code" type="text" inputMode="numeric"
               autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} disabled={busy}
-              placeholder="•  •  •  •  •  •" aria-label="Mã OTP gồm 6 chữ số"
+              placeholder="000000" aria-label="Mã OTP gồm 6 chữ số"
               aria-invalid={Boolean(errors.code)} aria-describedby={errors.code ? 'registration-code-error' : 'registration-code-hint'}
               onChange={event => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearNotice(); }} />
             <button className="registration-send" type="button" aria-busy={busy}

@@ -115,14 +115,14 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     },
     async listAddresses(ownerId, management = false, includeCounter = false) {
       const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-      const served = new Set(activeCoverage.filter(row => row.enabled !== false).map(row => row.code));
+      const served = new Map(activeCoverage.filter(row => row.enabled !== false).map(row => [row.code, row.label]));
       return models.CustomerAddress.find({ ownerId, state: 'ACTIVE',
         ...(includeCounter ? {} : { profileHidden: { $ne: true } }) })
         .select(management ? '+location +point +privateAccessNotes +contactName +contactPhone' : 'label areaCode version pointConfirmedAt')
         .sort({ _id: 1 })
         .limit(100)
         .lean().then(rows => management ? rows.map(addressView) : rows.map(row => ({
-          ...row, served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
+          ...row, areaLabel: served.get(row.areaCode), served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
         })));
     },
     async createPet(ownerId, body, key) {

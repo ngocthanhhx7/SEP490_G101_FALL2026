@@ -37,7 +37,8 @@ let config;
 function applicationBody(overrides = {}) {
   return {
     displayName: 'Nguyễn Văn A', contactChannel: 'EMAIL', contactValue: 'sitter@example.test',
-    dateOfBirth: '1990-04-12', identityNumber: '012345678901',
+    dateOfBirth: '1990-04-12', gender: 'Nam', residence: 'Cầu Giấy, Hà Nội', identityNumber: '012345678901',
+    identityIssuedOn: '2020-04-12', identityIssuedBy: 'Cơ quan kiểm thử',
     experience: 'Có ba năm chăm sóc chó mèo tại nhà.',
     requestedServices: ['Cho mèo ăn', 'Dắt chó đi dạo'], workAreas: ['Quận 1', 'Quận 3'],
     documents: [{ documentId: 'identity-document', documentType: 'IDENTITY_FRONT', storageRef: IDENTITY_REF },
@@ -184,12 +185,15 @@ describe('P16 public sitter application submission', () => {
     expect(await models.AuthSession.countDocuments({})).toBe(0);
 
     const stored = await sitterApplicationModels(connection).SitterApplication.findById(response.body.data.id)
-      .select('+contactCiphertext +contactLookupKey +identityLookupKey +activePendingIdentityKey').lean();
+      .select('+contactCiphertext +contactLookupKey +identityLookupKey +activePendingIdentityKey +applicantParticularsCiphertext').lean();
     expect(stored.contactCiphertext).not.toContain('sitter@example.test');
     expect(contactCrypto.decrypt(stored.contactCiphertext)).toBe('sitter@example.test');
     expect(stored.identityLookupKey).not.toContain('012345678901');
     expect(stored).not.toHaveProperty('identityNumber');
     expect(stored).not.toHaveProperty('dateOfBirth');
+    expect(stored).not.toHaveProperty('residence');
+    expect(JSON.stringify(stored)).not.toContain('Cầu Giấy, Hà Nội');
+    expect(contactCrypto.decrypt(stored.applicantParticularsCiphertext)).toContain('Cầu Giấy, Hà Nội');
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({ action: 'APPLICATION_SUBMITTED' })).toBe(1);
   });
 
@@ -197,6 +201,14 @@ describe('P16 public sitter application submission', () => {
     await submit(app(), applicationBody({ dateOfBirth: '2012-10-15' })).expect(422);
     await submit(app(), applicationBody({ workAreas: [] }), 'submit-key-0002').expect(422);
     await submit(app(), { ...applicationBody(), accountRole: 'ADMIN' }, 'submit-key-0003').expect(422);
+    await submit(app(), applicationBody({ gender: 'Không rõ' }), 'submit-key-0004').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.gender).toBeTruthy());
+    await submit(app(), applicationBody({ residence: '' }), 'submit-key-0005').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.residence).toBeTruthy());
+    await submit(app(), applicationBody({ identityIssuedOn: '2030-01-01' }), 'submit-key-0006').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.identityIssuedOn).toBeTruthy());
+    await submit(app(), applicationBody({ identityIssuedBy: '' }), 'submit-key-0007').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.identityIssuedBy).toBeTruthy());
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(0);
     expect(await User.countDocuments({})).toBe(0);
   });
@@ -212,6 +224,7 @@ describe('P16 public sitter application submission', () => {
     const replay = await submit(application, applicationBody(), 'submit-key-replay-1').expect(200);
     expect(replay.body.data).toMatchObject({ id: first.body.data.id, replayed: true });
     await submit(application, applicationBody({ displayName: 'Nguyễn Văn B' }), 'submit-key-replay-1').expect(409);
+    await submit(application, applicationBody({ residence: 'Ba Đình, Hà Nội' }), 'submit-key-replay-1').expect(409);
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(1);
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({ action: 'APPLICATION_SUBMITTED' })).toBe(1);
   });

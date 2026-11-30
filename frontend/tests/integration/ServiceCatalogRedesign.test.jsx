@@ -212,6 +212,7 @@ describe('Service catalog desktop redesign states', () => {
 
     const boardingCard = screen.getByRole('heading', { name: 'Nhà nghỉ thú cưng' }).closest('article');
     expect(within(boardingCard).getByText('Chó, Mèo')).toBeVisible();
+    expect(within(boardingCard).getByText('Tại cửa hàng')).toBeVisible();
     expect(within(boardingCard).queryByText(/phút/)).not.toBeInTheDocument();
     expect(within(boardingCard).getByText('250.000 ₫')).toBeVisible();
     expect(within(boardingCard).getByText('/ ngày')).toBeVisible();
@@ -240,7 +241,8 @@ describe('Service catalog desktop redesign states', () => {
     expect(screen.getByText('7 dịch vụ')).toBeVisible();
 
     const sidebar = screen.getByRole('complementary', { name: 'Bộ lọc dịch vụ' });
-    fireEvent.click(within(sidebar).getByRole('radio', { name: 'Tại gia' }));
+    expect(within(sidebar).getByRole('radio', { name: 'Tại cửa hàng' })).toBeVisible();
+    fireEvent.click(within(sidebar).getByRole('radio', { name: 'Tại nhà' }));
     expect(screen.getByText('3 dịch vụ')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Đưa đón thú cưng' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Huấn luyện hành vi cơ bản' })).toBeVisible();
@@ -291,6 +293,31 @@ describe('Service catalog desktop redesign states', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Danh mục đang được cập nhật' })).toBeVisible();
   });
+});
+
+test('service details link to the four published R3 groups and mark the current link', async () => {
+  const services = buildServices();
+  services.push({ ...services[0], id: 'svc-home', code: 'home-care', name: 'Chăm sóc thú cưng tại nhà' });
+  renderDesktop('/services/svc-home', async () => ({ data: { available: true, services } }));
+
+  const other = await screen.findByRole('navigation', { name: 'Dịch vụ khác' });
+  expect(within(other).getAllByRole('link').map(link => link.textContent)).toEqual([
+    'Chăm sóc tại nhà', 'Dắt chó đi dạo', 'Đưa thú đi khám (Vet trip)', 'Tắm và cắt tỉa'
+  ]);
+  expect(within(other).getByRole('link', { name: 'Chăm sóc tại nhà' })).toHaveAttribute('aria-current', 'page');
+  fireEvent.click(within(other).getByRole('link', { name: 'Tắm và cắt tỉa' }));
+  expect(await screen.findByRole('heading', { name: 'Cắt tỉa lông', level: 1 })).toBeVisible();
+  const current = screen.getByRole('navigation', { name: 'Dịch vụ khác' });
+  expect(within(current).getByRole('link', { name: 'Tắm và cắt tỉa' })).toHaveAttribute('aria-current', 'page');
+  expect(within(screen.getByRole('list', { name: 'Thông tin dịch vụ' })).getByText('Tại cửa hàng')).toBeVisible();
+});
+
+test('service details hide the R3 groups that are absent from the catalog', async () => {
+  const services = buildServices().filter(service => service.code === 'dog-walking');
+  renderMobile('/services/svc-walk-03', async () => ({ data: { available: true, services } }));
+  const other = await screen.findByRole('navigation', { name: 'Dịch vụ khác' });
+  expect(within(other).getAllByRole('link')).toHaveLength(1);
+  expect(within(other).getByRole('link', { name: 'Dắt chó đi dạo' })).toHaveAttribute('aria-current', 'page');
 });
 
 describe('Service catalog mobile PWA redesign', () => {
