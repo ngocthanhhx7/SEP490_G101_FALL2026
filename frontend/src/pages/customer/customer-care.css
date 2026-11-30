@@ -1,6 +1,7 @@
 .customer-care { max-width: 1120px; margin: auto; padding: 24px; color: var(--pwc-ink); }
 .customer-care header, .customer-care__actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .customer-care h1 { font-size: 32px; }
+.customer-care__add { position: relative; top: -5px; }
 .customer-care h2 { font-size: 21px; margin: 0; }
 .customer-care__list { display: grid; gap: 16px; list-style: none; padding: 0; margin: 24px 0; }
 .customer-care__list > li { background: var(--pwc-surface); border: 1px solid var(--pwc-border); border-radius: 12px; padding: 20px; min-width: 0; overflow-wrap: anywhere; }

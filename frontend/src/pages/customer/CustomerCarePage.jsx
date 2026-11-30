@@ -69,6 +69,11 @@ function CustomerAddressPage({ api: suppliedApi }) {
   const [editor, setEditor] = useState(null), [draft, setDraft] = useState(null), [archive, setArchive] = useState(null);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('');
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
   const attempt = useRef(null), locked = useRef(false);
   const noun = 'địa chỉ';
   const catalog = resource.data;
@@ -126,12 +131,12 @@ function CustomerAddressPage({ api: suppliedApi }) {
     {uncertain && <Notice className="customer-care__wide" state="pending" title="Chưa xác định kết quả lưu"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}
   </form>;
   return <section className="customer-care">
-    <header><h1 data-duplicate-title>Địa chỉ phục vụ</h1>{catalog && visible.length > 0 && !editor && <Button onClick={() => edit()} disabled={busy || uncertain}><Plus size={18} />Thêm {noun}</Button>}</header>
+    <header><h1 data-duplicate-title>Địa chỉ phục vụ</h1>{catalog && visible.length > 0 && !editor && <Button className="customer-care__add" onClick={() => edit()} disabled={busy || uncertain}><Plus size={18} />Thêm {noun}</Button>}</header>
     {saved && <Notice state="success" title={saved} />}
     {resource.status === 'loading' && <Notice state="loading" title={`Đang tải ${noun}`} />}
     {['error', 'forbidden', 'pending'].includes(resource.status) && <Notice state={resource.status} title={`Chưa tải được ${noun}`} action={<Button onClick={resource.retry}>Tải lại</Button>}>{errorMessage({ code: resource.code })}</Notice>}
     {catalog && visible.length === 0 && !editor && <Notice state="empty" title="Chọn nơi chăm sóc bé"
-      action={<Button onClick={() => edit()} disabled={busy || uncertain}><Plus size={18} aria-hidden="true" />Thêm {noun}</Button>}>
+      action={<Button className="customer-care__add" onClick={() => edit()} disabled={busy || uncertain}><Plus size={18} aria-hidden="true" />Thêm {noun}</Button>}>
       Lưu địa chỉ để dùng lại khi đặt dịch vụ tại nhà.
     </Notice>}
     {catalog && !catalog.workAreas.length && <Notice state="warning" title="Chưa có khu vực phục vụ">Chưa thể lưu địa chỉ cho lịch mới. Vui lòng thử lại sau.</Notice>}

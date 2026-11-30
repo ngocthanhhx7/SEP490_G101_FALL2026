@@ -1,5 +1,5 @@
 import { beforeAll } from '@jest/globals';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { CustomerCarePage } from '../../src/pages/customer/CustomerCarePage.jsx';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
@@ -84,6 +84,44 @@ test('the add-address popup closes without saving using its close button', async
   fireEvent.click(within(popup).getByRole('button', { name: 'Đóng' }));
   expect(screen.queryByRole('dialog', { name: 'Thêm địa chỉ' })).not.toBeInTheDocument();
   expect(api.save).not.toHaveBeenCalled();
+});
+
+test('the saved address message remains for five seconds then disappears', async () => {
+  setup('addresses');
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  jest.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' })); });
+    expect(screen.getByRole('heading', { name: 'Đã lưu địa chỉ.' })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(4999); });
+    expect(screen.getByRole('heading', { name: 'Đã lưu địa chỉ.' })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.queryByRole('heading', { name: 'Đã lưu địa chỉ.' })).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
+});
+
+test('the archived address message disappears after five seconds', async () => {
+  const row = { id: 'b'.repeat(24), label: 'Nhà', location: 'Synthetic address', version: 0 };
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: [row] } })),
+    archive: jest.fn(async () => ({ data: { id: row.id, version: 1 } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xóa địa chỉ', exact: true }));
+  jest.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' })); });
+    const name = 'Đã xóa địa chỉ khỏi danh sách. Lịch sử đặt dịch vụ được giữ nguyên.';
+    expect(screen.getByRole('heading', { name })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(4999); });
+    expect(screen.getByRole('heading', { name })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
 });
 
 test('the address popup retains an uncertain save and retries the same command', async () => {
