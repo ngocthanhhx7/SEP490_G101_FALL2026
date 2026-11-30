@@ -20,7 +20,7 @@ const actor = role => ({ userId: String(oid()), state: 'ACTIVE', roles: [role], 
 const staff = actor('STAFF');
 const admin = actor('ADMIN');
 const customer = actor('CUSTOMER');
-const windows = Array.from({ length: 7 }, (_, index) => ({ weekday: index + 1, startLocalTime: '08:00', endLocalTime: '18:00' }));
+const windows = Array.from({ length: 5 }, (_, index) => ({ weekday: index + 1, startLocalTime: '08:00', endLocalTime: '12:00' }));
 
 let replica;
 let connection;
@@ -51,7 +51,7 @@ async function createSitter({
   const starts = hasOrigin
     ? Array.from({ length: 15 }, (_, i) => {
       const date = new Date(Date.parse('2026-10-30T00:00:00Z') + i * 86400000).toISOString().slice(0, 10);
-      return { localDate: date, point: sitterOriginPoint, availableFrom: new Date(`${date}T01:00:00Z`), availableUntil: new Date(`${date}T11:00:00Z`) };
+      return { localDate: date, point: sitterOriginPoint, availableFrom: new Date(`${date}T01:00:00Z`), availableUntil: new Date(`${date}T05:00:00Z`) };
     })
     : [];
   await connection.collection('aisitterprofiles').insertOne({
@@ -221,7 +221,7 @@ afterAll(async () => {
 describe('Dispatch Explainable Ranking integration (ADMIN & STAFF)', () => {
   test('explains 0/17 auto vs 13/17 manual, scores eligible sitters with breakdown, preserves UNAVAILABLE without zeroing, and separates historical snapshot from live policy', async () => {
     const startIso = '2026-11-02T02:00:00Z';
-    const lateWindows = Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, startLocalTime: '13:00', endLocalTime: '18:00' }));
+    const lateWindows = Array.from({ length: 5 }, (_, i) => ({ weekday: i + 1, startLocalTime: '13:00', endLocalTime: '17:00' }));
 
     // 17 sitters in DISTRICT_THACH_THAT mimicking production scenario:
     // - 2 blocked by missing contract (CONTRACT_REQUIRED: 2)
