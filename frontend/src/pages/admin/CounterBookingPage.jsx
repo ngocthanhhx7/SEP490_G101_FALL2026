@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { Button } from '../../components/ui/index.js';
 import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
 import { CounterVietQr } from './CounterVietQr.jsx';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
@@ -9,12 +10,11 @@ import {
   counterBookingTierLabel, COUNTER_BOOKING_LOCATION_LABELS,
   isCounterBookingReady, normalizeCounterBookingService
 } from '../../utils/counter-booking.js';
+import { petKindLabel } from '../../utils/grooming-booking.js';
 import { validateStructuredName } from '../../utils/person-name.js';
 import './counter-booking.css';
 
 const asText = value => typeof value === 'string' ? value.trim() : '';
-const petDescription = pet => [pet.species === 'DOG' ? 'Chó' : pet.species === 'CAT' ? 'Mèo' : pet.species,
-  pet.breedName ?? pet.breed ?? pet.breedCode, Number.isFinite(pet.weightKg) ? pet.weightKg + ' kg' : ''].filter(Boolean).join(' · ');
 const errorMessage = error => {
   if (error?.status === 404 || error?.status === 503) return 'Chức năng đặt dịch vụ tại quầy chưa được kích hoạt trên máy chủ.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
@@ -23,22 +23,12 @@ const errorMessage = error => {
 const unpaidQrStatuses = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const petSelectionKey = (serviceId, ids) => serviceId + ':' + [...ids].sort().join(',');
 
-function PetDialog({ onCancel, onSave, busy, api }) {
+function PetDialog({ onCancel, onSave, busy, breeds, catalogError }) {
   const [name, setName] = useState('');
   const [species, setSpecies] = useState('DOG');
   const [breedCode, setBreedCode] = useState('');
-  const [breeds, setBreeds] = useState([]);
-  const [catalogError, setCatalogError] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [careNeedsConfirmed, setCareNeedsConfirmed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    if (!api.petCatalog) return undefined;
-    api.petCatalog().then(data => {
-      if (active) setBreeds(data?.breeds ?? []);
-    }).catch(() => { if (active) setCatalogError('Chưa tải được danh mục giống. Vui lòng thử lại sau.'); });
-    return () => { active = false; };
-  }, [api]);
   const availableBreeds = breeds.filter(breed => breed.species === species);
   return <div className="counter-booking-dialog-backdrop" onMouseDown={onCancel}>
     <section className="counter-booking-dialog" role="dialog" aria-modal="true" aria-labelledby="cb-pet-modal-title"
@@ -151,6 +141,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [addressTarget, setAddressTarget] = useState(null);
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState('');
+  const [breeds, setBreeds] = useState(null);
+  const [breedCatalogError, setBreedCatalogError] = useState('');
   const [chosenPets, setChosenPets] = useState([]);
   const [services, setServices] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -177,6 +169,22 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [groomingAnswers, setGroomingAnswers] = useState({});
   const requestKey = useRef(null);
 
+  const hasCustomer = Boolean(customer);
+  useEffect(() => {
+    if (!hasCustomer || breeds || !api.petCatalog) return undefined;
+    let active = true;
+    setBreedCatalogError('');
+    api.petCatalog().then(data => {
+      if (active) setBreeds(data?.breeds ?? []);
+    }).catch(() => {
+      if (active) setBreedCatalogError('Chưa tải được danh mục giống. Vui lòng thử lại sau.');
+    });
+    return () => { active = false; };
+  }, [api, hasCustomer, breeds, petDialogOpen]);
+
+  const petDescription = pet => petKindLabel({ ...pet,
+    breedName: asText(pet.breedName) || breeds?.find(breed => breed.code === pet.breedCode && breed.species === pet.species)?.name
+  });
   const pets = customer?.pets ?? [], addresses = customer?.addresses ?? [];
   const selectedPets = pets.filter(pet => chosenPets.includes(pet.id));
   const hasFacility = cart.some(line => line.location === 'FACILITY');
@@ -550,12 +558,15 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
         {checkoutMessage && <p className="cb-feedback cb-checkout-feedback" role="status">{checkoutMessage}</p>}
         {vietQrPayment?.status === 'PENDING' && <CounterVietQr key={vietQrPayment.receiptId} payment={vietQrPayment} />}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</button>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</button>}
+        {pendingReceipt && <div className="cb-vietqr-actions">
+          <Button disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</Button>
+          <Button variant="secondary" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</Button>
+        </div>}
         {!quote && cart.length > 0 && <p className="cb-quote-note">Chỉ có thể thu tiền sau khi máy chủ xác nhận giá và lịch.</p>}
       </aside>
     </div>
-    {petDialogOpen && <PetDialog api={api} onCancel={() => setPetDialogOpen(false)} onSave={savePet} busy={petSaving} />}
+    {petDialogOpen && <PetDialog breeds={breeds ?? []} catalogError={breedCatalogError}
+      onCancel={() => setPetDialogOpen(false)} onSave={savePet} busy={petSaving} />}
     {petError && <p className="cb-feedback cb-feedback-error" role="alert">{petError}</p>}
     {addressTarget && customer && <CounterAddressDialog api={api} customerId={customer.id}
       onSaved={savedAddress} onClose={() => setAddressTarget(null)} />}

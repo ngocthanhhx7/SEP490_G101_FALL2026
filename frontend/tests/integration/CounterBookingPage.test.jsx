@@ -260,6 +260,11 @@ test('UC-96 T11 draws provider QR text locally with the cart amount and countdow
   const api = base();
   const clock = jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-28T03:00:00Z').getTime());
   const qrCode = 'synthetic-vietqr-provider-data';
+  api.lookup.mockResolvedValue({ customer: { ...customer, pets: [
+    { ...customer.pets[0], breedName: undefined, breedCode: 'dog-mixed' },
+    { ...customer.pets[1], breedName: undefined, breedCode: 'legacy-cat-code' }
+  ] } });
+  api.petCatalog.mockResolvedValue({ breeds: [{ code: 'dog-mixed', name: 'Chó lai / chưa xác định', species: 'DOG' }] });
   api.checkout.mockResolvedValue({ status: 'PENDING', paid: false, receiptId: 'a'.repeat(64), qrCode,
     totalVnd: 182500, expiresAt: '2026-11-28T03:15:00Z', checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter' });
   api.paymentStatus = jest.fn().mockResolvedValue({ status: 'PROCESSING' });
@@ -275,6 +280,10 @@ test('UC-96 T11 draws provider QR text locally with the cart amount and countdow
     expect(await screen.findByRole('img', { name: 'Mã VietQR thanh toán tại quầy' })).toHaveAttribute('src', 'data:image/png;base64,c3ludGhldGlj');
     expect(QRCode.toDataURL).toHaveBeenCalledWith(qrCode, expect.any(Object));
     expect(screen.getByText('15:00')).toBeVisible();
+    expect(screen.getAllByText(/Chó lai \/ chưa xác định/)).toHaveLength(2);
+    expect(screen.queryByText(/dog-mixed|legacy-cat-code/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán VietQR' })).toHaveClass('pwc-button--primary');
+    expect(screen.getByRole('button', { name: 'Huỷ VietQR' })).toHaveClass('pwc-button--secondary');
     expect(within(screen.getByRole('region', { name: 'Thanh toán VietQR' })).getByText(/182[.\s]500/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra thanh toán VietQR' }));
     await waitFor(() => expect(screen.queryByRole('img', { name: /Mã VietQR/ })).not.toBeInTheDocument());

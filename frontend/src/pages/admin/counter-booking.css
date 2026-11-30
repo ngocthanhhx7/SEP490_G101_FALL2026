@@ -400,6 +400,7 @@
 .cb-vietqr-panel > strong { font-size: 17px; color: var(--cb-purple); }
 .cb-vietqr-panel [role="timer"] { font-variant-numeric: tabular-nums; font-weight: 800; }
 .cb-vietqr-panel > img { width: min(100%, 224px); height: auto; background: #fff; }
+.cb-vietqr-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
 .cb-vietqr-link { display: block; padding: 9px 12px; text-align: center; border: 1px solid var(--cb-purple); border-radius: 9px; color: var(--cb-purple); font-weight: 800; font-size: 12px; margin-top: 8px; }
 .cb-quote-note { font-size: 11px; color: #85738b; margin: 9px 0 0; }
 .cb-feedback button { background: transparent; border: 0; color: inherit; font-weight: 800; text-decoration: underline; margin-left: 10px; }
