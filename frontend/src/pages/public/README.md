@@ -49,6 +49,11 @@ prose cannot compete with the current catalog or quote. Custom policy copy,
 effective date and version remain visible. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
+The "Dịch vụ khác" links use published catalog entries and mark the current service.
+The service areas page publishes notice hours and maximum span only after the
+public booking policy responds with valid limits. The time-limits card has a
+loading state and its own retry. Other booking policy values use their R3 defaults
+when unavailable.
 
 PublicSiteLayout handles cross-route Home anchors and focus. Responsive checks cover desktop and 320/390px widths; role dashboards keep their own layout.
 
