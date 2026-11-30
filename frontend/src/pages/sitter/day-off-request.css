@@ -68,6 +68,50 @@
   gap: var(--pwc-space-4);
 }
 
+.day-off-request__date-input {
+  position: relative;
+  min-width: 0;
+}
+
+.day-off-request__date-input .pwc-control {
+  padding-right: 3rem;
+}
+
+.day-off-request__native-date {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.5rem;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.day-off-request__open-calendar {
+  position: absolute;
+  right: .6rem;
+  top: 2.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: var(--pwc-radius-control);
+  color: var(--pwc-ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.day-off-request__open-calendar:hover:not(:disabled) {
+  background: var(--pwc-cream);
+}
+
+.day-off-request__open-calendar:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
 .day-off-request__form > .pwc-button {
   justify-self: start;
   min-width: min(100%, 16rem);

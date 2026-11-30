@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { formatDayOffDate } from '../../utils/day-off-date.js';
 import './day-off-review.css';
 
 const TABS = [['PENDING', 'Chờ duyệt'], ['APPROVED', 'Đã duyệt'], ['REJECTED', 'Từ chối']];
@@ -67,7 +68,7 @@ export function DayOffReviewPage({ api }) {
           <th>Visit ảnh hưởng</th><th>Grooming</th><th>Gửi lúc</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
         <tbody>{list.items.map(item => <tr key={item.id}>
           <td>{item.sitterName}</td><td>{item.contractType ?? '—'}</td>
-          <td>{item.startDate} – {item.endDate}</td><td>{item.reason}</td>
+          <td>{formatDayOffDate(item.startDate)} – {formatDayOffDate(item.endDate)}</td><td>{item.reason}</td>
           <td>{item.affectedVisitCount}</td><td>{item.affectedGroomingCount}</td>
           <td>{localDateTime(item.sentAt)}</td><td>{item.state}</td>
           <td><button type="button" onClick={() => openDetail(item.id)}>Xem đơn</button></td>
@@ -79,7 +80,7 @@ export function DayOffReviewPage({ api }) {
     {detail?.status === 'error' && <p role="alert">Không tải được chi tiết đơn.</p>}
     {detail?.status === 'success' && <section className="day-off-review__detail">
       <div className="day-off-review__heading">
-        <h2>Đơn nghỉ {detail.data.startDate} – {detail.data.endDate}</h2>
+        <h2>Đơn nghỉ {formatDayOffDate(detail.data.startDate)} – {formatDayOffDate(detail.data.endDate)}</h2>
         <button type="button" onClick={() => setDetail(null)}>Đóng</button>
       </div>
       <p><strong>Lý do:</strong> {detail.data.reason}</p>

@@ -27,8 +27,8 @@ function renderPanel({ load, submitDayOffRequest, previewAffectedVisits, ...prop
 }
 
 function fillValidDates() {
-  fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '2026-10-20' } });
-  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2026-10-22' } });
+  fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '20/10/2026' } });
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '22/10/2026' } });
   fireEvent.change(screen.getByLabelText(/Lý do nghỉ/), { target: { value: 'Nghỉ việc cá nhân' } });
 }
 
@@ -45,8 +45,10 @@ test('shows loading and then the empty state with labeled date controls', async 
   await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
   resolveLoad({ data: { expectedVersion: 4, requests: [] } });
   expect(await screen.findByText('Chưa có yêu cầu ngày nghỉ')).toBeVisible();
-  expect(screen.getByLabelText(/Ngày bắt đầu/)).toHaveAttribute('min', '2026-10-15');
-  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveAttribute('min', '2026-10-15');
+  expect(screen.getByLabelText(/Ngày bắt đầu/)).toHaveValue('15/10/2026');
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('15/10/2026');
+  expect(screen.getByLabelText(/Ngày bắt đầu/)).toHaveAttribute('placeholder', 'dd/mm/yyyy');
+  expect(document.querySelectorAll('input[type="date"][min="2026-10-15"]')).toHaveLength(2);
 });
 
 test('shows a forbidden state for a denied read and an actionable error state for other failures', async () => {
@@ -72,12 +74,47 @@ test('does not treat a pending read acknowledgement as an empty or submitted req
 test('validates local date ranges before calling the injected API', async () => {
   const { api } = renderPanel();
   await screen.findByText('Chưa có yêu cầu ngày nghỉ');
-  fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '2026-10-14' } });
-  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '2026-10-13' } });
+  fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '14/10/2026' } });
+  fireEvent.change(screen.getByLabelText(/Ngày kết thúc/), { target: { value: '13/10/2026' } });
   fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' }));
   expect(await screen.findByText('Ngày bắt đầu không được ở trong quá khứ theo giờ Việt Nam.')).toBeVisible();
   expect(screen.getByText('Ngày kết thúc phải cùng ngày hoặc sau ngày bắt đầu.')).toBeVisible();
   expect(api.submitDayOffRequest).not.toHaveBeenCalled();
+});
+
+test('rejects invalid dd/mm/yyyy calendar dates without submitting or showing stale previews', async () => {
+  const previewAffectedVisits = jest.fn().mockResolvedValue({
+    visits: [{ id: VISIT_ID, serviceName: 'Chăm thú', startAt: '2026-10-20T03:00:00.000Z' }],
+    grooming: [], withdrawalRequired: false
+  });
+  const { api } = renderPanel({ previewAffectedVisits });
+  await screen.findByText('Chưa có yêu cầu ngày nghỉ');
+  expect(await screen.findByText(/Chăm thú/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '31/02/2027' } });
+  expect(screen.getByText(/Nhập khoảng ngày hợp lệ theo định dạng dd\/mm\/yyyy/)).toBeVisible();
+  expect(screen.queryByText(/Chăm thú/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' }));
+  expect(screen.getByText('Nhập ngày hợp lệ theo định dạng dd/mm/yyyy.')).toBeVisible();
+  expect(api.submitDayOffRequest).not.toHaveBeenCalled();
+});
+
+test('native calendar selection displays dd/mm/yyyy but previews and submits ISO dates', async () => {
+  const previewAffectedVisits = jest.fn().mockResolvedValue({ visits: [], grooming: [], withdrawalRequired: false });
+  const { api } = renderPanel({ previewAffectedVisits });
+  await screen.findByText('Chưa có yêu cầu ngày nghỉ');
+  const calendarInputs = document.querySelectorAll('input[type="date"]');
+  fireEvent.change(calendarInputs[0], { target: { value: '2026-10-20' } });
+  fireEvent.change(calendarInputs[1], { target: { value: '2026-10-22' } });
+  expect(screen.getByLabelText(/Ngày bắt đầu/)).toHaveValue('20/10/2026');
+  expect(screen.getByLabelText(/Ngày kết thúc/)).toHaveValue('22/10/2026');
+  await waitFor(() => expect(previewAffectedVisits).toHaveBeenLastCalledWith(expect.objectContaining({
+    startDate: '2026-10-20', endDate: '2026-10-22'
+  })));
+  fireEvent.change(screen.getByLabelText(/Lý do nghỉ/), { target: { value: 'Việc cá nhân' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' }));
+  await waitFor(() => expect(api.submitDayOffRequest).toHaveBeenCalledWith(expect.objectContaining({
+    startDate: '2026-10-20', endDate: '2026-10-22'
+  })));
 });
 
 test('submits the current availability version and shows the server-confirmed pending state', async () => {
@@ -93,7 +130,7 @@ test('submits the current availability version and shows the server-confirmed pe
     expectedVersion: 4, idempotencyKey: 'synthetic-request-key'
   });
   expect(screen.getByText('Yêu cầu gần đây')).toBeVisible();
-  expect(screen.getByText('2026-10-20 đến 2026-10-22')).toBeVisible();
+  expect(screen.getByText('20/10/2026 đến 22/10/2026')).toBeVisible();
   expect(screen.getByText('Chờ nhân viên duyệt')).toBeVisible();
 });
 
