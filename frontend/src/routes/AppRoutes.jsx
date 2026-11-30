@@ -51,6 +51,11 @@ import { AdminSystemSettingsPage } from '../pages/admin/AdminSystemSettingsPage.
 import { SitterApplicationsPage } from '../pages/admin/SitterApplicationsPage.jsx';
 import { SitterApplicationReviewPage } from '../pages/admin/SitterApplicationReviewPage.jsx';
 import { SitterAvailabilityPage } from '../pages/sitter/SitterAvailabilityPage.jsx';
+import { DayOffRequestPanel } from '../pages/sitter/DayOffRequestPanel.jsx';
+import { DayOffReviewPage } from '../pages/staff/DayOffReviewPage.jsx';
+import { createDayOffRequestApi } from '../services/day-off-request-api.js';
+import { StaffGroomingResolutionPage } from '../pages/staff/StaffGroomingResolutionPage.jsx';
+import { createGroomingStaffApi } from '../services/grooming-staff-api.js';
 import { RoleDashboardLayout } from '../layouts/RoleDashboardLayout.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { ApplicantWorkspacePage } from '../pages/public/application-status/ApplicantWorkspacePage.jsx';
@@ -242,6 +247,16 @@ function EmployeeScheduleRoute({ view }) {
   if (view === 'proposal') return <DirectedBookingProposalPage key={user?.id} api={api} />;
   return <SitterAvailabilityPage key={user?.id} api={api} />;
 }
+function DayOffRoute({ staff = false }) {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createDayOffRequestApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return staff ? <DayOffReviewPage key={user?.id} api={api} /> : <DayOffRequestPanel key={user?.id} api={api} />;
+}
+function StaffGroomingRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createGroomingStaffApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return <StaffGroomingResolutionPage key={user?.id} api={api} />;
+}
 
 function EmployeePayrollRoute({ admin = false }) {
   const { getCsrfToken, user } = useSession();
@@ -262,6 +277,8 @@ const navigationByRole = {
   ADMIN: [
     ['Tổng quan', '/admin/dashboard', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
+    ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/admin/complaints', 'Công việc'],
     ['Người chăm sóc', '/admin/sitters', 'Nhân sự & hồ sơ'],
@@ -303,6 +320,7 @@ const navigationByRole = {
     ['Lời mời nhận việc', '/sitter/invitations', 'Công việc'],
     ['Ca làm', '/sitter/schedule', 'Công việc'],
     ['Giờ nhận việc', '/sitter/availability', 'Công việc'],
+    ['Xin nghỉ', '/sitter/day-off', 'Công việc'],
     ['Khu vực làm việc', '/sitter/work-areas', 'Công việc'],
     ['Lương và tạm ứng', '/sitter/payroll', 'Tài chính'],
     ['Hồ sơ người chăm sóc', '/sitter/profile', 'Hồ sơ của tôi'],
@@ -323,6 +341,8 @@ const navigationByRole = {
   STAFF: [
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
+    ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
@@ -483,6 +503,7 @@ export function AppRoutes({
             path="sitter/availability"
             element={<EmployeeScheduleRoute />}
           />
+          <Route path="sitter/day-off" element={<DayOffRoute />} />
           <Route path="sitter/settlements" element={<Navigate replace to="/sitter/payroll" />} />
           <Route path="sitter/payroll" element={<EmployeePayrollRoute />} />
           <Route path="sitter/work-areas" element={<EmployeeScheduleRoute view="areas" />} />
@@ -504,6 +525,8 @@ export function AppRoutes({
         <Route element={<AccountWorkspace />}>
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
+          <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
+          <Route path="staff/grooming" element={<StaffGroomingRoute />} />
           <Route path="staff/visits/:visitId/reassign" element={<EmployeeScheduleRoute view="reassign" />} />
           <Route path="admin/dispatch" element={<LegacyDispatchRoute />} />
           <Route path="staff/bookings/:bookingId" element={<StaffBookingDetailPage />} />

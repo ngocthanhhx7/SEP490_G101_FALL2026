@@ -30,6 +30,10 @@ import { createWithdrawalReviewService } from '../services/employee-scheduling/w
 import { createWithdrawalReviewController } from '../controllers/withdrawal-review.controller.js';
 import { createVisitRemindersService } from '../services/employee-scheduling/visit-reminders.service.js';
 import { createLateCheckInAlerts } from '../services/employee-scheduling/late-check-in-alert.service.js';
+import { createDayOffRequestRepository } from '../services/employee-scheduling/day-off-request.repository.js';
+import { createDayOffRequestService } from '../services/day-off-request.service.js';
+import { createDayOffReviewService } from '../services/employee-scheduling/day-off-review.service.js';
+import { createDayOffRequestController } from '../controllers/day-off-request.controller.js';
 
 export function employeeSchedulingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, coverageAreas }) {
   if (env.EMPLOYEE_SCHEDULING_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_SCHEDULING_ENABLED)) throw new TypeError('Invalid EMPLOYEE_SCHEDULING_ENABLED');
@@ -50,6 +54,20 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); res.vary('Cookie'); next(); }, requireSession(session, { clock }));
   router.get('/availability', sitter, c.availability);
   router.put('/availability', sitter, csrf, c.saveAvailability);
+  const dayOffRepository = createDayOffRequestRepository({ repository, clock });
+  const dayOffService = createDayOffRequestService({
+    repository: dayOffRepository.servicePort, clock: () => new Date(clock())
+  });
+  const dayOffReview = createDayOffReviewService({ repository: dayOffRepository,
+    connection, dispatch, clock });
+  const daysOff = createDayOffRequestController({ service: dayOffService, repository: dayOffRepository, review: dayOffReview });
+  router.get('/day-off-requests/me', sitter, daysOff.load);
+  router.get('/day-off-requests/affected-visits', sitter, daysOff.preview);
+  router.post('/day-off-requests', sitter, csrf, daysOff.create);
+  router.get('/day-off-requests', staff, daysOff.list);
+  router.get('/day-off-requests/:id', staff, daysOff.detail);
+  router.post('/day-off-requests/:id/approve', staff, csrf, daysOff.approve);
+  router.post('/day-off-requests/:id/reject', staff, csrf, daysOff.reject);
   router.get('/day-origins', sitter, c.origins);
   router.put('/day-origins', sitter, csrf, c.saveOrigin);
   router.get('/calendar', sitter, c.calendar);
