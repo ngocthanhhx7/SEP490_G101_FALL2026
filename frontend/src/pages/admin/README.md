@@ -132,3 +132,5 @@ the related transport.
 Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
 Admins find recorded opens of home access notes by visit. Transport is in
 `services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
+
+`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
