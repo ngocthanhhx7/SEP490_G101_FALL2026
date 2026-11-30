@@ -39,7 +39,7 @@ require reload. Image bytes live in MongoDB and hidden photos use the Admin read
 
 `UserRolesDialog` adds versioned, reasoned role decisions from the User row menu
 and account detail dialog. It confirms before submission, reconciles uncertain responses
-through reload and refreshes list/detail after acknowledgement. Admins cannot
+through reload and refreshes the account list after acknowledgement. Admins cannot
 change their own roles. Pet Sitter access stays in application/status review.
 The dialog now selects one radio role, replacing membership rather than adding
 checkbox roles. Pet Sitter accounts show a read-only role and link to application

@@ -38,7 +38,28 @@ test('changes roles from details only after confirmation and refreshes acknowled
   expect(api.mock.calls.filter(([path]) => path.endsWith('/role-decisions'))).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thay đổi' }));
   await screen.findByText('Đã cập nhật vai trò');
+  expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument();
   expect(api).toHaveBeenCalledWith(`/users/${userRecord.id}/role-decisions`, { method: 'POST', body: { roles: ['STAFF'], expectedVersion: 0, reason: 'Phân công hỗ trợ vận hành' } });
+});
+
+test('a pending lock closes the details dialog so the admin can reload the account state', async () => {
+  const api = jest.fn(async path => {
+    if (path.endsWith('/lock-decisions')) return { status: 202, pending: true };
+    return { status: 200, data: path.startsWith('/users?') ? { users: [userRecord], nextCursor: null } : userRecord };
+  });
+  renderPage(api);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem chi tiết Lê Minh An' }));
+  const details = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  fireEvent.click(await details.findByRole('button', { name: 'Khóa tài khoản' }));
+  const confirmation = within(screen.getByRole('alertdialog', { name: 'Xác nhận khóa tài khoản' }));
+  fireEvent.change(confirmation.getByLabelText(/Lý do quyết định/), { target: { value: 'Kiểm tra trạng thái' } });
+  fireEvent.click(confirmation.getByRole('button', { name: 'Khóa tài khoản' }));
+
+  const reload = await screen.findByRole('button', { name: 'Tải lại trạng thái' });
+  expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument();
+  fireEvent.click(reload);
+  await waitFor(() => expect(api.mock.calls.filter(([path]) => path.startsWith('/users?'))).toHaveLength(2));
+  expect(api.mock.calls.filter(([path]) => path.endsWith('/lock-decisions'))).toHaveLength(1);
 });
 
 test('uncertain role responses require reload and never show success or resubmit', async () => {
@@ -192,7 +213,8 @@ test('embedded row menu opens a profile popup and loads private contacts only on
   const row = { ...userRecord, hasAvatar: true };
   const contacts = [
     { channel: 'EMAIL', value: 'minh@example.test', verified: true },
-    { channel: 'PHONE', value: '+84912345678', verified: false }
+    { channel: 'EMAIL', value: 'pwc.test.fixture@gmail.com', verified: false },
+    { channel: 'PHONE', value: '+84912345678', verified: true }
   ];
   const apiRequest = jest.fn(async path => {
     if (path.endsWith('/contacts')) return { data: { contacts } };
@@ -220,7 +242,8 @@ test('embedded row menu opens a profile popup and loads private contacts only on
   fireEvent.click(dialog.getByRole('button', { name: 'Hiện liên hệ' }));
   expect(await dialog.findByRole('link', { name: 'minh@example.test' })).toHaveAttribute('href', 'mailto:minh@example.test');
   expect(dialog.getByRole('link', { name: '+84912345678' })).toHaveAttribute('href', 'tel:+84912345678');
-  expect(dialog.getByText('Chưa xác minh')).toBeVisible();
+  const unverifiedEmail = dialog.getByRole('link', { name: 'pwc.test.fixture@gmail.com' });
+  expect(within(unverifiedEmail.closest('li')).getByText('Chưa xác minh')).toBeVisible();
   fireEvent.click(dialog.getByRole('button', { name: 'Ẩn liên hệ' }));
   expect(dialog.queryByText('minh@example.test')).not.toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button', { name: 'Đóng' }));

@@ -357,6 +357,8 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   const session = useSession();
   const MainContent = embedded ? 'section' : 'main';
   const mainRef = useRef(null);
+  const detailOpenerRef = useRef(null);
+  const decisionFeedbackRef = useRef(null);
   useEffect(() => {
     mainRef.current?.focus({ preventScroll: true });
   }, []);
@@ -437,6 +439,25 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
     setDecisionPending(null);
   }
 
+  function openDetail(userId, opener = document.activeElement) {
+    detailOpenerRef.current = opener;
+    setSelectedId(userId);
+  }
+
+  function closeDetail() {
+    setSelectedId('');
+    window.requestAnimationFrame(() => {
+      const opener = detailOpenerRef.current;
+      (opener?.isConnected ? opener : mainRef.current)?.focus({ preventScroll: true });
+    });
+  }
+
+  useEffect(() => {
+    if (!decisionPending && !decisionResult && !roleResult) return undefined;
+    const frame = window.requestAnimationFrame(() => decisionFeedbackRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [decisionPending, decisionResult, roleResult]);
+
   async function confirmDecision(event) {
     event.preventDefault();
     if (!decision) return;
@@ -461,6 +482,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
       if (response.pending || response.status === 202) {
         setDecisionPending(decision);
         setDecision(null);
+        setSelectedId('');
         return;
       }
       const expectedState = decision.action === 'LOCK' ? 'LOCKED' : 'ACTIVE';
@@ -476,9 +498,9 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
         state: response.data?.state
       });
       setDecision(null);
+      setSelectedId('');
       setAnalyticsRevision(value => value + 1);
       list.retry();
-      if (selectedId) detail.retry();
     } catch (error) {
       setCommandError(apiErrorMessage(error, true));
       if (error?.status === 401) session.invalidate();
@@ -504,6 +526,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   const displayName = currentAdmin?.displayName ?? 'Quản trị viên';
+  const actionsDisabled = Boolean(decisionPending) || commandPending;
 
   return (
     <div className={'admin-page' + (embedded ? ' admin-page--embedded' : '')}>
@@ -601,41 +624,45 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
             </section>
 
             {embedded && <WorkspaceAnalytics key={analyticsRevision} kind="users" />}
-            {roleResult && <Notice state="success" title="Đã cập nhật vai trò">Máy chủ đã xác nhận thay đổi vai trò cho {roleResult}. Các phiên cũ của tài khoản đã bị thu hồi.</Notice>}
-            {decisionResult?.state && (
-              <Notice
-                state="success"
-                title={
-                  decisionResult.state === 'LOCKED'
-                    ? 'Đã khóa tài khoản'
-                    : 'Đã mở khóa tài khoản'
-                }
-              >
-                Máy chủ đã xác nhận cập nhật trạng thái cho{' '}
-                {decisionResult.displayName}.
-              </Notice>
-            )}
-            {decisionPending && (
-              <Notice
-                state="pending"
-                title="Đang chờ kết quả quyết định"
-                action={
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setDecisionPending(null);
-                      list.retry();
-                      if (selectedId) detail.retry();
-                    }}
+            {(roleResult || decisionResult?.state || decisionPending) && (
+              <div ref={decisionFeedbackRef} tabIndex={-1}>
+                {roleResult && <Notice state="success" title="Đã cập nhật vai trò">Máy chủ đã xác nhận thay đổi vai trò cho {roleResult}. Các phiên cũ của tài khoản đã bị thu hồi.</Notice>}
+                {decisionResult?.state && (
+                  <Notice
+                    state="success"
+                    title={
+                      decisionResult.state === 'LOCKED'
+                        ? 'Đã khóa tài khoản'
+                        : 'Đã mở khóa tài khoản'
+                    }
                   >
-                    Tải lại trạng thái
-                  </Button>
-                }
-              >
-                Máy chủ chưa xác nhận thay đổi cho{' '}
-                {decisionPending.user.displayName}. Hãy tải lại trạng thái trước
-                khi gửi thao tác khác.
-              </Notice>
+                    Máy chủ đã xác nhận cập nhật trạng thái cho{' '}
+                    {decisionResult.displayName}.
+                  </Notice>
+                )}
+                {decisionPending && (
+                  <Notice
+                    state="pending"
+                    title="Đang chờ kết quả quyết định"
+                    action={
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setDecisionPending(null);
+                          list.retry();
+                          if (selectedId) detail.retry();
+                        }}
+                      >
+                        Tải lại trạng thái
+                      </Button>
+                    }
+                  >
+                    Máy chủ chưa xác nhận thay đổi cho{' '}
+                    {decisionPending.user.displayName}. Hãy tải lại trạng thái trước
+                    khi gửi thao tác khác.
+                  </Notice>
+                )}
+              </div>
             )}
             {commandError && !decision && (
               <Notice
@@ -803,7 +830,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                               <td data-label="Tài khoản">
                                 <div className="admin-table-person">
                                   <button type="button" className="admin-table-avatar-button"
-                                    aria-label={`Mở hồ sơ ${user.displayName}`} onClick={() => setSelectedId(user.id)}>
+                                    aria-label={`Mở hồ sơ ${user.displayName}`} onClick={event => openDetail(user.id, event.currentTarget)}>
                                     <AccountAvatar user={user} size="table" loadPhoto={user.hasAvatar} lazy />
                                   </button>
                                   <span>
@@ -835,15 +862,15 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                               </td>
                               <td data-label="Chi tiết">
                                 {embedded ? <RowActionMenu label={`Thao tác ${user.displayName}`} actions={[
-                                  { label: 'Xem chi tiết', icon: Eye, onClick: () => setSelectedId(user.id) },
-                                  ...(user.id !== currentAdmin?.id ? [{ label: 'Đổi vai trò', icon: UserCog, onClick: () => { setRoleResult(''); setRoleUser(user); } }] : []),
-                                  ...(user.state === 'ACTIVE' ? [{ label: 'Khóa tài khoản', icon: LockKeyhole, onClick: () => openDecision('LOCK', user) }]
-                                    : user.state === 'LOCKED' ? [{ label: 'Mở khóa tài khoản', icon: UnlockKeyhole, onClick: () => openDecision('UNLOCK', user) }] : [])
+                                  { label: 'Xem chi tiết', icon: Eye, onClick: () => openDetail(user.id) },
+                                  ...(user.id !== currentAdmin?.id ? [{ label: 'Đổi vai trò', icon: UserCog, disabled: actionsDisabled, onClick: () => { setRoleResult(''); setRoleUser(user); } }] : []),
+                                  ...(user.state === 'ACTIVE' ? [{ label: 'Khóa tài khoản', icon: LockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('LOCK', user) }]
+                                    : user.state === 'LOCKED' ? [{ label: 'Mở khóa tài khoản', icon: UnlockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('UNLOCK', user) }] : [])
                                 ]} /> : <Button
                                   variant="ghost"
                                   className="admin-view-button"
                                   aria-label={`Xem chi tiết ${user.displayName}`}
-                                  onClick={() => setSelectedId(user.id)}
+                                  onClick={event => openDetail(user.id, event.currentTarget)}
                                 >
                                   Chi tiết <span aria-hidden="true">›</span>
                                 </Button>}
@@ -881,12 +908,18 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
       </div>
 
       {selectedId && <AccountDetail key={selectedId} resource={detail} user={selectedUser} request={request}
-        onClose={() => setSelectedId('')} onDecision={openDecision}
+        onClose={closeDetail} onDecision={openDecision}
         onRoles={selectedUser?.id !== currentAdmin?.id ? user => { setRoleResult(''); setRoleUser(user); } : undefined}
-        actionsDisabled={Boolean(decisionPending) || commandPending} />}
+        actionsDisabled={actionsDisabled} />}
       {roleUser && <UserRolesDialog key={roleUser.id + ':' + roleUser.version} user={roleUser} request={request}
         onClose={() => setRoleUser(null)} onReload={() => { setRoleUser(null); list.retry(); if (selectedId) detail.retry(); }}
-        onChanged={user => { setRoleUser(null); setRoleResult(user.displayName); setAnalyticsRevision(value => value + 1); list.retry(); if (selectedId) detail.retry(); }} />}
+        onChanged={user => {
+          setRoleUser(null);
+          setSelectedId('');
+          setRoleResult(user.displayName);
+          setAnalyticsRevision(value => value + 1);
+          list.retry();
+        }} />}
       <Dialog
         open={Boolean(decision)}
         onClose={() => {
