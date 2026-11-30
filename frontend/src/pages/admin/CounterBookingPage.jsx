@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
 import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
+import { CounterVietQr } from './CounterVietQr.jsx';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
 import {
   buildCounterBookingInput, counterBookingCurrency, counterBookingDateLabel,
@@ -171,7 +172,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [paymentMethod, setPaymentMethod] = useState('COUNTER_CASH');
   const [busy, setBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
-  const [vietQrUrl, setVietQrUrl] = useState('');
+  const [vietQrPayment, setVietQrPayment] = useState(null);
   const [pendingReceipt, setPendingReceipt] = useState(null);
   const [groomingAnswers, setGroomingAnswers] = useState({});
   const requestKey = useRef(null);
@@ -268,7 +269,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
     setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setPickup(false); setGroomingAnswers({});
-    setPickupAddressId(''); setPickupQuote(null); setVietQrUrl('');
+    setPickupAddressId(''); setPickupQuote(null); setVietQrPayment(null);
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
       const found = result?.customer ?? result;
@@ -334,7 +335,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
   async function checkout() {
     if (!ready) return;
-    setBusy(true); setCheckoutMessage(''); setVietQrUrl('');
+    setBusy(true); setCheckoutMessage(''); setVietQrPayment(null);
     requestKey.current ??= globalThis.crypto.randomUUID();
     try {
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
@@ -343,7 +344,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
-        if (/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '')) setVietQrUrl(result.checkoutUrl);
+        setVietQrPayment(result);
         setCheckoutMessage('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.');
       } else setCheckoutMessage('Yêu cầu đang được xử lý. Kiểm tra trạng thái trước khi thao tác tiếp.');
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
@@ -358,19 +359,19 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       if (result.status === 'PAID') {
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
         setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
-        setPendingReceipt(null); setVietQrUrl('');
+        setPendingReceipt(null); setVietQrPayment(null);
       } else if (unpaidQrStatuses.includes(result.status)) {
         setCheckoutMessage(PRODUCT_MESSAGES.MSG32);
-        setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
+        setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
         setQuote(null); setPreviewAttempt(attempt => attempt + 1);
       } else if (result.status === 'RECONCILIATION_REQUIRED') {
-        setVietQrUrl('');
+        setVietQrPayment(null);
         setCheckoutMessage('Thanh toán cần đối soát. Không thu tiền lần nữa; vui lòng liên hệ quản trị.');
       } else if (['PENDING', 'PROCESSING'].includes(result.status)) {
-        setVietQrUrl(/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '') ? result.checkoutUrl : '');
+        setVietQrPayment({ ...result, receiptId: pendingReceipt });
         setCheckoutMessage('Chưa nhận xác nhận thanh toán từ payOS.');
       } else {
-        setVietQrUrl('');
+        setVietQrPayment(null);
         setCheckoutMessage('Chưa kiểm tra được trạng thái thanh toán. Vui lòng thử lại.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
@@ -383,9 +384,10 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.cancelPayment(pendingReceipt);
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
         setCheckoutMessage('Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
-        setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
+        setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
         setQuote(null); setPreviewAttempt(attempt => attempt + 1);
       } else {
+        setVietQrPayment(null);
         setCheckoutMessage('Chưa thể huỷ vì giao dịch đang được xác minh. Vui lòng kiểm tra thanh toán.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
@@ -547,9 +549,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </button>
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
         {checkoutMessage && <p className="cb-feedback cb-checkout-feedback" role="status">{checkoutMessage}</p>}
-        {vietQrUrl && <a className="cb-vietqr-link" href={vietQrUrl} target="_blank" rel="noopener noreferrer">
-          Mở trang thanh toán VietQR
-        </a>}
+        {vietQrPayment?.status === 'PENDING' && <CounterVietQr key={vietQrPayment.receiptId} payment={vietQrPayment} />}
         {pendingReceipt && <button type="button" disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</button>}
         {pendingReceipt && <button type="button" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</button>}
         {!quote && cart.length > 0 && <p className="cb-quote-note">Chỉ có thể thu tiền sau khi máy chủ xác nhận giá và lịch.</p>}

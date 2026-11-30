@@ -274,7 +274,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     if (!intent) fail('PAYMENT_INTENT_MISSING', 'Counter payment unavailable', 409);
     const current = await Command.findById(result.receiptId).lean();
     if (current?.result.status !== 'PENDING') return current.result;
-    const view = { ...result, expiresAt: intent.expiresAt, ...(intent.checkoutUrl ? { checkoutUrl: intent.checkoutUrl } : {}) };
+    const view = { ...result, expiresAt: intent.expiresAt };
+    const paymentLink = intent.checkoutUrl ? { checkoutUrl: intent.checkoutUrl, ...(intent.qrCode ? { qrCode: intent.qrCode } : {}) } : {};
     if (intent.state !== 'PENDING') return current.result;
     if (+intent.expiresAt <= clock()) {
       const expired = await verifyUnpaidAndRelease(intent, 'EXPIRED');
@@ -284,16 +285,16 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     if (checkRemote && intent.checkoutUrl && provider?.getPaymentLink) {
       let remote;
       try { remote = await provider.getPaymentLink(Number(intent.providerReference)); }
-      catch { return view; }
-      if (!matchesRemoteIntent(intent, remote)) return view;
+      catch { return { ...view, ...paymentLink }; }
+      if (!matchesRemoteIntent(intent, remote)) return { ...view, ...paymentLink };
       const latest = await Command.findById(result.receiptId).lean();
       if (latest && latest.result.status !== 'PENDING') return latest.result;
       if (remote.amountPaid === 0 && TERMINAL_UNPAID.includes(remote.providerStatus))
-        return (await releasePending(intent, remote.providerStatus)) ?? view;
+        return (await releasePending(intent, remote.providerStatus)) ?? { ...view, ...paymentLink };
       if (remote.amountPaid > 0 || ['PAID', 'PROCESSING'].includes(remote.providerStatus))
         return { ...view, status: 'PROCESSING', checkoutUrl: null };
     }
-    if (intent.checkoutUrl) return view;
+    if (intent.checkoutUrl) return { ...view, ...paymentLink };
     if (!provider || !webOrigin) return view;
 
     const unpublished = { checkoutUrl: { $exists: false }, paymentLinkId: { $exists: false } };
@@ -360,11 +361,13 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         const href = payosCheckoutUrl(link.checkoutUrl);
         if (!href || link.amount !== claimed.amountVnd || link.orderCode !== Number(claimed.providerReference) ||
           (link.currency !== undefined && link.currency !== 'VND')) return view;
+        const qr = typeof link.qrCode === 'string' && link.qrCode.trim() && Buffer.byteLength(link.qrCode) <= 1024
+          ? { qrCode: link.qrCode } : {};
         const saved = await intents.updateOne(
           { _id: claimed._id, state: 'PENDING', linkState: 'CREATING', linkRequestedAt: claimed.linkRequestedAt, expiresAt: { $gt: now() } },
-          { $set: { linkState: 'READY', checkoutUrl: href, paymentLinkId: link.paymentLinkId } }
+          { $set: { linkState: 'READY', checkoutUrl: href, paymentLinkId: link.paymentLinkId, ...qr } }
         );
-        return saved.matchedCount ? { ...view, checkoutUrl: href } : view;
+        return saved.matchedCount ? { ...view, checkoutUrl: href, ...qr } : view;
       } catch (error) {
         // PAYOS_REQUEST_REJECTED means payOS responded but rejected the business request (HTTP 200 with
         // non-00 code). The POST reached payOS and may have created the link (e.g., duplicate orderCode

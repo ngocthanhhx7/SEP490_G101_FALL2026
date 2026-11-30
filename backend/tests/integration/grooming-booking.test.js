@@ -169,7 +169,7 @@ test('counter mixed cash checkout commits one booking and one spa appointment, a
 test('counter VietQR reserves two linked orders for 15 minutes, then verified webhook pays both without creating duplicates', async () => {
   await sitter();
   const provider = { createPaymentLink: async input => ({ orderCode: input.orderCode, amount: input.amount,
-    checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter', paymentLinkId: 'synthetic' }), verifyWebhook: async body => body };
+    checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter', paymentLinkId: 'synthetic', qrCode: 'synthetic-vietqr-provider-data' }), verifyWebhook: async body => body };
   const counter = createCounterCheckout({ connection, clock: () => NOW,
     pricing: createPricingService({ repository, clock: () => NOW }),
     checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
@@ -181,7 +181,9 @@ test('counter VietQR reserves two linked orders for 15 minutes, then verified we
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
   const quote = await counter.preview(actors.ADMIN, input);
   const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId }, 'mixed-qr-test');
-  expect(pending).toMatchObject({ status: 'PENDING', paid: false, checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter' });
+  expect(pending).toMatchObject({ status: 'PENDING', paid: false, checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter',
+    qrCode: 'synthetic-vietqr-provider-data', expiresAt: new Date(NOW + 15 * 60000), totalVnd: quote.totalVnd });
+  expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ qrCode: pending.qrCode });
   expect(await db.collection('bookings').countDocuments()).toBe(1);
   expect(await db.collection('groomingappointments').countDocuments()).toBe(1);
   expect(await db.collection('bookings').findOne({ counterCheckoutId: pending.receiptId }))
