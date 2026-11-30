@@ -65,10 +65,9 @@ function errorMessage(error) {
       ? `Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau ${timeText}.`
       : 'Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau.';
   }
-  if (error?.code === 'APPLICATION_SUBMISSION_UNAVAILABLE') {
+  if (error?.code === 'APPLICATION_SUBMISSION_UNAVAILABLE' || error?.code === 'CONTACT_UNAVAILABLE') {
     return 'Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.';
   }
-  if (error?.code === 'CONTACT_UNAVAILABLE') return 'Email hoặc số điện thoại đã thuộc một tài khoản. Vui lòng kiểm tra lại thông tin hoặc liên hệ PawWorld.';
   if (error?.code === 'UNAUTHENTICATED' || error?.code === 'CSRF_UNAVAILABLE') return 'Phiên đăng nhập cần được xác nhận lại. Vui lòng đăng nhập rồi mở lại hồ sơ.';
   if (error?.code === 'MEDIA_QUOTA_EXCEEDED') return 'Tài khoản đã đạt giới hạn lưu trữ 20 ảnh. Vui lòng liên hệ PawWorld để được hỗ trợ.';
   if (error?.code === 'INVALID_DOCUMENT') return MSG49;
@@ -415,6 +414,7 @@ export function SitterApplicationPage({
       if (error.code === 'INVALID_DOCUMENT' && !next.identityFile && !next.supportingFiles) next.identityFile = MSG49;
       setErrors(previous => ({ ...previous, ...next }));
       serverErrorsToFocus.current = next;
+      if (error.code === 'CONTACT_UNAVAILABLE' && (next.contactValue || next.phone)) return;
       const message = Object.values(next).length ? Object.values(next).join(' ') : errorMessage(error);
       setNotice({
         state: error?.status === 403 ? 'forbidden' : 'error',

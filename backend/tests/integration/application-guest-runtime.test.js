@@ -139,112 +139,133 @@ test('Guest intake prevents cross-origin upload, missing capability, foreign doc
   expect(await col('users').countDocuments()).toBe(0);
 });
 
-test('ST-ONB-08 R3 MSG40: unauthenticated guest receives MSG40 for email or phone belonging to a verified account', async () => {
+const MSG37 = {
+  code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+  message: 'An application cannot be submitted at this time'
+};
+
+const MSG40 = {
+  email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.',
+  phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.'
+};
+
+async function linkContact(user, channel, value, state = 'VERIFIED') {
+  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
+  const contact = crypto.lookup(channel, value);
+  await identityModels(connection).Contact.create({
+    channel, userId: user._id, state, lookupKey: contact.lookupKey,
+    canonicalCiphertext: crypto.encrypt(contact.canonicalValue),
+    ...(state === 'VERIFIED' ? { verifiedAt: new Date(now) } : {})
+  });
+}
+
+async function issueSession(user) {
+  const sessions = createSessionService({
+    connection, clock: () => now, tokenSecret: env.SESSION_TOKEN_SECRET, csrfSecret: env.SESSION_CSRF_SECRET
+  });
+  return connection.transaction(session => sessions.issueInTransaction(user, session));
+}
+
+function submitWithSession(guest, session, payload, key) {
+  return request(app).post('/api/v1/applications').set(guest.headers)
+    .set('Cookie', `${guest.intakeCookie}; pwc_session=${session.token}`)
+    .set('X-CSRF-Token', session.csrfToken)
+    .set('Idempotency-Key', key).send(payload);
+}
+
+function verifiedConflict(field) {
+  return {
+    code: 'CONTACT_UNAVAILABLE',
+    message: 'Contact already belongs to an account',
+    conflictField: field,
+    fieldErrors: { [field]: MSG40[field] }
+  };
+}
+
+test.each([
+  { scenario: 'verified owner', disclose: true },
+  { scenario: 'signed-out guest' },
+  { scenario: 'different account' },
+  { scenario: 'invalid session' },
+  { scenario: 'invalid CSRF' },
+  { scenario: 'owner of UNVERIFIED contacts', contactState: 'UNVERIFIED' }
+])('ST-ONB-08 blocks account contact conflicts for $scenario', async ({ scenario, disclose, contactState }) => {
   const guest = await intake();
   const User = userModel(connection);
-  const owner = await User.create({ displayName: 'Synthetic Customer', roles: ['CUSTOMER'], state: 'ACTIVE' });
-  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
-  const emailContact = crypto.lookup('EMAIL', guest.body.email);
-  const phoneContact = crypto.lookup('PHONE', '+84912345678');
-  await identityModels(connection).Contact.create([
-    {
-      channel: 'EMAIL', userId: owner._id, state: 'VERIFIED', lookupKey: emailContact.lookupKey,
-      canonicalCiphertext: crypto.encrypt(emailContact.canonicalValue), verifiedAt: new Date(now)
-    },
-    {
-      channel: 'PHONE', userId: owner._id, state: 'VERIFIED', lookupKey: phoneContact.lookupKey,
-      canonicalCiphertext: crypto.encrypt(phoneContact.canonicalValue), verifiedAt: new Date(now)
-    }
+  const owner = await User.create({ displayName: 'Synthetic Owner', roles: ['CUSTOMER'], state: 'ACTIVE' });
+  await linkContact(owner, 'EMAIL', guest.body.email, contactState);
+  await linkContact(owner, 'PHONE', '+84912345678', contactState);
+
+  let session;
+  if (scenario !== 'signed-out guest') {
+    const sender = scenario === 'different account'
+      ? await User.create({ displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' })
+      : owner;
+    session = await issueSession(sender);
+    if (scenario === 'invalid session') session = { ...session, token: 'x'.repeat(64) };
+    if (scenario === 'invalid CSRF') session = { ...session, csrfToken: 'x'.repeat(64) };
+  }
+
+  const conflicts = [
+    ['email', { ...guest.body, phone: '0987654321' }],
+    ['phone', { ...guest.body, email: 'unused@example.test' }]
+  ];
+  for (const [field, payload] of conflicts) {
+    const key = `account-contact-conflict-${field}`;
+    const submission = session ? submitWithSession(guest, session, payload, key) : guest.submit(payload, key);
+    const result = await submission.expect(409);
+    expect(result.body.error).toEqual(disclose ? verifiedConflict(field) : MSG37);
+    expect(await col('sitterapplications').countDocuments()).toBe(0);
+  }
+});
+
+test('ST-ONB-08 returns MSG37 when only one of two conflicting contacts is a verified match for the sender', async () => {
+  const guest = await intake();
+  const User = userModel(connection);
+  const [owner, other] = await User.create([
+    { displayName: 'Synthetic Owner', roles: ['CUSTOMER'], state: 'ACTIVE' },
+    { displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' }
   ]);
+  await linkContact(owner, 'EMAIL', guest.body.email);
+  await linkContact(other, 'PHONE', '+84912345678');
 
-  const emailConflict = await guest.submit({ ...guest.body, phone: '0987654321' }, 'guest-taken-email').expect(409);
-  expect(emailConflict.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE',
-    conflictField: 'email',
-    fieldErrors: { email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.' }
-  });
-
-  const phoneConflict = await guest.submit({ ...guest.body, email: 'fresh-guest@example.test' }, 'guest-taken-phone').expect(409);
-  expect(phoneConflict.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE',
-    conflictField: 'phone',
-    fieldErrors: { phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.' }
-  });
+  const result = await submitWithSession(guest, await issueSession(owner), guest.body, 'mixed-contact-conflict').expect(409);
+  expect(result.body.error).toEqual(MSG37);
   expect(await col('sitterapplications').countDocuments()).toBe(0);
 });
 
-test('ST-ONB-08 R3 MSG40: approved application with provisioned account returns MSG40 for email or phone and generic conflict for identityNumber', async () => {
+test.each([false, true])('ST-ONB-08 checks approved applications with a verified contact: %s', async verified => {
   const first = await intake();
   const created = (await first.submit(first.body, 'approved-source-app').expect(201)).body.data;
   const provisionedUser = await userModel(connection).create({
-    displayName: 'Provisioned Sitter', roles: ['PET_SITTER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
+    displayName: 'Provisioned Sitter', roles: ['PET_SITTER'], state: 'ACTIVE'
   });
   await col('sitterapplications').updateOne(
-    { _id: (await col('sitterapplications').findOne({ _id: { $exists: true } }))._id },
+    { _id: (await col('sitterapplications').findOne({}))._id },
     {
       $set: { state: 'APPROVED', provisionedUserId: provisionedUser._id },
       $unset: { activePendingContactKey: '', activePendingContactKeys: '', activePendingIdentityKey: '' }
     }
   );
-  expect(created.id).toBeTruthy();
-  expect(await col('contacts').countDocuments()).toBe(0);
+  if (verified) await linkContact(provisionedUser, 'EMAIL', first.body.email);
+  const session = await issueSession(provisionedUser);
 
   now += 3600001;
   const second = await intake();
-  const emailConflict = await second.submit({
-    ...second.body, email: first.body.email, phone: '0987654321', identityNumber: '987654321098'
-  }, 'approved-conflict-email').expect(409);
-  expect(emailConflict.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE',
-    conflictField: 'email',
-    fieldErrors: { email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.' }
-  });
+  const payload = { ...second.body, email: first.body.email, phone: '0987654321', identityNumber: '987654321098' };
+  const guestConflict = await second.submit(payload, 'approved-guest-email').expect(409);
+  expect(guestConflict.body.error).toEqual(MSG37);
 
-  const phoneConflict = await second.submit({
-    ...second.body, email: 'other-email@example.test', phone: first.body.phone, identityNumber: '987654321098'
-  }, 'approved-conflict-phone').expect(409);
-  expect(phoneConflict.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE',
-    conflictField: 'phone',
-    fieldErrors: { phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.' }
-  });
+  const ownerConflict = await submitWithSession(second, session, payload, 'approved-owner-email').expect(409);
+  expect(ownerConflict.body.error).toEqual(verified ? verifiedConflict('email') : MSG37);
 
-  const identityConflict = await second.submit({
-    ...second.body, email: 'other-email-2@example.test', phone: '0987654322', identityNumber: first.body.identityNumber
-  }, 'approved-conflict-identity').expect(409);
-  expect(identityConflict.body.error).toEqual({
-    code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
-    message: 'An application cannot be submitted at this time'
-  });
+  const identityConflict = await submitWithSession(second, session, {
+    ...second.body, email: 'unused@example.test', phone: '0987654322', identityNumber: first.body.identityNumber
+  }, 'approved-owner-identity').expect(409);
+  expect(identityConflict.body.error).toEqual(MSG37);
   expect(await col('sitterapplications').countDocuments()).toBe(1);
-});
-
-test('ST-ONB-08 R3 MSG40: unauthenticated guest receives MSG40 for UNVERIFIED phone of a counter-created customer', async () => {
-  const guest = await intake();
-  const User = userModel(connection);
-  const staff = await User.create({
-    displayName: 'Synthetic Staff', roles: ['SALE_STAFF'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
-  });
-  const counterCustomer = await User.create({
-    displayName: 'Synthetic Counter Customer', roles: ['CUSTOMER'], state: 'ACTIVE',
-    authEpoch: 0, version: 0, synthetic: false, createdChannel: 'COUNTER', createdBy: staff._id
-  });
-  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
-  const phoneContact = crypto.lookup('PHONE', '+84912345678');
-  await identityModels(connection).Contact.create({
-    channel: 'PHONE', userId: counterCustomer._id, state: 'UNVERIFIED', lookupKey: phoneContact.lookupKey,
-    canonicalCiphertext: crypto.encrypt(phoneContact.canonicalValue)
-  });
-
-  const phoneConflict = await guest.submit({
-    ...guest.body, email: 'fresh-counter-check@example.test', phone: '0912345678'
-  }, 'counter-unverified-phone-conflict').expect(409);
-  expect(phoneConflict.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE',
-    conflictField: 'phone',
-    fieldErrors: { phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.' }
-  });
-  expect(await col('sitterapplications').countDocuments()).toBe(0);
+  expect(await col('sitterapplications').countDocuments({ state: 'APPROVED' })).toBe(1);
+  expect(created.id).toBeTruthy();
 });
 
 test('decide() blocks approving a guest application when its phone belongs to an UNVERIFIED counter customer contact', async () => {
@@ -390,78 +411,6 @@ test('GBR-25: a pending email or phone cannot open another application, includin
   });
   expect(await col('sitterapplications').countDocuments()).toBe(1);
   expect(await col('users').countDocuments()).toBe(0);
-});
-
-test('ST-ONB-08 R3 MSG40: signed-in users (another account or the account owner) still receive MSG40 on guest submission', async () => {
-  const User = userModel(connection);
-  const owner = await User.create({
-    displayName: 'Synthetic Owner', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
-  });
-  const other = await User.create({
-    displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
-  });
-  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
-  const ownerEmail = 'owner-account@example.test';
-  const ownerPhone = '0912345678';
-  const emailLookup = crypto.lookup('EMAIL', ownerEmail);
-  const phoneLookup = crypto.lookup('PHONE', '+84912345678');
-  await identityModels(connection).Contact.create([
-    {
-      channel: 'EMAIL', userId: owner._id, state: 'VERIFIED', lookupKey: emailLookup.lookupKey,
-      canonicalCiphertext: crypto.encrypt(emailLookup.canonicalValue), verifiedAt: new Date(now)
-    },
-    {
-      channel: 'PHONE', userId: owner._id, state: 'VERIFIED', lookupKey: phoneLookup.lookupKey,
-      canonicalCiphertext: crypto.encrypt(phoneLookup.canonicalValue), verifiedAt: new Date(now)
-    }
-  ]);
-
-  const sessions = createSessionService({ connection, clock: () => now, tokenSecret: env.SESSION_TOKEN_SECRET, csrfSecret: env.SESSION_CSRF_SECRET });
-  const issue = user => connection.transaction(session => sessions.issueInTransaction(user, session));
-  const otherSession = await issue(other);
-  const ownerSession = await issue(owner);
-
-  const guest = await intake();
-  const sendAs = (session, payload, key) => request(app).post('/api/v1/applications')
-    .set(guest.headers)
-    .set('Cookie', `${guest.intakeCookie}; pwc_session=${session.token}`)
-    .set('X-CSRF-Token', session.csrfToken)
-    .set('Idempotency-Key', key)
-    .send(payload);
-
-  const otherUsingEmail = await sendAs(otherSession, { ...guest.body, email: ownerEmail, phone: '0987654321' }, 'r3-other-email').expect(409);
-  expect(otherUsingEmail.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE', conflictField: 'email',
-    fieldErrors: { email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.' }
-  });
-
-  const otherUsingPhone = await sendAs(otherSession, { ...guest.body, email: 'fresh-other@example.test', phone: ownerPhone }, 'r3-other-phone').expect(409);
-  expect(otherUsingPhone.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE', conflictField: 'phone',
-    fieldErrors: { phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.' }
-  });
-
-  now += 3600001;
-  const guest2 = await intake();
-  const sendAs2 = (session, payload, key) => request(app).post('/api/v1/applications')
-    .set(guest2.headers)
-    .set('Cookie', `${guest2.intakeCookie}; pwc_session=${session.token}`)
-    .set('X-CSRF-Token', session.csrfToken)
-    .set('Idempotency-Key', key)
-    .send(payload);
-
-  const ownerUsingOwnEmail = await sendAs2(ownerSession, { ...guest2.body, email: ownerEmail, phone: '0987654322' }, 'r3-owner-email').expect(409);
-  expect(ownerUsingOwnEmail.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE', conflictField: 'email',
-    fieldErrors: { email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.' }
-  });
-
-  const ownerUsingOwnPhone = await sendAs2(ownerSession, { ...guest2.body, email: 'fresh-owner@example.test', phone: ownerPhone }, 'r3-owner-phone').expect(409);
-  expect(ownerUsingOwnPhone.body.error).toMatchObject({
-    code: 'CONTACT_UNAVAILABLE', conflictField: 'phone',
-    fieldErrors: { phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.' }
-  });
-  expect(await col('sitterapplications').countDocuments()).toBe(0);
 });
 
 test('ST-ONB-08 R3 MSG40: duplicate CCCD, open application, and 30-day rejection cooldown return generic MSG37 without conflictField', async () => {

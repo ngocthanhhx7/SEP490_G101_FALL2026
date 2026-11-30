@@ -375,24 +375,28 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       const application = await connection.transaction(async session => {
         const policyConsents = registrationPolicyService
           ? await registrationPolicyService.validateAndBuildReceipt({ policyVersions: body.policyVersions, session, now }) : [];
-        if (dualContact) {
+        if (dualContact || !actor?.userId) {
           const existingContacts = await identityModels(connection).Contact
             .find({ lookupKey: { $in: contactKeys }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } })
-            .select('lookupKey').session(session).lean();
+            .select('lookupKey userId state').session(session).lean();
           if (existingContacts.length) {
+            if (!verifiedContactActor?.userId || existingContacts.some(row =>
+              row.state !== 'VERIFIED' || String(row.userId) !== verifiedContactActor.userId)) {
+              throw submissionUnavailable();
+            }
             const matched = new Set(existingContacts.map(row => row.lookupKey));
-            throw contactUnavailableError(matched.has(contact.lookupKey), Boolean(phone && matched.has(phone.lookupKey)));
+            throw contactUnavailableError(
+              contactChannel === 'EMAIL' && matched.has(contact.lookupKey),
+              matched.has(contactChannel === 'PHONE' ? contact.lookupKey : phone?.lookupKey)
+            );
           }
-          const approved = await Applicant.findOne({
+        }
+        if (dualContact) {
+          const approved = await Applicant.exists({
             state: 'APPROVED', provisionedUserId: { $ne: null },
             $or: [{ contactLookupKey: { $in: contactKeys } }, { phoneLookupKey: { $in: contactKeys } }, { identityLookupKey }]
-          }).select('+contactLookupKey +phoneLookupKey +identityLookupKey').session(session).lean();
-          if (approved) {
-            const matchedEmail = approved.contactLookupKey === contact.lookupKey || approved.phoneLookupKey === contact.lookupKey;
-            const matchedPhone = Boolean(phone && (approved.contactLookupKey === phone.lookupKey || approved.phoneLookupKey === phone.lookupKey));
-            if (matchedEmail || matchedPhone) throw contactUnavailableError(matchedEmail, matchedPhone);
-            throw submissionUnavailable();
-          }
+          }).session(session);
+          if (approved) throw submissionUnavailable();
         }
         if (actor?.userId) {
           const { Contact } = identityModels(connection);
@@ -400,13 +404,6 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
             lookupKey: contact.lookupKey, state: 'VERIFIED' }).session(session);
           const owner = await User.exists({ _id: actor.userId, state: 'ACTIVE', roles: ['CUSTOMER'], synthetic: false }).session(session);
           if (!verified || !owner) throw new AppError(403, 'FORBIDDEN', 'Applicant account or contact is no longer eligible');
-        } else if (typeof connection.db?.collection === 'function') {
-          const existingContact = await connection.db.collection('contacts')?.findOne?.({
-            channel: contactChannel, lookupKey: contact.lookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] }
-          }, { session });
-          if (existingContact) {
-            throw contactUnavailableError(contactChannel === 'EMAIL', contactChannel === 'PHONE');
-          }
         }
         const [created] = await Applicant.create([{
           ownerUserId: actor?.userId ?? null,

@@ -203,12 +203,10 @@ test.each([
     expect(document.getElementById(errorId)).toHaveTextContent(expectedText);
   });
   expect(document.getElementById(errorId)).toBeVisible();
+  expect(screen.getAllByText(expectedText)).toHaveLength(1);
 });
 
-test.each([
-  ['email', 'sitter-error-contactValue', 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.'],
-  ['phone', 'sitter-error-phone', 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.']
-])('ST-ONB-08 R3 MSG40 shows MSG40 under %s field for an unauthenticated guest without a session CSRF token', async (conflictField, errorId, expectedText) => {
+test('ST-ONB-08 shows the generic MSG37 above the form for a signed-out guest', async () => {
   const fetchImpl = jest.fn(async path => {
     if (path.endsWith('/intake')) {
       return { ok: true, status: 200, json: async () => ({ meta: { schemaVersion: 1 }, data: { csrfToken: 'a'.repeat(64) } }) };
@@ -219,10 +217,8 @@ test.each([
       json: async () => ({
         meta: { schemaVersion: 1 },
         error: {
-          code: 'CONTACT_UNAVAILABLE',
-          message: 'Contact already belongs to an account',
-          conflictField,
-          fieldErrors: { [conflictField]: expectedText }
+          code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+          message: 'An application cannot be submitted at this time'
         }
       })
     };
@@ -240,12 +236,14 @@ test.each([
 
   render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
   await fillRequiredFields();
-  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+  const submit = screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ });
+  fireEvent.click(submit);
 
-  await waitFor(() => {
-    expect(document.getElementById(errorId)).toHaveTextContent(expectedText);
-  });
-  expect(document.getElementById(errorId)).toBeVisible();
+  const message = await screen.findByText('Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.');
+  expect(message).toBeVisible();
+  expect(submit.closest('form').firstElementChild).toContainElement(message);
+  expect(document.getElementById('sitter-error-contactValue')).toBeNull();
+  expect(document.getElementById('sitter-error-phone')).toBeNull();
   const submitCall = fetchImpl.mock.calls.find(([path]) => path === '/api/v1/applications');
   expect(submitCall[1].headers).not.toHaveProperty('X-CSRF-Token');
 });

@@ -284,7 +284,7 @@ describe('P16 public sitter application submission', () => {
     expect(newApplication.body.data.id).not.toBe(submitted.body.data.id);
   });
 
-  test('ST-ONB-08 rejects email or phone already owned by an account with CONTACT_UNAVAILABLE and conflictField', async () => {
+  test('ST-ONB-08 blocks guest email or phone conflicts with a generic response', async () => {
     const application = app();
     const existingUser = await User.create({
       _id: CUSTOMER_ID, displayName: 'Existing Account', roles: ['CUSTOMER'],
@@ -306,20 +306,16 @@ describe('P16 public sitter application submission', () => {
     const emailConflict = await submit(application, applicationBody({
       email: 'taken@example.test', phone: '0987654321'
     }), 'submit-key-taken-email').expect(409);
-    expect(emailConflict.body.error).toMatchObject({
-      code: 'CONTACT_UNAVAILABLE',
-      conflictField: 'email',
-      fieldErrors: { email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.' }
-    });
+    const genericConflict = {
+      code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+      message: 'An application cannot be submitted at this time'
+    };
+    expect(emailConflict.body.error).toEqual(genericConflict);
 
     const phoneConflict = await submit(application, applicationBody({
       email: 'fresh@example.test', phone: '0912345678'
     }), 'submit-key-taken-phone').expect(409);
-    expect(phoneConflict.body.error).toMatchObject({
-      code: 'CONTACT_UNAVAILABLE',
-      conflictField: 'phone',
-      fieldErrors: { phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.' }
-    });
+    expect(phoneConflict.body.error).toEqual(genericConflict);
 
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(0);
   });
