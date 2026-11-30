@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from '@jest/globals';
+import express from 'express';
+import request from 'supertest';
+import { dashboardReadRuntimeModule } from '../../src/routes/dashboard-runtime.routes.js';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { createMongoOperationalDashboardRepository } from '../../src/services/dashboards/mongo-operational-dashboard.repository.js';
@@ -122,4 +125,40 @@ test('upcoming cursor keeps its original cutoff when a visit starts between page
   const second = await service.read({ actor: sitter, query: { ...query, cursor: first.data.nextCursor } });
   expect(second.data.asOf).toBe(first.data.asOf);
   expect(second.data.items[0]).toMatchObject({ id: String(upcoming) });
+});
+
+test('UC-33 customer dashboard reports overdue assignment from minute 15 until its state changes', async () => {
+  const visits = connection.db.collection('visits');
+  const customerService = createCustomerDashboardService({ repository });
+  const read = async query => (await customerService.read({ actor: customer, query })).data.items[0];
+  async function update(state, minutes, checkInAt = null, sitterId = new mongoose.Types.ObjectId(sitter.userId)) {
+    await visits.updateOne({ _id: visitId }, {
+      $set: { state, startAt: new Date(+now - minutes * 60000), checkInAt, sitterId }
+    });
+  }
+  await update('ASSIGNED', 14);
+  expect(await read({})).toMatchObject({ state: 'ASSIGNED', late: false });
+  await update('ASSIGNED', 15);
+  expect(await read({})).toMatchObject({ state: 'ASSIGNED', late: true });
+  expect(await read({ group: 'next', limit: '1' })).toMatchObject({ state: 'ASSIGNED', late: true });
+  await update('ASSIGNED', 16, null, oid());
+  expect(await read({})).toMatchObject({ state: 'ASSIGNED', late: true });
+  await update('IN_PROGRESS', 16, now);
+  expect(await read({})).toMatchObject({ state: 'IN_PROGRESS', late: false });
+  await update('CANCELLED', 16);
+  expect(await read({})).toMatchObject({ state: 'CANCELLED', late: false });
+});
+
+test('UC-33 customer dashboard route uses the application server clock', async () => {
+  await connection.db.collection('visits').updateOne({ _id: visitId }, {
+    $set: { startAt: new Date(+now - 15 * 60000) }
+  });
+  const app = express();
+  const dashboard = dashboardReadRuntimeModule({ connection, clock: () => +now,
+    config: { auth: { enabled: true, tokenSecret: 'synthetic-dashboard-cursor-secret-01' } },
+    sessionService: { authenticate: async () => customer } });
+  app.use(dashboard.mount, dashboard.router);
+  const result = await request(app).get('/api/v1/dashboards/customer').expect(200);
+  expect(result.body.data.asOf).toBe(now.toISOString());
+  expect(result.body.data.items[0]).toMatchObject({ id: String(visitId), late: true });
 });

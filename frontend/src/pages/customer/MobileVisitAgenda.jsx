@@ -5,6 +5,7 @@ import { customerDashboardApi } from '../../services/customer-dashboard-api.js';
 import { Button } from '../../components/ui/index.js';
 import { CalendarDays, ChevronRight, ClipboardList, Clock3, MapPin, PawPrint, UserRound } from 'lucide-react';
 import { CompactEmpty, CompactRow } from '../../components/common/CompactSurface.jsx';
+import { VISIT_LATE_NOTICE } from '../../constants/visit-late-notice.js';
 import './mobile-visit-agenda.css';
 
 const groups = [['upcoming','Sắp tới'], ['ongoing','Cần theo dõi'], ['history','Lịch sử']];
@@ -46,7 +47,9 @@ export function MobileVisitCard({ row, mobileBack, actionLabel = 'Xem buổi ch�
       {row.petNames?.length > 0 && <div className="pwc-visit-card__fact"><PawPrint size={17} aria-hidden="true" /><span><strong>Thú cưng:</strong> {row.petNames.join(', ')}</span></div>}
       {row.sitterName && <div className="pwc-visit-card__fact"><UserRound size={17} aria-hidden="true" /><span><strong>Người chăm sóc:</strong> {row.sitterName}</span></div>}
     </div>
-    {row.overdue && <p className="pwc-visit-card__note">Đã qua giờ bắt đầu. Lịch vẫn đang chờ cập nhật.</p>}
+    {(row.late === true || row.overdue) && <p className="pwc-visit-card__note">
+      {row.late === true ? VISIT_LATE_NOTICE : 'Đã qua giờ bắt đầu. Lịch vẫn đang chờ cập nhật.'}
+    </p>}
     {destination && <Link className={`pwc-compact-cta pwc-visit-card__action${replaced ? ' pwc-compact-cta--quiet' : ''}`}
       to={destination} state={{ mobileBack }}>
       <span>{replaced ? 'Xem lịch hẹn hiện tại' : actionLabel}</span><ChevronRight size={18} aria-hidden="true" />

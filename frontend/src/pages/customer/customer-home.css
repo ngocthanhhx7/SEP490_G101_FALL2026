@@ -32,6 +32,7 @@
 .customer-home__grooming-actions { display: flex; align-items: center; }
 .customer-home__visits time { display: block; margin-top: 5px; color: #766d80; font-size: 12px; }
 .customer-home__visits a { display: grid; place-items: center; width: 32px; height: 40px; color: #705193; }
+.customer-home__visit-note { margin: 5px 0 0; color: var(--pwc-warning); font-size: 12px; }
 .customer-home__status { color: #72617d; font-size: 12px; padding: 5px 8px; background: #f3eff8; border-radius: 4px; }
 .customer-home__status--COMPLETED { color: #287e6d; background: #eaf6f0; }
 .customer-home__status--BOOKED { color: #4a346e; background: #f3eff8; }
