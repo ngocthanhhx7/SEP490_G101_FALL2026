@@ -7,10 +7,13 @@ AutomaticPayrollForm previews source-derived salary, requiring explicit evidence
 for attendance and statutory exceptions. PayrollDetails presents printable
 statements; printing never changes payment or signature state. Unknown writes
 retain original body/key; no private terms are persisted in browser storage.
+The automatic preview and saved statement share the R3 breakdown row order and
+display the amounts returned by payroll.
 
 Template v2 shows only the approved minimum 40/20 weekly hours and self-registration terms; no weekday/daily-hour inputs. Rendering preserves historical v1 document wording. Minimum-only automatic salary supports full months without invented calendars; exceptions need verified advanced reconciliation.
 
 The contract editor prefers saved terms, then private profile prefill, then safe generic defaults. Admin can edit suggestions; resource refresh does not overwrite mounted uncontrolled inputs. Prefill hints never sign/issue/save by themselves and are not stored in browser storage.
+Applicant document particulars entered during registration prefill the corresponding contract fields. Admin still checks the source document before issuing a printable contract; saved and signed revisions keep their own immutable terms.
 
 `EmployeeContractForm` starts from the applicant's work preference in sitter
 details and after employee lookup in Payroll Admin. The Admin can select the

@@ -8,6 +8,7 @@ import { createBookingCheckoutService } from '../../src/services/booking-proposa
 import { createBookingPaymentExpiryService } from '../../src/services/booking-proposals/booking-payment-expiry.service.js';
 import { createPayosProvider } from '../../src/services/providers/payos/payos.provider.js';
 import { bookingCheckoutRuntimeModule } from '../../src/routes/booking-checkout.routes.js';
+import { publicServiceAreasModule } from '../../src/routes/public-service-areas.routes.js';
 import { pricingRuntimeModule } from '../../src/routes/pricing.routes.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { createPricingRepository } from '../../src/services/pricing/pricing.repository.js';
@@ -1403,6 +1404,26 @@ test('published website limits govern new availability and checkout without rewr
     expect(stored.checkoutSnapshot.bookingLimits).toEqual({ noticeHours: 2, maxSpanDays: 30, version: 0 });
   } finally {
     await settings.collection.deleteOne({ _id: row._id });
+  }
+});
+
+test('guest policy endpoint returns only the active public booking limits', async () => {
+  const publicApp = express();
+  const module = publicServiceAreasModule({ config: { auth: { enabled: true } }, connection, clock: () => +at });
+  publicApp.use(module.mount, module.router);
+  const limits = '/api/v1/service-areas/booking-policy';
+  expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({ noticeHours: 2, maxSpanDays: 30 });
+
+  const settings = connection.model('SystemSettingVersion');
+  const common = { key: 'BOOKING_SCHEDULE_LIMITS', changedBy: oid(), reason: 'Synthetic internal note', recordedAt: at };
+  const rows = await settings.create([
+    { ...common, version: 1, bookingLimits: { noticeHours: 5, maxSpanDays: 21 }, effectiveAt: at },
+    { ...common, version: 2, bookingLimits: { noticeHours: 8, maxSpanDays: 12 }, effectiveAt: new Date(+at + 3600000) }
+  ]);
+  try {
+    expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({ noticeHours: 5, maxSpanDays: 21 });
+  } finally {
+    await settings.collection.deleteMany({ _id: { $in: rows.map(row => row._id) } });
   }
 });
 

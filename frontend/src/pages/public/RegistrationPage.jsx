@@ -54,28 +54,35 @@ export function RegistrationPage({ initialSitter = false, registrationApi, appli
   const session = useSession();
   const [phase, setPhase] = useState('details');
   const authenticated = session.status === 'authenticated';
+  const roleHelper = sitter
+    ? 'Đăng ký trở thành người chăm sóc chuyên nghiệp (cần xác minh hồ sơ ở bước tiếp theo).'
+    : 'Đặt lịch chăm sóc thú cưng tại nhà nhanh chóng, theo dõi minh bạch.';
   useEffect(() => {
     if (authenticated && !sitter) navigate('/', { replace: true });
   }, [authenticated, sitter, navigate]);
   return <div className="pwc-registration-hub">
     <div className="pwc-registration-shell">
       <header className="pwc-auth-welcome">
-        <img src="/assets/figma-public/header-Vector.svg" width="44" height="44" alt="" />
-        <p className="pwc-auth-eyebrow">GẮN KẾT TỪ SỰ QUAN TÂM</p>
-        <h1>Tham gia PawWorld</h1>
-        <p>{sitter ? 'Biến tình yêu thú cưng thành những lượt chăm sóc tận tâm.' : 'Thêm một người bạn đồng hành, thêm an tâm cho bé yêu.'}</p>
+        <div className="pwc-registration-brand">
+          <img src="/assets/figma-public/header-Vector.svg" width="40" height="40" alt="" />
+          <span>Paw World Care</span>
+        </div>
+        <p className="pwc-auth-eyebrow">TẠO TÀI KHOẢN</p>
+        <h1>Tham gia cùng bé yêu</h1>
+        <p>Thêm một người bạn đồng hành, thêm an tâm cho bé yêu.</p>
       </header>
       <div className="pwc-registration-role-picker" role="group" aria-label="Bạn muốn đăng ký với vai trò nào?">
         <button type="button" aria-pressed={!sitter} onClick={() => initialSitter ? navigate('/register') : setParams({})}>Khách hàng</button>
         <button type="button" aria-pressed={sitter} onClick={() => setParams({ role: 'sitter' })}>Pet Sitter</button>
       </div>
-      {sitter ? <ol className="pwc-registration-steps" aria-label="Các bước ứng tuyển">
+      <p className="pwc-registration-role-helper" aria-live="polite">{roleHelper}</p>
+      {sitter ? <ol className="pwc-registration-steps pwc-registration-steps--sitter" aria-label="Các bước ứng tuyển">
         <li className="is-current"><span>1</span>Nộp hồ sơ</li>
         <li><span>2</span>Xét duyệt và phỏng vấn</li>
         <li><span>3</span>Cấp tài khoản khi được duyệt</li>
       </ol> : <ol className="pwc-registration-steps" aria-label="Các bước đăng ký">
-        <li className={authenticated || phase === 'otp' ? 'is-done' : 'is-current'}><span>1</span>Thông tin tài khoản</li>
-        <li className={authenticated ? 'is-done' : phase === 'otp' ? 'is-current' : ''}><span>2</span>Xác minh liên hệ</li>
+        <li className={authenticated || phase === 'otp' ? 'is-done' : 'is-current'}><span>1</span><span className="pwc-registration-step-label">Thông tin tài khoản</span></li>
+        <li className={authenticated ? 'is-done' : phase === 'otp' ? 'is-current' : ''}><span>2</span><span className="pwc-registration-step-label">Xác minh liên hệ</span></li>
       </ol>}
       {sitter ? <SitterApplicationEntry api={applicationApi} session={session} />
           : authenticated ? <div className="pwc-registration-state">
