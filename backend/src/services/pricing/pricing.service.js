@@ -28,7 +28,7 @@ export function createPricingService({ repository, clock = Date.now }) {
     const input = validatePricingSelection(body, { maxPets: counter ? 10 : 1 }),
       context = await repository.context(ownerId, input, ...(session ? [{ session }] : []));
     const fixedVisitDuration = !counter && onlineBooking && ONLINE_BOOKING_SERVICE_CODES.includes(context.service.code);
-    const serviceMinutes = context.service.presentation?.durationMinutes;
+    const serviceMinutes = fixedVisitDuration ? context.service.presentation?.durationMinutes : null;
     if (fixedVisitDuration && (input.durationMinutes !== serviceMinutes || input.dayCount !== undefined || input.distanceMeters !== undefined))
       fail('BOOKING_DURATION_CHANGED', 'Dùng đúng thời lượng của dịch vụ cho mỗi buổi.', 422);
     const policy = fixedVisitDuration && context.policy.billingMode === 'PER_UNIT'
