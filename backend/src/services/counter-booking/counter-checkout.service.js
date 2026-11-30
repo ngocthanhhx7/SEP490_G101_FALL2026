@@ -198,8 +198,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     ...(intent.linkState ? { linkState: intent.linkState } : { linkState: { $exists: false } }),
     linkRequestedAt: intent.linkRequestedAt, expiresAt: { $gt: now() }, ...extra
   });
-  async function releasePending(intent, state) {
-    return uow.run(async session => {
+  async function releasePending(intent, state, outerSession = null, at = now()) {
+    const work = async session => {
       const current = await col('paymentintents').findOne({
         _id: intent._id, kind: 'COUNTER_BOOKING', state: 'PENDING', version: intent.version
       }, { session });
@@ -207,7 +207,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (!linkMarkersMatch(current, intent)) return null;
       const receipt = await Command.findById(intent.counterReceiptId).session(session).lean();
       if (receipt?.result.status !== 'PENDING') return receipt?.result;
-      const cancelledAt = now();
+      const cancelledAt = at;
       const expired = state === 'EXPIRED';
       if (current.bookingId) {
         const booking = await col('bookings').updateOne({
@@ -238,7 +238,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       await Command.updateOne({ _id: current.counterReceiptId, 'result.status': 'PENDING' },
         { $set: { 'result.status': state } }, { session });
       return (await Command.findById(current.counterReceiptId).session(session).lean())?.result;
-    });
+    };
+    return outerSession ? work(outerSession) : uow.run(work);
   }
   async function verifyUnpaidAndRelease(intent, state) {
     const hasSubmission = Boolean(intent.linkState || intent.linkRequestedAt || intent.checkoutUrl || intent.paymentLinkId);
@@ -513,6 +514,10 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         await Command.create([{ _id: key, fingerprint, result, createdAt: paidAt }], { session });
         return result;
       });
+    },
+    async expireLatePayment(intent, at, session) {
+      if (!session || intent.kind !== 'COUNTER_BOOKING' || !(intent.expiresAt instanceof Date) || intent.expiresAt > at) return false;
+      return (await releasePending(intent, 'EXPIRED', session, at))?.status === 'EXPIRED';
     },
     async settleVerified(actor, preview, receipt, session) {
       const created = await execute(actor, preview.input, receipt, session, preview.totals);

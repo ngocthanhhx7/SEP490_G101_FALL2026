@@ -4,6 +4,7 @@ import { createUnitOfWork } from '../../unit-of-work.service.js';
 import { financeSourceModels } from '../../../models/finance-source.model.js';
 import { assertFinanceSourceStorage } from '../../settlements/source-provisioning.js';
 import { createDomainNotifications } from '../../notifications/domain-notifications.service.js';
+import { expireUnpaidBooking } from '../../booking-proposals/booking-payment-expiry.service.js';
 import { createProductOrderReceipts } from '../../product-sales/product-order-receipt.service.js';
 
 // Called only after the provider signature verifier. Browser redirects cannot
@@ -21,6 +22,59 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
       catch (error) { if (error.code !== 11000 || attempt >= 3) throw error; }
     }
   }
+  async function recordLatePayment({ eventId, receipt, decision, counter }) {
+    const at = new Date(receipt.receivedAt), intentId = id(decision.intentId);
+    const reference = receipt.providerTransactionReference;
+    if (!intentId || !reference || receipt.providerCode !== '00' || receipt.currency !== 'VND'
+      || !Number.isSafeInteger(receipt.amountVnd) || receipt.amountVnd <= 0 || !Number.isFinite(+at)) return null;
+    const key = 'payos:' + eventId;
+    const transactionHash = createHash('sha256').update(reference).digest('hex');
+    const transactionKey = 'payos-late:' + transactionHash;
+    return retry(async session => {
+      if (await commands.exists({ _id: { $in: [key, transactionKey] } }).session(session)) return { status: 'DUPLICATE' };
+      const intent = await col('paymentintents').findOne({ _id: intentId, provider: 'PAYOS' }, { session });
+      if (!intent || !['PENDING', 'EXPIRED'].includes(intent.state) || !(intent.expiresAt instanceof Date) || intent.expiresAt > at
+        || intent.providerReference !== receipt.providerOrderCode || intent.currency !== 'VND'
+        || (intent.paymentLinkId && intent.paymentLinkId !== receipt.providerPaymentLinkId)) return null;
+      const counterBooking = intent.kind === 'COUNTER_BOOKING';
+      const booking = intent.bookingId ? await col('bookings').findOne({ _id: intent.bookingId }, { session }) : null;
+      if (counterBooking ? !intent.counterReceiptId || (!intent.bookingId && !intent.groomingAppointmentId) : !booking) return null;
+      const alreadyRecorded = await col('payments').findOne({ provider: 'PAYOS', providerTransactionReference: reference },
+        { session, projection: { _id: 1 } });
+      if (alreadyRecorded) return { status: 'DUPLICATE' };
+      if (intent.state === 'PENDING') {
+        if (counterBooking) {
+          if (!await counter?.expireLatePayment?.(intent, at, session)) return null;
+        } else {
+          if (booking.state !== 'AWAITING_PAYMENT' || booking.paymentState !== 'UNPAID' || !(booking.paymentDeadlineAt <= at)) return null;
+          const pending = await col('paymentintents').find({ bookingId: booking._id, provider: 'PAYOS', state: 'PENDING' },
+            { session, projection: { _id: 1 } }).limit(20).toArray();
+          if (pending.length >= 20 || !await expireUnpaidBooking({ connection, current: booking,
+            pendingIntentIds: pending.map(row => row._id), at, session })) return null;
+        }
+      }
+      const paymentId = new Types.ObjectId();
+      const bookingId = booking?._id ?? null;
+      const result = { status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' };
+      await col('payments').insertOne({ _id: paymentId, bookingId, intentId, provider: 'PAYOS', providerEventId: eventId,
+        providerTransactionReference: reference, state: 'RECONCILIATION_REQUIRED', reconcileReason: 'INTENT_EXPIRED',
+        ...(counterBooking && { counterReceiptId: intent.counterReceiptId }),
+        lateRefundId: transactionKey, receiptMoney: { amountVnd: receipt.amountVnd, currency: 'VND' },
+        receivedAt: at, verifiedAt: at, version: 0, storageContractVersion: 1 }, { session });
+      await col('refunds').insertOne({ _id: transactionKey, bookingId, paymentId, customerId: booking?.customerId ?? intent.customerId,
+        ...(counterBooking && { counterReceiptId: intent.counterReceiptId, groomingAppointmentId: intent.groomingAppointmentId ?? null }),
+        sourceType: 'PAYOS_LATE_PAYMENT', sourceRef: { type: 'PAYMENT_INTENT', id: String(intentId) },
+        state: 'RECORDED', currency: 'VND', amountVnd: receipt.amountVnd,
+        providerTransactionReference: reference,
+        reason: 'Thanh toán payOS đến sau hạn. Kế toán hoàn đủ khoản đã nhận.', recordedAt: at }, { session });
+      await events.create([{ _id: key, type: 'PaymentReconciliationRequired',
+        bookingId: bookingId ? String(bookingId) : null, resourceId: String(paymentId), actorId: null, at }], { session });
+      await commands.create([{ _id: transactionKey, fingerprint: transactionHash, result, createdAt: at },
+        { _id: key, fingerprint: createHash('sha256').update(JSON.stringify(receipt)).digest('hex'), result, createdAt: at }], { session, ordered: true });
+      await notifications.payment({ eventId: key, booking, reconciliation: true }, session);
+      return result;
+    });
+  }
   return Object.freeze({
     async findPaymentIntentByProviderReference(providerReference) {
       const intent = await col('paymentintents').findOne({ provider: 'PAYOS', providerReference });
@@ -36,8 +90,12 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     },
     async recordWebhookOutcome({ eventId, receipt, decision }) {
       await assertFinanceSourceStorage(connection);
-      if (decision.kind === 'COUNTER_BOOKING' && getCounterCheckout?.())
-        return getCounterCheckout().recordPayment({ eventId, receipt, decision });
+      const counter = decision.kind === 'COUNTER_BOOKING' ? getCounterCheckout?.() : null;
+      if (decision.kind !== 'PRODUCT_ORDER' && decision.type === 'RECONCILE' && decision.reason === 'INTENT_EXPIRED') {
+        const late = await recordLatePayment({ eventId, receipt, decision, counter });
+        if (late) return late;
+      }
+      if (counter) return counter.recordPayment({ eventId, receipt, decision });
       const key = `payos:${eventId}`;
       const fingerprint = createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
       return retry(async session => {

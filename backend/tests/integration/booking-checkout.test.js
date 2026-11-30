@@ -701,23 +701,40 @@ test.each([false, true])('PWC-UT-002 late callback reconciles without reviving s
   const repository = createMongoPaymentWebhookRepository({ connection, finance });
   const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository,
     clock: () => new Date(+intent.expiresAt + 120000) });
-  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-paying-before-deadline',
-    amount: intent.amountVnd, currency: 'VND', code: '00', transactionDateTime: new Date(+intent.expiresAt - 300000).toISOString() };
+  const receipt = { orderCode: Number(intent.providerReference), reference: `synthetic-paying-before-deadline-${workerRan}`,
+    amount: workerRan ? intent.amountVnd : intent.amountVnd - 1000,
+    currency: 'VND', code: '00', transactionDateTime: new Date(+intent.expiresAt - 300000).toISOString() };
 
-  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+  const outcomes = await Promise.all([
+    webhook.handleWebhook(receipt),
+    webhook.handleWebhook({ ...receipt, transactionDateTime: new Date(+intent.expiresAt + 1000).toISOString() })
+  ]);
+  expect(outcomes).toEqual(expect.arrayContaining([
+    { status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' }, { status: 'DUPLICATE' }
+  ]));
   await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
   expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
   expect(await connection.collection('payments').countDocuments({ bookingId, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
-  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(beforeIntent);
-  expect(await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray()).toEqual(beforeVisits);
-  expect(await checkout.read(owner, booked.id)).toMatchObject({
-    state: workerRan ? 'PAYMENT_EXPIRED' : 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  const refunds = await connection.collection('refunds').find({ bookingId, sourceType: 'PAYOS_LATE_PAYMENT' }).toArray();
+  expect(refunds).toHaveLength(1);
+  expect(refunds[0]).toMatchObject({ amountVnd: receipt.amount, state: 'RECORDED', currency: 'VND',
+    providerTransactionReference: receipt.reference });
+  const afterIntent = await connection.collection('paymentintents').findOne({ _id: intent._id });
+  const afterVisits = await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray();
+  if (workerRan) {
+    expect(afterIntent).toEqual(beforeIntent);
+    expect(afterVisits).toEqual(beforeVisits);
+  } else {
+    expect(afterIntent.state).toBe('EXPIRED');
+    expect(afterVisits.every(visit => visit.state === 'CANCELLED')).toBe(true);
+  }
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'PAYMENT_EXPIRED', paymentState: 'UNPAID' });
   expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(0);
   if (replacement) expect(await checkout.read(owner, replacement.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
   else {
     const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
       clock: () => +intent.expiresAt + 180000 });
-    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 0 });
   }
 });
 
@@ -776,9 +793,8 @@ test('expired and uncertain provider requests never create another link or reviv
   const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: value => value }, repository, clock: () => at });
   expect(await webhook.handleWebhook({ orderCode: Number(intent.providerReference), reference: 'synthetic-late-bank', amount: intent.amountVnd, currency: 'VND', code: '00' }))
     .toMatchObject({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
-  // The wall clock alone cannot expire a booking; JOB-03 requires confirmed
-  // unpaid payOS state before persisting PAYMENT_EXPIRED.
-  expect((await checkout.read(owner, booking.id)).state).toBe('AWAITING_PAYMENT');
+  // The signed late receipt closes an unpaid booking without treating it as a successful prepayment.
+  expect((await checkout.read(owner, booking.id)).state).toBe('PAYMENT_EXPIRED');
   await expect(checkout.paymentLink(owner, booking.id, 'link-expired-001')).rejects.toMatchObject({ code: 'INVALID_STATE' });
 });
 

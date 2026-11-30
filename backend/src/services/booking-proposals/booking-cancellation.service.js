@@ -529,7 +529,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       const { limit, bookingId } = adminBookingRefundsQuery(query);
       await assertFinanceSourceStorage(connection);
       const filter = {
-        sourceType: 'BOOKING_CANCELLATION',
+        sourceType: { $in: ['BOOKING_CANCELLATION', 'PAYOS_LATE_PAYMENT'] },
         ...(bookingId ? { bookingId: oid(bookingId) } : {})
       };
       const rows = await col('refunds').find(filter, { maxTimeMS: 5000 })
@@ -586,6 +586,10 @@ export function createBookingCancellationService({ connection, clock = Date.now,
             bookingId: row.bookingId ? String(row.bookingId) : null,
             visitId: row.visitId ? String(row.visitId) : null,
             sourceType: row.sourceType,
+            ...(row.sourceType === 'PAYOS_LATE_PAYMENT' && {
+              counterReceiptId: row.counterReceiptId ?? null,
+              providerTransactionReference: row.providerTransactionReference
+            }),
             state: row.state ?? row.status ?? 'RECORDED',
             amountVnd: safeMoney(row.amountVnd),
             lateFeeVnd: safeMoney(row.lateFeeVnd),
