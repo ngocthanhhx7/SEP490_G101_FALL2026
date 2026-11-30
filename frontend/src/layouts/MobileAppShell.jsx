@@ -4,6 +4,7 @@ import { ArrowLeft, Bell, CalendarDays, ClipboardList, HeartHandshake, House, Pa
 import { useNotifications } from '../contexts/NotificationContext.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { SiteBrandMark } from '../components/ui/SiteBrandMark.jsx';
+import { bookingPaymentBackPath, readBookingPaymentBack } from '../utils/booking-presentation.js';
 import { primaryRole } from '../utils/role-access.js';
 import './phone-app-shell.css';
 
@@ -54,6 +55,8 @@ export function MobileAppShell({ route, children, lookupRoute }) {
     : ['M13', 'M14', 'N03'].includes(route?.id) ? pathname.split('/').slice(0, 4).join('/')
     : backRoutes[route?.id] ?? (role && !['M30', 'M43'].includes(route?.id) ? '/account' : home);
   const fallback = parent === path ? home : parent;
+  const bookingId = route?.id === 'M12' && /^\/account\/bookings\/([a-f0-9]{24})$/i.exec(path)?.[1];
+  const bookingPaymentBack = bookingId ? bookingPaymentBackPath(state?.mobileBack) ?? readBookingPaymentBack(bookingId) : null;
   const source = state?.mobileBack;
   const fromSitterSchedule = route?.id === 'N02' && typeof source === 'string'
     && /^\/sitter(?:\/(?:schedule(?:\?[^#]*)?|invitations))?$/.test(source);
@@ -76,8 +79,8 @@ export function MobileAppShell({ route, children, lookupRoute }) {
     && /^\/(?:account|(?:contact|policies)(?:\?[^#]*)?)?$/.test(fromPolicy) && fromPolicy !== pathname;
   const fromServiceList = route?.id === 'M35' && typeof source === 'string'
     && /^\/services(?:\?[^#]*)?$/.test(source);
-  const candidate = helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
-    : orderDetail ? pathname + (/^[1-9]\d*$/.test(orderPage ?? '') ? '?page=' + orderPage : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback;
+  const candidate = bookingPaymentBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
+    : orderDetail ? pathname + (/^[1-9]\d*$/.test(orderPage ?? '') ? '?page=' + orderPage : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback);
   const queryIndex = candidate.indexOf('?');
   const candidatePath = queryIndex === -1 ? candidate : candidate.slice(0, queryIndex);
   const candidateSearch = queryIndex === -1 ? '' : candidate.slice(queryIndex);

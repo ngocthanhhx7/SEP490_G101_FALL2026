@@ -11,3 +11,4 @@ export const BOOKING_VISITS_OVERLAP = visit => `Buổi ${visit} trùng giờ ch�
 export const PET_PRICE_REVIEW = pet => `Chúng tôi chưa thể báo giá online cho ${pet}. Vui lòng liên hệ Paw World để được báo giá trước khi đặt lịch.`;
 export const STAFF_PROPOSES_REPLACEMENT = 'Nhân viên sẽ đề xuất người chăm sóc khác cho các buổi này.';
 export const VISIT_AWAITING_PAYMENT = 'Chờ thanh toán trước';
+export const BOOKING_PAYOS_UNAVAILABLE = 'Chưa thể mở trang thanh toán lúc này. Vui lòng thử lại sau vài phút.';

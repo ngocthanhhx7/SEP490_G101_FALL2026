@@ -1421,3 +1421,15 @@ test('UC25 blocks absent or stale public responsibility policy and records the c
   const saved = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(response.data.id) });
   expect(saved.checkoutSnapshot.responsibilityConsent).toMatchObject({ versionId: responsibilityPolicyVersionId, contentHash: 'synthetic-v1' });
 });
+
+test('checkout availability distinguishes an owned expired quote and an address that needs replacement', async () => {
+  const q = await quote('home-care', 1);
+  const visit = input(q).visits[0];
+  await expect(availability.search(owner, { quoteId: q.quoteId, visit: { ...visit, addressId: String(oid()) } }))
+    .rejects.toMatchObject({ status: 404, code: 'CHECKOUT_ADDRESS_UNAVAILABLE' });
+  await connection.models.DecisionSnapshot.updateOne({ _id: q.quoteId }, { $set: { expiresAt: new Date(at.getTime() - 1) } });
+  await expect(availability.search(owner, { quoteId: q.quoteId, visit }))
+    .rejects.toMatchObject({ status: 409, code: 'CHECKOUT_QUOTE_EXPIRED' });
+  await expect(availability.search(other, { quoteId: q.quoteId, visit }))
+    .rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+});
