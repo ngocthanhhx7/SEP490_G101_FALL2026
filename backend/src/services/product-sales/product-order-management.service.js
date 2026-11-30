@@ -1,4 +1,4 @@
-import { checkProductPayment, requireUnpaidProductOutcome } from './product-order-payment.service.js';
+import { checkPickupCashPayment, checkProductPayment, requireUnpaidProductOutcome } from './product-order-payment.service.js';
 import { productSalesModels } from '../../models/product.model.js';
 import { userModel } from '../../models/user.model.js';
 import {
@@ -352,10 +352,10 @@ export function createProductOrderManagementService({
       if (current && current.receiveMethod === 'PICKUP' && current.status === 'READY'
           && current.paymentMethod === 'PAY_AT_SHOP' && !current.paid
           && current.payment?.providerReferences?.length > 0) {
-        const outcome = await checkProductPayment(current, payments);
+        const outcome = await checkPickupCashPayment(current, payments);
         if (outcome === 'PAID') {
           const settled = await ProductOrder.findOne({ _id: id, channel: { $ne: COUNTER_CHANNEL } }).lean();
-          if (settled?.paid) return viewOf(settled);
+          if (settled?.paid && settled.payment?.receipts?.some(receipt => receipt.state === 'VERIFIED')) return viewOf(settled);
         }
         requireUnpaidProductOutcome(outcome);
       }
