@@ -15,7 +15,8 @@ import { createVisitTravelController } from '../controllers/visit-travel.control
 import { createVisitHandoverService } from '../services/care/visit-handover.service.js';
 import { createVisitHandoverController } from '../controllers/visit-handover.controller.js';
 import { createAssignedCareService } from '../services/care/assigned-care.service.js';
-import { createAssignedCareController } from '../controllers/assigned-care.controller.js';
+import { createAssignedCareController, createAccessNoteAuditController } from '../controllers/assigned-care.controller.js';
+import { createAccessNoteAuditService } from '../services/care/access-note-audit.service.js';
 import { createOperationalRanker } from '../services/sitter-matching/operational-ranker.service.js';
 import { createVisitClosureService } from '../services/employee-scheduling/visit-closure.service.js';
 import { createVisitClosureController } from '../controllers/visit-closure.controller.js';
@@ -63,6 +64,8 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/visits/:id/care', sitter, care.get);
   router.post('/visits/:id/care/acknowledgements', sitter, csrf, care.acknowledge);
   router.get('/visits/:id/access-notes', sitter, care.accessNotes);
+  const audit = createAccessNoteAuditController(createAccessNoteAuditService({ repository }));
+  router.get('/access-note-audit', requireRoles('ADMIN'), audit.list);
   const handover = createVisitHandoverController(createVisitHandoverService({ repository, clock }));
   router.get('/visits/:id/handover', sitter, handover.get);
   router.get('/visits/:id/handover/reports/:reportVisitId', sitter, handover.earlierReport);
