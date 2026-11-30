@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { digest, exact, fail, id } from '../../validators/pet-care.validator.js';
 import { counterBookingInput } from '../../validators/counter-booking.validator.js';
+import { COUNTER_PAYOS_CASH_SWITCH } from '../../constants/payment-reconciliation.js';
 import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
 import { isGroomingDate } from '../../utils/grooming-slot-time.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -261,7 +262,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       }
       const changed = await col('paymentintents').updateOne({
         _id: current._id, state: 'PENDING', version: current.version
-      }, { $set: { state, cancelledAt, ...(cashFallback ? { reconcileReason: 'PAYOS_UNAVAILABLE_SWITCH_TO_CASH' } : {}) },
+      }, { $set: { state, cancelledAt, ...(cashFallback ? { reconcileReason: COUNTER_PAYOS_CASH_SWITCH } : {}) },
         $inc: { version: 1 } }, { session });
       if (changed.matchedCount !== 1) fail('INTENT_CHANGED_DURING_CANCEL', 'Payment intent changed', 409);
       await Command.updateOne({ _id: current.counterReceiptId, 'result.status': 'PENDING' },
@@ -636,6 +637,13 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const result = { ...paidResult({ ...created, receiptId }), receivedBy: staffId, paidAt,
               method: preview.input.paymentMethod, bookingAmountVnd: bookingTotal(created.bookings),
               groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0 };
+            // Link abandoned codes to the cash receipt only for this same staff, customer and saved basket.
+            await col('paymentintents').updateMany({
+              kind: 'COUNTER_BOOKING', provider: 'PAYOS', state: 'RECONCILIATION_REQUIRED',
+              reconcileReason: COUNTER_PAYOS_CASH_SWITCH, counterStaffId: staffId,
+              customerId: oid(preview.input.customerId), cashReplacementReceiptId: { $exists: false },
+              'counterPreview.input': { ...preview.input, paymentMethod: 'COUNTER_VIETQR' }
+            }, { $set: { cashReplacementReceiptId: receiptId } }, { session });
             await Command.create([{ _id: receiptId, fingerprint, result, createdAt: paidAt },
               { _id: claim, fingerprint, result: { receiptId }, createdAt: paidAt }], { session, ordered: true });
             return result;

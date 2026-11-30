@@ -1110,6 +1110,7 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'])('UC-96 T13: %s permits explicit cash
   await sitter();
   let amount, cancelCalls = 0;
   const provider = {
+    verifyWebhook: async body => body,
     createPaymentLink: async input => {
       amount = input.amount;
       return { orderCode: input.orderCode, amount, checkoutUrl: 'https://pay.payos.vn/web/offline-cash', paymentLinkId: 'offline-cash' };
@@ -1147,5 +1148,31 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'])('UC-96 T13: %s permits explicit cash
   const paid = await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}`);
   expect(paid).toMatchObject({ status: 'PAID', method: 'COUNTER_CASH', totalVnd: qrQuote.totalVnd });
   expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}`)).toEqual(paid);
-  expect(await db.collection('payments').countDocuments({ counterReceiptId: paid.receiptId })).toBe(1);
+  const intentId = new mongoose.Types.ObjectId(pending.intentId);
+  const intent = await db.collection('paymentintents').findOne({ _id: intentId });
+  const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(NOW),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter }) });
+  const capture = { orderCode: Number(intent.providerReference), reference: 'late-after-cash-' + failure,
+    amount: qrQuote.totalVnd, currency: 'VND', code: '00', paymentLinkId: 'offline-cash' };
+  expect(await webhook.handleWebhook(capture)).toEqual({
+    status: 'RECONCILIATION_REQUIRED', reason: 'COUNTER_CASH_REPLACED'
+  });
+  expect(await webhook.handleWebhook(capture)).toEqual({ status: 'DUPLICATE' });
+  expect(await webhook.handleWebhook({ ...capture, transactionDateTime: new Date(NOW).toISOString() })).toEqual({ status: 'DUPLICATE' });
+  const payments = db.collection('payments');
+  const late = await payments.find({ providerTransactionReference: capture.reference }).toArray();
+  expect(late).toHaveLength(1);
+  expect(late[0]).toMatchObject({ intentId, state: 'RECONCILIATION_REQUIRED',
+    reconcileReason: 'COUNTER_CASH_REPLACED', receiptMoney: { amountVnd: capture.amount, currency: 'VND' } });
+  const refunds = await db.collection('refunds').find({ providerTransactionReference: capture.reference }).toArray();
+  expect(refunds).toHaveLength(1);
+  expect(refunds[0]).toMatchObject({ paymentId: late[0]._id, amountVnd: capture.amount,
+    state: 'RECORDED', sourceType: 'PAYOS_LATE_PAYMENT' });
+  const cashPayments = await payments.find({ counterReceiptId: paid.receiptId }).toArray();
+  expect(cashPayments).toHaveLength(1);
+  expect(cashPayments[0]).toMatchObject({ provider: 'COUNTER_CASH', state: 'COUNTER_VERIFIED' });
+  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
+    .toMatchObject({ status: 'CANCELLED', counterPaymentState: 'CANCELLED' });
+  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: paid.receiptId }))
+    .toMatchObject({ status: 'BOOKED', counterPaymentState: 'PAID' });
 });
