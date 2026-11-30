@@ -104,17 +104,23 @@ test('UC-94 signs Sale Staff into the dashboard and shows the three order counts
 test('shows actionable rows and stock availability with links to the exact records', async () => {
   open(DASHBOARD);
   const actions = await screen.findByRole('region', { name: 'Cần xử lý tiếp' });
-  expect(within(actions).getByRole('link', { name: 'Mở DH-0042' })).toHaveAttribute('href',
-    `/admin/product-orders?tab=AWAITING_PICKUP&order=${'a'.repeat(24)}`);
-  expect(within(actions).getByRole('link', { name: 'Mở KN-0003' })).toHaveAttribute('href',
-    `/admin/faulty-product-claims?tab=WAITING_CHECK&claim=${'b'.repeat(24)}`);
+  const orderLink = within(actions).getByRole('link', { name: 'Mở DH-0042' });
+  expect(orderLink).toHaveAttribute('href', `/admin/product-orders?tab=AWAITING_PICKUP&order=${'a'.repeat(24)}`);
+  expect(orderLink).toHaveClass('pwc-sales-dashboard__action-link');
+  const claimLink = within(actions).getByRole('link', { name: 'Mở KN-0003' });
+  expect(claimLink).toHaveAttribute('href', `/admin/faulty-product-claims?tab=WAITING_CHECK&claim=${'b'.repeat(24)}`);
+  expect(claimLink).toHaveClass('pwc-sales-dashboard__action-link');
   expect(within(actions).getByText('Quá hạn lấy hàng')).toBeVisible();
   expect(within(actions).getByText('Ngày khách gửi')).toBeVisible();
   const stock = screen.getByRole('region', { name: 'Sản phẩm sắp hết hàng' });
   expect(within(stock).getByText('Hạt cho mèo')).toBeVisible();
   expect(within(stock).getByText('SP-0008')).toBeVisible();
   expect(within(stock).getAllByText('2')).toHaveLength(2);
-  expect(within(stock).getByRole('link', { name: /Mở Tồn kho/ })).toHaveAttribute('href', STOCK + '?tab=LOW_STOCK');
+  const stockLink = within(stock).getByRole('link', { name: /Mở Tồn kho/ });
+  expect(stockLink).toHaveAttribute('href', STOCK + '?tab=LOW_STOCK');
+  expect(stockLink).toHaveClass('pwc-sales-dashboard__action-link');
+  orderLink.focus();
+  expect(orderLink).toHaveFocus();
 });
 
 test.each(CARDS)('UC-94 opens %s in the matching Order Management tab', async (label, key, tabLabel) => {

@@ -98,14 +98,41 @@
   margin: 0;
 }
 
-.pwc-sales-dashboard__section-heading > a,
-.pwc-sales-dashboard__table a {
+.pwc-sales-dashboard__action-link {
   display: inline-flex;
+  min-height: 40px;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  color: #60328b;
+  padding: 8px 12px;
+  border: 1px solid #cdb8e0;
+  border-radius: 10px;
+  background: #faf6ff;
+  color: #5b2d85;
   font-weight: 800;
+  line-height: 1.2;
+  text-decoration: none;
   white-space: nowrap;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.pwc-sales-dashboard__action-link:hover {
+  border-color: #8c62ae;
+  background: #f0e5fa;
+}
+
+.pwc-sales-dashboard__action-link:active {
+  transform: translateY(1px);
+}
+
+.pwc-sales-dashboard__action-link:focus-visible {
+  outline: var(--pwc-focus-width) solid var(--pwc-focus);
+  outline-offset: var(--pwc-focus-offset);
+}
+
+.pwc-sales-dashboard__table .pwc-sales-dashboard__action-link {
+  min-height: 36px;
+  padding: 7px 10px;
 }
 
 .pwc-sales-dashboard__table-wrap {

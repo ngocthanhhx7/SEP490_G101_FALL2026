@@ -46,7 +46,9 @@ function ActionQueue({ items }) {
           <td>{ACTIONS[item.kind].label}<small>{ACTIONS[item.kind].status}</small></td>
           <td>{timeLabel}<small>{time ? formatOrderDateTime(time) : 'Chưa ghi nhận'}
             {item.isOverdue && <span className="pwc-sales-dashboard__overdue">Quá hạn lấy hàng</span>}</small></td>
-          <td><Link to={actionPath(item)} aria-label={`Mở ${item.code}`}>Mở <ArrowRight size={16} aria-hidden="true" /></Link></td>
+          <td><Link className="pwc-sales-dashboard__action-link" to={actionPath(item)} aria-label={`Mở ${item.code}`}>
+            Mở <ArrowRight size={16} aria-hidden="true" />
+          </Link></td>
         </tr>; })}</tbody>
       </table></div>}
   </section>;
@@ -56,7 +58,9 @@ function LowStockItems({ items, threshold }) {
   return <section className="pwc-sales-dashboard__section" aria-labelledby="sales-stock-title">
     <div className="pwc-sales-dashboard__section-heading"><div><h2 id="sales-stock-title">Sản phẩm sắp hết hàng</h2>
       <p>Ngưỡng cảnh báo hiện tại: còn bán được tối đa {threshold} đơn vị mỗi sản phẩm (cấu hình tạm).</p></div>
-      <Link to="/admin/stock?tab=LOW_STOCK">Mở Tồn kho <ArrowRight size={16} aria-hidden="true" /></Link></div>
+      <Link className="pwc-sales-dashboard__action-link" to="/admin/stock?tab=LOW_STOCK">
+        Mở Tồn kho <ArrowRight size={16} aria-hidden="true" />
+      </Link></div>
     {items.length === 0 ? <p className="pwc-sales-dashboard__empty">Không có sản phẩm nào dưới ngưỡng cảnh báo.</p>
       : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table">
         <thead><tr><th scope="col">Mã SP</th><th scope="col">Sản phẩm</th><th scope="col">Tồn thực tế</th><th scope="col">Đang giữ</th><th scope="col">Có thể bán</th></tr></thead>
