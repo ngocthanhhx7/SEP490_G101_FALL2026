@@ -37,7 +37,8 @@ test.each([
   expect(row).toHaveTextContent(service.name + ' · ' + date(visitStart));
   expect(within(row).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toBeVisible();
   expect(within(confirmation).getByText('Hạn thanh toán: ' + date('2099-01-02T00:00:08Z'))).toBeVisible();
-  expect(within(confirmation).getByRole('button', { name: 'Tạo link thanh toán' })).toBeVisible();
+  expect(within(confirmation).getByRole('button', { name: 'Thanh toán qua payOS' })).toBeVisible();
+  expect(within(confirmation).getByRole('timer')).toBeVisible();
   expect(within(row).queryByText('Đã hoàn tất')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Gửi khiếu nại' })).toBeNull();
   expect(booking).toHaveBeenCalledTimes(1);

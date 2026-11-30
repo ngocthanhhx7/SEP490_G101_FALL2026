@@ -222,6 +222,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 serviceVersion: version.version, servicePolicyVersion: policy.version, priceVersion: price.version, pricingPolicyVersion: pricing.version,
                 careMinutes: selection.durationMinutes, ...(selection.dayCount ? { dayCount: selection.dayCount } : {}),
                 care: { schemaVersion: 1, capturedAt: at, privateAccessNotes,
+                  ...(row.careRequirements ? { customerInstructions: row.careRequirements } : {}),
                   pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg,
                     ageMonths: p.ageMonths ?? null, sex: p.sex ?? 'UNKNOWN', traits: p.traits, version: p.version,
                     careNeedsConfirmed: p.careNeedsConfirmed === true, careProfile: p.careProfile ?? {} })) },
