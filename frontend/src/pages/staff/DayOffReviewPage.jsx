@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import './day-off-review.css';
 
 const TABS = [['PENDING', 'Chờ duyệt'], ['APPROVED', 'Đã duyệt'], ['REJECTED', 'Từ chối']];
@@ -42,10 +43,8 @@ export function DayOffReviewPage({ api }) {
       setNote('');
       reload();
     } catch (failure) {
-      setError(failure?.code === 'GROOMING_REFUND_REVIEW_REQUIRED'
-        ? 'Lịch grooming đã thanh toán hoặc tại quầy chưa có quy trình hoàn tiền/hủy miễn phí an toàn. Hãy xử lý hoàn tiền trước khi duyệt đơn.'
-        : failure?.code === 'GROOMING_COVERAGE_REQUIRED'
-        ? 'Không có nhân viên grooming phù hợp. Staff cần giải quyết lịch tại shop theo chính sách hủy miễn phí trước khi duyệt.'
+      setError(failure?.code === 'WITHDRAWAL_REQUIRED'
+        ? 'MSG69: Có buổi chăm sóc hoặc lịch spa dưới 12 giờ / đã check-in. Staff phải xử lý lịch đó trước khi duyệt.'
         : failure?.status === 409 ? 'Dữ liệu đơn hoặc lịch đã thay đổi. Tải lại và kiểm tra trước khi quyết định.'
           : 'Không thể lưu quyết định. Vui lòng thử lại.');
     } finally { setBusy(false); }
@@ -54,7 +53,7 @@ export function DayOffReviewPage({ api }) {
   return <main className="day-off-review">
     <header>
       <h1>Xét duyệt đơn nghỉ phép</h1>
-      <p>Đơn duyệt sẽ cập nhật ngày nghỉ và đưa các buổi chăm sóc đã nhận trở lại điều phối.</p>
+      <p>Duyệt đơn cập nhật ngày nghỉ và đưa buổi chăm sóc về JOB-02. Lịch spa giữ nguyên để Staff phân công từng thú lúc check-in hoặc trực tiếp hủy miễn phí sau khi gọi khách.</p>
     </header>
     <nav className="day-off-review__tabs" aria-label="Trạng thái đơn nghỉ">
       {TABS.map(([value, label]) => <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
@@ -92,16 +91,21 @@ export function DayOffReviewPage({ api }) {
       <h3>Lịch grooming tại shop</h3>
       {detail.data.grooming.length ? <ul>{detail.data.grooming.map(item => <li key={item.id}>
         {item.code} – {localDateTime(item.startAt)}: {item.affectedPets.map(pet => pet.name).join(', ')}
+        {item.checkedIn && ' (đã check-in)'}
+        {' '}<Link to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Staff xử lý spa</Link>
       </li>)}</ul> : <p>Không có lịch grooming bị ảnh hưởng.</p>}
+      {detail.data.state === 'APPROVED' && detail.data.grooming.length > 0 &&
+        <p>Staff cần theo dõi những thú này khi check-in: bố trí Pet Sitter có kỹ năng grooming, hoặc gọi khách rồi tự hủy miễn phí từng thú chưa có người nhận. Phần việc này không diễn ra tự động khi duyệt đơn nghỉ.</p>}
       {detail.data.staffNote && <p><strong>Ghi chú Staff:</strong> {detail.data.staffNote}</p>}
       {detail.data.state === 'PENDING' && <div className="day-off-review__actions">
         <p>Visit sẽ được gửi lại qua JOB-02; chỉ những trường hợp thỏa GBR-14 đi vào Needs action.</p>
+        {detail.data.withdrawalRequired && <p role="alert">MSG69: Một buổi chăm sóc hoặc lịch spa trong ngày nghỉ bắt đầu dưới 12 giờ hoặc đã check-in. Phải xử lý lịch đó trước khi duyệt.</p>}
         <label>Ghi chú Staff (bắt buộc khi từ chối)
           <textarea value={note} maxLength={1000} rows={3} disabled={busy}
             onChange={event => setNote(event.target.value)} />
         </label>
         <div>
-          <button type="button" disabled={busy} onClick={() => decide('approve')}>Duyệt đơn</button>
+          <button type="button" disabled={busy || detail.data.withdrawalRequired} onClick={() => decide('approve')}>Duyệt đơn</button>
           <button type="button" disabled={busy} onClick={() => decide('reject')}>Từ chối</button>
         </div>
       </div>}

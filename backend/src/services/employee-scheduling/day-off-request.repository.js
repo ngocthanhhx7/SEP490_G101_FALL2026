@@ -7,6 +7,13 @@ const oid = value => new Types.ObjectId(String(value));
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const projection = { _id: 1, bookingId: 1, sitterId: 1, version: 1, state: 1, checkInAt: 1,
   startAt: 1, endAt: 1, 'snapshots.serviceName': 1 };
+export const groomingPetForSitter = (pet, sitterId) => pet.status !== 'CANCELLED_NO_CHARGE'
+  && String(pet.assignedSitterId ?? pet.reservedSitterId) === String(sitterId);
+export const groomingCheckedIn = (appointment, sitterId) =>
+  appointment.status === 'CHECKED_IN' || Boolean(appointment.checkIn?.at) ||
+  appointment.pets.some(pet => groomingPetForSitter(pet, sitterId)
+    && (['CHECKED_IN', 'IN_PROGRESS', 'READY', 'STOPPED'].includes(pet.status)
+      || Boolean(pet.startedAt)));
 
 export function dayOffBounds(startDate, endDate) {
   const validDate = value => {
@@ -54,13 +61,14 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
   async function groomingOnDates(sitterId, startDate, endDate, session, limit = 101) {
     const { from, until } = dayOffBounds(startDate, endDate);
     const rows = await col('groomingappointments').find({ status: { $in: ['BOOKED', 'CHECKED_IN'] },
-      'slot.startAt': { $gte: from, $lt: until },
-      pets: { $elemMatch: { reservedSitterId: oid(sitterId), status: { $ne: 'CANCELLED_NO_CHARGE' } } } },
+      'slot.startAt': { $lt: until }, 'slot.endAt': { $gt: from },
+      pets: { $elemMatch: { $or: [{ reservedSitterId: oid(sitterId) }, { assignedSitterId: oid(sitterId) }],
+        status: { $ne: 'CANCELLED_NO_CHARGE' } } } },
     { session, projection: { customerId: 1, code: 1, slot: 1, status: 1, pets: 1, version: 1,
-      pricing: 1, payment: 1, prepaid: 1, createdChannel: 1, counterPaymentState: 1,
+      checkIn: 1, pricing: 1, payment: 1, prepaid: 1, createdChannel: 1, counterPaymentState: 1,
       counterCheckoutId: 1 }, maxTimeMS: 5000 }).sort({ 'slot.startAt': 1, _id: 1 }).limit(limit + 1).toArray();
     if (rows.length > limit) throw new AppError(409, 'STAFF_REVIEW_REQUIRED', 'Too many shop appointments');
-    return rows;
+    return rows.filter(row => row.pets.some(pet => groomingPetForSitter(pet, sitterId)));
   }
   const commandId = identity => digest([identity.actorRef, identity.operation, identity.resourceRef, identity.key]);
   const servicePort = {
@@ -84,12 +92,20 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
           },
           async findConfirmedVisitConflicts({ sitterId, startDate, endDate, limit }) {
             const rows = await confirmedVisits(sitterId, startDate, endDate, session, limit);
-            return { items: rows.map(row => ({ startAt: row.startAt })), hasMore: false };
+            return { items: rows.map(row => ({ startAt: row.startAt,
+              checkedIn: Boolean(row.checkInAt), state: row.state })), hasMore: false };
+          },
+          async findGroomingConflicts({ sitterId, startDate, endDate, limit }) {
+            const rows = await groomingOnDates(sitterId, startDate, endDate, session, limit);
+            return { items: rows.map(row => ({ startAt: row.slot.startAt,
+              checkedIn: groomingCheckedIn(row, sitterId) })), hasMore: false };
           },
           async createPendingDayOffRequest({ request, confirmedVisitConflictCount }) {
             const grooming = await groomingOnDates(request.sitterId, request.startDate, request.endDate, session, 100);
             const rows = await requests.create([{ ...request, sentAt: now(), version: 0,
-              affectedVisitCount: confirmedVisitConflictCount, affectedGroomingCount: grooming.length }], { session });
+              affectedVisitCount: confirmedVisitConflictCount,
+              affectedGroomingCount: grooming.reduce((count, appointment) => count +
+                appointment.pets.filter(pet => groomingPetForSitter(pet, request.sitterId)).length, 0) }], { session });
             const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: ['STAFF', 'ADMIN'] },
               synthetic: { $ne: true } }, { session, projection: { _id: 1, roles: 1 } }).limit(500).toArray();
             const eventId = digest(['DayOffRequested', String(rows[0]._id)]);
@@ -124,11 +140,22 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
   async function preview(actor, startDate, endDate) {
     const sitterId = await sitterRead(actor);
     if (startDate < getDayOffServiceDate(now())) throw new AppError(422, 'VALIDATION_FAILED', 'Day off must start today or later');
-    const rows = await confirmedVisits(sitterId, startDate, endDate, null, 100);
+    const [rows, grooming] = await Promise.all([
+      confirmedVisits(sitterId, startDate, endDate, null, 100),
+      groomingOnDates(sitterId, startDate, endDate, null, 100)
+    ]);
     const current = now();
     return { visits: rows.map(row => ({ id: String(row._id), startAt: row.startAt,
       endAt: row.endAt, serviceName: row.snapshots?.serviceName ?? 'Chăm sóc' })),
-    withdrawalRequired: rows.some(row => row.startAt.getTime() - current.getTime() < 12 * 3600000),
+    grooming: grooming.map(row => ({ id: String(row._id), code: row.code, startAt: row.slot.startAt,
+      endAt: row.slot.endAt, checkedIn: groomingCheckedIn(row, sitterId),
+      pets: row.pets.filter(pet => groomingPetForSitter(pet, sitterId)).map(pet => ({
+        id: String(pet._id), name: pet.petSnapshot?.name ?? 'Thú cưng', status: pet.status
+      })) })),
+    withdrawalRequired: rows.some(row => row.checkInAt || row.state === 'IN_PROGRESS' ||
+      row.startAt.getTime() - current.getTime() < 12 * 3600000) ||
+      grooming.some(row => groomingCheckedIn(row, sitterId) ||
+        row.slot.startAt.getTime() - current.getTime() < 12 * 3600000),
     serverNow: current };
   }
   async function impacted(sitterId, startDate, endDate, session) {

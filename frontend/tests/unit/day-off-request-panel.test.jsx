@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { jest, test, expect } from '@jest/globals';
+import { MemoryRouter } from 'react-router-dom';
 import { DayOffRequestPanel, getServiceCalendarDate } from '../../src/pages/sitter/DayOffRequestPanel.jsx';
 
 const SERVICE_NOW = new Date('2026-10-14T17:00:00.000Z');
@@ -14,13 +15,14 @@ function successResult(overrides = {}) {
   };
 }
 
-function renderPanel({ load, submitDayOffRequest, ...props } = {}) {
+function renderPanel({ load, submitDayOffRequest, previewAffectedVisits, ...props } = {}) {
   const api = {
     load: load ?? jest.fn().mockResolvedValue({ data: { expectedVersion: 4, requests: [] } }),
-    submitDayOffRequest: submitDayOffRequest ?? jest.fn().mockResolvedValue(successResult())
+    submitDayOffRequest: submitDayOffRequest ?? jest.fn().mockResolvedValue(successResult()),
+    ...(previewAffectedVisits ? { previewAffectedVisits } : {})
   };
-  const view = render(<DayOffRequestPanel api={api} now={SERVICE_NOW}
-    idempotencyKeyFactory={() => 'synthetic-request-key'} {...props} />);
+  const view = render(<MemoryRouter><DayOffRequestPanel api={api} now={SERVICE_NOW}
+    idempotencyKeyFactory={() => 'synthetic-request-key'} {...props} /></MemoryRouter>);
   return { ...view, api };
 }
 
@@ -106,7 +108,7 @@ test('shows only the number of confirmed visit conflicts, without exposing custo
   fillValidDates();
   fireEvent.submit(document.querySelector('form'));
 
-  expect(await screen.findByText('2 lịch đã xác nhận cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
+  expect(await screen.findByText('2 buổi chăm sóc và 0 lịch spa cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
   expect(screen.queryByText(VISIT_ID)).not.toBeInTheDocument();
   expect(screen.queryByText('Private Customer Name')).not.toBeInTheDocument();
   expect(screen.queryByText('Private home address')).not.toBeInTheDocument();
@@ -122,7 +124,7 @@ test('marks a bounded conflict count as a lower bound when more visits exist', a
   fillValidDates();
   fireEvent.submit(document.querySelector('form'));
 
-  expect(await screen.findByText('101+ lịch đã xác nhận cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
+  expect(await screen.findByText('101+ buổi chăm sóc và 0 lịch spa cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
 });
 
 test('retries an unacknowledged command with the same idempotency key', async () => {
@@ -140,4 +142,32 @@ test('retries an unacknowledged command with the same idempotency key', async ()
   expect(submitDayOffRequest.mock.calls[0][0].idempotencyKey).toBe('synthetic-request-key');
   expect(submitDayOffRequest.mock.calls[1][0].idempotencyKey).toBe('synthetic-request-key');
   expect(await screen.findByText('Yêu cầu đang chờ nhân viên duyệt. Lịch hiện có được giữ nguyên cho đến khi có quyết định.')).toBeVisible();
+});
+
+test('UC-79 shows both visit and spa pets in the affected-work box', async () => {
+  const previewAffectedVisits = jest.fn().mockResolvedValue({
+    visits: [], grooming: [{ id: 'cccccccccccccccccccccccc', code: 'GR-1234',
+      startAt: '2026-10-20T03:00:00.000Z', checkedIn: false,
+      pets: [{ id: 'dddddddddddddddddddddddd', name: 'Bông' }] }],
+    withdrawalRequired: false
+  });
+  renderPanel({ previewAffectedVisits });
+  await screen.findByText('Chưa có yêu cầu ngày nghỉ');
+  expect(await screen.findByText(/Spa GR-1234/)).toBeVisible();
+  expect(screen.getByText(/Bông/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeEnabled();
+});
+
+test('UC-79 disables sending and renders MSG69 when spa is checked in / starts inside 12h', async () => {
+  const previewAffectedVisits = jest.fn().mockResolvedValue({
+    visits: [], grooming: [{ id: 'cccccccccccccccccccccccc', code: 'GR-1234',
+      startAt: '2026-10-20T03:00:00.000Z', checkedIn: true,
+      pets: [{ id: 'dddddddddddddddddddddddd', name: 'Bông' }] }],
+    withdrawalRequired: true
+  });
+  const { api } = renderPanel({ previewAffectedVisits });
+  await screen.findByText('Chưa có yêu cầu ngày nghỉ');
+  expect(await screen.findByText(/MSG69: Có buổi chăm sóc hoặc lịch spa/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeDisabled();
+  expect(api.submitDayOffRequest).not.toHaveBeenCalled();
 });

@@ -6,9 +6,11 @@ const activeSitter = { userId: 'sitter-user', roles: ['PET_SITTER'], state: 'ACT
 const CLOCK = () => new Date('2026-10-14T17:00:00.000Z');
 
 class DayOffRepositoryDouble {
-  constructor({ version = 7, visitConflicts = { items: [], hasMore: false } } = {}) {
+  constructor({ version = 7, visitConflicts = { items: [], hasMore: false },
+    groomingConflicts = { items: [], hasMore: false } } = {}) {
     this.availability = { sitterId: SITTER_ID, version, dayOffDates: [] };
     this.visitConflicts = visitConflicts;
+    this.groomingConflicts = groomingConflicts;
     this.requests = [];
     this.idempotency = new Map();
     this.nextId = 1;
@@ -27,6 +29,10 @@ class DayOffRepositoryDouble {
         this.calls.conflictLookup += 1;
         this.lastConflictQuery = query;
         return this.visitConflicts;
+      },
+      findGroomingConflicts: async query => {
+        this.lastGroomingQuery = query;
+        return this.groomingConflicts;
       },
       createPendingDayOffRequest: async ({ request }) => {
         this.calls.create += 1;
@@ -93,6 +99,7 @@ describe('day-off request service', () => {
     expect(result).toMatchObject({
       request: { state: 'PENDING', startDate: '2026-10-20', endDate: '2026-10-22', availabilityVersion: 7 },
       conflicts: { count: 0 },
+      grooming: { count: 0 },
       availabilityChanged: false,
       requiresStaffReview: true,
       hasConfirmedVisitConflicts: false
@@ -115,6 +122,28 @@ describe('day-off request service', () => {
     expect(result.hasConfirmedVisitConflicts).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/customer|address|accessNotes/i);
     expect(repository.availability.dayOffDates).toEqual([]);
+  });
+
+  test('accepts shop appointment beyond 12 hours and reports count without customer data', async () => {
+    const { service } = createService(new DayOffRepositoryDouble({
+      groomingConflicts: { items: [{ startAt: '2026-10-20T03:00:00Z', customerAddress: 'private' }], hasMore: false }
+    }));
+    const result = await request(service);
+    expect(result.grooming).toEqual({ count: 1, hasMore: false });
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+
+  test.each([
+    ['under 12 hours', { startAt: '2026-10-15T04:59:59Z' }],
+    ['checked-in pet', { startAt: '2026-10-20T03:00:00Z', checkedIn: true }]
+  ])('rejects shop appointment %s with MSG69 guard', async (_label, appointment) => {
+    const repository = new DayOffRepositoryDouble({
+      groomingConflicts: { items: [appointment], hasMore: false }
+    });
+    const { service } = createService(repository);
+    await expect(request(service, { startDate: '2026-10-15', endDate: '2026-10-22' }))
+      .rejects.toMatchObject({ status: 409, code: 'WITHDRAWAL_REQUIRED' });
+    expect(repository.requests).toHaveLength(0);
   });
 
   test('reports the exact count when the bounded read returns exactly 101 conflicts', async () => {

@@ -3,8 +3,8 @@ import { AppError } from '../../utils/app-error.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { releaseAssignedVisitForHandover } from './visit-withdrawal.service.js';
 import { createSchedulingNotifications } from '../notifications/scheduling-notifications.service.js';
-import { createShopShiftSource } from '../grooming/shop-shift-source.service.js';
 import { payrollModels } from '../../models/payroll.model.js';
+import { groomingCheckedIn, groomingPetForSitter } from './day-off-request.repository.js';
 
 const STATES = ['PENDING', 'APPROVED', 'REJECTED'];
 const MAX_DAYS = 3660;
@@ -22,7 +22,6 @@ function daysBetween(first, last) {
 
 export function createDayOffReviewService({ repository, connection, dispatch, clock = Date.now }) {
   const { requests, availability, models, col, uow, employeeGuard, impacted, requestView, now } = repository;
-  const shop = createShopShiftSource({ connection, clock });
 
   async function staffActor(actor, session) {
     if (!Types.ObjectId.isValid(actor?.userId) || !actor.roles?.some(role => ['STAFF', 'ADMIN'].includes(role)) ||
@@ -91,75 +90,30 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
       throw new AppError(403, 'FORBIDDEN', 'Staff or Admin required');
     const row = await requests.findById(requestId).lean();
     if (!row) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Day-off request not found');
-    const { visits, grooming } = await impacted(row.sitterId, row.startDate, row.endDate, null);
+    const { visits, grooming: currentGrooming } = await impacted(row.sitterId, row.startDate, row.endDate, null);
+    const snapshots = row.state === 'APPROVED' ? row.groomingImpact ?? [] : [];
+    const historical = snapshots.length ? await col('groomingappointments').find({
+      _id: { $in: snapshots.map(item => objectId(item.appointmentId)) }
+    }, { projection: { code: 1, slot: 1, status: 1, checkIn: 1, pets: 1, pickup: 1, version: 1 } }).toArray() : [];
+    const recorded = new Map(snapshots.map(item => [item.appointmentId, new Set(item.petIds)]));
+    const grooming = snapshots.length ? historical : currentGrooming;
+    const currentTime = now().getTime();
     return { ...requestView(row), visits: visits.map(visit => ({ id: String(visit._id), startAt: visit.startAt,
-      endAt: visit.endAt, serviceName: visit.snapshots?.serviceName ?? 'Chăm sóc' })),
+      endAt: visit.endAt, serviceName: visit.snapshots?.serviceName ?? 'Chăm sóc',
+      checkedIn: Boolean(visit.checkInAt) || visit.state === 'IN_PROGRESS' })),
     grooming: grooming.map(appointment => ({ id: String(appointment._id), code: appointment.code,
-      startAt: appointment.slot.startAt, affectedPets: appointment.pets.filter(pet => String(pet.reservedSitterId) === row.sitterId)
-        .map(pet => ({ name: pet.petSnapshot?.name ?? 'Thú cưng', status: pet.status })) })) };
-  }
-
-  async function groomReassign(request, grooming, session, staffId) {
-    let reassigned = 0, cancelled = 0;
-    for (const appointment of grooming) {
-      if (appointment.status !== 'BOOKED')
-        throw new AppError(409, 'GROOMING_REVIEW_REQUIRED', 'Shop appointment has already checked in');
-      const replacements = {};
-      const used = new Set(appointment.pets.filter(pet => String(pet.reservedSitterId) !== request.sitterId)
-        .map(pet => String(pet.reservedSitterId)));
-      let unableToCover = false;
-      for (const [index, pet] of appointment.pets.entries()) {
-        if (String(pet.reservedSitterId) !== request.sitterId || pet.status === 'CANCELLED_NO_CHARGE') continue;
-        const start = appointment.slot.startAt, end = new Date(+start + pet.durationMinutes * 60000);
-        const requirement = { serviceIds: pet.services.map(service => String(service.serviceId)), pet: pet.petSnapshot };
-        const choose = async () => {
-          const roster = await shop.openRoster({ serviceIds: requirement.serviceIds, from: start, to: end, session });
-          return roster.sittersFor(start, end, requirement).find(id => id !== request.sitterId && !used.has(id));
-        };
-        const candidate = await choose();
-        if (!candidate) { unableToCover = true; break; }
-        await employeeGuard(candidate, session);
-        if (await choose() !== candidate)
-          throw new AppError(409, 'GROOMING_COVERAGE_REQUIRED', 'Grooming coverage changed; retry review');
-        used.add(candidate);
-        replacements['pets.' + index + '.reservedSitterId'] = objectId(candidate);
-        reassigned++;
-      }
-      if (unableToCover) {
-        // Cancel only demonstrably unpaid online bookings here. A prepaid/counter receipt
-        // needs a reconciled refund or counter checkout reversal; never silently erase money.
-        if (appointment.prepaid || appointment.payment || appointment.createdChannel === 'COUNTER' ||
-          appointment.pricing?.totalVnd === undefined)
-          throw new AppError(409, 'GROOMING_REFUND_REVIEW_REQUIRED',
-            'Paid or counter grooming needs a verified no-charge refund before day-off approval');
-        const cancelledAt = now();
-        const updated = await col('groomingappointments').updateOne({ _id: appointment._id,
-          status: 'BOOKED', version: appointment.version ?? 0 },
-        { $set: { status: 'CANCELLED', closedAt: cancelledAt,
-          cancellation: { at: cancelledAt, byRole: 'STAFF', byUserId: objectId(staffId),
-            reason: 'Không có người grooming thay thế do duyệt nghỉ phép (UC-79). Khách không bị tính phí.' },
-          'pets.$[].status': 'CANCELLED_NO_CHARGE' }, $inc: { version: 1 } }, { session });
-        if (!updated.matchedCount) throw new AppError(409, 'VERSION_CONFLICT', 'Grooming appointment changed');
-        if (appointment.customerId) {
-          const eventId = digest(['DayOffGroomingCancelled', String(request._id), String(appointment._id)]);
-          const recipientId = String(appointment.customerId), role = 'CUSTOMER';
-          await col('notifications').updateOne({ _id: digest([eventId, recipientId, role]) },
-            { $setOnInsert: { eventId, recipientId, role, eventType: 'DayOffGroomingCancelled',
-              title: 'Lịch grooming đã hủy miễn phí',
-              message: 'Lịch grooming không có người chăm sóc phù hợp thay thế nên đã được hủy, không thu phí.',
-              channel: 'IN_APP', deepLink: '/account/bookings',
-              metadata: { appointmentId: String(appointment._id) }, createdAt: cancelledAt, readAt: null } },
-            { session, upsert: true });
-        }
-        cancelled++;
-        continue;
-      }
-      if (!Object.keys(replacements).length) continue;
-      const updated = await col('groomingappointments').updateOne({ _id: appointment._id, status: 'BOOKED',
-        version: appointment.version ?? 0 }, { $set: replacements, $inc: { version: 1 } }, { session });
-      if (updated.matchedCount !== 1) throw new AppError(409, 'VERSION_CONFLICT', 'Grooming appointment changed');
-    }
-    return { reassigned, cancelled };
+      startAt: appointment.slot.startAt, checkedIn: groomingCheckedIn(appointment, row.sitterId),
+      version: appointment.version ?? 0, hasPickup: Boolean(appointment.pickup),
+      affectedPets: appointment.pets.filter(pet =>
+        recorded.has(String(appointment._id)) ? recorded.get(String(appointment._id)).has(String(pet._id))
+          : groomingPetForSitter(pet, row.sitterId))
+        .map(pet => ({ id: String(pet._id), name: pet.petSnapshot?.name ?? 'Thú cưng',
+          status: pet.status, assignedSitterId: pet.assignedSitterId ? String(pet.assignedSitterId) : null })) })),
+    withdrawalRequired: visits.some(visit => visit.checkInAt || visit.state === 'IN_PROGRESS' ||
+      visit.startAt.getTime() - currentTime < 12 * 3600000) ||
+      grooming.some(appointment => groomingCheckedIn(appointment, row.sitterId) ||
+        appointment.slot.startAt.getTime() - currentTime < 12 * 3600000),
+    serverNow: now() };
   }
 
   async function decide(actor, requestId, action, staffNote = '') {
@@ -172,19 +126,30 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
       const request = await requests.findById(requestId).session(session).lean();
       if (!request) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Day-off request not found');
       if (request.state !== 'PENDING') throw new AppError(409, 'INVALID_STATE', 'Request already decided');
-      let targets = [], groomCount = 0, cancelledGroomingCount = 0;
+      const targets = [];
+      let groomCount = 0, groomingImpact = [];
       if (action === 'APPROVED') {
         await employeeGuard(request.sitterId, session);
         const { visits, grooming } = await impacted(request.sitterId, request.startDate, request.endDate, session);
-        if (visits.some(visit => visit.checkInAt || visit.state === 'IN_PROGRESS'))
-          throw new AppError(409, 'VISIT_IN_PROGRESS', 'Finish or review the ongoing visit before approval');
+        const currentTime = now().getTime();
+        if (visits.some(visit => visit.checkInAt || visit.state === 'IN_PROGRESS' ||
+          visit.startAt.getTime() - currentTime < 12 * 3600000) ||
+          grooming.some(appointment => groomingCheckedIn(appointment, request.sitterId) ||
+            appointment.slot.startAt.getTime() - currentTime < 12 * 3600000))
+          throw new AppError(409, 'WITHDRAWAL_REQUIRED',
+            'An affected visit or grooming appointment starts within 12 hours or is checked in; Staff must resolve it before approval');
+        groomCount = grooming.reduce((count, appointment) => count +
+          appointment.pets.filter(pet => groomingPetForSitter(pet, request.sitterId)).length, 0);
+        groomingImpact = grooming.map(appointment => ({ appointmentId: String(appointment._id),
+          petIds: appointment.pets.filter(pet => groomingPetForSitter(pet, request.sitterId))
+            .map(pet => String(pet._id)) }));
         const dates = daysBetween(request.startDate, request.endDate);
         const changed = await availability.updateOne({ _id: request.sitterId, state: 'ACTIVE' },
           { $addToSet: { dayOffDates: { $each: dates } }, $inc: { version: 1 } }, { session });
         if (!changed.matchedCount) throw new AppError(409, 'VERSION_CONFLICT', 'Availability changed');
-        const groomResult = await groomReassign(request, grooming, session, actor.userId);
-        groomCount = groomResult.reassigned;
-        cancelledGroomingCount = groomResult.cancelled;
+        // GBR-40/45: Leave all spa pets and payments untouched. Staff assigns a
+        // qualified replacement at check-in or calls the customer and cancels
+        // individual pets manually in the grooming workflow, never in UC-79 approval.
         const notifications = createSchedulingNotifications({ col, clock });
         for (const visit of visits) {
           const released = await releaseAssignedVisitForHandover({
@@ -200,11 +165,12 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
         }
       }
       const decided = await requests.findOneAndUpdate({ _id: request._id, state: 'PENDING', version: request.version ?? 0 },
-        { $set: { state: action, decidedBy: actor.userId, decidedAt: now(), staffNote: staffNote.trim() },
+        { $set: { state: action, decidedBy: actor.userId, decidedAt: now(), staffNote: staffNote.trim(),
+          ...(action === 'APPROVED' ? { groomingImpact } : {}) },
           $inc: { version: 1 } }, { session, returnDocument: 'after' }).lean();
       if (!decided) throw new AppError(409, 'VERSION_CONFLICT', 'Day-off decision raced');
       await notification(action === 'APPROVED' ? 'DayOffApproved' : 'DayOffRejected', decided, actor.userId, session,
-        { affectedVisitCount: targets.length, affectedGroomingCount: groomCount, cancelledGroomingCount });
+        { affectedVisitCount: targets.length, affectedGroomingCount: groomCount });
       return { request: requestView(decided), requeueTargets: targets };
     });
     if (action === 'APPROVED') for (const target of result.requeueTargets)

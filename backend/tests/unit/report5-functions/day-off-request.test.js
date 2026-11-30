@@ -20,6 +20,7 @@ function fixture({ visitAfterMinutes } = {}) {
           const day = new Date(Date.parse(visit.startAt) + 7 * 3600000).toISOString().slice(0, 10);
           return visit.sitterId === sitterId && day >= startDate && day <= endDate;
         }), hasMore: false }),
+      findGroomingConflicts: async () => ({ items: [], hasMore: false }),
       createPendingDayOffRequest: async ({ request }) => {
         calls.create(request); draft.requests.push(request); return { requestId: '111111111111111111111111' };
       },

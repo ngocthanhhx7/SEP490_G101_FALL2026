@@ -12,4 +12,6 @@
 .day-off-review__actions { display: grid; gap: 1rem; }
 .day-off-review__actions label { display: grid; gap: .4rem; }
 .day-off-review__actions textarea { width: 100%; border: 1px solid var(--pwc-border); border-radius: .5rem; padding: .65rem; font: inherit; }
+.day-off-review__actions input:not([type="checkbox"]), .day-off-review__actions select { padding: .6rem; border: 1px solid var(--pwc-border); border-radius: .5rem; }
+.day-off-review__actions input[type="checkbox"] { margin-right: .5rem; }
 .day-off-review__actions > div { display: flex; flex-wrap: wrap; gap: .75rem; }

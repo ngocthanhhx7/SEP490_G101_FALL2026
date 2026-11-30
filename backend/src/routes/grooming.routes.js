@@ -12,6 +12,8 @@ import { createSessionService } from '../services/session.service.js';
 import { requireSession, requireRoles, requireCsrf } from '../middlewares/session.js';
 import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.service.js';
 import { createCounterPickupService, createPickupDrivingRoute } from '../services/counter-booking/counter-pickup.service.js';
+import { createGroomingStaffResolution } from '../services/grooming/grooming-staff-resolution.service.js';
+import { createGroomingStaffController } from '../controllers/grooming-staff.controller.js';
 
 // Disabled unless GROOMING_BOOKING_ENABLED=true; needs authentication and provisioned grooming storage.
 export function groomingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService }) {
@@ -35,7 +37,16 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
   const csrf = requireCsrf(session), controller = createGroomingBookingController(service), router = Router();
   const limiter = () => rateLimit({ windowMs: 300000, limit: 60, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false });
   const limit = limiter(), bookLimit = limiter();
-  router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, requireSession(session, { clock }), requireRoles('CUSTOMER'));
+  router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, requireSession(session, { clock }));
+  const staff = requireRoles('STAFF', 'ADMIN');
+  const staffController = createGroomingStaffController(createGroomingStaffResolution({ connection, clock }));
+  router.get('/staff/appointments', staff, staffController.search);
+  router.get('/staff/appointments/:id', staff, staffController.read);
+  router.get('/staff/appointments/:id/refunds', staff, staffController.refunds);
+  router.get('/staff/appointments/:id/pets/:petId/candidates', staff, staffController.candidates);
+  router.post('/staff/appointments/:id/pets/:petId/assign', staff, csrf, staffController.assign);
+  router.post('/staff/appointments/:id/pets/:petId/cancel', staff, csrf, staffController.cancel);
+  router.use(requireRoles('CUSTOMER'));
   router.get('/options', controller.options);
   router.post('/slots', csrf, limit, controller.slots);
   router.post('/quotes', csrf, limit, controller.quote);

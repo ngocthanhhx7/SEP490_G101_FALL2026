@@ -20,6 +20,7 @@ import { productSalesModels } from '../../src/models/product.model.js';
 import { serviceModel } from '../../src/models/service.model.js';
 import { groomingLocalDate } from '../../src/utils/grooming-slot-time.js';
 import { createEmployeeScheduleRepository } from '../../src/services/employee-scheduling/employee-schedule.repository.js';
+import { groomingPetRefundPrices } from '../../src/services/grooming/grooming-staff-resolution.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const ADDRESS = 'Cửa hàng Paw World, 25 Láng Hạ, Đống Đa';
@@ -113,6 +114,103 @@ beforeEach(async () => {
   const owner = actors.CUSTOMER.userId;
   const make = (name, species, breedCode, weightKg, more = {}) => repository.models.Pet.create({ ownerId: owner, name, species, breedCode, weightKg, traits: [], careNeedsConfirmed: true, ...more });
   pets = { Milo: await make('Milo', 'DOG', 'dog-mixed', 12), Bo: await make('Bơ', 'DOG', 'dog-mixed', 4), Muop: await make('Mướp', 'CAT', 'cat-mixed', 4) };
+});
+
+test('BA UC-79 GBR-51/53: Staff cancels only selected spa pets, records paid refund per pet, keeps pickup fee until all cancel', async () => {
+  await sitter(); await sitter();
+  const booked = (await bookFor([row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
+    { startAt: startOf('11:00') }).expect(201)).body.data;
+  const id = booked.id, _id = new mongoose.Types.ObjectId(id);
+  const original = await APPOINTMENTS().findById(id).lean();
+  const fee = 30000, paid = original.pricing.totalVnd + fee;
+  await db.collection('groomingappointments').updateOne({ _id }, { $set: {
+    createdChannel: 'COUNTER', counterPaymentState: 'PAID',
+    'pricing.pickupFeeVnd': fee, 'pricing.totalVnd': paid,
+    pickup: { feeVnd: fee }, prepaid: { amountVnd: paid }, payment: { amountVnd: paid }
+  } });
+  const current = await db.collection('groomingappointments').findOne({ _id });
+  const amounts = groomingPetRefundPrices(current);
+  const first = String(current.pets[0]._id), second = String(current.pets[1]._id);
+  const path = petId => `/staff/appointments/${id}/pets/${petId}/cancel`;
+  await call('post', path(first), 'CUSTOMER').send({
+    customerContacted: true, reason: 'Không có người grooming', expectedVersion: 0
+  }).expect(403);
+  await call('post', path(first), 'STAFF').send({
+    customerContacted: false, reason: 'Không có người grooming', expectedVersion: 0
+  }).expect(422);
+  const one = await call('post', path(first), 'STAFF').send({
+    customerContacted: true, reason: 'Đã gọi khách, không có người thay', expectedVersion: 0
+  }).expect(200);
+  expect(one.body.data).toMatchObject({ appointmentCancelled: false,
+    refundRecordedVnd: amounts.prices[0] });
+  const partial = await db.collection('groomingappointments').findOne({ _id });
+  expect(partial.status).toBe('BOOKED');
+  expect(partial.pets.map(pet => pet.status)).toEqual(['CANCELLED_NO_CHARGE', 'BOOKED']);
+  expect(await db.collection('refunds').countDocuments({ appointmentId: _id, sourceType: 'GROOMING_CANCELLATION' })).toBe(1);
+  const two = await call('post', path(second), 'STAFF').send({
+    customerContacted: true, reason: 'Đã gọi khách, không có người thay', expectedVersion: 1,
+    pickupTransportState: 'NOT_DEPARTED'
+  }).expect(200);
+  expect(two.body.data).toMatchObject({ appointmentCancelled: true,
+    refundRecordedVnd: amounts.prices[1] + fee, transferMethod: 'OUTSIDE_PWC' });
+  expect((await db.collection('groomingappointments').findOne({ _id })).status).toBe('CANCELLED');
+  const refunds = await db.collection('refunds').find({ appointmentId: _id,
+    sourceType: 'GROOMING_CANCELLATION' }).toArray();
+  expect(refunds).toHaveLength(3);
+  expect(refunds.reduce((sum, refund) => sum + refund.amountVnd, 0)).toBe(paid);
+  expect(refunds.every(refund => refund.state === 'RECORDED' &&
+    refund.disposition === 'ACCOUNTING_REFUND')).toBe(true);
+  const staffRefunds = await call('get', `/staff/appointments/${id}/refunds`, 'STAFF').expect(200);
+  expect(staffRefunds.body.data).toMatchObject({ transferMethod: 'OUTSIDE_PWC' });
+  expect(staffRefunds.body.data.items).toHaveLength(3);
+  await call('get', `/staff/appointments/${id}/refunds`, 'CUSTOMER').expect(403);
+  expect(await db.collection('notifications').countDocuments({
+    recipientId: actors.CUSTOMER.userId, eventType: 'GroomingPetCancelledNoCharge' })).toBe(2);
+  await call('post', path(first), 'STAFF').send({
+    customerContacted: true, reason: 'Thử hủy lại', expectedVersion: 2
+  }).expect(409);
+});
+
+test('BA UC-79: pending counter checkout cannot be canceled by changing only a grooming row', async () => {
+  await sitter();
+  const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])],
+    { startAt: startOf('11:00') }).expect(201)).body.data;
+  const id = booked.id, _id = new mongoose.Types.ObjectId(id);
+  await db.collection('groomingappointments').updateOne({ _id }, {
+    $set: { createdChannel: 'COUNTER', counterPaymentState: 'AWAITING_PAYMENT',
+      counterCheckoutId: 'pending-provider-receipt' }
+  });
+  const doc = await db.collection('groomingappointments').findOne({ _id });
+  const response = await call('post', `/staff/appointments/${id}/pets/${doc.pets[0]._id}/cancel`, 'STAFF')
+    .send({ customerContacted: true, reason: 'Đã gọi khách', expectedVersion: 0 }).expect(409);
+  expect(response.body.error.code).toBe('COUNTER_CHECKOUT_CANCEL_REQUIRED');
+  expect((await db.collection('groomingappointments').findOne({ _id })).status).toBe('BOOKED');
+});
+
+test('BA UC-79 GBR-40: at spa check-in Staff assigns a distinct qualified Pet Sitter, not the day-off sitter', async () => {
+  await sitter();
+  const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])],
+    { startAt: startOf('11:00') }).expect(201)).body.data;
+  const candidate = await sitter();
+  const id = booked.id, _id = new mongoose.Types.ObjectId(id);
+  const original = await db.collection('groomingappointments').findOne({ _id });
+  const petId = String(original.pets[0]._id), previous = String(original.pets[0].reservedSitterId);
+  await db.collection('groomingappointments').updateOne({ _id }, {
+    $set: { status: 'CHECKED_IN', 'pets.0.status': 'CHECKED_IN' } });
+  const root = `/staff/appointments/${id}/pets/${petId}`;
+  const choices = await call('get', root + '/candidates', 'STAFF').expect(200);
+  expect(choices.body.data.candidates.map(row => row.sitterId)).toContain(String(candidate));
+  const assigned = await call('post', root + '/assign', 'STAFF').send({
+    sitterId: String(candidate), expectedVersion: 0
+  }).expect(200);
+  expect(assigned.body.data.assignedSitterId).toBe(String(candidate));
+  const latest = await db.collection('groomingappointments').findOne({ _id });
+  expect(String(latest.pets[0].reservedSitterId)).toBe(String(candidate));
+  expect(String(latest.pets[0].assignedSitterId)).toBe(String(candidate));
+  expect(String(latest.pets[0].dayOffOriginalSitterId)).toBe(previous);
+  await call('post', root + '/cancel', 'STAFF').send({
+    customerContacted: true, reason: 'Thử hủy sau khi giao', expectedVersion: 1
+  }).expect(409);
 });
 
 const START = at(TODAY, '09:00').toISOString();

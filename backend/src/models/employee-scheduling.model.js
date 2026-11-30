@@ -35,7 +35,9 @@ export function employeeSchedulingModels(connection) {
     state: { type: String, required: true, enum: ['PENDING', 'APPROVED', 'REJECTED'] },
     sentAt: { type: Date, required: true }, decidedAt: Date, decidedBy: String,
     staffNote: { type: String, maxlength: 1000 }, version: { type: Number, default: 0 },
-    affectedVisitCount: Number, affectedGroomingCount: Number
+    affectedVisitCount: Number, affectedGroomingCount: Number,
+    groomingImpact: [new Schema({ appointmentId: { type: String, required: true },
+      petIds: { type: [String], required: true } }, { _id: false, strict: 'throw' })]
   }, options);
   dayOff.index({ sitterId: 1, sentAt: -1, _id: -1 });
   dayOff.index({ state: 1, startDate: 1, _id: 1 });

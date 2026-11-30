@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { jest, test, expect } from '@jest/globals';
+import { MemoryRouter } from 'react-router-dom';
 import { DayOffReviewPage } from '../../src/pages/staff/DayOffReviewPage.jsx';
 
 const requestId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -20,7 +21,7 @@ function mount() {
     staffDetail: jest.fn().mockResolvedValue(detail),
     decide: jest.fn().mockResolvedValue({ state: 'REJECTED' })
   };
-  render(<DayOffReviewPage api={api} />);
+  render(<MemoryRouter><DayOffReviewPage api={api} /></MemoryRouter>);
   return api;
 }
 

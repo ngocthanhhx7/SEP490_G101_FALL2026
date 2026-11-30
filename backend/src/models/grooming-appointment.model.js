@@ -44,7 +44,8 @@ function appointmentSchema() {
     surchargeVnd: money, surchargeConsent: Boolean,
     checkInPhotos: [new Schema({ storageRef: { type: String, maxlength: 300 } }, embedded)],
     checkInCondition: { type: String, maxlength: 2000 }, confirmedDifficulty: { type: String, maxlength: 40 },
-    assignedSitterId: oid, startedAt: Date, readyAt: Date, stoppedAt: Date, stopReason: { type: String, maxlength: 1000 },
+    assignedSitterId: oid, dayOffOriginalSitterId: oid, dayOffReassignedAt: Date, dayOffReassignedBy: oid,
+    startedAt: Date, readyAt: Date, stoppedAt: Date, stopReason: { type: String, maxlength: 1000 },
     handedBack: Boolean,
     cancellation: new Schema({ at: Date, byStaffId: oid, reason: { type: String, maxlength: 1000 } }, embedded)
   }, { strict: 'throw' });
@@ -84,8 +85,11 @@ function appointmentSchema() {
       addressText: { type: String, required: true, maxlength: 500 },
       distanceMeters: { type: Number, min: 0, required: true },
       tier: { type: new Schema({ fromKm: { type: Number, min: 0, required: true }, toKm: { type: Number, min: 0, required: true } }, embedded), required: true },
-      feeVnd: { ...money, required: true }, policyVersion: { ...count, min: 1, required: true }
+      feeVnd: { ...money, required: true }, policyVersion: { ...count, min: 1, required: true },
+      dispatchedAt: Date, pickedUpAt: Date
     }, embedded),
+    pickupTransportDecision: new Schema({ at: Date, byStaffId: oid,
+      state: { type: String, enum: ['DEPARTED', 'NOT_DEPARTED'] } }, embedded),
     shop: { type: new Schema({ address: { type: String, required: true, maxlength: 500 } }, embedded), required: true },
     bookedAt: { type: Date, required: true },
     requestReceipt: { type: new Schema({ key: { type: String, required: true }, fingerprint: { type: String, required: true },

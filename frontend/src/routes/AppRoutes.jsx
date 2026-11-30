@@ -50,6 +50,8 @@ import { SitterAvailabilityPage } from '../pages/sitter/SitterAvailabilityPage.j
 import { DayOffRequestPanel } from '../pages/sitter/DayOffRequestPanel.jsx';
 import { DayOffReviewPage } from '../pages/staff/DayOffReviewPage.jsx';
 import { createDayOffRequestApi } from '../services/day-off-request-api.js';
+import { StaffGroomingResolutionPage } from '../pages/staff/StaffGroomingResolutionPage.jsx';
+import { createGroomingStaffApi } from '../services/grooming-staff-api.js';
 import { RoleDashboardLayout } from '../layouts/RoleDashboardLayout.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { ApplicantWorkspacePage } from '../pages/public/application-status/ApplicantWorkspacePage.jsx';
@@ -241,6 +243,11 @@ function DayOffRoute({ staff = false }) {
   const api = useMemo(() => createDayOffRequestApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
   return staff ? <DayOffReviewPage key={user?.id} api={api} /> : <DayOffRequestPanel key={user?.id} api={api} />;
 }
+function StaffGroomingRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createGroomingStaffApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return <StaffGroomingResolutionPage key={user?.id} api={api} />;
+}
 
 function EmployeePayrollRoute({ admin = false }) {
   const { getCsrfToken, user } = useSession();
@@ -262,6 +269,7 @@ const navigationByRole = {
     ['Tổng quan', '/admin/dashboard', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
+    ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Khiếu nại', '/admin/complaints', 'Công việc'],
     ['Người chăm sóc', '/admin/sitters', 'Nhân sự & hồ sơ'],
     ['Người dùng', '/admin/users', 'Nhân sự & hồ sơ'],
@@ -323,6 +331,7 @@ const navigationByRole = {
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
+    ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
@@ -502,6 +511,7 @@ export function AppRoutes({
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
           <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
+          <Route path="staff/grooming" element={<StaffGroomingRoute />} />
           <Route path="staff/visits/:visitId/reassign" element={<EmployeeScheduleRoute view="reassign" />} />
           <Route path="admin/dispatch" element={<LegacyDispatchRoute />} />
           <Route path="staff/bookings/:bookingId" element={<StaffBookingDetailPage />} />
