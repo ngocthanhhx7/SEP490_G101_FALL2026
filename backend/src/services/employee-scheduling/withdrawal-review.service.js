@@ -4,7 +4,7 @@ import { payrollModels } from '../../models/payroll.model.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { schedulingKey } from '../../validators/employee-scheduling.validator.js';
 import { withdrawalReviewInput } from '../../validators/withdrawal-review.validator.js';
-import { hasPendingWithdrawal, publishDispatchReviewRequired, STAFF_REVIEW_REQUIRED } from './visit-withdrawal.service.js';
+import { hasPendingWithdrawal, publishDispatchReviewRequired, STAFF_REVIEW_REQUIRED, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
 import { createSchedulingNotifications } from '../notifications/scheduling-notifications.service.js';
 
 const oid = value => new Types.ObjectId(value);
@@ -26,6 +26,7 @@ export function createWithdrawalReviewService({ repository, clock = Date.now, re
       staffOnly(actor);
       const row = await read(visitId), sitter = await col('users').findOne({ _id: row.sitterId }, { projection: { displayName: 1 }, maxTimeMS: 2000 });
       return { visitId, version: row.version, serviceName: row.snapshots?.serviceName ?? null, startAt: row.startAt, endAt: row.endAt,
+        requiresCustomerConfirmation: withdrawalRequiresCustomerConfirmation(row),
         sitterName: sitter?.displayName ?? null, reasonCode: row.withdrawalRequest.reasonCode, note: row.withdrawalRequest.note ?? null };
     },
     async decide(actor, visitId, body, key) {

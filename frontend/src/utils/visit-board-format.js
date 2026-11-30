@@ -5,7 +5,7 @@ export const REASON_LABELS = {
   NO_SITTER_24H: 'Chưa có người 24 giờ trước',
   NOT_CHECKED_IN_30M: 'Chưa check-in sau 30 phút',
   HANDOVER_NOT_CONFIRMED_1H: 'Chưa xác nhận bàn giao',
-  WITHDRAWAL_UNDER_12H: 'Rút buổi dưới 12 giờ',
+  WITHDRAWAL_UNDER_12H: 'Yêu cầu rút buổi',
   NOT_CHECKED_OUT_2H: 'Cần xác minh kết thúc',
   COMPLETION_VERIFICATION_PENDING: 'Chờ quản trị xác minh',
   FINANCIAL_RECONCILIATION_REQUIRED: 'Cần đối soát phí dịch vụ'

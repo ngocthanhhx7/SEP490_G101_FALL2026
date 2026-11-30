@@ -1204,6 +1204,19 @@ test('directed withdrawal waits for customer replacement consent and retains the
   expect(first.mode).toBe('EARLY');
   expect((await send(index === 0 ? 'withdraw-early-first' : 'withdraw-early-racing').expect(200)).body.data).toEqual(first);
   expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  const staffHeaders = { 'x-test-actor': staff.userId, Host: 'localhost', Origin: 'http://localhost' };
+  const review = await request(app).get(`${withdrawalPath(row)}/withdrawal-review`).set(staffHeaders).expect(200);
+  expect(review.body.data.requiresCustomerConfirmation).toBe(true);
+  const board = await request(app).get(`${withdrawalRoot}/visit-board?tab=all&visitId=${row._id}`).set(staffHeaders).expect(200);
+  expect(board.body.data.items[0]).toMatchObject({ id: String(row._id), withdrawalRequiresCustomerConfirmation: true });
+  await request(app).get(`${withdrawalPath(row)}/reassignment`).set(staffHeaders).expect(409);
+  const direct = await request(app).post(`${withdrawalPath(row)}/reassignments`)
+    .set({ ...staffHeaders, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': 'withdraw-direct-reassign-blocked' })
+    .send({ expectedVersion: first.version, sitterId: replacement.userId, reason: 'Thử giao lại trực tiếp' }).expect(409);
+  expect(direct.body.error.code).toBe('DIRECTED_WITHDRAWAL_CONSENT_REQUIRED');
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
+    state: 'ASSIGNED', version: first.version, sitterId: new mongoose.Types.ObjectId(sitter.userId)
+  });
   await decideWithdrawal(row, staff, first.version).expect(200);
   const saved = await connection.collection('visits').findOne({ _id: row._id });
   expect(saved).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true, handoverAccepted: false });

@@ -16,6 +16,10 @@ export function hasPendingWithdrawal(visit) {
     (request.assignedAt?.getTime() ?? null) === (visit.assignedAt?.getTime() ?? null);
 }
 
+export function withdrawalRequiresCustomerConfirmation(visit) {
+  return Boolean(visit.requestedSitterId) && hasPendingWithdrawal(visit);
+}
+
 export async function publishDispatchReviewRequired({ events, notifications, actorId, visitId, version, at, session }) {
   const type = 'DispatchReviewRequired';
   const detail = { code: STAFF_REVIEW_REQUIRED, version };

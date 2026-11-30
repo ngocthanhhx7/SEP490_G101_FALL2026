@@ -116,7 +116,10 @@ Staff/Admin review it at `GET /visits/:id/withdrawal-review` and submit a reason
 and version to `POST /visits/:id/withdrawal-decisions` with CSRF and an operation key.
 Rejection keeps the assignment. Approval releases the visit for handover and
 dispatch, where the former sitter is excluded. A replacement for a
-customer-directed booking follows the existing customer confirmation flow.
+customer-directed booking follows the existing customer confirmation flow. A
+pending directed withdrawal returns `DIRECTED_WITHDRAWAL_CONSENT_REQUIRED`
+(409) for direct reassignment. Staff release the visit, then propose a
+replacement for the customer to confirm.
 A changed mode or version returns 409. An out-of-scope visit returns 404.
 An exact retry replays the committed result.
 
