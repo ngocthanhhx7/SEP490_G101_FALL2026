@@ -7,7 +7,9 @@ const MAX_WINDOWS = 14;
 const MAX_CONFLICTS = 100;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const WEEK_MINUTES = 7 * 24 * 60;
+const DAY_MINUTES = 24 * 60;
+const WEEK_MINUTES = 7 * DAY_MINUTES;
+const DAILY_WORK_LIMIT_MINUTES = 8 * 60;
 
 function invalid(message = 'Availability data is invalid') {
   return new AppError(422, 'VALIDATION_FAILED', message);
@@ -75,7 +77,10 @@ export function normalizeWorkingWindows(windows) {
       throw invalid('Each interval needs a weekday and valid local start and end times');
     }
     if (window.workLocation !== undefined && !['HOME', 'SHOP'].includes(window.workLocation)) throw invalid('Invalid work location');
-    if (window.startLocalTime === window.endLocalTime) throw invalid('An interval cannot have zero duration');
+    if (window.startLocalTime === window.endLocalTime) {
+      throw new AppError(422, 'AVAILABILITY_WINDOW_END_NOT_AFTER_START', 'An interval cannot have zero duration',
+        { fields: { weekday: window.weekday } });
+    }
     return Object.freeze({ weekday: window.weekday,
       startLocalTime: window.startLocalTime, endLocalTime: window.endLocalTime,
       ...(window.workLocation === 'SHOP' ? { workLocation: 'SHOP' } : {}) });
@@ -100,6 +105,25 @@ export function normalizeWorkingWindows(windows) {
     }
   }
   return Object.freeze(normalized);
+}
+
+export function assertWorkingHourCaps(windows, weeklyLimitMinutes) {
+  const totals = Array(7).fill(0);
+  for (const { weekday, startLocalTime, endLocalTime } of windows) {
+    const start = minuteOfDay(startLocalTime), end = minuteOfDay(endLocalTime);
+    if (end < start) {
+      totals[weekday - 1] += DAY_MINUTES - start;
+      totals[weekday % 7] += end;
+    } else {
+      totals[weekday - 1] += end - start;
+    }
+  }
+  const daily = totals.flatMap((minutes, index) => minutes > DAILY_WORK_LIMIT_MINUTES ? [{ weekday: index + 1, minutes }] : []);
+  const weeklyMinutes = totals.reduce((sum, minutes) => sum + minutes, 0);
+  const weekly = weeklyMinutes > weeklyLimitMinutes ? { minutes: weeklyMinutes, limitMinutes: weeklyLimitMinutes } : null;
+  if (daily.length || weekly) {
+    throw new AppError(422, 'WORKING_HOURS_LIMIT_EXCEEDED', 'Working hours exceed the allowed limit', { fields: { daily, weekly } });
+  }
 }
 
 function boundedDateRange(fromLocalDate, toLocalDate) {
