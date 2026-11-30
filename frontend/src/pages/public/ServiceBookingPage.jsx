@@ -81,7 +81,10 @@ function errorText(error, petName = 'bé') {
 }
 
 export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false, fixedVisitDuration = false, requireCareConfirmation = false }) {
-  const unit = fixedVisitDuration ? 'lượt' : (service.price?.unitLabel ?? 'lượt'), boarding = unit === 'ngày';
+  const serviceUnit = service.price?.unitLabel ?? 'lượt';
+  const unit = fixedVisitDuration ? 'lượt' : serviceUnit, boarding = unit === 'ngày';
+  const hasVisitUnits = ['tiếng', '30 phút', 'ngày', 'km'].includes(serviceUnit);
+  const visitUnitsLabel = serviceUnit === 'ngày' ? 'Số ngày mỗi lượt' : serviceUnit === 'km' ? 'Khoảng cách mỗi lượt (km)' : 'Số đơn vị mỗi lượt (' + serviceUnit + ')';
   const load = useCallback(async ({ signal }) => {
     const [pets, addresses, options] = await Promise.all([api.pets({ signal }), api.addresses({ signal }), api.checkoutOptions({ signal })]);
     if (pets.pending || addresses.pending || options.pending) return { pending: true, data: null };
@@ -491,12 +494,11 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
     {step === 0 && <form onSubmit={price}>
       {bookingConflict && <p ref={bookingConflictAlert} tabIndex={-1} role="alert" className="booking-error">{bookingConflict}</p>}
       <h2>Thú cưng và lịch chăm sóc</h2>
-      <p>Dịch vụ: <strong>{service.name}</strong></p>
+      <p>Dịch vụ: <strong>{service.name}</strong>{fixedVisitDuration && ` · ${durationMinutes} phút mỗi buổi`}</p>
       <div className="booking-compose">
         <fieldset className="booking-compose__schedule" disabled={busy}>
           <legend>Lịch chăm sóc</legend>
           <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeHours} giờ.</p>
-          {fixedVisitDuration && <p className="booking-schedule-hint">Thời lượng mỗi buổi: {durationMinutes} phút.</p>}
           {starts.length > 1 && <p className="booking-schedule-hint">Các buổi sẽ được đánh số theo thời gian từ sớm đến muộn khi xem báo giá.</p>}
           {!boarding && <>
             <button type="button" className="booking-repeat-trigger" aria-haspopup="dialog" onClick={() => setEditingRepeat(true)}>
@@ -529,17 +531,6 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
             {activeVisit < starts.length - 1 && <button type="button" className="booking-schedule-next"
               onClick={() => { setActiveVisit(activeVisit + 1); setError(''); }}>Chỉnh buổi tiếp theo</button>}
           </div>}
-          <label className="booking-visit-count">Số buổi<input type="number" min="1" required value={count} aria-invalid={countTooHigh} aria-describedby={countTooHigh ? 'booking-visit-limit-error' : undefined} onChange={event => {
-            invalidate();
-            const value = Number(event.target.value);
-            setCount(event.target.value);
-            if (Number.isInteger(value) && value >= 1 && value <= BOOKING_VISIT_LIMIT) {
-              setStarts(current => Array.from({ length: value }, (_, index) => current[index] ?? ''));
-              setPickupSlots(current => Array.from({ length: value }, (_, index) => current[index] ?? { id: nextPickupId.current++, value: null }));
-              setVisitLocations(current => Array.from({ length: value }, (_, index) => current[index] ?? location));
-              setActiveVisit(current => Math.min(current, value - 1));
-            }
-          }} /></label>
           {countTooHigh && <p id="booking-visit-limit-error" role="alert" className="booking-error">{BOOKING_VISIT_LIMIT_MESSAGE}</p>}
         </fieldset>
         <div className="booking-compose__details">
@@ -562,8 +553,20 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
                 placeholder="Thông tin cho người chăm sóc về ăn uống, sức khỏe, thói quen..." />
             </label>
           </fieldset>
-          <fieldset className="booking-fields" disabled={busy || editingRepeat}>
-            {['tiếng', '30 phút', 'ngày', 'km'].includes(unit) && <label>{unit === 'ngày' ? 'Số ngày mỗi lượt' : unit === 'km' ? 'Khoảng cách mỗi lượt (km)' : 'Số đơn vị mỗi lượt (' + unit + ')'}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
+          <fieldset className="booking-fields" disabled={busy || editingRepeat}
+            data-previous-unit-label={fixedVisitDuration && hasVisitUnits ? visitUnitsLabel : undefined}>
+            {!fixedVisitDuration && hasVisitUnits && <label>{visitUnitsLabel}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
+            <label>Số buổi<input type="number" min="1" required value={count} aria-invalid={countTooHigh} aria-describedby={countTooHigh ? 'booking-visit-limit-error' : undefined} onChange={event => {
+              invalidate();
+              const value = Number(event.target.value);
+              setCount(event.target.value);
+              if (Number.isInteger(value) && value >= 1 && value <= BOOKING_VISIT_LIMIT) {
+                setStarts(current => Array.from({ length: value }, (_, index) => current[index] ?? ''));
+                setPickupSlots(current => Array.from({ length: value }, (_, index) => current[index] ?? { id: nextPickupId.current++, value: null }));
+                setVisitLocations(current => Array.from({ length: value }, (_, index) => current[index] ?? location));
+                setActiveVisit(current => Math.min(current, value - 1));
+              }
+            }} /></label>
             {places.length > 1 && <label>Địa điểm {starts.length > 1 ? `buổi ${activeVisit + 1}` : ''}<select value={activeLocation} aria-invalid={Boolean(locationError)} onChange={event => {
               invalidate(); setVisitLocations(current => starts.map((_, index) => index === activeVisit ? event.target.value : (current[index] ?? location)));
             }}>
