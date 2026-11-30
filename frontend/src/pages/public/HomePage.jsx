@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { ArrowRight, HeartHandshake, MapPin, Utensils, ShoppingBag, PackageCheck } from 'lucide-react';
 import { HomeProductPreview } from '../../components/product/HomeProductPreview.jsx';
+import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { CatalogState, CatalogEmpty, PublicServiceCards } from './PublicCatalog.jsx';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
@@ -96,7 +97,9 @@ function Paw({ className = '', file = 'home-Frame2147225474.svg' }) {
     />
   );
 }
-export function HomePage({ loadCatalog = loadPublicCatalog, productApi }) {
+export function HomePage({ loadCatalog = loadPublicCatalog, productApi, showBookingResume = false }) {
+  const session = useSession({ optional: true });
+  const signedIn = session.status === 'authenticated';
   const [browse, setBrowse] = useState('services');
   const catalog = useApiResource(loadCatalog);
   const services =
@@ -120,7 +123,8 @@ export function HomePage({ loadCatalog = loadPublicCatalog, productApi }) {
               Đặt lịch chăm sóc tại nhà, dắt chó đi dạo và mua đồ dùng cho bé.
             </p>
             <div className="pwc-design-actions">
-              <Link className="pwc-design-button" to="/sign-in">
+              <Link className="pwc-design-button" to={signedIn ? '/services' : '/sign-in'}
+                state={signedIn ? undefined : { from: '/services' }}>
                 Đặt dịch vụ ngay
               </Link>
               <Link
@@ -130,6 +134,8 @@ export function HomePage({ loadCatalog = loadPublicCatalog, productApi }) {
                 Khám phá sản phẩm
               </Link>
             </div>
+            {showBookingResume && !signedIn && <Link className="pwc-home-booking-resume" to="/sign-in"
+              state={{ from: '/account/bookings' }}>Đăng nhập để theo dõi</Link>}
           </div>
           <figure className="pwc-design-hero-art">
             <div className="pwc-design-hero-frame">

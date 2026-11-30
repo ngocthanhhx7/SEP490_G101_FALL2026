@@ -28,10 +28,12 @@ export function PublicFooter({ policyReading = false }) {
         <h2>HỖ TRỢ</h2>
         <Link to="/about">Về chúng tôi</Link>
         <Link to="/products">Sản phẩm</Link><Link className="pwc-footer-contact" to="/contact">Liên hệ</Link>
+        <Link to="/sitter/apply">Trở thành Pet Sitter</Link>
         <Link to="/install">Cài ứng dụng</Link>
       </nav>
       <nav className="pwc-footer-column" aria-label="Trang chính sách">
         <h2>CHÍNH SÁCH</h2>
+        <Link to="/service-areas">Vùng phục vụ và chính sách</Link>
         {!policyReading && <Link to="/policies">Tất cả chính sách dịch vụ</Link>}
         <Link to="/policies/terms">Điều khoản sử dụng</Link>
         <Link to="/policies/privacy">Chính sách bảo mật</Link>
