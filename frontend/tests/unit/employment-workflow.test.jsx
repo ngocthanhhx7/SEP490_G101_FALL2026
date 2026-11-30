@@ -1,6 +1,6 @@
 import { createEmploymentDocumentApi } from '../../src/services/employment-document-api.js';
 import { EmploymentContractPrint } from '../../src/components/payroll/EmploymentContractPrint.jsx';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { EmploymentContractEditor } from '../../src/components/payroll/EmploymentContractEditor.jsx';
 import { AutomaticPayrollForm } from '../../src/components/payroll/AutomaticPayrollForm.jsx';
 jest.mock('../../src/contexts/SessionContext.jsx', () => ({ useSession: () => ({ getCsrfToken: () => 'synthetic-csrf' }) }));
@@ -28,7 +28,7 @@ test('unknown signing acknowledgement keeps original payload and key and locks i
   await waitFor(()=>expect(api.decide).toHaveBeenCalledTimes(2));expect(api.decide.mock.calls[0]).toEqual(api.decide.mock.calls[1]);
 });
 test('automatic payroll chooses employees by name, derives preview and preserves uncertain save',async()=>{
-  const draft={sourceHash:'a'.repeat(64),breakdown:{baseVnd:10000000,payableVnd:8950000},scheduledMonthMinutes:10080,plannedPeriodMinutes:10080,paidPeriodMinutes:10080,serviceCredits:0,contract:{paySchedule:'05 next month'},warnings:[],calendar:[]};
+  const draft={sourceHash:'a'.repeat(64),breakdown:{baseVnd:10000000,otherLawfulDeductionsVnd:50000,payableVnd:8950000},scheduledMonthMinutes:10080,plannedPeriodMinutes:10080,paidPeriodMinutes:10080,serviceCredits:0,contract:{paySchedule:'05 next month'},warnings:[],calendar:[]};
   let saves=0;
   const request=jest.fn(async(path)=>{
     if(path==='/payroll/employees')return {data:{items:[{id:application.id,displayName:'Synthetic employee',employeeCode:'NV-SYNTHETIC',automaticReady:true}]}};
@@ -40,6 +40,15 @@ test('automatic payroll chooses employees by name, derives preview and preserves
   await screen.findByRole('option',{name:/Synthetic employee/});
   fireEvent.change(screen.getByLabelText('Nhân viên'),{target:{value:application.id}});
   fireEvent.submit(screen.getByRole('button',{name:'Tạo bản nháp và xem cách tính'}).closest('form'));
+  const preview = (await screen.findByRole('heading', { name: 'Kiểm tra trước khi lập phiếu' })).closest('section');
+  expect([...preview.querySelectorAll('dt')].map(row => row.textContent)).toEqual([
+    'Lương cơ bản', 'Phụ cấp cố định', 'Hoa hồng', 'Thưởng KPI', 'Làm thêm / ban đêm', 'Tổng gross',
+    'Bảo hiểm người lao động', 'Thuế TNCN', 'Khoản khấu trừ hợp lệ', 'Đối trừ tạm ứng', 'Dự kiến thực nhận'
+  ]);
+  const deduction = within(preview).getByText('Khoản khấu trừ hợp lệ').closest('div');
+  expect(deduction.querySelector('dd')).toHaveTextContent('50.000 ₫');
+  const payable = within(preview).getByText('Dự kiến thực nhận').closest('div');
+  expect(payable.querySelector('dd')).toHaveTextContent('8.950.000 ₫');
   fireEvent.click(await screen.findByRole('button',{name:'Lập phiếu chờ duyệt từ bản này'}));
   fireEvent.click(await screen.findByRole('button',{name:'Kiểm tra lại cùng yêu cầu phiếu lương'}));
   await screen.findByText('Đã lập phiếu chờ duyệt từ nguồn đã kiểm tra.');
