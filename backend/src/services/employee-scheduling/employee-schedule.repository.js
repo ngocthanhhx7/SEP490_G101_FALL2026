@@ -5,7 +5,7 @@ import { AppError } from '../../utils/app-error.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
-import { createSitterAvailabilityService } from '../sitter-availability.service.js';
+import { assertWorkingHourCaps, createSitterAvailabilityService } from '../sitter-availability.service.js';
 import { createSitterWorkAreasService } from '../sitter-work-areas.service.js';
 import { fail, digest } from '../../validators/pet-care.validator.js';
 import { assertEmployeeSchedulingStorage } from './scheduling-storage.service.js';
@@ -18,6 +18,9 @@ import { groomingOccupancy } from './grooming-occupancy.service.js';
 
 const oid = value => new Types.ObjectId(value), DAY = 86400000;
 const ACTIVE_VISITS = ['ASSIGNED', 'IN_PROGRESS'];
+const DEFAULT_WEEKLY_MINUTES = { FULL_TIME: 40 * 60, PART_TIME: 20 * 60 };
+const weeklyMinutesOf = contract => Number.isSafeInteger(contract.weeklyMinutes) && contract.weeklyMinutes > 0
+  ? contract.weeklyMinutes : DEFAULT_WEEKLY_MINUTES[contract.employmentType];
 export function createEmployeeScheduleRepository({ connection, clock = Date.now, coverageAreas, routingProvider }) {
   const models = employeeSchedulingModels(connection), payroll = payrollModels(connection), uow = createUnitOfWork(connection);
   const catalog = coverageAreas === undefined ? createServiceAreaCatalog(connection) : null;
@@ -53,7 +56,8 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
       $expr: { $or: [{ $eq: [{ $ifNull: ['$endsAt', null] }, null] }, { $gt: ['$endsAt', '$effectiveAt'] }] } })
       .sort({ effectiveAt: 1, version: -1 }).maxTimeMS(5000).session(session ?? null).lean();
     if (!contract && required) fail('CONTRACT_REQUIRED', 'A verified signed current or upcoming contract is required', 409);
-    return contract ? { employmentType: contract.employmentType, effectiveAt: contract.effectiveAt.toISOString(),
+    return contract ? { employmentType: contract.employmentType, weeklyMinutes: weeklyMinutesOf(contract),
+      effectiveAt: contract.effectiveAt.toISOString(),
       endsAt: contract.endsAt?.toISOString() ?? null, state: contract.effectiveAt > now ? 'UPCOMING' : 'ACTIVE' } : null;
   }
   async function runGuard({ sitterId, authEpoch }, work) {
@@ -100,6 +104,7 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
         }, { session: transaction, projection: { _id: 1 } });
         if (!groomingSkill) fail('SERVICE_CAPABILITY_REQUIRED', 'Verified shop grooming capability is required', 409);
       }
+      assertWorkingHourCaps(patch.workingWindows, weeklyMinutesOf(contract));
       const current = await find(sitterId, transaction);
       if (current.effectiveFrom && patch.effectiveFrom < current.effectiveFrom) fail('VERSION_CONFLICT', 'Reload and resolve the future schedule before editing an earlier date', 409);
       const result = await models.EmployeeAvailability.findOneAndUpdate({ _id: sitterId, version: expectedVersion },
