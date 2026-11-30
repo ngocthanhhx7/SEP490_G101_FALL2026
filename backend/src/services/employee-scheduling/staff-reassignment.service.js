@@ -5,7 +5,7 @@ import { fail, id } from '../../validators/pet-care.validator.js';
 import { schedulingKey, reassignmentInput } from '../../validators/employee-scheduling.validator.js';
 import { flagVisitHandover, urgentReplacement } from '../care/visit-handover-policy.service.js';
 import { reasonsOfVisit } from './needs-action.service.js';
-import { hasPendingWithdrawal } from './visit-withdrawal.service.js';
+import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const staffOnly = actor => {
@@ -13,6 +13,12 @@ const staffOnly = actor => {
 };
 // UC-38: staff replace the pet sitter of an accepted visit that has not been checked in and has not ended.
 const reassignable = (visit, now) => visit?.state === 'ASSIGNED' && !!visit.sitterId && !visit.checkInAt && visit.endAt > now;
+
+function requireDirectReassignmentAllowed(visit) {
+  if (withdrawalRequiresCustomerConfirmation(visit)) {
+    fail('DIRECTED_WITHDRAWAL_CONSENT_REQUIRED', 'Approve the withdrawal and ask the customer to confirm a replacement', 409);
+  }
+}
 
 export function createStaffReassignmentService({ repository, clock = Date.now, candidates, event, runCommand }) {
   const { col, models, employeeGuard, eligible, registrationContract } = repository;
@@ -44,6 +50,7 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
       staffOnly(actor);
       const visit = await readVisit(visitId), now = clock();
       if (!reassignable(visit, new Date(now))) fail('VISIT_NOT_REASSIGNABLE', 'This visit can no longer change pet sitter', 409);
+      requireDirectReassignmentAllowed(visit);
       const held = String(visit.sitterId);
       const [{ sitterIds, blocked, weeklyMinutes }, withdrew, booking] = await Promise.all([
         candidates(visit, { manual: true, explain: true, alternatives: true, allowStarted: true }),
@@ -72,6 +79,7 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
       return runCommand(actor, { visitId, ...input }, key, async session => {
         const visit = await readVisit(visitId, session), at = new Date(clock());
         if (!reassignable(visit, at) || visit.version !== input.expectedVersion) throw await changed(visitId, session);
+        requireDirectReassignmentAllowed(visit);
         const previousSitterId = visit.sitterId;
         if (String(previousSitterId) === input.sitterId) throw await changed(visitId, session);
         const target = (await names([input.sitterId])).get(input.sitterId) ?? null;
@@ -109,8 +117,13 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
         await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
         await models.EmployeeVisitOffer.updateMany({ visitId: visit._id, state: 'PENDING' }, { $set: { state: 'REVOKED', decidedAt: at }, $inc: { version: 1 } }, { session });
         await event({ type: 'VisitReassigned', actorId: actor.userId, sitterId: input.sitterId, visitId,
-          detail: { version: saved.version, previousSitterId: String(previousSitterId), reason: input.reason, lateCheckInExempt: exempt } }, session);
-        await event({ type: 'VisitHandoverRequired', actorId: actor.userId, sitterId: input.sitterId, visitId, detail: { version: saved.version } }, session);
+          detail: { version: saved.version, previousSitterId: String(previousSitterId), reason: input.reason, lateCheckInExempt: exempt,
+            ...(hadWithdrawal && { withdrawalApproved: true }) } }, session);
+        if (hadWithdrawal) await event({ type: 'VisitWithdrawalApproved', actorId: actor.userId,
+          sitterId: String(previousSitterId), visitId,
+          detail: { version: saved.version, reason: input.reason, reassigned: true } }, session);
+        await event({ type: 'VisitHandoverRequired', actorId: actor.userId, sitterId: input.sitterId, visitId,
+          detail: { version: saved.version, ...(hadWithdrawal && { withdrawalApproved: true }) } }, session);
         return { visitId, version: saved.version, state: saved.state, sitterId: input.sitterId, sitterName: target, startAt: saved.startAt, handoverLateCheckInExempt: exempt };
       });
     }

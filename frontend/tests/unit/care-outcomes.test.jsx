@@ -20,6 +20,20 @@ test('assigned care requires an acknowledged snapshot before requesting private 
   fireEvent.click(screen.getByText('Đóng hồ sơ')); expect(screen.queryByText('Ghi chú riêng tổng hợp')).toBeNull();
 });
 
+test('assigned care keeps notes with no scheduled-end expiry visible until the Sitter closes them', async () => {
+  const data = { version: 'a'.repeat(64), acknowledged: true, accessOpensAt: '2026-10-30T02:00:00Z', accessExpiresAt: null,
+    pets: [{ id: 'pet', name: 'Milo', careProfile: {} }] };
+  const api = { care: jest.fn().mockResolvedValue({ data }), accessNotes: jest.fn().mockResolvedValue({ data: {
+    privateAccessNotes: 'Cửa bên hông', expiresAt: null } }) };
+  render(<AssignedCare api={api} visitId="visit" />);
+  fireEvent.click(screen.getByText('Hồ sơ chăm sóc'));
+  await screen.findByText('Milo');
+  expect(screen.getByText(/đến khi check-out/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Mở ghi chú ra vào'));
+  await screen.findByText('Cửa bên hông');
+  await waitFor(() => expect(screen.getByText('Cửa bên hông')).toBeInTheDocument());
+});
+
 test('rating preserves the same payload and key after an uncertain response', async () => {
   const api = { rateVisit: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { review: { id: 'review' } } }) };
   render(<VerifiedVisitRating api={api} visit={{ id: 'visit', version: 4, serviceName: 'Chăm sóc' }} />);

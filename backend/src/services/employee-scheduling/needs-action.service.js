@@ -4,7 +4,7 @@ import { fail } from '../../validators/pet-care.validator.js';
 import { visitBoardQuery, NEEDS_ACTION_REASONS } from '../../validators/needs-action.validator.js';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { AppError } from '../../utils/app-error.js';
-import { hasPendingWithdrawal } from './visit-withdrawal.service.js';
+import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
 import { visitNeedsCountStages, visitBoardPageStages } from './visit-board-query.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 
@@ -58,6 +58,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
       areaCode: row.areaCode ?? null, state: row.state, customerName: names.get(String(row.customerId)) ?? null,
       sitterId: row.sitterId ? String(row.sitterId) : null, sitterName: names.get(String(row.sitterId)) ?? null,
       unassignedOverdue: row.state === 'SCHEDULED' && !row.sitterId && row.startAt.getTime() <= now,
+      ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
       reviewCode: row.dispatchReview?.code ?? null, ...(needs ? { reasons: reasonsOfVisit(row, now) } : {}) }));
   }
 

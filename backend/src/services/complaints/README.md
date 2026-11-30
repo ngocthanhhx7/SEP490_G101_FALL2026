@@ -5,6 +5,7 @@ Complaints implements UC-52 and UC-53 for at-home visits, plus the complaint pro
 ## Lifecycle and access
 
 - Customer submission targets `VISIT` or `BOOKING`. A visit must count as done. For `STAFF_CLOSED`, the server checks the visit's check-in reference and corresponding READY private photo bound to that visit. A booking must have ended, and an all-cancelled booking needs a positive net paid amount after recorded refunds. The server checks the seven-day limit (for a visit with a resolved incident whose customer result arrived later, seven days from that incident result per GBR-26) and one case per scope until finality.
+- An owner can report a delivery order not received after Staff or JOB-04 marked it `DELIVERED`. The seven-day window starts at `deliveredAt`; an open order complaint prevents another submission. The order guard serializes decisions with faulty-product claims, and approved amounts share the paid-order refund cap.
 - Staff and Admin can resolve an `OPEN` case. A money proposal keeps it `OPEN` until an Admin decides. Publishing a result saves `resultDeliveredAt` and a 72-hour `appealUntil` in the same transaction as the in-app notification. An objection clears the cutoff and sets `ESCALATED`. The Admin's final decision sets `RESOLVED` and saves `finalAt`. A result with no objection becomes final at the saved cutoff, which reads expose as `finalAt`.
 - Customer projections exclude handling notes, proposal reasons and Staff evidence. Authorized Staff and Admin can read attached private photos via the complaint. Customer and Staff uploads use the existing private-image endpoint and accept PNG/JPEG up to 5 MiB, subject to its per-account quota and the 20-reference limit per set.
 - Pet Sitters retain the legacy visit-only GET projection for their assigned visit. Earlier cases keep their IDs and history. A legacy `UNDER_REVIEW` record reads as `OPEN` or `ESCALATED` according to its recorded objection. A legacy closed decision with a recorded time reads as final. Cases with no reliable finality data stay pending for review.
@@ -17,6 +18,7 @@ All paths below use `/api/v1/complaints`. Writes require a session, CSRF, an `Id
 | --- | --- |
 | `GET /eligibility/bookings/:bookingId` | Owner. Booking, whole-booking and visit eligibility, reasons, deadlines and versions. A visit includes `customerVisitId` when available so Booking Details can locate its booked row. |
 | `POST /` | Owner. `scope`, `bookingId`, `visitId` for a visit, `description` and optional `evidenceRefs`. Returns 201 and MSG128. `POST /visits/:visitId` remains an alias. |
+| `POST /orders/:orderId` | Owner. `description` and optional `evidenceRefs` for an eligible delivery order not received. Uses the existing resolution, objection and Admin decision lifecycle. |
 | `GET /`, `GET /:complaintId` | Scoped list and detail. Staff/Admin list supports `state`, `q`, `sort`, `limit`, `cursor` and per-tab counts. |
 | `POST /:complaintId/resolution` | Staff/Admin. `handlingNotes`, `customerResult` and optional `proposal {amountVnd,reason,evidenceRefs}`. Returns MSG131 or MSG147. |
 | `POST /:complaintId/objections` | Owner. Required `reason`, returns MSG129. |

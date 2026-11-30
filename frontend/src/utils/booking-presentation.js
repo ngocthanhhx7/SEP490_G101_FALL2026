@@ -21,6 +21,9 @@ export const bookingMoney = value => Number.isSafeInteger(value) && value >= 0
   ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value) : 'Xem trong chi tiết';
 
 
+export const noticeMessage = hours => `Vui lòng đặt lịch trước ít nhất ${hours} giờ.`;
+export const spanMessage = days => `Một lịch đặt kéo dài tối đa ${days} ngày.`;
+
 const NOTICE_ERROR_CODES = new Set(['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED']);
 
 export function bookingNoticeVisitIndex(error, visits) {

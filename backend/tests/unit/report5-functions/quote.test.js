@@ -60,7 +60,7 @@ test("QUOTE-01-UTCID01 [N] Báo giá một lượt từ bảng giá hiện hành
 
   const actual = await quote(OWNER, selection());
 
-  expect(actual).toMatchObject({ totalVnd: 100000, subtotalVnd: 100000, paymentMode: 'POSTPAY' });
+  expect(actual).toMatchObject({ totalVnd: 100000, subtotalVnd: 100000, paymentMode: 'PREPAY' });
 });
 
 // SRS: UC-25 bước 3–4; III.7.1 Booking — Summary and price; GBR-20 (một bé mỗi lịch đặt).
@@ -69,7 +69,7 @@ test("QUOTE-01-UTCID02 [N] Báo giá cộng đúng phụ phí kích thước và
 
   const actual = await quote(OWNER, selection({ petIds: [PET_1] }));
 
-  expect(actual).toMatchObject({ totalVnd: 135000, subtotalVnd: 135000, paymentMode: 'POSTPAY' });
+  expect(actual).toMatchObject({ totalVnd: 135000, subtotalVnd: 135000, paymentMode: 'PREPAY' });
   expect(actual.lines).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'DOG_SIZE', amountVnd: 20000 }),
     expect.objectContaining({ code: 'TRAVEL', amountVnd: 15000 }),

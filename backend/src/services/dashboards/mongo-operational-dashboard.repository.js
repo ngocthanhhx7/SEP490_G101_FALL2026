@@ -1,4 +1,5 @@
 import { handoverPending } from '../care/visit-handover-policy.service.js';
+import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
 import { Types } from 'mongoose';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { AppError } from '../../utils/app-error.js';
@@ -38,7 +39,8 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       }
     }
     return connection.transaction(async session => {
-      const asOf = new Date(position?.asOf ?? clock());
+      const now = new Date(clock());
+      const asOf = position?.asOf ? new Date(position.asOf) : now;
       const visitFilter = { ...period, ...(scope.kind === 'sitter-dashboard' && { sitterId: userId }) };
       const ownerJoin = scope.kind === 'customer-dashboard' ? [
         { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: 'ownerBooking',
@@ -95,13 +97,16 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       const direction = descending ? -1 : 1;
       const paging = position ? [{ $match: { $or: [{ startAt: { [comparison]: new Date(position.startAt) } },
         { startAt: new Date(position.startAt), _id: { [comparison]: new Types.ObjectId(position.id) } }] } }] : [];
+      const offset = query.page !== undefined ? [{ $skip: (query.page - 1) * query.limit }] : [];
       const priority = query.group === 'next' ? [{ $set: { _activePriority: { $cond: [{ $eq: ['$state', 'IN_PROGRESS'] }, 0, 1] } } }] : [];
       if (query.group === 'next' && position) throw new AppError(422, 'VALIDATION_FAILED', 'Next action is not pageable');
+      const total = query.page !== undefined ? await countVisits(query.group ? groups[query.group] : {}) : undefined;
       const rows = await visits.aggregate([{ $match: visitFilter }, ...groupFilter, ...paging, ...ownerJoin, ...priority,
-        { $sort: { ...(priority.length && { _activePriority: 1 }), startAt: direction, _id: direction } },
+        { $sort: { ...(priority.length && { _activePriority: 1 }), startAt: direction, _id: direction } }, ...offset,
         { $limit: query.group === 'next' ? 1 : query.limit + 1 },
         { $project: { _id: 1, state: 1, startAt: 1, endAt: 1, bookingId: 1, sitterId: 1, 'snapshots.serviceName': 1, 'snapshots.pets.name': 1,
           ...(query.group && { location: 1, 'snapshots.serviceScope': 1 }),
+          ...(scope.kind === 'customer-dashboard' && { checkInAt: 1 }),
           ...(scope.kind === 'sitter-dashboard' && query.group && { checkInAt: 1, handoverRequired: 1, handoverAccepted: 1 }) } }], options).toArray();
       const page = rows.slice(0, query.limit);
       if (page.some(row => !['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED', 'CANCELLED', 'SUPERSEDED'].includes(row.state)
@@ -114,6 +119,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       ).toArray()).map(row => [String(row._id), row.displayName])) : new Map();
       const last = page.at(-1);
       return { ready: true, scope, metrics, asOf: asOf.toISOString(), sourceVersion: `p01-operational/v1/${asOf.toISOString()}`,
+        ...(query.page !== undefined ? { total } : {}),
         items: page.map(row => ({ id: String(row._id), state: row.state, startsAt: row.startAt.toISOString(),
           ...(query.group ? {
             ...(row.bookingId && { bookingId: String(row.bookingId) }),
@@ -125,7 +131,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
             petNames: Array.isArray(row.snapshots?.pets) ? row.snapshots.pets.map(pet => pet?.name) : [],
             overdue: open.includes(row.state) && row.startAt < asOf
           } : {}),
-          ...(scope.kind === 'customer-dashboard' ? { customerId: scope.userId } : {}),
+          ...(scope.kind === 'customer-dashboard' ? { customerId: scope.userId, late: isAssignedVisitLate(row, now) } : {}),
           ...(scope.kind === 'sitter-dashboard' ? { sitterId: String(row.sitterId),
             ...(query.group && row.state === 'ASSIGNED' && !row.checkInAt && handoverPending(row) && { handoverPending: true }) } : {}) })),
         nextCursor: rows.length > query.limit ? codec.encode({ id: String(last._id), startAt: last.startAt.toISOString(),

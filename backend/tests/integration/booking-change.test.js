@@ -321,20 +321,19 @@ describe('UC-84 customer requests', () => {
 
   test.each([
     [[DAY, 2 * DAY], 33 * DAY, 'MSG20'],
-    [[DAY, 2 * DAY, 2 * DAY + HOUR], 2 * DAY + 2 * HOUR, 'MSG150'],
     [[DAY, 2 * DAY], 2 * DAY + 15 * 60000, 'MSG148']
   ])('rejects an invalid resulting schedule with %s', async (offsets, newOffset, code) => {
     const record = await booking(offsets.map(offset => BASE + offset));
     expect(errorCode(await submit(record, single(record.visits[0], BASE + newOffset)).expect(422))).toBe(code);
   });
 
-  test('allows an exact end-to-start boundary, up to two visits per day and a 30-day span', async () => {
-    const record = await booking([BASE + DAY, BASE + 2 * DAY, BASE + 31 * DAY]);
-    await submit(record, single(record.visits[1], BASE + DAY + HOUR / 2)).expect(201);
+  test('allows three non-overlapping visits on the same day and a 30-day span', async () => {
+    const record = await booking([BASE + DAY, BASE + DAY + HOUR, BASE + 2 * DAY]);
+    await submit(record, single(record.visits[2], BASE + DAY + HOUR / 2)).expect(201);
+    const allowed = await booking([BASE + DAY, BASE + 2 * DAY]);
+    await submit(allowed, single(allowed.visits[1], BASE + 31 * DAY)).expect(201);
     const tooLong = await booking([BASE + DAY, BASE + 2 * DAY]);
-    await submit(tooLong, single(tooLong.visits[1], BASE + 31 * DAY)).expect(201);
-    const thirtyOne = await booking([BASE + DAY, BASE + 2 * DAY]);
-    expect(errorCode(await submit(thirtyOne, single(thirtyOne.visits[1], BASE + 32 * DAY)).expect(422))).toBe('MSG20');
+    expect(errorCode(await submit(tooLong, single(tooLong.visits[1], BASE + 32 * DAY)).expect(422))).toBe('MSG20');
   });
 
   test('ST-BKG-12 rescheduling enforces the 30-day calendar boundary across explicit dates and different times of day', async () => {

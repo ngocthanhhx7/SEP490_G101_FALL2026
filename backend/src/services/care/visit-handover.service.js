@@ -201,7 +201,7 @@ export function createVisitHandoverService({ repository, clock = Date.now }) {
       const sitter = validId(target.sitterId)
         ? await col('users').findOne({ _id: oid(target.sitterId) }, { projection: { displayName: 1 }, session, maxTimeMS: 2000 })
         : null;
-      return projectVisitCareReport(target, { sitterName: sitter?.displayName ?? null, customerView: true, includeCustomerNote: true });
+      return projectVisitCareReport(target, { asOf: clock(), sitterName: sitter?.displayName ?? null, customerView: true, includeCustomerNote: true });
     });
   }
 

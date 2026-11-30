@@ -2,7 +2,7 @@ import { HANDOVER_WINDOW_MS } from '../care/visit-handover-policy.service.js';
 import { NEEDS_ACTION_REASONS } from '../../validators/needs-action.validator.js';
 
 export const VISIT_BOARD_FIELDS = { _id: 1, bookingId: 1, customerId: 1, sitterId: 1, state: 1, version: 1,
-  startAt: 1, endAt: 1, areaCode: 1, checkInAt: 1, checkOutAt: 1, assignedAt: 1, withdrawalRequest: 1,
+  startAt: 1, endAt: 1, areaCode: 1, checkInAt: 1, checkOutAt: 1, assignedAt: 1, withdrawalRequest: 1, requestedSitterId: 1,
   handoverRequired: 1, handoverAccepted: 1, customerScheduleConsent: 1,
   incidentOpen: 1, workflowProgress: 1, 'dispatchReview.code': 1, 'snapshots.serviceName': 1, 'completionAttention.code': 1 };
 const displayFields = { location: 1, 'snapshots.serviceScope': 1, 'snapshots.pets.name': 1 };

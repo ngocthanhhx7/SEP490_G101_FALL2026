@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
 import { App } from '../../src/app/App.jsx';
 import { registrationPolicyReadiness } from '../../src/contexts/PublicPolicyContext.jsx';
@@ -46,6 +46,24 @@ test('account uses the merged P48 shell with only registered destinations', asyn
   expect(navigation).toBeVisible();
   expect(screen.getByRole('link', { name: 'Dịch vụ và giá', exact: true })).toHaveAttribute('href', '/admin/services');
   expect(screen.queryByRole('navigation', { name: 'Điều hướng chính' })).not.toBeInTheDocument();
+});
+
+test.each([
+  ['ADMIN', 'Điều hướng quản trị'],
+  ['STAFF', 'Điều hướng nhân viên']
+])('PR581 merge keeps incident and UC79 work navigation for %s', async (role, name) => {
+  show('/account', { sessionAdapter: { resolve: async () => ({
+    status: 'authenticated', user: { id: 'synthetic-' + role.toLowerCase(), roles: [role] }
+  }) } });
+  const navigation = within(await screen.findByRole('navigation', { name }));
+  for (const [label, path] of [
+    ['Điều phối ca', '/staff/dispatch'],
+    ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
+    ['Xử lý spa', '/staff/grooming'],
+    ['Sự cố', '/incidents']
+  ]) {
+    expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
+  }
 });
 
 test('default registration cannot accept unpublished policies or send registration', () => {

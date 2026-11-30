@@ -66,12 +66,17 @@ export function safeComplaint(record, actor, asOf, { customerPhone, billing } = 
       context: { bookingId, serviceName: record.serviceName ?? null } };
   }
   const objectionCount = record.objectionCount ?? 0;
-  const billState = finalAt ? null : 'ON_HOLD';
+  const billState = finalAt || record.orderId ? null : 'ON_HOLD';
+  const order = record.orderSummary;
   return {
     ...common, code: record.code ?? (caseKind === 'INCIDENT' ? incidentCode(id) : complaintCode(id)), scope, bookingId, state, billState,
     isFinal: Boolean(finalAt), finalAt: iso(finalAt), resultDeliveredAt: iso(record.resultDeliveredAt),
     customerResult: result, approvedAmountVnd: amountVnd,
     booking: record.bookingSummary ?? null, visit: record.visitSummary ?? null,
+    ...(record.orderId ? { orderId: record.orderId, order: order ? {
+      id: order.id, code: order.code, status: order.status, deliveredAt: iso(order.deliveredAt),
+      deliveredBy: order.deliveredBy, trackingCode: order.trackingCode
+    } : null } : {}),
     objection: { count: objectionCount, allowed: !staff && state === 'RESOLVED' && !finalAt
       && !objectionCount && Boolean(appealUntil && appealUntil > asOf),
     deadlineAt: iso(appealUntil) },

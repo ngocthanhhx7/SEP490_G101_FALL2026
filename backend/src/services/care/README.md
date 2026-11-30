@@ -3,8 +3,9 @@
 `assigned-care.service.js` reads immutable checkout care snapshots for the
 current active assigned employee. It stores an acknowledgement bound to employee
 and snapshot hash; private access notes require that acknowledgement, an active
-booking/assignment, confirmed replacement handover and the existing one-hour
-window. It does not rebuild legacy visits from mutable owner profiles. Owner
+booking/assignment, confirmed replacement handover and the window from one hour
+before the visit until check-out. The scheduled end alone does not revoke access.
+It does not rebuild legacy visits from mutable owner profiles. Owner
 declarations remain unverified medical information. This read/acknowledgement
 runtime does not replace the legacy instruction-revision adapter below.
 
@@ -22,7 +23,7 @@ This folder owns the P26 business boundaries for WBS-035 and WBS-036:
 
 - `care-instructions.service.js` validates Customer instruction revisions, the
   server-side two-hour cutoff, versioned Sitter acknowledgements, and the
-  one-hour access-note window.
+  access-note window from one hour before the visit until check-out.
 - `handover.service.js` confirms a replacement assignment only after the
   replacement has acknowledged the current instruction version.
 
@@ -50,3 +51,11 @@ For a visit with a published workflow, the execution checklist contains only
 customer-added tasks. Checkout verifies their required items along with the
 published workflow gates. A replacement sitter sees the additional tasks before
 the handover acknowledgement applies to the current instruction version.
+
+`assigned-care.service.js` records successful opens of nonempty home access notes
+as `VisitAccessNotesViewed` in existing scheduling events. `access-note-audit.service.js`
+lists the event metadata for Admin. No note text is written to the event or returned
+by the audit reader.
+
+Audit display resolves the actor name and current visit/booking context by ID for
+the current page only. The event remains the source of who opened and when.

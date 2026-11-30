@@ -1,5 +1,5 @@
 import { test, expect } from '@jest/globals';
-import { validatePricingPolicy } from '../../../src/services/pricing/pricing-calculation.service.js';
+import { calculateQuote, validatePricingPolicy } from '../../../src/services/pricing/pricing-calculation.service.js';
 
 // PRICE-CALC-01: mỗi test khớp đúng một UTCID của sheet PRICE-CALC-01_validatePricingPo.
 // Chỉ SRS UC-23 / GBR-20. Tiền, % và khoảng cân nặng là fixture, không phải giá mặc định.
@@ -35,6 +35,15 @@ function sizeRule(code, minWeightKg, maxWeightKg, flatVnd, boundaries = {}) {
     when: { species: 'DOG', minWeightKg, maxWeightKg, ...boundaries },
   };
 }
+
+test('PWC-UT-001 and PWC-UT-021 keep a single-pet single-visit quote prepaid and ignore its legacy extra-pet rate', () => {
+  const input = { baseAmountVnd: 100000, priceVersion: 1, pets: [{ _id: 'test-pet', traits: [] }], durationMinutes: 60 };
+  const valid = calculateQuote({ ...input, policy: makePolicy() });
+  const legacy = calculateQuote({ ...input, policy: makePolicy({ extraPetBps: -1 }) });
+  expect(legacy).toEqual(valid);
+  expect(valid).toMatchObject({ totalVnd: 100000, paymentMode: 'PREPAY' });
+  expect(() => calculateQuote({ ...input, baseAmountVnd: 0, policy: makePolicy({ extraPetBps: -1 }) })).toThrow();
+});
 
 // SRS: UC-23 Normal Flow 2–4 / Alternative Step 4; III.6.2.2; MSG52.
 test("PRICE-CALC-01-UTCID01 [N] Chấp nhận phụ phí dương trong cấu hình mẫu", () => {

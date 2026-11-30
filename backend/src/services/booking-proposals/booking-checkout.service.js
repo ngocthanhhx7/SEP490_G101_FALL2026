@@ -1,5 +1,6 @@
 import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from './booking-payment-attempt.js';
-import { BOOKING_NOTICE_MS } from '../../constants/booking-notice.js';
+import { DEFAULT_BOOKING_LIMITS } from '../../constants/booking-policy.js';
+import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
 import { randomInt } from 'node:crypto';
@@ -39,6 +40,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     Setting = systemSettingVersionModel(connection), { PricingPolicy } = pricingModels(connection);
   const col = name => connection.db.collection(name), oid = value => new Types.ObjectId(value), now = () => new Date(clock());
   const uow = createUnitOfWork(connection);
+  const bookingPolicy = createBookingPolicyService({ connection, clock });
   const details = createBookingDetailsService({ connection, clock });
   const tierEligibility = createProductPricingEligibility({ connection });
   function customer(actor) {
@@ -97,8 +99,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     },
     async options(actor) {
       customer(actor);
-      const sitters = await listPreviousPetSitters(connection.db, actor.userId);
-      return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters, groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId), paymentWindowMinutes: 15, policyVersion: CHECKOUT_POLICY_VERSION };
+      const [sitters, limits] = await Promise.all([
+        listPreviousPetSitters(connection.db, actor.userId), bookingPolicy.current()
+      ]);
+      return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters,
+        groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId),
+        paymentWindowMinutes: PREPAY_WINDOW_MS / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
+        bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays } };
     },
     async confirm(actor, body, key, { session: outerSession = null, counter = null } = {}) {
       customer(actor); const input = bookingCheckoutInput(body);
@@ -137,6 +144,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         }
         const money = checkoutVisitMoney(result);
         if (input.visits.length !== money.length) fail('VALIDATION_FAILED', 'Schedule every quoted visit');
+        const limits = counter ? DEFAULT_BOOKING_LIMITS : await bookingPolicy.current(at, session);
+        const noticeMs = limits.noticeHours * 3600000;
         const deadline = new Date(at.getTime() + PREPAY_WINDOW_MS);
         const visible = await Setting.findOne({ key: 'SERVICE_CATALOG_VISIBLE', effectiveAt: { $lte: at } }).sort({ effectiveAt: -1 }).session(session).lean();
         if (visible?.enabled !== true) fail('SERVICE_UNAVAILABLE', 'Catalogue unavailable', 409);
@@ -174,12 +183,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             }
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
-            if (counter && (row.startAt.getTime() < at.getTime() + BOOKING_NOTICE_MS ||
+            if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||
               row.startAt.getTime() > at.getTime() + 30 * 86400000))
               fail('VALIDATION_FAILED', 'Counter visits must start at least two hours and within thirty days');
-            if (row.startAt.getTime() < at.getTime() + BOOKING_NOTICE_MS)
-              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', 'Booking must start at least 2 hours in advance', {
-                lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
+            if (row.startAt.getTime() < at.getTime() + noticeMs)
+              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', `Vui lòng đặt lịch trước ít nhất ${limits.noticeHours} giờ.`, {
+                noticeHours: limits.noticeHours, lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
               });
             let privateAccessNotes = '', selectedAddress;
             let serviceAddress = facilityAddress, areaCode = 'DISTRICT_HAI_BA_TRUNG', point = facilityCoordinates ? { type: 'Point', coordinates: [...facilityCoordinates] } : undefined;
@@ -222,6 +231,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 serviceVersion: version.version, servicePolicyVersion: policy.version, priceVersion: price.version, pricingPolicyVersion: pricing.version,
                 careMinutes: selection.durationMinutes, ...(selection.dayCount ? { dayCount: selection.dayCount } : {}),
                 care: { schemaVersion: 1, capturedAt: at, privateAccessNotes,
+                  ...(row.careRequirements ? { customerInstructions: row.careRequirements } : {}),
                   pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg,
                     ageMonths: p.ageMonths ?? null, sex: p.sex ?? 'UNKNOWN', traits: p.traits, version: p.version,
                     careNeedsConfirmed: p.careNeedsConfirmed === true, careProfile: p.careProfile ?? {} })) },
@@ -229,7 +239,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg, traits: p.traits, version: p.version })) } });
           }
         }
-        assertBookingSpan(visits);
+        assertBookingSpan(visits, limits.maxSpanDays);
         for (let a = 0; a < visits.length; a++) for (let b = a + 1; b < visits.length; b++) {
           if (visits[a].startAt < visits[b].endAt && visits[b].startAt < visits[a].endAt && visits[a].petIds.some(p => visits[b].petIds.some(q => String(p) === String(q))))
             fail('VISIT_SCHEDULE_OVERLAP', 'A pet cannot attend overlapping visits', 409);
@@ -281,7 +291,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             ...(counterPaid ? { paidAt: counter.paidAt } : {}) } : {}),
           paymentDeadlineAt: counter?.expiresAt ?? deadline, version: 0, financeGuardVersion: 0, createdAt: at,
           carePlanState: 'APPROVED', careVisitCount: visits.length,
-          checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION } };
+          checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION,
+            bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays, version: limits.version ?? 0 } } };
         const shifts = boardingCarePlan(booking, 480).map(row => ({ ...row, _id: new Types.ObjectId(), bookingId,
           customerId: booking.customerId, sitterId: null, state: 'SCHEDULED', version: 0, evidenceRefs: [] }));
         booking.careVisitCount = shifts.length;
@@ -327,10 +338,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       const booking = await owned(actor, bookingId);
       if (booking.state !== 'AWAITING_PAYMENT' || booking.paymentState !== 'UNPAID' || booking.paymentDeadlineAt <= now()) fail('INVALID_STATE', 'Booking is not payable', 409);
       let intent = await col('paymentintents').findOne({ bookingId: booking._id, provider: 'PAYOS', state: 'PENDING' });
+      if (!intent) intent = await col('paymentintents').findOne(
+        { bookingId: booking._id, provider: 'PAYOS', state: 'FAILED' }, { sort: { createdAt: -1 } }
+      );
       if (!intent) fail('RESOURCE_NOT_FOUND', 'Payment intent unavailable', 404);
       if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Payment link provider is unavailable', 503);
       let claimedRetry = false;
-      if (intent.linkState === 'FAILED' && !intent.checkoutUrl && !intent.paymentLinkId) {
+      if (intent.state !== 'FAILED' && intent.linkState === 'FAILED' && !intent.checkoutUrl && !intent.paymentLinkId) {
         // A deterministic rejection occurred before the provider accepted the
         // request. Unlike an uncertain result, retry may claim this attempt
         // without a payOS lookup, but must retain the original submission
@@ -342,12 +356,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!intent) fail('COMMAND_PENDING', 'Payment link state changed while retrying', 409);
         claimedRetry = true;
       }
-      if (!claimedRetry && (intent.linkState || intent.checkoutUrl)) {
+      if (!claimedRetry && (intent.state === 'FAILED' || intent.linkState || intent.checkoutUrl)) {
         // An in-flight create may not yet be visible to a payOS lookup.
         if (intent.linkState === 'CREATING' && !canRecoverUnpublishedAttempt(intent, now()))
           fail('COMMAND_PENDING', 'A link request is already running', 409);
         if (!provider.getPaymentLink) {
-          if (intent.checkoutUrl) return { checkoutUrl: intent.checkoutUrl, expiresAt: intent.expiresAt };
+          if (intent.state !== 'FAILED' && intent.checkoutUrl) return { checkoutUrl: intent.checkoutUrl, expiresAt: intent.expiresAt };
           fail('PAYMENT_LINK_RECONCILIATION_REQUIRED', 'Provider status must be checked before retrying', 409);
         }
         let remote;
@@ -355,7 +369,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         catch (error) {
           // Reuse the same provider order code for an unpublished stale claim.
           // Preserve submission evidence and compare claim ownership on every write.
-          if (error?.code === 'PAYOS_LINK_NOT_FOUND' && !intent.checkoutUrl && !intent.paymentLinkId &&
+          if (intent.state !== 'FAILED' && error?.code === 'PAYOS_LINK_NOT_FOUND' && !intent.checkoutUrl && !intent.paymentLinkId &&
             (intent.linkState === 'RECONCILIATION_REQUIRED' || canRecoverUnpublishedAttempt(intent, now()))) {
             intent = await col('paymentintents').findOneAndUpdate({ _id: intent._id, state: 'PENDING',
               linkState: intent.linkState, linkRequestedAt: intent.linkRequestedAt, expiresAt: { $gt: now() },
@@ -373,6 +387,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (['PAID', 'PROCESSING'].includes(remote.providerStatus) || remote.amountPaid > 0)
             fail('COMMAND_PENDING', 'Provider payment is awaiting verified webhook', 409);
           if (remote.providerStatus === 'PENDING') {
+            if (intent.state === 'FAILED') fail('COMMAND_PENDING', 'The prior payment link is awaiting terminal provider confirmation', 409);
             const restored = remote.checkoutUrl ?? intent.checkoutUrl;
             if (restored) {
               const url = new URL(restored);
@@ -390,11 +405,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             fail('PAYMENT_LINK_RECONCILIATION_REQUIRED', 'Provider payment status requires review', 409);
           // Only a verified terminal, unpaid provider link may be replaced.
           intent = await transact(async session => {
-            const current = await col('paymentintents').findOne({ _id: intent._id, state: 'PENDING' }, { session });
+            const priorState = intent.state ?? 'PENDING';
+            const current = await col('paymentintents').findOne({ _id: intent._id, state: priorState }, { session });
             const stillAwaiting = await col('bookings').findOne({ _id: booking._id, state: 'AWAITING_PAYMENT',
               paymentState: 'UNPAID', paymentDeadlineAt: { $gt: now() } }, { session });
             if (!current || !stillAwaiting) fail('COMMAND_PENDING', 'Payment state changed; reload booking', 409);
-            const changed = await col('paymentintents').updateOne({ _id: current._id, state: 'PENDING' },
+            const changed = await col('paymentintents').updateOne({ _id: current._id, state: priorState },
               { $set: { state: 'CANCELLED', providerTerminalStatus: remote.providerStatus } }, { session });
             if (!changed.matchedCount) fail('COMMAND_PENDING', 'Payment attempt changed', 409);
             const next = { _id: new Types.ObjectId(), bookingId: booking._id, customerId: oid(actor.userId),

@@ -108,8 +108,9 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   const walkService = oid();
   await connection.collection('services').insertOne({ _id: walkService, code: 'dog-walking' });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { 'snapshots.checklistItemIds': ['pet-condition'] } });
+  const adminUser = actor('ADMIN'), saleStaff = actor('SALE_STAFF'), otherSitter = actor('PET_SITTER');
   const session = { authenticate: async req => {
-    const record = [sitter, customer, staff, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
+    const record = [sitter, customer, staff, adminUser, saleStaff, otherSitter, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
     return record && { ...record, expiresAt: clock() + 60000 };
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#38a178' } }).png().toBuffer();
@@ -223,7 +224,14 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherCustomer,'synthetic-other-customer')).expect(404);
   expect(Date.parse(finalRead.checkInOpensAt)).toBe(Date.parse(finalRead.startAt)-1800000);
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(customer,'synthetic-customer-image')).expect(200).expect('Cache-Control','private, no-store');
-  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-no-staff-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-staff-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(staff,'synthetic-staff-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(adminUser,'synthetic-admin-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(adminUser,'synthetic-admin-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(saleStaff,'synthetic-sale-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(saleStaff,'synthetic-sale-checkout-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkout-image')).expect(404);
   expect(await connection.collection('caremediabindings').countDocuments({ visitId: String(row._id) })).toBe(2);
 });
 
@@ -324,9 +332,10 @@ test('versioned visit notes are saved by the assigned sitter and visible only in
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await expect(checkout.read(actor('CUSTOMER'), String(row.bookingId))).rejects.toMatchObject({ status: 404 });
   const staffDetails = await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId));
-  expect(staffDetails.details.visits[0]).not.toHaveProperty('customerNote');
+  expect(staffDetails.details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await save(sitter, 'synthetic-versioned-note-clear', { expectedVersion: saved.body.data.version, customerNote: '' }).expect(200);
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
+  expect((await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
     startAt: new Date(clock() - 4 * 3600000), endAt: new Date(clock() - 2 * 3600000 - 1),
     checkInAt: new Date(clock() - 4 * 3600000)
@@ -468,6 +477,60 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/access-notes`).set('x-test-actor', sitter.userId).expect(403);
   await connection.collection('visits').updateOne({ _id: early._id }, { $unset: { 'snapshots.care': 1 } });
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/care`).set('x-test-actor', sitter.userId).expect(503);
+  const auditPath = '/api/v1/employee-scheduling/access-note-audit';
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { bookingCode: 'PWC-AUDIT-01' } });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    'snapshots.serviceName': 'Chăm sóc tại nhà', 'snapshots.pets': [{ name: 'Bông', privateNote: 'Do not include pet detail' }]
+  } });
+  const admin = actor('ADMIN');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
+  try {
+    await request(app).get(auditPath).expect(401);
+    await request(app).get(auditPath).set('x-test-actor', staff.userId).expect(403);
+    await request(app).get(auditPath + '?cursor=invalid').set('x-test-actor', admin.userId).expect(422);
+    const audit = await request(app).get(auditPath).query({ visitId }).set('x-test-actor', admin.userId).expect(200);
+    expect(audit.headers['cache-control']).toBe('private, no-store');
+    expect(audit.body.data).toEqual({
+      items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
+        actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+        openedAt: new Date(clock()).toISOString(), booking: { id: String(row.bookingId), code: 'PWC-AUDIT-01' },
+        visit: { serviceName: 'Chăm sóc tại nhà', petNames: ['Bông'], startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString() } }],
+      nextCursor: null
+    });
+    expect(JSON.stringify(audit.body)).not.toMatch(/Synthetic private entry|Do not include pet detail/);
+    const events = connection.collection('employeescheduleevents');
+    expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
+    const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });
+    expect(event).not.toHaveProperty('detail');
+    expect((await events.listIndexes().toArray()).some(index => index.name === 'access_note_audit_page')).toBe(true);
+  } finally {
+    await connection.collection('users').deleteOne({ _id: new mongoose.Types.ObjectId(admin.userId) });
+  }
+
+});
+
+test('UC-37 keeps home access notes available after scheduled end until check-out', async () => {
+  const sitter = await employee(), row = await visit({ start: '2026-10-30T02:00:00Z', minutes: 30 });
+  try {
+    const path = `/api/v1/employee-scheduling/visits/${row._id}`;
+    await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'IN_PROGRESS' } });
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+      sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'IN_PROGRESS', checkInAt: new Date('2026-10-30T02:00:00Z'),
+      'snapshots.care': { schemaVersion: 1, capturedAt: new Date(clock()), privateAccessNotes: 'Synthetic entry note',
+        pets: [{ id: String(oid()), name: 'Synthetic dog', careProfile: {} }] }
+    } });
+    const care = (await request(app).get(path + '/care').set('x-test-actor', sitter.userId).expect(200)).body.data;
+    await request(app).post(path + '/care/acknowledgements').set('x-test-actor', sitter.userId)
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-csrf-token', 'synthetic-csrf')
+      .set('Idempotency-Key', 'uc37-after-scheduled-end').send({ version: care.version }).expect(200);
+    const access = () => request(app).get(path + '/access-notes').set('x-test-actor', sitter.userId);
+    expect(care.accessExpiresAt).toBeNull();
+    expect((await access().expect(200)).body.data).toMatchObject({ privateAccessNotes: 'Synthetic entry note', expiresAt: null });
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'COMPLETED', checkOutAt: new Date(clock()) } });
+    await access().expect(404);
+  } finally {
+    await module.repository.models.EmployeeAvailability.deleteOne({ _id: new mongoose.Types.ObjectId(sitter.userId) });
+  }
 });
 
 test('travel rejects poor accuracy/future times, hides completed/reassigned/cancelled work, and honors end cutoff', async () => {
@@ -739,7 +802,8 @@ test('paid boarding care shifts feed actual attendance and immutable employee cr
     let current = await connection.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(shift.id) });
     const input = { actor: sitter, visitId: shift.id, expectedVersion: current.version, idempotencyKey: `care-payroll-check-in-${index}`, mediaId: media[0] };
     const started = await finance.checkIn(input);
-    await finance.updateChecklist({ ...input, expectedVersion: started.version, idempotencyKey: `care-payroll-checklist-${index}`, items: [{ itemId: 'care', status: 'DONE' }], customerNote: 'Synthetic care note' });
+    await finance.updateChecklist({ ...input, expectedVersion: started.version, idempotencyKey: `care-payroll-checklist-${index}`,
+      items: [{ itemId: 'care', status: 'DONE' }], customerNote: 'Đã hoàn thành các việc chăm sóc trong ca.' });
     at = new Date(shift.endAt); current = await connection.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(shift.id) });
     await finance.checkOut({ ...input, expectedVersion: current.version, idempotencyKey: `care-payroll-check-out-${index}`, mediaId: media[1] });
     if (!index) expect(await payroll.PayrollServiceCredit.countDocuments({ bookingId: row.bookingId })).toBe(0);
@@ -958,8 +1022,7 @@ test('ranked OUTDOOR assignment retains its policy snapshot and records one veri
   });
   const checklist = await finance.updateChecklist({
     ...input, expectedVersion: started.version, items: [{ itemId: 'pet-condition', status: 'DONE' }],
-    customerNote: 'Synthetic care note',
-    idempotencyKey: 'demo-replay-checklist'
+    idempotencyKey: 'demo-replay-checklist', customerNote: 'Thú cưng đã ăn uống bình thường.'
   });
   at = row.endAt.getTime();
   const completed = await finance.checkOut({
@@ -1065,6 +1128,10 @@ const withdrawalPath = row => `${withdrawalRoot}/visits/${row._id}`;
 const readWithdrawal = (row, sitter) => request(app).get(`${withdrawalPath(row)}/withdrawal-options`).set('x-test-actor', sitter.userId);
 const sendWithdrawal = (row, sitter, body, key) => request(app).post(`${withdrawalPath(row)}/withdrawals`)
   .set({ 'x-test-actor': sitter.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' }).send(body);
+const decideWithdrawal = (row, reviewer, expectedVersion, decision = 'RELEASE', key = 'review-withdrawal:' + row._id) =>
+  request(app).post(`${withdrawalPath(row)}/withdrawal-decisions`)
+    .set({ 'x-test-actor': reviewer.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' })
+    .send({ expectedVersion, decision, reason: 'Reviewed synthetic request' });
 async function assignedForWithdrawal(sitter, start) {
   const row = await visit({ start });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId) } });
@@ -1080,14 +1147,29 @@ test.each([
   expect(response.body.data).toMatchObject({ visitId: String(row._id), mode, version: 0 });
 });
 
-test('UC-82 GBR-21 allows the sitter to withdraw directly at exactly 12 hours', async () => {
+test('UC-82 GBR-21 requires approval even at exactly 12 hours', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
   const result = await sendWithdrawal(row, sitter, {
     expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS'
   }, 'withdraw-at-twelve-hours').expect(200);
   expect(result.body.data).toMatchObject({ mode: 'EARLY', version: 1 });
   const stored = await connection.collection('visits').findOne({ _id: row._id });
-  expect(stored).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true });
+  expect(stored).toMatchObject({ state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId),
+    withdrawalRequest: { reasonCode: 'ILLNESS' } });
+  await decideWithdrawal(row, sitter, 1).expect(403);
+  const admin = actor('ADMIN'), sale = actor('SALE_STAFF');
+  await connection.collection('users').insertMany([admin, sale].map(user => ({ _id: new mongoose.Types.ObjectId(user.userId), ...user })));
+  await decideWithdrawal(row, sale, 1).expect(403);
+  await decideWithdrawal(row, admin, 1, 'REJECT').expect(200);
+  await decideWithdrawal(row, admin, 1, 'REJECT').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED', version: 2 });
+  const audit = await request(app).get(`${withdrawalRoot}/access-note-audit`)
+    .query({ visitId: String(row._id), kind: 'visitChanges' }).set('x-test-actor', admin.userId).expect(200);
+  expect(audit.body.data.items.map(item => item.type)).toEqual(['VisitWithdrawalRejected', 'VisitWithdrawalRequested']);
+  const notices = await connection.collection('notifications').find({ eventType: 'VisitWithdrawalRejected', 'metadata.visitId': String(row._id) }).toArray();
+  expect(notices.map(item => item.recipientId)).toEqual(expect.arrayContaining([sitter.userId, customer.userId, staff.userId, admin.userId]));
+  expect(notices.every(item => item.emailDelivery.state === 'PENDING' && !item.message.includes('Reviewed synthetic request'))).toBe(true);
+  expect(notices.some(item => item.recipientId === sale.userId)).toBe(false);
 });
 
 test('UC-82 GBR-21 MSG56 scopes requests, stores a late request once and preserves the assignment', async () => {
@@ -1140,16 +1222,31 @@ test('directed withdrawal waits for customer replacement consent and retains the
   const input = { expectedVersion: options.version, expectedMode: 'EARLY', reasonCode: 'FAMILY_EMERGENCY' };
   const send = key => sendWithdrawal(row, sitter, input, key);
   const responses = await Promise.all([send('withdraw-early-first'), send('withdraw-early-racing')]);
-  expect(responses.map(response => response.status).sort()).toEqual([200, 404]);
+  expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
   const index = responses.findIndex(response => response.status === 200);
   const first = responses[index].body.data;
   expect(first.mode).toBe('EARLY');
   expect((await send(index === 0 ? 'withdraw-early-first' : 'withdraw-early-racing').expect(200)).body.data).toEqual(first);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  const staffHeaders = { 'x-test-actor': staff.userId, Host: 'localhost', Origin: 'http://localhost' };
+  const review = await request(app).get(`${withdrawalPath(row)}/withdrawal-review`).set(staffHeaders).expect(200);
+  expect(review.body.data.requiresCustomerConfirmation).toBe(true);
+  const board = await request(app).get(`${withdrawalRoot}/visit-board?tab=all&visitId=${row._id}`).set(staffHeaders).expect(200);
+  expect(board.body.data.items[0]).toMatchObject({ id: String(row._id), withdrawalRequiresCustomerConfirmation: true });
+  await request(app).get(`${withdrawalPath(row)}/reassignment`).set(staffHeaders).expect(409);
+  const direct = await request(app).post(`${withdrawalPath(row)}/reassignments`)
+    .set({ ...staffHeaders, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': 'withdraw-direct-reassign-blocked' })
+    .send({ expectedVersion: first.version, sitterId: replacement.userId, reason: 'Thử giao lại trực tiếp' }).expect(409);
+  expect(direct.body.error.code).toBe('DIRECTED_WITHDRAWAL_CONSENT_REQUIRED');
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
+    state: 'ASSIGNED', version: first.version, sitterId: new mongoose.Types.ObjectId(sitter.userId)
+  });
+  await decideWithdrawal(row, staff, first.version).expect(200);
   const saved = await connection.collection('visits').findOne({ _id: row._id });
   expect(saved).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true, handoverAccepted: false });
   expect(String(saved.requestedSitterId)).toBe(sitter.userId);
   const { EmployeeVisitOffer, EmployeeScheduleEvent } = module.repository.models;
-  expect(await EmployeeScheduleEvent.countDocuments({ visitId: String(row._id), sitterId: sitter.userId, type: 'VisitWithdrawn' })).toBe(1);
+  expect(await EmployeeScheduleEvent.countDocuments({ visitId: String(row._id), sitterId: sitter.userId, type: 'VisitWithdrawalApproved' })).toBe(1);
   expect(await EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
   const current = await connection.collection('visits').findOne({ _id: row._id });
   expect(current.dispatchReview.code).toBe('DIRECTED_SCHEDULE_REVIEW_REQUIRED');
@@ -1198,6 +1295,7 @@ test('UC-82 sends a requeued visit with no candidates to Staff', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T04:00:00Z');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { serviceId: oid() } });
   await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'OTHER' }, 'withdraw-no-candidates').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   const stored = await connection.collection('visits').findOne({ _id: row._id });
   expect(stored.dispatchReview.code).toBe('NO_ELIGIBLE_SITTER');
   expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
@@ -1221,10 +1319,12 @@ async function expectInNeedsAction(row, code) {
 // The file shares one database and automatic dispatch refuses an area with more than 100 registered employees.
 const retire = (...workers) => module.repository.models.EmployeeAvailability.deleteMany({ _id: { $in: workers.map(value => value.userId) } });
 
-test('GBR-21 an early withdrawal without the dispatch agent goes straight to Staff Needs action', async () => {
+test('GBR-21 an approved early withdrawal without the dispatch agent goes to Staff Needs action', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');
   const { post } = withdrawalAppWithoutAgent();
   await post(row, 'withdrawals', sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'withdraw-agent-off').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  await post(row, 'withdrawal-decisions', staff, { expectedVersion: 1, decision: 'RELEASE', reason: 'Synthetic release' }, 'release-early-agent-off').expect(200);
   await expectInNeedsAction(row, 'STAFF_REVIEW_REQUIRED');
   expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id })).toBe(0);
   await retire(sitter);
@@ -1249,6 +1349,7 @@ test('GBR-21 offers an early withdrawal again to the five best other pet sitters
   await connection.collection('aisitterprofiles').updateMany(
     { userId: { $in: sitters.map(value => new mongoose.Types.ObjectId(value.userId)) } }, { $set: { serviceIds: [dedicatedService] } });
   await sendWithdrawal(row, sitters[0], { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'withdraw-reoffer').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   const offers = await module.repository.models.EmployeeVisitOffer.find({ visitId: row._id, state: 'PENDING' }).lean();
   expect(offers.map(offer => offer.sitterId).sort()).toEqual(sitters.slice(1).map(value => value.userId).sort());
   const stored = await connection.collection('visits').findOne({ _id: row._id });
@@ -1262,6 +1363,7 @@ test('GBR-21 a released visit whose offer is refused for another reason reaches 
   await connection.collection('visits').updateOne({ _id: row._id }, { $unset: { dispatchReview: 1 } });
   await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { paymentMode: 'PREPAY', paymentState: 'PAID' } });
   await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'OTHER' }, 'withdraw-refused').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   await expectInNeedsAction(row, 'PAYMENT_REQUIRED');
   // The worker keeps retrying; Staff are not told twice.
   await module.dispatch.requeueWithdrawal(String(row._id), 1);
@@ -1428,6 +1530,7 @@ test('ST-BKG-18 withdrawal starts a new small round without forgetting earlier d
     expect((await offers('EXPIRED')).map(offer => offer.sitterId)).toEqual([workers[2].userId]);
     const { version } = await connection.collection('visits').findOne({ _id: row._id });
     await sendWithdrawal(row, workers[0], { expectedVersion: version, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'bkg18-withdrawal').expect(200);
+    await decideWithdrawal(row, staff, version + 1).expect(200);
     const reopened = await offers('PENDING');
     expect(reopened.map(offer => offer.sitterId).sort()).toEqual(workers.slice(3).map(worker => worker.userId).sort());
     for (const offer of reopened) await declineDispatchOffer(dispatch, workers.find(worker => worker.userId === offer.sitterId), offer);

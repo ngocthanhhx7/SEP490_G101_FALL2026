@@ -5,6 +5,7 @@ import { identityModels } from '../../models/identity.model.js';
 import { productSalesModels } from '../../models/product.model.js';
 import { userModel } from '../../models/user.model.js';
 import { AppError } from '../../utils/app-error.js';
+import { hasUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 
 const DEFAULT_REFUSAL_LIMIT = 2;
 const maxTimeMS = 2000;
@@ -43,6 +44,14 @@ export function createProductPricingEligibility({ connection, refusalLimit = pro
     return refusals > limit;
   }
 
+  async function hasOutstandingBalance(customerId, session) {
+    const overdue = await connection.db.collection('bookings').findOne({
+      customerId,
+      $or: [{ paymentState: 'OVERDUE' }, { state: 'OVERDUE', paymentState: { $ne: 'PAID' } }]
+    }, { session, maxTimeMS, projection: { _id: 1 } });
+    return Boolean(overdue) || await hasUnpaidGrooming(connection, customerId, session);
+  }
+
   async function read(customerId, { session, includeReason = false } = {}) {
     if (!customerId) return guest;
     const id = new Types.ObjectId(customerId);
@@ -57,10 +66,7 @@ export function createProductPricingEligibility({ connection, refusalLimit = pro
     const policy = await db.collection(CUSTOMER_TIER_COLLECTIONS.policies).findOne({ _id: 'current' }, options);
     const rate = readApprovedRate(policy, tierCode);
     const prepaidOnly = await requiresPrepayment(id, { session });
-    const overdue = rate.discountBps > 0 && !prepaidOnly && await db.collection('bookings').findOne({
-      customerId: id,
-      $or: [{ paymentState: 'OVERDUE' }, { state: 'OVERDUE', paymentState: { $ne: 'PAID' } }]
-    }, { ...options, projection: { _id: 1 } });
+    const overdue = rate.discountBps > 0 && !prepaidOnly && await hasOutstandingBalance(id, session);
     return { tierCode, ...rate, discountBps: prepaidOnly || overdue ? 0 : rate.discountBps, prepaidOnly,
       ...(includeReason ? { discountBlockedReason: !rate.tierPolicyVersion ? 'POLICY_UNAPPROVED' : prepaidOnly ? 'PREPAID_ONLY' : overdue ? 'OVERDUE' : null } : {}) };
   }
@@ -70,9 +76,7 @@ export function createProductPricingEligibility({ connection, refusalLimit = pro
     requiresPrepayment,
     async readDiscountHold(customerId, { session } = {}) {
       if (await requiresPrepayment(customerId, { session })) return 'PREPAID_ONLY';
-      const overdue = await connection.db.collection('bookings').findOne({ customerId: new Types.ObjectId(String(customerId)),
-        $or: [{ paymentState: 'OVERDUE' }, { state: 'OVERDUE', paymentState: { $ne: 'PAID' } }]
-      }, { session, maxTimeMS, projection: { _id: 1 } });
+      const overdue = await hasOutstandingBalance(new Types.ObjectId(String(customerId)), session);
       return overdue ? 'OVERDUE' : null;
     },
     async readCounterCustomer(customerId) {

@@ -255,6 +255,52 @@ describe('Supplier Management products', () => {
 });
 
 describe('Supplier Management create', () => {
+  test('creates a supplier with the product selected from the catalog', async () => {
+    const api = fakeApi();
+    show(api);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Thêm nhà cung cấp' }));
+    fillNew();
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm sản phẩm' }));
+    const results = await screen.findByRole('list', { name: 'Kết quả tìm sản phẩm' });
+    fireEvent.click(within(results).getByRole('button', { name: /Thêm SP-0012/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nhà cung cấp' }));
+    await waitFor(() => expect(api.createSupplier).toHaveBeenCalledWith(expect.objectContaining({ productIds: ['p12'] })));
+  });
+
+  test('keeps the draft while session verification fails, then reloads suppliers and products after recovery', async () => {
+    const api = fakeApi();
+    const productApi = fakeProductApi();
+    const view = render(<SupplierManagementPage api={api} productApi={productApi}
+      sessionRevalidation="error" />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Thêm nhà cung cấp' }));
+    fillNew();
+    const save = screen.getByRole('button', { name: 'Lưu nhà cung cấp' });
+    expect(save).toBeDisabled();
+    expect(api.createSupplier).not.toHaveBeenCalled();
+    expect(within(form()).queryByText(/Chưa xác minh lại phiên/)).toBeNull();
+    view.rerender(<SupplierManagementPage api={api} productApi={productApi}
+      sessionRevalidation="idle" />);
+    await waitFor(() => expect(api.listSuppliers).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('Tên nhà cung cấp')).toHaveValue('Cơ sở Phúc Lộc');
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm sản phẩm' }));
+    expect(await screen.findByRole('list', { name: 'Kết quả tìm sản phẩm' })).toBeVisible();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.createSupplier).toHaveBeenCalledTimes(1));
+  });
+
+  test('the add button leaves edit mode and resets an already open create draft', async () => {
+    const api = fakeApi();
+    await open(api);
+    expect(screen.getByRole('complementary', { name: 'Sửa nhà cung cấp' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm nhà cung cấp' }));
+    expect(screen.getByRole('complementary', { name: 'Thêm nhà cung cấp' })).toBeVisible();
+    expect(screen.getByLabelText('Tên nhà cung cấp')).toHaveValue('');
+    type('Tên nhà cung cấp', 'Bản nháp cũ');
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm nhà cung cấp' }));
+    expect(screen.getByLabelText('Tên nhà cung cấp')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Lưu nhà cung cấp' })).toBeEnabled();
+  });
+
   test('AC-30 the form starts empty with no products and saves a new supplier, saying MSG117', async () => {
     const api = fakeApi();
     show(api);

@@ -1,3 +1,4 @@
+import { visitEmailFields } from './visit-email.service.js';
 import { digest } from '../../validators/pet-care.validator.js';
 
 const pickupDeadlineFormat = new Intl.DateTimeFormat('en-GB', {
@@ -9,18 +10,19 @@ const pickupDeadlineFormat = new Intl.DateTimeFormat('en-GB', {
 // Stable event/recipient ids make command retries safe without a second worker.
 export function createDomainNotifications({ connection, clock = Date.now }) {
   const col = name => connection.db.collection(name);
-  async function write(eventId, eventType, recipients, title, message, session) {
+  async function write(eventId, eventType, recipients, title, message, session, { email = false } = {}) {
+    const createdAt = new Date(clock());
     for (const recipient of recipients.filter(row => row.id)) {
       await col('notifications').updateOne({ _id: digest([eventId, String(recipient.id), recipient.role ?? null]) }, { $setOnInsert: {
         eventId, eventType, recipientId: String(recipient.id), role: recipient.role ?? null,
-        title, message, channel: 'IN_APP', deepLink: recipient.to, createdAt: new Date(clock()), readAt: null
+        title, message, channel: 'IN_APP', deepLink: recipient.to, createdAt, readAt: null, ...(email && visitEmailFields(createdAt))
       } }, { upsert: true, session });
     }
   }
   async function operators(roles, to, session) {
     const rows = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, synthetic: { $ne: true } },
-      { session, projection: { _id: 1 }, maxTimeMS: 5000 }).toArray();
-    return rows.map(row => ({ id: row._id, to }));
+      { session, projection: { _id: 1, roles: 1 }, maxTimeMS: 5000 }).toArray();
+    return rows.map(row => ({ id: row._id, to, roles: row.roles }));
   }
   return {
     async productOrder({ order, previous, placed = false, pickupExpired = false, paymentExpired = false }, session) {
@@ -105,8 +107,8 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       }
       if (['ComplaintResolved', 'ComplaintRefundDecided', 'ComplaintDecided'].includes(event)) {
         const final = event === 'ComplaintDecided';
-        const to = '/account/bookings/' + encodeURIComponent(String(record.bookingId)) +
-          '/complaints/new?complaint=' + encodeURIComponent(record.id);
+        const to = record.orderId ? '/account/complaints/' + encodeURIComponent(record.id)
+          : '/account/bookings/' + encodeURIComponent(String(record.bookingId)) + '/complaints/new?complaint=' + encodeURIComponent(record.id);
         await write(eventId, event, [{ id: record.customerId, role: 'CUSTOMER', to }],
           final ? 'Kết quả cuối của khiếu nại' : 'Khiếu nại đã có kết quả',
           code + (final ? ' đã có kết quả cuối.' : ' đã có kết quả xử lý.'), session);
@@ -247,16 +249,24 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
         { upsert: true, session }
       );
     },
-    async bookingCancelled({ eventId, sitters }, session) {
-      for (const row of sitters ?? []) {
-        const count = row.visitIds?.length ?? 1;
-        await write(eventId, 'VisitCancelledByCustomer',
-          [{ id: row.sitterId, role: 'PET_SITTER', to: '/sitter/visits' }],
-          'Khách hàng đã huỷ buổi chăm sóc',
-          count > 1
-            ? `Khách hàng đã huỷ ${count} buổi chăm sóc mà bạn đã nhận.`
-            : 'Khách hàng đã huỷ một buổi chăm sóc mà bạn đã nhận.',
-          session);
+    async bookingCancelled({ eventId, bookingId, customerId, scope, sitters }, session) {
+      const title = scope === 'BOOKING' ? 'Đã hủy lịch chăm sóc' : 'Đã hủy buổi chăm sóc';
+      const recipients = new Map();
+      const add = (recipient, message) => {
+        if (recipient.id && !recipients.has(String(recipient.id))) recipients.set(String(recipient.id), { recipient, message });
+      };
+      add({ id: customerId, role: 'CUSTOMER', to: '/account/bookings/' + bookingId },
+        scope === 'BOOKING' ? 'Yêu cầu hủy lịch chăm sóc của bạn đã được ghi nhận.' : 'Yêu cầu hủy buổi chăm sóc của bạn đã được ghi nhận.');
+      for (const row of sitters) {
+        const count = row.visitIds.length;
+        add({ id: row.sitterId, role: 'PET_SITTER', to: '/sitter/schedule' },
+          count > 1 ? `Khách hàng đã hủy ${count} buổi chăm sóc liên quan đến bạn.` : 'Khách hàng đã hủy một buổi chăm sóc liên quan đến bạn.');
+      }
+      const staff = await operators(['STAFF', 'ADMIN'], '/staff/bookings/' + bookingId, session);
+      for (const row of staff) add({ ...row, role: row.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF' },
+        scope === 'BOOKING' ? 'Khách hàng đã hủy lịch chăm sóc. Mở đơn để xem cập nhật.' : 'Khách hàng đã hủy một buổi chăm sóc. Mở đơn để xem cập nhật.');
+      for (const { recipient, message } of recipients.values()) {
+        await write(eventId, 'VisitCancelledByCustomer', [recipient], title, message, session, { email: true });
       }
     }
   };

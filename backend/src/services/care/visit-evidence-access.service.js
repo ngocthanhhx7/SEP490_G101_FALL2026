@@ -6,16 +6,17 @@ const ACTIVE_BOOKING_STATES = ['ASSIGNED', 'IN_PROGRESS', 'DISPATCH_PENDING'];
 const isCompletedEarlierVisit = visit => visit.state === 'COMPLETED'
   || (visit.state === 'STAFF_CLOSED' && visit.closureVerification?.outcome === 'SERVICE_PERFORMED');
 
-// Legacy media keeps its existing customer scope. Workflow media additionally
-// follows immutable task visibility, current assignment and historical uploader.
-// A replacement sitter reviewing a pending handover may read customer-visible
-// evidence of earlier completed visits in the same booking (Permission Matrix note 19).
+// Legacy and workflow care-report media require a verified binding, visit link and booking link.
+// STAFF/ADMIN can read bound care-report media (both WF:* and legacy CHECK_IN/CHECK_OUT).
+// Owning CUSTOMER reads customer-visible media; a replacement sitter reviewing a pending handover
+// may read customer-visible evidence of earlier completed visits in the same booking (Permission Matrix note 19).
 export function createVisitEvidenceAccess({ connection }) {
   const col = name => connection.db.collection(name);
   return async ({ actor, image }) => {
     if (actor?.state !== 'ACTIVE' || actor.synthetic || !Types.ObjectId.isValid(actor.userId) || !Types.ObjectId.isValid(image.careVisitId)) return false;
     const workflow = typeof image.careKind === 'string' && image.careKind.startsWith('WF:');
-    const canReadLegacyRole = actor.roles?.includes('CUSTOMER') || actor.roles?.includes('PET_SITTER');
+    const isOperator = actor.roles?.some(role => ['ADMIN', 'STAFF'].includes(role));
+    const canReadLegacyRole = isOperator || actor.roles?.includes('CUSTOMER') || actor.roles?.includes('PET_SITTER');
     if (!workflow && (!canReadLegacyRole || !['CHECK_IN', 'CHECK_OUT'].includes(image.careKind))) return false;
     const binding = await col('caremediabindings').findOne({ _id: image._id, visitId: image.careVisitId,
       ownerId: String(image.ownerId), kind: image.careKind, contentDigest: image.contentDigest }, { maxTimeMS: 2000 });
@@ -31,7 +32,7 @@ export function createVisitEvidenceAccess({ connection }) {
     }
     const booking = await col('bookings').findOne({ _id: visit.bookingId, visitIds: visit._id }, { projection: { customerId: 1, state: 1, visitIds: 1 }, maxTimeMS: 2000 });
     if (!booking) return false;
-    if (workflow && actor.roles?.some(role => ['ADMIN', 'STAFF'].includes(role))) return true;
+    if (isOperator) return true;
     if (workflow && actor.roles?.includes('PET_SITTER') && String(visit.sitterId) === actor.userId && ['ASSIGNED', 'IN_PROGRESS'].includes(visit.state)
       && !handoverPending(visit)) return true;
     if (actor.roles?.includes('CUSTOMER') && String(booking.customerId) === actor.userId && (!workflow || task.step.customerVisible)) return true;

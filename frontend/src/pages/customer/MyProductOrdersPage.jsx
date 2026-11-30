@@ -9,6 +9,7 @@ import { OrderStatusBadge } from '../../components/product/OrderStatusBadge.jsx'
 import { ReportFaultyProductDialog } from '../../components/product/ReportFaultyProductDialog.jsx';
 import { createFaultyProductClaimApi } from '../../services/faulty-product-claim-api.js';
 import { createPrivateImageApi } from '../../services/private-image-api.js';
+import { createComplaintApi } from '../../services/complaint-api.js';
 import { PRODUCT_RECEIVE_LABELS, PRODUCT_PAYMENT_LABELS, PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import { formatOrderDate, formatOrderDateTime, formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
 import '../../components/product/product-shop.css';
@@ -34,6 +35,8 @@ function PaymentStatus({ order, api, notice }) {
     }
   }
   if (order.paid) return <span className="pwc-shop-status pwc-shop-status--done">Đã thanh toán</span>;
+  if (order.paymentMethod === 'COD' && order.status === 'DELIVERED' && order.deliveredBy === 'SYSTEM')
+    return <span className="pwc-shop-status pwc-shop-status--muted">Chờ hãng đối soát</span>;
   if (order.paymentMethod !== 'PREPAID') return <span className="pwc-shop-status pwc-shop-status--muted">Chưa thanh toán</span>;
   if (order.status === 'CANCELLED') {
     return <span className="pwc-shop-status pwc-shop-status--muted">
@@ -56,7 +59,7 @@ function cancelKey(orderId) {
   return `cust-cancel-${orderId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function OrderDetail({ order, api, claimApi, imageApi, notice, onCancelled, onConfirmed, onClaimSubmitted, onRefresh }) {
+function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onCancelled, onConfirmed, onClaimSubmitted, onRefresh }) {
   const { pathname, search } = useLocation();
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -66,7 +69,16 @@ function OrderDetail({ order, api, claimApi, imageApi, notice, onCancelled, onCo
   const [receiveBusy, setReceiveBusy] = useState(false);
   const [receiveError, setReceiveError] = useState('');
   const [claimDialogOpen, setClaimDialogOpen] = useState(false);
+  const [notReceivedOpen, setNotReceivedOpen] = useState(false);
+  const [complaintText, setComplaintText] = useState('');
+  const [complaintError, setComplaintError] = useState('');
+  const [complaintId, setComplaintId] = useState(null);
+  const [complaintBusy, setComplaintBusy] = useState(false);
+  const complaintKey = useRef(null);
   const receiveLock = useRef(false);
+  const deliveredAt = Date.parse(order.deliveredAt);
+  const canReportMissing = order.receiveMethod === 'DELIVERY' && order.status === 'DELIVERED'
+    && ['SYSTEM', 'STAFF'].includes(order.deliveredBy) && deliveredAt <= Date.now() && Date.now() - deliveredAt <= 7 * 86400000;
   const canConfirmReceived = order.receiveMethod === 'DELIVERY' && order.status === 'HANDED_TO_CARRIER';
   const canReportFaulty = ['DELIVERED', 'PICKED_UP'].includes(order.status);
 
@@ -77,7 +89,35 @@ function OrderDetail({ order, api, claimApi, imageApi, notice, onCancelled, onCo
     setReceiveDialogOpen(false);
     setReceiveError('');
     setClaimDialogOpen(false);
+    setNotReceivedOpen(false);
+    setComplaintText('');
+    setComplaintError('');
+    setComplaintId(null);
+    complaintKey.current = null;
   }, [order.id]);
+
+  async function reportMissing(event) {
+    event.preventDefault();
+    if (complaintBusy || !complaintText.trim()) return;
+    setComplaintBusy(true);
+    setComplaintError('');
+    complaintKey.current ??= globalThis.crypto.randomUUID();
+    try {
+      const result = await complaintApi.submitOrder({ orderId: order.id, description: complaintText, idempotencyKey: complaintKey.current });
+      if (result.pending) {
+        setComplaintError('Yêu cầu đang chờ xác nhận. Thử lại với nội dung đã gửi.');
+        return;
+      }
+      setComplaintId(result.data.complaint.id);
+      setNotReceivedOpen(false);
+    } catch (error) {
+      setComplaintError(error?.code === 'COMPLAINT_ALREADY_OPEN' ? 'Đơn này đã có khiếu nại đang mở.'
+        : error?.code === 'COMPLAINT_WINDOW_EXPIRED' ? 'Đã hết hạn 7 ngày kể từ lúc đơn chuyển sang đã giao.'
+          : 'Chưa gửi được khiếu nại. Vui lòng thử lại.');
+    } finally {
+      setComplaintBusy(false);
+    }
+  }
 
   async function confirmCancel() {
     if (cancelBusy) return;
@@ -166,6 +206,18 @@ function OrderDetail({ order, api, claimApi, imageApi, notice, onCancelled, onCo
         Báo sản phẩm lỗi
       </Button>
     </div>}
+    {canReportMissing && !complaintId && <Button type="button" variant="secondary"
+      onClick={() => setNotReceivedOpen(true)}>Chưa nhận được hàng</Button>}
+    {complaintId && <p role="status"><Link to={'/account/complaints/' + complaintId}>Theo dõi khiếu nại đã gửi</Link></p>}
+    {notReceivedOpen && <Dialog open onClose={() => !complaintBusy && setNotReceivedOpen(false)} title="Chưa nhận được hàng">
+      <form onSubmit={reportMissing}>
+        <p>Đơn {order.code}{order.trackingCode ? ' · Mã vận đơn ' + order.trackingCode : ''}</p>
+        <label>Mô tả<textarea value={complaintText} maxLength={1000} required disabled={complaintBusy || Boolean(complaintKey.current)}
+          onChange={event => setComplaintText(event.target.value)} /></label>
+        {complaintError && <p role="alert">{complaintError}</p>}
+        <Button type="submit" loading={complaintBusy} disabled={!complaintText.trim()}>Gửi khiếu nại</Button>
+      </form>
+    </Dialog>}
     {['HANDED_TO_CARRIER', 'READY'].includes(order.status) && (
       <p className="pwc-shop-hint" role="status" style={{ marginTop: '1rem' }}>{productMessage('MSG156')}</p>
     )}
@@ -209,6 +261,7 @@ export function MyProductOrdersPage() {
   const { api } = useProductCart();
   const { getCsrfToken } = useSession();
   const claimApi = useMemo(() => createFaultyProductClaimApi({ getCsrfToken }), [getCsrfToken]);
+  const complaintApi = useMemo(() => createComplaintApi({ getCsrfToken }), [getCsrfToken]);
   const imageApi = useMemo(() => createPrivateImageApi({ getCsrfToken }), [getCsrfToken]);
   const compact = usePhoneApp();
   const location = useLocation();
@@ -282,7 +335,7 @@ export function MyProductOrdersPage() {
     <h1 id="orders-title" data-duplicate-title>Chi tiết đơn mua</h1>
     <Link data-page-back to={listUrl}>Về đơn mua hàng</Link>
     <Toast message={toastMessage} onClose={dismissToast} />
-    {selected?.id === requested ? <OrderDetail key={selected.id} order={selected} api={api} claimApi={claimApi} imageApi={imageApi} notice={noticeFor(selected)}
+    {selected?.id === requested ? <OrderDetail key={selected.id} order={selected} api={api} claimApi={claimApi} complaintApi={complaintApi} imageApi={imageApi} notice={noticeFor(selected)}
       onCancelled={handleOrderCancelled} onConfirmed={handleOrderConfirmed} onClaimSubmitted={handleClaimSubmitted} onRefresh={refreshOrders} /> : requestedOrder.status === 'loading'
       ? <Notice state="loading" title="Đang tải chi tiết đơn…" />
       : <Notice state="error" title="Chưa mở được chi tiết đơn" action={<Button onClick={requestedOrder.retry}>Thử lại</Button>} />}
@@ -321,7 +374,7 @@ export function MyProductOrdersPage() {
           </tr>)}</tbody>
         </table>
       </div>
-      {selected && <OrderDetail key={selected.id} order={selected} api={api} claimApi={claimApi} imageApi={imageApi} notice={noticeFor(selected)}
+      {selected && <OrderDetail key={selected.id} order={selected} api={api} claimApi={claimApi} complaintApi={complaintApi} imageApi={imageApi} notice={noticeFor(selected)}
         onCancelled={handleOrderCancelled} onConfirmed={handleOrderConfirmed} onClaimSubmitted={handleClaimSubmitted} onRefresh={refreshOrders} />}
     </div>}
     {requested && requestedOrder.status === 'error' && <Notice state="error" title="Chưa mở được đơn hàng từ thông báo" action={<Button onClick={requestedOrder.retry}>Thử lại</Button>} />}

@@ -675,6 +675,88 @@ test('approved zero-fee handling policy repairs quoting and automatically plans 
   await expect(pricing.basket(owner.userId, selections)).rejects.toMatchObject({ code: 'PRICING_REVIEW_REQUIRED' });
 });
 
+test.each([false, true])('PWC-UT-002 late callback reconciles without reviving slots (JOB-03 ran: %s)', async workerRan => {
+  const q = await quote('home-care', 1);
+  const booked = await checkout.confirm(owner, input(q), `defect-002-booking-${workerRan}`);
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  let replacement;
+  if (workerRan) {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+      clock: () => +intent.expiresAt + 1000 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 1 });
+    replacement = await checkout.confirm(owner, input(await quote('home-care', 1)), 'replacement-after-job03');
+  }
+  const beforeIntent = await connection.collection('paymentintents').findOne({ _id: intent._id });
+  const beforeVisits = await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray();
+  const finance = createBookingFinanceSourceService({ connection });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository,
+    clock: () => new Date(+intent.expiresAt + 120000) });
+  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-paying-before-deadline',
+    amount: intent.amountVnd, currency: 'VND', code: '00', transactionDateTime: new Date(+intent.expiresAt - 300000).toISOString() };
+
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(beforeIntent);
+  expect(await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray()).toEqual(beforeVisits);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({
+    state: workerRan ? 'PAYMENT_EXPIRED' : 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(0);
+  if (replacement) expect(await checkout.read(owner, replacement.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  else {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+      clock: () => +intent.expiresAt + 180000 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
+  }
+});
+
+test('Mongo webhook repository independently rejects a late MARK_PAID decision', async () => {
+  const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'repository-late-guard');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) });
+  const result = await repository.recordWebhookOutcome({ eventId: 'synthetic-late-repository',
+    receipt: { receivedAt: new Date(+intent.expiresAt + 1), providerTransactionDateTime: new Date(+intent.expiresAt - 60000).toISOString(),
+      providerTransactionReference: 'synthetic-late-repository-bank', providerOrderCode: intent.providerReference,
+      providerCode: '00', amountVnd: intent.amountVnd, currency: 'VND' },
+    decision: { type: 'MARK_PAID', intentId: String(intent._id), expectedIntentVersion: intent.version } });
+  expect(result.status).toBe('RECONCILIATION_REQUIRED');
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(intent);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
+});
+
+test('PWC-UT-003 a failed attempt keeps the booking unpaid and retries with a new provider reference', async () => {
+  const q = await quote('home-care', 1);
+  const booked = await checkout.confirm(owner, input(q), 'defect-003-booking');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intents = connection.collection('paymentintents');
+  const intent = await intents.findOne({ bookingId });
+  const finance = createBookingFinanceSourceService({ connection });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository, clock: () => at });
+  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-payment-failed',
+    amount: intent.amountVnd, currency: 'VND', code: '99' };
+
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'PAYMENT_FAILED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await intents.findOne({ _id: intent._id })).toMatchObject({ state: 'FAILED' });
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId })).toBe(0);
+
+  const retryService = createBookingCheckoutService({ connection, clock: () => +at, provider: {
+    createPaymentLink: provider.createPaymentLink,
+    getPaymentLink: async orderCode => ({ orderCode, amount: intent.amountVnd, amountPaid: 0, providerStatus: 'FAILED' })
+  }, webOrigin: 'http://127.0.0.1:5188', facilityAddress: 'Synthetic facility address' });
+  await expect(retryService.paymentLink(owner, booked.id, 'defect-003-retry')).resolves.toHaveProperty('checkoutUrl');
+  const next = await intents.findOne({ bookingId, state: 'PENDING' });
+  expect(next.providerReference).not.toBe(intent.providerReference);
+  expect(next.expiresAt).toEqual(intent.expiresAt);
+});
+
 test('expired and uncertain provider requests never create another link or revive an unpaid order', async () => {
   const q = await quote(), booking = await checkout.confirm(owner, input(q), 'checkout-uncertain-001');
   provider.createPaymentLink.mockRejectedValueOnce(new Error('Synthetic lost acknowledgement'));
@@ -856,7 +938,7 @@ test('ST-BKG-14 refuses a home booking at an address outside the open service ar
   }
 });
 
-test('ST-BKG-12 allows 01/12 to 31/12 (30-day difference) and rejects 01/12 to 01/01 with MSG20', async () => {
+test('ST-BKG-12 allows 01/12 to 31/12 and rejects 01/12 to 01/01 with MSG20', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T09:00:00+07:00';
@@ -872,7 +954,7 @@ test('ST-BKG-12 allows 01/12 to 31/12 (30-day difference) and rejects 01/12 to 0
     .rejects.toMatchObject({ code: 'MSG20' });
 });
 
-test('ST-BKG-12 enforces 30-day calendar boundary regardless of time of day (01/12 08:00 -> 31/12 18:00 ok, -> 01/01 07:00 MSG20)', async () => {
+test('ST-BKG-12 enforces the 30-day calendar boundary regardless of time of day', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T08:00:00+07:00';
@@ -1265,5 +1347,37 @@ test('checkout captures published workflow and later publication cannot rewrite 
     expect(detail.details.visits[0].workflow.mode).toBe('VERSIONED');
   } finally {
     await connection.collection('services').updateOne({ _id: service._id }, { $unset: { workflowDraft: '', workflowPublished: '', workflowRevision: '' } });
+  }
+});
+
+test('published website limits govern new availability and checkout without rewriting earlier bookings', async () => {
+  const baseline = await quote('home-care', 1);
+  const original = await checkout.confirm(owner, input(baseline), 'pre-policy-checkout');
+  const short = await quote('home-care', 1);
+  const shortBody = input(short);
+  shortBody.visits[0].startAt = new Date(+at + 3 * 3600000).toISOString();
+  const long = await quote();
+  const longBody = input(long);
+  longBody.visits[1].startAt = new Date(+at + 4 * 86400000).toISOString();
+  const settings = connection.model('SystemSettingVersion');
+  const row = await settings.create({
+    key: 'BOOKING_SCHEDULE_LIMITS', version: 1, bookingLimits: { noticeHours: 4, maxSpanDays: 2 },
+    changedBy: oid(), reason: 'Synthetic approved scheduling limits', effectiveAt: at, recordedAt: at
+  });
+  try {
+    expect(await checkout.options(owner)).toMatchObject({
+      bookingLimits: { noticeHours: 4, maxSpanDays: 2 }, paymentWindowMinutes: 15
+    });
+    await expect(availability.search(owner, { quoteId: short.quoteId, visit: shortBody.visits[0] }))
+      .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeHours: 4 } });
+    await expect(checkout.confirm(owner, shortBody, 'notice-after-policy'))
+      .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeHours: 4 } });
+    await expect(checkout.confirm(owner, longBody, 'span-after-policy'))
+      .rejects.toMatchObject({ code: 'MSG20', details: { maxSpanDays: 2 } });
+    expect(await checkout.confirm(owner, input(baseline), 'pre-policy-checkout')).toMatchObject({ id: original.id });
+    const stored = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(original.id) });
+    expect(stored.checkoutSnapshot.bookingLimits).toEqual({ noticeHours: 2, maxSpanDays: 30, version: 0 });
+  } finally {
+    await settings.collection.deleteOne({ _id: row._id });
   }
 });
