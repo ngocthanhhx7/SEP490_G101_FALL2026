@@ -18,10 +18,14 @@ export function createBookingRefundBilling({ connection }) {
     const id = oid(bookingId);
     if (!id) return null;
     const options = session ? { session, maxTimeMS: 5000 } : { maxTimeMS: 5000 };
-    const booking = await col('bookings').findOne({ _id: id }, {
-      ...options, projection: { counterPaymentBookingId: 1, counterCheckoutId: 1 }
-    });
-    const receipts = await readVerifiedBookingReceipts(col('payments'), booking ?? { _id: id }, options);
+    const payments = col('payments');
+    let receipts = await readVerifiedBookingReceipts(payments, { _id: id }, options);
+    if (!receipts.length) {
+      const booking = await col('bookings').findOne({ _id: id, counterPaymentBookingId: { $exists: true } }, {
+        ...options, projection: { counterPaymentBookingId: 1, counterCheckoutId: 1 }
+      });
+      if (booking) receipts = await readVerifiedBookingReceipts(payments, booking, options);
+    }
     if (receipts.length !== 1) return null;
     const receipt = receipts[0];
     if (receipt.receiptMoney?.currency !== 'VND' || !money(receipt.receiptMoney?.amountVnd)) return null;
