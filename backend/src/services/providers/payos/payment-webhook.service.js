@@ -47,6 +47,7 @@ function makeReceipt({ data, eventId, orderCode, receivedAt }) {
     provider: PROVIDER,
     providerOrderCode: orderCode,
     providerTransactionReference: transactionReference,
+    ...(typeof data.paymentLinkId === 'string' && data.paymentLinkId.trim() && { providerPaymentLinkId: data.paymentLinkId.trim() }),
     amountVnd: Number.isSafeInteger(data.amount) ? data.amount : null,
     currency: typeof data.currency === 'string' ? data.currency : null,
     providerCode: typeof data.code === 'string' ? data.code : null,
@@ -95,10 +96,15 @@ function classifyReceipt({ data, orderCode, receipt, intent, receivedAt }) {
   if (!Number.isSafeInteger(intent.amountVnd) || intent.amountVnd <= 0) {
     return reconcile('INTENT_AMOUNT_UNAVAILABLE', intent);
   }
+  const expiresAt = asDate(intent.expiresAt);
+  // A verified late transfer must be refunded for the amount actually received,
+  // even when it differs from the amount the customer was asked to pay.
+  if (successful && !isOrderIntent(intent) && intent.currency === EXPECTED_CURRENCY && expiresAt && receivedAt >= expiresAt) {
+    return reconcile('INTENT_EXPIRED', intent);
+  }
   if (data.amount !== intent.amountVnd) return reconcile('AMOUNT_MISMATCH', intent);
   if (intent.currency !== EXPECTED_CURRENCY) return reconcile('INTENT_CURRENCY_UNAVAILABLE', intent);
 
-  const expiresAt = asDate(intent.expiresAt);
   if (!isOrderIntent(intent)) {
     if (!expiresAt) return reconcile('INTENT_EXPIRY_UNAVAILABLE', intent);
     // Owner decision: a callback received at/after expiry requires reconciliation,

@@ -30,6 +30,7 @@ const visitStatus = {
 const paymentStatus = { PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' };
 const refundSourceLabels = {
   BOOKING_CANCELLATION: 'Huỷ lịch đặt',
+  PAYOS_LATE_PAYMENT: 'Thanh toán đến sau hạn',
   COMPLAINT: 'Khiếu nại',
   INCIDENT: 'Sự cố'
 };

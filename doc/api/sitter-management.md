@@ -79,6 +79,12 @@ page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
 
 ## Commands And Navigation
 
+Admin verifies work capability with `PUT /api/v1/sitter-management/:userId/capability`.
+The command requires a live Admin session, CSRF, an idempotency key and the expected
+capability version. Staff can read the verified capability and receive 403 on the
+command. The detail response includes catalog labels for saved trait codes.
+Entries marked `selectable: false` supply a label for display only.
+
 Admin suspension/reinstatement reuses
 `POST /api/v1/applications/:applicationId/sitter-status`: CSRF, reason,
 expected status version, stable idempotency key and transactional audit remain

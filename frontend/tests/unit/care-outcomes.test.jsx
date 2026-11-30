@@ -34,6 +34,18 @@ test('assigned care keeps notes with no scheduled-end expiry visible until the S
   await waitFor(() => expect(screen.getByText('Cửa bên hông')).toBeInTheDocument());
 });
 
+test.each([false, true])('assigned care resolves pet trait labels when instructions are present: %s', async hasInstructions => {
+  const data = { version: 'a'.repeat(64), acknowledged: true,
+    traitCatalog: [{ code: 'fleas', label: 'Lông có bọ' }],
+    pets: [{ id: 'pet', name: 'Milo', traits: ['fleas', 'unlisted-trait'], careProfile: {} }],
+    ...(hasInstructions ? { careInstructions: { pets: [{ petId: 'pet', name: 'Milo' }] } } : {}) };
+  const api = { care: jest.fn().mockResolvedValue({ data }) };
+  render(<AssignedCare api={api} visitId="visit" defaultOpen />);
+  if (hasInstructions) fireEvent.click(await screen.findByRole('button', { name: 'Xem hồ sơ thú cưng đầy đủ' }));
+  expect(await screen.findByText(/Lông có bọ, Đặc điểm chưa có nhãn/)).toBeVisible();
+  expect(screen.queryByText(/fleas|unlisted-trait/)).not.toBeInTheDocument();
+});
+
 test('rating preserves the same payload and key after an uncertain response', async () => {
   const api = { rateVisit: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { review: { id: 'review' } } }) };
   render(<VerifiedVisitRating api={api} visit={{ id: 'visit', version: 4, serviceName: 'Chăm sóc' }} />);
