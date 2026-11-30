@@ -2,7 +2,7 @@ import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bookingStatus, bookingDate, bookingNoticeVisitIndex } from '../../utils/booking-presentation.js';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarCheck, CreditCard, RefreshCw } from 'lucide-react';
+import { CalendarCheck, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
@@ -14,6 +14,7 @@ import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx
 import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
 import { Button, Dialog } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
+import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import './booking-checkout.css';
 
 const MSG19 = 'Vui lòng đặt lịch trước ít nhất 2 giờ.';
@@ -258,8 +259,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   ));
   const [savedToast, setSavedToast] = useState('');
   const [paidToast, setPaidToast] = useState('');
-  const resource = useApiResource(load), [link, setLink] = useState(null), [error, setError] = useState(null), [busy, setBusy] = useState(false);
-  const key = useRef(`payment-link:${globalThis.crypto.randomUUID()}`), locked = useRef(false);
+  const resource = useApiResource(load);
   const clearPaymentParam = useCallback(() => {
     setParams(current => {
       if (!current.has('payment')) return current;
@@ -297,19 +297,11 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       clearPaymentParam();
     }
   }, [bookingData, bookingId, paymentReturn, clearPaymentParam]);
-  const pay = async () => {
-    if (locked.current) return; locked.current = true; setBusy(true); setError(null);
-    try {
-      const result = await api.paymentLink(bookingId, key.current), url = new URL(result.checkoutUrl);
-      if (url.origin !== 'https://pay.payos.vn' || !url.pathname.startsWith('/web/')) throw new Error('Invalid payment URL');
-      setLink(url.href);
-    } catch (failure) { setError(errorText(failure)); } finally { locked.current = false; setBusy(false); }
-  };
   if (resource.status === 'loading') return <p role="status">Đang tải đơn…</p>;
   if (resource.status !== 'success') return <div role="alert"><p>{Details
     ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
     : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
-  const booking = resource.data, awaiting = booking.state === 'AWAITING_PAYMENT' && new Date(booking.paymentDeadlineAt) > new Date();
+  const booking = resource.data;
   const cancelledAtProvider = paymentReturn === 'cancelled' && booking.paymentState !== 'PAID';
   const waitingWebhook = paymentReturn === 'returned' && booking.paymentState !== 'PAID' && booking.state !== 'PAYMENT_EXPIRED';
   const paymentExpired = booking.state === 'PAYMENT_EXPIRED';
@@ -317,6 +309,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const paymentDeadline = booking.paymentDeadlineAt && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state)
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
   const activeToast = paidToast || savedToast;
+  const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} label="Tạo link thanh toán" />;
   return <section className="pwc-booking-confirmation">
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">
       <span>{activeToast}</span>
@@ -326,7 +319,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     {paymentExpired && <p className="pwc-booking-alert" role="alert">{MSG67_PAYMENT_EXPIRED}</p>}
     {cancelledAtProvider && <p className="pwc-booking-alert" role="alert">{MSG32_PAYMENT_CANCELLED}</p>}
     {showDetails ? <>
-      <Details booking={booking} visitActions={visitActions} />
+      <Details booking={booking} visitActions={{ ...visitActions, paymentAction }} />
       {booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
       {paymentDeadline && booking.paymentMode === 'PREPAY' && <p>Hạn trả trước: {paymentDeadline}</p>}
     </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference">Mã tra cứu: {booking.id}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
@@ -346,8 +339,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
 
     {(booking.scheduleProposals || []).filter(row => row.state === 'PENDING_CUSTOMER_CONFIRMATION' && new Date(row.expiresAt) > new Date()).map(row =>
       <p key={row.id}><Link to={`/account/schedule-proposals/${row.id}`}>Xem đề xuất lịch chăm sóc</Link></p>)}
-    {awaiting && (link ? <a href={link} rel="noopener noreferrer">Thanh toán qua payOS</a> : <button type="button" disabled={busy} onClick={pay}><CreditCard size={18} />{busy ? 'Đang tạo link…' : 'Tạo link thanh toán'}</button>)}
-    <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={() => { setLink(null); resource.retry(); }}><RefreshCw size={18} /></button>
-    {error && <p role="alert">{error}</p>}
+    {!showDetails && paymentAction}
+    <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={resource.retry}><RefreshCw size={18} /></button>
   </section>;
 }

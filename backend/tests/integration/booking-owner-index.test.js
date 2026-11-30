@@ -70,6 +70,49 @@ test('indexed pages preserve ownership, cursor context, authoritative payment st
   expect((await inspectBookingReadStorage(connection)).ownerKeyDigest).toBe(pre.ownerKeyDigest);
 });
 
+test('unified customer booking filters are owner-scoped, date-bounded, and cursor-bound to their group', async () => {
+  const bookings = connection.db.collection('bookings');
+  const day = value => new Date(value);
+  const create = (state, startAt, extras = {}) => ({ _id: new mongoose.Types.ObjectId(), customerId: owner,
+    state, paymentMode: 'PREPAY', paymentState: 'PAID', paymentDeadlineAt: day('2026-11-09T00:00:00Z'),
+    paymentSnapshot: { amountVnd: 200000 }, checkoutSnapshot: { customerVisits: [
+      { startAt: day(startAt), snapshots: { serviceName: 'Dịch vụ tại nhà',
+        care: { pets: [{ name: 'Milu' }] } } }
+    ] }, ...extras });
+  const awaiting = create('AWAITING_PAYMENT', '2026-11-10T02:00:00Z', {
+    paymentState: 'UNPAID', paymentDeadlineAt: day('2026-11-08T01:00:00Z') });
+  const future = create('DISPATCH_PENDING', '2026-11-10T03:00:00Z');
+  const assigned = create('ASSIGNED', '2026-11-09T03:00:00Z');
+  const history = create('COMPLETED', '2026-11-07T03:00:00Z');
+  const expired = create('PAYMENT_EXPIRED', '2026-11-10T01:00:00Z', { paymentState: 'UNPAID' });
+  const foreignBooking = { ...create('AWAITING_PAYMENT', '2026-11-10T02:00:00Z'), customerId: foreign,
+    paymentState: 'UNPAID', paymentDeadlineAt: day('2026-11-08T01:00:00Z') };
+  await bookings.insertMany([awaiting, future, assigned, history, expired, foreignBooking]);
+  const service = createCustomerBookingsService({ connection, clock,
+    cursorSecret: 'synthetic-booking-cursor-secret-at-least32', enabled: true });
+  const all = await service.list(actor(owner));
+  expect(all.items).toHaveLength(5);
+  expect(all.items.every(row => row.petNames.join(',') === 'Milu')).toBe(true);
+  expect(all.items.find(row => row.id === String(awaiting._id))).toMatchObject({
+    paymentMode: 'PREPAY', paymentState: 'UNPAID', paymentDeadlineAt: day('2026-11-08T01:00:00Z') });
+  expect((await service.list(actor(owner), { group: 'payment' })).items.map(row => row.id)).toEqual([String(awaiting._id)]);
+  expect(new Set((await service.list(actor(owner), { group: 'upcoming' })).items.map(row => row.id)))
+    .toEqual(new Set([String(awaiting._id), String(future._id), String(assigned._id)]));
+  expect((await service.list(actor(owner), { group: 'ongoing' })).items.map(row => row.id)).toEqual([String(assigned._id)]);
+  expect(new Set((await service.list(actor(owner), { group: 'history' })).items.map(row => row.id)))
+    .toEqual(new Set([String(history._id), String(expired._id)]));
+  const november10 = await service.list(actor(owner), { from: '2026-11-10', to: '2026-11-10' });
+  expect(new Set(november10.items.map(row => row.id)))
+    .toEqual(new Set([String(awaiting._id), String(future._id), String(expired._id)]));
+  const first = await service.list(actor(owner), { group: 'upcoming', limit: 1 });
+  expect(first.nextCursor).toBeTruthy();
+  expect((await service.list(actor(owner), { group: 'upcoming', limit: 1, cursor: first.nextCursor })).items).toHaveLength(1);
+  await expect(service.list(actor(owner), { group: 'history', limit: 1, cursor: first.nextCursor }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(service.list(actor(owner), { from: '2026-02-30' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(service.list(actor(owner), { group: 'invalid' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+});
+
 test('legacy missing/null owners remain untouched; malformed owner types block provision', async () => {
   const c = connection.db.collection('bookings');
   await c.insertMany([{ _id: new mongoose.Types.ObjectId(), state: 'SYNTHETIC_HISTORY' },
