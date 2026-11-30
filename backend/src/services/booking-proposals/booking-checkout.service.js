@@ -25,6 +25,7 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
 import { checkoutVisitMoney, CHECKOUT_POLICY_VERSION, PREPAY_WINDOW_MS } from './checkout-snapshot.service.js';
 import { assertMatchSelection } from './match-selection.service.js';
+import { extractVisitCareInstructions } from '../care/visit-care-instructions.service.js';
 import { captureServiceWorkflow } from '../care/workflow-snapshot.service.js';
 import { boardingCarePlan } from './boarding-care-plan.service.js';
 import { createBookingDetailsService } from './booking-details.service.js';
@@ -170,6 +171,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         const deadline = new Date(at.getTime() + PREPAY_WINDOW_MS);
         const visible = await Setting.findOne({ key: 'SERVICE_CATALOG_VISIBLE', effectiveAt: { $lte: at } }).sort({ effectiveAt: -1 }).session(session).lean();
         if (visible?.enabled !== true) fail('SERVICE_UNAVAILABLE', 'Catalogue unavailable', 409);
+        const careConsent = onlineCheckout && !counter ? input.careInstructionsConsent : null;
+        if (onlineCheckout && !counter && !careConsent)
+          fail('CARE_INSTRUCTIONS_CONSENT_REQUIRED', 'Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.', 422);
         const bookingId = new Types.ObjectId(), visits = [], seenPets = new Set(), seenAddresses = new Set();
         const inputIndex = new Map(input.visits.map((row, index) => [row, index])), visitInputs = [];
         for (let itemIndex = 0; itemIndex < selections.length; itemIndex++) {
@@ -190,6 +194,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (pricing.billingMode === 'PER_VISIT' && selection.durationMinutes !== presentation?.durationMinutes)
             fail('QUOTE_CHANGED', 'Use the published service duration', 409);
           const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).session(session).lean();
+          if (careConsent && pets.length === 1
+            && (String(pets[0]._id) !== careConsent.petId || (pets[0].version ?? 0) !== careConsent.petVersion))
+            fail('CARE_INSTRUCTIONS_PROFILE_CHANGED', 'Hồ sơ của bé đã thay đổi. Hãy kiểm tra và xác nhận lại hướng dẫn chăm sóc.', 409);
           if (pets.length !== selection.petIds.length || pets.some(pet => !quoted.petVersions.some(p => p.id === String(pet._id) && p.version === pet.version)))
             fail('QUOTE_CHANGED', 'Pet profile changed; quote again', 409);
           for (const pet of pets) if (!seenPets.has(String(pet._id))) {
@@ -312,7 +319,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         // Keep request indexes through eligibility/consent checks. Only then number
         // the complete visit records chronologically, retaining their own snapshots.
         visits.sort((a, b) => a.startAt - b.startAt || a.sequence - b.sequence);
-        visits.forEach((visit, sequence) => { visit.sequence = sequence; });
+        visits.forEach((visit, sequence) => {
+          visit.sequence = sequence;
+          if (careConsent) {
+            const { version, pets, tasks, homeAccessNote } = extractVisitCareInstructions(visit, at);
+            visit.careInstructions = { version, confirmedAt: at, confirmedBy: oid(actor.userId), pets, tasks, homeAccessNote };
+          }
+        });
         const pickupFeeVnd = visits.reduce((total, visit) => total + (visit.snapshots.pickup?.feeVnd ?? 0), 0);
         const payableVnd = result.totalVnd + pickupFeeVnd;
         if (!Number.isSafeInteger(payableVnd)) fail('PRICE_OVERFLOW', 'Price exceeds supported range');
@@ -327,6 +340,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           carePlanState: 'APPROVED', careVisitCount: visits.length,
           checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION,
             ...(responsibilityConsent && { responsibilityConsent }),
+            ...(careConsent && { careInstructionsConsent: { ...careConsent, consentedAt: at } }),
             bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays, version: limits.version ?? 0 } } };
         const shifts = boardingCarePlan(booking, 480).map(row => ({ ...row, _id: new Types.ObjectId(), bookingId,
           customerId: booking.customerId, sitterId: null, state: 'SCHEDULED', version: 0, evidenceRefs: [] }));

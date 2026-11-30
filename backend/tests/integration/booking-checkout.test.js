@@ -36,6 +36,7 @@ const provider = { createPaymentLink: jest.fn(async input => ({ orderCode: input
 const item = (code, visitCount = 1) => ({ serviceId: String(services.find(s => s.code === code)._id), petIds: [String(pet._id)], durationMinutes: 60, visitCount });
 const quote = async (code = 'home-care', visits = 2) => pricing.basket(owner.userId, { items: [item(code, visits)] });
 const input = (q, location = 'HOME') => ({ quoteId: q.quoteId, acceptServicePolicies: true, responsibilityPolicyVersionId,
+  careInstructionsConsent: { petId: q.items[0].petVersions[0].id, petVersion: q.items[0].petVersions[0].version ?? 0 },
   visits: q.items.flatMap((row, itemIndex) => Array.from({ length: row.visitCount }, (_, index) => ({ itemIndex,
     startAt: new Date(at.getTime() + (24 + itemIndex * 24 + index * 2) * 3600000).toISOString(), location,
     ...(location !== 'FACILITY' ? { addressId: String(address._id) } : {}) }))) });
@@ -1488,4 +1489,30 @@ test('UC25 queues only an accepted work-area mismatch for Staff after payment', 
   await expect(dispatch.invite(staff, String(shifts[1]._id), { expectedVersion: 0, sitterId: String(sitterId) }, 'outside-area-invite'))
     .rejects.toMatchObject({ code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' });
   expect(await scheduling.models.EmployeeVisitOffer.countDocuments({ visitId: shifts[1]._id })).toBe(0);
+});
+
+test('initial UC40 confirmation is versioned, required and replay-safe for online checkout', async () => {
+  await connection.models.Pet.updateOne({ _id: pet._id }, {
+    $set: { 'careProfile.feeding': { status: 'KNOWN', value: 'Synthetic evening meal' } }, $inc: { version: 1 }
+  });
+  const body = input(await quote('home-care', 1));
+  const submit = (payload, key) => request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send(payload);
+  const { careInstructionsConsent, ...withoutConsent } = body;
+  expect((await submit(withoutConsent, 'care-initial-missing').expect(422)).body.error.code).toBe('CARE_INSTRUCTIONS_CONSENT_REQUIRED');
+  expect((await submit({ ...body, careInstructionsConsent: { ...careInstructionsConsent, petVersion: 0 } }, 'care-initial-stale')
+    .expect(409)).body.error.code).toBe('CARE_INSTRUCTIONS_PROFILE_CHANGED');
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  const { body: created } = await submit(body, 'care-initial-same-command').expect(201);
+  expect((await submit(body, 'care-initial-same-command').expect(201)).body.data.id).toBe(created.data.id);
+  const bookingId = new mongoose.Types.ObjectId(created.data.id);
+  const saved = await connection.collection('bookings').findOne({ _id: bookingId });
+  expect(saved.checkoutSnapshot.careInstructionsConsent).toEqual({ ...careInstructionsConsent, consentedAt: at });
+  const savedVisit = await connection.collection('visits').findOne({ bookingId });
+  expect(savedVisit).toMatchObject({ careInstructions: { version: 1, confirmedAt: at,
+    pets: [expect.objectContaining({ feeding: 'Synthetic evening meal' })] } });
+  expect(savedVisit).not.toHaveProperty('currentInstructionVersion');
+  expect(savedVisit.snapshots.care).not.toHaveProperty('customerInstructions');
+  expect(await connection.collection('visits').countDocuments({ bookingId })).toBe(1);
 });
