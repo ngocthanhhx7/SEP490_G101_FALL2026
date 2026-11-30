@@ -187,7 +187,141 @@ test('version history stops on the final page instead of reusing the first curso
       }
     });
   render(<ServiceWorkflowBuilder service={{ id: serviceId, name: 'Dịch vụ' }} request={request} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Lịch sử áp dụng' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản cũ hơn' }));
   await screen.findByRole('button', { name: 'Sao chép phiên bản 2 thành bản nháp' });
   expect(screen.queryByRole('button', { name: 'Xem phiên bản cũ hơn' })).not.toBeInTheDocument();
+});
+
+test('builder renders only selected step, preserves ids/edits, validates photo/field limits, and caps at 24 steps', async () => {
+  const baseSteps = Array.from({ length: 23 }, (_, idx) => ({
+    ...step,
+    stepId: `step-${idx + 1}`,
+    title: `Bước mẫu ${String(idx + 1).padStart(2, '0')}`,
+    phase: idx === 0 ? 'CHECK_IN' : idx === 22 ? 'CHECK_OUT' : 'EXECUTION',
+    inputType: idx === 1 ? 'STRUCTURED' : idx === 2 ? 'CHECKLIST' : idx === 3 ? 'NOTE' : idx === 4 ? 'CONFIRMATION' : 'PHOTO',
+    photoSlots: idx === 0 ? [{ photoSlotId: 'keep-slot-1', title: 'Tình trạng ban đầu', instructions: '', minPhotos: 1, maxPhotos: 2 }] : [],
+    fields: idx === 1 ? [{ fieldId: 'keep-field-1', label: 'Nhiệt độ', type: 'NUMBER', required: true, min: 35, max: 42 }] : [],
+    safetyCritical: idx === 0
+  }));
+  const definition = { title: 'Quy trình chuẩn', steps: baseSteps };
+  const onClose = jest.fn();
+  const request = jest.fn().mockResolvedValue({
+    status: 200,
+    data: { serviceId, revision: 4, draft: definition, published: { revision: 4, definition }, history: [], nextCursor: null }
+  });
+
+  render(<ServiceWorkflowBuilder service={{ id: serviceId, name: 'Cắt móng' }} request={request} onClose={onClose} />);
+
+  // Only selected step 1 form renders, never all 23 steps simultaneously.
+  expect(await screen.findByLabelText('Tên bước 1')).toHaveValue('Bước mẫu 01');
+  expect(screen.queryByLabelText('Tên bước 2')).not.toBeInTheDocument();
+
+  // Photo slot expands, validates min <= max, and preserves photoSlotId.
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa' }));
+  fireEvent.change(screen.getByLabelText('Số ảnh tối thiểu'), { target: { value: '3' } });
+  expect(screen.getByText('Số ảnh tối thiểu không được vượt quá số ảnh tối đa.')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Số ảnh tối thiểu'), { target: { value: '1' } });
+
+  // Switch to step 2 (STRUCTURED), edit field, switch back and ensure edits preserved.
+  fireEvent.click(screen.getByRole('button', { name: /Bước mẫu 02/ }));
+  expect(screen.getByLabelText('Tên bước 2')).toHaveValue('Bước mẫu 02');
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa' }));
+  fireEvent.change(screen.getByLabelText('Nhãn trường'), { target: { value: 'Nhịp tim' } });
+  fireEvent.click(screen.getByRole('button', { name: /Bước mẫu 01/ }));
+  expect(screen.getByLabelText('Tên bước 1')).toHaveValue('Bước mẫu 01');
+
+  // Unsaved-changes guard when closing dirty builder.
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Đóng mà chưa lưu thay đổi?');
+  fireEvent.click(screen.getByRole('button', { name: 'Ở lại chỉnh sửa' }));
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Adding 24th step reaches limit and disables "+ Thêm bước".
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm bước' }));
+  expect(screen.getByRole('button', { name: 'Đã đạt tối đa 24 bước' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Tên bước 24'), { target: { value: 'Bàn giao cuối' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(request.mock.calls[1][1].body.definition.steps[0].photoSlots[0].photoSlotId).toBe('keep-slot-1');
+  expect(request.mock.calls[1][1].body.definition.steps[1].fields[0].fieldId).toBe('keep-field-1');
+  expect(request.mock.calls[1][1].body.definition.steps[1].fields[0].label).toBe('Nhịp tim');
+});
+
+test('builder preserves pending retry key/version and requires explicit confirmation for publish and retire', async () => {
+  const definition = {
+    title: 'Quy trình chuẩn',
+    steps: [
+      { ...step, stepId: 'step-a', phase: 'CHECK_IN', title: 'Tiếp nhận' },
+      { ...step, stepId: 'step-b', phase: 'EXECUTION', title: 'Thực hiện' },
+      { ...step, stepId: 'step-c', phase: 'CHECK_OUT', title: 'Bàn giao' }
+    ]
+  };
+  const onClose = jest.fn();
+  const request = jest
+    .fn()
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { serviceId, revision: 4, draft: definition, published: { revision: 4, definition }, history: [], nextCursor: null }
+    })
+    .mockRejectedValueOnce({ status: 500, code: 'HTTP_ERROR' })
+    .mockResolvedValueOnce({ status: 200, data: { serviceId, revision: 5, action: 'DRAFT' } })
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { serviceId, revision: 5, draft: definition, published: { revision: 4, definition }, history: [], nextCursor: null }
+    })
+    .mockResolvedValueOnce({ status: 200, data: { serviceId, revision: 6, action: 'PUBLISH' } })
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { serviceId, revision: 6, draft: definition, published: { revision: 6, definition }, history: [], nextCursor: null }
+    })
+    .mockResolvedValueOnce({ status: 200, data: { serviceId, revision: 7, action: 'RETIRE' } })
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { serviceId, revision: 7, draft: definition, published: null, history: [], nextCursor: null }
+    });
+
+  render(<ServiceWorkflowBuilder service={{ id: serviceId, name: 'Cắt móng' }} request={request} onClose={onClose} />);
+  expect(await screen.findByLabelText('Tên bước 1')).toHaveValue('Tiếp nhận');
+
+  // Save draft hits 500 -> pending retry reuses exact same Idempotency-Key & expectedVersion, without publishing.
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại cùng yêu cầu' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(request.mock.calls[1][0]).toBe(`/services/admin/${serviceId}/workflow/draft`);
+  expect(request.mock.calls[2][0]).toBe(`/services/admin/${serviceId}/workflow/draft`);
+  expect(request.mock.calls[1][1].idempotencyKey).toBe(request.mock.calls[2][1].idempotencyKey);
+  expect(request.mock.calls[2][1].body.expectedVersion).toBe(4);
+
+  // Publish requires explicit confirmation modal.
+  fireEvent.click(screen.getByRole('button', { name: 'Áp dụng cho lịch đặt mới' }));
+  const publishConfirm = screen.getByRole('alertdialog');
+  expect(publishConfirm).toHaveTextContent('Áp dụng quy trình cho lịch đặt mới?');
+  fireEvent.click(publishConfirm.querySelector('button.pwc-button--primary'));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      `/services/admin/${serviceId}/workflow/publications`,
+      expect.objectContaining({ method: 'POST', body: { expectedVersion: 5 } })
+    )
+  );
+  await screen.findByText('Đang áp dụng phiên bản 6');
+
+  // Retire lives inside "Thao tác khác" and requires destructive confirmation modal.
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác khác' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Ngừng dùng cho lịch đặt mới' }));
+  const retireConfirm = screen.getByRole('alertdialog');
+  expect(retireConfirm).toHaveTextContent('Ngừng dùng quy trình cho lịch đặt mới?');
+  fireEvent.click(retireConfirm.querySelector('button.pwc-button--danger'));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      `/services/admin/${serviceId}/workflow/retirements`,
+      expect.objectContaining({ method: 'POST', body: { expectedVersion: 6 } })
+    )
+  );
+  await screen.findByText('Chưa áp dụng quy trình');
+
+  // Clean close invokes onClose directly without prompt.
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
