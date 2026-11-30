@@ -172,7 +172,9 @@ describe('Call: phone number of one visit', () => {
     expect(saved.withdrawalDispatch.sitterId).toEqual(users.sitter._id);
     expect(saved.handoverRequired).toBe(true);
     expect(await col('employeescheduleevents').countDocuments({ type: 'VisitWithdrawalApproved', visitId })).toBe(1);
-    expect(await col('notifications').countDocuments({ eventType: 'VisitWithdrawalApproved', 'metadata.visitId': visitId })).toBe(2);
+    const notices = await col('notifications').find({ eventType: 'VisitWithdrawalApproved', 'metadata.visitId': visitId }).toArray();
+    expect(notices.map(row => row.recipientId).sort()).toEqual([users.sitter, users.customer, users.staff, users.admin].map(row => String(row._id)).sort());
+    expect(notices.every(row => row.emailDelivery.state === 'PENDING')).toBe(true);
     await call(app, 'get', `/visits/${visitId}/withdrawal-review`, 'staff').expect(409);
   });
 

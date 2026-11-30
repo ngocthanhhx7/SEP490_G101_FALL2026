@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
-import { Notice, Button, Pagination } from '../../components/ui/index.js';
+import { Notice, Button, Pagination, Toast } from '../../components/ui/index.js';
 import { OrderStatusBadge } from '../../components/product/OrderStatusBadge.jsx';
 import { MarkReturningDialog, ConfirmReturnedDialog } from '../../components/product/OrderReturnDialogs.jsx';
 import {
@@ -32,6 +32,16 @@ function paymentSummary(order) {
 const awaitsPayment = (order) => order.paymentMethod === 'PREPAID' && !order.paid;
 const PAYMENT_WAIT_HINT = 'Đơn trả trước qua payOS chưa được thanh toán. Chờ khách thanh toán; quá hạn đơn sẽ tự huỷ và hàng được mở bán lại.';
 
+function pickupCashErrorText(error) {
+  if (error?.code === 'ORDER_PAYMENT_IN_PROGRESS') {
+    return 'Đơn có giao dịch VietQR chưa xác nhận xong. Vui lòng kiểm tra payOS trước khi thu tiền mặt.';
+  }
+  if (error?.code === 'PAYMENT_PROVIDER_UNAVAILABLE') {
+    return 'Chưa xác minh được giao dịch VietQR với payOS. Vui lòng kiểm tra lại trước khi thu tiền mặt.';
+  }
+  return productErrorText(error);
+}
+
 function PickupShopPayment({ order, busy, run, api, paymentCancelled, onPaid, onClearCancel }) {
   const initialFailed = paymentCancelled || order.paymentLink?.state === 'FAILED';
   const initialLink = initialFailed ? null : readyLinkOf(order);
@@ -41,7 +51,8 @@ function PickupShopPayment({ order, busy, run, api, paymentCancelled, onPaid, on
   const [error, setError] = useState('');
   const polling = useRef(false);
 
-  const failed = paymentCancelled || order.paymentLink?.state === 'FAILED';
+  const failed = (!link && paymentCancelled) || (order.paymentLink?.state === 'FAILED'
+    && (!link || order.paymentLink.orderCode === link.orderCode));
   const activeLink = failed ? null : (link ?? readyLinkOf(order));
   const vietqrNotice = error || (failed ? productMessage('MSG32') : '');
 
@@ -53,8 +64,9 @@ function PickupShopPayment({ order, busy, run, api, paymentCancelled, onPaid, on
       polling.current = true;
       api.readOrder(order.id, { signal: controller.signal }).then((fresh) => {
         if (controller.signal.aborted) return;
-        if (fresh.paid || fresh.status !== 'READY' || fresh.paymentLink?.state === 'FAILED') {
-          if (fresh.paymentLink?.state === 'FAILED') setLink(null);
+        const currentLinkFailed = fresh.paymentLink?.state === 'FAILED'
+          && fresh.paymentLink.orderCode === activeLink.orderCode;
+        if (fresh.paid || fresh.status !== 'READY' || currentLinkFailed) {
           onPaid();
         }
       }).catch(() => {}).finally(() => { polling.current = false; });
@@ -80,7 +92,9 @@ function PickupShopPayment({ order, busy, run, api, paymentCancelled, onPaid, on
       setLink(next);
       onClearCancel();
     } catch (failure) {
-      setError(productErrorText(failure));
+      setError(failure?.code === 'ORDER_PAYMENT_IN_PROGRESS'
+        ? 'Đơn có giao dịch VietQR chưa xác nhận xong. Vui lòng kiểm tra payOS trước khi tạo mã mới.'
+        : productErrorText(failure));
       if (['ORDER_STATE_CONFLICT', 'ORDER_PAYMENT_IN_PROGRESS'].includes(failure?.code)) onPaid();
     } finally { setLinkBusy(false); }
   }
@@ -98,10 +112,11 @@ function PickupShopPayment({ order, busy, run, api, paymentCancelled, onPaid, on
           disabled={busy || linkBusy} onChange={() => { setWay('VIETQR'); setError(''); }} />VietQR
       </label>
     </fieldset>
-    {way === 'CASH' && (
+    {way === 'CASH' && <>
+      {activeLink && <p className="pwc-shop-hint">Hệ thống sẽ kiểm tra payOS và xác nhận hủy mã VietQR chưa nhận tiền trước khi ghi tiền mặt.</p>}
       <button type="button" className="pwc-shop-outline-button" disabled={busy || linkBusy}
-        onClick={() => run(() => api.recordPayment(order.id))}>Đã thu tiền</button>
-    )}
+        onClick={() => run(() => api.recordPayment(order.id), { errorText: pickupCashErrorText })}>Đã thu tiền</button>
+    </>}
     {way === 'VIETQR' && <>
       {vietqrNotice && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{vietqrNotice}</p>}
       {activeLink ? <div className="pwc-shop-panel" role="status" style={{ padding: '.75rem', marginBottom: '.5rem' }}>
@@ -159,6 +174,13 @@ function OrderActions({ order, busy, run, api, paymentCancelled, onRefresh, onCl
         onSubmit={submitFrom((carrierReason) => api.markReturning(order.id, carrierReason))} />}
     </div>;
   }
+  if (order.status === 'DELIVERED' && order.deliveredBy === 'SYSTEM' && order.paymentMethod === 'COD' && !order.paid) {
+    return <div className="pwc-shop-actions">
+      <p className="pwc-shop-hint">Chỉ xác nhận khi sao kê của hãng cho thấy tiền đã được thu hộ.</p>
+      <button type="button" className="pwc-shop-primary-button" disabled={busy}
+        onClick={() => run(() => api.markDelivered(order.id))}>Đã thu hộ</button>
+    </div>;
+  }
   if (order.status === 'BEING_RETURNED') {
     return <div className="pwc-shop-actions">
       <p className="pwc-shop-hint">Khi hàng hoàn về đến cửa hàng, kiểm hàng rồi xác nhận số lượng bán lại được.</p>
@@ -181,7 +203,7 @@ function OrderActions({ order, busy, run, api, paymentCancelled, onRefresh, onCl
           paymentCancelled={paymentCancelled} onPaid={onRefresh} onClearCancel={onClearCancel} />
       )}
       <button type="button" className="pwc-shop-primary-button" disabled={busy}
-        onClick={() => run(() => api.handToCustomer(order.id))}>Giao cho khách</button>
+        onClick={() => run(() => api.handToCustomer(order.id), { successToast: true })}>Giao cho khách</button>
     </div>;
   }
   return null;
@@ -191,7 +213,8 @@ function OrderDetail({ order, busy, run, api, paymentCancelled, onRefresh, onCle
   const collectsOnDelivery = order.paymentMethod === 'COD' && !order.paid;
   const paymentStateText = order.paid
     ? (order.paymentMethod === 'PAY_AT_SHOP' && order.vietqrPaid ? 'đã thu (VietQR)' : 'đã thu')
-    : 'chưa thu';
+    : order.paymentMethod === 'COD' && order.status === 'DELIVERED' && order.deliveredBy === 'SYSTEM'
+      ? 'Chờ hãng đối soát' : 'chưa thu';
   return <aside className="pwc-shop-panel" aria-label={`Chi tiết đơn ${order.code}`}>
     <h2>Đơn {order.code} <OrderStatusBadge status={order.status} forAdmin /></h2>
     <dl className="pwc-shop-facts">
@@ -241,6 +264,7 @@ export function ProductOrderManagementPage({ api }) {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState(requestedOrderId);
   const [notice, setNotice] = useState(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
 
@@ -282,16 +306,16 @@ export function ProductOrderManagementPage({ api }) {
   const selected = orders.find((order) => order.id === selectedId) ?? orders[0];
 
   // Resolves to null when the change was applied, or to the error text when it was not.
-  async function run(operation, { inline = false } = {}) {
+  async function run(operation, { inline = false, errorText = productErrorText, successToast = false } = {}) {
     if (lock.current) return null;
     lock.current = true; setBusy(true); setNotice(null);
     try {
       const updated = await operation();
-      setNotice({ kind: 'ok', text: productMessage('MSG106', { code: updated.code }) });
+      setNotice({ kind: successToast ? 'toast' : 'ok', text: productMessage('MSG106', { code: updated.code }) });
       resource.retry();
       return null;
     } catch (error) {
-      const text = productErrorText(error);
+      const text = errorText(error);
       if (!inline) setNotice({ kind: 'error', text });
       // The order may have changed under us, or the answer was lost: show what the backend now holds.
       if (error?.code === 'ORDER_STATE_CONFLICT' || isUncertainOutcome(error)) resource.retry();
@@ -310,7 +334,9 @@ export function ProductOrderManagementPage({ api }) {
     <input type="search" className="pwc-shop-search" style={{ margin: '1rem 0' }} value={searchText} maxLength={100}
       aria-label="Tìm theo mã đơn, tên khách hoặc số điện thoại" placeholder="Tìm theo mã đơn, tên khách hoặc số điện thoại"
       onChange={(event) => setSearchText(event.target.value)} />
-    {notice && <p className={`pwc-shop-alert pwc-shop-alert--${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
+    {notice?.kind === 'toast' && <Toast message={notice.text} onClose={dismissNotice} />}
+    {notice && notice.kind !== 'toast' && <p className={`pwc-shop-alert pwc-shop-alert--${notice.kind}`}
+      role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải đơn hàng…" />}
     {resource.status === 'forbidden' && <Notice state="forbidden" title="Bạn không có quyền xử lý đơn hàng." />}
     {resource.status === 'error' && <Notice state="error" title="Chưa tải được đơn hàng"

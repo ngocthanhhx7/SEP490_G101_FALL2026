@@ -1,4 +1,5 @@
 import { createReferenceCatalogFacade } from './reference-catalog.service.js';
+import { contractDisplayEndDate, readNextContractStarts } from './payroll/contract-display.service.js';
 import { lateCheckInExemptExpression } from './care/visit-handover-policy.service.js';
 import { Types } from 'mongoose';
 import { AppError } from '../utils/app-error.js';
@@ -68,10 +69,10 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       lookup('sitterpublicprofiles', '$_id', 'userId', 'profiles', ['bio', 'areas', 'state', 'version', 'updatedAt']),
       lookup('aisitterprofiles', '$_id', 'userId', 'capabilities', ['active', 'serviceIds', 'species', 'areaCodes', 'maxPets', 'maxWeightKg', 'allowedTraits', 'version']),
       lookup('employeeavailabilities', { $toString: '$_id' }, '_id', 'schedules', ['areas']),
-      lookup('employmentcontracts', '$_id', 'employeeId', 'contracts', ['employmentType', 'weeklyMinutes', 'effectiveAt', 'endsAt', 'version', 'employeeCode'],
+      lookup('employmentcontracts', '$_id', 'employeeId', 'contracts', ['employmentType', 'weeklyMinutes', 'effectiveAt', 'endsAt', 'endsOn', 'version', 'employeeCode'],
         [{ $match: { supersededAt: null, effectiveAt: { $lte: now } } }, { $sort: { effectiveAt: -1, version: -1 } }, { $limit: 1 },
           { $match: { signedAt: { $lte: now }, $or: [{ endsAt: { $exists: false } }, { endsAt: null }, { endsAt: { $gt: now } }] } }]),
-      lookup('employmentcontracts', '$_id', 'employeeId', 'upcomingContracts', ['employmentType', 'weeklyMinutes', 'effectiveAt', 'endsAt', 'version', 'employeeCode'],
+      lookup('employmentcontracts', '$_id', 'employeeId', 'upcomingContracts', ['employmentType', 'weeklyMinutes', 'effectiveAt', 'endsAt', 'endsOn', 'version', 'employeeCode'],
         [{ $match: { supersededAt: null, effectiveAt: { $gt: now }, signedAt: { $lte: now }, verifiedBy: { $exists: true, $ne: null },
           $expr: { $or: [{ $eq: [{ $ifNull: ['$endsAt', null] }, null] }, { $gt: ['$endsAt', '$effectiveAt'] }] } } },
         { $sort: { effectiveAt: 1, version: -1 } }, { $limit: 1 }]),
@@ -105,7 +106,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       capabilityActive: user.capabilities[0]?.active === true, createdAt: iso(user.createdAt), updatedAt: iso(user.updatedAt),
       upcomingContract: !user.contracts.length && user.upcomingContracts[0] ? {
         employmentType: user.upcomingContracts[0].employmentType, effectiveAt: iso(user.upcomingContracts[0].effectiveAt),
-        endsAt: iso(user.upcomingContracts[0].endsAt), weeklyMinutes: user.upcomingContracts[0].weeklyMinutes,
+        endsAt: iso(user.upcomingContracts[0].endsAt), endsOn: user.upcomingContracts[0].endsOn ?? null, weeklyMinutes: user.upcomingContracts[0].weeklyMinutes,
         version: user.upcomingContracts[0].version } : null };
   }
   function context(actor, query, kind, target = '') {
@@ -185,7 +186,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
   }
 
   async function staffWorkingHours(page, asOf, session) {
-    const sitterIds = page.filter(item => item.employmentType === 'PART_TIME').map(item => item.id);
+    const sitterIds = page.map(item => item.id);
     if (!sitterIds.length) return new Map();
     const revisions = await aggregate('employeeavailabilityrevisions', [
       { $match: { sitterId: { $in: sitterIds }, effectiveFrom: { $lte: dayKey(asOf) } } },
@@ -367,7 +368,11 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       const audit = admin && application ? await aggregate('sitterapplicationaudits', [{ $match: { resourceId: application._id,
         action: { $in: ['SITTER_SUSPENDED', 'SITTER_REINSTATED', 'APPLICATION_DECIDED'] } } },
       { $sort: { occurredAt: -1, _id: -1 } }, { $limit: 20 }, { $project: fields(['action', 'occurredAt', 'resultVersion']) }], session) : [];
-      return { ...row(user), rating: { available: ratingSource, count: ratingSource ? ratings[0]?.count ?? 0 : null,
+      const nextStarts = await readNextContractStarts(connection, target, [...user.contracts, ...user.upcomingContracts], now, session);
+      const endsOn = contract => contractDisplayEndDate(contract, nextStarts.get(String(contract._id)));
+      const summary = row(user);
+      const upcomingContract = summary.upcomingContract && { ...summary.upcomingContract, endsOn: endsOn(user.upcomingContracts[0]) };
+      return { ...summary, upcomingContract, rating: { available: ratingSource, count: ratingSource ? ratings[0]?.count ?? 0 : null,
         average: ratings[0]?.average ?? null }, areaCatalog: await createServiceAreaCatalog(connection).list(), asOf: now.toISOString(), profile: user.profiles[0] ? {
         bio: user.profiles[0].bio, areas: user.profiles[0].areas, state: user.profiles[0].state, updatedAt: iso(user.profiles[0].updatedAt)
       } : null, application: application ? { ...(admin ? { id: id(application._id) } : {}), experience: application.experience,
@@ -380,7 +385,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         areas: user.areas, maxPets: capability.maxPets, maxWeightKg: capability.maxWeightKg,
         allowedTraits: capability.allowedTraits ?? [], services: serviceIds.map(value => { const service = services.find(s => id(s._id) === id(value)); return { id: id(value), code: service?.code ?? null, name: service?.versions?.[0]?.name ?? service?.code ?? null }; }) } : null,
       contracts: user.contracts.map(c => ({ employmentType: c.employmentType, weeklyMinutes: c.weeklyMinutes,
-        effectiveAt: iso(c.effectiveAt), endsAt: iso(c.endsAt), version: c.version })),
+        effectiveAt: iso(c.effectiveAt), endsAt: iso(c.endsAt), endsOn: endsOn(c), version: c.version })),
       availability: availability ? { state: availability.state, version: availability.version, zone: availability.zone,
         effectiveFrom: availability.effectiveFrom ?? null, areas: availability.areas ?? [],
         workingWindows: (availability.workingWindows ?? []).map(w => ({ weekday: w.weekday,

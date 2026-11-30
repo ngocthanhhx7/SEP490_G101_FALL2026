@@ -50,3 +50,11 @@ For a visit with a published workflow, the execution checklist contains only
 customer-added tasks. Checkout verifies their required items along with the
 published workflow gates. A replacement sitter sees the additional tasks before
 the handover acknowledgement applies to the current instruction version.
+
+`assigned-care.service.js` records successful opens of nonempty home access notes
+as `VisitAccessNotesViewed` in existing scheduling events. `access-note-audit.service.js`
+lists the event metadata for Admin. No note text is written to the event or returned
+by the audit reader.
+
+Audit display resolves the actor name and current visit/booking context by ID for
+the current page only. The event remains the source of who opened and when.

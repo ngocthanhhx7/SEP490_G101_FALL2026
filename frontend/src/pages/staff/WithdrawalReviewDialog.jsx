@@ -20,7 +20,7 @@ export function WithdrawalReviewDialog({ visitId, api, onClose, onDone, onReassi
   return <Dialog open title="Xử lý yêu cầu rút ca" onClose={onClose} dismissible={!locked}
     footer={<>
       <Button variant="secondary" disabled={locked} onClick={onClose}>Đóng</Button>
-      {onReassign && row && <Button variant="secondary" disabled={locked} onClick={onReassign}>Giao lại</Button>}
+      {onReassign && row && !row.requiresCustomerConfirmation && <Button variant="secondary" disabled={locked} onClick={onReassign}>Giao lại</Button>}
       {command.pending ? <Button onClick={command.retry} loading={command.busy}>Kiểm tra lại yêu cầu</Button>
         : <Button type="submit" form={formId} loading={command.busy} disabled={!row || !reason.trim()}>Ghi nhận quyết định</Button>}
     </>}>

@@ -35,7 +35,12 @@ const complaintBooking = { id: 'booking-fe18', customerId: customer.userId, stat
 const complaintVisit = { id: 'complaint-visit-fe18', bookingId: complaintBooking.id, customerId: customer.userId,
   sitterId: 'sitter-fe18', state: 'COMPLETED', version: 1, completedAt: new Date('2026-11-20T00:00:00.000Z') };
 const complaintState = { records: [], events: [], commands: new Map(), holds: [] };
+const complaintOrder = { id: 'order-fe18', code: 'DH-TEST', customerId: customer.userId,
+  receiveMethod: 'DELIVERY', status: 'DELIVERED', deliveredBy: 'SYSTEM', deliveredAt: new Date('2026-11-24T00:00:00Z') };
 const complaintTx = {
+  getOrder: async id => id === complaintOrder.id ? complaintOrder : null,
+  guardOrder: async order => order,
+  orderComplaints: async id => complaintState.records.filter(record => record.orderId === id),
   getBooking: async id => id === complaintBooking.id ? complaintBooking : null,
   getVisit: async id => id === complaintVisit.id ? complaintVisit : null,
   getVisits: async () => [complaintVisit],
@@ -88,6 +93,19 @@ function resetComplaintState() {
   complaintState.commands.clear();
   complaintState.holds.length = 0;
 }
+
+test('PWC-UT-019 creates a not-received complaint for an eligible order and replays the first submission', async () => {
+  resetComplaintState();
+  const payload = { description: 'The parcel has not arrived.' };
+  const first = await complaintRequest('CUSTOMER', '/orders/order-fe18', 'fe18-order-complaint').send(payload).expect(201);
+  expect(first.body.data.complaint).toMatchObject({ scope: 'ORDER', orderId: complaintOrder.id, visitId: null, billState: null });
+  const repeat = await complaintRequest('CUSTOMER', '/orders/order-fe18', 'fe18-order-complaint').send(payload).expect(201);
+  expect(repeat.body.data.complaint.id).toBe(first.body.data.complaint.id);
+  await complaintRequest('CUSTOMER', '/orders/order-fe18', 'fe18-order-other-key').send(payload).expect(409);
+  expect(complaintState.records).toHaveLength(1);
+  expect(complaintState.holds).toHaveLength(0);
+  expect(complaintState.events).toEqual(['ComplaintOpened']);
+});
 
 describe('FE-18 UC-87 - Rate Visit', () => {
   beforeEach(() => reviews.clear());

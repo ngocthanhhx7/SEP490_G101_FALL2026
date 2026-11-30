@@ -149,7 +149,8 @@ export function calculateQuote({
   distanceMeters,
   deferOrderAdjustments = false
 }) {
-  validatePricingPolicy(policy);
+  const usesAdditionalPetRate = Array.isArray(pets) && pets.length > 1;
+  validatePricingPolicy(usesAdditionalPetRate ? policy : { ...policy, extraPetBps: 0 });
   number(baseAmountVnd, 1, Number.MAX_SAFE_INTEGER, true);
   number(durationMinutes, 1, 1440, true);
   number(visitCount, 1, 60, true);
@@ -178,7 +179,7 @@ export function calculateQuote({
         : `${visitCount} lượt × ${units} đơn vị thời lượng × ${baseAmountVnd} VND; làm tròn lên theo đơn vị ${policy.unitMinutes} phút.`
     }
   ];
-  const extraBps = policy.extraPetBps * (pets.length - 1);
+  const extraBps = usesAdditionalPetRate ? policy.extraPetBps * (pets.length - 1) : 0;
   if (extraBps)
     lines.push({
       code: 'ADDITIONAL_PETS',
@@ -262,7 +263,7 @@ export function calculateQuote({
     ...(dayCount !== undefined ? { dayCount } : {}),
     visitCount,
     kind: 'ESTIMATE',
-    paymentMode: visitCount === 1 ? 'POSTPAY' : 'PREPAY',
+    paymentMode: 'PREPAY',
     exclusions: ['VETERINARY_BILLS', 'UNAPPROVED_EXTRA_WORK'],
     method: 'APPROVED_RULES'
   };

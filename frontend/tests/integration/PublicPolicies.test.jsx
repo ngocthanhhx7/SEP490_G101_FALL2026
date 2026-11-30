@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeAll } from '@jest/globals';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { publicPolicyRouteElements } from '../../src/routes/PublicPolicyRoutes.jsx';
+import { PublicPolicyProvider } from '../../src/contexts/PublicPolicyContext.jsx';
+import { PublicFooter } from '../../src/components/public/PublicFooter.jsx';
 import {
   PolicyArticlePage,
   PolicyIndexPage
@@ -11,6 +14,11 @@ import {
   publicPolicies
 } from '../../src/pages/public/policies/policy-catalog.js';
 import { draftPolicies } from '../fixtures/policy-draft-catalog.js';
+
+beforeAll(() => {
+  window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+});
 
 const approvedPolicyFixture = {
   slug: 'approved-example',
@@ -80,14 +88,11 @@ test.each([
   ).not.toBeInTheDocument();
 });
 
-test.each(['/policies/missing', '/policies/terms/v1'])(
+test.each(['/policies/missing', '/policies/missing/v1'])(
   'unknown policy route %s returns an in-app not-found state',
   async (path) => {
-    const previousFetch = globalThis.fetch;
-    globalThis.fetch = jest.fn().mockResolvedValue({ status: 404, json: async () => ({ error: { code: 'POLICY_VERSION_NOT_FOUND' } }) });
     renderPolicyPath(path);
-    const heading = await screen.findByRole('heading', { name: 'Không tìm thấy phiên bản này' });
-    globalThis.fetch = previousFetch;
+    const heading = await screen.findByRole('heading', { name: 'Không tìm thấy chính sách này' });
     expect(
       heading
     ).toBeVisible();
@@ -97,7 +102,7 @@ test.each(['/policies/missing', '/policies/terms/v1'])(
   }
 );
 
-test('approved catalog entries can be searched and linked to a fixed version', () => {
+test('approved catalog entries can be searched and linked to the current policy', () => {
   render(
     <MemoryRouter>
       <PolicyIndexPage policies={[approvedPolicyFixture]} />
@@ -108,7 +113,7 @@ test('approved catalog entries can be searched and linked to a fixed version', (
   ).toBeVisible();
   expect(
     screen.getByRole('link', { name: 'Đọc Chính sách ví dụ đã phê duyệt' })
-  ).toHaveAttribute('href', '/policies/approved-example/v1');
+  ).toHaveAttribute('href', '/policies/approved-example');
 
   fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm chính sách' }), {
     target: { value: 'từ-khóa-duyệt' }
@@ -161,7 +166,7 @@ test('approved article displays purpose, version, effective date and matching co
   expect(screen.getByRole('heading', { name: 'Điều khoản ví dụ', level: 2 })).toHaveFocus();
 });
 
-test('current article shows a stable version link and one return action', () => {
+test('current article never exposes a fixed-version link', () => {
   render(
     <MemoryRouter initialEntries={['/policies/approved-example']}>
       <Routes>
@@ -169,8 +174,89 @@ test('current article shows a stable version link and one return action', () => 
       </Routes>
     </MemoryRouter>
   );
-  expect(screen.getByRole('link', { name: 'Mở bản cố định' })).toHaveAttribute('href', '/policies/approved-example/v1');
+  expect(screen.queryByRole('link', { name: /Mở bản cố định|Mở liên kết phiên bản cố định/ })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
+});
+
+function CurrentPath() {
+  const location = useLocation();
+  return <output data-testid="current-policy-path">{location.pathname + location.search + location.hash}</output>;
+}
+
+test('old version deep links show the current policy and drop stale section anchors', async () => {
+  const current = { ...approvedPolicyFixture, version: '2.0', versionPath: 'v2', title: 'Chính sách V2' };
+  render(<MemoryRouter initialEntries={['/policies/approved-example/v1?utm=bookmark#policy-section-0']}>
+    <PublicPolicyProvider policies={[current]}>
+      <Routes>{publicPolicyRouteElements}</Routes><CurrentPath />
+    </PublicPolicyProvider>
+  </MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Chính sách V2' })).toBeVisible();
+  expect(screen.getByTestId('current-policy-path')).toHaveTextContent('/policies/approved-example?utm=bookmark');
+  expect(screen.queryByText('Phiên bản lưu trữ')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /bản cố định/i })).not.toBeInTheDocument();
+});
+
+test('opening a policy page refreshes the live catalog to a newly published version', async () => {
+  const old = { ...approvedPolicyFixture, title: 'Chính sách V1' };
+  const newest = { ...old, title: 'Chính sách V2', version: '2.0', versionPath: 'v2' };
+  const load = jest.fn().mockResolvedValueOnce([old]).mockResolvedValue([newest]);
+  render(<MemoryRouter initialEntries={['/policies/approved-example']}>
+    <PublicPolicyProvider loadPolicies={load}>
+      <Routes>{publicPolicyRouteElements}</Routes>
+    </PublicPolicyProvider>
+  </MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Chính sách V2' })).toBeVisible();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+});
+
+test('navigating between policy articles via the footer fetches newly published versions', async () => {
+  const terms = { ...approvedPolicyFixture, slug: 'terms', title: 'Terms V1' };
+  const termsV2 = { ...terms, title: 'Terms V2', version: '2.0', versionPath: 'v2' };
+  const privacyV1 = { ...approvedPolicyFixture, slug: 'privacy', title: 'Privacy V1' };
+  const privacyV2 = { ...privacyV1, title: 'Privacy V2', version: '2.0', versionPath: 'v2' };
+  let published = [terms, privacyV1];
+  const load = jest.fn(async () => published);
+
+  render(<MemoryRouter initialEntries={['/policies/terms']}>
+    <PublicPolicyProvider loadPolicies={load}>
+      <Routes>{publicPolicyRouteElements}</Routes>
+      <PublicFooter policyReading />
+      <CurrentPath />
+    </PublicPolicyProvider>
+  </MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Terms V1' })).toBeVisible();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+  // Privacy V2 is published after the Terms page has already loaded.
+  published = [terms, privacyV2];
+  fireEvent.click(screen.getByRole('link', { name: 'Chính sách bảo mật' }));
+  expect(screen.getByTestId('current-policy-path')).toHaveTextContent('/policies/privacy');
+  expect(await screen.findByRole('heading', { name: 'Privacy V2' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Privacy V1' })).not.toBeInTheDocument();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+
+  // Navigating back through the same mounted route must refresh Terms too.
+  published = [termsV2, privacyV2];
+  fireEvent.click(screen.getByRole('link', { name: 'Điều khoản sử dụng' }));
+  expect(screen.getByTestId('current-policy-path')).toHaveTextContent('/policies/terms');
+  expect(await screen.findByRole('heading', { name: 'Terms V2' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Terms V1' })).not.toBeInTheDocument();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(4));
+});
+
+test('policy dialog ignores a legacy version query and reads the current published text', async () => {
+  const current = { ...approvedPolicyFixture, slug: 'terms', version: '2.0', versionPath: 'v2', title: 'Điều khoản V2' };
+  render(<MemoryRouter initialEntries={['/register?read-policy=terms&policy-version=v1']}>
+    <PublicPolicyProvider policies={[current]}>
+      <PolicyContextLinks context="registration" />
+      <CurrentPath />
+    </PublicPolicyProvider>
+  </MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Điều khoản V2' })).toBeVisible();
+  expect(screen.getByTestId('current-policy-path')).toHaveTextContent('/register?read-policy=terms');
+  expect(screen.getByTestId('current-policy-path')).not.toHaveTextContent('policy-version');
+  expect(screen.queryByRole('link', { name: /bản cố định/i })).not.toBeInTheDocument();
 });
 
 test('registration context links point to current published paths without draft placeholders', () => {

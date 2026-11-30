@@ -45,6 +45,7 @@ export function complaintVisitTime(period) {
 }
 
 export function complaintSubject(item) {
+  if (item.scope === 'ORDER') return 'Đơn hàng ' + (item.order?.code ?? item.orderId);
   if (item.scope === 'BOOKING') return 'Lịch đặt ' + (item.booking?.code ?? item.bookingId);
   const start = complaintDateParts(item.visit?.startAt);
   return start ? 'Buổi ' + start.date + ', ' + start.time : 'Buổi chăm sóc';

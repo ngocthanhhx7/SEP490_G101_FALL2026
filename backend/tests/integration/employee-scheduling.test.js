@@ -36,6 +36,7 @@ import { createBookingCheckoutService } from '../../src/services/booking-proposa
 import { reasonsOfVisit } from '../../src/services/employee-scheduling/needs-action.service.js';
 import { finalizeExceptionalBooking } from '../../src/services/employee-scheduling/booking-terminal.service.js';
 import { readDirectedSitterPage } from '../../src/services/booking-proposals/directed-sitter-directory.service.js';
+import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
 
 const oid = () => new mongoose.Types.ObjectId(), clock = () => Date.parse('2026-10-30T03:00:00Z');
 const actor = role => ({ userId: String(oid()), state: 'ACTIVE', roles: [role], authEpoch: 0 });
@@ -107,8 +108,9 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   const walkService = oid();
   await connection.collection('services').insertOne({ _id: walkService, code: 'dog-walking' });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { 'snapshots.checklistItemIds': ['pet-condition'] } });
+  const adminUser = actor('ADMIN'), saleStaff = actor('SALE_STAFF'), otherSitter = actor('PET_SITTER');
   const session = { authenticate: async req => {
-    const record = [sitter, customer, staff, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
+    const record = [sitter, customer, staff, adminUser, saleStaff, otherSitter, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
     return record && { ...record, expiresAt: clock() + 60000 };
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#38a178' } }).png().toBuffer();
@@ -222,8 +224,83 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherCustomer,'synthetic-other-customer')).expect(404);
   expect(Date.parse(finalRead.checkInOpensAt)).toBe(Date.parse(finalRead.startAt)-1800000);
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(customer,'synthetic-customer-image')).expect(200).expect('Cache-Control','private, no-store');
-  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-no-staff-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-staff-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(staff,'synthetic-staff-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(adminUser,'synthetic-admin-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(adminUser,'synthetic-admin-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(saleStaff,'synthetic-sale-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(saleStaff,'synthetic-sale-checkout-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkout-image')).expect(404);
   expect(await connection.collection('caremediabindings').countDocuments({ visitId: String(row._id) })).toBe(2);
+});
+
+test.each(['legacy', 'versioned'])('ST-BKG-43 saves a complete %s checklist once and replays the first command', async mode => {
+  const sitter = await employee({ configure: false, contract: false }), row = await visit({ start: '2026-10-30T02:50:00Z' });
+  const sitterId = new mongoose.Types.ObjectId(sitter.userId);
+  const tasks = ['feed', 'water'].map(itemId => ({ itemId, label: itemId, required: true }));
+  const definition = { title: 'Synthetic workflow', steps: [] };
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    sitterId, state: 'IN_PROGRESS', checkInAt: new Date(clock()),
+    'snapshots.checklistItemIds': tasks.map(task => task.itemId),
+    ...(mode === 'versioned' ? {
+      'snapshots.workflow': { definition, revision: 1, hash: workflowHash(definition) },
+      'careInstructions.tasks': tasks
+    } : {})
+  } });
+  const mediaId = String(oid()).padStart(64, '0');
+  await connection.collection('privateimages').insertOne({ _id: mediaId, ownerId: sitterId,
+    state: 'READY', contentDigest: 'a'.repeat(64), byteLength: 100 });
+  const finance = financeSourceRuntime({ connection, config: { auth: { enabled: true, tokenSecret: 'synthetic-cursor-secret-at-least-32-chars' } },
+    env: { FINANCE_SOURCES_ENABLED: 'true' }, sessionService, clock });
+  const server = express(); server.use(express.json(), requestId);
+  server.use('/api/v1', finance.router); server.use(errorHandler(() => {}));
+  const url = `/api/v1/visits/${row._id}`;
+  const headers = key => ({ 'x-test-actor': sitter.userId, 'x-csrf-token': 'synthetic-csrf',
+    'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' });
+  const save = (key, input) => request(server).patch(url + '/checklists').set(headers(key)).send(input);
+  const checkout = (key, input) => request(server).post(url + '/check-outs').set(headers(key)).send(input);
+  const read = async () => (await request(server).get(url + '/execution').set('x-test-actor', sitter.userId).expect(200)).body.data;
+  const partial = [{ itemId: 'feed', status: 'DONE' }];
+  const body = { expectedVersion: 0, items: [...partial, { itemId: 'water', status: 'SKIPPED', reason: 'Already has fresh water' }] };
+  await save('st3-bkg43-incomplete', { ...body, items: partial }).expect(422);
+  expect(await read()).toMatchObject({ version: 0, checklist: [], checklistSaved: false });
+  await checkout('st3-bkg43-before-save', { expectedVersion: 0, mediaId, customerNote: 'Synthetic note' }).expect(409)
+    .expect(response => expect(response.body.error.code).toBe('CHECKLIST_REQUIRED'));
+
+  // A checklist partially saved by the old version can still be finalized once.
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: { checklist: partial } });
+  expect(await read()).toMatchObject({ version: 0, checklist: partial, checklistSaved: false });
+
+  const keys = ['st3-bkg43-first-client', 'st3-bkg43-second-client'];
+  const results = await Promise.all(keys.map(key => save(key, body)));
+  expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+  const winner = results.findIndex(result => result.status === 200);
+  const first = results[winner].body.data;
+  expect(first).toMatchObject({ version: 1, state: 'IN_PROGRESS' });
+  await save('st3-bkg43-rewrite', { expectedVersion: 1,
+    items: [{ itemId: 'feed', status: 'SKIPPED', reason: 'Changed' }, body.items[1]], customerNote: 'Unexpected overwrite' })
+    .expect(409).expect(response => expect(response.body.error.code).toBe('CHECKLIST_ALREADY_SAVED'));
+  expect(await read()).toMatchObject({ version: 1, checklist: body.items, checklistSaved: true });
+
+  await checkout('st3-bkg43-no-note', { expectedVersion: 1, mediaId }).expect(422)
+    .expect(response => expect(response.body.error).toMatchObject({ code: 'VALIDATION_FAILED',
+      fieldErrors: { customerNote: 'Trường này là bắt buộc.' } }));
+  await save('st3-bkg43-note-first', { expectedVersion: 1, customerNote: ' First note ' }).expect(200);
+  await save('st3-bkg43-note-edit', { expectedVersion: 2, customerNote: ' Edited note ' }).expect(200);
+  expect((await save(keys[winner], body).expect(200)).body.data).toEqual(first);
+  expect(await read()).toMatchObject({ version: 3, checklist: body.items, checklistSaved: true, customerNote: 'Edited note' });
+  const checklistEvents = await connection.collection('financesourceevents').countDocuments({
+    type: 'VisitCHECKLIST', bookingId: String(row.bookingId)
+  });
+  expect(checklistEvents).toBe(1);
+  await checkout('st3-bkg43-no-photo', { expectedVersion: 3, customerNote: 'Synthetic note' }).expect(422);
+  await checkout('st3-bkg43-blank-note', { expectedVersion: 3, mediaId, customerNote: '  ' }).expect(422)
+    .expect(response => expect(response.body.error.fieldErrors.customerNote).toBe('Trường này là bắt buộc.'));
+  await checkout('st3-bkg43-finish', { expectedVersion: 3, mediaId, customerNote: ' Final note at checkout. ' }).expect(200);
+  expect(await read()).toMatchObject({ version: 4, state: 'COMPLETED', checklist: body.items,
+    customerNote: 'Final note at checkout.', evidence: [{ kind: 'CHECK_OUT', mediaId }] });
+  expect((await save(keys[winner], body).expect(200)).body.data).toEqual(first);
 });
 
 test('versioned visit notes are saved by the assigned sitter and visible only in the owning customer report', async () => {
@@ -255,9 +332,10 @@ test('versioned visit notes are saved by the assigned sitter and visible only in
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await expect(checkout.read(actor('CUSTOMER'), String(row.bookingId))).rejects.toMatchObject({ status: 404 });
   const staffDetails = await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId));
-  expect(staffDetails.details.visits[0]).not.toHaveProperty('customerNote');
+  expect(staffDetails.details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await save(sitter, 'synthetic-versioned-note-clear', { expectedVersion: saved.body.data.version, customerNote: '' }).expect(200);
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
+  expect((await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
     startAt: new Date(clock() - 4 * 3600000), endAt: new Date(clock() - 2 * 3600000 - 1),
     checkInAt: new Date(clock() - 4 * 3600000)
@@ -277,7 +355,7 @@ test('execution read exposes timing and bound evidence while excluding private n
   const service = createBookingFinanceSourceService({ connection, clock: () => new Date(clock()) });
   const result = await service.readVisit(sitter, String(row._id));
   expect(result).toMatchObject({ visitId: String(row._id), state: 'ASSIGNED', version: 0, checklistItemIds: ['service-scope', 'pet-condition'] });
-  expect(Object.keys(result).sort()).toEqual(['visitId', 'state', 'version', 'startAt', 'endAt', 'checkInAt', 'checkOutAt', 'checklistItemIds', 'checklist', 'serverNow', 'checkInOpensAt', 'checkInClosesAt', 'checkOutClosesAt', 'checklistItems', 'evidence', 'serviceName', 'completionAttention', 'closureOutcome', 'workflow'].sort());
+  expect(Object.keys(result).sort()).toEqual(['visitId', 'state', 'version', 'startAt', 'endAt', 'checkInAt', 'checkOutAt', 'checklistItemIds', 'checklist', 'checklistSaved', 'serverNow', 'checkInOpensAt', 'checkInClosesAt', 'checkOutClosesAt', 'checklistItems', 'evidence', 'serviceName', 'completionAttention', 'closureOutcome', 'workflow'].sort());
   await expect(service.readVisit(other, String(row._id))).rejects.toMatchObject({ status: 404 });
   await expect(service.readVisit(customer, String(row._id))).rejects.toMatchObject({ status: 403 });
   const runtime = financeSourceRuntime({ connection, config: { auth: { enabled: true, tokenSecret: 'synthetic-cursor-secret-at-least-32-chars' } }, env: { FINANCE_SOURCES_ENABLED: 'true' }, clock,
@@ -399,6 +477,36 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/access-notes`).set('x-test-actor', sitter.userId).expect(403);
   await connection.collection('visits').updateOne({ _id: early._id }, { $unset: { 'snapshots.care': 1 } });
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/care`).set('x-test-actor', sitter.userId).expect(503);
+  const auditPath = '/api/v1/employee-scheduling/access-note-audit';
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { bookingCode: 'PWC-AUDIT-01' } });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    'snapshots.serviceName': 'Chăm sóc tại nhà', 'snapshots.pets': [{ name: 'Bông', privateNote: 'Do not include pet detail' }]
+  } });
+  const admin = actor('ADMIN');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
+  try {
+    await request(app).get(auditPath).expect(401);
+    await request(app).get(auditPath).set('x-test-actor', staff.userId).expect(403);
+    await request(app).get(auditPath + '?cursor=invalid').set('x-test-actor', admin.userId).expect(422);
+    const audit = await request(app).get(auditPath).query({ visitId }).set('x-test-actor', admin.userId).expect(200);
+    expect(audit.headers['cache-control']).toBe('private, no-store');
+    expect(audit.body.data).toEqual({
+      items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
+        actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+        openedAt: new Date(clock()).toISOString(), booking: { id: String(row.bookingId), code: 'PWC-AUDIT-01' },
+        visit: { serviceName: 'Chăm sóc tại nhà', petNames: ['Bông'], startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString() } }],
+      nextCursor: null
+    });
+    expect(JSON.stringify(audit.body)).not.toMatch(/Synthetic private entry|Do not include pet detail/);
+    const events = connection.collection('employeescheduleevents');
+    expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
+    const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });
+    expect(event).not.toHaveProperty('detail');
+    expect((await events.listIndexes().toArray()).some(index => index.name === 'access_note_audit_page')).toBe(true);
+  } finally {
+    await connection.collection('users').deleteOne({ _id: new mongoose.Types.ObjectId(admin.userId) });
+  }
+
 });
 
 test('travel rejects poor accuracy/future times, hides completed/reassigned/cancelled work, and honors end cutoff', async () => {
@@ -670,7 +778,8 @@ test('paid boarding care shifts feed actual attendance and immutable employee cr
     let current = await connection.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(shift.id) });
     const input = { actor: sitter, visitId: shift.id, expectedVersion: current.version, idempotencyKey: `care-payroll-check-in-${index}`, mediaId: media[0] };
     const started = await finance.checkIn(input);
-    await finance.updateChecklist({ ...input, expectedVersion: started.version, idempotencyKey: `care-payroll-checklist-${index}`, items: [{ itemId: 'care', status: 'DONE' }], customerNote: 'Synthetic care note' });
+    await finance.updateChecklist({ ...input, expectedVersion: started.version, idempotencyKey: `care-payroll-checklist-${index}`,
+      items: [{ itemId: 'care', status: 'DONE' }], customerNote: 'Đã hoàn thành các việc chăm sóc trong ca.' });
     at = new Date(shift.endAt); current = await connection.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(shift.id) });
     await finance.checkOut({ ...input, expectedVersion: current.version, idempotencyKey: `care-payroll-check-out-${index}`, mediaId: media[1] });
     if (!index) expect(await payroll.PayrollServiceCredit.countDocuments({ bookingId: row.bookingId })).toBe(0);
@@ -889,8 +998,7 @@ test('ranked OUTDOOR assignment retains its policy snapshot and records one veri
   });
   const checklist = await finance.updateChecklist({
     ...input, expectedVersion: started.version, items: [{ itemId: 'pet-condition', status: 'DONE' }],
-    customerNote: 'Synthetic care note',
-    idempotencyKey: 'demo-replay-checklist'
+    idempotencyKey: 'demo-replay-checklist', customerNote: 'Thú cưng đã ăn uống bình thường.'
   });
   at = row.endAt.getTime();
   const completed = await finance.checkOut({
@@ -996,6 +1104,10 @@ const withdrawalPath = row => `${withdrawalRoot}/visits/${row._id}`;
 const readWithdrawal = (row, sitter) => request(app).get(`${withdrawalPath(row)}/withdrawal-options`).set('x-test-actor', sitter.userId);
 const sendWithdrawal = (row, sitter, body, key) => request(app).post(`${withdrawalPath(row)}/withdrawals`)
   .set({ 'x-test-actor': sitter.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' }).send(body);
+const decideWithdrawal = (row, reviewer, expectedVersion, decision = 'RELEASE', key = 'review-withdrawal:' + row._id) =>
+  request(app).post(`${withdrawalPath(row)}/withdrawal-decisions`)
+    .set({ 'x-test-actor': reviewer.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' })
+    .send({ expectedVersion, decision, reason: 'Reviewed synthetic request' });
 async function assignedForWithdrawal(sitter, start) {
   const row = await visit({ start });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId) } });
@@ -1011,14 +1123,29 @@ test.each([
   expect(response.body.data).toMatchObject({ visitId: String(row._id), mode, version: 0 });
 });
 
-test('UC-82 GBR-21 allows the sitter to withdraw directly at exactly 12 hours', async () => {
+test('UC-82 GBR-21 requires approval even at exactly 12 hours', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
   const result = await sendWithdrawal(row, sitter, {
     expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS'
   }, 'withdraw-at-twelve-hours').expect(200);
   expect(result.body.data).toMatchObject({ mode: 'EARLY', version: 1 });
   const stored = await connection.collection('visits').findOne({ _id: row._id });
-  expect(stored).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true });
+  expect(stored).toMatchObject({ state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId),
+    withdrawalRequest: { reasonCode: 'ILLNESS' } });
+  await decideWithdrawal(row, sitter, 1).expect(403);
+  const admin = actor('ADMIN'), sale = actor('SALE_STAFF');
+  await connection.collection('users').insertMany([admin, sale].map(user => ({ _id: new mongoose.Types.ObjectId(user.userId), ...user })));
+  await decideWithdrawal(row, sale, 1).expect(403);
+  await decideWithdrawal(row, admin, 1, 'REJECT').expect(200);
+  await decideWithdrawal(row, admin, 1, 'REJECT').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED', version: 2 });
+  const audit = await request(app).get(`${withdrawalRoot}/access-note-audit`)
+    .query({ visitId: String(row._id), kind: 'visitChanges' }).set('x-test-actor', admin.userId).expect(200);
+  expect(audit.body.data.items.map(item => item.type)).toEqual(['VisitWithdrawalRejected', 'VisitWithdrawalRequested']);
+  const notices = await connection.collection('notifications').find({ eventType: 'VisitWithdrawalRejected', 'metadata.visitId': String(row._id) }).toArray();
+  expect(notices.map(item => item.recipientId)).toEqual(expect.arrayContaining([sitter.userId, customer.userId, staff.userId, admin.userId]));
+  expect(notices.every(item => item.emailDelivery.state === 'PENDING' && !item.message.includes('Reviewed synthetic request'))).toBe(true);
+  expect(notices.some(item => item.recipientId === sale.userId)).toBe(false);
 });
 
 test('UC-82 GBR-21 MSG56 scopes requests, stores a late request once and preserves the assignment', async () => {
@@ -1071,16 +1198,31 @@ test('directed withdrawal waits for customer replacement consent and retains the
   const input = { expectedVersion: options.version, expectedMode: 'EARLY', reasonCode: 'FAMILY_EMERGENCY' };
   const send = key => sendWithdrawal(row, sitter, input, key);
   const responses = await Promise.all([send('withdraw-early-first'), send('withdraw-early-racing')]);
-  expect(responses.map(response => response.status).sort()).toEqual([200, 404]);
+  expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
   const index = responses.findIndex(response => response.status === 200);
   const first = responses[index].body.data;
   expect(first.mode).toBe('EARLY');
   expect((await send(index === 0 ? 'withdraw-early-first' : 'withdraw-early-racing').expect(200)).body.data).toEqual(first);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  const staffHeaders = { 'x-test-actor': staff.userId, Host: 'localhost', Origin: 'http://localhost' };
+  const review = await request(app).get(`${withdrawalPath(row)}/withdrawal-review`).set(staffHeaders).expect(200);
+  expect(review.body.data.requiresCustomerConfirmation).toBe(true);
+  const board = await request(app).get(`${withdrawalRoot}/visit-board?tab=all&visitId=${row._id}`).set(staffHeaders).expect(200);
+  expect(board.body.data.items[0]).toMatchObject({ id: String(row._id), withdrawalRequiresCustomerConfirmation: true });
+  await request(app).get(`${withdrawalPath(row)}/reassignment`).set(staffHeaders).expect(409);
+  const direct = await request(app).post(`${withdrawalPath(row)}/reassignments`)
+    .set({ ...staffHeaders, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': 'withdraw-direct-reassign-blocked' })
+    .send({ expectedVersion: first.version, sitterId: replacement.userId, reason: 'Thử giao lại trực tiếp' }).expect(409);
+  expect(direct.body.error.code).toBe('DIRECTED_WITHDRAWAL_CONSENT_REQUIRED');
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
+    state: 'ASSIGNED', version: first.version, sitterId: new mongoose.Types.ObjectId(sitter.userId)
+  });
+  await decideWithdrawal(row, staff, first.version).expect(200);
   const saved = await connection.collection('visits').findOne({ _id: row._id });
   expect(saved).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true, handoverAccepted: false });
   expect(String(saved.requestedSitterId)).toBe(sitter.userId);
   const { EmployeeVisitOffer, EmployeeScheduleEvent } = module.repository.models;
-  expect(await EmployeeScheduleEvent.countDocuments({ visitId: String(row._id), sitterId: sitter.userId, type: 'VisitWithdrawn' })).toBe(1);
+  expect(await EmployeeScheduleEvent.countDocuments({ visitId: String(row._id), sitterId: sitter.userId, type: 'VisitWithdrawalApproved' })).toBe(1);
   expect(await EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
   const current = await connection.collection('visits').findOne({ _id: row._id });
   expect(current.dispatchReview.code).toBe('DIRECTED_SCHEDULE_REVIEW_REQUIRED');
@@ -1129,6 +1271,7 @@ test('UC-82 sends a requeued visit with no candidates to Staff', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T04:00:00Z');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { serviceId: oid() } });
   await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'OTHER' }, 'withdraw-no-candidates').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   const stored = await connection.collection('visits').findOne({ _id: row._id });
   expect(stored.dispatchReview.code).toBe('NO_ELIGIBLE_SITTER');
   expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
@@ -1152,10 +1295,12 @@ async function expectInNeedsAction(row, code) {
 // The file shares one database and automatic dispatch refuses an area with more than 100 registered employees.
 const retire = (...workers) => module.repository.models.EmployeeAvailability.deleteMany({ _id: { $in: workers.map(value => value.userId) } });
 
-test('GBR-21 an early withdrawal without the dispatch agent goes straight to Staff Needs action', async () => {
+test('GBR-21 an approved early withdrawal without the dispatch agent goes to Staff Needs action', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');
   const { post } = withdrawalAppWithoutAgent();
   await post(row, 'withdrawals', sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'withdraw-agent-off').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  await post(row, 'withdrawal-decisions', staff, { expectedVersion: 1, decision: 'RELEASE', reason: 'Synthetic release' }, 'release-early-agent-off').expect(200);
   await expectInNeedsAction(row, 'STAFF_REVIEW_REQUIRED');
   expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id })).toBe(0);
   await retire(sitter);
@@ -1180,6 +1325,7 @@ test('GBR-21 offers an early withdrawal again to the five best other pet sitters
   await connection.collection('aisitterprofiles').updateMany(
     { userId: { $in: sitters.map(value => new mongoose.Types.ObjectId(value.userId)) } }, { $set: { serviceIds: [dedicatedService] } });
   await sendWithdrawal(row, sitters[0], { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'withdraw-reoffer').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   const offers = await module.repository.models.EmployeeVisitOffer.find({ visitId: row._id, state: 'PENDING' }).lean();
   expect(offers.map(offer => offer.sitterId).sort()).toEqual(sitters.slice(1).map(value => value.userId).sort());
   const stored = await connection.collection('visits').findOne({ _id: row._id });
@@ -1193,6 +1339,7 @@ test('GBR-21 a released visit whose offer is refused for another reason reaches 
   await connection.collection('visits').updateOne({ _id: row._id }, { $unset: { dispatchReview: 1 } });
   await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { paymentMode: 'PREPAY', paymentState: 'PAID' } });
   await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'OTHER' }, 'withdraw-refused').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   await expectInNeedsAction(row, 'PAYMENT_REQUIRED');
   // The worker keeps retrying; Staff are not told twice.
   await module.dispatch.requeueWithdrawal(String(row._id), 1);
@@ -1230,6 +1377,171 @@ async function sequentialFixture({ scores = [4, 3], preferred = false, consent =
   const rerun = () => dispatch.runBatch({ limit: 20 });
   return { row, workers, dispatch, offers, first, rerun };
 }
+
+const chooseBoardRow = async row => {
+  const { body } = await request(app).get(`${withdrawalRoot}/visit-board`)
+    .query({ search: String(row.bookingId).slice(-8) }).set('x-test-actor', staff.userId).expect(200);
+  return { item: body.data.items.find(item => item.id === String(row._id)), count: body.data.counts.needsAction };
+};
+const declineDispatchOffer = (dispatch, worker, offer) => dispatch.offers.decline(
+  worker, String(offer._id), offer.version, `bkg18-decline-${offer._id}`, { reasonCode: 'SCHEDULE_CONFLICT' }
+);
+
+test.each(['DECLINED', 'EXPIRED'])('ST-BKG-18 sends four first-round offers and escalates after all are %s', async ending => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({
+    scores: [100, 90, 80, 70], start: '2026-11-02T02:00:00Z'
+  });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial.map(offer => offer.sitterId)).toEqual(workers.map(worker => worker.userId));
+    expect(initial.every(offer => +offer.deadline - +offer.offeredAt === 120 * 60000)).toBe(true);
+    expect((await chooseBoardRow(row)).item).toBeUndefined();
+    if (ending === 'DECLINED') {
+      for (const [index, offer] of initial.entries()) await declineDispatchOffer(dispatch, workers[index], offer);
+    } else {
+      await module.repository.models.EmployeeVisitOffer.updateMany({ visitId: row._id }, { $set: { deadline: new Date(clock()) } });
+    }
+    await rerun();
+    expect(await offers(ending)).toHaveLength(4);
+    expect(await offers()).toHaveLength(4);
+    expect((await chooseBoardRow(row)).item.reasons).toEqual([expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' })]);
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test.each([[7, 0], [12, 5]])('ST-BKG-18 with %i candidates offers five first and %i after the round declines', async (count, nextSize) => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: Array.from({ length: count }, (_, index) => 100 - index) });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial.map(offer => offer.sitterId)).toEqual(workers.slice(0, 5).map(worker => worker.userId));
+    for (const [index, offer] of initial.entries()) await declineDispatchOffer(dispatch, workers[index], offer);
+    await rerun();
+    expect((await offers('PENDING')).map(offer => offer.sitterId)).toEqual(workers.slice(5, 5 + nextSize).map(worker => worker.userId));
+    expect(await offers()).toHaveLength(5 + nextSize);
+    if (!nextSize) expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 includes an exact fifth-place tie and skips a different score with the same display rounding', async () => {
+  const { workers, offers, rerun } = await sequentialFixture({ scores: [100, 90, 80, 75, 70.04, 70.04, 70.01] });
+  try {
+    await rerun();
+    expect((await offers('PENDING')).map(offer => offer.sitterId)).toEqual(workers.slice(0, 6).map(worker => worker.userId));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 sends a visit straight to Needs action when there are no eligible sitters', async () => {
+  const { row, offers, rerun } = await sequentialFixture({ scores: [] });
+  await rerun();
+  expect(await offers()).toHaveLength(0);
+  expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+});
+
+test.each([
+  ['2026-10-31T02:00:00Z', 30], ['2026-10-30T03:15:00Z', 15]
+])('ST-BKG-18 keeps three automatic offers and Needs action at %s until the first acceptance', async (start, minutes) => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: [90, 80, 70], start });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial).toHaveLength(3);
+    expect(initial.every(offer => +offer.deadline - +offer.offeredAt === minutes * 60000)).toBe(true);
+    expect((await chooseBoardRow(row)).item.reasons).toEqual([expect.objectContaining({ code: 'NO_SITTER_24H' })]);
+    await dispatch.offers.accept(workers[0], String(initial[0]._id), 0, 'bkg18-first-acceptance');
+    expect((await chooseBoardRow(row)).item).toBeUndefined();
+    expect(await offers('ACCEPTED')).toHaveLength(1);
+    expect(await offers('REVOKED')).toHaveLength(2);
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test.each(['decline', 'expiry'])('ST-BKG-18 hides a near-start visit during a Staff offer and restores it on %s', async ending => {
+  const { row, workers: [sitter], dispatch, offers } = await sequentialFixture({ scores: [90], start: '2026-10-31T02:00:00Z' });
+  try {
+    await connection.collection('users').updateOne({ _id: new mongoose.Types.ObjectId(sitter.userId) }, { $set: { displayName: 'Nguyễn Thị Lan' } });
+    if (ending === 'decline') await connection.collection('visits').updateOne({ _id: row._id }, { $unset: { dispatchReview: 1 } });
+    const initial = await chooseBoardRow(row);
+    expect(initial.item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_24H' }));
+    expect((await dispatch.details(staff, String(row._id))).dispatchState).toBe('NEEDS_STAFF');
+    const response = await dispatch.invite(staff, String(row._id), { expectedVersion: 0, sitterId: sitter.userId }, `bkg18-staff-offer-${ending}`);
+    const [offer] = await offers('PENDING');
+    expect(offer.staffInvitation).toBe(true);
+    const waiting = await dispatch.details(staff, String(row._id));
+    expect(waiting).toMatchObject({ dispatchState: 'AWAITING_RESPONSE', reviewCode: undefined });
+    expect(await chooseBoardRow(row)).toMatchObject({ item: undefined, count: initial.count - 1 });
+    if (ending === 'expiry') {
+      await module.repository.models.EmployeeVisitOffer.updateOne({ _id: offer._id }, { $unset: { staffInvitation: 1 } });
+      expect(await chooseBoardRow(row)).toMatchObject({ item: undefined, count: initial.count - 1 });
+    }
+    expect(response).toMatchObject({ sitterName: 'Nguyễn Thị Lan', invitations: [{ deadline: offer.deadline }] });
+    if (ending === 'decline') await declineDispatchOffer(dispatch, sitter, offer);
+    else await module.repository.models.EmployeeVisitOffer.updateOne({ _id: offer._id }, { $set: { deadline: new Date(clock()) } });
+    const restored = await chooseBoardRow(row);
+    expect(restored.item.reasons).toEqual(initial.item.reasons);
+    expect(restored.count).toBe(initial.count);
+  } finally {
+    await retire(sitter);
+  }
+});
+
+test('ST-BKG-18 withdrawal starts a new small round without forgetting earlier declines and expiries', async () => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({
+    scores: [100, 90, 80, 70, 60, 50], start: '2026-11-02T02:00:00Z'
+  });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial).toHaveLength(5);
+    await declineDispatchOffer(dispatch, workers[1], initial[1]);
+    await module.repository.models.EmployeeVisitOffer.updateOne({ _id: initial[2]._id }, { $set: { deadline: new Date(clock()) } });
+    await dispatch.offers.accept(workers[0], String(initial[0]._id), 0, 'bkg18-before-withdrawal');
+    expect((await offers('EXPIRED')).map(offer => offer.sitterId)).toEqual([workers[2].userId]);
+    const { version } = await connection.collection('visits').findOne({ _id: row._id });
+    await sendWithdrawal(row, workers[0], { expectedVersion: version, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'bkg18-withdrawal').expect(200);
+    await decideWithdrawal(row, staff, version + 1).expect(200);
+    const reopened = await offers('PENDING');
+    expect(reopened.map(offer => offer.sitterId).sort()).toEqual(workers.slice(3).map(worker => worker.userId).sort());
+    for (const offer of reopened) await declineDispatchOffer(dispatch, workers.find(worker => worker.userId === offer.sitterId), offer);
+    await rerun();
+    expect(await offers('PENDING')).toHaveLength(0);
+    expect(await offers()).toHaveLength(8);
+    expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 manual picker shows lower weekly workload first and allows a declined sitter alongside pending offers', async () => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: [100, 90, 80, 70, 60, 50, 40] });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    await declineDispatchOffer(dispatch, workers[0], initial[0]);
+    const people = [workers[0], ...workers.slice(5)];
+    for (const [index, minutes] of [120, 0, 60].entries()) {
+      if (!minutes) continue;
+      const existing = await visit({ start: '2026-10-30T06:00:00Z', minutes });
+      await connection.collection('visits').updateOne({ _id: existing._id }, {
+        $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(people[index].userId) }
+      });
+    }
+    const preview = await dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
+    expect(preview.items.map(item => item.sitterId)).toEqual([people[1].userId, people[2].userId, people[0].userId]);
+    const { version } = await connection.collection('visits').findOne({ _id: row._id });
+    await dispatch.invite(staff, String(row._id), { expectedVersion: version, sitterId: people[0].userId }, 'bkg18-reinvite-declined');
+    expect((await offers('PENDING')).filter(offer => offer.sitterId === people[0].userId)).toHaveLength(1);
+  } finally {
+    await retire(...workers);
+  }
+});
 
 test.each(['INELIGIBLE', 'DECLINED', 'EXPIRED'])('directed dispatch waits for customer consent after %s', async reason => {
   const { row, workers, dispatch, offers, first, rerun } = await sequentialFixture({ scores: [1, 9, 8], preferred: true });
@@ -1593,6 +1905,31 @@ test('signed upcoming contract permits onboarding preparation but does not autho
  expect((await module.repository.contractAt(sitter.userId,effectiveAt,effectiveAt)).employmentType).toBe('PART_TIME');
  await connection.collection('employmentcontracts').updateOne({employeeId:new mongoose.Types.ObjectId(sitter.userId)},{$unset:{verifiedBy:''}});
  await expect(module.repository.areas.replaceMine({actor:sitter,areas:[],expectedVersion:2,idempotencyKey:'unverified-contract-areas'})).rejects.toMatchObject({code:'CONTRACT_REQUIRED'});
+});
+
+test('ST-ONB-23 uses the old contract through 23:30 and switches at midnight for scheduling and assignment', async () => {
+  const sitter = await employee(), boundary = new Date('2026-12-27T00:00:00+07:00');
+  const oldStart = new Date('2026-12-26T23:30:00+07:00');
+  const afterBoundary = new Date('2026-12-27T00:30:00+07:00');
+  await payroll.EmploymentContract.updateOne({ employeeId: sitter.userId }, { $set: { endsAt: boundary, endsOn: '2026-12-26' } });
+  await expect(module.repository.contractAt(sitter.userId, oldStart, boundary)).resolves.toMatchObject({ version: 1 });
+  await expect(module.repository.contractAt(sitter.userId, boundary, boundary)).rejects.toMatchObject({ code: 'CONTRACT_REQUIRED' });
+
+  await payrollService.recordContract(actor('ADMIN'), { employeeId: sitter.userId, expectedVersion: 1,
+    employmentType: 'FULL_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 10000000, payCycle: 'MONTHLY', weeklyMinutes: 2400,
+    signedAt: '2026-10-30T00:00:00+07:00', effectiveAt: boundary.toISOString(), contractReference: 'synthetic-onb23-boundary',
+    workplaceRegion: 1, workplaceReference: 'Synthetic Hanoi workplace' }, 'onb23-midnight-contract');
+  await module.repository.availability.updateMine({ actor: sitter, command: {
+    zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', expectedVersion: 2, idempotencyKey: 'onb23-midnight-shifts',
+    workingWindows: [{ weekday: 6, startLocalTime: '23:30', endLocalTime: '00:30' }]
+  } });
+  const before = await visit({ start: oldStart.toISOString(), minutes: 30 });
+  const after = await visit({ start: boundary.toISOString(), minutes: 30 });
+  await expect(module.repository.contractAt(sitter.userId, before.startAt, before.endAt)).resolves.toMatchObject({ version: 1, employmentType: 'PART_TIME' });
+  await expect(module.repository.contractAt(sitter.userId, after.startAt, after.endAt)).resolves.toMatchObject({ version: 2, employmentType: 'FULL_TIME' });
+  await expect(module.repository.eligible(sitter.userId, before)).resolves.toMatchObject({ eligible: true, workingHoursCovered: true });
+  await expect(module.repository.eligible(sitter.userId, after)).resolves.toMatchObject({ eligible: true, workingHoursCovered: true });
+  await expect(module.repository.eligible(sitter.userId, { ...before, endAt: afterBoundary })).rejects.toMatchObject({ code: 'CONTRACT_REQUIRED' });
 });
 
 test('UC-41 GBR-24 confirms an urgent assignment once and returns the MSG81 check-in time', async () => {

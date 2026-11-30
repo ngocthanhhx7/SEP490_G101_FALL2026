@@ -102,7 +102,7 @@ export function SitterManagementPage({ api }) {
 
 const STAFF_FILTERS = { search: '', area: '', employmentType: '', sort: 'rating', source: 'ALL', profileState: '' };
 const STAFF_TABS = [['', 'Tất cả', 'all'], ['PART_TIME', 'Bán thời gian', 'partTime'], ['FULL_TIME', 'Toàn thời gian', 'fullTime']];
-const STAFF_COLUMNS = ['Người chăm sóc', 'Hợp đồng', 'Khu vực phục vụ', 'Giờ làm hoặc ca', 'Ngày nghỉ',
+const STAFF_COLUMNS = ['Người chăm sóc', 'Hợp đồng', 'Khu vực phục vụ', 'Giờ làm', 'Ngày nghỉ',
   'Đánh giá', 'Rút buổi', 'Đến muộn', 'Xem'];
 const RATING_FORMAT = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -111,12 +111,14 @@ function MetricCount({ value }) {
 }
 
 function StaffHours({ sitter }) {
-  if (sitter.employmentType === 'FULL_TIME') return 'Chưa có lịch ca';
-  if (sitter.employmentType !== 'PART_TIME') return '—';
-  if (!sitter.workingWindows.length) return 'Chưa đặt giờ làm';
-  return sitter.workingWindows.map(window => <div key={window.weekday + '-' + window.startLocalTime}>
-    {window.weekday === 7 ? 'CN' : 'T' + (window.weekday + 1)}: {window.startLocalTime}–{window.endLocalTime}
-  </div>);
+  const { workingWindows } = sitter;
+  if (workingWindows.length === 0) return 'Chưa đặt giờ làm';
+  const shop = workingWindows.filter(window => window.workLocation === 'SHOP').length;
+  const home = workingWindows.length - shop;
+  return <>
+    {home > 0 && <div>{home} khung tại nhà khách</div>}
+    {shop > 0 && <div>{shop} khung tại cửa hàng</div>}
+  </>;
 }
 
 function formatDayOff(value) {
@@ -207,7 +209,7 @@ function StaffSitterList({ api }) {
               {sitter.upcomingContract ? 'Đã ký · Hiệu lực từ ' + managementDate(sitter.upcomingContract.effectiveAt) : sitter.employmentType === 'MISSING' ? 'Chưa có hợp đồng' : sitterLabel(sitter.employmentType)}
             </span></td>
             <td data-label="Khu vực phục vụ">{sitter.areas.map(areaName).join(', ') || 'Chưa đăng ký'}</td>
-            <td data-label="Giờ làm hoặc ca"><StaffHours sitter={sitter} /></td>
+            <td data-label="Giờ làm"><StaffHours sitter={sitter} /></td>
             <td data-label="Ngày nghỉ"><StaffDaysOff dates={sitter.upcomingDaysOff} /></td>
             <td data-label="Đánh giá">{sitter.rating === null ? 'Chưa có' : '★ ' + RATING_FORMAT.format(sitter.rating)}</td>
             <td data-label="Rút buổi"><MetricCount value={sitter.withdrawals} /></td>
@@ -221,7 +223,7 @@ function StaffSitterList({ api }) {
           previousDisabled={!history.length} nextDisabled={!data.nextCursor}
           previousLabel="Trang trước" nextLabel="Trang sau" summary={data.total + ' người chăm sóc · 20 mỗi trang'} />
       </div>}
-      <p className="staff-sitter-note">Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ. Ca của người toàn thời gian do Admin nhập trong lịch ca.</p>
+      <p className="staff-sitter-note">Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ.</p>
     </section>
     <SitterReport resource={reports} areaName={areaName} days={days} setDays={setDays} />
   </main>;

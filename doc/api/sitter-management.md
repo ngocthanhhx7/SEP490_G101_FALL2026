@@ -63,7 +63,9 @@ page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
   contributes to `all` only. `total` reflects the filtered result.
 - Rows include the current contract's `employeeCode` as `code`, or the
   previously displayed six-character ID suffix. `workingWindows` shows the
-  effective part-time revision. `rating` is the mean of published customer
+  effective self-registered weekly revision for both contract types. A missing
+  `workLocation` means home care, and `SHOP` means work at the shop. `rating`
+  is the mean of published customer
   ratings. `lateCheckIns` counts actual check-ins more than five minutes after
   the scheduled start, from `asOf - 30 days` through `asOf`.
 - `withdrawals` counts distinct visits per sitter with a `VisitWithdrawn` or
@@ -72,8 +74,8 @@ page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
   `withdrawalsAvailable` is true and sitters without matching events have a
   count of zero. An absent collection returns `withdrawalsAvailable: false`
   and `withdrawals: null`.
-- `approvedLeave: null` and `shift: null` indicate the missing approved-leave
-  and Admin shift sources. The separate reports endpoint retains its own period.
+- `approvedLeave: null` and `shift: null` are retained for older clients. The
+  separate reports endpoint retains its own period.
 
 ## Commands And Navigation
 

@@ -1,14 +1,16 @@
-import { HOME_BOOKING_NOTICE_MS } from '../../constants/booking-notice.js';
+import { createBookingPolicyService } from './booking-policy.service.js';
+import { AppError } from '../../utils/app-error.js';
 import { listPreviousPetSitters } from '../customer-care-history.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { exact, fail } from '../../validators/pet-care.validator.js';
 import { readServicePresentation } from '../service-presentation.service.js';
 
 export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
+  const bookingPolicy = createBookingPolicyService({ connection, clock });
   async function guard(actor, visit, session) {
     if (!repository) fail('SCHEDULING_UNAVAILABLE', 'Employee scheduling unavailable', 503);
     const sitterId = String(visit.requestedSitterId);
@@ -24,13 +26,18 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if ((body.directory !== undefined && body.directory !== true) || (body.page !== undefined && body.directory !== true)) fail('VALIDATION_FAILED', 'Invalid directory request');
       const input = bookingCheckoutInput({ quoteId: body.quoteId, visits: [body.visit], acceptServicePolicies: true }), row = input.visits[0];
       const at = clock();
-      if (row.location === 'HOME' && row.startAt.getTime() < at + HOME_BOOKING_NOTICE_MS)
-        fail('HOME_BOOKING_NOTICE_REQUIRED', 'At-home care must be booked at least 2 hours in advance');
+      const { noticeHours } = await bookingPolicy.current(new Date(at));
+      if (row.startAt.getTime() < at + noticeHours * 3600000) {
+        throw new AppError(422, 'BOOKING_NOTICE_REQUIRED',
+          `Vui lòng đặt lịch trước ít nhất ${noticeHours} giờ.`, { noticeHours });
+      }
       const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: new Date(at) } }).select('+snapshot').lean();
       if (!quote) fail('RESOURCE_NOT_FOUND', 'Current owned quote required', 404);
-      const raw = quote.snapshot.input?.items?.[row.itemIndex];
-      if (!raw) fail('VALIDATION_FAILED', 'Quoted item required');
-      const selection = validatePricingSelection(raw), quoted = quote.snapshot.result?.items?.[row.itemIndex];
+      const rawItems = quote.snapshot.input?.items;
+      if (!Array.isArray(rawItems) || !rawItems.length || !rawItems[row.itemIndex]) fail('VALIDATION_FAILED', 'Quoted item required');
+      const selections = rawItems.map(item => validatePricingSelection(item));
+      assertSingleBookingPet(selections);
+      const selection = selections[row.itemIndex], quoted = quote.snapshot.result?.items?.[row.itemIndex];
       const presentation = await readServicePresentation(connection, selection.serviceId);
       if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
       const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).lean();

@@ -253,20 +253,27 @@ export function VisitWorkflowExecution({ row, api, visitId, onSaved, locked }) {
         {workflow.title} · v{workflow.revision}
       </h3>
       <p>
-        {workflow.completed}/{workflow.total} nhiệm vụ đã ghi nhận
+        Quy trình dịch vụ: {workflow.completed}/{workflow.total} bước đã hoàn thành.
+        Việc khách dặn thêm được ghi nhận ở mục riêng bên dưới.
       </p>
       <progress value={workflow.completed} max={workflow.total || 1} aria-label="Tiến độ nhiệm vụ" />
-      <label>
-        Đi tới nhiệm vụ
-        <select value={task?.taskKey ?? ''} onChange={(event) => setSelected(event.target.value)}>
-          {workflow.tasks.map((item) => (
-            <option key={item.taskKey} value={item.taskKey}>
-              {phases[item.step.phase]} · {item.step.title}
-              {item.petName ? ` · ${item.petName}` : ''} — {workflowStatusLabels[item.status]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div aria-label="Danh sách bước quy trình" className="care-workflow-task-list">
+        {workflow.tasks.map((item, position) => (
+          <button
+            key={item.taskKey}
+            type="button"
+            className="care-workflow-task-link"
+            aria-pressed={item.taskKey === task?.taskKey}
+            onClick={() => setSelected(item.taskKey)}
+          >
+            <span className="care-workflow-task-number">{position + 1}</span>
+            <span className="care-workflow-task-copy">
+              <strong>{item.step.title}{item.petName ? ` · ${item.petName}` : ''}</strong>
+              <small>{phases[item.step.phase]} · {workflowStatusLabels[item.status]}</small>
+            </span>
+          </button>
+        ))}
+      </div>
       {!writable && (
         <p role="status">
           Bước này chỉ mở đúng giai đoạn, sau các nhiệm vụ bắt buộc trước đó và trong thời gian ca cho phép.

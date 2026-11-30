@@ -1,4 +1,5 @@
 import { Schema } from 'mongoose';
+import { ACCESS_NOTE_VIEWED, VISIT_CHANGE_AUDIT_TYPES } from '../constants/access-note-audit.js';
 
 export function employeeSchedulingModels(connection) {
   const options = { strict: 'throw', bufferCommands: false, versionKey: false };
@@ -11,13 +12,21 @@ export function employeeSchedulingModels(connection) {
   const offer = new Schema({ visitId: Schema.Types.ObjectId, sitterId: String, state: String, version: Number,
     offeredAt: Date, deadline: Date, startAt: Date, endAt: Date, serviceName: String, areaCode: String,
     pets: [Schema.Types.Mixed], decidedAt: Date, declineReasonCode: String, declineNote: String,
-    originRouteRequired: Boolean, manualOutsideHoursAllowed: Boolean,
+    originRouteRequired: Boolean, manualOutsideHoursAllowed: Boolean, staffInvitation: Boolean, dispatchRoundKey: String,
     featureSnapshot: { type: Schema.Types.Mixed, select: false } }, options);
   offer.index({ sitterId: 1, _id: -1 });
   offer.index({ visitId: 1, state: 1, deadline: 1 });
   const event = new Schema({ type: String, actorId: String, sitterId: String, visitId: String,
     offerId: String, at: Date, detail: Schema.Types.Mixed }, options);
   event.index({ type: 1, sitterId: 1, at: -1 });
+  event.index({ type: 1, _id: -1 }, {
+    name: 'access_note_audit_page',
+    partialFilterExpression: { type: ACCESS_NOTE_VIEWED }
+  });
+  event.index({ type: 1, _id: -1 }, {
+    name: 'visit_change_audit_page',
+    partialFilterExpression: { type: { $in: VISIT_CHANGE_AUDIT_TYPES } }
+  });
   const proposal = new Schema({ customerId: String, bookingId: String, visitId: String, sitterId: String, previousSitterId: String,
     areaCode: String, previousAreaCode: String, areaLabel: String,
     slots: [Schema.Types.Mixed], availabilityVersion: Number, visitVersion: Number, state: String, version: Number,

@@ -86,7 +86,7 @@ Root `/api/v1/employee-scheduling`, opt-in `EMPLOYEE_SCHEDULING_ENABLED=true`.
 | GET/PUT `/work-areas` | PET_SITTER, own operational area codes, shared expectedVersion |
 | GET `/offers`, `/assignments` | PET_SITTER, own bounded lists; optional cursor and limit. Assignments include `canWithdraw` for eligible visits. |
 | GET `/visits/:id/withdrawal-options` | PET_SITTER, own accepted visit before check-in. Returns server time, visit version, reason codes and `EARLY` or `LATE`. |
-| POST `/visits/:id/withdrawals` | PET_SITTER, CSRF and `Idempotency-Key`. Takes `expectedVersion`, `expectedMode`, `reasonCode` and optional `note` (up to 1,000 characters). |
+| POST `/visits/:id/withdrawals` | PET_SITTER, CSRF and `Idempotency-Key`. Takes `expectedVersion`, `expectedMode`, `reasonCode` and optional `note` (up to 1,000 characters). Returns the saved version and `reviewRequired: true` for new requests. |
 | POST `/offers/:id/acceptances`, `/declines` | PET_SITTER, expectedVersion, explicit response |
 | GET `/dispatch` | STAFF/ADMIN, next 50 eligible operational visits and pending invitation/review status, plus up to 50 active `withdrawalRequests`. |
 | POST `/visits/:id/invitations` | STAFF/ADMIN, expectedVersion and optional sitterId |
@@ -110,14 +110,25 @@ checks do not authorize overtime or replace attendance/payroll assessment.
 
 Checkout automatically finalizes the care plan in its transaction; Staff approval is
 not a prerequisite. The worker recovers compatible legacy orders at NEEDS_REVIEW.
-UC-82 evaluates the 12-hour boundary again when saving. Early withdrawal clears the
-assignment, sets `handoverRequired`, records `VisitWithdrawn` and returns the visit
-to automatic dispatch when the worker is enabled. The previous sitter is excluded.
-When they were customer-selected, dispatch escalates without inviting another sitter.
-Staff can propose a replacement, and only explicit confirmation by the owning customer
-repins the operational nominee and creates one pending invitation. Late withdrawal keeps the current sitter
-and records `VisitWithdrawalRequested` for Staff. A changed mode or version returns
-409. An out-of-scope visit returns 404. An exact retry replays the committed result.
+UC-82 uses the 12-hour boundary to indicate urgency and rechecks it when saving.
+Every request keeps the assignment and records `VisitWithdrawalRequested`.
+Staff/Admin review it at `GET /visits/:id/withdrawal-review` and submit a reason
+and version to `POST /visits/:id/withdrawal-decisions` with CSRF and an operation key.
+Rejection keeps the assignment. Approval releases the visit for handover and
+dispatch, where the former sitter is excluded. A replacement for a
+customer-directed booking follows the existing customer confirmation flow. A
+pending directed withdrawal returns `DIRECTED_WITHDRAWAL_CONSENT_REQUIRED`
+(409) for direct reassignment. Staff release the visit, then propose a
+replacement for the customer to confirm.
+A changed mode or version returns 409. An out-of-scope visit returns 404.
+An exact retry replays the committed result.
+
+The owner, sitter and active Staff/Admin receive in-app notifications for
+withdrawal requests and outcomes. Customer cancellations also notify any sitter
+with an open invitation to the affected visit. These events queue email for
+each recipient with a verified email when the delivery worker is enabled.
+Admin can read matching audit rows via `GET /access-note-audit?kind=visitChanges`.
+The optional `visitId`, `cursor` and `limit` filters remain available.
 
 Staff can send an explicit invitation after escalation or add a new eligible sitter during a pending system-selected round.
 An additional invitation preserves the existing deadlines and rejects a sitter already invited for the same visit.
@@ -134,9 +145,12 @@ await dispatch. Moving a single boarding shift is rejected: whole-stay changes n
 visits/offers after restart; pending/declined/expired offers are not repeatedly sent to the same
 candidate automatically. Directed bookings retain the requested sitter; unavailability,
 decline or expiry escalates to Staff for a customer-confirmed replacement proposal.
-System-selected bookings send each automatic round simultaneously to the first five eligible, untried sitters,
-including any ties at the fifth raw score. With fewer than five, the visit goes to Staff with
-`INSUFFICIENT_DISPATCH_CANDIDATES`. The fallback ordering sends the same minimum without fabricating points.
+System-selected visits invite the first five eligible, untried sitters together with
+any ties at the fifth raw score. When a visit is created or returned, the opening
+round invites all eligible sitters if there are one to four. If nobody can take the
+visit or fewer than five untried sitters remain after a round, the worker sends the
+visit to Staff. Declined and expired sitters stay excluded from automatic offers
+across returns. The fallback uses the same batch rules without fabricating points.
 Dispatch waits until the current round has no live offer before starting another automatic round.
 The bounded search still checks up to 100 employees with four concurrent checks.
 Automatic and explicit Staff invitations have a two-hour deadline, or 30 minutes
@@ -150,8 +164,13 @@ quality prediction. The first accepted invitation revokes the others transaction
 When no eligible untried candidate and no live invitation remain, the transaction records
 DispatchReviewRequired and an in-app message for each active Staff/Admin, once per episode.
 A single decline does not notify operators while the system can continue.
-Staff may explicitly reinvite after escalation. Optional advisory ranking cannot
-bypass eligibility or create assignments. HouseBuddy was a read-only reference for the
+Staff may explicitly reinvite someone who declined or let the offer expire. The
+manual picker lists eligible sitters by ascending weekly work minutes and hides
+sitters with an open offer for that visit. A visit starting within 24 hours stays in
+Needs action during automatic offers. An open, explicitly addressed Staff offer
+temporarily removes it from that list, and the invitation result includes the sitter's
+display name and persisted reply deadline. Optional advisory ranking cannot bypass
+eligibility or create assignments. HouseBuddy was a read-only reference for the
 two-screen workflow, not a source of its contract/edit-frequency policies.
 
 `CITY_HANOI` and `DISTRICT_HAI_BA_TRUNG` are demo operational coverage codes, not a current legal

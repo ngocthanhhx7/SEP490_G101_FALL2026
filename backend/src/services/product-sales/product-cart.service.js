@@ -48,7 +48,7 @@ export function createProductCartService({ connection, eligibility = createProdu
       return { ...item, unitDiscount, discountedUnitPrice: item.unitPrice - unitDiscount,
         netLineTotal: item.lineTotal - unitDiscount * item.quantity };
     });
-    // deliveryFee is informational for the checkout preview; the placed order carries the authoritative amounts.
+    // Checkout applies this tariff only after the address is confirmed served. The cart total excludes delivery.
     return { lines: pricedItems, lineCount: items.length, subtotal: totals.subtotal, total: totals.total,
       tierCode: pricing.tierCode, tierDiscount: totals.tierDiscount, prepaidOnly: pricing.prepaidOnly,
       deliveryFee: PRODUCT_DEMO_SHIPPING_FEE_VND, hasUnavailable: items.some((item) => item.exceedsAvailable) };

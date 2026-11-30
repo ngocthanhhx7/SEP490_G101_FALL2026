@@ -232,7 +232,10 @@ function ProposalDetail({ item, api, getCsrfToken, onDecided, focus }) {
     <dl className="refund-processing__facts">
       <div><dt>Nguồn</dt><dd>{sourceLabel}</dd></div>
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
-      <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>
+      {item.scope === 'ORDER' ? <>
+        <div><dt>Đơn hàng</dt><dd>{item.order?.code ?? item.orderId}</dd></div>
+        <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ?? '—'}</dd></div>
+      </> : <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>}
       <div><dt>Khách đã trả</dt><dd>{billingReady ? bookingMoney(billing.basisAmountVnd) : 'Chưa có thanh toán được xác nhận'}</dd></div>
       <div><dt>Đã hoàn</dt><dd>{billingReady ? bookingMoney(billing.approvedTotalVnd ?? 0) : '—'}</dd></div>
       <div><dt>Còn lại</dt><dd>{Number.isSafeInteger(remaining) ? bookingMoney(remaining) : '—'}</dd></div>

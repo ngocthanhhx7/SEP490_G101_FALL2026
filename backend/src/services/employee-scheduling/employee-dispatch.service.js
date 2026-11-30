@@ -13,7 +13,7 @@ import { createSchedulingNotifications } from '../notifications/scheduling-notif
 
 const MINUTE_MS = 60000;
 const NEAR_VISIT_MS = 24 * 60 * MINUTE_MS;
-const MIN_AUTOMATIC_INVITATIONS = 5;
+const AUTOMATIC_BATCH_SIZE = 5;
 const RANKING_FACTORS = ['fit', 'travel', 'quality', 'reliability', 'workload'];
 const STAFF_REVIEW_CODES = ['NO_ELIGIBLE_SITTER', 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', 'STAFF_REVIEW_REQUIRED', 'INSUFFICIENT_DISPATCH_CANDIDATES',
   'TRAVEL_REVIEW_REQUIRED', 'DAY_ORIGIN_MISSING', 'DISPATCH_SEARCH_LIMIT', 'SHIFT_START_REACHED'];
@@ -28,10 +28,16 @@ function responseDeadline(offeredAt, startAt) {
 }
 
 function invitationBatch(ids, scores) {
-  const cutoff = scores?.[ids[MIN_AUTOMATIC_INVITATIONS - 1]];
-  return ids.filter((id, index) => index < MIN_AUTOMATIC_INVITATIONS || (Number.isFinite(cutoff) && scores[id] === cutoff));
+  const cutoff = scores?.[ids[AUTOMATIC_BATCH_SIZE - 1]];
+  return ids.filter((id, index) => index < AUTOMATIC_BATCH_SIZE || (Number.isFinite(cutoff) && scores[id] === cutoff));
 }
 const offerView = row => row && ({ ...row, id: String(row._id), visitId: String(row.visitId), sitterId: row.sitterId });
+// Accepting and returning a visit, or moving it to a new slot, starts a new dispatch cycle.
+function roundKey(visit) {
+  return [+visit.startAt, +visit.endAt, visit.assignmentVersion ?? 0,
+    visit.bookingChangeRequestId ?? '', visit.handoverNote?.flaggedAt?.getTime() ?? ''].join(':');
+}
+
 // The customer's nominee remains binding until a customer-confirmed proposal repins it.
 const directedSitter = visit => visit.requestedSitterId ? String(visit.requestedSitterId) : null;
 
@@ -144,6 +150,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
           const pending = await col('visits').countDocuments({ bookingId: visit.bookingId, state: 'SCHEDULED' }, { session });
           if (!pending) await col('bookings').updateOne({ _id: visit.bookingId, state: 'DISPATCH_PENDING' }, { $set: { state: 'ASSIGNED' } }, { session });
+          await expireOffers(visit._id, assignedAt, session);
           await models.EmployeeVisitOffer.updateMany({ visitId: visit._id, state: 'PENDING', _id: { $ne: offer._id } }, { $set: { state: 'REVOKED' }, $inc: { version: 1 } }, { session });
           if (needsHandover) await event({ type: 'VisitHandoverRequired', visitId: String(visit._id), sitterId,
             actorId: sitterId, offerId, detail: { version: visit.version + 1 } }, session);
@@ -246,11 +253,11 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     finally { clearTimeout(timer); }
     return { sitterIds: allowed, diagnostics };
   }
-  function rankingForVisit(visit, ranking, available, selected, at) {
+  function rankingForVisit(visit, ranking, available, selected, at, minimumRequested = AUTOMATIC_BATCH_SIZE) {
     const selectedIds = new Set(selected);
     const features = new Map(ranking.featureSnapshot?.candidates.map(row => [row.sitterId, row.features]));
     return { at, startAt: visit.startAt, endAt: visit.endAt, areaCode: visit.areaCode,
-      minimumRequested: MIN_AUTOMATIC_INVITATIONS, eligibleCount: available.length,
+      minimumRequested, eligibleCount: available.length,
       invitedCount: selected.length, policyVersion: ranking.featureSnapshot?.policyVersion ?? null,
       candidates: available.map((sitterId, index) => {
         const score = ranking.scoresBySitterId?.[sitterId];
@@ -268,14 +275,21 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     return candidates(visit);
   }
 
+  async function hasOfferInCurrentRound(visit, key, session) {
+    // Offers stored before dispatchRoundKey was introduced can still establish an open or completed round.
+    // A former slot or a timestamp before handover belongs to an earlier round.
+    const legacy = { dispatchRoundKey: { $exists: false }, startAt: visit.startAt, endAt: visit.endAt,
+      ...(visit.handoverNote?.flaggedAt ? { offeredAt: { $gte: visit.handoverNote.flaggedAt } } : {}) };
+    return models.EmployeeVisitOffer.exists({ visitId: visit._id, $or: [{ dispatchRoundKey: key }, legacy] }).session(session);
+  }
+
   function expireOffers(visitId, asOf, session) {
     return models.EmployeeVisitOffer.updateMany({ visitId, state: 'PENDING', deadline: { $lte: asOf } },
       { $set: { state: 'EXPIRED' }, $inc: { version: 1 } }, { session });
   }
 
   const withdrawals = createVisitWithdrawalService({ repository, clock,
-    runCommand: (actor, payload, key, execute) => command(actor, 'visit-withdrawal', payload, key, execute),
-    requeue: autoDispatchWithdrawals ? requeueWithdrawal : undefined });
+    runCommand: (actor, payload, key, execute) => command(actor, 'visit-withdrawal', payload, key, execute) });
   const reassignments = createStaffReassignmentService({ repository, clock, candidates, event,
     runCommand: (actor, payload, key, execute) => command(actor, 'visit-reassignment', payload, key, execute) });
   const service = { offers, withdrawals, reassignments, readContext: readyVisit, requeueWithdrawal,
@@ -314,10 +328,9 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
             rejected: mergedRejected
           };
         }
-        const pending = input.mode === 'MANUAL' && !preferred && await models.EmployeeVisitOffer.exists({
-          visitId: visit._id, state: 'PENDING', deadline: { $gt: new Date(clock()) }
-        });
-        const invited = pending ? new Set(await models.EmployeeVisitOffer.distinct('sitterId', { visitId: visit._id, sitterId: { $in: ids } })) : new Set();
+        const invited = input.mode === 'MANUAL' && !preferred
+          ? new Set(await models.EmployeeVisitOffer.distinct('sitterId', { visitId: visit._id, state: 'PENDING', deadline: { $gt: new Date(clock()) } }))
+          : new Set();
         const allUserIds = [...new Set([...(designatedSitter ? [designatedSitter.sitterId] : []), ...ids, ...blocked.map(row => row.sitterId)])].map(oid);
         const users = allUserIds.length ? await col('users').find({ _id: { $in: allUserIds } }, { projection: { displayName: 1 } }).limit(101).toArray() : [];
         const nameOf = sitterId => users.find(row => String(row._id) === sitterId)?.displayName;
@@ -325,7 +338,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         return { items: ids.filter(sitterId => !invited.has(sitterId)).map(sitterId => ({ sitterId, displayName: nameOf(sitterId),
           ...(assignmentInfo[sitterId] ?? {}) })),
           ...(designatedSitter ? { designatedSitter } : {}),
-          ...(pending ? { alreadyInvitedCount: invited.size } : {}),
+          ...(invited.size ? { alreadyInvitedCount: ids.filter(sitterId => invited.has(sitterId)).length } : {}),
           ...(manual ? { diagnostics, blocked: blocked.map(row => ({ ...row, displayName: nameOf(row.sitterId) })) } : {}),
           areaCode, startAt, endAt: revised.endAt };
       } catch (error) {
@@ -367,10 +380,12 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       ]);
       const people=await col('users').find({_id:{$in:rows.flatMap(r=>[r.customerId,directedSitter(r)]).filter(Boolean).map(value=>oid(String(value)))}},{projection:{displayName:1}}).toArray();
       const name=id=>people.find(p=>String(p._id)===String(id))?.displayName??null;
+      const now = clock();
       return { ...withdrawalQueue, today, queueHasMore: rows.length>50, workAreas: await (repository.getCoverageAreas?.() ?? Promise.resolve(repository.coverageAreas)), items: rows.slice(0,50).map(row => ({ id: String(row._id), bookingId: String(row.bookingId), customerName:name(row.customerId), requestedSitterName:name(directedSitter(row)), version: row.version, startAt: row.startAt,
         endAt: row.endAt, ...dispatchVisitPresentation(row), areaCode: row.areaCode,
-        reviewCode: row.startAt <= new Date(clock()) ? 'SHIFT_START_REACHED' : row.dispatchReview?.code,
-        dispatchState: row.pendingOffer ? 'AWAITING_RESPONSE' : row.dispatchReview || row.startAt <= new Date(clock()) ? 'NEEDS_STAFF' : 'SYSTEM_SEARCHING',
+        reviewCode: +row.startAt <= now ? 'SHIFT_START_REACHED' : row.pendingOffer ? undefined : row.dispatchReview?.code,
+        dispatchState: row.pendingOffer ? 'AWAITING_RESPONSE'
+          : row.dispatchReview || row.startAt - now <= NEAR_VISIT_MS ? 'NEEDS_STAFF' : 'SYSTEM_SEARCHING',
         pendingInvitation: row.pendingOffer ? { sitterId: row.pendingOffer.sitterId, deadline: row.pendingOffer.deadline,
           earliestDeadline: row.earliestOfferDeadline } : null,
         pendingInvitationCount: row.pendingInvitationCount,
@@ -394,17 +409,21 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const resultView = (rows, minimumRequested = rows.length) => ({ offerId: String(rows[0]._id), state: 'PENDING', visitId, sitterId: rows[0].sitterId,
           invitationCount: rows.length, minimumRequested, shortfall: 0,
           invitations: rows.map(row => ({ offerId: String(row._id), sitterId: row.sitterId, deadline: row.deadline })) });
-        const additional = pending.length > 0 && actor !== agentActor && Boolean(input.sitterId) && !preferred;
+        const staffInvitation = actor !== agentActor && Boolean(input.sitterId);
+        const additional = pending.length > 0 && staffInvitation && !preferred;
         if (pending.length && !additional && !input.sitterId) return resultView(pending);
-        if (additional && await models.EmployeeVisitOffer.exists({ visitId: visit._id, sitterId: input.sitterId }).session(session))
-          fail('SITTER_ALREADY_INVITED', 'Choose an employee who has not been invited for this visit', 409);
-        if (actor !== agentActor && !visit.dispatchReview && !additional) fail('SYSTEM_DISPATCH_IN_PROGRESS', 'System dispatch must exhaust automatic invitations before staff intervention', 409);
+        if (staffInvitation && pending.some(offer => offer.sitterId === input.sitterId))
+          fail('SITTER_ALREADY_INVITED', 'This employee still has an open offer for this visit', 409);
+        if (actor !== agentActor && !visit.dispatchReview && !additional && (!staffInvitation || visit.startAt - asOf > NEAR_VISIT_MS))
+          fail('SYSTEM_DISPATCH_IN_PROGRESS', 'System dispatch must exhaust automatic invitations before staff intervention', 409);
         // Only an explicit Staff selection can assign directly. Automatic dispatch still invites a batch.
         let manualOutsideHoursInvitation = false;
-        if (input.sitterId && actor !== agentActor) {
+        let sitterName = null;
+        if (staffInvitation) {
           if (preferred && preferred !== input.sitterId)
             fail('DIRECTED_SITTER_MISMATCH', 'Only the customer selected employee may be invited', 409);
-          await employeeGuard(input.sitterId, session);
+          const sitter = await employeeGuard(input.sitterId, session);
+          sitterName = sitter?.displayName ?? null;
           const eligibility = await eligible(input.sitterId, visit, session, { allowOutsideWorkingHours: true });
           const contract = await repository.contractAt(input.sitterId, visit.startAt, visit.endAt, session);
           const canDirectAssign = contract.employmentType === 'FULL_TIME' && eligibility.workingHoursCovered === true;
@@ -426,30 +445,35 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
             await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
             const remaining = await col('visits').countDocuments({ bookingId: visit.bookingId, state: 'SCHEDULED' }, { session });
             if (!remaining) await col('bookings').updateOne({ _id: visit.bookingId, state: 'DISPATCH_PENDING' }, { $set: { state: 'ASSIGNED' } }, { session });
+            await expireOffers(visit._id, assignedAt, session);
             await models.EmployeeVisitOffer.updateMany({ visitId: visit._id, state: 'PENDING' },
               { $set: { state: 'REVOKED' }, $inc: { version: 1 } }, { session });
             await event({ type: 'VisitAssignedDirectly', visitId, sitterId: input.sitterId, actorId: actor.userId,
               detail: { version: visit.version + 1 } }, session);
             if (needsHandover) await event({ type: 'VisitHandoverRequired', visitId, sitterId: input.sitterId,
               actorId: actor.userId, detail: { version: visit.version + 1 } }, session);
-            const person = await col('users').findOne({ _id: oid(input.sitterId) }, { projection: { displayName: 1 }, session });
-            return { state: 'ASSIGNED', visitId, sitterId: input.sitterId, sitterName: person?.displayName ?? 'người chăm sóc', version: visit.version + 1 };
+            return { state: 'ASSIGNED', visitId, sitterId: input.sitterId, sitterName: sitterName ?? 'người chăm sóc', version: visit.version + 1 };
           }
         }
         const previous = await models.EmployeeVisitOffer.find({ visitId: visit._id, $or: [
-          { state: { $in: ['DECLINED', 'EXPIRED'] } }, { state: 'PENDING', deadline: { $lte: asOf } }
+          { state: { $in: ['DECLINED', 'EXPIRED'] } }, { state: 'PENDING', deadline: { $lte: asOf } },
+          { state: 'REVOKED', decidedAt: { $type: 'date' }, deadline: { $type: 'date' },
+            $expr: { $lte: ['$deadline', '$decidedAt'] } }
         ] }, { sitterId: 1 }).session(session).lean();
         const excluded = new Set(previous.map(row => row.sitterId));
         const ranking = input.sitterId ? { sitterIds: [input.sitterId] } : await chooseCandidates(visit, excluded, preferred);
         const automatic = !input.sitterId && !preferred;
         const available = input.sitterId ? ranking.sitterIds : ranking.sitterIds.filter(id => !excluded.has(id));
         const selected = automatic ? invitationBatch(available, ranking.scoresBySitterId) : available;
-        if (automatic && available.length > 0 && available.length < MIN_AUTOMATIC_INVITATIONS) {
+        const dispatchRoundKey = roundKey(visit);
+        const subsequentRound = automatic && await hasOfferInCurrentRound(visit, dispatchRoundKey, session);
+        if (subsequentRound && available.length > 0 && available.length < AUTOMATIC_BATCH_SIZE) {
           throw new AppError(409, 'INSUFFICIENT_DISPATCH_CANDIDATES', 'Not enough eligible employees for a simultaneous invitation batch',
             { diagnostics: { ...ranking.diagnostics, eligible: available.length },
               dispatchRanking: rankingForVisit(visit, ranking, available, [], asOf) });
         }
         if (!selected.length) fail('STAFF_REVIEW_REQUIRED', 'All available employees have already been invited', 409);
+        const minimumRequested = automatic ? Math.min(AUTOMATIC_BATCH_SIZE, available.length) : 1;
         for (const sitterId of [...selected].sort()) {
           if (preferred && preferred !== sitterId)
             fail('DIRECTED_SITTER_MISMATCH', 'Only the customer selected employee may be invited', 409);
@@ -460,19 +484,20 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const deadline = responseDeadline(offeredAt, visit.startAt);
         await expireOffers(visit._id, asOf, session);
         const changed = await col('visits').updateOne({ _id: visit._id, state: 'SCHEDULED', version: input.expectedVersion },
-          { $inc: { version: 1 }, $unset: { dispatchReview: 1 },
-            ...(automatic ? { $set: { dispatchRanking: rankingForVisit(visit, ranking, available, selected, offeredAt) } } : {}) },
+          { $inc: { version: 1 }, ...(!staffInvitation ? { $unset: { dispatchReview: 1 } } : {}),
+            ...(automatic ? { $set: { dispatchRanking: rankingForVisit(visit, ranking, available, selected, offeredAt, minimumRequested) } } : {}) },
           { session });
         if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Visit changed', 409);
         const saved = await models.EmployeeVisitOffer.create(selected.map(sitterId => ({ visitId: visit._id, sitterId, state: 'PENDING', version: 0,
-          offeredAt, deadline,
+          offeredAt, deadline, dispatchRoundKey, staffInvitation,
           originRouteRequired: !input.sitterId,
           ...(manualOutsideHoursInvitation ? { manualOutsideHoursAllowed: true } : {}),
           ...(ranking.featureSnapshot?.candidates.some(row => row.sitterId === sitterId) ? { featureSnapshot: { ...ranking.featureSnapshot, candidates: undefined,
             sitterId, features: ranking.featureSnapshot.candidates.find(row => row.sitterId === sitterId).features } } : {}),
           startAt: visit.startAt, endAt: visit.endAt, serviceName: visit.snapshots.serviceName, areaCode: visit.areaCode, pets: visit.snapshots.pets ?? [] })), { session, ordered: true });
         for (const offer of saved) await event({ type: 'OfferCreated', actorId: actor.userId, sitterId: offer.sitterId, visitId, offerId: String(offer._id) }, session);
-        return resultView(saved, automatic ? MIN_AUTOMATIC_INVITATIONS : 1);
+        const result = resultView(saved, minimumRequested);
+        return staffInvitation ? { ...result, sitterName } : result;
       });
     },
     async runBatch({ limit = 10 } = {}) {
@@ -496,7 +521,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       return 'invited';
     } catch (error) {
       // A visit taken from a pet sitter must end with an offer or a Needs action entry (GBR-21), whatever stopped the offer.
-      const released = afterOfferRevocation || Boolean(row.withdrawalDispatch);
+      const released = afterOfferRevocation || Boolean(row.withdrawalDispatch || row.bookingChangeRequestId);
       if (error.status !== 409 && !released) throw error;
       const nonConflictRelease = error.status !== 409;
       if (!nonConflictRelease && !STAFF_REVIEW_CODES.includes(error.code) && (!released || RETRY_ONLY_CODES.includes(error.code))) return 'review';

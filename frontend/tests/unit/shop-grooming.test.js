@@ -22,10 +22,12 @@ describe('bookingActions: one button per way to book, never two with the same de
   });
 
   test.each([
-    ['a home service', homeCare], ['a facility service of another group', facilityOtherGroup],
-    ['a service without details', { id: 'old-6' }], ['a service with no locations', { id: 'x-7', details: { category: 'Vệ sinh' } }]
+    ['a home service', homeCare], ['a facility service of another group', facilityOtherGroup]
   ])('%s keeps the general booking button and its label', (_name, service) => {
     expect(bookingActions(service)).toEqual([{ kind: 'HOME', to: `/booking/${encodeURIComponent(service.id)}`, label: 'Đặt dịch vụ này' }]);
+  });
+  test.each([{ id: 'old-6' }, { id: 'x-7', details: { category: 'Vệ sinh' } }])('PWC-UT-015 blocks booking %p without a configured location', service => {
+    expect(bookingActions(service)).toEqual([]);
   });
 
   test('the home label is the one the caller passes, so cards keep their own wording', () => {
@@ -44,7 +46,7 @@ describe('shop grooming recognition (by the category name Vệ sinh or Làm đ�
     expect(homeLocations(shopAndHome)).toEqual(['HOME']);
     expect(homeLocations(shopOnly)).toEqual([]);
     expect(homeLocations(facilityOtherGroup)).toEqual(['FACILITY']);
-    expect(homeLocations({ id: 'a' })).toEqual(['HOME']);
+    expect(homeLocations({ id: 'a' })).toEqual([]);
     expect(homeLocations({ id: 'b', details: { locations: ['HOME', 'OUTDOOR'] } })).toEqual(['HOME', 'OUTDOOR']);
   });
 

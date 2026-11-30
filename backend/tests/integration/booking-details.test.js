@@ -237,3 +237,83 @@ test('UC-28 / GBR-22: returns previous time only for visits moved by an approved
 
   await request(instance).get(`/api/v1/checkout/bookings/${scheduleBookingId}`).set('x-test-actor', 'other').expect(404);
 });
+
+test('UC-27 exposes reportReady only for checked-out visits with a saved care report on customer and staff endpoints', async () => {
+  const reportBookingId = oid();
+  const withChecklistId = oid();
+  const withWorkflowId = oid();
+  const missingReportId = oid();
+  const missingCheckoutId = oid();
+  const inProgressId = oid();
+  const assignedId = oid();
+  const scheduledId = oid();
+  const cancelledId = oid();
+  const baseSnapshot = {
+    serviceName: 'Chăm sóc tại nhà',
+    serviceAddress: '12 Cầu Giấy',
+    careMinutes: 60,
+    baseVnd: 120000,
+    surchargeVnd: 0,
+    pets: [{ name: 'Milo' }],
+    care: { pets: [] }
+  };
+  const visitAt = hour => ({
+    startAt: new Date(`2026-11-09T0${hour}:00:00Z`),
+    endAt: new Date(`2026-11-09T0${hour + 1}:00:00Z`)
+  });
+  const checkoutCases = [
+    { _id: oid(), checkOutAt: '2026-11-09T09:01:00+07:00', expected: '2026-11-09T02:01:00.000Z' },
+    { _id: oid(), checkOutAt: '2026-02-30T02:01:00Z', expected: null },
+    { _id: oid(), checkOutAt: new Date(now() + 1), expected: null }
+  ];
+  const visitSpecs = [
+    { _id: withChecklistId, ...visitAt(1), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T01:01:00Z'), checkOutAt: new Date('2026-11-09T02:01:00Z'), customerNote: 'Milo ăn hết khẩu phần.', checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
+    { _id: withWorkflowId, ...visitAt(2), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T02:01:00Z'), checkOutAt: new Date('2026-11-09T03:01:00Z'), snapshots: { ...baseSnapshot, workflow: { revision: 1, hash: 'h', definition: { title: 'Quy trình chuẩn', steps: [] } } } },
+    { _id: missingReportId, ...visitAt(3), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T03:01:00Z'), checkOutAt: new Date('2026-11-09T04:01:00Z'), checklist: null, snapshots: baseSnapshot },
+    { _id: missingCheckoutId, ...visitAt(4), state: 'COMPLETED', sitterId, checkInAt: new Date('2026-11-09T04:01:00Z'), checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot },
+    { _id: inProgressId, ...visitAt(5), state: 'IN_PROGRESS', sitterId, checkInAt: new Date('2026-11-09T05:01:00Z'), checklist: [], snapshots: baseSnapshot },
+    { _id: assignedId, ...visitAt(6), state: 'ASSIGNED', sitterId, snapshots: baseSnapshot },
+    { _id: scheduledId, ...visitAt(7), state: 'SCHEDULED', sitterId: null, snapshots: baseSnapshot },
+    { _id: cancelledId, ...visitAt(8), state: 'CANCELLED', sitterId: null, snapshots: baseSnapshot },
+    ...checkoutCases.map(({ _id, checkOutAt }) => ({ _id, checkOutAt, ...visitAt(1), state: 'COMPLETED',
+      sitterId, checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: baseSnapshot }))
+  ];
+
+  await connection.db.collection('bookings').insertOne({
+    _id: reportBookingId,
+    customerId: owner,
+    state: 'CONFIRMED',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    paymentSnapshot: { amountVnd: 960000, currency: 'VND' },
+    visitIds: visitSpecs.map(v => v._id),
+    originalVisitCount: visitSpecs.length,
+    checkoutSnapshot: {
+      consentAt: originalTime,
+      customerVisits: visitSpecs.map(v => ({ _id: v._id, bookingId: reportBookingId, addressId, areaCode: 'DISTRICT_THANH_XUAN', startAt: v.startAt, endAt: v.endAt, state: 'SCHEDULED', snapshots: baseSnapshot })),
+      quote: { visitCount: visitSpecs.length, discountVnd: 0, totalVnd: 960000 }
+    }
+  });
+  await connection.db.collection('visits').insertMany(visitSpecs.map(v => ({
+    bookingId: reportBookingId, addressId, areaCode: 'DISTRICT_THANH_XUAN', ...v
+  })));
+
+  const instance = app();
+  for (const [scope, actor] of [['checkout', 'owner'], ['staff', 'staff'], ['staff', 'admin']]) {
+    const response = await request(instance).get(`/api/v1/${scope}/bookings/${reportBookingId}`).set('x-test-actor', actor).expect(200);
+    const byId = new Map(response.body.data.details.visits.map(v => [v.id, v]));
+    expect(byId.get(String(withChecklistId)).reportReady).toBe(true);
+    expect(byId.get(String(withChecklistId)).customerNote).toBe('Milo ăn hết khẩu phần.');
+    expect(byId.get(String(withWorkflowId)).reportReady).toBe(true);
+    expect(byId.get(String(missingReportId)).reportReady).toBe(false);
+    expect(byId.get(String(missingCheckoutId)).reportReady).toBe(false);
+    expect(byId.get(String(inProgressId)).reportReady).toBe(false);
+    expect(byId.get(String(assignedId)).reportReady).toBe(false);
+    expect(byId.get(String(scheduledId)).reportReady).toBe(false);
+    expect(byId.get(String(cancelledId)).reportReady).toBe(false);
+    expect(byId.get(String(withChecklistId)).checkOutAt).toBe('2026-11-09T02:01:00.000Z');
+    for (const { _id, expected } of checkoutCases) {
+      expect(byId.get(String(_id))).toMatchObject({ checkOutAt: expected, reportReady: expected !== null });
+    }
+  }
+});

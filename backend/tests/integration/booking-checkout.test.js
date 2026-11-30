@@ -8,6 +8,8 @@ import { createBookingCheckoutService } from '../../src/services/booking-proposa
 import { createBookingPaymentExpiryService } from '../../src/services/booking-proposals/booking-payment-expiry.service.js';
 import { createPayosProvider } from '../../src/services/providers/payos/payos.provider.js';
 import { bookingCheckoutRuntimeModule } from '../../src/routes/booking-checkout.routes.js';
+import { pricingRuntimeModule } from '../../src/routes/pricing.routes.js';
+import { createSessionService } from '../../src/services/session.service.js';
 import { createPricingRepository } from '../../src/services/pricing/pricing.repository.js';
 import { createPricingService } from '../../src/services/pricing/pricing.service.js';
 import { provisionDemoCatalog } from '../../src/services/demo-catalog-provisioning.service.js';
@@ -26,7 +28,7 @@ import { createBookingCarePlanService } from '../../src/services/booking-proposa
 
 const oid = () => new mongoose.Types.ObjectId();
 const owner = { userId: String(oid()), roles: ['CUSTOMER'], state: 'ACTIVE' }, other = { ...owner, userId: String(oid()) };
-let replica, connection, pricing, checkout, services, pet, address, app, scheduling, availability;
+let replica, connection, pricing, checkout, services, pet, address, app, pricingApp, pricingSession, scheduling, availability;
 let at = new Date('2026-11-02T03:00:00Z');
 const provider = { createPaymentLink: jest.fn(async input => ({ orderCode: input.orderCode, amount: input.amount, currency: 'VND',
   paymentLinkId: 'synthetic-provider-link', checkoutUrl: 'https://pay.payos.vn/web/synthetic-provider-link' })) };
@@ -47,9 +49,11 @@ beforeAll(async () => {
   await provisionEmployeeScheduling(connection);
   availability = createCheckoutAvailabilityService({ connection, repository: scheduling, clock: () => at.getTime(), facilityAddress: 'Synthetic facility address' });
   checkout = createBookingCheckoutService({ connection, clock: () => at.getTime(), selectionGuard: availability.guard, provider, webOrigin: 'http://127.0.0.1:5188', facilityAddress: 'Synthetic facility address' });
+  const pricingAuth = { enabled: true, tokenSecret: 'synthetic-booking-checkout-secret-32c', csrfSecret: 'synthetic-booking-checkout-csrf-32c' };
+  pricingSession = createSessionService({ connection, clock: () => at.getTime(), tokenSecret: pricingAuth.tokenSecret, csrfSecret: pricingAuth.csrfSecret });
   for (const model of Object.values(connection.models)) { await model.createCollection(); await model.createIndexes(); }
   for (const actor of [owner, other]) await connection.db.collection('users').updateOne(
-    { _id: new mongoose.Types.ObjectId(actor.userId) }, { $set: { roles: ['CUSTOMER'], state: 'ACTIVE' } }, { upsert: true });
+    { _id: new mongoose.Types.ObjectId(actor.userId) }, { $set: { displayName: 'Synthetic Customer', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0 } }, { upsert: true });
   services = await connection.models.Service.find().lean();
   await repository.models.PetBreed.create({ code: 'synthetic-checkout-dog', name: 'Synthetic dog', species: 'DOG', active: true, source: 'Synthetic fixture' });
   pet = await repository.models.Pet.create({ ownerId: owner.userId, name: 'Synthetic dog', species: 'DOG', breedCode: 'synthetic-checkout-dog', weightKg: 4, traits: [], careNeedsConfirmed: true });
@@ -64,7 +68,9 @@ beforeAll(async () => {
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const module = bookingCheckoutRuntimeModule({ config: { auth: { enabled: true } }, connection, clock: () => at.getTime(), provider, sessionService: session,
     env: { BOOKING_CHECKOUT_ENABLED: 'true', BOOKING_WEB_ORIGIN: 'http://127.0.0.1:5188', BOOKING_FACILITY_ADDRESS: 'Synthetic facility address' } });
+  const pricingModule = pricingRuntimeModule({ config: { auth: pricingAuth }, connection, clock: () => at.getTime() });
   app = express(); app.use(express.json(), requestId); app.use(module.mount, module.router); app.use(errorHandler(() => {}));
+  pricingApp = express(); pricingApp.use(express.json(), requestId); pricingApp.use(pricingModule.mount, pricingModule.router); pricingApp.use(errorHandler(() => {}));
 }, 600000);
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 // Scenarios share catalog fixtures, but must not inherit reservations at the same time.
@@ -141,10 +147,10 @@ test('home-care availability and checkout share the inclusive 120-minute boundar
   const visitAt = minutes => ({ ...body.visits[0], startAt: new Date(at.getTime() + minutes * 60000).toISOString() });
   const short = { ...body, visits: [visitAt(119)] };
   await expect(availability.search(owner, { quoteId: q.quoteId, visit: short.visits[0] }))
-    .rejects.toMatchObject({ code: 'HOME_BOOKING_NOTICE_REQUIRED', status: 422 });
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', status: 422 });
   await expect(checkout.confirm(owner, short, 'home-notice-boundary'))
-    .rejects.toMatchObject({ code: 'HOME_BOOKING_NOTICE_REQUIRED', status: 422,
-      details: { lineFields: { 0: { startAt: 'HOME_BOOKING_NOTICE_REQUIRED' } } } });
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', status: 422,
+      details: { lineFields: { 0: { startAt: 'BOOKING_NOTICE_REQUIRED' } } } });
   expect(await connection.collection('visits').countDocuments()).toBe(0);
   const exact = { ...body, visits: [visitAt(120)] };
   await expect(availability.search(owner, { quoteId: q.quoteId, visit: exact.visits[0] })).resolves.toHaveProperty('sitters');
@@ -152,6 +158,179 @@ test('home-care availability and checkout share the inclusive 120-minute boundar
   expect(saved.visits[0].startAt).toEqual(new Date(exact.visits[0].startAt));
   expect(await checkout.confirm(owner, exact, 'home-notice-boundary')).toMatchObject({ id: saved.id });
   expect(await connection.collection('visits').countDocuments()).toBe(1);
+});
+
+test('A1 / GBR-09: OUTDOOR and FACILITY enforce the 120-minute boundary with BOOKING_NOTICE_REQUIRED while preserving payment window check', async () => {
+  const outdoorQuote = await pricing.basket(owner.userId, { items: [{ ...item('dog-walking', 1), durationMinutes: 30 }] });
+  const outdoorBody = input(outdoorQuote, 'OUTDOOR');
+  const outdoorAt = minutes => ({ ...outdoorBody.visits[0], startAt: new Date(at.getTime() + minutes * 60000).toISOString() });
+  await expect(checkout.confirm(owner, { ...outdoorBody, visits: [outdoorAt(10)] }, 'outdoor-payment-window'))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  await expect(availability.search(owner, { quoteId: outdoorQuote.quoteId, visit: outdoorAt(119) }))
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', status: 422 });
+  await expect(checkout.confirm(owner, { ...outdoorBody, visits: [outdoorAt(119)] }, 'outdoor-notice-short'))
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', status: 422, details: { lineFields: { 0: { startAt: 'BOOKING_NOTICE_REQUIRED' } } } });
+  const outdoorExact = { ...outdoorBody, visits: [outdoorAt(120)] };
+  await expect(availability.search(owner, { quoteId: outdoorQuote.quoteId, visit: outdoorExact.visits[0] })).resolves.toHaveProperty('sitters');
+  const savedOutdoor = await checkout.confirm(owner, outdoorExact, 'outdoor-notice-exact');
+  expect(savedOutdoor.visits[0].location).toBe('OUTDOOR');
+
+  const facilityQuote = await pricing.basket(owner.userId, { items: [{ ...item('pet-bathing', 1), durationMinutes: 60 }] });
+  const facilityBody = input(facilityQuote, 'FACILITY');
+  const facilityAt = minutes => ({ ...facilityBody.visits[0], startAt: new Date(at.getTime() + minutes * 60000).toISOString() });
+  await expect(availability.search(owner, { quoteId: facilityQuote.quoteId, visit: facilityAt(119) }))
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', status: 422 });
+  await expect(checkout.confirm(owner, { ...facilityBody, visits: [facilityAt(119)] }, 'facility-notice-short'))
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', status: 422, details: { lineFields: { 0: { startAt: 'BOOKING_NOTICE_REQUIRED' } } } });
+  const facilityExact = { ...facilityBody, visits: [facilityAt(240)] };
+  await expect(availability.search(owner, { quoteId: facilityQuote.quoteId, visit: facilityExact.visits[0] })).resolves.toHaveProperty('sitters');
+  const savedFacility = await checkout.confirm(owner, facilityExact, 'facility-notice-exact');
+  expect(savedFacility.visits[0].location).toBe('FACILITY');
+});
+
+test('A2 / GBR-20 / ST-BKG-41: rejects bookings with more than one pet (422) without saving while keeping legacy multi-pet bookings readable', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Mimi', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 4, traits: [], careNeedsConfirmed: true });
+  const multiPetItem = { ...item('home-care', 1), petIds: [String(pet._id), String(secondPet._id)] };
+  await expect(pricing.quote(owner.userId, multiPetItem))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  await expect(pricing.basket(owner.userId, { items: [multiPetItem] }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+
+  const singleQuote = await quote('home-care', 1);
+  await connection.models.DecisionSnapshot.updateOne(
+    { _id: singleQuote.quoteId },
+    { $set: { 'snapshot.input.items.0.petIds': [String(pet._id), String(secondPet._id)] } }
+  );
+  const body = input(singleQuote);
+  await expect(availability.search(owner, { quoteId: singleQuote.quoteId, visit: body.visits[0] }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  await expect(checkout.confirm(owner, body, 'multi-pet-rejected'))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+
+  const legacyBookingId = oid(), legacyVisitId = oid();
+  await connection.collection('bookings').insertOne({
+    _id: legacyBookingId, customerId: new mongoose.Types.ObjectId(owner.userId), quoteId: oid(), state: 'DISPATCH_PENDING',
+    version: 0, paymentState: 'PAID', paymentMode: 'PREPAY', paymentSnapshot: { amountVnd: 150000, currency: 'VND' },
+    visitIds: [legacyVisitId], createdAt: at,
+    checkoutSnapshot: {
+      quote: { totalVnd: 150000, baseVnd: 120000, discountVnd: 0, visitCount: 1, items: [{ visitCount: 1 }] },
+      customerVisits: [{
+        _id: legacyVisitId, state: 'SCHEDULED', startAt: new Date(at.getTime() + 86400000), endAt: new Date(at.getTime() + 90000000),
+        location: 'HOME', requestedSitterId: null,
+        snapshots: { serviceName: 'Chăm sóc tại nhà', serviceAddress: address.location, pets: [{ id: String(pet._id), name: 'Milo' }, { id: String(secondPet._id), name: 'Mimi' }] }
+      }]
+    }
+  });
+  const legacyRead = await checkout.read(owner, String(legacyBookingId));
+  expect(legacyRead.visits[0].petNames).toEqual(['Milo', 'Mimi']);
+});
+
+test('A2 / GBR-20: online basket and checkout reject multiple lines with different pets (including pre-existing quotes) before writing and allow multiple lines for one pet', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Mimi-multi-line', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 4, traits: [], careNeedsConfirmed: true });
+  const twoLineDifferentPets = {
+    items: [
+      { ...item('home-care', 1), petIds: [String(pet._id)] },
+      { ...item('home-care', 1), petIds: [String(secondPet._id)] }
+    ]
+  };
+  await expect(pricing.basket(owner.userId, twoLineDifferentPets))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+
+  // Pre-existing quote with two lines for two different pets (created before this rule)
+  const preExistingQuote = await pricing.basket(owner.userId, { items: [item('home-care', 1), item('home-care', 1)] });
+  await connection.models.DecisionSnapshot.updateOne(
+    { _id: preExistingQuote.quoteId },
+    {
+      $set: {
+        'snapshot.input.items.1.petIds': [String(secondPet._id)],
+        'snapshot.result.items.1.petVersions': [{ id: String(secondPet._id), version: secondPet.version }]
+      }
+    }
+  );
+  const preExistingBody = input(preExistingQuote);
+  await expect(availability.search(owner, { quoteId: preExistingQuote.quoteId, visit: preExistingBody.visits[0] }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  await expect(checkout.confirm(owner, preExistingBody, 'pre-existing-two-line-diff-pets'))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+
+  // Multiple lines for the SAME pet remain valid and persist a single unique pet in the booking
+  const samePetQuote = await pricing.basket(owner.userId, {
+    items: [item('home-care', 1), { ...item('dog-walking', 1), durationMinutes: 30 }]
+  });
+  const samePetBody = input(samePetQuote);
+  samePetBody.visits[1].location = 'OUTDOOR';
+  const saved = await checkout.confirm(owner, samePetBody, 'multi-line-same-pet-ok');
+  expect(saved.state).toBe('AWAITING_PAYMENT');
+  const savedVisits = await connection.collection('visits').find({ bookingId: new mongoose.Types.ObjectId(saved.id) }).toArray();
+  expect(savedVisits).toHaveLength(2);
+  const uniquePetIds = new Set(savedVisits.flatMap(row => row.petIds.map(String)));
+  expect(uniquePetIds.size).toBe(1);
+  expect([...uniquePetIds]).toEqual([String(pet._id)]);
+});
+
+test('A2 / GBR-20: customer HTTP calls to /pricing/basket-quotes and /checkout/bookings with counter: true and two pets return 422 without writing bookings or visits', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Mimi-counter-spoof', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 4, traits: [], careNeedsConfirmed: true });
+  const ownerDoc = await connection.db.collection('users').findOne({ _id: new mongoose.Types.ObjectId(owner.userId) });
+  const issued = await connection.transaction(dbSession =>
+    pricingSession.issueInTransaction(ownerDoc, dbSession, { rememberDevice: false })
+  );
+  const pricingHeaders = {
+    Host: 'localhost',
+    Origin: 'http://localhost',
+    Cookie: `pwc_session=${issued.token}`,
+    'x-csrf-token': issued.csrfToken
+  };
+
+  // Sanity check: authenticated customer can quote a valid single-pet basket over HTTP
+  await request(pricingApp).post('/api/v1/pricing/basket-quotes')
+    .set(pricingHeaders)
+    .send({ items: [item('home-care', 1)] })
+    .expect(201);
+
+  const twoLineItems = [
+    { ...item('home-care', 1), petIds: [String(pet._id)] },
+    { ...item('home-care', 1), petIds: [String(secondPet._id)] }
+  ];
+  const basketTwoLinesSpoof = await request(pricingApp).post('/api/v1/pricing/basket-quotes')
+    .set(pricingHeaders)
+    .send({ counter: true, items: twoLineItems })
+    .expect(422);
+  expect(basketTwoLinesSpoof.body.error.code).toBe('VALIDATION_FAILED');
+
+  const basketSingleLineTwoPetsSpoof = await request(pricingApp).post('/api/v1/pricing/basket-quotes')
+    .set(pricingHeaders)
+    .send({ counter: true, items: [{ ...item('home-care', 1), petIds: [String(pet._id), String(secondPet._id)] }] })
+    .expect(422);
+  expect(basketSingleLineTwoPetsSpoof.body.error.code).toBe('VALIDATION_FAILED');
+
+  // Even when a multi-pet quote already exists in storage, customer checkout with counter: true is rejected with 422
+  const preExistingTwoPetQuote = await pricing.basket(owner.userId, { items: twoLineItems }, { counter: true });
+  const checkoutBody = input(preExistingTwoPetQuote);
+  const checkoutSpoof = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'customer-counter-spoof-checkout')
+    .send({ ...checkoutBody, counter: true })
+    .expect(422);
+  expect(checkoutSpoof.body.error.code).toBe('VALIDATION_FAILED');
+
+  const checkoutWithoutCounter = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'customer-two-pet-quote-checkout')
+    .send(checkoutBody)
+    .expect(422);
+  expect(checkoutWithoutCounter.body.error.code).toBe('VALIDATION_FAILED');
+
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
 });
 
 test('different quotes for the same pet cannot reserve overlapping times, including concurrent checkout', async () => {
@@ -496,6 +675,88 @@ test('approved zero-fee handling policy repairs quoting and automatically plans 
   await expect(pricing.basket(owner.userId, selections)).rejects.toMatchObject({ code: 'PRICING_REVIEW_REQUIRED' });
 });
 
+test.each([false, true])('PWC-UT-002 late callback reconciles without reviving slots (JOB-03 ran: %s)', async workerRan => {
+  const q = await quote('home-care', 1);
+  const booked = await checkout.confirm(owner, input(q), `defect-002-booking-${workerRan}`);
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  let replacement;
+  if (workerRan) {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+      clock: () => +intent.expiresAt + 1000 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 1 });
+    replacement = await checkout.confirm(owner, input(await quote('home-care', 1)), 'replacement-after-job03');
+  }
+  const beforeIntent = await connection.collection('paymentintents').findOne({ _id: intent._id });
+  const beforeVisits = await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray();
+  const finance = createBookingFinanceSourceService({ connection });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository,
+    clock: () => new Date(+intent.expiresAt + 120000) });
+  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-paying-before-deadline',
+    amount: intent.amountVnd, currency: 'VND', code: '00', transactionDateTime: new Date(+intent.expiresAt - 300000).toISOString() };
+
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(beforeIntent);
+  expect(await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray()).toEqual(beforeVisits);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({
+    state: workerRan ? 'PAYMENT_EXPIRED' : 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(0);
+  if (replacement) expect(await checkout.read(owner, replacement.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  else {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+      clock: () => +intent.expiresAt + 180000 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
+  }
+});
+
+test('Mongo webhook repository independently rejects a late MARK_PAID decision', async () => {
+  const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'repository-late-guard');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) });
+  const result = await repository.recordWebhookOutcome({ eventId: 'synthetic-late-repository',
+    receipt: { receivedAt: new Date(+intent.expiresAt + 1), providerTransactionDateTime: new Date(+intent.expiresAt - 60000).toISOString(),
+      providerTransactionReference: 'synthetic-late-repository-bank', providerOrderCode: intent.providerReference,
+      providerCode: '00', amountVnd: intent.amountVnd, currency: 'VND' },
+    decision: { type: 'MARK_PAID', intentId: String(intent._id), expectedIntentVersion: intent.version } });
+  expect(result.status).toBe('RECONCILIATION_REQUIRED');
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toEqual(intent);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
+});
+
+test('PWC-UT-003 a failed attempt keeps the booking unpaid and retries with a new provider reference', async () => {
+  const q = await quote('home-care', 1);
+  const booked = await checkout.confirm(owner, input(q), 'defect-003-booking');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intents = connection.collection('paymentintents');
+  const intent = await intents.findOne({ bookingId });
+  const finance = createBookingFinanceSourceService({ connection });
+  const repository = createMongoPaymentWebhookRepository({ connection, finance });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository, clock: () => at });
+  const receipt = { orderCode: Number(intent.providerReference), reference: 'synthetic-payment-failed',
+    amount: intent.amountVnd, currency: 'VND', code: '99' };
+
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'PAYMENT_FAILED' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await intents.findOne({ _id: intent._id })).toMatchObject({ state: 'FAILED' });
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await connection.collection('payments').countDocuments({ bookingId })).toBe(0);
+
+  const retryService = createBookingCheckoutService({ connection, clock: () => +at, provider: {
+    createPaymentLink: provider.createPaymentLink,
+    getPaymentLink: async orderCode => ({ orderCode, amount: intent.amountVnd, amountPaid: 0, providerStatus: 'FAILED' })
+  }, webOrigin: 'http://127.0.0.1:5188', facilityAddress: 'Synthetic facility address' });
+  await expect(retryService.paymentLink(owner, booked.id, 'defect-003-retry')).resolves.toHaveProperty('checkoutUrl');
+  const next = await intents.findOne({ bookingId, state: 'PENDING' });
+  expect(next.providerReference).not.toBe(intent.providerReference);
+  expect(next.expiresAt).toEqual(intent.expiresAt);
+});
+
 test('expired and uncertain provider requests never create another link or revive an unpaid order', async () => {
   const q = await quote(), booking = await checkout.confirm(owner, input(q), 'checkout-uncertain-001');
   provider.createPaymentLink.mockRejectedValueOnce(new Error('Synthetic lost acknowledgement'));
@@ -677,7 +938,7 @@ test('ST-BKG-14 refuses a home booking at an address outside the open service ar
   }
 });
 
-test('ST-BKG-12 allows 01/12 to 31/12 (30-day difference) and rejects 01/12 to 01/01 with MSG20', async () => {
+test('ST-BKG-12 allows 01/12 to 31/12 and rejects 01/12 to 01/01 with MSG20', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T09:00:00+07:00';
@@ -693,7 +954,7 @@ test('ST-BKG-12 allows 01/12 to 31/12 (30-day difference) and rejects 01/12 to 0
     .rejects.toMatchObject({ code: 'MSG20' });
 });
 
-test('ST-BKG-12 enforces 30-day calendar boundary regardless of time of day (01/12 08:00 -> 31/12 18:00 ok, -> 01/01 07:00 MSG20)', async () => {
+test('ST-BKG-12 enforces the 30-day calendar boundary regardless of time of day', async () => {
   const q = await quote('home-care', 2);
   const allowed = input(q);
   allowed.visits[0].startAt = '2026-12-01T08:00:00+07:00';
@@ -1086,5 +1347,37 @@ test('checkout captures published workflow and later publication cannot rewrite 
     expect(detail.details.visits[0].workflow.mode).toBe('VERSIONED');
   } finally {
     await connection.collection('services').updateOne({ _id: service._id }, { $unset: { workflowDraft: '', workflowPublished: '', workflowRevision: '' } });
+  }
+});
+
+test('published website limits govern new availability and checkout without rewriting earlier bookings', async () => {
+  const baseline = await quote('home-care', 1);
+  const original = await checkout.confirm(owner, input(baseline), 'pre-policy-checkout');
+  const short = await quote('home-care', 1);
+  const shortBody = input(short);
+  shortBody.visits[0].startAt = new Date(+at + 3 * 3600000).toISOString();
+  const long = await quote();
+  const longBody = input(long);
+  longBody.visits[1].startAt = new Date(+at + 4 * 86400000).toISOString();
+  const settings = connection.model('SystemSettingVersion');
+  const row = await settings.create({
+    key: 'BOOKING_SCHEDULE_LIMITS', version: 1, bookingLimits: { noticeHours: 4, maxSpanDays: 2 },
+    changedBy: oid(), reason: 'Synthetic approved scheduling limits', effectiveAt: at, recordedAt: at
+  });
+  try {
+    expect(await checkout.options(owner)).toMatchObject({
+      bookingLimits: { noticeHours: 4, maxSpanDays: 2 }, paymentWindowMinutes: 15
+    });
+    await expect(availability.search(owner, { quoteId: short.quoteId, visit: shortBody.visits[0] }))
+      .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeHours: 4 } });
+    await expect(checkout.confirm(owner, shortBody, 'notice-after-policy'))
+      .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeHours: 4 } });
+    await expect(checkout.confirm(owner, longBody, 'span-after-policy'))
+      .rejects.toMatchObject({ code: 'MSG20', details: { maxSpanDays: 2 } });
+    expect(await checkout.confirm(owner, input(baseline), 'pre-policy-checkout')).toMatchObject({ id: original.id });
+    const stored = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(original.id) });
+    expect(stored.checkoutSnapshot.bookingLimits).toEqual({ noticeHours: 2, maxSpanDays: 30, version: 0 });
+  } finally {
+    await settings.collection.deleteOne({ _id: row._id });
   }
 });

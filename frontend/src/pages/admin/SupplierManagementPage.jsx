@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { Button, Dialog, Notice, Pagination } from '../../components/ui/index.js';
 import { ProductPicker } from '../../components/product/ProductPicker.jsx';
@@ -25,6 +25,7 @@ function reasonText(field, reason) {
 }
 
 function failureText(error) {
+  if (error?.code === 'CSRF_NOT_READY') return 'Chưa xác minh lại phiên đăng nhập. Hãy thử lại ở thông báo phía trên trước khi lưu.';
   if (error?.code === 'FORBIDDEN') return TEXT.noPermission;
   if (error?.code === 'RESOURCE_NOT_FOUND') return TEXT.notFound;
   if (error?.code === 'PRODUCT_NOT_FOUND') return TEXT.productNotFound;
@@ -47,8 +48,10 @@ const initialValues = (supplier) => ({
 const sameProducts = (a, b) => a.length === b.length && a.every((product, index) => product.id === b[index].id);
 
 // Create and edit share one form. The backend owns the name check, the contact rule and the status.
-function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload, onRefresh, onClose }) {
+function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload, onRefresh, onClose,
+  sessionRevalidation, sessionRecoveryKey }) {
   const creating = !supplier;
+  const sessionUnavailable = sessionRevalidation === 'checking' || sessionRevalidation === 'error';
   const [values, setValues] = useState(() => initialValues(supplier));
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
@@ -83,7 +86,7 @@ function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload,
 
   function submit(event) {
     event.preventDefault();
-    if (lock.current) return;
+    if (lock.current || sessionUnavailable) return;
     const found = validateSupplierForm(values);
     setErrors(found); setFailure(null);
     if (Object.keys(found).length > 0) return;
@@ -119,20 +122,21 @@ function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload,
       </Field>
       <div className="pwc-pm-field">
         <span className="pwc-shop-label">Sản phẩm cung cấp</span>
-        <ProductPicker productApi={productApi} selected={values.products} max={SUPPLIER_FORM_LIMITS.productsMax} disabled={busy}
+        <ProductPicker productApi={productApi} selected={values.products} max={SUPPLIER_FORM_LIMITS.productsMax}
+          disabled={busy || sessionUnavailable} refreshKey={sessionRecoveryKey}
           onChange={(products) => setValues((current) => ({ ...current, products }))} />
         {errors.productIds && <p className="pwc-pm-field-error">{errorOf('productIds')}</p>}
       </div>
       {failure && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{failure.text}
         {failure.reload && <> <button type="button" className="pwc-shop-link-button" onClick={onReload}>Tải lại</button></>}</p>}
-      <button type="submit" className="pwc-shop-primary-button" disabled={busy}>{creating ? 'Lưu nhà cung cấp' : 'Lưu thay đổi'}</button>
+      <button type="submit" className="pwc-shop-primary-button" disabled={busy || sessionUnavailable}>{creating ? 'Lưu nhà cung cấp' : 'Lưu thay đổi'}</button>
     </form>
     {!creating && supplier.status === 'ACTIVE' && <>
-      <button type="button" className="pwc-shop-outline-button pwc-pm-status" disabled={busy || dirty} onClick={() => setConfirmStop(true)}>Ngừng hợp tác</button>
+      <button type="button" className="pwc-shop-outline-button pwc-pm-status" disabled={busy || dirty || sessionUnavailable} onClick={() => setConfirmStop(true)}>Ngừng hợp tác</button>
       {dirty && <p className="pwc-shop-hint">{TEXT.saveFirst}</p>}
     </>}
     {!creating && supplier.status === 'STOPPED' && <>
-      <button type="button" className="pwc-shop-outline-button pwc-pm-status" disabled={busy || dirty}
+      <button type="button" className="pwc-shop-outline-button pwc-pm-status" disabled={busy || dirty || sessionUnavailable}
         onClick={() => run(() => api.resumeSupplier(supplier.id, supplier.version), onChanged)}>Hợp tác lại</button>
       {dirty && <p className="pwc-shop-hint">{TEXT.saveFirst}</p>}
     </>}
@@ -146,18 +150,28 @@ function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload,
 }
 
 // Supplier Management for Admin. The backend owns the rules; this page only asks for them and shows its answer.
-export function SupplierManagementPage({ api, productApi }) {
+export function SupplierManagementPage({ api, productApi, sessionRevalidation = 'idle' }) {
   const [tab, setTab] = useState('ACTIVE');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState(null);
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [createFormRevision, setCreateFormRevision] = useState(0);
+  const [sessionRecoveryKey, setSessionRecoveryKey] = useState(0);
+  const previousRevalidation = useRef(sessionRevalidation);
 
   const load = useCallback(({ signal }) => api.listSuppliers({ status: tab, page, limit: PRODUCT_PAGE_SIZE }, { signal }), [api, tab, page]);
   const resource = useApiResource(load);
   const suppliers = resource.data ?? [];
   const pageMeta = resource.meta?.page;
   const counts = resource.meta?.counts;
+  useEffect(() => {
+    if (previousRevalidation.current !== 'idle' && sessionRevalidation === 'idle') {
+      resource.retry();
+      setSessionRecoveryKey((value) => value + 1);
+    }
+    previousRevalidation.current = sessionRevalidation;
+  }, [sessionRevalidation, resource.retry]);
 
   async function open(id) {
     setOpening(true); setNotice(null);
@@ -189,7 +203,9 @@ export function SupplierManagementPage({ api, productApi }) {
         <h1 id="supplier-management-title">Nhà cung cấp</h1>
         <p className="pwc-shop-lead">Thêm, sửa và ngừng hợp tác với các nhà cung cấp hàng cho cửa hàng.</p>
       </div>
-      <button type="button" className="pwc-shop-primary-button pwc-pm-add" onClick={() => { setEditing({ supplier: null }); setNotice(null); }}>+ Thêm nhà cung cấp</button>
+      <button type="button" className="pwc-shop-primary-button pwc-pm-add" onClick={() => {
+        setCreateFormRevision((value) => value + 1); setEditing({ supplier: null }); setNotice(null);
+      }}>+ Thêm nhà cung cấp</button>
     </div>
     <div className="pwc-shop-chip-row" role="group" aria-label="Lọc nhà cung cấp theo trạng thái hợp tác">
       {SUPPLIER_TABS.map(([key, label]) => <button key={key} type="button" className="pwc-shop-chip" aria-pressed={tab === key}
@@ -220,8 +236,9 @@ export function SupplierManagementPage({ api, productApi }) {
         {(resource.status === 'success' || resource.status === 'empty') && pageMeta && <Pagination {...pageMeta} itemLabel="nhà cung cấp"
           onPageChange={(next) => { setPage(next); setNotice(null); }} />}
       </div>
-      {editing && <SupplierForm key={editing.supplier ? `${editing.supplier.id}:${editing.supplier.version}` : 'new'} supplier={editing.supplier}
-        api={api} productApi={productApi} onSaved={saved} onChanged={saved} onReload={reload} onRefresh={resource.retry} onClose={() => setEditing(null)} />}
+      {editing && <SupplierForm key={editing.supplier ? `${editing.supplier.id}:${editing.supplier.version}` : `new:${createFormRevision}`} supplier={editing.supplier}
+        api={api} productApi={productApi} onSaved={saved} onChanged={saved} onReload={reload} onRefresh={resource.retry}
+        onClose={() => setEditing(null)} sessionRevalidation={sessionRevalidation} sessionRecoveryKey={sessionRecoveryKey} />}
     </div>
   </section>;
 }

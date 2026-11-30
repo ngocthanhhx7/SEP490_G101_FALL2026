@@ -28,6 +28,7 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { sellableQuantity } from './product-order-pricing.js';
 import { productSalesErrors, requireCustomer } from './product-sales-errors.js';
+import { readProductOrderRefundTotals } from './product-order-refund-totals.service.js';
 
 const DAY_MS = 86_400_000;
 const ELIGIBLE_ORDER_STATUSES = new Set(['DELIVERED', 'PICKED_UP']);
@@ -450,6 +451,17 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
             : 'REJECTED';
         // Refund amount is strictly read-only: order unit price * claimed quantity; accounting pays outside PWC.
         const refundAmountVnd = input.decision === 'REFUND' ? current.unitPriceVnd * current.quantity : null;
+        if (refundAmountVnd !== null) {
+          // Serialize decisions from faulty-item claims and order complaints against the same purchased order.
+          const order = await ProductOrder.collection.findOneAndUpdate({ _id: current.orderId },
+            { $inc: { version: 1 } }, { session, returnDocument: 'after' });
+          if (!order) throw productSalesErrors.notFound();
+          const { complaintVnd, faultyVnd } = await readProductOrderRefundTotals(connection, current.orderId, session);
+          const priorOrderRefund = order.refundMarked === true ? order.refundAmountVnd : 0;
+          const remaining = (order.paid === true ? order.total : 0) - priorOrderRefund - complaintVnd - faultyVnd;
+          if (!Number.isSafeInteger(remaining) || !Number.isSafeInteger(refundAmountVnd) || refundAmountVnd <= 0 || refundAmountVnd > remaining)
+            throw new AppError(422, 'REFUND_CAP_EXCEEDED', 'Amount exceeds the remaining paid order total', { messageCode: 'MSG44' });
+        }
         const setFields = {
           status: nextStatus,
           decision: input.decision,

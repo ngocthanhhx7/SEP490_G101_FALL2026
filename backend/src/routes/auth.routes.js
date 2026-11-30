@@ -7,7 +7,8 @@ export function authModule({
   accountSettingsService,
   requireAuthenticated,
   requireCsrf,
-  secureCookies = true
+  secureCookies = true,
+  smsRegistrationEnabled = false
 } = {}) {
   if (
     typeof otpService?.begin !== 'function' ||
@@ -43,7 +44,7 @@ export function authModule({
 
   router.post(
     '/otp-challenges',
-    createAuthController({ otpService }).createOtpChallenges
+    createAuthController({ otpService, smsRegistrationEnabled }).createOtpChallenges
   );
 
   router.post(

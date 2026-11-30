@@ -1,0 +1,8 @@
+.booking-payment-action { display: grid; gap: 8px; min-width: 0; }
+.booking-payment-action__button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; text-align: center; text-decoration: none; }
+.booking-payment-action__error { margin: 0; max-width: 340px; color: #9a2639; font-size: .8125rem; line-height: 1.45; }
+.booking-details__payment .booking-payment-action { margin: 14px 0; }
+@media (max-width: 40rem) {
+  .booking-payment-action { width: 100%; }
+  .booking-payment-action__button { width: 100%; }
+}

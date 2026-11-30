@@ -18,9 +18,10 @@ export function authorize(actor, roles) {
     || !Number.isFinite(actor.expiresAt) || actor.expiresAt <= Date.now()) fail(401, 'UNAUTHENTICATED');
   if (!roles.some(role => hasRole(actor.roles, role))) fail(403, 'FORBIDDEN');
 }
-export function filters(query = {}, visitGroups = false) {
+export function filters(query = {}, visitGroups = false, numberedPages = false) {
   if (!query || typeof query !== 'object' || Array.isArray(query)
-    || Object.keys(query).some(key => !['from', 'to', 'cursor', 'limit', 'search', ...(visitGroups ? ['group'] : [])].includes(key))) fail(422, 'VALIDATION_FAILED');
+    || Object.keys(query).some(key => !['from', 'to', 'cursor', 'limit', 'search',
+      ...(visitGroups ? ['group'] : []), ...(numberedPages ? ['page'] : [])].includes(key))) fail(422, 'VALIDATION_FAILED');
   const result = { limit: 20 };
   if (query.group !== undefined) {
     if (!['upcoming', 'ongoing', 'history', 'next', 'agenda'].includes(query.group)) fail(422, 'VALIDATION_FAILED');
@@ -42,6 +43,12 @@ export function filters(query = {}, visitGroups = false) {
     if (!text(query.cursor, 512) || !/^[A-Za-z0-9_-]+$/.test(query.cursor)) fail(422, 'VALIDATION_FAILED');
     result.cursor = query.cursor;
   }
+  if (query.page !== undefined) {
+    if (!/^[1-9][0-9]{0,3}$/.test(String(query.page))) fail(422, 'VALIDATION_FAILED');
+    result.page = Number(query.page);
+    // Cursor snapshots and numbered offset pages are different navigation contracts.
+    if (result.cursor || result.group) fail(422, 'VALIDATION_FAILED');
+  }
   if (query.search !== undefined) {
     if (!text(query.search, 80) || /[\u0000-\u001f]/.test(query.search)) fail(422, 'VALIDATION_FAILED');
     result.search = query.search.trim(); // Repository must use escaped/literal indexed search.
@@ -56,7 +63,8 @@ export function date(value) {
 export function createProjectionReader({ kind, roles, repository, project, financial = false }) {
   return Object.freeze({ async read({ actor, query, targetId } = {}) {
     authorize(actor, roles);
-    const normalized = filters(query, ['customer-dashboard', 'sitter-dashboard'].includes(kind));
+    const numberedPages = ['customer-dashboard', 'sitter-dashboard', 'staff-dashboard', 'admin-dashboard'].includes(kind);
+    const normalized = filters(query, ['customer-dashboard', 'sitter-dashboard'].includes(kind), numberedPages);
     if (targetId !== undefined && !ID.test(targetId)) fail(422, 'VALIDATION_FAILED');
     // Identity and scope are derived from the authenticated session, never query parameters.
     const scope = { kind, userId: actor.userId, targetId: targetId ?? actor.userId };
@@ -70,12 +78,15 @@ export function createProjectionReader({ kind, roles, repository, project, finan
     if (!Array.isArray(snapshot.items) || snapshot.items.length > normalized.limit
       || !(snapshot.nextCursor === null || (text(snapshot.nextCursor, 512)
         && /^[A-Za-z0-9_-]+$/.test(snapshot.nextCursor)))) fail(503, 'INVALID_PROJECTION');
+    if (normalized.page !== undefined && (!Number.isSafeInteger(snapshot.total)
+      || snapshot.total < 0)) fail(503, 'INVALID_PROJECTION');
     if (snapshot.items.some(row => !row || typeof row !== 'object' || !ID.test(row.id ?? ''))
       || new Set(snapshot.items.map(row => row.id)).size !== snapshot.items.length) fail(503, 'INVALID_PROJECTION');
     if (!text(snapshot.sourceVersion, 128) || !snapshot.sourceVersion) fail(503, 'INVALID_PROJECTION');
     const data = project(snapshot, scope);
     return { data: { ...data, kind, asOf: date(snapshot.asOf), sourceVersion: snapshot.sourceVersion,
-      timeZone: normalized.timeZone, nextCursor: snapshot.nextCursor } };
+      timeZone: normalized.timeZone, nextCursor: snapshot.nextCursor,
+      ...(normalized.page !== undefined ? { page: normalized.page, total: snapshot.total } : {}) } };
   } });
 }
 export function visitRows(snapshot, scope, ownerField) {
@@ -92,6 +103,7 @@ export function visitRows(snapshot, scope, ownerField) {
       ...(ownerField && text(row.sitterName, 160) ? { sitterName: row.sitterName } : {}),
       ...(ownerField && Array.isArray(row.petNames) ? { petNames: row.petNames.filter(name => text(name, 100)).slice(0, 30) } : {}),
       ...(ownerField === 'sitterId' && row.handoverPending === true ? { handoverPending: true } : {}),
+      ...(ownerField === 'customerId' && typeof row.late === 'boolean' ? { late: row.late } : {}),
       ...(ownerField && row.overdue === true ? { overdue: true } : {}) };
   });
 }

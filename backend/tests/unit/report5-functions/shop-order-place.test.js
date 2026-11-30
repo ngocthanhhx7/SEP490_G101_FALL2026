@@ -105,7 +105,12 @@ function fixture({ stock = 10, held = 0, quantity = 2, emptyCart = false,
       const result = await callback(session); committed = session.state; return result;
     }
   };
-  const place = createProductOrderService({ connection, serviceAreas: [{ code: 'AREA-A' }] }).place;
+  const areaCatalog = {
+    async assertOpen(code) {
+      if (code !== 'AREA-A') throw Object.assign(new Error('Area is not open'), { code: 'WORK_AREA_CLOSED' });
+    }
+  };
+  const place = createProductOrderService({ connection, areaCatalog }).place;
   return { place, state: () => committed, models: connection.models, notify };
 }
 

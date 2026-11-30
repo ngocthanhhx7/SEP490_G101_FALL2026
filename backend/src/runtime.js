@@ -27,7 +27,7 @@ export async function startRuntime({ env = process.env, logger = () => {}, ...ap
   const config = loadConfig(env);
   const connection = await connectDatabase(config);
   const lifecycle = { draining: false };
-  let webPushWorker;
+  let webPushWorker, visitEmailWorker;
   let visitReminderWorker;
   let lateCheckInWorker;
   let server, accrualWorker, dispatchWorker, applicationMailWorker, customerTierWorker, productPickupExpiryWorker, completionMonitor, bookingChangeWorker, bookingPaymentExpiryWorker;
@@ -47,6 +47,9 @@ export async function startRuntime({ env = process.env, logger = () => {}, ...ap
     if (app.locals.visitCompletionMonitor) completionMonitor = startVisitCompletionMonitor({ service: app.locals.visitCompletionMonitor, logger });
     if (app.locals.visitReminders) visitReminderWorker = startBookingNotificationsWorker({ service: app.locals.visitReminders, intervalMs: 15 * 60000, event: 'visit_reminders', logger });
     if (app.locals.lateCheckInAlerts) lateCheckInWorker = startBookingNotificationsWorker({ service: app.locals.lateCheckInAlerts, intervalMs: 5 * 60000, event: 'late_check_in_alerts', logger });
+    if (app.locals.visitEmail) visitEmailWorker = startBookingNotificationsWorker({
+      service: app.locals.visitEmail, intervalMs: 15000, event: 'visit_email_batch', logger
+    });
     if (app.locals.webPush) webPushWorker = startWebPushWorker({ service: app.locals.webPush, logger });
     if (app.locals.bookingChange) bookingChangeWorker = startBookingChangeWorker({ service: app.locals.bookingChange, logger });
     if (app.locals.bookingPaymentExpiry) bookingPaymentExpiryWorker = startBookingPaymentExpiryWorker({ service: app.locals.bookingPaymentExpiry, logger });
@@ -60,7 +63,7 @@ export async function startRuntime({ env = process.env, logger = () => {}, ...ap
     });
   } catch {
     await Promise.allSettled([visitReminderWorker?.stop(), lateCheckInWorker?.stop(), bookingPaymentExpiryWorker?.stop(), webPushWorker?.stop(),
-      productPickupExpiryWorker?.stop(), completionMonitor?.stop(), customerTierWorker?.stop(),
+      visitEmailWorker?.stop(), productPickupExpiryWorker?.stop(), completionMonitor?.stop(), customerTierWorker?.stop(),
       applicationMailWorker?.stop(), bookingChangeWorker?.stop(), dispatchWorker?.stop(), accrualWorker?.stop()]);
     if (server?.listening) await new Promise(resolve => server.close(resolve));
     await connection.close();
@@ -79,6 +82,7 @@ export async function startRuntime({ env = process.env, logger = () => {}, ...ap
         await visitReminderWorker?.stop();
         await lateCheckInWorker?.stop();
         await webPushWorker?.stop();
+        await visitEmailWorker?.stop();
         await productPickupExpiryWorker?.stop();
         await completionMonitor?.stop();
         await customerTierWorker?.stop();

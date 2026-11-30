@@ -7,6 +7,7 @@ import { SitterApplicationPage } from '../../src/pages/public/SitterApplicationP
 
 jest.mock('../../src/contexts/PublicPolicyContext.jsx', () => ({
   usePublicPolicyCatalog: () => [],
+  usePublicPolicyState: () => ({ status: 'ready', catalog: [], live: false, retry: jest.fn() }),
   useRegistrationPolicies: () => ({
     ready: true,
     status: 'success',

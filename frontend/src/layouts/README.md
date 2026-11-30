@@ -30,3 +30,7 @@ basket, and selected form editors use native dialogs for focus containment.
 screen parent or a validated source URL. Compact screens use document scrolling with
 safe-area spacing from the shell and an in-flow sticky tab bar. `AppRoutes.jsx`
 continues to own permissions and URL compatibility.
+
+Trên thanh web hẹp, nút điều hướng đứng đầu, logo ở cạnh nút và các hành động
+tài khoản nằm bên phải. Workspace dùng cùng mốc chiều cao an toàn cho thanh trên,
+drawer và nền phủ. Màn PWA có thanh quay lại/tiêu đề theo metadata riêng.

@@ -1,3 +1,4 @@
+import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import './booking-details.css';
@@ -38,12 +39,19 @@ const refundStateLabels = {
   PAID: 'Đã hoàn tiền'
 };
 
+function hasVisitReport(visit) {
+  if (typeof visit?.reportReady === 'boolean') return visit.reportReady;
+  return visit?.state === 'COMPLETED' && Boolean(visit?.checkOutAt && Number.isFinite(Date.parse(visit.checkOutAt)));
+}
+
 function Row({ label, children }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
 export function BookingDetailsContent({ booking, visitActions }) {
   const { terms, visits, price, consentAt, servicePolicies, refunds = [] } = booking.details;
+  const savedDiscounts = [price.discountVnd, price.tierDiscountVnd].filter(Number.isSafeInteger);
+  const discount = savedDiscounts.length ? savedDiscounts.reduce((total, value) => total + value, 0) : null;
   const prepay = booking.paymentMode === 'PREPAY';
   const postpay = booking.paymentMode === 'POSTPAY';
   const payment = prepay
@@ -98,15 +106,12 @@ export function BookingDetailsContent({ booking, visitActions }) {
         <dl>
           <Row label="Số buổi">{price.visitCount ?? '—'}</Row>
           <Row label="Giá một buổi">{summary(price.visitPricesVnd.map(amount))}</Row>
-          <Row label="Giảm nhiều buổi">{price.discountVnd > 0 ? `− ${amount(price.discountVnd)}` : amount(price.discountVnd)}</Row>
-          {price.tierDiscountVnd !== null && price.tierDiscountVnd !== undefined &&
-            <Row label={`Giảm giá hạng ${({ MEMBER: 'Thành viên', SILVER: 'Bạc', GOLD: 'Vàng', DIAMOND: 'Kim cương' })[price.tierCode] ?? ''}`}>
-              {price.tierDiscountVnd > 0 ? `− ${amount(price.tierDiscountVnd)}` : amount(price.tierDiscountVnd)}
-            </Row>}
+          <Row label="Giảm giá">{discount > 0 ? `− ${amount(discount)}` : amount(discount)}</Row>
           <Row label="Tổng"><strong className="booking-details__total">{amount(price.totalVnd)}</strong></Row>
           <Row label="Thanh toán">{payment}</Row>
           {postpay && <Row label="Hoá đơn">Chưa có dữ liệu</Row>}
         </dl>
+        {visitActions?.paymentAction}
         {postpay && <p className="booking-details__note">Bạn trả tiền sau khi chăm sóc xong. Hoá đơn được gửi khi buổi cuối kết thúc, hạn trả là 48 giờ sau khi hoá đơn được chốt.</p>}
         {refunds.length > 0 && <div className="booking-details__refunds">
           <h4>Hoàn tiền đã ghi nhận</h4>
@@ -129,22 +134,28 @@ export function BookingDetailsContent({ booking, visitActions }) {
         {visits.length > 0 ? <div className="booking-details__table" tabIndex={0} role="region" aria-label="Bảng các buổi chăm sóc">
           <table aria-label="Các buổi chăm sóc">
             <thead><tr>{['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo', ...(visitActions?.forVisit && visitActions.showColumn !== false ? [visitActions.columnLabel ?? 'Khiếu nại'] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-            <tbody>{visits.map(visit => <tr key={visit.id}>
+            <tbody>{visits.map(visit => {
+              const reportReady = hasVisitReport(visit);
+              return <tr key={visit.id}>
               <td><time dateTime={visit.startAt ?? undefined} title={date(visit.startAt)}>
                 {visitDay(visit.startAt)}
               </time></td>
               <td>{time(visit.startAt)} – {time(visit.endAt)}{visit.endAt && date(visit.startAt) !== date(visit.endAt) && ` (${date(visit.endAt)})`}</td>
               <td>{visit.sitterName ?? '—'}</td>
-              <td><span className="booking-details__status" data-state={visit.state}>{visitStatus[visit.state] ?? 'Đang cập nhật'}</span>
+              <td><span className="booking-details__status" data-state={reportReady ? 'REPORT_READY' : visit.state}>{reportReady ? 'Có báo cáo' : visitStatus[visit.state] ?? 'Đang cập nhật'}</span>
                 {visit.pickup && <div>
                   <p>Đón và trả tận nhà · {visit.pickup.addressText} · {(visit.pickup.distanceMeters / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km · {amount(visit.pickup.feeVnd)}</p>
                   {visit.pickup.pickedUpAt && <p>Đã đón</p>}
                   {visit.pickup.returnedAt && <p>Đã trả về nhà</p>}
                 </div>}
               </td>
-              <td>{visitActions?.reportForVisit?.(visit) ?? '—'}</td>
+              <td>{reportReady
+                ? <BookingVisitReport visit={visit} buttonLabel="Xem" readEvidence={visitActions?.readEvidence}
+                  complaintAction={visitActions?.complaintForVisit?.(visit) ?? null} />
+                : '—'}</td>
               {visitActions?.forVisit && visitActions.showColumn !== false && <td>{visitActions.forVisit(visit)}</td>}
-            </tr>)}</tbody>
+            </tr>;
+            })}</tbody>
           </table>
         </div> : <p>Chưa có dữ liệu buổi chăm sóc.</p>}
       </section>

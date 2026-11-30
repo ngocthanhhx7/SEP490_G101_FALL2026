@@ -1,5 +1,7 @@
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { Types } from 'mongoose';
+import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { AppError } from '../../utils/app-error.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -34,7 +36,7 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
   async function contractAt(sitterId, start, end, session) {
     const contract = await payroll.EmploymentContract.findOne({ employeeId: sitterId, supersededAt: null, effectiveAt: { $lte: start } })
       .sort({ effectiveAt: -1, version: -1 }).session(session ?? null).lean();
-    if (!contract || contract.signedAt > new Date(clock()) || (contract.endsAt && contract.endsAt < end))
+    if (!contract || contract.signedAt > new Date(clock()) || (contract.endsAt && (contract.endsAt <= start || contract.endsAt < end)))
       fail('CONTRACT_REQUIRED', 'Signed contract must cover the requested work', 409);
     if (await payroll.EmploymentContract.exists({ employeeId: sitterId, supersededAt: null, effectiveAt: { $gt: start, $lt: end } }).session(session ?? null))
       fail('CONTRACT_REQUIRED', 'Split work at a contract change', 409);
@@ -84,7 +86,20 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
     createIfAbsent: ({ sitterId, transaction }) => ensure(sitterId, transaction),
     async replaceIfVersion({ sitterId, expectedVersion, patch, transaction }) {
       const effective = new Date(Math.max(Date.parse(`${patch.effectiveFrom}T00:00:00+07:00`), clock()));
-      await contractAt(sitterId, effective, effective, transaction);
+      const contract = await contractAt(sitterId, effective, effective, transaction);
+      if (patch.workingWindows.some(window => window.workLocation === 'SHOP')) {
+        if (contract.employmentType !== 'FULL_TIME' || !contract.verifiedBy) {
+          throw new AppError(409, 'CONTRACT_REQUIRED', 'A verified full-time contract is required to register shop hours',
+            { reasonCode: 'FULL_TIME_REQUIRED' });
+        }
+        const capability = await col('aisitterprofiles').findOne({ userId: oid(sitterId), active: true },
+          { session: transaction, projection: { serviceIds: 1 } });
+        const serviceIds = (capability?.serviceIds ?? []).filter(value => Types.ObjectId.isValid(value)).map(value => oid(String(value)));
+        const groomingSkill = serviceIds.length && await col('services').findOne({
+          _id: { $in: serviceIds }, 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES }
+        }, { session: transaction, projection: { _id: 1 } });
+        if (!groomingSkill) fail('SERVICE_CAPABILITY_REQUIRED', 'Verified shop grooming capability is required', 409);
+      }
       const current = await find(sitterId, transaction);
       if (current.effectiveFrom && patch.effectiveFrom < current.effectiveFrom) fail('VERSION_CONFLICT', 'Reload and resolve the future schedule before editing an earlier date', 409);
       const result = await models.EmployeeAvailability.findOneAndUpdate({ _id: sitterId, version: expectedVersion },

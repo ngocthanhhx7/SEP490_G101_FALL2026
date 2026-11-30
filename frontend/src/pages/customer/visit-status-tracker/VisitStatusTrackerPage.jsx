@@ -17,6 +17,7 @@ import { createPrivateImageApi } from '../../../services/private-image-api.js';
 import { createComplaintApi } from '../../../services/complaint-api.js';
 import { complaintSubmitPath } from '../../../utils/complaint-presentation.js';
 import { apiErrorFeedback } from '../../../utils/api-error-feedback.js';
+import { VISIT_LATE_NOTICE } from '../../../constants/visit-late-notice.js';
 import './visit-status-tracker.css';
 
 const vietnam = { timeZone: 'Asia/Ho_Chi_Minh' };
@@ -26,7 +27,7 @@ const fullDay = new Intl.DateTimeFormat('en-GB', { ...vietnam, day: '2-digit', m
 const weekday = new Intl.DateTimeFormat('vi-VN', { ...vietnam, weekday: 'long' });
 const ratingFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const labels = {
-  ASSIGNED: 'Đã nhận', ARRIVED: 'Đã đến', IN_PROGRESS: 'Đang làm', FINISHED: 'Đã xong', REPORT_READY: 'Có báo cáo',
+  ASSIGNED: 'Đã nhận', IN_PROGRESS: 'Đang làm', FINISHED: 'Đã xong', REPORT_READY: 'Có báo cáo',
   FINDING_SITTER: 'Đang tìm người', CANCELLED: 'Đã huỷ', CLOSED: 'Đã đóng',
   AWAITING_PAYMENT: 'Chờ thanh toán trước', PAYMENT_EXPIRED: 'Hết hạn thanh toán',
   CARE_PLAN_PENDING: 'Chờ kế hoạch chăm sóc', OVERDUE: 'Quá hạn', PENDING: 'Đang cập nhật'
@@ -64,9 +65,9 @@ function Panel({ title, children }) {
   </section>;
 }
 
-function Progress({ visit, milestones }) {
+function Progress({ visit, steps }) {
   return <Panel title="Tiến trình buổi">
-    {visit.showProgress ? <ol className="visit-tracker-steps">{milestones.map((step, index) => {
+    {visit.showProgress ? <ol className="visit-tracker-steps">{steps.map((step, index) => {
       const current = step.key === visit.status;
       return <li key={step.key} aria-current={current ? 'step' : undefined} data-reached={step.reached}>
         <span className="visit-tracker-step-mark" aria-hidden="true">{step.reached && !current ? <Check size={20} /> : index + 1}</span>
@@ -148,7 +149,7 @@ function Tracker({ bookingId, visitId }) {
       : <Notice state="loading" title="Đang tải buổi chăm sóc…" />}
   </div>;
 
-  const { visit, booking, sitter, milestones, updates, actions, careUpdates } = data;
+  const { visit, booking, sitter, progress, updates, actions, careUpdates } = data;
   const status = labels[visit.status] ?? labels.PENDING;
   const range = clockRange(visit.startAt, visit.endAt);
   const petNames = visit.pets.map(pet => pet.name).join(', ');
@@ -163,11 +164,12 @@ function Tracker({ bookingId, visitId }) {
     <header className="visit-tracker-heading">
       <div><h1>Theo dõi buổi chăm sóc</h1><span className="visit-tracker-status" data-status={visit.status}>{status}</span></div>
       <p>{caption}</p>
+      {visit.late === true && <p role="status">{VISIT_LATE_NOTICE}</p>}
     </header>
     {error && <p role="status">Chưa cập nhật được trạng thái. Trang sẽ tự thử lại.</p>}
     <div className="visit-tracker-grid">
       <div className="visit-tracker-stack">
-        {!cancelled && <Progress visit={visit} milestones={milestones} />}
+        {!cancelled && <Progress visit={visit} steps={progress} />}
         {updates.length > 0 && <Panel title="Cập nhật trong buổi">
           <ul className="visit-tracker-updates">{updates.map(({ key, at }) => <li key={key}>
             <time dateTime={at}>{eventTime(at, visit.startAt)}</time><span>{updateLabel(key, sitter)}</span>
