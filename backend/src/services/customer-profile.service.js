@@ -162,6 +162,10 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
         throw new AppError(409, 'PROFILE_VERSION_CONFLICT', 'Customer profile has changed');
       }
       if (Object.entries(values).some(([key, value]) => value !== (current[key] ?? null))) {
+        if (Object.hasOwn(input, 'displayName') && values.displayName !== current.displayName) {
+          values.familyAndMiddleName = null;
+          values.givenName = null;
+        }
         const result = await User.updateOne({
           ...ownership, version: input.expectedVersion
         }, { $set: values, $inc: { version: 1 } }, { runValidators: true });
