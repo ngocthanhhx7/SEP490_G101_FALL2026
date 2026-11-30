@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, CalendarDays, Clock3, CreditCard, PawPrint, RefreshCw, Scissors, SlidersHorizontal } from 'lucide-react';
-import { bookingStatus, bookingDate, bookingMoney } from '../../utils/booking-presentation.js';
+import { bookingStatus, bookingDate, bookingMoney, rememberBookingPaymentBack } from '../../utils/booking-presentation.js';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { listCustomerBookings } from '../../services/customer-bookings-api.js';
@@ -96,7 +96,10 @@ function BookingCard({ item, paymentApi, onRefresh, openCheckout, back }) {
       {payable && deadline && <span className="customer-bookings__payment-deadline">Thanh toán trước {deadline}</span>}
     </div>
     <div className="customer-bookings__actions">
-      {payable && <BookingPaymentAction booking={item} api={paymentApi} onRefresh={onRefresh} openCheckout={openCheckout} />}
+      {payable && <BookingPaymentAction booking={item} api={paymentApi} onRefresh={onRefresh} openCheckout={url => {
+        rememberBookingPaymentBack(item.id, back);
+        openCheckout(url);
+      }} />}
       <Link className="customer-bookings__detail-button" to={`/account/bookings/${encodeURIComponent(item.id)}`}
         state={{ mobileBack: back }} aria-label={`Xem chi tiết ${item.serviceName || 'đơn chăm sóc'} ${item.reference || item.id.slice(-8).toUpperCase()}`}>
         Xem chi tiết<ArrowUpRight size={16} aria-hidden="true" /></Link>

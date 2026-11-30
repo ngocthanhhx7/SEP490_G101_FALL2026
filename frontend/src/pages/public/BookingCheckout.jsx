@@ -249,10 +249,10 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
 
 }
 
-export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details, visitActions }) {
+export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details, visitActions, openCheckout }) {
   const [params] = useSearchParams(), bookingId = suppliedBookingId ?? params.get('booking');
   const load = useCallback(({ signal }) => api.booking(bookingId, { signal }).then(data => ({ data })), [api, bookingId]);
-  return bookingId ? <BookingConfirmationDetail key={bookingId} bookingId={bookingId} api={api} load={load} Details={Details} visitActions={visitActions} /> : null;
+  return bookingId ? <BookingConfirmationDetail key={bookingId} bookingId={bookingId} api={api} load={load} Details={Details} visitActions={visitActions} openCheckout={openCheckout} /> : null;
 }
 const MSG22_BOOKING_SAVED_TOAST = 'Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.';
 const MSG31_PAID_TOAST = 'Đã nhận thanh toán. Cảm ơn bạn!';
@@ -281,7 +281,7 @@ function markPaidToastShown(bookingId) {
   catch { /* ignore storage restrictions */ }
 }
 
-function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions }) {
+function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout }) {
   const [params, setParams] = useSearchParams();
   const paymentQuery = params.get('payment');
   const [paymentReturn, setPaymentReturn] = useState(() => (
@@ -360,7 +360,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const paymentDeadline = booking.paymentDeadlineAt && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state)
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
   const activeToast = paidToast || savedToast;
-  const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} label="Thanh toán qua payOS" />;
+  const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} openCheckout={openCheckout} label="Thanh toán qua payOS" />;
   return <section className="pwc-booking-confirmation">
     {!showDetails && <h2>Thanh toán lịch đặt</h2>}
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">

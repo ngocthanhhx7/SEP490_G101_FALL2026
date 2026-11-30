@@ -189,3 +189,46 @@ test('saved calendar carries overnight hours to the next date and updates the de
   fireEvent.click(calendar.getByRole('button', { name: 'Tuần sau' }));
   expect(detail().querySelector('time')).toHaveAttribute('datetime','2026-11-24');
 });
+
+test.each([
+  ['FULL_TIME', 2400, [8, 8, 8, 8, 8]],
+  ['PART_TIME', 1200, [8, 8, 4]]
+])('UC-29 accepts exactly the %s weekly cap and blocks an extra hour before PUT', async (employmentType, weeklyMinutes, days) => {
+  const workingWindows = days.map((hours, index) => ({ weekday: index + 1, startLocalTime: '08:00',
+    endLocalTime: `${String(8 + hours).padStart(2, '0')}:00`, ...(index === 1 && employmentType === 'FULL_TIME' ? { workLocation: 'SHOP' } : {}) }));
+  const api = buildApi({ data: { ...currentAvailability, workingWindows, registrationContract: { employmentType, weeklyMinutes, state: 'ACTIVE' } } });
+  render(<SitterAvailabilityPage api={api} now={new Date('2026-10-30T03:00:00Z')} />);
+  await screen.findByRole('region', { name: 'Chủ Nhật' });
+  const submit = screen.getByRole('button', { name: 'Lưu lịch' });
+  await waitFor(() => expect(screen.getAllByLabelText(/Bắt đầu/)).toHaveLength(days.length));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.saveAvailability).toHaveBeenCalledTimes(1));
+  await screen.findByText('Máy chủ đã xác nhận thay đổi lịch.');
+  const sunday = await screen.findByRole('region', { name: 'Chủ Nhật' });
+  fireEvent.click(within(sunday).getByRole('button', { name: /Thêm khung giờ/ }));
+  fireEvent.change(within(sunday).getByLabelText(/Kết thúc/), { target: { value: '10:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
+  expect(await screen.findByText(`Tổng giờ làm trong tuần tối đa ${weeklyMinutes / 60} giờ theo hợp đồng. Hiện đang có ${weeklyMinutes / 60 + 1} giờ.`)).toBeVisible();
+  expect(api.saveAvailability).toHaveBeenCalledTimes(1);
+});
+
+test('UC-29 shows 8.5 hours directly under the affected day and does not send a PUT', async () => {
+  const api = buildApi({ data: { ...currentAvailability,
+    workingWindows: [{ weekday: 1, startLocalTime: '08:00', endLocalTime: '16:30' }] } });
+  render(<SitterAvailabilityPage api={api} />);
+  const monday = await screen.findByRole('region', { name: 'Thứ Hai' });
+  await within(monday).findByLabelText(/Kết thúc/);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
+  expect(await within(monday).findByText('Một ngày làm tối đa 8 giờ. Thứ Hai đang có 8,5 giờ.')).toBeVisible();
+  expect(api.saveAvailability).not.toHaveBeenCalled();
+});
+
+test('UC-29 prevents a zero-length interval and puts MSG87 below the end time', async () => {
+  const api = buildApi();
+  render(<SitterAvailabilityPage api={api} />);
+  const end = await screen.findByLabelText(/Kết thúc/);
+  fireEvent.change(end, { target: { value: '09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
+  expect(end).toHaveAccessibleDescription('Giờ kết thúc phải sau giờ bắt đầu.');
+  expect(api.saveAvailability).not.toHaveBeenCalled();
+});
