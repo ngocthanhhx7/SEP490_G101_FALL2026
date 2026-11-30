@@ -95,6 +95,12 @@ describe('P14 customer profile service against isolated MongoDB', () => {
     expect(data).toMatchObject({ displayName: 'Nguyễn Ngọc An Nhiên', familyAndMiddleName: 'Nguyễn Ngọc', givenName: 'An Nhiên',
       birthDate: '2000-02-29', gender: 'UNDISCLOSED', version: 1 });
     await request(app).patch(path).set(customerRequest()).send({ birthDate: null, gender: null, expectedVersion: 1 }).expect(200);
+    const renamed = await request(app).patch(path).set(customerRequest())
+      .send({ displayName: 'Trần Minh Bình', expectedVersion: 2 }).expect(200);
+    expect(renamed.body.data).toMatchObject({ displayName: 'Trần Minh Bình', familyAndMiddleName: null, givenName: null, version: 3 });
+    const reloaded = await request(app).get(path).set(customerRequest()).expect(200);
+    expect(reloaded.body.data).toMatchObject({ displayName: 'Trần Minh Bình', familyAndMiddleName: null, givenName: null });
+
   });
 
   test('uses a separate owner-only Pet Sitter profile capability', async () => {

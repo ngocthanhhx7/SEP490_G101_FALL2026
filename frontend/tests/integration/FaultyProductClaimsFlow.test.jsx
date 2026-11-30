@@ -39,6 +39,32 @@ function withRole(ui, roles, route = '/admin/faulty-product-claims') {
   );
 }
 
+test('opens a claim by URL when the claim is outside the first list page', async () => {
+  const linkedId = 'f'.repeat(24);
+  const linked = { id: linkedId, code: 'KN-0099', orderId: ORDER_ID, orderCode: 'DH-0001',
+    orderDeliveredAt: '2026-11-25T03:00:00.000Z', customerName: 'Khách test', productName: 'Hạt khô',
+    productCode: 'SP-001', quantity: 1, orderedQuantity: 1, unitPriceVnd: 120000, refundEstimateVnd: 120000,
+    problemType: 'FAULTY_PRODUCT', photoIds: [], status: 'WAITING_CHECK', version: 0 };
+  const api = { listClaims: jest.fn().mockResolvedValue({ items: [{ ...linked, id: CLAIM_ID, code: 'KN-0001' }],
+    counts: { WAITING_CHECK: 2 }, page: 1, limit: 20, total: 2 }),
+  getClaim: jest.fn().mockResolvedValue(linked), readAdminPhoto: jest.fn() };
+  withRole(<FaultyProductClaimsPage api={api} />, ['SALE_STAFF'],
+    `/admin/faulty-product-claims?tab=WAITING_CHECK&claim=${linkedId}`);
+  expect(await screen.findByRole('complementary', { name: 'Chi tiết khiếu nại KN-0099' })).toBeVisible();
+  expect(api.getClaim).toHaveBeenCalledWith(linkedId, expect.objectContaining({ signal: expect.any(globalThis.AbortSignal) }));
+  expect(screen.queryByRole('complementary', { name: 'Chi tiết khiếu nại KN-0001' })).not.toBeInTheDocument();
+});
+
+test('reports a missing URL claim rather than opening the first list row', async () => {
+  const api = { listClaims: jest.fn().mockResolvedValue({ items: [{ id: CLAIM_ID, code: 'KN-0001', status: 'WAITING_CHECK' }],
+    counts: { WAITING_CHECK: 1 }, page: 1, limit: 20, total: 1 }),
+  getClaim: jest.fn().mockRejectedValue({ status: 404, code: 'RESOURCE_NOT_FOUND' }) };
+  withRole(<FaultyProductClaimsPage api={api} />, ['SALE_STAFF'],
+    `/admin/faulty-product-claims?tab=WAITING_CHECK&claim=${'f'.repeat(24)}`);
+  expect(await screen.findByRole('alert', { name: 'Không tìm thấy khiếu nại trong đường dẫn' })).toBeVisible();
+  expect(screen.queryByRole('complementary', { name: 'Chi tiết khiếu nại KN-0001' })).not.toBeInTheDocument();
+});
+
 test('ReportFaultyProductDialog blocks expired order with MSG61 and submits valid report with photo', async () => {
   const order = {
     id: ORDER_ID,

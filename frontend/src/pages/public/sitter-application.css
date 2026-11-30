@@ -16,11 +16,11 @@
 .sitter-application__field { display: grid; gap: 8px; min-width: 0; }
 .sitter-application__field > span, .sitter-application__upload > span { font-size: 14px; font-weight: 700; }
 .sitter-application b { color: #b24f5e; }
-.sitter-application__field input, .sitter-application__field textarea { width: 100%; min-width: 0; padding: 14px 16px; border: 1px solid #d4e4dc; border-radius: 12px; background: #f1f9f5; color: #453c4c; font: 400 15px/1.5 var(--pwc-font-body); }
-.sitter-application__field input { min-height: 54px; }
+.sitter-application__field input, .sitter-application__field select, .sitter-application__field textarea { width: 100%; min-width: 0; padding: 14px 16px; border: 1px solid #d4e4dc; border-radius: 12px; background: #f1f9f5; color: #453c4c; font: 400 15px/1.5 var(--pwc-font-body); }
+.sitter-application__field input, .sitter-application__field select { min-height: 54px; }
 .sitter-application__field input[readonly] { color: #79717f; background: #f7f5fa; border-color: #e8e2ee; }
 .sitter-application__field textarea { resize: vertical; min-height: 78px; }
-.sitter-application__field :is(input,textarea)[aria-invalid='true'] { border-color: #a52232; }
+.sitter-application__field :is(input,select,textarea)[aria-invalid='true'] { border-color: #a52232; }
 .sitter-application__field small, .sitter-application__upload small { color: #82768e; font-size: 12px; line-height: 1.6; font-weight: 400; }
 .sitter-application__counter { text-align: right; }
 .sitter-application__services { min-width: 0; border: 0; padding: 0; margin: 0; }

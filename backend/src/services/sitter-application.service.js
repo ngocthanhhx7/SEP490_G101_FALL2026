@@ -8,6 +8,7 @@ import { AppError } from '../utils/app-error.js';
 import { isSingleRole } from '../utils/roles.js';
 import { vietnamDayMonthYear } from '../utils/vietnam-date.js';
 import { identityModels } from '../models/identity.model.js';
+import { normalizeContractGender } from '../validators/employment-document.validator.js';
 import { resolveStructuredPersonName } from '../utils/person-name.js';
 import { createDomainNotifications } from './notifications/domain-notifications.service.js';
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
@@ -30,13 +31,17 @@ function requireApplicationChecklist(assessment) {
 }
 
 function invalid(message = 'Application request is invalid') {
-  const field = ['displayName', 'familyAndMiddleName', 'givenName', 'contactValue', 'dateOfBirth', 'identityNumber', 'experience', 'requestedServices', 'workAreas', 'documents', 'employmentType']
+  const field = ['displayName', 'familyAndMiddleName', 'givenName', 'contactValue', 'dateOfBirth', 'gender', 'residence', 'identityNumber', 'identityIssuedOn', 'identityIssuedBy', 'experience', 'requestedServices', 'workAreas', 'documents', 'employmentType']
     .find(key => message.startsWith(key));
   const labels = {
     displayName: 'Nhập họ và tên hợp lệ, tối đa 100 ký tự.',
     familyAndMiddleName: 'Nhập họ và tên đệm hợp lệ.',
     givenName: 'Nhập tên hợp lệ, tối đa 100 ký tự.',
-    dateOfBirth: 'Chọn ngày sinh hợp lệ.', identityNumber: 'Kiểm tra số giấy tờ định danh (8 đến 20 chữ hoặc số).',
+    dateOfBirth: 'Chọn ngày sinh hợp lệ.', gender: 'Chọn giới tính theo giấy tờ.',
+    residence: 'Nhập nơi cư trú theo giấy tờ, tối đa 500 ký tự.',
+    identityNumber: 'Kiểm tra số giấy tờ định danh (8 đến 20 chữ hoặc số).',
+    identityIssuedOn: 'Ngày cấp giấy tờ phải hợp lệ, sau ngày sinh và không ở tương lai.',
+    identityIssuedBy: 'Nhập nơi cấp giấy tờ, tối đa 500 ký tự.',
     experience: 'Mô tả kinh nghiệm từ 10 đến 2.000 ký tự.',
     requestedServices: 'Chọn từ 1 đến 30 dịch vụ, không chọn trùng.',
     workAreas: 'Nhập từ 1 đến 10 khu vực, mỗi khu vực tối đa 80 ký tự.',
@@ -107,6 +112,21 @@ function canonicalIdentity(value) {
   const canonical = value.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase();
   if (!/^[A-Z0-9]{8,20}$/.test(canonical)) invalid('identityNumber is invalid');
   return canonical;
+}
+
+function applicantParticulars(body, now, identityNumber) {
+  const gender = normalizeContractGender(body.gender);
+  if (!gender) invalid('gender is invalid');
+  const residence = safeText(body.residence, { max: 500, field: 'residence' });
+  const identityIssuedBy = safeText(body.identityIssuedBy, { max: 500, field: 'identityIssuedBy' });
+  if (/[\r\n]/.test(residence)) invalid('residence is invalid');
+  if (/[\r\n]/.test(identityIssuedBy)) invalid('identityIssuedBy is invalid');
+  if (!validDateOnly(body.identityIssuedOn) || body.identityIssuedOn < body.dateOfBirth) invalid('identityIssuedOn is invalid');
+  const today = vietnamCalendarDate(now);
+  const todayText = `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
+  if (body.identityIssuedOn > todayText) invalid('identityIssuedOn is invalid');
+  return { dateOfBirth: body.dateOfBirth, gender, residence, identityNumber,
+    identityIssuedOn: body.identityIssuedOn, identityIssuedBy };
 }
 
 function validateIdempotencyKey(value) {
@@ -265,7 +285,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
   async function submit({ body, idempotencyKey, correlationId, actor, applicant, verifiedContactActor = actor }) {
     if (!body || typeof body !== 'object' || Array.isArray(body)
       || Object.keys(body).some(key => !['displayName', 'familyAndMiddleName', 'givenName', 'contactChannel', 'contactValue', 'dateOfBirth',
-        'identityNumber', 'experience', 'requestedServices', 'workAreas', 'documents', 'policyVersions', 'employmentType', 'email', 'phone'].includes(key))) invalid();
+        'gender', 'residence', 'identityNumber', 'identityIssuedOn', 'identityIssuedBy', 'experience', 'requestedServices', 'workAreas', 'documents', 'policyVersions', 'employmentType', 'email', 'phone'].includes(key))) invalid();
     const dualContact = guestSubmission || body.email !== undefined || body.phone !== undefined;
     if (guestSubmission && (!applicant?.userId || actor?.userId)) throw new AppError(403, 'FORBIDDEN', 'Guest intake required');
     const employmentType = body.employmentType;
@@ -295,6 +315,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     if (!Number.isFinite(now)) throw new TypeError('clock must return a timestamp');
     const ageEligible = isAdult(body.dateOfBirth, now);
     if (!ageEligible) throw new AppError(422, 'AGE_REQUIREMENT_NOT_MET', 'Applicant must be at least 18 years old');
+    const particulars = applicantParticulars(body, now, identityValue);
     const key = validateIdempotencyKey(idempotencyKey);
     const submissionKeyDigest = hash(lookupSecret, `application-submit\0${contact.lookupKey}\0${key}`);
     const applicationCode = receiptCode(lookupSecret, submissionKeyDigest);
@@ -304,7 +325,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       ...(resolvedName.structured ? { familyAndMiddleName: resolvedName.familyAndMiddleName, givenName: resolvedName.givenName } : {}),
       contactChannel, contactLookupKey: contact.lookupKey, identityLookupKey,
       ...(phone ? { phoneLookupKey: phone.lookupKey } : {}),
-      dateOfBirth: body.dateOfBirth, experience, requestedServices, workAreas,
+      ...particulars, experience, requestedServices, workAreas,
       ...(employmentType ? { employmentType } : {}),
       ...(registrationPolicyService ? { policyVersions: body.policyVersions } : {}),
       documents: documents.map(({ documentId, documentType, storageRef }) => ({ documentId, documentType, storageRef }))
@@ -338,7 +359,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       // Restore an omitted snapshot only from its authenticated owner's original request.
       if (String(record.ownerUserId) === actor?.userId) {
         await Applicant.updateOne({ _id: record._id, applicantParticularsCiphertext: { $exists: false } },
-          { $set: { applicantParticularsCiphertext: contactCrypto.encrypt(JSON.stringify({ dateOfBirth: body.dateOfBirth, identityNumber: identityValue })) } });
+          { $set: { applicantParticularsCiphertext: contactCrypto.encrypt(JSON.stringify(particulars)) } });
       }
       await Applicant.updateOne({ _id: record._id, trackingCodeDigest: { $exists: false } },
         { $set: { trackingCodeDigest } });
@@ -429,7 +450,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
           contactLookupKey: contact.lookupKey, identityLookupKey,
           ...(phone ? { phoneCiphertext: contactCrypto.encrypt(phone.canonicalValue), phoneLookupKey: phone.lookupKey,
             activePendingContactKeys: contactKeys } : {}),
-          applicantParticularsCiphertext: contactCrypto.encrypt(JSON.stringify({ dateOfBirth: body.dateOfBirth, identityNumber: identityValue })),
+          applicantParticularsCiphertext: contactCrypto.encrypt(JSON.stringify(particulars)),
           activePendingContactKey: contact.lookupKey, activePendingIdentityKey: identityLookupKey,
           ageEligible: true, ageCheckedAt: new Date(now), experience, requestedServices, workAreas,
           ...(employmentType ? { employmentType } : {}),
@@ -920,7 +941,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const transitions=await Audit.find({resourceId:row._id,action:{$in:['APPLICATION_SUBMITTED','APPLICATION_UPDATED','APPLICATION_REVIEW_STARTED','APPLICATION_DECIDED']}}).sort({occurredAt:1,_id:1}).select('action state occurredAt').limit(100).lean();
     return {application:{id:String(row._id),state:row.state,version:row.version,canEdit:row.state==='PENDING',displayName:row.displayName,
       familyAndMiddleName:row.familyAndMiddleName??null,givenName:row.givenName??null,
-      contact:{channel:row.contactChannel,value:contactCrypto.decrypt(row.contactCiphertext)},dateOfBirth:particulars.dateOfBirth??'',identityNumber:particulars.identityNumber??'',
+      contact:{channel:row.contactChannel,value:contactCrypto.decrypt(row.contactCiphertext)},
+      dateOfBirth:particulars.dateOfBirth??'',gender:particulars.gender??'',residence:particulars.residence??'',
+      identityNumber:particulars.identityNumber??'',identityIssuedOn:particulars.identityIssuedOn??'',identityIssuedBy:particulars.identityIssuedBy??'',
       employmentType:row.employmentType??'',experience:row.experience,requestedServices:row.requestedServices,workAreas:row.workAreas,
       documents:row.privateDocuments.map(d=>({documentId:d.documentId,documentType:d.documentType})),submittedAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString(),
       rejectionReason:row.state==='REJECTED'?row.decisionReason:null,reapplyAt:row.reapplyAt?.toISOString()??null,
@@ -930,7 +953,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
   }
   async function updateMine({actor,body,idempotencyKey,correlationId}) {
     const {filter}=await ownerContext(actor);
-    const requiredKeys=['applicationId','expectedVersion','dateOfBirth','identityNumber','employmentType','experience','requestedServices','workAreas','documents'];
+    const requiredKeys=['applicationId','expectedVersion','dateOfBirth','gender','residence','identityNumber','identityIssuedOn','identityIssuedBy','employmentType','experience','requestedServices','workAreas','documents'];
     const allowedKeys=new Set([...requiredKeys,'displayName','familyAndMiddleName','givenName']);
     const hasFamily=Object.hasOwn(body??{},'familyAndMiddleName'),hasGiven=Object.hasOwn(body??{},'givenName'),hasDisplay=Object.hasOwn(body??{},'displayName');
     const validNameKeys=(hasFamily&&hasGiven)||(!hasFamily&&!hasGiven&&hasDisplay);
@@ -938,6 +961,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const resolvedName=resolveStructuredPersonName(body,{maxTotal:100,minTotal:1,lettersOnly:false,onInvalid:(f,r)=>invalid(`${f} is ${r==='required'?'required':'invalid'}`)});
     const displayName=resolvedName.displayName,identityValue=canonicalIdentity(body.identityNumber),now=clock();
     if (!isAdult(body.dateOfBirth,now)) throw new AppError(422,'AGE_REQUIREMENT_NOT_MET','Applicant must be at least 18');
+    const particulars=applicantParticulars(body,now,identityValue);
     if (!['FULL_TIME','PART_TIME'].includes(body.employmentType)) invalid('employmentType is invalid');
     const owned=await Applicant.findOne({...filter,_id:body.applicationId}).select('+privateDocuments.storageRef').lean();
     if(!owned)throw new AppError(404,'RESOURCE_NOT_FOUND','Application unavailable');
@@ -967,7 +991,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       if(await Applicant.exists({_id:{$ne:id},identityLookupKey,state:{$in:ACTIVE_STATES}}).session(session))throw new AppError(409,'APPLICATION_ALREADY_PENDING','Identity already has pending application');
       const saved=await Applicant.findOneAndUpdate({...fresh.filter,_id:id,state:'PENDING',version:body.expectedVersion},{$set:{displayName,...(resolvedName.structured?{familyAndMiddleName:resolvedName.familyAndMiddleName,givenName:resolvedName.givenName}:{}),experience,requestedServices,workAreas,employmentType:body.employmentType,
         identityLookupKey,activePendingIdentityKey:identityLookupKey,ageEligible:true,ageCheckedAt:new Date(now),privateDocuments:documents,
-        applicantParticularsCiphertext:contactCrypto.encrypt(JSON.stringify({dateOfBirth:body.dateOfBirth,identityNumber:identityValue}))},$inc:{version:1}},{session,returnDocument:'after'}).lean();
+        applicantParticularsCiphertext:contactCrypto.encrypt(JSON.stringify(particulars))},...(resolvedName.structured||displayName===owned.displayName?{}:{$unset:{familyAndMiddleName:1,givenName:1}}),$inc:{version:1}},{session,returnDocument:'after'}).lean();
       if(!saved)throw new AppError(409,'VERSION_CONFLICT','Application changed; reload');
       await Audit.create([{actorId:actor.userId,actorRoles:actor.roles,action:'APPLICATION_UPDATED',resourceId:id,occurredAt:new Date(now),state:'PENDING',idempotencyDigest,payloadDigest,resultVersion:saved.version,correlationId:correlationId??null}],{session});
       return {id:String(id),state:'PENDING',version:saved.version,replayed:false};
