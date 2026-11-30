@@ -57,6 +57,16 @@ and bounded to 80 characters. Repository must constrain ownership BEFORE aggrega
 and paging; bind signed cursors to scope, filters and stable sort. Source adapters must
 resolve day boundaries in Asia/Ho_Chi_Minh, not the execution host's timezone.
 Dashboard counts cover the query period; visit items are a bounded page of that period.
+Dashboard overview endpoints (`/dashboards/admin`, `/dashboards/staff`,
+`/dashboards/sitter`, `/dashboards/customer`) also accept numeric `page` (1–9999)
+for the overview visit table, with `limit` (1–50). When `page` is supplied,
+the response additionally provides `page` and `total` (number of visits matching
+the period and authenticated scope). The count and rows are read in the same
+snapshot transaction; pagination is sorted by visit `startAt` then `_id`.
+`page` cannot be combined with `cursor` or `group`. Legacy signed cursor
+navigation remains available for other dashboard consumers. Because numbered
+pages use an offset, new concurrent visits can move between pages on a later
+request; refresh to reconcile live operational lists.
 Payroll from/to filter submission dates, while requestWeekKey remains the request week,
 not an earning period. Profile reads have no date form; directory exposes search only.
 

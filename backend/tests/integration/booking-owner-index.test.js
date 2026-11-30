@@ -4,6 +4,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { inspectBookingReadStorage, provisionBookingReadStorage, assertBookingReadStorage,
   BOOKING_OWNER_INDEX } from '../../src/services/booking-read-storage.service.js';
 import { createCustomerBookingsService } from '../../src/services/customer-bookings.service.js';
+import { createScopedCursor } from '../../src/utils/scoped-cursor.js';
 import { provisionDeploymentStorage } from '../../src/services/deployment-storage.service.js';
 
 let replica, connection;
@@ -88,6 +89,9 @@ test('unified customer booking filters are owner-scoped, date-bounded, and curso
   const foreignBooking = { ...create('AWAITING_PAYMENT', '2026-11-10T02:00:00Z'), customerId: foreign,
     paymentState: 'UNPAID', paymentDeadlineAt: day('2026-11-08T01:00:00Z') };
   await bookings.insertMany([awaiting, future, assigned, history, expired, foreignBooking]);
+  await connection.db.collection('visits').insertMany([awaiting, future, assigned, history, expired, foreignBooking]
+    .map(row => ({ bookingId: row._id, startAt: row.checkoutSnapshot.customerVisits[0].startAt,
+      state: 'SCHEDULED' })));
   const service = createCustomerBookingsService({ connection, clock,
     cursorSecret: 'synthetic-booking-cursor-secret-at-least32', enabled: true });
   const all = await service.list(actor(owner));
@@ -111,6 +115,115 @@ test('unified customer booking filters are owner-scoped, date-bounded, and curso
     .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   await expect(service.list(actor(owner), { from: '2026-02-30' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   await expect(service.list(actor(owner), { group: 'invalid' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+});
+
+test('upcoming matches current visit schedule and state before pagination, without missing or repeating bookings', async () => {
+  const bookings = connection.db.collection('bookings'), visits = connection.db.collection('visits');
+  const past = new Date('2026-11-07T03:00:00Z'), future = new Date('2026-11-11T03:00:00Z');
+  const specs = [
+    { original: past, moved: future, visitState: 'SCHEDULED', state: 'DISPATCH_PENDING' }, // moved forward
+    { original: future, moved: past, visitState: 'SCHEDULED', state: 'DISPATCH_PENDING' }, // moved back
+    { original: past, moved: future, visitState: 'ASSIGNED', state: 'ASSIGNED' },
+    { original: future, moved: future, visitState: 'SCHEDULED', state: 'COMPLETED' },
+    { original: future, moved: future, visitState: 'SCHEDULED', state: 'ASSIGNED', customerId: foreign },
+    { original: past, moved: future, visitState: 'SCHEDULED', state: 'ASSIGNED', multiple: true },
+    { original: future, moved: future, visitState: 'IN_PROGRESS', state: 'IN_PROGRESS' },
+    { original: future, moved: future, visitState: 'ASSIGNED', state: 'ASSIGNED' },
+    { original: future, moved: future, visitState: 'SCHEDULED', state: 'DISPATCH_PENDING' }
+  ];
+  const rows = specs.map((spec, index) => ({
+    _id: new mongoose.Types.ObjectId((1000 + index).toString(16).padStart(24, '0')),
+    customerId: spec.customerId ?? owner, state: spec.state,
+    visitIds: [], checkoutSnapshot: { customerVisits: [{ startAt: spec.original }] }
+  }));
+  await bookings.insertMany(rows);
+  const current = specs.map((spec, index) => ({
+    _id: new mongoose.Types.ObjectId(), bookingId: rows[index]._id,
+    state: spec.visitState, startAt: spec.moved
+  }));
+  const additional = [
+    { _id: new mongoose.Types.ObjectId(), bookingId: rows[5]._id, state: 'ASSIGNED',
+      startAt: new Date('2026-11-10T03:00:00Z') },
+    { _id: new mongoose.Types.ObjectId(), bookingId: rows[5]._id, state: 'SUPERSEDED',
+      startAt: past }
+  ];
+  rows.forEach((row, index) => { row.visitIds = [current[index]._id]; });
+  await visits.insertMany([...current, ...additional]);
+  await bookings.updateOne({ _id: rows[5]._id }, { $set: {
+    visitIds: [current[5]._id, ...additional.map(row => row._id)]
+  } });
+  const service = createCustomerBookingsService({
+    connection, clock, cursorSecret: 'synthetic-booking-cursor-secret-at-least32', enabled: true
+  });
+  const expected = [8, 7, 5, 2, 0].map(index => String(rows[index]._id));
+  const ids = [];
+  let cursor = null;
+  do {
+    const page = await service.list(actor(owner), { group: 'upcoming', limit: 2, ...(cursor ? { cursor } : {}) });
+    expect(page.items.length).toBeLessThanOrEqual(2);
+    ids.push(...page.items.map(item => item.id));
+    for (const item of page.items) {
+      expect(item.firstVisitSource).toBe('CURRENT');
+      expect(item.firstVisitAt).toBeInstanceOf(Date);
+      expect(item.firstVisitAt.getTime()).toBeGreaterThanOrEqual(clock());
+    }
+    if (page.nextCursor) expect(page.items).toHaveLength(2);
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(ids).toEqual(expected);
+  expect(new Set(ids).size).toBe(expected.length);
+  const movedForward = await service.list(actor(owner), { group: 'upcoming', limit: 50 });
+  expect(movedForward.items.find(item => item.id === String(rows[0]._id))).toMatchObject({
+    firstVisitAt: future, firstVisitSource: 'CURRENT'
+  });
+  expect(movedForward.items.find(item => item.id === String(rows[5]._id))).toMatchObject({
+    firstVisitAt: new Date('2026-11-10T03:00:00Z')
+  });
+  expect((await service.list(actor(owner), {
+    group: 'upcoming', from: '2026-11-10', to: '2026-11-10'
+  })).items.map(item => item.id)).toEqual([String(rows[5]._id)]);
+  expect((await service.list(actor(foreign), { group: 'upcoming' })).items.map(item => item.id))
+    .toEqual([String(rows[4]._id)]);
+});
+
+test('v1 default and state-only cursors survive the deployment; mismatched owner, limit and filters do not', async () => {
+  const bookings = connection.db.collection('bookings');
+  const rows = Array.from({ length: 6 }, (_, index) => ({
+    _id: new mongoose.Types.ObjectId((2000 + index).toString(16).padStart(24, '0')),
+    customerId: owner, state: index % 2 === 0 ? 'PAID' : 'CONFIRMED',
+    checkoutSnapshot: { customerVisits: [{ startAt: new Date('2026-11-10T03:00:00Z') }] }
+  }));
+  await bookings.insertMany(rows);
+  const secret = 'synthetic-booking-cursor-secret-at-least32';
+  const signer = createScopedCursor({ secret, namespace: 'customer-bookings-v1', clock });
+  const service = createCustomerBookingsService({ connection, clock, cursorSecret: secret, enabled: true });
+  const defaultToken = signer.encode({ id: String(rows[3]._id) }, { ownerId: String(owner), limit: 2 });
+  const defaultPage = await service.list(actor(owner), { limit: 2, cursor: defaultToken });
+  expect(defaultPage.items.map(row => row.id)).toEqual([String(rows[2]._id), String(rows[1]._id)]);
+  expect((await service.list(actor(owner), { group: 'all', limit: 2, cursor: defaultToken })).items)
+    .toEqual(defaultPage.items);
+  const stateToken = signer.encode({ id: String(rows[4]._id) },
+    { ownerId: String(owner), limit: 2, state: 'PAID' });
+  expect((await service.list(actor(owner), { state: 'PAID', limit: 2, cursor: stateToken })).items.map(row => row.id))
+    .toEqual([String(rows[2]._id), String(rows[0]._id)]);
+  for (const [otherActor, filter] of [
+    [actor(foreign), { limit: 2 }],
+    [actor(owner), { limit: 3 }],
+    [actor(owner), { limit: 2, state: 'PAID' }],
+    [actor(owner), { limit: 2, group: 'history' }],
+    [actor(owner), { limit: 2, from: '2026-11-10' }]
+  ]) {
+    await expect(service.list(otherActor, { ...filter, cursor: defaultToken }))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  }
+  await expect(service.list(actor(owner), { limit: 2, state: 'CONFIRMED', cursor: stateToken }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  const datePage = await service.list(actor(owner), { limit: 2, from: '2026-11-10' });
+  expect(datePage.nextCursor).toBeTruthy();
+  await expect(service.list(actor(owner), { limit: 2, from: '2026-11-11', cursor: datePage.nextCursor }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(service.list(actor(owner), { limit: 2, cursor: defaultToken.slice(0, -1) + '#' }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
 });
 
 test('legacy missing/null owners remain untouched; malformed owner types block provision', async () => {

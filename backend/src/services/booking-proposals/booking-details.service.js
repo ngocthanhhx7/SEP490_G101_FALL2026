@@ -29,11 +29,13 @@ function savedTerms(visit, names, areaNames) {
     endAt: visit.endAt ?? null,
     petNames: (snapshot.pets ?? []).map(pet => pet.name).filter(Boolean),
     requestedSitterName: personName(names, visit.requestedSitterId),
-    careRequirements: (snapshot.care?.pets ?? []).flatMap(pet => CARE_FIELDS.flatMap(key => {
+    careRequirements: [
+      ...(snapshot.care?.customerInstructions ? [snapshot.care.customerInstructions] : []),
+      ...(snapshot.care?.pets ?? []).flatMap(pet => CARE_FIELDS.flatMap(key => {
       const entry = pet.careProfile?.[key];
       return entry?.status === 'KNOWN' && typeof entry.value === 'string'
         ? [`${pet.name}: ${entry.value}`] : [];
-    }))
+    })) ]
   };
 }
 

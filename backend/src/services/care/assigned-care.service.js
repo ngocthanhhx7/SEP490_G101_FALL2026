@@ -40,7 +40,8 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
             updatedAfterAssigned: instructions.updatedAfterAssigned,
             requiresAcknowledgement: pendingAck,
             pets: instructions.pets,
-            tasks: instructions.tasks
+            tasks: instructions.tasks,
+            customerInstructions: care.customerInstructions ?? ''
           },
           accessOpensAt: new Date(visit.startAt.getTime() - 3600000), accessExpiresAt: visit.endAt };
       });

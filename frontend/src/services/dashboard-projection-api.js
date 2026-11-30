@@ -26,7 +26,7 @@ export function createProjectionApi({ path, kind, request, target = false }) {
     return client(...args);
   };
   return Object.freeze({ async read({ signal, targetId, ...query } = {}) {
-    if (Object.keys(query).some(key => !['from', 'to', 'search', 'cursor', 'limit', 'group'].includes(key))
+    if (Object.keys(query).some(key => !['from', 'to', 'search', 'cursor', 'limit', 'group', ...(kind.endsWith('-dashboard') ? ['page'] : [])].includes(key))
       || Object.values(query).some(value => typeof value !== 'string' && typeof value !== 'number')) throw new ApiError('INVALID_FILTER', 422);
     if (target && !identifier(targetId)) throw new ApiError('INVALID_RESOURCE_ID', 422);
     const params = new globalThis.URLSearchParams();
@@ -38,6 +38,8 @@ export function createProjectionApi({ path, kind, request, target = false }) {
       || data.timeZone !== 'Asia/Ho_Chi_Minh' || !Array.isArray(data.metrics) || !Array.isArray(data.items)
       || !data.metrics.every(row => typeof row.key === 'string' && typeof row.label === 'string' && Number.isSafeInteger(row.value) && row.value >= 0)
       || !(data.nextCursor === null || (typeof data.nextCursor === 'string' && /^[A-Za-z0-9_-]{1,512}$/.test(data.nextCursor)))
+      || (query.page !== undefined && (!Number.isSafeInteger(data.page) || data.page !== query.page
+        || !Number.isSafeInteger(data.total) || data.total < 0))
       || !data.items.every(row => validRow(row, kind)) || new Set(data.items.map(row => row.id)).size !== data.items.length) throw new ApiError('INVALID_RESPONSE', 503);
     return result;
   } });

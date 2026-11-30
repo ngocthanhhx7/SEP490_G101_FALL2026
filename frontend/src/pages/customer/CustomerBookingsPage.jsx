@@ -176,7 +176,9 @@ export function CustomerBookingsPage({ request: suppliedRequest, overviewApi = c
           <Button type="submit" variant="secondary">Áp dụng</Button>
           <Button variant="ghost" type="button" onClick={() => { setDraft({ from: '', to: '' }); changeFilters(group, { from: '', to: '' }); }}>Xóa lọc</Button>
         </form>
-        <p className="customer-bookings__muted">Khoảng ngày được lọc theo lịch đã lưu khi đặt dịch vụ.</p>
+        <p className="customer-bookings__muted">{group === 'upcoming'
+          ? 'Khoảng ngày được lọc theo lịch chăm sóc hiện tại của các buổi sắp tới.'
+          : 'Khoảng ngày được lọc theo lịch đã lưu khi đặt dịch vụ.'}</p>
       </details>
       {resource.status === 'loading' && <Notice state="loading" title="Đang tải đơn chăm sóc">Đang kiểm tra danh sách từ máy chủ.</Notice>}
       {resource.status === 'empty' && <Notice state="empty" title="Không có đơn chăm sóc phù hợp">

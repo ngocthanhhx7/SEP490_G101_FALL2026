@@ -27,6 +27,9 @@ async function action(name) {
 test('full service table filters and paginates without losing the create command', async () => {
   setup();
   await screen.findByText('Hiển thị 1–10 trên 13 dịch vụ');
+  const table = screen.getByRole('table');
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(5);
+  expect(within(table).queryByRole('columnheader', { name: 'Phiên bản / hiệu lực' })).toBeNull();
   expect(screen.getAllByRole('row')).toHaveLength(11);
   fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
   expect(screen.getAllByRole('row')).toHaveLength(4);

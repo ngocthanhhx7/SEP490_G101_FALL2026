@@ -7,6 +7,18 @@ test('passes cancellation and bounded filters to same origin client', async () =
   await api.read({ from: '2026-10-18', cursor: 'signed_cursor', signal });
   expect(request).toHaveBeenCalledWith('/me/earnings?from=2026-10-18&cursor=signed_cursor', { signal });
 });
+test('dashboard numbered pages accept validated totals and reject malformed responses', async () => {
+  const response = { ...data, kind: 'admin-dashboard', page: 2, total: 39 };
+  const request = jest.fn(async () => ({ data: response }));
+  const api = createProjectionApi({ path: '/dashboards/admin', kind: 'admin-dashboard', request });
+  expect((await api.read({ page: 2, limit: 20 })).data.total).toBe(39);
+  expect(request).toHaveBeenCalledWith('/dashboards/admin?page=2&limit=20', { signal: undefined });
+  const invalid = createProjectionApi({ path: '/dashboards/admin', kind: 'admin-dashboard', request: async () => ({
+    data: { ...response, total: -1 }
+  }) });
+  await expect(invalid.read({ page: 2 })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  await expect(api.read({ ownerId: 'another' })).rejects.toMatchObject({ code: 'INVALID_FILTER' });
+});
 test.each([null, { ...data, kind: 'payroll' }, { ...data, metrics: [{ key: 'x', label: 'x', value: NaN }] }, { ...data, items: [{}] }])('rejects malformed projection %j', async invalid => {
   const api = createProjectionApi({ path: '/me/earnings', kind: 'earnings', request: async () => ({ data: invalid }) });
   await expect(api.read()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });

@@ -1,5 +1,5 @@
-import { CursorPagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useMemo, useState } from 'react';
+import { Pagination } from '../../components/ui/Pagination.jsx';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, RefreshCw, CalendarDays, ClipboardList, Wallet, Users } from 'lucide-react';
 import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.jsx';
@@ -18,12 +18,18 @@ const states = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', I
 
 function DashboardContent({ api, kind }) {
   const session = useSession(), settings = config[kind];
-  const [cursor, setCursor] = useState('');
-  const [history, setHistory] = useState([]);
+  const [page, setPage] = useState(1);
+  const previousPage = useRef(page);
   const [filters, setFilters] = useState({ from: '', to: '', limit: 20 });
   const [draft, setDraft] = useState(filters);
-  const load = useCallback(options => api.read({ ...options, ...filters, ...(cursor ? { cursor } : {}) }), [api, cursor, filters]);
+  const load = useCallback(options => api.read({ ...options, ...filters, page }), [api, page, filters]);
   const resource = useApiResource(load), data = resource.data;
+  useLayoutEffect(() => {
+    if (previousPage.current === page) return;
+    previousPage.current = page;
+    // Match Service List: scroll after the page changes, before the next frame paints.
+    window.scrollTo(0, 0);
+  }, [page]);
   const greeting = useMemo(() => session.user?.displayName?.split(' ').at(-1) ?? '', [session.user]);
   const target = kind === 'customer' ? '/account/bookings' : kind === 'sitter' ? '/sitter/invitations' : '/staff/dispatch';
   return <div className="workspace-page">
@@ -33,7 +39,7 @@ function DashboardContent({ api, kind }) {
     <nav className="workspace-quick-links" aria-label="Truy cập nhanh">{settings.links.map(([label, to, Icon]) => <Link key={to} to={to}><Icon size={18} />{label}<ArrowRight size={15} /></Link>)}</nav>
     {kind !== 'customer' && <WorkspaceAnalytics key={session.user?.id} kind={kind} />}
     {resource.status === 'success' && data?.metrics?.length > 0 && <dl className="workspace-metrics workspace-metrics--queues">{data.metrics.map(row => <div key={row.key}><div><dt>{row.label}</dt><dd>{row.value.toLocaleString('vi-VN')}</dd></div></div>)}</dl>}
-    <form className="workspace-table-toolbar" onSubmit={event => { event.preventDefault(); setCursor(''); setHistory([]); setFilters({ ...draft }); }}>
+    <form className="workspace-table-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setFilters({ ...draft }); }}>
       <Input label="Từ ngày" type="date" value={draft.from} max={draft.to || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })} />
       <Input label="Đến ngày" type="date" value={draft.to} min={draft.from || undefined} onChange={event => setDraft({ ...draft, to: event.target.value })} />
       <Select label="Số dòng" value={draft.limit} onChange={event => setDraft({ ...draft, limit: Number(event.target.value) })}>{[10, 20, 50].map(value => <option key={value} value={value}>{value}</option>)}</Select>
@@ -50,10 +56,7 @@ function DashboardContent({ api, kind }) {
           <td><Link to={target}>Mở công việc</Link></td></tr>)}
         {!data.items.length && <tr><td colSpan={4} className="workspace-empty">Chưa có buổi chăm sóc</td></tr>}
       </tbody></table></div>
-      <CursorPagination page={history.length + 1} label="công việc" hasNext onFirst={() => { setCursor(''); setHistory([]); }}
- onPrevious={() => { setCursor(history.at(-1)); setHistory(history.slice(0, -1)); }} onNext={() => { setHistory([...history, cursor]); setCursor(data.nextCursor); }}
- previousDisabled={!history.length} nextDisabled={!data.nextCursor}
- previousLabel={"Trước"} nextLabel={"Tiếp theo"} />
+      <Pagination page={page} limit={filters.limit} total={data.total} itemLabel="buổi chăm sóc" onPageChange={setPage} />
     </section>}
   </div>;
 }
