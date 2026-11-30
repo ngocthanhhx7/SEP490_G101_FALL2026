@@ -745,7 +745,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
               { $set: { roles: ['PET_SITTER'] }, $inc: { authEpoch: 1, version: 1 } }, { returnDocument: 'after', session });
             if (!user) throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Applicant account is no longer eligible');
           } else {
-            if (await identityModels(connection).Contact.exists({ lookupKey: { $in: [current.contactLookupKey, current.phoneLookupKey].filter(Boolean) }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session))
+            if (await identityModels(connection).Contact.exists({ lookupKey: current.contactLookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session))
               throw submissionUnavailable();
             [user] = await User.create([{
               displayName: current.displayName,
