@@ -37,9 +37,9 @@ freeze inputs and reuse the original payload/key. No expired shift is retried.
 
 Dispatch now separates a bounded intervention table, the Vietnam-day visit table and paged travel monitoring. Detail dialogs preserve eligibility and customer-consent recovery. Public profile moderation uses server state filters/cursors, current-profile counts and a focused review dialog; it never exposes applicant documents. Unknown decisions retain the original payload/key and freeze edits.
 
-`DispatchSitterPicker` checks current-time manual candidates, explains blocked profiles and sends an invitation for the selected employee. `SitterCapabilityForm` records verified skills from the capability tab with a reason and stable operation key. Neither component creates assignments or outcomes.
+`DispatchSitterPicker` checks current-time manual/replacement candidates, integrates the explainable candidate table (`DispatchCandidateTable`), factor breakdown side panel/sheet (`DispatchScoreDetailPanel`), and explicit direct-assignment confirmation (`DispatchDirectAssignConfirm`). `DispatchDetailWorkspace` hosts the wide 3-tab dialog (`Chọn người chăm sóc`, `Phân tích điều phối` via `DispatchAnalysisTab`, `Lịch sử điều phối` via `DispatchHistoryTab`) so automatic vs manual checks and historical vs live scores remain clearly separated. `SitterCapabilityForm` records verified skills from the capability tab with a reason and stable operation key. Neither component creates assignments or outcomes.
 
-Dispatch details use an opt-in wide two-column layout, compact native-radio candidate rows and a collapsible blocked group. No eligibility or invitation contract changes are made by presentation.
+Dispatch details render inside `dispatch-detail/` with dedicated responsive styles in `dispatch-detail.css` (desktop split view, mobile compact cards, zero select/accordion chevrons). `DispatchCandidateList.jsx` remains shared for `StaffReassignPage.jsx`. No eligibility or invitation contract changes are made by presentation.
 
 `StaffBookingDetailPage.jsx` displays the shared read-only booking detail through the Staff/Admin booking detail API.
 

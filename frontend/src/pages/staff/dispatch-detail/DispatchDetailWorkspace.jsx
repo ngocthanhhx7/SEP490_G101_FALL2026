@@ -1,0 +1,234 @@
+import { useCallback, useState } from 'react';
+import { Send } from 'lucide-react';
+import { Button, Dialog, Notice, Toast } from '../../../components/ui/index.js';
+import { DispatchSitterPicker } from '../DispatchSitterPicker.jsx';
+import { DispatchAnalysisTab } from './DispatchAnalysisTab.jsx';
+import { DispatchHistoryTab } from './DispatchHistoryTab.jsx';
+import './dispatch-detail.css';
+
+const timeFormatter = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit'
+});
+
+const STATE_BADGE_MAP = {
+  NEEDS_STAFF: { label: 'Cần nhân viên xử lý', tone: 'ddw-badge ddw-badge--warning' },
+  AWAITING_RESPONSE: { label: 'Đang chờ phản hồi', tone: 'ddw-badge' },
+  SYSTEM_SEARCHING: { label: 'Hệ thống đang tìm người', tone: 'ddw-badge ddw-badge--muted' }
+};
+
+export function DispatchDetailWorkspace({
+  active,
+  api,
+  command,
+  commandMessage,
+  selectedSitter,
+  validSelection,
+  workAreas = [],
+  selectedDetails,
+  addingInvitation,
+  proposal,
+  toastMessage,
+  reviewLabel,
+  onToggleAddingInvitation,
+  onProposed,
+  onDismissToast,
+  onClose
+}) {
+  const overdue = active?.reviewCode === 'SHIFT_START_REACHED';
+  const defaultTab = active?.dispatchState === 'NEEDS_STAFF' && !overdue ? 'picker' : 'history';
+  const [userTab, setUserTab] = useState(null);
+  const tab = userTab ?? defaultTab;
+  const setTab = setUserTab;
+  const [previewData, setPreviewData] = useState(null);
+
+  const areaLabel = useCallback(
+    code => workAreas.find(item => item.code === code)?.label ?? code ?? 'Chưa rõ khu vực',
+    [workAreas]
+  );
+
+  if (!active) return null;
+
+  const stateBadge = overdue
+    ? { label: 'Đã quá giờ bắt đầu', tone: 'ddw-badge ddw-badge--danger' }
+    : (STATE_BADGE_MAP[active.dispatchState] ?? { label: 'Đang kiểm tra', tone: 'ddw-badge ddw-badge--muted' });
+
+  const autoEligible = active.diagnostics?.eligible;
+  const autoRegistered = active.diagnostics?.registered;
+  const manualEligible = previewData?.diagnostics?.eligible;
+  const manualRegistered = previewData?.diagnostics?.registered;
+  const hasDivergence = Number.isInteger(autoEligible) && Number.isInteger(manualEligible) && autoEligible !== manualEligible;
+
+  const tabs = [
+    { id: 'picker', label: 'Chọn người chăm sóc' },
+    { id: 'analysis', label: 'Phân tích điều phối' },
+    { id: 'history', label: 'Lịch sử điều phối' }
+  ];
+
+  function handleTabKeyDown(event, index) {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setTab(tabs[(index + 1) % tabs.length].id);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setTab(tabs[(index - 1 + tabs.length) % tabs.length].id);
+    }
+  }
+
+  return <Dialog
+    open
+    hideHeader
+    title="Chi tiết điều phối"
+    className="ops-dialog ddw-dialog"
+    dismissible={!command.busy && !command.pending}
+    onClose={onClose}
+  >
+    <div className="ddw-root">
+      <Toast message={toastMessage} onClose={onDismissToast} />
+      <header className="ddw-header">
+        <div className="ddw-header__title">
+          <h2>Chi tiết điều phối</h2>
+          <span className={stateBadge.tone}>{stateBadge.label}</span>
+          <span className="ddw-badge ddw-badge--muted">v{active.version}</span>
+        </div>
+        <div className="ddw-header__actions">
+          {!overdue && active.dispatchState === 'NEEDS_STAFF' && !proposal && api.candidates && (
+            <Button
+              variant="secondary"
+              disabled={command.busy || command.pending}
+              onClick={() => command.execute(key => api.invite(active.id, active.version, key, undefined))}
+            >
+              Thử tìm lại
+            </Button>
+          )}
+          <Button variant="secondary" disabled={command.busy || command.pending} onClick={() => onClose('button')}>
+            Đóng
+          </Button>
+        </div>
+      </header>
+
+      <section className="ddw-summary-bar" aria-label="Thông tin tóm tắt ca chăm sóc">
+        <div className="ddw-summary-bar__main">
+          <div className="ddw-summary-bar__heading">
+            <strong>{active.serviceDisplayName || active.serviceName || 'Chưa rõ dịch vụ'}</strong>
+            <span>{timeFormatter.format(new Date(active.startAt))} – {timeFormatter.format(new Date(active.endAt))}</span>
+            <span>· {areaLabel(active.areaCode)}</span>
+          </div>
+          <p className="ddw-summary-bar__meta">
+            {active.customerName ?? 'Khách hàng'} · {active.reviewCode ? reviewLabel(active.reviewCode) : 'Hệ thống đang điều phối'}
+          </p>
+        </div>
+        {hasDivergence && (
+          <div className="ddw-divergence-callout">
+            <span>
+              Tự động: <strong>{autoEligible}/{autoRegistered}</strong> phù hợp · Thủ công: <strong>{manualEligible}/{manualRegistered}</strong> đủ điều kiện
+            </span>
+            <Button variant="secondary" onClick={() => setTab('analysis')}>Xem so sánh</Button>
+          </div>
+        )}
+      </section>
+
+      <div className="ddw-tabs" role="tablist" aria-label="Các mục chi tiết điều phối">
+        {tabs.map((item, index) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            className="ddw-tab"
+            aria-selected={tab === item.id}
+            tabIndex={tab === item.id ? 0 : -1}
+            onClick={() => setTab(item.id)}
+            onKeyDown={event => handleTabKeyDown(event, index)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="ddw-body">
+        {commandMessage && (commandMessage.startsWith('Đã giao buổi cho')
+          ? <Notice state="success" title="Giao buổi thành công">{commandMessage}</Notice>
+          : <p role="status">{commandMessage}</p>)}
+        {command.pending && (
+          <div>
+            <Button disabled={command.busy} onClick={command.retry}>
+              Kiểm tra lại yêu cầu
+            </Button>
+          </div>
+        )}
+
+        {tab === 'picker' && (
+          active.pendingInvitation ? (
+            <div className="ddw-panel">
+              <p><strong>{active.pendingInvitationCount ?? 1} lời mời đang chờ phản hồi.</strong></p>
+              <p className="ddw-candidate-sub">
+                Chuyển sang tab Lịch sử điều phối để xem danh sách lời mời đang chờ hoặc gửi thêm lời mời.
+              </p>
+              <div>
+                <Button variant="secondary" onClick={() => setTab('history')}>Xem lời mời & lịch sử</Button>
+              </div>
+            </div>
+          ) : overdue ? (
+            <div className="ddw-panel">
+              <p>Cần khách xác nhận lịch mới trước khi tìm lại.</p>
+              <div>
+                <Button variant="secondary" onClick={() => setTab('history')}>Mở đề xuất đổi lịch</Button>
+              </div>
+            </div>
+          ) : active.dispatchState === 'NEEDS_STAFF' && api.candidates ? (
+            <DispatchSitterPicker
+              key={`${active.id}:${active.version}`}
+              row={active}
+              api={api}
+              command={command}
+              selectedSitter={selectedSitter}
+              onProposed={onProposed}
+              onPreviewChange={setPreviewData}
+            />
+          ) : active.dispatchState === 'NEEDS_STAFF' ? (
+            <div className="ddw-panel">
+              <Button
+                disabled={
+                  command.busy ||
+                  command.pending ||
+                  !validSelection ||
+                  Boolean(selectedSitter && active.requestedSitterId && active.requestedSitterId !== selectedSitter)
+                }
+                onClick={() => command.execute(key => api.invite(active.id, active.version, key, selectedSitter || undefined))}
+              >
+                <Send size={18} />
+                {selectedSitter ? 'Mời người đã chọn' : 'Thử tìm lại'}
+              </Button>
+            </div>
+          ) : (
+            <div className="ddw-panel">
+              <p>Hệ thống đang tìm người nhận ca</p>
+            </div>
+          )
+        )}
+
+        {tab === 'analysis' && (
+          <DispatchAnalysisTab active={active} previewData={previewData} />
+        )}
+
+        {tab === 'history' && (
+          <DispatchHistoryTab
+            active={active}
+            api={api}
+            command={command}
+            selectedSitter={selectedSitter}
+            workAreas={workAreas}
+            selectedDetails={selectedDetails}
+            addingInvitation={addingInvitation}
+            onToggleAddingInvitation={onToggleAddingInvitation}
+            onProposed={onProposed}
+            onPreviewChange={setPreviewData}
+          />
+        )}
+      </div>
+    </div>
+  </Dialog>;
+}

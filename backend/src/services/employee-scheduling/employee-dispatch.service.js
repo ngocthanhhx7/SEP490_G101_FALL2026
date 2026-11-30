@@ -38,6 +38,112 @@ function roundKey(visit) {
     visit.bookingChangeRequestId ?? '', visit.handoverNote?.flaggedAt?.getTime() ?? ''].join(':');
 }
 
+const RANKER_KNOWN_ERRORS = ['RANKING_POLICY_UNAVAILABLE', 'ROUTING_UNAVAILABLE', 'ROUTING_LIMIT', 'STATISTICS_LIMIT', 'STATISTICS_INVALID'];
+
+function emptyEvaluation({ status = 'UNAVAILABLE', unavailableReason = null, policyVersion = null, evaluatedAt }) {
+  return {
+    status,
+    score: null,
+    rawScore: null,
+    rank: null,
+    confidence: null,
+    rating: null,
+    publicRating: null,
+    ratingCount: null,
+    policyVersion: policyVersion ?? null,
+    modelVersion: null,
+    evaluatedAt,
+    unavailableReason,
+    breakdown: [],
+    inputs: null
+  };
+}
+
+function summarizeEvaluations(ids, evaluationsBySitterId, fallbackReason = null, globalUnavailableReason = null) {
+  let scoredCount = 0;
+  let unavailableCount = 0;
+  let notEvaluatedCount = 0;
+  for (const sitterId of ids) {
+    const status = evaluationsBySitterId[sitterId]?.status;
+    if (status === 'SCORED') scoredCount++;
+    else if (status === 'UNAVAILABLE') unavailableCount++;
+    else notEvaluatedCount++;
+  }
+  if (!ids.length) return { rankingStatus: 'NOT_EVALUATED', scoredCount: 0, unavailableCount: 0 };
+  if (fallbackReason) return { rankingStatus: 'FALLBACK', scoredCount: 0, unavailableCount: ids.length };
+  if (scoredCount === ids.length) return { rankingStatus: 'SCORED', scoredCount, unavailableCount };
+  if (scoredCount > 0) return { rankingStatus: 'PARTIAL', scoredCount, unavailableCount };
+  if (notEvaluatedCount === ids.length && !globalUnavailableReason) {
+    return { rankingStatus: 'NOT_EVALUATED', scoredCount: 0, unavailableCount: 0 };
+  }
+  return { rankingStatus: 'UNAVAILABLE', scoredCount: 0, unavailableCount };
+}
+
+function buildRankedEvaluations({ ids, ranked, scoresBySitterId, snapshot, weights, validWeights, evaluatedAt }) {
+  const policyVersion = ranked?.policyVersion ?? snapshot?.policyVersion ?? null;
+  const evalAt = ranked?.evaluatedAt ?? snapshot?.decisionAt ?? evaluatedAt;
+  if (ranked?.evaluationsBySitterId) {
+    const map = Object.fromEntries(ids.map(sitterId => [
+      sitterId,
+      ranked.evaluationsBySitterId[sitterId]
+        ?? emptyEvaluation({ status: 'UNAVAILABLE', unavailableReason: ranked.unavailableReason ?? 'MATCHING_PROFILE_MISSING', policyVersion, evaluatedAt: evalAt })
+    ]));
+    return { evaluationsBySitterId: map, policyVersion, evalAt };
+  }
+  const scoredEntries = ids
+    .filter(sitterId => Number.isFinite(scoresBySitterId[sitterId]))
+    .map(sitterId => ({ sitterId, rawScore: scoresBySitterId[sitterId] }));
+  const ranks = new Map();
+  let prevRaw = null;
+  let prevRank = 1;
+  scoredEntries.forEach((entry, index) => {
+    const rank = prevRaw !== null && Math.abs(entry.rawScore - prevRaw) < 1e-9 ? prevRank : index + 1;
+    prevRaw = entry.rawScore;
+    prevRank = rank;
+    ranks.set(entry.sitterId, rank);
+  });
+  const featureMap = new Map(snapshot?.candidates?.map(row => [row.sitterId, row.features]) ?? []);
+  const map = Object.fromEntries(ids.map(sitterId => {
+    const rawScore = scoresBySitterId[sitterId];
+    if (!Number.isFinite(rawScore)) {
+      return [sitterId, emptyEvaluation({
+        status: ranked?.unavailableReason ? 'UNAVAILABLE' : 'NOT_EVALUATED',
+        unavailableReason: ranked?.unavailableReason ?? 'RANKER_SCORES_UNAVAILABLE',
+        policyVersion,
+        evaluatedAt: evalAt
+      })];
+    }
+    const features = featureMap.get(sitterId);
+    const breakdown = features && validWeights
+      ? RANKING_FACTORS.map(key => ({
+        key,
+        normalized: features[key],
+        weight: weights[key],
+        maximum: weights[key],
+        points: Math.round(features[key] * weights[key] * 10) / 10,
+        explanation: null
+      }))
+      : [];
+    return [sitterId, {
+      status: 'SCORED',
+      score: Math.round(rawScore * 10) / 10,
+      rawScore,
+      rank: ranks.get(sitterId),
+      confidence: null,
+      rating: null,
+      publicRating: null,
+      ratingCount: null,
+      policyVersion,
+      modelVersion: null,
+      evaluatedAt: evalAt,
+      unavailableReason: null,
+      breakdown,
+      inputs: null
+    }];
+  }));
+  return { evaluationsBySitterId: map, policyVersion, evalAt };
+}
+
 // The customer's nominee remains binding until a customer-confirmed proposal repins it.
 const directedSitter = visit => visit.requestedSitterId ? String(visit.requestedSitterId) : null;
 
@@ -204,32 +310,98 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, rows.length) }, scan));
-    if (explain) return { sitterIds: allowed.sort((a, b) => evidence.get(a).weeklyWorkMinutes - evidence.get(b).weeklyWorkMinutes || a.localeCompare(b)), blocked,
-      assignmentInfo: Object.fromEntries(allowed.map(sitterId => [sitterId, { employmentType: evidence.get(sitterId).employmentType,
-        canAssignDirectly: evidence.get(sitterId).employmentType === 'FULL_TIME' && evidence.get(sitterId).workingHoursCovered === true }])),
-      weeklyMinutes: Object.fromEntries(allowed.map(sitterId => [sitterId, evidence.get(sitterId).weeklyWorkMinutes])), diagnostics: { registered: rows.length, eligible: allowed.length, rejected } };
-    if (!allowed.length) {
-      throw new AppError(409, directed ? 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' : 'NO_ELIGIBLE_SITTER', 'No eligible employee',
-        { diagnostics: { registered: rows.length, eligible: 0, rejected } });
-    }
-    allowed.sort((a, b) => {
-      const shortlist = visit.recommendationRef?.candidateIds ?? [];
-      const order = value => shortlist.includes(value) ? shortlist.indexOf(value) : shortlist.length;
-      if (order(a) !== order(b)) return order(a) - order(b);
-      const x = evidence.get(a), y = evidence.get(b);
-      if (x.arrivalTravelMinutes !== y.arrivalTravelMinutes) return x.arrivalTravelMinutes - y.arrivalTravelMinutes;
-      const knownX = Number.isFinite(x.adjacentTravelMinutes), knownY = Number.isFinite(y.adjacentTravelMinutes);
-      if (knownX !== knownY) return knownX ? -1 : 1;
-      return (knownX ? x.adjacentTravelMinutes - y.adjacentTravelMinutes : 0) || x.weeklyWorkMinutes - y.weeklyWorkMinutes || a.localeCompare(b);
-    });
     const diagnostics = { registered: rows.length, eligible: allowed.length, rejected };
-    if (!ranker) return { sitterIds: allowed, diagnostics };
+    const explainFields = explain ? {
+      blocked,
+      assignmentInfo: Object.fromEntries(allowed.map(sitterId => [sitterId, {
+        employmentType: evidence.get(sitterId).employmentType,
+        canAssignDirectly: evidence.get(sitterId).employmentType === 'FULL_TIME' && evidence.get(sitterId).workingHoursCovered === true
+      }])),
+      weeklyMinutes: Object.fromEntries(allowed.map(sitterId => [sitterId, evidence.get(sitterId).weeklyWorkMinutes])),
+      workingHoursBySitterId: Object.fromEntries(allowed.map(sitterId => [sitterId, evidence.get(sitterId).workingHoursCovered === true]))
+    } : {};
+    const evaluatedAt = new Date(clock()).toISOString();
+    if (!allowed.length) {
+      if (explain) {
+        return {
+          sitterIds: [],
+          ...explainFields,
+          diagnostics,
+          rankingMeta: {
+            rankingStatus: 'NOT_EVALUATED',
+            policyVersion: null,
+            modelVersion: null,
+            weights: null,
+            evaluatedAt,
+            fallbackReason: null,
+            unavailableReason: null,
+            evaluationsBySitterId: {}
+          }
+        };
+      }
+      throw new AppError(409, directed ? 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' : 'NO_ELIGIBLE_SITTER', 'No eligible employee',
+        { diagnostics });
+    }
+    if (explain) {
+      allowed.sort((a, b) => evidence.get(a).weeklyWorkMinutes - evidence.get(b).weeklyWorkMinutes || a.localeCompare(b));
+    } else {
+      allowed.sort((a, b) => {
+        const shortlist = visit.recommendationRef?.candidateIds ?? [];
+        const order = value => shortlist.includes(value) ? shortlist.indexOf(value) : shortlist.length;
+        if (order(a) !== order(b)) return order(a) - order(b);
+        const x = evidence.get(a), y = evidence.get(b);
+        if (x.arrivalTravelMinutes !== y.arrivalTravelMinutes) return x.arrivalTravelMinutes - y.arrivalTravelMinutes;
+        const knownX = Number.isFinite(x.adjacentTravelMinutes), knownY = Number.isFinite(y.adjacentTravelMinutes);
+        if (knownX !== knownY) return knownX ? -1 : 1;
+        return (knownX ? x.adjacentTravelMinutes - y.adjacentTravelMinutes : 0) || x.weeklyWorkMinutes - y.weeklyWorkMinutes || a.localeCompare(b);
+      });
+    }
+    if (!ranker) {
+      return {
+        sitterIds: allowed,
+        diagnostics,
+        ...explainFields,
+        rankingMeta: {
+          rankingStatus: 'NOT_EVALUATED',
+          policyVersion: null,
+          modelVersion: null,
+          weights: null,
+          evaluatedAt,
+          fallbackReason: 'RANKER_NOT_CONFIGURED',
+          unavailableReason: null,
+          evaluationsBySitterId: Object.fromEntries(
+            allowed.map(sitterId => [sitterId, emptyEvaluation({ status: 'NOT_EVALUATED', unavailableReason: 'RANKER_NOT_CONFIGURED', evaluatedAt })])
+          )
+        }
+      };
+    }
     let timer;
+    let timedOut = false;
+    let fallbackReason = 'RANKER_UNAVAILABLE';
     const controller = new globalThis.AbortController();
     try {
       const ranked = await Promise.race([
-        Promise.resolve().then(() => ranker({ visit: { id: String(visit._id), startAt: visit.startAt, endAt: visit.endAt, areaCode: visit.areaCode, serviceId: String(visit.serviceId), location: visit.location, point: visit.snapshots.point, pets: visit.snapshots.pets?.map(({ id, species, weightKg, traits }) => ({ id, species, weightKg, traits })) }, sitterIds: [...allowed], signal: controller.signal })),
-        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error('Ranking timeout')); }, 3000); })
+        Promise.resolve().then(() => ranker({
+          visit: {
+            id: String(visit._id),
+            startAt: visit.startAt,
+            endAt: visit.endAt,
+            areaCode: visit.areaCode,
+            serviceId: String(visit.serviceId),
+            location: visit.location,
+            point: visit.snapshots?.point,
+            pets: visit.snapshots?.pets?.map(({ id, species, weightKg, traits }) => ({ id, species, weightKg, traits }))
+          },
+          sitterIds: [...allowed],
+          signal: controller.signal
+        })),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+            reject(new Error('Ranking timeout'));
+          }, 3000);
+        })
       ]);
       const ids = Array.isArray(ranked) ? ranked : ranked?.sitterIds;
       if (Array.isArray(ids) && ids.length === allowed.length && new Set(ids).size === allowed.length && ids.every(value => allowed.includes(value))) {
@@ -243,26 +415,83 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           const score = ranked?.scoresBySitterId?.[sitterId];
           return Number.isFinite(score) && score >= 0 && score <= 100 ? [[sitterId, score]] : [];
         }));
-        const weights = ranked.weights;
+        const weights = ranked?.weights;
         const validWeights = keys.every(key => Number.isFinite(weights?.[key]) && weights[key] >= 0)
           && keys.reduce((total, key) => total + weights[key], 0) === 100;
-        return { sitterIds: ids, scoresBySitterId, diagnostics,
-          ...(captured ? { featureSnapshot: snapshot } : {}), ...(validWeights ? { weights } : {}) };
+        const { evaluationsBySitterId, policyVersion, evalAt } = buildRankedEvaluations({
+          ids,
+          ranked,
+          scoresBySitterId,
+          snapshot: captured ? snapshot : null,
+          weights: validWeights ? weights : null,
+          validWeights,
+          evaluatedAt
+        });
+        const summary = summarizeEvaluations(ids, evaluationsBySitterId, null, ranked?.unavailableReason ?? null);
+        return {
+          sitterIds: explain ? allowed : ids,
+          scoresBySitterId,
+          diagnostics,
+          ...explainFields,
+          ...(captured ? { featureSnapshot: snapshot } : {}),
+          ...(validWeights ? { weights } : {}),
+          rankingMeta: {
+            ...summary,
+            policyVersion,
+            modelVersion: ranked?.modelVersion ?? null,
+            weights: validWeights ? weights : null,
+            evaluatedAt: evalAt,
+            fallbackReason: null,
+            unavailableReason: ranked?.unavailableReason ?? null,
+            evaluationsBySitterId
+          }
+        };
       }
-    } catch { /* Deterministic order remains usable when advisory ranking fails. */ }
-    finally { clearTimeout(timer); }
-    return { sitterIds: allowed, diagnostics };
+      fallbackReason = 'RANKER_INVALID_OUTPUT';
+    } catch (error) {
+      fallbackReason = timedOut
+        ? 'RANKER_TIMEOUT'
+        : RANKER_KNOWN_ERRORS.includes(error?.code)
+          ? error.code
+          : 'RANKER_UNAVAILABLE';
+    } finally {
+      clearTimeout(timer);
+    }
+    return {
+      sitterIds: allowed,
+      diagnostics,
+      ...explainFields,
+      rankingMeta: {
+        rankingStatus: 'FALLBACK',
+        policyVersion: null,
+        modelVersion: null,
+        weights: null,
+        evaluatedAt,
+        fallbackReason,
+        unavailableReason: null,
+        evaluationsBySitterId: Object.fromEntries(
+          allowed.map(sitterId => [sitterId, emptyEvaluation({ status: 'FALLBACK', unavailableReason: fallbackReason, evaluatedAt })])
+        )
+      }
+    };
   }
   function rankingForVisit(visit, ranking, available, selected, at, minimumRequested = AUTOMATIC_BATCH_SIZE) {
     const selectedIds = new Set(selected);
     const features = new Map(ranking.featureSnapshot?.candidates.map(row => [row.sitterId, row.features]));
+    const evals = ranking.evaluationsBySitterId ?? ranking.rankingMeta?.evaluationsBySitterId;
     return { at, startAt: visit.startAt, endAt: visit.endAt, areaCode: visit.areaCode,
       minimumRequested, eligibleCount: available.length,
-      invitedCount: selected.length, policyVersion: ranking.featureSnapshot?.policyVersion ?? null,
+      invitedCount: selected.length,
+      policyVersion: ranking.rankingMeta?.policyVersion ?? ranking.policyVersion ?? ranking.featureSnapshot?.policyVersion ?? null,
       candidates: available.map((sitterId, index) => {
-        const score = ranking.scoresBySitterId?.[sitterId];
+        const evalEntry = evals?.[sitterId];
+        const rawScore = ranking.scoresBySitterId?.[sitterId];
+        const score = evalEntry
+          ? (evalEntry.status === 'SCORED' ? evalEntry.score : null)
+          : (Number.isFinite(rawScore) ? Math.round(rawScore * 10) / 10 : null);
+        const rank = evalEntry ? evalEntry.rank : index + 1;
         const factors = features.get(sitterId);
-        return { sitterId, rank: index + 1, score: Number.isFinite(score) ? Math.round(score * 10) / 10 : null,
+        return { sitterId, rank, score,
           invited: selectedIds.has(sitterId),
           ...(Number.isFinite(score) && factors && ranking.weights ? { breakdown: RANKING_FACTORS.map(key => ({
             key, points: Math.round(factors[key] * ranking.weights[key] * 10) / 10, maximum: ranking.weights[key]
@@ -309,14 +538,55 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       const revised = { ...visit, startAt, endAt: new Date(startAt.getTime() + visit.endAt.getTime() - visit.startAt.getTime()), areaCode };
       const preferred = directedSitter(visit);
       const splitDesignated = replacement && manual && Boolean(preferred);
+      const previewMode = replacement ? 'REPLACEMENT' : (manual ? 'MANUAL' : 'AUTOMATIC');
+      const slotSummary = { startAt: startAt.toISOString(), endAt: revised.endAt.toISOString(), areaCode };
       try {
         const replacementResult = await candidates(revised, { manual, explain: manual, alternatives: replacement, excludeDirected: splitDesignated });
-        let { sitterIds: ids, blocked = [], diagnostics, assignmentInfo = {} } = replacementResult;
+        let {
+          sitterIds: ids,
+          blocked = [],
+          diagnostics,
+          assignmentInfo = {},
+          weeklyMinutes = {},
+          workingHoursBySitterId = {},
+          rankingMeta = {
+            rankingStatus: 'NOT_EVALUATED',
+            policyVersion: null,
+            modelVersion: null,
+            weights: null,
+            evaluatedAt: new Date(clock()).toISOString(),
+            fallbackReason: null,
+            unavailableReason: null,
+            evaluationsBySitterId: {}
+          }
+        } = replacementResult;
         let designatedSitter = null;
+        let designatedMeta = null;
         if (splitDesignated && String(visit.withdrawalDispatch?.sitterId) !== preferred) {
           const designated = await candidates(revised, { manual: true, explain: true, alternatives: false });
           const info = designated.assignmentInfo?.[preferred];
-          if (info) designatedSitter = { sitterId: preferred, ...info };
+          designatedMeta = designated.rankingMeta ?? null;
+          if (info) {
+            const designatedEval = designatedMeta?.evaluationsBySitterId?.[preferred] ?? emptyEvaluation({
+              status: designatedMeta?.rankingStatus === 'FALLBACK' ? 'FALLBACK' : 'NOT_EVALUATED',
+              unavailableReason: designatedMeta?.fallbackReason ?? designatedMeta?.unavailableReason ?? 'RANKER_NOT_CONFIGURED',
+              policyVersion: designatedMeta?.policyVersion ?? null,
+              evaluatedAt: designatedMeta?.evaluatedAt ?? rankingMeta.evaluatedAt
+            });
+            designatedSitter = {
+              sitterId: preferred,
+              ...info,
+              eligibility: {
+                mode: previewMode,
+                eligible: true,
+                reasons: [],
+                action: info.canAssignDirectly ? 'DIRECT_ASSIGN' : 'INVITE',
+                ...(preferred in (designated.workingHoursBySitterId ?? {}) ? { workingHoursCovered: designated.workingHoursBySitterId[preferred] } : {}),
+                weeklyWorkMinutes: designated.weeklyMinutes?.[preferred] ?? null
+              },
+              ranking: designatedEval
+            };
+          }
           if (designated.blocked?.length) blocked = [...designated.blocked, ...blocked];
           const mergedRejected = { ...diagnostics?.rejected };
           for (const [code, count] of Object.entries(designated.diagnostics?.rejected ?? {})) {
@@ -335,15 +605,92 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const users = allUserIds.length ? await col('users').find({ _id: { $in: allUserIds } }, { projection: { displayName: 1 } }).limit(101).toArray() : [];
         const nameOf = sitterId => users.find(row => String(row._id) === sitterId)?.displayName;
         if (designatedSitter) designatedSitter = { ...designatedSitter, displayName: nameOf(designatedSitter.sitterId) };
-        return { items: ids.filter(sitterId => !invited.has(sitterId)).map(sitterId => ({ sitterId, displayName: nameOf(sitterId),
-          ...(assignmentInfo[sitterId] ?? {}) })),
+        const selectableIds = ids.filter(sitterId => !invited.has(sitterId));
+        const evalMap = rankingMeta.evaluationsBySitterId ?? {};
+        const items = selectableIds.map(sitterId => {
+          const info = assignmentInfo[sitterId] ?? {};
+          const ranking = evalMap[sitterId] ?? emptyEvaluation({
+            status: rankingMeta.rankingStatus === 'FALLBACK' ? 'FALLBACK' : 'NOT_EVALUATED',
+            unavailableReason: rankingMeta.fallbackReason ?? rankingMeta.unavailableReason ?? 'RANKER_NOT_CONFIGURED',
+            policyVersion: rankingMeta.policyVersion ?? null,
+            evaluatedAt: rankingMeta.evaluatedAt
+          });
+          return {
+            sitterId,
+            displayName: nameOf(sitterId),
+            ...info,
+            eligibility: {
+              mode: previewMode,
+              eligible: true,
+              reasons: [],
+              action: replacement ? 'PROPOSE_REPLACEMENT' : (info.canAssignDirectly ? 'DIRECT_ASSIGN' : 'INVITE'),
+              ...(sitterId in workingHoursBySitterId ? { workingHoursCovered: workingHoursBySitterId[sitterId] } : {}),
+              weeklyWorkMinutes: weeklyMinutes[sitterId] ?? null
+            },
+            ranking
+          };
+        });
+        const poolIds = [...(designatedSitter ? [designatedSitter.sitterId] : []), ...selectableIds];
+        const poolEvals = { ...evalMap, ...(designatedSitter ? { [designatedSitter.sitterId]: designatedSitter.ranking } : {}) };
+        const effectiveFallback = rankingMeta.fallbackReason ?? (selectableIds.length ? null : designatedMeta?.fallbackReason ?? null);
+        const summary = summarizeEvaluations(poolIds, poolEvals, effectiveFallback, rankingMeta.unavailableReason ?? designatedMeta?.unavailableReason ?? null);
+        return {
+          items,
           ...(designatedSitter ? { designatedSitter } : {}),
           ...(invited.size ? { alreadyInvitedCount: ids.filter(sitterId => invited.has(sitterId)).length } : {}),
-          ...(manual ? { diagnostics, blocked: blocked.map(row => ({ ...row, displayName: nameOf(row.sitterId) })) } : {}),
-          areaCode, startAt, endAt: revised.endAt };
+          ...(manual ? {
+            diagnostics,
+            blocked: blocked.map(row => ({
+              ...row,
+              displayName: nameOf(row.sitterId),
+              eligibility: { mode: previewMode, eligible: false, reasons: [row.reason] },
+              ranking: emptyEvaluation({
+                status: 'NOT_EVALUATED',
+                unavailableReason: row.reason,
+                policyVersion: rankingMeta.policyVersion ?? designatedMeta?.policyVersion ?? null,
+                evaluatedAt: rankingMeta.evaluatedAt
+              })
+            }))
+          } : {}),
+          evaluation: {
+            mode: previewMode,
+            visitId: String(visit._id),
+            visitVersion: visit.version,
+            slot: slotSummary,
+            evaluatedAt: rankingMeta.evaluatedAt,
+            rankingStatus: summary.rankingStatus,
+            policyVersion: rankingMeta.policyVersion ?? designatedMeta?.policyVersion ?? null,
+            modelVersion: null,
+            weights: rankingMeta.weights ?? designatedMeta?.weights ?? null,
+            scoredCount: summary.scoredCount,
+            unavailableCount: summary.unavailableCount,
+            fallbackReason: effectiveFallback,
+            unavailableReason: rankingMeta.unavailableReason ?? designatedMeta?.unavailableReason ?? null
+          },
+          areaCode, startAt, endAt: revised.endAt
+        };
       } catch (error) {
         if (!error.details?.diagnostics) throw error;
-        return { items: [], diagnostics: error.details.diagnostics, areaCode, startAt, endAt: revised.endAt };
+        return {
+          items: [],
+          diagnostics: error.details.diagnostics,
+          evaluation: {
+            mode: previewMode,
+            visitId: String(visit._id),
+            visitVersion: visit.version,
+            slot: slotSummary,
+            evaluatedAt: new Date(clock()).toISOString(),
+            rankingStatus: 'NOT_EVALUATED',
+            policyVersion: null,
+            modelVersion: null,
+            weights: null,
+            scoredCount: 0,
+            unavailableCount: 0,
+            fallbackReason: null,
+            unavailableReason: error.code ?? 'NO_ELIGIBLE_SITTER'
+          },
+          areaCode, startAt, endAt: revised.endAt
+        };
       }
     },
     async details(actor, visitId) {
@@ -389,7 +736,9 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         pendingInvitation: row.pendingOffer ? { sitterId: row.pendingOffer.sitterId, deadline: row.pendingOffer.deadline,
           earliestDeadline: row.earliestOfferDeadline } : null,
         pendingInvitationCount: row.pendingInvitationCount,
-        diagnostics: row.dispatchReview?.diagnostics, boarding: row.snapshots.boarding === true,
+        diagnostics: row.dispatchReview?.diagnostics,
+        dispatchReviewAt: row.dispatchReview?.at ?? null,
+        boarding: row.snapshots.boarding === true,
         requestedSitterId: directedSitter(row) })) };
     },
     async invite(actor, visitId, body, key) {
