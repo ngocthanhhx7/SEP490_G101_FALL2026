@@ -38,7 +38,7 @@ export function createPricingService({ repository, clock = Date.now }) {
     if (missing.length) {
       const traits = await repository.models.PetTrait.find({ code: { $in: missing } })
         .select('code label -_id').limit(100).session(session).lean();
-      const names = missing.map(code => traits.find(t => t.code === code)?.label ?? code);
+      const names = missing.map(code => traits.find(trait => trait.code === code)?.label || 'Đặc điểm chưa có nhãn');
       throw new AppError(409, 'PRICING_REVIEW_REQUIRED', 'Special-care trait has no approved price rule', {
         fieldErrors: { petTraits: `Đặc điểm chưa có quy tắc giá được duyệt: ${names.join(', ')}. Paw World cần rà soát chính sách trước khi báo giá.`.slice(0, 1000) }
       });

@@ -461,13 +461,16 @@ test('travel access is scoped, location is ordered, stop invalidates in-flight u
 test('care snapshot is assigned-only, excludes access notes, requires acknowledgement and revokes reassigned access', async () => {
   const sitter = await employee(), other = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' });
   const visitId = String(row._id), root = `/api/v1/employee-scheduling/visits/${visitId}`;
+  const trait = { code: 'inactive-snapshot-trait', label: 'Cần làm quen chậm', active: false };
+  await connection.collection('aitraits').insertOne({ ...trait, species: ['DOG'] });
   const care = { schemaVersion: 1, capturedAt: new Date(clock()), privateAccessNotes: 'Synthetic private entry',
-    pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, careProfile: { allergies: { status: 'UNKNOWN' } } }] };
+    pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, traits: [trait.code], careProfile: { allergies: { status: 'UNKNOWN' } } }] };
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId), 'snapshots.care': care } });
   const get = (actor, path = '/care') => request(app).get(root + path).set('x-test-actor', actor.userId);
   await get(other).expect(404); await get(customer).expect(403); await get(staff).expect(403);
   const result = await get(sitter).expect(200);
   expect(result.body.data).toMatchObject({ source: 'OWNER_DECLARED_AT_CHECKOUT', acknowledged: false, pets: care.pets });
+  expect(result.body.data.traitCatalog).toEqual([{ code: trait.code, label: trait.label }]);
   expect(JSON.stringify(result.body)).not.toContain('Synthetic private entry');
   await get(sitter, '/access-notes').expect(403);
   const acknowledge = () => request(app).post(root + '/care/acknowledgements').set('x-test-actor', sitter.userId).set('Host', 'localhost')
@@ -1087,13 +1090,18 @@ test('new employee can be verified, manually invited and accept without any prev
   const row = await visit({ requestedSitterId: newcomer.userId });
   const before = await module.dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
   expect(before.items).toEqual([]); expect(before.blocked).toEqual([expect.objectContaining({ sitterId: newcomer.userId, reason: 'SERVICE_CAPABILITY_REQUIRED' })]);
-  const capabilities = createSitterCapabilityService({ connection, clock }), actor = { ...staff, expiresAt: clock() + 60000 };
+  const capabilities = createSitterCapabilityService({ connection, clock });
+  const admin = { ...actor('ADMIN'), expiresAt: clock() + 60000 };
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
   const body = { expectedVersion: 0, serviceIds: [String(serviceId)], species: ['DOG'], allowedTraits: [], maxPets: 2, maxWeightKg: 10, active: true, reason: 'Synthetic practical skill verification' };
   await expect(capabilities.save({ actor: { ...customer, expiresAt: clock() + 60000 }, userId: newcomer.userId, body, key: 'verify-no-customer' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  const result = await capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-skill' });
-  expect(await capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-skill' })).toEqual(result);
-  await expect(capabilities.save({ actor, userId: newcomer.userId, body: { ...body, maxPets: 3 }, key: 'verify-newcomer-skill' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
-  await expect(capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-stale' })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+  for (const roles of [['STAFF'], ['ADMIN']]) {
+    await expect(capabilities.save({ actor: { ...staff, roles, expiresAt: admin.expiresAt }, userId: newcomer.userId, body, key: 'verify-no-staff' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  }
+  const result = await capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-skill' });
+  expect(await capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-skill' })).toEqual(result);
+  await expect(capabilities.save({ actor: admin, userId: newcomer.userId, body: { ...body, maxPets: 3 }, key: 'verify-newcomer-skill' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+  await expect(capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-stale' })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
   const profile = await connection.collection('aisitterprofiles').findOne({ userId });
   expect(profile.starts).toEqual([]); expect(profile.windows).toEqual([]);
   const manual = await module.dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });

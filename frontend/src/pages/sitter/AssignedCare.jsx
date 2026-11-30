@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
+import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import { Button, Notice } from '../../components/ui/index.js';
 import './assigned-care.css';
 
@@ -53,6 +54,13 @@ function CareDetails({ api, visitId, onAcknowledged }) {
   const needsNewVersionAck = ci?.requiresAcknowledgement === true;
   const instructionPets = ci?.pets?.length ? ci.pets : null;
   const instructionTasks = ci?.tasks?.length ? ci.tasks : null;
+  const petProfiles = (!instructionPets || showFullProfile) && care.data.pets.map(pet => (
+    <div key={pet.id}><h4>{pet.name}</h4><p>{pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}</p>
+      <p>Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}{pet.traits?.length
+        ? ` · ${pet.traits.map(code => petTraitLabel(code, care.data.traitCatalog)).join(', ')}` : ''}</p>
+      <dl>{Object.entries(labels).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{pet.careProfile[key]?.status === 'KNOWN' ? pet.careProfile[key].value : pet.careProfile[key]?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp'}</dd></div>)}</dl>
+    </div>
+  ));
 
   return <section className="assigned-care" aria-label="Hướng dẫn chăm sóc">
     <h2>Hướng dẫn chăm sóc</h2>
@@ -120,15 +128,9 @@ function CareDetails({ api, visitId, onAcknowledged }) {
         <Button variant="ghost" onClick={() => setShowFullProfile(value => !value)}>
           {showFullProfile ? 'Ẩn hồ sơ thú cưng đầy đủ' : 'Xem hồ sơ thú cưng đầy đủ'}
         </Button>
-        {showFullProfile && care.data.pets.map(pet => <div key={pet.id}><h4>{pet.name}</h4><p>{pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}</p>
-          <p>Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}{pet.traits?.length ? ` · ${pet.traits.join(', ')}` : ''}</p>
-          <dl>{Object.entries(labels).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{pet.careProfile[key]?.status === 'KNOWN' ? pet.careProfile[key].value : pet.careProfile[key]?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp'}</dd></div>)}</dl>
-        </div>)}
+        {petProfiles}
       </div>
-    ) : care.data.pets.map(pet => <div key={pet.id}><h4>{pet.name}</h4><p>{pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}</p>
-      <p>Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}{pet.traits?.length ? ` · ${pet.traits.join(', ')}` : ''}</p>
-      <dl>{Object.entries(labels).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{pet.careProfile[key]?.status === 'KNOWN' ? pet.careProfile[key].value : pet.careProfile[key]?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp'}</dd></div>)}</dl>
-    </div>)}
+    ) : petProfiles}
 
     <p id="care-access-help">Ghi chú ra vào là hướng dẫn riêng của khách về cách vào nhà hoặc điểm chăm sóc.
       {!care.data.acknowledged && (needsNewVersionAck ? ' Bấm “Tôi đã đọc bản mới” để mở khóa nút.' : ' Bấm “Xác nhận đã đọc hồ sơ” để mở khóa nút.')}

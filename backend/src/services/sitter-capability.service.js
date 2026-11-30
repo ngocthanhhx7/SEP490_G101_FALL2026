@@ -11,7 +11,7 @@ export function createSitterCapabilityService({ connection, clock = Date.now }) 
   const col = name => connection.db.collection(name);
   function authorize(actor) {
     if (!actor?.userId || actor.state !== 'ACTIVE' || !Number.isFinite(actor.expiresAt) || actor.expiresAt <= clock()) fail('UNAUTHENTICATED', 'Session required', 401);
-    if (!hasRole(actor.roles, 'STAFF')) fail('FORBIDDEN', 'Staff required', 403);
+    if (!hasRole(actor.roles, 'ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
   }
   return {
     async save({ actor, userId, body, key }) {
@@ -20,9 +20,9 @@ export function createSitterCapabilityService({ connection, clock = Date.now }) 
       const repository = createEmployeeScheduleRepository({ connection, clock });
       const input = sitterCapabilityInput(body), fingerprint = digest(input), commandId = digest([actor.userId, userId, 'capability', key]);
       return repository.runGuard({ sitterId: userId }, async session => {
-        const staff = await col('users').findOneAndUpdate({ _id: new Types.ObjectId(actor.userId), state: 'ACTIVE', roles: { $in: ['STAFF', 'ADMIN'] },
+        const admin = await col('users').findOneAndUpdate({ _id: new Types.ObjectId(actor.userId), state: 'ACTIVE', roles: 'ADMIN',
           ...(actor.authEpoch !== undefined ? { authEpoch: actor.authEpoch } : {}) }, { $inc: { schedulingGuardVersion: 1 } }, { session, returnDocument: 'after' });
-        if (!staff || !hasRole(staff.roles, 'STAFF')) fail('FORBIDDEN', 'Current staff access required', 403);
+        if (!admin || !hasRole(admin.roles, 'ADMIN')) fail('FORBIDDEN', 'Current Admin access required', 403);
         const previous = await repository.models.EmployeeScheduleCommand.findById(commandId).session(session).lean();
         if (previous) { if (previous.fingerprint !== fingerprint) fail('IDEMPOTENCY_CONFLICT', 'Operation key already used', 409); return previous.result; }
         await repository.registrationContract(userId, session);
