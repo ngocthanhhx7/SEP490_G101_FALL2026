@@ -18,7 +18,7 @@ export function createCounterBookingController({ directory, pickup, checkout }) 
     slots: controllerAction(200, req => checkout ? checkout.slots(req.auth, req.body) : checkoutUnavailable()),
     preview: controllerAction(200, req => checkout ? checkout.preview(req.auth, req.body) : checkoutUnavailable()),
     status: controllerAction(200, req => checkout ? checkout.status(req.auth, req.params.receiptId) : checkoutUnavailable()),
-    cancel: controllerAction(200, req => checkout ? checkout.cancel(req.auth, req.params.receiptId) : checkoutUnavailable()),
+    cancel: controllerAction(200, req => checkout ? checkout.cancel(req.auth, req.params.receiptId, req.body) : checkoutUnavailable()),
     checkout: controllerAction(201, req => checkout ? checkout.checkout(req.auth, req.body, req.get('Idempotency-Key')) : checkoutUnavailable())
   });
 }

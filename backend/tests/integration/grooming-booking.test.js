@@ -1043,3 +1043,47 @@ describe('storage', () => {
     expect((await GroomingAppointment.findById(saved._id).lean()).pets[0]).toMatchObject({ status: 'CHECKED_IN', confirmedDifficulty: 'NORMAL' });
   });
 });
+
+test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'])('UC-96 T13: %s permits explicit cash switch and keeps the QR for reconciliation', async failure => {
+  await sitter();
+  let amount, cancelCalls = 0;
+  const provider = {
+    createPaymentLink: async input => {
+      amount = input.amount;
+      return { orderCode: input.orderCode, amount, checkoutUrl: 'https://pay.payos.vn/web/offline-cash', paymentLinkId: 'offline-cash' };
+    },
+    getPaymentLink: async orderCode => {
+      if (failure === 'LOOKUP_503') throw Object.assign(new Error('Provider HTTP 503'), {
+        code: 'PAYOS_REQUEST_FAILED', status: 503, details: { providerHttpStatus: 503 }
+      });
+      return { orderCode, amount, amountPaid: 0, providerStatus: 'PENDING' };
+    },
+    cancelPaymentLink: async () => {
+      cancelCalls++;
+      throw Object.assign(new Error('Cancel timed out'), { code: 'PAYOS_TIMEOUT', status: 503 });
+    }
+  };
+  const counter = createCounterCheckout({ connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS }),
+    grooming: counterGrooming, provider, webOrigin: 'http://127.0.0.1:5471' });
+  const date = addDays(TODAY, 1), petId = String(pets.Bo._id);
+  const input = { customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
+    lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
+    pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
+  const qrQuote = await counter.preview(actors.ADMIN, input);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: qrQuote.previewId }, `cash-fallback-${failure}`);
+  await expect(counter.cancel(actors.ADMIN, pending.receiptId)).rejects.toMatchObject({ code: 'PAYMENT_RECONCILIATION_REQUIRED' });
+  const switched = await counter.cancel(actors.ADMIN, pending.receiptId, { switchToCash: true });
+  expect(switched).toMatchObject({ status: 'CANCELLED', reconciliationRequired: true });
+  expect(await counter.cancel(actors.ADMIN, pending.receiptId, { switchToCash: true })).toEqual(switched);
+  expect(cancelCalls).toBe(failure === 'LOOKUP_503' ? 0 : 2);
+  expect(await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) }))
+    .toMatchObject({ state: 'RECONCILIATION_REQUIRED', counterReceiptId: pending.receiptId, amountVnd: qrQuote.totalVnd });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
+  const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
+  const paid = await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}`);
+  expect(paid).toMatchObject({ status: 'PAID', method: 'COUNTER_CASH', totalVnd: qrQuote.totalVnd });
+  expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}`)).toEqual(paid);
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: paid.receiptId })).toBe(1);
+});

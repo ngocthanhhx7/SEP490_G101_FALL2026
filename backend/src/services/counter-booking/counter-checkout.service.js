@@ -18,6 +18,10 @@ import { runPaymentLinkAttempt, canRecoverUnpublishedAttempt } from '../booking-
 
 const oid = value => new Types.ObjectId(value);
 const PREVIEW_MS = 10 * 60000;
+const payosUnavailable = error => error?.status === 503 && (
+  ['PAYOS_TIMEOUT', 'PROVIDER_UNAVAILABLE'].includes(error.code) ||
+  (error.code === 'PAYOS_REQUEST_FAILED' && error.details?.providerHttpStatus >= 500)
+);
 const staffOnly = actor => {
   if (actor?.state !== 'ACTIVE' || actor.synthetic === true || !actor.roles?.some(role => ['SALE_STAFF', 'ADMIN'].includes(role)))
     fail('FORBIDDEN', 'Counter staff required', 403);
@@ -209,6 +213,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (receipt?.result.status !== 'PENDING') return receipt?.result;
       const cancelledAt = now();
       const expired = state === 'EXPIRED';
+      const cashFallback = state === 'RECONCILIATION_REQUIRED';
       if (current.bookingId) {
         const booking = await col('bookings').updateOne({
           _id: current.bookingId, counterCheckoutId: current.counterReceiptId,
@@ -233,14 +238,17 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       }
       const changed = await col('paymentintents').updateOne({
         _id: current._id, state: 'PENDING', version: current.version
-      }, { $set: { state, cancelledAt }, $inc: { version: 1 } }, { session });
+      }, { $set: { state, cancelledAt, ...(cashFallback ? { reconcileReason: 'PAYOS_UNAVAILABLE_SWITCH_TO_CASH' } : {}) },
+        $inc: { version: 1 } }, { session });
       if (changed.matchedCount !== 1) fail('INTENT_CHANGED_DURING_CANCEL', 'Payment intent changed', 409);
       await Command.updateOne({ _id: current.counterReceiptId, 'result.status': 'PENDING' },
-        { $set: { 'result.status': state } }, { session });
+        { $set: cashFallback ? { 'result.status': 'CANCELLED', 'result.reconciliationRequired': true } : { 'result.status': state } }, { session });
       return (await Command.findById(current.counterReceiptId).session(session).lean())?.result;
     });
   }
-  async function verifyUnpaidAndRelease(intent, state) {
+  async function verifyUnpaidAndRelease(intent, state, switchToCash = false) {
+    const unavailable = error => switchToCash && payosUnavailable(error)
+      ? releasePending(intent, 'RECONCILIATION_REQUIRED') : null;
     const hasSubmission = Boolean(intent.linkState || intent.linkRequestedAt || intent.checkoutUrl || intent.paymentLinkId);
     if (!hasSubmission) return releasePending(intent, state);
     if (!provider?.getPaymentLink) return null;
@@ -254,14 +262,14 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         ['FAILED', 'RECONCILIATION_REQUIRED'].includes(intent.linkState) ||
         canRecoverUnpublishedAttempt({ ...intent, linkState: effectiveState }, now())
       );
-      return confirmedAbsent ? releasePending(intent, state) : null;
+      return confirmedAbsent ? releasePending(intent, state) : unavailable(error);
     }
     if (!matchesRemoteIntent(intent, remote) || remote.amountPaid !== 0) return null;
     if (!['CANCELLED', 'EXPIRED', 'FAILED'].includes(remote.providerStatus)) {
       if (!provider.cancelPaymentLink || remote.providerStatus !== 'PENDING') return null;
       try { remote = await provider.cancelPaymentLink(Number(intent.providerReference),
         state === 'CANCELLED' ? 'Counter staff cancelled booking' : 'Counter booking expired'); }
-      catch { return null; }
+      catch (error) { return unavailable(error); }
       if (!matchesRemoteIntent(intent, remote) || remote.amountPaid !== 0 || remote.providerStatus !== 'CANCELLED') return null;
     }
     return releasePending(intent, state);
@@ -370,8 +378,11 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     });
   }
   return {
-    async cancel(actor, receiptId) {
+    async cancel(actor, receiptId, body = {}) {
       const staffId = staffOnly(actor);
+      exact(body, ['switchToCash']);
+      if (body.switchToCash !== undefined && typeof body.switchToCash !== 'boolean')
+        fail('VALIDATION_FAILED', 'Invalid cash switch choice');
       if (typeof receiptId !== 'string' || !/^[a-f0-9]{64}$/.test(receiptId))
         fail('VALIDATION_FAILED', 'Invalid receipt');
       const command = await Command.findById(receiptId).lean();
@@ -382,7 +393,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         _id: oid(command.result.intentId), kind: 'COUNTER_BOOKING'
       });
       if (!intent) fail('PAYMENT_INTENT_MISSING', 'Counter payment unavailable', 409);
-      const cancelled = await verifyUnpaidAndRelease(intent, 'CANCELLED');
+      const cancelled = await verifyUnpaidAndRelease(intent, 'CANCELLED', body.switchToCash === true);
       if (!cancelled) fail('PAYMENT_RECONCILIATION_REQUIRED',
         'Không thể huỷ khi payOS chưa xác nhận chưa thu tiền. Vui lòng kiểm tra thanh toán.', 409);
       return cancelled;

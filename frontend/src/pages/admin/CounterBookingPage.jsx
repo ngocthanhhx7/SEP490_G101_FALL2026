@@ -162,6 +162,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('COUNTER_CASH');
+  const [cashOnly, setCashOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [vietQrUrl, setVietQrUrl] = useState('');
@@ -256,7 +257,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
     setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setPickup(false); setGroomingAnswers({});
-    setPickupAddressId(''); setPickupQuote(null); setVietQrUrl('');
+    setPickupAddressId(''); setPickupQuote(null); setVietQrUrl(''); setCashOnly(false);
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
       const found = result?.customer ?? result;
@@ -328,7 +329,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
+        setCart([]); setPickup(false); setPickupQuote(null); setCashOnly(false); requestKey.current = null;
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && result.status === 'PENDING') {
         setPendingReceipt(result.receiptId);
         if (/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '')) setVietQrUrl(result.checkoutUrl);
@@ -361,13 +362,19 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
     finally { setBusy(false); }
   }
-  async function cancelPayment() {
+  async function cancelPayment(switchToCash = false) {
     if (!pendingReceipt || busy) return;
     setBusy(true);
     try {
-      const result = await api.cancelPayment(pendingReceipt);
+      const result = switchToCash
+        ? await api.cancelPayment(pendingReceipt, { switchToCash: true })
+        : await api.cancelPayment(pendingReceipt);
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
-        setCheckoutMessage('Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
+        if (switchToCash) setPaymentMethod('COUNTER_CASH');
+        setCashOnly(result.reconciliationRequired === true);
+        setCheckoutMessage(result.reconciliationRequired
+          ? 'Không kết nối được payOS. Mã VietQR cũ chờ đối soát. Vui lòng xác nhận khi đã nhận đủ tiền mặt.'
+          : 'Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
         setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
         setQuote(null);
       } else {
@@ -523,6 +530,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           {[['COUNTER_CASH', 'Tiền mặt'], ['COUNTER_VIETQR', 'VietQR']].map(([value, label]) =>
             <label className={paymentMethod === value ? 'is-selected' : ''} key={value}>
               <input type="radio" name="counter-booking-payment" value={value} checked={paymentMethod === value}
+                disabled={busy || Boolean(pendingReceipt) || (cashOnly && value === 'COUNTER_VIETQR')}
                 onChange={() => { setPaymentMethod(value); requestKey.current = null; }} />
               <span className="cb-radio-icon" />{label}</label>)}
         </fieldset>
@@ -534,8 +542,11 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         {vietQrUrl && <a className="cb-vietqr-link" href={vietQrUrl} target="_blank" rel="noopener noreferrer">
           Mở trang thanh toán VietQR
         </a>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</button>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</button>}
+        {pendingReceipt && <div className="cb-payment-actions">
+          <button type="button" disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</button>
+          <button type="button" disabled={busy} onClick={() => cancelPayment(true)}>Đổi sang tiền mặt</button>
+          <button type="button" disabled={busy} onClick={() => cancelPayment()}>Huỷ VietQR</button>
+        </div>}
         {!quote && cart.length > 0 && <p className="cb-quote-note">Chỉ có thể thu tiền sau khi máy chủ xác nhận giá và lịch.</p>}
       </aside>
     </div>

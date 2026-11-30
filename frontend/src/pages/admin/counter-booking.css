@@ -397,6 +397,9 @@
 .cb-feedback-error { color: #a23b47; background: #fff2f3; border: 1px solid #f5d5d9; }
 .cb-checkout-feedback { color: #4c3173; background: #f2e8fa; }
 .cb-vietqr-link { display: block; padding: 9px 12px; text-align: center; border: 1px solid var(--cb-purple); border-radius: 9px; color: var(--cb-purple); font-weight: 800; font-size: 12px; margin-top: 8px; }
+.cb-payment-actions { display: grid; gap: 8px; margin-top: 8px; }
+.cb-payment-actions button { min-height: 44px; padding: 8px 12px; border: 1px solid #d9cfdf; border-radius: 9px;
+  background: #fff; color: var(--cb-purple); font-size: 13px; font-weight: 800; }
 .cb-quote-note { font-size: 11px; color: #85738b; margin: 9px 0 0; }
 .cb-feedback button { background: transparent; border: 0; color: inherit; font-weight: 800; text-decoration: underline; margin-left: 10px; }
 .counter-booking-dialog-backdrop { position: fixed; inset: 0; z-index: 3000; background: rgb(24 15 39 / 45%); display: grid; place-items: center; padding: 20px; }
