@@ -20,6 +20,9 @@ export function createReferenceCatalogFacade({ connection, source = referenceCat
       .select('code name species -_id').sort({ species: 1, name: 1 }).limit(boundedLimit(limit, 200)).lean(),
     listTraits: ({ active = true, limit = 100 } = {}) => models.PetTrait.find({ ...(active === undefined ? {} : { active }) })
       .select('code label species explanation -_id').sort({ code: 1 }).limit(boundedLimit(limit, 100)).lean(),
+    findTraitLabels: ({ codes, session }) => codes.length
+      ? models.PetTrait.find({ code: { $in: codes } }).select('code label -_id').session(session).maxTimeMS(2000).lean()
+      : Promise.resolve([]),
     existsBreed: ({ code, species, active = true }) => models.PetBreed.exists({ code, species, ...(active === undefined ? {} : { active }) }),
     countTraits: ({ codes, species, active = true }) => models.PetTrait.countDocuments({ code: { $in: codes }, species, ...(active === undefined ? {} : { active }) })
   });

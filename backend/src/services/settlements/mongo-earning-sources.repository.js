@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from './verified-booking-receipts.js';
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { allocateBookingReceipt } from './booking-allocation.js';
@@ -59,7 +60,7 @@ export function createMongoEarningSources({ connection }) {
     if (!result) return null;
     const { booking, visits, ...projection } = result;
     const session = input.session;
-    const receipts = await collection('payments').find({ bookingId: booking._id, state: 'VERIFIED' }, { session }).limit(2).toArray();
+    const receipts = await readVerifiedBookingReceipts(collection('payments'), booking, { session });
     const assessments = await collection('taxassessments').find({ bookingId: booking._id, state: 'CONFIRMED' }, { session }).limit(2).toArray();
     if (receipts.length !== 1 || assessments.length !== 1 || !versioned(receipts[0]) || !versioned(assessments[0])) return null;
     const receipt = receipts[0], assessment = assessments[0];

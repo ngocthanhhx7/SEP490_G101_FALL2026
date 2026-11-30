@@ -27,6 +27,15 @@ explicit `CONFIRMED_CATALOG_KEY=pawworld-demo-sheet-2026-10-30-v1` plus
 records an idempotent migration and preserves Admin-created versions and existing
 booking snapshots. It creates no accounts, contracts, assessments or transactions.
 The development seed remains forbidden on production.
+R25-02 restores the original vet escort as part of this command. It reactivates
+only a version retired by the earlier demo catalog run.
+
+R25-21 requires publishing the responsibility policy from the reviewed backend
+image before using UC-25. Run `node scripts/seeds/registration-policies.js --booking-responsibility`
+in the image to preview the slug, version and hash. Run the same command with
+`--apply` against the intended database to publish the current version. A rerun
+keeps the approved record. Online confirmation stays blocked without a current
+published policy. The same command works from `backend/` in a local checkout.
 
 `provision-storefront-catalog.js` adds the nine product fixtures and 20 inherited
 owner-authorized PawWorld sample products. It defaults to dry-run. After backup,

@@ -9,6 +9,7 @@ import { ManagementState, SitterStatus } from './SitterManagementPage.jsx';
 import { EmployeeContractForm } from '../../components/payroll/EmployeeContractForm.jsx';
 import { CONTRACT_END_AFTER_START_MESSAGE, formatContractStartDateConflict } from '../../utils/contract-error-feedback.js';
 import { formatVietnamDate } from '../../utils/calendar-date.js';
+import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './sitter-management.css';
 import { SitterCapabilityForm } from './SitterCapabilityForm.jsx';
 
@@ -130,7 +131,7 @@ function ProfileContent({ data, api, payrollApi, refresh }) {
       <div><dt>Trạng thái năng lực</dt><dd>{data.capabilities.active ? 'Đã bật' : 'Chưa bật'}</dd></div><div><dt>Dịch vụ</dt><dd>{data.capabilities.services.map(s => s.name ?? sitterLabel(s.code ?? s.id)).join(', ') || 'Chưa thiết lập'}</dd></div>
       <div><dt>Loài</dt><dd>{data.capabilities.species.map(sitterLabel).join(', ')}</dd></div><div><dt>Số thú cưng tối đa / buổi</dt><dd>{data.capabilities.maxPets}</dd></div>
       <div><dt>Cân nặng tối đa / thú cưng</dt><dd>{data.capabilities.maxWeightKg} kg</dd></div><div><dt>Khu vực nhận việc</dt><dd>{areas(data.capabilities.areas)}</dd></div>
-      <div><dt>Đặc điểm được hỗ trợ</dt><dd>{data.capabilities.allowedTraits.join(', ') || 'Chưa thiết lập'}</dd></div></dl> : <p>Chưa có năng lực nhận việc.</p>}</section>
+      <div><dt>Đặc điểm được hỗ trợ</dt><dd>{data.capabilities.allowedTraits.map(code => petTraitLabel(code, data.traitCatalog)).join(', ') || 'Chưa thiết lập'}</dd></div></dl> : <p>Chưa có năng lực nhận việc.</p>}</section>
       <section><h2>Hợp đồng</h2><p>{data.upcomingContract ? 'Đã ký, chờ ngày hiệu lực' : <SitterStatus value={data.employmentType} />}</p>{data.contracts.map((c, i) => <dl key={i} className="sitter-profile-facts">
         <div><dt>Hình thức làm việc</dt><dd>{sitterLabel(c.employmentType)}</dd></div><div><dt>Thời lượng mỗi tuần</dt><dd>{c.weeklyMinutes / 60} giờ</dd></div>
         <div><dt>Hiệu lực từ</dt><dd>{managementDate(c.effectiveAt)}</dd></div><div><dt>Kết thúc</dt><dd>{formatVietnamDate(c.endsOn ?? c.endsAt) ?? 'Chưa có ngày kết thúc'}</dd></div><div><dt>Phiên bản</dt><dd>{c.version}</dd></div>

@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { CreditCard } from 'lucide-react';
+import { BOOKING_PAYOS_UNAVAILABLE } from '../../constants/booking-messages.js';
 import { Button } from '../ui/index.js';
 import './booking-payment-action.css';
 
 const PAYMENT_ERRORS = {
   INVALID_STATE: 'Đơn không còn đủ điều kiện thanh toán. Hãy cập nhật trạng thái.',
-  PAYMENT_PROVIDER_UNAVAILABLE: 'Không thể mở trang thanh toán ngay lúc này. Vui lòng thử lại sau ít phút.',
-  PROVIDER_UNAVAILABLE: 'Không thể mở trang thanh toán ngay lúc này. Vui lòng thử lại sau ít phút.',
+  PAYMENT_PROVIDER_UNAVAILABLE: BOOKING_PAYOS_UNAVAILABLE,
+  PROVIDER_UNAVAILABLE: BOOKING_PAYOS_UNAVAILABLE,
   PAYOS_TIMEOUT: 'Chưa nhận được phản hồi từ payOS. Hãy kiểm tra trạng thái trước khi thử lại.',
   PAYMENT_LINK_RECONCILIATION_REQUIRED: 'Giao dịch đang được đối soát. Không tạo liên kết thanh toán khác.',
   COMMAND_PENDING: 'Yêu cầu đang được xử lý. Hãy cập nhật trạng thái trước khi thử lại.',
@@ -49,7 +50,7 @@ export function BookingPaymentAction({ booking, api, onRefresh, openCheckout, la
       setLink(url.href);
       openCheckout?.(url.href);
     } catch (failure) {
-      setError(PAYMENT_ERRORS[failure?.code] ?? 'Chưa thể mở trang thanh toán. Vui lòng kiểm tra lại trạng thái đơn.');
+      setError(PAYMENT_ERRORS[failure?.code] ?? BOOKING_PAYOS_UNAVAILABLE);
       if (UNCERTAIN.has(failure?.code)) setUncertain(true);
     } finally {
       locked.current = false;

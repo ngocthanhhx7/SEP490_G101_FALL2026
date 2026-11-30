@@ -52,8 +52,8 @@ export function createServiceBasketApi(options) {
       if (!Array.isArray(response.data)) throw new ApiError('INVALID_RESPONSE');
       return response;
     },
-    async quote(items) {
-      const response = await request('/pricing/basket-quotes', { method: 'POST', body: { items } });
+    async quote(items, { signal } = {}) {
+      const response = await request('/pricing/basket-quotes', { method: 'POST', body: { items }, signal });
       const value = response.data;
       if (!value || !Number.isSafeInteger(value.totalVnd) || value.totalVnd < 0 || !Array.isArray(value.items) ||
         !['baseVnd', 'surchargeVnd', 'discountVnd', 'tierDiscountVnd'].every(key => Number.isSafeInteger(value[key]) && value[key] >= 0) ||

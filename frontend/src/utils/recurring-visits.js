@@ -13,7 +13,7 @@ export function recurringVisits({ frequency, startDay, time, weekdays, ending, c
     return fail('Chọn ít nhất một thứ trong tuần.');
   if (!['count', 'date'].includes(ending)) return fail('Chọn cách kết thúc lịch.');
   if (ending === 'count' && Number(count) > BOOKING_VISIT_LIMIT) return fail(BOOKING_VISIT_LIMIT_MESSAGE);
-  if (ending === 'count' && (!Number.isInteger(Number(count)) || count < 1)) return fail('Nhập số buổi lặp hợp lệ.');
+  if (ending === 'count' && (!Number.isInteger(Number(count)) || count < 1)) return fail('Chọn từ 1 đến 60 buổi.');
   if (ending === 'date' && (!validDay(until) || until < startDay)) return fail('Ngày kết thúc phải từ ngày bắt đầu trở đi.');
 
   const visits = [];

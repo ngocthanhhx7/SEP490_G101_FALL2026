@@ -199,7 +199,7 @@ test('published customer ratings alone contribute; moderated queue can target th
 });
 
 
-test('Staff/Admin capability command is session/CSRF protected and exposes readiness without private origins', async () => {
+test('only Admin can verify capability while Staff can read it without private origins', async () => {
   await provisionEmployeeScheduling(connection);
   const target = employee.user.id, url = root + '/' + target + '/capability';
   await col('employmentcontracts').updateMany({ employeeId: new mongoose.Types.ObjectId(target) }, { $unset: { endsAt: '' } });
@@ -208,18 +208,39 @@ test('Staff/Admin capability command is session/CSRF protected and exposes readi
   const body = { expectedVersion: 0, serviceIds: [String(serviceId)], species: ['DOG'], allowedTraits: [], maxPets: 2, maxWeightKg: 12, active: true, reason: 'Synthetic skill assessed' };
   await request(app).put(url).send(body).expect(401);
   await request(app).put(url).set(headers(customer)).send(body).expect(403);
-  await request(app).put(url).set({ ...headers(staff), 'X-CSRF-Token': 'invalid' }).send(body).expect(403);
+  await request(app).put(url).set({ ...headers(admin), 'X-CSRF-Token': 'invalid' }).send(body).expect(403);
   const send = (actor, payload, key) => request(app).put(url).set(headers(actor)).set('Idempotency-Key', key).send(payload);
   const before = await col('aisitterprofiles').findOne({ userId: new mongoose.Types.ObjectId(target) });
-  await send(staff, body, 'staff-capability-command').expect(200);
-  await send(staff, body, 'staff-capability-command').expect(200);
+  await send(staff, body, 'staff-capability-command').expect(403);
+  expect(await col('aisitterprofiles').findOne({ userId: new mongoose.Types.ObjectId(target) })).toEqual(before);
+  await send(admin, body, 'admin-capability-command').expect(200);
+  await send(admin, body, 'admin-capability-command').expect(200);
   await send(admin, body, 'admin-stale-command').expect(409);
   await send(admin, { ...body, expectedVersion: 1, starts: [] }, 'no-override-origins').expect(422);
   const after = await col('aisitterprofiles').findOne({ userId: new mongoose.Types.ObjectId(target) });
   expect(after.starts).toEqual(before.starts); expect(after.version).toBe(1);
   const detail = (await request(app).get(root + '/' + target).set(headers(staff)).expect(200)).body.data;
-  expect(detail.permissions.manageCapability).toBe(true); expect(detail.capabilities.version).toBe(1);
+  expect(detail.permissions.manageCapability).toBe(false); expect(detail.capabilities.version).toBe(1);
+  const adminDetail = (await request(app).get(root + '/' + target).set(headers(admin)).expect(200)).body.data;
+  expect(adminDetail.permissions.manageCapability).toBe(true);
   expect(JSON.stringify(detail)).not.toContain('private-location');
+});
+
+test('sitter detail supplies labels for previously verified traits that are no longer selectable', async () => {
+  const userId = new mongoose.Types.ObjectId(employee.user.id);
+  const profiles = col('aisitterprofiles'), traits = col('aitraits');
+  const before = await profiles.findOne({ userId });
+  const code = 'inactive-synthetic-skill';
+  await traits.insertOne({ code, label: 'Đặc điểm cũ', species: ['DOG'], active: false });
+  try {
+    await profiles.updateOne({ userId }, { $set: { allowedTraits: [code] } });
+    const detail = (await request(app).get(root + '/' + userId).set(headers(staff)).expect(200)).body.data;
+    expect(detail.capabilities.allowedTraits).toEqual([code]);
+    expect(detail.traitCatalog).toContainEqual({ code, label: 'Đặc điểm cũ', selectable: false });
+  } finally {
+    await profiles.updateOne({ userId }, { $set: { allowedTraits: before.allowedTraits } });
+    await traits.deleteOne({ code });
+  }
 });
 
 describe('UC-74 Staff sitter list', () => {

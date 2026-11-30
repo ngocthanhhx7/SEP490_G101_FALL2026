@@ -545,7 +545,7 @@ describe('authoritative employee reservations', () => {
       book(input).then(response => { if (response.status !== 201) throw new Error(response.body.error.code); return response; }),
       employee.availability.updateMine({ actor: { userId: String(employeeId), roles: ['PET_SITTER'], state: 'ACTIVE' }, command: {
         expectedVersion: 1, idempotencyKey: 'synthetic-remove-shop-window', zone: 'Asia/Ho_Chi_Minh', effectiveFrom: TODAY,
-        workingWindows: WINDOWS.map(({ workLocation: _location, ...window }) => window)
+        workingWindows: []
       } })
     ]);
     expect([reservation, update].filter(result => result.status === 'fulfilled')).toHaveLength(1);

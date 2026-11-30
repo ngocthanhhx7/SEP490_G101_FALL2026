@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { bookingActions } from '../../src/utils/shop-grooming.js';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { ServiceBookingPage } from '../../src/pages/public/ServiceBookingPage.jsx';
@@ -27,7 +28,7 @@ const base = { species: ['DOG', 'CAT'], price: { amountVnd: 100000, currency: 'V
 const services = [
   { ...base, id: 'bath-1', name: 'Tắm và vệ sinh thú cưng', description: 'Tắm tại cửa hàng.', scope: 'Tại cửa hàng.', details: { category: 'Vệ sinh', locations: ['FACILITY'], durationMinutes: 60 } },
   { ...base, id: 'nail-2', name: 'Cắt móng', description: 'Cắt móng tại cửa hàng hoặc tại nhà.', scope: 'Cả hai.', details: { category: 'Vệ sinh', locations: ['FACILITY', 'HOME'], durationMinutes: 15 } },
-  { ...base, id: 'walk-3', name: 'Dắt chó đi dạo', description: 'Dắt chó.', scope: 'Tại nhà.', details: { category: 'Chăm sóc', locations: ['HOME'], durationMinutes: 60 } }
+  { ...base, id: 'walk-3', code: 'dog-walking', name: 'Dắt chó đi dạo', description: 'Dắt chó.', scope: 'Tại nhà.', details: { category: 'Chăm sóc', locations: ['HOME'], durationMinutes: 60 } }
 ];
 const loadCatalog = () => Promise.resolve({ data: { available: true, services } });
 
@@ -72,15 +73,13 @@ describe('Service Details', () => {
     expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
   });
 
-  test('a service at the shop and at home (Cắt móng) has two buttons with different destinations', async () => {
+  test('nail trimming shows only the shop path even with legacy HOME metadata', async () => {
     renderAt('/services/nail-2');
     await screen.findByRole('heading', { name: 'Cắt móng' });
     const shop = screen.getAllByRole('link', { name: 'Đặt lịch tại cửa hàng' });
-    const home = screen.getAllByRole('link', { name: 'Đặt tại nhà' });
     expect(shop).toHaveLength(2);
-    expect(home).toHaveLength(2);
+    expect(screen.queryByRole('link', { name: 'Đặt tại nhà' })).not.toBeInTheDocument();
     for (const action of shop) expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
-    for (const action of home) expect(action).toHaveAttribute('href', '/booking/nail-2');
     expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
   });
 
@@ -97,7 +96,7 @@ describe('Service Details', () => {
 describe('service cards', () => {
   const card = name => screen.getByRole('heading', { name }).closest('article');
 
-  test('each card exposes one unified CTA and opens selector dialog only for multi-method services', async () => {
+  test('each bookable card exposes the permitted destination', async () => {
     renderAt('/services');
     await screen.findByRole('heading', { name: 'Cắt móng' });
 
@@ -109,16 +108,7 @@ describe('service cards', () => {
     expect(walk.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/walk-3');
 
     const nail = within(card('Cắt móng'));
-    const nailTrigger = nail.getByRole('button', { name: 'Đặt lịch' });
-    expect(nailTrigger).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(nail.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
-
-    fireEvent.click(nailTrigger);
-    const dialog = screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' });
-    expect(dialog).toHaveAttribute('open');
-    expect(within(dialog).getByRole('link', { name: /Tại cửa hàng/ })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
-    expect(within(dialog).getByRole('link', { name: /Tại nhà/ })).toHaveAttribute('href', '/booking/nail-2');
-    expect(within(dialog).getByRole('link', { name: 'Xem chi tiết dịch vụ' })).toHaveAttribute('href', '/services/nail-2');
+    expect(nail.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
   });
 
   test('disabled shop booking hides shop action and falls back cleanly on single-shop vs dual services', async () => {
@@ -157,7 +147,7 @@ describe('service cards', () => {
     expect(bath.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
 
     const nail = within(card('Cắt móng'));
-    expect(nail.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/nail-2');
+    expect(nail.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
 
     const escort = within(card('Đưa thú cưng đến lịch hẹn thú y'));
     expect(escort.getByText('Chưa mở đặt lịch trực tuyến')).toBeVisible();
@@ -178,10 +168,14 @@ describe('the old booking page', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/booking/bath-1?booking=b1');
   });
 
-  test('a service offered at home stays on the home booking page', async () => {
+  test('the old home booking URL for nail trimming goes to Grooming Booking', async () => {
     renderAt('/booking/nail-2');
-    expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
-    expect(screen.getByTestId('where')).toHaveTextContent('/booking/nail-2');
-    expect(screen.queryByRole('heading', { name: 'Trang đặt lịch cửa hàng' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Trang đặt lịch cửa hàng' })).toBeVisible();
+    expect(screen.getByTestId('where')).toHaveTextContent('/grooming-booking?serviceId=nail-2');
   });
+});
+
+test('UC25 offers nail trimming only through the shop booking CTA', () => {
+  const service = { id: 'nails', code: 'nail-trimming', details: { category: 'Làm đẹp', locations: ['HOME', 'FACILITY'] } };
+  expect(bookingActions(service)).toEqual([{ kind: 'SHOP', to: '/grooming-booking?serviceId=nails', label: 'Đặt lịch tại cửa hàng' }]);
 });
