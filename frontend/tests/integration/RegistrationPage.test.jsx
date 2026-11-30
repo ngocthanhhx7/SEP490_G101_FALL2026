@@ -79,14 +79,15 @@ test('unavailable SMS keeps the customer on registration and suggests email', as
   const adapter = { resolve: async () => ({ status: 'guest' }) };
   const registrationApi = { requestOtp: jest.fn().mockRejectedValue({ code: 'SMS_UNAVAILABLE', status: 503 }) };
   view({ adapter, registrationApi, route: '/register?role=customer' });
-  fireEvent.change(await screen.findByLabelText('Nhận mã qua'), { target: { value: 'PHONE' } });
+  const contactChannel = await screen.findByRole('group', { name: 'Nhận mã qua' });
+  fireEvent.click(within(contactChannel).getByRole('button', { name: 'Số điện thoại' }));
   fireEvent.change(screen.getByLabelText(/^Họ và tên/), { target: { value: 'Nguyễn Văn A' } });
   fireEvent.change(screen.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.click(screen.getByLabelText('Tôi đồng ý với các chính sách áp dụng của Paw World Care.'));
   fireEvent.click(screen.getByRole('button', { name: /^Đăng ký/ }));
   expect(await screen.findByText('SMS hiện không khả dụng. Bạn có thể đăng ký bằng email.')).toBeVisible();
   expect(registrationApi.requestOtp).toHaveBeenCalledWith({ channel: 'PHONE', contact: '+84912345678' });
-  expect(screen.getByLabelText('Nhận mã qua')).toBeEnabled();
+  expect(within(screen.getByRole('group', { name: 'Nhận mã qua' })).getByRole('button', { name: 'Email' })).toBeEnabled();
   expect(screen.queryByLabelText('Mã OTP gồm 6 chữ số')).not.toBeInTheDocument();
 });
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Mail, Phone } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
@@ -253,15 +254,17 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
 
         <fieldset className="registration-contact-fieldset">
           <legend>Thông tin liên hệ đăng ký</legend>
-          {phase === 'details' && <label>Nhận mã qua
-            <select value={channel} disabled={busy} onChange={event => {
-              setChannel(event.target.value);
-              changeContact('');
-            }}>
-              <option value="EMAIL">Email</option>
-              <option value="PHONE">Số điện thoại</option>
-            </select>
-          </label>}
+          {phase === 'details' && <div className="registration-channel-picker" role="group" aria-label="Nhận mã qua">
+            <span>Nhận mã qua</span>
+            <div>
+              <button type="button" aria-pressed={channel === 'EMAIL'} disabled={busy} onClick={() => {
+                if (channel !== 'EMAIL') { setChannel('EMAIL'); changeContact(''); }
+              }}><Mail size={17} aria-hidden="true" />Email</button>
+              <button type="button" aria-pressed={channel === 'PHONE'} disabled={busy} onClick={() => {
+                if (channel !== 'PHONE') { setChannel('PHONE'); changeContact(''); }
+              }}><Phone size={17} aria-hidden="true" />Số điện thoại</button>
+            </div>
+          </div>}
           {phase === 'otp'
             ? <input type="text" aria-label={contactLabel} value={challenge?.maskedContact ?? ''} readOnly />
             : <input ref={contactRef} id="registration-contact" name="contact" type={contactType}

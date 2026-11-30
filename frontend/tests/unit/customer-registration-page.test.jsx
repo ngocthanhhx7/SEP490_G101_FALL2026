@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { CustomerRegistrationPage } from '../../src/pages/public/CustomerRegistrationPage.jsx';
@@ -35,6 +35,16 @@ test('renders accessible customer registration fields and OTP-only language', ()
   expect(screen.queryByLabelText(/mật khẩu/i)).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Điều khoản sử dụng tài khoản' })).toHaveAttribute('href', '/policies/terms');
   expect(screen.getByRole('link', { name: 'Chính sách quyền riêng tư' })).toHaveAttribute('href', '/policies/privacy');
+});
+
+test('switches the custom OTP channel control between email and phone semantics', () => {
+  renderRegistration();
+  const channel = screen.getByRole('group', { name: 'Nhận mã qua' });
+  expect(within(channel).getByRole('button', { name: 'Email' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(within(channel).getByRole('button', { name: 'Số điện thoại' }));
+  expect(within(channel).getByRole('button', { name: 'Số điện thoại' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('textbox', { name: 'Số điện thoại' })).toHaveAttribute('type', 'tel');
+  expect(screen.getByText('Nhập số Việt Nam hoặc số quốc tế có mã vùng.')).toBeVisible();
 });
 
 test('validates name, contact, OTP and consent before sending or registering', () => {
