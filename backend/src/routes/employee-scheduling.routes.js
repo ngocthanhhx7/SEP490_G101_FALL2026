@@ -78,7 +78,7 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/assignments', sitter, c.assignments);
   router.get('/visits/:id/withdrawal-options', sitter, c.withdrawalOptions);
   router.post('/visits/:id/withdrawals', sitter, csrf, c.withdraw);
-  const care = createAssignedCareController(createAssignedCareService({ repository, clock }));
+  const care = createAssignedCareController(createAssignedCareService({ connection, repository, clock }));
   router.get('/visits/:id/care', sitter, care.get);
   router.post('/visits/:id/care/acknowledgements', sitter, csrf, care.acknowledge);
   router.get('/visits/:id/access-notes', sitter, care.accessNotes);

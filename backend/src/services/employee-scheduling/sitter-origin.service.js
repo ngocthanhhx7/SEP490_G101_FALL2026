@@ -27,7 +27,7 @@ export function createSitterOriginService({ repository, clock = Date.now }) {
         if (previous) { if (previous.fingerprint !== fingerprint) fail('IDEMPOTENCY_CONFLICT', 'Operation key already used', 409); return previous.result; }
         await repository.contractAt(actor.userId, new Date(input.availableFrom), new Date(input.availableUntil), session);
         const row = await current(actor.userId, session);
-        if (!row) fail('SERVICE_CAPABILITY_REQUIRED', 'Staff must verify capability first', 409);
+        if (!row) fail('SERVICE_CAPABILITY_REQUIRED', 'Admin must verify capability first', 409);
         if ((row.version ?? 0) !== input.expectedVersion) fail('VERSION_CONFLICT', 'Reload origin', 409);
         const starts = (row.starts ?? []).filter(value => value.localDate >= schedulingDate(clock()) && value.localDate !== input.localDate);
         if (starts.length >= 31) fail('VALIDATION_FAILED', 'At most 31 daily origins');

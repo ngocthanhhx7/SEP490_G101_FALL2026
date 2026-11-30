@@ -355,7 +355,11 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         { $lookup: { from: 'serviceversions', let: { target: '$_id' }, pipeline: [{ $match: { effectiveAt: { $lte: now }, $expr: { $eq: ['$serviceId', '$$target'] } } },
           { $sort: { effectiveAt: -1, version: -1 } }, { $limit: 1 }, { $project: { name: 1 } }], as: 'versions' } }, { $project: fields(['code', 'versions.name']) }], session);
       if (services.length > 60) throw new AppError(409, 'CATALOG_LIMIT', 'Service catalog requires review');
-      const traits = await createReferenceCatalogFacade({ connection }).listTraits({ limit: 100 });
+      const reference = createReferenceCatalogFacade({ connection });
+      const traits = await reference.listTraits({ limit: 100 });
+      const traitCodes = new Set(traits.map(trait => trait.code));
+      const savedTraitCodes = (capability?.allowedTraits ?? []).filter(code => !traitCodes.has(code));
+      const savedTraits = await reference.findTraitLabels({ codes: savedTraitCodes, session });
       const status = user.statuses[0];
       const ratings = ratingSource ? await aggregate('reviews', [{ $match: { sitterId: { $in: [target, userId] },
         direction: 'CUSTOMER_TO_SITTER', state: 'PUBLISHED' } }, { $group: { _id: null, count: { $sum: 1 }, average: { $avg: '$rating' },
@@ -379,7 +383,10 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         ageEligible: application.ageEligible, employmentType: application.employmentType ?? null,
         requestedServices: application.requestedServices, workAreas: application.workAreas, submittedAt: iso(application.createdAt) } : null,
       statusVersion: status?.version ?? null, statusChangedAt: iso(status?.changedAt),
-      traitCatalog: traits.map(t => ({ code: t.code, label: t.label })),
+      traitCatalog: [
+        ...traits.map(({ code, label }) => ({ code, label })),
+        ...savedTraits.map(trait => ({ ...trait, selectable: false }))
+      ],
       serviceCatalog: services.map(s => ({ id: id(s._id), code: s.code, name: s.versions?.[0]?.name ?? s.code })),
       capabilities: capability ? { version: capability.version ?? 0, active: capability.active, species: capability.species,
         areas: user.areas, maxPets: capability.maxPets, maxWeightKg: capability.maxWeightKg,
@@ -393,7 +400,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         dayOffDates: availability.dayOffDates ?? [] } : null,
       audit: audit.map(a => ({ id: id(a._id), action: a.action, at: iso(a.occurredAt), version: a.resultVersion })),
       ...(admin ? { contractVersion: latestContract?.version ?? 0 } : {}),
-      permissions: { manageCapability: user.state === 'ACTIVE' && user.status === 'ACTIVE' && Boolean(user.contracts.length || user.upcomingContracts.length), manageContract: admin && user.state === 'ACTIVE' && Boolean(application),
+      permissions: { manageCapability: admin && user.state === 'ACTIVE' && user.status === 'ACTIVE' && Boolean(user.contracts.length || user.upcomingContracts.length), manageContract: admin && user.state === 'ACTIVE' && Boolean(application),
         manageStatus: admin && Boolean(application && status), reviewApplication: admin && Boolean(application) } };
     });
   }
