@@ -1,9 +1,11 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
+import { mapSystemSettingWriteError } from '../../utils/system-setting-write-error.js';
 import { createCatalogChange } from '../../models/catalog-change-provenance.model.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 
 const PICKUP_KEY = 'PICKUP_FEES';
+const QUERY_TIMEOUT_MS = 2000;
 const fail = (code, message, status = 422) => { throw new AppError(status, code, message); };
 const positiveDistance = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const sameNumber = (left, right) => Math.abs(left - right) <= Number.EPSILON * Math.max(1, left, right) * 16;
@@ -62,11 +64,11 @@ export function createPickupFeeSettings({ connection, clock = Date.now }) {
   return Object.freeze({
     async current({ session } = {}) {
       const row = await Model.findOne({ key: PICKUP_KEY, effectiveAt: { $lte: now() } })
-        .sort({ effectiveAt: -1 }).session(session ?? null).lean();
+        .sort({ effectiveAt: -1 }).maxTimeMS(QUERY_TIMEOUT_MS).session(session ?? null).lean();
       return view(row);
     },
     async history() {
-      const rows = await Model.find({ key: PICKUP_KEY }).sort({ version: -1 }).limit(50).lean();
+      const rows = await Model.find({ key: PICKUP_KEY }).sort({ version: -1 }).limit(50).maxTimeMS(QUERY_TIMEOUT_MS).lean();
       return { versions: rows.map(view) };
     },
     async update(actor, input) {
@@ -86,9 +88,12 @@ export function createPickupFeeSettings({ connection, clock = Date.now }) {
         fail('VALIDATION_FAILED', 'Pickup effective time must be a canonical UTC timestamp');
       try {
         return await connection.transaction(async session => {
-          const latest = await Model.findOne({ key: PICKUP_KEY }).sort({ version: -1 }).session(session).lean();
-          if ((latest?.version ?? 0) !== input.expectedVersion)
-            fail('VERSION_CONFLICT', 'Pickup fee policy changed; reload before editing', 409);
+          const latest = await Model.findOne({ key: PICKUP_KEY }).sort({ version: -1 }).maxTimeMS(QUERY_TIMEOUT_MS).session(session).lean();
+          if ((latest?.version ?? 0) !== input.expectedVersion) {
+            throw new AppError(409, 'VERSION_CONFLICT', 'Pickup fee policy changed; reload before editing', {
+              reasonCode: 'STALE_VERSION'
+            });
+          }
           const [created] = await Model.create([{
             changeAudit: createCatalogChange('PICKUP_FEES_CHANGED', ['pickupFees']),
             key: PICKUP_KEY, version: input.expectedVersion + 1, effectiveAt,
@@ -98,8 +103,11 @@ export function createPickupFeeSettings({ connection, clock = Date.now }) {
           return view(created.toObject());
         }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
       } catch (error) {
-        if (error?.code === 11000) fail('VERSION_CONFLICT', 'Pickup setting revision already exists', 409);
-        throw error;
+        mapSystemSettingWriteError(error, {
+          effectiveTimeMessage: 'Pickup fee setting already exists for this effective time',
+          versionConflictMessage: 'Pickup fee policy changed; reload before editing',
+          storageNotReadyMessage: 'Pickup fee storage validator is not ready for this action'
+        });
       }
     }
   });

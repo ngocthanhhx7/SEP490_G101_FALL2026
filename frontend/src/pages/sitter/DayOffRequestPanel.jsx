@@ -1,6 +1,9 @@
-import { useRef, useState } from 'react';
-import { Button, Input, Notice } from '../../components/ui/index.js';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Button, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
+import { formatDayOffDate, parseDayOffDate } from '../../utils/day-off-date.js';
+import { DayOffDateInput } from './DayOffDateInput.jsx';
 import './day-off-request.css';
 
 const SERVICE_TIME_ZONE = 'Asia/Ho_Chi_Minh';
@@ -16,15 +19,6 @@ export function getServiceCalendarDate(date = new Date()) {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function isCalendarDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split('-').map(Number);
-  const parsed = new Date(0);
-  parsed.setUTCHours(0, 0, 0, 0);
-  parsed.setUTCFullYear(year, month - 1, day);
-  return parsed.toISOString().slice(0, 10) === value;
-}
-
 function makeIdempotencyKey() {
   if (typeof globalThis.crypto?.randomUUID !== 'function') {
     throw new Error('Secure idempotency key generation is unavailable');
@@ -35,6 +29,8 @@ function makeIdempotencyKey() {
 function safeErrorText(error) {
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã thay đổi. Tải lại dữ liệu trước khi gửi yêu cầu mới.';
   if (error?.code === 'INVALID_STATE') return 'Khoảng ngày này đã có một yêu cầu đang xử lý.';
+  if (error?.code === 'WITHDRAWAL_REQUIRED') return 'MSG69: Có buổi chăm sóc hoặc lịch spa sắp bắt đầu trong vòng 12 giờ hoặc đã check-in. Hãy rút ca qua UC-82 hoặc nhờ Staff xử lý spa trước khi gửi đơn.';
+  if (error?.code === 'VALIDATION_FAILED') return 'Thông tin đơn không hợp lệ. Kiểm tra ngày và lý do nghỉ.';
   if (error?.status === 403) return 'Tài khoản hiện không có quyền gửi yêu cầu ngày nghỉ.';
   return 'Không thể gửi yêu cầu lúc này. Hãy kiểm tra thông tin và thử lại.';
 }
@@ -50,10 +46,7 @@ function isAcknowledgementUncertain(error) {
   return !error?.status || error.status >= 500 || error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR';
 }
 
-/**
- * P18 page-level control. The host injects load and submit adapters; this
- * component does not register a route or claim that the P01 API is wired.
- */
+/** UC-79 Pet Sitter screen; the production route injects its session-scoped API. */
 export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactory = makeIdempotencyKey }) {
   if (typeof api?.load !== 'function' || typeof api?.submitDayOffRequest !== 'function') {
     throw new TypeError('DayOffRequestPanel requires load and submitDayOffRequest adapters');
@@ -61,7 +54,13 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
 
   const resource = useApiResource(api.load);
   const today = getServiceCalendarDate(now);
-  const [dates, setDates] = useState(() => ({ startDate: today, endDate: today }));
+  const [dates, setDates] = useState(() => ({
+    startDate: formatDayOffDate(today), endDate: formatDayOffDate(today)
+  }));
+  const startIso = parseDayOffDate(dates.startDate);
+  const endIso = parseDayOffDate(dates.endDate);
+  const [reason, setReason] = useState('');
+  const [affected, setAffected] = useState({ status: 'loading', visits: [], grooming: [], withdrawalRequired: false });
   const [fieldErrors, setFieldErrors] = useState({});
   const [submission, setSubmission] = useState({ status: 'idle' });
   const operation = useRef(null);
@@ -69,6 +68,26 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
   const loading = submission.status === 'submitting';
   const awaitingAcknowledgement = submission.status === 'awaiting-acknowledgement';
   const freezeForm = loading || awaitingAcknowledgement;
+  useEffect(() => {
+    if (!startIso || !endIso || startIso < today || endIso < startIso) {
+      setAffected({ status: 'invalid', visits: [], grooming: [], withdrawalRequired: false });
+      return;
+    }
+    if (typeof api.previewAffectedVisits !== 'function') {
+      setAffected({ status: 'success', visits: [], grooming: [], withdrawalRequired: false });
+      return;
+    }
+    const controller = new AbortController();
+    setAffected({ status: 'loading', visits: [], grooming: [], withdrawalRequired: false });
+    api.previewAffectedVisits({ startDate: startIso, endDate: endIso, signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setAffected({ status: 'success', visits: result.visits ?? [],
+        grooming: result.grooming ?? [],
+        withdrawalRequired: result.withdrawalRequired === true });
+    }).catch(() => {
+      if (!controller.signal.aborted) setAffected({ status: 'error', visits: [], grooming: [], withdrawalRequired: false });
+    });
+    return () => controller.abort();
+  }, [api, startIso, endIso, today]);
 
   function changeDate(field, value) {
     setDates(current => ({ ...current, [field]: value }));
@@ -83,13 +102,14 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
     event.preventDefault();
     if (resource.status === 'loading' || resource.status === 'pending' || resource.status === 'forbidden') return;
     const errors = {};
-    if (!isCalendarDate(dates.startDate)) errors.startDate = 'Nhập ngày hợp lệ theo định dạng YYYY-MM-DD.';
-    else if (dates.startDate < today) errors.startDate = 'Ngày bắt đầu không được ở trong quá khứ theo giờ Việt Nam.';
-    if (!isCalendarDate(dates.endDate)) errors.endDate = 'Nhập ngày hợp lệ theo định dạng YYYY-MM-DD.';
-    else if (dates.startDate <= dates.endDate && dates.endDate < today) errors.endDate = 'Ngày kết thúc không được ở trong quá khứ theo giờ Việt Nam.';
-    if (isCalendarDate(dates.startDate) && isCalendarDate(dates.endDate) && dates.endDate < dates.startDate) {
+    if (!startIso) errors.startDate = 'Nhập ngày hợp lệ theo định dạng dd/mm/yyyy.';
+    else if (startIso < today) errors.startDate = 'Ngày bắt đầu không được ở trong quá khứ theo giờ Việt Nam.';
+    if (!endIso) errors.endDate = 'Nhập ngày hợp lệ theo định dạng dd/mm/yyyy.';
+    else if (startIso && endIso < today) errors.endDate = 'Ngày kết thúc không được ở trong quá khứ theo giờ Việt Nam.';
+    if (startIso && endIso && endIso < startIso) {
       errors.endDate = 'Ngày kết thúc phải cùng ngày hoặc sau ngày bắt đầu.';
     }
+    if (!reason.trim() || reason.trim().length > 1000) errors.reason = 'Vui lòng nhập lý do nghỉ từ 1 đến 1000 ký tự.';
     const availabilityVersion = resource.data?.expectedVersion;
     if (!Number.isSafeInteger(availabilityVersion) || availabilityVersion < 0) {
       setSubmission({ status: 'error', message: 'Chưa tải được phiên bản lịch hợp lệ. Hãy tải lại lịch.' });
@@ -100,8 +120,14 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       setSubmission({ status: 'idle' });
       return;
     }
+    if (affected.status !== 'success' || affected.withdrawalRequired) {
+      setSubmission({ status: 'error', message: affected.withdrawalRequired
+        ? safeErrorText({ code: 'WITHDRAWAL_REQUIRED' })
+        : 'Chưa tải được các buổi chăm sóc bị ảnh hưởng. Vui lòng kiểm tra lại.' });
+      return;
+    }
 
-    const payload = { startDate: dates.startDate, endDate: dates.endDate, expectedVersion: availabilityVersion };
+    const payload = { startDate: startIso, endDate: endIso, reason: reason.trim(), expectedVersion: availabilityVersion };
     const signature = JSON.stringify(payload);
     if (!operation.current || operation.current.signature !== signature) {
       try {
@@ -131,6 +157,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       }
       operation.current = null;
       setSubmission({ status: 'accepted', result });
+      resource.retry();
     } catch (error) {
       if (error?.status === 403) {
         operation.current = null;
@@ -187,11 +214,11 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
     </Notice>
     : submission.status === 'accepted'
       ? <div className="day-off-request__accepted" aria-live="polite">
-        <Notice state="success" title="Yêu cầu đã được ghi nhận">
+        <Notice state="success" title="MSG70: Yêu cầu đã gửi đến Staff">
           <p>Yêu cầu đang chờ nhân viên duyệt. Lịch hiện có được giữ nguyên cho đến khi có quyết định.</p>
         </Notice>
-        {submission.result.conflicts?.count > 0 && <Notice state="warning" title="Có lịch đã xác nhận trùng ngày">
-          <p>{submission.result.conflicts.count}{submission.result.conflicts.hasMore ? '+' : ''} lịch đã xác nhận cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.</p>
+        {(submission.result.conflicts?.count > 0 || submission.result.grooming?.count > 0) && <Notice state="warning" title="Có công việc trong những ngày nghỉ">
+          <p>{submission.result.conflicts?.count ?? 0}{submission.result.conflicts?.hasMore ? '+' : ''} buổi chăm sóc và {submission.result.grooming?.count ?? 0} lịch spa cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.</p>
         </Notice>}
       </div>
       : submission.status === 'error'
@@ -213,25 +240,61 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       <h2 id="day-off-history-title">Yêu cầu gần đây</h2>
       {requests.length === 0
         ? <Notice state="empty" title="Chưa có yêu cầu ngày nghỉ"><p>Bạn có thể gửi yêu cầu cho ngày sắp tới bên dưới.</p></Notice>
-        : <ul className="day-off-request__list">{requests.map(request => <li key={request.id} className="day-off-request__item">
-          <div><strong>{request.startDate === request.endDate ? request.startDate : `${request.startDate} đến ${request.endDate}`}</strong>
-            <span>{requestStateLabel(request.state)}</span></div>
-        </li>)}</ul>}
+        : <div className="day-off-request__history-table"><table>
+          <thead><tr><th>Ngày nghỉ</th><th>Lý do</th><th>Gửi lúc</th><th>Trạng thái</th><th>Ghi chú Staff</th></tr></thead>
+          <tbody>{requests.map(request => <tr key={request.id}>
+            <td><strong>{request.startDate === request.endDate ? formatDayOffDate(request.startDate)
+              : `${formatDayOffDate(request.startDate)} đến ${formatDayOffDate(request.endDate)}`}</strong></td>
+            <td>{request.reason ?? '—'}</td>
+            <td>{request.sentAt ? new Date(request.sentAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE }) : '—'}</td>
+            <td>{requestStateLabel(request.state)}</td>
+            <td>{request.staffNote || '—'}</td>
+          </tr>)}</tbody>
+        </table></div>}
     </section>
 
     <form ref={formRef} className="day-off-request__form" onSubmit={submit} noValidate>
       <h2>Gửi yêu cầu ngày nghỉ</h2>
-      <p className="day-off-request__hint">Khoảng ngày tính cả ngày bắt đầu và ngày kết thúc.</p>
+      <p className="day-off-request__hint">Nhập ngày theo định dạng dd/mm/yyyy. Khoảng ngày tính cả ngày bắt đầu và ngày kết thúc.</p>
       <div className="day-off-request__dates">
-        <Input label="Ngày bắt đầu" type="date" name="startDate" value={dates.startDate} min={today}
-          onChange={event => changeDate('startDate', event.target.value)} error={fieldErrors.startDate}
-          disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)} required />
-        <Input label="Ngày kết thúc" type="date" name="endDate" value={dates.endDate} min={today}
-          onChange={event => changeDate('endDate', event.target.value)} error={fieldErrors.endDate}
-          disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)} required />
+        <DayOffDateInput label="Ngày bắt đầu" name="startDate" value={dates.startDate} min={today}
+          onChange={value => changeDate('startDate', value)} error={fieldErrors.startDate}
+          disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)} />
+        <DayOffDateInput label="Ngày kết thúc" name="endDate" value={dates.endDate} min={today}
+          onChange={value => changeDate('endDate', value)} error={fieldErrors.endDate}
+          disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)} />
       </div>
+      <label className="day-off-request__reason">Lý do nghỉ (bắt buộc)
+        <textarea name="reason" rows={3} maxLength={1000} required value={reason} disabled={freezeForm}
+          onChange={event => { setReason(event.target.value); setFieldErrors(current => ({ ...current, reason: undefined })); }} />
+        {fieldErrors.reason && <span role="alert">{fieldErrors.reason}</span>}
+      </label>
+      <section className="day-off-request__affected" aria-label="Các buổi trong những ngày này">
+        <h3>Các buổi trong những ngày này</h3>
+        {affected.status === 'invalid' && <p>Nhập khoảng ngày hợp lệ theo định dạng dd/mm/yyyy để xem lịch bị ảnh hưởng.</p>}
+        {affected.status === 'loading' && <p>Đang kiểm tra lịch chăm sóc và lịch spa…</p>}
+        {affected.status === 'error' && <p role="alert">Không tải được lịch chăm sóc và spa. Vui lòng chọn lại ngày hoặc tải lại trang.</p>}
+        {affected.status === 'success' && affected.visits.length === 0 && affected.grooming.length === 0 &&
+          <p>Không có buổi chăm sóc hay lịch spa bị ảnh hưởng.</p>}
+        {affected.status === 'success' && affected.visits.length > 0 && <ul>
+          {affected.visits.map(visit => <li key={visit.id}>
+            Chăm sóc: {visit.serviceName} — {new Date(visit.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
+            {' '}<Link to={`/sitter/visits/${visit.id}`}>Xem buổi / rút ca</Link>
+          </li>)}
+        </ul>}
+        {affected.status === 'success' && affected.grooming.length > 0 && <ul>
+          {affected.grooming.map(appointment => <li key={appointment.id}>
+            Spa {appointment.code} — {new Date(appointment.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
+            {': '}{appointment.pets.map(pet => pet.name).join(', ')}
+            {appointment.checkedIn && ' (đã check-in)'}
+          </li>)}
+        </ul>}
+        {affected.withdrawalRequired && <p role="alert">MSG69: Có buổi chăm sóc hoặc lịch spa bắt đầu trong chưa đầy 12 giờ hoặc đã check-in.
+          Vui lòng dùng UC-82 để rút ca chăm sóc; với spa, hãy liên hệ Staff để phân công người khác hoặc hủy miễn phí trước khi xin nghỉ.</p>}
+      </section>
       <Button type="submit" loading={loading} loadingLabel="Đang gửi yêu cầu…"
-        disabled={freezeForm || !Number.isSafeInteger(resource.data?.expectedVersion)}>
+        disabled={freezeForm || !['success', 'invalid'].includes(affected.status) || affected.withdrawalRequired ||
+          !Number.isSafeInteger(resource.data?.expectedVersion)}>
         Gửi yêu cầu ngày nghỉ
       </Button>
     </form>

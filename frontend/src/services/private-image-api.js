@@ -4,6 +4,16 @@ export const PRIVATE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const ID = /^[a-f\d]{64}$/i;
 const TYPES = new Set(['image/png', 'image/jpeg']);
 const KEY = /^[A-Za-z0-9_-]{16,128}$/;
+const BUSY_READ_DELAYS_MS = [200, 500, 1000];
+
+function waitForRetry(ms, signal) {
+  if (signal?.aborted) return Promise.reject(new ApiError('ABORTED'));
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(new ApiError('ABORTED')); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
 
 function fetchFromCurrentRuntime(...args) {
   if (typeof globalThis.fetch !== 'function') throw new ApiError('NETWORK_ERROR');
@@ -115,24 +125,30 @@ export function createPrivateImageApi({ fetchImpl = fetchFromCurrentRuntime, get
       validateId(id);
       const path = readPath(id);
       if (!/^\/[a-zA-Z0-9]/.test(path) || /[\\?#]/.test(path) || path.split('/').includes('..')) throw new ApiError('INVALID_API_PATH');
-      const { response, payload } = await request(path, {
-        signal,
-        consume: async result => {
-          if (result.ok) return { blob: await result.blob() };
-          try { return { envelope: await result.json() }; } catch { return { envelope: null }; }
+      for (let attempt = 0; ; attempt += 1) {
+        const { response, payload } = await request(path, {
+          signal,
+          consume: async result => {
+            if (result.ok) return { blob: await result.blob() };
+            try { return { envelope: await result.json() }; } catch { return { envelope: null }; }
+          }
+        });
+        if (!response.ok) {
+          const code = payload?.envelope?.error?.code || 'HTTP_ERROR';
+          if (response.status === 503 && code === 'MEDIA_BUSY' && attempt < BUSY_READ_DELAYS_MS.length) {
+            await waitForRetry(BUSY_READ_DELAYS_MS[attempt], signal);
+            continue;
+          }
+          throw new ApiError(code, response.status);
         }
-      });
-      if (!response.ok) {
-        const envelope = payload?.envelope;
-        throw new ApiError(envelope?.error?.code || 'HTTP_ERROR', response.status);
+        const contentType = response.headers?.get?.('content-type')?.split(';')[0];
+        if (!TYPES.has(contentType)) throw new ApiError('INVALID_RESPONSE', response.status);
+        const blob = payload?.blob;
+        if (!blob || !Number.isSafeInteger(blob.size) || blob.size < 1 || blob.size > PRIVATE_IMAGE_MAX_BYTES) {
+          throw new ApiError('INVALID_RESPONSE', response.status);
+        }
+        return { blob, contentType, status: response.status };
       }
-      const contentType = response.headers?.get?.('content-type')?.split(';')[0];
-      if (!TYPES.has(contentType)) throw new ApiError('INVALID_RESPONSE', response.status);
-      const blob = payload?.blob;
-      if (!blob || !Number.isSafeInteger(blob.size) || blob.size < 1 || blob.size > PRIVATE_IMAGE_MAX_BYTES) {
-        throw new ApiError('INVALID_RESPONSE', response.status);
-      }
-      return { blob, contentType, status: response.status };
     }
   });
 }

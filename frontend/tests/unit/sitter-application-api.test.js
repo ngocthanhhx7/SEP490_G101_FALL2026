@@ -8,7 +8,12 @@ test('submission sends the Guest intake token and stable command key and validat
   await api.loadIntake();
   await expect(api.submit({ displayName: 'Synthetic' }, { key: 'synthetic-command-key' })).resolves.toMatchObject({ state: 'PENDING' });
   expect(fetchImpl).toHaveBeenCalledWith('/api/v1/applications', expect.objectContaining({ method: 'POST', credentials: 'same-origin',
-    headers: expect.objectContaining({ 'X-Application-Token': 'a'.repeat(64), 'Idempotency-Key': 'synthetic-command-key' }) }));
+    headers: expect.objectContaining({ 'X-Application-Token': 'a'.repeat(64), 'Idempotency-Key': 'synthetic-command-key', 'X-CSRF-Token': 'synthetic-csrf' }) }));
+  const guestApi = createSitterApplicationApi({ fetchImpl, getCsrfToken: () => null });
+  await guestApi.loadIntake();
+  await expect(guestApi.submit({ displayName: 'Synthetic' }, { key: 'synthetic-guest-key' })).resolves.toMatchObject({ state: 'PENDING' });
+  const guestSubmitCall = fetchImpl.mock.calls.filter(([path]) => path === '/api/v1/applications').at(-1);
+  expect(guestSubmitCall[1].headers).not.toHaveProperty('X-CSRF-Token');
   fetchImpl.mockResolvedValueOnce(response({ id: 'app' }, 201));
   await expect(api.submit({})).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });

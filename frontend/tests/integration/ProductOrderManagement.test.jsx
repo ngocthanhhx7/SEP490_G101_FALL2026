@@ -4,6 +4,7 @@ import { ApiError } from '../../src/services/api-client.js';
 import { ProductOrderManagementPage } from '../../src/pages/admin/ProductOrderManagementPage.jsx';
 
 const SEARCH_LABEL = 'Tìm theo mã đơn, tên khách hoặc số điện thoại';
+const MSG105 = 'Đơn hàng này chưa được thanh toán đủ. Vui lòng thu tiền trước.';
 const COUNTS ={ PREPARE: 3, AWAITING_PICKUP: 1, IN_TRANSIT: 2, RETURNING: 1 };
 const line = { productId: 'p1', productCode: 'SP-0014', productName: 'Thức ăn hạt cho mèo trưởng thành, 1,5 kg', quantity: 2, unitPrice: 210000, lineTotal: 420000 };
 const order = (over = {}) => ({ id: 'o1', code: 'DH-0032', createdAt: '2026-11-01T03:00:00.000Z', receiveMethod: 'DELIVERY', paymentMethod: 'COD', paid: false,
@@ -128,16 +129,60 @@ describe('Order Management', () => {
     expect(await screen.findByText('Đơn hàng DH-0034 đã được cập nhật.')).toBeVisible();
   });
 
-  test('asks for payment (MSG105) before a ready pickup order is handed over, and takes payment first', async () => {
+  test('shows unpaid handover feedback inline (MSG105), then toasts after paid handover (MSG106)', async () => {
+    const readyOrder = pickup({ status: 'READY' });
+    const paidOrder = pickup({ status: 'READY', paid: true });
     const api = fakeApi({
-      listOrders: jest.fn().mockResolvedValue({ data: [pickup({ status: 'READY' })], meta: { counts: COUNTS } }),
+      listOrders: jest.fn().mockResolvedValue({ data: [paidOrder], meta: { counts: COUNTS } })
+        .mockResolvedValueOnce({ data: [readyOrder], meta: { counts: COUNTS } }),
+      handToCustomer: jest.fn().mockResolvedValue(pickup({ status: 'PICKED_UP', paid: true }))
+        .mockRejectedValueOnce(new ApiError('ORDER_NOT_PAID', 409))
+    });
+    renderOrderManagement(api);
+    const panel = await screen.findByRole('complementary', { name: 'Chi tiết đơn DH-0034' });
+    const handover = within(panel).getByRole('button', { name: 'Giao cho khách' });
+    fireEvent.click(handover);
+    const warning = await within(panel).findByRole('alert');
+    expect(warning).toHaveTextContent(MSG105);
+    expect(handover.parentElement).toContainElement(warning);
+    expect(screen.getAllByText(MSG105)).toEqual([warning]);
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Đã thu tiền' }));
+    await screen.findByText(/· đã thu$/);
+    expect(api.recordPayment).toHaveBeenCalledWith('o3');
+    expect(screen.queryByText(MSG105)).not.toBeInTheDocument();
+
+    fireEvent.click(within(detail('DH-0034')).getByRole('button', { name: 'Giao cho khách' }));
+    const toast = (await screen.findByRole('button', { name: 'Đóng thông báo' })).closest('[role="status"]');
+    expect(toast).toHaveTextContent('Đơn hàng DH-0034 đã được cập nhật.');
+    expect(api.handToCustomer).toHaveBeenNthCalledWith(2, 'o3');
+  });
+
+  test('clears MSG105 when switching orders or leaving the order details', async () => {
+    const readyOrder = pickup({ status: 'READY' });
+    const otherOrder = pickup({ id: 'o4', code: 'DH-0035', status: 'READY' });
+    const api = fakeApi({
+      listOrders: jest.fn(async ({ tab }) => ({
+        data: tab === 'RETURNING' ? [] : [readyOrder, otherOrder], meta: { counts: COUNTS }
+      })),
       handToCustomer: jest.fn().mockRejectedValue(new ApiError('ORDER_NOT_PAID', 409))
     });
     renderOrderManagement(api);
     fireEvent.click(await screen.findByRole('button', { name: 'Giao cho khách' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Đơn hàng này chưa được thanh toán đủ. Vui lòng thu tiền trước.');
-    fireEvent.click(screen.getByRole('button', { name: 'Đã thu tiền' }));
-    await waitFor(() => expect(api.recordPayment).toHaveBeenCalledWith('o3'));
+    expect(await screen.findByText(MSG105)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem đơn DH-0035' }));
+    expect(detail('DH-0035')).toBeVisible();
+    expect(screen.queryByText(MSG105)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem đơn DH-0034' }));
+    expect(screen.queryByText(MSG105)).not.toBeInTheDocument();
+
+    fireEvent.click(within(detail('DH-0034')).getByRole('button', { name: 'Giao cho khách' }));
+    expect(await screen.findByText(MSG105)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đang hoàn về (1)' }));
+    await screen.findByText('Không có đơn hàng nào trong mục này.');
+    fireEvent.click(screen.getByRole('button', { name: 'Cần chuẩn bị (3)' }));
+    expect(await screen.findByRole('complementary', { name: 'Chi tiết đơn DH-0034' })).toBeVisible();
+    expect(screen.queryByText(MSG105)).not.toBeInTheDocument();
   });
 
   test('offers no payment step once a pickup order is paid, and hands it over', async () => {

@@ -18,7 +18,9 @@ export async function provisionEmployeeScheduling(connection) {
 }
 export async function assertEmployeeSchedulingStorage(connection) {
   const names = new Set((await connection.db.listCollections({}, { nameOnly: true }).toArray()).map(row => row.name));
-  for (const model of Object.values(employeeSchedulingModels(connection))) {
+  // UC-79's new collection is provisioned with scheduling but should not block unrelated commands.
+  for (const [name, model] of Object.entries(employeeSchedulingModels(connection))) {
+    if (name === 'EmployeeDayOffRequest') continue;
     if (!names.has(model.collection.name)) throw new AppError(409, 'SCHEDULING_STORAGE_NOT_READY', 'Provision employee scheduling storage first');
     const indexes = await model.collection.listIndexes().toArray();
     if (model.schema.indexes().some(([key, options]) => options.unique && !indexes.some(row => row.unique && JSON.stringify(row.key) === JSON.stringify(key))))
