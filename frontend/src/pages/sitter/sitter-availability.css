@@ -65,6 +65,8 @@
 .sitter-origin__fields { border: 0; margin: 0; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(3,minmax(0,1fr)); }
 .sitter-origin__fields legend { margin-block: .75rem; font-weight: 800; }
 .sitter-origin__map { grid-column: 1 / -1; }
+.sitter-origin__map .pwc-address-search { display: grid; gap: .5rem; margin-bottom: .75rem; }
+.sitter-origin__map .pwc-address-search ul { list-style: none; margin: 0; padding: 0; }
 .pwc-phone-app .sitter-availability { padding-inline: 0; }
 @media (max-width: 680px) {
   .sitter-origin__fields { grid-template-columns: repeat(2,minmax(0,1fr)); }

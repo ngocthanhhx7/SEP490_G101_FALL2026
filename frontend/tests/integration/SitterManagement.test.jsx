@@ -201,6 +201,33 @@ test('Staff can verify actual newcomer capability without manufacturing ratings 
   expect(api.saveCapability.mock.calls[0][1]).not.toHaveProperty('rating');
 });
 
+test('Staff sees why capability verification cannot be saved yet', async () => {
+  const api = fixture(), data = (await api.get()).data;
+  data.permissions.manageCapability = true; data.capabilities = null;
+  data.serviceCatalog = [{ id: 'd'.repeat(24), code: 'nail-trimming', name: 'Cắt móng' }];
+  api.get.mockResolvedValue({ data }); api.saveCapability = jest.fn();
+  mount(api, true); await screen.findByText('Kinh nghiệm mẫu');
+  fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
+  fireEvent.change(screen.getByLabelText(/Căn cứ xác minh \/ lý do/), { target: { value: 'Đã kiểm tra trực tiếp' } });
+  const save = screen.getByRole('button', { name: 'Lưu xác minh năng lực' });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  expect(screen.getByText('Chọn ít nhất một dịch vụ đã xác minh.')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Cắt móng'));
+  fireEvent.click(save);
+  expect(screen.getByText('Chọn ít nhất một loài thú cưng có thể chăm sóc.')).toBeInTheDocument();
+  expect(api.saveCapability).not.toHaveBeenCalled();
+});
+
+test('Staff sees when the capability service catalog is empty', async () => {
+  const api = fixture(), data = (await api.get()).data;
+  data.permissions.manageCapability = true; data.capabilities = null; data.serviceCatalog = [];
+  api.get.mockResolvedValue({ data }); api.saveCapability = jest.fn();
+  mount(api, true); await screen.findByText('Kinh nghiệm mẫu');
+  fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
+  expect(screen.getByText('Chưa có dịch vụ để xác minh. Cần thêm dịch vụ vào danh mục trước.')).toBeInTheDocument();
+});
+
 function mountStaff(api) {
   render(<MemoryRouter initialEntries={['/staff/sitters']}><Routes>
     <Route path="/staff/sitters" element={<SitterManagementPage api={api} />} />
