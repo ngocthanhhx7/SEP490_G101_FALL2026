@@ -242,7 +242,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         assertBookingSpan(visits, limits.maxSpanDays);
         for (let a = 0; a < visits.length; a++) for (let b = a + 1; b < visits.length; b++) {
           if (visits[a].startAt < visits[b].endAt && visits[b].startAt < visits[a].endAt && visits[a].petIds.some(p => visits[b].petIds.some(q => String(p) === String(q))))
-            fail('VISIT_SCHEDULE_OVERLAP', 'A pet cannot attend overlapping visits', 409);
+            throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet cannot attend overlapping visits', {
+              lineFields: { [b]: { startAt: 'VISIT_SCHEDULE_OVERLAP' } }
+            });
         }
         // Each selected Pet was written through bookingGuard above. Competing
         // checkouts for that pet retry their snapshot before checking persisted
@@ -253,7 +255,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
             startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
           }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
-          if (conflict) fail('VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', 409);
+          if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', {
+            ...(counter ? {} : { fieldErrors: { petName: visit.snapshots.pets[0].name } })
+          });
           if (counter) {
             const shop = await col('groomingappointments').findOne({
               status: { $in: ['BOOKED', 'CHECKED_IN'] }, 'slot.startAt': { $lt: visit.endAt }, 'slot.endAt': { $gt: visit.startAt },

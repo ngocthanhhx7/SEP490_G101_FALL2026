@@ -69,6 +69,20 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
   const originalFetch = globalThis.fetch;
   afterEach(() => { globalThis.fetch = originalFetch; });
 
+  test.each([
+    ['AWAITING_PAYMENT', 'UNPAID', 'Chờ thanh toán trước'],
+    ['DISPATCH_PENDING', 'PAID', 'Đang tìm người']
+  ])('shows the scheduled visit status for booking %s', async (state, paymentState, label) => {
+    const payload = bookingPayload({ state, visits: [
+      { id: visitActiveId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED' },
+      { id: visitCancelledId, startAt: '2026-11-27T02:00:00.000Z', endAt: '2026-11-27T03:00:00.000Z', state: 'CANCELLED' }
+    ] });
+    mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply({ ...payload, paymentMode: 'PREPAY', paymentState }) });
+    const table = await screen.findByRole('table', { name: 'Các buổi chăm sóc' });
+    expect(within(table).getByText(label)).toBeVisible();
+    expect(within(table).getByText('Đã huỷ')).toBeVisible();
+  });
+
   test('renders Theo dõi buổi, Đổi giờ, Gửi khiếu nại in order and hides actions for cancelled visits', async () => {
     mountCustomer({
       [`/checkout/bookings/${bookingId}`]: () => jsonReply(bookingPayload()),
