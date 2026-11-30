@@ -1,17 +1,24 @@
 import { Pagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, RefreshCw, CalendarDays, ClipboardList, Wallet, Users } from 'lucide-react';
+import { ArrowRight, RefreshCw, CalendarDays, ClipboardList, ReceiptText, Wallet, Users } from 'lucide-react';
 import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { Notice, Button, Input, Select } from '../../components/ui/index.js';
+import { SITTER_EARNINGS_PATH, SITTER_PAY_SLIPS_PATH } from '../../constants/sitter-payroll.js';
 import '../../styles/workspaces.css';
 
 const config = {
   admin: { title: 'Tổng quan quản trị', links: [['Điều phối ca', '/staff/dispatch', CalendarDays], ['Hồ sơ ứng tuyển', '/admin/sitter-applications', ClipboardList], ['Quản lý người dùng', '/admin/users', Users], ['Lương nhân viên', '/admin/payroll', Wallet]] },
   staff: { title: 'Tổng quan điều phối', links: [['Điều phối ca', '/staff/dispatch', CalendarDays], ['Người chăm sóc', '/staff/sitters', Users], ['Duyệt hồ sơ công khai', '/staff/sitter-profiles', ClipboardList]] },
-  sitter: { title: 'Công việc của tôi', links: [['Lời mời nhận việc', '/sitter/invitations', ClipboardList], ['Lịch làm việc', '/sitter/availability', CalendarDays], ['Lương và tạm ứng', '/sitter/payroll', Wallet]] },
+  sitter: { title: 'Công việc của tôi', links: [
+    ['Lời mời nhận việc', '/sitter/invitations', ClipboardList],
+    ['Lịch làm việc', '/sitter/availability', CalendarDays],
+    ['Thu nhập', SITTER_EARNINGS_PATH, Wallet],
+    ['Phiếu lương', SITTER_PAY_SLIPS_PATH, ReceiptText],
+    ['Lương và tạm ứng', '/sitter/payroll', Wallet]
+  ] },
   customer: { title: 'Chăm sóc của bạn', links: [['Đặt dịch vụ', '/services', CalendarDays], ['Đơn chăm sóc', '/account/bookings', ClipboardList], ['Thú cưng của tôi', '/account/pets', Users]] }
 };
 const states = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy', STAFF_CLOSED: 'Đã đóng' };
