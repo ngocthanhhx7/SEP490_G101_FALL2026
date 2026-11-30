@@ -15,6 +15,7 @@ import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdraw
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
 import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
 import { applicationNumberFromReference, applicationReference } from './applications/application-reference.js';
+import { APPLICATION_DIRECTORY_SCOPE } from './applications/application-directory-scope.js';
 import { createSitterApplicationCodeService } from './applications/application-code.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -524,6 +525,7 @@ export function createSitterApplicationService({ connection, Applicant, CodeCoun
     const position = cursorValue ? cursors.decode(cursorValue, fingerprint) : null;
     const referenceNumber = applicationNumberFromReference(term);
     const matchingFilter = {
+      ...APPLICATION_DIRECTORY_SCOPE,
       state: state || { $in: [...ALLOWED_STATES] },
       ...(employmentType && { employmentType }),
       ...(area && areaFilter(area)),
@@ -579,7 +581,8 @@ export function createSitterApplicationService({ connection, Applicant, CodeCoun
         createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString()
       };
     });
-    const counts = await Applicant.aggregate([{ $group: { _id: '$state', count: { $sum: 1 } } }]).option({ maxTimeMS: 5000 });
+    const counts = await Applicant.aggregate([{ $match: APPLICATION_DIRECTORY_SCOPE },
+      { $group: { _id: '$state', count: { $sum: 1 } } }]).option({ maxTimeMS: 5000 });
     const byState = Object.fromEntries([...ALLOWED_STATES].map(state => [state, 0]));
     for (const row of counts) if (Object.hasOwn(byState, row._id)) byState[row._id] = row.count;
     return { applications: items, summary: { total: Object.values(byState).reduce((sum, value) => sum + value, 0), byState },

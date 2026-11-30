@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { applicationReference } from './application-reference.js';
+import { APPLICATION_DIRECTORY_SCOPE } from './application-directory-scope.js';
 
 const COUNTER_ID = 'sitter-application';
 const MAX_BACKFILL = 10000;
 
 async function inspect(Applicant, Counter, session = null) {
-  const missing = await Applicant.find({ referenceNumber: null }).select('_id createdAt')
+  const missing = await Applicant.find({ ...APPLICATION_DIRECTORY_SCOPE, referenceNumber: null }).select('_id createdAt')
     .sort({ createdAt: 1, _id: 1 }).limit(MAX_BACKFILL + 1).session(session).lean();
   if (missing.length > MAX_BACKFILL) throw new Error('Too many unnumbered applications for one transaction');
   const [last, counter] = await Promise.all([

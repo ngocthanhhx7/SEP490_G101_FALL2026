@@ -2,6 +2,7 @@ import { employmentTerms } from '../fixtures/employment-terms.js';
 import { assessmentInput, completeChecklist } from '../fixtures/application-assessment.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import mongoose from 'mongoose';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/environment.js';
@@ -692,6 +693,39 @@ test('Admin overview counts all applications while filters and cursor pagination
   await request(application).get('/api/v1/applications?employmentType=INVALID').set('Cookie', admin.cookie).expect(422);
   await request(application).get('/api/v1/applications?employmentType=PART_TIME&limit=1&cursor=' + encodeURIComponent(first.nextCursor))
     .set('Cookie', admin.cookie).expect(422);
+});
+
+test('Admin list and code plan exclude incomplete demo eligibility records across every status tab', async () => {
+  const instance = app();
+  const Applicant = sitterApplicationModels(connection).SitterApplication;
+  const states = ['PENDING', 'UNDER_REVIEW', 'INTERVIEW', 'APPROVED', 'REJECTED'];
+  const ids = [];
+  for (let index = 0; index < states.length; index++) {
+    const submitted = await submit(instance, applicationBody({
+      contactValue: `status-${index}@example.test`, identityNumber: String(100000000100 + index)
+    }), `status-${index}`).expect(201);
+    ids.push(submitted.body.data.id);
+    await Applicant.collection.updateOne({ _id: new mongoose.Types.ObjectId(submitted.body.data.id) },
+      { $set: { state: states[index] } });
+  }
+  const sentinel = await Applicant.collection.insertOne({ state: 'APPROVED', createdAt: new Date('2026-10-14T02:00:00Z'),
+    provisionedUserId: new mongoose.Types.ObjectId(), submissionKeyDigest: 'synthetic-demo-eligibility' });
+  const admin = await login('ADMIN');
+  const read = state => request(instance).get('/api/v1/applications').query({ state, sortOrder: 'asc' })
+    .set('Cookie', admin.cookie);
+  for (const state of ['ALL', ...states]) {
+    const result = (await read(state).expect(200)).body.data;
+    expect(result.summary).toEqual({ total: 5, byState: Object.fromEntries(states.map(item => [item, 1])) });
+    expect(result.applications.map(row => row.id)).toEqual(state === 'ALL' ? ids : [ids[states.indexOf(state)]]);
+  }
+  await Applicant.updateMany({ _id: { $in: ids } }, { $unset: { referenceNumber: 1 } });
+  const { SitterApplicationCodeCounter: Counter } = sitterApplicationModels(connection);
+  const plan = await inspectSitterApplicationCodes({ Applicant, Counter });
+  expect(plan.missing).toBe(5);
+  expect((await backfillSitterApplicationCodes({ connection, Applicant, Counter,
+    expectedDigest: plan.digest })).assigned).toBe(5);
+  expect((await Applicant.find({ _id: { $in: ids } }).lean()).every(row => Number.isSafeInteger(row.referenceNumber))).toBe(true);
+  expect((await Applicant.collection.findOne({ _id: sentinel.insertedId })).referenceNumber).toBeUndefined();
 });
 
 test('UC-17 keeps legacy API defaults and pages by submission date and ID in both directions', async () => {
