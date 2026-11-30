@@ -142,10 +142,10 @@ test('new contract uses readonly defaults and DD/MM/YYYY dates, deriving a fixed
  expect(screen.getByLabelText('Ngày cấp giấy tờ')).toHaveTextContent('01/01/2020');
  expect(screen.getByLabelText('Ngày ký ghi trên bản in').tagName).toBe('OUTPUT');
  expect(screen.getByLabelText('Ngày sinh')).toHaveTextContent('12/04/1990');
- expect(screen.getByLabelText('Ngày bắt đầu hiệu lực')).toHaveValue('06/11/2026');
- expect(screen.getByLabelText('Ngày bắt đầu hiệu lực')).toHaveAttribute('type','text');
- expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveAttribute('type','text');
- expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveValue('05/12');
+ expect(screen.getByLabelText('Ngày bắt đầu hiệu lực')).toHaveValue('2026-11-06');
+ expect(screen.getByLabelText('Ngày bắt đầu hiệu lực')).toHaveAttribute('type','date');
+ expect(screen.getByLabelText('Ngày trả lương định kỳ').tagName).toBe('TEXTAREA');
+ expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveValue('Ngày 15 hàng tháng');
  const salary=screen.getByLabelText('Lương gross theo công việc/tháng (VND)');
  expect(salary).toHaveAttribute('type','number');
  expect(salary).not.toHaveAttribute('readonly');
@@ -161,6 +161,7 @@ test('contract workplace reference comes from the sitter registered commune',asy
  const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms,warnings:[]}}),save:jest.fn().mockResolvedValue({state:'DRAFT'})};
  const one=render(<EmploymentContractEditor application={{...application,workAreas:['Xã Mẫu']}} api={api}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
+ expect(screen.getByLabelText('Địa điểm/phạm vi làm việc cụ thể')).toHaveValue('Xã Mẫu');
  expect(screen.getByLabelText('Phường/xã và căn cứ xác định vùng lương')).toHaveValue('Xã Mẫu');
  one.unmount();
  render(<EmploymentContractEditor application={{...application,workAreas:['Xã Mẫu','Phường Hai']}} api={api}/>);
@@ -175,41 +176,33 @@ test('contract workplace reference comes from the sitter registered commune',asy
  expect(api.save.mock.calls[0][1].terms.workplaceReference).toBe('Phường Hai');
 });
 
-test('payment day inserts slash after DD and removes it when MM is deleted',async()=>{
+test('payment schedule is a text block with a monthly default',async()=>{
  const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,paySchedule:''},warnings:[]}})};
  render(<EmploymentContractEditor application={application} api={api}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
  const input=screen.getByLabelText('Ngày trả lương định kỳ');
- fireEvent.change(input,{target:{value:'1'}});expect(input).toHaveValue('1');
- fireEvent.change(input,{target:{value:'12'}});expect(input).toHaveValue('12/');
- fireEvent.change(input,{target:{value:'12/3'}});expect(input).toHaveValue('12/3');
- fireEvent.change(input,{target:{value:'12/34'}});expect(input).toHaveValue('12/34');
- fireEvent.change(input,{target:{value:'12/3'}});expect(input).toHaveValue('12/3');
- fireEvent.change(input,{target:{value:'12/'}});expect(input).toHaveValue('12');
- fireEvent.change(input,{target:{value:'1'}});expect(input).toHaveValue('1');
- fireEvent.change(input,{target:{value:'1205'}});expect(input).toHaveValue('12/05');
+ expect(input.tagName).toBe('TEXTAREA');
+ expect(input).toHaveAttribute('readonly');
+ expect(input).toHaveValue('Ngày 15 hàng tháng');
 });
 
-test('missing applicant particulars and an invalid DD/MM payment date never create a draft',async()=>{
+test('missing applicant particulars never create a draft',async()=>{
  const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,gender:'',residence:'',identityIssuedBy:''},warnings:[]}}),save:jest.fn()};
  render(<EmploymentContractEditor application={application} api={api}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
- fireEvent.change(screen.getByLabelText('Ngày trả lương định kỳ'),{target:{value:'31/02'}});
- fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
- expect(screen.getByRole('alert')).toHaveTextContent('Ngày trả lương định kỳ');
- fireEvent.change(screen.getByLabelText('Ngày trả lương định kỳ'),{target:{value:'05/12'}});
  fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
  expect(screen.getByRole('alert')).toHaveTextContent('Giới tính');
  expect(api.save).not.toHaveBeenCalled();
 });
 
-test('invalid DD/MM/YYYY effective date is rejected before saving',async()=>{
+test('effective date uses a native date input before saving',async()=>{
  const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms,warnings:[]}}),save:jest.fn()};
  render(<EmploymentContractEditor application={application} api={api}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
- fireEvent.change(screen.getByLabelText('Ngày bắt đầu hiệu lực'),{target:{value:'31/02/2027'}});
- fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
- expect(screen.getByRole('alert')).toHaveTextContent('Ngày bắt đầu hiệu lực');
+ const effectiveOn=screen.getByLabelText('Ngày bắt đầu hiệu lực');
+ expect(effectiveOn).toHaveAttribute('type','date');
+ fireEvent.change(effectiveOn,{target:{value:'2027-02-28'}});
+ expect(effectiveOn).toHaveValue('2027-02-28');
  expect(api.save).not.toHaveBeenCalled();
 });
 
