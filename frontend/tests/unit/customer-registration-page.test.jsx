@@ -88,6 +88,12 @@ test('shows provider delivery as pending and enforces resend cooldown', async ()
   expect(screen.getByDisplayValue('h****@pawworld.com')).toHaveAttribute('readonly');
   expect(container.innerHTML).not.toContain('hello@pawworld.com');
   expect(screen.queryByDisplayValue('hello@pawworld.com')).not.toBeInTheDocument();
+  const revealContact = screen.getByRole('button', { name: 'Hiện email' });
+  expect(revealContact).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(revealContact);
+  expect(screen.getByDisplayValue('hello@pawworld.com')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Ẩn email' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByPlaceholderText('000000').parentElement).toHaveClass('registration-otp-row');
   expect(screen.getByRole('button', { name: /gửi lại sau 00:59|gửi lại sau 01:00/i })).toBeDisabled();
 });
 

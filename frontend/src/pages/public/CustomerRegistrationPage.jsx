@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Phone } from 'lucide-react';
+import { Eye, EyeOff, Mail, Phone } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
@@ -56,6 +56,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const [agreement, setAgreement] = useState(false);
   const [agreementKey, setAgreementKey] = useState('');
   const [challenge, setChallenge] = useState(null);
+  const [contactVisible, setContactVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});
@@ -91,6 +92,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   function changeContact(next) {
     setContact(next);
     setChallenge(null);
+    setContactVisible(false);
     setCode('');
     clearNotice();
   }
@@ -148,6 +150,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       });
       setNow(startedAt);
       setPhase('otp');
+      setContactVisible(false);
       setCode('');
       setErrors({});
       setNotice({ state: 'pending', title: 'Đang chờ xác nhận gửi mã',
@@ -290,7 +293,13 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
             </div>
           </div>}
           {phase === 'otp'
-            ? <input type="text" aria-label={contactLabel} value={challenge?.maskedContact ?? ''} readOnly />
+            ? <div className="registration-contact-readonly">
+              <input type="text" aria-label={contactLabel} value={contactVisible ? contact : challenge?.maskedContact ?? ''} readOnly />
+              <button type="button" className="registration-contact-visibility" aria-label={contactVisible ? `Ẩn ${contactLabel.toLowerCase()}` : `Hiện ${contactLabel.toLowerCase()}`}
+                aria-pressed={contactVisible} onClick={() => setContactVisible(value => !value)}>
+                {contactVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+              </button>
+            </div>
             : <input ref={contactRef} id="registration-contact" name="contact" type={contactType}
               autoComplete={channel === 'EMAIL' ? 'email' : 'tel'} inputMode={channel === 'PHONE' ? 'tel' : undefined}
               value={contact} disabled={busy} required placeholder={channel === 'EMAIL' ? 'hello@pawworld.com' : '+84 912 345 678'}
@@ -302,7 +311,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
             {channel === 'EMAIL' ? 'Mã sẽ được gửi đến email này.' : 'Nhập số Việt Nam hoặc số quốc tế có mã vùng.'}
           </span>}
           {challenge && <button className="registration-text-button" type="button" disabled={busy} onClick={() => {
-            setChallenge(null); setCode(''); setPhase('details'); clearNotice();
+            setChallenge(null); setContactVisible(false); setCode(''); setPhase('details'); clearNotice();
           }}>Thay đổi thông tin liên hệ</button>}
         </fieldset>
         </div>

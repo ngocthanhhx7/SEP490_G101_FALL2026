@@ -61,6 +61,11 @@
 .pwc-registration-hub .registration-contact-fieldset > input::placeholder { color: #777b8a; }
 .pwc-registration-hub .registration-field input:focus,
 .pwc-registration-hub .registration-contact-fieldset > input:focus { border-color: #d39a00; box-shadow: 0 0 0 3px rgb(250 204 21 / 25%); outline: 0; }
+.registration-contact-readonly { position: relative; }
+.registration-contact-readonly > input { padding-right: 52px !important; }
+.registration-contact-visibility { position: absolute; top: 50%; right: 6px; display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 9px; background: transparent; color: #5c3283; cursor: pointer; transform: translateY(-50%); }
+.registration-contact-visibility:hover:not(:disabled) { background: #e8def3; }
+.registration-contact-visibility:active:not(:disabled) { transform: translateY(-50%) scale(.95); }
 .pwc-registration-hub .registration-contact-fieldset { gap: 9px; }
 .pwc-registration-hub .registration-contact-fieldset legend { margin: 0 0 8px; }
 
@@ -72,6 +77,9 @@
 .registration-channel-picker button:disabled { cursor: not-allowed; opacity: .55; }
 
 .pwc-registration-hub .registration-hint { color: #63557b; font-size: 13px; line-height: 1.55; }
+.pwc-registration-hub .registration-otp { border-color: #e0d6e7; background: #fff; }
+.pwc-registration-hub .registration-otp-row input { min-height: 56px; border-color: transparent; border-radius: 16px; background: #dcf2e8; color: #35283d; font-size: 24px; font-weight: 800; letter-spacing: .4em; }
+.pwc-registration-hub .registration-otp-row input::placeholder { color: #72766e; opacity: 1; }
 .pwc-registration-hub .registration-field-error { color: #9b2030; font-weight: 800; }
 .pwc-registration-hub .registration-text-button {
   display: inline-flex;
