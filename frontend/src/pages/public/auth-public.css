@@ -22,11 +22,13 @@
 .pwc-registration-hub .registration-header h2 { margin: 0; color: #3f2a6b; font: 800 22px/1.4 var(--pwc-font-body); }
 .pwc-registration-hub .registration-intro { margin: 8px 0 0; text-align: left; font-size: 14px; }
 .pwc-registration-hub .registration-form { margin-top: 26px; gap: 24px; }
-.registration-details-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 24px; }
+.registration-details-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
 .pwc-registration-hub .registration-field > label, .pwc-registration-hub .registration-contact-fieldset legend { font-size: 14px; text-transform: none; letter-spacing: 0; font-weight: 700; color: #453c4c; }
 .pwc-registration-hub .registration-field input, .pwc-registration-hub .registration-contact-fieldset > input { min-height: 54px; padding: 14px 16px; border: 1px solid #d4e4dc; border-radius: 12px; background: #f1f9f5; color: #453c4c; }
-.pwc-registration-hub .registration-contact-fieldset { gap: 9px; }
-.pwc-registration-hub .registration-contact-fieldset legend { margin: 0 0 8px; }
+.pwc-registration-hub .registration-contact-fieldset { gap: 10px; }
+.pwc-registration-hub .registration-contact-fieldset legend { margin: 0 0 4px; }
+.pwc-registration-hub .registration-contact-fieldset label { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: #453c4c; }
+.pwc-registration-hub .registration-contact-fieldset select { min-height: 38px; padding: 6px 12px; border: 1px solid #d4e4dc; border-radius: 10px; background: #fff; color: #3f2a6b; font: 700 14px/1.3 var(--pwc-font-body); }
 .pwc-registration-hub .registration-hint { font-size: 12px; line-height: 1.5; color: #79717f; }
 .pwc-registration-hub .registration-consent { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 10px 12px; font-size: 14px; color: #665a6c; }
 .pwc-registration-hub .registration-consent input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: #3f2a6b; }

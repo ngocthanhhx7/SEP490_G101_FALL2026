@@ -11,3 +11,13 @@ export const REGISTRATION_VERIFICATION_KEYS = new Set([
   'displayName',
   'policyVersions'
 ]);
+export const REGISTRATION_BASE_KEYS = new Set([
+  ...VERIFICATION_KEYS,
+  'policyVersions'
+]);
+export const REGISTRATION_ALLOWED_KEYS = new Set([
+  ...REGISTRATION_BASE_KEYS,
+  'displayName',
+  'familyAndMiddleName',
+  'givenName'
+]);

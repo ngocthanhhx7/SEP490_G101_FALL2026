@@ -74,6 +74,8 @@
 .registration-intro { margin: .75rem 0 1.5rem; color: #63557b; text-align: center; }
 .registration-role { display: inline-flex; min-height: 3rem; align-items: center; gap: .55rem; padding: .5rem 1.5rem; border: 1px solid #e6d4ff; border-radius: 999px; background: #f8f4ff; color: #3f2a6b; font-weight: 800; }
 .registration-form { display: grid; gap: 1.25rem; margin-top: 2rem; }
+.registration-details-grid { display: grid; gap: 1.25rem; }
+.registration-name-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
 .registration-field { display: grid; gap: .55rem; min-width: 0; }
 .registration-field > label,
 .registration-contact-fieldset legend,
@@ -164,6 +166,7 @@
 .customer-registration input { font-family: inherit; }
 
 @media (max-width: 640px) {
+  .registration-name-row { grid-template-columns: 1fr; }
   .customer-registration { min-height: auto; margin-inline: calc(50% - 50vw); padding: 2.5rem 1rem; }
   .registration-card { padding: 1.5rem 1rem; border-radius: 1.5rem; }
   .registration-tape { width: 5rem; height: 1.7rem; }

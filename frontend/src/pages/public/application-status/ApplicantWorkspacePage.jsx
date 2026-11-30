@@ -5,6 +5,7 @@ import { useSession } from '../../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../../hooks/useApiResource.js';
 import { sitterApplicationApi } from '../../../services/sitter-application-api.js';
 import { ApplicationStatusPage } from './ApplicationStatusPage.jsx';
+import { resolveInitialSplitName, validateStructuredName } from '../../../utils/person-name.js';
 import './applicant-workspace.css';
 const labels={PENDING:'Chờ xử lý',UNDER_REVIEW:'Đang thẩm định',INTERVIEW:'Phỏng vấn và hợp đồng',APPROVED:'Đã duyệt',REJECTED:'Chưa được duyệt'};
 const date=value=>new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
@@ -13,6 +14,7 @@ const list=value=>value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
 function ApplicantEditor({application,api,onSaved,onCancel}) {
   const [busy,setBusy]=useState(false),[pending,setPending]=useState(false),[notice,setNotice]=useState('');
   const operation=useRef(null),lock=useRef(false);
+  const initialName=resolveInitialSplitName(application);
   const [documents,setDocuments]=useState(application.documents.map(d=>({...d,storageRef:d.documentId}))),[uploading,setUploading]=useState(false);
   async function upload(event,type){
     const files=[...event.target.files];event.target.value='';if(!files.length)return;
@@ -24,8 +26,20 @@ function ApplicantEditor({application,api,onSaved,onCancel}) {
   async function save(event){
     event?.preventDefault();if(lock.current)return;
     if (!operation.current && REQUIRED_APPLICATION_IMAGES.some(type=>documents.filter(d=>d.documentType===type).length!==1)) {setNotice('Bổ sung đủ mặt trước CCCD, mặt sau CCCD và ảnh chân dung trước khi lưu.');return;}
-    if(!operation.current){const data=new window.FormData(event.currentTarget);operation.current={key:api.createIdempotencyKey(),body:{applicationId:application.id,expectedVersion:application.version,
-      ...Object.fromEntries(['displayName','dateOfBirth','identityNumber','employmentType','experience'].map(k=>[k,data.get(k)])),requestedServices:list(data.get('requestedServices')),workAreas:list(data.get('workAreas')),documents}};}
+    if(!operation.current){
+      const data=new window.FormData(event.currentTarget);
+      const nameCheck=validateStructuredName({
+        familyAndMiddleName:data.get('familyAndMiddleName'),
+        givenName:data.get('givenName')
+      },{maxTotal:100,lettersOnly:false});
+      if(!nameCheck.valid){
+        setNotice(nameCheck.errors.familyAndMiddleName||nameCheck.errors.givenName);
+        return;
+      }
+      operation.current={key:api.createIdempotencyKey(),body:{applicationId:application.id,expectedVersion:application.version,
+        familyAndMiddleName:nameCheck.familyAndMiddleName,givenName:nameCheck.givenName,displayName:nameCheck.fullName,
+        ...Object.fromEntries(['dateOfBirth','identityNumber','employmentType','experience'].map(k=>[k,data.get(k)])),requestedServices:list(data.get('requestedServices')),workAreas:list(data.get('workAreas')),documents}};
+    }
     lock.current=true;setBusy(true);setNotice('');
     try{await api.updateMine(operation.current.body,{key:operation.current.key});operation.current=null;onSaved();}
     catch(error){const uncertain=!error.status||error.status>=500||error.code==='INVALID_RESPONSE';setPending(uncertain);if(!uncertain)operation.current=null;
@@ -35,7 +49,11 @@ function ApplicantEditor({application,api,onSaved,onCancel}) {
   return <form onSubmit={save} className="applicant-edit"><h2>Sửa hồ sơ ứng tuyển</h2><p>Giữ nguyên email đã xác minh: {application.contact.value}. Thay đổi sẽ cập nhật hồ sơ này, không tạo hồ sơ mới.</p>
     {notice&&<p role="status">{notice}</p>}{pending&&<button type="button" disabled={busy} onClick={()=>save()}>Kiểm tra lại cùng yêu cầu</button>}
     <fieldset disabled={busy||pending||uploading}><legend>Thông tin ứng tuyển</legend>
-      {[['displayName','Họ và tên','text'],['dateOfBirth','Ngày sinh','date'],['identityNumber','Số CCCD hoặc giấy tờ định danh','text']].map(([key,label,type])=><label key={key}>{label}<input required name={key} type={type} maxLength={key==='displayName'?100:20} defaultValue={application[key]}/></label>)}
+      <div className="applicant-edit-name-row">
+        <label>Họ và tên đệm<input required name="familyAndMiddleName" type="text" autoComplete="family-name" maxLength={100} defaultValue={initialName.familyAndMiddleName}/></label>
+        <label>Tên<input required name="givenName" type="text" autoComplete="given-name" maxLength={100} defaultValue={initialName.givenName}/></label>
+      </div>
+      {[['dateOfBirth','Ngày sinh','date'],['identityNumber','Số CCCD hoặc giấy tờ định danh','text']].map(([key,label,type])=><label key={key}>{label}<input required name={key} type={type} maxLength={20} defaultValue={application[key]}/></label>)}
       <label>Hình thức làm việc<select name="employmentType" required defaultValue={application.employmentType}><option value="">Chọn hình thức</option><option value="FULL_TIME">Full time · tối thiểu 40 giờ/tuần</option><option value="PART_TIME">Part time · tối thiểu 20 giờ/tuần</option></select></label>
       <label>Kinh nghiệm<textarea required minLength={10} maxLength={2000} name="experience" defaultValue={application.experience}/></label>
       <label>Dịch vụ muốn thực hiện (mỗi dòng một dịch vụ)<textarea required name="requestedServices" defaultValue={application.requestedServices.join('\n')}/></label>

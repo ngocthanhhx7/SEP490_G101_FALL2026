@@ -199,6 +199,10 @@
 }
 .cb-new-customer { display: grid; gap: 10px; padding-top: 12px; }
 .cb-new-customer p { font-size: 13px; color: #6d4c7d; margin: 0; }
+.cb-new-customer-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cb-new-customer-field { display: grid; gap: 6px; min-width: 0; }
+.cb-new-customer-field label { font-weight: 800; font-size: 13px; }
+.cb-new-customer > button { justify-self: start; }
 .cb-divider { height: 1px; background: var(--cb-line); margin: 13px 0 12px; }
 .cb-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .cb-section-heading h3 { margin: 0; }

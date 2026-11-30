@@ -158,3 +158,5 @@ sort. Legacy databases whose native validator only allows
 `SERVICE_CATALOG_VISIBILITY_CHANGED` require an explicit additive enum upgrade
 via `upgrade-system-setting-validator.js`; see
 [system settings storage](../../../doc/database/system-settings-storage.md).
+
+`SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.

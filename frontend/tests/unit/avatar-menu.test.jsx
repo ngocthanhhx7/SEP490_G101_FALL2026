@@ -96,10 +96,13 @@ test('fallback initials come from the real display name and no fake image is ren
 
 test('logout closes before calling the session action; unavailable actions stay pending', async () => {
   const onLogout = jest.fn().mockResolvedValue(undefined);
-  const { rerender } = render(<MemoryRouter><AvatarMenu user={user} role="ADMIN" onLogout={onLogout} /></MemoryRouter>);
+  const { rerender } = render(<MemoryRouter><AvatarMenu user={user} role="ADMIN" onLogout={onLogout} notificationTo="/account/notifications" /></MemoryRouter>);
   const trigger = screen.getByRole('button', { name: 'Tài khoản của Nguyễn An' });
   fireEvent.click(trigger);
   expect(screen.getByText('Quản trị viên')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Tài khoản của tôi' })).toHaveAttribute('href', '/account');
+  expect(screen.getByRole('link', { name: 'Liên hệ & bảo mật' })).toHaveAttribute('href', '/account/settings');
+  expect(screen.getByRole('link', { name: 'Thông báo' })).toHaveAttribute('href', '/account/notifications');
   fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
   expect(onLogout).toHaveBeenCalledTimes(1);
   expect(trigger).toHaveAttribute('aria-expanded', 'false');

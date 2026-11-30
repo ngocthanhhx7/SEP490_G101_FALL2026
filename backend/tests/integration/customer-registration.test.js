@@ -260,4 +260,23 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     expect(await models.Contact.countDocuments({ state: 'VERIFIED' })).toBe(1);
     expect(await models.AuthSession.countDocuments({ revokedAt: null })).toBe(1);
   });
+
+  test('persists Option 2 split names alongside normalized displayName at registration', async () => {
+    const { app } = fixture();
+    const challenge = await startChallenge(app, 'EMAIL', 'split-name@example.test');
+    const body = verificationBody(challenge, {
+      familyAndMiddleName: '  Nguyễn   Thị ',
+      givenName: ' Lan ',
+      displayName: undefined,
+    });
+    delete body.displayName;
+    const response = await request(app).post('/api/v1/otp-verifications').send(body).expect(200);
+    expect(response.body.data.user.displayName).toBe('Nguyễn Thị Lan');
+    const stored = await User.findById(response.body.data.user.id).select('+familyAndMiddleName +givenName displayName').lean();
+    expect(stored).toMatchObject({
+      displayName: 'Nguyễn Thị Lan',
+      familyAndMiddleName: 'Nguyễn Thị',
+      givenName: 'Lan',
+    });
+  });
 });

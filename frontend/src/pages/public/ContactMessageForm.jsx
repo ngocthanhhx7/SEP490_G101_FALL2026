@@ -1,17 +1,20 @@
 import { useId, useRef, useState } from 'react';
 import { Button, Input, Select } from '../../components/ui/index.js';
+import { composeFullName, validateStructuredName } from '../../utils/person-name.js';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 
 const messageLimit = 3000;
-const empty = { name: '', phone: '', email: '', topic: 'BOOKING', message: '', consent: false };
+const empty = { familyAndMiddleName: '', givenName: '', phone: '', email: '', topic: 'BOOKING', message: '', consent: false };
 const requiredErrors = {
-  name: 'Nhập họ và tên của bạn.',
+  familyAndMiddleName: 'Vui lòng nhập họ và tên đệm.',
+  givenName: 'Vui lòng nhập tên.',
   email: 'Nhập email để Paw World Care có thể phản hồi.',
   message: 'Nhập nội dung bạn cần hỗ trợ.',
   consent: 'Đồng ý với việc sử dụng thông tin để gửi lời nhắn.',
 };
 const shortErrors = {
-  name: 'Họ và tên cần ít nhất 2 ký tự.',
+  familyAndMiddleName: 'Họ và tên đệm cần ít nhất 1 ký tự.',
+  givenName: 'Họ và tên cần ít nhất 2 ký tự.',
   message: 'Nội dung cần ít nhất 10 ký tự.',
 };
 
@@ -49,9 +52,19 @@ export function useContactMessageForm(send) {
   async function submit(event) {
     event.preventDefault();
     if (sending.current) return;
-    const payload = { ...form, name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), message: form.message.trim() };
-    const fieldErrors = {};
-    if (payload.name.length < 2) fieldErrors.name = shortErrors.name;
+    const nameCheck = validateStructuredName(
+      { familyAndMiddleName: form.familyAndMiddleName, givenName: form.givenName },
+      { maxTotal: 80, lettersOnly: false }
+    );
+    const payload = {
+      name: composeFullName(nameCheck.familyAndMiddleName, nameCheck.givenName),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      topic: form.topic,
+      message: form.message.trim(),
+      consent: form.consent,
+    };
+    const fieldErrors = { ...nameCheck.errors };
     if (payload.phone && !/^[+0-9 ()-]{8,20}$/.test(payload.phone)) fieldErrors.phone = 'Kiểm tra lại số điện thoại.';
     if (payload.message.length < 10) fieldErrors.message = shortErrors.message;
     const firstError = Object.keys(fieldErrors)[0];
@@ -92,13 +105,17 @@ export function ContactMessageForm({ form, errors, status, busy, change, invalid
     {compact && <p className="pwc-contact-hint">Để bảo vệ thông tin của bạn, vui lòng tránh gửi mật khẩu, mã OTP, thông tin thẻ hoặc dữ liệu nhạy cảm.</p>}
     <fieldset className="pwc-contact-fields" disabled={busy}>
       <div className="pwc-contact-form-pair">
-        <Input name="name" label="Họ và tên" autoComplete="name" placeholder="Tên của bạn"
-          required minLength={2} maxLength={80} value={form.name} onChange={change} error={errorFor('name')} />
+        <Input name="familyAndMiddleName" label="Họ và tên đệm" autoComplete="family-name" placeholder="Nguyễn Văn"
+          required maxLength={60} value={form.familyAndMiddleName} onChange={change} error={errorFor('familyAndMiddleName')} />
+        <Input name="givenName" label="Tên" autoComplete="given-name" placeholder="An"
+          required maxLength={40} value={form.givenName} onChange={change} error={errorFor('givenName')} />
+      </div>
+      <div className="pwc-contact-form-pair">
         <Input name="email" label="Email phản hồi" type="email" autoComplete="email" placeholder="ban@email.com"
           required maxLength={254} value={form.email} onChange={change} error={errorFor('email')} />
+        <Input name="phone" label="Số điện thoại (không bắt buộc)" type="tel" autoComplete="tel"
+          maxLength={20} value={form.phone} onChange={change} error={errorFor('phone')} />
       </div>
-      <Input name="phone" label="Số điện thoại (không bắt buộc)" type="tel" autoComplete="tel"
-        maxLength={20} value={form.phone} onChange={change} error={errorFor('phone')} />
       <Select name="topic" label="Chủ đề" value={form.topic} onChange={change}>
         {topics.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
         <option value="OTHER">Liên hệ khác</option>
