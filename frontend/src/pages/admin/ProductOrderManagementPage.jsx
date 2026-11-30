@@ -146,11 +146,24 @@ function PickupShopPayment({ order, busy, run, api, paymentCancelled, onPaid, on
 function OrderActions({ order, busy, run, api, paymentCancelled, onRefresh, onClearCancel }) {
   const [trackingCode, setTrackingCode] = useState('');
   const [dialog, setDialog] = useState(null);
+  const [handoverError, setHandoverError] = useState('');
   const submitFrom = (operation) => async (values) => {
     const failure = await run(() => operation(values), { inline: true });
     if (!failure) setDialog(null);
     return failure;
   };
+
+  function handOver() {
+    setHandoverError('');
+    return run(() => api.handToCustomer(order.id), {
+      successToast: true,
+      handleError(error, text) {
+        if (error?.code !== 'ORDER_NOT_PAID' || error.status !== 409) return false;
+        setHandoverError(text);
+        return true;
+      }
+    });
+  }
   if (awaitsPayment(order) && order.status === 'PLACED') {
     return <div className="pwc-shop-actions"><p className="pwc-shop-hint">{PAYMENT_WAIT_HINT}</p></div>;
   }
@@ -202,8 +215,8 @@ function OrderActions({ order, busy, run, api, paymentCancelled, onRefresh, onCl
         <PickupShopPayment order={order} busy={busy} run={run} api={api}
           paymentCancelled={paymentCancelled} onPaid={onRefresh} onClearCancel={onClearCancel} />
       )}
-      <button type="button" className="pwc-shop-primary-button" disabled={busy}
-        onClick={() => run(() => api.handToCustomer(order.id), { successToast: true })}>Giao cho khách</button>
+      <button type="button" className="pwc-shop-primary-button" disabled={busy} onClick={handOver}>Giao cho khách</button>
+      {!order.paid && handoverError && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{handoverError}</p>}
     </div>;
   }
   return null;
@@ -306,7 +319,7 @@ export function ProductOrderManagementPage({ api }) {
   const selected = orders.find((order) => order.id === selectedId) ?? orders[0];
 
   // Resolves to null when the change was applied, or to the error text when it was not.
-  async function run(operation, { inline = false, errorText = productErrorText, successToast = false } = {}) {
+  async function run(operation, { inline = false, errorText = productErrorText, successToast = false, handleError } = {}) {
     if (lock.current) return null;
     lock.current = true; setBusy(true); setNotice(null);
     try {
@@ -316,7 +329,7 @@ export function ProductOrderManagementPage({ api }) {
       return null;
     } catch (error) {
       const text = errorText(error);
-      if (!inline) setNotice({ kind: 'error', text });
+      if (!inline && !handleError?.(error, text)) setNotice({ kind: 'error', text });
       // The order may have changed under us, or the answer was lost: show what the backend now holds.
       if (error?.code === 'ORDER_STATE_CONFLICT' || isUncertainOutcome(error)) resource.retry();
       return text;
