@@ -375,26 +375,27 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       const application = await connection.transaction(async session => {
         const policyConsents = registrationPolicyService
           ? await registrationPolicyService.validateAndBuildReceipt({ policyVersions: body.policyVersions, session, now }) : [];
-        if (dualContact) {
-          const { Contact } = identityModels(connection);
-          const existingContacts = await Contact.find({ lookupKey: { $in: contactKeys }, state: 'VERIFIED' })
-            .select('lookupKey userId').session(session).lean();
+        if (dualContact || !actor?.userId) {
+          const existingContacts = await identityModels(connection).Contact
+            .find({ lookupKey: { $in: contactKeys }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } })
+            .select('lookupKey userId state').session(session).lean();
           if (existingContacts.length) {
-            if (verifiedContactActor?.userId && await User.exists({
-              _id: verifiedContactActor.userId, state: 'ACTIVE', roles: ['CUSTOMER'], synthetic: false
-            }).session(session)) {
-              const verifiedKeys = new Set(existingContacts
-                .filter(row => String(row.userId) === verifiedContactActor.userId).map(row => row.lookupKey));
-              const matchedEmail = verifiedKeys.has(contact.lookupKey);
-              const matchedPhone = Boolean(phone && verifiedKeys.has(phone.lookupKey));
-              if (matchedEmail || matchedPhone) throw contactUnavailableError(matchedEmail, matchedPhone);
-            }
-            throw submissionUnavailable();
+            const verifiedOwnerKeys = new Set(existingContacts
+              .filter(row => row.state === 'VERIFIED' && String(row.userId) === verifiedContactActor?.userId)
+              .map(row => row.lookupKey));
+            if (verifiedOwnerKeys.size === 0) throw submissionUnavailable();
+            throw contactUnavailableError(
+              contactChannel === 'EMAIL' && verifiedOwnerKeys.has(contact.lookupKey),
+              verifiedOwnerKeys.has(contactChannel === 'PHONE' ? contact.lookupKey : phone?.lookupKey)
+            );
           }
-          if (await Applicant.exists({
+        }
+        if (dualContact) {
+          const approved = await Applicant.exists({
             state: 'APPROVED', provisionedUserId: { $ne: null },
             $or: [{ contactLookupKey: { $in: contactKeys } }, { phoneLookupKey: { $in: contactKeys } }, { identityLookupKey }]
-          }).session(session)) throw submissionUnavailable();
+          }).session(session);
+          if (approved) throw submissionUnavailable();
         }
         if (actor?.userId) {
           const { Contact } = identityModels(connection);
@@ -402,11 +403,6 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
             lookupKey: contact.lookupKey, state: 'VERIFIED' }).session(session);
           const owner = await User.exists({ _id: actor.userId, state: 'ACTIVE', roles: ['CUSTOMER'], synthetic: false }).session(session);
           if (!verified || !owner) throw new AppError(403, 'FORBIDDEN', 'Applicant account or contact is no longer eligible');
-        } else if (typeof connection.db?.collection === 'function') {
-          const existingContact = await connection.db.collection('contacts')?.findOne?.({
-            channel: contactChannel, lookupKey: contact.lookupKey, state: 'VERIFIED'
-          }, { session });
-          if (existingContact) throw submissionUnavailable();
         }
         const [created] = await Applicant.create([{
           ownerUserId: actor?.userId ?? null,
@@ -711,7 +707,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
               { $set: { roles: ['PET_SITTER'] }, $inc: { authEpoch: 1, version: 1 } }, { returnDocument: 'after', session });
             if (!user) throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Applicant account is no longer eligible');
           } else {
-            if (await identityModels(connection).Contact.exists({ lookupKey: { $in: [current.contactLookupKey, current.phoneLookupKey].filter(Boolean) }, state: 'VERIFIED' }).session(session))
+            if (await identityModels(connection).Contact.exists({ lookupKey: { $in: [current.contactLookupKey, current.phoneLookupKey].filter(Boolean) }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session))
               throw submissionUnavailable();
             [user] = await User.create([{
               displayName: current.displayName, roles: ['PET_SITTER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false

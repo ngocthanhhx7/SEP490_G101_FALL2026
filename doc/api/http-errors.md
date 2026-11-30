@@ -52,6 +52,14 @@ Xem [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-status-codes).
 - Giữ nguyên chính sách OTP 5 phút, gửi lại 60 giây, 5 lần/giờ và khóa 15 phút.
   Không thay chính sách chống dò mã dựa trên nhận xét chưa được xác nhận.
 
+Với `POST /api/v1/applications`, liên hệ `VERIFIED` hoặc `UNVERIFIED` đã thuộc
+tài khoản chặn việc tạo hồ sơ. Khi phiên và CSRF hợp lệ, HTTP 409
+`CONTACT_UNAVAILABLE` (MSG40) chỉ đính kèm lỗi cho các ô có liên hệ `VERIFIED`
+của chính tài khoản gửi. Nếu có ít nhất một ô như vậy, nội dung lỗi giữ nguyên
+khi trạng thái của liên hệ còn lại thay đổi mà ô đó vẫn ngoài tập chính chủ.
+Các xung đột còn lại với liên hệ hoặc hồ sơ đã duyệt dùng HTTP 409
+`APPLICATION_SUBMISSION_UNAVAILABLE` (MSG37).
+
 ## Booking và hồ sơ đang được dùng
 
 Checkout kiểm tra trùng trong đơn và với các visit đã lưu của cùng pet, mọi địa
