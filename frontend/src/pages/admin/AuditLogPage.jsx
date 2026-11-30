@@ -1,8 +1,47 @@
 import { useCallback, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Input, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { bookingDate } from '../../utils/booking-presentation.js';
 import './admin-operations.css';
+
+const openedTime = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'medium'
+});
+
+function AuditEntry({ row, filterByVisit }) {
+  const date = new Date(row.openedAt);
+  const visit = row.visit;
+  return <li className="admin-audit__entry">
+    <div className="admin-audit__event">
+      <h3>Mở ghi chú vào nhà</h3>
+      <span className="admin-audit__outcome">Đã cấp quyền</span>
+    </div>
+    <dl className="admin-audit__facts">
+      <div><dt>Người mở</dt><dd>{row.actorName || 'Tài khoản chưa có tên'} <small>· Người chăm sóc</small></dd></div>
+      <div><dt>Thời điểm mở</dt><dd><time dateTime={row.openedAt}>
+        {row.openedAt && Number.isFinite(+date) ? openedTime.format(date) : 'Chưa có thời điểm'}
+      </time></dd></div>
+      {visit && <>
+        <div><dt>Dịch vụ</dt><dd>{visit.serviceName || 'Chưa có tên dịch vụ'}</dd></div>
+        {visit.petNames.length > 0 && <div><dt>Thú cưng</dt><dd>{visit.petNames.join(', ')}</dd></div>}
+        {visit.startAt && <div><dt>Giờ hẹn hiện tại</dt><dd>{bookingDate(visit.startAt)}
+          {visit.endAt && <> – {bookingDate(visit.endAt)}</>}</dd></div>}
+      </>}
+      {row.booking?.code && <div><dt>Mã đơn chăm sóc</dt><dd>{row.booking.code}</dd></div>}
+    </dl>
+    {!visit && <p className="admin-audit__missing">Chi tiết buổi này hiện không còn khả dụng.</p>}
+    <div className="admin-audit__actions">
+      {row.booking && <Link to={`/staff/bookings/${row.booking.id}`}>Mở chi tiết đơn chăm sóc</Link>}
+      <button type="button" className="admin-audit__link" onClick={() => filterByVisit(row.visitId)}>Xem các lượt mở của buổi này</button>
+    </div>
+    <details className="admin-audit__ids">
+      <summary>Mã đối chiếu</summary>
+      <p>Mã buổi {row.visitId}</p>
+      <p>Mã tài khoản {row.actorId}</p>
+    </details>
+  </li>;
+}
 
 export function AuditLogPage({ api }) {
   const [visitId, setVisitId] = useState('');
@@ -14,11 +53,16 @@ export function AuditLogPage({ api }) {
   const resource = useApiResource(load);
   const items = resource.data?.items ?? [];
 
+  function filterByVisit(value) {
+    setVisitId(value);
+    setAppliedVisitId(value);
+    setCursors(['']);
+    if (appliedVisitId === value && !cursor) resource.retry();
+  }
+
   function search(event) {
     event.preventDefault();
-    setAppliedVisitId(visitId.trim());
-    setCursors(['']);
-    if (appliedVisitId === visitId.trim() && !cursor) resource.retry();
+    filterByVisit(visitId.trim());
   }
 
   return <section className="admin-operations" aria-labelledby="audit-log-title">
@@ -40,11 +84,9 @@ export function AuditLogPage({ api }) {
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
     {resource.status === 'success' && (items.length ? <section className="admin-operations__card">
       <h2>Lượt mở ghi chú vào nhà</h2>
-      <ol className="admin-operations__rows" aria-label="Các lượt mở ghi chú">
-        {items.map(row => <li key={row.id}>
-          <div><strong>{row.actorName || 'Tài khoản chưa có tên'}</strong><small>Mã tài khoản {row.actorId}</small></div>
-          <div><p>Mã buổi {row.visitId}</p><time dateTime={row.openedAt}>{bookingDate(row.openedAt)}</time></div>
-        </li>)}
+      <p className="admin-audit__timezone">Hiển thị theo giờ Việt Nam.</p>
+      <ol className="admin-operations__rows admin-audit__rows" aria-label="Các lượt mở ghi chú">
+        {items.map(row => <AuditEntry key={row.id} row={row} filterByVisit={filterByVisit} />)}
       </ol>
     </section> : <Notice state="empty" title="Chưa ghi nhận lượt mở">{appliedVisitId ? 'Chưa có lượt mở ghi chú cho buổi này.' : 'Các lượt mở ghi chú được cấp quyền sẽ xuất hiện tại đây.'}</Notice>)}
     {(cursors.length > 1 || resource.data?.nextCursor) && <nav className="pwc-mobile-pager" aria-label="Phân trang nhật ký">

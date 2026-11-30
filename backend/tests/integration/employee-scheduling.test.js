@@ -478,6 +478,10 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
   await connection.collection('visits').updateOne({ _id: early._id }, { $unset: { 'snapshots.care': 1 } });
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/care`).set('x-test-actor', sitter.userId).expect(503);
   const auditPath = '/api/v1/employee-scheduling/access-note-audit';
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { bookingCode: 'PWC-AUDIT-01' } });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    'snapshots.serviceName': 'Chăm sóc tại nhà', 'snapshots.pets': [{ name: 'Bông', privateNote: 'Do not include pet detail' }]
+  } });
   const admin = actor('ADMIN');
   await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
   try {
@@ -489,10 +493,11 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
     expect(audit.body.data).toEqual({
       items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
         actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
-        openedAt: new Date(clock()).toISOString() }],
+        openedAt: new Date(clock()).toISOString(), booking: { id: String(row.bookingId), code: 'PWC-AUDIT-01' },
+        visit: { serviceName: 'Chăm sóc tại nhà', petNames: ['Bông'], startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString() } }],
       nextCursor: null
     });
-    expect(JSON.stringify(audit.body)).not.toContain('Synthetic private entry');
+    expect(JSON.stringify(audit.body)).not.toMatch(/Synthetic private entry|Do not include pet detail/);
     const events = connection.collection('employeescheduleevents');
     expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
     const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });

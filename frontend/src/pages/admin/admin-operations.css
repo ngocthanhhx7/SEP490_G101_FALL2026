@@ -22,3 +22,19 @@
   .admin-operations__fields { grid-template-columns: minmax(0, 1fr); }
   .admin-operations__card { padding: var(--pwc-space-4); }
 }
+.admin-audit__timezone { color: var(--pwc-ink-muted); font-size: var(--pwc-text-small); padding-block-end: var(--pwc-space-3); }
+.admin-audit__rows .admin-audit__entry { grid-template-columns: minmax(0, 1fr); gap: var(--pwc-space-3); padding-block: var(--pwc-space-4); }
+.admin-audit__event { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--pwc-space-2); }
+.admin-audit__event h3 { margin: 0; font-size: var(--pwc-text-body); }
+.admin-audit__outcome { color: var(--pwc-success); background: var(--pwc-success-surface); padding: .25rem .55rem; border-radius: 999px; font-size: var(--pwc-text-small); font-weight: 700; }
+.admin-audit__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pwc-space-2) var(--pwc-space-4); margin: 0; }
+.admin-audit__facts dt, .admin-audit__missing, .admin-audit__ids { color: var(--pwc-ink-muted); font-size: var(--pwc-text-small); }
+.admin-audit__facts dd { margin: 0; }
+.admin-audit__facts small { display: inline; }
+.admin-audit__actions { display: flex; flex-wrap: wrap; column-gap: var(--pwc-space-4); }
+.admin-audit__actions > * { min-height: var(--pwc-target); display: inline-flex; align-items: center; }
+.admin-audit__link { border: 0; background: transparent; color: var(--pwc-ink); padding: 0; font: inherit; text-align: start; cursor: pointer; text-decoration: underline; }
+.admin-audit__ids summary { cursor: pointer; padding-block: var(--pwc-space-2); }
+@media (max-width: 36rem) {
+  .admin-audit__facts { grid-template-columns: minmax(0, 1fr); }
+}

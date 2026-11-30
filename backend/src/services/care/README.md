@@ -55,3 +55,6 @@ the handover acknowledgement applies to the current instruction version.
 as `VisitAccessNotesViewed` in existing scheduling events. `access-note-audit.service.js`
 lists the event metadata for Admin. No note text is written to the event or returned
 by the audit reader.
+
+Audit display resolves the actor name and current visit/booking context by ID for
+the current page only. The event remains the source of who opened and when.
