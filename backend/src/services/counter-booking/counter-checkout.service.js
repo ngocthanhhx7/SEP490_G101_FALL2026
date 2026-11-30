@@ -23,10 +23,14 @@ const staffOnly = actor => {
     fail('FORBIDDEN', 'Counter staff required', 403);
   return id(actor.userId);
 };
-const paidResult = ({ booking, appointment, totalVnd, receiptId }) => ({
+const bookingRefs = bookingIds => ({ bookingId: bookingIds[0] ?? null, bookingIds });
+const paidResult = ({ bookings, appointment, totalVnd, receiptId }) => ({
   status: 'PAID', paid: true, receiptId, totalVnd,
-  bookingId: booking?.id ?? null, appointmentId: appointment?.id ?? null
+  ...bookingRefs(bookings.map(booking => booking.id)), appointmentId: appointment?.id ?? null
 });
+const savedBookingIds = intent => intent.bookingIds ?? (intent.bookingId ? [intent.bookingId] : []);
+const bookingTotal = bookings => bookings.reduce((sum, row) => sum + row.totalVnd, 0);
+const allocations = bookings => bookings.map(({ id, totalVnd }) => ({ bookingId: oid(id), amountVnd: totalVnd }));
 
 export function createCounterCheckout({ connection, clock = Date.now, pricing, checkout, grooming, pickup, provider, webOrigin }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection);
@@ -48,9 +52,9 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     return staffId;
   }
   async function split(input, session) {
-    const items = [], visits = [], spaByPet = new Map(), at = now();
+    const groups = new Map(), spaByPet = new Map(), at = now();
     const selections = new Set();
-    let pickupCount = 0;
+    let pickupCount = 0, visitCount = 0;
     for (const line of input.lines) {
       const parent = await Service.findById(line.serviceId).session(session).lean();
       if (!parent?.presentation?.locations?.includes(line.location)) fail('SERVICE_UNAVAILABLE', 'Service location unavailable', 409);
@@ -77,12 +81,19 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         fail('VALIDATION_FAILED', 'Schedule every non-grooming visit');
       if (policy.billingMode === 'PER_DAY' && !line.dayCount) fail('VALIDATION_FAILED', 'Select boarding days');
       if (policy.billingMode !== 'PER_DAY' && line.dayCount !== undefined) fail('VALIDATION_FAILED', 'Days only apply to boarding');
-      const itemIndex = items.length;
-      items.push({ serviceId: line.serviceId, petIds: line.petIds, durationMinutes: parent.presentation.durationMinutes ?? policy.unitMinutes,
-        visitCount: line.visitCount, ...(line.dayCount ? { dayCount: line.dayCount } : {}) });
-      for (const startAt of line.starts) {
-        visits.push({ itemIndex, startAt, location: line.location, ...(line.addressId ? { addressId: line.addressId } : {}) });
-        if (line.location === 'FACILITY' && input.pickup.enabled) pickupCount++;
+      visitCount += line.starts.length;
+      if (line.location === 'FACILITY' && input.pickup.enabled) pickupCount += line.starts.length * line.petIds.length;
+      for (const petId of line.petIds) {
+        const key = `${line.serviceId}:${petId}`;
+        const group = groups.get(key) ?? { items: [], visits: [] };
+        const itemIndex = group.items.length;
+        group.items.push({ serviceId: line.serviceId, petIds: [petId],
+          durationMinutes: parent.presentation.durationMinutes ?? policy.unitMinutes,
+          visitCount: line.visitCount, ...(line.dayCount ? { dayCount: line.dayCount } : {}) });
+        for (const startAt of line.starts) {
+          group.visits.push({ itemIndex, startAt, location: line.location, ...(line.addressId ? { addressId: line.addressId } : {}) });
+        }
+        groups.set(key, group);
       }
     }
     const spaPets = [...spaByPet].map(([petId, serviceIds]) => {
@@ -92,8 +103,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     });
     if (input.pickup.enabled && spaPets.length) pickupCount++;
     if (input.pickup.enabled && !pickupCount) fail('VALIDATION_FAILED', 'Pickup requires a facility service');
-    if (visits.length > 60) fail('VALIDATION_FAILED', 'At most sixty visits required');
-    return { items, visits, spaPets, pickupCount };
+    if (visitCount > 60) fail('VALIDATION_FAILED', 'At most sixty visits required');
+    return { groups: [...groups.values()], spaPets, pickupCount };
   }
   async function execute(actor, input, receipt, session, expected) {
     const staffId = await guardStaff(actor, session);
@@ -101,7 +112,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     const owner = await col('users').findOne({ _id: oid(customerId), state: 'ACTIVE', roles: 'CUSTOMER', synthetic: { $ne: true } }, { session });
     if (!owner) fail('RESOURCE_NOT_FOUND', 'Customer unavailable', 404);
     await assertNoUnpaidGrooming(connection, customerId, session);
-    const { items, visits, spaPets, pickupCount } = await split(input, session);
+    const { groups, spaPets, pickupCount } = await split(input, session);
     let selectedPickup, pickupFeeVnd = 0;
     if (pickupCount) {
       const fare = await pickup.quoteForCustomer(customerId, input.pickup.addressId, session, { counter: true });
@@ -109,10 +120,11 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       selectedPickup = { addressId: input.pickup.addressId, policyVersion: fare.policyVersion, expectedFeeVnd: fare.feeVnd };
       pickupFeeVnd = fare.feeVnd * pickupCount;
     }
-    const visitQuote = items.length ? await pricing.basket(customerId, { items }, { session, counter: true }) : null;
+    const visitQuotes = [];
+    for (const { items } of groups) visitQuotes.push(await pricing.basket(customerId, { items }, { session, counter: true }));
     const shopQuote = spaPets.length ? await grooming.pricing.price(customerId, { pets: spaPets }, { session, counter: true }) : null;
-    const subtotalVnd = (visitQuote?.subtotalVnd ?? 0) + (shopQuote?.subtotalVnd ?? 0);
-    const tierDiscountVnd = (visitQuote?.tierDiscountVnd ?? 0) + (shopQuote?.tierDiscountVnd ?? 0);
+    const subtotalVnd = visitQuotes.reduce((sum, quote) => sum + quote.subtotalVnd, shopQuote?.subtotalVnd ?? 0);
+    const tierDiscountVnd = visitQuotes.reduce((sum, quote) => sum + quote.tierDiscountVnd, shopQuote?.tierDiscountVnd ?? 0);
     const totalVnd = subtotalVnd - tierDiscountVnd + pickupFeeVnd;
     const totals = { subtotalVnd, tierDiscountVnd, pickupFeeVnd, totalVnd };
     if (!Number.isSafeInteger(totalVnd) || totalVnd <= 0) fail('PRICE_OVERFLOW', 'Invalid checkout total');
@@ -122,11 +134,20 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       phase: receipt.phase ?? 'PAID', ...(receipt.expiresAt ? { expiresAt: receipt.expiresAt } : {}),
       ...(receipt.providerReceipt ? { providerReceipt: receipt.providerReceipt } : {}) } };
     const customerActor = { userId: customerId, state: 'ACTIVE', roles: ['CUSTOMER'] };
-    let booking, appointment;
-    if (visitQuote) booking = await checkout.confirm(customerActor, {
-      quoteId: visitQuote.quoteId, acceptServicePolicies: true,
-      visits: visits.map(row => ({ ...row, ...(selectedPickup && row.location === 'FACILITY' ? { pickup: selectedPickup } : {}) }))
-    }, 'counter:' + receipt.id, internal);
+    const bookings = [];
+    for (const [index, { visits }] of groups.entries()) {
+      const booking = await checkout.confirm(customerActor, {
+        quoteId: visitQuotes[index].quoteId, acceptServicePolicies: true,
+        visits: visits.map(row => ({ ...row, ...(selectedPickup && row.location === 'FACILITY' ? { pickup: selectedPickup } : {}) }))
+      }, `counter:${receipt.id}:${index}`, { session, counter: { ...internal.counter, recordReceipt: index === 0 } });
+      bookings.push(booking);
+    }
+    const [primary] = bookings;
+    if (bookings.length > 1) {
+      await col('bookings').updateMany({ _id: { $in: bookings.map(booking => oid(booking.id)) } },
+        { $set: { counterPaymentBookingId: oid(primary.id) } }, { session });
+    }
+    let appointment;
     if (shopQuote) {
       const startAt = new Date(instantForShop(input));
       if (+startAt < clock() + 2 * 3600000) fail('VALIDATION_FAILED', 'Counter appointment must start at least two hours later');
@@ -146,12 +167,13 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
           : 'Lịch hẹn spa đã được đặt tại quầy và thanh toán.',
         deepLink: '/account/bookings', createdAt: now() }], { session });
     }
-    if ((booking?.totalVnd ?? 0) + (appointment?.pricing.totalVnd ?? 0) !== totalVnd)
+    if (bookingTotal(bookings) + (appointment?.pricing.totalVnd ?? 0) !== totalVnd)
       fail('QUOTE_CHANGED', 'Revalidated checkout amount differs from preview', 409);
     const receiptMetadata = { counterTotalVnd: totalVnd, groomingAmountVnd: appointment?.pricing.totalVnd ?? 0,
+      ...(bookings.length > 1 ? { bookingAllocations: allocations(bookings) } : {}),
       ...(appointment ? { groomingAppointmentId: oid(appointment.id) } : {}) };
-    if (receipt.phase !== 'PENDING' && booking) {
-      await col('payments').updateOne({ bookingId: oid(booking.id), counterReceiptId: receipt.id },
+    if (receipt.phase !== 'PENDING' && primary) {
+      await col('payments').updateOne({ bookingId: oid(primary.id), counterReceiptId: receipt.id },
         { $set: receiptMetadata }, { session });
     } else if (receipt.phase !== 'PENDING') {
       // Spa-only baskets still have exactly one receipt, without inventing a
@@ -165,7 +187,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         ...receiptMetadata, receivedBy: oid(staffId), receivedAt: receipt.paidAt, verifiedAt: receipt.paidAt,
         version: 0, storageContractVersion: 1 }, { session });
     }
-    return { ...totals, booking, appointment };
+    return { ...totals, bookings, appointment };
   }
   function instantForShop(input) {
     return Date.parse(input.date + 'T' + input.slot + ':00+07:00');
@@ -198,8 +220,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     ...(intent.linkState ? { linkState: intent.linkState } : { linkState: { $exists: false } }),
     linkRequestedAt: intent.linkRequestedAt, expiresAt: { $gt: now() }, ...extra
   });
-  async function releasePending(intent, state) {
-    return uow.run(async session => {
+  async function releasePending(intent, state, outerSession = null, at = now()) {
+    const work = async session => {
       const current = await col('paymentintents').findOne({
         _id: intent._id, kind: 'COUNTER_BOOKING', state: 'PENDING', version: intent.version
       }, { session });
@@ -207,18 +229,19 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (!linkMarkersMatch(current, intent)) return null;
       const receipt = await Command.findById(intent.counterReceiptId).session(session).lean();
       if (receipt?.result.status !== 'PENDING') return receipt?.result;
-      const cancelledAt = now();
+      const cancelledAt = at;
       const expired = state === 'EXPIRED';
-      if (current.bookingId) {
-        const booking = await col('bookings').updateOne({
-          _id: current.bookingId, counterCheckoutId: current.counterReceiptId,
+      const bookingIds = savedBookingIds(current);
+      if (bookingIds.length) {
+        const booking = await col('bookings').updateMany({
+          _id: { $in: bookingIds }, counterCheckoutId: current.counterReceiptId,
           state: 'AWAITING_PAYMENT', paymentState: 'UNPAID'
         }, { $set: { state: expired ? 'PAYMENT_EXPIRED' : 'CANCELLED',
           paymentState: 'UNPAID', ...(expired ? {} : { cancelledAt }) },
           $inc: { version: 1, financeGuardVersion: 1 } }, { session });
-        if (booking.matchedCount !== 1) fail('COUNTER_PAIR_CHANGED', 'Pending booking changed', 409);
+        if (booking.matchedCount !== bookingIds.length) fail('COUNTER_PAIR_CHANGED', 'Pending booking changed', 409);
         await col('visits').updateMany({
-          bookingId: current.bookingId, state: 'SCHEDULED'
+          bookingId: { $in: bookingIds }, state: 'SCHEDULED'
         }, { $set: { state: 'CANCELLED', cancelledAt }, $inc: { version: 1 } }, { session });
       }
       if (current.groomingAppointmentId) {
@@ -238,7 +261,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       await Command.updateOne({ _id: current.counterReceiptId, 'result.status': 'PENDING' },
         { $set: { 'result.status': state } }, { session });
       return (await Command.findById(current.counterReceiptId).session(session).lean())?.result;
-    });
+    };
+    return outerSession ? work(outerSession) : uow.run(work);
   }
   async function verifyUnpaidAndRelease(intent, state) {
     const hasSubmission = Boolean(intent.linkState || intent.linkRequestedAt || intent.checkoutUrl || intent.paymentLinkId);
@@ -431,18 +455,21 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const command = await Command.findById(intent.counterReceiptId).session(session).lean();
             if (!command || command.result.status !== 'PENDING' || command.result.totalVnd !== intent.amountVnd)
               fail('INTENT_CHANGED_DURING_WEBHOOK', 'Counter payment command changed', 409);
-            let booking = null, appointment = null;
-            if (intent.bookingId) {
-              booking = await col('bookings').findOneAndUpdate({
-                _id: intent.bookingId, counterCheckoutId: intent.counterReceiptId,
+            const bookings = [];
+            let appointment = null;
+            for (const bookingId of savedBookingIds(intent)) {
+              const booking = await col('bookings').findOneAndUpdate({
+                _id: bookingId, counterCheckoutId: intent.counterReceiptId,
                 state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: { $gt: paidAt }
               }, { $set: { state: 'DISPATCH_PENDING', paymentState: 'PAID', paidAt },
                 $inc: { version: 1, financeGuardVersion: 1 } }, { session, returnDocument: 'after' });
               if (!booking) fail('COUNTER_PAIR_CHANGED', 'Booking payment state changed', 409);
+              bookings.push(booking);
             }
+            const [booking] = bookings;
+            const bookingAmountVnd = bookings.reduce((sum, row) => sum + row.paymentSnapshot.amountVnd, 0);
             if (intent.groomingAppointmentId) {
-              const prepaidVnd = intent.counterPreview.totals.totalVnd -
-                (booking?.paymentSnapshot?.amountVnd ?? 0);
+              const prepaidVnd = intent.counterPreview.totals.totalVnd - bookingAmountVnd;
               if (!Number.isSafeInteger(prepaidVnd) || prepaidVnd < 0)
                 fail('COUNTER_PAIR_CHANGED', 'Grooming payment amount mismatch', 409);
               appointment = await col('groomingappointments').findOneAndUpdate({
@@ -459,9 +486,9 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             }
             if (!booking && !appointment) fail('COUNTER_PAIR_CHANGED', 'Counter order pair missing', 409);
             const result = { status: 'PAID', paid: true, receiptId: intent.counterReceiptId, totalVnd: intent.amountVnd,
-              bookingId: booking ? String(booking._id) : null, appointmentId: appointment ? String(appointment._id) : null,
+              ...bookingRefs(bookings.map(row => String(row._id))), appointmentId: appointment ? String(appointment._id) : null,
               receivedBy: staffId, paidAt, method: 'COUNTER_VIETQR',
-              bookingAmountVnd: booking?.paymentSnapshot?.amountVnd ?? 0,
+              bookingAmountVnd,
               groomingAmountVnd: appointment?.pricing?.totalVnd ?? 0 };
             await col('payments').insertOne({ _id: new Types.ObjectId(), bookingId: booking?._id ?? null, intentId,
               provider: 'PAYOS', providerEventId: eventId, providerTransactionReference: receipt.providerTransactionReference,
@@ -470,13 +497,19 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
               // Dispatch, check-in and refunds require this receipt to equal booking.paymentSnapshot.
               receiptMoney: { amountVnd: booking?.paymentSnapshot?.amountVnd ?? intent.amountVnd, currency: 'VND' },
               counterReceiptId: intent.counterReceiptId, counterTotalVnd: intent.amountVnd,
+              ...(bookings.length > 1 ? { bookingAllocations: bookings.map(row => ({
+                bookingId: row._id, amountVnd: row.paymentSnapshot.amountVnd
+              })) } : {}),
               ...(appointment ? { groomingAppointmentId: appointment._id } : {}),
               receivedBy: oid(staffId), receivedAt: paidAt, verifiedAt: paidAt, version: 0, storageContractVersion: 1 }, { session });
             const changed = await intents.updateOne({ _id: intentId, version: intent.version, state: 'PENDING' },
               { $set: { state: 'PAID', paidAt }, $inc: { version: 1 } }, { session });
             if (!changed.matchedCount) fail('INTENT_CHANGED_DURING_WEBHOOK', 'Counter intent changed', 409);
             await Command.updateOne({ _id: intent.counterReceiptId, 'result.status': 'PENDING' }, { $set: { result } }, { session });
-            if (booking) await notifications.payment({ eventId: key, booking, reconciliation: false }, session);
+            for (const member of bookings) {
+              const eventId = member === booking ? key : `${key}:${member._id}`;
+              await notifications.payment({ eventId, booking: member, reconciliation: false }, session);
+            }
             if (appointment) {
               // Bug 3: now that payment is confirmed, upgrade the "awaiting payment" spa notification
               // to a "paid" one. Use the raw collection to bypass Mongoose strict mode.
@@ -514,10 +547,14 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         return result;
       });
     },
+    async expireLatePayment(intent, at, session) {
+      if (!session || intent.kind !== 'COUNTER_BOOKING' || !(intent.expiresAt instanceof Date) || intent.expiresAt > at) return false;
+      return (await releasePending(intent, 'EXPIRED', session, at))?.status === 'EXPIRED';
+    },
     async settleVerified(actor, preview, receipt, session) {
       const created = await execute(actor, preview.input, receipt, session, preview.totals);
       return { ...paidResult({ ...created, receiptId: receipt.id }), receivedBy: actor.userId, paidAt: receipt.paidAt,
-        method: preview.input.paymentMethod, bookingAmountVnd: created.booking?.totalVnd ?? 0,
+        method: preview.input.paymentMethod, bookingAmountVnd: bookingTotal(created.bookings),
         groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0 };
     },
     async slots(actor, body) {
@@ -572,12 +609,12 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
                 { id: receiptId, phase: 'PENDING', paidAt, expiresAt }, session, preview.totals);
               const result = { status: 'PENDING', paid: false, receiptId, intentId: String(intentId), receivedBy: staffId,
                 totalVnd: preview.totals.totalVnd, method: 'COUNTER_VIETQR', expiresAt,
-                bookingId: created.booking?.id ?? null, appointmentId: created.appointment?.id ?? null };
+                ...bookingRefs(created.bookings.map(booking => booking.id)), appointmentId: created.appointment?.id ?? null };
               await col('paymentintents').insertOne({ _id: intentId, kind: 'COUNTER_BOOKING', provider: 'PAYOS',
                 providerReference: String(randomInt(1000000000, 9999999999)), state: 'PENDING', version: 0,
                 amountVnd: result.totalVnd, currency: 'VND', expiresAt, customerId: oid(preview.input.customerId),
                 counterReceiptId: receiptId, counterStaffId: staffId, counterPreview: preview,
-                ...(created.booking ? { bookingId: oid(created.booking.id) } : {}),
+                ...(result.bookingId ? { bookingId: oid(result.bookingId), bookingIds: result.bookingIds.map(oid) } : {}),
                 ...(created.appointment ? { groomingAppointmentId: oid(created.appointment.id) } : {}),
                 createdAt: paidAt }, { session });
               await Command.create([{ _id: receiptId, fingerprint, result, createdAt: paidAt },
@@ -586,7 +623,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             }
             const created = await execute(actor, preview.input, { id: receiptId, paidAt }, session, preview.totals);
             const result = { ...paidResult({ ...created, receiptId }), receivedBy: staffId, paidAt,
-              method: preview.input.paymentMethod, bookingAmountVnd: created.booking?.totalVnd ?? 0,
+              method: preview.input.paymentMethod, bookingAmountVnd: bookingTotal(created.bookings),
               groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0 };
             await Command.create([{ _id: receiptId, fingerprint, result, createdAt: paidAt },
               { _id: claim, fingerprint, result: { receiptId }, createdAt: paidAt }], { session, ordered: true });

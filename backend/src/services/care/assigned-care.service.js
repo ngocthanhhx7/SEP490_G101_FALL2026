@@ -4,10 +4,12 @@ import { ACCESS_NOTE_VIEWED } from '../../constants/access-note-audit.js';
 import { Types } from 'mongoose';
 import { id, fail, exact, digest } from '../../validators/pet-care.validator.js';
 import { schedulingKey } from '../../validators/employee-scheduling.validator.js';
+import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 
 const oid = value => new Types.ObjectId(value);
-export function createAssignedCareService({ repository, clock = Date.now }) {
+export function createAssignedCareService({ connection, repository, clock = Date.now }) {
   const { col, uow, models } = repository;
+  const reference = createReferenceCatalogFacade({ connection });
   async function load(actor, visitId, session) {
     id(visitId); id(actor?.userId);
     if (actor.state !== 'ACTIVE' || actor.synthetic || !actor.roles?.includes('PET_SITTER')) fail('FORBIDDEN', 'Assigned employee required', 403);
@@ -26,6 +28,8 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
     async get(actor, visitId) {
       return uow.run(async session => {
         const { visit, booking } = await load(actor, visitId, session), care = visit.snapshots.care;
+        const traitCodes = [...new Set((care.pets ?? []).flatMap(pet => pet.traits ?? []))];
+        const traitCatalog = await reference.findTraitLabels({ codes: traitCodes, session });
         const instructions = extractVisitCareInstructions(visit, booking.checkoutSnapshot?.consentAt ?? null);
         const version = fingerprint(visit);
         const digestAcked = visit.careAcknowledgement?.sitterId === actor.userId && visit.careAcknowledgement.version === version;
@@ -33,6 +37,7 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
         return { visitId, version, source: visit.careInstructions ? 'CUSTOMER_CONFIRMED_VERSION' : 'OWNER_DECLARED_AT_CHECKOUT',
           capturedAt: care.capturedAt,
           pets: care.pets,
+          traitCatalog,
           acknowledged: digestAcked && !pendingAck,
           careInstructions: {
             version: instructions.version,

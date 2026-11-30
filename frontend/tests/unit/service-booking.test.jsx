@@ -613,9 +613,11 @@ test('MSG150 is shown beneath the schedule for the visit count and in the repeat
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
   const count = screen.getByLabelText('Số buổi');
+  expect(count.closest('fieldset')).toHaveClass('booking-fields');
   expect(count).not.toHaveAttribute('max');
   const message = 'Một lịch đặt có tối đa 60 buổi. Vui lòng rút ngắn lịch.';
   fireEvent.change(count, { target: { value: '61' } });
+  expect(count).toHaveAttribute('aria-invalid', 'true');
   expect(within(screen.getByRole('group', { name: 'Lịch chăm sóc' })).getByRole('alert')).toHaveTextContent(message);
   fireEvent.submit(screen.getByRole('button', { name: 'Xem báo giá' }).closest('form'));
   expect(api.quote).not.toHaveBeenCalled();
@@ -623,7 +625,10 @@ test('MSG150 is shown beneath the schedule for the visit count and in the repeat
   expect(screen.queryByText(message)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Tạo lịch lặp theo tuần' }));
   const dialog = screen.getByRole('dialog');
-  fireEvent.change(within(dialog).getByLabelText('Số buổi lặp'), { target: { value: '61' } });
+  const repeatCount = within(dialog).getByLabelText('Số buổi lặp');
+  fireEvent.change(repeatCount, { target: { value: '0' } });
+  expect(within(dialog).getByText('Chọn từ 1 đến 60 buổi.')).toBeVisible();
+  fireEvent.change(repeatCount, { target: { value: '61' } });
   expect(within(dialog).getByText(message)).toBeVisible();
   expect(within(dialog).getByRole('button', { name: 'Dùng lịch này' })).toBeDisabled();
 });
@@ -733,7 +738,9 @@ test('R25-17 uses the published dog-walking duration with no quantity control in
     details: { locations: ['OUTDOOR'], durationMinutes: 30 } };
   render(<MemoryRouter><BookingFlow service={walk} api={api} onBooked={jest.fn()} fixedVisitDuration /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
-  expect(screen.getByText('Thời lượng mỗi buổi: 30 phút.')).toBeVisible();
+  const serviceSummary = screen.getByText(/30 phút mỗi buổi/, { selector: 'p' });
+  expect(serviceSummary).toHaveTextContent('Dịch vụ: Dắt chó đi dạo · 30 phút mỗi buổi');
+  expect(serviceSummary.closest('fieldset')).toBeNull();
   expect(screen.queryByLabelText(/Số đơn vị mỗi lượt/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
   fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });

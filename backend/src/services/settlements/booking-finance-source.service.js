@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from './verified-booking-receipts.js';
 import { hasPendingWithdrawal } from '../employee-scheduling/visit-withdrawal.service.js';
 import { createHash } from 'node:crypto';
 import { visitServiceDisplayName } from '../employee-scheduling/dispatch-visit-presentation.js';
@@ -203,7 +204,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             fail(409, 'CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED');
           }
           if (booking.originalVisitCount > 1 || booking.paymentMode === 'PREPAY') {
-            const receipt = await col('payments').find({ bookingId: booking._id, state: 'VERIFIED' }, { session }).limit(2).toArray();
+            const receipt = await readVerifiedBookingReceipts(col('payments'), booking, { session });
             if (receipt.length !== 1) fail(409, 'PREPAYMENT_REQUIRED');
             const priceVisits = await col('visits').find({ bookingId: booking._id, _id: { $in: booking.visitIds } }, { session }).limit(61).toArray();
             const count = compensationModel === 'EMPLOYEE' && booking.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1'
