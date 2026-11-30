@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDayOffDate } from '../../utils/day-off-date.js';
 import './day-off-review.css';
@@ -14,7 +14,17 @@ export function DayOffReviewPage({ api }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const detailGeneration = useRef(0);
+  const selectedRequestId = useRef(null);
   const reload = useCallback(() => setRevision(n => n + 1), []);
+  const closeDetail = useCallback(() => {
+    detailGeneration.current++;
+    selectedRequestId.current = null;
+    setDetail(null);
+    setError('');
+  }, []);
+
+  useEffect(() => () => { detailGeneration.current++; selectedRequestId.current = null; }, []);
 
   useEffect(() => {
     let alive = true;
@@ -27,24 +37,37 @@ export function DayOffReviewPage({ api }) {
   }, [api, tab, revision]);
 
   async function openDetail(id) {
+    const generation = ++detailGeneration.current;
+    selectedRequestId.current = id;
     setError('');
     setNote('');
-    setDetail({ status: 'loading' });
-    try { setDetail({ status: 'success', data: await api.staffDetail(id) }); }
-    catch { setDetail({ status: 'error' }); }
+    setDetail({ status: 'loading', id });
+    try {
+      const data = await api.staffDetail(id);
+      if (generation !== detailGeneration.current || selectedRequestId.current !== id) return;
+      setDetail(data?.id === id ? { status: 'success', id, data } : { status: 'error', id });
+    } catch {
+      if (generation === detailGeneration.current && selectedRequestId.current === id)
+        setDetail({ status: 'error', id });
+    }
   }
 
   async function decide(action) {
-    if (busy || detail?.status !== 'success') return;
+    if (busy || detail?.status !== 'success' || selectedRequestId.current !== detail.id ||
+      detail.data.id !== detail.id) return;
     if (action === 'reject' && !note.trim()) { setError('Cần nhập ghi chú khi từ chối.'); return; }
+    const requestId = detail.id, generation = detailGeneration.current;
     setBusy(true); setError('');
     try {
-      await api.decide(detail.data.id, action, note.trim(), globalThis.crypto.randomUUID());
-      setDetail(null);
-      setNote('');
+      await api.decide(requestId, action, note.trim(), globalThis.crypto.randomUUID());
+      if (generation === detailGeneration.current && selectedRequestId.current === requestId) {
+        closeDetail();
+        setNote('');
+      }
       reload();
     } catch (failure) {
-      setError(failure?.code === 'WITHDRAWAL_REQUIRED'
+      if (generation === detailGeneration.current && selectedRequestId.current === requestId)
+        setError(failure?.code === 'WITHDRAWAL_REQUIRED'
         ? 'MSG69: Có buổi chăm sóc hoặc lịch spa dưới 12 giờ / đã check-in. Staff phải xử lý lịch đó trước khi duyệt.'
         : failure?.status === 409 ? 'Dữ liệu đơn hoặc lịch đã thay đổi. Tải lại và kiểm tra trước khi quyết định.'
           : 'Không thể lưu quyết định. Vui lòng thử lại.');
@@ -58,7 +81,7 @@ export function DayOffReviewPage({ api }) {
     </header>
     <nav className="day-off-review__tabs" aria-label="Trạng thái đơn nghỉ">
       {TABS.map(([value, label]) => <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
-        onClick={() => { setTab(value); setDetail(null); setError(''); }}>{label} ({list.counts?.[value] ?? 0})</button>)}
+        onClick={() => { closeDetail(); setTab(value); }}>{label} ({list.counts?.[value] ?? 0})</button>)}
     </nav>
     {list.status === 'loading' && <p role="status">Đang tải danh sách đơn nghỉ…</p>}
     {list.status === 'error' && <p role="alert">Không tải được danh sách đơn. <button onClick={reload}>Thử lại</button></p>}
@@ -76,13 +99,20 @@ export function DayOffReviewPage({ api }) {
       </table>}
       {list.limited && <p>Đang hiển thị tối đa 100 đơn. Sử dụng danh sách có phân trang khi dữ liệu tăng.</p>}
     </section>}
-    {detail?.status === 'loading' && <p role="status">Đang tải chi tiết đơn…</p>}
-    {detail?.status === 'error' && <p role="alert">Không tải được chi tiết đơn.</p>}
+    {detail?.status === 'loading' && <div>
+      <p role="status">Đang tải chi tiết đơn…</p>
+      <button type="button" onClick={closeDetail}>Đóng chi tiết</button>
+    </div>}
+    {detail?.status === 'error' && <div>
+      <p role="alert">Không tải được chi tiết đơn.</p>
+      <button type="button" onClick={closeDetail}>Đóng chi tiết</button>
+    </div>}
     {detail?.status === 'success' && <section className="day-off-review__detail">
       <div className="day-off-review__heading">
         <h2>Đơn nghỉ {formatDayOffDate(detail.data.startDate)} – {formatDayOffDate(detail.data.endDate)}</h2>
-        <button type="button" onClick={() => setDetail(null)}>Đóng</button>
+        <button type="button" onClick={closeDetail}>Đóng</button>
       </div>
+      <p><strong>Pet Sitter:</strong> {detail.data.sitterName ?? list.items.find(item => item.id === detail.id)?.sitterName ?? 'Pet Sitter'}</p>
       <p><strong>Lý do:</strong> {detail.data.reason}</p>
       <p><strong>Thời gian gửi:</strong> {localDateTime(detail.data.sentAt)}</p>
       <h3>Visit đã nhận bị ảnh hưởng</h3>

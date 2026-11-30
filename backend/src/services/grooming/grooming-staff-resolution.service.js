@@ -3,6 +3,7 @@ import { AppError } from '../../utils/app-error.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createShopShiftSource } from './shop-shift-source.service.js';
+import { schedulingDate } from '../employee-scheduling/schedule-policy.service.js';
 import { createEmployeeScheduleRepository } from '../employee-scheduling/employee-schedule.repository.js';
 import { payrollModels } from '../../models/payroll.model.js';
 
@@ -42,6 +43,17 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
   const shop = createShopShiftSource({ connection, clock });
   const { PayrollMonthGuard } = payrollModels(connection);
   const now = () => new Date(clock());
+
+  // An appointment keeps its original booked slot. Reassignment does not move it,
+  // but an employee must be able to perform the FULL service from the time the
+  // assignment can actually start (especially following a late check-in).
+  function assignmentWindow(doc, pet) {
+    const booked = doc.slot.startAt, actual = now();
+    if (actual > booked && schedulingDate(actual) !== schedulingDate(booked))
+      fail('GROOMING_SERVICE_WINDOW_EXPIRED', 'The booked grooming service day has passed');
+    const start = actual > booked ? actual : booked;
+    return { start, end: new Date(+start + pet.durationMinutes * 60000) };
+  }
 
   const view = doc => ({ id: String(doc._id), code: doc.code, status: doc.status,
     startAt: doc.slot.startAt, version: doc.version ?? 0, hasPickup: Boolean(doc.pickup),
@@ -97,7 +109,7 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
     const doc = await load(appointmentId, null), { pet } = findPet(doc, petId);
     if (doc.status !== 'CHECKED_IN' || pet.status !== 'CHECKED_IN' || pet.assignedSitterId)
       fail('GROOMING_CHECKIN_REQUIRED', 'Assignment requires a checked-in, unassigned pet');
-    const start = doc.slot.startAt, end = new Date(+start + pet.durationMinutes * 60000);
+    const { start, end } = assignmentWindow(doc, pet);
     const serviceIds = pet.services.map(item => String(item.serviceId));
     const roster = await shop.openRoster({ serviceIds, from: start, to: end });
     const occupied = new Set(doc.pets.filter(item => item.status !== 'CANCELLED_NO_CHARGE' &&
@@ -122,7 +134,7 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
       if (previous === sitterId) fail('GROOMING_SITTER_CONFLICT', 'Choose another groomer');
       await employee.employeeGuard(previous, session);
       await employee.employeeGuard(sitterId, session);
-      const start = doc.slot.startAt, end = new Date(+start + pet.durationMinutes * 60000);
+      const { start, end } = assignmentWindow(doc, pet);
       const serviceIds = pet.services.map(item => String(item.serviceId));
       const roster = await shop.openRoster({ serviceIds, from: start, to: end, session });
       const duplicate = doc.pets.some(item => String(item._id) !== petId &&

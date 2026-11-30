@@ -213,6 +213,71 @@ test('BA UC-79 GBR-40: at spa check-in Staff assigns a distinct qualified Pet Si
   }).expect(409);
 });
 
+test('PR581: late grooming check-in uses the real service window in candidates AND assignment', async () => {
+  const morning = [1, 2, 3, 4, 5, 6, 7].map(weekday => ({
+    weekday, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'SHOP'
+  }));
+  const afternoon = [1, 2, 3, 4, 5, 6, 7].map(weekday => ({
+    weekday, startLocalTime: '14:00', endLocalTime: '17:00', workLocation: 'SHOP'
+  }));
+  await sitter({ windows: morning });
+  const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])],
+    { startAt: startOf('10:00') }).expect(201)).body.data;
+  const expiredShiftSitter = await sitter({ windows: morning });
+  const availableSitter = await sitter({ windows: afternoon });
+  const original = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(booked.id) });
+  const petId = String(original.pets[0]._id), root = `/staff/appointments/${booked.id}/pets/${petId}`;
+  await db.collection('groomingappointments').updateOne({ _id: original._id }, {
+    $set: { status: 'CHECKED_IN', 'pets.0.status': 'CHECKED_IN' }
+  });
+  currentNow = at(TODAY, '14:00').getTime();
+  const candidates = await call('get', root + '/candidates', 'STAFF').expect(200);
+  const ids = candidates.body.data.candidates.map(person => person.sitterId);
+  expect(ids).not.toContain(String(expiredShiftSitter));
+  expect(ids).toContain(String(availableSitter));
+  const rejected = await call('post', root + '/assign', 'STAFF').send({
+    sitterId: String(expiredShiftSitter), expectedVersion: 0
+  }).expect(409);
+  expect(rejected.body.error.code).toBe('GROOMING_SITTER_NOT_ELIGIBLE');
+  const assigned = await call('post', root + '/assign', 'STAFF').send({
+    sitterId: String(availableSitter), expectedVersion: 0
+  }).expect(200);
+  expect(assigned.body.data.assignedSitterId).toBe(String(availableSitter));
+  expect((await db.collection('groomingappointments').findOne({ _id: original._id })).slot.startAt)
+    .toEqual(at(TODAY, '10:00'));
+});
+
+test('PR581: a late grooming reassignment rejects overlapping real-time work and a previous-day booking', async () => {
+  await sitter();
+  const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])],
+    { startAt: startOf('10:00') }).expect(201)).body.data;
+  const candidate = await sitter();
+  const original = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(booked.id) });
+  const petId = String(original.pets[0]._id), root = `/staff/appointments/${booked.id}/pets/${petId}`;
+  await db.collection('groomingappointments').updateOne({ _id: original._id }, {
+    $set: { status: 'CHECKED_IN', 'pets.0.status': 'CHECKED_IN' }
+  });
+  currentNow = at(TODAY, '14:00').getTime();
+  const busyVisit = oid();
+  await db.collection('visits').insertOne({ _id: busyVisit, sitterId: candidate,
+    state: 'ASSIGNED', startAt: at(TODAY, '14:30'), endAt: at(TODAY, '15:30') });
+  const candidates = await call('get', root + '/candidates', 'STAFF').expect(200);
+  expect(candidates.body.data.candidates.map(row => row.sitterId)).not.toContain(String(candidate));
+  const conflict = await call('post', root + '/assign', 'STAFF').send({
+    sitterId: String(candidate), expectedVersion: 0
+  }).expect(409);
+  expect(conflict.body.error.code).toBe('GROOMING_SITTER_NOT_ELIGIBLE');
+  await db.collection('visits').deleteOne({ _id: busyVisit });
+  currentNow = at(addDays(TODAY, 1), '09:00').getTime();
+  const old = await call('get', root + '/candidates', 'STAFF').expect(409);
+  expect(old.body.error.code).toBe('GROOMING_SERVICE_WINDOW_EXPIRED');
+  const noAssignment = await call('post', root + '/assign', 'STAFF').send({
+    sitterId: String(candidate), expectedVersion: 0
+  }).expect(409);
+  expect(noAssignment.body.error.code).toBe('GROOMING_SERVICE_WINDOW_EXPIRED');
+  expect((await db.collection('groomingappointments').findOne({ _id: original._id })).pets[0].assignedSitterId).toBeFalsy();
+});
+
 const START = at(TODAY, '09:00').toISOString();
 const startOf = (time, date = TODAY) => at(date, time).toISOString();
 const keyOf = (time, date = TODAY) => `${date}T${time}+07:00`;

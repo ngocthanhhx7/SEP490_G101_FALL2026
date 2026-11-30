@@ -2358,6 +2358,8 @@ test('UC-79 persists a Pet Sitter day-off request, restricts Staff review and re
   const id = first.body.data.request.id;
   const detail = await request(app).get(base + '/' + id).set(headers(staff)).expect(200);
   expect(detail.body.data.visits).toEqual(expect.arrayContaining([expect.objectContaining({ id: String(row._id) })]));
+  const namedSitter = await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) });
+  expect(detail.body.data.sitterName).toBe(namedSitter?.displayName ?? 'Pet Sitter');
   await request(app).post(base + '/' + id + '/reject').set(headers(staff)).send({ staffNote: '' }).expect(422);
   const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({});
   expect({ status: approved.status, error: approved.body.error }).toEqual({ status: 200, error: undefined });

@@ -90,7 +90,10 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
       throw new AppError(403, 'FORBIDDEN', 'Staff or Admin required');
     const row = await requests.findById(requestId).lean();
     if (!row) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Day-off request not found');
-    const { visits, grooming: currentGrooming } = await impacted(row.sitterId, row.startDate, row.endDate, null);
+    const [{ visits, grooming: currentGrooming }, sitter] = await Promise.all([
+      impacted(row.sitterId, row.startDate, row.endDate, null),
+      col('users').findOne({ _id: objectId(row.sitterId) }, { projection: { displayName: 1 } })
+    ]);
     const snapshots = row.state === 'APPROVED' ? row.groomingImpact ?? [] : [];
     const historical = snapshots.length ? await col('groomingappointments').find({
       _id: { $in: snapshots.map(item => objectId(item.appointmentId)) }
@@ -98,7 +101,7 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
     const recorded = new Map(snapshots.map(item => [item.appointmentId, new Set(item.petIds)]));
     const grooming = snapshots.length ? historical : currentGrooming;
     const currentTime = now().getTime();
-    return { ...requestView(row), visits: visits.map(visit => ({ id: String(visit._id), startAt: visit.startAt,
+    return { ...requestView(row), sitterName: sitter?.displayName ?? 'Pet Sitter', visits: visits.map(visit => ({ id: String(visit._id), startAt: visit.startAt,
       endAt: visit.endAt, serviceName: visit.snapshots?.serviceName ?? 'Chăm sóc',
       checkedIn: Boolean(visit.checkInAt) || visit.state === 'IN_PROGRESS' })),
     grooming: grooming.map(appointment => ({ id: String(appointment._id), code: appointment.code,
