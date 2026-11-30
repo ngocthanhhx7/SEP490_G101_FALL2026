@@ -8,7 +8,7 @@ import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
-import { groomingPath, homeLocations, isShopOnly } from '../../utils/shop-grooming.js';
+import { canBookOnline, groomingPath, homeLocations, isShopGrooming, ONLINE_BOOKING_SERVICE_CODES } from '../../utils/shop-grooming.js';
 import { Button, Dialog } from '../../components/ui/index.js';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
@@ -65,11 +65,13 @@ function errorText(error, petName = 'bé') {
     MATCH_ALREADY_USED: 'Yêu cầu này đã tạo đơn. Vui lòng kiểm tra đơn của bạn.',
     MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
     ADDRESS_OUT_OF_SERVICE_AREA: ADDRESS_NOT_SERVED,
+    RESPONSIBILITY_POLICY_UNAVAILABLE: 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.',
+    RESPONSIBILITY_POLICY_CHANGED: 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.',
     VALIDATION_FAILED: 'Kiểm tra thời lượng, ngày giờ, địa chỉ và số buổi trước khi tiếp tục.' })[error.code]
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }
 
-export function BookingFlow({ service, api, onBooked }) {
+export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false }) {
   const unit = service.price?.unitLabel ?? 'lượt', boarding = unit === 'ngày';
   const load = useCallback(async ({ signal }) => {
     const [pets, addresses, options] = await Promise.all([api.pets({ signal }), api.addresses({ signal }), api.checkoutOptions({ signal })]);
@@ -138,6 +140,8 @@ export function BookingFlow({ service, api, onBooked }) {
     }));
   }
 
+  const policyVersion = setup.data?.options.responsibilityPolicyVersionId;
+  const responsibilityPolicyMissing = policyVersion === null || (requireResponsibilityPolicy && !policyVersion);
   const noticeHours = setup.data?.options.bookingLimits?.noticeHours ?? 2;
   const maxSpanDays = setup.data?.options.bookingLimits?.maxSpanDays ?? 30;
   const bookingNoticeMs = noticeHours * 3600000;
@@ -297,6 +301,7 @@ export function BookingFlow({ service, api, onBooked }) {
         body: {
           quoteId: quote.quoteId,
           acceptServicePolicies: consent,
+          ...(policyVersion && { responsibilityPolicyVersionId: policyVersion }),
           visits: schedule().map((visit, index) => ({
             ...visit,
             bookingMode,
@@ -356,6 +361,13 @@ export function BookingFlow({ service, api, onBooked }) {
           return;
         }
       }
+      if (['RESPONSIBILITY_POLICY_CHANGED', 'RESPONSIBILITY_POLICY_UNAVAILABLE'].includes(failure.code)) {
+        setConsent(false);
+        setUncertain(false);
+        setConsentError(errorText(failure));
+        setup.retry();
+        return;
+      }
       if (failure.code === 'GROOMING_PAYMENT_OUTSTANDING') { setUncertain(false); setDebtReported(true); return; }
       const pending = uncertainResponse(failure);
       setUncertain(pending);
@@ -368,7 +380,7 @@ export function BookingFlow({ service, api, onBooked }) {
 
   async function confirm(event) {
     event.preventDefault();
-    if (locked.current) return;
+    if (locked.current || (!uncertain && responsibilityPolicyMissing)) return;
     if (!uncertain && !consent) { setConsentError(MSG01); return; }
     setConsentError('');
     if (!uncertain && !quoteAlive) {
@@ -550,10 +562,13 @@ export function BookingFlow({ service, api, onBooked }) {
       <QuotePriceSummary quote={{ ...quote, totalVnd: quote.totalVnd + pickupFee }} services={[service]} pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />
       <p>Thanh toán đủ qua payOS trong 15 phút sau khi xác nhận đặt lịch. Đơn được lưu ở trạng thái Chờ thanh toán trước.</p>
       <p>Paw World bắt đầu tìm người chăm sóc sau khi đơn đã được thanh toán. Ca được xác nhận khi người chăm sóc nhận lời mời.</p>
-      <label className="booking-check"><input type="checkbox" checked={consent} aria-invalid={Boolean(consentError)} onChange={event => { setConsent(event.target.checked); setConsentError(''); }} />
+      <label className="booking-check"><input type="checkbox" checked={consent} disabled={responsibilityPolicyMissing} aria-invalid={Boolean(consentError)}
+        aria-describedby={responsibilityPolicyMissing ? 'booking-responsibility-policy-unavailable' : undefined} onChange={event => { setConsent(event.target.checked); setConsentError(''); }} />
         <span>Tôi đã đọc và đồng ý với <Link to="/policies/booking" target="_blank" rel="noopener noreferrer">Chính sách trách nhiệm</Link>.</span></label>
-      {consentError && <p role="alert" className="booking-error">{consentError}</p>}
-    </fieldset><div className="booking-actions"><button type="button" disabled={busy || uncertain} onClick={() => { setStep(1); setError(''); }}><ArrowLeft size={17} />Quay lại</button><button className="pwc-button pwc-button-primary" disabled={busy || groomingDebt}><CalendarCheck size={17} />{busy ? 'Đang xác nhận…' : uncertain ? 'Kiểm tra lại đơn' : 'Xác nhận đặt lịch'}</button></div></form>}
+      {responsibilityPolicyMissing ? <p id="booking-responsibility-policy-unavailable" role="alert" className="booking-error">
+        {errorText({ code: 'RESPONSIBILITY_POLICY_UNAVAILABLE' })}
+      </p> : consentError && <p role="alert" className="booking-error">{consentError}</p>}
+    </fieldset><div className="booking-actions"><button type="button" disabled={busy || uncertain} onClick={() => { setStep(1); setError(''); }}><ArrowLeft size={17} />Quay lại</button><button className="pwc-button pwc-button-primary" disabled={busy || groomingDebt || (!uncertain && responsibilityPolicyMissing)}><CalendarCheck size={17} />{busy ? 'Đang xác nhận…' : uncertain ? 'Kiểm tra lại đơn' : 'Xác nhận đặt lịch'}</button></div></form>}
     {quote && step > 0 && <p className="booking-expiry">Báo giá đến {new Date(quote.expiresAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })} (giờ Việt Nam)</p>}
     {step > 0 && error && <p role="alert" className="booking-error">{error}</p>}
     <Dialog
@@ -603,16 +618,25 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
     <p role="alert" className="booking-error">Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.</p>
     <Link data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
-  if (isShopOnly(service) && !params.get('booking')) return service.groomingBookingEnabled === false
+  if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
     ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>
     : <Navigate to={groomingPath(service)} replace />;
-  if (!params.get('booking') && !homeLocations(service).length)
-    return <main className="pwc-page"><h1>Dịch vụ chưa có địa điểm phục vụ</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>;
+  if (!params.get('booking') && !canBookOnline(service))
+    return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
+      <p role="alert" className="booking-error">Bạn có thể đặt online dịch vụ Chăm sóc tại nhà, Dắt chó đi dạo hoặc Đưa đi khám đang mở.</p>
+      <Link to="/services">Về danh mục</Link></main>;
+  const options = ONLINE_BOOKING_SERVICE_CODES.flatMap(code =>
+    catalog.data.services.filter(entry => entry.code === code && canBookOnline(entry)));
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p>{formatCatalogPrice(service.price)}</p></div></header>
+    {!params.get('booking') && <nav className="booking-service-options" aria-label="Dịch vụ đặt lịch online">
+      {options.map(option => <Link key={option.id} to={'/booking/' + encodeURIComponent(option.id)} aria-current={option.id === service.id ? 'page' : undefined}>
+        {option.name}
+      </Link>)}
+    </nav>}
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
-      : <BookingFlow key={session.user.id + service.id} service={service} api={api} onBooked={booking => { markBookingSavedToast(booking.id); setParams({ booking: booking.id }); globalThis.scrollTo?.({ top: 0, behavior: 'smooth' }); }} />
+      : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy onBooked={booking => { markBookingSavedToast(booking.id); setParams({ booking: booking.id }); globalThis.scrollTo?.({ top: 0, behavior: 'smooth' }); }} />
       : <section><h2>{session.status === 'loading' ? 'Đang kiểm tra phiên…' : 'Đăng nhập để đặt dịch vụ'}</h2><Link className="pwc-button pwc-button-primary" to="/sign-in">Đăng nhập</Link></section>}
   </main>;
 }

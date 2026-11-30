@@ -16,7 +16,7 @@ beforeAll(async () => {
   app = createApp({ config: loadConfig({ NODE_ENV: 'test', MONGO_URI: replica.getUri(), MONGO_DB: 'synthetic_demo_catalog' }), connection, env: {} });
   await provisionInitialCatalog({ connection }); await provisionServiceDetails(connection);
   const result = await provisionDemoCatalog({ connection });
-  expect(result.catalog.created).toHaveLength(12); expect(result.retired.sort()).toEqual(['home-visit', 'vet-escort']);
+  expect(result.catalog.created).toHaveLength(12); expect(result.retired).toEqual(['home-visit']);
   const repository = createPricingRepository(connection);
   for (const model of Object.values(repository.models)) { await model.createCollection(); await model.createIndexes(); }
   pricing = createPricingService({ repository }); owner = new mongoose.Types.ObjectId().toString();
@@ -26,18 +26,20 @@ beforeAll(async () => {
 }, 600000);
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 
-test('serves twelve active services with metadata and immutable legacy histories', async () => {
+test('serves thirteen active services with metadata and immutable legacy histories', async () => {
   expect(connection.models.ServicePresentation).toBeUndefined();
   expect(await connection.db.listCollections({ name: 'servicepresentations' }).toArray()).toEqual([]);
   const response = await request(app).get('/api/v1/services').expect(200);
-  expect(response.body.data.services).toHaveLength(12);
+  expect(response.body.data.services).toHaveLength(13);
   expect(response.body.data.services.some(service => service.code === 'pet-transport')).toBe(false);
   for (const service of response.body.data.services) {
     expect(service.details.category).toBeTruthy(); expect(service.details.locations.length).toBeGreaterThan(0);
   }
   const care = response.body.data.services.find(s => s.code === 'home-care');
   expect(care).toMatchObject({ price: { amountVnd: 120000, unitLabel: 'lần' }, details: { category: 'Chăm sóc', locations: ['HOME'], durationMinutes: 60 } });
-  expect(await connection.models.ServiceVersion.countDocuments({ state: 'INACTIVE' })).toBe(3);
+  const vet = response.body.data.services.find(s => s.code === 'vet-escort');
+  expect(vet).toMatchObject({ price: { amountVnd: 150000, unitLabel: 'lượt' }, details: { locations: ['HOME'], durationMinutes: 60 } });
+  expect(await connection.models.ServiceVersion.countDocuments({ state: 'INACTIVE' })).toBe(2);
   const transport = await connection.models.Service.findOne({ code: 'pet-transport' }).lean();
   expect(transport).not.toBeNull();
   expect(await connection.models.ServiceVersion.findOne({ serviceId: transport._id }).sort({ version: -1 }).lean())
@@ -53,7 +55,7 @@ test('public catalog batches policy and price reads while retaining published ef
   let response;
   try { response = await request(app).get('/api/v1/services').expect(200); }
   finally { connection.set('debug', previousDebug ?? false); }
-  expect(response.body.data.services).toHaveLength(12);
+  expect(response.body.data.services).toHaveLength(13);
   const reads = commands.filter(row => !/index/i.test(row.method));
   expect(reads).toHaveLength(5);
   expect(commands.filter(row => row.collection === 'servicepolicyversions')).toEqual([

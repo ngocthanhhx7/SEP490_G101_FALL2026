@@ -10,6 +10,7 @@ COPY scripts/deployment/ensure-indexes.js ./scripts/deployment/ensure-indexes.js
 COPY scripts/deployment/provision-workflows.js ./scripts/deployment/provision-workflows.js
 COPY scripts/deployment/provision-demo-catalog.js ./scripts/deployment/provision-demo-catalog.js
 COPY scripts/deployment/provision-storefront-catalog.js ./scripts/deployment/provision-storefront-catalog.js
+COPY scripts/seeds/registration-policies.js ./scripts/seeds/registration-policies.js
 COPY scripts/migrations/leash-handling-policy.js ./scripts/migrations/leash-handling-policy.js
 USER node
 CMD ["node", "src/server.js"]

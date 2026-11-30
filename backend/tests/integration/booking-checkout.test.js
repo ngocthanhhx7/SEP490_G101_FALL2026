@@ -27,6 +27,7 @@ import { applyLeashHandlingDecision } from '../../src/services/pricing/leash-han
 import { createEmployeeDispatchService } from '../../src/services/employee-scheduling/employee-dispatch.service.js';
 import { createBookingCarePlanService } from '../../src/services/booking-proposals/booking-care-plan.service.js';
 
+const responsibilityPolicyVersionId = 'synthetic-booking-v1';
 const oid = () => new mongoose.Types.ObjectId();
 const owner = { userId: String(oid()), roles: ['CUSTOMER'], state: 'ACTIVE' }, other = { ...owner, userId: String(oid()) };
 let replica, connection, pricing, checkout, services, pet, address, app, pricingApp, pricingSession, scheduling, availability;
@@ -35,7 +36,7 @@ const provider = { createPaymentLink: jest.fn(async input => ({ orderCode: input
   paymentLinkId: 'synthetic-provider-link', checkoutUrl: 'https://pay.payos.vn/web/synthetic-provider-link' })) };
 const item = (code, visitCount = 1) => ({ serviceId: String(services.find(s => s.code === code)._id), petIds: [String(pet._id)], durationMinutes: 60, visitCount });
 const quote = async (code = 'home-care', visits = 2) => pricing.basket(owner.userId, { items: [item(code, visits)] });
-const input = (q, location = 'HOME') => ({ quoteId: q.quoteId, acceptServicePolicies: true,
+const input = (q, location = 'HOME') => ({ quoteId: q.quoteId, acceptServicePolicies: true, responsibilityPolicyVersionId,
   visits: q.items.flatMap((row, itemIndex) => Array.from({ length: row.visitCount }, (_, index) => ({ itemIndex,
     startAt: new Date(at.getTime() + (24 + itemIndex * 24 + index * 2) * 3600000).toISOString(), location,
     ...(location !== 'FACILITY' ? { addressId: String(address._id) } : {}) }))) });
@@ -69,6 +70,11 @@ beforeAll(async () => {
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const module = bookingCheckoutRuntimeModule({ config: { auth: { enabled: true } }, connection, clock: () => at.getTime(), provider, sessionService: session,
     env: { BOOKING_CHECKOUT_ENABLED: 'true', BOOKING_WEB_ORIGIN: 'http://127.0.0.1:5188', BOOKING_FACILITY_ADDRESS: 'Synthetic facility address' } });
+  await connection.models.PublicPolicyVersion.create({
+    slug: 'booking', versionId: responsibilityPolicyVersionId, status: 'APPROVED', title: 'Synthetic responsibility policy',
+    purpose: 'Synthetic policy fixture', effectiveAt: new Date(at.getTime() - 1000), approvedAt: new Date(at.getTime() - 1000),
+    approvedBy: 'Synthetic admin', sourceRef: 'synthetic-test', contentHash: 'synthetic-v1', sections: []
+  });
   const pricingModule = pricingRuntimeModule({ config: { auth: pricingAuth }, connection, clock: () => at.getTime() });
   app = express(); app.use(express.json(), requestId); app.use(module.mount, module.router); app.use(errorHandler(() => {}));
   pricingApp = express(); pricingApp.use(express.json(), requestId); pricingApp.use(pricingModule.mount, pricingModule.router); pricingApp.use(errorHandler(() => {}));
@@ -1402,4 +1408,37 @@ test('guest policy endpoint returns only the active public booking limits', asyn
   } finally {
     await settings.collection.deleteMany({ _id: { $in: rows.map(row => row._id) } });
   }
+});
+
+test('UC25 rejects a confirmed online quote for shop-only nail trimming before creating a booking', async () => {
+  const q = await pricing.basket(owner.userId, { items: [{ ...item('nail-trimming'), durationMinutes: 15 }] });
+  const r = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'outside-uc25-scope')
+    .send(input(q, 'HOME')).expect(422);
+  expect(r.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+});
+
+test('UC25 blocks absent or stale public responsibility policy and records the current version', async () => {
+  const model = connection.models.PublicPolicyVersion;
+  const options = () => request(app).get('/api/v1/checkout/options').set('x-test-actor', 'owner').expect(200);
+  const submit = (body, key) => request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send(body);
+  const body = input(await quote('vet-escort', 1));
+  await model.updateOne({ slug: 'booking', versionId: responsibilityPolicyVersionId }, { $set: { status: 'RETIRED' } });
+  try {
+    expect((await options()).body.data.responsibilityPolicyVersionId).toBeNull();
+    expect((await submit(body, 'responsibility-unpublished').expect(409)).body.error.code).toBe('RESPONSIBILITY_POLICY_UNAVAILABLE');
+  } finally {
+    await model.updateOne({ slug: 'booking', versionId: responsibilityPolicyVersionId }, { $set: { status: 'APPROVED' } });
+  }
+  expect((await options()).body.data.responsibilityPolicyVersionId).toBe(responsibilityPolicyVersionId);
+  expect((await submit({ ...body, responsibilityPolicyVersionId: 'older-policy' }, 'responsibility-stale').expect(409)).body.error.code)
+    .toBe('RESPONSIBILITY_POLICY_CHANGED');
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  const { body: response } = await submit(body, 'responsibility-confirm').expect(201);
+  const saved = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(response.data.id) });
+  expect(saved.checkoutSnapshot.responsibilityConsent).toMatchObject({ versionId: responsibilityPolicyVersionId, contentHash: 'synthetic-v1' });
 });

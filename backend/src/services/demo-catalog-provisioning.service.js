@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { demoCatalogKey, demoServiceCatalog, demoTraits, demoPricingPolicy } from '../constants/demo-service-catalog.js';
+import { initialServiceCatalog } from '../constants/initial-service-catalog.js';
+import { initialServiceDetails } from '../constants/initial-service-details.js';
 import { provisionInitialCatalog } from './initial-catalog-provisioning.service.js';
 import { provisionServicePresentation } from './service-presentation.service.js';
 import { pricingModels } from '../models/pricing.model.js';
@@ -13,6 +15,10 @@ export async function provisionDemoCatalog({ connection, clock = Date.now, refer
   if (referenceCatalogSource(connection) === 'target') await provisionReferenceCatalogStorage(connection.db);
   const catalog = await provisionInitialCatalog({ connection, clock, entries: demoServiceCatalog,
     runKey: demoCatalogKey + '-services', authorization: 'Owner requested the demo service sheet and confirmed combo/weight rules on 2026-10-30' });
+  const vet = initialServiceCatalog.find(item => item.code === 'vet-escort');
+  const vetKey = 'pawworld-vet-escort-2026-12-01-v1';
+  await provisionInitialCatalog({ connection, clock, entries: [vet], runKey: vetKey + '-service',
+    authorization: 'Restore the original vet escort under Report 3 UC-25' });
   const { PricingPolicy } = pricingModels(connection);
   for (const model of [PricingPolicy, ...(referenceCatalogSource(connection) === 'legacy' ? [PetTrait] : [])]) { await model.createCollection(); await model.createIndexes(); }
   const runs = connection.collection('catalogprovisioningruns');
@@ -40,7 +46,7 @@ export async function provisionDemoCatalog({ connection, clock = Date.now, refer
     for (const [code, label] of demoTraits) await PetTrait.updateOne({ code }, { $setOnInsert: { code, label, species: ['DOG', 'CAT'],
       explanation: 'Đặc điểm theo bảng dịch vụ demo được chủ dự án cung cấp.', active: true } }, { session, upsert: true, runValidators: true });
     // Retire only untouched migration-owned legacy entries; keep Admin versions and booking history.
-    for (const code of ['home-visit', 'vet-escort']) {
+    for (const code of ['home-visit']) {
       const service = await connection.models.Service.findOne({ code }).session(session).lean();
       if (!service) continue;
       const versions = await connection.models.ServiceVersion.find({ serviceId: service._id }).session(session).lean();
@@ -58,5 +64,34 @@ export async function provisionDemoCatalog({ connection, clock = Date.now, refer
       source: '17FHTYg-Zv_5MkVKA6kyGR7_QkLYUdhVorqLLpbTsY_0/gid=1530430300', skipped, retired }, { session });
     return { state: 'APPLIED', skipped, retired };
   });
-  return { catalog, ...result };
+  const vetEscort = await connection.transaction(async session => {
+    if (await runs.findOne({ key: vetKey }, { session })) return { state: 'ALREADY_APPLIED' };
+    const service = await connection.models.Service.findOne({ code: vet.code }).session(session).lean();
+    const runId = new Types.ObjectId(), now = new Date(clock());
+    const earlierDemo = await runs.findOne({ key: demoCatalogKey }, { session });
+    const initialDetails = await runs.findOne({ key: 'pawworld-service-details-v1' }, { session });
+    const latest = await connection.models.ServiceVersion.findOne({ serviceId: service._id }).sort({ version: -1 }).session(session).lean();
+    let restored = false;
+    if (latest?.state === 'INACTIVE' && String(latest.changedBy) === String(earlierDemo?._id)
+      && earlierDemo?.retired?.includes(vet.code)) {
+      const { _id, ...record } = latest; void _id;
+      await connection.models.ServiceVersion.create([{ ...record, version: latest.version + 1, state: 'ACTIVE', effectiveAt: now,
+        changeAudit: createCatalogChange('SERVICE_VERSIONED', ['state']), changedBy: runId,
+        reason: 'Restore the published vet escort under Report 3 UC-25', recordedAt: now }], { session });
+      restored = true;
+    }
+    const { category, locations, durationMinutes } = vet;
+    await provisionServicePresentation({ connection, serviceId: service._id, session,
+      details: { ...initialServiceDetails[vet.code], category, locations, durationMinutes, provisioningRunId: runId, updatedAt: now },
+      fillOwnerId: initialDetails?._id, fillMissing: ['category', 'locations', 'durationMinutes'] });
+    if (!await PricingPolicy.exists({ serviceId: service._id }).session(session)) {
+      await PricingPolicy.create([{ serviceId: service._id, version: 1, status: 'APPROVED', effectiveAt: now, approvedAt: now,
+        approvalSource: vetKey, reason: 'Restore the original vet escort price and the approved demo calculation rules.',
+        ...demoPricingPolicy(vet) }], { session });
+    }
+    await runs.insertOne({ _id: runId, key: vetKey, actorKind: 'SYSTEM_MIGRATION', createdAt: now,
+      source: 'Report 3 UC-25 and the original vet escort catalog entry', restored }, { session });
+    return { state: 'APPLIED', restored };
+  });
+  return { catalog, ...result, vetEscort };
 }

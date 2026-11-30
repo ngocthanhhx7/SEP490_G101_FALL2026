@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, CalendarDays, ClipboardList, Clock3, Images, MapPin, PawPrint, ShieldAlert } from 'lucide-react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { serviceDetailPath } from '../../components/public/service-catalog/service-catalog-helpers.js';
 import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -290,7 +290,9 @@ function ServiceDetailsResource({ serviceId, loadCatalog }) {
   const catalog = useApiResource(loadDetails);
   const services = catalog.data?.services ?? [];
   const service = services.find(item => item.id === serviceId);
+  const byCode = services.find(item => item.code === serviceId);
   if (catalog.status === 'success' && service) return <ServiceDetails service={service} services={services} />;
+  if (catalog.status === 'success' && byCode) return <Navigate replace to={serviceDetailPath(byCode.id)} />;
   return (
     <div className="pwc-page pwc-service-details-page">
       {catalog.status !== 'success' ? (
