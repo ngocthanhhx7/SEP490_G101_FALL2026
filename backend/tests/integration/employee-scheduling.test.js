@@ -509,6 +509,30 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
 
 });
 
+test('UC-37 keeps home access notes available after scheduled end until check-out', async () => {
+  const sitter = await employee(), row = await visit({ start: '2026-10-30T02:00:00Z', minutes: 30 });
+  try {
+    const path = `/api/v1/employee-scheduling/visits/${row._id}`;
+    await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'IN_PROGRESS' } });
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+      sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'IN_PROGRESS', checkInAt: new Date('2026-10-30T02:00:00Z'),
+      'snapshots.care': { schemaVersion: 1, capturedAt: new Date(clock()), privateAccessNotes: 'Synthetic entry note',
+        pets: [{ id: String(oid()), name: 'Synthetic dog', careProfile: {} }] }
+    } });
+    const care = (await request(app).get(path + '/care').set('x-test-actor', sitter.userId).expect(200)).body.data;
+    await request(app).post(path + '/care/acknowledgements').set('x-test-actor', sitter.userId)
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-csrf-token', 'synthetic-csrf')
+      .set('Idempotency-Key', 'uc37-after-scheduled-end').send({ version: care.version }).expect(200);
+    const access = () => request(app).get(path + '/access-notes').set('x-test-actor', sitter.userId);
+    expect(care.accessExpiresAt).toBeNull();
+    expect((await access().expect(200)).body.data).toMatchObject({ privateAccessNotes: 'Synthetic entry note', expiresAt: null });
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'COMPLETED', checkOutAt: new Date(clock()) } });
+    await access().expect(404);
+  } finally {
+    await module.repository.models.EmployeeAvailability.deleteOne({ _id: new mongoose.Types.ObjectId(sitter.userId) });
+  }
+});
+
 test('travel rejects poor accuracy/future times, hides completed/reassigned/cancelled work, and honors end cutoff', async () => {
   const sitter = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' }), visitId = String(row._id);
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED' } });
