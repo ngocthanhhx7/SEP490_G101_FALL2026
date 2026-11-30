@@ -37,9 +37,13 @@
 .workspace-table-wrap { width: 100%; overflow-x: auto; background: #fff; border: 1px solid #e0e3e8; border-radius: 8px; }
 .workspace-table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
 .workspace-page .workspace-table { min-width: 640px; }
-.workspace-page .workspace-table--services { min-width: 960px; }
-.workspace-table--services th:first-child { min-width: 210px; }
-.workspace-table--services td:nth-child(3), .workspace-table--services td:nth-child(5) { white-space: nowrap; }
+.workspace-page .workspace-table--services { min-width: 760px; table-layout: fixed; }
+.workspace-table--services th:first-child { width: 31%; }
+.workspace-table--services th:nth-child(2) { width: 20%; }
+.workspace-table--services th:nth-child(3) { width: 21%; }
+.workspace-table--services th:nth-child(4) { width: 18%; }
+.workspace-table--services th:last-child { width: 10%; }
+.workspace-table--services td:nth-child(3), .workspace-table--services td:last-child { white-space: nowrap; }
 .workspace-form .workspace-table { min-width: 420px; }
 .workspace-table th { background: #f9fafb; color: #667080; font-size: 12px; font-weight: 800; white-space: nowrap; }
 .workspace-table th, .workspace-table td { padding: 14px 18px; border-bottom: 1px solid #e9ebef; vertical-align: middle; }

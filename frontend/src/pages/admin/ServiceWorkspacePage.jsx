@@ -149,14 +149,14 @@ export function ServiceWorkspacePage({ apiRequest }) {
     </div>
       {['loading', 'error', 'forbidden', 'pending'].includes(resource.status) && <Notice state={resource.status} title={resource.status === 'loading' ? 'Đang tải dịch vụ' : 'Chưa tải được danh mục'} action={resource.status === 'error' ? <Button onClick={resource.retry}>Thử lại</Button> : undefined} />}
       {['success', 'empty'].includes(resource.status) && <>
-        <div className="workspace-table-wrap"><table className="workspace-table workspace-table--services"><thead><tr><th>Dịch vụ</th><th>Loài áp dụng</th><th>Giá hiệu lực</th><th>Trạng thái</th><th>Phiên bản / hiệu lực</th><th>Thao tác</th></tr></thead>
+        <div className="workspace-table-wrap"><table className="workspace-table workspace-table--services"><thead><tr><th>Dịch vụ</th><th>Loài áp dụng</th><th>Giá hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody>{filtered.slice((current - 1) * size, current * size).map(row => <tr key={row.id}>
             <td><strong>{row.name}</strong><small>{row.code}</small></td><td>{row.species.map(value => value === 'DOG' ? 'Chó' : 'Mèo').join(', ')}</td>
             <td><strong>{money(row.price?.amountVnd)}</strong><small>{row.price?.unitLabel}</small></td><td><span className={'workspace-status workspace-status--' + row.state}>{states[row.state]}</span></td>
-            <td>v{row.version}<small>{date(row.effectiveAt)}</small></td><td><RowActionMenu label={'Thao tác ' + row.name}
+            <td><RowActionMenu label={'Thao tác ' + row.name}
               actions={[[ 'detail', Eye, 'Xem chi tiết'], ['edit', Pencil, 'Chỉnh sửa'], ['price', CircleDollarSign, 'Cập nhật giá'], ['combo', Percent, 'Ưu đãi nhiều buổi'], ['policy', FileText, 'Chính sách'], ['workflow', FileText, 'Quy trình thực hiện'], ['archive', Archive, 'Lưu trữ']].map(([mode, icon, label]) =>
                 ({ label, icon, disabled: mode === 'archive' && row.state === 'ARCHIVED', onClick: () => open(mode, row) }))} /></td></tr>)}
-            {!filtered.length && <tr><td colSpan={6} className="workspace-empty">Không có dịch vụ phù hợp</td></tr>}
+            {!filtered.length && <tr><td colSpan={5} className="workspace-empty">Không có dịch vụ phù hợp</td></tr>}
           </tbody></table></div>
         <label className="workspace-page-size">Số dòng <select aria-label="Số dòng" value={size} onChange={e => { setSize(Number(e.target.value)); setPage(1); }}>{[10,20,50].map(value => <option key={value}>{value}</option>)}</select></label>
         <Pagination page={current} limit={size} total={filtered.length} itemLabel="dịch vụ" onPageChange={setPage} />

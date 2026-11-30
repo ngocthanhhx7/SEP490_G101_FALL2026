@@ -136,10 +136,11 @@ function ProductManagementRoute() {
 }
 
 function SupplierManagementRoute() {
-  const { getCsrfToken, user } = useSession();
+  const { getCsrfToken, user, revalidation } = useSession();
   const api = useMemo(() => createSupplierManagementApi({ getCsrfToken }), [getCsrfToken]);
   const productApi = useMemo(() => createProductManagementApi({ getCsrfToken }), [getCsrfToken]);
-  return <SupplierManagementPage key={user?.id} api={api} productApi={productApi} />;
+  return <SupplierManagementPage key={user?.id} api={api} productApi={productApi}
+    sessionRevalidation={revalidation} />;
 }
 
 function GoodsReceiptRoute() {
