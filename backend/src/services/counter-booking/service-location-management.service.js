@@ -29,12 +29,14 @@ export function createServiceLocationManagement({ connection, clock = Date.now }
       try {
         return await connection.transaction(async session => {
           const parent = await Service.findById(id).session(session).lean();
-          if (!parent?.presentation) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Service presentation unavailable');
+          if (!parent) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Service unavailable');
           const latest = await Version.findOne({ serviceId: id })
             .sort({ version: -1 }).session(session).lean();
           if (!latest || latest.version !== input.expectedVersion)
             throw new AppError(409, 'VERSION_CONFLICT', 'Service changed before this update');
           const time = new Date(clock());
+          if (latest.effectiveAt > time)
+            throw new AppError(409, 'SERVICE_CHANGE_SCHEDULED', 'Wait until the scheduled service change is effective');
           // The version tracks the admin modification and expires any in-flight
           // quotes, while already saved visits keep their embedded location.
           const [newVersion] = await Version.create([{
@@ -45,8 +47,14 @@ export function createServiceLocationManagement({ connection, clock = Date.now }
             effectiveAt: time, changedBy: new Types.ObjectId(actor.userId),
             reason: input.reason, recordedAt: time
           }], { session });
-          const result = await Service.updateOne({ _id: id, 'presentation.updatedAt': parent.presentation.updatedAt },
-            { $set: { 'presentation.locations': input.locations, 'presentation.updatedAt': time } },
+          const filter = parent.presentation
+            ? { _id: id, 'presentation.updatedAt': parent.presentation.updatedAt }
+            : { _id: id, presentation: { $exists: false } };
+          const changes = parent.presentation
+            ? { 'presentation.locations': input.locations, 'presentation.updatedAt': time }
+            : { presentation: { locations: input.locations, preparation: [], exclusions: [], faq: [], updatedAt: time } };
+          const result = await Service.updateOne(filter,
+            { $set: changes },
             { session, runValidators: true });
           if (result.matchedCount !== 1) throw new AppError(409, 'VERSION_CONFLICT', 'Service presentation changed before this update');
           return {
