@@ -21,6 +21,7 @@ export function createEmploymentPrefillService({ connection, crypto, lookupSecre
       try {
         const [adminContacts, applicantContacts] = await Promise.all([contacts(actor.userId), contacts(application.ownerUserId ?? application.provisionedUserId)]);
         put('representativeName', admin.displayName, 'ADMIN_PROFILE');
+        put('representativeTitle', actor.roles.find(role => role === 'ADMIN'), 'ADMIN_ROLE');
         put('employerEmail', adminContacts.EMAIL, 'ADMIN_VERIFIED_CONTACT');
         put('employerPhone', adminContacts.PHONE, 'ADMIN_VERIFIED_CONTACT');
         put('employeeName', application.displayName, 'APPLICATION');

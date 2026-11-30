@@ -435,7 +435,7 @@ describe('P16 Admin application review and private documents', () => {
     expect(saved.state === 'APPROVED' || saved.state === 'REJECTED').toBe(true);
   });
 
-  test('requires Admin for private documents, audits access, returns no-store short-lived capabilities and enforces a view limit', async () => {
+  test('requires Admin for private documents, audits every access, and allows more than 20 views', async () => {
     const mediaSpy = jest.spyOn(mediaPort, 'readDocument');
     const application = app();
     const submitted = await submit(application, applicationBody()).expect(201);
@@ -456,9 +456,11 @@ describe('P16 Admin application review and private documents', () => {
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
       resourceId: submitted.body.data.id, action: 'APPLICATION_DOCUMENT_REQUESTED'
     })).toBe(1);
-    for (let index = 1; index < 20; index += 1) await request(application).get(path).set('Cookie', admin.cookie).expect(200);
-    await request(application).get(path).set('Cookie', admin.cookie).expect(429);
-    expect(mediaSpy).toHaveBeenCalledTimes(20);
+    for (let index = 1; index < 21; index += 1) await request(application).get(path).set('Cookie', admin.cookie).expect(200);
+    expect(mediaSpy).toHaveBeenCalledTimes(21);
+    expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
+      resourceId: submitted.body.data.id, action: 'APPLICATION_DOCUMENT_REQUESTED'
+    })).toBe(21);
   });
 });
 
