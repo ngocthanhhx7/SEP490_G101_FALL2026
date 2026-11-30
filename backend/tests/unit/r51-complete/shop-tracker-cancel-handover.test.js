@@ -427,8 +427,9 @@ describe('Visit Tracker, Booking Cancellation & Visit Handover', () => {
         insertOne: async doc => { insertedRefunds.push(doc); return {}; }
       },
       employeevisitoffers: { updateMany: async () => ({}) },
+      employeescheduleevents: { insertMany: async () => ({}) },
       bookingchangerequests: { find: () => ({ limit: () => ({ toArray: async () => [] }) }) },
-      users: { find: () => ({ toArray: async () => [{ _id: new Types.ObjectId(CID), displayName: 'Khách An' }] }) },
+      users: { find: () => ({ toArray: async () => [{ _id: new Types.ObjectId(CID), displayName: 'Khách An', roles: ['CUSTOMER'] }] }) },
       notificationoutboxes: { insertOne: async () => ({}), updateOne: async () => ({}) }
     };
     const models = {

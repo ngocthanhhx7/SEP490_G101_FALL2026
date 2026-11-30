@@ -1,4 +1,5 @@
 import { HANDOVER_WINDOW_MS, lateCheckInExempt } from '../care/visit-handover-policy.service.js';
+import { visitEmailFields } from './visit-email.service.js';
 import { Types } from 'mongoose';
 import { digest } from '../../validators/pet-care.validator.js';
 import { vietnamTimeDate } from '../../utils/vietnam-date.js';
@@ -13,6 +14,8 @@ const roleMessages = {
   VisitReassigned: { PET_SITTER: 'Điều phối đã giao buổi này cho người chăm sóc khác. Bạn không cần thực hiện buổi này.' }
 };
 
+const withdrawalEvents = new Set(['VisitWithdrawalRequested', 'VisitWithdrawalApproved', 'VisitWithdrawalRejected']);
+
 const messages = {
   VisitPetPickedUp: ['Đã đón thú cưng', 'Cửa hàng đã đón thú cưng của bạn.'],
   VisitPetReturned: ['Đã trả thú cưng', 'Cửa hàng đã đưa thú cưng của bạn về nhà.'],
@@ -20,7 +23,7 @@ const messages = {
   VisitHandoverRequired: ['Cần xác nhận bàn giao', 'Hãy đọc và xác nhận bàn giao trước khi check-in.'],
   VisitReassigned: ['Đã đổi người chăm sóc', 'Điều phối đã sắp xếp người chăm sóc khác cho buổi này. Thời gian và địa điểm không đổi.'],
   VisitHandoverConfirmed: ['Đã xác nhận bàn giao', 'Người chăm sóc thay thế đã xác nhận bàn giao buổi.'],
-  VisitWithdrawalRequested: ['Yêu cầu rút ca cần xử lý', 'Người chăm sóc gửi yêu cầu rút ca cận giờ. Ca vẫn giữ người phụ trách đến khi được xử lý.'],
+  VisitWithdrawalRequested: ['Yêu cầu rút ca cần xử lý', 'Đã có yêu cầu rút buổi chăm sóc. Người phụ trách hiện tại vẫn giữ buổi trong lúc chờ duyệt.'],
   VisitWithdrawn: ['Ca đang được sắp xếp lại', 'Người chăm sóc đã rút ca. Lịch chỉ định cần khách xác nhận người thay thế.'],
   VisitWithdrawalApproved: ['Đã xử lý yêu cầu rút ca', 'Nhân viên đã chấp nhận yêu cầu rút. Ca được đưa về điều phối; người thay thế chưa được xác nhận.'],
   VisitWithdrawalRejected: ['Kết quả yêu cầu rút ca', 'Yêu cầu rút chưa được chấp nhận. Vui lòng xem kết quả và liên hệ điều phối.'],
@@ -53,11 +56,12 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     if (!visit) return;
     const booking = await col('bookings').findOne({ _id: visit.bookingId }, { session });
     const recipients = [];
+    const reassignedWithdrawal = event.type === 'VisitWithdrawalApproved' && event.detail?.reassigned === true;
     if (['VisitPetPickedUp', 'VisitPetReturned'].includes(event.type) && booking?.customerId)
       recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
-    if (['VisitEndingSoon', 'VisitCheckOutReminder', 'VisitCompletionReviewRequired', 'VisitClosureVerified', 'VisitWithdrawalRequested', 'VisitWithdrawalApproved', 'VisitWithdrawalRejected', 'VisitWithdrawn'].includes(event.type))
+    if (!reassignedWithdrawal && ['VisitEndingSoon', 'VisitCheckOutReminder', 'VisitCompletionReviewRequired', 'VisitClosureVerified', 'VisitWithdrawalRequested', 'VisitWithdrawalApproved', 'VisitWithdrawalRejected', 'VisitWithdrawn'].includes(event.type))
       recipients.push({ id: event.sitterId, role: 'PET_SITTER', to: ['VisitWithdrawalApproved', 'VisitWithdrawn'].includes(event.type) ? '/sitter/invitations' : '/sitter/visits/' + String(event.visitId) });
-    if (['VisitWithdrawalApproved', 'VisitWithdrawn'].includes(event.type) && booking?.customerId)
+    if (!reassignedWithdrawal && (withdrawalEvents.has(event.type) || event.type === 'VisitWithdrawn') && booking?.customerId)
       recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
     if (event.type === 'OfferCreated' || event.type === 'CustomerScheduleConfirmed') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: /^[a-f0-9]{24}$/.test(event.offerId ?? '') ? '/sitter/invitations?offerId=' + event.offerId : '/sitter/invitations' });
@@ -71,7 +75,7 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     }
     if (event.type === 'VisitHandoverRequired') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: '/sitter/visits/' + String(visit._id) + '/handover' });
-    if (['DispatchReviewRequired', 'VisitCompletionReviewRequired', 'VisitClosureVerificationRequired', 'VisitWithdrawalRequested', 'VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type)) {
+    if (withdrawalEvents.has(event.type) || ['DispatchReviewRequired', 'VisitCompletionReviewRequired', 'VisitClosureVerificationRequired', 'VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type)) {
       const roles = event.type === 'VisitClosureVerificationRequired' ? ['ADMIN']
         : event.type === 'VisitCheckInLate' ? ['STAFF'] : ['STAFF', 'ADMIN'];
       const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, synthetic: { $ne: true } },
@@ -79,7 +83,7 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       for (const user of staff) recipients.push({ id: String(user._id), role: user.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF',
         to: '/staff/dispatch?' + (['VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type) ? 'handoverVisitId'
           : event.type === 'VisitWithdrawalRequested' ? 'withdrawalId'
-          : event.type === 'DispatchReviewRequired' ? 'visitId' : 'closureId') + '=' + String(visit._id) });
+          : event.type === 'DispatchReviewRequired' || withdrawalEvents.has(event.type) ? 'visitId' : 'closureId') + '=' + String(visit._id) });
     }
     const eventId = event.type === 'VisitCheckInLate'
       ? digest([event.type, event.visitId])
@@ -92,13 +96,27 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       : `Hãy xác nhận bàn giao trước ${dayTime.format(new Date(+visit.startAt - HANDOVER_WINDOW_MS))}.`)
       : event.type === 'VisitCheckInLate' ? await lateCheckInMessage(visit, booking, session)
         : defaultMessage;
+    const sendEmail = withdrawalEvents.has(event.type)
+      || (['VisitReassigned', 'VisitHandoverRequired'].includes(event.type) && event.detail?.withdrawalApproved === true);
+    const seen = new Set();
+    const createdAt = new Date(clock());
     for (const recipient of recipients) {
+      if (!recipient.id) continue;
+      const firstForAccount = !seen.has(recipient.id);
+      seen.add(recipient.id);
+      const noticeMessage = event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
+        ? 'Yêu cầu rút đã được duyệt và điều phối đã giao buổi cho người chăm sóc thay thế.'
+        : event.type === 'VisitWithdrawalRequested' && recipient.role === 'PET_SITTER'
+          ? 'Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ nhân viên hoặc quản trị duyệt.'
+          : event.type === 'VisitWithdrawalRejected' && recipient.role === 'CUSTOMER'
+            ? 'Yêu cầu đổi người chăm sóc do người phụ trách gửi đã được xử lý. Người phụ trách buổi vẫn giữ nguyên.'
+            : message;
       await col('notifications').updateOne({ _id: digest([eventId, recipient.id, recipient.role]) }, { $setOnInsert: {
         eventId, recipientId: recipient.id, role: recipient.role, eventType: event.type, title,
         message: roleMessages[event.type]?.[recipient.role] ?? (event.type === 'VisitAssignedDirectly' && recipient.role === 'CUSTOMER'
-          ? defaultMessage : recipient.role === 'PET_SITTER' && ['VisitWithdrawalApproved', 'VisitWithdrawalRejected'].includes(event.type)
-          ? `${message} Lý do: ${event.detail.reason}` : message),
-        channel: 'IN_APP', deepLink: recipient.to, metadata: { visitId: String(event.visitId), ...(event.offerId ? { offerId: String(event.offerId) } : {}) }, createdAt: new Date(clock()), readAt: null
+          ? defaultMessage : noticeMessage),
+        channel: 'IN_APP', deepLink: recipient.to, metadata: { visitId: String(event.visitId), ...(event.offerId ? { offerId: String(event.offerId) } : {}) }, createdAt, readAt: null,
+        ...(sendEmail && firstForAccount && visitEmailFields(createdAt))
       } }, { upsert: true, session });
     }
   } };

@@ -396,6 +396,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
                 cancellationReason: input.reason,
                 cancellationFeeVnd: calc.lateFeeVnd
               },
+              $unset: { withdrawalRequest: 1 },
               $inc: { version: 1 }
             },
             { session }
@@ -403,7 +404,11 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           if (updated.matchedCount !== 1) fail('VERSION_CONFLICT', 'Visit changed while cancelling', 409);
         }
 
-        // 2. Close open offers for cancelled visits.
+        // Capture open invitations before revoking them so those sitters can be notified too.
+        const pendingOffers = await col('employeevisitoffers').find(
+          { visitId: { $in: targetObjectIds }, state: 'PENDING' },
+          { session, projection: { visitId: 1, sitterId: 1 }, maxTimeMS: 3000 }
+        ).toArray();
         await col('employeevisitoffers').updateMany(
           { visitId: { $in: targetObjectIds }, state: 'PENDING' },
           { $set: { state: 'REVOKED', decidedAt: at }, $inc: { version: 1 } },
@@ -462,21 +467,27 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           }
         }
 
-        // 7. Notify pet sitters of cancelled visits (UC-39 Step 5).
+        await col('employeescheduleevents').insertMany(summary.items.map(item => ({
+          type: input.scope === 'BOOKING' ? 'BookingCancelled' : 'VisitCancelled',
+          actorId: String(actor.userId), visitId: item.visitId, at
+        })), { session });
+
+        // Notify the owner, sitters and care operations in the cancellation transaction.
         const notifiedSitters = new Map();
-        for (const item of summary.items) {
+        for (const item of [...summary.items, ...pendingOffers]) {
           if (!item.sitterId) continue;
-          const list = notifiedSitters.get(item.sitterId) ?? [];
-          list.push(item.visitId);
-          notifiedSitters.set(item.sitterId, list);
+          const sitterId = String(item.sitterId);
+          const visits = notifiedSitters.get(sitterId) ?? new Set();
+          visits.add(String(item.visitId));
+          notifiedSitters.set(sitterId, visits);
         }
-        if (notifiedSitters.size > 0) {
-          await notifications.bookingCancelled({
-            bookingId: String(context.booking._id),
-            eventId: `booking-cancel:${context.booking._id}:${savedBooking.version}`,
-            sitters: [...notifiedSitters.entries()].map(([sitterId, visitIds]) => ({ sitterId, visitIds }))
-          }, session);
-        }
+        await notifications.bookingCancelled({
+          bookingId: String(context.booking._id),
+          customerId: context.booking.customerId,
+          scope: input.scope,
+          eventId: `booking-cancel:${context.booking._id}:${savedBooking.version}`,
+          sitters: [...notifiedSitters.entries()].map(([sitterId, visitIds]) => ({ sitterId, visitIds: [...visitIds] }))
+        }, session);
 
         const result = {
           bookingId: String(context.booking._id),
