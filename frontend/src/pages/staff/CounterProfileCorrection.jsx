@@ -10,7 +10,7 @@ import './counter-profile-correction.css';
 const triggerLabel = 'Huỷ do lưu nhầm hồ sơ';
 const decisionLabels = { PROPOSED: 'Chờ Admin duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối' };
 
-export function CounterProfileCorrection({ receiptId, onCorrected }) {
+export function CounterProfileCorrection({ receiptId, onCorrected, refundScope }) {
   const { user, getCsrfToken } = useSession();
   const heading = useId();
   const api = useMemo(() => createCounterProfileCorrectionApi(createApiClient({ getCsrfToken }), receiptId),
@@ -71,7 +71,7 @@ export function CounterProfileCorrection({ receiptId, onCorrected }) {
       {triggerLabel}
     </Button>}
     {record && <>
-      <p role="status">Đã ẩn giỏ khỏi hồ sơ nhầm. Hoàn đã ghi nhận {counterBookingCurrency(record.refundVnd)}.</p>
+      <p role="status">Đã ẩn giỏ khỏi hồ sơ nhầm. Hoàn đã ghi nhận {counterBookingCurrency(record.refundVnd)}{refundScope ? ' cho ' + refundScope : ''}.</p>
       {record.started.length > 0 && <h3>Phần đã bắt đầu</h3>}
       {record.started.map(part => <section key={part.kind + part.id} className="counter-profile-correction__part">
         <strong>{part.label}</strong>

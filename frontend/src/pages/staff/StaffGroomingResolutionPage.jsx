@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { GROOMING_PET_STATUS_LABELS, GROOMING_REFUND_STATUS_LABELS, GROOMING_STATUS_LABELS } from '../../constants/grooming-messages.js';
+import { bookingMoney } from '../../utils/booking-presentation.js';
+import { formatVietnamDateTime } from '../../utils/system-settings-format.js';
 import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import './day-off-review.css';
+import './staff-grooming-resolution.css';
 
 export function StaffGroomingResolutionPage({ api }) {
   const [params, setParams] = useSearchParams();
@@ -123,9 +127,9 @@ export function StaffGroomingResolutionPage({ api }) {
   }
   const allExcept = petId => selectedRecord?.pets.every(pet => pet.id === petId || pet.status === 'CANCELLED_NO_CHARGE');
 
-  return <main className="day-off-review">
+  return <main className="day-off-review staff-grooming-resolution">
     <header><h1>Staff xử lý lịch grooming</h1>
-      <p>GBR-40/45: Staff phân công Pet Sitter đủ kỹ năng lúc check-in; nếu không có ai nhận, gọi khách rồi tự hủy từng thú miễn phí. Không đổi giờ và không hoàn tiền tự động.</p>
+      <p>Staff phân công Pet Sitter đủ kỹ năng lúc check-in; nếu không có ai nhận, gọi khách rồi tự hủy từng thú miễn phí. Không đổi giờ và không hoàn tiền tự động.</p>
     </header>
     <form onSubmit={search} className="day-off-review__actions">
       <label>Mã lịch grooming (GR-xxxx)
@@ -136,15 +140,15 @@ export function StaffGroomingResolutionPage({ api }) {
     {searchStatus === 'loading' && <p role="status">Đang tìm lịch grooming…</p>}
     {searchStatus === 'empty' && <p role="status">Không tìm thấy lịch grooming theo mã này.</p>}
     {selectedRecord && searchStatus === 'success' && <section className="day-off-review__detail">
-      <h2>{selectedRecord.code} — {selectedRecord.status}</h2>
+      <h2>{selectedRecord.code} — {GROOMING_STATUS_LABELS[selectedRecord.status] ?? 'Chưa xác định'}</h2>
       {selectedRecord.counterCheckoutId && <CounterProfileCorrection key={selectedRecord.counterCheckoutId}
-        receiptId={selectedRecord.counterCheckoutId}
+        receiptId={selectedRecord.counterCheckoutId} refundScope="cả giỏ"
         onCorrected={() => { setSearchRevision(value => value + 1); setRefundRevision(value => value + 1); }} />}
-      <p>Ngày hẹn: {new Date(selectedRecord.startAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>
+      <p>Ngày hẹn: <time dateTime={selectedRecord.startAt}>{formatVietnamDateTime(selectedRecord.startAt)}</time></p>
       <p>{selectedRecord.paymentRecorded ? 'Đã ghi nhận thanh toán; khoản hoàn sẽ chuyển cho kế toán.'
         : 'Chưa ghi nhận thanh toán.'}</p>
       <ul>{selectedRecord.pets.map(pet => <li key={pet.id}>
-        <strong>{pet.name}</strong> — {pet.status}
+        <strong>{pet.name}</strong> — {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác định'}
         {pet.assignedSitterId && ' — Đã có nhân viên phụ trách'}
         {['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId && <>
           {selectedRecord.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN' &&
@@ -152,17 +156,22 @@ export function StaffGroomingResolutionPage({ api }) {
           <button type="button" disabled={busy || activeRefunds.status !== 'success'} onClick={() => choose('cancel', pet)}>Staff hủy miễn phí</button>
         </>}
       </li>)}</ul>
-      <h3>Các khoản hoàn đã ghi nhận tại PWC</h3>
+      <h3 id="staff-grooming-refunds">Các khoản hoàn của lịch grooming này</h3>
       {activeRefunds.status === 'loading' && <p role="status">Đang tải khoản hoàn của {selectedRecord.code}…</p>}
       {activeRefunds.status === 'error' && <p role="alert">Không tải được khoản hoàn của {selectedRecord.code}. Vui lòng thử lại trước khi thao tác.
         {' '}<button type="button" onClick={() => setRefundRevision(value => value + 1)}>Tải lại khoản hoàn</button>
       </p>}
-      {activeRefunds.status === 'success' && activeRefunds.items.length ? <table>
-        <thead><tr><th>Khoản hoàn</th><th>Số tiền (VNĐ)</th><th>Trạng thái</th></tr></thead>
+      {activeRefunds.status === 'success' && activeRefunds.items.length ? <table
+        className="staff-grooming-resolution__refunds" aria-labelledby="staff-grooming-refunds">
+        <thead><tr><th scope="col">Khoản hoàn</th><th scope="col">Số tiền (VNĐ)</th><th scope="col">Trạng thái</th></tr></thead>
         <tbody>{activeRefunds.items.map(item => <tr key={item.id}>
           <td>{item.kind === 'PICKUP' ? 'Phí đón thú' : 'Dịch vụ grooming cho thú'}</td>
-          <td>{item.amountVnd.toLocaleString('vi-VN')}</td><td>{item.state}</td>
+          <td>{item.amountVnd.toLocaleString('vi-VN')}</td>
+          <td>{GROOMING_REFUND_STATUS_LABELS[item.state] ?? 'Chưa xác định'}</td>
         </tr>)}</tbody>
+        <tfoot><tr><th scope="row">Tổng của lịch này</th>
+          <td>{bookingMoney(activeRefunds.items.reduce((total, item) => total + item.amountVnd, 0))}</td><td />
+        </tr></tfoot>
       </table> : activeRefunds.status === 'success' && <p>Chưa có khoản hoàn được ghi nhận.</p>}
       <p>Khoản hoàn chỉ được ghi nhận để kế toán Paw World chuyển tiền bên ngoài PWC (GBR-30), không hoàn tự động.</p>
       {action && <div className="day-off-review__actions">

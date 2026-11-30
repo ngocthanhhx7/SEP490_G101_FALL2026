@@ -1,0 +1,29 @@
+.staff-grooming-resolution,
+.staff-grooming-resolution .day-off-review__detail {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.staff-grooming-resolution table.staff-grooming-resolution__refunds {
+  min-width: 0;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.staff-grooming-resolution__refunds :is(th, td):nth-child(2) {
+  width: 30%;
+  text-align: right;
+}
+
+.staff-grooming-resolution__refunds thead th:nth-child(3) { width: 29%; }
+.staff-grooming-resolution__refunds tfoot { font-weight: 700; }
+.staff-grooming-resolution .day-off-review__actions :is(input, textarea, select) { min-width: 0; max-width: 100%; }
+
+@media (max-width: 600px) {
+  .staff-grooming-resolution { padding: 1rem; }
+  .staff-grooming-resolution .day-off-review__detail { padding: .9rem; }
+  .staff-grooming-resolution .staff-grooming-resolution__refunds :is(th, td) {
+    padding: .55rem .35rem;
+    font-size: .875rem;
+  }
+}
