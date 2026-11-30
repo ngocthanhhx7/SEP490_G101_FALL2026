@@ -24,6 +24,7 @@
 /* The picker is built for a dialog; on this page the group has no browser frame, as in "Giao người". */
 .staff-reassign .dispatch-candidate-list { min-width: 0; margin: 0; padding: 0; border: 0; }
 .staff-reassign .dispatch-candidate-list legend { padding: 0; }
+.staff-reassign__filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr); gap: var(--pwc-space-3); }
 .staff-reassign__meta { display: block; }
 .staff-reassign__meta + .staff-reassign__meta { margin-top: var(--pwc-space-2); }
 .staff-reassign__reason { display: grid; gap: var(--pwc-space-2); }
@@ -42,5 +43,6 @@
   .staff-reassign__actions { flex-direction: column-reverse; }
   .staff-reassign__actions > * { width: 100%; min-height: var(--pwc-target); }
   .staff-reassign__current { align-items: stretch; }
+  .staff-reassign__filters { grid-template-columns: minmax(0, 1fr); }
   .staff-reassign__call button { width: 100%; }
 }

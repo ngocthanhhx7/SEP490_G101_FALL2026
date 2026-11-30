@@ -35,6 +35,7 @@ test('collects breed, weight, explicit unknown health and care information; retr
   fireEvent.click(screen.getByRole('button', { name: /Mình sẽ tự điền/ }));
   fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'), { target: { value: 'UNKNOWN' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mình đã xem lại thông tin của bé/ }));
   fireEvent.submit(screen.getByRole('form', { name: 'Hồ sơ thú cưng từng bước' }));
   await screen.findByText(/Chưa nhận được xác nhận tạo hồ sơ/);
   expect(screen.queryByRole('button', { name: 'Lưu hồ sơ của bé' })).not.toBeInTheDocument();
@@ -42,12 +43,14 @@ test('collects breed, weight, explicit unknown health and care information; retr
   await screen.findByRole('heading', { name: /Đã lưu thú cưng/ });
   expect(api.save).toHaveBeenCalledTimes(2);
   expect(api.save.mock.calls[0]).toEqual(api.save.mock.calls[1]);
-  expect(api.save.mock.calls[0][2]).toMatchObject({ weightKg: 4.2, breedCode: 'dog-test', careNeedsConfirmed: false, careProfile: { allergies: { status: 'UNKNOWN' } } });
+  expect(api.save.mock.calls[0][2]).toMatchObject({ weightKg: 4.2, breedCode: 'dog-test', careNeedsConfirmed: true, careProfile: { allergies: { status: 'UNKNOWN' } } });
 });
 
 test('address search and map selection reset confirmation and save one shared confirmed address', async () => {
   const api = setup('addresses');
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  expect(screen.queryByLabelText('Kinh độ')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Vĩ độ')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Synthetic' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Synthetic address' }));
@@ -92,9 +95,19 @@ test('a malformed successful create acknowledgement keeps the original command t
   const api=setup('pets',{code:'INVALID_RESPONSE',status:200});await waitFor(()=>expect(screen.getByRole('button',{name:'Thêm thú cưng'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'Thêm thú cưng'}));
   fillWizardToHealth();fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));fireEvent.click(screen.getByRole('button',{name:'Tiếp theo'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
   fireEvent.submit(screen.getByRole('form',{name:'Hồ sơ thú cưng từng bước'}));await screen.findByText(/Chưa nhận được xác nhận tạo hồ sơ/);
   fireEvent.click(screen.getByRole('button',{name:'Thử lại cùng yêu cầu'}));await screen.findByRole('heading',{name:/Đã lưu thú cưng/});
   expect(api.save.mock.calls[1]).toEqual(api.save.mock.calls[0]);
+});
+
+test('does not create a pet until the owner confirms the reviewed information',async()=>{
+  const api=setup();await waitFor(()=>expect(screen.getByRole('button',{name:'Thêm thú cưng'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'Thêm thú cưng'}));
+  fillWizardToHealth();fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));fireEvent.click(screen.getByRole('button',{name:'Tiếp theo'}));
+  fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
+  expect(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/})).toBeInvalid();
+  expect(api.save).not.toHaveBeenCalled();
 });
 
 

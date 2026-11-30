@@ -10,6 +10,13 @@ beforeAll(() => {
 beforeEach(() => { let number = 0; URL.createObjectURL = jest.fn(() => `blob:synthetic-${++number}`); URL.revokeObjectURL = jest.fn(); });
 afterEach(() => { mockSession = { user: { id: 'a'.repeat(24) } }; });
 const content = () => new globalThis.Blob(['synthetic-normalized-image'], { type: 'image/jpeg' });
+test('personal avatar editor labels the action as updating the profile photo', async () => {
+  const api = { get: jest.fn().mockResolvedValue({ data: { version: 0, present: false } }), content: jest.fn(), save: jest.fn() };
+  render(<AvatarEditor personal api={api} />);
+  await waitFor(() => expect(screen.getByLabelText('Chọn hoặc thay ảnh')).not.toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Cập nhật ảnh đại diện' })).toBeVisible();
+});
+
 test('preview requires Save, uncertain upload retains identical bytes/key/version, removal requires confirmation', async () => {
   const api = { get: jest.fn().mockResolvedValue({data:{version:0,present:false}}), content: jest.fn().mockResolvedValue(content()),
     save: jest.fn().mockRejectedValueOnce({code:'TIMEOUT'}).mockResolvedValueOnce({data:{version:1,present:true}}).mockResolvedValueOnce({data:{version:2,present:false}}) };

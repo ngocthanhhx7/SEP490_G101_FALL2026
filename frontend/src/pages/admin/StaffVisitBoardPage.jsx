@@ -27,10 +27,10 @@ function errorText(error) {
   return 'Chưa nhận được xác nhận từ máy chủ. Tải lại để kiểm tra kết quả trước khi gửi lại.';
 }
 
-export function StaffVisitBoardPage({ apiRequest: suppliedRequest, operationKey = () => window.crypto.randomUUID() }) {
+export function StaffVisitBoardPage({ apiRequest: suppliedRequest, operationKey = () => window.crypto.randomUUID(), initialKind = 'ALL' }) {
   const session = useSession();
   const canView = session.status === 'authenticated' && session.user?.roles?.some(role => ['STAFF', 'ADMIN'].includes(role));
-  const initial = () => ({ date: vietnamToday(), areaCode: '', kind: 'ALL', state: '', needsAction: false, cursor: '' });
+  const initial = () => ({ date: vietnamToday(), areaCode: '', kind: initialKind, state: '', needsAction: false, cursor: '' });
   const [draft, setDraft] = useState(initial);
   const [filter, setFilter] = useState(initial);
   const [pageHistory, setPageHistory] = useState([]);
@@ -105,7 +105,7 @@ export function StaffVisitBoardPage({ apiRequest: suppliedRequest, operationKey 
   if (!canView) return <main className="visit-board"><Notice state="forbidden" title="Không có quyền truy cập bảng điều phối">Chỉ Staff và Admin được cấp phạm vi vận hành mới truy cập.</Notice></main>;
   return <main className="visit-board">
     <a href="#visit-board-results" className="visit-board-skip">Bỏ qua đến kết quả</a>
-    <header><p className="visit-board-eyebrow">PAW WORLD CARE · ĐIỀU PHỐI</p><h1>Bảng điều phối</h1>
+    <header><p className="visit-board-eyebrow">PAW WORLD CARE · ĐIỀU PHỐI</p><h1>{initialKind === 'BOOKING' ? 'Tất cả lịch đặt' : 'Bảng điều phối'}</h1>
       <p>Theo dõi lịch, lời mời và công việc cần xử lý. Thời gian Việt Nam (UTC+7).</p></header>
     <form className="visit-board-filters" onSubmit={event => { event.preventDefault(); setPageHistory([]); setFilter({ ...draft, cursor: '' }); setSelectedId(''); }}>
       <Input label="Ngày vận hành" type="date" required value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })} />

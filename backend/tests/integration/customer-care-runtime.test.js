@@ -17,7 +17,7 @@ const base = { Host: '127.0.0.1', Origin: 'http://127.0.0.1' };
 const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
   OTP_HMAC_SECRET: 'c'.repeat(48), CONTACT_LOOKUP_SECRET: 'd'.repeat(48), CONTACT_ENCRYPTION_KEY: 'e'.repeat(32),
   BOOKING_CHECKOUT_ENABLED: 'true', EMPLOYEE_SCHEDULING_ENABLED: 'true' };
-const pet = { name: 'Synthetic dog', species: 'DOG', breedCode: 'test-dog', weightKg: 4.2, traits: [], careNeedsConfirmed: false,
+const pet = { name: 'Synthetic dog', species: 'DOG', breedCode: 'test-dog', weightKg: 4.2, traits: [], careNeedsConfirmed: true,
   ageMonths: 12, sex: 'UNKNOWN', careProfile: { allergies: { status: 'UNKNOWN' }, feeding: { status: 'KNOWN', value: 'Synthetic meal instructions' } } };
 const address = { label: 'Synthetic home', location: 'Synthetic street, Hanoi', areaCode: 'DISTRICT_HAI_BA_TRUNG',
   coordinates: [105.85, 21.03], pointConfirmed: true, privateAccessNotes: 'Synthetic owner-only access note' };
@@ -43,6 +43,7 @@ test('real session/CSRF runtime creates one shared pet across concurrent retries
   await request(app).get('/api/v1/pet-care/pets').expect(401);
   await request(app).get('/api/v1/pet-care/pets').set(headers(staff)).expect(403);
   await request(app).post('/api/v1/pet-care/pets').set({ ...base, Cookie: `pwc_session=${owner.token}` }).send(pet).expect(403);
+  await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-unconfirmed')).send({ ...pet, careNeedsConfirmed: false }).expect(422);
   const responses = await Promise.all([1, 2].map(() => request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-create-01')).send(pet)));
   expect(responses.map(row => ({ status: row.status, body: row.body })) ).toEqual([expect.objectContaining({ status: 201 }), expect.objectContaining({ status: 201 })]);
   expect(responses[0].body.data).toEqual(responses[1].body.data); petId = responses[0].body.data.id;

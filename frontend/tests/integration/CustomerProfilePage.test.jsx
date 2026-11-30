@@ -55,6 +55,45 @@ test('loads the self profile with masked contacts and saves using the current ve
   expect(await screen.findByRole('textbox', { name: 'Họ và tên' })).toHaveValue('Lê An');
 });
 
+test('formats birth date as DD/MM/YYYY and sends the API date as YYYY-MM-DD', async () => {
+  let current = { ...initialProfile, birthDate: '1998-04-12' };
+  const apiRequest = jest.fn(async (_path, options = {}) => {
+    if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
+    return { data: current, meta: { schemaVersion: 1 } };
+  });
+  renderProfile(apiRequest);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Cập nhật tên, ngày sinh và giới tính' }));
+  const birthDate = screen.getByRole('textbox', { name: 'Ngày sinh' });
+  expect(birthDate).toHaveValue('12/04/1998');
+  fireEvent.change(birthDate, { target: { value: '01/02/2000' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
+    method: 'PATCH', body: { birthDate: '2000-02-01', expectedVersion: 0 }
+  }));
+});
+
+test('mobile profile shows the masked email and contact actions', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const media = new window.EventTarget();
+  media.matches = true;
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => media });
+  const view = renderProfile(async () => ({ data: {
+    ...initialProfile,
+    contacts: [{ channel: 'EMAIL', maskedValue: 'la•••an@example.test', verifiedAt: '2026-10-14T00:00:00.000Z' }]
+  }, meta: { schemaVersion: 1 } }));
+  try {
+    expect(await screen.findByText('la•••an@example.test')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Thay đổi' })).toHaveAttribute('href', '/account/settings');
+    expect(screen.queryByRole('link', { name: 'Xác minh OTP' })).not.toBeInTheDocument();
+  } finally {
+    view.unmount();
+    if (descriptor) Object.defineProperty(window, 'matchMedia', descriptor);
+    else Reflect.deleteProperty(window, 'matchMedia');
+  }
+});
+
 test('shows forbidden and server-pending states without fake profile data', async () => {
   const forbidden = Object.assign(new Error('denied'), { status: 403, code: 'FORBIDDEN' });
   const view = renderProfile(async () => { throw forbidden; });

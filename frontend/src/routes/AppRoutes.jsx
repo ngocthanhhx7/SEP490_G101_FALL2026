@@ -106,6 +106,7 @@ import { createStockListApi } from '../services/stock-list-api.js';
 import { StockAdjustmentPage } from '../pages/admin/StockAdjustmentPage.jsx';
 import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
+import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
 
 function FaultyProductClaimsRoute() {
@@ -264,6 +265,7 @@ const navigationByRole = {
   ADMIN: [
     ['Tổng quan', '/admin/dashboard', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/admin/complaints', 'Công việc'],
     ['Người chăm sóc', '/admin/sitters', 'Nhân sự & hồ sơ'],
@@ -326,6 +328,7 @@ const navigationByRole = {
   STAFF: [
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
@@ -507,6 +510,7 @@ export function AppRoutes({
         <Route element={<AccountWorkspace />}>
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
+          <Route path="staff/bookings" element={<StaffVisitBoardPage initialKind="BOOKING" />} />
           <Route path="staff/visits/:visitId/reassign" element={<EmployeeScheduleRoute view="reassign" />} />
           <Route path="admin/dispatch" element={<LegacyDispatchRoute />} />
           <Route path="staff/bookings/:bookingId" element={<StaffBookingDetailPage />} />

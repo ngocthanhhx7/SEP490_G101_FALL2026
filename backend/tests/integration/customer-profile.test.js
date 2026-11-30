@@ -140,7 +140,7 @@ describe('P14 customer profile service against isolated MongoDB', () => {
       id: sessions.get('customer-a').userId,
       displayName: 'Linh Customer',
       version: 0,
-      contacts: [{ channel: 'EMAIL', maskedValue: 'l•••@example.test' }]
+      contacts: [{ channel: 'EMAIL', maskedValue: 'la•••an@example.test' }]
     });
     expect(JSON.stringify(response.body)).not.toContain('linh@example.test');
     expect(response.body.data).not.toHaveProperty('roles');

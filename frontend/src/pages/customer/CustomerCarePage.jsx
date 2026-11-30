@@ -32,8 +32,6 @@ function AddressForm({ draft, change, catalog, api, disabled }) {
     {catalog.workAreas.some(row => row.parentCode === draft.areaCode) && <p className="customer-care__wide">Hãy chọn khu vực cụ thể của địa chỉ nếu đã biết. Chọn toàn thành phố chỉ tìm được nhân viên đăng ký nhận việc trên toàn thành phố.</p>}
     <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} required maxLength={500} disabled={disabled}
       onChange={e => change({ ...draft, location: e.target.value, pointConfirmed: false })} />
-    <Input label="Kinh độ" type="number" min="-180" max="180" step="any" value={draft.coordinates[0]} required disabled={disabled} onChange={e => selectPoint([e.target.value, draft.coordinates[1]])} />
-    <Input label="Vĩ độ" type="number" min="-90" max="90" step="any" value={draft.coordinates[1]} required disabled={disabled} onChange={e => selectPoint([draft.coordinates[0], e.target.value])} />
     <Input label="Ghi chú ra vào riêng (tầng, căn hộ, cách liên hệ)" value={draft.privateAccessNotes} maxLength={1000} disabled={disabled} onChange={e => change({ ...draft, privateAccessNotes: e.target.value })} />
     <label className="customer-care__check customer-care__wide"><input type="checkbox" required checked={draft.pointConfirmed} disabled={disabled}
       onChange={e => change({ ...draft, pointConfirmed: e.target.checked })} />Tôi xác nhận địa chỉ, khu vực và vị trí ghim chính xác.</label>

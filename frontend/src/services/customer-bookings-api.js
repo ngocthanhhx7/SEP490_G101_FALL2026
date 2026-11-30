@@ -7,5 +7,6 @@ export async function listCustomerBookings(request, { signal, cursor } = {}) {
     || (item.serviceName !== undefined && typeof item.serviceName !== 'string')
     || (item.petNames !== undefined && (!Array.isArray(item.petNames) || item.petNames.some(name => typeof name !== 'string')))
     || (item.totalVnd !== null && item.totalVnd !== undefined && (!Number.isSafeInteger(item.totalVnd) || item.totalVnd < 0)))) throw new ApiError('INVALID_RESPONSE');
-  return { ...result, data: items, meta: { ...result.meta, nextCursor: result.data?.nextCursor ?? result.meta?.nextCursor ?? null } };
+  const uniqueItems = [...new Map(items.map(item => [item.id, item])).values()];
+  return { ...result, data: uniqueItems, meta: { ...result.meta, nextCursor: result.data?.nextCursor ?? result.meta?.nextCursor ?? null } };
 }

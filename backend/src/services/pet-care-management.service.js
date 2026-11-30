@@ -50,7 +50,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
   async function addressValues(body) {
     point(body.coordinates); text(body.label); text(body.location, 500); text(body.areaCode, 80);
     const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode)) fail('VALIDATION_FAILED', 'Choose a supported work area');
+    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode && row.enabled !== false)) fail('VALIDATION_FAILED', 'Choose a supported work area');
     if (body.pointConfirmed !== true) fail('ADDRESS_CONFIRMATION_REQUIRED', 'Confirm the map pin');
     if (body.privateAccessNotes !== undefined && (typeof body.privateAccessNotes !== 'string' || body.privateAccessNotes.length > 1000)) fail('VALIDATION_FAILED', 'Invalid access notes');
     return { label: body.label.trim(), location: body.location.trim(), areaCode: body.areaCode,
@@ -60,6 +60,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
   async function petValues(body) {
     text(body.name); text(body.breedCode, 80); number(body.weightKg, 0.1, 150);
     if (!['DOG', 'CAT'].includes(body.species) || typeof body.careNeedsConfirmed !== 'boolean') fail('VALIDATION_FAILED', 'Invalid pet');
+    if (!body.careNeedsConfirmed) fail('PET_CONFIRMATION_REQUIRED', 'Confirm pet information');
     const traits = body.traits ?? [];
     if (!Array.isArray(traits) || traits.length > 20 || new Set(traits).size !== traits.length) fail('VALIDATION_FAILED', 'Invalid traits');
     traits.forEach(t => text(t, 80));
@@ -88,7 +89,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
           .lean()
       ]);
       const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-      return { breeds, traits, workAreas: activeCoverage.filter(row => row.level !== 'PROVINCE').map(({ code, label }) => ({ code, label })) };
+      return { breeds, traits, workAreas: activeCoverage.filter(row => row.level !== 'PROVINCE' && row.enabled !== false).map(({ code, label }) => ({ code, label })) };
     },
     async listPets(ownerId) {
       return models.Pet.find({ ownerId, state: 'ACTIVE' })
@@ -137,6 +138,8 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         typeof body.careNeedsConfirmed !== 'boolean'
       )
         fail('VALIDATION_FAILED', 'Invalid pet');
+      if (!body.careNeedsConfirmed)
+        fail('PET_CONFIRMATION_REQUIRED', 'Confirm pet information');
       const traits = body.traits ?? [];
       if (
         !Array.isArray(traits) ||
@@ -187,7 +190,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       text(body.location, 500);
       text(body.areaCode, 80);
       const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode))
+    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode && row.enabled !== false))
         fail('VALIDATION_FAILED', 'Choose a supported work area');
       if (body.pointConfirmed !== true)
         fail('ADDRESS_CONFIRMATION_REQUIRED', 'Confirm the map pin');

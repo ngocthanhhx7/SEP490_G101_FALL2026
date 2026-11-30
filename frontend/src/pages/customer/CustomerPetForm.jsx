@@ -36,6 +36,6 @@ export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup
     </div>{PET_CARE_GROUPS.map((section,index) => <section className="pet-editor-section" key={section.title} data-pet-group={['daily','health','contacts'][index]} hidden={group !== ['daily','health','contacts'][index]}><h3>{section.title}</h3><p>{section.hint}</p>
       <PetCareFields fields={section.fields} draft={draft} change={change} disabled={disabled} />
     </section>)}
-    <label className="pet-profile-confirm"><input type="checkbox" checked={draft.careNeedsConfirmed} disabled={disabled} onChange={e => change({ ...draft, careNeedsConfirmed: e.target.checked })} /><span>Tôi đã kiểm tra thông tin và nhu cầu chăm sóc.<small>Thông tin chưa biết vẫn cần được xác nhận trước buổi chăm sóc. Bạn có thể lưu hồ sơ rồi bổ sung sau.</small></span></label>
+    <label className="pet-profile-confirm"><input type="checkbox" required checked={draft.careNeedsConfirmed} disabled={disabled} onChange={e => change({ ...draft, careNeedsConfirmed: e.target.checked })} /><span>Tôi đã kiểm tra thông tin và nhu cầu chăm sóc.<small>Bạn cần xác nhận trước khi lưu hồ sơ; thông tin chưa biết vẫn có thể bổ sung sau.</small></span></label>
   </div>;
 }
