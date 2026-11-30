@@ -65,16 +65,16 @@ test('new contract fills applicant and Admin fields while saved draft values tak
   const first=render(<EmploymentContractEditor application={application} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
   expect(screen.getByLabelText('Số căn cước/hộ chiếu')).toHaveValue('012345678901');
-  expect(screen.getByLabelText('Ngày sinh')).toHaveTextContent('12/04/1990');expect(screen.getByLabelText('Ngày sinh').tagName).toBe('OUTPUT');expect(screen.getByLabelText('Người đại diện ký')).toHaveTextContent('Synthetic Admin');
-  expect(screen.getByLabelText('Người đại diện ký').tagName).toBe('OUTPUT');
+  expect(screen.getByLabelText('Ngày sinh')).toHaveTextContent('12/04/1990');expect(screen.getByLabelText('Ngày sinh').tagName).toBe('OUTPUT');expect(screen.getByLabelText('Người đại diện ký')).toHaveValue('Synthetic Admin');
+  expect(screen.getByLabelText('Người đại diện ký').tagName).toBe('INPUT');
   fireEvent.change(screen.getByLabelText('Chế độ xét nâng lương'),{target:{value:'Edited review'}});
   expect(screen.getByLabelText('Chế độ xét nâng lương')).toHaveValue('Edited review');
-  expect(screen.getByLabelText('Tên pháp lý bên Paw World Care')).toHaveTextContent('Paw World Care');
-  expect(screen.getByLabelText('Tên pháp lý bên Paw World Care').tagName).toBe('OUTPUT');
+  expect(screen.getByLabelText('Tên pháp lý bên Paw World Care')).toHaveValue('');
+  expect(screen.getByLabelText('Tên pháp lý bên Paw World Care').tagName).toBe('INPUT');
   first.unmount();
   render(<EmploymentContractEditor application={application} api={{get:jest.fn().mockResolvedValue({current:{id:'b'.repeat(24),state:'DRAFT',terms,revision:1},history:[],prefill:{terms:{representativeName:'Other Admin'},warnings:[]}})}}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Tạo bản sửa hợp đồng'}));
-  expect(screen.getByLabelText('Người đại diện ký')).toHaveTextContent(terms.representativeName);
+  expect(screen.getByLabelText('Người đại diện ký')).toHaveValue(terms.representativeName);
 });
 
 test('prefill transport rejects malformed private hints instead of rendering an invalid form',async()=>{
@@ -123,23 +123,24 @@ test('gender is readonly from the application prefill and sent unchanged',async(
 });
 
 test('new contract uses readonly defaults and DD/MM/YYYY dates, deriving a fixed term from months',async()=>{
- const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,representativeTitle:'ADMIN'},warnings:[]}}),save:jest.fn().mockResolvedValue({state:'DRAFT'})};
+ const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms,warnings:[]}}),save:jest.fn().mockResolvedValue({state:'DRAFT'})};
  render(<EmploymentContractEditor application={application} api={api}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
  expect(screen.getByLabelText('Hình thức làm việc').options[1]).toHaveTextContent('Bán thời gian');
  expect(screen.queryByLabelText('Thời hạn',{exact:true})).not.toBeInTheDocument();
  expect(screen.getByLabelText('Thời hạn (tháng)')).toHaveAttribute('type','number');
- for(const [label,value] of [['Tên pháp lý bên Paw World Care','Paw World Care'],['Mã đăng ký/MST bên sử dụng lao động','123'],['Địa chỉ đăng ký','đại học fpt'],['Địa điểm ký','đại học fpt'],['Điện thoại bên sử dụng lao động',terms.employerPhone],['Chức danh đại diện','ADMIN']]){
-   expect(screen.getByLabelText(label)).toHaveTextContent(value);
-   expect(screen.getByLabelText(label).tagName).toBe('OUTPUT');
+ for(const [label,value] of [['Tên pháp lý bên Paw World Care',terms.employerName],['Mã đăng ký/MST bên sử dụng lao động',terms.registrationNumber],['Địa chỉ đăng ký',terms.employerAddress],['Địa điểm ký',terms.signingPlace],['Chức danh đại diện',terms.representativeTitle],['Căn cứ thẩm quyền / ủy quyền',terms.authorityBasis]]){
+   expect(screen.getByLabelText(label)).toHaveValue(value);
+   expect(screen.getByLabelText(label).tagName).toBe('INPUT');
  }
- for(const label of ['Họ tên người lao động','Điện thoại người lao động','Email người lao động (nếu không có, ghi Không có)','Quốc tịch (mẫu cho công dân Việt Nam)'])
+ for(const label of ['Họ tên người lao động','Điện thoại người lao động','Email người lao động (nếu không có, ghi Không có)','Quốc tịch (mẫu cho công dân Việt Nam)','Điện thoại bên sử dụng lao động'])
    expect(screen.getByLabelText(label).tagName).toBe('OUTPUT');
- for(const [label,value] of [['Email bên sử dụng lao động (nếu không có, ghi Không có)',terms.employerEmail],['Người đại diện ký',terms.representativeName],['Căn cứ thẩm quyền / ủy quyền',terms.authorityBasis],['Chức danh công việc',terms.jobTitle],['Nhiệm vụ và phạm vi chăm sóc',terms.duties]]){
+ for(const [label,value] of [['Email bên sử dụng lao động (nếu không có, ghi Không có)',terms.employerEmail],['Chức danh công việc',terms.jobTitle],['Nhiệm vụ và phạm vi chăm sóc',terms.duties]]){
    expect(screen.getByLabelText(label).tagName).toBe('OUTPUT');
    expect(screen.getByLabelText(label)).toHaveTextContent(value);
  }
- expect(screen.getByLabelText('Ngày cấp giấy tờ')).toHaveTextContent('01/01/2020');
+ expect(screen.getByLabelText('Người đại diện ký')).toHaveValue(terms.representativeName);
+ expect(screen.getByLabelText('Ngày cấp giấy tờ')).toHaveValue('2020-01-01');
  expect(screen.getByLabelText('Ngày ký ghi trên bản in').tagName).toBe('OUTPUT');
  expect(screen.getByLabelText('Ngày sinh')).toHaveTextContent('12/04/1990');
  expect(screen.getByLabelText('Ngày bắt đầu hiệu lực')).toHaveValue('2026-11-06');
@@ -195,6 +196,32 @@ test('missing applicant particulars never create a draft',async()=>{
  expect(api.save).not.toHaveBeenCalled();
 });
 
+test('legal entity fields have no invented defaults and must be supplied before saving',async()=>{
+ const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,employerName:undefined,registrationNumber:undefined,employerAddress:undefined,authorityBasis:undefined,signingPlace:undefined},warnings:[]}}),save:jest.fn()};
+ render(<EmploymentContractEditor application={application} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
+ for(const label of ['Tên pháp lý bên Paw World Care','Mã đăng ký/MST bên sử dụng lao động','Địa chỉ đăng ký','Căn cứ thẩm quyền / ủy quyền','Địa điểm ký']){
+   expect(screen.getByLabelText(label)).toHaveValue('');
+   expect(screen.getByLabelText(label)).toHaveAttribute('required');
+ }
+ fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
+ expect(api.save).not.toHaveBeenCalled();
+});
+
+test('legacy applicant can fill missing identity issue details before saving a revision',async()=>{
+ const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,identityIssuedOn:undefined,identityIssuedBy:undefined},warnings:['Hồ sơ cũ thiếu thông tin giấy tờ.']}}),save:jest.fn().mockResolvedValue({state:'DRAFT'})};
+ render(<EmploymentContractEditor application={application} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
+ expect(screen.getByLabelText('Ngày cấp giấy tờ')).toHaveAttribute('type','date');
+ expect(screen.getByLabelText('Ngày cấp giấy tờ')).toHaveValue('');
+ fireEvent.change(screen.getByLabelText('Ngày cấp giấy tờ'),{target:{value:'2020-01-01'}});
+ fireEvent.change(screen.getByLabelText('Nơi cấp'),{target:{value:'Cơ quan kiểm thử'}});
+ fireEvent.change(screen.getByLabelText('Thời hạn (tháng)'),{target:{value:'2'}});
+ fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
+ await waitFor(()=>expect(api.save).toHaveBeenCalledTimes(1));
+ expect(api.save.mock.calls[0][1].terms).toMatchObject({identityIssuedOn:'2020-01-01',identityIssuedBy:'Cơ quan kiểm thử'});
+});
+
 test('effective date uses a native date input before saving',async()=>{
  const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms,warnings:[]}}),save:jest.fn()};
  render(<EmploymentContractEditor application={application} api={api}/>);
@@ -227,7 +254,7 @@ test('API gender error focuses the field without losing data; signed historical 
  expect(await screen.findByRole('alert')).toHaveFocus();
  fireEvent.click(screen.getByRole('link',{name:'Giới tính',exact:true}));
  expect(screen.getByLabelText('Giới tính')).toHaveFocus();
- expect(screen.getByLabelText('Người đại diện ký')).toHaveTextContent(terms.representativeName);
+ expect(screen.getByLabelText('Người đại diện ký')).toHaveValue(terms.representativeName);
  editor.unmount();
  render(<EmploymentContractEditor application={application} api={{get:jest.fn().mockResolvedValue({current:{id:'b'.repeat(24),terms:{...terms,gender:'Name'},state:'SIGNED',revision:1},history:[]})}}/>);
  expect(await screen.findByRole('button',{name:'In hợp đồng / Lưu PDF'})).toBeEnabled();
