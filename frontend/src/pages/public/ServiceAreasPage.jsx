@@ -11,9 +11,26 @@ import {
 import { formatPolicyDate } from '../../utils/catalog-format.js';
 import { filterServiceAreas } from '../../utils/service-area-search.js';
 
+function BookingTimeLimits({ policy, maxVisits }) {
+  if (policy.status === 'loading') {
+    return <div className="pwc-state-card" role="status">Đang tải thời hạn đặt lịch…</div>;
+  }
+  if (policy.status !== 'success') {
+    return (
+      <>
+        <p role="alert">Chưa tải được thời hạn đặt lịch. Vui lòng thử lại.</p>
+        <button className="pwc-text-button" type="button" onClick={policy.retry}>Thử lại</button>
+      </>
+    );
+  }
+  const { noticeHours, maxSpanDays } = policy.data;
+  return <p>Đặt trước ít nhất {noticeHours} giờ. Một lịch đặt có tối đa {maxVisits} buổi và kéo dài tối đa {maxSpanDays} ngày tính từ buổi đầu đến buổi cuối.</p>;
+}
+
 function BookingPolicySummary({ policy }) {
-  const { noticeHours, maxVisits, maxSpanDays, freeCancellationHours, cancellationFeePercent, paymentWindowMinutes } = {
-    ...DEFAULT_PUBLIC_BOOKING_POLICY, ...policy
+  const { maxVisits, freeCancellationHours, cancellationFeePercent, paymentWindowMinutes } = {
+    ...DEFAULT_PUBLIC_BOOKING_POLICY,
+    ...(policy.status === 'success' ? policy.data : {})
   };
   return (
     <section className="pwc-info-section" aria-labelledby="pwc-booking-policy-title">
@@ -23,7 +40,7 @@ function BookingPolicySummary({ policy }) {
       <div className="pwc-policy-list">
         <article className="pwc-policy-list-card">
           <h3>Thời hạn đặt lịch</h3>
-          <p>Đặt trước ít nhất {noticeHours} giờ. Một lịch đặt có tối đa {maxVisits} buổi và kéo dài tối đa {maxSpanDays} ngày tính từ buổi đầu đến buổi cuối.</p>
+          <BookingTimeLimits policy={policy} maxVisits={maxVisits} />
         </article>
         <article className="pwc-policy-list-card">
           <h3>Chính sách huỷ</h3>
@@ -109,7 +126,7 @@ export function ServiceAreasPage({
         )}
       </section>
 
-      <BookingPolicySummary policy={policy.data} />
+      <BookingPolicySummary policy={policy} />
 
       <section
         className="pwc-info-section pwc-policy-list-section"

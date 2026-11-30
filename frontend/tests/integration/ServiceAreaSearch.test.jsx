@@ -12,6 +12,9 @@ const names = [
 const loadAreas = async () => ({ data: { available: true,
   areas: names.map((name, index) => ({ id: String(index), name, description })) } });
 const loadCatalog = async () => ({ data: { available: false, services: [] } });
+const originalFetch = globalThis.fetch;
+
+afterEach(() => { globalThis.fetch = originalFetch; });
 
 async function searchFor(query) {
   render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} /></MemoryRouter>);
@@ -66,4 +69,70 @@ test('shows the five R3 policy blocks with configured values and per-field defau
   expect(rules.getByText(/payOS xác nhận chưa thanh toán/)).toBeVisible();
   expect(rules.getByText(/chuyển khoản ngoài PWC/)).toBeVisible();
   expect(rules.getByText(/qua đêm/)).toBeVisible();
+});
+
+const policyResponse = (data, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => ({ data, meta: { schemaVersion: 1 } })
+});
+
+function renderPolicyRequests(fetchPolicy) {
+  globalThis.fetch = fetchPolicy;
+  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} /></MemoryRouter>);
+  return within(screen.getByRole('region', { name: 'Quy định đặt lịch' }));
+}
+
+const policyError = 'Chưa tải được thời hạn đặt lịch. Vui lòng thử lại.';
+
+test('policy failure displays retry without publishing defaults and recovers with the configured limits', async () => {
+  const fetchPolicy = jest.fn()
+    .mockResolvedValueOnce(policyResponse(null, 503))
+    .mockResolvedValueOnce(policyResponse({ noticeHours: 8, maxSpanDays: 7 }));
+  const rules = renderPolicyRequests(fetchPolicy);
+
+  expect(await rules.findByRole('alert')).toHaveTextContent(policyError);
+  expect(rules.queryByText(/2 giờ|30 ngày/)).not.toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Phường Ba Đình' })).toBeVisible();
+  expect(rules.getByText(/24 giờ/)).toBeVisible();
+  expect(rules.getByText(/15 phút/)).toBeVisible();
+  expect(rules.getByRole('heading', { name: 'Chính sách hoàn tiền' })).toBeVisible();
+  expect(rules.getByRole('heading', { name: 'Chính sách trách nhiệm' })).toBeVisible();
+
+  fireEvent.click(rules.getByRole('button', { name: 'Thử lại' }));
+  expect(await rules.findByText(/ít nhất 8 giờ.*tối đa 60 buổi.*tối đa 7 ngày/)).toBeVisible();
+  expect(rules.queryByRole('alert')).not.toBeInTheDocument();
+  expect(fetchPolicy.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('/api/v1/service-areas/booking-policy'));
+});
+
+test.each([
+  ['missing notice', { maxSpanDays: 7 }],
+  ['missing span', { noticeHours: 8 }],
+  ['nonpositive notice', { noticeHours: 0, maxSpanDays: 7 }],
+  ['nonpositive span', { noticeHours: 8, maxSpanDays: -7 }],
+  ['nonnumeric notice', { noticeHours: '8', maxSpanDays: 7 }]
+])('treats a policy response with %s as unavailable', async (_description, data) => {
+  const rules = renderPolicyRequests(jest.fn().mockResolvedValue(policyResponse(data)));
+  expect(await rules.findByRole('alert')).toHaveTextContent(policyError);
+  expect(rules.queryByText(/Đặt trước ít nhất/)).not.toBeInTheDocument();
+  expect(rules.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+});
+
+test('shows a waiting frame without booking limits while a request is in flight', async () => {
+  let resolvePolicy;
+  const fetchPolicy = jest.fn(() => new Promise(resolve => { resolvePolicy = resolve; }));
+  const rules = renderPolicyRequests(fetchPolicy);
+
+  expect(rules.getByRole('status')).toHaveTextContent('Đang tải thời hạn đặt lịch');
+  expect(rules.queryByText(/Đặt trước ít nhất|60 buổi/)).not.toBeInTheDocument();
+  await screen.findByRole('heading', { name: 'Phường Ba Đình' });
+  resolvePolicy(policyResponse({ noticeHours: 8, maxSpanDays: 7 }));
+  expect(await rules.findByText(/ít nhất 8 giờ.*tối đa 7 ngày/)).toBeVisible();
+});
+
+test('an accepted but unfinished policy response offers retry without publishing limits', async () => {
+  const rules = renderPolicyRequests(jest.fn().mockResolvedValue(policyResponse({ noticeHours: 8, maxSpanDays: 7 }, 202)));
+  expect(await rules.findByRole('alert')).toHaveTextContent(policyError);
+  expect(rules.queryByText(/Đặt trước ít nhất/)).not.toBeInTheDocument();
+  expect(rules.getByRole('button', { name: 'Thử lại' })).toBeVisible();
 });

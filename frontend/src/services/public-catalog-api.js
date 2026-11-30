@@ -199,8 +199,13 @@ export async function loadPublicServiceAreas({ signal } = {}) {
 export async function loadPublicBookingPolicy({ signal } = {}) {
   const response = await requestCatalog('/service-areas/booking-policy', { signal });
   if (response.pending) return response;
+  const { noticeHours, maxSpanDays } = response.data ?? {};
+  if (!Number.isSafeInteger(noticeHours) || noticeHours <= 0 ||
+      !Number.isSafeInteger(maxSpanDays) || maxSpanDays <= 0) {
+    invalidResponse();
+  }
   const values = Object.keys(DEFAULT_PUBLIC_BOOKING_POLICY)
     .map(field => [field, response.data?.[field]])
     .filter(([field, value]) => Number.isSafeInteger(value) && value >= (field === 'cancellationFeePercent' ? 0 : 1));
-  return { ...response, data: Object.fromEntries(values) };
+  return { ...response, data: { noticeHours, maxSpanDays, ...Object.fromEntries(values) } };
 }

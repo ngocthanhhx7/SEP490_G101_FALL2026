@@ -272,6 +272,7 @@ test('service areas page uses published areas and service policy data', async ()
 });
 
 test('service area page announces pending and forbidden states', async () => {
+  const loadPolicy = async () => ({ data: { noticeHours: 8, maxSpanDays: 7 } });
   const pending = render(
     <MemoryRouter initialEntries={['/service-areas']}>
       <Routes>
@@ -281,6 +282,7 @@ test('service area page announces pending and forbidden states', async () => {
             <ServiceAreasPage
               loadAreas={() => Promise.resolve({ data: null, pending: true })}
               loadCatalog={() => Promise.resolve({ data: catalog })}
+              loadPolicy={loadPolicy}
             />
           }
         />
@@ -305,6 +307,7 @@ test('service area page announces pending and forbidden states', async () => {
                 )
               }
               loadCatalog={() => Promise.resolve({ data: catalog })}
+              loadPolicy={loadPolicy}
             />
           }
         />
