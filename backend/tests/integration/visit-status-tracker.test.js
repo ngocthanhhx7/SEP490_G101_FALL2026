@@ -313,3 +313,20 @@ test('UC-78 shows customer-visible SOP photos during care and makes the report a
   expect(done.actions.careReport).toBe(true);
   expect(done.careUpdates).toBeNull();
 });
+
+test.each([
+  ['07:58', 'ASSIGNED', null, false],
+  ['07:57', 'ASSIGNED', null, true],
+  ['07:56', 'ASSIGNED', null, true],
+  ['07:56', 'IN_PROGRESS', at('08:00'), false],
+  ['07:56', 'CANCELLED', null, false]
+])('UC-33 reports late from the server clock for %s / %s / check-in %s', async (start, state, checkInAt, late) => {
+  const bookingId = oid(), visitId = oid();
+  await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'ASSIGNED', visitIds: [visitId] });
+  await col('visits').insertOne({ _id: visitId, bookingId, customerId: owner, sitterId: sitter, startAt: at(start),
+    endAt: at('09:00'), assignedAt: at('07:00'), state, checkInAt });
+  const { body: { data } } = await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200);
+  expect(data.visit).toMatchObject({ status: state, late });
+  expect(data.progress).toHaveLength(4);
+  expect(data.milestones).toHaveLength(5);
+});

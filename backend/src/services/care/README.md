@@ -3,8 +3,9 @@
 `assigned-care.service.js` reads immutable checkout care snapshots for the
 current active assigned employee. It stores an acknowledgement bound to employee
 and snapshot hash; private access notes require that acknowledgement, an active
-booking/assignment, confirmed replacement handover and the existing one-hour
-window. It does not rebuild legacy visits from mutable owner profiles. Owner
+booking/assignment, confirmed replacement handover and the window from one hour
+before the visit until check-out. The scheduled end alone does not revoke access.
+It does not rebuild legacy visits from mutable owner profiles. Owner
 declarations remain unverified medical information. This read/acknowledgement
 runtime does not replace the legacy instruction-revision adapter below.
 
@@ -22,7 +23,7 @@ This folder owns the P26 business boundaries for WBS-035 and WBS-036:
 
 - `care-instructions.service.js` validates Customer instruction revisions, the
   server-side two-hour cutoff, versioned Sitter acknowledgements, and the
-  one-hour access-note window.
+  access-note window from one hour before the visit until check-out.
 - `handover.service.js` confirms a replacement assignment only after the
   replacement has acknowledged the current instruction version.
 

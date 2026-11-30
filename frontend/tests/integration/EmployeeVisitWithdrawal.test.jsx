@@ -20,7 +20,7 @@ function fixture(mode = 'EARLY') {
     assignments: jest.fn().mockResolvedValue(assignments),
     withdrawalOptions: jest.fn().mockResolvedValue({ data: { visitId: 'visit', mode, version: 2, startAt, reasonCodes: reasons,
       serverNow: mode === 'EARLY' ? '2026-11-02T06:00:00Z' : '2026-11-02T18:00:00Z' } }),
-    withdraw: jest.fn().mockResolvedValue({ data: { visitId: 'visit', mode, startAt, version: 3 } })
+    withdraw: jest.fn().mockResolvedValue({ data: { visitId: 'visit', mode, startAt, version: 3, reviewRequired: true } })
   };
 }
 
@@ -33,25 +33,22 @@ test('UC-82 requires a reason and Quay lại closes without writing', async () =
   const api = fixture();
   render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
   const modal = await openWithdrawal();
-  const submit = await modal.findByRole('button', { name: 'Rút khỏi buổi' });
+  const submit = await modal.findByRole('button', { name: 'Gửi cho nhân viên' });
   expect(submit).toBeDisabled();
   fireEvent.click(modal.getByRole('button', { name: 'Quay lại' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(api.withdraw).not.toHaveBeenCalled();
 });
 
-test.each([
-  ['EARLY', 'Rút khỏi buổi', 'Bạn đã rút khỏi buổi ngày 03/11/2026 lúc 09:00.'],
-  ['LATE', 'Gửi cho nhân viên', 'Buổi này bắt đầu sau chưa đầy 12 giờ. Yêu cầu của bạn đã được gửi cho nhân viên.']
-])('UC-82 MSG56 MSG57 displays the server outcome for %s and submits once', async (mode, label, message) => {
+test.each(['EARLY', 'LATE'])('UC-82 submits one request and leaves it pending for %s', async mode => {
   const api = fixture(mode);
   render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
   const modal = await openWithdrawal();
   fireEvent.change(await modal.findByLabelText(/Lý do/), { target: { value: 'ILLNESS' } });
-  const submit = modal.getByRole('button', { name: label });
+  const submit = modal.getByRole('button', { name: 'Gửi cho nhân viên' });
   fireEvent.click(submit);
   fireEvent.click(submit);
-  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(await screen.findByText('Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.')).toBeInTheDocument();
   expect(api.withdraw).toHaveBeenCalledTimes(1);
   expect(api.withdraw).toHaveBeenCalledWith('visit', { expectedVersion: 2, expectedMode: mode, reasonCode: 'ILLNESS' }, expect.any(String));
 });
@@ -75,12 +72,13 @@ test('UC-82 keeps the selected reason and requires confirmation again when the s
   const modal = await openWithdrawal();
   fireEvent.change(await modal.findByLabelText(/Lý do/), { target: { value: 'ILLNESS' } });
   fireEvent.change(modal.getByLabelText('Ghi chú thêm'), { target: { value: 'Cần người thay' } });
-  fireEvent.click(modal.getByRole('button', { name: 'Rút khỏi buổi' }));
+  fireEvent.click(modal.getByRole('button', { name: 'Gửi cho nhân viên' }));
   const confirm = await modal.findByRole('button', { name: 'Gửi cho nhân viên' });
   expect(modal.getByLabelText(/Lý do/)).toHaveValue('ILLNESS');
   expect(modal.getByLabelText('Ghi chú thêm')).toHaveValue('Cần người thay');
   expect(api.withdraw).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);
-  expect(await screen.findByText('Buổi này bắt đầu sau chưa đầy 12 giờ. Yêu cầu của bạn đã được gửi cho nhân viên.')).toBeInTheDocument();
+  expect(await screen.findByText('Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.')).toBeInTheDocument();
   expect(api.withdraw.mock.calls[0][2]).not.toBe(api.withdraw.mock.calls[1][2]);
 });

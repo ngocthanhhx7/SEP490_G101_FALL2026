@@ -88,8 +88,8 @@ export function StaffReassignPage({ api, visitId }) {
     } catch (error) {
       const uncertain = !error.status || error.status >= 500 || ['NETWORK_ERROR', 'TIMEOUT', 'HTTP_ERROR', 'INVALID_RESPONSE'].includes(error.code);
       if (!uncertain) operation.current = null;
-      if (error.code === 'REASSIGN_VISIT_CHANGED') {
-        setNotice(error.sitterName ? productMessage('MSG25', { name: error.sitterName }) : 'Buổi này vừa thay đổi. Trang đã cập nhật thông tin mới nhất.');
+      if (['REASSIGN_VISIT_CHANGED', 'DIRECTED_WITHDRAWAL_CONSENT_REQUIRED'].includes(error.code)) {
+        if (error.code === 'REASSIGN_VISIT_CHANGED') setNotice(error.sitterName ? productMessage('MSG25', { name: error.sitterName }) : 'Buổi này vừa thay đổi. Trang đã cập nhật thông tin mới nhất.');
         setSelected(''); resource.retry();
       } else if (error.code === 'REASSIGN_SITTER_NOT_ELIGIBLE') {
         setListNotice(productMessage('MSG45', { name: error.sitterName ?? name(selected), reason: reasonText(error.reasonCode) })); setSelected(''); resource.retry();
@@ -100,6 +100,7 @@ export function StaffReassignPage({ api, visitId }) {
     } finally { setBusy(false); }
   }
 
+  const consentRequired = resource.code === 'DIRECTED_WITHDRAWAL_CONSENT_REQUIRED';
   const gone = resource.status === 'error' && [404, 409].includes(resource.httpStatus);
   return <section className="ops-workspace staff-reassign">
     <Link className="staff-reassign__back" to={backTo}>← Quay lại Điều phối ca</Link>
@@ -109,7 +110,7 @@ export function StaffReassignPage({ api, visitId }) {
     </header>
     {notice && <Notice state="error" title="Buổi đã thay đổi">{notice}</Notice>}
     {resource.status === 'loading' && !data && <p role="status">Đang tải buổi cần đổi người…</p>}
-    {gone && <Notice state="empty" title="Buổi này không còn đổi người được."><Link to={backTo}>Về Điều phối ca</Link></Notice>}
+    {gone && <Notice state="empty" title={consentRequired ? 'Duyệt yêu cầu rút buổi rồi đề xuất người thay để khách xác nhận.' : 'Buổi này không còn đổi người được.'}><Link to={backTo}>Về Điều phối ca</Link></Notice>}
     {resource.status === 'error' && !gone && <Notice state="error" title="Chưa tải được buổi." action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>}>
       {resource.httpStatus === 429 ? 'Đã kiểm tra nhiều lần. Chờ một phút rồi tải lại.' : null}</Notice>}
     {resource.status === 'forbidden' && <Notice state="forbidden" title="Chỉ nhân viên hoặc quản trị mới đổi được người chăm sóc." />}

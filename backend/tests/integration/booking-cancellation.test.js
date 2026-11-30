@@ -13,6 +13,11 @@ import { bookingChangeModels } from '../../src/models/booking-change.model.js';
 import { employeeSchedulingModels } from '../../src/models/employee-scheduling.model.js';
 import { notificationModels } from '../../src/models/notification.model.js';
 
+import { createVisitEmailService } from '../../src/services/notifications/visit-email.service.js';
+import { createEmailDelivery } from '../../src/services/email-delivery.service.js';
+import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
+import { identityModels } from '../../src/models/identity.model.js';
+
 const HOST = 'localhost:3000';
 const ORIGIN = 'http://localhost:3000';
 const BASE_NOW = Date.parse('2026-11-26T02:00:00Z'); // 09:00 Asia/Ho_Chi_Minh
@@ -26,6 +31,7 @@ let customerId;
 let otherCustomerId;
 let sitterId;
 let adminId;
+let staffId;
 let serviceId;
 
 async function issueSession(userId) {
@@ -217,6 +223,7 @@ beforeAll(async () => {
     env: {
       BOOKING_CHECKOUT_ENABLED: 'true',
       FINANCE_SOURCES_ENABLED: 'true',
+      EMPLOYEE_SCHEDULING_ENABLED: 'true',
       BOOKING_WEB_ORIGIN: ORIGIN
     }
   });
@@ -231,7 +238,7 @@ beforeEach(async () => {
   currentNow = BASE_NOW;
   for (const name of [
     'users', 'sessions', 'bookings', 'visits', 'payments', 'paymentintents', 'refunds',
-    'employeevisitoffers', 'bookingchangerequests', 'notifications', 'financesourcecommands', 'financesourceevents'
+    'employeevisitoffers', 'bookingchangerequests', 'notifications', 'employeescheduleevents', 'contacts', 'financesourcecommands', 'financesourceevents'
   ]) {
     await connection.db.collection(name).deleteMany({});
   }
@@ -239,11 +246,13 @@ beforeEach(async () => {
   otherCustomerId = new mongoose.Types.ObjectId();
   sitterId = new mongoose.Types.ObjectId();
   adminId = new mongoose.Types.ObjectId();
+  staffId = new mongoose.Types.ObjectId();
   serviceId = new mongoose.Types.ObjectId();
   await connection.db.collection('users').insertMany([
     { _id: customerId, displayName: 'Khách hàng A', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0 },
     { _id: otherCustomerId, displayName: 'Khách hàng B', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0 },
     { _id: sitterId, displayName: 'Sitter Minh', roles: ['PET_SITTER'], state: 'ACTIVE', authEpoch: 0, version: 0 },
+    { _id: staffId, displayName: 'Nhân viên', roles: ['STAFF'], state: 'ACTIVE', authEpoch: 0, version: 0 },
     { _id: adminId, displayName: 'Quản trị viên', roles: ['ADMIN'], state: 'ACTIVE', authEpoch: 0, version: 0 }
   ]);
 });
@@ -295,8 +304,39 @@ describe('Customer cancel booking or visit (UC-39, GBR-15, GBR-17, GBR-19)', () 
     expect(savedVisits.every(v => v.state === 'CANCELLED' && v.cancellationReason === 'Thay đổi kế hoạch')).toBe(true);
     const offer = await connection.db.collection('employeevisitoffers').findOne({ visitId: visits[1]._id });
     expect(offer.state).toBe('REVOKED');
-    const sitterNotice = await connection.db.collection('notifications').findOne({ recipientId: String(sitterId), eventType: 'VisitCancelledByCustomer' });
-    expect(sitterNotice).toBeTruthy();
+    const notices = await connection.db.collection('notifications').find({ eventType: 'VisitCancelledByCustomer' }).toArray();
+    expect(notices.map(row => row.recipientId).sort()).toEqual([sitterId, staffId, adminId, customerId].map(String).sort());
+    expect(notices.every(row => row.emailDelivery.state === 'PENDING')).toBe(true);
+
+    const replay = await request(app).post(`/api/v1/checkout/bookings/${bookingId}/cancellations`)
+      .set({ ...authHeaders(customerSession), 'Idempotency-Key': 'cancel-free-booking-01' })
+      .send({ scope: 'BOOKING', reason: 'Thay đổi kế hoạch' }).expect(200);
+    expect(replay.body.data).toEqual(cancel.body.data);
+    const audit = await request(app).get('/api/v1/employee-scheduling/access-note-audit')
+      .set(authHeaders(await issueSession(adminId))).query({ kind: 'visitChanges', limit: '1' }).expect(200);
+    expect(audit.body.data.items).toEqual([expect.objectContaining({ type: 'BookingCancelled', actorId: String(customerId),
+      booking: expect.objectContaining({ id: bookingId }) })]);
+    const next = await request(app).get('/api/v1/employee-scheduling/access-note-audit')
+      .set(authHeaders(await issueSession(adminId))).query({ kind: 'visitChanges', cursor: audit.body.data.nextCursor }).expect(200);
+    expect(next.body.data.items).toHaveLength(1);
+    expect(next.body.data.items[0].visitId).not.toBe(audit.body.data.items[0].visitId);
+
+    const contactCrypto = createContactCrypto({ lookupSecret: 'l'.repeat(32), encryptionKey: 'e'.repeat(32) });
+    const { Contact } = identityModels(connection);
+    await Contact.insertMany([sitterId, staffId, adminId, customerId].map((userId, index) => {
+      const to = `care-${index}@example.test`;
+      return { userId, channel: 'EMAIL', state: 'VERIFIED', verifiedAt: new Date(BASE_NOW),
+        lookupKey: contactCrypto.lookup('EMAIL', to).lookupKey, canonicalCiphertext: contactCrypto.encrypt(to) };
+    }));
+    const sent = [];
+    const delivery = createEmailDelivery({ from: 'test@example.test', clock: () => BASE_NOW,
+      createAttempt: () => ({ sendMail: async mail => { sent.push(mail); return { accepted: [mail.to] }; }, close() {} }) });
+    const email = createVisitEmailService({ connection, contactCrypto, delivery, webOrigin: 'https://pawworld.example', clock: () => BASE_NOW });
+    await Promise.all([email.runBatch(), email.runBatch()]);
+    expect(sent.map(mail => mail.to).sort()).toEqual([0, 1, 2, 3].map(index => `care-${index}@example.test`));
+    expect(sent.every(mail => mail.text.includes('https://pawworld.example/') && !mail.text.includes('Thay đổi kế hoạch'))).toBe(true);
+    expect(await email.runBatch()).toMatchObject({ processed: 0 });
+    expect(await connection.db.collection('notifications').countDocuments({ 'emailDelivery.state': 'ACCEPTED' })).toBe(4);
 
     // Booking details includes recorded refunds
     const details = await request(app)

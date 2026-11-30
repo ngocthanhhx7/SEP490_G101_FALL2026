@@ -12,7 +12,7 @@ const account = ['account', 'Tài khoản', '/account', UserRound];
 const guest = [['home', 'Trang chủ', '/', House], service,
   ['shop', 'Cửa hàng', '/products', ShoppingBag], ['account', 'Tài khoản', '/sign-in', UserRound]];
 const customer = [['home', 'Trang chủ', '/customer', House], service,
-  ['bookings', 'Lịch hẹn', '/account/bookings', CalendarDays], ['pets', 'Thú cưng', '/account/pets', PawPrint], account];
+  ['bookings', 'Đơn chăm sóc', '/account/bookings', CalendarDays], ['pets', 'Thú cưng', '/account/pets', PawPrint], account];
 const sitter = [['home', 'Hôm nay', '/sitter', House], ['schedule', 'Ca làm', '/sitter/schedule', CalendarDays],
   ['offers', 'Lời mời', '/sitter/invitations', ClipboardList], ['income', 'Thu nhập', '/sitter/payroll', Wallet], account];
 
@@ -112,7 +112,7 @@ export function MobileAppShell({ route, children, lookupRoute }) {
   return <div className={enabled ? 'pwc-phone-app' : 'pwc-phone-app-pass-through'} data-tabs={showTabs || undefined} data-route={route?.id} data-keyboard={keyboard || undefined}>
     {enabled && <header className="pwc-mobile-header">
       {back && route.kind !== 'root' && <Link to={back} replace aria-label="Quay lại"><ArrowLeft aria-hidden="true" /></Link>}
-      {route.id === 'M31' || route.id === 'M04' ? <SiteBrandMark /> : <strong>{orderDetail ? 'Chi tiết đơn mua' : route.id === 'M10' && orderQuery.get('view') === 'orders' ? 'Đơn chăm sóc' : route.title}</strong>}
+      {route.id === 'M31' || route.id === 'M04' ? <SiteBrandMark /> : <strong>{orderDetail ? 'Chi tiết đơn mua' : route.title}</strong>}
       {role && route.id !== 'M03' && <Link className="pwc-mobile-header__bell" to="/account/notifications"
         state={{ mobileTab: active, mobileBack: pathname + search }} aria-label={count ? `Thông báo, ${count} chưa đọc` : 'Thông báo'}>
         <Bell aria-hidden="true" />{count > 0 && <span aria-hidden="true">{count > 99 ? '99+' : count}</span>}

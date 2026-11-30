@@ -186,7 +186,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
   }
 
   async function staffWorkingHours(page, asOf, session) {
-    const sitterIds = page.filter(item => item.employmentType === 'PART_TIME').map(item => item.id);
+    const sitterIds = page.map(item => item.id);
     if (!sitterIds.length) return new Map();
     const revisions = await aggregate('employeeavailabilityrevisions', [
       { $match: { sitterId: { $in: sitterIds }, effectiveFrom: { $lte: dayKey(asOf) } } },

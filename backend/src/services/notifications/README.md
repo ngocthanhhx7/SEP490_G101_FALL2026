@@ -25,3 +25,10 @@ provider gates and are not established by the in-app centre.
 When Web Push is enabled, the worker polls bounded, recipient-scoped unread
 projections for opt-in sessions. It sends a generic device alert and leaves
 notification details in the authenticated notification centre.
+
+`visit-email.service.js` delivers email for withdrawal and cancellation events
+after the notification transaction commits. It claims due rows atomically,
+resolves the current verified contact, and uses the existing SMTP adapter. It
+retries definite transient failures and preserves an unknown acknowledgement
+for an expired send lease. The inbox API continues to return only its public
+notification fields.

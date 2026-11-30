@@ -17,6 +17,7 @@ import { createPrivateImageApi } from '../../../services/private-image-api.js';
 import { createComplaintApi } from '../../../services/complaint-api.js';
 import { complaintSubmitPath } from '../../../utils/complaint-presentation.js';
 import { apiErrorFeedback } from '../../../utils/api-error-feedback.js';
+import { VISIT_LATE_NOTICE } from '../../../constants/visit-late-notice.js';
 import './visit-status-tracker.css';
 
 const vietnam = { timeZone: 'Asia/Ho_Chi_Minh' };
@@ -163,6 +164,7 @@ function Tracker({ bookingId, visitId }) {
     <header className="visit-tracker-heading">
       <div><h1>Theo dõi buổi chăm sóc</h1><span className="visit-tracker-status" data-status={visit.status}>{status}</span></div>
       <p>{caption}</p>
+      {visit.late === true && <p role="status">{VISIT_LATE_NOTICE}</p>}
     </header>
     {error && <p role="status">Chưa cập nhật được trạng thái. Trang sẽ tự thử lại.</p>}
     <div className="visit-tracker-grid">

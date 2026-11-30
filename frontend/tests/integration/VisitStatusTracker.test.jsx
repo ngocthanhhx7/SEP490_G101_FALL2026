@@ -258,3 +258,16 @@ test('UC-78 checks again when visible and stops after the report is ready', asyn
   expect(await screen.findByText('Dắt Milo đi dạo')).toBeVisible();
   await waitFor(() => expect(screen.getByRole('dialog', { name: 'Báo cáo buổi chăm sóc' })).toBeVisible());
 });
+
+test.each([
+  ['ASSIGNED', true],
+  ['ASSIGNED', false],
+  ['IN_PROGRESS', false]
+])('UC-33 displays the server late notice for tracker status %s and late=%s', async (status, late) => {
+  const steps = status === 'ASSIGNED' ? [phases[0], ...phases.slice(1).map(step => ({ ...step, reached: false, at: null }))] : phases;
+  show(() => ({ ...active, visit: { ...active.visit, status, late }, progress: steps, milestones: legacyMilestones(steps, null) }));
+  expect(await screen.findByRole('heading', { name: 'Theo dõi buổi chăm sóc' })).toBeVisible();
+  const notice = screen.queryByText('Người chăm sóc chưa check-in và buổi đã quá giờ hẹn.');
+  if (late) expect(notice).toBeVisible();
+  else expect(notice).not.toBeInTheDocument();
+});

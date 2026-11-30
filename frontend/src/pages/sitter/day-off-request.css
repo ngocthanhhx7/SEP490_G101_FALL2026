@@ -68,6 +68,50 @@
   gap: var(--pwc-space-4);
 }
 
+.day-off-request__date-input {
+  position: relative;
+  min-width: 0;
+}
+
+.day-off-request__date-input .pwc-control {
+  padding-right: 3rem;
+}
+
+.day-off-request__native-date {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.5rem;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.day-off-request__open-calendar {
+  position: absolute;
+  right: .6rem;
+  top: 2.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: var(--pwc-radius-control);
+  color: var(--pwc-ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.day-off-request__open-calendar:hover:not(:disabled) {
+  background: var(--pwc-cream);
+}
+
+.day-off-request__open-calendar:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
 .day-off-request__form > .pwc-button {
   justify-self: start;
   min-width: min(100%, 16rem);
@@ -106,6 +150,20 @@
 .day-off-request__accepted {
   display: grid;
   gap: var(--pwc-space-3);
+}
+.day-off-request__reason, .day-off-request__affected { display: grid; gap: var(--pwc-space-2); }
+.day-off-request__reason textarea {
+  width: 100%; box-sizing: border-box; padding: .75rem;
+  border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control);
+  background: var(--pwc-surface); color: var(--pwc-ink); font: inherit;
+}
+.day-off-request__affected { padding: var(--pwc-space-3); background: var(--pwc-cream); border-radius: var(--pwc-radius-control); }
+.day-off-request__affected h3 { margin: 0; font-size: 1rem; }
+.day-off-request__affected p { margin: 0; }
+.day-off-request__history-table { width: 100%; overflow-x: auto; }
+.day-off-request__history-table table { min-width: 38rem; width: 100%; text-align: left; border-collapse: collapse; }
+.day-off-request__history-table th, .day-off-request__history-table td {
+  padding: .75rem; border-bottom: 1px solid var(--pwc-border); vertical-align: top;
 }
 
 @media (max-width: 40rem) {

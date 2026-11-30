@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { ACCESS_NOTE_VIEWED } from '../../constants/access-note-audit.js';
+import { ACCESS_NOTE_VIEWED, VISIT_CHANGE_AUDIT_TYPES } from '../../constants/access-note-audit.js';
 import { AppError } from '../../utils/app-error.js';
 import { accessNoteAuditQuery } from '../../validators/access-note-audit.validator.js';
 
@@ -19,12 +19,12 @@ export function createAccessNoteAuditService({ repository }) {
       if (actor?.state !== 'ACTIVE' || actor.synthetic || !actor.roles?.includes('ADMIN')) {
         throw new AppError(403, 'FORBIDDEN', 'Admin role required');
       }
-      const { visitId, cursor, limit } = accessNoteAuditQuery(query);
+      const { visitId, cursor, limit, kind } = accessNoteAuditQuery(query);
       const rows = await EmployeeScheduleEvent.find({
-        type: ACCESS_NOTE_VIEWED,
+        type: kind === 'visitChanges' ? { $in: VISIT_CHANGE_AUDIT_TYPES } : ACCESS_NOTE_VIEWED,
         ...(visitId && { visitId }),
         ...(cursor && { _id: { $lt: new Types.ObjectId(cursor) } })
-      }).select('_id visitId actorId at').sort({ _id: -1 }).limit(limit + 1).maxTimeMS(3000).lean();
+      }).select('_id type visitId actorId at').sort({ _id: -1 }).limit(limit + 1).maxTimeMS(3000).lean();
 
       const page = rows.slice(0, limit);
       const [users, visits] = await Promise.all([
@@ -46,6 +46,7 @@ export function createAccessNoteAuditService({ repository }) {
           return {
             id: String(row._id), visitId: row.visitId, actorId: row.actorId,
             actorName: names.get(row.actorId) ?? null, openedAt: row.at,
+            ...(kind === 'visitChanges' && { type: row.type }),
             visit: visit ? {
               serviceName: visit.snapshots?.serviceName ?? null,
               petNames: pets.map(pet => pet?.name).filter(name => typeof name === 'string' && name),

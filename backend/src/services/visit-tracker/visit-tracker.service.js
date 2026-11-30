@@ -5,6 +5,7 @@ import { AppError } from '../../utils/app-error.js';
 import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { isVisitReportReady, visitReportCheckoutAt } from '../care/visit-care-report.service.js';
+import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
 import { workflowProjection } from '../care/workflow-snapshot.service.js';
 import { isVisitTravelWindowOpen } from '../employee-scheduling/visit-travel.service.js';
 import { isDogWalkWindowOpen, TRAVEL_BOOKING_STATES } from '../employee-scheduling/dog-walk-location.service.js';
@@ -145,7 +146,8 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
         return {
           asOf,
           booking: { id: String(booking._id), code: booking.bookingCode ?? booking.code ?? null, visitNumber: index + 1, visitCount: ids.length },
-          visit: { id: String(visit._id), status, showProgress, startAt: visit.startAt ?? null, endAt: visit.endAt ?? null,
+          visit: { id: String(visit._id), status, showProgress,
+            late: status === 'ASSIGNED' && isAssignedVisitLate(visit, asOf), startAt: visit.startAt ?? null, endAt: visit.endAt ?? null,
             ...trackerServiceLabel(visit), durationMinutes: visit.snapshots?.careMinutes ?? null,
             address: visit.snapshots?.serviceAddress ?? null, pets },
           milestones, progress, updates, sitter,

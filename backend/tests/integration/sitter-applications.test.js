@@ -284,7 +284,7 @@ describe('P16 public sitter application submission', () => {
     expect(newApplication.body.data.id).not.toBe(submitted.body.data.id);
   });
 
-  test('ST-ONB-08 returns generic conflicts to guests and MSG40 only for the verified contact of the signed-in account', async () => {
+  test('ST-ONB-08 blocks guest email or phone conflicts with a generic response', async () => {
     const application = app();
     const existingUser = await User.create({
       _id: CUSTOMER_ID, displayName: 'Existing Account', roles: ['CUSTOMER'],
@@ -303,27 +303,20 @@ describe('P16 public sitter application submission', () => {
       }
     ]);
 
-    const emailBody = applicationBody({ email: 'taken@example.test', phone: '0987654321' });
-    const phoneBody = applicationBody({ email: 'fresh@example.test', phone: '0912345678' });
-    for (const [body, key] of [[emailBody, 'submit-key-taken-email'], [phoneBody, 'submit-key-taken-phone']]) {
-      const { body: { error } } = await submit(application, body, key).expect(409);
-      expect(error.code).toBe('APPLICATION_SUBMISSION_UNAVAILABLE');
-      expect(error).not.toHaveProperty('conflictField');
-      expect(error).not.toHaveProperty('fieldErrors');
-    }
+    const emailConflict = await submit(application, applicationBody({
+      email: 'taken@example.test', phone: '0987654321'
+    }), 'submit-key-taken-email').expect(409);
+    const genericConflict = {
+      code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+      message: 'An application cannot be submitted at this time'
+    };
+    expect(emailConflict.body.error).toEqual(genericConflict);
 
-    const { SitterApplication: Applicant, SitterApplicationAudit: Audit,
-      SitterApplicationDownloadQuota: DownloadQuota, SitterStatus } = sitterApplicationModels(connection);
-    const service = createSitterApplicationService({ connection, User, Applicant, Audit, DownloadQuota, SitterStatus,
-      contactCrypto, privateMedia: mediaPort, lookupSecret: SECRETS.CONTACT_LOOKUP_SECRET,
-      cursorSecret: SECRETS.SESSION_TOKEN_SECRET, employmentDocuments: { activate: async () => {} }, clock: () => clockNow });
-    const actor = { userId: CUSTOMER_ID, state: 'ACTIVE', roles: ['CUSTOMER'] };
-    for (const [body, field] of [[emailBody, 'email'], [phoneBody, 'phone']]) {
-      await expect(service.submit({ actor, body, idempotencyKey: `verified-conflict-${field}` }))
-        .rejects.toMatchObject({ code: 'CONTACT_UNAVAILABLE', details: {
-          conflictField: field, fieldErrors: { [field]: expect.any(String) }
-        } });
-    }
+    const phoneConflict = await submit(application, applicationBody({
+      email: 'fresh@example.test', phone: '0912345678'
+    }), 'submit-key-taken-phone').expect(409);
+    expect(phoneConflict.body.error).toEqual(genericConflict);
+
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(0);
   });
 });

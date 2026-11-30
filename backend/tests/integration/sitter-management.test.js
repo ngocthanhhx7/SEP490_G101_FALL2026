@@ -327,6 +327,24 @@ describe('UC-74 Staff sitter list', () => {
     await request(app).get(root).query({ sort: 'rating' }).set(headers(staff)).expect(422);
   });
 
+  test('UC-74 returns the effective SHOP revision for full-time sitters, and empty hours when none were saved', async () => {
+    const saved = { weekday: 3, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'SHOP' };
+    const id = String(ids[1]);
+    const revisions = col('employeeavailabilityrevisions');
+    await revisions.insertMany([
+      { sitterId: id, effectiveFrom: '2000-01-01', version: 1, workingWindows: [saved] },
+      { sitterId: id, effectiveFrom: '2099-01-01', version: 2, workingWindows: [] }
+    ]);
+    try {
+      const result = (await read({ employmentType: 'FULL_TIME' }, staff).expect(200)).body.data;
+      expect(result.items).toEqual([expect.objectContaining({ id, workingWindows: [saved] })]);
+      const noHours = (await read({ search: String(ids[3]).slice(-6) }, staff).expect(200)).body.data;
+      expect(noHours.items).toEqual([expect.objectContaining({ id: String(ids[3]), employmentType: 'PART_TIME', workingWindows: [] })]);
+    } finally {
+      await revisions.deleteMany({ sitterId: id });
+    }
+  });
+
   test('UC-41 GBR-29 excludes an urgent replacement and counts an equally late first assignment', async () => {
     const startAt = new Date(+fixtureTime - 2 * 86400000), checkInAt = new Date(+startAt + 10 * 60000), assignedAt = new Date(+startAt - 40 * 60000);
     const common = { sitterId: ids[0], startAt, checkInAt, assignedAt, state: 'COMPLETED' };

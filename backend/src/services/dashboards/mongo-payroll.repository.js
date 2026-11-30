@@ -226,13 +226,13 @@ export function createMongoPayrollRepository({ connection, requests,
   return Object.freeze({ readSnapshot });
 }
 
-export function createMongoDashboardRepositories({ connection, cursorSecret, compensationProfile = 'EMPLOYEE' } = {}) {
+export function createMongoDashboardRepositories({ connection, cursorSecret, compensationProfile = 'EMPLOYEE', clock } = {}) {
   storageProfile({ COMPENSATION_PROFILE: compensationProfile });
   if (!connection?.collection || !validSecret(cursorSecret)) return Object.freeze({});
   const profiles = typeof connection.model === 'function' && typeof connection.transaction === 'function'
     ? createMongoSitterProfileRepository({ connection, cursorSecret }) : null;
   const operational = connection.db && typeof connection.transaction === 'function'
-    ? createMongoOperationalDashboardRepository({ connection, cursorSecret }) : null;
+    ? createMongoOperationalDashboardRepository({ connection, cursorSecret, clock }) : null;
   return Object.freeze({ payroll: compensationProfile === 'EMPLOYEE' ? retiredCompensationReader : createMongoPayrollRepository({ connection, cursorSecret }),
     ...(profiles ? { 'sitter-profile': profiles, 'sitter-list': profiles } : {}),
     ...(operational ? Object.fromEntries(['admin-dashboard', 'customer-dashboard', 'sitter-dashboard', 'staff-dashboard']
