@@ -161,3 +161,5 @@ via `upgrade-system-setting-validator.js`; see
 [system settings storage](../../../doc/database/system-settings-storage.md).
 
 `SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.
+
+Embedded `Service.presentation` permits Admin-entered locations without a provisioningRunId; serviceversions owns the Admin provenance. Legacy provisioning tooling retains its required run identifier. See [the location entry contract](../../../doc/architecture/service-location-admin-entry.md).

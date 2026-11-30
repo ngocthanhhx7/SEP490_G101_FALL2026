@@ -10,7 +10,7 @@ export const initialServiceCatalog = Object.freeze([
     scope: 'Dắt chó đi dạo theo lịch đã thống nhất\nThực hiện theo lưu ý của chủ nuôi về bé\nCập nhật ghi chú sau lượt đi dạo',
     species: ['DOG'], amountVnd: 80000, unitLabel: '30 phút',
     policy: 'Dịch vụ dành cho chó, với thời lượng cơ bản 30 phút. Chủ nuôi cung cấp thông tin sức khỏe, thói quen và lưu ý khi ra ngoài của bé. Lịch và địa điểm thực hiện cần được xác nhận trong quá trình đặt dịch vụ. Điều kiện thanh toán và hủy lịch được đối chiếu theo chính sách hiện hành khi đặt.' },
-  { code: 'vet-escort', name: 'Đưa thú cưng đến lịch hẹn thú y',
+  { code: 'vet-escort', category: 'Chăm sóc', locations: ['HOME'], durationMinutes: 60, billingMode: 'PER_VISIT', name: 'Đưa thú cưng đến lịch hẹn thú y',
     description: 'Đưa thú cưng đến lịch hẹn thú y theo thông tin khách cung cấp.',
     scope: 'Tiếp nhận thông tin lịch hẹn thú y từ chủ nuôi\nHỗ trợ đưa chó hoặc mèo đến điểm hẹn đã thống nhất\nCập nhật thông tin bàn giao theo lời dặn',
     species: ['DOG', 'CAT'], amountVnd: 150000, unitLabel: 'lượt',

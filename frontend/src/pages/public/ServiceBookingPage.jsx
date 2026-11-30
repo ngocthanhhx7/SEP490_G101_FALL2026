@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CalendarCheck, Check, RefreshCw } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { hasRole } from '../../utils/role-access.js';
@@ -8,7 +8,7 @@ import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
-import { groomingPath, homeLocations, isShopOnly } from '../../utils/shop-grooming.js';
+import { canBookOnline, groomingPath, homeLocations, isShopGrooming, ONLINE_BOOKING_SERVICE_CODES } from '../../utils/shop-grooming.js';
 import { Button, Dialog } from '../../components/ui/index.js';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
@@ -24,7 +24,7 @@ import {
 } from '../../constants/booking-messages.js';
 import './service-booking.css';
 
-import { bookingNoticeVisitIndex, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
+import { bookingNoticeVisitIndex, noticeMessage, rememberBookingPaymentBack, spanMessage } from '../../utils/booking-presentation.js';
 
 const MSG01 = 'Trường này là bắt buộc.';
 const MSG19 = noticeMessage(2);
@@ -53,7 +53,9 @@ function errorText(error, petName = 'bé') {
     HOME_BOOKING_NOTICE_REQUIRED: MSG19,
     SLOT_INVALID: 'Lịch chăm sóc cần đặt trước ít nhất 2 giờ. Vui lòng kiểm tra lại thời gian.',
     PREFERRED_SITTER_HISTORY_REQUIRED: 'Bạn chỉ có thể chọn người chăm sóc đã từng chăm thú cưng này trước đó.',
-    RESOURCE_NOT_FOUND: 'Báo giá, địa chỉ hoặc dịch vụ không còn khả dụng.',
+    RESOURCE_NOT_FOUND: 'Không tìm thấy báo giá. Vui lòng lấy báo giá mới.',
+    CHECKOUT_QUOTE_EXPIRED: 'Báo giá đã hết hạn. Vui lòng lấy báo giá mới.',
+    CHECKOUT_ADDRESS_UNAVAILABLE: 'Địa chỉ đã chọn không còn khả dụng. Vui lòng chọn lại hoặc cập nhật địa chỉ.',
     QUOTE_ALREADY_USED: 'Báo giá này đã được dùng để đặt dịch vụ.',
     SITTER_NOT_ELIGIBLE: 'Người chăm sóc này không còn khả dụng. Vui lòng chọn lại hoặc để Paw World sắp xếp.',
     SLOT_UNAVAILABLE: 'Người chăm sóc đã có lịch khác trong khung giờ này.',
@@ -65,11 +67,13 @@ function errorText(error, petName = 'bé') {
     MATCH_ALREADY_USED: 'Yêu cầu này đã tạo đơn. Vui lòng kiểm tra đơn của bạn.',
     MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
     ADDRESS_OUT_OF_SERVICE_AREA: ADDRESS_NOT_SERVED,
+    RESPONSIBILITY_POLICY_UNAVAILABLE: 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.',
+    RESPONSIBILITY_POLICY_CHANGED: 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.',
     VALIDATION_FAILED: 'Kiểm tra thời lượng, ngày giờ, địa chỉ và số buổi trước khi tiếp tục.' })[error.code]
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }
 
-export function BookingFlow({ service, api, onBooked }) {
+export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false }) {
   const unit = service.price?.unitLabel ?? 'lượt', boarding = unit === 'ngày';
   const load = useCallback(async ({ signal }) => {
     const [pets, addresses, options] = await Promise.all([api.pets({ signal }), api.addresses({ signal }), api.checkoutOptions({ signal })]);
@@ -92,6 +96,8 @@ export function BookingFlow({ service, api, onBooked }) {
   const pickups = pickupSlots.map(slot => slot.value);
   const [visitLocations, setVisitLocations] = useState([]), [careRequirements, setCareRequirements] = useState('');
   const [step, setStep] = useState(0), [quote, setQuote] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const automaticQuote = useRef(null);
   const [available, setAvailable] = useState(null), [selected, setSelected] = useState(''), [consent, setConsent] = useState(false);
   const [msg162Dialog, setMsg162Dialog] = useState(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [petError, setPetError] = useState(''), [addressError, setAddressError] = useState(''), [locationError, setLocationError] = useState(''), [consentError, setConsentError] = useState(''), [scheduleError, setScheduleError] = useState(null), [uncertain, setUncertain] = useState(false);
@@ -110,6 +116,11 @@ export function BookingFlow({ service, api, onBooked }) {
   const pickupFee = pickups.reduce((sum, item, index) => sum + (visitLocation(index) === 'FACILITY' ? pickupPrice(item) : 0), 0);
   const pickupsValid = pickups.every((item, index) => visitLocation(index) !== 'FACILITY' || pickupReady(item));
   useEffect(() => () => { generation.current++; }, []);
+  const quoteSelection = useMemo(() => ({
+    serviceId: service.id, petIds: [petId], durationMinutes, visitCount: Number(count),
+    ...(boarding ? { dayCount: Number(units) } : {}),
+    ...(unit === 'km' ? { distanceMeters: Math.round(Number(units) * 1000) } : {})
+  }), [service.id, petId, durationMinutes, count, boarding, units, unit]);
 
   function invalidate() {
     generation.current++;
@@ -138,12 +149,57 @@ export function BookingFlow({ service, api, onBooked }) {
     }));
   }
 
+  const policyVersion = setup.data?.options.responsibilityPolicyVersionId;
+  const responsibilityPolicyMissing = policyVersion === null || (requireResponsibilityPolicy && !policyVersion);
   const noticeHours = setup.data?.options.bookingLimits?.noticeHours ?? 2;
   const maxSpanDays = setup.data?.options.bookingLimits?.maxSpanDays ?? 30;
   const bookingNoticeMs = noticeHours * 3600000;
   const prepayNotice = 15 * 60000;
   const leadMs = Math.max(bookingNoticeMs, prepayNotice);
   const minimum = vietnamDateTime(new Date(Math.ceil((Date.now() + Math.max(leadMs, 1)) / 60000) * 60000));
+
+  const validForPreview = step === 0 && !busy && !editingRepeat && selectedPet && pickupsValid
+    && Number.isSafeInteger(quoteSelection.visitCount) && quoteSelection.visitCount > 0 && !countTooHigh
+    && starts.length === quoteSelection.visitCount
+    && (!['tiếng', '30 phút', 'ngày', 'km'].includes(unit) || Number(units) > 0)
+    && starts.every((start, index) => start >= minimum && visitLocation(index) &&
+      (visitLocation(index) === 'FACILITY' ? setup.data?.options.facilityAddress
+        : addresses.some(address => (address.id || address._id) === addressId && address.served !== false)));
+  useEffect(() => {
+    if (!validForPreview) return;
+    const controller = new AbortController();
+    automaticQuote.current = controller;
+    const timer = window.setTimeout(async () => {
+      if (locked.current) return;
+      setPreview({ selection: quoteSelection, status: 'loading' });
+      try {
+        const value = await api.quote([quoteSelection], { signal: controller.signal });
+        if (!controller.signal.aborted) setPreview({ selection: quoteSelection, status: 'success', value });
+      } catch (failure) {
+        if (!controller.signal.aborted) setPreview({ selection: quoteSelection, status: 'error', failure });
+      }
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, quoteSelection, validForPreview, starts, addressId, visitLocations]);
+  const visiblePreview = validForPreview && preview?.selection === quoteSelection ? preview : null;
+
+  function returnToDraft(failure, visitIndex = 0) {
+    invalidate();
+    setStep(0);
+    setPreview(null);
+    setUncertain(false);
+    if (failure.code === 'CHECKOUT_ADDRESS_UNAVAILABLE') {
+      setActiveVisit(visitIndex);
+      setAddressId('');
+      setAddressError(errorText(failure));
+      setup.retry();
+    } else {
+      setError(errorText(failure));
+    }
+  }
 
   async function loadPreviousSitters(activeQuote, selectedStarts = starts, selectedLocations = visitLocations) {
     const targetQuote = activeQuote ?? quote;
@@ -193,8 +249,11 @@ export function BookingFlow({ service, api, onBooked }) {
         setStep(0);
         setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours) });
         if (failure.noticeHours !== noticeHours) setup.retry();
+      } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+        returnToDraft(failure, values.length);
       } else {
-        setError(errorText(failure));
+        setAvailable({ sitters: [] });
+        setError('Chưa tra được người chăm sóc từng chăm bé. Bạn có thể tiếp tục để Paw World sắp xếp.');
       }
     } finally {
       locked.current = false;
@@ -249,18 +308,13 @@ export function BookingFlow({ service, api, onBooked }) {
     const chronologicalLocations = ordered.map(slot => visitLocations[slot.index] ?? location);
     const ticket = ++generation.current;
     locked.current = true;
+    automaticQuote.current?.abort();
     setBusy(true);
     setBookingConflict('');
     setError('');
     try {
-      const value = await api.quote([{
-        serviceId: service.id,
-        petIds: [petId],
-        durationMinutes,
-        visitCount: Number(count),
-        ...(boarding ? { dayCount: Number(units) } : {}),
-        ...(unit === 'km' ? { distanceMeters: Math.round(Number(units) * 1000) } : {})
-      }]);
+      const value = visiblePreview?.status === 'success' && Date.parse(visiblePreview.value.expiresAt) > Date.now()
+        ? visiblePreview.value : await api.quote([quoteSelection]);
       if (ticket === generation.current) {
         setStarts(chronologicalStarts);
         setPickupSlots(chronologicalPickups);
@@ -290,13 +344,14 @@ export function BookingFlow({ service, api, onBooked }) {
   async function executeConfirm(acceptedVisits = []) {
     if (locked.current) return;
     if (!uncertain) {
-      if (!quoteAlive) { setError('Báo giá đã hết hạn. Vui lòng lấy báo giá mới.'); return; }
+      if (!quoteAlive) { returnToDraft({ code: 'CHECKOUT_QUOTE_EXPIRED' }); return; }
       const bookingMode = selected ? 'DIRECT' : 'SYSTEM';
       command.current = {
         key: 'checkout:' + globalThis.crypto.randomUUID(),
         body: {
           quoteId: quote.quoteId,
           acceptServicePolicies: consent,
+          ...(policyVersion && { responsibilityPolicyVersionId: policyVersion }),
           visits: schedule().map((visit, index) => ({
             ...visit,
             bookingMode,
@@ -313,6 +368,10 @@ export function BookingFlow({ service, api, onBooked }) {
       const value = await api.confirm(command.current.body, command.current.key);
       onBooked(value);
     } catch (failure) {
+      if (['CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+        returnToDraft(failure);
+        return;
+      }
       if (failure.code === 'VISIT_SCHEDULE_OVERLAP') {
         const index = starts.findIndex((_, line) => failure.lineFields?.[line]?.startAt === failure.code);
         invalidate();
@@ -356,6 +415,13 @@ export function BookingFlow({ service, api, onBooked }) {
           return;
         }
       }
+      if (['RESPONSIBILITY_POLICY_CHANGED', 'RESPONSIBILITY_POLICY_UNAVAILABLE'].includes(failure.code)) {
+        setConsent(false);
+        setUncertain(false);
+        setConsentError(errorText(failure));
+        setup.retry();
+        return;
+      }
       if (failure.code === 'GROOMING_PAYMENT_OUTSTANDING') { setUncertain(false); setDebtReported(true); return; }
       const pending = uncertainResponse(failure);
       setUncertain(pending);
@@ -368,11 +434,11 @@ export function BookingFlow({ service, api, onBooked }) {
 
   async function confirm(event) {
     event.preventDefault();
-    if (locked.current) return;
+    if (locked.current || (!uncertain && responsibilityPolicyMissing)) return;
     if (!uncertain && !consent) { setConsentError(MSG01); return; }
     setConsentError('');
     if (!uncertain && !quoteAlive) {
-      setError('Báo giá đã hết hạn. Vui lòng lấy báo giá mới.');
+      returnToDraft({ code: 'CHECKOUT_QUOTE_EXPIRED' });
       return;
     }
     if (!uncertain && selectedSitter && selectedSitter.unavailableVisits.length > 0) {
@@ -388,6 +454,7 @@ export function BookingFlow({ service, api, onBooked }) {
   if (setup.status === 'loading') return <p role="status">Đang tải thông tin đặt lịch…</p>;
   if (setup.status !== 'success') return <div role="alert"><p>Chưa tải được thông tin đặt lịch.</p><button onClick={setup.retry}><RefreshCw size={16} />Tải lại</button></div>;
   const needsAddress = activeLocation !== 'FACILITY';
+  const selectedAddress = addresses.find(address => (address.id || address._id) === addressId);
   const previousSitters = available?.sitters ?? [];
   const groomingDebt = debtReported || Boolean(setup.data.options.groomingPaymentOutstanding);
   const outOfArea = addresses.filter(address => address.served === false && address.pointConfirmedAt);
@@ -478,8 +545,8 @@ export function BookingFlow({ service, api, onBooked }) {
               <option value="">Chọn địa điểm</option>
               {places.map(value => <option key={value} value={value}>{locations[value]}</option>)}
             </select>{locationError && <span role="alert" className="booking-error">{locationError}</span>}</label>}
-            {needsAddress ? <label>Địa chỉ đã xác nhận<select value={addressId} aria-invalid={Boolean(addressError)} onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.areaLabel && ` — ${address.areaLabel}`}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select>
-              {addressError && <span role="alert" className="booking-error">{addressError}</span>}</label> : <p>{setup.data.options.facilityAddress ?? 'Địa chỉ cơ sở chưa được cấu hình.'}</p>}
+            {needsAddress ? <label>Địa chỉ đã xác nhận<select value={addressId} aria-label="Địa chỉ đã xác nhận" aria-invalid={Boolean(addressError)} aria-describedby={addressError ? 'booking-address-error' : undefined} onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.areaLabel && ` — ${address.areaLabel}`}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select>
+              {addressError && <span id="booking-address-error" role="alert" className="booking-error">{addressError}</span>}</label> : <p>{setup.data.options.facilityAddress ?? 'Địa chỉ cơ sở chưa được cấu hình.'}</p>}
             {activeLocation === 'FACILITY' && api.pickupQuote && <PickupSelectionField key={pickupSlots[activeVisit].id}
               addresses={addresses} api={api} allowSkip value={pickupSlots[activeVisit].value}
               onChange={value => {
@@ -489,10 +556,27 @@ export function BookingFlow({ service, api, onBooked }) {
               }} />}
             {needsAddress && outOfArea.map(address => <p key={address.id || address._id} className="booking-error">{address.label}: {ADDRESS_NOT_SERVED}</p>)}
           </fieldset>
-          {error && <p role="alert" className="booking-error">{error}</p>}
+          {(error || visiblePreview?.status === 'error') && <p role="alert" className="booking-error">
+            {error || errorText(visiblePreview.failure, selectedPet?.name)}
+          </p>}
           {needsAddress && <p><Link to="/account/addresses" target="_blank">Thêm hoặc sửa địa chỉ trên bản đồ</Link><button type="button" className="booking-refresh" onClick={setup.retry}><RefreshCw size={16} />Tải lại địa chỉ</button></p>}
         </div>
       </div>
+      <section className="booking-form-summary" aria-label="Tóm tắt và giá">
+        <h3>Tóm tắt và giá</h3>
+        <dl className="booking-review">
+          <div><dt>Dịch vụ</dt><dd>{service.name}</dd></div>
+          <div><dt>Thú cưng</dt><dd>{selectedPet?.name ?? 'Chưa chọn'}</dd></div>
+          <div><dt>Số buổi</dt><dd>{starts.length}</dd></div>
+          {selectedAddress && <div><dt>Địa chỉ</dt><dd>{selectedAddress.label}</dd></div>}
+        </dl>
+        {starts.some(Boolean) && <details><summary>Ngày giờ các buổi</summary><ul>
+          {starts.flatMap((value, index) => value ? <li key={index}>Buổi {index + 1}: {scheduleLabel(value)}{visitLocation(index) && ` · ${locations[visitLocation(index)]}`}</li> : [])}
+        </ul></details>}
+        {visiblePreview?.status === 'loading' && <p role="status">Đang cập nhật báo giá…</p>}
+        {visiblePreview?.status === 'success' && <QuotePriceSummary quote={{ ...visiblePreview.value, totalVnd: visiblePreview.value.totalVnd + pickupFee }}
+          services={[service]} pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />}
+      </section>
       <div className="booking-actions"><button className="pwc-button pwc-button-primary" disabled={busy || editingRepeat || !pets.some(compatible) || addressBlocked || !pickupsValid || needsAddress && !addresses.length || !needsAddress && !setup.data.options.facilityAddress}>{busy ? 'Đang lấy báo giá…' : 'Xem báo giá'}<ArrowRight size={17} /></button></div>
     </form>}
     {step === 1 && <section><h2>Sắp xếp người chăm sóc</h2>
@@ -546,14 +630,17 @@ export function BookingFlow({ service, api, onBooked }) {
         <div><dt>Địa điểm</dt><dd>{starts.length} buổi (xem từng buổi bên dưới)</dd></div>
         <div><dt>Hướng dẫn chăm sóc</dt><dd>{careRequirements || 'Theo hồ sơ chăm sóc của bé'}</dd></div>
       </dl>
-      <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)} · {locations[visitLocation(index)]} {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : addresses.find(address => (address.id || address._id) === addressId)?.label}</li>)}</ul>
+      <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)} · {locations[visitLocation(index)]} {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : selectedAddress?.label}</li>)}</ul>
       <QuotePriceSummary quote={{ ...quote, totalVnd: quote.totalVnd + pickupFee }} services={[service]} pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />
       <p>Thanh toán đủ qua payOS trong 15 phút sau khi xác nhận đặt lịch. Đơn được lưu ở trạng thái Chờ thanh toán trước.</p>
       <p>Paw World bắt đầu tìm người chăm sóc sau khi đơn đã được thanh toán. Ca được xác nhận khi người chăm sóc nhận lời mời.</p>
-      <label className="booking-check"><input type="checkbox" checked={consent} aria-invalid={Boolean(consentError)} onChange={event => { setConsent(event.target.checked); setConsentError(''); }} />
+      <label className="booking-check"><input type="checkbox" checked={consent} disabled={responsibilityPolicyMissing} aria-invalid={Boolean(consentError)}
+        aria-describedby={responsibilityPolicyMissing ? 'booking-responsibility-policy-unavailable' : undefined} onChange={event => { setConsent(event.target.checked); setConsentError(''); }} />
         <span>Tôi đã đọc và đồng ý với <Link to="/policies/booking" target="_blank" rel="noopener noreferrer">Chính sách trách nhiệm</Link>.</span></label>
-      {consentError && <p role="alert" className="booking-error">{consentError}</p>}
-    </fieldset><div className="booking-actions"><button type="button" disabled={busy || uncertain} onClick={() => { setStep(1); setError(''); }}><ArrowLeft size={17} />Quay lại</button><button className="pwc-button pwc-button-primary" disabled={busy || groomingDebt}><CalendarCheck size={17} />{busy ? 'Đang xác nhận…' : uncertain ? 'Kiểm tra lại đơn' : 'Xác nhận đặt lịch'}</button></div></form>}
+      {responsibilityPolicyMissing ? <p id="booking-responsibility-policy-unavailable" role="alert" className="booking-error">
+        {errorText({ code: 'RESPONSIBILITY_POLICY_UNAVAILABLE' })}
+      </p> : consentError && <p role="alert" className="booking-error">{consentError}</p>}
+    </fieldset><div className="booking-actions"><button type="button" disabled={busy || uncertain} onClick={() => { setStep(1); setError(''); }}><ArrowLeft size={17} />Quay lại</button><button className="pwc-button pwc-button-primary" disabled={busy || groomingDebt || (!uncertain && responsibilityPolicyMissing)}><CalendarCheck size={17} />{busy ? 'Đang xác nhận…' : uncertain ? 'Kiểm tra lại đơn' : 'Xác nhận đặt lịch'}</button></div></form>}
     {quote && step > 0 && <p className="booking-expiry">Báo giá đến {new Date(quote.expiresAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })} (giờ Việt Nam)</p>}
     {step > 0 && error && <p role="alert" className="booking-error">{error}</p>}
     <Dialog
@@ -595,7 +682,8 @@ export function BookingFlow({ service, api, onBooked }) {
 }
 
 export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
-  const session = useSession(), { serviceId } = useParams(), [params, setParams] = useSearchParams();
+  const session = useSession(), { serviceId } = useParams(), [params] = useSearchParams();
+  const navigate = useNavigate();
   const catalog = useApiResource(loadCatalog), service = catalog.data?.services?.find(row => row.id === serviceId);
   const api = useMemo(() => createServiceBasketApi({ getCsrfToken: session.getCsrfToken }), [session.getCsrfToken]);
   if (catalog.status === 'loading') return <main className="pwc-page"><p role="status">Đang tải dịch vụ…</p></main>;
@@ -603,16 +691,31 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
     <p role="alert" className="booking-error">Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.</p>
     <Link data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
-  if (isShopOnly(service) && !params.get('booking')) return service.groomingBookingEnabled === false
+  if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
     ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>
     : <Navigate to={groomingPath(service)} replace />;
-  if (!params.get('booking') && !homeLocations(service).length)
-    return <main className="pwc-page"><h1>Dịch vụ chưa có địa điểm phục vụ</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>;
+  if (!params.get('booking') && !canBookOnline(service))
+    return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
+      <p role="alert" className="booking-error">Bạn có thể đặt online dịch vụ Chăm sóc tại nhà, Dắt chó đi dạo hoặc Đưa đi khám đang mở.</p>
+      <Link to="/services">Về danh mục</Link></main>;
+  const options = ONLINE_BOOKING_SERVICE_CODES.flatMap(code =>
+    catalog.data.services.filter(entry => entry.code === code && canBookOnline(entry)));
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p>{formatCatalogPrice(service.price)}</p></div></header>
+    {!params.get('booking') && <nav className="booking-service-options" aria-label="Dịch vụ đặt lịch online">
+      {options.map(option => <Link key={option.id} to={'/booking/' + encodeURIComponent(option.id)} aria-current={option.id === service.id ? 'page' : undefined}>
+        {option.name}
+      </Link>)}
+    </nav>}
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
-      : <BookingFlow key={session.user.id + service.id} service={service} api={api} onBooked={booking => { markBookingSavedToast(booking.id); setParams({ booking: booking.id }); globalThis.scrollTo?.({ top: 0, behavior: 'smooth' }); }} />
+      : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy onBooked={booking => {
+        markBookingSavedToast(booking.id);
+        const back = '/booking/' + encodeURIComponent(service.id);
+        rememberBookingPaymentBack(booking.id, back);
+        navigate('/account/bookings/' + encodeURIComponent(booking.id), { state: { mobileBack: back } });
+        globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
+      }} />
       : <section><h2>{session.status === 'loading' ? 'Đang kiểm tra phiên…' : 'Đăng nhập để đặt dịch vụ'}</h2><Link className="pwc-button pwc-button-primary" to="/sign-in">Đăng nhập</Link></section>}
   </main>;
 }

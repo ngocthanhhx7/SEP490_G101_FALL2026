@@ -666,3 +666,63 @@ test.each(['exceeded', 'error'])('facility checkout can continue without pickup 
   expect(api.confirm.mock.calls[0][0].visits[0]).toMatchObject({ location: 'FACILITY' });
   expect(api.confirm.mock.calls[0][0].visits[0]).not.toHaveProperty('pickup');
 });
+
+test('UC25 disables policy consent and booking confirmation while the public policy is unpublished', async () => {
+  const api = fixture();
+  api.checkoutOptions.mockResolvedValue({ data: { responsibilityPolicyVersionId: null } });
+  await chooseSchedule(api);
+  fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Xác nhận đặt lịch' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Chính sách trách nhiệm chưa được xuất bản.');
+  expect(api.confirm).not.toHaveBeenCalled();
+});
+
+test('updates visit totals inline when a complete schedule changes before review', async () => {
+  const api = fixture();
+  api.quote.mockImplementation(async ([selection]) => {
+    const visitCount = selection.visitCount;
+    const subtotalVnd = visitCount * 120000;
+    return { ...quote, baseVnd: subtotalVnd, totalVnd: subtotalVnd, items: [{ serviceId: service.id, visitCount, subtotalVnd }] };
+  });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  const summary = screen.getByRole('region', { name: 'Tóm tắt và giá' });
+  expect(await within(summary).findByText('Tổng thanh toán')).toBeVisible();
+  expect(within(summary).getAllByText('120.000 ₫').length).toBeGreaterThan(0);
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: '2' } });
+  expect(within(summary).queryByText('Tổng thanh toán')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh buổi tiếp theo' }));
+  fireEvent.change(screen.getByLabelText('Buổi 2 (giờ Việt Nam)'), { target: { value: '2098-11-04T09:00' } });
+  expect((await within(summary).findByText('Tổng thanh toán')).parentElement).toHaveTextContent('240.000 ₫');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  expect(api.quote).toHaveBeenCalledTimes(2);
+});
+test.each([
+  ['CHECKOUT_QUOTE_EXPIRED', 'Báo giá đã hết hạn'],
+  ['CHECKOUT_ADDRESS_UNAVAILABLE', 'Địa chỉ đã chọn không còn khả dụng']
+])('availability error %s returns to the right part of the retained draft', async (code, message) => {
+  const api = fixture();
+  api.availability.mockRejectedValueOnce({ code });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  expect(await screen.findByText(new RegExp(message))).toBeVisible();
+  expect(screen.getByLabelText('Milo · 4 kg')).toBeChecked();
+  expect(screen.getByLabelText('Buổi 1 (giờ Việt Nam)')).toHaveValue('2098-11-03T09:00');
+  expect(screen.getByLabelText('Địa chỉ đã xác nhận')).toHaveValue(code === 'CHECKOUT_ADDRESS_UNAVAILABLE' ? '' : 'address');
+});
+test('a temporary sitter lookup failure still allows system booking', async () => {
+  const api = fixture();
+  api.availability.mockRejectedValueOnce({ code: 'SCHEDULING_UNAVAILABLE', status: 503 });
+  await chooseSchedule(api);
+  expect(await screen.findByText(/Chưa tra được người chăm sóc/)).toBeVisible();
+  await reviewAndConfirm();
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[0][0].visits[0].bookingMode).toBe('SYSTEM');
+});
