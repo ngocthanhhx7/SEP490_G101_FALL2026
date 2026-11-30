@@ -1,18 +1,15 @@
 import { expect, test } from '@jest/globals';
-import { applicationIdFromReference, applicationReference } from '../../src/services/applications/application-reference.js';
+import { applicationNumberFromReference, applicationReference } from '../../src/services/applications/application-reference.js';
 
-test('gives every ObjectId a stable, distinct fixed-width Admin reference', () => {
-  expect(applicationReference('000000000000000000000000')).toBe('HS-0000000000000000000');
-  const first = applicationReference('691a1b6a0000000000000001');
-  const second = applicationReference('691a1b6a0000000000000002');
-  expect(first).toMatch(/^HS-[0-9A-Z]{19}$/);
-  expect(second).toMatch(/^HS-[0-9A-Z]{19}$/);
-  expect(first).not.toBe(second);
-  expect(applicationReference('691a1b6a0000000000000001')).toBe(first);
-  expect(applicationIdFromReference(first)).toBe('691a1b6a0000000000000001');
-  expect(applicationIdFromReference(first.toLowerCase())).toBe('691a1b6a0000000000000001');
-  expect(applicationIdFromReference(applicationReference('ffffffffffffffffffffffff'))).toBe('ffffffffffffffffffffffff');
-  expect(applicationIdFromReference('HS-ZZZZZZZZZZZZZZZZZZZ')).toBeNull();
-  expect(applicationIdFromReference('HS-invalid')).toBeNull();
-  expect(() => applicationReference('not-an-id')).toThrow(TypeError);
+test('formats a persisted sequence as a short, stable Admin reference', () => {
+  expect(applicationReference(1)).toBe('HS-001');
+  expect(applicationReference(9)).toBe('HS-009');
+  expect(applicationReference(1000)).toBe('HS-1000');
+  expect(applicationNumberFromReference('HS-001')).toBe(1);
+  expect(applicationNumberFromReference('hs-1000')).toBe(1000);
+  expect(applicationNumberFromReference('HS-0001')).toBeNull();
+  expect(applicationNumberFromReference('HS-000')).toBeNull();
+  expect(applicationNumberFromReference('HS-ZZZ')).toBeNull();
+  expect(() => applicationReference(0)).toThrow(TypeError);
+  expect(() => applicationReference(1.5)).toThrow(TypeError);
 });

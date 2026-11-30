@@ -161,3 +161,5 @@ via `upgrade-system-setting-validator.js`; see
 [system settings storage](../../../doc/database/system-settings-storage.md).
 
 `SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.
+
+The same collection now stores optional, uniquely indexed `referenceNumber`; `SitterApplicationCodeCounter` (`sitterapplicationcodecounters`) reserves the next number. The Admin reference is `HS-` plus a decimal sequence padded to at least three digits. Existing applications need the explicit `scripts/migrations/sitter-application-codes.js` backfill before the new code column can show their short references. Neither identifier replaces the private receipt used for OTP status lookup.

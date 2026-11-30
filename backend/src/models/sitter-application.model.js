@@ -30,6 +30,7 @@ export function sitterApplicationModels(connection) {
     displayName: { type: String, required: true, maxlength: 100 },
     familyAndMiddleName: { type: String, maxlength: 100 },
     givenName: { type: String, maxlength: 100 },
+    referenceNumber: { type: Number, min: 1, validate: Number.isSafeInteger },
     contactChannel: { type: String, enum: ['EMAIL', 'PHONE'], required: true },
     contactCiphertext: { type: String, required: true, select: false },
     contactLookupKey: { type: String, required: true, select: false },
@@ -67,6 +68,7 @@ export function sitterApplicationModels(connection) {
   applicantSchema.index({ state: 1, createdAt: -1, _id: -1 });
   applicantSchema.index({ submissionKeyDigest: 1 }, { unique: true });
   applicantSchema.index({ trackingCodeDigest: 1 }, { unique: true, sparse: true });
+  applicantSchema.index({ referenceNumber: 1 }, { unique: true, sparse: true });
   applicantSchema.index({ identityLookupKey: 1, rejectedAt: -1 });
 
   const auditSchema = new Schema({
@@ -117,9 +119,16 @@ export function sitterApplicationModels(connection) {
   }, { timestamps: true, versionKey: false, strict: 'throw', bufferCommands: false });
   sitterStatusSchema.index({ userId: 1 }, { unique: true });
 
+  const codeCounterSchema = new Schema({
+    _id: { type: String, required: true },
+    value: { type: Number, required: true, min: 0, validate: Number.isSafeInteger }
+  }, { versionKey: false, strict: 'throw', bufferCommands: false });
+
   return Object.freeze({
     ApplicationMail: applicationMailModel(connection),
     SitterApplication: connection.models.SitterApplication ?? connection.model('SitterApplication', applicantSchema),
+    SitterApplicationCodeCounter: connection.models.SitterApplicationCodeCounter
+      ?? connection.model('SitterApplicationCodeCounter', codeCounterSchema),
     SitterApplicationAudit: connection.models.SitterApplicationAudit ?? connection.model('SitterApplicationAudit', auditSchema),
     SitterApplicationDownloadQuota: connection.models.SitterApplicationDownloadQuota
       ?? connection.model('SitterApplicationDownloadQuota', quotaSchema),

@@ -105,7 +105,8 @@ function fixture({ applicationState = 'INTERVIEW', sitterStatus = 'ACTIVE', pend
   const privateMedia = { verifyApplicantDocuments: jest.fn(async ({ documents }) => copy(documents)) };
   const contactCrypto = { lookup: (channel, value) => ({ lookupKey: 'lookup:' + channel + ':' + value,
     canonicalValue: value }), encrypt: value => value, decrypt: value => value };
-  const target = createSitterApplicationService({ connection, Applicant, User, Audit, DownloadQuota: {}, SitterStatus,
+  const CodeCounter = { findOneAndUpdate: jest.fn(async () => ({ value: 1 })) };
+  const target = createSitterApplicationService({ connection, Applicant, CodeCounter, User, Audit, DownloadQuota: {}, SitterStatus,
     contactCrypto, privateMedia, lookupSecret: SECRET, cursorSecret: SECRET, applicationMail,
     employmentDocuments, clock: () => NOW.getTime() }).submit;
   return { submit: target, state: () => committed, Applicant, User, Audit, SitterStatus, applicationMail };

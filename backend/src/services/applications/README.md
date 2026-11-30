@@ -1,6 +1,6 @@
 # Application services
 
-`application-reference.js` derives the fixed-width `HS-` Admin reference from the full application ObjectId. No new collection, migration or collision-prone truncation is needed. The existing secret receipt code and OTP lookup remain unchanged.
+`application-reference.js` formats the persisted application sequence as `HS-001`, `HS-002`, then expands beyond three digits. `application-code.service.js` allocates a unique number before the submission transaction; gaps are possible after failed submissions. `application-code-migration.service.js` assigns numbers to existing records in creation order after a reviewed, frozen-writer dry-run. The secret receipt code and OTP lookup remain unchanged.
 
 `application-status.service.js` owns the narrow applicant status projection and scoped OTP contract. `application-status-runtime.service.js` connects it to the existing application collection and OTP service.
 

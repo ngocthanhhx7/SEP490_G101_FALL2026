@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { SitterApplicationsPage } from '../../src/pages/admin/SitterApplicationsPage.jsx';
 
 const row = {
-  id: 'application-id', displayName: 'Nguyễn Văn A', applicationCode: 'synthetic-secret-receipt', referenceCode: 'HS-0000000000000000001',
+  id: 'application-id', displayName: 'Nguyễn Văn A', applicationCode: 'synthetic-secret-receipt', referenceCode: 'HS-001',
   phoneNumber: '+84912001234', contact: { channel: 'PHONE', maskedValue: '+••••••1234' }, workAreas: ['Cầu Giấy', 'Đống Đa'],
   state: 'PENDING', createdAt: '2026-10-14T00:05:00.000Z'
 };
@@ -20,7 +20,7 @@ test('UC-17 shows the R3 columns, Vietnam time and the existing review destinati
   expect(within(table).getAllByRole('columnheader').map(header => header.textContent.trim())).toEqual([
     'Mã', 'Họ tên', 'Số điện thoại', 'Khu vực phục vụ', 'Ngày gửi ↑', 'Trạng thái', 'Xem'
   ]);
-  for (const text of ['HS-0000000000000000001', 'Nguyễn Văn A', '0912 001 234', 'Cầu Giấy, Đống Đa', '14/10/2026 07:05']) {
+  for (const text of ['HS-001', 'Nguyễn Văn A', '0912 001 234', 'Cầu Giấy, Đống Đa', '14/10/2026 07:05']) {
     expect(within(table).getByText(text)).toBeVisible();
   }
   expect(within(table).queryByText('synthetic-secret-receipt')).not.toBeInTheDocument();

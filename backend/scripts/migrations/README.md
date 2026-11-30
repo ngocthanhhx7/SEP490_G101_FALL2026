@@ -1,5 +1,14 @@
 # Operator migrations
 
+`sitter-application-codes.js` assigns `HS-001`, `HS-002`, … to existing sitter applications in `createdAt, _id` order. It is read-only by default and prints a count, next code and digest. Run it against the target database to obtain the digest; then take a backup, stop application submission writers and apply from a reviewed release:
+
+```
+node scripts/migrations/sitter-application-codes.js
+CONFIRMED_APPLICATION_CODE_DATABASE=<database> CONFIRMED_APPLICATION_CODE_DIGEST=<dry-run-digest> node scripts/migrations/sitter-application-codes.js --apply --writers-frozen
+```
+
+Supply `MONGO_URI` and `MONGO_DB` through the deployment environment. The freeze flag is an operator assertion, not an automatic lock. Apply requires a MongoDB replica set, checks the source digest again, creates the unique index if needed, then assigns numbers and advances the counter in one transaction. Do not enable the new application submission writer until backfill succeeds. A fresh dry-run reports zero missing records afterward. This CLI is never run automatically at application startup.
+
 `reference-catalog.js` defaults to aggregate-only dry-run. The operator explicitly
 supplies the existing `MONGO_URI` and `MONGO_DB` through `loadConfig`. No
 environment file is loaded by this CLI. It does not run at application startup.

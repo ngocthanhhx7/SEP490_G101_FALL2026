@@ -14,7 +14,8 @@ import { createDomainNotifications } from './notifications/domain-notifications.
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
 import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
-import { applicationIdFromReference, applicationReference } from './applications/application-reference.js';
+import { applicationNumberFromReference, applicationReference } from './applications/application-reference.js';
+import { createSitterApplicationCodeService } from './applications/application-code.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * DAY_MS;
@@ -195,7 +196,7 @@ function maskContact(channel, value) {
 
 const LIST_SERVICE_AREAS = DEMO_WORK_AREAS.filter(area => area.level !== 'CITY')
   .map(area => ({ id: area.code, name: area.label }));
-const LIST_FIELDS = 'displayName familyAndMiddleName givenName contactChannel ageEligible employmentType requestedServices workAreas state reapplyAt createdAt updatedAt version +contactCiphertext +phoneCiphertext +submissionKeyDigest';
+const LIST_FIELDS = 'referenceNumber displayName familyAndMiddleName givenName contactChannel ageEligible employmentType requestedServices workAreas state reapplyAt createdAt updatedAt version +contactCiphertext +phoneCiphertext +submissionKeyDigest';
 
 function receiptCode(secret, submissionKeyDigest) {
   return createHmac('sha256', secret).update(`application-receipt\0${submissionKeyDigest}`).digest('base64url');
@@ -224,7 +225,8 @@ function assertAdmin(actor) {
 
 function applicationView(application, contactValue, { includePrivate = false } = {}) {
   const result = {
-    id: application._id.toString(), referenceCode: applicationReference(application._id), displayName: application.displayName,
+    id: application._id.toString(), referenceCode: application.referenceNumber ? applicationReference(application.referenceNumber) : null,
+    displayName: application.displayName,
     familyAndMiddleName: application.familyAndMiddleName ?? null,
     givenName: application.givenName ?? null,
     contact: includePrivate ? { channel: application.contactChannel, value: contactValue }
@@ -258,7 +260,7 @@ function contactUnavailableError(matchedEmail, matchedPhone) {
   });
 }
 
-export function createSitterApplicationService({ connection, Applicant, User, Audit, DownloadQuota, SitterStatus,
+export function createSitterApplicationService({ connection, Applicant, CodeCounter, User, Audit, DownloadQuota, SitterStatus,
   contactCrypto, privateMedia, lookupSecret, cursorSecret, registrationPolicyService, applicationMail, employmentDocuments,
   guestSubmission = false, requeueVisit, clock = Date.now }) {
   if (typeof employmentDocuments?.activate !== 'function' || !connection?.transaction || !Applicant || !User || !Audit || !DownloadQuota || !SitterStatus
@@ -269,6 +271,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     throw new TypeError('Sitter application dependencies are required');
   }
   const cursors = cursorCodec(cursorSecret);
+  // Only the submission path allocates codes; existing read/decision consumers do not need the counter.
+  const codeService = CodeCounter ? createSitterApplicationCodeService({ Applicant, Counter: CodeCounter }) : null;
 
   const submissionUnavailable = () => new AppError(409, 'APPLICATION_SUBMISSION_UNAVAILABLE',
     'An application cannot be submitted at this time');
@@ -411,6 +415,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const verifiedDocuments = await verifySubmittedDocuments();
 
     try {
+      if (!codeService) throw new TypeError('Application code counter is required to submit');
+      const reference = await codeService.nextCode();
       const application = await connection.transaction(async session => {
         const policyConsents = registrationPolicyService
           ? await registrationPolicyService.validateAndBuildReceipt({ policyVersions: body.policyVersions, session, now }) : [];
@@ -444,6 +450,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
           if (!verified || !owner) throw new AppError(403, 'FORBIDDEN', 'Applicant account or contact is no longer eligible');
         }
         const [created] = await Applicant.create([{
+          referenceNumber: reference.number,
           ownerUserId: actor?.userId ?? null,
           ...(actor?.userId ? { activePendingOwnerUserId: actor.userId } : {}),
           policyConsents,
@@ -515,12 +522,12 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       state, employmentType, search: term, limit, sortOrder, serviceArea
     })).digest('base64url');
     const position = cursorValue ? cursors.decode(cursorValue, fingerprint) : null;
-    const referenceId = applicationIdFromReference(term);
+    const referenceNumber = applicationNumberFromReference(term);
     const matchingFilter = {
       state: state || { $in: [...ALLOWED_STATES] },
       ...(employmentType && { employmentType }),
       ...(area && areaFilter(area)),
-      ...(referenceId && { _id: new Types.ObjectId(referenceId) })
+      ...(referenceNumber && { referenceNumber })
     };
 
     const operator = direction === 1 ? '$gt' : '$lt';
@@ -539,7 +546,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         scanned = row;
         const code = row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null;
         const matches = row.displayName.normalize('NFC').toLocaleLowerCase('vi').includes(term)
-          || applicationReference(row._id).toLowerCase().includes(term)
+          || (row.referenceNumber && applicationReference(row.referenceNumber).toLowerCase().includes(term))
           || code?.toLowerCase().includes(term)
           || (phoneTerm && row.contactChannel === 'PHONE' && phoneMatches(contactCrypto.decrypt(row.contactCiphertext), phoneTerm))
           || (phoneTerm && row.phoneCiphertext && phoneMatches(contactCrypto.decrypt(row.phoneCiphertext), phoneTerm));
@@ -561,7 +568,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const items = page.map(row => {
       const contactValue = contactCrypto.decrypt(row.contactCiphertext);
       return {
-        id: row._id.toString(), referenceCode: applicationReference(row._id), displayName: row.displayName,
+        id: row._id.toString(), referenceCode: row.referenceNumber ? applicationReference(row.referenceNumber) : null,
+        displayName: row.displayName,
         applicationCode: row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null,
         phoneNumber: row.phoneCiphertext ? contactCrypto.decrypt(row.phoneCiphertext) : row.contactChannel === 'PHONE' ? contactValue : null,
         contact: { channel: row.contactChannel, maskedValue: maskContact(row.contactChannel, contactValue) },

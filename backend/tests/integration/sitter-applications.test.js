@@ -12,6 +12,7 @@ import { sitterApplicationModels } from '../../src/models/sitter-application.mod
 import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { createSitterApplicationService } from '../../src/services/sitter-application.service.js';
+import { backfillSitterApplicationCodes, inspectSitterApplicationCodes } from '../../src/services/applications/application-code-migration.service.js';
 import { sitterApplicationModule } from '../../src/routes/sitter-application.routes.js';
 
 const SECRETS = {
@@ -227,6 +228,42 @@ describe('P16 public sitter application submission', () => {
     await submit(application, applicationBody({ residence: 'Ba Đình, Hà Nội' }), 'submit-key-replay-1').expect(409);
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(1);
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({ action: 'APPLICATION_SUBMITTED' })).toBe(1);
+  });
+
+  test('assigns short references once and backfills older applications in submission order', async () => {
+    const instance = app();
+    const first = (await submit(instance, applicationBody(), 'synthetic-short-code-1').expect(201)).body.data;
+    const ApplicantModels = sitterApplicationModels(connection);
+    const { SitterApplication: Applicant, SitterApplicationCodeCounter: Counter } = ApplicantModels;
+    expect((await Applicant.findById(first.id).lean()).referenceNumber).toBe(1);
+    const second = (await submit(instance, applicationBody({ contactValue: 'second@example.test', identityNumber: '012345678902' }),
+      'synthetic-short-code-2').expect(201)).body.data;
+    expect((await Applicant.findById(second.id).lean()).referenceNumber).toBe(2);
+    await Applicant.updateMany({}, { $unset: { referenceNumber: 1 } });
+    await Counter.deleteMany({});
+    const plan = await inspectSitterApplicationCodes({ Applicant, Counter });
+    expect(plan).toMatchObject({ missing: 2, nextCode: 'HS-001' });
+    await expect(backfillSitterApplicationCodes({ connection, Applicant, Counter,
+      expectedDigest: '0'.repeat(64) })).rejects.toThrow('Application data changed');
+    expect(await backfillSitterApplicationCodes({ connection, Applicant, Counter,
+      expectedDigest: plan.digest })).toEqual({ assigned: 2, lastCode: 'HS-002' });
+    expect((await Applicant.find({}).sort({ createdAt: 1, _id: 1 }).lean()).map(row => row.referenceNumber)).toEqual([1, 2]);
+    const secondPlan = await inspectSitterApplicationCodes({ Applicant, Counter });
+    expect(secondPlan.missing).toBe(0);
+    expect(await backfillSitterApplicationCodes({ connection, Applicant, Counter,
+      expectedDigest: secondPlan.digest })).toEqual({ assigned: 0, lastCode: 'HS-002' });
+  });
+
+  test('concurrent submissions reserve distinct application reference numbers', async () => {
+    const instance = app();
+    const responses = await Promise.all([
+      submit(instance, applicationBody(), 'synthetic-parallel-1'),
+      submit(instance, applicationBody({ contactValue: 'parallel@example.test', identityNumber: '012345678903' }),
+        'synthetic-parallel-2')
+    ]);
+    expect(responses.map(response => response.status)).toEqual([201, 201]);
+    const { SitterApplication: Applicant } = sitterApplicationModels(connection);
+    expect((await Applicant.find({}).sort({ referenceNumber: 1 }).lean()).map(row => row.referenceNumber)).toEqual([1, 2]);
   });
 
   test('ST-ONB-01 creates an in-app notification for active Admins with the application code and detail link', async () => {
@@ -529,7 +566,8 @@ describe('P46 composed applicant status runtime', () => {
     delete copy._id;
     const secondCode = 'z'.repeat(43);
     const { createHmac } = await import('node:crypto');
-    await Applicant.create({ ...copy, activePendingContactKey: undefined, activePendingIdentityKey: undefined,
+    await Applicant.create({ ...copy, referenceNumber: undefined,
+      activePendingContactKey: undefined, activePendingIdentityKey: undefined,
       submissionKeyDigest: 'synthetic-second-submission', trackingCodeDigest: createHmac('sha256', SECRETS.CONTACT_LOOKUP_SECRET)
         .update(`application-tracking\0${secondCode}`).digest('hex') });
     await f.verify(challenge, { applicationCode: secondCode }).expect(401);
@@ -643,7 +681,7 @@ test('Admin overview counts all applications while filters and cursor pagination
   expect(first.totalMatching).toBe(2);
   expect(first.applications).toHaveLength(1);
   expect(first.applications[0].employmentType).toBe('FULL_TIME');
-  expect(first.applications[0].referenceCode).toMatch(/^HS-[0-9A-Z]{19}$/);
+  expect(first.applications[0].referenceCode).toMatch(/^HS-\d{3,}$/);
   const second = (await read('?employmentType=FULL_TIME&limit=1&cursor=' + encodeURIComponent(first.nextCursor))).body.data;
   expect(second.totalMatching).toBe(2);
   expect(second.nextCursor).toBeNull();
@@ -705,7 +743,7 @@ test('UC-17 searches literal name, original code and phone; area and state compo
   const read = query => request(application).get('/api/v1/applications').query(query).set('Cookie', admin.cookie);
   const all = (await read({}).expect(200)).body.data;
   const phoneRow = all.applications.find(row => row.id === phone.id);
-  expect(phoneRow.referenceCode).toMatch(/^HS-[0-9A-Z]{19}$/);
+  expect(phoneRow.referenceCode).toMatch(/^HS-\d{3,}$/);
   expect((await read({ search: phoneRow.referenceCode }).expect(200)).body.data.applications)
     .toEqual([expect.objectContaining({ id: phone.id, referenceCode: phoneRow.referenceCode })]);
   expect(all.serviceAreas).toEqual(expect.arrayContaining([
@@ -798,7 +836,8 @@ test('partial phone search bounds decrypted candidates and continues past an emp
   const template = await Applicant.collection.findOne({ _id: new connection.base.Types.ObjectId(submitted.id) });
   await Applicant.deleteMany({});
   const documents = Array.from({ length: 701 }, (_, index) => {
-    const value = { ...template, _id: new connection.base.Types.ObjectId(), submissionKeyDigest: `bounded-search-${index}`,
+    const value = { ...template, _id: new connection.base.Types.ObjectId(), referenceNumber: index + 2,
+      submissionKeyDigest: `bounded-search-${index}`,
       createdAt: new Date(clockNow + index * 1000), updatedAt: new Date(clockNow + index * 1000),
       contactCiphertext: contactCrypto.encrypt(index === 700 ? '+84919999999' : '+84912001234') };
     for (const key of ['trackingCodeDigest', 'activePendingOwnerUserId', 'activePendingContactKey', 'activePendingIdentityKey']) delete value[key];
@@ -827,6 +866,9 @@ test('partial phone search bounds decrypted candidates and continues past an emp
   expect(last.applications.map(row => row.id)).toEqual([String(documents[700]._id)]);
   expect(last.nextCursor).toBeNull();
   expect(decrypt.mock.calls.length).toBeLessThanOrEqual(500);
+  const byReference = await service.list({ actor, query: { state: 'ALL', search: 'HS-702' } });
+  expect(byReference.applications.map(row => row.id)).toEqual([String(documents[700]._id)]);
+  expect(byReference.searchIncomplete).toBe(false);
 });
 
 test('application area filters include the persisted commune registry alongside legacy names', async () => {

@@ -72,6 +72,7 @@ export function sitterApplicationModule({
   const service = createSitterApplicationService({
     connection,
     Applicant: models.SitterApplication,
+    CodeCounter: models.SitterApplicationCodeCounter,
     User: userModel(connection),
     Audit: models.SitterApplicationAudit,
     DownloadQuota: models.SitterApplicationDownloadQuota,
