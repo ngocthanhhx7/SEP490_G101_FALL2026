@@ -2,9 +2,11 @@ import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { DEFAULT_FAULTY_PRODUCT_REPORT_DAYS } from '../constants/faulty-product-claim-fields.js';
 import { AppError } from '../utils/app-error.js';
+import { mapSystemSettingWriteError } from '../utils/system-setting-write-error.js';
 
 const SETTING_KEY = 'SERVICE_CATALOG_VISIBLE';
 const FAULTY_DAYS_KEY = 'FAULTY_PRODUCT_REPORT_DAYS';
+const QUERY_TIMEOUT_MS = 2000;
 
 function invalid(message = 'System setting is invalid') {
   throw new AppError(422, 'VALIDATION_FAILED', message);
@@ -39,9 +41,14 @@ export function parseFaultyProductReportDaysInput(value) {
   if (value.expectedVersion !== undefined && (!Number.isSafeInteger(value.expectedVersion) || value.expectedVersion < 0)) {
     invalid();
   }
-  if (!Number.isSafeInteger(value.days) || value.days < 1 || value.days > 365) {
+  if (!Number.isSafeInteger(value.days) || value.days < 1) {
     throw new AppError(422, 'VALIDATION_FAILED', 'Faulty product report days must be a whole number greater than 0', {
       fieldErrors: { days: 'Vui lòng nhập số nguyên lớn hơn 0.' }
+    });
+  }
+  if (value.days > 365) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Faulty product report days must be between 1 and 365', {
+      fieldErrors: { days: 'Vui lòng nhập số nguyên từ 1 đến 365.' }
     });
   }
   const reason = value.reason === undefined || value.reason === ''
@@ -82,9 +89,8 @@ function faultyDaysView(record) {
     };
 }
 
-function duplicateConflict(error) {
-  if (error?.code === 11000) throw new AppError(409, 'VERSION_CONFLICT', 'A setting version already exists for this effective time');
-  throw error;
+function handleWriteError(error) {
+  mapSystemSettingWriteError(error);
 }
 
 export function createSystemSettingsService({ connection, SettingVersion, clock = Date.now }) {
@@ -94,7 +100,7 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
 
   async function currentAt(at = new Date(clock())) {
     const record = await SettingVersion.findOne({ key: SETTING_KEY, effectiveAt: { $lte: at } })
-      .sort({ effectiveAt: -1 }).lean();
+      .sort({ effectiveAt: -1 }).maxTimeMS(QUERY_TIMEOUT_MS).lean();
     return record ? view(record) : {
       key: SETTING_KEY, version: 0, enabled: false, effectiveAt: null, changedBy: null, reason: null, recordedAt: null
     };
@@ -106,17 +112,19 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
   }
 
   async function currentFaultyProductReportDays(at = new Date(clock()), session = null) {
+    // { key, effectiveAt } is unique, so sorting by effectiveAt alone uses the unique index with zero in-memory SORT.
     const record = await SettingVersion.findOne({ key: FAULTY_DAYS_KEY, effectiveAt: { $lte: at } })
-      .sort({ effectiveAt: -1, version: -1 }).session(session).lean();
+      .sort({ effectiveAt: -1 }).maxTimeMS(QUERY_TIMEOUT_MS).session(session).lean();
     return faultyDaysView(record);
   }
 
   async function overview() {
-    const [current, latest, versions, faultyDays] = await Promise.all([
+    const [current, latest, versions, faultyDays, faultyHistory] = await Promise.all([
       currentAt(),
-      SettingVersion.findOne({ key: SETTING_KEY }).sort({ version: -1 }).lean(),
-      SettingVersion.find({ key: SETTING_KEY }).sort({ version: -1 }).limit(20).lean(),
-      currentFaultyProductReportDays()
+      SettingVersion.findOne({ key: SETTING_KEY }).sort({ version: -1 }).maxTimeMS(QUERY_TIMEOUT_MS).lean(),
+      SettingVersion.find({ key: SETTING_KEY }).sort({ version: -1 }).limit(20).maxTimeMS(QUERY_TIMEOUT_MS).lean(),
+      currentFaultyProductReportDays(),
+      SettingVersion.find({ key: FAULTY_DAYS_KEY }).sort({ version: -1 }).limit(20).maxTimeMS(QUERY_TIMEOUT_MS).lean()
     ]);
     return {
       currency: {
@@ -126,7 +134,8 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
       catalogVisibility: current,
       latestVersion: latest?.version ?? 0,
       history: versions.map(view),
-      faultyProductReportDays: faultyDays
+      faultyProductReportDays: faultyDays,
+      faultyProductReportDaysHistory: faultyHistory.map(faultyDaysView)
     };
   }
 
@@ -138,10 +147,12 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
     try {
       return await connection.transaction(async session => {
         const previous = await SettingVersion.findOne({ key: FAULTY_DAYS_KEY }).sort({ version: -1 })
-          .session(session).lean();
+          .maxTimeMS(QUERY_TIMEOUT_MS).session(session).lean();
         const latestVersion = previous?.version ?? 0;
         if (input.expectedVersion !== undefined && latestVersion !== input.expectedVersion) {
-          throw new AppError(409, 'VERSION_CONFLICT', 'System setting changed before this update was applied');
+          throw new AppError(409, 'VERSION_CONFLICT', 'System setting changed before this update was applied', {
+            reasonCode: 'STALE_VERSION'
+          });
         }
         const now = new Date(clock());
         const effectiveAt = previous && previous.effectiveAt >= now
@@ -159,7 +170,7 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
         }], { session });
         return faultyDaysView(record.toObject());
       }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
-    } catch (error) { duplicateConflict(error); }
+    } catch (error) { handleWriteError(error); }
   }
 
   async function updateCatalogVisibility({ body, actor }) {
@@ -170,9 +181,11 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
     try {
       return await connection.transaction(async session => {
         const previous = await SettingVersion.findOne({ key: SETTING_KEY }).sort({ version: -1 })
-          .session(session).lean();
+          .maxTimeMS(QUERY_TIMEOUT_MS).session(session).lean();
         if ((previous?.version ?? 0) !== input.expectedVersion) {
-          throw new AppError(409, 'VERSION_CONFLICT', 'System setting changed before this update was applied');
+          throw new AppError(409, 'VERSION_CONFLICT', 'System setting changed before this update was applied', {
+            reasonCode: 'STALE_VERSION'
+          });
         }
         const now = new Date(clock());
         const [record] = await SettingVersion.create([{
@@ -183,7 +196,7 @@ export function createSystemSettingsService({ connection, SettingVersion, clock 
         }], { session });
         return view(record.toObject());
       }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
-    } catch (error) { duplicateConflict(error); }
+    } catch (error) { handleWriteError(error); }
   }
 
   return Object.freeze({
