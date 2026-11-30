@@ -985,7 +985,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       if(await Applicant.exists({_id:{$ne:id},identityLookupKey,state:{$in:ACTIVE_STATES}}).session(session))throw new AppError(409,'APPLICATION_ALREADY_PENDING','Identity already has pending application');
       const saved=await Applicant.findOneAndUpdate({...fresh.filter,_id:id,state:'PENDING',version:body.expectedVersion},{$set:{displayName,...(resolvedName.structured?{familyAndMiddleName:resolvedName.familyAndMiddleName,givenName:resolvedName.givenName}:{}),experience,requestedServices,workAreas,employmentType:body.employmentType,
         identityLookupKey,activePendingIdentityKey:identityLookupKey,ageEligible:true,ageCheckedAt:new Date(now),privateDocuments:documents,
-        applicantParticularsCiphertext:contactCrypto.encrypt(JSON.stringify({dateOfBirth:body.dateOfBirth,identityNumber:identityValue}))},$inc:{version:1}},{session,returnDocument:'after'}).lean();
+        applicantParticularsCiphertext:contactCrypto.encrypt(JSON.stringify({dateOfBirth:body.dateOfBirth,identityNumber:identityValue}))},...(resolvedName.structured||displayName===owned.displayName?{}:{$unset:{familyAndMiddleName:1,givenName:1}}),$inc:{version:1}},{session,returnDocument:'after'}).lean();
       if(!saved)throw new AppError(409,'VERSION_CONFLICT','Application changed; reload');
       await Audit.create([{actorId:actor.userId,actorRoles:actor.roles,action:'APPLICATION_UPDATED',resourceId:id,occurredAt:new Date(now),state:'PENDING',idempotencyDigest,payloadDigest,resultVersion:saved.version,correlationId:correlationId??null}],{session});
       return {id:String(id),state:'PENDING',version:saved.version,replayed:false};
