@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BookingFlow } from '../../src/pages/public/ServiceBookingPage.jsx';
 
@@ -78,6 +78,54 @@ test('UC25 serializes mixed facility pickup and home visits with their own dates
   expect(sent[0].pickup).toEqual({ addressId: 'address', policyVersion: 5, expectedFeeVnd: 25000 });
   expect(sent[1].addressId).toBe('address');
   expect(sent[1].pickup).toBeUndefined();
+});
+
+test.each([
+  ['first', 2, 0],
+  ['middle', 3, 1]
+])('UC25 ignores a deferred pickup quote after removing the %s visit', async (_position, count, removedIndex) => {
+  const api = fixture();
+  const facility = { ...service, details: { ...service.details, locations: ['FACILITY'] } };
+  api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'PWC cơ sở', sitters: [] } });
+  api.addresses.mockResolvedValue({ data: [{
+    id: 'address', label: 'Địa chỉ A', served: true, pointConfirmedAt: '2026-11-01T00:00:00Z'
+  }] });
+  let resolveQuote;
+  api.pickupQuote = jest.fn(() => new Promise(resolve => { resolveQuote = resolve; }));
+  render(<MemoryRouter><BookingFlow service={facility} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: String(count) } });
+  for (let index = 0; index < count; index++) {
+    fireEvent.change(screen.getByLabelText('Buổi cần chỉnh'), { target: { value: String(index) } });
+    fireEvent.change(screen.getByLabelText(`Buổi ${index + 1} (giờ Việt Nam)`), {
+      target: { value: `2098-11-0${index + 3}T09:00` }
+    });
+  }
+  fireEvent.change(screen.getByLabelText('Buổi cần chỉnh'), { target: { value: String(removedIndex) } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đón'), { target: { value: 'address' } });
+  expect(api.pickupQuote).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ buổi này' }));
+  expect(api.pickupQuote.mock.calls[0][1].signal.aborted).toBe(true);
+  // Simulate a transport that still fulfills even after its AbortSignal was aborted.
+  await act(async () => {
+    resolveQuote({ allowed: true, policyVersion: 5, distanceKm: 3.5, feeVnd: 25000 });
+  });
+  expect(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ })).not.toBeChecked();
+  expect(screen.queryByText('3,5 km')).not.toBeInTheDocument();
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getByText('Tổng thanh toán').parentElement).toHaveTextContent('120.000');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.submit(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }).closest('form'));
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  const visits = api.confirm.mock.calls[0][0].visits;
+  expect(visits).toHaveLength(count - 1);
+  expect(visits.every(visit => visit.location === 'FACILITY' && !Object.hasOwn(visit, 'pickup'))).toBe(true);
+  expect(visits.map(visit => visit.startAt)).toEqual(Array.from({ length: count }, (_, index) =>
+    `2098-11-0${index + 3}T02:00:00.000Z`).filter((_, index) => index !== removedIndex));
 });
 
 async function chooseSchedule(api, onBooked = jest.fn(), selectedService = service) {

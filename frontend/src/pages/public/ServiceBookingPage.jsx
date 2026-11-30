@@ -80,7 +80,11 @@ export function BookingFlow({ service, api, onBooked }) {
   const [petId, setPetId] = useState(''), [location, setLocation] = useState(() => homeLocations(service).length === 1 ? homeLocations(service)[0] : '');
   const [addressId, setAddressId] = useState(''), [units, setUnits] = useState('1'), [count, setCount] = useState('1');
   const [starts, setStarts] = useState(['']), [activeVisit, setActiveVisit] = useState(0), [editingRepeat, setEditingRepeat] = useState(false);
-  const [pickups, setPickups] = useState([null]), [visitLocations, setVisitLocations] = useState([]), [careRequirements, setCareRequirements] = useState('');
+  // Each pickup belongs to a stable visit identity, not to a reusable array index.
+  const [pickupSlots, setPickupSlots] = useState([{ id: 0, value: null }]);
+  const nextPickupId = useRef(1);
+  const pickups = pickupSlots.map(slot => slot.value);
+  const [visitLocations, setVisitLocations] = useState([]), [careRequirements, setCareRequirements] = useState('');
   const [step, setStep] = useState(0), [quote, setQuote] = useState(null);
   const [available, setAvailable] = useState(null), [selected, setSelected] = useState(''), [consent, setConsent] = useState(false);
   const [msg162Dialog, setMsg162Dialog] = useState(null);
@@ -216,7 +220,7 @@ export function BookingFlow({ service, api, onBooked }) {
       return;
     }
     const chronologicalStarts = ordered.map(slot => starts[slot.index]);
-    const chronologicalPickups = ordered.map(slot => pickups[slot.index]);
+    const chronologicalPickups = ordered.map(slot => pickupSlots[slot.index]);
     const chronologicalLocations = ordered.map(slot => visitLocations[slot.index] ?? location);
     const ticket = ++generation.current;
     locked.current = true;
@@ -233,7 +237,7 @@ export function BookingFlow({ service, api, onBooked }) {
       }]);
       if (ticket === generation.current) {
         setStarts(chronologicalStarts);
-        setPickups(chronologicalPickups);
+        setPickupSlots(chronologicalPickups);
         setVisitLocations(chronologicalLocations);
         setActiveVisit(0);
         setQuote(value);
@@ -357,7 +361,7 @@ export function BookingFlow({ service, api, onBooked }) {
               <RefreshCw size={16} aria-hidden="true" /> Tạo lịch lặp theo tuần
             </button>
             {editingRepeat && <RecurringSchedule replacing={starts.some(Boolean)} initial={starts[activeVisit]} minimum={minimum} onCancel={() => setEditingRepeat(false)}
-              onApply={values => { invalidate(); setStarts(values); setCount(values.length); setPickups(values.map(() => null)); setVisitLocations(values.map(() => activeLocation)); setActiveVisit(0); setEditingRepeat(false); }} />}
+              onApply={values => { invalidate(); setStarts(values); setCount(values.length); setPickupSlots(values.map(() => ({ id: nextPickupId.current++, value: null }))); setVisitLocations(values.map(() => activeLocation)); setActiveVisit(0); setEditingRepeat(false); }} />}
           </>}
           {starts.length > 1 && <label className="booking-visit-select">Buổi cần chỉnh
             <select value={activeVisit} onChange={event => { setActiveVisit(Number(event.target.value)); setError(''); }}>
@@ -376,7 +380,7 @@ export function BookingFlow({ service, api, onBooked }) {
           {starts.length > 1 && <div className="booking-schedule-footer">
             <span>{starts.filter(Boolean).length}/{starts.length} buổi đã chọn giờ</span>
             <button type="button" className="booking-schedule-next" onClick={() => {
-              invalidate(); setStarts(starts.filter((_, index) => index !== activeVisit)); setPickups(pickups.filter((_, index) => index !== activeVisit));
+              invalidate(); setStarts(starts.filter((_, index) => index !== activeVisit)); setPickupSlots(current => current.filter((_, index) => index !== activeVisit));
               setVisitLocations(starts.filter((_, index) => index !== activeVisit).map((_, index) => visitLocation(index >= activeVisit ? index + 1 : index))); setCount(starts.length - 1);
               setActiveVisit(Math.min(activeVisit, starts.length - 2));
             }}>Bỏ buổi này</button>
@@ -412,7 +416,7 @@ export function BookingFlow({ service, api, onBooked }) {
               setCount(event.target.value);
               if (Number.isInteger(value) && value >= 1 && value <= 60) {
                 setStarts(current => Array.from({ length: value }, (_, index) => current[index] ?? ''));
-                setPickups(current => Array.from({ length: value }, (_, index) => current[index] ?? null));
+                setPickupSlots(current => Array.from({ length: value }, (_, index) => current[index] ?? { id: nextPickupId.current++, value: null }));
                 setVisitLocations(current => Array.from({ length: value }, (_, index) => current[index] ?? location));
                 setActiveVisit(current => Math.min(current, value - 1));
               }
@@ -425,8 +429,13 @@ export function BookingFlow({ service, api, onBooked }) {
             </select>{locationError && <span role="alert" className="booking-error">{locationError}</span>}</label>
             {needsAddress ? <label>Địa chỉ đã xác nhận<select value={addressId} aria-invalid={Boolean(addressError)} onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select>
               {addressError && <span role="alert" className="booking-error">{addressError}</span>}</label> : <p>{setup.data.options.facilityAddress ?? 'Địa chỉ cơ sở chưa được cấu hình.'}</p>}
-            {activeLocation === 'FACILITY' && api.pickupQuote && <PickupSelectionField addresses={addresses} api={api} value={pickups[activeVisit]}
-              onChange={value => { invalidate(); setPickups(current => current.map((old, index) => index === activeVisit ? value : old)); }} />}
+            {activeLocation === 'FACILITY' && api.pickupQuote && <PickupSelectionField key={pickupSlots[activeVisit].id}
+              addresses={addresses} api={api} value={pickupSlots[activeVisit].value}
+              onChange={value => {
+                invalidate();
+                const visitId = pickupSlots[activeVisit].id;
+                setPickupSlots(current => current.map(slot => slot.id === visitId ? { ...slot, value } : slot));
+              }} />}
             {needsAddress && outOfArea.map(address => <p key={address.id || address._id} className="booking-error">{address.label}: {ADDRESS_NOT_SERVED}</p>)}
           </fieldset>
           {needsAddress && <p><Link to="/account/addresses" target="_blank">Thêm hoặc sửa địa chỉ trên bản đồ</Link><button type="button" className="booking-refresh" onClick={setup.retry}><RefreshCw size={16} />Tải lại địa chỉ</button></p>}
