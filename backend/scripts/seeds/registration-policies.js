@@ -9,7 +9,8 @@ const sourceRef = booking ? 'doc/requirements/booking-responsibility-policy-v1.m
   : 'doc/requirements/registration-terms-privacy-proposal-v1.md';
 const approvedBy = booking ? 'Admin Paw World' : 'Nguyễn Ngọc Thành (@ngocthanhhx7)';
 const bookingEffectiveAt = new Date('2026-12-01T00:00:00+07:00');
-const source = await readFile(new URL('../../../' + sourceRef, import.meta.url), 'utf8');
+const policyPath = booking ? '../../data/policies/booking-responsibility-policy-v1.md' : '../../../' + sourceRef;
+const source = await readFile(new URL(policyPath, import.meta.url), 'utf8');
 const blocks = source.split(/^## /m).slice(1);
 if (booking ? blocks.length !== 1 || !source.includes('Người duyệt **Admin Paw World**')
   : blocks.length !== 2 || !source.includes('Duyệt hai bản và xuất bản cho đăng ký'))
