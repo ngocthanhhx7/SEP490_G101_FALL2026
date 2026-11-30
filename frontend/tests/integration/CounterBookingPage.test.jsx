@@ -160,10 +160,16 @@ test('new phone reveals customer creation form with exact message', async () => 
   api.lookup.mockResolvedValue({ customer: null });
   render(<CounterBookingPage api={api} initialPhone="0912345678" />);
   fireEvent.click(screen.getByRole('button', { name: 'Tìm khách' }));
-  expect(await screen.findByText('Chưa có khách hàng dùng số này. Nhập họ tên để tạo hồ sơ khách.')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Khách mới' } });
+  expect(await screen.findByText('Chưa có khách hàng dùng số này. Nhập họ và tên đệm cùng tên để tạo hồ sơ khách.')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Họ và tên đệm' }), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tên' }), { target: { value: 'Khách' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tạo hồ sơ khách' }));
-  await waitFor(() => expect(api.createCustomer).toHaveBeenCalledWith({ phone: '0912345678', displayName: 'Khách mới' }));
+  await waitFor(() => expect(api.createCustomer).toHaveBeenCalledWith({
+    phone: '0912345678',
+    familyAndMiddleName: 'Nguyễn Văn',
+    givenName: 'Khách',
+    displayName: 'Nguyễn Văn Khách'
+  }));
 });
 test('pickup out of range blocks payment and shows exact user guidance', async () => {
   const api = base();

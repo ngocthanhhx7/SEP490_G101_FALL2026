@@ -18,7 +18,8 @@ function renderRegistration(api = {}) {
 }
 
 function fillNameAndEmail() {
-  fireEvent.change(screen.getByLabelText('Họ và tên của bạn'), { target: { value: '  Nguyễn   Văn A  ' } });
+  fireEvent.change(screen.getByLabelText('Họ và tên đệm'), { target: { value: '  Nguyễn   Văn  ' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: ' A ' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: '  HELLO@PawWorld.com ' } });
 }
 function sendAfterDetails() {
@@ -29,7 +30,8 @@ function sendAfterDetails() {
 test('renders accessible customer registration fields and OTP-only language', () => {
   renderRegistration();
   expect(screen.getByRole('heading', { name: 'Đăng ký tài khoản mới' })).toBeVisible();
-  expect(screen.getByLabelText('Họ và tên của bạn')).toBeRequired();
+  expect(screen.getByLabelText('Họ và tên đệm')).toBeRequired();
+  expect(screen.getByLabelText('Tên')).toBeRequired();
   expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' })).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/mật khẩu/i)).not.toBeInTheDocument();
@@ -40,7 +42,8 @@ test('renders accessible customer registration fields and OTP-only language', ()
 test('validates name, contact, OTP and consent before sending or registering', () => {
   renderRegistration({ requestOtp: jest.fn(), verifyAndRegister: jest.fn() });
   fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }));
-  expect(screen.getByText('Vui lòng nhập họ và tên.')).toBeVisible();
+  expect(screen.getByText('Vui lòng nhập họ và tên đệm.')).toBeVisible();
+  expect(screen.getByText('Vui lòng nhập tên.')).toBeVisible();
   expect(screen.getByText('Nhập địa chỉ email hợp lệ.')).toBeVisible();
   expect(screen.getByText('Bạn cần xác nhận đồng ý để tiếp tục.')).toBeVisible();
 });
@@ -73,7 +76,8 @@ test('registers with normalized contact and name only after code and consent', a
   fireEvent.click(screen.getByRole('button', { name: 'Xác thực & hoàn tất đăng ký' }));
   expect(await screen.findByRole('heading', { name: 'Đăng ký thành công!' })).toBeVisible();
   expect(api.verifyAndRegister).toHaveBeenCalledWith({
-    challengeId: 'challenge-2', channel: 'EMAIL', contact: 'hello@pawworld.com', code: '012345', displayName: 'Nguyễn Văn A',
+    challengeId: 'challenge-2', channel: 'EMAIL', contact: 'hello@pawworld.com', code: '012345',
+    familyAndMiddleName: 'Nguyễn Văn', givenName: 'A', displayName: 'Nguyễn Văn A',
     policyVersions: { terms: 'test-terms', privacy: 'test-privacy' },
   });
   await waitFor(() => expect(sessionAdapter.resolve).toHaveBeenCalledTimes(2));
@@ -85,7 +89,8 @@ test('uses email registration and keeps an invalid OTP error visible', async () 
     verifyAndRegister: jest.fn().mockRejectedValue(Object.assign(new Error('safe'), { code: 'OTP_INVALID_OR_EXPIRED' })),
   };
   renderRegistration(api);
-  fireEvent.change(screen.getByLabelText('Họ và tên của bạn'), { target: { value: 'Lê Thị B' } });
+  fireEvent.change(screen.getByLabelText('Họ và tên đệm'), { target: { value: 'Lê Thị' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'B' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'person@example.test' } });
   sendAfterDetails();
   await screen.findByRole('status');

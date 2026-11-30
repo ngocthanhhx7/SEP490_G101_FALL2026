@@ -7,6 +7,7 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { primaryRole, roleLabel } from '../../utils/role-access.js';
+import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 import { formatVnd } from '../../utils/product-format.js';
 import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import { createApiClient } from '../../services/api-client.js';
@@ -64,20 +65,19 @@ export function CustomerProfilePage({ apiRequest }) {
   const profileAdapter = useMemo(() => createCustomerProfileAdapter(api, { role }), [api, role]);
   const loadProfile = useCallback(({ signal }) => profileAdapter.load({ signal }), [profileAdapter]);
   const profile = useApiResource(loadProfile);
-  const [draft, setDraft] = useState(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
-  const displayName = draft?.value ?? profile.data?.displayName ?? '';
   const [personal, setPersonal] = useState({});
-  const [editStructured, setEditStructured] = useState(false);
   const emailContact = profile.data?.contacts?.find(contact => contact.channel === 'EMAIL');
-  const family = personal.familyAndMiddleName ?? profile.data?.familyAndMiddleName ?? '';
-  const given = personal.givenName ?? profile.data?.givenName ?? '';
+  const initialSplit = useMemo(() => resolveInitialSplitName(profile.data), [profile.data]);
+  const family = personal.familyAndMiddleName ?? initialSplit.familyAndMiddleName;
+  const given = personal.givenName ?? initialSplit.givenName;
   const hasPersonalDraft = Object.keys(personal).length > 0;
-  const structured = !draft && (compact || role !== 'CUSTOMER' || editStructured || hasPersonalDraft || Boolean(profile.data?.givenName));
   const namesChanged = Object.hasOwn(personal, 'familyAndMiddleName') || Object.hasOwn(personal, 'givenName');
-  const canSave = structured ? (hasPersonalDraft
-    && (!namesChanged || (family.trim() && given.trim() && family.trim().length + given.trim().length < 100)))
-    : Boolean(displayName.trim() && displayName.trim() !== profile.data?.displayName && displayName.length <= 100);
+  const nameValidation = useMemo(
+    () => validateStructuredName({ familyAndMiddleName: family, givenName: given }, { maxTotal: 50, lettersOnly: true }),
+    [family, given]
+  );
+  const canSave = Boolean(hasPersonalDraft && (!namesChanged || nameValidation.valid));
   const [savePending, setSavePending] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [savePendingNotice, setSavePendingNotice] = useState(false);
@@ -86,8 +86,6 @@ export function CustomerProfilePage({ apiRequest }) {
   async function submit(event) {
     event.preventDefault();
     if (profile.status !== 'success' || savePending || !canSave) return;
-    const normalizedName = displayName.normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim();
-    if (!normalizedName || normalizedName.length > 100) return;
     setSavePending(true);
     setSaveError('');
     setSavePendingNotice(false);
@@ -95,22 +93,24 @@ export function CustomerProfilePage({ apiRequest }) {
     try {
       const rawBirthDate = personal.birthDate;
       const birthDate = Object.hasOwn(personal, 'birthDate') ? parseBirthDate(rawBirthDate) : undefined;
-      if (structured && Object.hasOwn(personal, 'birthDate') && rawBirthDate && !birthDate) {
+      if (rawBirthDate && !birthDate) {
         setSaveError('Ngày sinh phải có định dạng DD/MM/YYYY.');
         return;
       }
-      const fields = structured ? {
+      const fields = {
         ...personal,
-        ...(namesChanged && { familyAndMiddleName: family, givenName: given }),
-        ...(Object.hasOwn(personal, 'birthDate') && { birthDate })
-      } : { displayName: normalizedName };
+        ...(Object.hasOwn(personal, 'birthDate') && { birthDate }),
+        ...(namesChanged && {
+          familyAndMiddleName: nameValidation.familyAndMiddleName,
+          givenName: nameValidation.givenName
+        })
+      };
       const result = await profileAdapter.update({ ...fields, expectedVersion: profile.data.version });
       if (result.pending) {
         setSavePendingNotice(true);
         profile.retry();
       } else {
         setSaved(true);
-        setDraft(null);
         setPersonal({});
         profile.retry();
         session.updateDisplayName(result.data);
@@ -132,7 +132,7 @@ export function CustomerProfilePage({ apiRequest }) {
   return <section className="customer-profile" aria-labelledby="customer-profile-title">
     {operational && <Link className="customer-profile-back" to="/account">← Tài khoản</Link>}
     <div className="customer-profile-heading">
-      <h1 id="customer-profile-title" className={compact ? 'workspace-sr-only' : undefined}>{structured ? 'Thông tin cá nhân' : 'Hồ sơ của tôi'}</h1>
+      <h1 id="customer-profile-title" className={compact ? 'workspace-sr-only' : undefined}>Thông tin cá nhân</h1>
       {!compact && <p>Quản lý thông tin cá nhân của bạn.</p>}
     </div>
 
@@ -158,42 +158,32 @@ export function CustomerProfilePage({ apiRequest }) {
     </Notice>}
 
     {profile.status === 'success' && <div className="customer-profile-grid">
-      <section className="customer-profile-card" aria-labelledby={structured ? 'customer-profile-title' : 'profile-details-title'}>
-        {!structured && <div className="customer-profile-card-heading">
-          <h2 id="profile-details-title">Thông tin cá nhân</h2>
-        </div>}
+      <section className="customer-profile-card" aria-labelledby="customer-profile-title">
         {operational && <p className="customer-profile-hint">Vai trò: <strong>{roleLabel(role)}</strong></p>}
         <AvatarEditor personal fallback={profile.data.displayName?.trim().split(/\s+/).slice(-2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('vi') || 'PW'} onSaved={profile.retry} onBusyChange={setAvatarBusy} />
-        <form className="customer-profile-form" data-structured={structured || undefined} onSubmit={submit}>
-          {structured ? <>
-            {!profile.data.givenName && <p>Tên hiển thị hiện tại: <strong>{profile.data.displayName}</strong></p>}
-            <Input label="Họ và tên đệm" value={family} onChange={event => editPersonal('familyAndMiddleName', event.target.value)}
-              autoComplete="family-name" maxLength={100} />
-            <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
-              autoComplete="given-name" maxLength={100} />
-            {namesChanged && (!family.trim() || !given.trim()) && <p>Điền cả hai phần để cập nhật họ tên.</p>}
-            <Input label="Ngày sinh" type="text" inputMode="numeric" placeholder="DD/MM/YYYY"
-              value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : formatBirthDate(profile.data.birthDate)}
-              onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
-            <label className="pwc-field">Giới tính
-              <select className="pwc-control" value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
-                onChange={event => editPersonal('gender', event.target.value || null)}>
-                <option value="">Chưa cung cấp</option><option value="MALE">Nam</option><option value="FEMALE">Nữ</option>
-                <option value="OTHER">Khác</option><option value="UNDISCLOSED">Không muốn chia sẻ</option>
-              </select>
-            </label>
-            <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>
-          </> : <Input label="Họ và tên" value={displayName} onChange={event => {
-            setDraft(event.target.value === profile.data.displayName ? null : { value: event.target.value, version: profile.data.version });
-            setSaveError('');
-            setSaved(false);
-          }} autoComplete="name" maxLength={100} required />}
+        <form className="customer-profile-form" data-structured="true" onSubmit={submit}>
+          {!profile.data.givenName && profile.data.displayName && (
+            <p className="customer-profile-hint">Tên hiển thị hiện tại: <strong>{profile.data.displayName}</strong></p>
+          )}
+          <Input label="Họ và tên đệm" value={family} onChange={event => editPersonal('familyAndMiddleName', event.target.value)}
+            autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
+          <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
+            autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
+          <Input label="Ngày sinh" type="text" inputMode="numeric" placeholder="DD/MM/YYYY" value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : formatBirthDate(profile.data.birthDate)}
+            onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
+          <label className="pwc-field">Giới tính
+            <select className="pwc-control" value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
+              onChange={event => editPersonal('gender', event.target.value || null)}>
+              <option value="">Chưa cung cấp</option><option value="MALE">Nam</option><option value="FEMALE">Nữ</option>
+              <option value="OTHER">Khác</option><option value="UNDISCLOSED">Không muốn chia sẻ</option>
+            </select>
+          </label>
+          <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>
           <Button type="submit" loading={savePending} loadingLabel="Đang lưu…"
             disabled={avatarBusy || !canSave}>
             Lưu thay đổi
           </Button>
         </form>
-        {!structured && !draft && <Button variant="secondary" onClick={() => setEditStructured(true)}>Cập nhật tên, ngày sinh và giới tính</Button>}
         {saveError && <Notice state="error" title="Chưa xác nhận thay đổi"
           action={<Button variant="secondary" onClick={() => { setSaveError(''); profile.retry(); }}>Tải lại hồ sơ</Button>}>
           {saveError}

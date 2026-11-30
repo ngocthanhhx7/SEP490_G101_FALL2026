@@ -9,7 +9,7 @@ const ROLE_LABELS = Object.freeze({
   PET_SITTER: { role: 'Người chăm sóc', account: 'Hồ sơ người chăm sóc', notifications: 'Thông báo lịch chăm sóc' },
   STAFF: { role: 'Nhân viên', account: 'Tài khoản nhân viên', notifications: 'Thông báo công việc' },
   SALE_STAFF: { role: 'Nhân viên bán hàng', account: 'Tài khoản nhân viên', notifications: 'Thông báo công việc' },
-  ADMIN: { role: 'Quản trị viên', account: 'Tài khoản quản trị', notifications: 'Thông báo hệ thống' },
+  ADMIN: { role: 'Quản trị viên', account: 'Tài khoản của tôi', notifications: 'Thông báo' },
 });
 
 function getInitials(displayName) {
@@ -148,13 +148,14 @@ export function AvatarMenu({ user, role, onLogout, notificationTo, customerNavig
             <Link to="/account/bookings" onClick={() => dismiss()}>Đơn chăm sóc</Link>
             <Link to="/customer/product-orders" onClick={() => dismiss()}>Đơn mua sản phẩm</Link>
           </> : <Link to="/account" onClick={() => dismiss()}>{roleLabels.account}</Link>}
+          <Link to="/account/settings" onClick={() => dismiss()}>Liên hệ & bảo mật</Link>
           {['CUSTOMER','PET_SITTER'].includes(role) && <Link to="/sitter/application-status" onClick={() => dismiss()}>Hồ sơ ứng tuyển Pet Sitter</Link>}
           {notificationTo
             ? <Link to={notificationTo} onClick={() => dismiss()}>{roleLabels.notifications}</Link>
             : <button type="button" disabled aria-describedby={notificationNoteId}>
               {roleLabels.notifications}
             </button>}
-          <button type="button" onClick={handleLogout} disabled={!canLogout}
+          <button type="button" className="pwc-avatar-menu__logout" onClick={handleLogout} disabled={!canLogout}
             aria-describedby={!canLogout ? logoutNoteId : undefined}>Đăng xuất</button>
         </nav>
         {!notificationTo && <p className="pwc-avatar-menu__note" id={notificationNoteId} role="status">

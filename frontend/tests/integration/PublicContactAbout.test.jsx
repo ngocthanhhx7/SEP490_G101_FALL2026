@@ -35,7 +35,8 @@ test('contact search and categories filter the actual expandable support answers
   expect(answer).not.toBeVisible();
 });
 function fillForm() {
-  fireEvent.change(screen.getByRole('textbox', { name: 'Họ và tên' }), { target: { value: 'Synthetic Visitor' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Họ và tên đệm' }), { target: { value: 'Synthetic' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tên' }), { target: { value: 'Visitor' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Email phản hồi' }), { target: { value: 'visitor@example.test' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Nội dung' }), { target: { value: 'Please explain the available pet care services.' } });
   fireEvent.click(screen.getByRole('checkbox'));
@@ -46,7 +47,7 @@ test('contact sends consented details, prevents duplicate in-flight submits, and
   fillForm(); const form = screen.getByRole('form', { name: 'Gửi lời nhắn' });
   fireEvent.submit(form); fireEvent.submit(form);
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith(expect.objectContaining({ consent: true, phone: '', email: 'visitor@example.test' }));
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ name: 'Synthetic Visitor', consent: true, phone: '', email: 'visitor@example.test' }));
   expect(screen.getByRole('button', { name: 'Đang gửi…' })).toBeDisabled();
   accept({ status: 'ACCEPTED' });
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Máy chủ email đã tiếp nhận'));

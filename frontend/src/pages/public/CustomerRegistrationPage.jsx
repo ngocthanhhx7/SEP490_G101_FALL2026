@@ -4,7 +4,8 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { useRegistrationPolicies } from '../../contexts/PublicPolicyContext.jsx';
-import { customerRegistrationApi, normalizeDisplayName, normalizeRegistrationContact } from '../../services/customer-registration-api.js';
+import { customerRegistrationApi, normalizeRegistrationContact } from '../../services/customer-registration-api.js';
+import { validateStructuredName } from '../../utils/person-name.js';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 import './customer-registration.css';
 
@@ -43,18 +44,11 @@ function messageForError(error) {
   return apiErrorFeedback(error, 'Không thể hoàn tất đăng ký lúc này. Vui lòng thử lại sau.');
 }
 
-function validateName(value) {
-  const name = normalizeDisplayName(value);
-  if (!name) return 'Vui lòng nhập họ và tên.';
-  if (name.length > 100) return 'Họ và tên không được dài quá 100 ký tự.';
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'Họ và tên chứa ký tự không hợp lệ.';
-  return '';
-}
-
 export function CustomerRegistrationPage({ api = customerRegistrationApi, intent = 'CUSTOMER', onVerified, onPhaseChange }) {
   const { refresh } = useSession();
   const policies = useRegistrationPolicies();
-  const [displayName, setDisplayName] = useState('');
+  const [familyAndMiddleName, setFamilyAndMiddleName] = useState('');
+  const [givenName, setGivenName] = useState('');
   const [channel, setChannel] = useState('EMAIL');
   const [contact, setContact] = useState('');
   const [code, setCode] = useState('');
@@ -67,7 +61,8 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const [notice, setNotice] = useState(null);
   const [completed, setCompleted] = useState(null);
   const [phase, setPhase] = useState('details');
-  const nameRef = useRef(null);
+  const familyNameRef = useRef(null);
+  const givenNameRef = useRef(null);
   const contactRef = useRef(null);
   const codeRef = useRef(null);
   const agreementRef = useRef(null);
@@ -100,19 +95,30 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   }
 
   function focusInvalid(nextErrors) {
-    const first = nextErrors.displayName ? nameRef : nextErrors.contact ? contactRef : nextErrors.code
-      ? codeRef : nextErrors.agreement ? agreementRef : null;
+    const first = nextErrors.familyAndMiddleName
+      ? familyNameRef
+      : nextErrors.givenName
+        ? givenNameRef
+        : nextErrors.contact
+          ? contactRef
+          : nextErrors.code
+            ? codeRef
+            : nextErrors.agreement
+              ? agreementRef
+              : null;
     first?.current?.focus();
   }
 
   function validateContact() {
-    const nextErrors = {};
-    const nameError = validateName(displayName);
+    const nameResult = validateStructuredName(
+      { familyAndMiddleName, givenName },
+      { maxTotal: 50, lettersOnly: true }
+    );
+    const nextErrors = { ...nameResult.errors };
     const normalizedContact = normalizeRegistrationContact(channel, contact);
-    if (nameError) nextErrors.displayName = nameError;
     if (!normalizedContact) nextErrors.contact = channel === 'EMAIL'
       ? 'Nhập địa chỉ email hợp lệ.' : 'Nhập số điện thoại hợp lệ, ví dụ 0912345678.';
-    return { nextErrors, normalizedContact };
+    return { nextErrors, normalizedContact, nameResult };
   }
 
   async function requestOtp() {
@@ -162,7 +168,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         message: 'Đăng ký sẽ mở khi Điều khoản dịch vụ và Chính sách quyền riêng tư có hiệu lực.' });
       return;
     }
-    const { nextErrors, normalizedContact } = validateContact();
+    const { nextErrors, normalizedContact, nameResult } = validateContact();
     if (!sameChallenge || !challenge) nextErrors.challenge = 'Hãy yêu cầu mã OTP trước khi đăng ký.';
     if (!/^\d{6}$/.test(code)) nextErrors.code = 'Nhập mã OTP gồm đúng 6 chữ số.';
     if (!agreement || agreementKey !== currentPolicies.key) nextErrors.agreement = 'Bạn cần xác nhận đồng ý để tiếp tục.';
@@ -184,15 +190,23 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         channel,
         contact: normalizedContact,
         code,
-        displayName: normalizeDisplayName(displayName),
+        familyAndMiddleName: nameResult.familyAndMiddleName,
+        givenName: nameResult.givenName,
+        displayName: nameResult.fullName,
         policyVersions: currentPolicies.versions,
       });
-      setCompleted(result.user?.displayName || normalizeDisplayName(displayName));
+      setCompleted(result.user?.displayName || nameResult.fullName);
       setChallenge(null);
       setCode('');
       setErrors({});
       refresh();
-      onVerified?.({ displayName: normalizeDisplayName(displayName), contact: normalizedContact, user: result.user });
+      onVerified?.({
+        familyAndMiddleName: nameResult.familyAndMiddleName,
+        givenName: nameResult.givenName,
+        displayName: nameResult.fullName,
+        contact: normalizedContact,
+        user: result.user
+      });
     } catch (error) {
       setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
         title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa hoàn tất đăng ký', message: messageForError(error) });
@@ -242,13 +256,23 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
 
       <form className="registration-form" noValidate onSubmit={phase === 'details' ? continueRegistration : submitRegistration}>
         <div className="registration-details-grid">
-        <div className="registration-field">
-          <label htmlFor="registration-name">Họ và tên của bạn</label>
-          <input ref={nameRef} id="registration-name" name="displayName" autoComplete="name" required
-            value={displayName} maxLength={100} placeholder="Nguyễn Văn A" disabled={busy} readOnly={Boolean(challenge)}
-            aria-invalid={Boolean(errors.displayName)} aria-describedby={errors.displayName ? 'registration-name-error' : undefined}
-            onChange={event => { setDisplayName(event.target.value); clearNotice(); }} />
-          {errors.displayName && <span id="registration-name-error" className="registration-field-error">{errors.displayName}</span>}
+        <div className="registration-name-row">
+          <div className="registration-field">
+            <label htmlFor="registration-family-name">Họ và tên đệm</label>
+            <input ref={familyNameRef} id="registration-family-name" name="familyAndMiddleName" autoComplete="family-name" required
+              value={familyAndMiddleName} maxLength={50} placeholder="Nguyễn Văn" disabled={busy} readOnly={Boolean(challenge)}
+              aria-invalid={Boolean(errors.familyAndMiddleName)} aria-describedby={errors.familyAndMiddleName ? 'registration-family-name-error' : undefined}
+              onChange={event => { setFamilyAndMiddleName(event.target.value); clearNotice(); }} />
+            {errors.familyAndMiddleName && <span id="registration-family-name-error" className="registration-field-error">{errors.familyAndMiddleName}</span>}
+          </div>
+          <div className="registration-field">
+            <label htmlFor="registration-given-name">Tên</label>
+            <input ref={givenNameRef} id="registration-given-name" name="givenName" autoComplete="given-name" required
+              value={givenName} maxLength={50} placeholder="An" disabled={busy} readOnly={Boolean(challenge)}
+              aria-invalid={Boolean(errors.givenName)} aria-describedby={errors.givenName ? 'registration-given-name-error' : undefined}
+              onChange={event => { setGivenName(event.target.value); clearNotice(); }} />
+            {errors.givenName && <span id="registration-given-name-error" className="registration-field-error">{errors.givenName}</span>}
+          </div>
         </div>
 
         <fieldset className="registration-contact-fieldset">
