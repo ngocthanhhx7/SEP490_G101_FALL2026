@@ -109,3 +109,9 @@
   .sitter-availability__jump button { flex: 1; padding-inline: .25rem; font-size: .85rem; }
   .sitter-availability__actions { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
 }
+
+.sitter-availability__limit-error { margin: 0 0 .75rem; color: var(--pwc-danger, #a32236); overflow-wrap: anywhere; }
+
+@media (max-width: 420px) {
+  .sitter-availability__window { grid-template-columns: minmax(0, 1fr); }
+}
