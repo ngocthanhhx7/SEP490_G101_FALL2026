@@ -15,6 +15,8 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.jsx';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
+import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
+import { adminAccountAvatarContentPath } from '../../services/avatar-api.js';
 import { Eye, LockKeyhole, UnlockKeyhole, UserCog } from 'lucide-react';
 import { UserRolesDialog } from './UserRolesDialog.jsx';
 
@@ -30,6 +32,7 @@ const STATE_LABELS = {
   LOCKED: 'Đã khóa',
   SUSPENDED: 'Tạm ngưng'
 };
+const GENDER_LABELS = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', UNDISCLOSED: 'Không tiết lộ' };
 
 function initials(name = '') {
   return (
@@ -119,9 +122,7 @@ function AccountMenu({ user, onLogout, logoutPending, logoutError }) {
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
-        <span className="admin-avatar" aria-hidden="true">
-          {initials(user?.displayName)}
-        </span>
+        <ProfileAvatar className="admin-avatar" fallback={initials(user?.displayName)} />
         <span className="admin-avatar-copy">
           <strong>{user?.displayName ?? 'Quản trị viên'}</strong>
           <small>Quản trị viên</small>
@@ -177,42 +178,89 @@ function AccountMenu({ user, onLogout, logoutPending, logoutError }) {
   );
 }
 
+function AccountAvatar({ user, size, loadPhoto, lazy }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={`admin-avatar admin-avatar--${size}`} aria-hidden="true">
+      {loadPhoto && !failed ? (
+        <img src={adminAccountAvatarContentPath(user.id)} alt=""
+          loading={lazy ? 'lazy' : undefined} onError={() => setFailed(true)} />
+      ) : initials(user.displayName)}
+    </span>
+  );
+}
+
+function ContactList({ contacts, revealed = false }) {
+  if (!contacts.length) {
+    return <p className="admin-muted">{revealed ? 'Chưa có liên hệ.' : 'Chưa có liên hệ đã xác minh.'}</p>;
+  }
+  return (
+    <ul className="admin-contact-list">
+      {contacts.map((contact, index) => {
+        const email = contact.channel === 'EMAIL';
+        return (
+          <li key={`${contact.channel}-${index}`}>
+            <span>
+              {email ? 'Email' : 'Số điện thoại'}
+              {revealed && !contact.verified && <small>Chưa xác minh</small>}
+            </span>
+            <strong>{revealed
+              ? <a href={`${email ? 'mailto' : 'tel'}:${contact.value}`}>{contact.value}</a>
+              : contact.maskedValue}</strong>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function RevealedContacts({ userId, request }) {
+  const load = useCallback(
+    ({ signal }) => request(`/users/${encodeURIComponent(userId)}/contacts`, { signal }),
+    [request, userId]
+  );
+  const resource = useApiResource(load);
+  if (resource.status === 'loading') return <p role="status">Đang tải liên hệ…</p>;
+  if (resource.status === 'success' && Array.isArray(resource.data?.contacts)) {
+    return <ContactList contacts={resource.data.contacts} revealed />;
+  }
+  return (
+    <Notice state="error" title="Không tải được liên hệ"
+      action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>}>
+      {apiErrorMessage({ status: resource.httpStatus, code: resource.code })}
+    </Notice>
+  );
+}
+
+function AccountContactDetails({ user, request }) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <div className="admin-detail-block">
+      <div className="admin-detail-section-heading">
+        <h3>Liên hệ</h3>
+        <Button variant="secondary" onClick={() => setRevealed(value => !value)}>
+          {revealed ? 'Ẩn liên hệ' : 'Hiện liên hệ'}
+        </Button>
+      </div>
+      {revealed
+        ? <RevealedContacts userId={user.id} request={request} />
+        : <ContactList contacts={user.contacts ?? []} />}
+    </div>
+  );
+}
+
 function AccountDetail({
   resource,
   user,
+  request,
+  onClose,
   onDecision,
   onRoles,
   actionsDisabled = false
 }) {
-  if (!user)
-    return (
-      <aside
-        className="admin-detail-panel admin-detail-empty"
-        aria-label="Chi tiết tài khoản"
-      >
-        <span className="admin-detail-mark" aria-hidden="true">
-          ♧
-        </span>
-        <h2>Chọn một tài khoản</h2>
-        <p>Thông tin tài khoản được giới hạn theo quyền quản trị của bạn.</p>
-      </aside>
-    );
-
   return (
-    <aside
-      className="admin-detail-panel"
-      aria-label={`Chi tiết ${user.displayName}`}
-    >
-      <div className="admin-detail-heading">
-        <div>
-          <span className="admin-eyebrow">HỒ SƠ TÀI KHOẢN</span>
-          <h2>Chi tiết</h2>
-        </div>
-        <span className="admin-detail-mark" aria-hidden="true">
-          ♧
-        </span>
-      </div>
-      {resource.status === 'loading' ? (
+    <Dialog open onClose={onClose} title="Chi tiết tài khoản" className="admin-account-detail-dialog">
+      {resource.status === 'loading' || (resource.status === 'success' && !user) ? (
         <div className="admin-detail-skeleton" role="status">
           Đang tải chi tiết…
         </div>
@@ -222,7 +270,7 @@ function AccountDetail({
           Yêu cầu này không được phép.
         </Notice>
       )}
-      {resource.status === 'error' && (
+      {['error', 'empty', 'pending'].includes(resource.status) && (
         <Notice
           state="error"
           title="Không tải được chi tiết"
@@ -232,18 +280,13 @@ function AccountDetail({
             </Button>
           }
         >
-          {apiErrorMessage({ code: resource.code })}
+          {apiErrorMessage({ status: resource.httpStatus, code: resource.code })}
         </Notice>
       )}
-      {resource.status === 'success' && (
+      {resource.status === 'success' && user && (
         <>
           <div className="admin-detail-person">
-            <span
-              className="admin-avatar admin-avatar--detail"
-              aria-hidden="true"
-            >
-              {initials(user.displayName)}
-            </span>
+            <AccountAvatar user={user} size="detail" loadPhoto />
             <div>
               <h3>{user.displayName}</h3>
               <p>
@@ -255,30 +298,16 @@ function AccountDetail({
             </div>
           </div>
           <div className="admin-detail-block">
-            <span className="admin-eyebrow">TRẠNG THÁI</span>
-            <StatePill state={user.state} />
+            <h3>Thông tin cá nhân</h3>
+            <dl className="admin-dates">
+              <div><dt>Họ và tên</dt><dd>{user.fullName || user.displayName}</dd></div>
+              <div><dt>Ngày sinh</dt><dd>{user.birthDate?.split('-').reverse().join('/') || 'Chưa cập nhật'}</dd></div>
+              <div><dt>Giới tính</dt><dd>{GENDER_LABELS[user.gender] ?? 'Chưa cập nhật'}</dd></div>
+              <div><dt>Vai trò</dt><dd><RoleList roles={user.roles} /></dd></div>
+              <div><dt>Trạng thái</dt><dd><StatePill state={user.state} /></dd></div>
+            </dl>
           </div>
-          <div className="admin-detail-block">
-            <span className="admin-eyebrow">VAI TRÒ</span>
-            <RoleList roles={user.roles} />
-          </div>
-          <div className="admin-detail-block">
-            <span className="admin-eyebrow">THÔNG TIN LIÊN HỆ ĐÃ CHE</span>
-            {user.contacts?.length ? (
-              <ul className="admin-contact-list">
-                {user.contacts.map((contact, index) => (
-                  <li key={`${contact.channel}-${index}`}>
-                    <span>
-                      {contact.channel === 'EMAIL' ? 'Email' : 'Điện thoại'}
-                    </span>
-                    <strong>{contact.maskedValue}</strong>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="admin-muted">Chưa có liên hệ đã xác minh.</p>
-            )}
-          </div>
+          <AccountContactDetails user={user} request={request} />
           <div className="admin-detail-block">
             <span className="admin-eyebrow">THỜI GIAN</span>
             <dl className="admin-dates">
@@ -320,7 +349,7 @@ function AccountDetail({
           )}
         </>
       )}
-    </aside>
+    </Dialog>
   );
 }
 
@@ -380,10 +409,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   );
   const detail = useApiResource(detailLoader);
   const users = list.data?.users ?? [];
-  const selectedUser =
-    detail.status === 'success'
-      ? detail.data
-      : users.find((user) => user.id === selectedId);
+  const selectedUser = detail.data?.id === selectedId ? detail.data : null;
   const currentAdmin = session.user;
 
   function applyFilters(event) {
@@ -757,7 +783,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                           <tr>
                             <th scope="col">TÀI KHOẢN</th>
                             <th scope="col">VAI TRÒ</th>
-                            <th scope="col">LIÊN HỆ ĐÃ CHE</th>
+                            <th scope="col">LIÊN HỆ</th>
                             <th scope="col">TRẠNG THÁI</th>
                             <th scope="col">
                               <span className="admin-visually-hidden">
@@ -776,12 +802,10 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                             >
                               <td data-label="Tài khoản">
                                 <div className="admin-table-person">
-                                  <span
-                                    className="admin-avatar admin-avatar--table"
-                                    aria-hidden="true"
-                                  >
-                                    {initials(user.displayName)}
-                                  </span>
+                                  <button type="button" className="admin-table-avatar-button"
+                                    aria-label={`Mở hồ sơ ${user.displayName}`} onClick={() => setSelectedId(user.id)}>
+                                    <AccountAvatar user={user} size="table" loadPhoto={user.hasAvatar} lazy />
+                                  </button>
                                   <span>
                                     <strong>{user.displayName}</strong>
                                     <small>
@@ -793,7 +817,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                               <td data-label="Vai trò">
                                 <RoleList roles={user.roles} />
                               </td>
-                              <td data-label="Liên hệ đã che">
+                              <td data-label="Liên hệ">
                                 <div className="admin-table-contacts">
                                   {user.contacts.length ? (
                                     user.contacts.map((contact, index) => (
@@ -844,13 +868,6 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                 )}
               </section>
 
-              {(!embedded || selectedId) && <AccountDetail
-                resource={detail}
-                user={selectedUser}
-                onDecision={openDecision}
-                onRoles={selectedUser?.id !== currentAdmin?.id ? user => { setRoleResult(''); setRoleUser(user); } : undefined}
-                actionsDisabled={Boolean(decisionPending) || commandPending}
-              />}
             </div>
             {!embedded && <footer className="admin-page-footer">
               Paw World Care <span aria-hidden="true">·</span> Trung tâm quản
@@ -863,6 +880,10 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
         </MainContent>
       </div>
 
+      {selectedId && <AccountDetail key={selectedId} resource={detail} user={selectedUser} request={request}
+        onClose={() => setSelectedId('')} onDecision={openDecision}
+        onRoles={selectedUser?.id !== currentAdmin?.id ? user => { setRoleResult(''); setRoleUser(user); } : undefined}
+        actionsDisabled={Boolean(decisionPending) || commandPending} />}
       {roleUser && <UserRolesDialog key={roleUser.id + ':' + roleUser.version} user={roleUser} request={request}
         onClose={() => setRoleUser(null)} onReload={() => { setRoleUser(null); list.retry(); if (selectedId) detail.retry(); }}
         onChanged={user => { setRoleUser(null); setRoleResult(user.displayName); setAnalyticsRevision(value => value + 1); list.retry(); if (selectedId) detail.retry(); }} />}

@@ -3,6 +3,7 @@ import { createUserAdminController } from '../controllers/user-admin.controller.
 import { Router } from 'express';
 import { identityModels } from '../models/identity.model.js';
 import { userModel } from '../models/user.model.js';
+import { avatarModel } from '../models/avatar.model.js';
 import { userAdminAuditModel } from '../models/user-admin-audit.model.js';
 import {
   requireCsrf,
@@ -31,6 +32,7 @@ export function userAdminModule({ config, connection, clock = Date.now } = {}) {
   const service = createUserAdminService({
     connection,
     User: userModel(connection),
+    Avatar: avatarModel(connection),
     Contact: models.Contact,
     Audit: userAdminAuditModel(connection),
     sessionService,
@@ -57,6 +59,8 @@ export function userAdminModule({ config, connection, clock = Date.now } = {}) {
     ...authenticatedAdmin,
     createUserAdminController({ service }).getById
   );
+
+  router.get('/:id/contacts', ...authenticatedAdmin, createUserAdminController({ service }).getContacts);
 
   router.post(
     '/:id/lock-decisions',

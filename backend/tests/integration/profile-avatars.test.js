@@ -56,6 +56,19 @@ test('pet image requires owner even for Admin; archived pets reject writes and p
   await put(path,1,'owner',png,'synthetic-archived-key-001').expect(404);
   await request(app).get('/api/v1'+path+'/content').set(headers()).expect(200);
 });
+test('only Admin may read a directory account avatar, including a locked account', async () => {
+  await put().expect(200);
+  const path = '/api/v1/avatars/admin/users/' + ids.owner + '/content';
+  await userModel(connection).updateOne({ _id: ids.owner }, { state: 'LOCKED' });
+  await request(app).get(path).expect(401);
+  await request(app).get(path).set(headers('other')).expect(403);
+  const image = await request(app).get(path).set(headers('admin')).expect(200);
+  expect(image.headers['cache-control']).toBe('private, no-store');
+  expect(await sharp(image.body).metadata()).toMatchObject({ format: 'jpeg', width: 512, height: 512 });
+  await request(app).get('/api/v1/avatars/admin/users/' + ids.other + '/content').set(headers('admin')).expect(404);
+  await userModel(connection).updateOne({ _id: ids.owner }, { synthetic: true });
+  await request(app).get(path).set(headers('admin')).expect(404);
+});
 test('rejects guests, missing CSRF, corrupt/spoofed/oversized pixel data and conflicting reuse without changing avatar',async()=>{
   await request(app).get('/api/v1/avatars/me').expect(401);
   await request(app).put('/api/v1/avatars/me?version=0').set({...headers(),'X-CSRF-Token':'wrong','Content-Type':'image/png'}).send(png).expect(403);
