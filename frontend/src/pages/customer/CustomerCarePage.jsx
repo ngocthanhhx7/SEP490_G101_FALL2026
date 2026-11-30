@@ -18,7 +18,7 @@ const errorMessage = error => ({ VERSION_CONFLICT: 'Thông tin đã thay đổi.
   FORBIDDEN: 'Tài khoản không được phép thực hiện yêu cầu này.', VALIDATION_FAILED: 'Kiểm tra các thông tin và vị trí đã nhập.',
   ADDRESS_CONFIRMATION_REQUIRED: 'Cần xác nhận đúng vị trí ghim.' })[error?.code] ?? 'Chưa nhận được kết quả từ máy chủ. Vui lòng thử lại.';
 
-function AddressForm({ draft, change, catalog, api, disabled, submitted }) {
+function AddressForm({ draft, change, catalog, api, disabled, submitted, selectionState, onSelectionState }) {
   const generation = useRef(0);
   const [mapError, setMapError] = useState('');
   useEffect(() => () => { generation.current++; }, []);
@@ -30,19 +30,20 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted }) {
   };
   const selectPoint = async coordinates => {
     const ticket = ++generation.current;
+    onSelectionState('pending');
     setMapError('Đang xác định địa chỉ và xã/phường…');
     change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false }));
     try {
       const result = await api.reverseAddress(coordinates);
       if (ticket !== generation.current) return;
-      selectAddress(result.data);
+      selectAddress(result.data); onSelectionState('resolved');
     } catch {
-      if (ticket === generation.current) setMapError('Chưa xác định được địa chỉ từ vị trí ghim. Hãy tìm hoặc chọn lại địa chỉ.');
+      if (ticket === generation.current) { setMapError('Chưa xác định được địa chỉ từ vị trí ghim. Hãy tìm hoặc chọn lại địa chỉ.'); onSelectionState('failed'); }
     }
   };
   return <>
     <div className="customer-care__wide"><AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={disabled}
-      selectionGeneration={generation} onSelect={selectAddress} />
+      selectionGeneration={generation} onSelectionPending={state => { onSelectionState(state); if (state === 'pending') change(previous => ({ ...previous, pointConfirmed: false })); }} onSelect={selectAddress} />
       <VietmapView coordinates={draft.coordinates.every(value => value !== '' && Number.isFinite(Number(value))) ? draft.coordinates.map(Number) : null}
         onSelect={selectPoint} disabled={disabled} />
     </div>
@@ -55,7 +56,7 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted }) {
     <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : ''} />
     <Input label="Ghi chú ra vào riêng (tầng, căn hộ, cách liên hệ)" value={draft.privateAccessNotes} maxLength={1000} disabled={disabled} onChange={e => change({ ...draft, privateAccessNotes: e.target.value })} />
     {mapError && <p className="customer-care__wide" role="status">{mapError}</p>}
-    <label className="customer-care__check customer-care__wide"><input type="checkbox" required checked={draft.pointConfirmed} disabled={disabled || !draft.areaCode || !draft.location}
+    <label className="customer-care__check customer-care__wide"><input type="checkbox" required checked={draft.pointConfirmed} disabled={disabled || selectionState !== 'resolved' || !draft.areaCode || !draft.location}
       onChange={e => change({ ...draft, pointConfirmed: e.target.checked })} />Tôi xác nhận địa chỉ, khu vực và vị trí ghim chính xác.</label>
   </>;
 }
@@ -69,6 +70,7 @@ function CustomerAddressPage({ api: suppliedApi }) {
   const [editor, setEditor] = useState(null), [draft, setDraft] = useState(null), [archive, setArchive] = useState(null);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('');
+  const [selectionState, setSelectionState] = useState('idle');
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => setSaved(''), 5000);
@@ -83,6 +85,7 @@ function CustomerAddressPage({ api: suppliedApi }) {
     setSubmitted(false);
     setEditor({ id: row?.id, version: row?.version }); setError(''); setSaved('');
     setDraft({ ...newAddress(), ...row, pointConfirmed: false });
+    setSelectionState('resolved');
   }
   function close() { if (busy || uncertain) return; setEditor(null); setDraft(null); setError(''); }
   function changeDraft(value) { setDraft(value); setError(''); }
@@ -109,6 +112,10 @@ function CustomerAddressPage({ api: suppliedApi }) {
   function save(event) {
     event.preventDefault();
     setSubmitted(true);
+    if (selectionState !== 'resolved') {
+      setError(selectionState === 'pending' ? 'Đang xác định địa chỉ đã chọn. Vui lòng chờ kết quả.' : 'Vui lòng chọn lại địa chỉ để xác định đúng vị trí trước khi lưu.');
+      return;
+    }
     const fieldsValid = draft.label.trim() && draft.contactName.trim() && draft.contactPhone.trim() && draft.areaCode && draft.location
       && Array.from(event.currentTarget.elements).every(control => control.type === 'checkbox' || control.checkValidity())
       && draft.coordinates.every(value => value !== '' && Number.isFinite(Number(value)));
@@ -125,8 +132,8 @@ function CustomerAddressPage({ api: suppliedApi }) {
     start({ type: 'save', id: editor.id, body });
   }
   const addressEditor = editor && draft && catalog && <form className="customer-care__form" noValidate onSubmit={save}>
-    <AddressForm draft={draft} change={changeDraft} catalog={catalog} api={api} disabled={busy || uncertain} submitted={submitted} />
-    <div className="customer-care__wide customer-care__actions"><Button type="submit" loading={busy} disabled={uncertain || !catalog.workAreas.length}>Lưu {noun}</Button><Button type="button" variant="secondary" onClick={close} disabled={busy || uncertain}>Hủy</Button></div>
+    <AddressForm draft={draft} change={changeDraft} catalog={catalog} api={api} disabled={busy || uncertain} submitted={submitted} selectionState={selectionState} onSelectionState={setSelectionState} />
+    <div className="customer-care__wide customer-care__actions"><Button type="submit" loading={busy} disabled={uncertain || selectionState !== 'resolved' || !catalog.workAreas.length}>Lưu {noun}</Button><Button type="button" variant="secondary" onClick={close} disabled={busy || uncertain}>Hủy</Button></div>
     {error && <Notice className="customer-care__wide customer-care__error" state="error" title={error} />}
     {uncertain && <Notice className="customer-care__wide" state="pending" title="Chưa xác định kết quả lưu"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}
   </form>;

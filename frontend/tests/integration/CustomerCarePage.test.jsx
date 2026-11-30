@@ -312,6 +312,50 @@ test('a new Place intent invalidates a pending reverse before the Place response
   expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('New selected address');
 });
 
+test('does not save the previously confirmed address while a new Place is pending', async () => {
+  const api = setup('addresses');
+  let finishPlace;
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [{ label: 'New Place', provider: 'VIETMAP', refId: 'new' }] } });
+  api.resolveAddress.mockImplementation(() => new Promise(resolve => { finishPlace = resolve; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
+  fireEvent.click(confirmation);
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'New' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New Place' }));
+  expect(confirmation).not.toBeChecked();
+  expect(confirmation).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Lưu địa chỉ' })).toBeDisabled();
+  expect(api.save).not.toHaveBeenCalled();
+  await act(async () => { finishPlace({ data: { label: 'New address', coordinates: [106, 21], commune: 'Xã mới', areaCode: 'HN-TEST' } }); });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('New address');
+  expect(confirmation).not.toBeChecked();
+  expect(confirmation).toBeEnabled();
+});
+
+test('keeps the old address unconfirmed when a new Place fails to resolve', async () => {
+  const api = setup('addresses');
+  let failPlace;
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [{ label: 'Unresolvable Place', provider: 'VIETMAP', refId: 'bad' }] } });
+  api.resolveAddress.mockImplementation(() => new Promise((_resolve, reject) => { failPlace = reject; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
+  fireEvent.click(confirmation);
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Bad' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Unresolvable Place' }));
+  await act(async () => { failPlace(new Error('Synthetic resolve failure')); });
+  expect(screen.getByText('Chưa xác định được vị trí địa chỉ đã chọn.')).toBeVisible();
+  expect(confirmation).not.toBeChecked();
+  expect(confirmation).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Lưu địa chỉ' })).toBeDisabled();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
 test('a stale reverse lookup cannot replace a newer selected address', async () => {
   const api = setup('addresses');
   let finish;
