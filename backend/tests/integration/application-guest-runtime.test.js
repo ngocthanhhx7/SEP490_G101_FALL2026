@@ -173,12 +173,12 @@ function submitWithSession(guest, session, payload, key) {
     .set('Idempotency-Key', key).send(payload);
 }
 
-function verifiedConflict(field) {
+function verifiedConflict(...fields) {
   return {
     code: 'CONTACT_UNAVAILABLE',
     message: 'Contact already belongs to an account',
-    conflictField: field,
-    fieldErrors: { [field]: MSG40[field] }
+    conflictField: fields[0],
+    fieldErrors: Object.fromEntries(fields.map(field => [field, MSG40[field]]))
   };
 }
 
@@ -217,21 +217,52 @@ test.each([
     expect(result.body.error).toEqual(disclose ? verifiedConflict(field) : MSG37);
     expect(await col('sitterapplications').countDocuments()).toBe(0);
   }
+  if (disclose) {
+    const result = await submitWithSession(guest, session, guest.body, 'both-verified-owner-contacts').expect(409);
+    expect(result.body.error).toEqual(verifiedConflict('email', 'phone'));
+    expect(await col('sitterapplications').countDocuments()).toBe(0);
+  }
 });
 
-test('ST-ONB-08 returns MSG37 when only one of two conflicting contacts is a verified match for the sender', async () => {
+test.each([
+  { field: 'email', otherField: 'phone', alternatives: ['+84986500001', '+84986500002', '+84986500003', '+84986500004'] },
+  { field: 'phone', otherField: 'email', alternatives: ['unused@example.test', 'verified@example.test', 'unverified@example.test', 'owner-unverified@example.test'] }
+])('ST-ONB-08 keeps the full $field conflict response identical for every secondary contact', async ({ field, otherField, alternatives }) => {
   const guest = await intake();
   const User = userModel(connection);
   const [owner, other] = await User.create([
     { displayName: 'Synthetic Owner', roles: ['CUSTOMER'], state: 'ACTIVE' },
     { displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' }
   ]);
-  await linkContact(owner, 'EMAIL', guest.body.email);
-  await linkContact(other, 'PHONE', '+84912345678');
-
-  const result = await submitWithSession(guest, await issueSession(owner), guest.body, 'mixed-contact-conflict').expect(409);
-  expect(result.body.error).toEqual(MSG37);
-  expect(await col('sitterapplications').countDocuments()).toBe(0);
+  await linkContact(owner, field.toUpperCase(), field === 'email' ? guest.body.email : '+84912345678');
+  const otherChannel = otherField.toUpperCase();
+  await linkContact(other, otherChannel, alternatives[1]);
+  await linkContact(other, otherChannel, alternatives[2], 'UNVERIFIED');
+  await linkContact(owner, otherChannel, alternatives[3], 'UNVERIFIED');
+  const session = await issueSession(owner);
+  const correlationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const expectedBody = {
+    error: verifiedConflict(field),
+    meta: { schemaVersion: 1, serverNow: new Date(now).toISOString(), correlationId }
+  };
+  // Freeze response timestamps while keeping HTTP and MongoDB timers real.
+  jest.useFakeTimers({
+    now,
+    doNotFake: ['clearImmediate', 'clearInterval', 'clearTimeout', 'hrtime', 'nextTick', 'performance',
+      'queueMicrotask', 'setImmediate', 'setInterval', 'setTimeout']
+  });
+  try {
+    for (const [index, value] of alternatives.entries()) {
+      if (index === 3) now += 3600000; // Open a new MSG50 window for the fourth variant.
+      const payload = { ...guest.body, [otherField]: value };
+      const result = await submitWithSession(guest, session, payload, `contact-conflict-${field}-${index}`)
+        .set('X-Request-ID', correlationId).expect(409);
+      expect(result.body).toEqual(expectedBody);
+      expect(await col('sitterapplications').countDocuments()).toBe(0);
+    }
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test.each([false, true])('ST-ONB-08 checks approved applications with a verified contact: %s', async verified => {
@@ -247,7 +278,11 @@ test.each([false, true])('ST-ONB-08 checks approved applications with a verified
       $unset: { activePendingContactKey: '', activePendingContactKeys: '', activePendingIdentityKey: '' }
     }
   );
-  if (verified) await linkContact(provisionedUser, 'EMAIL', first.body.email);
+  if (verified) {
+    await linkContact(provisionedUser, 'EMAIL', first.body.email);
+    const other = await userModel(connection).create({ displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' });
+    await linkContact(other, 'PHONE', '+84987654321');
+  }
   const session = await issueSession(provisionedUser);
 
   now += 3600001;

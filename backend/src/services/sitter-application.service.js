@@ -380,14 +380,13 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
             .find({ lookupKey: { $in: contactKeys }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } })
             .select('lookupKey userId state').session(session).lean();
           if (existingContacts.length) {
-            if (!verifiedContactActor?.userId || existingContacts.some(row =>
-              row.state !== 'VERIFIED' || String(row.userId) !== verifiedContactActor.userId)) {
-              throw submissionUnavailable();
-            }
-            const matched = new Set(existingContacts.map(row => row.lookupKey));
+            const verifiedOwnerKeys = new Set(existingContacts
+              .filter(row => row.state === 'VERIFIED' && String(row.userId) === verifiedContactActor?.userId)
+              .map(row => row.lookupKey));
+            if (verifiedOwnerKeys.size === 0) throw submissionUnavailable();
             throw contactUnavailableError(
-              contactChannel === 'EMAIL' && matched.has(contact.lookupKey),
-              matched.has(contactChannel === 'PHONE' ? contact.lookupKey : phone?.lookupKey)
+              contactChannel === 'EMAIL' && verifiedOwnerKeys.has(contact.lookupKey),
+              verifiedOwnerKeys.has(contactChannel === 'PHONE' ? contact.lookupKey : phone?.lookupKey)
             );
           }
         }
