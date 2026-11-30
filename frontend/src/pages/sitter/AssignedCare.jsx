@@ -64,6 +64,10 @@ function CareDetails({ api, visitId, onAcknowledged }) {
         {MSG80}
       </Notice>
     )}
+    {ci?.customerInstructions && <div className="assigned-care__customer-instructions">
+      <h3>Ghi chú khách xác nhận khi đặt lịch</h3>
+      <p style={{ whiteSpace: 'pre-wrap' }}>{ci.customerInstructions}</p>
+    </div>}
     {instructionPets && (
       <div>
         {instructionPets.map(pet => (

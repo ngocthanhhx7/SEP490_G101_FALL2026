@@ -42,7 +42,7 @@ test.each(['STAFF', 'ADMIN'])('UC-27 / GBR-02 / GBR-20: %s sees read-only detail
   expect(screen.getByText(/Đã thanh toán trước/)).toBeVisible();
   expect(screen.queryByText(/48 giờ|Hoá đơn/)).toBeNull();
   expect(screen.queryByRole('link', { name: /^(Xem|Xem cả .*buổi)$/ })).toBeNull();
-  expect(screen.queryByRole('button', { name: /Đổi giờ|Hướng dẫn chăm sóc|Huỷ lịch đặt|Gửi khiếu nại|Tạo link thanh toán/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Đổi giờ|Hướng dẫn chăm sóc|Huỷ lịch đặt|Gửi khiếu nại|Thanh toán qua payOS/ })).toBeNull();
 });
 
 test('UC-27 / GBR-17: only postpay displays the bill and 48-hour note', async () => {
