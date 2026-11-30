@@ -10,12 +10,25 @@ beforeEach(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 });
-function setup() {
+function setup(catalog = services) {
   const request = jest.fn(async (path, options = {}) => {
     if (options.method) return { data: { version: 3 }, status: 201 };
-    if (path.includes('/combo')) return { data: { latestVersion: 2, policies: [{ version: 2, comboPerVisitBps: 100, comboMaxBps: 1000, effectiveAt: services[0].effectiveAt }] } };
-    if (path.startsWith('/service-prices')) return { data: { latestVersion: 4, prices: [{ version: 4, amountVnd: 100000, unitLabel: 'buổi', effectiveAt: services[0].effectiveAt }] } };
-    return { data: services, status: 200 };
+    if (path.includes('/workflow')) {
+      return {
+        data: {
+          serviceId: catalog[0].id,
+          revision: 1,
+          draft: { title: 'Quy trình test', steps: [] },
+          published: null,
+          history: [],
+          nextCursor: null
+        },
+        status: 200
+      };
+    }
+    if (path.includes('/combo')) return { data: { latestVersion: 2, policies: [{ version: 2, comboPerVisitBps: 100, comboMaxBps: 1000, effectiveAt: catalog[0].effectiveAt }] } };
+    if (path.startsWith('/service-prices')) return { data: { latestVersion: 4, prices: [{ version: 4, amountVnd: 100000, unitLabel: 'buổi', effectiveAt: catalog[0].effectiveAt }] } };
+    return { data: catalog, status: 200 };
   });
   render(<ServiceWorkspacePage apiRequest={request} />);
   return request;
@@ -65,4 +78,21 @@ test('archive creates a historical service revision and stale writes stay visibl
   expect(await within(dialog).findByText(/Dữ liệu đã thay đổi/)).toBeInTheDocument();
   expect(request).toHaveBeenLastCalledWith('/services/admin/1', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ state: 'ARCHIVED', expectedVersion: 2 }) }));
   expect(dialog).toBeVisible();
+});
+
+test('workflow action opens dedicated workflow-editor-dialog while keeping other modals on workspace-dialog', async () => {
+  setup([{ ...services[0], id: '1'.repeat(24) }]);
+  await action('Quy trình thực hiện');
+  const workflowDialog = screen.getByRole('dialog', { name: 'Quy trình thực hiện' });
+  expect(workflowDialog).toBeVisible();
+  expect(workflowDialog).toHaveClass('workflow-editor-dialog');
+  expect(workflowDialog).not.toHaveClass('workspace-dialog');
+  expect(await within(workflowDialog).findByDisplayValue('Quy trình test')).toBeInTheDocument();
+  fireEvent.click(within(workflowDialog).getByRole('button', { name: 'Đóng' }));
+
+  await action('Cập nhật giá');
+  const priceDialog = screen.getByRole('dialog', { name: 'Giá dịch vụ' });
+  await within(priceDialog).findByLabelText(/Giá \(VND\)/);
+  expect(priceDialog).toHaveClass('workspace-dialog');
+  expect(priceDialog).not.toHaveClass('workflow-editor-dialog');
 });
