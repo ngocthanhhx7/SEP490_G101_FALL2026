@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button, Dialog, Notice, Toast } from '../../../components/ui/index.js';
+import { formatSafeTime } from '../../../utils/dispatch-format.js';
 import { DispatchSitterPicker } from '../DispatchSitterPicker.jsx';
 import { DispatchAnalysisTab } from './DispatchAnalysisTab.jsx';
 import { DispatchHistoryTab } from './DispatchHistoryTab.jsx';
@@ -61,6 +62,9 @@ export function DispatchDetailWorkspace({
   const manualEligible = previewData?.diagnostics?.eligible;
   const manualRegistered = previewData?.diagnostics?.registered;
   const hasDivergence = Number.isInteger(autoEligible) && Number.isInteger(manualEligible) && autoEligible !== manualEligible;
+  const startLabel = formatSafeTime(timeFormatter, active.startAt);
+  const endLabel = formatSafeTime(timeFormatter, active.endAt);
+  const timeRange = startLabel && endLabel ? `${startLabel} – ${endLabel}` : (startLabel || endLabel);
 
   const tabs = [
     { id: 'picker', label: 'Chọn người chăm sóc' },
@@ -114,7 +118,7 @@ export function DispatchDetailWorkspace({
         <div className="ddw-summary-bar__main">
           <div className="ddw-summary-bar__heading">
             <strong>{active.serviceDisplayName || active.serviceName || 'Chưa rõ dịch vụ'}</strong>
-            <span>{timeFormatter.format(new Date(active.startAt))} – {timeFormatter.format(new Date(active.endAt))}</span>
+            {timeRange && <span>{timeRange}</span>}
             <span>· {areaLabel(active.areaCode)}</span>
           </div>
           <p className="ddw-summary-bar__meta">

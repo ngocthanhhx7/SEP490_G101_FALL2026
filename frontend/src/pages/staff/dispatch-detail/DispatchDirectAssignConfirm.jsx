@@ -2,6 +2,7 @@ import { Button } from '../../../components/ui/index.js';
 import {
   RANKING_STATUS_LABELS,
   employmentLabel,
+  formatSafeTime,
   formatScore,
   unavailableReasonLabel
 } from '../../../utils/dispatch-format.js';
@@ -18,6 +19,9 @@ export function DispatchDirectAssignConfirm({ open, candidate, row, busy, onCanc
   if (!open || !candidate) return null;
   const ranking = candidate.ranking;
   const isScored = ranking?.status === 'SCORED';
+  const startLabel = formatSafeTime(timeFormatter, row?.startAt);
+  const endLabel = formatSafeTime(timeFormatter, row?.endAt);
+  const timeRange = startLabel && endLabel ? `${startLabel} – ${endLabel}` : (startLabel || endLabel);
   return <div className="ddw-confirm-backdrop" role="presentation">
     <div className="ddw-confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="ddw-direct-confirm-title">
       <h3 id="ddw-direct-confirm-title">Xác nhận giao buổi trực tiếp</h3>
@@ -38,9 +42,9 @@ export function DispatchDirectAssignConfirm({ open, candidate, row, busy, onCanc
           <dt>Dịch vụ</dt>
           <dd>{row.serviceDisplayName || row.serviceName}</dd>
         </div>}
-        {row?.startAt && row?.endAt && <div>
+        {timeRange && <div>
           <dt>Thời gian</dt>
-          <dd>{timeFormatter.format(new Date(row.startAt))} – {timeFormatter.format(new Date(row.endAt))}</dd>
+          <dd>{timeRange}</dd>
         </div>}
         <div>
           <dt>Điểm đánh giá</dt>

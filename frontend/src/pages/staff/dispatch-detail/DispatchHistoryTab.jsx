@@ -1,4 +1,5 @@
 import { Button } from '../../../components/ui/index.js';
+import { formatSafeTime } from '../../../utils/dispatch-format.js';
 import { DispatchRanking } from '../DispatchRanking.jsx';
 import { DispatchRecoveryPanel } from '../DispatchRecoveryPanel.jsx';
 import { DispatchSitterPicker } from '../DispatchSitterPicker.jsx';
@@ -24,12 +25,16 @@ export function DispatchHistoryTab({
   onPreviewChange
 }) {
   const overdue = active?.reviewCode === 'SHIFT_START_REACHED';
+  const earliestDeadline = formatSafeTime(
+    timeFormatter,
+    active?.pendingInvitation?.earliestDeadline ?? active?.pendingInvitation?.deadline
+  );
   return <div className="ddw-history">
     {active?.pendingInvitation && (
       <div className="dispatch-invitation-header ddw-panel">
         <div>
           <p><strong>{active.pendingInvitationCount ?? 1} lời mời đang chờ phản hồi</strong></p>
-          <small>Hạn gần nhất {timeFormatter.format(new Date(active.pendingInvitation.earliestDeadline ?? active.pendingInvitation.deadline))}</small>
+          {earliestDeadline && <small>Hạn gần nhất {earliestDeadline}</small>}
         </div>
         {!active.requestedSitterId && !overdue && api?.candidates && (
           <Button variant="secondary" aria-expanded={addingInvitation} onClick={onToggleAddingInvitation}>

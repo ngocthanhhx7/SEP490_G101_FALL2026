@@ -249,3 +249,9 @@ export function simulateWeightedScores(candidates, customWeights) {
   }
   return { totalWeight, validTotal, items: scoredRows };
 }
+
+export function formatSafeTime(formatter, value, fallback = '') {
+  if (!value) return fallback;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? fallback : formatter.format(date);
+}
