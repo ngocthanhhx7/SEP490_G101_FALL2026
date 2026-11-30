@@ -49,6 +49,8 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
         profileHidden: { type: Boolean, default: false },
         createdBy: { type: oid },
         privateAccessNotes: { type: String, maxlength: 1000, select: false, default: '' },
+        contactName: { type: String, maxlength: 100, select: false, default: '' },
+        contactPhone: { type: String, maxlength: 20, select: false, default: '' },
         state: {
           type: String,
           enum: ['ACTIVE', 'ARCHIVED'],

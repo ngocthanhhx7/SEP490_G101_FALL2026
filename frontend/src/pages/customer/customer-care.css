@@ -2,16 +2,25 @@
 .customer-care header, .customer-care__actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .customer-care h1 { font-size: 32px; }
 .customer-care h2 { font-size: 21px; margin: 0; }
-.customer-care__list { list-style: none; padding: 0; margin: 24px 0; }
-.customer-care__list > li { border-bottom: 1px solid var(--pwc-border); padding: 20px 0; overflow-wrap: anywhere; }
+.customer-care__list { display: grid; gap: 16px; list-style: none; padding: 0; margin: 24px 0; }
+.customer-care__list > li { background: var(--pwc-surface); border: 1px solid var(--pwc-border); border-radius: 12px; padding: 20px; min-width: 0; overflow-wrap: anywhere; }
 .customer-care__list .customer-care__actions { justify-content: flex-start; }
-.customer-care__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding-top: 24px; border-top: 1px solid var(--pwc-border); }
+.customer-care__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: calc(20px / 3); padding-top: 24px; border-top: 1px solid var(--pwc-border); }
 .customer-care__form > *, .customer-care__form fieldset { min-width: 0; }
+.customer-care__form > .pwc-field, .customer-care__phone .pwc-field { grid-template-rows: auto 44px 1.5em; align-content: start; }
+.customer-care__form .pwc-field-error { align-self: start; margin-top: 5px; }
+.customer-care__form input.pwc-control { width: 100%; height: 44px; box-sizing: border-box; }
+.customer-care__form .pwc-address-search > .pwc-field { width: calc((100% - 20px) / 2); }
 .customer-care__form fieldset { margin: 0; border: 1px solid var(--pwc-border); border-radius: 8px; padding: 12px; }
 .customer-care__form legend { font-size: 16px; padding: 0 6px; }
 .customer-care__wide { grid-column: 1 / -1; }
+.customer-care__error { margin-top: 5px; }
+.customer-care__dialog { --pwc-dialog-width: 1000px; }
+.customer-care__dialog .customer-care__form { border-top: 0; padding-top: 0; }
 .customer-care__check { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; }
 .customer-care__check input { flex: 0 0 auto; margin-top: 5px; }
 .customer-care__form .pwc-address-search { margin-bottom: 16px; }
+.customer-care__form .pwc-address-search > button { margin-top: 10px; background: var(--pwc-sun); color: var(--pwc-ink); }
+.customer-care__form .pwc-address-search > button:hover:not(:disabled) { background: var(--pwc-sun-hover); }
 .customer-care__form button { white-space: normal; }
-@media (max-width: 640px) { .customer-care { padding: 16px; } .customer-care h1 { font-size: 28px; } .customer-care__form { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .customer-care { padding: 16px; } .customer-care h1 { font-size: 28px; } .customer-care__form { grid-template-columns: minmax(0, 1fr); } .customer-care__form .pwc-address-search > .pwc-field { width: 100%; } }

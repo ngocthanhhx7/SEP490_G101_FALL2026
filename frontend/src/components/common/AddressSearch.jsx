@@ -16,7 +16,7 @@ export function AddressSearch({ search, resolve, onSelect, disabled }) {
       if (ticket !== generation.current) return;
       if (!Array.isArray(result.data?.items)) throw new Error('Invalid locations');
       setProvider(result.data.provider || ''); setItems(result.data.items); if (!result.data.items.length) setError('Không tìm thấy địa chỉ phù hợp.');
-    } catch { if (ticket === generation.current) setError('Chưa tìm được địa chỉ. Bạn có thể nhập vị trí đã kiểm tra bên dưới.'); }
+    } catch { if (ticket === generation.current) setError('Chưa tìm được địa chỉ. Vui lòng thử tìm lại hoặc chọn vị trí trên bản đồ.'); }
     finally { if (ticket === generation.current) setBusy(false); }
   };
   const select = async item => {
