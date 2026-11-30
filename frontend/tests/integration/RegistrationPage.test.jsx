@@ -67,6 +67,49 @@ test('shows MSG49 under the invalid identity side without disclosing the selecte
   expect(api.uploadDocument).not.toHaveBeenCalled();
 });
 
+test('rejects underage birth and future issue dates before uploading documents', async () => {
+  const api = view();
+  const page = await fillApplication();
+  fireEvent.change(page.getByLabelText(/^Ngày sinh/), { target: { value: '2012-04-12' } });
+  fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
+  expect(page.getByText('Bạn cần đủ 18 tuổi để ứng tuyển.')).toBeVisible();
+  expect(api.uploadDocument).not.toHaveBeenCalled();
+  fireEvent.change(page.getByLabelText(/^Ngày sinh/), { target: { value: '1998-04-12' } });
+  fireEvent.change(page.getByLabelText(/^Ngày cấp giấy tờ/), { target: { value: '2099-01-01' } });
+  fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
+  expect(page.getByText('Chọn ngày cấp giấy tờ hợp lệ, sau ngày sinh và không ở tương lai.')).toBeVisible();
+  expect(api.uploadDocument).not.toHaveBeenCalled();
+});
+
+test('rejects email and experience values outside backend bounds before uploading', async () => {
+  const api = view();
+  const page = await fillApplication();
+  fireEvent.change(page.getByLabelText(/^Email/), { target: { value: 'sitter@-invalid.example' } });
+  fireEvent.change(page.getByLabelText(/^Kinh nghiệm/), { target: { value: 'a'.repeat(2001) } });
+  fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
+  expect(page.getByText('Email chưa đúng định dạng.')).toBeVisible();
+  expect(page.getByText('Mô tả kinh nghiệm từ 10 đến 2.000 ký tự.')).toBeVisible();
+  expect(api.uploadDocument).not.toHaveBeenCalled();
+});
+
+test('accepts a formatted Vietnam phone number that the backend normalizes', async () => {
+  const api = view();
+  const page = await fillApplication();
+  fireEvent.change(page.getByLabelText(/^Số điện thoại/), { target: { value: '84 912 345 678' } });
+  fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
+  expect(await screen.findByRole('heading', { name: 'Đã tiếp nhận hồ sơ' })).toBeVisible();
+  expect(api.submit).toHaveBeenCalledWith(expect.objectContaining({ phone: '84 912 345 678' }), expect.anything());
+});
+
+test('rejects control characters in application lists before uploading', async () => {
+  const api = view();
+  const page = await fillApplication();
+  fireEvent.change(page.getByLabelText(/^Khu vực mong muốn/), { target: { value: 'Cầu Giấy\u0007' } });
+  fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
+  expect(page.getByText('Tối đa 10 khu vực, mỗi khu vực tối đa 80 ký tự.')).toBeVisible();
+  expect(api.uploadDocument).not.toHaveBeenCalled();
+});
+
 test('Guest opens the application directly without registering an account or verifying email first', async () => {
   const adapter = { resolve: jest.fn().mockResolvedValueOnce({ status: 'guest' }).mockResolvedValue({ status: 'authenticated', user }) };
   const registrationApi = { requestOtp: jest.fn(async () => ({ challengeId: 'synthetic-challenge', resendAfterSeconds: 60, expiresInSeconds: 300 })),

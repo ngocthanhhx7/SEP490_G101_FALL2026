@@ -14,6 +14,7 @@ import { createDomainNotifications } from './notifications/domain-notifications.
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
 import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
+import { applicationIdFromReference, applicationReference } from './applications/application-reference.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * DAY_MS;
@@ -223,7 +224,7 @@ function assertAdmin(actor) {
 
 function applicationView(application, contactValue, { includePrivate = false } = {}) {
   const result = {
-    id: application._id.toString(), displayName: application.displayName,
+    id: application._id.toString(), referenceCode: applicationReference(application._id), displayName: application.displayName,
     familyAndMiddleName: application.familyAndMiddleName ?? null,
     givenName: application.givenName ?? null,
     contact: includePrivate ? { channel: application.contactChannel, value: contactValue }
@@ -513,10 +514,12 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       state, employmentType, search: term, limit, sortOrder, serviceArea
     })).digest('base64url');
     const position = cursorValue ? cursors.decode(cursorValue, fingerprint) : null;
+    const referenceId = applicationIdFromReference(term);
     const matchingFilter = {
       state: state || { $in: [...ALLOWED_STATES] },
       ...(employmentType && { employmentType }),
-      ...(area && areaFilter(area))
+      ...(area && areaFilter(area)),
+      ...(referenceId && { _id: new Types.ObjectId(referenceId) })
     };
 
     const operator = direction === 1 ? '$gt' : '$lt';
@@ -535,6 +538,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         scanned = row;
         const code = row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null;
         const matches = row.displayName.normalize('NFC').toLocaleLowerCase('vi').includes(term)
+          || applicationReference(row._id).toLowerCase().includes(term)
           || code?.toLowerCase().includes(term)
           || (phoneTerm && row.contactChannel === 'PHONE' && phoneMatches(contactCrypto.decrypt(row.contactCiphertext), phoneTerm))
           || (phoneTerm && row.phoneCiphertext && phoneMatches(contactCrypto.decrypt(row.phoneCiphertext), phoneTerm));
@@ -556,7 +560,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const items = page.map(row => {
       const contactValue = contactCrypto.decrypt(row.contactCiphertext);
       return {
-        id: row._id.toString(), displayName: row.displayName,
+        id: row._id.toString(), referenceCode: applicationReference(row._id), displayName: row.displayName,
         applicationCode: row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null,
         phoneNumber: row.phoneCiphertext ? contactCrypto.decrypt(row.phoneCiphertext) : row.contactChannel === 'PHONE' ? contactValue : null,
         contact: { channel: row.contactChannel, maskedValue: maskContact(row.contactChannel, contactValue) },

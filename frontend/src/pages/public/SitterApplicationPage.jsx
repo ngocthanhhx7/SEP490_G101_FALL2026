@@ -26,6 +26,40 @@ const CONFLICT_FIELD_LABELS = {
   identityNumber: 'số CCCD'
 };
 
+const EMAIL = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+function validDateOnly(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? { year, month, day } : null;
+}
+
+function vietnamToday() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+  return { year: values.year, month: values.month, day: values.day,
+    text: `${values.year}-${String(values.month).padStart(2, '0')}-${String(values.day).padStart(2, '0')}` };
+}
+
+function validVietnamPhone(value) {
+  if (typeof value !== 'string' || value.length > 32) return false;
+  const compact = value.trim().replace(/[\s().-]/g, '');
+  return /^(?:0|\+84|84)[35789]\d{8}$/.test(compact);
+}
+
+function validList(value, limit) {
+  const items = lines(value);
+  return items.length > 0 && items.length <= limit
+    && items.every(item => item.length <= 80
+      && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item));
+}
+
 function isValidImageFile(file) {
   return Boolean(file && ACCEPTED_TYPES.has(file.type) && file.size > 0 && file.size <= MAX_FILE_BYTES);
 }
@@ -122,32 +156,39 @@ function validate({
   if (nameResult.errors.givenName) errors.givenName = nameResult.errors.givenName;
   if (!contactValue.trim())
     errors.contactValue = MSG01;
-  else if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue.trim())
-  )
+  else if (contactValue.trim().length > 254 || !EMAIL.test(contactValue.trim()))
     errors.contactValue = 'Email chưa đúng định dạng.';
   if (!(phone ?? '').trim())
     errors.phone = MSG01;
-  else if (!/^(?:0[35789]\d{8}|\+84[35789]\d{8})$/.test((phone ?? '').trim()))
+  else if (!validVietnamPhone(phone))
     errors.phone = 'Nhập số điện thoại Việt Nam hợp lệ, ví dụ 0912345678.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))
+  const birth = validDateOnly(dateOfBirth);
+  const today = vietnamToday();
+  if (!birth)
     errors.dateOfBirth = 'Chọn ngày sinh hợp lệ.';
+  else {
+    const age = today.year - birth.year - (today.month < birth.month || (today.month === birth.month && today.day < birth.day) ? 1 : 0);
+    if (age < 18) errors.dateOfBirth = 'Bạn cần đủ 18 tuổi để ứng tuyển.';
+    else if (age > 120) errors.dateOfBirth = 'Chọn ngày sinh hợp lệ.';
+  }
   if (!['Nam', 'Nữ', 'Khác'].includes(gender)) errors.gender = 'Chọn giới tính theo giấy tờ.';
-  if (!residence.trim() || residence.trim().length > 500) errors.residence = 'Nhập nơi cư trú theo giấy tờ, tối đa 500 ký tự.';
+  if (!residence.trim() || residence.trim().length > 500 || CONTROL_CHARACTER.test(residence))
+    errors.residence = 'Nhập nơi cư trú theo giấy tờ, tối đa 500 ký tự.';
   if (!/^[A-Z0-9]{8,20}$/.test(identityNumber.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase()))
     errors.identityNumber = 'Nhập số CCCD hoặc giấy tờ định danh.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(identityIssuedOn) || identityIssuedOn < dateOfBirth)
-    errors.identityIssuedOn = 'Chọn ngày cấp giấy tờ hợp lệ, sau ngày sinh.';
-  if (!identityIssuedBy.trim() || identityIssuedBy.trim().length > 500) errors.identityIssuedBy = 'Nhập nơi cấp giấy tờ, tối đa 500 ký tự.';
-  if (experience.trim().length < 10)
-    errors.experience = 'Mô tả ít nhất 10 ký tự về kinh nghiệm chăm sóc.';
+  if (!validDateOnly(identityIssuedOn) || (birth && identityIssuedOn < dateOfBirth) || identityIssuedOn > today.text)
+    errors.identityIssuedOn = 'Chọn ngày cấp giấy tờ hợp lệ, sau ngày sinh và không ở tương lai.';
+  if (!identityIssuedBy.trim() || identityIssuedBy.trim().length > 500 || CONTROL_CHARACTER.test(identityIssuedBy))
+    errors.identityIssuedBy = 'Nhập nơi cấp giấy tờ, tối đa 500 ký tự.';
+  if (experience.trim().length < 10 || experience.trim().length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(experience))
+    errors.experience = 'Mô tả kinh nghiệm từ 10 đến 2.000 ký tự.';
   if (!lines(services).length)
     errors.services = 'Nhập ít nhất một dịch vụ mong muốn.';
-  else if (lines(services).length > 30 || lines(services).some(value => value.length > 80))
+  else if (!validList(services, 30))
     errors.services = 'Chọn tối đa 30 dịch vụ, mỗi mục tối đa 80 ký tự.';
   if (!lines(areas).length)
     errors.areas = 'Nhập ít nhất một khu vực mong muốn.';
-  else if (lines(areas).length > 10 || lines(areas).some(value => value.length > 80))
+  else if (!validList(areas, 10))
     errors.areas = 'Tối đa 10 khu vực, mỗi khu vực tối đa 80 ký tự.';
   if (!identityFile)
     errors.identityFile = 'Chọn ảnh mặt trước CCCD.';
@@ -518,8 +559,8 @@ export function SitterApplicationPage({
           <div className="sitter-application__grid">
             {field('familyAndMiddleName', 'Họ và tên đệm', { autoComplete: 'family-name', maxLength: 100, placeholder: 'Nguyễn Văn' })}
             {field('givenName', 'Tên', { autoComplete: 'given-name', maxLength: 100, placeholder: 'An' })}
-            {field('contactValue', 'Email', { type: 'email', autoComplete: 'email' })}
-            {field('phone', 'Số điện thoại', { type: 'tel', autoComplete: 'tel', placeholder: '0912345678' })}
+            {field('contactValue', 'Email', { type: 'email', autoComplete: 'email', maxLength: 254 })}
+            {field('phone', 'Số điện thoại', { type: 'tel', autoComplete: 'tel', maxLength: 32, placeholder: '0912345678' })}
             {field('dateOfBirth', 'Ngày sinh', { type: 'date', autoComplete: 'bday' })}
             <label className="sitter-application__field" htmlFor="sitter-applicant-gender"><span>Giới tính theo giấy tờ <b aria-hidden="true">*</b></span>
               <select id="sitter-applicant-gender" required value={form.gender} aria-invalid={!!errors.gender}

@@ -1,5 +1,7 @@
 # Admin pages
 
+`SitterApplicationsPage.jsx` displays the short `HS-` reference from the Admin API in its code column; the secret receipt remains available to the existing OTP flow.
+
 `PayrollContractDirectory.jsx` renders UC-21 in the contract section of
 `EmployeePayrollAdminPage.jsx` beside its form on wide screens and above it on
 narrow screens. It uses the Admin payroll

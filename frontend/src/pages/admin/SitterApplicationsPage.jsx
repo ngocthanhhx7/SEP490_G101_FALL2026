@@ -120,7 +120,7 @@ export function SitterApplicationsPage({ api = sitterApplicationAdminApi }) {
             <th scope="col">Xem</th>
           </tr></thead>
           <tbody>{data.applications.map(application => <tr key={application.id}>
-            <td data-label="Mã">{application.applicationCode ?? '—'}</td>
+            <td data-label="Mã"><span className="sitter-app-reference">{application.referenceCode ?? '—'}</span></td>
             <td data-label="Họ tên"><strong>{application.displayName}</strong></td>
             <td data-label="Số điện thoại">{phoneText(application.phoneNumber)}</td>
             <td data-label="Khu vực phục vụ">{application.workAreas.join(', ') || '—'}</td>

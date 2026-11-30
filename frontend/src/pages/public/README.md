@@ -65,6 +65,8 @@ SignInPage adapts Figma 2:5284 to the existing OTP flow. Email and SMS use the s
 
 RegistrationPage owns role choice and progression within the shared public header/footer. CustomerRegistrationPage validates account details/consent and sends email OTP directly. SitterApplicationPage opens after loading a guest intake capability, without account registration or email OTP first. The form collects both email and phone, uses the dedicated applicant-document upload adapter, policy consent and server receipts. Switching roles keeps the public layout. The application-status route also uses PublicSiteLayout. See [registration flow](../../../../doc/testing/registration-sitter-flow.md).
 
+The Sitter application form checks calendar dates and adult age in Vietnam time, issue-date ordering/future limits, contact syntax and field lengths before uploading documents. Server validation remains authoritative; these client checks provide immediate field feedback.
+
 The signed-in apply entry opens the status page for the owner's open
 application. During cooldown, the form shows MSG38 with the server-formatted
 Vietnam date. Refresh checks the server's canReapply flag before restoring the

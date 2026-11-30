@@ -1,5 +1,7 @@
 # Application services
 
+`application-reference.js` derives the fixed-width `HS-` Admin reference from the full application ObjectId. No new collection, migration or collision-prone truncation is needed. The existing secret receipt code and OTP lookup remain unchanged.
+
 `application-status.service.js` owns the narrow applicant status projection and scoped OTP contract. `application-status-runtime.service.js` connects it to the existing application collection and OTP service.
 
 `application-intake.service.js` returns Guest intake readiness and verifies READY ApplicantDocument references against the signed intake owner. It retains the authenticated adapter for historical owned applications. Admin document reads map registry IDs to bounded R2 content. It never trusts client-authored object keys or grants roles. Submission/consent/approval transactions remain in `../sitter-application.service.js`.

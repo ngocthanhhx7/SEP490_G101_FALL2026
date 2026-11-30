@@ -643,6 +643,7 @@ test('Admin overview counts all applications while filters and cursor pagination
   expect(first.totalMatching).toBe(2);
   expect(first.applications).toHaveLength(1);
   expect(first.applications[0].employmentType).toBe('FULL_TIME');
+  expect(first.applications[0].referenceCode).toMatch(/^HS-[0-9A-Z]{19}$/);
   const second = (await read('?employmentType=FULL_TIME&limit=1&cursor=' + encodeURIComponent(first.nextCursor))).body.data;
   expect(second.totalMatching).toBe(2);
   expect(second.nextCursor).toBeNull();
@@ -703,6 +704,10 @@ test('UC-17 searches literal name, original code and phone; area and state compo
   });
   const read = query => request(application).get('/api/v1/applications').query(query).set('Cookie', admin.cookie);
   const all = (await read({}).expect(200)).body.data;
+  const phoneRow = all.applications.find(row => row.id === phone.id);
+  expect(phoneRow.referenceCode).toMatch(/^HS-[0-9A-Z]{19}$/);
+  expect((await read({ search: phoneRow.referenceCode }).expect(200)).body.data.applications)
+    .toEqual([expect.objectContaining({ id: phone.id, referenceCode: phoneRow.referenceCode })]);
   expect(all.serviceAreas).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: 'DISTRICT_CAU_GIAY', name: 'Khu vực Cầu Giấy' })
   ]));
