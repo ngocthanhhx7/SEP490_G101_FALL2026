@@ -26,7 +26,11 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
       disabled={disabled} onClick={() => setVisible(open => !open)}>{visible ? 'Ẩn lịch tuần' : 'Mở lịch tuần'}</button>}
     {visible && !readOnly && <>
       <WeekCalendar value={day} today={today} min={minimum.slice(0, 10)} markedDays={markedDays} monthOverview={!compact}
-        onChange={setDraftDay}
+        onChange={selectedDay => {
+          setDraftDay(selectedDay);
+          // A highlighted day must agree with the value submitted by the form.
+          if (time) onChange(`${selectedDay}T${time}` >= minimum ? `${selectedDay}T${time}` : '');
+        }}
         legend={<div className="pwc-booking-legend" aria-label="Chú thích lịch">
           <span data-kind="open">Có thể chọn giờ</span><span data-kind="disabled">Không thể chọn</span>
           <span data-kind="selected">Buổi đang chỉnh</span>
