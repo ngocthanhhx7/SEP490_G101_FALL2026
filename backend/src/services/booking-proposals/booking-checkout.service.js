@@ -298,9 +298,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (!selectionGuard) fail('SCHEDULING_UNAVAILABLE', 'Employee eligibility must be checked before directed checkout', 503);
           try { await selectionGuard(actor, visit, session); }
           catch (error) {
-            if (error.status !== 409 || !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE'].includes(error.code)) throw error;
-            if (visitInputs[index].acceptUnavailableSitter === true) visit.sitterAvailabilityConsentAt = at;
-            else unavailableVisits[inputIndex.get(visitInputs[index])] = { acceptUnavailableSitter: error.code };
+            if (error.status !== 409 || !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'].includes(error.code)) throw error;
+            if (visitInputs[index].acceptUnavailableSitter === true) {
+              visit.sitterAvailabilityConsentAt = at;
+              if (error.code === 'WORK_AREA_MISMATCH') visit.dispatchReview = {
+                code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', reason: error.code, at
+              };
+            } else unavailableVisits[inputIndex.get(visitInputs[index])] = { acceptUnavailableSitter: error.code };
           }
         }
         if (Object.keys(unavailableVisits).length) throw new AppError(409, 'SITTER_AVAILABILITY_CONSENT_REQUIRED',
