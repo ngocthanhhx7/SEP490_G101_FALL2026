@@ -2,6 +2,7 @@ import { beforeAll } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '../../src/services/api-client.js';
+import { createSitterApplicationApi } from '../../src/services/sitter-application-api.js';
 import { SitterApplicationPage } from '../../src/pages/public/SitterApplicationPage.jsx';
 
 jest.mock('../../src/contexts/PublicPolicyContext.jsx', () => ({
@@ -30,7 +31,8 @@ function validImage(name = 'photo.jpg', type = 'image/jpeg', size = 1024) {
 
 async function fillRequiredFields() {
   await screen.findByText('Chăm sóc tại nhà');
-  fireEvent.change(screen.getByLabelText(/Họ và tên/), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByLabelText(/Họ và tên đệm/), { target: { value: 'Nguyễn' } });
+  fireEvent.change(screen.getByLabelText(/^Tên/), { target: { value: 'An' } });
   fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'an@example.test' } });
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: '1998-05-10' } });
@@ -202,4 +204,90 @@ test.each([
     expect(document.getElementById(errorId)).toHaveTextContent(expectedText);
   });
   expect(document.getElementById(errorId)).toBeVisible();
+  expect(screen.getAllByText(expectedText)).toHaveLength(1);
+});
+
+test('ST-ONB-08 shows the generic MSG37 above the form for a signed-out guest', async () => {
+  const fetchImpl = jest.fn(async path => {
+    if (path.endsWith('/intake')) {
+      return { ok: true, status: 200, json: async () => ({ meta: { schemaVersion: 1 }, data: { csrfToken: 'a'.repeat(64) } }) };
+    }
+    return {
+      ok: false,
+      status: 409,
+      json: async () => ({
+        meta: { schemaVersion: 1 },
+        error: {
+          code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+          message: 'An application cannot be submitted at this time'
+        }
+      })
+    };
+  });
+  const api = createSitterApplicationApi({
+    fetchImpl,
+    getCsrfToken: () => null,
+    uploadDocumentImpl: jest.fn(async (_file, { documentType }) => ({
+      documentId: `doc-${documentType}`,
+      storageRef: `ref_${documentType}_1234567890`
+    })),
+    keyFactory: () => 'synthetic-guest-key-0001'
+  });
+  await api.loadIntake();
+
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  const submit = screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ });
+  fireEvent.click(submit);
+
+  const message = await screen.findByText('Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.');
+  expect(message).toBeVisible();
+  expect(submit.closest('form').firstElementChild).toContainElement(message);
+  expect(document.getElementById('sitter-error-contactValue')).toBeNull();
+  expect(document.getElementById('sitter-error-phone')).toBeNull();
+  const submitCall = fetchImpl.mock.calls.find(([path]) => path === '/api/v1/applications');
+  expect(submitCall[1].headers).not.toHaveProperty('X-CSRF-Token');
+});
+
+test('ST-ONB-08 R3 MSG50 shows MSG50 with Vietnam hh:mm at top of form when rate limited', async () => {
+  const fetchImpl = jest.fn(async path => {
+    if (path.endsWith('/intake')) {
+      return { ok: true, status: 200, json: async () => ({ meta: { schemaVersion: 1 }, data: { csrfToken: 'a'.repeat(64) } }) };
+    }
+    return {
+      ok: false,
+      status: 429,
+      json: async () => ({
+        meta: { schemaVersion: 1 },
+        error: {
+          code: 'APPLICATION_RATE_LIMITED',
+          message: 'Too many applications have been sent. Please try again after 15:30.',
+          retryAfterAt: '2026-11-29T08:30:00.000Z',
+          retryAfterSeconds: 2400
+        }
+      })
+    };
+  });
+  const api = createSitterApplicationApi({
+    fetchImpl,
+    getCsrfToken: () => null,
+    uploadDocumentImpl: jest.fn(async (_file, { documentType }) => ({
+      documentId: `doc-${documentType}`,
+      storageRef: `ref_${documentType}_1234567890`
+    })),
+    keyFactory: () => 'synthetic-guest-rate-0001'
+  });
+  await api.loadIntake();
+
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+
+  const expectedText = 'Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau 15:30.';
+  const alert = await screen.findByText(expectedText);
+  expect(alert).toBeVisible();
+  const form = screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }).closest('form');
+  expect(form.firstElementChild.textContent).toContain(expectedText);
+  expect(document.getElementById('sitter-error-contactValue')).toBeNull();
+  expect(document.getElementById('sitter-error-phone')).toBeNull();
 });

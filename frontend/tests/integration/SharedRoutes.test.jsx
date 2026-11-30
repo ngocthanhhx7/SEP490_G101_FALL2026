@@ -44,6 +44,7 @@ test('account uses the merged P48 shell with only registered destinations', asyn
     user: { id: 'synthetic-admin', displayName: 'Synthetic Admin', roles: ['ADMIN'] } }) } });
   const navigation = await screen.findByRole('navigation', { name: 'Điều hướng quản trị' });
   expect(navigation).toBeVisible();
+  fireEvent.click(within(navigation).getByRole('button', { name: 'Dịch vụ', exact: true }));
   expect(screen.getByRole('link', { name: 'Dịch vụ và giá', exact: true })).toHaveAttribute('href', '/admin/services');
   expect(screen.queryByRole('navigation', { name: 'Điều hướng chính' })).not.toBeInTheDocument();
 });
@@ -56,13 +57,26 @@ test.each([
     status: 'authenticated', user: { id: 'synthetic-' + role.toLowerCase(), roles: [role] }
   }) } });
   const navigation = within(await screen.findByRole('navigation', { name }));
-  for (const [label, path] of [
-    ['Điều phối ca', '/staff/dispatch'],
-    ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
-    ['Xử lý spa', '/staff/grooming'],
-    ['Sự cố', '/incidents']
-  ]) {
-    expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
+  if (role === 'ADMIN') {
+    fireEvent.click(navigation.getByRole('button', { name: 'Vận hành dịch vụ' }));
+    for (const [label, path] of [
+      ['Điều phối ca', '/staff/dispatch'],
+      ['Xử lý spa', '/staff/grooming'],
+      ['Sự cố', '/incidents']
+    ]) {
+      expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
+    }
+    fireEvent.click(navigation.getByRole('button', { name: 'Nhân sự & người dùng' }));
+    expect(navigation.getByRole('link', { name: 'Duyệt đơn nghỉ' })).toHaveAttribute('href', '/staff/day-off-requests');
+  } else {
+    for (const [label, path] of [
+      ['Điều phối ca', '/staff/dispatch'],
+      ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
+      ['Xử lý spa', '/staff/grooming'],
+      ['Sự cố', '/incidents']
+    ]) {
+      expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
+    }
   }
 });
 
@@ -138,8 +152,9 @@ test('actual Customer profile route loads its runtime API and appears in role na
     show('/account/profile', { sessionAdapter: { resolve: async () => ({ status: 'authenticated',
       user: { id: 'aaaaaaaaaaaaaaaaaaaaaaaa', displayName: 'Runtime Customer', roles: ['CUSTOMER'] } }),
       getCsrfToken: () => 'synthetic-csrf' } });
-    expect(await screen.findByRole('heading', { name: 'Hồ sơ của tôi' })).toBeVisible();
-    expect(await screen.findByDisplayValue('Runtime Customer')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Thông tin cá nhân' })).toBeVisible();
+    expect(await screen.findByRole('textbox', { name: 'Họ và tên đệm' })).toHaveValue('Runtime');
+    expect(screen.getByRole('textbox', { name: 'Tên' })).toHaveValue('Customer');
     expect(screen.getByRole('link', { name: 'Hồ sơ', exact: true })).toHaveAttribute('href', '/account/profile');
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/v1/me/profile', expect.objectContaining({ credentials: 'same-origin' }));
   } finally { globalThis.fetch = original; }

@@ -148,3 +148,15 @@ The worker resolves a current verified email from `contacts`, sends after commit
 and stores only the delivery outcome. `visit_email_due` indexes only rows with
 pending work or a send lease. Terminal states remove the due time. A stale lease
 is marked unknown without re-sending an email whose acceptance is unclear.
+
+`SystemSettingVersion` (`systemsettingversions`) keeps all versioned setting keys
+(`SERVICE_CATALOG_VISIBLE`, `PICKUP_FEES`, `FAULTY_PRODUCT_REPORT_DAYS`,
+`BOOKING_SCHEDULE_LIMITS`) in one polymorphic collection with no additional
+collections or indexes. Point-in-time reads sort by `effectiveAt: -1` alone to
+use the existing `{ key: 1, effectiveAt: 1 }` unique index without an in-memory
+sort. Legacy databases whose native validator only allows
+`SERVICE_CATALOG_VISIBILITY_CHANGED` require an explicit additive enum upgrade
+via `upgrade-system-setting-validator.js`; see
+[system settings storage](../../../doc/database/system-settings-storage.md).
+
+`SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.

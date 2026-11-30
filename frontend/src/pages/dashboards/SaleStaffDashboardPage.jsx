@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { readSaleStaffDashboard } from '../../services/sale-staff-dashboard-api.js';
+import { formatOrderDateTime } from '../../utils/product-format.js';
 import '../../styles/workspaces.css';
 import './sale-staff-dashboard.css';
 
@@ -13,6 +14,62 @@ const CARDS = [
   { key: 'CLAIMS_TO_CHECK', label: 'Báo lỗi cần kiểm tra', to: '/admin/faulty-product-claims?tab=WAITING_CHECK', linkLabel: 'Mở Khiếu nại sản phẩm', Icon: ShieldAlert },
   { key: 'LOW_STOCK', label: 'Sản phẩm sắp hết hàng', to: '/admin/stock?tab=LOW_STOCK', linkLabel: 'Mở Tồn kho', Icon: AlertTriangle }
 ];
+const ACTIONS = {
+  ORDER_PREPARE: { label: 'Chuẩn bị đơn', status: 'Cần chuẩn bị', tab: 'PREPARE' },
+  ORDER_PICKUP: { label: 'Giao đơn tại cửa hàng', status: 'Chờ khách lấy', tab: 'AWAITING_PICKUP' },
+  ORDER_RETURN: { label: 'Kiểm kiện hoàn', status: 'Đang hoàn về', tab: 'RETURNING' },
+  CLAIM_CHECK: { label: 'Kiểm tra báo lỗi', status: 'Chờ kiểm tra' }
+};
+
+function actionPath(item) {
+  if (item.kind === 'CLAIM_CHECK') return `/admin/faulty-product-claims?tab=WAITING_CHECK&claim=${encodeURIComponent(item.id)}`;
+  return `/admin/product-orders?tab=${ACTIONS[item.kind].tab}&order=${encodeURIComponent(item.id)}`;
+}
+
+function actionTime(item) {
+  if (item.kind === 'ORDER_PICKUP') return ['Hạn lấy hàng', item.pickupDeadlineAt];
+  // There is no dedicated timestamp for entering BEING_RETURNED yet. updatedAt is only a reference.
+  if (item.kind === 'ORDER_RETURN') return ['Cập nhật gần nhất', item.updatedAt];
+  if (item.kind === 'CLAIM_CHECK') return ['Ngày khách gửi', item.createdAt];
+  return ['Ngày đặt', item.createdAt];
+}
+
+function ActionQueue({ items }) {
+  return <section className="pwc-sales-dashboard__section" aria-labelledby="sales-actions-title">
+    <div className="pwc-sales-dashboard__section-heading"><div><h2 id="sales-actions-title">Cần xử lý tiếp</h2>
+      <p>Mở đúng đơn hoặc phiếu để tiếp tục xử lý.</p></div></div>
+    {items.length === 0 ? <p className="pwc-sales-dashboard__empty">Hiện chưa có đơn hoặc phiếu chờ xử lý.</p>
+      : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table">
+        <thead><tr><th scope="col">Mã</th><th scope="col">Việc cần làm</th><th scope="col">Thời điểm cần chú ý</th><th scope="col"><span className="pwc-visually-hidden">Thao tác</span></th></tr></thead>
+        <tbody>{items.map(item => { const [timeLabel, time] = actionTime(item); return <tr key={`${item.kind}-${item.id}`}>
+          <td><strong>{item.code}</strong></td>
+          <td>{ACTIONS[item.kind].label}<small>{ACTIONS[item.kind].status}</small></td>
+          <td>{timeLabel}<small>{time ? formatOrderDateTime(time) : 'Chưa ghi nhận'}
+            {item.isOverdue && <span className="pwc-sales-dashboard__overdue">Quá hạn lấy hàng</span>}</small></td>
+          <td><Link className="pwc-sales-dashboard__action-link" to={actionPath(item)} aria-label={`Mở ${item.code}`}>
+            Mở <ArrowRight size={16} aria-hidden="true" />
+          </Link></td>
+        </tr>; })}</tbody>
+      </table></div>}
+  </section>;
+}
+
+function LowStockItems({ items, threshold }) {
+  return <section className="pwc-sales-dashboard__section" aria-labelledby="sales-stock-title">
+    <div className="pwc-sales-dashboard__section-heading"><div><h2 id="sales-stock-title">Sản phẩm sắp hết hàng</h2>
+      <p>Ngưỡng cảnh báo hiện tại: còn bán được tối đa {threshold} đơn vị mỗi sản phẩm (cấu hình tạm).</p></div>
+      <Link className="pwc-sales-dashboard__action-link" to="/admin/stock?tab=LOW_STOCK">
+        Mở Tồn kho <ArrowRight size={16} aria-hidden="true" />
+      </Link></div>
+    {items.length === 0 ? <p className="pwc-sales-dashboard__empty">Không có sản phẩm nào dưới ngưỡng cảnh báo.</p>
+      : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table">
+        <thead><tr><th scope="col">Mã SP</th><th scope="col">Sản phẩm</th><th scope="col">Tồn thực tế</th><th scope="col">Đang giữ</th><th scope="col">Có thể bán</th></tr></thead>
+        <tbody>{items.map(item => <tr key={item.id}><td>{item.code}</td><td><strong>{item.name}</strong></td>
+          <td>{item.stockOnHand.toLocaleString('vi-VN')}</td><td>{item.quantityHeld.toLocaleString('vi-VN')}</td>
+          <td><strong>{item.available.toLocaleString('vi-VN')}</strong></td></tr>)}</tbody>
+      </table></div>}
+  </section>;
+}
 
 export function SaleStaffDashboardPage() {
   const resource = useApiResource(readSaleStaffDashboard);
@@ -26,13 +83,17 @@ export function SaleStaffDashboardPage() {
     {resource.status === 'forbidden' && <Notice state="forbidden" title="Bạn không có quyền xem tổng quan" />}
     {resource.status === 'error' && <Notice state="error" title="Không thể tải tổng quan"
       action={<Button onClick={resource.retry}>Thử lại</Button>} />}
-    {resource.status === 'success' && <div className="pwc-sales-dashboard__cards">
-      {CARDS.map(({ key, label, to, linkLabel, Icon }) => <Link key={key} className="pwc-sales-dashboard__card" to={to}>
-        <span className="pwc-sales-dashboard__icon"><Icon size={22} aria-hidden="true" /></span>
-        <h2>{label}</h2>
-        <span className="pwc-sales-dashboard__count">{(resource.data.counts[key] ?? 0).toLocaleString('vi-VN')}</span>
-        <span className="pwc-sales-dashboard__link">{linkLabel} <ArrowRight size={16} aria-hidden="true" /></span>
-      </Link>)}
-    </div>}
+    {resource.status === 'success' && <>
+      <div className="pwc-sales-dashboard__cards">
+        {CARDS.map(({ key, label, to, linkLabel, Icon }) => <Link key={key} className="pwc-sales-dashboard__card" to={to}>
+          <span className="pwc-sales-dashboard__icon"><Icon size={20} aria-hidden="true" /></span>
+          <h2>{label}</h2>
+          <span className="pwc-sales-dashboard__count">{resource.data.counts[key].toLocaleString('vi-VN')}</span>
+          <span className="pwc-sales-dashboard__link">{linkLabel} <ArrowRight size={16} aria-hidden="true" /></span>
+        </Link>)}
+      </div>
+      <ActionQueue items={resource.data.actionQueue} />
+      <LowStockItems items={resource.data.lowStockItems} threshold={resource.data.lowStockThreshold} />
+    </>}
   </section>;
 }

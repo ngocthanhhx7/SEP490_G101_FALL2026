@@ -189,3 +189,7 @@ phone lookup responses; new counter registrations may show the entered name.
 grooming reservations in one transaction after verified unpaid VietQR expiry.
 Automatic expiry is recorded as a system cancellation without a user actor.
 Staff-initiated cancellation retains its separate cancellation behavior.
+
+`system-setting-storage.service.js` inspects and performs dry-run-by-default
+additive enum expansion on `systemsettingversions`'s native provenance validator
+without altering runtime startup or dropping existing documents/indexes.

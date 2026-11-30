@@ -67,7 +67,7 @@ the API acknowledges the new state.
 
 The page requires an authenticated `ADMIN` session and the `/api/v1/users` API. Its header avatar opens on hover, keyboard focus or activation and links to the signed-in user's `/account` page and logout action. `SessionProvider` delegates logout and CSRF access to the injected session adapter. OTP login and adapter provisioning remain P06 integration work.
 
-P17 contributes three Admin pages in separate WBS branches: the service catalog editor (WBS-019), service price history (WBS-020), and system settings (WBS-021). Each page adds effective-dated records with actor audit; write success appears only after the API acknowledges the request. Staff can read published policy, price, and configuration information; Admin can change these versions.
+P17 contributes three Admin pages in separate WBS branches: the service catalog editor (WBS-019), service price history (WBS-020), and system settings (WBS-021). Each page adds effective-dated records with actor audit; write success appears only after the API acknowledges the request. Staff can read published policy, price, and configuration information; Admin can change these versions. `AdminSystemSettingsPage.jsx` organizes these settings into three tabs (`Cấu hình chung`, Admin-only `Phí đón thú` with inline auto-synced tiers, and `Lịch sử thay đổi`) using pure helpers in `utils/system-settings-format.js`.
 
 The integrated service workspace uses the P17 catalog/price APIs and is registered
 in AppRoutes. Legacy standalone editors remain for compatibility. Shared P04
@@ -90,9 +90,14 @@ saved checks, a passed interview with a call time, and contract verification.
 
 `ProductOrderManagementPage` is the `/admin/product-orders` screen for Admin and Sale Staff to process shop orders:
 tabs with counts (to prepare, awaiting pickup, in transit, returning, all), selectable through the `tab` query parameter,
+plus a direct `order` query parameter that fetches the exact order even when it is outside the current list page,
 search by order code, customer name or the customer's whole phone number (the phone is also shown in the order detail), and the next step for the selected order (tracking code and
 hand to carrier, mark ready, record payment, hand to customer, mark delivered, mark being returned with the carrier's reason, confirm a returned order with the reason and the resellable quantity of each line). The phone shows as `0912 345 678`. The backend decides what
 is allowed and moves the stock; the page shows its answer and reloads after a conflict.
+
+`FaultyProductClaimsPage` similarly resolves a direct `claim` query parameter
+through the existing detail endpoint. An inaccessible or missing record shows an
+explicit read error instead of selecting the first row.
 
 `ProductManagementPage` at `/admin/products` uses a full-width paged table, explicit edit/delete actions, MongoDB overview counts and a modal editor including persisted image upload/replacement/removal. New products start hidden. Deletion requires a complete reason, current version, no stock/holds and no historical orders; blocked deletion offers hiding instead. The backend retains deletion audit and code. Unknown write replies require reload. See [product management verification](../../../../doc/testing/product-management-lifecycle-2026-11-05.md).
 

@@ -284,7 +284,7 @@ describe('P16 public sitter application submission', () => {
     expect(newApplication.body.data.id).not.toBe(submitted.body.data.id);
   });
 
-  test('ST-ONB-08 returns generic conflicts to guests and MSG40 only for the verified contact of the signed-in account', async () => {
+  test('ST-ONB-08 blocks guest email or phone conflicts with a generic response', async () => {
     const application = app();
     const existingUser = await User.create({
       _id: CUSTOMER_ID, displayName: 'Existing Account', roles: ['CUSTOMER'],
@@ -303,27 +303,20 @@ describe('P16 public sitter application submission', () => {
       }
     ]);
 
-    const emailBody = applicationBody({ email: 'taken@example.test', phone: '0987654321' });
-    const phoneBody = applicationBody({ email: 'fresh@example.test', phone: '0912345678' });
-    for (const [body, key] of [[emailBody, 'submit-key-taken-email'], [phoneBody, 'submit-key-taken-phone']]) {
-      const { body: { error } } = await submit(application, body, key).expect(409);
-      expect(error.code).toBe('APPLICATION_SUBMISSION_UNAVAILABLE');
-      expect(error).not.toHaveProperty('conflictField');
-      expect(error).not.toHaveProperty('fieldErrors');
-    }
+    const emailConflict = await submit(application, applicationBody({
+      email: 'taken@example.test', phone: '0987654321'
+    }), 'submit-key-taken-email').expect(409);
+    const genericConflict = {
+      code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+      message: 'An application cannot be submitted at this time'
+    };
+    expect(emailConflict.body.error).toEqual(genericConflict);
 
-    const { SitterApplication: Applicant, SitterApplicationAudit: Audit,
-      SitterApplicationDownloadQuota: DownloadQuota, SitterStatus } = sitterApplicationModels(connection);
-    const service = createSitterApplicationService({ connection, User, Applicant, Audit, DownloadQuota, SitterStatus,
-      contactCrypto, privateMedia: mediaPort, lookupSecret: SECRETS.CONTACT_LOOKUP_SECRET,
-      cursorSecret: SECRETS.SESSION_TOKEN_SECRET, employmentDocuments: { activate: async () => {} }, clock: () => clockNow });
-    const actor = { userId: CUSTOMER_ID, state: 'ACTIVE', roles: ['CUSTOMER'] };
-    for (const [body, field] of [[emailBody, 'email'], [phoneBody, 'phone']]) {
-      await expect(service.submit({ actor, body, idempotencyKey: `verified-conflict-${field}` }))
-        .rejects.toMatchObject({ code: 'CONTACT_UNAVAILABLE', details: {
-          conflictField: field, fieldErrors: { [field]: expect.any(String) }
-        } });
-    }
+    const phoneConflict = await submit(application, applicationBody({
+      email: 'fresh@example.test', phone: '0912345678'
+    }), 'submit-key-taken-phone').expect(409);
+    expect(phoneConflict.body.error).toEqual(genericConflict);
+
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(0);
   });
 });
@@ -833,4 +826,34 @@ test('application area filters include the persisted commune registry alongside 
     expect(response.body.data.applications.map(row => row.id)).toEqual([submitted.id]);
     expect(response.body.data.serviceAreas).toContainEqual({ id: code, name: 'Phường thử nghiệm' });
   } finally { await connection.db.collection('serviceareas').deleteMany({}); }
+});
+
+test('stores split familyAndMiddleName and givenName on application submit and copies them on approval', async () => {
+  const instance = app();
+  const body = applicationBody({
+    contactValue: 'split-sitter@example.test',
+    familyAndMiddleName: '  Trần   Minh ',
+    givenName: ' Quân ',
+  });
+  delete body.displayName;
+  const submitted = await submit(instance, body, 'submit-split-key-01').expect(201);
+  const id = submitted.body.data.id;
+  const admin = await login('ADMIN');
+  const detail = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(detail.body.data).toMatchObject({
+    displayName: 'Trần Minh Quân',
+    familyAndMiddleName: 'Trần Minh',
+    givenName: 'Quân',
+  });
+  await advanceToInterview(instance, admin, id);
+  await signedContract(instance, admin, id);
+  const decided = await request(instance).post(`/api/v1/applications/${id}/decisions`)
+    .set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
+    .set('Idempotency-Key', 'split-sitter-approve').send({ expectedVersion: 2, action: 'APPROVE', reason: 'Approved split name check' }).expect(200);
+  const provisioned = await User.findById(decided.body.data.userId).select('displayName +familyAndMiddleName +givenName').lean();
+  expect(provisioned).toMatchObject({
+    displayName: 'Trần Minh Quân',
+    familyAndMiddleName: 'Trần Minh',
+    givenName: 'Quân',
+  });
 });

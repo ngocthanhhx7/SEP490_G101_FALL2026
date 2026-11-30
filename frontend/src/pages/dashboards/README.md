@@ -24,7 +24,11 @@ change. Suggested paths: `/customer/dashboard`, `/sitter/dashboard`, `/staff/das
 The sitter list does not claim availability or auto-create a booking. Payroll is Admin
 only and all financial commands remain in P41. Visuals are PROVISIONAL without Figma.
 
-`SaleStaffDashboardPage` is the Sale Staff overview (UC-94). Its three order
-counts link to matching Order Management tabs, and its low-stock product count
-links to Stock List on the `LOW_STOCK` tab (`/admin/stock?tab=LOW_STOCK`). It
-reads on entry, shows actual zero counts, and provides a retry when the read fails.
+`SaleStaffDashboardPage` is the Sale Staff overview (UC-94). Five compact task
+counts retain their existing tab links. A bounded action queue opens individual
+online orders and faulty-product claims through their detail query parameters;
+the target pages fetch a requested record independently of list pagination.
+A second bounded table shows low-stock product availability using the backend's
+current shared threshold. The dashboard reads on entry, shows actual zero counts,
+and provides a retry when the read fails. It does not infer revenue or a claim
+inspection deadline from the customer submission deadline.

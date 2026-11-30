@@ -81,10 +81,11 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
   const isAdmin = user?.roles?.includes('ADMIN');
   const isSaleStaff = user?.roles?.includes('SALE_STAFF');
   const [params, setParams] = useSearchParams();
+  const requestedClaimId = params.get('claim');
   const initialTab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'WAITING_CHECK';
   const [tab, setTab] = useState(initialTab);
   const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState(params.get('claim') || null);
+  const [selectedId, setSelectedId] = useState(requestedClaimId || null);
   const [inspectionText, setInspectionText] = useState('');
   const [inspectionError, setInspectionError] = useState('');
   const [decisionNote, setDecisionNote] = useState('');
@@ -96,6 +97,14 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
     () => suppliedApi ?? createFaultyProductClaimApi({ getCsrfToken }),
     [suppliedApi, getCsrfToken]
   );
+  const loadRequestedClaim = useCallback(async ({ signal }) => ({
+    data: requestedClaimId ? await api.getClaim(requestedClaimId, { signal }) : null
+  }), [api, requestedClaimId]);
+  const requestedClaim = useApiResource(loadRequestedClaim);
+
+  useEffect(() => {
+    if (requestedClaimId) setSelectedId(requestedClaimId);
+  }, [requestedClaimId]);
 
   const loadList = useCallback(
     ({ signal }) => api.listClaims({ tab, page, limit: 20 }, { signal }).then(data => ({ data })),
@@ -107,13 +116,16 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
   const counts = data?.counts ?? { WAITING_CHECK: 0, WAITING_ADMIN: 0, DONE: 0 };
 
   const selected = useMemo(() => {
+    if (requestedClaimId && selectedId === requestedClaimId) {
+      return requestedClaim.status === 'success' ? requestedClaim.data : null;
+    }
     if (!items.length) return null;
     if (selectedId) {
       const match = items.find(row => row.id === selectedId);
       if (match) return match;
     }
     return items[0];
-  }, [items, selectedId]);
+  }, [items, selectedId, requestedClaimId, requestedClaim.status, requestedClaim.data]);
 
   useEffect(() => {
     setInspectionText('');
@@ -150,6 +162,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
       setToastMessage(productMessage('MSG108'));
       setInspectionText('');
       listResource.retry();
+      if (requestedClaimId && selectedId === requestedClaimId) requestedClaim.retry();
     } catch (error) {
       if (error?.code === 'INSPECTION_RESULT_REQUIRED') {
         setInspectionError(productMessage('MSG107'));
@@ -174,6 +187,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
       setToastMessage(productMessage('MSG109'));
       setDecisionNote('');
       listResource.retry();
+      if (requestedClaimId && selectedId === requestedClaimId) requestedClaim.retry();
     } catch {
       setActionError('Chưa lưu được quyết định. Vui lòng tải lại và thử lại.');
     } finally {
@@ -189,6 +203,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
       await api.markExchangeSent(selected.id, { expectedVersion: selected.version });
       setToastMessage('Đã ghi nhận gửi hàng đổi và trừ tồn kho.');
       listResource.retry();
+      if (requestedClaimId && selectedId === requestedClaimId) requestedClaim.retry();
     } catch (error) {
       if (error?.code === 'EXCHANGE_INSUFFICIENT_STOCK') {
         setActionError('Tồn khả dụng không đủ để gửi hàng đổi. Vui lòng kiểm tra lại tồn kho.');
@@ -231,11 +246,17 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
       {listResource.status === 'error' && (
         <Notice state="error" title="Chưa tải được danh sách khiếu nại" action={<Button variant="secondary" onClick={listResource.retry}>Thử lại</Button>} />
       )}
+      {requestedClaimId && selectedId === requestedClaimId && requestedClaim.status === 'loading'
+        && <Notice state="loading" title="Đang mở khiếu nại từ đường dẫn…" />}
+      {requestedClaimId && selectedId === requestedClaimId && ['error', 'forbidden'].includes(requestedClaim.status)
+        && <Notice state="error"
+          title={requestedClaim.httpStatus === 404 ? 'Không tìm thấy khiếu nại trong đường dẫn' : 'Không mở được khiếu nại trong đường dẫn'}
+          action={<Button variant="secondary" onClick={requestedClaim.retry}>Thử lại</Button>} />}
 
-      {listResource.status === 'success' && (
+      {(listResource.status === 'success' || (selected && requestedClaim.status === 'success')) && (
         <div className="faulty-claims__grid">
           <section className="faulty-claims__panel" aria-label="Danh sách khiếu nại sản phẩm">
-            {items.length === 0 ? (
+            {listResource.status !== 'success' || items.length === 0 ? (
               <Notice state="empty" title="Chưa có khiếu nại nào trong mục này." />
             ) : (
               <table className="faulty-claims__table">

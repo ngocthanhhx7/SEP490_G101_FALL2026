@@ -20,7 +20,7 @@ function daysBetween(first, last) {
   return result;
 }
 
-export function createDayOffReviewService({ repository, connection, dispatch, clock = Date.now }) {
+export function createDayOffReviewService({ repository, connection, requeue, clock = Date.now }) {
   const { requests, availability, models, col, uow, employeeGuard, impacted, requestView, now } = repository;
 
   async function staffActor(actor, session) {
@@ -160,8 +160,8 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
             events: models.EmployeeScheduleEvent, notifications, visit, actorId: actor.userId,
             at: now(), reasonCode: 'DAY_OFF_APPROVED',
             detail: { reasonCode: 'DAY_OFF_APPROVED', requestId: String(request._id) },
-            // Needs action is decided by JOB-02 / GBR-14, not by the UC-79 approval itself.
-            session, needsStaffReview: false
+            // JOB-02 decides escalation when enabled. Otherwise Staff handles the released visit.
+            session, needsStaffReview: !requeue
           });
           if (!released) throw new AppError(409, 'VERSION_CONFLICT', 'Visit changed during approval');
           targets.push(released);
@@ -176,8 +176,8 @@ export function createDayOffReviewService({ repository, connection, dispatch, cl
         { affectedVisitCount: targets.length, affectedGroomingCount: groomCount });
       return { request: requestView(decided), requeueTargets: targets };
     });
-    if (action === 'APPROVED') for (const target of result.requeueTargets)
-      await dispatch.requeueWithdrawal(target.visitId, target.version);
+    if (requeue) for (const target of result.requeueTargets)
+      await requeue(target.visitId, target.version);
     return { ...result.request, requeuedVisitCount: result.requeueTargets.length };
   }
   return { list, detail, decide, notification };

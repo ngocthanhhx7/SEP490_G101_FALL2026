@@ -37,6 +37,27 @@ beforeEach(() => {
 const detail = (code) => screen.getByRole('complementary', { name: `Chi tiết đơn ${code}` });
 
 describe('Order Management', () => {
+  test('opens an order by URL even when it is outside the first list page', async () => {
+    const linked = pickup({ id: 'a'.repeat(24), code: 'DH-0099', status: 'READY' });
+    const api = fakeApi({ listOrders: jest.fn().mockResolvedValue({ data: [pickup()], meta: { counts: COUNTS } }),
+      readOrder: jest.fn().mockResolvedValue(linked) });
+    render(<MemoryRouter initialEntries={[`/admin/product-orders?tab=AWAITING_PICKUP&order=${linked.id}`]}>
+      <ProductOrderManagementPage api={api} />
+    </MemoryRouter>);
+    expect(await screen.findByRole('complementary', { name: 'Chi tiết đơn DH-0099' })).toBeVisible();
+    expect(api.readOrder).toHaveBeenCalledWith(linked.id, expect.objectContaining({ signal: expect.any(globalThis.AbortSignal) }));
+    expect(screen.queryByRole('complementary', { name: 'Chi tiết đơn DH-0034' })).not.toBeInTheDocument();
+  });
+
+  test('reports a missing URL order instead of silently opening the first row', async () => {
+    const api = fakeApi({ readOrder: jest.fn().mockRejectedValue({ status: 404, code: 'RESOURCE_NOT_FOUND' }) });
+    render(<MemoryRouter initialEntries={[`/admin/product-orders?tab=PREPARE&order=${'f'.repeat(24)}`]}>
+      <ProductOrderManagementPage api={api} />
+    </MemoryRouter>);
+    expect(await screen.findByRole('alert', { name: 'Không tìm thấy đơn hàng trong đường dẫn' })).toBeVisible();
+    expect(screen.queryByRole('complementary', { name: 'Chi tiết đơn DH-0032' })).not.toBeInTheDocument();
+  });
+
   test('shows the tabs with their counts, the orders to prepare and the first order in detail', async () => {
     const api = fakeApi();
     renderOrderManagement(api);
@@ -200,7 +221,7 @@ describe('Order Management', () => {
     const api = fakeApi({
       listOrders: jest.fn().mockResolvedValueOnce({ data: [readyOrder], meta: { counts: COUNTS } })
         .mockResolvedValue({ data: [paidOrder], meta: { counts: COUNTS } }),
-      readOrder: jest.fn().mockResolvedValue(paidOrder),
+      readOrder: jest.fn().mockResolvedValueOnce(readyOrder).mockResolvedValue(paidOrder),
       createPaymentLink: jest.fn()
         .mockRejectedValueOnce(new ApiError('PAYMENT_PROVIDER_UNAVAILABLE', 503))
         .mockResolvedValue({ checkoutUrl: 'https://pay.payos.vn/web/8888', expiresAt: '2026-11-25T03:35:00Z', orderCode: '8888' })

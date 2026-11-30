@@ -7,6 +7,7 @@ import {
   counterBookingTierLabel, COUNTER_BOOKING_LOCATION_LABELS,
   isCounterBookingReady, normalizeCounterBookingService
 } from '../../utils/counter-booking.js';
+import { validateStructuredName } from '../../utils/person-name.js';
 import './counter-booking.css';
 
 const asText = value => typeof value === 'string' ? value.trim() : '';
@@ -136,7 +137,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [phone, setPhone] = useState(initialPhone);
   const [customer, setCustomer] = useState(null);
   const [customerMissing, setCustomerMissing] = useState(false);
-  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerFamilyName, setNewCustomerFamilyName] = useState('');
+  const [newCustomerGivenName, setNewCustomerGivenName] = useState('');
   const [customerLoading, setCustomerLoading] = useState(false);
   const [customerError, setCustomerError] = useState('');
   const [petDialogOpen, setPetDialogOpen] = useState(false);
@@ -249,6 +251,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
 
   async function lookupCustomer(event) {
     event.preventDefault(); setCustomerError(''); setCustomerMissing(false);
+    setNewCustomerFamilyName(''); setNewCustomerGivenName('');
     if (!/^0\d{9}$/.test(phone.replace(/\s/g, ''))) {
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
@@ -263,10 +266,26 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     finally { setCustomerLoading(false); }
   }
   async function createCustomer(event) {
-    event.preventDefault(); setCustomerLoading(true); setCustomerError('');
+    event.preventDefault(); setCustomerError('');
+    const nameCheck = validateStructuredName(
+      { familyAndMiddleName: newCustomerFamilyName, givenName: newCustomerGivenName },
+      { maxTotal: 50, lettersOnly: true }
+    );
+    if (!nameCheck.valid) {
+      setCustomerError(nameCheck.errors.familyAndMiddleName || nameCheck.errors.givenName);
+      return;
+    }
+    setCustomerLoading(true);
     try {
-      const value = await api.createCustomer({ phone: phone.replace(/\s/g, ''), displayName: newCustomerName.trim() });
-      setCustomer({ ...value, pets: value.pets ?? [], addresses: value.addresses ?? [] }); setCustomerMissing(false);
+      const value = await api.createCustomer({
+        phone: phone.replace(/\s/g, ''),
+        familyAndMiddleName: nameCheck.familyAndMiddleName,
+        givenName: nameCheck.givenName,
+        displayName: nameCheck.fullName
+      });
+      setCustomer({ ...value, pets: value.pets ?? [], addresses: value.addresses ?? [] });
+      setCustomerMissing(false);
+      setNewCustomerFamilyName(''); setNewCustomerGivenName('');
     } catch (error) { setCustomerError(errorMessage(error)); }
     finally { setCustomerLoading(false); }
   }
@@ -382,11 +401,20 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           {customer.displayName ?? customer.fullName} · hạng {counterBookingTierLabel(customer.tier?.code ?? customer.tierCode)}
         </div>}
         {customerMissing && <form className="cb-new-customer" onSubmit={createCustomer}>
-          <p role="status">Chưa có khách hàng dùng số này. Nhập họ tên để tạo hồ sơ khách.</p>
-          <label htmlFor="cb-new-customer-name">Họ tên</label>
-          <div><input id="cb-new-customer-name" required minLength={2} value={newCustomerName}
-            onChange={event => setNewCustomerName(event.target.value)} placeholder="Nhập họ tên" />
-            <button type="submit" disabled={customerLoading || !newCustomerName.trim()}>Tạo hồ sơ khách</button></div>
+          <p role="status">Chưa có khách hàng dùng số này. Nhập họ và tên đệm cùng tên để tạo hồ sơ khách.</p>
+          <div className="cb-new-customer-names">
+            <div className="cb-new-customer-field">
+              <label htmlFor="cb-new-customer-family-name">Họ và tên đệm</label>
+              <input id="cb-new-customer-family-name" required maxLength={50} value={newCustomerFamilyName}
+                onChange={event => setNewCustomerFamilyName(event.target.value)} placeholder="Nguyễn Văn" />
+            </div>
+            <div className="cb-new-customer-field">
+              <label htmlFor="cb-new-customer-given-name">Tên</label>
+              <input id="cb-new-customer-given-name" required maxLength={50} value={newCustomerGivenName}
+                onChange={event => setNewCustomerGivenName(event.target.value)} placeholder="An" />
+            </div>
+          </div>
+          <button type="submit" disabled={customerLoading || !newCustomerFamilyName.trim() || !newCustomerGivenName.trim()}>Tạo hồ sơ khách</button>
         </form>}
         {customerError && <p className="cb-feedback cb-feedback-error" role="alert">{customerError}</p>}
         <div className="cb-divider" />

@@ -1,7 +1,7 @@
 import { AppError } from '../../utils/app-error.js';
 import { userModel } from '../../models/user.model.js';
 import { identityModels } from '../../models/identity.model.js';
-import { normalizeCustomerDisplayName } from '../customer-registration.service.js';
+import { resolveStructuredPersonName } from '../../utils/person-name.js';
 import { normalizeVietnamPhone } from '../sms-template.service.js';
 
 const conflict = () => new AppError(409, 'CONTACT_ALREADY_LINKED', 'Phone is already linked to an account');
@@ -53,9 +53,12 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
       if (!user) throw conflict();
       return { customer: { ...customerView(user), displayName: maskCounterCustomerName(user.displayName) } };
     },
-    async createCustomer(actor, { displayName, phone } = {}) {
+    async createCustomer(actor, { displayName, familyAndMiddleName, givenName, phone } = {}) {
       const createdBy = actorId(actor);
-      const name = normalizeCustomerDisplayName(displayName);
+      const name = resolveStructuredPersonName(
+        { displayName, familyAndMiddleName, givenName },
+        { maxTotal: 50, minTotal: 2, lettersOnly: true }
+      );
       const canonical = phoneValue(phone);
       const { lookupKey } = contactCrypto.lookup('PHONE', canonical);
       if ((await contacts.userIdsByPhone(canonical)).length) throw conflict();
@@ -65,8 +68,14 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
           const existing = await Contact.findOne({ channel: 'PHONE', lookupKey,
             state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session).lean();
           if (existing) throw conflict();
-          const [user] = await User.create([{ displayName: name, roles: ['CUSTOMER'], state: 'ACTIVE',
-            authEpoch: 0, version: 0, synthetic: false, createdChannel: 'COUNTER', createdBy }], { session });
+          const [user] = await User.create([{
+            displayName: name.displayName,
+            ...(name.structured
+              ? { familyAndMiddleName: name.familyAndMiddleName, givenName: name.givenName }
+              : {}),
+            roles: ['CUSTOMER'], state: 'ACTIVE',
+            authEpoch: 0, version: 0, synthetic: false, createdChannel: 'COUNTER', createdBy
+          }], { session });
           await Contact.create([{ userId: user._id, channel: 'PHONE', lookupKey,
             canonicalCiphertext: contactCrypto.encrypt(canonical), state: 'UNVERIFIED' }], { session });
           return { customer: customerView(user) };

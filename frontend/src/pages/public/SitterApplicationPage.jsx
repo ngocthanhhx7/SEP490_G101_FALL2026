@@ -10,6 +10,7 @@ import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { useRegistrationPolicies } from '../../contexts/PublicPolicyContext.jsx';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 import { ApplicationImagePreview } from './ApplicationImagePreview.jsx';
+import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_SUPPORTING_FILES = 5;
@@ -35,6 +36,16 @@ function reapplyMessage(date) {
     : 'Hồ sơ trước chưa đủ 30 ngày kể từ ngày bị từ chối. Vui lòng ứng tuyển lại sau.';
 }
 
+function formatVietnamTime(value) {
+  if (typeof value !== 'string') return null;
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date(timestamp)).map(part => [part.type, part.value]));
+  return parts.hour && parts.minute ? `${parts.hour}:${parts.minute}` : null;
+}
+
 function lines(value) {
   return [
     ...new Set(
@@ -49,10 +60,15 @@ function lines(value) {
 function errorMessage(error) {
   if (error?.code === 'POLICY_NOT_AVAILABLE') return 'Chính sách đăng ký đã thay đổi hoặc chưa có hiệu lực. Vui lòng tải lại trang và xác nhận chính sách hiện hành.';
   if (error?.code === 'INTAKE_VERIFICATION_REQUIRED') return 'Phiên nộp hồ sơ đã hết hạn. Hãy tải lại biểu mẫu trước khi thử lại.';
-  if (error?.code === 'APPLICATION_SUBMISSION_UNAVAILABLE') {
+  if (error?.code === 'APPLICATION_RATE_LIMITED') {
+    const timeText = formatVietnamTime(error.retryAfterAt);
+    return timeText
+      ? `Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau ${timeText}.`
+      : 'Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau.';
+  }
+  if (error?.code === 'APPLICATION_SUBMISSION_UNAVAILABLE' || error?.code === 'CONTACT_UNAVAILABLE') {
     return 'Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.';
   }
-  if (error?.code === 'CONTACT_UNAVAILABLE') return 'Email hoặc số điện thoại đã thuộc một tài khoản. Vui lòng kiểm tra lại thông tin hoặc liên hệ PawWorld.';
   if (error?.code === 'UNAUTHENTICATED' || error?.code === 'CSRF_UNAVAILABLE') return 'Phiên đăng nhập cần được xác nhận lại. Vui lòng đăng nhập rồi mở lại hồ sơ.';
   if (error?.code === 'MEDIA_QUOTA_EXCEEDED') return 'Tài khoản đã đạt giới hạn lưu trữ 20 ảnh. Vui lòng liên hệ PawWorld để được hỗ trợ.';
   if (error?.code === 'INVALID_DOCUMENT') return MSG49;
@@ -80,7 +96,8 @@ function errorMessage(error) {
 }
 
 function validate({
-  displayName,
+  familyAndMiddleName,
+  givenName,
   contactValue,
   phone,
   dateOfBirth,
@@ -96,9 +113,9 @@ function validate({
 }) {
   const errors = {};
   if (!['FULL_TIME', 'PART_TIME'].includes(employmentType)) errors.employmentType = 'Chọn toàn thời gian hoặc bán thời gian.';
-  if (!displayName.trim()) errors.displayName = 'Nhập họ và tên.';
-  else if (displayName.trim().length > 100)
-    errors.displayName = 'Tối đa 100 ký tự.';
+  const nameResult = validateStructuredName({ familyAndMiddleName, givenName }, { maxTotal: 100, lettersOnly: false });
+  if (nameResult.errors.familyAndMiddleName) errors.familyAndMiddleName = nameResult.errors.familyAndMiddleName;
+  if (nameResult.errors.givenName) errors.givenName = nameResult.errors.givenName;
   if (!contactValue.trim())
     errors.contactValue = MSG01;
   else if (
@@ -147,8 +164,10 @@ export function SitterApplicationPage({
   const policies = useRegistrationPolicies();
   const [agreementKey, setAgreementKey] = useState('');
   const catalog = useApiResource(loadPublicCatalog);
+  const initialName = resolveInitialSplitName(initialValues);
   const [form, setForm] = useState({
-    displayName: '',
+    familyAndMiddleName: initialName.familyAndMiddleName,
+    givenName: initialName.givenName,
     contactChannel: 'EMAIL',
     contactValue: '',
     phone: '',
@@ -272,7 +291,8 @@ export function SitterApplicationPage({
 
   function focusFirst(nextErrors) {
     const ids = {
-      displayName: 'sitter-applicant-displayName',
+      familyAndMiddleName: 'sitter-applicant-familyAndMiddleName',
+      givenName: 'sitter-applicant-givenName',
       contactValue: 'sitter-applicant-contactValue',
       phone: 'sitter-applicant-phone',
       dateOfBirth: 'sitter-applicant-dateOfBirth',
@@ -348,9 +368,15 @@ export function SitterApplicationPage({
       }
       if (!idempotencyKey.current)
         idempotencyKey.current = api.createIdempotencyKey?.();
+      const nameCheck = validateStructuredName(
+        { familyAndMiddleName: form.familyAndMiddleName, givenName: form.givenName },
+        { maxTotal: 100, lettersOnly: false }
+      );
       const result = await api.submit(
         {
-          displayName: form.displayName.trim(),
+          familyAndMiddleName: nameCheck.familyAndMiddleName,
+          givenName: nameCheck.givenName,
+          displayName: nameCheck.fullName,
           email: form.contactValue.trim(),
           phone: form.phone.trim(),
           dateOfBirth: form.dateOfBirth,
@@ -366,7 +392,8 @@ export function SitterApplicationPage({
       );
       setReceipt(result);
       setForm({
-        displayName: '',
+        familyAndMiddleName: '',
+        givenName: '',
         contactChannel: 'EMAIL',
         contactValue: '',
         phone: '',
@@ -384,11 +411,11 @@ export function SitterApplicationPage({
       setUploadedDocuments(null);
       idempotencyKey.current = null;
     } catch (error) {
-      const aliases = { requestedServices: 'services', workAreas: 'areas', documents: 'identityFile', email: 'contactValue' };
+      const aliases = { requestedServices: 'services', workAreas: 'areas', documents: 'identityFile', email: 'contactValue', displayName: 'givenName' };
       const next = {};
       for (const [key, value] of Object.entries(error.fieldErrors ?? {})) {
         const field = aliases[key] ?? key;
-        if (['displayName', 'dateOfBirth', 'contactValue', 'phone', 'identityNumber', 'experience', 'services', 'areas', 'identityFile', 'identityBackFile', 'portraitFile', 'supportingFiles', 'employmentType'].includes(field)
+        if (['familyAndMiddleName', 'givenName', 'dateOfBirth', 'contactValue', 'phone', 'identityNumber', 'experience', 'services', 'areas', 'identityFile', 'identityBackFile', 'portraitFile', 'supportingFiles', 'employmentType'].includes(field)
           && typeof value === 'string' && value.length <= 300) next[field] = value;
       }
       if (error.code === 'CONTACT_UNAVAILABLE') {
@@ -399,6 +426,7 @@ export function SitterApplicationPage({
       if (error.code === 'INVALID_DOCUMENT' && !next.identityFile && !next.supportingFiles) next.identityFile = MSG49;
       setErrors(previous => ({ ...previous, ...next }));
       serverErrorsToFocus.current = next;
+      if (error.code === 'CONTACT_UNAVAILABLE' && (next.contactValue || next.phone)) return;
       const message = Object.values(next).length ? Object.values(next).join(' ') : errorMessage(error);
       setNotice({
         state: error?.status === 403 ? 'forbidden' : 'error',
@@ -463,7 +491,8 @@ export function SitterApplicationPage({
           <legend className="pwc-visually-hidden">Thông tin ứng tuyển</legend>
           <div className="sitter-application__section-heading"><span>01</span><h3>Thông tin cá nhân</h3><small>Cần đủ 18 tuổi để ứng tuyển</small></div>
           <div className="sitter-application__grid">
-            {field('displayName', 'Họ và tên', { autoComplete: 'name', maxLength: 100, placeholder: 'Nguyễn Văn A' })}
+            {field('familyAndMiddleName', 'Họ và tên đệm', { autoComplete: 'family-name', maxLength: 100, placeholder: 'Nguyễn Văn' })}
+            {field('givenName', 'Tên', { autoComplete: 'given-name', maxLength: 100, placeholder: 'An' })}
             {field('contactValue', 'Email', { type: 'email', autoComplete: 'email' })}
             {field('phone', 'Số điện thoại', { type: 'tel', autoComplete: 'tel', placeholder: '0912345678' })}
             {field('dateOfBirth', 'Ngày sinh', { type: 'date', autoComplete: 'bday' })}

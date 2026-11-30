@@ -170,7 +170,20 @@ export function createOtpService({ connection, User, models = identityModels(con
     });
   }
 
-  async function verify({ challengeId, channel, contact, purpose, code, displayName, policyVersions, actor, applicationId, rememberDevice = false } = {}) {
+  async function verify({
+    challengeId,
+    channel,
+    contact,
+    purpose,
+    code,
+    displayName,
+    familyAndMiddleName,
+    givenName,
+    policyVersions,
+    actor,
+    applicationId,
+    rememberDevice = false
+  } = {}) {
     if (typeof challengeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)
       || !PURPOSES.has(purpose) || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
       throw new AppError(422, 'VALIDATION_FAILED', 'OTP verification request is invalid');
@@ -285,7 +298,17 @@ export function createOtpService({ connection, User, models = identityModels(con
       if (handler && typeof handler !== 'function') throw new TypeError('Invalid OTP verification handler');
       if (handler) {
         const result = await handler({
-          channel, canonicalValue, contactLookup, challengeId, displayName, policyVersions, actor, session: mongoSession, now
+          channel,
+          canonicalValue,
+          contactLookup,
+          challengeId,
+          displayName,
+          ...(familyAndMiddleName !== undefined ? { familyAndMiddleName } : {}),
+          ...(givenName !== undefined ? { givenName } : {}),
+          policyVersions,
+          actor,
+          session: mongoSession,
+          now
         });
         if (purpose === 'REGISTER') {
           if (!result?.session) throw new AppError(503, 'REGISTRATION_UNAVAILABLE', 'Customer registration is not configured');

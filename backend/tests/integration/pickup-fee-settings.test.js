@@ -40,8 +40,29 @@ test('Admin revisions pickup fee tiers in the existing systemsettingversions col
   });
   expect(v2).toMatchObject({ version: 2, maxKm: 12 });
   await expect(settings.update(admin, original)).rejects.toMatchObject({
-    status: 409, code: 'VERSION_CONFLICT'
+    status: 409, code: 'VERSION_CONFLICT', details: { reasonCode: 'STALE_VERSION' }
   });
+  await expect(settings.update(admin, {
+    ...original, expectedVersion: 2, effectiveAt: '2026-11-27T00:00:00.000Z'
+  })).rejects.toMatchObject({
+    status: 409, code: 'VERSION_CONFLICT', details: { reasonCode: 'EFFECTIVE_TIME_CONFLICT' }
+  });
+
+  const Model = systemSettingVersionModel(connection);
+  await connection.db.command({
+    collMod: Model.collection.name,
+    validator: { 'changeAudit.action': 'SERVICE_CATALOG_VISIBILITY_CHANGED' }
+  });
+  try {
+    await expect(settings.update(admin, {
+      ...original, expectedVersion: 2, effectiveAt: '2026-11-28T00:00:00.000Z'
+    })).rejects.toMatchObject({
+      status: 503, code: 'SYSTEM_SETTING_STORAGE_NOT_READY'
+    });
+  } finally {
+    await connection.db.command({ collMod: Model.collection.name, validator: {} });
+  }
+
   expect((await settings.history()).versions.map(row => row.version)).toEqual([2, 1]);
   expect(await connection.collection('systemsettingversions').countDocuments({ key: 'PICKUP_FEES' })).toBe(2);
   expect((await connection.db.listCollections().toArray()).some(row => row.name === 'pickupfees')).toBe(false);

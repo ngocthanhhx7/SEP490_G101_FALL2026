@@ -8,6 +8,7 @@ import { AppError } from '../utils/app-error.js';
 import { isSingleRole } from '../utils/roles.js';
 import { vietnamDayMonthYear } from '../utils/vietnam-date.js';
 import { identityModels } from '../models/identity.model.js';
+import { resolveStructuredPersonName } from '../utils/person-name.js';
 import { createDomainNotifications } from './notifications/domain-notifications.service.js';
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
@@ -30,10 +31,12 @@ function requireApplicationChecklist(assessment) {
 }
 
 function invalid(message = 'Application request is invalid') {
-  const field = ['displayName', 'contactValue', 'dateOfBirth', 'identityNumber', 'experience', 'requestedServices', 'workAreas', 'documents', 'employmentType']
+  const field = ['displayName', 'familyAndMiddleName', 'givenName', 'contactValue', 'dateOfBirth', 'identityNumber', 'experience', 'requestedServices', 'workAreas', 'documents', 'employmentType']
     .find(key => message.startsWith(key));
   const labels = {
     displayName: 'Nhập họ và tên hợp lệ, tối đa 100 ký tự.',
+    familyAndMiddleName: 'Nhập họ và tên đệm hợp lệ.',
+    givenName: 'Nhập tên hợp lệ, tối đa 100 ký tự.',
     dateOfBirth: 'Chọn ngày sinh hợp lệ.', identityNumber: 'Kiểm tra số giấy tờ định danh (8 đến 20 chữ hoặc số).',
     experience: 'Mô tả kinh nghiệm từ 10 đến 2.000 ký tự.',
     requestedServices: 'Chọn từ 1 đến 30 dịch vụ, không chọn trùng.',
@@ -171,7 +174,7 @@ function maskContact(channel, value) {
 
 const LIST_SERVICE_AREAS = DEMO_WORK_AREAS.filter(area => area.level !== 'CITY')
   .map(area => ({ id: area.code, name: area.label }));
-const LIST_FIELDS = 'displayName contactChannel ageEligible employmentType requestedServices workAreas state reapplyAt createdAt updatedAt version +contactCiphertext +phoneCiphertext +submissionKeyDigest';
+const LIST_FIELDS = 'displayName familyAndMiddleName givenName contactChannel ageEligible employmentType requestedServices workAreas state reapplyAt createdAt updatedAt version +contactCiphertext +phoneCiphertext +submissionKeyDigest';
 
 function receiptCode(secret, submissionKeyDigest) {
   return createHmac('sha256', secret).update(`application-receipt\0${submissionKeyDigest}`).digest('base64url');
@@ -201,6 +204,8 @@ function assertAdmin(actor) {
 function applicationView(application, contactValue, { includePrivate = false } = {}) {
   const result = {
     id: application._id.toString(), displayName: application.displayName,
+    familyAndMiddleName: application.familyAndMiddleName ?? null,
+    givenName: application.givenName ?? null,
     contact: includePrivate ? { channel: application.contactChannel, value: contactValue }
       : { channel: application.contactChannel, maskedValue: maskContact(application.contactChannel, contactValue) },
     ageEligible: application.ageEligible, experience: application.experience,
@@ -260,13 +265,22 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
 
   async function submit({ body, idempotencyKey, correlationId, actor, applicant, verifiedContactActor = actor }) {
     if (!body || typeof body !== 'object' || Array.isArray(body)
-      || Object.keys(body).some(key => !['displayName', 'contactChannel', 'contactValue', 'dateOfBirth',
+      || Object.keys(body).some(key => !['displayName', 'familyAndMiddleName', 'givenName', 'contactChannel', 'contactValue', 'dateOfBirth',
         'identityNumber', 'experience', 'requestedServices', 'workAreas', 'documents', 'policyVersions', 'employmentType', 'email', 'phone'].includes(key))) invalid();
     const dualContact = guestSubmission || body.email !== undefined || body.phone !== undefined;
     if (guestSubmission && (!applicant?.userId || actor?.userId)) throw new AppError(403, 'FORBIDDEN', 'Guest intake required');
     const employmentType = body.employmentType;
     if (employmentType !== undefined && !['FULL_TIME', 'PART_TIME'].includes(employmentType)) invalid('employmentType is invalid');
-    const displayName = safeText(body.displayName, { max: 100, field: 'displayName' });
+    const hasFamily = Object.hasOwn(body, 'familyAndMiddleName');
+    const hasGiven = Object.hasOwn(body, 'givenName');
+    if (hasFamily !== hasGiven) invalid(hasFamily ? 'givenName is required' : 'familyAndMiddleName is required');
+    const resolvedName = resolveStructuredPersonName(body, {
+      maxTotal: 100,
+      minTotal: 1,
+      lettersOnly: false,
+      onInvalid: (f, r) => invalid(`${f} is ${r === 'required' ? 'required' : 'invalid'}`)
+    });
+    const displayName = resolvedName.displayName;
     const contactChannel = dualContact ? 'EMAIL' : body.contactChannel;
     const contactValue = canonicalizeContact(contactChannel, dualContact ? body.email : body.contactValue);
     const contact = contactCrypto.lookup(contactChannel, contactValue);
@@ -287,7 +301,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const applicationCode = receiptCode(lookupSecret, submissionKeyDigest);
     const trackingCodeDigest = hash(lookupSecret, `application-tracking\0${applicationCode}`);
     const normalizedPayload = {
-      displayName, contactChannel, contactLookupKey: contact.lookupKey, identityLookupKey,
+      displayName,
+      ...(resolvedName.structured ? { familyAndMiddleName: resolvedName.familyAndMiddleName, givenName: resolvedName.givenName } : {}),
+      contactChannel, contactLookupKey: contact.lookupKey, identityLookupKey,
       ...(phone ? { phoneLookupKey: phone.lookupKey } : {}),
       dateOfBirth: body.dateOfBirth, experience, requestedServices, workAreas,
       ...(employmentType ? { employmentType } : {}),
@@ -375,26 +391,27 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       const application = await connection.transaction(async session => {
         const policyConsents = registrationPolicyService
           ? await registrationPolicyService.validateAndBuildReceipt({ policyVersions: body.policyVersions, session, now }) : [];
-        if (dualContact) {
-          const { Contact } = identityModels(connection);
-          const existingContacts = await Contact.find({ lookupKey: { $in: contactKeys }, state: 'VERIFIED' })
-            .select('lookupKey userId').session(session).lean();
+        if (dualContact || !actor?.userId) {
+          const existingContacts = await identityModels(connection).Contact
+            .find({ lookupKey: { $in: contactKeys }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } })
+            .select('lookupKey userId state').session(session).lean();
           if (existingContacts.length) {
-            if (verifiedContactActor?.userId && await User.exists({
-              _id: verifiedContactActor.userId, state: 'ACTIVE', roles: ['CUSTOMER'], synthetic: false
-            }).session(session)) {
-              const verifiedKeys = new Set(existingContacts
-                .filter(row => String(row.userId) === verifiedContactActor.userId).map(row => row.lookupKey));
-              const matchedEmail = verifiedKeys.has(contact.lookupKey);
-              const matchedPhone = Boolean(phone && verifiedKeys.has(phone.lookupKey));
-              if (matchedEmail || matchedPhone) throw contactUnavailableError(matchedEmail, matchedPhone);
-            }
-            throw submissionUnavailable();
+            const verifiedOwnerKeys = new Set(existingContacts
+              .filter(row => row.state === 'VERIFIED' && String(row.userId) === verifiedContactActor?.userId)
+              .map(row => row.lookupKey));
+            if (verifiedOwnerKeys.size === 0) throw submissionUnavailable();
+            throw contactUnavailableError(
+              contactChannel === 'EMAIL' && verifiedOwnerKeys.has(contact.lookupKey),
+              verifiedOwnerKeys.has(contactChannel === 'PHONE' ? contact.lookupKey : phone?.lookupKey)
+            );
           }
-          if (await Applicant.exists({
+        }
+        if (dualContact) {
+          const approved = await Applicant.exists({
             state: 'APPROVED', provisionedUserId: { $ne: null },
             $or: [{ contactLookupKey: { $in: contactKeys } }, { phoneLookupKey: { $in: contactKeys } }, { identityLookupKey }]
-          }).session(session)) throw submissionUnavailable();
+          }).session(session);
+          if (approved) throw submissionUnavailable();
         }
         if (actor?.userId) {
           const { Contact } = identityModels(connection);
@@ -402,17 +419,14 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
             lookupKey: contact.lookupKey, state: 'VERIFIED' }).session(session);
           const owner = await User.exists({ _id: actor.userId, state: 'ACTIVE', roles: ['CUSTOMER'], synthetic: false }).session(session);
           if (!verified || !owner) throw new AppError(403, 'FORBIDDEN', 'Applicant account or contact is no longer eligible');
-        } else if (typeof connection.db?.collection === 'function') {
-          const existingContact = await connection.db.collection('contacts')?.findOne?.({
-            channel: contactChannel, lookupKey: contact.lookupKey, state: 'VERIFIED'
-          }, { session });
-          if (existingContact) throw submissionUnavailable();
         }
         const [created] = await Applicant.create([{
           ownerUserId: actor?.userId ?? null,
           ...(actor?.userId ? { activePendingOwnerUserId: actor.userId } : {}),
           policyConsents,
-          displayName, contactChannel, contactCiphertext: contactCrypto.encrypt(contact.canonicalValue),
+          displayName,
+          ...(resolvedName.structured ? { familyAndMiddleName: resolvedName.familyAndMiddleName, givenName: resolvedName.givenName } : {}),
+          contactChannel, contactCiphertext: contactCrypto.encrypt(contact.canonicalValue),
           contactLookupKey: contact.lookupKey, identityLookupKey,
           ...(phone ? { phoneCiphertext: contactCrypto.encrypt(phone.canonicalValue), phoneLookupKey: phone.lookupKey,
             activePendingContactKeys: contactKeys } : {}),
@@ -711,10 +725,14 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
               { $set: { roles: ['PET_SITTER'] }, $inc: { authEpoch: 1, version: 1 } }, { returnDocument: 'after', session });
             if (!user) throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Applicant account is no longer eligible');
           } else {
-            if (await identityModels(connection).Contact.exists({ lookupKey: { $in: [current.contactLookupKey, current.phoneLookupKey].filter(Boolean) }, state: 'VERIFIED' }).session(session))
+            if (await identityModels(connection).Contact.exists({ lookupKey: { $in: [current.contactLookupKey, current.phoneLookupKey].filter(Boolean) }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session))
               throw submissionUnavailable();
             [user] = await User.create([{
-              displayName: current.displayName, roles: ['PET_SITTER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
+              displayName: current.displayName,
+              ...(current.familyAndMiddleName && current.givenName
+                ? { familyAndMiddleName: current.familyAndMiddleName, givenName: current.givenName }
+                : {}),
+              roles: ['PET_SITTER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
             }], { session });
           }
           await employmentDocuments.activate(current, user._id, actor, session);
@@ -919,6 +937,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const particulars=row.applicantParticularsCiphertext ? JSON.parse(contactCrypto.decrypt(row.applicantParticularsCiphertext)) : {};
     const transitions=await Audit.find({resourceId:row._id,action:{$in:['APPLICATION_SUBMITTED','APPLICATION_UPDATED','APPLICATION_REVIEW_STARTED','APPLICATION_DECIDED']}}).sort({occurredAt:1,_id:1}).select('action state occurredAt').limit(100).lean();
     return {application:{id:String(row._id),state:row.state,version:row.version,canEdit:row.state==='PENDING',displayName:row.displayName,
+      familyAndMiddleName:row.familyAndMiddleName??null,givenName:row.givenName??null,
       contact:{channel:row.contactChannel,value:contactCrypto.decrypt(row.contactCiphertext)},dateOfBirth:particulars.dateOfBirth??'',identityNumber:particulars.identityNumber??'',
       employmentType:row.employmentType??'',experience:row.experience,requestedServices:row.requestedServices,workAreas:row.workAreas,
       documents:row.privateDocuments.map(d=>({documentId:d.documentId,documentType:d.documentType})),submittedAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString(),
@@ -929,9 +948,13 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
   }
   async function updateMine({actor,body,idempotencyKey,correlationId}) {
     const {filter}=await ownerContext(actor);
-    const keys=['applicationId','expectedVersion','displayName','dateOfBirth','identityNumber','employmentType','experience','requestedServices','workAreas','documents'];
-    if (!body || Object.keys(body).some(key=>!keys.includes(key)) || keys.some(key=>!Object.hasOwn(body,key)) || !Types.ObjectId.isValid(body.applicationId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion<0) invalid();
-    const displayName=safeText(body.displayName,{max:100,field:'displayName'}),identityValue=canonicalIdentity(body.identityNumber),now=clock();
+    const requiredKeys=['applicationId','expectedVersion','dateOfBirth','identityNumber','employmentType','experience','requestedServices','workAreas','documents'];
+    const allowedKeys=new Set([...requiredKeys,'displayName','familyAndMiddleName','givenName']);
+    const hasFamily=Object.hasOwn(body??{},'familyAndMiddleName'),hasGiven=Object.hasOwn(body??{},'givenName'),hasDisplay=Object.hasOwn(body??{},'displayName');
+    const validNameKeys=(hasFamily&&hasGiven)||(!hasFamily&&!hasGiven&&hasDisplay);
+    if (!body || Object.keys(body).some(key=>!allowedKeys.has(key)) || requiredKeys.some(key=>!Object.hasOwn(body,key)) || !validNameKeys || !Types.ObjectId.isValid(body.applicationId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion<0) invalid();
+    const resolvedName=resolveStructuredPersonName(body,{maxTotal:100,minTotal:1,lettersOnly:false,onInvalid:(f,r)=>invalid(`${f} is ${r==='required'?'required':'invalid'}`)});
+    const displayName=resolvedName.displayName,identityValue=canonicalIdentity(body.identityNumber),now=clock();
     if (!isAdult(body.dateOfBirth,now)) throw new AppError(422,'AGE_REQUIREMENT_NOT_MET','Applicant must be at least 18');
     if (!['FULL_TIME','PART_TIME'].includes(body.employmentType)) invalid('employmentType is invalid');
     const owned=await Applicant.findOne({...filter,_id:body.applicationId}).select('+privateDocuments.storageRef').lean();
@@ -960,9 +983,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       const identityLookupKey=hash(lookupSecret,'applicant-identity\0'+identityValue);
       if(await Applicant.exists({_id:{$ne:id},identityLookupKey,state:'REJECTED',reapplyAt:{$gt:new Date(now)}}).session(session))throw new AppError(409,'REAPPLY_NOT_AVAILABLE','Identity remains in reapply cooldown');
       if(await Applicant.exists({_id:{$ne:id},identityLookupKey,state:{$in:ACTIVE_STATES}}).session(session))throw new AppError(409,'APPLICATION_ALREADY_PENDING','Identity already has pending application');
-      const saved=await Applicant.findOneAndUpdate({...fresh.filter,_id:id,state:'PENDING',version:body.expectedVersion},{$set:{displayName,experience,requestedServices,workAreas,employmentType:body.employmentType,
+      const saved=await Applicant.findOneAndUpdate({...fresh.filter,_id:id,state:'PENDING',version:body.expectedVersion},{$set:{displayName,...(resolvedName.structured?{familyAndMiddleName:resolvedName.familyAndMiddleName,givenName:resolvedName.givenName}:{}),experience,requestedServices,workAreas,employmentType:body.employmentType,
         identityLookupKey,activePendingIdentityKey:identityLookupKey,ageEligible:true,ageCheckedAt:new Date(now),privateDocuments:documents,
-        applicantParticularsCiphertext:contactCrypto.encrypt(JSON.stringify({dateOfBirth:body.dateOfBirth,identityNumber:identityValue}))},$inc:{version:1}},{session,returnDocument:'after'}).lean();
+        applicantParticularsCiphertext:contactCrypto.encrypt(JSON.stringify({dateOfBirth:body.dateOfBirth,identityNumber:identityValue}))},...(resolvedName.structured||displayName===owned.displayName?{}:{$unset:{familyAndMiddleName:1,givenName:1}}),$inc:{version:1}},{session,returnDocument:'after'}).lean();
       if(!saved)throw new AppError(409,'VERSION_CONFLICT','Application changed; reload');
       await Audit.create([{actorId:actor.userId,actorRoles:actor.roles,action:'APPLICATION_UPDATED',resourceId:id,occurredAt:new Date(now),state:'PENDING',idempotencyDigest,payloadDigest,resultVersion:saved.version,correlationId:correlationId??null}],{session});
       return {id:String(id),state:'PENDING',version:saved.version,replayed:false};

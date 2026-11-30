@@ -43,7 +43,8 @@
 .pwc-registration-hub .registration-header h2 { margin: 0; color: #fff; font: 800 24px/1.35 var(--pwc-font-body); }
 .pwc-registration-hub .registration-intro { margin: 8px auto 0; color: var(--registration-muted); text-align: center; font-size: 15px; }
 .pwc-registration-hub .registration-form { gap: 22px; margin-top: 28px; }
-.registration-details-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+.registration-details-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
+.registration-name-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .72fr); gap: 12px; }
 .pwc-registration-hub .registration-field > label, .pwc-registration-hub .registration-contact-fieldset legend { color: #f6f3fa; font-size: 15px; font-weight: 800; letter-spacing: 0; text-transform: none; }
 .pwc-registration-hub .registration-field input, .pwc-registration-hub .registration-contact-fieldset > input { min-height: 52px; padding: 13px 15px; border: 1px solid rgb(255 255 255 / 10%); border-radius: 12px; background: var(--registration-input); color: #fff; font-size: 16px; }
 .pwc-registration-hub .registration-field input::placeholder, .pwc-registration-hub .registration-contact-fieldset > input::placeholder { color: #97909e; }
@@ -83,6 +84,7 @@
   .pwc-registration-steps li { align-items: center; gap: 6px; font-size: 12px; }
   .pwc-registration-steps li:last-child { justify-content: flex-end; text-align: right; }
   .pwc-registration-step-label { max-width: 8.4rem; }
+  .registration-name-row { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pwc-registration-hub *, .pwc-registration-hub *::before, .pwc-registration-hub *::after { transition-duration: 0.01ms !important; }

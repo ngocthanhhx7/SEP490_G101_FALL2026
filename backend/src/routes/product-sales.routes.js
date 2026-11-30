@@ -154,7 +154,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   managementRouter.post('/:orderId/cancel', requireRoles(...PRODUCT_PERMISSIONS.CANCEL_ONLINE_ORDERS), csrf, management.cancel);
 
   const saleStaffDashboardRouter = Router();
-  const saleStaffDashboard = createSaleStaffDashboardController(createSaleStaffDashboardService({ connection }));
+  const saleStaffDashboard = createSaleStaffDashboardController(createSaleStaffDashboardService({ connection, clock }));
   saleStaffDashboardRouter.get('/', noStore, requireSession(session, { clock }),
     requireRoles(...PRODUCT_PERMISSIONS.VIEW_SALE_STAFF_DASHBOARD), saleStaffDashboard);
 

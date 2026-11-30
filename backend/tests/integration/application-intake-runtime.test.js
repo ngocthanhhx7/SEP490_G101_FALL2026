@@ -365,6 +365,7 @@ test('owner intake exposes rejection and server cooldown boundary, excludes inte
 test('signed-in applicants read directly, edit pending information once and cannot cross ownership or race a reviewer',async()=>{
   const owner=await register('owner-self@example.test'),other=await register('other-self@example.test');
   const doc=await upload(owner),body=application(owner,doc);body.employmentType='PART_TIME';
+  delete body.displayName; body.familyAndMiddleName='Nguyễn Văn'; body.givenName='An';
   const created=await submit(owner,body).expect(201),id=created.body.data.id;
   const mine=await owner.agent.get('/api/v1/applications/me').expect(200);
   expect(mine.headers['cache-control']).toContain('no-store');expect(mine.body.data.application).toMatchObject({id,state:'PENDING',canEdit:true,dateOfBirth:body.dateOfBirth,identityNumber:body.identityNumber});
@@ -387,7 +388,7 @@ test('signed-in applicants read directly, edit pending information once and cann
   await save(owner,update).expect(200).expect(r=>expect(r.body.data.replayed).toBe(true));
   await save(owner,{...update,displayName:'Different'},'synthetic-owned-update').expect(409);
   await save(owner,update,'stale-owner-update').expect(409);
-  const fresh=await owner.agent.get('/api/v1/applications/me').expect(200);expect(fresh.body.data.application).toMatchObject({displayName:update.displayName,version:1,employmentType:'FULL_TIME'});
+  const fresh=await owner.agent.get('/api/v1/applications/me').expect(200);expect(fresh.body.data.application).toMatchObject({displayName:update.displayName,familyAndMiddleName:null,givenName:null,version:1,employmentType:'FULL_TIME'});
   // Use an actual Admin session fixture from the test runtime, as in the full onboarding test.
   const admin=await userModel(connection).create({displayName:'Synthetic reviewing admin',roles:['ADMIN'],state:'ACTIVE',synthetic:false,authEpoch:0,version:0});
   const sessions=createSessionService({connection,tokenSecret:env.SESSION_TOKEN_SECRET,csrfSecret:env.SESSION_CSRF_SECRET,clock:()=>clockNow});
