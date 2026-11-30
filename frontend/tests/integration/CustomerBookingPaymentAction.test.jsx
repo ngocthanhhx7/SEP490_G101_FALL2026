@@ -27,7 +27,7 @@ test('one tap creates a safe link with an idempotency key, and reuses key after 
   const openCheckout = jest.fn();
   render(<BookingPaymentAction booking={current()} api={{ paymentLink }} openCheckout={openCheckout} />);
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán ngay' }));
-  expect(await screen.findByText('Không thể mở trang thanh toán ngay lúc này. Vui lòng thử lại sau ít phút.')).toBeVisible();
+  expect(await screen.findByText('Chưa thể mở trang thanh toán lúc này. Vui lòng thử lại sau vài phút.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán ngay' }));
   await waitFor(() => expect(openCheckout).toHaveBeenCalledWith('https://pay.payos.vn/web/ready'));
   expect(paymentLink).toHaveBeenCalledTimes(2);
@@ -53,6 +53,6 @@ test('refuses a provider link that is not the exact HTTPS PayOS checkout host', 
     checkoutUrl: 'https://pay.payos.vn.evil.test/web/redirect'
   }) }} openCheckout={openCheckout} />);
   fireEvent.click(screen.getByRole('button', { name: 'Thanh toán ngay' }));
-  expect(await screen.findByText('Chưa thể mở trang thanh toán. Vui lòng kiểm tra lại trạng thái đơn.')).toBeVisible();
+  expect(await screen.findByText('Chưa thể mở trang thanh toán lúc này. Vui lòng thử lại sau vài phút.')).toBeVisible();
   expect(openCheckout).not.toHaveBeenCalled();
 });

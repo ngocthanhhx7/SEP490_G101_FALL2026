@@ -132,7 +132,7 @@ test('return URL reads actual unpaid state; a disabled provider never creates a 
   api.paymentLink.mockRejectedValue({ code: 'PAYMENT_PROVIDER_UNAVAILABLE' });
   render(<MemoryRouter initialEntries={['/services?booking=booking']}><BookingConfirmation api={api} /></MemoryRouter>);
   await screen.findByText('Chờ thanh toán trước'); fireEvent.click(screen.getByText('Thanh toán qua payOS'));
-  await screen.findByText(/Không thể mở trang thanh toán ngay lúc này/);
+  await screen.findByText(/Chưa thể mở trang thanh toán lúc này/);
   expect(screen.queryByRole('link', { name: 'Thanh toán qua payOS' })).toBeNull(); expect(api.booking).toHaveBeenCalledWith('booking', expect.any(Object));
 });
 
