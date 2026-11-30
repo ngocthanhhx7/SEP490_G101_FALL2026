@@ -1,6 +1,7 @@
 import { ApiError, createApiClient, SESSION_INVALIDATED_EVENT } from './api-client.js';
 import { apiSessionAdapter } from './session-adapter.js';
 export const avatarPath = petId => petId ? `/avatars/pets/${encodeURIComponent(petId)}` : '/avatars/me';
+export const adminAccountAvatarContentPath = userId => `/api/v1/avatars/admin/users/${encodeURIComponent(userId)}/content`;
 export function createAvatarApi(options = {}) {
   const request = createApiClient({ fetchImpl: (...args) => globalThis.fetch(...args), getCsrfToken: () => apiSessionAdapter.getCsrfToken(), ...options });
   const checked = async promise => {
