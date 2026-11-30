@@ -5,6 +5,7 @@ import { customerDashboardApi } from '../../services/customer-dashboard-api.js';
 import { Button } from '../../components/ui/index.js';
 import { CalendarDays, ChevronRight, ClipboardList, Clock3, MapPin, PawPrint, UserRound } from 'lucide-react';
 import { CompactEmpty, CompactRow } from '../../components/common/CompactSurface.jsx';
+import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { VISIT_LATE_NOTICE } from '../../constants/visit-late-notice.js';
 import './mobile-visit-agenda.css';
 
@@ -14,7 +15,6 @@ const timeFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Min
 const labels = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang chăm sóc',
   COMPLETED: 'Hoàn thành', STAFF_CLOSED: 'Đã đóng', CANCELLED: 'Đã hủy', SUPERSEDED: 'Đã thay thế' };
 const tones = { SCHEDULED: 'waiting', ASSIGNED: 'active', IN_PROGRESS: 'active', COMPLETED: 'done' };
-const locationLabels = new Map([['HOME', 'Tại nhà'], ['FACILITY', 'Tại trung tâm'], ['OUTDOOR', 'Ngoài trời']]);
 
 export function MobileVisitCard({ row, mobileBack, actionLabel = 'Xem buổi chăm sóc', headingAs: Heading = 'h2' }) {
   const start = new Date(row.startsAt);
@@ -23,7 +23,7 @@ export function MobileVisitCard({ row, mobileBack, actionLabel = 'Xem buổi ch�
   const day = dateFormat.format(start);
   const endDay = hasEnd ? dateFormat.format(end) : null;
   const replaced = row.state === 'SUPERSEDED';
-  const locationLabel = locationLabels.get(row.location);
+  const locationLabel = SERVICE_LOCATION_LABELS[row.location];
   const destination = row.bookingId && (replaced ? `/account/bookings/${row.bookingId}` : `/account/bookings/${row.bookingId}/visits/${row.id}`);
   return <li className="pwc-visit-card">
     <div className="pwc-visit-card__heading">

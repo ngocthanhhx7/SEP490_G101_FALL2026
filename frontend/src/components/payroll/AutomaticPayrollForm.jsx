@@ -3,7 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { createApiClient } from '../../services/api-client.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
-import { money } from './PayrollDetails.jsx';
+import { PayrollBreakdown } from './PayrollDetails.jsx';
 const monthlyContractRequired = 'Cần xác minh hợp đồng trả lương hằng tháng trước khi lập bảng lương.';
 const amounts=[['unpaidMinutes','Phút nghỉ không lương đã đối chiếu'],['overtimeVnd','Làm thêm / ban đêm theo bảng công (VND)'],['employeeInsuranceVnd','Phần bảo hiểm NLĐ theo hồ sơ đóng (VND)'],['incomeTaxVnd','Thuế TNCN theo hồ sơ thuế (VND)'],['otherLawfulDeductionsVnd','Khấu trừ hợp pháp khác (VND)']];
 export function AutomaticPayrollForm({ onSaved, request: suppliedRequest }) {
@@ -44,7 +44,7 @@ export function AutomaticPayrollForm({ onSaved, request: suppliedRequest }) {
       <label className="payroll-check"><input required name="statutoryConfirmed" type="checkbox"/>Đã xác minh nghĩa vụ thuế, bảo hiểm, làm thêm/ban đêm và khấu trừ; số 0 chỉ dùng khi có căn cứ.</label>
       <button type="submit">Tạo bản nháp và xem cách tính</button></fieldset></form>
     {draft&&<section><h3>Kiểm tra trước khi lập phiếu</h3>{draft.scheduleBasis==='MONTHLY_MINIMUM_COMMITMENT'?<p>Lương đủ tháng theo hợp đồng tối thiểu {draft.minimumWeeklyMinutes/60} giờ/tuần · {draft.serviceCredits} ca hoàn tất. Lịch tự đăng ký không thay thế bảng công.</p>:<p>Công chuẩn tháng: {draft.scheduledMonthMinutes/60} giờ · Công theo lịch kỳ này: {draft.plannedPeriodMinutes/60} giờ · Công trả lương: {draft.paidPeriodMinutes/60} giờ · {draft.serviceCredits} ca hoàn tất.</p>}
-      <dl>{[['baseVnd','Lương cơ bản'],['allowanceVnd','Phụ cấp'],['commissionVnd','Hoa hồng'],['grossVnd','Tổng gross'],['employeeInsuranceVnd','Bảo hiểm NLĐ'],['incomeTaxVnd','Thuế TNCN'],['payableVnd','Dự kiến thực nhận']].map(([key,label])=><div key={key}><dt>{label}</dt><dd>{money(draft.breakdown[key]??0)}</dd></div>)}</dl>
+      <PayrollBreakdown breakdown={draft.breakdown} payableLabel="Dự kiến thực nhận" />
       <p>Hẹn trả theo hợp đồng: {draft.contract.paySchedule??'Đối chiếu bản ký'}.</p>{draft.warnings.map(warning=><p key={warning}>{warning}</p>)}
       {draft.calendar.length>0&&<details><summary>Xem lịch công chuẩn</summary><ul>{draft.calendar.filter(row=>row.inPeriod).map(row=><li key={row.date}>{row.date}: {row.minutes/60} giờ theo hợp đồng</li>)}</ul></details>}
       <button type="button" disabled={busy||pending} onClick={save}>Lập phiếu chờ duyệt từ bản này</button></section>}

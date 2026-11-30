@@ -13,10 +13,13 @@
 .payroll-workspace button:disabled { opacity: .55; cursor: wait; }
 .payroll-statement { border: 1px solid #d4dcd8; border-radius: 6px; margin: 1rem 0; padding: 1rem; background: white; overflow-wrap: anywhere; }
 .payroll-statement header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
-.payroll-statement dl { margin: .75rem 0; }
-.payroll-statement dl div { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; border-bottom: 1px solid #edf0ee; }
-.payroll-statement dd { margin: 0; text-align: right; white-space: nowrap; }
-.payroll-statement dl div:last-child { font-weight: 700; }
+.payroll-statement :is(.payroll-statement__identity, .payroll-statement__dates) { display: flex; flex-wrap: wrap; gap: .2rem 1rem; }
+.payroll-statement__dates span { white-space: nowrap; }
+.payroll-breakdown { margin: .75rem 0; }
+.payroll-breakdown > div { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: .75rem; padding: .35rem 0; border-bottom: 1px solid #edf0ee; }
+.payroll-breakdown dt { text-wrap: balance; }
+.payroll-breakdown dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.payroll-breakdown > div:last-child { font-weight: 700; }
 .payroll-summary { display: flex; gap: 1rem 2rem; flex-wrap: wrap; padding: 1rem 0; }
 .payroll-summary strong { display: block; font-size: 1.2rem; }
 .payroll-workspace details { margin: 1rem 0; }
@@ -26,3 +29,11 @@
 .payroll-pagination button { width: 44px; height: 44px; padding: 0; }
 .payroll-toast { position: fixed; top: 1.25rem; right: 1.25rem; z-index: 60; display: flex; align-items: center; gap: .75rem; padding: .85rem 1.1rem; border: 1px solid #216443; border-radius: 10px; background: #edf8f1; color: #195136; box-shadow: 0 8px 24px #18272224; font-weight: 600; }
 .payroll-workspace .payroll-toast button { padding: 0 .35rem; border: 0; background: transparent; color: inherit; font-size: 1.2rem; }
+
+@media (max-width: 768px) {
+  .sitter-payroll { min-width: 0; }
+  .sitter-payroll :is(button, .payroll-field input), .automatic-payroll button { min-height: 44px; }
+  .sitter-payroll .payroll-statement { padding: .8rem; }
+  .sitter-payroll .payroll-toast { left: 1rem; right: 1rem; }
+  .automatic-payroll fieldset { min-width: 0; }
+}

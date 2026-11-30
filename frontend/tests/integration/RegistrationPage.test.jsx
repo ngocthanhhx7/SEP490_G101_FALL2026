@@ -35,7 +35,11 @@ async function fillApplication() {
   fireEvent.change(page.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.click(page.getByRole('radio', { name: 'Bán thời gian (Part-time)' }));
   fireEvent.change(page.getByLabelText(/^Ngày sinh/), { target: { value: '1998-04-12' } });
+  fireEvent.change(page.getByLabelText(/^Giới tính theo giấy tờ/), { target: { value: 'Nữ' } });
+  fireEvent.change(page.getByLabelText(/^Nơi cư trú/), { target: { value: 'Cầu Giấy, Hà Nội' } });
   fireEvent.change(page.getByLabelText(/^Số CCCD/), { target: { value: 'TEST12345678' } });
+  fireEvent.change(page.getByLabelText(/^Ngày cấp giấy tờ/), { target: { value: '2020-04-12' } });
+  fireEvent.change(page.getByLabelText(/^Nơi cấp giấy tờ/), { target: { value: 'Cơ quan kiểm thử' } });
   fireEvent.click(await page.findByRole('checkbox', { name: 'Dắt chó đi dạo' }));
   fireEvent.change(page.getByLabelText(/^Khu vực mong muốn/), { target: { value: 'Khu vực thử nghiệm, Hà Nội' } });
   fireEvent.change(page.getByLabelText(/^Kinh nghiệm/), { target: { value: 'Có kinh nghiệm chăm sóc chó mèo tại nhà.' } });
@@ -80,7 +84,8 @@ test('unavailable SMS keeps the customer on registration and suggests email', as
   const adapter = { resolve: async () => ({ status: 'guest' }) };
   const registrationApi = { requestOtp: jest.fn().mockRejectedValue({ code: 'SMS_UNAVAILABLE', status: 503 }) };
   view({ adapter, registrationApi, route: '/register?role=customer' });
-  fireEvent.change(await screen.findByLabelText('Nhận mã qua'), { target: { value: 'PHONE' } });
+  const contactChannel = await screen.findByRole('group', { name: 'Nhận mã qua' });
+  fireEvent.click(within(contactChannel).getByRole('button', { name: 'Số điện thoại' }));
   fireEvent.change(screen.getByLabelText(/^Họ và tên đệm/), { target: { value: 'Nguyễn Văn' } });
   fireEvent.change(screen.getByLabelText(/^Tên/), { target: { value: 'A' } });
   fireEvent.change(screen.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
@@ -88,7 +93,7 @@ test('unavailable SMS keeps the customer on registration and suggests email', as
   fireEvent.click(screen.getByRole('button', { name: /^Đăng ký/ }));
   expect(await screen.findByText('SMS hiện không khả dụng. Bạn có thể đăng ký bằng email.')).toBeVisible();
   expect(registrationApi.requestOtp).toHaveBeenCalledWith({ channel: 'PHONE', contact: '+84912345678' });
-  expect(screen.getByLabelText('Nhận mã qua')).toBeEnabled();
+  expect(within(screen.getByRole('group', { name: 'Nhận mã qua' })).getByRole('button', { name: 'Email' })).toBeEnabled();
   expect(screen.queryByLabelText('Mã OTP gồm 6 chữ số')).not.toBeInTheDocument();
 });
 
@@ -100,6 +105,7 @@ test('uses both submitted contacts, selected services and private upload referen
   expect(await screen.findByRole('heading', { name: 'Đã tiếp nhận hồ sơ' })).toBeVisible();
   expect(api.submit).toHaveBeenCalledTimes(1);
   expect(api.submit).toHaveBeenCalledWith(expect.objectContaining({ employmentType: 'PART_TIME', email: 'sitter@example.test', phone: '0912345678',
+    gender: 'Nữ', residence: 'Cầu Giấy, Hà Nội', identityIssuedOn: '2020-04-12', identityIssuedBy: 'Cơ quan kiểm thử',
     requestedServices: ['Dắt chó đi dạo', 'Ghé thăm và chơi cùng bé'], documents: ['IDENTITY_FRONT','IDENTITY_BACK','PORTRAIT'].map(documentType=>({documentId:'synthetic-doc-id',storageRef:'synthetic-storage-ref',documentType})) }), { key: 'synthetic-application-key' });
   expect(screen.getByText('synthetic-secret-receipt-code')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Theo dõi hồ sơ →' })).toHaveAttribute('href', '/sitter/application-status');

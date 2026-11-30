@@ -162,7 +162,7 @@ describe('service catalog search, filters and sorting', () => {
       { key: 'q', label: 'Từ khóa: “cắt”' },
       { key: 'species', label: 'Thú cưng: Mèo' },
       { key: 'category', label: 'Nhóm: Vệ sinh' },
-      { key: 'location', label: 'Địa điểm: Tại gia' },
+      { key: 'location', label: 'Địa điểm: Tại nhà' },
       { key: 'sort', label: 'Sắp xếp: Giá cơ bản tăng dần' }
     ]);
   });
