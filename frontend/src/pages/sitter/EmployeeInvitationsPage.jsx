@@ -153,7 +153,7 @@ export function EmployeeInvitationsPage({
     command.execute(key => api.respond(row.id, 'declines', row.version, key, payload));
   }
   function withdrawalSaved(result) {
-    setWithdrawalResult(result.mode === 'EARLY' ? VISIT_WITHDRAWAL_MESSAGES.MSG57(result.startAt) : VISIT_WITHDRAWAL_MESSAGES.MSG56);
+    setWithdrawalResult(result.mode === 'EARLY' && !result.reviewRequired ? VISIT_WITHDRAWAL_MESSAGES.MSG57(result.startAt) : VISIT_WITHDRAWAL_MESSAGES.MSG56);
     setWithdrawalVisit(null);
     resource.retry();
     assignments.retry();

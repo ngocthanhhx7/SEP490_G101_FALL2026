@@ -289,8 +289,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
   }
 
   const withdrawals = createVisitWithdrawalService({ repository, clock,
-    runCommand: (actor, payload, key, execute) => command(actor, 'visit-withdrawal', payload, key, execute),
-    requeue: autoDispatchWithdrawals ? requeueWithdrawal : undefined });
+    runCommand: (actor, payload, key, execute) => command(actor, 'visit-withdrawal', payload, key, execute) });
   const reassignments = createStaffReassignmentService({ repository, clock, candidates, event,
     runCommand: (actor, payload, key, execute) => command(actor, 'visit-reassignment', payload, key, execute) });
   const service = { offers, withdrawals, reassignments, readContext: readyVisit, requeueWithdrawal,

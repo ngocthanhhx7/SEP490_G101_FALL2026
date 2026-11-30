@@ -156,3 +156,26 @@ sau khi tắt thiết bị trong app. Quyền hiển thị trên màn hình khó
 Tập trung do hệ điều hành quản lý.
 
 Xem [kế hoạch lưu đăng ký và rollback](../database/pwa-web-push.md).
+
+### Visit withdrawal and cancellation rollout
+
+The existing scheduling event and notification collections hold the visit audit
+and per-recipient email delivery state. Existing API calls and records are
+compatible. The 12-hour threshold now controls urgency wording. Every new
+withdrawal keeps its assignment until a Staff/Admin decision. The existing audit
+endpoint accepts an optional `kind=visitChanges` filter. Prior cancellation
+records remain in finance history. The new audit category shows cancellations
+recorded after rollout and withdrawal events already present.
+
+Before release, take a fresh encrypted backup and restore it into an isolated
+replica set. Run the standard deployment storage provisioner there twice. Verify
+that only `visit_change_audit_page` and `visit_email_due` are added and the count
+of collections and existing records remains stable. Review query plans and
+rehearse request/reject/release/cancel with synthetic verified email. Existing
+unique/TTL settings and validators require no changes. Once those checks and
+reviewed main CI pass, provision the additive indexes before starting the new
+slot. Email sending uses the existing `EMAIL_ENABLED` and SMTP settings. Check
+the delivery worker with the configured provider before declaring email
+acceptance. To roll back, switch back to the previous slot and keep the
+compatible indexes and records. Entries that were pending at cutover stay
+available for review or delivery when the new slot returns.

@@ -53,5 +53,5 @@ export function authenticationModule({ config, connection, ports, env = {}, logg
   // Read-only modules share the authenticated session port; exposing it on
   // the module keeps the application registry from creating a second session
   // verifier with a different clock or cookie contract.
-  return { ...module, sessionService };
+  return { ...module, sessionService, contactCrypto };
 }

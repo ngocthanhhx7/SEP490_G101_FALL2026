@@ -1,3 +1,4 @@
+import { hasPendingWithdrawal } from '../employee-scheduling/visit-withdrawal.service.js';
 import { createHash } from 'node:crypto';
 import { visitServiceDisplayName } from '../employee-scheduling/dispatch-visit-presentation.js';
 import { clearDogWalkLocation, isDogWalkService, isDogWalkWindowOpen } from '../employee-scheduling/dog-walk-location.service.js';
@@ -353,6 +354,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
         const serviceDisplayName = visitServiceDisplayName({ ...visit.snapshots, location: visit.location });
         return { visitId, state: visit.state, startAt: visit.startAt, endAt: visit.endAt,
           ...(visit.state === 'ASSIGNED' && !visit.checkInAt && handoverPending(visit) && { handoverPending: true }),
+          ...(visit.state === 'ASSIGNED' && hasPendingWithdrawal(visit) && { withdrawalPending: true }),
           ...(serviceDisplayName && { serviceDisplayName }),
           ...(visit.location && { location: visit.location }),
           serviceName: visit.snapshots?.serviceName ?? null, serviceAddress: canSeeAddress ? address.slice(0, 500) : null };

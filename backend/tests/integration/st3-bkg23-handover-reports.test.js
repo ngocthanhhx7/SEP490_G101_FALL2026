@@ -198,7 +198,7 @@ afterAll(async () => {
 }, 30000);
 
 describe('ST-BKG-23 withdrawal re-offer and handover earlier care reports', () => {
-  test('GBR-21 early withdrawal on visit 2 of an IN_PROGRESS booking re-offers to 5 other sitters with handover', async () => {
+  test('GBR-21 Staff approval of an early withdrawal releases visit 2 and preserves the completed visit', async () => {
     const sitters = [];
     for (let i = 1; i <= 6; i++) sitters.push(await createSitter(`Sitter Reoffer ${i}`));
     const sitterA = sitters[0];
@@ -267,14 +267,35 @@ describe('ST-BKG-23 withdrawal re-offer and handover earlier care reports', () =
       }
     ]);
 
+    const visits = connection.collection('visits');
+    const firstVisitBefore = await visits.findOne({ _id: visit1Id });
+    const offers = scheduling.repository.models.EmployeeVisitOffer;
     const res = await request(app)
       .post(`/api/v1/employee-scheduling/visits/${visit2Id}/withdrawals`)
       .set(headersFor(sitterA, 'st3-bkg23-early-wd'))
       .send({ expectedVersion: 2, expectedMode: 'EARLY', reasonCode: 'ILLNESS', note: 'Ốm đột xuất' })
       .expect(200);
 
-    expect(res.body.data).toMatchObject({ visitId: String(visit2Id), mode: 'EARLY', version: 3 });
-    const stored = await connection.collection('visits').findOne({ _id: visit2Id });
+    expect(res.body.data).toMatchObject({ visitId: String(visit2Id), mode: 'EARLY', version: 3, reviewRequired: true });
+    expect(await visits.findOne({ _id: visit2Id })).toMatchObject({
+      state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitterA.userId), version: 3,
+      withdrawalRequest: { reasonCode: 'ILLNESS' }
+    });
+    expect(await offers.countDocuments({ visitId: visit2Id, state: 'PENDING' })).toBe(0);
+
+    const approval = await request(app)
+      .post(`/api/v1/employee-scheduling/visits/${visit2Id}/withdrawal-decisions`)
+      .set(headersFor(staff, 'st3-bkg23-early-approval'))
+      .send({ decision: 'RELEASE', expectedVersion: 3, reason: 'Đã xác nhận yêu cầu rút buổi' })
+      .expect(200);
+    expect(approval.body.data).toMatchObject({ visitId: String(visit2Id), decision: 'RELEASE', state: 'SCHEDULED', version: 4 });
+
+    const stored = await visits.findOne({ _id: visit2Id });
+    expect(stored).not.toHaveProperty('withdrawalRequest');
+    expect(await visits.findOne({ _id: visit1Id })).toEqual(firstVisitBefore);
+    expect(await connection.collection('bookings').findOne({ _id: bookingId })).toMatchObject({
+      state: 'IN_PROGRESS', paymentState: 'PAID', visitIds: [visit1Id, visit2Id]
+    });
     expect(stored).toMatchObject({
       state: 'SCHEDULED',
       sitterId: null,
@@ -283,9 +304,7 @@ describe('ST-BKG-23 withdrawal re-offer and handover earlier care reports', () =
       handoverNote: { reasonCode: 'ILLNESS' }
     });
     expect(stored.dispatchReview).toBeUndefined();
-    const pendingOffers = await scheduling.repository.models.EmployeeVisitOffer
-      .find({ visitId: visit2Id, state: 'PENDING' })
-      .lean();
+    const pendingOffers = await offers.find({ visitId: visit2Id, state: 'PENDING' }).lean();
     expect(pendingOffers).toHaveLength(5);
     expect(pendingOffers.map(offer => offer.sitterId).sort())
       .toEqual(sitters.slice(1).map(item => item.userId).sort());
