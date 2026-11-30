@@ -109,6 +109,7 @@ import { createStockListApi } from '../services/stock-list-api.js';
 import { StockAdjustmentPage } from '../pages/admin/StockAdjustmentPage.jsx';
 import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
+import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
 
 function FaultyProductClaimsRoute() {
@@ -331,6 +332,14 @@ const ADMIN_NAVIGATION = [
     keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang']
   },
   {
+    label: 'Tất cả lịch đặt',
+    to: '/staff/bookings',
+    group: 'Vận hành dịch vụ',
+    groupId: 'operations',
+    groupIcon: 'operations',
+    keywords: ['booking', 'lich dat', 'don cham soc']
+  },
+  {
     label: 'Sự cố',
     to: '/incidents',
     group: 'Vận hành dịch vụ',
@@ -525,6 +534,7 @@ const navigationByRole = {
   STAFF: [
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
+    ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
     ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
@@ -721,6 +731,7 @@ export function AppRoutes({
         <Route element={<AccountWorkspace />}>
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
+          <Route path="staff/bookings" element={<StaffVisitBoardPage initialKind="BOOKING" />} />
           <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
           <Route path="staff/grooming" element={<StaffGroomingRoute />} />
           <Route path="staff/visits/:visitId/reassign" element={<EmployeeScheduleRoute view="reassign" />} />

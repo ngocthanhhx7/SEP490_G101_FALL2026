@@ -37,7 +37,7 @@ function DashboardContent({ api, kind }) {
       <p>{kind === 'customer' ? `Xin chào ${greeting}, cùng theo dõi lịch chăm sóc cho bé.` : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())}</p></div>
       <Button variant="secondary" onClick={resource.retry} aria-label="Tải lại tổng quan"><RefreshCw size={17} />Tải lại</Button></header>
     <nav className="workspace-quick-links" aria-label="Truy cập nhanh">{settings.links.map(([label, to, Icon]) => <Link key={to} to={to}><Icon size={18} />{label}<ArrowRight size={15} /></Link>)}</nav>
-    {kind !== 'customer' && <WorkspaceAnalytics key={session.user?.id} kind={kind} />}
+    {!['customer', 'sitter'].includes(kind) && <WorkspaceAnalytics key={session.user?.id} kind={kind} />}
     {resource.status === 'success' && data?.metrics?.length > 0 && <dl className="workspace-metrics workspace-metrics--queues">{data.metrics.map(row => <div key={row.key}><div><dt>{row.label}</dt><dd>{row.value.toLocaleString('vi-VN')}</dd></div></div>)}</dl>}
     <form className="workspace-table-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setFilters({ ...draft }); }}>
       <Input label="Từ ngày" type="date" value={draft.from} max={draft.to || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })} />

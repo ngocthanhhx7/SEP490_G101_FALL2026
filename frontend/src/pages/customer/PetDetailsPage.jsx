@@ -411,6 +411,13 @@ export function PetDetailsPage({ petId: suppliedPetId, api = petProfileApi, onBa
     const nextErrors = validateDraft(draft);
     setFormErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
+    const hasChanges = draft.name.trim() !== pet.name || draft.species !== pet.species
+      || PET_FIELD_KEYS.some((key) => draft.careFields[key]?.dirty);
+    if (!hasChanges) {
+      setCommandNotice({ state: 'warning', title: 'Chưa có thay đổi',
+        message: 'Hãy cập nhật ít nhất một thông tin trước khi lưu.' });
+      return;
+    }
 
     setSaving(true);
     setCommandNotice(null);

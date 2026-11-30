@@ -29,6 +29,14 @@ test('does not present an unavailable API as an empty booking history and can re
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
 });
 
+test('renders each booking only once when the response contains duplicate rows', async () => {
+  show(jest.fn().mockResolvedValue({ data: [
+    { id: 'same-booking', reference: 'DON-TRUNG', state: 'COMPLETED' },
+    { id: 'same-booking', reference: 'DON-TRUNG', state: 'COMPLETED' },
+  ] }));
+  expect(await screen.findAllByText(/DON-TRUNG/)).toHaveLength(1);
+});
+
 
 test('service, pet, date and amount identify an order; white detail action targets its dedicated account route', async () => {
   const id = '6af12574c1cc582ac5cbe5aa';

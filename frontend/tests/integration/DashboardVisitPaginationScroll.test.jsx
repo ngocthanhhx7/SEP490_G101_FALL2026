@@ -2,9 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { OperationalDashboard } from '../../src/pages/dashboards/OperationalDashboard.jsx';
 import { useSession } from '../../src/contexts/SessionContext.jsx';
+import { WorkspaceAnalytics } from '../../src/components/common/WorkspaceAnalytics.jsx';
 
 jest.mock('../../src/contexts/SessionContext.jsx', () => ({ useSession: jest.fn() }));
-jest.mock('../../src/components/common/WorkspaceAnalytics.jsx', () => ({ WorkspaceAnalytics: () => null }));
+jest.mock('../../src/components/common/WorkspaceAnalytics.jsx', () => ({ WorkspaceAnalytics: jest.fn(() => null) }));
 
 const items = page => Array.from({ length: page === 1 ? 20 : 5 }, (_, i) => ({
   id: String(page * 100 + i).padStart(24, 'a'),
@@ -46,4 +47,14 @@ test('dashboard uses numbered Service List controls and scrolls to top on each p
   } finally {
     scroll.mockRestore();
   }
+});
+
+test('sitter dashboard omits analytics charts and keeps operational information', async () => {
+  WorkspaceAnalytics.mockClear();
+  useSession.mockReturnValue({ status: 'authenticated', user: { id: 's'.repeat(24), displayName: 'Sitter', roles: ['PET_SITTER'] } });
+  const api = { read: jest.fn(async () => ({ data: { items: [], total: 0, page: 1,
+    metrics: [{ key: 'pendingOffers', label: 'Lời mời đang chờ', value: 2 }], nextCursor: null } })) };
+  render(<MemoryRouter><OperationalDashboard api={api} kind="sitter" /></MemoryRouter>);
+  expect(await screen.findByText('Lời mời đang chờ')).toBeVisible();
+  expect(WorkspaceAnalytics).not.toHaveBeenCalled();
 });

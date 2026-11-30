@@ -1,5 +1,5 @@
 import { PetRecordImport } from './PetRecordImport.jsx';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, Pencil, Plus, Archive, PawPrint, ShieldCheck } from 'lucide-react';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
@@ -26,6 +26,11 @@ export function CustomerPetsPage({ api: suppliedApi }) {
   const [importBusy, setImportBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false), [stale, setStale] = useState(false), [reloadAfterDiscard, setReloadAfterDiscard] = useState(false);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [created, setCreated] = useState(null);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => { setSaved(''); setCreated(null); }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
   const attempt = useRef(null), locked = useRef(false), initial = useRef('');
   const catalog = resource.data, items = catalog?.items ?? [], pet = petId ? items.find(row => row.id === petId) : null;
   const breed = row => catalog?.breeds.find(b => b.code === row.breedCode)?.name ?? row.breedCode;

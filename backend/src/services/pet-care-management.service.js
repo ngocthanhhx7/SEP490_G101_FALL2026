@@ -6,7 +6,9 @@ import {
   id,
   digest
 } from '../validators/pet-care.validator.js';
-import { careProfileInput } from '../validators/customer-care.validator.js';
+import { addressContactInput, careProfileInput } from '../validators/customer-care.validator.js';
+import { randomUUID } from 'node:crypto';
+import { userModel } from '../models/user.model.js';
 
 const text = (value, max = 100) => {
   if (
@@ -45,21 +47,23 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
   }
   const petView = doc => ({ ...doc, id: String(doc._id), _id: undefined, ownerId: undefined });
   const addressView = doc => ({ id: String(doc._id), label: doc.label, location: doc.location,
+    contactName: doc.contactName ?? '', contactPhone: doc.contactPhone ?? '',
     areaCode: doc.areaCode, coordinates: doc.point?.coordinates, pointConfirmedAt: doc.pointConfirmedAt,
     privateAccessNotes: doc.privateAccessNotes ?? '', version: doc.version, state: doc.state });
-  async function addressValues(body) {
+  async function addressValues(body, requireContact = false) {
     point(body.coordinates); text(body.label); text(body.location, 500); text(body.areaCode, 80);
     const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode)) fail('VALIDATION_FAILED', 'Choose a supported work area');
+    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode && row.enabled !== false)) fail('VALIDATION_FAILED', 'Choose a supported work area');
     if (body.pointConfirmed !== true) fail('ADDRESS_CONFIRMATION_REQUIRED', 'Confirm the map pin');
     if (body.privateAccessNotes !== undefined && (typeof body.privateAccessNotes !== 'string' || body.privateAccessNotes.length > 1000)) fail('VALIDATION_FAILED', 'Invalid access notes');
-    return { label: body.label.trim(), location: body.location.trim(), areaCode: body.areaCode,
+    return { label: body.label.trim(), location: body.location.trim(), areaCode: body.areaCode, ...addressContactInput(body, { requirePhone: requireContact, requireName: requireContact }),
       privateAccessNotes: body.privateAccessNotes ?? '', point: { type: 'Point', coordinates: body.coordinates },
       pointConfirmedAt: new Date(clock()) };
   }
   async function petValues(body) {
     text(body.name); text(body.breedCode, 80); number(body.weightKg, 0.1, 150);
     if (!['DOG', 'CAT'].includes(body.species) || typeof body.careNeedsConfirmed !== 'boolean') fail('VALIDATION_FAILED', 'Invalid pet');
+    if (!body.careNeedsConfirmed) fail('PET_CONFIRMATION_REQUIRED', 'Confirm pet information');
     const traits = body.traits ?? [];
     if (!Array.isArray(traits) || traits.length > 20 || new Set(traits).size !== traits.length) fail('VALIDATION_FAILED', 'Invalid traits');
     traits.forEach(t => text(t, 80));
@@ -71,8 +75,21 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     return { name: body.name.trim(), species: body.species, breedCode: body.breedCode, weightKg: body.weightKg,
       traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body) };
   }
+  async function assertNewAddress(ownerId, values, session) {
+    // Serialize creates per owner so concurrent transactions cannot both pass the duplicate check.
+    const guard = await userModel(repository.connection).updateOne({ _id: ownerId }, { $inc: { addressGuard: 1 } }, { session });
+    if (!guard.matchedCount) fail('UNAUTHENTICATED', 'Account unavailable', 401);
+    const phone = value => value.trim().replace(/^0/u, '+84');
+    const normalize = value => String(value ?? '').normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('vi');
+    const domestic = values.contactPhone.replace(/^\+84/u, '0');
+    const candidates = await models.CustomerAddress.find({ ownerId, state: 'ACTIVE', profileHidden: { $ne: true },
+      contactPhone: { $in: [domestic, phone(values.contactPhone)] } })
+      .select('+location').session(session).maxTimeMS(5000).lean();
+    if (candidates.some(row => normalize(row.location) === normalize(values.location)))
+      fail('ADDRESS_ALREADY_SAVED', 'Địa chỉ này đã được lưu', 409);
+  }
   const petKeys = ['name', 'species', 'breedCode', 'weightKg', 'traits', 'careNeedsConfirmed', 'ageMonths', 'sex', 'careProfile'];
-  const addressKeys = ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed', 'privateAccessNotes'];
+  const addressKeys = ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed', 'privateAccessNotes', 'contactName', 'contactPhone'];
   return {
     async catalog() {
       const [breeds, traits] = await Promise.all([
@@ -88,7 +105,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
           .lean()
       ]);
       const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-      return { breeds, traits, workAreas: activeCoverage.filter(row => row.level !== 'PROVINCE').map(({ code, label }) => ({ code, label })) };
+      return { breeds, traits, workAreas: activeCoverage.filter(row => row.level !== 'PROVINCE' && row.enabled !== false).map(({ code, label }) => ({ code, label })) };
     },
     async listPets(ownerId) {
       return models.Pet.find({ ownerId, state: 'ACTIVE' })
@@ -101,7 +118,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       const served = new Set(activeCoverage.filter(row => row.enabled !== false).map(row => row.code));
       return models.CustomerAddress.find({ ownerId, state: 'ACTIVE',
         ...(includeCounter ? {} : { profileHidden: { $ne: true } }) })
-        .select(management ? '+location +point +privateAccessNotes' : 'label areaCode version pointConfirmedAt')
+        .select(management ? '+location +point +privateAccessNotes +contactName +contactPhone' : 'label areaCode version pointConfirmedAt')
         .sort({ _id: 1 })
         .limit(100)
         .lean().then(rows => management ? rows.map(addressView) : rows.map(row => ({
@@ -137,6 +154,8 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         typeof body.careNeedsConfirmed !== 'boolean'
       )
         fail('VALIDATION_FAILED', 'Invalid pet');
+      if (!body.careNeedsConfirmed)
+        fail('PET_CONFIRMATION_REQUIRED', 'Confirm pet information');
       const traits = body.traits ?? [];
       if (
         !Array.isArray(traits) ||
@@ -169,38 +188,13 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       return { id: String(doc._id), version: 0 };
     },
     async createAddress(ownerId, body, key) {
-      if (key) {
-        exact(body, addressKeys, ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed']);
-        return command(ownerId, 'CREATE_ADDRESS', key, body, async session => {
-          const values = await addressValues(body);
-          const [doc] = await models.CustomerAddress.create([{ ...values, ownerId, version: 0 }], { session });
-          return { id: String(doc._id), version: 0 };
-        });
-      }
-      exact(
-        body,
-        ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed'],
-        ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed']
-      );
-      point(body.coordinates);
-      text(body.label);
-      text(body.location, 500);
-      text(body.areaCode, 80);
-      const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
-    if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode))
-        fail('VALIDATION_FAILED', 'Choose a supported work area');
-      if (body.pointConfirmed !== true)
-        fail('ADDRESS_CONFIRMATION_REQUIRED', 'Confirm the map pin');
-      const doc = await models.CustomerAddress.create({
-        ownerId,
-        label: body.label,
-        location: body.location,
-        areaCode: body.areaCode,
-        point: { type: 'Point', coordinates: body.coordinates },
-        pointConfirmedAt: new Date(clock()),
-        version: 0
+      exact(body, addressKeys, ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed']);
+      return command(ownerId, 'CREATE_ADDRESS', key ?? randomUUID(), body, async session => {
+        const values = await addressValues(body, true);
+        await assertNewAddress(ownerId, values, session);
+        const [doc] = await models.CustomerAddress.create([{ ...values, ownerId, version: 0 }], { session });
+        return { id: String(doc._id), version: 0 };
       });
-      return { id: String(doc._id), version: 0 };
     },
     async createCounterAddress(ownerId, body, key, staffId) {
       id(staffId);
@@ -220,7 +214,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       exact(body, [...(isPet ? petKeys : addressKeys), 'expectedVersion'], ['expectedVersion']);
       number(body.expectedVersion, 0, Number.MAX_SAFE_INTEGER, true);
       return command(ownerId, `UPDATE_${kind}:${resourceId}`, key, body, async session => {
-        const values = isPet ? await petValues(body) : await addressValues(body);
+        const values = isPet ? await petValues(body) : await addressValues(body, true);
         const update = { $set: values, $inc: { version: 1 } };
         if (isPet && body.ageMonths === undefined) update.$unset = { ageMonths: 1 };
         const doc = await Model.findOneAndUpdate({ _id: resourceId, ownerId, state: 'ACTIVE',

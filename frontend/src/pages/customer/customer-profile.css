@@ -21,6 +21,10 @@
 .customer-profile-contact-link { justify-self: start; color: #655091; font-size: 13px; text-underline-offset: 3px; }
 .customer-profile-private-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--pwc-ink-muted); font-size: 12px; line-height: 1.7; }
 .customer-profile-private-note svg { flex: 0 0 18px; margin-top: 1px; color: #298477; }
+.customer-profile-mobile-email__value { display: grid; gap: 4px; }
+.customer-profile-mobile-email__value span { color: #298477; font-size: .875rem; font-weight: 600; }
+.customer-profile-mobile-email__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.customer-profile-mobile-email__actions .pwc-button { text-decoration: none; }
 .customer-profile-tier-current { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid #d9d0ea; border-radius: 10px; background: #f8f5fc; }
 .customer-profile-tier-current strong { font-size: 16px; color: #3f2d63; }
 .customer-profile-tier-blocked { margin: 0; font-size: 13px; font-weight: 500; color: #9a3412; }

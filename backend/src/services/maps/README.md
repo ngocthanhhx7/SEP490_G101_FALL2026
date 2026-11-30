@@ -14,10 +14,17 @@ configured separately; no automatic cross-provider paid fallback is performed.
 Address search defaults to Vietmap. Set both `MAPS_SEARCH_PROVIDER` and
 `MAPS_ROUTING_PROVIDER` to `vietmap` to use only the Vietmap REST key; Google
 credentials/billing are optional and no Google API is called in this configuration.
-Suggestions return at most five labels and GeoJSON-order coordinate pairs. They never confirm
-an address, infer an operational area, reserve a slot or create an assignment. The existing
-pet-care command requires the owner to explicitly confirm the location and choose a supported
-work area. Provider errors are sanitized and provider responses are not cached here.
+Suggestions return at most five labels and GeoJSON-order coordinate pairs. Selected places
+and authenticated POST `/api/v1/maps/reverse` return `commune` when the provider supplies it.
+An `areaCode` is returned only for a unique enabled COMMUNE with the same commune and province
+names in the service-area catalog; unsupported or ambiguous communes return `null`.
+Before a commune registry is provisioned, the existing enabled CITY coverage may supply
+the operational `areaCode` while `commune` still displays the provider's ward name.
+This compatibility path never overrides closed or ambiguous communes in a configured registry.
+Reverse lookup accepts `{ coordinates: [longitude, latitude] }` and preserves the selected pin.
+The customer address form displays the resulting location and commune read-only, requires a
+contact phone and still requires explicit owner confirmation. No booking or assignment is created.
+Provider errors are sanitized and provider responses are not cached here.
 
 Composition is in `routes/maps.routes.js`; authenticated POST requests require CSRF and are
 limited to ten per account per minute per application instance, in addition to the global limit.

@@ -19,7 +19,7 @@ function maskContact(channel, value) {
   if (channel === 'EMAIL') {
     const [local, ...domainParts] = value.split('@');
     const domain = domainParts.join('@');
-    return `${local.slice(0, 1)}•••@${domain}`;
+    return `${local.slice(0, 2)}•••${local.slice(-2)}@${domain}`;
   }
   return `••••••••${value.slice(-4)}`;
 }
