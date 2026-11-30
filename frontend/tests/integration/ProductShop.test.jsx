@@ -22,13 +22,13 @@ const order = (over = {}) => ({ id: 'o1', code: 'DH-0031', createdAt: '2026-10-2
 function fakeApi(over = {}) {
   return { listProducts: jest.fn().mockResolvedValue({ data: [product()] }), getProduct: jest.fn().mockResolvedValue({ data: product() }),
     getCart: jest.fn().mockResolvedValue({ data: cartOf([]) }), addToCart: jest.fn(), setCartLine: jest.fn(), removeCartLine: jest.fn(),
-    addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà' }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
+    addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
 }
 const customer = { id: 'customer-1', roles: ['CUSTOMER'] };
 function Where() { const location = useLocation(); return <p data-testid="where">{location.pathname}|{location.state?.from ?? ''}|{location.state?.placed ?? ''}</p>; }
 function show(api, path, user = customer) {
   const adapter = { resolve: async () => (user ? { status: 'authenticated', user } : { status: 'guest' }), getCsrfToken: () => 'csrf' };
-  render(<MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={api}>
+  const view = (currentApi) => <MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={currentApi}>
     <Routes>
       <Route path="/products" element={<ProductListPage />} />
       <Route path="/products/:productId" element={<ProductDetailsPage />} />
@@ -36,7 +36,9 @@ function show(api, path, user = customer) {
       <Route path="/customer/product-checkout" element={<ProductCheckoutPage />} />
       <Route path="/customer/product-orders" element={<><MyProductOrdersPage /><Where /></>} />
       <Route path="/sign-in" element={<Where />} />
-    </Routes></ProductCartProvider></SessionProvider></MemoryRouter>);
+    </Routes></ProductCartProvider></SessionProvider></MemoryRouter>;
+  const { rerender } = render(view(api));
+  return (nextApi) => rerender(view(nextApi));
 }
 
 describe('Product List', () => {
@@ -285,13 +287,65 @@ describe('Product Checkout', () => {
   const withCart = (over = {}) => fakeApi({ getCart: jest.fn().mockResolvedValue({ data: cartOf([line()]) }), ...over });
 
   test('asks for an address before a delivery order when there are several and does not call the API', async () => {
-    const api = withCart({ addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà' }, { id: 'a2', label: 'Văn phòng' }] }) });
+    const api = withCart({ addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }, { id: 'a2', label: 'Văn phòng', areaOpen: true }] }) });
     show(api, '/customer/product-checkout');
     await screen.findByRole('option', { name: 'Văn phòng' });
     expect(screen.getByLabelText('Địa chỉ nhận hàng')).toHaveValue('');
     fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
     expect(await screen.findByText('Vui lòng chọn địa chỉ nhận hàng.')).toBeVisible();
     expect(api.placeOrder).not.toHaveBeenCalled();
+  });
+
+  test('ST-ORD-09 waits for a delayed address before showing the fee and allowing delivery', async () => {
+    const addresses = Promise.withResolvers();
+    const api = withCart({
+      addresses: jest.fn().mockReturnValue(addresses.promise),
+      placeOrder: jest.fn().mockResolvedValue(order())
+    });
+    show(api, '/customer/product-checkout');
+    const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
+    const submit = within(summary).getByRole('button', { name: 'Đặt hàng' });
+    fireEvent.click(submit);
+    expect(screen.queryByText('Vui lòng chọn địa chỉ nhận hàng.')).not.toBeInTheDocument();
+    expect(submit).toBeDisabled();
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    addresses.resolve({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    expect(within(summary).getByText('525.000 đ')).toBeVisible();
+    expect(screen.getByLabelText('Địa chỉ nhận hàng')).toHaveValue('a1');
+    expect(screen.queryByText('Vui lòng chọn địa chỉ nhận hàng.')).not.toBeInTheDocument();
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
+    expect(api.placeOrder).toHaveBeenCalledWith({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: 'a1' }, expect.any(String));
+  });
+
+  test('ST-ORD-09 clears MSG101 when refreshed addresses auto-select the only valid address', async () => {
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValue({ data: [] }),
+      placeOrder: jest.fn().mockResolvedValue(order())
+    });
+    const rerender = show(api, '/customer/product-checkout');
+    await screen.findByText('Bạn chưa có địa chỉ.', { exact: false });
+    const summary = screen.getByRole('complementary', { name: 'Đơn hàng của bạn' });
+    fireEvent.click(within(summary).getByRole('button', { name: 'Đặt hàng' }));
+    const message = 'Vui lòng chọn địa chỉ nhận hàng.';
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    const addresses = Promise.withResolvers();
+    rerender({ ...api, addresses: jest.fn().mockReturnValue(addresses.promise) });
+    addresses.resolve({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] });
+    expect(await screen.findByRole('option', { name: 'Nhà' })).toBeVisible();
+    expect(screen.getByLabelText('Địa chỉ nhận hàng')).toHaveValue('a1');
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(within(summary).getByText('25.000 đ')).toBeVisible();
+    fireEvent.click(within(summary).getByRole('button', { name: 'Đặt hàng' }));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
   });
 
   test('preselects the only saved address so the order can be placed without choosing', async () => {
@@ -307,7 +361,7 @@ describe('Product Checkout', () => {
     const api = withCart({ placeOrder: jest.fn().mockResolvedValue(order()) });
     show(api, '/customer/product-checkout');
     const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
-    expect(within(summary).getByText('25.000 đ')).toBeVisible();
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
     expect(within(summary).getByText('525.000 đ')).toBeVisible();
     fireEvent.change(await screen.findByLabelText('Địa chỉ nhận hàng'), { target: { value: 'a1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
@@ -315,10 +369,31 @@ describe('Product Checkout', () => {
     expect(api.placeOrder).toHaveBeenCalledWith({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: 'a1' }, expect.stringMatching(/^product-order:/));
   });
 
-  test('pickup needs no address, has no delivery fee and is paid at the shop', async () => {
-    const api = withCart({ placeOrder: jest.fn().mockResolvedValue(order({ receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP', shippingFee: 0, total: 500000, deliveryAddress: null })) });
+  test('ST-ORD-09 allows delivery to an open area when the saved address has no confirmed pin', async () => {
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValue({
+        data: [{ id: 'a1', label: 'Nhà Ba Đình', served: false, areaOpen: true, pointConfirmedAt: null }]
+      }),
+      placeOrder: jest.fn().mockResolvedValue(order())
+    });
     show(api, '/customer/product-checkout');
-    fireEvent.click(await screen.findByLabelText(/Nhận tại cửa hàng/));
+    expect(await screen.findByRole('option', { name: 'Nhà Ba Đình', exact: true })).toBeEnabled();
+    expect(screen.queryByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.')).not.toBeInTheDocument();
+    expect(screen.getByText('25.000 đ')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledWith({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: 'a1' }, expect.any(String));
+  });
+
+  test('pickup needs no address, has no delivery fee and is paid at the shop', async () => {
+    const addresses = Promise.withResolvers();
+    const api = withCart({
+      addresses: jest.fn().mockReturnValue(addresses.promise),
+      placeOrder: jest.fn().mockResolvedValue(order({ receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP', shippingFee: 0, total: 500000, deliveryAddress: null }))
+    });
+    show(api, '/customer/product-checkout');
+    expect(await screen.findByRole('button', { name: 'Đặt hàng' })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Nhận tại cửa hàng/));
     expect(screen.queryByLabelText('Địa chỉ nhận hàng')).not.toBeInTheDocument();
     expect(screen.getByText('Trả tại cửa hàng')).toBeVisible();
     expect(screen.queryByText('Phí giao hàng')).not.toBeInTheDocument();
@@ -337,12 +412,130 @@ describe('Product Checkout', () => {
     expect(screen.queryByTestId('where')).not.toBeInTheDocument();
   });
 
+  test('ST-ORD-09 labels a closed saved address and blocks prepaid delivery without a fee or payOS link', async () => {
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà Ba Đình', areaOpen: false }] }),
+      createPaymentLink: jest.fn()
+    });
+    show(api, '/customer/product-checkout');
+    const option = await screen.findByRole('option', { name: 'Nhà Ba Đình — Ngoài khu vực phục vụ' });
+    expect(option).toBeDisabled();
+    const select = screen.getByLabelText('Địa chỉ nhận hàng');
+    const summary = screen.getByRole('complementary', { name: 'Đơn hàng của bạn' });
+    fireEvent.click(screen.getByLabelText(/Thanh toán trước qua payOS/));
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+
+    const message = screen.getByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+    expect(select.nextElementSibling).toBe(message);
+    expect(select).toHaveAccessibleDescription(message.textContent);
+    expect(summary).not.toContainElement(message);
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+    expect(api.createPaymentLink).not.toHaveBeenCalled();
+  });
+
+  test('ST-ORD-09 clears the quoted fee and refreshes the address when delivery is refused after checkout loads', async () => {
+    const areaError = Object.assign(new Error('area closed'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+    const address = { id: 'a1', label: 'Nhà Ba Đình', areaOpen: true };
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValueOnce({ data: [address] })
+        .mockResolvedValue({ data: [{ ...address, areaOpen: false }] }),
+      placeOrder: jest.fn().mockRejectedValue(areaError),
+      createPaymentLink: jest.fn()
+    });
+    show(api, '/customer/product-checkout');
+    const select = await screen.findByLabelText('Địa chỉ nhận hàng');
+    const summary = screen.getByRole('complementary', { name: 'Đơn hàng của bạn' });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    fireEvent.click(screen.getByLabelText(/Thanh toán trước qua payOS/));
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+
+    const message = await screen.findByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+    expect(select.nextElementSibling).toBe(message);
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Nhà Ba Đình — Ngoài khu vực phục vụ' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Đặt hàng' })).toBeDisabled();
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
+    expect(api.createPaymentLink).not.toHaveBeenCalled();
+
+    api.addresses.mockResolvedValueOnce({ data: [address] });
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại địa chỉ' }));
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    expect(screen.queryByText(message.textContent)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đặt hàng' })).toBeEnabled();
+  });
+
+  test('ST-ORD-09 restores the delivery fee and allows ordering when address revalidation reopens the area', async () => {
+    const areaError = Object.assign(new Error('area closed'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+    const address = { id: 'a1', label: 'Nhà Ba Đình', areaOpen: true };
+    const revalidation = Promise.withResolvers();
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValueOnce({ data: [address] }).mockReturnValueOnce(revalidation.promise),
+      placeOrder: jest.fn().mockRejectedValueOnce(areaError).mockResolvedValueOnce(order())
+    });
+    show(api, '/customer/product-checkout');
+    const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+    const message = 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.';
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Đặt hàng' })).toBeDisabled();
+    expect(within(summary).queryByText('Phí giao hàng')).not.toBeInTheDocument();
+
+    revalidation.resolve({ data: [address] });
+    expect(await within(summary).findByText('25.000 đ')).toBeVisible();
+    expect(within(summary).getByText('525.000 đ')).toBeVisible();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Đặt hàng' });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    expect(await screen.findByTestId('where')).toHaveTextContent('/customer/product-orders||DH-0031');
+    expect(api.placeOrder).toHaveBeenCalledTimes(2);
+    expect(api.placeOrder.mock.calls[1]).toEqual(api.placeOrder.mock.calls[0]);
+  });
+
   test('says a service-area failure plainly', async () => {
     const error = Object.assign(new Error('x'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
-    show(withCart({ placeOrder: jest.fn().mockRejectedValue(error) }), '/customer/product-checkout');
-    fireEvent.change(await screen.findByLabelText('Địa chỉ nhận hàng'), { target: { value: 'a1' } });
+    const address = { id: 'a1', label: 'Nhà', areaOpen: true };
+    const addresses = jest.fn().mockResolvedValueOnce({ data: [address] })
+      .mockResolvedValue({ data: [{ ...address, areaOpen: false }] });
+    show(withCart({ addresses, placeOrder: jest.fn().mockRejectedValue(error) }), '/customer/product-checkout');
+    await screen.findByRole('option', { name: 'Nhà' });
     fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
     expect(await screen.findByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.')).toBeVisible();
+  });
+
+  test('ST-ORD-09 shows MSG101 and MSG18 under the delivery address field, not inside order summary', async () => {
+    const error = Object.assign(new Error('x'), { code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+    const address = { id: 'a1', label: 'Nhà ngoài vùng', areaOpen: true };
+    const otherAddress = { id: 'a2', label: 'Văn phòng', areaOpen: true };
+    const api = withCart({
+      addresses: jest.fn().mockResolvedValueOnce({ data: [address, otherAddress] })
+        .mockResolvedValue({ data: [{ ...address, areaOpen: false }, otherAddress] }),
+      placeOrder: jest.fn().mockRejectedValue(error)
+    });
+    show(api, '/customer/product-checkout');
+    const select = await screen.findByLabelText('Địa chỉ nhận hàng');
+    const summary = screen.getByLabelText('Đơn hàng của bạn');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+    const missingErr = document.getElementById('delivery-address-error');
+    expect(missingErr).toBeVisible();
+    expect(missingErr).toHaveTextContent('Vui lòng chọn địa chỉ nhận hàng.');
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(select).toHaveAttribute('aria-describedby', 'delivery-address-error');
+    expect(summary).not.toContainElement(missingErr);
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    fireEvent.change(select, { target: { value: 'a1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt hàng' }));
+    await waitFor(() => {
+      const areaErr = document.getElementById('delivery-address-error');
+      expect(areaErr).toBeVisible();
+      expect(areaErr).toHaveTextContent('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+      expect(summary).not.toContainElement(areaErr);
+    });
   });
 
   test('reuses the same operation key when the outcome was uncertain', async () => {

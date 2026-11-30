@@ -26,6 +26,25 @@ before startAt while the visit is assigned. Check-in or endAt closes it. Freshne
 and maximum accuracy error is 100 m. The owner tracker exposes the journey entry only inside the
 window and while travel is enabled. Coordinates require explicit employee sharing.
 
+Live Dog Walk tracking (UC-46) uses the same travel gate and private route middleware.
+The assigned sitter explicitly starts sharing after recorded check-in. Only the active
+sitter assigned to the visit and the booking's customer can read that walk. Non-walk services and
+closed visits have no live view. This is foreground GPS, sampled at most every 15 seconds
+after the first sample. Customers see a stale-location message (MSG146) when no recent
+location is available. The tracker links to the incident form for the same visit when
+the incident runtime is enabled.
+
+| Method/path under `/api/v1/employee-scheduling` | Input/result |
+| --- | --- |
+| GET `/visits/:id/dog-walk` | Assigned sitter or owning customer; current sharing status and fresh location |
+| POST `/visits/:id/dog-walk` | Assigned sitter; action START/STOP and expectedVersion |
+| PUT `/visits/:id/dog-walk/location` | Assigned sitter; same sample contract as pre-visit travel |
+
+The walk uses a separate record in the existing expiring travel collection. New updates
+replace the previous coordinate. Stop clears the coordinate, and check-out or operational
+closure deletes the record in the same transaction. The existing TTL expires unattended
+records at the latest allowed checkout time (two hours after the scheduled end).
+
 Map API `/api/v1/maps/search` accepts POST `{query}` with `MAPS_ENABLED=true`. Configured
 Google returns at most five `{label, coordinates}` results. Vietmap returns
 `{label, provider:'VIETMAP', refId}` and requires POST `/api/v1/maps/places/resolve`
@@ -115,9 +134,12 @@ await dispatch. Moving a single boarding shift is rejected: whole-stay changes n
 visits/offers after restart; pending/declined/expired offers are not repeatedly sent to the same
 candidate automatically. Directed bookings retain the requested sitter; unavailability,
 decline or expiry escalates to Staff for a customer-confirmed replacement proposal.
-System-selected bookings send each automatic round simultaneously to the first five eligible, untried sitters,
-including any ties at the fifth raw score. With fewer than five, the visit goes to Staff with
-`INSUFFICIENT_DISPATCH_CANDIDATES`. The fallback ordering sends the same minimum without fabricating points.
+System-selected visits invite the first five eligible, untried sitters together with
+any ties at the fifth raw score. When a visit is created or returned, the opening
+round invites all eligible sitters if there are one to four. If nobody can take the
+visit or fewer than five untried sitters remain after a round, the worker sends the
+visit to Staff. Declined and expired sitters stay excluded from automatic offers
+across returns. The fallback uses the same batch rules without fabricating points.
 Dispatch waits until the current round has no live offer before starting another automatic round.
 The bounded search still checks up to 100 employees with four concurrent checks.
 Automatic and explicit Staff invitations have a two-hour deadline, or 30 minutes
@@ -131,8 +153,13 @@ quality prediction. The first accepted invitation revokes the others transaction
 When no eligible untried candidate and no live invitation remain, the transaction records
 DispatchReviewRequired and an in-app message for each active Staff/Admin, once per episode.
 A single decline does not notify operators while the system can continue.
-Staff may explicitly reinvite after escalation. Optional advisory ranking cannot
-bypass eligibility or create assignments. HouseBuddy was a read-only reference for the
+Staff may explicitly reinvite someone who declined or let the offer expire. The
+manual picker lists eligible sitters by ascending weekly work minutes and hides
+sitters with an open offer for that visit. A visit starting within 24 hours stays in
+Needs action during automatic offers. An open, explicitly addressed Staff offer
+temporarily removes it from that list, and the invitation result includes the sitter's
+display name and persisted reply deadline. Optional advisory ranking cannot bypass
+eligibility or create assignments. HouseBuddy was a read-only reference for the
 two-screen workflow, not a source of its contract/edit-frequency policies.
 
 `CITY_HANOI` and `DISTRICT_HAI_BA_TRUNG` are demo operational coverage codes, not a current legal

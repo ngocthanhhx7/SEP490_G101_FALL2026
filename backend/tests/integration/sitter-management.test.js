@@ -8,6 +8,7 @@ import { loadConfig } from '../../src/config/environment.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
 import { userModel } from '../../src/models/user.model.js';
+import { vietnamDate } from '../../src/utils/vietnam-date.js';
 
 let replica, connection, app, admin, staff, customer, employee;
 const col = name => connection.db.collection(name);
@@ -15,7 +16,7 @@ const headers = s => ({ Host: '127.0.0.1', Origin: 'http://127.0.0.1', Cookie: `
 const root = '/api/v1/sitter-management';
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
-  const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
+  const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', RATE_LIMIT_MAX: '1000', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
     OTP_HMAC_SECRET: 'c'.repeat(48), CONTACT_LOOKUP_SECRET: 'd'.repeat(48), CONTACT_ENCRYPTION_KEY: 'e'.repeat(32), MONGO_URI: replica.getUri(), MONGO_DB: 'sitter_management_test' };
   const config = loadConfig(env);
   connection = await mongoose.createConnection(replica.getUri(), { dbName: env.MONGO_DB }).asPromise();
@@ -97,6 +98,51 @@ test('detail exposes operational fields while keeping documents, money and priva
   await request(app).get(root + '/' + customer.user.id).set(headers(admin)).expect(404);
   await request(app).get(root + '/bad-id').set(headers(admin)).expect(404);
 });
+test('ST-ONB-23 exposes the display end date independently of the contract expiry instant', async () => {
+  const employeeId = new mongoose.Types.ObjectId(employee.user.id);
+  const endsAt = new Date(Date.now() + 86400000);
+  const endsOn = '2026-12-26';
+  await col('employmentcontracts').updateOne({ employeeId }, { $set: { endsAt, endsOn } });
+  try {
+    for (const actor of [admin, staff]) {
+      const response = await request(app).get(root + '/' + employee.user.id).set(headers(actor)).expect(200);
+      expect(response.body.data.contracts[0]).toMatchObject({ endsAt: endsAt.toISOString(), endsOn });
+    }
+  } finally {
+    await col('employmentcontracts').updateOne({ employeeId }, { $unset: { endsAt: '', endsOn: '' } });
+  }
+});
+
+test.each([['missing', false], ['later', true]])(
+  'ST-ONB-23 sitter detail shows the successor cutoff when the stored end is %s', async (_label, hasEnd) => {
+    const employeeId = new mongoose.Types.ObjectId(employee.user.id);
+    const time = Date.now();
+    const startsOn = vietnamDate(new Date(time + 3 * 86400000));
+    const effectiveAt = new Date(startsOn + 'T00:00:00+07:00');
+    const endsAt = hasEnd ? new Date(time + 7 * 86400000) : undefined;
+    const contracts = col('employmentcontracts');
+    const original = await contracts.findOne({ employeeId, version: 1 });
+    const { insertedId } = await contracts.insertOne({
+      employeeId, version: 2, signedAt: new Date(time - 1000), effectiveAt, employmentType: 'FULL_TIME'
+    });
+    try {
+      if (endsAt) await contracts.updateOne({ _id: original._id }, { $set: { endsAt } });
+      for (const actor of [admin, staff]) {
+        const response = await request(app).get(root + '/' + employee.user.id).set(headers(actor)).expect(200);
+        expect(response.body.data.contracts[0]).toMatchObject({
+          version: 1, endsAt: endsAt?.toISOString() ?? null, endsOn: vietnamDate(new Date(+effectiveAt - 86400000))
+        });
+      }
+      const stored = await contracts.findOne({ _id: original._id });
+      expect(stored.endsOn).toBeUndefined();
+      expect(stored.endsAt).toEqual(endsAt);
+    } finally {
+      await contracts.deleteOne({ _id: insertedId });
+      if (endsAt) await contracts.updateOne({ _id: original._id }, { $unset: { endsAt: '' } });
+    }
+  }
+);
+
 test('activity paginates ties without customer information or duplicate visits', async () => {
   const path = root + '/' + employee.user.id + '/activity';
   const first = (await request(app).get(path).set(headers(staff)).expect(200)).body.data;

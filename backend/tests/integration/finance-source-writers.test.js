@@ -35,7 +35,7 @@ beforeAll(async () => {
 afterAll(async () => { await connection?.close(); await replica?.stop(); });
 beforeEach(async () => {
   for (const name of ['bookings', 'visits', 'payments', 'taxassessments', 'paymentintents', 'cases', 'refunds',
-    'privateimages', 'users', 'notifications', 'syntheticcomplaintadjustments']) await col(name).deleteMany({});
+    'privateimages', 'users', 'notifications', 'syntheticcomplaintadjustments', 'productorders', 'faultyproductclaims']) await col(name).deleteMany({});
   for (const model of Object.values(models)) await model.deleteMany({});
   at = new Date('2026-10-30T03:00:00Z');
   service = createBookingFinanceSourceService({ connection, clock: () => at, compensationModel: 'LEGACY_PARTNER' });
@@ -72,9 +72,36 @@ async function payAndAssign() {
 }
 async function finish(index) {
   await service.checkIn(command(index, 0, 'check-in-one', { mediaId: images[index][0] }));
-  await service.updateChecklist(command(index, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'DONE' }] }));
+  await service.updateChecklist(command(index, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'DONE' }], customerNote: 'Thú cưng đã ăn đủ.' }));
   return service.checkOut(command(index, 2, 'check-out-one', { mediaId: images[index][1] }));
 }
+
+test('PWC-UT-019 opens and processes an order complaint with the remaining paid-order refund cap', async () => {
+  const orderId = oid();
+  const staff = { ...admin, userId: String(oid()), roles: ['STAFF'] };
+  await col('productorders').insertOne({ _id: orderId, customerId: new mongoose.Types.ObjectId(customer.userId),
+    code: 'DH-QA-CASE', trackingCode: 'QA-1000', status: 'DELIVERED', receiveMethod: 'DELIVERY', deliveredBy: 'SYSTEM',
+    deliveredAt: new Date(+at - 86400000), paid: true, total: 100000, refundMarked: true, refundAmountVnd: 20000, version: 2 });
+  await col('faultyproductclaims').insertOne({ orderId, status: 'REFUND_APPROVED', refundAmountVnd: 10000 });
+  const input = { actor: customer, orderId: String(orderId), description: 'Chưa nhận được hàng.', idempotencyKey: 'order-complaint-019' };
+
+  const opened = await complaints.submitOrder(input);
+  await expect(complaints.submitOrder(input)).resolves.toEqual(opened);
+  await expect(complaints.submitOrder({ ...input, idempotencyKey: 'order-complaint-again' }))
+    .rejects.toMatchObject({ code: 'COMPLAINT_ALREADY_OPEN' });
+  await expect(complaints.get({ actor: staff, complaintId: opened.complaintId })).resolves.toMatchObject({
+    scope: 'ORDER', bookingId: null, visitId: null, order: { code: 'DH-QA-CASE', trackingCode: 'QA-1000' },
+    billing: { basisAmountVnd: 100000, approvedTotalVnd: 30000, remainingVnd: 70000 }
+  });
+  const resolution = { actor: staff, complaintId: opened.complaintId, expectedVersion: 0,
+    idempotencyKey: 'order-refund-propose', handlingNotes: 'Đã hỏi hãng.', customerResult: 'Sẽ hoàn tiền.' };
+  await expect(complaints.resolve({ ...resolution, proposal: { amountVnd: 70001, reason: 'Không nhận hàng.' } }))
+    .rejects.toMatchObject({ code: 'REFUND_CAP_EXCEEDED' });
+  const proposed = await complaints.resolve({ ...resolution, proposal: { amountVnd: 70000, reason: 'Không nhận hàng.' } });
+  await expect(complaints.decideRefund({ actor: admin, complaintId: opened.complaintId, expectedVersion: proposed.version,
+    idempotencyKey: 'order-refund-approve', outcome: 'APPROVE' })).resolves.toMatchObject({ complaint: { approvedAmountVnd: 70000 } });
+  expect(await col('bookings').findOne({ _id: booking._id })).toMatchObject({ state: 'AWAITING_PAYMENT', version: 0 });
+});
 
 test('verified webhook, real checkout writers and delayed assessment create reconciled immutable earnings', async () => {
   await payAndAssign();
@@ -111,7 +138,7 @@ test('prepayment, ownership, time window, incomplete checklist and reused eviden
   at = savedAt;
   await service.checkIn(command(0, 0, 'check-in-one', { mediaId: images[0][0] }));
   await expect(service.checkOut(command(0, 1, 'check-out-one', { mediaId: images[0][1] }))).rejects.toMatchObject({ code: 'CHECKLIST_REQUIRED' });
-  await service.updateChecklist(command(0, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'SKIPPED', reason: 'Synthetic exception' }] }));
+  await service.updateChecklist(command(0, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'SKIPPED', reason: 'Synthetic exception' }], customerNote: 'Thú cưng chưa muốn ăn.' }));
   await expect(service.checkOut(command(0, 2, 'check-out-one', { mediaId: images[0][0] }))).rejects.toMatchObject({ code: 'EVIDENCE_ALREADY_USED' });
   expect((await col('visits').findOne({ _id: visits[0]._id })).state).toBe('IN_PROGRESS');
   expect(await models.CompletedBookingOrdinal.countDocuments()).toBe(0);
@@ -120,7 +147,7 @@ test('prepayment, ownership, time window, incomplete checklist and reused eviden
 test('transaction rollback preserves checkout when completion ordinal storage is unavailable', async () => {
   await payAndAssign(); await finish(0);
   await service.checkIn(command(1, 0, 'check-in-one', { mediaId: images[1][0] }));
-  await service.updateChecklist(command(1, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'DONE' }] }));
+  await service.updateChecklist(command(1, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'DONE' }], customerNote: 'Thú cưng đã ăn đủ.' }));
   await models.WeeklyBookingCounter.collection.dropIndex('sitterId_1_weekKey_1');
   try {
     await expect(service.checkOut(command(1, 2, 'check-out-one', { mediaId: images[1][1] })))
@@ -135,7 +162,7 @@ test('simultaneous final checkouts produce one booking completion and distinct d
   await payAndAssign();
   for (let index = 0; index < 2; index++) {
     await service.checkIn(command(index, 0, 'check-in-one', { mediaId: images[index][0] }));
-    await service.updateChecklist(command(index, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'DONE' }] }));
+    await service.updateChecklist(command(index, 1, 'checklist-one', { items: [{ itemId: 'feed', status: 'DONE' }], customerNote: 'Thú cưng đã ăn đủ.' }));
   }
   await Promise.all([0, 1].map(index => service.checkOut(command(index, 2, 'check-out-one', { mediaId: images[index][1] }))));
   expect(await models.CompletedBookingOrdinal.countDocuments()).toBe(2);
@@ -213,7 +240,7 @@ test('employee completion writes one immutable credit per visit and never create
   await payAndAssign();
   for (let index = 0; index < 2; index++) {
     await service.checkIn(command(index, 0, 'employee-check-in', { mediaId: images[index][0] }));
-    await service.updateChecklist(command(index, 1, 'employee-checklist', { items: [{ itemId: 'feed', status: 'DONE' }] }));
+    await service.updateChecklist(command(index, 1, 'employee-checklist', { items: [{ itemId: 'feed', status: 'DONE' }], customerNote: 'Thú cưng đã ăn đủ.' }));
   }
   at = new Date(at.getTime() + 3600000);
   await Promise.all([0, 1].map(index => service.checkOut(command(index, 2, 'employee-check-out', { mediaId: images[index][1] }))));

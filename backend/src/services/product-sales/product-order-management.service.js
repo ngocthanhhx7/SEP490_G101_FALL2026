@@ -9,7 +9,7 @@ import {
   parseManagementListQuery, parseHandToCarrier, parseNoBody, parseMarkReturning, parseConfirmReturned
 } from '../../validators/product-order-management.validator.js';
 import { parseObjectId, parseOrderListQuery } from '../../validators/product-order.validator.js';
-import { createDeliveryCompletion, createOrderTransition } from './product-order-transition.js';
+import { createDeliveryCompletion, createOrderTransition, deliveryCompletionChanges } from './product-order-transition.js';
 import { toOrderView } from './product-order.service.js';
 import { readProductOrderTabCounts } from './product-order-tab-counts.js';
 import { productOrderRefundAmount } from './product-order-pricing.js';
@@ -203,7 +203,6 @@ export function createProductOrderManagementService({
   const { Product, ProductOrder, ProductCustomerRefusal } = productSalesModels(connection);
   const User = userModel(connection);
   const updateOrder = createOrderTransition({ connection, Product, ProductOrder, clock });
-  const completeDelivery = createDeliveryCompletion({ updateOrder, clock });
 
   // Name and phone of each customer, by user id.
   async function customerDetails(customerIds) {
@@ -291,13 +290,17 @@ export function createProductOrderManagementService({
         stock: 'LEAVE'
       });
     },
-    // Delivery orders: HANDED_TO_CARRIER -> DELIVERED. Cash on delivery is collected by the carrier, so it is now paid;
-    // an advance payment stays as it was.
+    // Sale Staff can confirm delivery or record collection after automatic delivery.
     async markDelivered(actor, orderId, body) {
       parseNoBody(body);
       requireOrderHandler(actor);
       const id = parseObjectId(orderId, 'orderId');
-      return viewOf(await completeDelivery(id, { deliveredBy: 'STAFF' }));
+      return viewOf(await updateOrder(id, {
+        allowed: order => order.receiveMethod === 'DELIVERY' && (order.status === 'HANDED_TO_CARRIER' ||
+          (order.status === 'DELIVERED' && order.deliveredBy === 'SYSTEM' && order.paymentMethod === 'COD' && !order.paid)),
+        changes: order => order.status === 'DELIVERED' ? { paid: true }
+          : deliveryCompletionChanges(order, { at: new Date(clock()), deliveredBy: 'STAFF' })
+      }));
     },
     // Delivery orders: HANDED_TO_CARRIER -> BEING_RETURNED, with the carrier's reason. Stock is untouched until the return is confirmed.
     markReturning(actor, orderId, body) {

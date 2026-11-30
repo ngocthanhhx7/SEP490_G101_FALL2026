@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import { RefreshCw, Send } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
-import { Button, Dialog, Notice } from '../../components/ui/index.js';
+import { Button, Dialog, Notice, Toast } from '../../components/ui/index.js';
 import { DispatchDiagnostics, DispatchRecoveryPanel } from './DispatchRecoveryPanel.jsx';
 import { DispatchSitterPicker } from './DispatchSitterPicker.jsx';
 import { DispatchRanking } from './DispatchRanking.jsx';
@@ -17,6 +17,7 @@ import { VisitBoard } from './visit-board/VisitBoard.jsx';
 import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit-board/VisitBoardCells.jsx';
 import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeRequests.jsx';
 import { VISIT_WITHDRAWAL_REASON_LABELS } from '../../constants/visit-withdrawal-messages.js';
+import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
 import '../../styles/employee-scheduling.css';
 
 const time = (value) =>
@@ -67,11 +68,18 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     ? api.dispatchDetails(selected, { signal }) : Promise.resolve({ data: null }), [api, selected]);
   const selectedDetails = useApiResource(loadSelected);
   const [proposal, setProposal] = useState(null);
-  const command = useSchedulingCommand(() => {
+  const [toastMessage, setToastMessage] = useState(null);
+  const dismissToast = useCallback(() => setToastMessage(''), []);
+  const command = useSchedulingCommand(result => {
+    const offer = result?.data;
+    const invitation = offer?.invitations?.[0];
+    setToastMessage(offer?.state === 'PENDING' && offer?.sitterName && invitation?.deadline
+      ? VISIT_OFFER_MESSAGES.MSG91(offer.sitterName, invitation.deadline) : null);
     setAddingInvitation(false);
     queue.retry();
     if (selected) selectedDetails.retry();
   });
+  const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
   const rows = queue.data?.items ?? [],
     active = selectedDetails.data?.id === selected ? selectedDetails.data : rows.find((row) => row.id === selected),
     legacyRows = rows.filter((row) => !board.ids.has(row.id)),
@@ -119,9 +127,10 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
             : 'Đang chờ số liệu từ hệ thống.'
         }
       />
-      {!active && command.message && (command.message.startsWith('Đã giao buổi cho')
-        ? <Notice state="success" title="Giao buổi thành công">{command.message}</Notice>
-        : <p role="status">{command.message}</p>)}
+      {!active && <Toast message={toastMessage} onClose={dismissToast} />}
+      {!active && commandMessage && (commandMessage.startsWith('Đã giao buổi cho')
+        ? <Notice state="success" title="Giao buổi thành công">{commandMessage}</Notice>
+        : <p role="status">{commandMessage}</p>)}
       {selected && !active && selectedDetails.status === 'loading' && <p role="status">Đang tải chi tiết ca…</p>}
       {selected && !active && ['error', 'forbidden', 'pending'].includes(selectedDetails.status) && <p role="alert">
         Chưa tải được ca này. <button onClick={selectedDetails.retry}>Thử lại</button>{' '}
@@ -260,6 +269,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
           dismissible={!command.busy && !command.pending}
           onClose={closeVisit}
         >
+          <Toast message={toastMessage} onClose={dismissToast} />
           <div className="dispatch-detail-layout"><aside className="dispatch-visit-summary"><h3>{active.serviceDisplayName || active.serviceName || 'Chưa rõ dịch vụ'}</h3>
           <p>
             {time(active.startAt)} – {time(active.endAt)} · {area(active.areaCode)}
@@ -324,9 +334,9 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
               onProposed={setProposal}
             />
           )}
-          {command.message && (command.message.startsWith('Đã giao buổi cho')
-            ? <Notice state="success" title="Giao buổi thành công">{command.message}</Notice>
-            : <p role="status">{command.message}</p>)}
+          {commandMessage && (commandMessage.startsWith('Đã giao buổi cho')
+            ? <Notice state="success" title="Giao buổi thành công">{commandMessage}</Notice>
+            : <p role="status">{commandMessage}</p>)}
           {command.pending && (
             <Button disabled={command.busy} onClick={command.retry}>
               Kiểm tra lại yêu cầu

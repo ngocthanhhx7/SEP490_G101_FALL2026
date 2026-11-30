@@ -17,10 +17,6 @@ const pendingPolicySlugs = new Set([
   'pwa',
 ]);
 
-export function policyHref(slug, versionPath = 'draft-v1') {
-  return `/policies/${slug}/${versionPath}`;
-}
-
 export function findPolicy(slug, version, policies = publicPolicies) {
   return policies.find(policy => policy.slug === slug
     && (!version || policy.versionPath === version)) || null;

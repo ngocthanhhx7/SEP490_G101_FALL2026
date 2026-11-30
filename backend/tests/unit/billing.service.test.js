@@ -61,20 +61,22 @@ function errorWithCode(promise, code) {
   return expect(promise).rejects.toMatchObject({ code });
 }
 
-test.each([[1, 'POSTPAY'], [2, 'PREPAY'], [3, 'PREPAY']])(
+test.each([[1, 'PREPAY'], [2, 'PREPAY'], [3, 'PREPAY']])(
   'payment mode comes from original visit count %s, not the remaining count', (originalVisitCount, mode) => {
     expect(paymentModeForOriginalVisitCount(originalVisitCount)).toBe(mode);
   },
 );
 
-test('multi-visit payment intent uses server snapshot and remains pending without dispatch', async () => {
-  const { service, calls } = setup({ bookingContext: prepayContext() });
+test.each([1, 3])('PWC-UT-001 prepay booking with %i visits remains pending without dispatch', async originalVisitCount => {
+  const { service, calls } = setup({ bookingContext: prepayContext({
+    paymentTerms: { ...prepayContext().paymentTerms, originalVisitCount }
+  }) });
   const result = await service.createPrepaymentIntent({
     actorId: 'customer-1', bookingId: 'booking-1', quoteVersion: 7,
     expectedVersion: 3, idempotencyKey: 'payment-command-1',
   });
   expect(result).toMatchObject({ paymentMode: 'PREPAY', dispatchAllowed: false, intent: { state: 'PENDING' } });
-  expect(calls.createIntent[0]).toMatchObject({ amountVnd: 600000, currency: 'VND', originalVisitCount: 3 });
+  expect(calls.createIntent[0]).toMatchObject({ amountVnd: 600000, currency: 'VND', originalVisitCount });
   expect(calls.createIntent[0]).not.toHaveProperty('dispatch');
 });
 
@@ -183,6 +185,18 @@ test('incomplete visit or multi-visit booking cannot receive a postpay bill', as
     expectedVersion: 5, idempotencyKey: 'bill-command-1',
   }), 'INVALID_STATE');
   expect(second.calls.issueBill).toHaveLength(0);
+});
+
+test('BILL-03-UTCID06 does not issue a postpay bill when the ownership lookup finds no visit', async () => {
+  const { service, calls } = setup({ visitContext: null });
+
+  await errorWithCode(service.issuePostpayBill({
+    actorId: 'other-customer', bookingId: 'booking-1', visitId: 'visit-1',
+    expectedVersion: 5, idempotencyKey: 'other-customer-bill',
+  }), 'RESOURCE_NOT_FOUND');
+  expect(calls.findOwnedVisitBillingContext).toEqual([{ actorId: 'other-customer', bookingId: 'booking-1', visitId: 'visit-1' }]);
+  expect(calls.replayBill).toHaveLength(0);
+  expect(calls.issueBill).toHaveLength(0);
 });
 
 test('ownership mismatch and stale versions fail before writing', async () => {

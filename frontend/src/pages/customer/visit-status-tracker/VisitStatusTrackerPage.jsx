@@ -14,6 +14,8 @@ import { useVisitTracker } from '../../../hooks/useVisitTracker.js';
 import { createVisitTrackerApi } from '../../../services/visit-tracker-api.js';
 import { createServiceBasketApi } from '../../../services/service-basket-api.js';
 import { createPrivateImageApi } from '../../../services/private-image-api.js';
+import { createComplaintApi } from '../../../services/complaint-api.js';
+import { complaintSubmitPath } from '../../../utils/complaint-presentation.js';
 import { apiErrorFeedback } from '../../../utils/api-error-feedback.js';
 import './visit-status-tracker.css';
 
@@ -24,7 +26,7 @@ const fullDay = new Intl.DateTimeFormat('en-GB', { ...vietnam, day: '2-digit', m
 const weekday = new Intl.DateTimeFormat('vi-VN', { ...vietnam, weekday: 'long' });
 const ratingFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const labels = {
-  ASSIGNED: 'Đã nhận', ARRIVED: 'Đã đến', IN_PROGRESS: 'Đang làm', FINISHED: 'Đã xong', REPORT_READY: 'Có báo cáo',
+  ASSIGNED: 'Đã nhận', IN_PROGRESS: 'Đang làm', FINISHED: 'Đã xong', REPORT_READY: 'Có báo cáo',
   FINDING_SITTER: 'Đang tìm người', CANCELLED: 'Đã huỷ', CLOSED: 'Đã đóng',
   AWAITING_PAYMENT: 'Chờ thanh toán trước', PAYMENT_EXPIRED: 'Hết hạn thanh toán',
   CARE_PLAN_PENDING: 'Chờ kế hoạch chăm sóc', OVERDUE: 'Quá hạn', PENDING: 'Đang cập nhật'
@@ -62,9 +64,9 @@ function Panel({ title, children }) {
   </section>;
 }
 
-function Progress({ visit, milestones }) {
+function Progress({ visit, steps }) {
   return <Panel title="Tiến trình buổi">
-    {visit.showProgress ? <ol className="visit-tracker-steps">{milestones.map((step, index) => {
+    {visit.showProgress ? <ol className="visit-tracker-steps">{steps.map((step, index) => {
       const current = step.key === visit.status;
       return <li key={step.key} aria-current={current ? 'step' : undefined} data-reached={step.reached}>
         <span className="visit-tracker-step-mark" aria-hidden="true">{step.reached && !current ? <Check size={20} /> : index + 1}</span>
@@ -80,14 +82,28 @@ function Progress({ visit, milestones }) {
 function ReportAction({ bookingId, visitId }) {
   const api = useMemo(() => createServiceBasketApi(), []);
   const images = useMemo(() => createPrivateImageApi(), []);
+  const complaints = useMemo(() => createComplaintApi(), []);
   const load = useCallback(async ({ signal }) => {
-    const booking = await api.booking(bookingId, { signal });
-    return { data: booking.details?.visits?.find(visit => visit.id === visitId) ?? null };
-  }, [api, bookingId, visitId]);
+    const [booking, eligibilityResult] = await Promise.all([
+      api.booking(bookingId, { signal }),
+      complaints.eligibility({ bookingId, signal }).catch(() => null)
+    ]);
+    const visit = booking.details?.visits?.find(row => row.id === visitId) ?? null;
+    const match = eligibilityResult?.data?.visits?.find(row => row.id === visitId || row.customerVisitId === visitId) ?? null;
+    const complaintAction = match && booking.state !== 'CANCELLED' && match.state !== 'CANCELLED' ? {
+      to: complaintSubmitPath(bookingId, match.id),
+      deadlineAt: match.eligibility?.deadlineAt ?? null,
+      deadlineSource: match.eligibility?.deadlineSource ?? null,
+      visitState: match.state,
+      eligible: match.eligibility?.eligible === true,
+      reason: match.eligibility?.reason ?? null
+    } : null;
+    return { data: visit ? { visit, complaintAction } : null };
+  }, [api, bookingId, complaints, visitId]);
   const report = useApiResource(load);
   if (report.status === 'loading') return <p role="status">Đang tải báo cáo chăm sóc…</p>;
-  if (report.status !== 'success' || !report.data) return <p>Chưa mở được báo cáo. <Button variant="ghost" onClick={report.retry}>Thử lại</Button></p>;
-  return <BookingVisitReport visit={report.data} readEvidence={images.read} />;
+  if (report.status !== 'success' || !report.data?.visit) return <p>Chưa mở được báo cáo. <Button variant="ghost" onClick={report.retry}>Thử lại</Button></p>;
+  return <BookingVisitReport visit={report.data.visit} readEvidence={images.read} complaintAction={report.data.complaintAction} />;
 }
 
 function CareUpdates({ tasks, startAt }) {
@@ -119,7 +135,9 @@ function Tracker({ bookingId, visitId }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const read = useMemo(() => createVisitTrackerApi(), []);
   const { getCsrfToken } = useSession();
-  const travelApi = useMemo(() => createVisitTravelApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  const request = useMemo(() => createApiClient({ getCsrfToken }), [getCsrfToken]);
+  const travelApi = useMemo(() => createVisitTravelApi(request), [request]);
+  const dogWalkApi = useMemo(() => createVisitTravelApi(request, { dogWalk: true }), [request]);
   const load = useCallback(signal => read(bookingId, visitId, { signal }), [read, bookingId, visitId]);
   const { data, error, retry } = useVisitTracker(load);
   const back = '/account/bookings/' + encodeURIComponent(bookingId);
@@ -130,7 +148,7 @@ function Tracker({ bookingId, visitId }) {
       : <Notice state="loading" title="Đang tải buổi chăm sóc…" />}
   </div>;
 
-  const { visit, booking, sitter, milestones, updates, actions, careUpdates } = data;
+  const { visit, booking, sitter, progress, updates, actions, careUpdates } = data;
   const status = labels[visit.status] ?? labels.PENDING;
   const range = clockRange(visit.startAt, visit.endAt);
   const petNames = visit.pets.map(pet => pet.name).join(', ');
@@ -149,7 +167,7 @@ function Tracker({ bookingId, visitId }) {
     {error && <p role="status">Chưa cập nhật được trạng thái. Trang sẽ tự thử lại.</p>}
     <div className="visit-tracker-grid">
       <div className="visit-tracker-stack">
-        {!cancelled && <Progress visit={visit} milestones={milestones} />}
+        {!cancelled && <Progress visit={visit} steps={progress} />}
         {updates.length > 0 && <Panel title="Cập nhật trong buổi">
           <ul className="visit-tracker-updates">{updates.map(({ key, at }) => <li key={key}>
             <time dateTime={at}>{eventTime(at, visit.startAt)}</time><span>{updateLabel(key, sitter)}</span>
@@ -179,7 +197,16 @@ function Tracker({ bookingId, visitId }) {
           </Button>{profileOpen && <PublishedProfile load={load} />}</>}
         </Panel>}
         {actions.travel === true && <VisitTravel api={travelApi} visitId={visit.id} available />}
-        {actions.careReport && <Panel title="Thao tác"><ReportAction bookingId={booking.id} visitId={visit.id} /></Panel>}
+        {actions.walkLocation?.available === true && <Panel title="Theo dõi đi dạo">
+          <VisitTravel api={dogWalkApi} visitId={visit.id} available dogWalk />
+        </Panel>}
+        {(actions.incident === true || actions.careReport) && <Panel title="Thao tác">
+          <div className="visit-tracker-actions">
+            {actions.careReport && <ReportAction bookingId={booking.id} visitId={visit.id} />}
+            {actions.incident === true && <Link className="pwc-button pwc-button--secondary"
+              to={'/visits/' + encodeURIComponent(visit.id) + '/incidents/new'}>Báo sự cố</Link>}
+          </div>
+        </Panel>}
       </aside>
     </div>
   </div>;

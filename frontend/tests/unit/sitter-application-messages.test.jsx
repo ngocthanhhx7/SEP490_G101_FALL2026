@@ -6,6 +6,7 @@ import { SitterApplicationPage } from '../../src/pages/public/SitterApplicationP
 
 jest.mock('../../src/contexts/PublicPolicyContext.jsx', () => ({
   usePublicPolicyCatalog: () => [],
+  usePublicPolicyState: () => ({ status: 'ready', catalog: [], live: false, retry: jest.fn() }),
   useRegistrationPolicies: () => ({
     ready: true,
     status: 'success',
@@ -90,15 +91,15 @@ test('unverified submission conflict points to protected status lookup', async (
 
 test('ST-ONB-13 shows MSG38 with Vietnam dd/mm/yyyy date at top of form when reapplying within 30 days', async () => {
   const api = makeApi(async () => {
-    throw new ApiError('REAPPLY_NOT_AVAILABLE', 409, { reapplyAt: '2026-12-26T17:30:00.000Z' });
+    throw new ApiError('REAPPLY_NOT_AVAILABLE', 409, { reapplyAt: '2026-12-26T17:30:00.000Z', reapplyDate: '27/12/2026' });
   });
   render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
   await fillRequiredFields();
   fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
-  const alert = await screen.findByText('Bạn có thể ứng tuyển lại từ ngày 27/12/2026.');
+  const alert = await screen.findByText('Bạn có thể nộp lại từ 27/12/2026.');
   expect(alert).toBeVisible();
   const form = screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }).closest('form');
-  expect(form.firstElementChild.textContent).toContain('Bạn có thể ứng tuyển lại từ ngày 27/12/2026.');
+  expect(form.firstElementChild.textContent).toContain('Bạn có thể nộp lại từ 27/12/2026.');
 });
 
 test('ST-ONB-11 rejects oversized image, non-image file and >4MP image with MSG49 under the exact field and clears file', async () => {
@@ -157,4 +158,48 @@ test.each(['unsupported file type', 'image read failure'])('blocks submission af
   fireEvent.click(submit);
   await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
   expect(api.uploadDocument).toHaveBeenCalledTimes(3);
+});
+
+test('ST-ONB-10 shows MSG01 under empty email and phone fields while keeping format messages for invalid values', async () => {
+  const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'a'.repeat(24) }));
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+
+  const emailInput = screen.getByLabelText(/^Email/);
+  const phoneInput = screen.getByLabelText(/Số điện thoại/);
+  fireEvent.change(emailInput, { target: { value: '' } });
+  fireEvent.change(phoneInput, { target: { value: '   ' } });
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+
+  expect(document.getElementById('sitter-error-contactValue')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(document.getElementById('sitter-error-phone')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(api.submit).not.toHaveBeenCalled();
+
+  fireEvent.change(emailInput, { target: { value: 'khong-hop-le' } });
+  fireEvent.change(phoneInput, { target: { value: '12345' } });
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+
+  expect(document.getElementById('sitter-error-contactValue')).toHaveTextContent('Email chưa đúng định dạng.');
+  expect(document.getElementById('sitter-error-phone')).toHaveTextContent('Nhập số điện thoại Việt Nam hợp lệ, ví dụ 0912345678.');
+  expect(api.submit).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['email', 'sitter-error-contactValue', 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.'],
+  ['phone', 'sitter-error-phone', 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.']
+])('ST-ONB-08 shows MSG40 under %s field when contact already belongs to an account', async (conflictField, errorId, expectedText) => {
+  const api = makeApi(async () => {
+    throw new ApiError('CONTACT_UNAVAILABLE', 409, {
+      conflictField,
+      fieldErrors: { [conflictField]: expectedText }
+    });
+  });
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+
+  await waitFor(() => {
+    expect(document.getElementById(errorId)).toHaveTextContent(expectedText);
+  });
+  expect(document.getElementById(errorId)).toBeVisible();
 });

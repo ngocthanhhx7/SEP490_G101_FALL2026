@@ -113,8 +113,8 @@ export function createComplaintService({ repository, billing, readImage, clock =
     }
   }
 
-  async function readBasis(tx, bookingId, replacingVnd = 0) {
-    const basis = await billing?.read?.({ bookingId, session: tx.session });
+  async function readBasis(tx, bookingId, replacingVnd = 0, order = null) {
+    const basis = order ? await tx.readOrderRefundBasis(order) : await billing?.read?.({ bookingId, session: tx.session });
     if (!basis || !['ISSUED', 'EXPECTED'].includes(basis.basis) || !money(basis.basisAmountVnd)
       || !money(basis.approvedTotalVnd) || basis.approvedTotalVnd < replacingVnd || typeof basis.paidInFull !== 'boolean'
       || (basis.paidInFull && basis.basis !== 'ISSUED')) unavailable();
@@ -152,6 +152,12 @@ export function createComplaintService({ repository, billing, readImage, clock =
   async function loadCase(tx, actor, complaintIdValue, { includeIncident = false } = {}) {
     const record = await tx.getComplaint(complaintIdValue, { includeIncident });
     if (!record) notFound();
+    if (record.orderId) {
+      const order = await tx.getOrder(record.orderId);
+      if (!order || order.customerId !== record.customerId) notFound();
+      authorizeRead(actor, record, order, null);
+      return { record, order, booking: null, visit: null };
+    }
     const visit = record.visitId ? await tx.getVisit(record.visitId) : null;
     if (record.visitId && (!visit || visit.bookingId !== record.bookingId)) notFound();
     const booking = await loadBooking(tx, record.bookingId);
@@ -201,8 +207,9 @@ export function createComplaintService({ repository, billing, readImage, clock =
       if (expected !== null && (visit ?? booking).version !== expected) conflict('VERSION_CONFLICT');
       const records = await tx.bookingComplaints(booking.id);
       const incidents = visit ? (await tx.bookingIncidents?.(booking.id) ?? []) : [];
+      const bookingVisits = visit ? [visit] : await tx.getVisits(booking);
       const eligibility = visit ? visitEligibility(visit, records, asOf, incidents)
-        : await bookingEligibility(tx, booking, await tx.getVisits(booking), records, asOf);
+        : await bookingEligibility(tx, booking, bookingVisits, records, asOf);
       enforceEligibility(eligibility);
       await tx.assertEvidence(payload.evidenceRefs, actor.userId);
       const id = randomUUID();
@@ -212,6 +219,40 @@ export function createComplaintService({ repository, billing, readImage, clock =
         ...payload, bookingId: booking.id, customerId: actor.userId, sitterId: visit?.sitterId ?? null,
         state: 'OPEN', billState: 'ON_HOLD', version: 0, objectionCount: 0,
         createdAt: asOf, updatedAt: asOf, openedAt: asOf
+      });
+      const enriched = {
+        ...record,
+        bookingSummary: bookingSummary(booking, bookingVisits),
+        visitSummary: visitSummary(visit)
+      };
+      return commitEvent(tx, { identity, fingerprint, record: enriched, actor, asOf, event: 'ComplaintOpened', messageCode: 'MSG128' });
+    });
+  }
+
+  async function submitOrder({ actor, orderId, idempotencyKey, ...input }) {
+    authenticate(actor, now());
+    authorizeRole(actor, 'CUSTOMER');
+    const orderRef = complaintId(orderId, 'orderId');
+    const payload = normalizeSubmission(input);
+    const fingerprint = hash(payload);
+    const identity = { actorRef: actor.userId, resourceRef: orderRef, operation: 'COMPLAINT_SUBMIT_ORDER', key: commandKey(idempotencyKey) };
+    return run(async tx => {
+      const asOf = now();
+      const order = await tx.getOrder(orderRef);
+      if (!order || order.customerId !== actor.userId) notFound();
+      const prior = replay(await tx.getIdempotencyResult(identity), fingerprint);
+      if (prior) return prior;
+      if (order.receiveMethod !== 'DELIVERY' || order.status !== 'DELIVERED' || !['STAFF', 'SYSTEM'].includes(order.deliveredBy))
+        conflict('ORDER_NOT_ELIGIBLE');
+      await tx.guardOrder(order);
+      const records = await tx.orderComplaints(orderRef);
+      enforceEligibility(deadline(instant(order.deliveredAt), asOf, isOpen(records, null, asOf), null, 'ORDER_DELIVERED'));
+      await tx.assertEvidence(payload.evidenceRefs, actor.userId);
+      const id = randomUUID();
+      const record = await tx.createComplaint({
+        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: complaintCode(id),
+        ...payload, scope: 'ORDER', orderId: orderRef, customerId: actor.userId, state: 'OPEN', version: 0,
+        objectionCount: 0, createdAt: asOf, updatedAt: asOf, openedAt: asOf
       });
       return commitEvent(tx, { identity, fingerprint, record, actor, asOf, event: 'ComplaintOpened', messageCode: 'MSG128' });
     });
@@ -245,19 +286,19 @@ export function createComplaintService({ repository, billing, readImage, clock =
     authenticate(actor, now());
     if (proposalOnly) authorizeRole(actor, 'ADMIN');
     return run(async tx => {
-      const { record, booking, visit } = await loadCase(tx, actor, complaintId(id), { includeIncident: proposalOnly });
+      const { record, booking, visit, order } = await loadCase(tx, actor, complaintId(id), { includeIncident: proposalOnly });
       if (proposalOnly && !record.proposal) notFound();
-      const details = { ...record, bookingSummary: bookingSummary(booking, visit ? [visit] : await tx.getVisits(booking)),
+      const details = { ...record, orderSummary: order, bookingSummary: booking ? bookingSummary(booking, visit ? [visit] : await tx.getVisits(booking)) : null,
         visitSummary: visitSummary(visit) };
       const options = {};
       if (hasRole(actor.roles, 'STAFF')) {
-        details.customerName = await tx.getCustomerName(booking.customerId);
+        details.customerName = await tx.getCustomerName((order ?? booking).customerId);
         if (record.proposal?.createdBy) {
           details.proposerName = await tx.getCustomerName(record.proposal.createdBy);
         }
-        options.customerPhone = await tx.getPhone(booking.customerId);
+        options.customerPhone = await tx.getPhone((order ?? booking).customerId);
         try {
-          const basis = await readBasis(tx, booking.id, record.moneyDecision?.amountVnd ?? 0);
+          const basis = await readBasis(tx, booking?.id, record.moneyDecision?.amountVnd ?? 0, order);
           options.billing = { status: 'AVAILABLE', basis: basis.basis, basisAmountVnd: basis.basisAmountVnd,
             approvedTotalVnd: basis.approvedTotalVnd, remainingVnd: basis.remainingVnd, paidInFull: basis.paidInFull };
         } catch (error) {
@@ -294,7 +335,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     const identity = { actorRef: actor.userId, resourceRef: caseId, operation, key: commandKey(idempotencyKey) };
     return run(async tx => {
       const asOf = now();
-      const { record, booking } = await loadCase(tx, actor, caseId, { includeIncident });
+      const { record, booking, order } = await loadCase(tx, actor, caseId, { includeIncident });
       const previous = await tx.getIdempotencyResult(identity);
       if (previous && previous.payloadHash === legacyCommandFingerprint(input, caseId, expected, operation)) return previous.result;
       const payload = normalize(input);
@@ -302,8 +343,8 @@ export function createComplaintService({ repository, billing, readImage, clock =
       const prior = replay(previous, fingerprint);
       if (prior) return prior;
       if (expected === null || (record.version ?? 0) !== expected) conflict('VERSION_CONFLICT');
-      const guardedBooking = await tx.guardBooking(booking);
-      const { changes, event, messageCode, timelineEntry } = await transition({ tx, record, booking: guardedBooking, actor, payload, asOf });
+      const subject = order ? { order: await tx.guardOrder(order) } : { booking: await tx.guardBooking(booking) };
+      const { changes, event, messageCode, timelineEntry } = await transition({ tx, record, ...subject, actor, payload, asOf });
       const isIncident = record.kind === 'INCIDENT';
       const saved = await tx.updateComplaint({
         complaintId: caseId, expectedVersion: expected,
@@ -312,7 +353,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
           ? { ...changes, updatedAt: asOf.toISOString() }
           : { state: complaintState(record), objectionCount: record.objectionCount ?? 0, ...changes,
             complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION,
-            updatedAt: asOf, billState: changes.finalAt ? null : 'ON_HOLD' }
+            updatedAt: asOf, billState: changes.finalAt || order ? null : 'ON_HOLD' }
       });
       return commitEvent(tx, { identity, fingerprint, record: saved, actor, asOf, event, messageCode });
     });
@@ -335,28 +376,29 @@ export function createComplaintService({ repository, billing, readImage, clock =
   }
 
   function resolve(command) {
-    return mutate(command, 'STAFF', 'ComplaintResolved', normalizeResolution, async ({ tx, record, booking, actor, payload, asOf }) => {
+    return mutate(command, 'STAFF', 'ComplaintResolved', normalizeResolution, async ({ tx, record, booking, order, actor, payload, asOf }) => {
       requireOpen(record);
       const { handlingNotes, customerResult, proposal } = payload;
       if (!proposal) {
         return { changes: { ...publish(customerResult, asOf), handlingNotes }, event: 'ComplaintResolved', messageCode: 'MSG131' };
       }
       await tx.assertEvidence(proposal.evidenceRefs, actor.userId);
-      const basis = await readBasis(tx, booking.id);
+      const basis = await readBasis(tx, booking?.id, 0, order);
       checkCap(basis, proposal.amountVnd);
-      if (typeof billing.applyAdjustment !== 'function') unavailable();
+      if (!order && typeof billing?.applyAdjustment !== 'function') unavailable();
       return { changes: { handlingNotes, proposal: { ...proposal, status: 'PENDING', customerResult,
         createdAt: asOf, createdBy: actor.userId } }, event: 'ComplaintRefundProposed', messageCode: 'MSG147' };
     });
   }
 
-  async function applyMoney(tx, booking, record, asOf, actor, amountVnd, priorAmountVnd) {
-    const basis = await readBasis(tx, booking.id, priorAmountVnd);
+  async function applyMoney(tx, booking, record, asOf, actor, amountVnd, priorAmountVnd, order) {
+    const basis = await readBasis(tx, booking?.id, priorAmountVnd, order);
     checkCap(basis, amountVnd);
-    if (typeof billing.applyAdjustment !== 'function') unavailable();
-    const disposition = basis.paidInFull ? 'ACCOUNTING_REFUND' : 'BILL_CREDIT';
+    const disposition = order || basis.paidInFull ? 'ACCOUNTING_REFUND' : 'BILL_CREDIT';
     const isIncident = record.kind === 'INCIDENT';
     const ref = (isIncident ? 'incident:' : 'complaint:') + record.id + ':v' + (record.version + 1);
+    if (order) return { amountVnd, disposition, ref, decidedBy: actor.userId, decidedAt: asOf };
+    if (typeof billing?.applyAdjustment !== 'function') unavailable();
     const applied = await billing.applyAdjustment({
       session: tx.session, bookingId: booking.id,
       complaintId: record.id, sourceId: record.id, sourceType: isIncident ? 'INCIDENT' : 'COMPLAINT',
@@ -368,7 +410,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
 
   function decideRefund(command) {
     return mutate(command, 'ADMIN', 'COMPLAINT_REFUND_DECIDE', normalizeRefundDecision,
-      async ({ tx, record, booking, actor, payload, asOf }) => {
+      async ({ tx, record, booking, order, actor, payload, asOf }) => {
         const { proposal } = record;
         const isIncident = record.kind === 'INCIDENT';
         if (isIncident) {
@@ -380,7 +422,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
         if (outcome === 'REDUCE' && payload.amountVnd >= proposal.amountVnd) invalid('amountVnd', 'Enter an amount lower than proposed');
         const amountVnd = outcome === 'APPROVE' ? proposal.amountVnd : payload.amountVnd;
         const payment = outcome === 'REJECT' ? { amountVnd: null, decidedAt: asOf, decidedBy: actor.userId }
-          : await applyMoney(tx, booking, record, asOf, actor, amountVnd, 0);
+          : await applyMoney(tx, booking, record, asOf, actor, amountVnd, 0, order);
         const status = { APPROVE: 'APPROVED', REDUCE: 'REDUCED', REJECT: 'REJECTED' }[outcome];
         if (isIncident) {
           const fmt = value => `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
@@ -436,14 +478,14 @@ export function createComplaintService({ repository, billing, readImage, clock =
   }
 
   function decide(command) {
-    return mutate(command, 'ADMIN', 'ComplaintClosed', normalizeDecision, async ({ tx, record, booking, actor, payload, asOf }) => {
+    return mutate(command, 'ADMIN', 'ComplaintClosed', normalizeDecision, async ({ tx, record, booking, order, actor, payload, asOf }) => {
       if (complaintState(record) !== 'ESCALATED') conflict();
       const priorAmountVnd = record.moneyDecision?.amountVnd ?? 0;
       const changed = payload.amountVnd !== null && payload.amountVnd !== priorAmountVnd;
       const moneyDecision = changed
-        ? { ...await applyMoney(tx, booking, record, asOf, actor, payload.amountVnd, priorAmountVnd), outcome: 'FINAL_ADJUSTMENT' }
+        ? { ...await applyMoney(tx, booking, record, asOf, actor, payload.amountVnd, priorAmountVnd, order), outcome: 'FINAL_ADJUSTMENT' }
         : record.moneyDecision ?? null;
-      await tx.changeHold(booking, record.id, actor.userId, true);
+      if (booking) await tx.changeHold(booking, record.id, actor.userId, true);
       return { changes: { state: 'RESOLVED', customerResult: payload.customerResult,
         moneyDecision, finalAt: asOf, resultDeliveredAt: asOf, appealUntil: null,
         finalDecision: { actorId: actor.userId, decidedAt: asOf,
@@ -459,8 +501,8 @@ export function createComplaintService({ repository, billing, readImage, clock =
     }
     if (!MEDIA_ID.test(mediaId ?? '')) notFound();
     const ownerId = await run(async tx => {
-      const { record, booking } = await loadCase(tx, actor, complaintId(id));
-      if (record.evidenceRefs?.some(ref => ref.mediaId === mediaId)) return booking.customerId;
+      const { record, booking, order } = await loadCase(tx, actor, complaintId(id));
+      if (record.evidenceRefs?.some(ref => ref.mediaId === mediaId)) return (order ?? booking).customerId;
       if (hasRole(actor.roles, 'STAFF') && record.proposal?.evidenceRefs?.some(ref => ref.mediaId === mediaId)) {
         return record.proposal.createdBy;
       }
@@ -490,7 +532,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     }, session);
   }
 
-  return { submit, eligibility, get, list, review, resolve, decideRefund, object, decide, evidence, readBookingComplaintHold };
+  return { submit, submitOrder, eligibility, get, list, review, resolve, decideRefund, object, decide, evidence, readBookingComplaintHold };
 }
 
 export const createComplaintManagementService = createComplaintService;

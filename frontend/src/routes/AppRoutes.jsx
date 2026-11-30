@@ -11,6 +11,7 @@ import { BookingCareInstructionsPage } from '../pages/customer/BookingCareInstru
 import { VisitSchedulePage } from '../pages/customer/visit-schedule/VisitSchedulePage.jsx';
 import { VisitStatusTrackerPage } from '../pages/customer/visit-status-tracker/VisitStatusTrackerPage.jsx';
 import { ComplaintSubmitPage } from '../pages/customer/ComplaintSubmitPage.jsx';
+import { ComplaintDetailsPage } from '../pages/customer/ComplaintDetailsPage.jsx';
 import { CustomerBookingsPage } from '../pages/customer/CustomerBookingsPage.jsx';
 import { NotificationsPage } from '../pages/notifications/NotificationsPage.jsx';
 import { createNotificationsApi } from '../services/notifications-api.js';
@@ -135,10 +136,11 @@ function ProductManagementRoute() {
 }
 
 function SupplierManagementRoute() {
-  const { getCsrfToken, user } = useSession();
+  const { getCsrfToken, user, revalidation } = useSession();
   const api = useMemo(() => createSupplierManagementApi({ getCsrfToken }), [getCsrfToken]);
   const productApi = useMemo(() => createProductManagementApi({ getCsrfToken }), [getCsrfToken]);
-  return <SupplierManagementPage key={user?.id} api={api} productApi={productApi} />;
+  return <SupplierManagementPage key={user?.id} api={api} productApi={productApi}
+    sessionRevalidation={revalidation} />;
 }
 
 function GoodsReceiptRoute() {
@@ -257,7 +259,6 @@ const navigationByRole = {
     ['Người chăm sóc', '/admin/sitters', 'Nhân sự & hồ sơ'],
     ['Người dùng', '/admin/users', 'Nhân sự & hồ sơ'],
     ['Hồ sơ ứng tuyển', '/admin/sitter-applications', 'Nhân sự & hồ sơ'],
-    ['Duyệt hồ sơ công khai', '/staff/sitter-profiles', 'Nhân sự & hồ sơ'],
     ['Đơn hàng sản phẩm', '/admin/product-orders', 'Bán hàng'],
     ['Khiếu nại sản phẩm', '/admin/faulty-product-claims', 'Bán hàng'],
     ['Bán tại quầy', '/admin/counter-sale', 'Bán hàng'],
@@ -296,7 +297,6 @@ const navigationByRole = {
     ['Khu vực làm việc', '/sitter/work-areas', 'Công việc'],
     ['Lương và tạm ứng', '/sitter/payroll', 'Tài chính'],
     ['Hồ sơ người chăm sóc', '/sitter/profile', 'Hồ sơ của tôi'],
-    ['Hồ sơ công khai', '/sitter/public-profile', 'Hồ sơ của tôi'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
     ['Thông tin cá nhân', '/account/profile', 'Cá nhân'],
     ['Liên hệ & bảo mật', '/account/settings', 'Cá nhân'],
@@ -316,7 +316,6 @@ const navigationByRole = {
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
-    ['Duyệt hồ sơ công khai', '/staff/sitter-profiles', 'Nhân sự & hồ sơ'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
     ['Liên hệ & bảo mật', '/account/settings', 'Cá nhân'],
     ['Thông báo', '/account/notifications', 'Cá nhân']
@@ -457,6 +456,7 @@ export function AppRoutes({
           <Route path="account/bookings/:bookingId/visits" element={<VisitSchedulePage />} />
           <Route path="account/bookings/:bookingId/visits/:visitId" element={<VisitStatusTrackerPage />} />
           <Route path="account/bookings/:bookingId/complaints/new" element={<ComplaintSubmitPage />} />
+          <Route path="account/complaints/:complaintId" element={<ComplaintDetailsPage />} />
           <Route path="account/schedule-proposals/:proposalId" element={<EmployeeScheduleRoute view="proposal" />} />
         </Route>
       </Route>

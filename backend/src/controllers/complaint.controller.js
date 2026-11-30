@@ -28,6 +28,10 @@ export function createComplaintController({ service }) {
   return {
     submitVisit: (req, res) => submit(req, res, true),
     submitRoot: (req, res) => submit(req, res, false),
+    submitOrder: async (req, res) => send(req, res, await service.submitOrder({
+      ...fields(req.body, ['description', 'evidenceRefs']), orderId: req.params.orderId,
+      actor: req.auth, idempotencyKey: req.get('Idempotency-Key')
+    }), 201),
     list: async (req, res) => send(req, res, await service.list({ actor: req.auth, query: req.query })),
     proposals: async (req, res) => send(req, res, await service.list({ actor: req.auth, query: req.query, proposals: true })),
     get: async (req, res) => send(req, res, await service.get({ actor: req.auth, complaintId: req.params.complaintId })),

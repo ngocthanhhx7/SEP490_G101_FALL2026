@@ -7,8 +7,7 @@ import {
   loadPublicServiceAreas
 } from '../../services/public-catalog-api.js';
 import { formatPolicyDate } from '../../utils/catalog-format.js';
-
-const normalize = value => (value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+import { filterServiceAreas } from '../../utils/service-area-search.js';
 
 export function ServiceAreasPage({
   loadAreas = loadPublicServiceAreas,
@@ -17,8 +16,7 @@ export function ServiceAreasPage({
   const areas = useApiResource(loadAreas);
   const catalog = useApiResource(loadCatalog);
   const [search, setSearch] = useState('');
-  const query = normalize(search.trim());
-  const matches = areas.data?.areas?.filter(area => normalize([area.name, area.description].filter(Boolean).join(' ')).includes(query)) ?? [];
+  const matches = filterServiceAreas(areas.data?.areas ?? [], search);
 
   return (
     <div className="pwc-page pwc-service-areas-page">

@@ -159,6 +159,13 @@ function OrderActions({ order, busy, run, api, paymentCancelled, onRefresh, onCl
         onSubmit={submitFrom((carrierReason) => api.markReturning(order.id, carrierReason))} />}
     </div>;
   }
+  if (order.status === 'DELIVERED' && order.deliveredBy === 'SYSTEM' && order.paymentMethod === 'COD' && !order.paid) {
+    return <div className="pwc-shop-actions">
+      <p className="pwc-shop-hint">Chỉ xác nhận khi sao kê của hãng cho thấy tiền đã được thu hộ.</p>
+      <button type="button" className="pwc-shop-primary-button" disabled={busy}
+        onClick={() => run(() => api.markDelivered(order.id))}>Đã thu hộ</button>
+    </div>;
+  }
   if (order.status === 'BEING_RETURNED') {
     return <div className="pwc-shop-actions">
       <p className="pwc-shop-hint">Khi hàng hoàn về đến cửa hàng, kiểm hàng rồi xác nhận số lượng bán lại được.</p>
@@ -191,7 +198,8 @@ function OrderDetail({ order, busy, run, api, paymentCancelled, onRefresh, onCle
   const collectsOnDelivery = order.paymentMethod === 'COD' && !order.paid;
   const paymentStateText = order.paid
     ? (order.paymentMethod === 'PAY_AT_SHOP' && order.vietqrPaid ? 'đã thu (VietQR)' : 'đã thu')
-    : 'chưa thu';
+    : order.paymentMethod === 'COD' && order.status === 'DELIVERED' && order.deliveredBy === 'SYSTEM'
+      ? 'Chờ hãng đối soát' : 'chưa thu';
   return <aside className="pwc-shop-panel" aria-label={`Chi tiết đơn ${order.code}`}>
     <h2>Đơn {order.code} <OrderStatusBadge status={order.status} forAdmin /></h2>
     <dl className="pwc-shop-facts">

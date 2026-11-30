@@ -233,9 +233,12 @@ test('counter VietQR expiry releases booking and spa reservations together, pres
   tick += 16 * 60000;
   expect(await counter.expireBatch()).toMatchObject({ expired: 1 });
   expect(await db.collection('bookings').findOne({ counterCheckoutId: pending.receiptId }))
-    .toMatchObject({ state: 'CANCELLED' });
-  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
-    .toMatchObject({ status: 'CANCELLED', counterPaymentState: 'CANCELLED' });
+    .toMatchObject({ state: 'PAYMENT_EXPIRED' });
+  const expiredSpa = await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId });
+  expect(expiredSpa).toMatchObject({ status: 'CANCELLED', counterPaymentState: 'CANCELLED',
+    cancellation: { byRole: 'SYSTEM', reason: 'Payment expired' } });
+  expect(expiredSpa.cancellation).not.toHaveProperty('byUserId');
+  expect(expiredSpa.noShow).toBeUndefined();
   expect(await db.collection('visits').countDocuments({ bookingId: new mongoose.Types.ObjectId(pending.bookingId),
     state: { $ne: 'CANCELLED' } })).toBe(0);
   expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ status: 'EXPIRED' });
@@ -267,6 +270,7 @@ test('counter VietQR cancellation confirms payOS is unpaid before freeing a spa-
   expect(await counter.cancel(actors.ADMIN, pending.receiptId)).toMatchObject({ status: 'CANCELLED' });
   expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
     .toMatchObject({ status: 'CANCELLED', counterPaymentState: 'CANCELLED' });
+  expect((await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId })).cancellation).toBeUndefined();
   expect(await db.collection('bookings').countDocuments({ counterCheckoutId: pending.receiptId })).toBe(0);
   expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
 });
@@ -296,7 +300,59 @@ test('counter mixed checkout rolls back both orders if grooming slot becomes una
   expect(await db.collection('groomingappointments').countDocuments()).toBe(1);
 });
 
+test('counter checkout preserves multi-pet non-spa baskets as on develop (single multi-pet line and multi-line different pets)', async () => {
+  await sitter();
+  const counter = createCounterCheckout({ connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
+    grooming: counterGrooming });
+  const date = addDays(TODAY, 1), boId = String(pets.Bo._id), miloId = String(pets.Milo._id);
+
+  // Case 1: two non-spa lines for two different pets in one counter checkout
+  const twoLineInput = {
+    customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH',
+    lines: [
+      { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [boId], visitCount: 1, starts: [at(date, '14:00').toISOString()] },
+      { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [miloId], visitCount: 1, starts: [at(date, '15:00').toISOString()] }
+    ],
+    pickup: { enabled: false }, answers: []
+  };
+  const twoLineQuote = await counter.preview(actors.ADMIN, twoLineInput);
+  expect(twoLineQuote.totalVnd).toBeGreaterThan(0);
+  const twoLineResult = await counter.checkout(actors.ADMIN, { previewId: twoLineQuote.previewId }, 'counter-two-line-diff-pets');
+  expect(twoLineResult).toMatchObject({ paid: true, status: 'PAID', totalVnd: twoLineQuote.totalVnd });
+
+  // Case 2: one non-spa line selecting multiple pets when pricing policy allows maxPets >= 2
+  const healthId = new mongoose.Types.ObjectId(sid('basic-health-check'));
+  const policyDoc = await repository.models.PricingPolicy.findOne({ serviceId: healthId, status: 'APPROVED' }).sort({ version: -1 }).lean();
+  await repository.models.PricingPolicy.updateOne({ _id: policyDoc._id }, { $set: { maxPets: 4 } });
+  try {
+    const singleLineMultiPetInput = {
+      customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH',
+      lines: [
+        { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [boId, miloId], visitCount: 1, starts: [at(date, '16:00').toISOString()] }
+      ],
+      pickup: { enabled: false }, answers: []
+    };
+    const multiPetQuote = await counter.preview(actors.ADMIN, singleLineMultiPetInput);
+    expect(multiPetQuote.totalVnd).toBeGreaterThan(0);
+    const multiPetResult = await counter.checkout(actors.ADMIN, { previewId: multiPetQuote.previewId }, 'counter-one-line-multi-pet');
+    expect(multiPetResult).toMatchObject({ paid: true, status: 'PAID', totalVnd: multiPetQuote.totalVnd });
+  } finally {
+    await repository.models.PricingPolicy.updateOne({ _id: policyDoc._id }, { $set: { maxPets: policyDoc.maxPets } });
+  }
+});
+
 describe('options and access', () => {
+  test('IT-FE22-UC58-01 gets the selected pet from Pet Profile and accepts a valid shop grooming service', async () => {
+    const options = (await call('get', '/options').expect(200)).body.data;
+    const bathing = options.services.find(row => row.code === 'pet-bathing');
+    expect(bathing).toMatchObject({ bookable: true, durationMinutes: 60 });
+
+    const quote = (await call('post', '/quotes').send({ pets: [pet('Milo', ['pet-bathing'])] }).expect(200)).body.data;
+    expect(quote.pets).toEqual([expect.objectContaining({ petId: String(pets.Milo._id), name: 'Milo', priceVnd: 110000 })]);
+  });
+
   test('lists the five shop services, the fixed questions, the shop and the seven-day window', async () => {
     const data = (await call('get', '/options').expect(200)).body.data;
     expect(data.services.map(row => row.code).sort()).toEqual([...SHOP_CODES].sort());
@@ -346,7 +402,7 @@ describe('options and access', () => {
 });
 
 describe('time slots', () => {
-  test('a full-time sitter on a shop shift opens the slots inside the working hours, and no others', async () => {
+  test('IT-FE22-UC58-02 finds slots only when a skilled full-time Pet Sitter is on a shop shift', async () => {
     await sitter();
     expect(times(await slotsOf(addDays(TODAY, 1), pet('Bo', ['pet-bathing'])))).toEqual(['08:00:A', '09:00:A', '10:00:A', '11:00:A', '14:00:A', '15:00:A', '16:00:A']);
   });
@@ -561,7 +617,7 @@ describe('final price', () => {
     expect(data.tier).toMatchObject({ discountBps: 0, discountVnd: 0, applied: false, blockedReason: 'POLICY_UNAPPROVED' });
   });
 
-  test('a pet that bites or scratches is referred to the shop (MSG63) and nothing is stored', async () => {
+  test('IT-FE22-UC58-06 refers a dangerous pet to the shop (MSG63) and stores nothing', async () => {
     const response = await call('post', '/quotes').send({ pets: [pet('Milo', ['pet-bathing']), pet('Bo', ['pet-bathing'], { biteOrScratch: 'YES' })] }).expect(422);
     expect(response.body.error).toMatchObject({ code: 'GROOMING_PET_REFERRAL_REQUIRED', petId: String(pets.Bo._id), petName: 'Bơ', hotline: null });
     const { GroomingAppointment } = groomingModels(connection);

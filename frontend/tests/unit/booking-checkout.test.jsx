@@ -1,7 +1,7 @@
 import { beforeAll } from '@jest/globals';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { BookingCheckoutForm, BookingConfirmation } from '../../src/pages/public/BookingCheckout.jsx';
+import { BookingCheckoutForm, BookingConfirmation, markBookingSavedToast } from '../../src/pages/public/BookingCheckout.jsx';
 import { mobileRoutes } from '../../src/routes/mobile-route-metadata.js';
 beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -15,31 +15,43 @@ const apiFixture = () => ({ addresses: jest.fn().mockResolvedValue({ data: [{ id
   confirm: jest.fn().mockResolvedValue({ id: 'booking' }), booking: jest.fn(), paymentLink: jest.fn() });
 
 test('booking confirmation uses the saved quote and explicit Vietnam schedule, never browser amounts', async () => {
-  const api = apiFixture(), confirmed = jest.fn();
-  render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={confirmed} /></MemoryRouter>);
-  await screen.findByText('Nhà đã xác nhận');
-  fireEvent.change(screen.getByLabelText('Bắt đầu (giờ Việt Nam)'), { target: { value: '2026-11-03T09:00' } });
-  fireEvent.change(screen.getByLabelText('Địa chỉ đã lưu'), { target: { value: 'address' } });
-  fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
-  fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
-  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
-  expect(api.confirm.mock.calls[0][0]).toEqual({ quoteId: 'quote', acceptServicePolicies: true,
-    visits: [{ itemIndex: 0, startAt: '2026-11-03T09:00:00+07:00', location: 'HOME', addressId: 'address' }] });
-  expect(confirmed).toHaveBeenCalledWith({ id: 'booking' });
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-01T00:00:00Z'));
+  try {
+    const api = apiFixture(), confirmed = jest.fn();
+    render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={confirmed} /></MemoryRouter>);
+    await screen.findByText('Nhà đã xác nhận');
+    fireEvent.change(screen.getByLabelText('Bắt đầu (giờ Việt Nam)'), { target: { value: '2026-11-03T09:00' } });
+    fireEvent.change(screen.getByLabelText('Địa chỉ đã lưu'), { target: { value: 'address' } });
+    fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.confirm.mock.calls[0][0]).toEqual({ quoteId: 'quote', acceptServicePolicies: true,
+      visits: [{ itemIndex: 0, startAt: '2026-11-03T09:00:00+07:00', location: 'HOME', addressId: 'address' }] });
+    expect(confirmed).toHaveBeenCalledWith({ id: 'booking' });
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('unknown booking acknowledgement retains the same payload and key while schedule fields are frozen', async () => {
-  const api = apiFixture(); api.confirm.mockRejectedValueOnce({ code: 'TIMEOUT' });
-  render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={jest.fn()} /></MemoryRouter>);
-  await screen.findByText('Nhà đã xác nhận');
-  fireEvent.change(screen.getByLabelText('Bắt đầu (giờ Việt Nam)'), { target: { value: '2026-11-03T09:00' } });
-  fireEvent.change(screen.getByLabelText('Địa chỉ đã lưu'), { target: { value: 'address' } });
-  fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
-  fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
-  await screen.findByText('Xác nhận lại'); expect(screen.getByLabelText('Bắt đầu (giờ Việt Nam)')).toBeDisabled();
-  fireEvent.submit(screen.getByText('Xác nhận lại').closest('form'));
-  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(2));
-  expect(api.confirm.mock.calls[0]).toEqual(api.confirm.mock.calls[1]);
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-01T00:00:00Z'));
+  try {
+    const api = apiFixture(); api.confirm.mockRejectedValueOnce({ code: 'TIMEOUT' });
+    render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={jest.fn()} /></MemoryRouter>);
+    await screen.findByText('Nhà đã xác nhận');
+    fireEvent.change(screen.getByLabelText('Bắt đầu (giờ Việt Nam)'), { target: { value: '2026-11-03T09:00' } });
+    fireEvent.change(screen.getByLabelText('Địa chỉ đã lưu'), { target: { value: 'address' } });
+    fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    await screen.findByText('Xác nhận lại'); expect(screen.getByLabelText('Bắt đầu (giờ Việt Nam)')).toBeDisabled();
+    fireEvent.submit(screen.getByText('Xác nhận lại').closest('form'));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(2));
+    expect(api.confirm.mock.calls[0]).toEqual(api.confirm.mock.calls[1]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('checkout accepts only confirmed unavailable visits and reuses the last command after a timeout', async () => {
@@ -155,7 +167,7 @@ test('explicit account detail id loads the owned order and presents recognizable
   render(<MemoryRouter><BookingConfirmation api={api} bookingId="saved-order" /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
   expect(screen.getByText('Buổi 1 · Milo')).toBeVisible();
-  expect(screen.getByText('Chờ người chăm sóc')).toBeVisible();
+  expect(screen.getByText('Đã xác nhận')).toBeVisible();
   expect(api.booking).toHaveBeenCalledWith('saved-order', expect.any(Object));
 });
 
@@ -169,26 +181,152 @@ test('ST-BKG-21: empty address link points to /account/addresses and sitter reco
 });
 
 test('ST-BKG-12: allows 01/12 08:00 to 31/12 18:00 and blocks 01/12 08:00 to 01/01 07:00 with MSG20', async () => {
-  const api = apiFixture(), confirmed = jest.fn();
-  const twoVisitQuote = { ...quote, items: [{ ...quote.items[0], visitCount: 2, durationMinutes: 60 }] };
-  render(<MemoryRouter><BookingCheckoutForm quote={twoVisitQuote} services={[service]} api={api} onConfirmed={confirmed} /></MemoryRouter>);
-  await screen.findAllByText('Nhà đã xác nhận');
-  const startInputs = screen.getAllByLabelText('Bắt đầu (giờ Việt Nam)');
-  screen.getAllByLabelText('Địa chỉ đã lưu').forEach(el => fireEvent.change(el, { target: { value: 'address' } }));
-  fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-30T00:00:00Z'));
+  try {
+    const api = apiFixture(), confirmed = jest.fn();
+    const twoVisitQuote = { ...quote, items: [{ ...quote.items[0], visitCount: 2, durationMinutes: 60 }] };
+    render(<MemoryRouter><BookingCheckoutForm quote={twoVisitQuote} services={[service]} api={api} onConfirmed={confirmed} /></MemoryRouter>);
+    await screen.findAllByText('Nhà đã xác nhận');
+    const startInputs = screen.getAllByLabelText('Bắt đầu (giờ Việt Nam)');
+    screen.getAllByLabelText('Địa chỉ đã lưu').forEach(el => fireEvent.change(el, { target: { value: 'address' } }));
+    fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
 
-  fireEvent.change(startInputs[0], { target: { value: '2026-12-01T08:00' } });
-  fireEvent.change(startInputs[1], { target: { value: '2027-01-01T07:00' } });
-  fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
-  expect(await screen.findByText('Một lịch đặt kéo dài tối đa 30 ngày.')).toBeVisible();
-  expect(api.confirm).not.toHaveBeenCalled();
+    fireEvent.change(startInputs[0], { target: { value: '2026-12-01T08:00' } });
+    fireEvent.change(startInputs[1], { target: { value: '2027-01-01T07:00' } });
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    expect(await screen.findByText('Một lịch đặt kéo dài tối đa 30 ngày.')).toBeVisible();
+    expect(api.confirm).not.toHaveBeenCalled();
 
-  fireEvent.change(startInputs[1], { target: { value: '2026-12-31T18:00' } });
-  fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
-  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
-  expect(api.confirm.mock.calls[0][0].visits.map(v => v.startAt)).toEqual([
-    '2026-12-01T08:00:00+07:00',
-    '2026-12-31T18:00:00+07:00'
-  ]);
-  expect(confirmed).toHaveBeenCalledWith({ id: 'booking' });
+    fireEvent.change(startInputs[1], { target: { value: '2026-12-31T18:00' } });
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.confirm.mock.calls[0][0].visits.map(v => v.startAt)).toEqual([
+      '2026-12-01T08:00:00+07:00',
+      '2026-12-31T18:00:00+07:00'
+    ]);
+    expect(confirmed).toHaveBeenCalledWith({ id: 'booking' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('ST-BKG-02 and ST-BKG-16 display Đã xác nhận with dispatch subtitle for paid DISPATCH_PENDING bookings', async () => {
+  window.sessionStorage.clear();
+  const api = apiFixture();
+  api.booking
+    .mockResolvedValueOnce({ id: 'booking-retry', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] })
+    .mockResolvedValueOnce({ id: 'booking-retry', totalVnd: 120000, state: 'DISPATCH_PENDING', paymentState: 'PAID', visits: [] });
+  render(<MemoryRouter initialEntries={['/account/bookings/booking-retry?payment=cancelled']}>
+    <BookingConfirmation api={api} bookingId="booking-retry" />
+  </MemoryRouter>);
+  expect(await screen.findByText('Thanh toán chưa thành công. Vui lòng thử lại.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' }));
+  expect(await screen.findByText('Đã xác nhận')).toBeVisible();
+  expect(screen.getByText('PawWorld đang gửi lời mời. Bạn sẽ được thông báo khi sitter nhận ca.')).toBeVisible();
+  expect(screen.queryByText('Chờ người chăm sóc')).not.toBeInTheDocument();
+});
+
+test('ST-BKG-11 validates home visit under 2 hours in BookingCheckoutForm with MSG19 under date/time field and maps server error', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-28T03:00:00Z'));
+  try {
+    const api = apiFixture();
+    api.confirm.mockRejectedValueOnce({ code: 'HOME_BOOKING_NOTICE_REQUIRED', status: 422 });
+    render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={jest.fn()} /></MemoryRouter>);
+    await screen.findByText('Nhà đã xác nhận');
+    const startInput = screen.getByLabelText('Bắt đầu (giờ Việt Nam)');
+    expect(startInput).not.toHaveAttribute('min');
+    fireEvent.change(startInput, { target: { value: '2026-11-28T11:00' } });
+    fireEvent.change(screen.getByLabelText('Địa chỉ đã lưu'), { target: { value: 'address' } });
+    fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    const fieldContainer = startInput.closest('.pwc-booking-daytime');
+    expect(within(fieldContainer).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+    expect(api.confirm).not.toHaveBeenCalled();
+
+    fireEvent.change(startInput, { target: { value: '2026-11-28T12:30' } });
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    expect(await within(fieldContainer).findByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('A1 / GBR-09: non-HOME visit in BookingCheckoutForm enforces 2-hour notice with MSG19 under date/time and maps BOOKING_NOTICE_REQUIRED', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-28T03:00:00Z'));
+  try {
+    const api = apiFixture(), confirmed = jest.fn();
+    api.confirm
+      .mockRejectedValueOnce({ code: 'BOOKING_NOTICE_REQUIRED', status: 422, lineFields: { 0: { startAt: 'BOOKING_NOTICE_REQUIRED' } } })
+      .mockResolvedValueOnce({ id: 'booking' });
+    const outdoorService = { id: 'dog-walking', name: 'Dắt chó đi dạo', details: { locations: ['OUTDOOR'] } };
+    const outdoorQuote = {
+      quoteId: 'quote-outdoor', paymentMode: 'PREPAY',
+      items: [{ serviceId: 'dog-walking', visitCount: 1, durationMinutes: 30, servicePolicy: { title: 'Điều kiện dịch vụ', body: 'Synthetic published policy' } }]
+    };
+    render(<MemoryRouter><BookingCheckoutForm quote={outdoorQuote} services={[outdoorService]} api={api} onConfirmed={confirmed} /></MemoryRouter>);
+    await screen.findByText('Nhà đã xác nhận');
+    const startInput = screen.getByLabelText('Bắt đầu (giờ Việt Nam)');
+    fireEvent.change(startInput, { target: { value: '2026-11-28T11:00' } });
+    fireEvent.change(screen.getByLabelText('Địa chỉ đã lưu'), { target: { value: 'address' } });
+    fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ trên đơn.'));
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    const fieldContainer = startInput.closest('.pwc-booking-daytime');
+    expect(within(fieldContainer).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+    expect(api.confirm).not.toHaveBeenCalled();
+
+    fireEvent.change(startInput, { target: { value: '2026-11-28T12:00' } });
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    expect(await within(fieldContainer).findByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+
+    fireEvent.change(startInput, { target: { value: '2026-11-28T12:30' } });
+    fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ').closest('form'));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(2));
+    expect(confirmed).toHaveBeenCalledWith({ id: 'booking' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('A3 / ST-BKG-41: shows MSG22 toast once right after saving an AWAITING_PAYMENT booking and does not replay on reopen', async () => {
+  window.sessionStorage.clear();
+  const api = apiFixture();
+  api.booking.mockResolvedValue({
+    id: 'booking-saved', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+    paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: []
+  });
+  markBookingSavedToast('booking-saved');
+  const { unmount } = render(<MemoryRouter initialEntries={['/account/bookings/booking-saved']}>
+    <BookingConfirmation api={api} bookingId="booking-saved" />
+  </MemoryRouter>);
+  const toast = await screen.findByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.');
+  expect(toast).toBeVisible();
+  expect(toast.closest('.pwc-booking-toast')).toHaveAttribute('role', 'status');
+  unmount();
+
+  render(<MemoryRouter initialEntries={['/account/bookings/booking-saved']}>
+    <BookingConfirmation api={api} bookingId="booking-saved" />
+  </MemoryRouter>);
+  await screen.findByText('Chờ thanh toán trước');
+  expect(screen.queryByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.')).toBeNull();
+});
+
+test.each([
+  ['reopened without saved flag', false, '/account/bookings/b1', { id: 'b1', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] }],
+  ['already PAID', true, '/account/bookings/b2', { id: 'b2', totalVnd: 120000, state: 'DISPATCH_PENDING', paymentState: 'PAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] }],
+  ['PAYMENT_EXPIRED', true, '/account/bookings/b3', { id: 'b3', totalVnd: 120000, state: 'PAYMENT_EXPIRED', paymentState: 'UNPAID', paymentDeadlineAt: '2020-01-01T00:00:00Z', visits: [] }],
+  ['payment=returned', true, '/account/bookings/b4?payment=returned', { id: 'b4', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] }],
+  ['payment=cancelled', true, '/account/bookings/b5?payment=cancelled', { id: 'b5', totalVnd: 120000, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: '2099-01-01T00:00:00Z', visits: [] }]
+])('A3 / ST-BKG-41: does not show MSG22 toast when %s', async (_label, setFlag, route, booking) => {
+  window.sessionStorage.clear();
+  const api = apiFixture();
+  api.booking.mockResolvedValue(booking);
+  if (setFlag) markBookingSavedToast(booking.id);
+  render(<MemoryRouter initialEntries={[route]}>
+    <BookingConfirmation api={api} bookingId={booking.id} />
+  </MemoryRouter>);
+  await screen.findByText(`Mã tra cứu: ${booking.id}`);
+  expect(screen.queryByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.')).toBeNull();
 });

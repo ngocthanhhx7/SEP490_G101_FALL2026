@@ -141,6 +141,12 @@
   color: var(--pwc-ink);
 }
 
+.visit-tracker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pwc-space-3);
+}
+
 .visit-tracker-steps,
 .visit-tracker-updates {
   list-style: none;
@@ -150,7 +156,7 @@
 
 .visit-tracker-steps {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--pwc-space-2);
   text-align: center;
 }

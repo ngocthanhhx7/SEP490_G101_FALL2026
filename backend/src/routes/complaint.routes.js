@@ -15,7 +15,7 @@ export function createComplaintRouter({ service, sessionPort, sessionService, al
     next();
   });
   router.use(requireSession(session, { clock }));
-  for (const param of ['visitId', 'bookingId', 'complaintId']) {
+  for (const param of ['visitId', 'bookingId', 'orderId', 'complaintId']) {
     router.param(param, (_req, _res, next, value) =>
       ID.test(value) ? next() : next(new AppError(422, 'VALIDATION_FAILED', 'Resource ID is invalid')));
   }
@@ -28,6 +28,7 @@ export function createComplaintRouter({ service, sessionPort, sessionService, al
 
   router.get('/eligibility/bookings/:bookingId', customer, controller.eligibility);
   router.post('/visits/:visitId', customer, csrf, controller.submitVisit);
+  router.post('/orders/:orderId', customer, csrf, controller.submitOrder);
   router.post('/', customer, csrf, controller.submitRoot);
   router.get('/', read, controller.list);
   router.get('/refund-proposals', admin, controller.proposals);

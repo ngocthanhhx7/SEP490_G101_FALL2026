@@ -95,10 +95,12 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       const direction = descending ? -1 : 1;
       const paging = position ? [{ $match: { $or: [{ startAt: { [comparison]: new Date(position.startAt) } },
         { startAt: new Date(position.startAt), _id: { [comparison]: new Types.ObjectId(position.id) } }] } }] : [];
+      const offset = query.page !== undefined ? [{ $skip: (query.page - 1) * query.limit }] : [];
       const priority = query.group === 'next' ? [{ $set: { _activePriority: { $cond: [{ $eq: ['$state', 'IN_PROGRESS'] }, 0, 1] } } }] : [];
       if (query.group === 'next' && position) throw new AppError(422, 'VALIDATION_FAILED', 'Next action is not pageable');
+      const total = query.page !== undefined ? await countVisits(query.group ? groups[query.group] : {}) : undefined;
       const rows = await visits.aggregate([{ $match: visitFilter }, ...groupFilter, ...paging, ...ownerJoin, ...priority,
-        { $sort: { ...(priority.length && { _activePriority: 1 }), startAt: direction, _id: direction } },
+        { $sort: { ...(priority.length && { _activePriority: 1 }), startAt: direction, _id: direction } }, ...offset,
         { $limit: query.group === 'next' ? 1 : query.limit + 1 },
         { $project: { _id: 1, state: 1, startAt: 1, endAt: 1, bookingId: 1, sitterId: 1, 'snapshots.serviceName': 1, 'snapshots.pets.name': 1,
           ...(query.group && { location: 1, 'snapshots.serviceScope': 1 }),
@@ -114,6 +116,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       ).toArray()).map(row => [String(row._id), row.displayName])) : new Map();
       const last = page.at(-1);
       return { ready: true, scope, metrics, asOf: asOf.toISOString(), sourceVersion: `p01-operational/v1/${asOf.toISOString()}`,
+        ...(query.page !== undefined ? { total } : {}),
         items: page.map(row => ({ id: String(row._id), state: row.state, startsAt: row.startAt.toISOString(),
           ...(query.group ? {
             ...(row.bookingId && { bookingId: String(row.bookingId) }),

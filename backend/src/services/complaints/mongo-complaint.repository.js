@@ -12,6 +12,7 @@ import { createDomainNotifications } from '../notifications/domain-notifications
 import { MEDIA_ID } from '../../validators/complaint.validator.js';
 import { bookingSummary, visitSummary } from './complaint-projection.js';
 import { COMPLAINT_SCHEMA_VERSION } from './complaint-lifecycle.js';
+import { readProductOrderRefundTotals } from '../product-sales/product-order-refund-totals.service.js';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const oid = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value) ? new Types.ObjectId(value) : null;
@@ -24,13 +25,18 @@ const asBooking = row => row ? { ...row, id: ref(row._id), customerId: ref(row.c
 const asVisit = (row, details) => ({ ...row, id: ref(row._id), bookingId: ref(row.bookingId), sitterId: ref(row.sitterId),
   serviceName: row.snapshots?.serviceName ?? row.serviceName ?? null, ...details });
 const asCase = row => row ? { ...row, id: ref(row._id), visitId: ref(row.visitId), bookingId: ref(row.bookingId),
+  ...(row.orderId ? { orderId: ref(row.orderId) } : {}),
   customerId: ref(row.customerId), sitterId: ref(row.sitterId) } : null;
+const asOrder = row => row ? { id: ref(row._id), customerId: ref(row.customerId), status: row.status,
+  receiveMethod: row.receiveMethod, deliveredBy: row.deliveredBy, deliveredAt: row.deliveredAt,
+  trackingCode: row.trackingCode, code: row.code, paid: row.paid, total: row.total,
+  refundMarked: row.refundMarked, refundAmountVnd: row.refundAmountVnd, version: row.version } : null;
 const escapeRegex = value => value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
 
 function matchList(actor, filter) {
   const match = { kind: filter.proposals ? { $in: ['COMPLAINT', 'INCIDENT'] } : 'COMPLAINT' };
   if (!hasRole(actor.roles, 'STAFF') && !oid(actor.userId)) fail(403, 'FORBIDDEN');
-  if (hasRole(actor.roles, 'CUSTOMER')) match.customerId = oid(actor.userId);
+  if (hasRole(actor.roles, 'CUSTOMER')) match.customerId = { $in: [oid(actor.userId), actor.userId] };
   else if (hasRole(actor.roles, 'PET_SITTER')) {
     match.sitterId = oid(actor.userId);
     match.visitId = { $type: 'objectId' };
@@ -57,6 +63,7 @@ function listFields(filter) {
   return {
     rowId: { $toString: '$_id' },
     displayBookingId: { $toString: '$bookingId' },
+    bookingOid: { $convert: { input: '$bookingId', to: 'objectId', onError: null, onNull: null } },
     customerOid: { $convert: { input: '$customerId', to: 'objectId', onError: null, onNull: null } },
     visitOid: { $convert: { input: '$visitId', to: 'objectId', onError: null, onNull: null } },
     submittedAt: { $convert: { input: orderInput, to: 'date', onError: new Date(0), onNull: new Date(0) } },
@@ -123,6 +130,25 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
       async function getBooking(bookingId) {
         if (!oid(bookingId)) return null;
         return asBooking(await col('bookings').findOne({ _id: oid(bookingId) }, { session }));
+      }
+
+      async function getOrder(orderId) {
+        const id = oid(orderId);
+        return id ? asOrder(await col('productorders').findOne({ _id: id }, { session })) : null;
+      }
+
+      async function guardOrder(order) {
+        const current = await col('productorders').findOneAndUpdate(
+          { _id: oid(order.id), version: order.version }, { $inc: { version: 1 } }, { session, returnDocument: 'after' });
+        if (!current) fail(409, 'VERSION_CONFLICT');
+        return asOrder(current);
+      }
+
+      async function orderComplaints(orderId) {
+        const rows = await col('cases').find({ orderId: oid(orderId), kind: 'COMPLAINT' },
+          { session, maxTimeMS: 5000 }).limit(1001).toArray();
+        if (rows.length > 1000) fail(503, 'COMPLAINT_UNAVAILABLE');
+        return rows.map(asCase);
       }
 
       async function getVisit(visitId) {
@@ -207,7 +233,13 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
       }
 
       return work({
-        session, getBooking, getVisit, getVisits, getComplaint, updateComplaint, changeHold,
+        session, getBooking, getVisit, getVisits, getComplaint, updateComplaint, changeHold, getOrder, guardOrder, orderComplaints,
+        readOrderRefundBasis: async order => {
+          const prior = order.refundMarked === true ? order.refundAmountVnd : 0;
+          const { complaintVnd, faultyVnd } = await readProductOrderRefundTotals(connection, oid(order.id), session);
+          return { basis: 'ISSUED', basisAmountVnd: order.paid ? order.total : 0, paidInFull: order.paid === true,
+            approvedTotalVnd: prior + complaintVnd + faultyVnd };
+        },
         guardBooking: async booking => asBooking(await finance.touch(booking, session)),
         getPhone: async id => phones ? (await phones.phonesOf([id])).get(id) ?? null : null,
         getCustomerName: async id => (await col('users').findOne({ _id: oid(id) },
@@ -226,6 +258,7 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
         },
         createComplaint: async input => {
           const row = { ...input, _id: input.id, visitId: oid(input.visitId), bookingId: oid(input.bookingId),
+            ...(input.orderId ? { orderId: oid(input.orderId) } : {}),
             customerId: oid(input.customerId), sitterId: oid(input.sitterId) };
           delete row.id;
           const sameLegacyPrefix = await col('cases').findOne({ _id: { $regex: '^' + row._id.slice(0, 13) },
@@ -285,9 +318,15 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
           { case: { $eq: ['$state', 'ESCALATED'] }, then: 'UNDER_REVIEW' }
         ], default: '$state' } } } });
     }
-    stages.push(join('bookings', 'bookingId', 'bookingRows', { state: 1, version: 1, bookingCode: 1, code: 1, customerId: 1 }),
+    stages.push(join('bookings', 'bookingOid', 'bookingRows', { state: 1, version: 1, bookingCode: 1, code: 1, customerId: 1 }),
       { $set: { joinedBooking: { $first: '$bookingRows' } } });
-    if (hasRole(actor.roles, 'CUSTOMER')) stages.push({ $match: { 'joinedBooking.customerId': oid(actor.userId) } });
+    stages.push(join('productorders', 'orderId', 'orderRows', {
+      status: 1, receiveMethod: 1, customerId: 1, code: 1, trackingCode: 1, deliveredAt: 1, deliveredBy: 1
+    }), { $set: { joinedOrder: { $first: '$orderRows' } } });
+    if (hasRole(actor.roles, 'CUSTOMER')) stages.push({ $match: {
+      $or: [{ 'joinedBooking.customerId': { $in: [oid(actor.userId), actor.userId] } },
+        { 'joinedOrder.customerId': { $in: [oid(actor.userId), actor.userId] } }]
+    } });
     if (staff) stages.push(join('users', 'customerOid', 'customerRows', { displayName: 1 }),
       { $set: { customerName: { $first: '$customerRows.displayName' } } });
     if (filter.proposals) {
@@ -303,7 +342,7 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
     if (filter.q) {
       const needle = { $regex: escapeRegex(filter.q), $options: 'i' };
       stages.push({ $match: { $or: [{ displayCode: needle }, { rowId: needle }, { 'joinedBooking.code': needle },
-        { 'joinedBooking.bookingCode': needle }, { displayBookingId: needle }, { customerName: needle }] } });
+        { 'joinedBooking.bookingCode': needle }, { 'joinedOrder.code': needle }, { displayBookingId: needle }, { customerName: needle }] } });
     }
     const context = { actorId: actor.userId, role: actor.roles[0], filter, limit };
     const page = pageStages({ filter, cursor, context, codec, limit, stateField: sitter ? 'sitterState' : 'displayState' });
@@ -318,6 +357,7 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
     const items = rows.map(row => {
       const visit = row.detailVisits[0];
       return { ...asCase(row), bookingSummary: row.joinedBooking ? bookingSummary(asBooking(row.joinedBooking)) : null,
+        orderSummary: asOrder(row.joinedOrder),
         visitSummary: visit ? visitSummary(asVisit(visit)) : null };
     });
     const counts = staff ? Object.assign({ OPEN: 0, ESCALATED: 0, RESOLVED: 0 },

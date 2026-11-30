@@ -11,22 +11,31 @@ const tracker = '/api/v1/bookings/' + bookingId + '/visits/' + visitId + '/track
 const time = clock => '2026-11-04T' + clock + ':00+07:00';
 const phases = [
   { key: 'ASSIGNED', at: '2026-11-03T20:15:00+07:00', reached: true },
-  { key: 'ARRIVED', at: time('06:58'), reached: true },
-  { key: 'IN_PROGRESS', at: time('07:03'), reached: true },
+  { key: 'IN_PROGRESS', at: time('06:58'), reached: true },
   { key: 'FINISHED', at: null, reached: false },
   { key: 'REPORT_READY', at: null, reached: false }
 ];
+function legacyMilestones([assigned, inProgress, finished, reportReady], checklistAt) {
+  return [assigned, { ...inProgress, key: 'ARRIVED' },
+    { key: 'IN_PROGRESS', at: checklistAt, reached: Boolean(checklistAt) }, finished, reportReady];
+}
+
 const active = { asOf: time('07:12'),
   booking: { id: bookingId, code: 'BK-0042', visitNumber: 3, visitCount: 10 },
   visit: { id: visitId, status: 'IN_PROGRESS', showProgress: true, startAt: time('07:00'), endAt: time('07:30'),
     serviceName: 'Dắt chó đi dạo', durationMinutes: 30, address: '12 Nguyễn Trãi',
     pets: [{ name: 'Milo', breed: 'Corgi' }, { name: 'Bơ', breed: 'Poodle' }] },
-  milestones: phases, updates: phases.slice(0, 3).reverse().map(({ key, at }) => ({ key, at })),
+  progress: phases, milestones: legacyMilestones(phases, time('07:03')), updates: [
+    { key: 'IN_PROGRESS', at: time('07:03') },
+    { key: 'ARRIVED', at: time('06:58') },
+    { key: 'ASSIGNED', at: phases[0].at }
+  ],
   sitter: { name: 'Lê Văn Minh', rating: 4.8 },
   actions: { profile: false, walkLocation: { eligible: true, available: false }, incident: false, careReport: false }
 };
+const completedPhases = phases.map((phase, index) => index < 2 ? phase : { ...phase, at: time('07:30'), reached: true });
 const done = { ...active, asOf: time('07:31'), visit: { ...active.visit, status: 'REPORT_READY' },
-  milestones: phases.map((phase, index) => index < 3 ? phase : { ...phase, at: time('07:30'), reached: true }),
+  progress: completedPhases, milestones: legacyMilestones(completedPhases, time('07:03')),
   actions: { ...active.actions, careReport: true }
 };
 const originalFetch = globalThis.fetch;
@@ -43,9 +52,10 @@ afterEach(() => {
   else delete document.hidden;
   jest.useRealTimers();
 });
-function show(getTracker, getPhoto) {
+function show(getTracker, getPhoto, getWalk) {
   globalThis.fetch = jest.fn(async url => {
-    if (url === tracker) return envelope(await getTracker());
+    if (url === tracker && getTracker) return envelope(await getTracker());
+    if (getWalk && url === '/api/v1/employee-scheduling/visits/' + visitId + '/dog-walk') return envelope(await getWalk());
     if (url.startsWith('/api/v1/private-images/') && getPhoto) return getPhoto(url);
     if (url === '/api/v1/checkout/bookings/' + bookingId)
       return envelope({ id: bookingId, state: 'IN_PROGRESS', paymentMode: 'POSTPAY', paymentState: 'UNPAID',
@@ -85,22 +95,106 @@ test('exposes the journey only when the owner tracker returns the travel capabil
   expect(await screen.findByText('Hành trình đến điểm chăm sóc')).toBeVisible();
 });
 
-test('UC-78 renders current progress and newest updates and returns to the booking', async () => {
+test('UC-46 exposes fresh walk data and a stale-location message while keeping one ST-CAS-01 entry', async () => {
+  jest.useFakeTimers();
+  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  let walk = { available: true, state: 'EN_ROUTE', sharing: true, fresh: true,
+    location: { coordinates: [105.85, 21.02], observedAt: new Date().toISOString(), accuracyMeters: 10 } };
+  let status = { ...active, actions: { ...active.actions, walkLocation: { eligible: true, available: true }, incident: true } };
+  show(() => status, undefined, () => walk);
+  const disclosure = await screen.findByText('Vị trí buổi đi dạo');
+  const details = disclosure.closest('details');
+  details.open = true;
+  fireEvent(details, new window.Event('toggle'));
+  expect(await screen.findByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
+  const links = screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ });
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAccessibleName('Báo sự cố');
+  expect(links[0]).toHaveAttribute('href', '/visits/' + visitId + '/incidents/new');
+
+  walk = { ...walk, fresh: false, location: null };
+  await act(async () => { jest.advanceTimersByTime(30000); });
+  expect(screen.getByText('Chưa có vị trí mới.')).toHaveAttribute('data-message-code', 'MSG146');
+  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
+
+  status = { ...done, actions: { ...done.actions, incident: true } };
+  await act(async () => { jest.advanceTimersByTime(30000); });
+  expect(screen.queryByText('Vị trí buổi đi dạo')).toBeNull();
+  expect(screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeVisible();
+});
+
+test('ST-CAS-01 opens the incident form from an eligible visit with no walk map', async () => {
+  show(() => ({ ...active, actions: { ...active.actions, walkLocation: { eligible: false, available: false }, incident: true } }));
+  const link = await screen.findByRole('link', { name: 'Báo sự cố' });
+  expect(link).toHaveAttribute('href', '/visits/' + visitId + '/incidents/new');
+  fireEvent.click(link);
+  expect(await screen.findByRole('heading', { name: 'Báo cáo sự cố' })).toBeVisible();
+});
+
+test('UC-78 renders four progress steps from the new response and returns to the booking', async () => {
   show(() => active);
   expect(await screen.findByRole('heading', { name: 'Theo dõi buổi chăm sóc' })).toBeVisible();
   expect(screen.queryByText('Hành trình đến điểm chăm sóc')).not.toBeInTheDocument();
   const progress = screen.getByRole('region', { name: 'Tiến trình buổi' });
   const steps = within(progress).getAllByRole('listitem');
-  expect(steps).toHaveLength(5);
-  expect(steps[2]).toHaveAttribute('aria-current', 'step');
-  expect(steps[2]).toHaveTextContent('07:03');
+  expect(steps).toHaveLength(4);
+  expect(steps[1]).toHaveAttribute('aria-current', 'step');
+  expect(steps[1]).toHaveTextContent('Đang làm');
+  expect(steps[1]).toHaveTextContent('06:58');
+  expect(within(progress).queryByText('Đã đến')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Theo dõi buổi chăm sóc' }).parentElement).toHaveTextContent('Đang làm');
   const updates = within(screen.getByRole('region', { name: 'Cập nhật trong buổi' })).getAllByRole('listitem');
   expect(updates[0]).toHaveTextContent('07:03');
+  expect(updates[1]).toHaveTextContent('đã đến và check-in');
   expect(updates[2]).toHaveTextContent('20:15');
   expect(screen.getByText('Milo (Corgi), Bơ (Poodle)')).toBeVisible();
   expect(screen.queryByText(/Xem hồ sơ người chăm sóc|Xem vị trí đi dạo|Báo sự cố/)).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' }));
   expect(await screen.findByRole('heading', { name: 'Chi tiết đơn chăm sóc' })).toBeVisible();
+});
+
+test.each([['ARRIVED', null], ['IN_PROGRESS', time('07:03')]])(
+  'UC-78 renders four steps at check-in from a legacy %s response', async (status, checklistAt) => {
+    const legacy = { ...active, visit: { ...active.visit, status }, milestones: legacyMilestones(phases, checklistAt),
+      updates: checklistAt ? active.updates : active.updates.slice(1) };
+    delete legacy.progress;
+    show(() => legacy);
+    const panel = await screen.findByRole('region', { name: 'Tiến trình buổi' });
+    const steps = within(panel).getAllByRole('listitem');
+    expect(steps).toHaveLength(4);
+    expect(steps[1]).toHaveAttribute('aria-current', 'step');
+    expect(steps[1]).toHaveTextContent('Đang làm');
+    expect(steps[1]).toHaveTextContent('06:58');
+    expect(within(panel).queryByText('Đã đến')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Theo dõi buổi chăm sóc' }).parentElement).toHaveTextContent('Đang làm');
+  }
+);
+
+test.each([
+  ['ASSIGNED', 'Đã nhận', [phases[0], ...phases.slice(1).map(phase => ({ ...phase, reached: false, at: null }))]],
+  ['FINISHED', 'Đã xong', [...completedPhases.slice(0, 3), phases[3]]],
+  ['REPORT_READY', 'Có báo cáo', completedPhases]
+])('UC-78 highlights the %s step and uses the same status beside the heading', async (status, label, stepsForStatus) => {
+  const checklistAt = status === 'ASSIGNED' ? null : time('07:03');
+  show(() => ({ ...active, visit: { ...active.visit, status },
+    progress: stepsForStatus, milestones: legacyMilestones(stepsForStatus, checklistAt) }));
+  const progress = await screen.findByRole('region', { name: 'Tiến trình buổi' });
+  const steps = within(progress).getAllByRole('listitem');
+  expect(steps).toHaveLength(4);
+  expect(steps.find(step => step.getAttribute('aria-current') === 'step')).toHaveTextContent(label);
+  expect(screen.getByRole('heading', { name: 'Theo dõi buổi chăm sóc' }).parentElement).toHaveTextContent(label);
+  if (status === 'REPORT_READY') {
+    expect(steps[2]).toHaveTextContent('07:30');
+    expect(steps[3]).toHaveTextContent('07:30');
+  }
+});
+
+test('UC-78 has no Báo sự cố action when the tracker denies a foreign visit with 404', async () => {
+  show(null);
+  await screen.findByRole('alert');
+  expect(globalThis.fetch).toHaveBeenCalledWith(tracker, expect.any(Object));
+  expect(screen.queryByRole('link', { name: 'Báo sự cố' })).toBeNull();
 });
 
 test('shows the task, pet and private photo after a poll before checkout', async () => {

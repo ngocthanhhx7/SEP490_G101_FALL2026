@@ -168,7 +168,7 @@ beforeEach(async () => {
   for (const name of [
     'products', 'productorders', 'faultyproductclaims', 'productcounters',
     'stockadjustments', 'goodsreceipts', 'notifications', 'privateimages',
-    'systemsettingversions'
+    'systemsettingversions', 'cases'
   ]) {
     await col(name).deleteMany({});
   }
@@ -187,12 +187,71 @@ async function oneItemClaim({ deliveredAt = new Date(nowMs), orderedQuantity = 1
   return { order, photoId, submit };
 }
 
+test.each([
+  ['uncollected delivered COD without a complaint', false, 120000, 0, 0, 0, 422],
+  ['discounted paid total below the claim without a complaint', true, 100000, 0, 0, 0, 422],
+  ['prior faulty refund without a complaint', true, 200000, 0, 100000, 0, 422],
+  ['prior order refund without a complaint', true, 200000, 0, 0, 100000, 422],
+  ['refunds from order, complaint and faulty-item flows exceed the paid total', true, 300000, 40000, 80000, 70000, 422],
+  ['all refund flows exactly reach the discounted paid total', true, 300000, 30000, 80000, 70000, 200],
+  ['first refund exactly reaches the collected total', true, 120000, 0, 0, 0, 200]
+])('refund cap: %s', async (_label, paid, total, complaintVnd, faultyVnd, orderRefundVnd, status) => {
+  const { order, submit } = await oneItemClaim({ orderedQuantity: 4 });
+  await models.ProductOrder.updateOne({ _id: order._id }, { $set: {
+    paid, total, tierDiscount: order.subtotal - total, 'lines.0.unitDiscount': (order.subtotal - total) / 4,
+    deliveredBy: 'SYSTEM', refundMarked: orderRefundVnd > 0, refundAmountVnd: orderRefundVnd
+  } });
+  const created = await submit('refund-cap-claim').expect(201);
+  const claimId = created.body.data.id;
+  const path = `/api/v1/admin/faulty-product-claims/${claimId}`;
+  await request(app).post(path + '/inspect').set(authHeaders(saleSession))
+    .send({ expectedVersion: 0, inspectionResult: 'Synthetic inspection confirms faulty goods' }).expect(200);
+  if (complaintVnd) await col('cases').insertOne({ _id: oid(), orderId: order._id,
+    kind: 'COMPLAINT', moneyDecision: { amountVnd: complaintVnd } });
+  if (faultyVnd) await col('faultyproductclaims').insertOne({ _id: oid(), orderId: order._id,
+    status: 'REFUND_APPROVED', refundAmountVnd: faultyVnd });
+  const beforeClaim = await models.FaultyProductClaim.findById(claimId).lean();
+  const beforeOrder = await models.ProductOrder.findById(order._id).lean();
+  const beforeNotifications = await col('notifications').countDocuments();
+  const result = await request(app).post(path + '/decide').set(authHeaders(adminSession))
+    .send({ expectedVersion: 1, decision: 'REFUND' }).expect(status);
+  if (status === 422) {
+    expect(result.body.error.code).toBe('REFUND_CAP_EXCEEDED');
+    expect(await models.FaultyProductClaim.findById(claimId).lean()).toEqual(beforeClaim);
+    expect(await models.ProductOrder.findById(order._id).lean()).toEqual(beforeOrder);
+    expect(await col('notifications').countDocuments()).toBe(beforeNotifications);
+  } else {
+    expect(result.body.data).toMatchObject({ status: 'REFUND_APPROVED', refundAmountVnd: 120000, version: 2 });
+  }
+});
+
 test('a claim may cover all 150 units of an online order', async () => {
   const { order, submit } = await oneItemClaim({ orderedQuantity: 150 });
   await submit('synthetic-claim-oversize', 151).expect(422);
   await submit('synthetic-claim-full-line', 150).expect(201);
   expect(await models.FaultyProductClaim.findOne({ orderId: order._id }).lean())
     .toMatchObject({ orderedQuantity: 150, quantity: 150 });
+});
+
+test('concurrent faulty refunds share the paid cap even without a complaint', async () => {
+  const { order, submit } = await oneItemClaim({ orderedQuantity: 2 });
+  await models.ProductOrder.updateOne({ _id: order._id }, { $set: {
+    total: 200000, tierDiscount: 40000, 'lines.0.unitDiscount': 20000
+  } });
+  const claims = [];
+  for (const key of ['refund-cap-concurrent-a', 'refund-cap-concurrent-b']) {
+    const created = await submit(key).expect(201);
+    claims.push(created.body.data.id);
+    await request(app).post(`/api/v1/admin/faulty-product-claims/${created.body.data.id}/inspect`)
+      .set(authHeaders(saleSession)).send({ expectedVersion: 0, inspectionResult: 'Synthetic faulty item' }).expect(200);
+  }
+  const results = await Promise.all(claims.map(id => request(app)
+    .post(`/api/v1/admin/faulty-product-claims/${id}/decide`).set(authHeaders(adminSession))
+    .send({ expectedVersion: 1, decision: 'REFUND' })));
+  expect(results.map(row => row.status).sort()).toEqual([200, 422]);
+  expect(results.find(row => row.status === 422).body.error.code).toBe('REFUND_CAP_EXCEEDED');
+  expect(await models.FaultyProductClaim.countDocuments({ orderId: order._id, status: 'REFUND_APPROVED' })).toBe(1);
+  expect(await models.FaultyProductClaim.countDocuments({ orderId: order._id, status: 'WAITING_ADMIN', version: 1 })).toBe(1);
 });
 
 test('concurrent claims with different idempotency keys cannot exceed the quantity bought', async () => {
@@ -293,7 +352,7 @@ test('policy changes apply to new submissions without rewriting the deadline of 
   expect(staff.body.data.reportPolicy).toEqual({ ...initialPolicy, deadlineAt: deadlineAt.toISOString() });
 });
 
-test('ST-ORD-14 full exchange flow: submit, MSG107/MSG108, Admin approve exchange, exchange-sent deducts stock once & writes FAULTY_EXCHANGE history without StockAdjustment', async () => {
+test('IT-FE23-UC92-01 / UC93-01 / UC93-02 / UC94-03 (ST-ORD-14): submit, notify Staff, decide, count claims and deduct replacement stock once', async () => {
   // Admin can read default 7 days and update setting to 10 days; non-admin gets 403
   await request(app)
     .put('/api/v1/system-settings/faulty-product-report-days')

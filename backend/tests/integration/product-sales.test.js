@@ -5,9 +5,15 @@ import mongoose from 'mongoose';
 import express from 'express';
 import request from 'supertest';
 import { productSalesRuntimeModules } from '../../src/routes/product-sales.routes.js';
+import { createProductOrderController } from '../../src/controllers/product-order.controller.js';
+import { createProductOrderService } from '../../src/services/product-sales/product-order.service.js';
 import { provisionProductCatalog } from '../../src/services/product-sales/product-catalog-provisioning.service.js';
 import { productSalesModels } from '../../src/models/product.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
+import { serviceAreaModels } from '../../src/models/service-area.model.js';
+import { AREA_POLICY_ID, createServiceAreaCatalog } from '../../src/services/service-area-catalog.service.js';
+import { createServiceAreaManagement } from '../../src/services/service-area-management.service.js';
+import { createPetCareManagement } from '../../src/services/pet-care-management.service.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { provisionStorefrontCatalog, backfillStorefrontPhotos } from '../../src/services/product-sales/storefront-catalog-provisioning.service.js';
@@ -172,22 +178,62 @@ describe('catalog', () => {
     expect(new Set([...first.body.data.items, ...second.body.data.items].map(row => row.id)).size).toBe(28);
     await api().get('/api/v1/products?page=0').expect(422);
   });
-  test('lists only Shown products and filters by category, pet type and name', async () => {
+  test('IT-FE21-UC55-01 lets a Guest list only Shown products with catalogue summary fields', async () => {
     const all = await api().get('/api/v1/products').expect(200);
     expect(all.body.data.items).toHaveLength(8);
     expect(all.body.data.items.map((item) => item.code)).not.toContain('SP-0036');
-    const dogFood = await api().get('/api/v1/products?category=FOOD&petType=DOG').expect(200);
-    expect(dogFood.body.data.items.map((item) => item.code)).toEqual(['SP-0012', 'SP-0020']);
-    const search = await api().get('/api/v1/products').query({ search: 'pate' }).expect(200);
-    expect(search.body.data.items.map((item) => item.code)).toEqual(['SP-0016']);
-    expect((await api().get('/api/v1/products').query({ search: 'zzz' }).expect(200)).body.data.items).toEqual([]);
+    expect(all.body.data.items[0]).toEqual(expect.objectContaining({
+      photos: expect.any(Array), name: expect.any(String), description: expect.any(String), sellingPrice: expect.any(Number)
+    }));
   });
 
-  test('reports availability and hides Hidden products from details', async () => {
+  test('IT-FE21-UC55-02 returns database-backed Shown products to a Customer', async () => {
+    const data = (await api('a').get('/api/v1/products').expect(200)).body.data;
+    const stored = await product(data.items[0].code);
+    expect(data.items[0]).toMatchObject({ id: String(stored._id), name: stored.name, category: stored.category,
+      petType: stored.petType, sellingPrice: stored.sellingPrice, photos: stored.photos });
+  });
+
+  test('IT-FE21-UC55-03 searches Shown products by a partial name', async () => {
+    const search = await api().get('/api/v1/products').query({ search: 'pate' }).expect(200);
+    expect(search.body.data.items.map((item) => item.code)).toEqual(['SP-0016']);
+  });
+
+  test('IT-FE21-UC55-04 filters Shown products by pet type and category together', async () => {
+    const dogFood = await api().get('/api/v1/products?category=FOOD&petType=DOG').expect(200);
+    expect(dogFood.body.data.items.map((item) => item.code)).toEqual(['SP-0012', 'SP-0020']);
+  });
+
+  test('IT-FE21-UC55-05 returns a successful empty page for an unmatched catalogue search', async () => {
+    const response = await api().get('/api/v1/products?search=zzz').expect(200);
+    expect(response.body.data.items).toEqual([]);
+  });
+
+  test('IT-FE21-UC55-06 reports Out of stock when physical stock minus held quantity is zero', async () => {
+    const stored = await product('SP-0035');
+    expect(stored.stockOnHand - stored.quantityHeld).toBe(0);
     const collar = await api().get(`/api/v1/products/${await idOf('SP-0035')}`).expect(200);
     expect(collar.body.data).toMatchObject({ inStock: false, available: 0, sellingPrice: 60000 });
+    const rejected = await addToCart('a', 'SP-0035', 1);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.error.code).toBe('PRODUCT_OUT_OF_STOCK');
     await api().get(`/api/v1/products/${await idOf('SP-0036')}`).expect(404);
     await api().get('/api/v1/products?category=NOPE').expect(422);
+  });
+
+  test('IT-FE21-UC56-01 shows database-backed product details to a Customer', async () => {
+    const summary = (await api('a').get('/api/v1/products?search=hạt').expect(200)).body.data.items[0];
+    const detail = (await api('a').get(`/api/v1/products/${summary.id}`).expect(200)).body.data;
+    const stored = await models.Product.findById(summary.id).lean();
+    expect(detail).toMatchObject({ photos: stored.photos, name: stored.name, category: stored.category,
+      petType: stored.petType, description: stored.description, sellingPrice: stored.sellingPrice });
+  });
+
+  test('IT-FE21-UC56-04 shows a Guest the public price without member pricing', async () => {
+    const detail = (await api().get(`/api/v1/products/${await idOf('SP-0012')}`).expect(200)).body.data;
+    expect(detail).toMatchObject({ sellingPrice: 250000, inStock: true });
+    expect(detail).not.toHaveProperty('discountedUnitPrice');
+    expect(detail).not.toHaveProperty('tierCode');
   });
 });
 
@@ -272,30 +318,53 @@ describe('cart', () => {
     expect(added.map(response => response.status)).toEqual([201, 201]);
     expect((await api('a').get('/api/v1/product-cart')).body.data.lines[0].quantity).toBe(3);
   });
-  test('requires a Customer session and does not reserve stock', async () => {
+  test('IT-FE23-UC61-01 / IT-FE21-UC55-07 adds an in-stock product with its current details and price', async () => {
     await api().get('/api/v1/product-cart').expect(401);
     await api('admin').get('/api/v1/product-cart').expect(403);
-    const added = await addToCart('a', 'SP-0012', 2);
+    const added = await addToCart('a', 'SP-0012', 1);
     expect(added.status).toBe(201);
-    expect(added.body.data).toMatchObject({ lineCount: 1, subtotal: 500000, deliveryFee: 25000 });
+    expect(added.body.data).toMatchObject({
+      lineCount: 1, subtotal: 250000, deliveryFee: 25000,
+      lines: [{ productId: await idOf('SP-0012'), code: 'SP-0012', name: 'Thức ăn hạt cho chó trưởng thành, túi 2 kg',
+        unitPrice: 250000, quantity: 1, lineTotal: 250000 }]
+    });
     expect((await product('SP-0012')).quantityHeld).toBe(0);
   });
 
-  test('rejects quantities above what can be sold and out-of-stock products', async () => {
+  test('IT-FE21-UC56-05 adds a valid requested quantity after checking sellable stock', async () => {
+    const added = await addToCart('a', 'SP-0014', 4);
+    expect(added.status).toBe(201);
+    expect(added.body.data.lines).toEqual([expect.objectContaining({ productId: await idOf('SP-0014'), quantity: 4, available: 6 })]);
+  });
+
+  test('IT-FE21-UC56-06 rejects a quantity greater than the sellable quantity with MSG58', async () => {
     const tooMany = await addToCart('a', 'SP-0014', 7);
     expect(tooMany.status).toBe(409);
     expect(tooMany.body.error).toMatchObject({ code: 'PRODUCT_QUANTITY_EXCEEDS_AVAILABLE', available: 6 });
     await addToCart('a', 'SP-0014', 4);
     expect((await addToCart('a', 'SP-0014', 3)).body.error.code).toBe('PRODUCT_QUANTITY_EXCEEDS_AVAILABLE');
-    expect((await addToCart('a', 'SP-0035', 1)).body.error.code).toBe('PRODUCT_OUT_OF_STOCK');
+  });
+
+  test('IT-FE21-UC56-07 rejects an out-of-stock product with MSG98', async () => {
+    const response = await addToCart('a', 'SP-0035', 1);
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('PRODUCT_OUT_OF_STOCK');
     expect((await addToCart('a', 'SP-0036', 1)).status).toBe(404);
   });
 
-  test('changes and removes lines', async () => {
+  test('IT-FE21-UC56-08 requires a Guest to sign in before adding a product to the cart', async () => {
+    const response = await api().post('/api/v1/product-cart/lines').send({ productId: await idOf('SP-0012'), quantity: 1 });
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+    expect(await models.ProductCart.countDocuments()).toBe(0);
+  });
+
+  test('IT-FE23-UC61-02 changes or removes a cart line and recalculates totals', async () => {
     await addToCart('a', 'SP-0012', 1);
     const productId = await idOf('SP-0012');
     const changed = await api('a').patch(`/api/v1/product-cart/lines/${productId}`).send({ quantity: 3 }).expect(200);
-    expect(changed.body.data.lines[0].quantity).toBe(3);
+    expect(changed.body.data).toMatchObject({ lineCount: 1, subtotal: 750000, total: 750000,
+      lines: [{ quantity: 3, lineTotal: 750000 }] });
     await api('a').patch(`/api/v1/product-cart/lines/${productId}`).send({ quantity: 99 }).expect(409);
     const removed = await api('a').delete(`/api/v1/product-cart/lines/${productId}`).expect(200);
     expect(removed.body.data.lineCount).toBe(0);
@@ -338,7 +407,62 @@ describe('placing an order', () => {
     expect(await models.ProductOrder.countDocuments()).toBe(1);
     expect((await product('SP-0012')).quantityHeld).toBe(2);
   });
-  test('holds stock, snapshots prices, adds the flat delivery fee and empties the cart', async () => {
+  test('returns the winning receipt when coverage closes during an identical delivery retry', async () => {
+    const { ServiceArea } = serviceAreaModels(connection);
+    const areaCode = 'DISTRICT_THANH_XUAN', productCode = 'SP-0012', key = idem();
+    const users = connection.db.collection('users');
+    const { insertedId: adminId } = await users.insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
+    const admin = { ...actors.admin, userId: String(adminId) };
+    await ServiceArea.create([{ _id: AREA_POLICY_ID, level: 'CONTROL' },
+      { _id: areaCode, level: 'DISTRICT', label: 'Thanh Xuân', enabled: true }]);
+
+    const enteredPreflight = Promise.withResolvers();
+    const resumePreflight = Promise.withResolvers();
+    const areaCatalog = createServiceAreaCatalog(connection);
+    const controller = createProductOrderController(createProductOrderService({
+      connection,
+      areaCatalog: {
+        async assertOpen(code, session) {
+          enteredPreflight.resolve();
+          await resumePreflight.promise;
+          return areaCatalog.assertOpen(code, session);
+        }
+      }
+    }));
+    const retryApp = express();
+    retryApp.use(express.json(), requestId, (req, _res, next) => { req.auth = actors.a; next(); });
+    retryApp.post('/api/v1/product-orders', controller.place);
+    retryApp.use(errorHandler(() => {}));
+
+    let pending;
+    try {
+      expect((await addToCart('a', productCode, 2)).status).toBe(201);
+      pending = request(retryApp).post('/api/v1/product-orders').set('Idempotency-Key', key)
+        .send({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: String(addressA._id) })
+        .then(response => response);
+      await Promise.race([enteredPreflight.promise, pending.then(response => {
+        throw new Error(`Request completed before it reached preflight (HTTP ${response.status})`);
+      })]);
+      const winner = await placeDelivery('a', addressA._id, key).expect(201);
+      await createServiceAreaManagement({ connection }).change(admin, {
+        codes: [areaCode], enabled: false, expectedVersion: 0, reason: 'Synthetic closure during checkout'
+      }, idem());
+      resumePreflight.resolve();
+
+      const replayed = await pending;
+      expect(replayed.status).toBe(201);
+      expect(replayed.body.data).toEqual(winner.body.data);
+      expect(await models.ProductOrder.countDocuments()).toBe(1);
+      expect(await product(productCode)).toMatchObject({ stockOnHand: 15, quantityHeld: 2 });
+    } finally {
+      resumePreflight.resolve();
+      await pending?.catch(() => {});
+      await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
+      await users.deleteOne({ _id: adminId });
+    }
+  });
+
+  test('IT-FE23-UC62-01 creates an order and holds the ordered quantities', async () => {
     await addToCart('a', 'SP-0012', 2); await addToCart('a', 'SP-0031', 1);
     const placed = await placeDelivery('a', addressA._id);
     expect(placed.status).toBe(201);
@@ -377,7 +501,7 @@ describe('placing an order', () => {
     expect(other.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
-  test('validates the cart, the address and the service area', async () => {
+  test('IT-FE23-UC62-03 validates the delivery service area and calculates its shipping fee', async () => {
     expect((await placeDelivery('a', addressA._id)).body.error.code).toBe('CART_EMPTY');
     await addToCart('a', 'SP-0012', 1);
     const noAddress = await api('a').post('/api/v1/product-orders').set('Idempotency-Key', idem())
@@ -389,6 +513,61 @@ describe('placing an order', () => {
     await api('a').post('/api/v1/product-orders').set('Idempotency-Key', idem())
       .send({ receiveMethod: 'DELIVERY', paymentMethod: 'PAY_AT_SHOP', addressId: String(addressA._id) }).expect(422);
     expect((await product('SP-0012')).quantityHeld).toBe(0);
+    const placed = await placeDelivery('a', addressA._id).expect(201);
+    expect(placed.body.data).toMatchObject({ shippingFee: 25000, total: 275000,
+      deliveryAddress: { areaCode: 'DISTRICT_THANH_XUAN' } });
+  });
+
+  test('ST-ORD-09 rejects a saved delivery address after Admin closes its area and allows pickup and reopened delivery', async () => {
+    const { ServiceArea } = serviceAreaModels(connection);
+    const { CustomerAddress } = petCareModels(connection);
+    const areaCode = 'DISTRICT_BA_DINH', productCode = 'SP-0012';
+    const { insertedId: adminId } = await connection.db.collection('users').insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
+    const admin = { ...actors.admin, userId: String(adminId) };
+    const areaManagement = createServiceAreaManagement({ connection });
+    const areaCatalog = createServiceAreaCatalog(connection);
+    const addresses = createPetCareManagement({ repository: { connection, models: petCareModels(connection) },
+      coverageAreas: () => areaCatalog.list() });
+    await ServiceArea.create([{ _id: AREA_POLICY_ID, level: 'CONTROL' },
+      { _id: areaCode, level: 'DISTRICT', label: 'Ba Đình', enabled: true }]);
+    try {
+      const address = await addresses.createAddress(actors.a.userId, {
+        label: 'Nhà tại Ba Đình', location: 'Địa chỉ tổng hợp, Ba Đình', areaCode,
+        coordinates: [105.82, 21.04], pointConfirmed: true
+      }, idem());
+      const saved = async () => (await addresses.listAddresses(actors.a.userId)).find(row => String(row._id) === address.id);
+      expect(await saved()).toMatchObject({ areaCode, served: true });
+      const changeArea = (enabled, expectedVersion) => areaManagement.change(admin, {
+        codes: [areaCode], enabled, expectedVersion, reason: 'Synthetic coverage change'
+      }, idem());
+      await changeArea(false, 0);
+      expect(await saved()).toMatchObject({ areaCode, served: false });
+
+      await addToCart('a', productCode, 1).then(response => expect(response.status).toBe(201));
+      const stock = await product(productCode);
+      const before = await models.ProductOrder.countDocuments();
+      const blocked = await api('a').post('/api/v1/product-orders').set('Idempotency-Key', idem())
+        .send({ receiveMethod: 'DELIVERY', paymentMethod: 'PREPAID', addressId: address.id });
+      expect(blocked.status).toBe(422);
+      expect(blocked.body.error.code).toBe('ADDRESS_OUT_OF_SERVICE_AREA');
+      expect(await models.ProductOrder.countDocuments()).toBe(before);
+      expect(await product(productCode)).toMatchObject({ stockOnHand: stock.stockOnHand, quantityHeld: stock.quantityHeld });
+      expect((await api('a').get('/api/v1/product-cart').expect(200)).body.data.lines[0].available)
+        .toBe(stock.stockOnHand - stock.quantityHeld);
+
+      const pickup = await placePickup('a').expect(201);
+      expect(pickup.body.data).toMatchObject({ receiveMethod: 'PICKUP', shippingFee: 0, deliveryAddress: null });
+
+      await changeArea(true, 1);
+      expect(await saved()).toMatchObject({ areaCode, served: true });
+      await addToCart('a', productCode, 1).then(response => expect(response.status).toBe(201));
+      const delivery = await placeDelivery('a', address.id).expect(201);
+      expect(delivery.body.data).toMatchObject({ shippingFee: 25000, deliveryAddress: { areaCode } });
+    } finally {
+      await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
+      await CustomerAddress.deleteOne({ ownerId: actors.a.userId, areaCode });
+      await connection.db.collection('users').deleteOne({ _id: adminId });
+    }
   });
 
   test('creates no order and holds nothing when one line no longer fits', async () => {
@@ -421,17 +600,25 @@ describe('placing an order', () => {
 });
 
 describe('reading orders', () => {
-  test('a Customer sees only their own orders', async () => {
+  test('IT-FE23-UC63-01 returns the Customer order list and complete owned order details', async () => {
     await addToCart('a', 'SP-0012', 1);
     const placed = await placePickup('a');
     await addToCart('b', 'SP-0020', 1); await placePickup('b');
     const mine = await api('a').get('/api/v1/product-orders').expect(200);
     expect(mine.body.data.items).toHaveLength(1);
+    const detail = await api('a').get(`/api/v1/product-orders/${placed.body.data.id}`).expect(200);
+    expect(detail.body.data).toMatchObject({ id: placed.body.data.id, code: placed.body.data.code,
+      status: 'PLACED', paymentMethod: 'PAY_AT_SHOP', paid: false,
+      lines: [{ productCode: 'SP-0012', quantity: 1 }] });
     await api('b').get(`/api/v1/product-orders/${placed.body.data.id}`).expect(404);
     await api().get('/api/v1/product-orders').expect(401);
     await api('admin').get('/api/v1/product-orders').expect(403);
   });
 });
+
+test.todo('IT-FE23-UC62-04 creates a payOS payment link for a prepaid product order (covered separately from the FE23 cart fixtures)');
+test.todo('IT-FE23-UC62-05 verifies and records a payOS product-order webhook exactly once (covered separately from the FE23 cart fixtures)');
+test.todo('IT-FE23-UC62-06 cancels an overdue unpaid prepaid order and releases its hold (expiry job not run by this suite)');
 
 describe('feature flag', () => {
   test('mounts nothing unless explicitly enabled and rejects invalid values', () => {

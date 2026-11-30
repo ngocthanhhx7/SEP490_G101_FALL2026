@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { usePublicPolicyCatalog } from '../../../contexts/PublicPolicyContext.jsx';
+import { usePublicPolicyState } from '../../../contexts/PublicPolicyContext.jsx';
 import { Dialog } from '../../../components/ui/index.js';
 import { PolicyReader } from './PolicyPages.jsx';
-import { policyHref } from './policy-catalog.js';
 import './public-policies.css';
 
 const policyLinksByContext = {
@@ -31,7 +30,17 @@ export function PolicyReadingLinks({ entries }) {
   const navigate = useNavigate();
   const params = new globalThis.URLSearchParams(location.search);
   const selection = entries.find(entry => entry.slug === params.get('read-policy'));
-  const version = params.get('policy-version') || undefined;
+  const { live, retry } = usePublicPolicyState();
+  useEffect(() => {
+    if (selection && live) retry();
+  }, [selection?.slug, live, retry]);
+  useEffect(() => {
+    if (!selection || !params.has('policy-version')) return;
+    const next = new globalThis.URLSearchParams(location.search);
+    next.delete('policy-version');
+    navigate({ pathname: location.pathname, search: '?' + next, hash: location.hash },
+      { replace: true, state: location.state, preventScrollReset: true });
+  }, [selection?.slug, location.pathname, location.search, location.hash, location.state, navigate]);
   const opener = useRef(null);
   useEffect(() => {
     if (selection || !opener.current) return;
@@ -46,8 +55,7 @@ export function PolicyReadingLinks({ entries }) {
     opener.current = link;
     const next = new globalThis.URLSearchParams(location.search);
     next.set('read-policy', entry.slug);
-    if (entry.version) next.set('policy-version', entry.version);
-    else next.delete('policy-version');
+    next.delete('policy-version');
     navigate({ pathname: location.pathname, search: '?' + next, hash: location.hash },
       { state: { ...location.state, policyOverlay: true }, preventScrollReset: true });
   }
@@ -60,7 +68,7 @@ export function PolicyReadingLinks({ entries }) {
   return <>
     <nav className="policy-context-links" aria-label="Chính sách liên quan">
       {entries.map(entry => <Link key={entry.slug}
-        to={entry.version ? policyHref(entry.slug, entry.version) : '/policies/' + entry.slug}
+        to={'/policies/' + entry.slug}
         onClick={event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
@@ -68,17 +76,13 @@ export function PolicyReadingLinks({ entries }) {
         }}>{entry.label}</Link>)}
     </nav>
     {selection && <Dialog open title={selection.label} onClose={close} className="mobile-flow-dialog policy-reader-dialog">
-      <PolicyReader key={selection.slug + ':' + (version ?? '')} slug={selection.slug} version={version} embedded />
+      <PolicyReader key={selection.slug} slug={selection.slug} embedded />
     </Dialog>}
   </>;
 }
 
 export function PolicyContextLinks({ context = 'registration' }) {
   const slugs = policyLinksByContext[context] || policyLinksByContext.registration;
-  const policies = usePublicPolicyCatalog();
-  const entries = slugs.map(slug => {
-    const current = policies.find(policy => policy.slug === slug);
-    return { slug, label: labelOverrides[slug], version: current?.versionPath ?? current?.versionId };
-  });
+  const entries = slugs.map(slug => ({ slug, label: labelOverrides[slug] }));
   return <PolicyReadingLinks entries={entries} />;
 }

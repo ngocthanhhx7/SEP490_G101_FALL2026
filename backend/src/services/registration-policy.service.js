@@ -23,16 +23,25 @@ export function createRegistrationPolicyService({ connection, PolicyVersion = pu
   async function validateAndBuildReceipt({ policyVersions, session, now = clock() } = {}) {
     const requested = exactVersionMap(policyVersions);
     if (!requested || !Number.isFinite(now)) invalidPolicy();
-    const rows = await PolicyVersion.find({ slug: { $in: REQUIRED_SLUGS }, versionId: { $in: REQUIRED_SLUGS.map(slug => requested[slug]) } })
-      .session(session).lean();
-    const bySlug = new Map(rows.map(row => [`${row.slug}:${row.versionId}`, row]));
+    const at = new Date(now);
     const receipts = [];
     for (const slug of REQUIRED_SLUGS) {
-      const row = bySlug.get(`${slug}:${requested[slug]}`);
+      // Match the public catalog's "current" selection. Otherwise a previously
+      // approved V1 could still be accepted after a newer V2 becomes effective.
+      const [row, alternate] = await PolicyVersion.find({
+        slug, status: 'APPROVED',
+        approvedAt: { $ne: null, $lte: at }, effectiveAt: { $lte: at },
+        approvedBy: { $type: 'string', $ne: '' },
+        sourceRef: { $type: 'string', $ne: '' },
+        contentHash: { $type: 'string', $ne: '' },
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: at } }]
+      }).sort({ effectiveAt: -1, _id: 1 }).limit(2).session(session).lean();
       const approvedAt = row?.approvedAt?.getTime?.();
       const effectiveAt = row?.effectiveAt?.getTime?.();
       const expiresAt = row?.expiresAt?.getTime?.() ?? Infinity;
-      if (!row || row.status !== 'APPROVED' || typeof row.contentHash !== 'string' || !row.contentHash.trim()
+      if (!row || row.versionId !== requested[slug]
+        || (alternate && +alternate.effectiveAt === +row.effectiveAt)
+        || row.status !== 'APPROVED' || typeof row.contentHash !== 'string' || !row.contentHash.trim()
         || typeof row.sourceRef !== 'string' || !row.sourceRef.trim() || typeof row.approvedBy !== 'string' || !row.approvedBy.trim()
         || !Number.isFinite(approvedAt) || !Number.isFinite(effectiveAt)
         || approvedAt > now || effectiveAt > now || now >= expiresAt) invalidPolicy();
