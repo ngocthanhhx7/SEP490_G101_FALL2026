@@ -26,7 +26,10 @@ export function availabilityInput(value) {
   }
   if (!Array.isArray(value.workingWindows)) fail('VALIDATION_FAILED', 'workingWindows must be an array');
   for (const win of value.workingWindows) {
-    exact(win, ['weekday', 'startLocalTime', 'endLocalTime'], ['weekday', 'startLocalTime', 'endLocalTime']);
+    exact(win, ['weekday', 'startLocalTime', 'endLocalTime', 'workLocation'], ['weekday', 'startLocalTime', 'endLocalTime']);
+    if (win.workLocation !== undefined && !['HOME', 'SHOP'].includes(win.workLocation)) {
+      fail('VALIDATION_FAILED', 'Invalid work location');
+    }
     number(win.weekday, 1, 7, true);
     if (typeof win.startLocalTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(win.startLocalTime)
       || typeof win.endLocalTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(win.endLocalTime)) {

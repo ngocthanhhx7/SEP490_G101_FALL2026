@@ -43,12 +43,18 @@ function newOperationKey() {
 }
 
 function messageFor(error) {
+  if (error?.code === 'CONTRACT_REQUIRED' && error.reasonCode === 'FULL_TIME_REQUIRED') {
+    return 'Chỉ người chăm sóc có hợp đồng toàn thời gian đã xác minh mới được đăng ký giờ tại cửa hàng.';
+  }
+  if (error?.code === 'SERVICE_CAPABILITY_REQUIRED') {
+    return 'Cần xác minh kỹ năng tắm hoặc cắt tỉa tại cửa hàng trước khi đăng ký giờ tại đó.';
+  }
   if (error?.code === 'CONTRACT_REQUIRED') return 'Chưa có hợp đồng đã được Admin xác minh bao phủ ngày áp dụng. Hãy liên hệ Admin để xác minh hợp đồng, sau đó lưu lại lịch.';
   if (error?.code === 'SITTER_NOT_ELIGIBLE') return 'Tài khoản Pet Sitter chưa đủ điều kiện hoạt động. Hãy liên hệ Admin kiểm tra trạng thái hồ sơ.';
   if (error?.code === 'AVAILABILITY_WINDOW_OVERLAP') return 'Hai khung giờ bị trùng. Kiểm tra cả phần qua nửa đêm của ngày trước.';
   if (error?.status === 422) return 'Kiểm tra ngày áp dụng và các khung giờ đã nhập trước khi lưu lại.';
   if (error?.code === 'CONFIRMED_VISIT_CONFLICT') {
-    return 'Lịch có buổi đã xác nhận. Lịch cũ vẫn được giữ nguyên; Staff cần xem và xử lý xung đột trước khi thay đổi.';
+    return 'Thay đổi này làm buổi đã nhận hoặc lịch spa nằm ngoài giờ làm. Lịch cũ vẫn được giữ nguyên. Staff cần xem và xử lý xung đột trước khi thay đổi.';
   }
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã được cập nhật ở nơi khác. Hãy tải lại trước khi lưu.';
   if (error?.code === 'DEADLINE_PASSED') return 'Ngày bắt đầu đã qua theo giờ Asia/Saigon. Hãy chọn ngày hôm nay hoặc ngày sau.';
