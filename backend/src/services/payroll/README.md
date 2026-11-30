@@ -40,6 +40,7 @@ See [legal scope and acceptance](../../../../doc/testing/employment-contract-pay
 Minimum-hours v2 documents have no fixed weekdays. Full-month automatic salary uses the agreed monthly base/allowance regardless of availability; partial months or unpaid exceptions require verified advanced attendance. The 52/12 normalized ratio cancels for full-month pay and never prices unpaid time. Legacy signed fixed calendars remain readable and unchanged.
 
 `employment-prefill.service.js` supplies allowlisted applicant particulars and the current Admin profile/verified contacts for editable draft hints. Company legal identity/authority is never inferred from an Admin name. Hints are available only through the private Admin contract read; a saved draft always wins and immutable signed terms are unchanged. Missing historical originals stay missing with an explicit warning.
+For new applications, the encrypted applicant snapshot also supplies gender, residence, identity issue date and issuer alongside date of birth and identity number. Older applications without these values show a warning and require Admin to check the paper document and fill the missing contract fields.
 
 Admin `overview` aggregates persisted statement states and pending advance counts. Awaiting-payment VND includes only APPROVED statements; PAID and PREPARED amounts are excluded. Unsafe integer reports fail closed. Admin history joins bounded display names without changing immutable statement names or the owner projection.
 

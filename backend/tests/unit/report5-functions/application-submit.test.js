@@ -8,7 +8,8 @@ const NOW = new Date('2026-11-15T03:00:00.000Z');
 const SECRET = 'synthetic-application-lookup-secret-32-bytes';
 function input() {
   return { displayName: 'Nguyễn An', contactChannel: 'EMAIL', contactValue: 'applicant@example.test',
-    dateOfBirth: '2000-11-15', identityNumber: '012345678901', experience: 'Có hai năm chăm sóc chó mèo',
+    dateOfBirth: '2000-11-15', gender: 'Nam', residence: 'Cầu Giấy, Hà Nội', identityNumber: '012345678901',
+    identityIssuedOn: '2020-11-15', identityIssuedBy: 'Cơ quan kiểm thử', experience: 'Có hai năm chăm sóc chó mèo',
     requestedServices: ['Chăm sóc tại nhà'], workAreas: ['Khu vực tổng hợp'], documents: [
       { documentId: 'front-synthetic', documentType: 'IDENTITY_FRONT', storageRef: 'synthetic_front_storage_01' },
       { documentId: 'back-synthetic', documentType: 'IDENTITY_BACK', storageRef: 'synthetic_back_storage_01' },
