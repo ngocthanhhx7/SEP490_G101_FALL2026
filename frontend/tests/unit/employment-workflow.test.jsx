@@ -148,13 +148,13 @@ test('new contract uses readonly defaults and DD/MM/YYYY dates, deriving a fixed
  expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveValue('Ngày 15 hàng tháng');
  const salary=screen.getByLabelText('Lương gross theo công việc/tháng (VND)');
  expect(salary).toHaveAttribute('type','number');
- expect(salary).not.toHaveAttribute('readonly');
- fireEvent.change(salary,{target:{value:'11000000'}});
+ expect(salary).toHaveAttribute('readonly');
+ expect(salary).toHaveValue(10000000);
  fireEvent.change(screen.getByLabelText('Thời hạn (tháng)'),{target:{value:'2'}});
  fireEvent.change(screen.getByLabelText('Ngày trả lương định kỳ'),{target:{value:'06/12'}});
  fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
  await waitFor(()=>expect(api.save).toHaveBeenCalledTimes(1));
- expect(api.save.mock.calls[0][1].terms).toMatchObject({termType:'FIXED',endsOn:'2027-01-06',effectiveOn:'2026-11-06',paySchedule:'06/12',monthlyBaseVnd:11000000,employerEmail:terms.employerEmail,representativeName:terms.representativeName,authorityBasis:terms.authorityBasis,jobTitle:terms.jobTitle,duties:terms.duties});
+ expect(api.save.mock.calls[0][1].terms).toMatchObject({termType:'FIXED',endsOn:'2027-01-06',effectiveOn:'2026-11-06',paySchedule:'06/12',monthlyBaseVnd:10000000,employerEmail:terms.employerEmail,representativeName:terms.representativeName,authorityBasis:terms.authorityBasis,jobTitle:terms.jobTitle,duties:terms.duties});
 });
 
 test('contract workplace reference comes from the sitter registered commune',async()=>{
