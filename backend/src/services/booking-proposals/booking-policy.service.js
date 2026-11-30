@@ -29,6 +29,10 @@ export function createBookingPolicyService({ connection, clock = Date.now }) {
 
   return {
     current,
+    async publicLimits() {
+      const { noticeHours, maxSpanDays } = await current();
+      return { noticeHours, maxSpanDays };
+    },
     async overview() {
       return uow.run(async session => {
         const active = await current(new Date(clock()), session);

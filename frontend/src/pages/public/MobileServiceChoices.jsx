@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
+import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
@@ -8,11 +9,10 @@ import { serviceVisual } from './service-visuals.js';
 import './phone-home.css';
 
 const starterCodes = ['home-care', 'dog-walking', 'vet-escort'];
-const locations = { HOME: 'Tại nhà', FACILITY: 'Tại cơ sở', OUTDOOR: 'Ngoài trời' };
 const species = { DOG: 'Chó', CAT: 'Mèo' };
 
 function serviceContext(service) {
-  const places = service.details?.locations?.map(location => locations[location]).filter(Boolean);
+  const places = service.details?.locations?.map(location => SERVICE_LOCATION_LABELS[location]).filter(Boolean);
   return [places?.join(' / '), service.species.map(value => species[value]).filter(Boolean).join(', ')]
     .filter(Boolean).join(' · ');
 }
