@@ -56,6 +56,12 @@ const provider = {
       providerStatus: link.status
     };
   }),
+  cancelPaymentLink: jest.fn(async (orderCode) => {
+    const link = links.get(orderCode);
+    if (link.amountPaid !== 0) throw new AppError(409, 'PAYOS_CANCEL_NOT_CONFIRMED', 'Cancellation not confirmed');
+    link.status = 'CANCELLED';
+    return { orderCode, amount: link.amount, amountPaid: 0, providerStatus: link.status };
+  }),
   verifyWebhook: (body) => body.data
 };
 
@@ -161,6 +167,7 @@ beforeEach(async () => {
   links.clear();
   provider.createPaymentLink.mockClear();
   provider.getPaymentLink.mockClear();
+  provider.cancelPaymentLink.mockClear();
   for (const model of Object.values(models)) await model.deleteMany({});
   for (const name of ['payments', 'financesourcecommands', 'financesourceevents', 'notifications']) {
     await connection.db.collection(name).deleteMany({});
@@ -393,6 +400,59 @@ describe('regression: online PREPAID order webhook behavior (#445) is unchanged'
 });
 
 describe('UC-67 branch 4.1 pick-up order PAY_AT_SHOP VietQR payment at the shop', () => {
+  async function readyPickupWithLink() {
+    const pickup = await placePickupAtShop(await product());
+    const path = `${MANAGE}/${pickup.id}`;
+    await call('post', path + '/mark-ready').send({}).expect(200);
+    await call('post', path + '/payment-link').send({}).expect(200);
+    return { pickup, path, ref: Number(await lastRef(pickup.id)) };
+  }
+
+  test('UC-67 switches an unpaid active VietQR link to cash once', async () => {
+    const { pickup, path, ref } = await readyPickupWithLink();
+    const before = await orderDoc(pickup.id);
+    const attempts = await Promise.all(Array.from({ length: 2 }, () => call('post', path + '/record-payment').send({})));
+    expect(attempts.map(response => response.status).sort()).toEqual([200, 409]);
+    expect(attempts.find(response => response.status === 200).body.data).toMatchObject({ paid: true, vietqrPaid: false });
+    expect(links.get(ref).status).toBe('CANCELLED');
+    const after = await orderDoc(pickup.id);
+    expect(after).toMatchObject({ paid: true, version: before.version + 1 });
+    expect(after.payment.receipts ?? []).toEqual([]);
+    await call('post', path + '/hand-to-customer').send({}).expect(200);
+  });
+
+  test('UC-67 keeps cash blocked when payOS cannot confirm cancellation', async () => {
+    const { pickup, path } = await readyPickupWithLink();
+    provider.cancelPaymentLink.mockRejectedValueOnce(new AppError(409, 'PAYOS_CANCEL_NOT_CONFIRMED', 'Cancellation not confirmed'));
+    const result = await call('post', path + '/record-payment').send({}).expect(409);
+    expect(result.body.error.code).toBe('ORDER_PAYMENT_IN_PROGRESS');
+    expect(provider.cancelPaymentLink).toHaveBeenCalledTimes(1);
+    expect(await orderDoc(pickup.id)).toMatchObject({ paid: false, status: 'READY' });
+    await call('post', path + '/hand-to-customer').send({}).expect(409);
+  });
+
+  test('UC-67 records verified VietQR if it wins the cash switch race', async () => {
+    const { pickup, path, ref } = await readyPickupWithLink();
+    provider.cancelPaymentLink.mockImplementationOnce(async () => {
+      Object.assign(links.get(ref), { status: 'PAID', amountPaid: pickup.total });
+      throw new AppError(409, 'PAYOS_CANCEL_NOT_CONFIRMED', 'Cancellation not confirmed');
+    });
+    const result = await call('post', path + '/record-payment').send({}).expect(200);
+    expect(result.body.data).toMatchObject({ paid: true, vietqrPaid: true });
+    const { payment } = await orderDoc(pickup.id);
+    expect(payment.receipts).toHaveLength(1);
+    expect(payment.receipts[0]).toMatchObject({ state: 'VERIFIED', amountVnd: pickup.total });
+  });
+
+  test('UC-67 holds cash if active link cancellation is uncertain and payOS only reports expiry', async () => {
+    const { pickup, path, ref } = await readyPickupWithLink();
+    provider.cancelPaymentLink.mockImplementationOnce(async () => {
+      links.get(ref).status = 'EXPIRED';
+      throw new AppError(503, 'PAYOS_REQUEST_FAILED', 'Cancellation outcome is uncertain');
+    });
+    await call('post', path + '/record-payment').send({}).expect(409);
+    expect(await orderDoc(pickup.id)).toMatchObject({ paid: false, status: 'READY' });
+  });
 
   test('creates a VietQR link only when READY + PAY_AT_SHOP + unpaid, settles once via webhook keeping PAY_AT_SHOP, and allows handover', async () => {
     const p = await product('SP-0088', { stockOnHand: 10 });

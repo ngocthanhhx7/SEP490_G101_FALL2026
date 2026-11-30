@@ -12,11 +12,14 @@ the grouped editor. `PetCareFields` shares care status controls with both flows;
 owner-declared note contract via `utils/pet-vaccinations.js`. No medical inference
 or migration is performed. Health import retains consent and explicit review.
 
-`CustomerDashboardPage` owns the Customer care overview, separate from operational
-dashboards: authoritative counters, visit list, upcoming shop grooming appointments
-(with customer cancellation via `useUpcomingGrooming`, `GroomingUpcomingRow` and
-`GroomingCancelDialog`), date filters and server cursors. `MobileCareHome` shares the
-same upcoming grooming list and cancellation flow on the mobile Customer home screen.
+`CustomerBookingsPage` is the single Customer service-order entry on desktop and
+mobile (`/account/bookings`): owner-scoped order history, upcoming-care summary,
+date/group filters, shop grooming appointments (with cancellation), pet names from
+saved checkout snapshots, and a payOS CTA only for server-eligible prepay bookings.
+The former desktop `/customer` care dashboard now redirects to this order page;
+`MobileCareHome` remains the separate mobile home tab with a next-visit preview.
+`CustomerDashboardPage` remains available as a reusable legacy presentation but
+is no longer a separate Customer navigation destination.
 `CustomerProfilePage` shares the versioned personal profile form across Customer,
 Pet Sitter, Admin, Staff and Sale Staff. The adapter selects the role-specific API. Verified contacts
 are masked and managed through the separate OTP settings flow. Account navigation/layout
@@ -36,10 +39,16 @@ belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
   location/area/pin resets confirmation. Owner management uses
   `/pet-care/addresses/manage`; the matching list stays minimal.
 - `CustomerBookingsPage` reads owner-scoped `/bookings` across all states with
-  cursor pagination; details open the existing checkout confirmation, and
+  cursor pagination and server-side group/date filters; details open the existing
+  checkout confirmation, and
   `visit-schedule/VisitSchedulePage.jsx` serves `/account/bookings/:bookingId/visits`
   (`UC-28`) using the same owner-scoped booking details read.
   `/account/notifications` uses durable notifications and read receipts.
+- `BookingPaymentAction` is shared by list cards (including mobile) and the detail
+  price panel. It reuses the checkout `paymentLink` command with an idempotency key,
+  validates the HTTPS payOS URL and blocks uncertain retries until read refresh.
+  Only the backend-verified booking state/webhook can confirm successful payment;
+  POSTPAY, already-paid and expired bookings have no prepay button.
 - `CustomerProfilePage` uses `/me/profile` and session/CSRF. The separate
   `CustomerUnpaidBookingsPage` displays unpaid projections/payment intents;
   browser return URLs cannot establish payment success.
