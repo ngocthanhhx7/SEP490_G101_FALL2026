@@ -17,31 +17,44 @@ export function WorkflowConfirmModal({
   const titleId = useId();
   const descId = useId();
   const cancelRef = useRef(null);
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (open && !dialog.open) {
+      dialog.showModal();
+      cancelRef.current?.focus();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+    return () => { if (dialog.open) dialog.close(); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
-    cancelRef.current?.focus();
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault();
-        event.stopPropagation();
-        onCancel();
-      }
+    const cancelOnEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) onCancel();
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', cancelOnEscape, true);
+    return () => window.removeEventListener('keydown', cancelOnEscape, true);
   }, [open, busy, onCancel]);
 
-  if (!open) return null;
-
   return (
-    <div className="swb-confirm-backdrop" role="presentation">
-      <div
+      <dialog
+        ref={dialogRef}
         className="swb-confirm-dialog"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
+        onCancel={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!busy) onCancel();
+        }}
       >
         <div className="swb-confirm-head">
           {intent === 'danger' && (
@@ -71,7 +84,6 @@ export function WorkflowConfirmModal({
             {confirmLabel}
           </Button>
         </div>
-      </div>
-    </div>
+      </dialog>
   );
 }

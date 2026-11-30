@@ -56,8 +56,11 @@ export function ServiceWorkflowBuilder({ service, request, onClose, closeSignal 
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [isDirty]);
 
+  const handledCloseSignal = useRef(closeSignal);
   useEffect(() => {
-    if (closeSignal > 0 && isDirty) {
+    if (closeSignal === handledCloseSignal.current) return;
+    handledCloseSignal.current = closeSignal;
+    if (isDirty) {
       setConfirmState({ kind: 'discardClose' });
     }
   }, [closeSignal, isDirty]);

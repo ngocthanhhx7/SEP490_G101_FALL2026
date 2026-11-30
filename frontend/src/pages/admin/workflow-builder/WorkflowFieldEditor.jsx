@@ -129,7 +129,10 @@ export function WorkflowFieldEditor({ fields, inputType, locked, onChange }) {
                           id={typeId}
                           disabled={locked}
                           value={field.type}
-                          onChange={(event) => updateField(fieldIndex, { type: event.target.value })}
+                          onChange={(event) => updateField(fieldIndex, {
+                            type: event.target.value,
+                            ...(event.target.value === 'TEXT' ? { min: 0, max: 1000 } : {})
+                          })}
                         >
                           <option value="TEXT">Văn bản</option>
                           <option value="NUMBER">Số</option>

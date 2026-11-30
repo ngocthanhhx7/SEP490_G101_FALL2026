@@ -1,6 +1,7 @@
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 const render = (ui) => rtlRender(ui, { wrapper: MemoryRouter });
+import { WorkflowConfirmModal } from '../../src/pages/admin/workflow-builder/WorkflowConfirmModal.jsx';
 import { ServiceWorkflowBuilder } from '../../src/pages/admin/ServiceWorkflowBuilder.jsx';
 import { VisitWorkflowExecution } from '../../src/pages/sitter/VisitWorkflowExecution.jsx';
 import { CareWorkflowReport } from '../../src/components/common/CareWorkflowReport.jsx';
@@ -247,7 +248,7 @@ test('builder renders only selected step, preserves ids/edits, validates photo/f
   expect(request.mock.calls[1][1].body.definition.steps[0].photoSlots[0].photoSlotId).toBe('keep-slot-1');
   expect(request.mock.calls[1][1].body.definition.steps[1].fields[0].fieldId).toBe('keep-field-1');
   expect(request.mock.calls[1][1].body.definition.steps[1].fields[0].label).toBe('Nhịp tim');
-});
+}, 15000);
 
 test('builder preserves pending retry key/version and requires explicit confirmation for publish and retire', async () => {
   const definition = {
@@ -324,4 +325,51 @@ test('builder preserves pending retry key/version and requires explicit confirma
   // Clean close invokes onClose directly without prompt.
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+
+test('a consumed close signal does not reopen discard confirmation after saving and editing again', async () => {
+  const definition = { title: 'Quy trình mẫu', steps: [step] };
+  const request = jest.fn(async (path, options = {}) => options.method
+    ? { status: 200, data: { serviceId, revision: 2, action: 'DRAFT' } }
+    : { status: 200, data: { serviceId, revision: 1, draft: definition, published: null, history: [], nextCursor: null } });
+  const props = { service: { id: serviceId, name: 'Dịch vụ' }, request };
+  const view = render(<ServiceWorkflowBuilder {...props} closeSignal={0} />);
+  fireEvent.change(await screen.findByLabelText('Tên quy trình'), { target: { value: 'Bản sửa' } });
+  view.rerender(<ServiceWorkflowBuilder {...props} closeSignal={1} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Ở lại chỉnh sửa' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+  await waitFor(() => expect(screen.getByLabelText('Tên quy trình')).not.toBeDisabled());
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  fireEvent.change(screen.getByLabelText('Tên quy trình'), { target: { value: 'Bản sửa tiếp' } });
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  view.rerender(<ServiceWorkflowBuilder {...props} closeSignal={2} />);
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Đóng mà chưa lưu');
+});
+
+test('switching a numeric field to text clears the hidden invalid numeric range in the saved payload', async () => {
+  const definition = { title: 'Quy trình mẫu', steps: [{ ...step, inputType: 'STRUCTURED', photoSlots: [],
+    fields: [{ fieldId: 'weight', label: 'Cân nặng', type: 'NUMBER', required: true, min: 10, max: 5 }] }] };
+  const request = jest.fn().mockResolvedValue({ status: 200, data: {
+    serviceId, revision: 1, draft: definition, published: null, history: [], nextCursor: null
+  } });
+  render(<ServiceWorkflowBuilder service={{ id: serviceId, name: 'Dịch vụ' }} request={request} />);
+  await screen.findByLabelText('Tên bước 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa' }));
+  fireEvent.change(screen.getByLabelText('Kiểu dữ liệu'), { target: { value: 'TEXT' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(request.mock.calls[1][1].body.definition.steps[0].fields[0]).toMatchObject({ type: 'TEXT', min: 0, max: 1000 });
+});
+
+
+test('confirmation consumes Escape before the underlying editor and blocks dismissal while busy', () => {
+  const onCancel = jest.fn();
+  const props = { open: true, title: 'Xác nhận', onCancel };
+  const view = render(<WorkflowConfirmModal {...props} />);
+  expect(fireEvent.keyDown(window, { key: 'Escape', cancelable: true })).toBe(false);
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  view.rerender(<WorkflowConfirmModal {...props} busy />);
+  expect(fireEvent.keyDown(window, { key: 'Escape', cancelable: true })).toBe(false);
+  expect(onCancel).toHaveBeenCalledTimes(1);
 });

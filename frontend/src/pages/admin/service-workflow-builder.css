@@ -1300,17 +1300,14 @@ dialog.workflow-editor-dialog::backdrop {
 }
 
 /* In-dialog confirmation modal */
-.swb-confirm-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 16px;
+.swb-confirm-dialog::backdrop {
   background: rgb(25 10 48 / 52%);
 }
 
 .swb-confirm-dialog {
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   width: min(460px, 100%);
   padding: 20px;
   border-radius: 12px;
@@ -1318,8 +1315,11 @@ dialog.workflow-editor-dialog::backdrop {
   background: #ffffff;
   color: #2c0050;
   box-shadow: 0 18px 44px rgb(25 10 48 / 24%);
-  display: grid;
   gap: 12px;
+}
+
+.swb-confirm-dialog[open] {
+  display: grid;
 }
 
 .swb-confirm-head {
