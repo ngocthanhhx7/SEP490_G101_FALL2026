@@ -317,7 +317,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
           <div className="registration-otp-row">
             <input ref={codeRef} id="registration-code" name="code" type="text" inputMode="numeric"
               autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} disabled={busy}
-              placeholder="•  •  •  •  •  •" aria-label="Mã OTP gồm 6 chữ số"
+              placeholder="000000" aria-label="Mã OTP gồm 6 chữ số"
               aria-invalid={Boolean(errors.code)} aria-describedby={errors.code ? 'registration-code-error' : 'registration-code-hint'}
               onChange={event => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearNotice(); }} />
             <button className="registration-send" type="button" aria-busy={busy}

@@ -58,6 +58,24 @@ test('validates name, contact, OTP and consent before sending or registering', (
   expect(screen.getByText('Bạn cần xác nhận đồng ý để tiếp tục.')).toBeVisible();
 });
 
+test('shows the same 000000 OTP placeholder as sign-in', async () => {
+  const api = { requestOtp: jest.fn().mockResolvedValue({ challengeId: 'challenge-placeholder', expiresInSeconds: 300, resendAfterSeconds: 60 }) };
+  renderRegistration(api);
+  fillNameAndEmail();
+  sendAfterDetails();
+  expect(await screen.findByPlaceholderText('000000')).toHaveAttribute('autocomplete', 'one-time-code');
+});
+
+test('keeps an already registered contact on the details step and reports it before OTP delivery', async () => {
+  const api = { requestOtp: jest.fn().mockRejectedValue({ code: 'CONTACT_ALREADY_LINKED', status: 409 }) };
+  renderRegistration(api);
+  fillNameAndEmail();
+  sendAfterDetails();
+  expect(await screen.findByText('Email hoặc số điện thoại này đã được đăng ký. Vui lòng đăng nhập bằng OTP.')).toBeVisible();
+  expect(api.requestOtp).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' })).not.toBeInTheDocument();
+});
+
 test('shows provider delivery as pending and enforces resend cooldown', async () => {
   const api = { requestOtp: jest.fn().mockResolvedValue({
     challengeId: 'challenge-1', expiresInSeconds: 300, resendAfterSeconds: 60, maskedContact: 'h****@pawworld.com'
