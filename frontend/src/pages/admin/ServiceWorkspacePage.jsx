@@ -127,14 +127,33 @@ export function ServiceWorkspacePage({ apiRequest }) {
   const [search, setSearch] = useState(''), [state, setState] = useState(''), [species, setSpecies] = useState('');
   const [page, setPage] = useState(1), [size, setSize] = useState(10), [sort, setSort] = useState('name');
   const [dialog, setDialog] = useState(null), [success, setSuccess] = useState(false);
+  const [workflowDirty, setWorkflowDirty] = useState(false);
+  const [workflowCloseSignal, setWorkflowCloseSignal] = useState(0);
   const [analyticsRevision, setAnalyticsRevision] = useState(0);
   const services = Array.isArray(resource.data) ? resource.data : [];
   const filtered = services.filter(row => (!state || row.state === state) && (!species || row.species.includes(species))
     && `${row.name} ${row.code}`.toLocaleLowerCase('vi-VN').includes(search.trim().toLocaleLowerCase('vi-VN')))
     .sort((a, b) => sort === 'price' ? (a.price?.amountVnd ?? Infinity) - (b.price?.amountVnd ?? Infinity) : a.name.localeCompare(b.name, 'vi'));
   const pages = Math.max(1, Math.ceil(filtered.length / size)), current = Math.min(page, pages);
-  const open = (mode, service = null) => { setDialog({ mode, service }); setSuccess(false); };
-  const close = () => setDialog(null), saved = () => { close(); setSuccess(true); setAnalyticsRevision(value => value + 1); resource.retry(); };
+  const open = (mode, service = null) => {
+    setWorkflowDirty(false);
+    setWorkflowCloseSignal(0);
+    setDialog({ mode, service });
+    setSuccess(false);
+  };
+  const close = () => {
+    setWorkflowDirty(false);
+    setWorkflowCloseSignal(0);
+    setDialog(null);
+  };
+  const requestCloseWorkflow = () => {
+    if (workflowDirty) {
+      setWorkflowCloseSignal(value => value + 1);
+      return;
+    }
+    close();
+  };
+  const saved = () => { close(); setSuccess(true); setAnalyticsRevision(value => value + 1); resource.retry(); };
   const titles = { workflow: 'Quy trình thực hiện', create: 'Tạo dịch vụ', edit: 'Chỉnh sửa dịch vụ', archive: 'Lưu trữ dịch vụ', detail: 'Chi tiết dịch vụ', price: 'Giá dịch vụ', combo: 'Ưu đãi nhiều buổi', policy: 'Chính sách dịch vụ' };
   return <div className="workspace-page">
     <header className="workspace-page-heading"><div><h1>Dịch vụ và giá</h1><p>Danh mục chăm sóc, giá áp dụng và ưu đãi nhiều buổi.</p></div>
@@ -162,16 +181,19 @@ export function ServiceWorkspacePage({ apiRequest }) {
         <Pagination page={current} limit={size} total={filtered.length} itemLabel="dịch vụ" onPageChange={setPage} />
       </>}
     </section>
-    <Dialog open={Boolean(dialog)} onClose={close} title={titles[dialog?.mode] ?? 'Dịch vụ'} className="workspace-dialog" intent={dialog?.mode === 'archive' ? 'destructive' : 'default'}>
-      {dialog && <div key={dialog.mode + (dialog.service?.id ?? 'new')}>
+    <Dialog open={Boolean(dialog && dialog.mode !== 'workflow')} onClose={close} title={titles[dialog?.mode] ?? 'Dịch vụ'} className="workspace-dialog" intent={dialog?.mode === 'archive' ? 'destructive' : 'default'}>
+      {dialog && dialog.mode !== 'workflow' && <div key={dialog.mode + (dialog.service?.id ?? 'new')}>
         {['create', 'edit', 'archive'].includes(dialog.mode) && <ServiceEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} onClose={close} />}
         {['price', 'combo'].includes(dialog.mode) && <VersionEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} />}
-        {dialog.mode === 'workflow' && <ServiceWorkflowBuilder service={dialog.service} request={request} />}
         {dialog.mode === 'policy' && <PolicyEditor service={dialog.service} request={request} onSaved={saved} />}
         {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
           <h4>{dialog.service.policy?.title ?? 'Chưa xuất bản chính sách'}</h4><p>{dialog.service.policy?.body}</p><p>Giá hiệu lực: {money(dialog.service.price?.amountVnd)}</p>
           <Button variant="secondary" onClick={() => open('workflow', dialog.service)}>Xem quy trình chăm sóc</Button></div>}
       </div>}
+    </Dialog>
+    <Dialog open={dialog?.mode === 'workflow'} onClose={requestCloseWorkflow} title={titles.workflow} hideHeader className="workflow-editor-dialog">
+      {dialog?.mode === 'workflow' && <ServiceWorkflowBuilder key={dialog.service?.id} service={dialog.service} request={request}
+        closeSignal={workflowCloseSignal} onDirtyChange={setWorkflowDirty} onClose={close} />}
     </Dialog>
   </div>;
 }
