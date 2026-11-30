@@ -211,11 +211,12 @@ test('counter VietQR reserves two linked orders for 15 minutes, then verified we
       (await db.collection('bookings').findOne({ counterCheckoutId: pending.receiptId })).paymentSnapshot.amountVnd } });
 });
 
-test('counter VietQR expiry releases booking and spa reservations together, preserving the historical records', async () => {
+test.each([true, false])('counter late VietQR queues one full refund and keeps both reservations expired (worker ran: %s)', async workerRan => {
   await sitter();
   let tick = NOW;
   const provider = { createPaymentLink: async body => ({ orderCode: body.orderCode, amount: body.amount,
     checkoutUrl: 'https://pay.payos.vn/web/synthetic-expiry', paymentLinkId: 'synthetic' }),
+  verifyWebhook: async body => body,
   getPaymentLink: async orderCode => ({ orderCode, amount: intent.amountVnd, amountPaid: 0, providerStatus: 'EXPIRED' }) };
   const counter = createCounterCheckout({ connection, clock: () => tick,
     pricing: createPricingService({ repository, clock: () => tick }),
@@ -228,10 +229,16 @@ test('counter VietQR expiry releases booking and spa reservations together, pres
       { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [petId], visitCount: 1,
         starts: [at(date, '14:00').toISOString()] }], pickup: { enabled: false },
     answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId }, 'mixed-expiry-test');
+  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId }, `mixed-expiry-test-${workerRan}`);
   const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) });
   tick += 16 * 60000;
-  expect(await counter.expireBatch()).toMatchObject({ expired: 1 });
+  if (workerRan) expect(await counter.expireBatch()).toMatchObject({ expired: 1 });
+  const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(tick),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter }) });
+  const capture = { orderCode: Number(intent.providerReference), reference: `synthetic-mixed-expired-${workerRan}`,
+    amount: workerRan ? intent.amountVnd + 1000 : intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: 'synthetic' };
+  expect(await webhook.handleWebhook(capture)).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+  expect(await webhook.handleWebhook({ ...capture, transactionDateTime: new Date(tick).toISOString() })).toEqual({ status: 'DUPLICATE' });
   expect(await db.collection('bookings').findOne({ counterCheckoutId: pending.receiptId }))
     .toMatchObject({ state: 'PAYMENT_EXPIRED' });
   const expiredSpa = await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId });
@@ -242,7 +249,11 @@ test('counter VietQR expiry releases booking and spa reservations together, pres
   expect(await db.collection('visits').countDocuments({ bookingId: new mongoose.Types.ObjectId(pending.bookingId),
     state: { $ne: 'CANCELLED' } })).toBe(0);
   expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ status: 'EXPIRED' });
-  expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+  const refunds = await db.collection('refunds').find({ counterReceiptId: pending.receiptId, sourceType: 'PAYOS_LATE_PAYMENT' }).toArray();
+  expect(refunds).toHaveLength(1);
+  expect(refunds[0]).toMatchObject({ amountVnd: capture.amount, state: 'RECORDED',
+    providerTransactionReference: capture.reference, groomingAppointmentId: expiredSpa._id });
   expect(intent.amountVnd).toBe(preview.totalVnd);
 });
 

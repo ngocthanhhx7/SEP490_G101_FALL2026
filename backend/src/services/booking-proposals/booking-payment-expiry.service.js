@@ -25,6 +25,35 @@ const unchanged = (before, row) => before && before.version === row.version && b
   before.linkRequestedAt?.getTime() === row.linkRequestedAt?.getTime() &&
   before.checkoutUrl === row.checkoutUrl && before.paymentLinkId === row.paymentLinkId;
 
+export async function expireUnpaidBooking({ connection, current, pendingIntentIds, at, session }) {
+  const col = name => connection.db.collection(name);
+  const visitIds = current.visitIds ?? [];
+  const nonPendingVisits = await col('visits').findOne({ _id: { $in: visitIds }, bookingId: current._id,
+    state: { $nin: ['SCHEDULED', 'CANCELLED'] } }, { session, projection: { _id: 1 } });
+  if (nonPendingVisits) return false;
+  const updated = await col('bookings').updateOne({ _id: current._id, version: current.version, state: 'AWAITING_PAYMENT',
+    paymentState: 'UNPAID' }, { $set: { state: 'PAYMENT_EXPIRED' }, $inc: { version: 1, financeGuardVersion: 1 } }, { session });
+  if (!updated.matchedCount) return false;
+  await col('paymentintents').updateMany({ _id: { $in: pendingIntentIds }, state: 'PENDING' },
+    { $set: { state: 'EXPIRED', expiredAt: at }, $inc: { version: 1 } }, { session });
+  await col('visits').updateMany({ _id: { $in: visitIds }, bookingId: current._id, state: 'SCHEDULED' },
+    { $set: { state: 'CANCELLED', cancelledAt: at }, $inc: { version: 1 } }, { session });
+  await col('financesourceevents').insertOne({ _id: `booking-payment-expired:${current._id}`,
+    type: 'BookingPaymentExpired', bookingId: String(current._id), actorId: null,
+    resourceId: String(current._id), at }, { session });
+  // MSG67 belongs to the canonical JOB-03 transaction. A failed delivery
+  // record rolls back expiry, allowing the same worker to retry safely.
+  const eventId = `booking-payment-expired:${current._id}`;
+  await col('notifications').updateOne({ _id: digest([eventId, String(current.customerId)]) }, { $setOnInsert: {
+    eventId, eventType: 'BOOKING_PAYMENT_EXPIRED', recipientId: String(current.customerId), role: 'CUSTOMER', channel: 'IN_APP',
+    title: 'Đơn đã hết hạn thanh toán',
+    message: 'Lịch đặt chưa được thanh toán trong 15 phút nên không còn được giữ. Vui lòng đặt lại.',
+    metadata: { bookingId: String(current._id) }, deepLink: `/account/bookings/${current._id}`,
+    createdAt: at, readAt: null
+  } }, { session, upsert: true });
+  return true;
+}
+
 // JOB-03: a clock deadline alone never authorizes payment expiry. Either no
 // payOS request was ever started, or authenticated provider evidence confirms
 // terminal unpaid attempts. Both paths are guarded by the booking transaction.
@@ -93,31 +122,7 @@ export function createBookingPaymentExpiryService({ connection, provider, clock 
               (neverSubmitted(before) && !neverSubmitted(row)) ||
               (terminalReceipt(before) && !terminalReceipt(row));
           })) return false;
-          const visitIds = current.visitIds ?? [];
-          const nonPendingVisits = await col('visits').findOne({ _id: { $in: visitIds }, bookingId: booking._id,
-            state: { $nin: ['SCHEDULED', 'CANCELLED'] } }, { session, projection: { _id: 1 } });
-          if (nonPendingVisits) return false;
-          const updated = await col('bookings').updateOne({ _id: booking._id, version: booking.version, state: 'AWAITING_PAYMENT',
-            paymentState: 'UNPAID' }, { $set: { state: 'PAYMENT_EXPIRED' }, $inc: { version: 1, financeGuardVersion: 1 } }, { session });
-          if (!updated.matchedCount) return false;
-          await col('paymentintents').updateMany({ _id: { $in: pending.map(row => row._id) }, state: 'PENDING' },
-            { $set: { state: 'EXPIRED', expiredAt: asOf }, $inc: { version: 1 } }, { session });
-          await col('visits').updateMany({ _id: { $in: visitIds }, bookingId: booking._id, state: 'SCHEDULED' },
-            { $set: { state: 'CANCELLED', cancelledAt: asOf }, $inc: { version: 1 } }, { session });
-          await col('financesourceevents').insertOne({ _id: `booking-payment-expired:${booking._id}`,
-            type: 'BookingPaymentExpired', bookingId: String(booking._id), actorId: null,
-            resourceId: String(booking._id), at: asOf }, { session });
-          // MSG67 belongs to the canonical JOB-03 transaction. A failed delivery
-          // record rolls back expiry, allowing the same worker to retry safely.
-          const eventId = `booking-payment-expired:${booking._id}`;
-          await col('notifications').updateOne({ _id: digest([eventId, String(booking.customerId)]) }, { $setOnInsert: {
-            eventId, eventType: 'BOOKING_PAYMENT_EXPIRED', recipientId: String(booking.customerId), role: 'CUSTOMER', channel: 'IN_APP',
-            title: 'Đơn đã hết hạn thanh toán',
-            message: 'Lịch đặt chưa được thanh toán trong 15 phút nên không còn được giữ. Vui lòng đặt lại.',
-            metadata: { bookingId: String(booking._id) }, deepLink: `/account/bookings/${booking._id}`,
-            createdAt: asOf, readAt: null
-          } }, { session, upsert: true });
-          return true;
+          return expireUnpaidBooking({ connection, current, pendingIntentIds: pending.map(row => row._id), at: asOf, session });
         });
         if (changed) expired++;
         else deferred++;
