@@ -111,3 +111,7 @@
 }
 
 .sitter-availability__limit-error { margin: 0 0 .75rem; color: var(--pwc-danger, #a32236); overflow-wrap: anywhere; }
+
+@media (max-width: 420px) {
+  .sitter-availability__window { grid-template-columns: minmax(0, 1fr); }
+}
