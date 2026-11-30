@@ -368,3 +368,24 @@ test.each([
   await screen.findByText(`Mã tra cứu: ${booking.id}`);
   expect(screen.queryByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.')).toBeNull();
 });
+
+test('a changed booking span refreshes options and shows the limit reported by checkout', async () => {
+  const api = apiFixture();
+  api.checkoutOptions.mockResolvedValueOnce({ data: { bookingLimits: { noticeHours: 2, maxSpanDays: 30 } } })
+    .mockResolvedValue({ data: { bookingLimits: { noticeHours: 2, maxSpanDays: 2 } } });
+  api.confirm.mockRejectedValueOnce({ status: 422, code: 'MSG20', maxSpanDays: 2 });
+  const twoVisits = { ...quote, items: [{ ...quote.items[0], visitCount: 2 }] };
+  render(<MemoryRouter><BookingCheckoutForm quote={twoVisits} services={[service]} api={api} onConfirmed={jest.fn()} /></MemoryRouter>);
+  await screen.findAllByText('Nhà đã xác nhận');
+  const starts = screen.getAllByLabelText('Bắt đầu (giờ Việt Nam)');
+  fireEvent.change(starts[0], { target: { value: '2098-11-03T09:00' } });
+  fireEvent.change(starts[1], { target: { value: '2098-11-06T09:00' } });
+  for (const address of screen.getAllByLabelText('Địa chỉ đã lưu')) {
+    fireEvent.change(address, { target: { value: 'address' } });
+  }
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.submit(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }).closest('form'));
+  expect(await screen.findByText('Một lịch đặt kéo dài tối đa 2 ngày.')).toBeVisible();
+  await waitFor(() => expect(api.checkoutOptions).toHaveBeenCalledTimes(2));
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+});

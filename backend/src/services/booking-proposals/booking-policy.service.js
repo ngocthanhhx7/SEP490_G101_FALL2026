@@ -30,10 +30,13 @@ export function createBookingPolicyService({ connection, clock = Date.now }) {
   return {
     current,
     async overview() {
-      const [active, history] = await Promise.all([
-        current(), Setting.find({ key }).sort({ version: -1 }).limit(20).maxTimeMS(2000).lean()
-      ]);
-      return { current: active, latestVersion: history[0]?.version ?? 0, history: history.map(view), bounds: BOOKING_LIMIT_BOUNDS };
+      return uow.run(async session => {
+        const active = await current(new Date(clock()), session);
+        const history = await Setting.find({ key }).sort({ version: -1 })
+          .limit(20).session(session).maxTimeMS(2000).lean();
+        return { current: active, latestVersion: history[0]?.version ?? 0,
+          history: history.map(view), bounds: BOOKING_LIMIT_BOUNDS };
+      });
     },
     async update(actor, body) {
       const { expectedVersion, limits, reason } = bookingPolicyInput(body);
@@ -61,6 +64,9 @@ export function createBookingPolicyService({ connection, clock = Date.now }) {
         });
       } catch (error) {
         if (error.code === 11000) throw conflict();
+        if (error.code === 121) {
+          throw new AppError(503, 'BOOKING_POLICY_STORAGE_NOT_READY', 'Booking policy storage is not ready');
+        }
         throw error;
       }
     }

@@ -140,12 +140,12 @@ export function BookingFlow({ service, api, onBooked }) {
     setError('');
     setAvailable(null);
     setSelected('');
+    const values = [];
     try {
       const currentSchedule = schedule(selectedStarts, undefined, selectedLocations).map(visit => ({
         itemIndex: visit.itemIndex, startAt: visit.startAt, location: visit.location,
         ...(visit.addressId ? { addressId: visit.addressId } : {})
       }));
-      const values = [];
       for (const visit of currentSchedule) {
         values.push(await api.availability({ quoteId: targetQuote.quoteId, visit }));
       }
@@ -172,7 +172,16 @@ export function BookingFlow({ service, api, onBooked }) {
       });
       setAvailable({ sitters: [...byId.values()], complete: values.every(value => value.complete !== false) });
     } catch (failure) {
-      if (ticket === generation.current) setError(errorText(failure));
+      if (ticket !== generation.current) return;
+      if (failure.noticeHours && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(failure.code)) {
+        const visitIndex = values.length;
+        setActiveVisit(visitIndex);
+        setStep(0);
+        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours) });
+        if (failure.noticeHours !== noticeHours) setup.retry();
+      } else {
+        setError(errorText(failure));
+      }
     } finally {
       locked.current = false;
       setBusy(false);

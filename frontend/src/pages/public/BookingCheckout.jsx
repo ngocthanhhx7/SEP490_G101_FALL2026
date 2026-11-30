@@ -170,6 +170,12 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
         setUncertain(false);
         return;
       }
+      if (failure.code === 'MSG20' && failure.maxSpanDays) {
+        setError(spanMessage(failure.maxSpanDays));
+        setUncertain(false);
+        if (failure.maxSpanDays !== maxSpanDays) options.retry();
+        return;
+      }
       if (failure.status === 409 && failure.code === 'SITTER_AVAILABILITY_CONSENT_REQUIRED') {
         const conflicts = command.current.body.visits.flatMap((row, index) => row.requestedSitterId && !row.acceptUnavailableSitter
           && failure.lineFields?.[index]?.acceptUnavailableSitter ? [index] : []);

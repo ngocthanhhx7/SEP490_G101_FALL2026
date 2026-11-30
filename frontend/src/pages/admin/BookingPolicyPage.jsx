@@ -55,6 +55,10 @@ export function BookingPolicyPage({ api }) {
         setFeedback({ state: 'error', text: 'Kiểm tra giới hạn và lý do, sau đó lưu lại.' });
         return;
       }
+      if (error.code === 'BOOKING_POLICY_STORAGE_NOT_READY') {
+        setFeedback({ state: 'error', text: 'Kho cấu hình chưa sẵn sàng. Vui lòng báo người vận hành.' });
+        return;
+      }
       setFeedback({ state: 'error', text: error.status === 409
         ? 'Cấu hình đã thay đổi. Xem phiên bản mới trước khi lưu lại.'
         : 'Chưa xác nhận được kết quả lưu. Đang tải lại cấu hình.' });
@@ -78,8 +82,11 @@ export function BookingPolicyPage({ api }) {
           <h2>Giới hạn đặt lịch</h2>
           <p>Đang áp dụng <strong>{policy.noticeHours} giờ đặt trước</strong> và <strong>tối đa {policy.maxSpanDays} ngày</strong>.</p>
           <p>{policy.version === 0 ? 'Đang dùng mặc định' : `Phiên bản ${policy.version} · Hiệu lực ${bookingDate(policy.effectiveAt)}`}</p>
-          <PolicyForm key={resource.data.latestVersion} policy={policy} version={resource.data.latestVersion}
-            bounds={resource.data.bounds} save={save} />
+          {policy.version === resource.data.latestVersion
+            ? <PolicyForm key={policy.version} policy={policy} version={policy.version}
+              bounds={resource.data.bounds} save={save} />
+            : <Notice state="pending" title="Đang chờ phiên bản mới có hiệu lực"
+              action={<Button variant="secondary" onClick={resource.retry}>Tải lại</Button>} />}
         </section>
         <section className="admin-operations__card">
           <h2>Thiết lập liên quan</h2>

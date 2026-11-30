@@ -480,23 +480,27 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
   const auditPath = '/api/v1/employee-scheduling/access-note-audit';
   const admin = actor('ADMIN');
   await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
-  await request(app).get(auditPath).expect(401);
-  await request(app).get(auditPath).set('x-test-actor', staff.userId).expect(403);
-  await request(app).get(auditPath + '?cursor=invalid').set('x-test-actor', admin.userId).expect(422);
-  const audit = await request(app).get(auditPath).query({ visitId }).set('x-test-actor', admin.userId).expect(200);
-  expect(audit.headers['cache-control']).toBe('private, no-store');
-  expect(audit.body.data).toEqual({
-    items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
-      actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
-      openedAt: new Date(clock()).toISOString() }],
-    nextCursor: null
-  });
-  expect(JSON.stringify(audit.body)).not.toContain('Synthetic private entry');
-  const events = connection.collection('employeescheduleevents');
-  expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
-  const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });
-  expect(event).not.toHaveProperty('detail');
-  expect((await events.listIndexes().toArray()).some(index => index.name === 'access_note_audit_page')).toBe(true);
+  try {
+    await request(app).get(auditPath).expect(401);
+    await request(app).get(auditPath).set('x-test-actor', staff.userId).expect(403);
+    await request(app).get(auditPath + '?cursor=invalid').set('x-test-actor', admin.userId).expect(422);
+    const audit = await request(app).get(auditPath).query({ visitId }).set('x-test-actor', admin.userId).expect(200);
+    expect(audit.headers['cache-control']).toBe('private, no-store');
+    expect(audit.body.data).toEqual({
+      items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
+        actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+        openedAt: new Date(clock()).toISOString() }],
+      nextCursor: null
+    });
+    expect(JSON.stringify(audit.body)).not.toContain('Synthetic private entry');
+    const events = connection.collection('employeescheduleevents');
+    expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
+    const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });
+    expect(event).not.toHaveProperty('detail');
+    expect((await events.listIndexes().toArray()).some(index => index.name === 'access_note_audit_page')).toBe(true);
+  } finally {
+    await connection.collection('users').deleteOne({ _id: new mongoose.Types.ObjectId(admin.userId) });
+  }
 
 });
 

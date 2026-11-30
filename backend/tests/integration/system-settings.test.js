@@ -67,6 +67,17 @@ describe('P17 system settings on isolated MongoDB', () => {
     await request(app).put(path).set(headers('ADMIN', 'wrong-token')).send(body).expect(403);
     await request(app).put(path).set(headers('ADMIN')).send({ ...body, noticeHours: 1 }).expect(422);
     const publish = maxSpanDays => request(app).put(path).set(headers('ADMIN')).send({ ...body, maxSpanDays });
+    const storage = connection.model('SystemSettingVersion');
+    await connection.db.command({ collMod: storage.collection.name, validator: {
+      'changeAudit.action': 'SERVICE_CATALOG_VISIBILITY_CHANGED'
+    } });
+    try {
+      const blocked = await publish(15).expect(503);
+      expect(blocked.body.error.code).toBe('BOOKING_POLICY_STORAGE_NOT_READY');
+      expect(await storage.countDocuments({ key: 'BOOKING_SCHEDULE_LIMITS' })).toBe(0);
+    } finally {
+      await connection.db.command({ collMod: storage.collection.name, validator: {} });
+    }
     const results = await Promise.all([publish(15), publish(20)]);
     expect(results.map(response => response.status).sort()).toEqual([200, 409]);
     const live = await request(app).get(path).set(headers('ADMIN')).expect(200);
