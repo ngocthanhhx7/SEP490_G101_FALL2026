@@ -136,7 +136,11 @@ test('clears a challenge when the contact changes and does not persist registrat
   fillNameAndEmail();
   sendAfterDetails();
   await screen.findByRole('status');
-  fireEvent.click(screen.getByRole('button', { name: 'Thay đổi thông tin liên hệ' }));
+  const changeContact = screen.getByRole('button', { name: 'Thay đổi thông tin liên hệ' });
+  expect(changeContact).toHaveClass('registration-text-button');
+  changeContact.focus();
+  expect(changeContact).toHaveFocus();
+  fireEvent.click(changeContact);
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'next@pawworld.com' } });
   expect(screen.queryByText(/Hiệu lực trong/)).not.toBeInTheDocument();
   expect(window.localStorage.length).toBe(0);
