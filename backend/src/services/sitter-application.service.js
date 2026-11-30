@@ -291,7 +291,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const dualContact = guestSubmission || body.email !== undefined || body.phone !== undefined;
     if (guestSubmission && (!applicant?.userId || actor?.userId)) throw new AppError(403, 'FORBIDDEN', 'Guest intake required');
     const employmentType = body.employmentType;
-    if (employmentType !== undefined && !['FULL_TIME', 'PART_TIME'].includes(employmentType)) invalid('employmentType is invalid');
+    if ((guestSubmission || employmentType !== undefined) && !['FULL_TIME', 'PART_TIME'].includes(employmentType))
+      invalid('employmentType is invalid');
     const hasFamily = Object.hasOwn(body, 'familyAndMiddleName');
     const hasGiven = Object.hasOwn(body, 'givenName');
     if (hasFamily !== hasGiven) invalid(hasFamily ? 'givenName is required' : 'familyAndMiddleName is required');

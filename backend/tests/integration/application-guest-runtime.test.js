@@ -128,6 +128,16 @@ test('UC-16 / GBR-25 / GBR-28: Guest applies, Admin approves, then the new Sitte
   expect(await col('contacts').countDocuments({ state: 'VERIFIED' })).toBe(2);
 });
 
+test('Guest submission requires the work preference selected by the registration form', async () => {
+  const guest = await intake();
+  const { employmentType, ...withoutWorkPreference } = guest.body;
+  expect(employmentType).toBe('FULL_TIME');
+  await guest.submit(withoutWorkPreference).expect(422).expect(response => {
+    expect(response.body.error.code).toBe('VALIDATION_FAILED');
+  });
+  expect(await col('sitterapplications').countDocuments()).toBe(0);
+});
+
 test('Guest intake prevents cross-origin upload, missing capability, foreign documents and incomplete contacts', async () => {
   const guest = await intake();
   await request(app).post('/api/v1/applications').set(base).send(guest.body).expect(403);

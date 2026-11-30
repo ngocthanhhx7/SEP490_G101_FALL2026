@@ -1,6 +1,6 @@
 # Hồ sơ ứng tuyển: Admin workspace và tra cứu
 
-Hồ sơ mới yêu cầu `gender` (`Nam`, `Nữ`, `Khác`), `residence`, `identityNumber`, `identityIssuedOn` (ngày `YYYY-MM-DD` hợp lệ, không ở tương lai và không trước ngày sinh) và `identityIssuedBy`. Dữ liệu được lưu trong snapshot cá nhân mã hóa. Owner đọc/sửa các giá trị khi hồ sơ còn `PENDING`; Admin chỉ nhận chúng dưới dạng gợi ý qua API hợp đồng riêng tư. Hồ sơ lịch sử thiếu các giá trị mới không bị sửa ngầm và Admin phải đối chiếu giấy tờ trước khi chốt hợp đồng.
+Hồ sơ mới yêu cầu `gender` (`Nam`, `Nữ`, `Khác`), `residence`, `identityNumber`, `identityIssuedOn` (ngày `YYYY-MM-DD` hợp lệ, không ở tương lai và không trước ngày sinh), `identityIssuedBy` và `employmentType` (`FULL_TIME` hoặc `PART_TIME`) trong luồng Guest. Dữ liệu được lưu trong snapshot cá nhân mã hóa. Owner đọc/sửa các giá trị khi hồ sơ còn `PENDING`; Admin chỉ nhận chúng dưới dạng gợi ý qua API hợp đồng riêng tư. Hồ sơ lịch sử thiếu các giá trị mới không bị sửa ngầm và Admin phải đối chiếu giấy tờ trước khi chốt hợp đồng.
 
 `GET /api/v1/applications` yêu cầu phiên Admin và trả `Cache-Control: private, no-store`. Thiếu phiên trả 401, sai vai trò trả 403.
 
