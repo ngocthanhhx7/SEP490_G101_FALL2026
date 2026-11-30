@@ -3,6 +3,8 @@ import { servicePresentationFields } from './service-presentation.model.js';
 
 export function serviceModel(connection) {
   const presentationFields = servicePresentationFields();
+  // Admin-entered metadata is traced by serviceversions, without a provisioning run.
+  presentationFields.provisioningRunId = { type: Schema.Types.ObjectId };
   // Operational metadata stays bounded. Oversized legacy records remain in the
   // fallback store until explicitly resolved; migration never truncates them.
   for (const field of ['preparation', 'exclusions', 'faq', 'locations']) {
