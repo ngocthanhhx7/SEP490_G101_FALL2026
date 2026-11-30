@@ -29,7 +29,8 @@ function view({ adapter = { resolve: async () => ({ status: 'authenticated', use
 async function fillApplication() {
   const region = await screen.findByRole('region', { name: 'Kể chúng mình nghe về bạn' });
   const page = within(region);
-  fireEvent.change(page.getByLabelText(/^Họ và tên/), { target: { value: user.displayName } });
+  fireEvent.change(page.getByLabelText(/^Họ và tên đệm/), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(page.getByLabelText(/^Tên/), { target: { value: 'A' } });
   fireEvent.change(page.getByLabelText(/^Email/), { target: { value: 'sitter@example.test' } });
   fireEvent.change(page.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.click(page.getByRole('radio', { name: 'Bán thời gian (Part-time)' }));
@@ -80,7 +81,8 @@ test('unavailable SMS keeps the customer on registration and suggests email', as
   const registrationApi = { requestOtp: jest.fn().mockRejectedValue({ code: 'SMS_UNAVAILABLE', status: 503 }) };
   view({ adapter, registrationApi, route: '/register?role=customer' });
   fireEvent.change(await screen.findByLabelText('Nhận mã qua'), { target: { value: 'PHONE' } });
-  fireEvent.change(screen.getByLabelText(/^Họ và tên/), { target: { value: 'Nguyễn Văn A' } });
+  fireEvent.change(screen.getByLabelText(/^Họ và tên đệm/), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByLabelText(/^Tên/), { target: { value: 'A' } });
   fireEvent.change(screen.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.click(screen.getByLabelText('Tôi đồng ý với các chính sách áp dụng của Paw World Care.'));
   fireEvent.click(screen.getByRole('button', { name: /^Đăng ký/ }));

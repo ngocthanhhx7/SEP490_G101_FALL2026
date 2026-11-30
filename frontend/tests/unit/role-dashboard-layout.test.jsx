@@ -1,14 +1,21 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { RoleDashboardLayout } from '../../src/layouts/RoleDashboardLayout.jsx';
 
 const sessionAdapter = (result) => ({ resolve: async () => result });
 
-function renderLayout({ role = 'CUSTOMER', result, navigationItems, children = <h1>Trang tổng quan</h1> }) {
-  return render(<MemoryRouter initialEntries={['/customer']}>
+function renderLayout({ role = 'CUSTOMER', result, navigationItems, collapsibleNavigation = false, searchableNavigation = false, initialEntries = ['/customer'], children = <h1>Trang tổng quan</h1> }) {
+  return render(<MemoryRouter initialEntries={initialEntries}>
     <SessionProvider adapter={sessionAdapter(result)}>
-      <RoleDashboardLayout role={role} navigationItems={navigationItems}>{children}</RoleDashboardLayout>
+      <RoleDashboardLayout
+        role={role}
+        navigationItems={navigationItems}
+        collapsibleNavigation={collapsibleNavigation}
+        searchableNavigation={searchableNavigation}
+      >
+        {children}
+      </RoleDashboardLayout>
     </SessionProvider>
   </MemoryRouter>);
 }
@@ -156,4 +163,91 @@ test('mobile navigation uses a dismissible drawer with focus return', async () =
   } finally {
     window.matchMedia = previousMatchMedia;
   }
+});
+
+const adminNavSample = [
+  { label: 'Tổng quan', to: '/admin/dashboard', standalone: true, icon: 'dashboard', end: true, keywords: ['dashboard'] },
+  { label: 'Dịch vụ và giá', to: '/admin/services', group: 'Dịch vụ', groupId: 'services', groupIcon: 'services', keywords: ['spa', 'gia'] },
+  { label: 'Phạm vi phục vụ', to: '/admin/service-areas', group: 'Dịch vụ', groupId: 'services', groupIcon: 'services', keywords: ['ban do'] },
+  { label: 'Cấu hình hệ thống', to: '/admin/system-settings', group: 'Hệ thống', groupId: 'system', groupIcon: 'system', keywords: ['phi don thu', 'bao loi'] },
+  { label: 'Nhật ký thao tác', to: '/admin/audit-log', group: 'Hệ thống', groupId: 'system', groupIcon: 'system', keywords: ['audit'] },
+];
+
+function PathSpy() {
+  const loc = useLocation();
+  return <p data-testid="nav-current-path">{loc.pathname}</p>;
+}
+
+test('collapsible admin navigation auto-expands active group, enforces single-open accordion, and supports Icon Rail collapse', async () => {
+  window.localStorage.removeItem('pwc.admin.sidebar.collapsed');
+  const { container } = renderLayout({
+    role: 'ADMIN',
+    initialEntries: ['/admin/system-settings'],
+    result: { status: 'authenticated', user: { id: 'admin-1', displayName: 'Nguyễn Thành', roles: ['ADMIN'] } },
+    navigationItems: adminNavSample,
+    collapsibleNavigation: true,
+    searchableNavigation: true,
+    children: <h1>Cấu hình hệ thống</h1>,
+  });
+
+  await screen.findByRole('heading', { name: 'Cấu hình hệ thống' });
+  const servicesBtn = screen.getByRole('button', { name: 'Dịch vụ' });
+  const systemBtn = screen.getByRole('button', { name: 'Hệ thống' });
+
+  expect(systemBtn).toHaveAttribute('aria-expanded', 'true');
+  expect(servicesBtn).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('link', { name: 'Cấu hình hệ thống' })).toHaveClass('is-active');
+
+  fireEvent.click(servicesBtn);
+  expect(servicesBtn).toHaveAttribute('aria-expanded', 'true');
+  expect(systemBtn).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('link', { name: 'Dịch vụ và giá' })).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: /Thu gọn menu/ }));
+  expect(container.querySelector('.pwc-workspace-shell')).toHaveAttribute('data-sidebar-collapsed', 'true');
+  expect(screen.getByRole('button', { name: 'Tìm tính năng quản lý' })).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm tính năng quản lý' }));
+  expect(container.querySelector('.pwc-workspace-shell')).not.toHaveAttribute('data-sidebar-collapsed', 'true');
+  expect(screen.getByRole('searchbox', { name: 'Tìm tính năng quản lý' })).toHaveFocus();
+  window.localStorage.removeItem('pwc.admin.sidebar.collapsed');
+});
+
+test('navigation search filters features without diacritics, navigates on Enter, and resets cleanly', async () => {
+  window.localStorage.removeItem('pwc.admin.sidebar.collapsed');
+  render(
+    <MemoryRouter initialEntries={['/admin/dashboard']}>
+      <SessionProvider adapter={sessionAdapter({ status: 'authenticated', user: { id: 'admin-1', displayName: 'Nguyễn Thành', roles: ['ADMIN'] } })}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <RoleDashboardLayout
+                role="ADMIN"
+                navigationItems={adminNavSample}
+                collapsibleNavigation
+                searchableNavigation
+              >
+                <PathSpy />
+              </RoleDashboardLayout>
+            }
+          />
+        </Routes>
+      </SessionProvider>
+    </MemoryRouter>
+  );
+
+  const searchInput = await screen.findByRole('searchbox', { name: 'Tìm tính năng quản lý' });
+  fireEvent.change(searchInput, { target: { value: 'phi don' } });
+  expect(screen.getByText('1 tính năng phù hợp')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Cấu hình hệ thống/ })).toHaveAttribute('href', '/admin/system-settings');
+
+  fireEvent.keyDown(searchInput, { key: 'Enter' });
+  expect(screen.getByTestId('nav-current-path')).toHaveTextContent('/admin/system-settings');
+  expect(searchInput).toHaveValue('');
+
+  fireEvent.change(searchInput, { target: { value: 'khong co gi' } });
+  expect(screen.getByText('Không tìm thấy tính năng phù hợp.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm' }));
+  expect(searchInput).toHaveValue('');
 });

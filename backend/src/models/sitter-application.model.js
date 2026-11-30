@@ -28,6 +28,8 @@ export function sitterApplicationModels(connection) {
       slug: String, versionId: String, contentHash: String, effectiveAt: Date, consentedAt: Date, sourceRef: String
     }, { _id: false, versionKey: false, strict: 'throw' })], default: [], immutable: true },
     displayName: { type: String, required: true, maxlength: 100 },
+    familyAndMiddleName: { type: String, maxlength: 100 },
+    givenName: { type: String, maxlength: 100 },
     contactChannel: { type: String, enum: ['EMAIL', 'PHONE'], required: true },
     contactCiphertext: { type: String, required: true, select: false },
     contactLookupKey: { type: String, required: true, select: false },
