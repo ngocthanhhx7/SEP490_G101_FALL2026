@@ -17,6 +17,7 @@
 .customer-bookings__next strong { display: block; margin-top: 3px; overflow-wrap: anywhere; }
 .customer-bookings__eyebrow { color: #755295; font-size: .7rem; text-transform: uppercase; font-weight: 800; letter-spacing: .04em; }
 .customer-bookings__next p { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: #63546e; font-size: .8125rem; margin: 7px 0 0; }
+.customer-bookings__next .customer-home__visit-note { color: var(--pwc-warning); }
 .customer-bookings__next a { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; min-height: 42px; gap: 4px; color: #53317b; font-weight: 750; text-decoration: none; }
 .customer-bookings__grooming { padding-top: 10px; border-top: 1px solid #e9dced; }
 .customer-bookings__grooming h3 { margin: 0; font-size: 1rem; }

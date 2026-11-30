@@ -74,3 +74,21 @@ test('mobile and desktop card shows all saved pets, and only payable prepay has 
   await waitFor(() => expect(api.paymentLink).toHaveBeenCalledWith(payableId, expect.stringMatching(/^payment-link:/)));
   expect(openCheckout).toHaveBeenCalledWith('https://pay.payos.vn/web/test-booking');
 });
+
+test.each([
+  ['ASSIGNED', true],
+  ['ASSIGNED', false],
+  ['IN_PROGRESS', false]
+])('UC-33 shows the server late notice in the unified bookings overview for %s and late=%s', async (state, late) => {
+  const next = { id: 'visit-1', bookingId: 'booking-1', state, late,
+    startsAt: '2026-11-30T03:00:00Z', serviceName: 'Chăm sóc tại nhà' };
+  const request = jest.fn().mockResolvedValue({ data: [] });
+  const overviewApi = { read: jest.fn().mockResolvedValue({ data: { items: [next], metrics: [] } }) };
+  const groomingApi = { listAppointments: jest.fn().mockResolvedValue({ items: [] }) };
+  show(request, { showOverview: true, overviewApi, groomingApi });
+  const overview = within(await screen.findByRole('region', { name: 'Tổng quan chăm sóc' }));
+  expect(await overview.findByRole('link', { name: 'Xem buổi' })).toHaveAttribute('href', '/account/bookings/booking-1/visits/visit-1');
+  const notice = overview.queryByText('Người chăm sóc chưa check-in và buổi đã quá giờ hẹn.');
+  if (late) expect(notice).toBeVisible();
+  else expect(notice).not.toBeInTheDocument();
+});

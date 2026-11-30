@@ -1,4 +1,5 @@
 import { handoverPending } from '../care/visit-handover-policy.service.js';
+import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
 import { Types } from 'mongoose';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { AppError } from '../../utils/app-error.js';
@@ -38,7 +39,8 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       }
     }
     return connection.transaction(async session => {
-      const asOf = new Date(position?.asOf ?? clock());
+      const now = new Date(clock());
+      const asOf = position?.asOf ? new Date(position.asOf) : now;
       const visitFilter = { ...period, ...(scope.kind === 'sitter-dashboard' && { sitterId: userId }) };
       const ownerJoin = scope.kind === 'customer-dashboard' ? [
         { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: 'ownerBooking',
@@ -104,6 +106,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
         { $limit: query.group === 'next' ? 1 : query.limit + 1 },
         { $project: { _id: 1, state: 1, startAt: 1, endAt: 1, bookingId: 1, sitterId: 1, 'snapshots.serviceName': 1, 'snapshots.pets.name': 1,
           ...(query.group && { location: 1, 'snapshots.serviceScope': 1 }),
+          ...(scope.kind === 'customer-dashboard' && { checkInAt: 1 }),
           ...(scope.kind === 'sitter-dashboard' && query.group && { checkInAt: 1, handoverRequired: 1, handoverAccepted: 1 }) } }], options).toArray();
       const page = rows.slice(0, query.limit);
       if (page.some(row => !['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED', 'CANCELLED', 'SUPERSEDED'].includes(row.state)
@@ -128,7 +131,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
             petNames: Array.isArray(row.snapshots?.pets) ? row.snapshots.pets.map(pet => pet?.name) : [],
             overdue: open.includes(row.state) && row.startAt < asOf
           } : {}),
-          ...(scope.kind === 'customer-dashboard' ? { customerId: scope.userId } : {}),
+          ...(scope.kind === 'customer-dashboard' ? { customerId: scope.userId, late: isAssignedVisitLate(row, now) } : {}),
           ...(scope.kind === 'sitter-dashboard' ? { sitterId: String(row.sitterId),
             ...(query.group && row.state === 'ASSIGNED' && !row.checkInAt && handoverPending(row) && { handoverPending: true }) } : {}) })),
         nextCursor: rows.length > query.limit ? codec.encode({ id: String(last._id), startAt: last.startAt.toISOString(),
