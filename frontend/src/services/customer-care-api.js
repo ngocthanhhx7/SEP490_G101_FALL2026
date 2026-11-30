@@ -19,6 +19,7 @@ export function createCustomerCareApi(request) {
       return request(`${path(kind, id)}/archives`, { method: 'POST', body: { expectedVersion }, idempotencyKey });
     },
     searchAddress: query => request('/maps/search', { method: 'POST', body: { query } }),
-    resolveAddress: body => request('/maps/places/resolve', { method: 'POST', body })
+    resolveAddress: body => request('/maps/places/resolve', { method: 'POST', body }),
+    reverseAddress: coordinates => request('/maps/reverse', { method: 'POST', body: { coordinates } })
   });
 }

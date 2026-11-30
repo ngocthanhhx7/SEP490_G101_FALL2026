@@ -7,6 +7,51 @@ const points = [[105.85, 21.01], [105.86, 21.02]];
 const response = data => ({ ok: true, headers: new Map(), json: async () => data });
 const matrixBody = { code: 'OK', durations: [[0, 600], [null, 0]] };
 
+test('selected Vietmap place returns its commune and matches enabled coverage under the same province', async () => {
+  const areas = [{ code: 'PROVINCE_TEST', label: 'Thành phố Mẫu' },
+    { code: 'COMMUNE_TEST', level: 'COMMUNE', label: 'Xã Mẫu', parentCode: 'PROVINCE_TEST', enabled: true }];
+  const service = createLocationSearchService({ env: { VIETMAP_REST_API_KEY: 'synthetic' }, coverageAreas: async () => areas,
+    fetchImpl: async () => response({ display: 'Synthetic address', ward: 'Xã Mẫu', city: 'Thành phố Mẫu', lng: 105.85, lat: 21.01 }) });
+  expect(await service.resolve({ provider: 'VIETMAP', refId: 'geocode:sample' }))
+    .toMatchObject({ commune: 'Xã Mẫu', areaCode: 'COMMUNE_TEST' });
+  areas[1].enabled = false;
+  expect(await service.resolve({ provider: 'VIETMAP', refId: 'geocode:sample' })).toMatchObject({ commune: 'Xã Mẫu', areaCode: null });
+  areas[1].enabled = true;
+  areas.push({ ...areas[1], code: 'COMMUNE_AMBIGUOUS' });
+  expect(await service.resolve({ provider: 'VIETMAP', refId: 'geocode:sample' })).toMatchObject({ areaCode: null });
+});
+
+test('Vietmap reverse validates coordinates and uses new administrative boundaries without moving the chosen pin', async () => {
+  const fetchImpl = jest.fn(async () => response([{ display: 'Synthetic map address',
+    boundaries: [{ type: 2, full_name: 'Xã Mẫu' }, { type: 0, full_name: 'Thành phố Mẫu' }] }]));
+  const service = createLocationSearchService({ env: { VIETMAP_REST_API_KEY: 'synthetic' }, fetchImpl });
+  await expect(service.reverse({ coordinates: [181, 20] })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  expect(fetchImpl).not.toHaveBeenCalled();
+  expect(await service.reverse({ coordinates: points[0] })).toMatchObject({ coordinates: points[0], commune: 'Xã Mẫu', areaCode: null });
+  const url = fetchImpl.mock.calls[0][0];
+  expect(url.pathname).toBe('/api/reverse/v4');
+  expect(url.searchParams.get('display_type')).toBe('1');
+  expect(url.searchParams.get('lat')).toBe('21.01');
+});
+
+test('legacy-only coverage keeps the provider commune and uses the enabled city without opening new areas', async () => {
+  const areas = [{ code: 'CITY_HANOI', level: 'CITY', label: 'Hà Nội', enabled: true }];
+  const service = createLocationSearchService({ env: { VIETMAP_REST_API_KEY: 'synthetic' }, coverageAreas: async () => areas,
+    fetchImpl: async () => response({ display: 'Synthetic address', ward: 'Xã Mẫu', city: 'Thành Phố Hà Nội', lng: 105.85, lat: 21.01 }) });
+  const resolve = () => service.resolve({ provider: 'VIETMAP', refId: 'geocode:sample' });
+  expect(await resolve()).toMatchObject({ commune: 'Xã Mẫu', areaCode: 'CITY_HANOI' });
+  areas[0].enabled = false;
+  expect(await resolve()).toMatchObject({ areaCode: null });
+  areas[0].enabled = true;
+  areas.push({ code: 'COMMUNE_TEST', level: 'COMMUNE', label: 'Xã Mẫu', parentCode: 'PROVINCE_01', enabled: false });
+  expect(await resolve()).toMatchObject({ areaCode: null });
+});
+
+test('reverse fails closed for missing provider results', async () => {
+  const service = createLocationSearchService({ env: { VIETMAP_REST_API_KEY: 'synthetic' }, fetchImpl: async () => response([]) });
+  await expect(service.reverse({ coordinates: points[0] })).rejects.toMatchObject({ code: 'MAPS_UNAVAILABLE' });
+});
+
 test('Vietmap uses lat,lng and asymmetric car durations without persisting provider content', async () => {
   const fetchImpl = jest.fn(async () => response(matrixBody));
   const provider = createConfiguredRoutingProvider({ env: { MAPS_ROUTING_PROVIDER: 'vietmap', VIETMAP_REST_API_KEY: 'synthetic-key' }, fetchImpl });

@@ -32,6 +32,17 @@ function verifiedDate(value) {
   return `Đã xác minh ${new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(date)}`;
 }
 
+function formatBirthDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(typeof value === 'string' ? value : '');
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+}
+
+function parseBirthDate(value) {
+  if (value === '' || value === null) return null;
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(value.trim());
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
+}
+
 function tierLabel(code) {
   return PRODUCT_TIER_LABELS[code] ?? code ?? '';
 }
@@ -56,6 +67,7 @@ export function CustomerProfilePage({ apiRequest }) {
   const profile = useApiResource(loadProfile);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [personal, setPersonal] = useState({});
+  const emailContact = profile.data?.contacts?.find(contact => contact.channel === 'EMAIL');
   const initialSplit = useMemo(() => resolveInitialSplitName(profile.data), [profile.data]);
   const family = personal.familyAndMiddleName ?? initialSplit.familyAndMiddleName;
   const given = personal.givenName ?? initialSplit.givenName;
@@ -79,8 +91,15 @@ export function CustomerProfilePage({ apiRequest }) {
     setSavePendingNotice(false);
     setSaved(false);
     try {
+      const rawBirthDate = personal.birthDate;
+      const birthDate = Object.hasOwn(personal, 'birthDate') ? parseBirthDate(rawBirthDate) : undefined;
+      if (rawBirthDate && !birthDate) {
+        setSaveError('Ngày sinh phải có định dạng DD/MM/YYYY.');
+        return;
+      }
       const fields = {
         ...personal,
+        ...(Object.hasOwn(personal, 'birthDate') && { birthDate }),
         ...(namesChanged && {
           familyAndMiddleName: nameValidation.familyAndMiddleName,
           givenName: nameValidation.givenName
@@ -150,7 +169,7 @@ export function CustomerProfilePage({ apiRequest }) {
             autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
           <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
             autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
-          <Input label="Ngày sinh" type="date" value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : profile.data.birthDate ?? ''}
+          <Input label="Ngày sinh" type="text" inputMode="numeric" placeholder="DD/MM/YYYY" value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : formatBirthDate(profile.data.birthDate)}
             onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
           <label className="pwc-field">Giới tính
             <select className="pwc-control" value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
@@ -196,6 +215,21 @@ export function CustomerProfilePage({ apiRequest }) {
           </ul>
           <p className="customer-profile-hint">Hạng được cập nhật mỗi đêm theo số tiền bạn đã thanh toán trong 12 tháng gần nhất.</p>
         </> : <p className="customer-profile-hint">Chưa có thông tin hạng thành viên.</p>}
+      </section>}
+
+      {compact && <section className="customer-profile-card customer-profile-mobile-email" aria-labelledby="profile-email-title">
+        <div className="customer-profile-card-heading">
+          <h2 id="profile-email-title">Email</h2>
+        </div>
+        {emailContact ? <>
+          <div className="customer-profile-mobile-email__value">
+            <strong>{emailContact.maskedValue}</strong>
+            <span>Đã xác minh</span>
+          </div>
+          <div className="customer-profile-mobile-email__actions">
+            <Link className="pwc-button pwc-button--secondary" to="/account/settings">Thay đổi</Link>
+          </div>
+        </> : <p className="customer-profile-hint">Chưa có email đã xác minh.</p>}
       </section>}
 
       {!compact && <section className="customer-profile-card" aria-labelledby="profile-contacts-title">

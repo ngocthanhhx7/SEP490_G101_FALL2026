@@ -31,7 +31,8 @@ test('maps is opt-in and does not mount without authentication', () => {
 test('Sale Staff can search and resolve a map location while unauthorized roles cannot', async () => {
   const service = {
     search: jest.fn(async () => ({ provider: 'GOOGLE', items: [] })),
-    resolve: jest.fn(async () => ({ label: 'Synthetic place', coordinates: [105.85, 21.03] }))
+    resolve: jest.fn(async () => ({ label: 'Synthetic place', coordinates: [105.85, 21.03] })),
+    reverse: jest.fn(async () => ({ label: 'Synthetic place', coordinates: [105.85, 21.03], commune: 'Xã Mẫu', areaCode: null }))
   };
   const sessionService = {
     authenticate: async req => req.get('x-test-role')
@@ -48,9 +49,12 @@ test('Sale Staff can search and resolve a map location while unauthorized roles 
   await post('SALE_STAFF', '/search', { query: 'Synthetic place' }).expect(200);
   await post('SALE_STAFF', '/places/resolve', { provider: 'GOOGLE', refId: 'synthetic' }).expect(200);
   await post('PET_SITTER', '/search', { query: 'Synthetic place' }).expect(200);
+  await post('CUSTOMER', '/reverse', { coordinates: [105.85, 21.03] }).expect(200).expect('Cache-Control', 'private, no-store');
+  await post('GUEST', '/reverse', { coordinates: [105.85, 21.03] }).expect(401);
   await post('GUEST', '/search', { query: 'Synthetic place' }).expect(401);
   expect(service.search).toHaveBeenCalledTimes(2);
   expect(service.resolve).toHaveBeenCalledTimes(1);
+  expect(service.reverse).toHaveBeenCalledTimes(1);
 });
 
 test('map rendering requires a session but no CSRF for read-only resources; keeps the search budget separate', async () => {

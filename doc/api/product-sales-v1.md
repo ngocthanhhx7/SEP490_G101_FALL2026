@@ -64,7 +64,19 @@ JOB-04 cancels ready pickup orders at or after their stored deadline when the wo
 401 and other signed-in roles receive 403. The route returns
 `Cache-Control: private, no-store`.
 
-The `data` object is `{ counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK } }`.
+The `data` object retains `counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK, CLAIMS_TO_CHECK }`
+and adds `actionQueue` (up to 10 online orders or faulty-product claims), `lowStockItems`
+(up to 10 products), and `lowStockThreshold`. Each action has `id`, `kind`, `code`,
+`status`, `createdAt`, `updatedAt`, `pickupDeadlineAt`, and `isOverdue`; kinds are
+`ORDER_PREPARE`, `ORDER_PICKUP`, `ORDER_RETURN`, and `CLAIM_CHECK`. Only READY orders
+with `pickupDeadlineAt` strictly before the read time are overdue. READY orders
+come first by deadline, then returning orders and uninspected claims by their
+respective update/submission times, then placed orders. A missing pickup deadline
+sorts after dated READY orders. `updatedAt` for returning orders is a reference,
+not a dedicated timestamp of the transition into `BEING_RETURNED`.
+`lowStockItems` use the Stock List availability expression and include `id`, `code`,
+`name`, `stockOnHand`, `quantityHeld`, and `available`. Backend DTOs contain no UI
+labels or route URLs; the Sale Staff page maps them to the existing management views.
 The order counts use the same status aggregation as the Order Management list
 and are independent of search and pagination; `LOW_STOCK` uses the same
 available-stock expression and threshold as Stock List (UC-71), including out-of-stock

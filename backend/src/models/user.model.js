@@ -19,6 +19,7 @@ export function userModel(connection) {
   }, { _id: false, strict: 'throw' });
   const schema = new Schema({
     contractGuard: concurrencyGuardField(),
+    addressGuard: concurrencyGuardField(),
     schedulingGuardVersion: concurrencyGuardField(),
     displayName: { type: String, required: true, maxlength: 100 },
     familyAndMiddleName: { type: String, maxlength: 100, select: false },

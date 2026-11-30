@@ -4,7 +4,7 @@ const OWNER='111111111111111111111111';
 const OTHER='222222222222222222222222';
 const PET='333333333333333333333333';
 const KEY='synthetic-pet-command-01';
-function input() {return {name:'Milo',species:'DOG',breedCode:'DOG-1',weightKg:5,traits:[],careNeedsConfirmed:false};}
+function input() {return {name:'Milo',species:'DOG',breedCode:'DOG-1',weightKg:5,traits:[],careNeedsConfirmed:true};}
 function fixture({visitState,empty=false}={}) {
  let committed={pets:empty?[]:[{_id:PET,ownerId:OWNER,state:'ACTIVE',version:0,...input()},
   {_id:'444444444444444444444444',ownerId:OTHER,state:'ACTIVE',version:0,...input(),name:'Pet khác chủ'},
@@ -109,5 +109,13 @@ test("PET-01-UTCID07 [A] Từ chối giống ngoài danh mục catalog", async (
   const value=input();
   value.breedCode='CUSTOM-BREED';
   await expect(f.createPet(OWNER,value,KEY)).rejects.toMatchObject({code:'VALIDATION_FAILED'});
+  expect(f.models.Pet.create).not.toHaveBeenCalled();
+});
+
+test("PET-01-UTCID08 [A] Không tạo khi chưa xác nhận thông tin thú cưng", async () => {
+  const f=fixture();
+  const value=input();
+  value.careNeedsConfirmed=false;
+  await expect(f.createPet(OWNER,value,KEY)).rejects.toMatchObject({code:'PET_CONFIRMATION_REQUIRED'});
   expect(f.models.Pet.create).not.toHaveBeenCalled();
 });

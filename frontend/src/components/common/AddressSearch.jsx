@@ -3,7 +3,7 @@ import { MapPin, Search } from 'lucide-react';
 import { Button, Input } from '../ui/index.js';
 const providerNames = { GOOGLE: 'Google Maps', VIETMAP: 'Vietmap' };
 
-export function AddressSearch({ search, resolve, onSelect, disabled }) {
+export function AddressSearch({ search, resolve, onSelect, onSelectionPending, disabled, selectionGeneration }) {
   const [query, setQuery] = useState(''), [items, setItems] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const generation = useRef(0);
   const [provider, setProvider] = useState('');
@@ -16,16 +16,20 @@ export function AddressSearch({ search, resolve, onSelect, disabled }) {
       if (ticket !== generation.current) return;
       if (!Array.isArray(result.data?.items)) throw new Error('Invalid locations');
       setProvider(result.data.provider || ''); setItems(result.data.items); if (!result.data.items.length) setError('Không tìm thấy địa chỉ phù hợp.');
-    } catch { if (ticket === generation.current) setError('Chưa tìm được địa chỉ. Bạn có thể nhập vị trí đã kiểm tra bên dưới.'); }
+    } catch { if (ticket === generation.current) setError('Chưa tìm được địa chỉ. Vui lòng thử tìm lại hoặc chọn vị trí trên bản đồ.'); }
     finally { if (ticket === generation.current) setBusy(false); }
   };
   const select = async item => {
     const ticket = ++generation.current; setBusy(true); setError('');
+    const selectionTicket = selectionGeneration ? ++selectionGeneration.current : undefined;
+    onSelectionPending?.('pending');
+    const isCurrent = () => ticket === generation.current
+      && (!selectionGeneration || selectionTicket === selectionGeneration.current);
     try {
       const selected = item.coordinates ? item : (await resolve({ provider: item.provider, refId: item.refId })).data;
-      if (ticket !== generation.current) return;
-      onSelect(selected); setItems([]);
-    } catch { if (ticket === generation.current) setError('Chưa xác định được vị trí địa chỉ đã chọn.'); }
+      if (!isCurrent()) return;
+      onSelect(selected); setItems([]); onSelectionPending?.('resolved');
+    } catch { if (isCurrent()) { setError('Chưa xác định được vị trí địa chỉ đã chọn.'); onSelectionPending?.('failed'); } }
     finally { if (ticket === generation.current) setBusy(false); }
   };
   return <div className="pwc-address-search">

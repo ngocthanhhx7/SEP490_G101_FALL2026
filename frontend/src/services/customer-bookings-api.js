@@ -15,5 +15,6 @@ export async function listCustomerBookings(request, { signal, cursor, group, fro
     || (item.paymentState !== null && item.paymentState !== undefined && typeof item.paymentState !== 'string')
     || (item.paymentDeadlineAt !== null && item.paymentDeadlineAt !== undefined && (typeof item.paymentDeadlineAt !== 'string' || !Number.isFinite(Date.parse(item.paymentDeadlineAt))))
     || (item.totalVnd !== null && item.totalVnd !== undefined && (!Number.isSafeInteger(item.totalVnd) || item.totalVnd < 0)))) throw new ApiError('INVALID_RESPONSE');
-  return { ...result, data: items, meta: { ...result.meta, nextCursor: result.data?.nextCursor ?? result.meta?.nextCursor ?? null } };
+  const uniqueItems = [...new Map(items.map(item => [item.id, item])).values()];
+  return { ...result, data: uniqueItems, meta: { ...result.meta, nextCursor: result.data?.nextCursor ?? result.meta?.nextCursor ?? null } };
 }

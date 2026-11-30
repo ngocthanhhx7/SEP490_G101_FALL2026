@@ -7,9 +7,9 @@ const row = { id: 'visit-1', visitId: 'visit-1', kind: 'VISIT', state: 'SCHEDULE
   remedyState: 'PENDING_CUSTOMER_CONFIRMATION' };
 const detail = { ...row, endAt: '2026-10-16T03:00:00Z', noSitterReason: 'NO_ELIGIBLE_SITTER' };
 const list = { data: { items: [row], nextCursor: null }, pending: false };
-function renderPage(request, role = 'STAFF', status = 'authenticated') {
+function renderPage(request, role = 'STAFF', status = 'authenticated', props = {}) {
   const adapter = { resolve: async () => ({ status, user: { id: 'actor-1', roles: [role] } }), getCsrfToken: () => 'synthetic-csrf' };
-  return render(<SessionProvider adapter={adapter}><StaffVisitBoardPage apiRequest={request} operationKey={() => 'synthetic-operation-123'} /></SessionProvider>);
+  return render(<SessionProvider adapter={adapter}><StaffVisitBoardPage apiRequest={request} operationKey={() => 'synthetic-operation-123'} {...props} /></SessionProvider>);
 }
 function fixtureRequest(write = async () => ({ data: { visitId: row.id, state: 'PENDING_CUSTOMER_CONFIRMATION', visitResolved: false }, pending: false })) {
   return jest.fn(async (path, options = {}) => options.method === 'POST' ? write(path, options)
@@ -59,6 +59,12 @@ test('day/area/kind filters reset cursor and use Vietnam UTC interval', async ()
   expect(path).toContain('areaCode=Q1'); expect(path).toContain('state=EXPIRED');
   expect(decodeURIComponent(path)).toContain('fromAt=2026-10-16T17:00:00.000Z');
   expect(path).not.toContain('cursor=');
+});
+test('booking page starts with the booking filter and a dedicated title', async () => {
+  const request = fixtureRequest(); renderPage(request, 'STAFF', 'authenticated', { initialKind: 'BOOKING' });
+  expect(await screen.findByRole('heading', { name: 'Tất cả lịch đặt' })).toBeVisible();
+  expect(screen.getByLabelText('Loại công việc', { exact: false })).toHaveValue('BOOKING');
+  expect(request).toHaveBeenCalledWith(expect.stringContaining('kind=BOOKING'), expect.any(Object));
 });
 test('proposal uses UTC slot and server version/key; acknowledged proposal stays pending', async () => {
   const request = fixtureRequest(); renderPage(request); await choose(); fillProposal();

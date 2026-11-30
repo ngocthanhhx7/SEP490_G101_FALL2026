@@ -248,7 +248,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           </div>
           </>}
         </section>}
-        <section aria-label="Email cập nhật hồ sơ"><h3>Email thông báo</h3>
+        <section className="sitter-app-email-status" aria-label="Email cập nhật hồ sơ"><h3>Email thông báo</h3>
           <Button variant="secondary" onClick={resource.retry}>Cập nhật kết quả email</Button>
           {resource.data.emailNotifications?.length ? <ul>{resource.data.emailNotifications.map(mail => <li key={mail.version}>
             <StateLabel state={mail.state} /><span>{({ PENDING: 'Đang chờ gửi', SENDING: 'Đang gửi', ACCEPTED: 'SMTP đã tiếp nhận', FAILED: 'Gửi thất bại', UNKNOWN: 'Cần kiểm tra kết quả gửi', SKIPPED: 'Chưa có email đã xác minh để gửi' })[mail.deliveryState]}</span>

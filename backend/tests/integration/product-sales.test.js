@@ -522,6 +522,9 @@ describe('placing an order', () => {
     const { ServiceArea } = serviceAreaModels(connection);
     const { CustomerAddress } = petCareModels(connection);
     const areaCode = 'DISTRICT_BA_DINH', productCode = 'SP-0012';
+    const customerId = new mongoose.Types.ObjectId(actors.a.userId);
+    await connection.db.collection('users').insertOne({ _id: customerId, displayName: 'Synthetic delivery customer',
+      state: 'ACTIVE', roles: ['CUSTOMER'], authEpoch: 0, version: 0 });
     const { insertedId: adminId } = await connection.db.collection('users').insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
     const admin = { ...actors.admin, userId: String(adminId) };
     const areaManagement = createServiceAreaManagement({ connection });
@@ -533,6 +536,7 @@ describe('placing an order', () => {
     try {
       const address = await addresses.createAddress(actors.a.userId, {
         label: 'Nhà tại Ba Đình', location: 'Địa chỉ tổng hợp, Ba Đình', areaCode,
+        contactName: 'Synthetic delivery contact', contactPhone: '0912345678',
         coordinates: [105.82, 21.04], pointConfirmed: true
       }, idem());
       const saved = async () => (await addresses.listAddresses(actors.a.userId)).find(row => String(row._id) === address.id);
@@ -567,6 +571,7 @@ describe('placing an order', () => {
       await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
       await CustomerAddress.deleteOne({ ownerId: actors.a.userId, areaCode });
       await connection.db.collection('users').deleteOne({ _id: adminId });
+      await connection.db.collection('users').deleteOne({ _id: customerId });
     }
   });
 
