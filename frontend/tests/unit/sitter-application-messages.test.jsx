@@ -36,7 +36,11 @@ async function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'an@example.test' } });
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: '1998-05-10' } });
+  fireEvent.change(screen.getByLabelText(/Giới tính theo giấy tờ/), { target: { value: 'Nam' } });
+  fireEvent.change(screen.getByLabelText(/Nơi cư trú/), { target: { value: 'Cầu Giấy, Hà Nội' } });
   fireEvent.change(screen.getByLabelText(/Số CCCD/), { target: { value: '012345678901' } });
+  fireEvent.change(screen.getByLabelText(/Ngày cấp giấy tờ/), { target: { value: '2020-05-10' } });
+  fireEvent.change(screen.getByLabelText(/Nơi cấp giấy tờ/), { target: { value: 'Cơ quan kiểm thử' } });
   fireEvent.click(screen.getByLabelText(/Toàn thời gian/));
   fireEvent.click(screen.getByLabelText('Chăm sóc tại nhà'));
   fireEvent.change(screen.getByLabelText(/Khu vực mong muốn/), { target: { value: 'Cầu Giấy' } });
@@ -64,6 +68,17 @@ function makeApi(submitImpl) {
 beforeAll(() => {
   globalThis.URL.createObjectURL = jest.fn(() => 'blob:synthetic-preview');
   globalThis.URL.revokeObjectURL = jest.fn();
+});
+
+test('requires document particulars before uploading or submitting an application', async () => {
+  const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'a'.repeat(24) }));
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  fireEvent.change(screen.getByLabelText(/Giới tính theo giấy tờ/), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+  expect(screen.getByText('Chọn giới tính theo giấy tờ.', { selector: 'small' })).toBeVisible();
+  expect(api.uploadDocument).not.toHaveBeenCalled();
+  expect(api.submit).not.toHaveBeenCalled();
 });
 
 test.each([

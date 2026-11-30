@@ -1,6 +1,7 @@
 import { beforeAll } from '@jest/globals';
 jest.mock('../../src/components/payroll/AutomaticPayrollForm.jsx', () => ({ AutomaticPayrollForm: () => <div>Automatic payroll source form</div> }));
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { EmployeePayrollPage } from '../../src/pages/sitter/EmployeePayrollPage.jsx';
 import { EmployeePayrollAdminPage } from '../../src/pages/admin/EmployeePayrollAdminPage.jsx';
 import { createEmployeePayrollApi } from '../../src/services/employee-payroll-api.js';
@@ -84,7 +85,7 @@ test('a commission hold explains how to prepare salary again without claiming pa
 
 test('employee sees monthly gross and the monthly cycle, and retries unknown advance acknowledgement with the same key', async () => {
   const api = apiFixture(); api.submit.mockRejectedValueOnce({ code: 'TIMEOUT' });
-  render(<EmployeePayrollPage api={api} />);
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
   await screen.findByText('Bán thời gian'); expect(screen.getByText('Gross/tháng')).toBeTruthy(); expect(screen.getByText('Hàng tháng')).toBeTruthy();
   fill('Số tiền (VND)', '1000000'); fill('Tháng đối trừ thỏa thuận', '2026-11'); fill('Mã thỏa thuận đối trừ', 'agreed-installment'); fill('Lý do đề nghị', 'Synthetic reason');
   fireEvent.click(screen.getByText('Gửi đề nghị'));
@@ -100,14 +101,14 @@ test('withdraw uses authoritative version and rejected request shows reason', as
     { id: 'pending', amountVnd: 1000000, status: 'SUBMITTED', version: 4, requestedAt: '2026-10-30', settlementPeriod: '2026-11', reason: 'Synthetic request' },
     { id: 'rejected', amountVnd: 500000, status: 'REJECTED', version: 1, requestedAt: '2026-10-29', settlementPeriod: '2026-11', reason: 'Synthetic request', decisionReason: 'Cần bổ sung hồ sơ' }
   ] });
-  render(<EmployeePayrollPage api={api} />); await screen.findByText('Lý do quyết định: Cần bổ sung hồ sơ');
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await screen.findByText('Lý do quyết định: Cần bổ sung hồ sơ');
   fireEvent.click(screen.getByText('Rút đề nghị'));
   await waitFor(() => expect(api.advanceDecision).toHaveBeenCalledWith('pending', { action: 'WITHDRAW', expectedVersion: 4 }, expect.any(String)));
 });
 
 test('read failure shows recovery and never invents a contract', async () => {
   const api = apiFixture(); api.own.mockRejectedValueOnce({ code: 'FORBIDDEN' });
-  render(<EmployeePayrollPage api={api} />); await screen.findByRole('alert');
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await screen.findByRole('alert');
   expect(screen.queryByText('Bán thời gian')).toBeNull(); fireEvent.click(screen.getByText('Tải lại'));
   await screen.findByText('Bán thời gian');
 });
@@ -185,7 +186,7 @@ test('employee history moves through server cursors and can return to the first 
   const api = apiFixture(); api.own.mockImplementation(async ({ advanceCursor }) => ({ contracts: [contract], statements: [],
     advances: [{ id: advanceCursor ? 'older' : 'newer', amountVnd: 100000, requestedAt: '2026-10-01', settlementPeriod: '2026-11',
       status: 'REJECTED', version: 1, reason: advanceCursor ? 'Older advance' : 'Newer advance' }], advanceNextCursor: advanceCursor ? null : 'cursor-one' }));
-  render(<EmployeePayrollPage api={api} />); await screen.findByText('Newer advance');
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await screen.findByText('Newer advance');
   fireEvent.click(screen.getByLabelText('Trang tiếp tạm ứng')); await screen.findByText('Older advance');
   expect(api.own.mock.calls.some(([input]) => input.advanceCursor === 'cursor-one')).toBe(true);
   fireEvent.click(screen.getByLabelText('Trang trước tạm ứng')); await screen.findByText('Newer advance');
@@ -204,7 +205,7 @@ test('Admin can inspect paid advance history without exposing mutation controls 
 
 test('explicitly expired current contract does not reactivate an older contract', async () => {
   const api = apiFixture(); api.own.mockResolvedValue({ contracts: [contract], activeContractId: null, statements: [], advances: [] });
-  render(<EmployeePayrollPage api={api} />); await screen.findByText('Chưa có hợp đồng đang hiệu lực được Admin xác minh.');
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await screen.findByText('Chưa có hợp đồng đang hiệu lực được Admin xác minh.');
   expect(screen.queryByText('Gửi đề nghị')).toBeNull();
 });
 
@@ -256,7 +257,7 @@ test('Admin payment dialog preserves unknown payment payload and key and prevent
 test('ST-BKG-37 and ST-BKG-38 show MSG66 toast on advance submit and clear Vietnamese error for second advance in same month', async () => {
   const api = apiFixture();
   api.submit.mockResolvedValueOnce({ id: 'adv-1' }).mockRejectedValueOnce({ code: 'ADVANCE_MONTH_ALREADY_USED', status: 409 });
-  render(<EmployeePayrollPage api={api} />);
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
   await screen.findByText('Bán thời gian');
   fill('Số tiền (VND)', '500000');
   fill('Tháng đối trừ thỏa thuận', '2026-11');
@@ -280,7 +281,7 @@ test('ST-ONB-23 sitter payroll legacy response does not revive an earlier contra
     { ...contract, effectiveAt: '2020-01-10T00:00:00+07:00', endsAt: '2020-02-10T00:00:00+07:00', version: 2 },
     { ...contract, id: 'earlier-contract' }
   ], advances: [], statements: [] });
-  render(<EmployeePayrollPage api={api} />);
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
   expect(await screen.findByText('Chưa có hợp đồng đang hiệu lực được Admin xác minh.')).toBeInTheDocument();
 });
 
@@ -289,7 +290,7 @@ test.each([['2026-12-26', '26/12/2026'], [undefined, '27/12/2026']])(
     const api = apiFixture();
     api.own.mockResolvedValue({ contracts: [{ ...contract, endsOn, endsAt: '2026-12-26T17:00:00.000Z' }],
       activeContractId: contract.id, advances: [], statements: [] });
-    render(<EmployeePayrollPage api={api} />);
+    render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
     expect(await screen.findByText(expected)).toBeInTheDocument();
   }
 );

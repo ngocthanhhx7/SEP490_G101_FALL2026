@@ -1,6 +1,7 @@
 # Persistence models
 
 SitterApplication retains the existing collection and primary contact fields.
+Its private encrypted applicant particulars contain document gender, residence, identity number, issue date and issuer for contract draft hints. These values are not added as plaintext model fields or exposed in the Admin application list/detail.
 Guest intake adds encrypted phone/lookup fields and a sparse unique multikey
 `activePendingContactKeys` index for both pending contacts. Approval/rejection
 releases these pending keys; no account contact is marked VERIFIED until OTP.

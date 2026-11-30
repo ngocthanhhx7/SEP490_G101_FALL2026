@@ -152,25 +152,16 @@
   color: #ffffff;
 }
 
-.pwc-svc-page--mobile .pwc-svc-chips-wrap {
-  margin-inline: -16px;
-  padding-inline: 16px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.pwc-svc-page--mobile .pwc-svc-chips-wrap::-webkit-scrollbar {
-  display: none;
-}
-
 .pwc-svc-page--mobile .pwc-svc-chips {
-  flex-wrap: nowrap;
   padding-block: 2px;
 }
 
 .pwc-svc-page--mobile .pwc-svc-chip {
+  max-width: 100%;
   min-height: 44px;
   padding: 8px 15px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Desktop Filter Sidebar (232px) */
@@ -325,6 +316,15 @@
   background: var(--svc-lavender);
 }
 
+.pwc-svc-page--mobile :is(.pwc-svc-applied__chip, .pwc-svc-applied__clear) {
+  min-height: 44px;
+}
+
+.pwc-svc-page--mobile .pwc-svc-search__clear {
+  width: 44px;
+  height: 44px;
+}
+
 /* Price hierarchy */
 .pwc-svc-price {
   min-width: 0;
@@ -352,6 +352,7 @@
   font-weight: 900;
   line-height: 26px;
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .pwc-svc-price__unit {
