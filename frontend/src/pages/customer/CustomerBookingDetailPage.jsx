@@ -1,5 +1,5 @@
 import { createPrivateImageApi } from '../../services/private-image-api.js';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { Button, Notice } from '../../components/ui/index.js';
@@ -9,6 +9,7 @@ import { createComplaintApi } from '../../services/complaint-api.js';
 import { createBookingChangeApi } from '../../services/booking-change-api.js';
 import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { complaintDeadline, complaintSubmitPath, complaintVisitStart, visitLabel } from '../../utils/complaint-presentation.js';
+import { bookingPaymentBackPath, readBookingPaymentBack, rememberBookingPaymentBack } from '../../utils/booking-presentation.js';
 import { BookingConfirmation } from '../public/BookingCheckout.jsx';
 import { BookingDetailsContent } from '../../components/common/BookingDetailsContent.jsx';
 import { BookingChangeDialog } from './BookingChangeDialog.jsx';
@@ -59,6 +60,9 @@ function ComplaintVisitActions({ visits, bookingId, bookingCancelled = false }) 
 function CustomerBookingDetail({ bookingId }) {
   const { getCsrfToken } = useSession();
   const location = useLocation();
+  const source = bookingPaymentBackPath(location.state?.mobileBack);
+  const back = source ?? readBookingPaymentBack(bookingId) ?? '/account/bookings';
+  useEffect(() => { if (source) rememberBookingPaymentBack(bookingId, source); }, [bookingId, source]);
   const [booking, setBooking] = useState(null);
   const api = useMemo(() => {
     const checkout = createServiceBasketApi({ getCsrfToken });
@@ -196,14 +200,14 @@ function CustomerBookingDetail({ bookingId }) {
   };
   const overdue = booking?.state === 'OVERDUE';
   const deadline = overdue ? complaintDeadline(booking.paymentDeadlineAt) : null;
-  return <section className="customer-booking-detail"><Link className="customer-booking-detail__back" data-page-back to="/account/bookings"><ArrowLeft size={17} />Danh sách đơn chăm sóc</Link>
+  return <section className="customer-booking-detail"><Link className="customer-booking-detail__back" data-page-back to={back}><ArrowLeft size={17} />{back.startsWith('/booking/') ? 'Quay lại đặt lịch' : 'Danh sách đơn chăm sóc'}</Link>
     <h1>Chi tiết đơn chăm sóc</h1><p>Lịch đã đặt, người chăm sóc, thanh toán và tiến độ từng buổi.</p>
     {overdue && <div className="customer-booking-detail__payment">
       <strong className="customer-bookings__status customer-bookings__status--payment_expired">Quá hạn</strong>
       {deadline && <p>Hạn thanh toán: {deadline}</p>}
     </div>}
     <div className={overdue ? 'customer-booking-detail__confirmation--overdue' : undefined}>
-      <BookingConfirmation key={bookingId + ':' + reloadKey} bookingId={bookingId} api={api} Details={BookingDetailsContent} visitActions={visitActions} />
+      <BookingConfirmation key={bookingId + ':' + reloadKey} bookingId={bookingId} api={api} Details={BookingDetailsContent} visitActions={visitActions} openCheckout={url => window.location.assign(url)} />
     </div>
     {changeDialog && <BookingChangeDialog {...changeDialog} api={changeApi}
       onClose={() => setChangeDialog(null)} onSent={() => {

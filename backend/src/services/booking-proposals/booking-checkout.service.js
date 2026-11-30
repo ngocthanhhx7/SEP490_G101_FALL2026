@@ -133,7 +133,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!ownerGuard) fail('FORBIDDEN', 'Current customer account required', 403);
         await assertNoUnpaidGrooming(connection, actor.userId, session);
         const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: at } }).select('+snapshot').session(session).lean();
-        if (!quote) fail('RESOURCE_NOT_FOUND', 'Quote unavailable or expired', 404);
+        if (!quote) fail(onlineCheckout && !counter ? 'CHECKOUT_QUOTE_EXPIRED' : 'RESOURCE_NOT_FOUND', 'Quote unavailable or expired', 404);
         const maxPets = counter ? 10 : 1;
         const result = quote.snapshot.result, selections = quote.snapshot.input?.items?.map(item => validatePricingSelection(item, { maxPets }));
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
@@ -216,12 +216,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             if (row.location !== 'FACILITY') {
               const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null },
                 ...(counter ? {} : { profileHidden: { $ne: true } }) }).select('+location +point +privateAccessNotes').session(session).lean();
-              if (!address) fail('RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
+              if (!address) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
               serviceAddress = address.location;
               areaCode = address.areaCode;
               try { await createServiceAreaCatalog(connection).assertOpen(areaCode, session); }
               catch (error) {
-                if (error.code === 'WORK_AREA_CLOSED') fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
+                if (error.code === 'WORK_AREA_CLOSED') fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'ADDRESS_OUT_OF_SERVICE_AREA',
+                  'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
                 throw error;
               }
               point = address.point;
