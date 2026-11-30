@@ -34,6 +34,12 @@ export function createEmploymentPrefillService({ connection, crypto, lookupSecre
             fail('CONTRACT_PREFILL_UNAVAILABLE', 'Applicant particulars cannot be verified', 503);
           put('identityNumber', particulars.identityNumber, 'APPLICATION_PRIVATE');
           put('dateOfBirth', particulars.dateOfBirth, 'APPLICATION_PRIVATE');
+          put('gender', particulars.gender, 'APPLICATION_PRIVATE');
+          put('residence', particulars.residence, 'APPLICATION_PRIVATE');
+          put('identityIssuedOn', particulars.identityIssuedOn, 'APPLICATION_PRIVATE');
+          put('identityIssuedBy', particulars.identityIssuedBy, 'APPLICATION_PRIVATE');
+          if (['gender', 'residence', 'identityIssuedOn', 'identityIssuedBy'].some(key => !terms[key]))
+            warnings.push('Hồ sơ cũ chưa có đủ thông tin giấy tờ để điền sẵn. Đối chiếu giấy tờ và bổ sung trước khi chốt bản in.');
         } else warnings.push('Hồ sơ này chưa có ngày sinh và số giấy tờ gốc được lưu để điền sẵn. Đối chiếu giấy tờ và bổ sung các ô còn thiếu trước khi chốt bản in.');
       } catch (error) {
         if (error.code === 'CONTRACT_PREFILL_UNAVAILABLE') throw error;

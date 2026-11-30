@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Clock3, MapPin, PawPrint } from 'lucide-react';
+import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { serviceVisual } from './service-visuals.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
@@ -82,7 +83,6 @@ export function PublicServiceCards({ services, actionLabel = 'Xem chi tiết' })
           .join(', ');
         const price = formatCatalogPrice(service.price);
         const visual = serviceVisual(service);
-        const locations = { FACILITY: 'Tại cơ sở', HOME: 'Tại gia', OUTDOOR: 'Ngoài trời' };
         return (
           <article className="pwc-service-card" key={service.id}>
             <div className="pwc-service-card-photo">
@@ -100,7 +100,7 @@ export function PublicServiceCards({ services, actionLabel = 'Xem chi tiết' })
               </h3>
               <p>{service.description}</p>
               {service.details?.category && <div className="pwc-card-facts">
-                {service.details.locations?.length > 0 && <span><MapPin size={15} aria-hidden="true" />{service.details.locations.map(value => locations[value]).join(' / ')}</span>}
+                {service.details.locations?.length > 0 && <span><MapPin size={15} aria-hidden="true" />{service.details.locations.map(value => SERVICE_LOCATION_LABELS[value]).join(' / ')}</span>}
                 {service.details.durationMinutes > 0 && <span><Clock3 size={15} aria-hidden="true" />{service.details.durationMinutes} phút</span>}
               </div>}
             </div>

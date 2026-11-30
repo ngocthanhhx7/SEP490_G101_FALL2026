@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, CalendarDays, ClipboardList, Clock3, Images, MapPin, PawPrint, ShieldAlert } from 'lucide-react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { serviceDetailPath } from '../../components/public/service-catalog/service-catalog-helpers.js';
+import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice, formatPolicyDate } from '../../utils/catalog-format.js';
@@ -11,10 +13,15 @@ import { serviceVisual } from './service-visuals.js';
 import './service-detail.css';
 
 const SPECIES = { DOG: 'Chó', CAT: 'Mèo' };
-const LOCATIONS = { FACILITY: 'Tại cơ sở', HOME: 'Tại nhà', OUTDOOR: 'Ngoài trời' };
+const SERVICE_GROUPS = [
+  { label: 'Chăm sóc tại nhà', codes: ['home-care', 'home-visit'] },
+  { label: 'Dắt chó đi dạo', codes: ['dog-walking'] },
+  { label: 'Đưa thú đi khám (Vet trip)', codes: ['vet-escort'] },
+  { label: 'Tắm và cắt tỉa', codes: ['bath-grooming', 'pet-bathing', 'hair-trimming'] }
+];
 const SAFETY_SERVICES = new Set(['post-operative-care', 'basic-health-check', 'vet-escort', 'ear-eye-cleaning', 'pet-massage']);
 // Recognize the old provisioning copy only. Custom policy text and FAQ answers are published content.
-const LEGACY_DETAILS = /^Địa điểm: (?:Tại cơ sở|Tại gia|Ngoài trời)(?: \/ (?:Tại cơ sở|Tại gia|Ngoài trời))*\. Giá cơ bản [\d.,]+ VND\/[^.]+\.(?: Thời lượng tham khảo: \d+ phút\.)?$/;
+const LEGACY_DETAILS = /^Địa điểm: (?:Tại cơ sở|Tại gia|Tại cửa hàng|Tại nhà|Ngoài trời)(?: \/ (?:Tại cơ sở|Tại gia|Tại cửa hàng|Tại nhà|Ngoài trời))*\. Giá cơ bản [\d.,]+ VND\/[^.]+\.(?: Thời lượng tham khảo: \d+ phút\.)?$/;
 const LEGACY_CHARGES = /^Phụ phí lấy mức cao nhất trong từng nhóm lông\/da, cân nặng và hành vi\/sức khỏe; các nhóm cộng trên giá cơ bản\. Combo giảm \d+% mỗi lượt, tối đa \d+% tiền dịch vụ trước phụ phí\. Phí bậc giá áp dụng theo chính sách báo giá hiện hành\. (Chăm sóc sức khỏe không thay thế chẩn đoán hoặc điều trị của bác sĩ thú y\.)$/;
 const LEGACY_PRICE_ANSWER = 'Tiền dịch vụ theo đơn vị công bố, trừ combo rồi cộng phụ phí theo nhóm và phí bậc giá. Báo giá được xác nhận trước khi đặt.';
 const BOOKING_STEPS = [
@@ -85,7 +92,7 @@ function ServicePhoto({ visual }) {
 
 function ServiceHero({ service, actions, price, showAreas }) {
   const visual = serviceVisual(service, { allowGeneric: false });
-  const locations = service.details?.locations?.map(code => LOCATIONS[code]).join(' / ');
+  const locations = service.details?.locations?.map(code => SERVICE_LOCATION_LABELS[code]).join(' / ');
   const duration = service.details?.durationMinutes;
   const shopClosed = service.groomingBookingEnabled === false && isShopGrooming(service);
   return (
@@ -111,6 +118,29 @@ function ServiceHero({ service, actions, price, showAreas }) {
       </div>
       <ServicePhoto key={visual?.src} visual={visual} />
     </section>
+  );
+}
+
+function OtherServices({ service, services, navigationState }) {
+  const byCode = new Map(services.map(item => [item.code, item]));
+  const links = SERVICE_GROUPS.flatMap(({ label, codes }) => {
+    const target = codes.includes(service.code) ? service : codes.map(code => byCode.get(code)).find(Boolean);
+    return target ? [{ label, id: target.id }] : [];
+  });
+  if (!links.length) return null;
+  return (
+    <nav className="pwc-detail-section pwc-other-services" aria-labelledby="pwc-other-services-title">
+      <h2 id="pwc-other-services-title">Dịch vụ khác</h2>
+      <ul>
+        {links.map(({ label, id }) => (
+          <li key={id}>
+            <Link to={serviceDetailPath(id)} state={navigationState} aria-current={id === service.id ? 'page' : undefined}>
+              {label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -192,8 +222,8 @@ function BookingSteps({ shopBooking, hasWorkflow }) {
   );
 }
 
-function ServiceDetails({ service }) {
-  const { hash } = useLocation();
+function ServiceDetails({ service, services }) {
+  const { hash, state } = useLocation();
   useEffect(() => {
     const target = document.getElementById(hash.slice(1));
     if (target?.closest('.pwc-service-details-page')) target.scrollIntoView?.({ block: 'start' });
@@ -208,6 +238,7 @@ function ServiceDetails({ service }) {
   return (
     <div className="pwc-page pwc-service-details-page">
       <ServiceHero service={service} actions={actions} price={price} showAreas={showAreas} />
+      <OtherServices service={service} services={services} navigationState={state} />
       <ServiceBenefits hasWorkflow={hasWorkflow} actions={actions} shopBooking={shopBooking} />
       <ServiceScope service={service} exclusions={exclusions} />
       {safety.length > 0 && (
@@ -257,10 +288,11 @@ function ServiceDetails({ service }) {
 function ServiceDetailsResource({ serviceId, loadCatalog }) {
   const loadDetails = useCallback(({ signal }) => loadCatalog({ signal, workflowFor: serviceId }), [loadCatalog, serviceId]);
   const catalog = useApiResource(loadDetails);
-  const service = catalog.data?.services?.find(item => item.id === serviceId);
-  if (catalog.status === 'success' && service) return <ServiceDetails service={service} />;
-  const byCode = catalog.data?.services?.find(item => item.code === serviceId);
-  if (catalog.status === 'success' && byCode) return <Navigate replace to={'/services/' + encodeURIComponent(byCode.id)} />;
+  const services = catalog.data?.services ?? [];
+  const service = services.find(item => item.id === serviceId);
+  const byCode = services.find(item => item.code === serviceId);
+  if (catalog.status === 'success' && service) return <ServiceDetails service={service} services={services} />;
+  if (catalog.status === 'success' && byCode) return <Navigate replace to={serviceDetailPath(byCode.id)} />;
   return (
     <div className="pwc-page pwc-service-details-page">
       {catalog.status !== 'success' ? (
