@@ -156,6 +156,18 @@ describe('auth route module HTTP contract', () => {
     expect(response.headers['set-cookie'][0]).toMatch(/HttpOnly/i);
     expect(JSON.stringify(response.body)).not.toContain('opaque-session-secret-never-return-this');
     expect(JSON.stringify(response.body)).not.toMatch(/password|person@example\.test|123456/i);
+
+    otpService.verify.mockClear();
+    await request(server).post('/api/v1/otp-verifications')
+      .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An', displayName: 'Người Khác' }).expect(422);
+    await request(server).post('/api/v1/otp-verifications')
+      .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An' }).expect(200);
+    expect(otpService.verify).toHaveBeenCalledWith({
+      ...base,
+      familyAndMiddleName: 'Nguyễn Văn',
+      givenName: 'An',
+      displayName: 'Nguyễn Văn An',
+    });
   });
 
   test('protects contact changes and logout with same-origin CSRF checks', async () => {

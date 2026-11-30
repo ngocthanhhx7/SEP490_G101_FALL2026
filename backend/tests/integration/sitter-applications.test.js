@@ -827,3 +827,33 @@ test('application area filters include the persisted commune registry alongside 
     expect(response.body.data.serviceAreas).toContainEqual({ id: code, name: 'Phường thử nghiệm' });
   } finally { await connection.db.collection('serviceareas').deleteMany({}); }
 });
+
+test('stores split familyAndMiddleName and givenName on application submit and copies them on approval', async () => {
+  const instance = app();
+  const body = applicationBody({
+    contactValue: 'split-sitter@example.test',
+    familyAndMiddleName: '  Trần   Minh ',
+    givenName: ' Quân ',
+  });
+  delete body.displayName;
+  const submitted = await submit(instance, body, 'submit-split-key-01').expect(201);
+  const id = submitted.body.data.id;
+  const admin = await login('ADMIN');
+  const detail = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(detail.body.data).toMatchObject({
+    displayName: 'Trần Minh Quân',
+    familyAndMiddleName: 'Trần Minh',
+    givenName: 'Quân',
+  });
+  await advanceToInterview(instance, admin, id);
+  await signedContract(instance, admin, id);
+  const decided = await request(instance).post(`/api/v1/applications/${id}/decisions`)
+    .set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
+    .set('Idempotency-Key', 'split-sitter-approve').send({ expectedVersion: 2, action: 'APPROVE', reason: 'Approved split name check' }).expect(200);
+  const provisioned = await User.findById(decided.body.data.userId).select('displayName +familyAndMiddleName +givenName').lean();
+  expect(provisioned).toMatchObject({
+    displayName: 'Trần Minh Quân',
+    familyAndMiddleName: 'Trần Minh',
+    givenName: 'Quân',
+  });
+});

@@ -24,6 +24,21 @@ test('creates an unverified customer/contact atomically using normalized identit
   expect(f.User.create).toHaveBeenCalledWith([expect.objectContaining({ displayName: customer.displayName, roles: ['CUSTOMER'], createdChannel: 'COUNTER', createdBy: staff.userId })], { session: f.session });
   expect(f.Contact.create).toHaveBeenCalledWith([{ userId: customer._id, channel: 'PHONE', lookupKey: 'hash', canonicalCiphertext: 'ciphertext', state: 'UNVERIFIED' }], { session: f.session });
   expect(f.session.endSession).toHaveBeenCalledTimes(1);
+
+  const structured = fixture();
+  await expect(structured.service.createCustomer(staff, {
+    familyAndMiddleName: '  Nguyễn  Văn ',
+    givenName: ' An ',
+    phone
+  })).resolves.toEqual({ customer: { id: customer._id, displayName: customer.displayName } });
+  expect(structured.User.create).toHaveBeenCalledWith([expect.objectContaining({
+    displayName: 'Nguyễn Văn An',
+    familyAndMiddleName: 'Nguyễn Văn',
+    givenName: 'An',
+    roles: ['CUSTOMER'],
+    createdChannel: 'COUNTER',
+    createdBy: staff.userId
+  })], { session: structured.session });
 });
 
 test.each([{ ids: [customer._id] }, { existing: { userId: customer._id } }])('rejects existing global phone before inserting customer: %j', async options => {
