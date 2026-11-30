@@ -230,17 +230,17 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
   });
 
   test('a verified contact cannot create a second account and a consumed code cannot replay', async () => {
-    const { app } = fixture();
+    const { app, sent } = fixture();
     const first = await startChallenge(app);
     await request(app).post('/api/v1/otp-verifications').send(verificationBody(first)).expect(200);
     await request(app).post('/api/v1/otp-verifications').send(verificationBody(first)).expect(400);
 
     clockNow += 60000;
-    const second = await startChallenge(app);
-    const wrong = await request(app).post('/api/v1/otp-verifications').send(verificationBody(second, { code: '999999' })).expect(400);
-    expect(wrong.body.error.code).toBe('OTP_INCORRECT');
-    const duplicate = await request(app).post('/api/v1/otp-verifications').send(verificationBody(second)).expect(409);
+    const duplicate = await request(app).post('/api/v1/otp-challenges')
+      .send({ channel: 'EMAIL', contact: 'person@example.test', purpose: 'REGISTER' }).expect(409);
     expect(duplicate.body.error.code).toBe('CONTACT_ALREADY_LINKED');
+    expect(sent).toHaveLength(1);
+    expect(await models.OtpChallenge.countDocuments({ purpose: 'REGISTER' })).toBe(1);
     expect(await User.countDocuments({})).toBe(1);
     expect(await models.Contact.countDocuments({ state: 'VERIFIED' })).toBe(1);
     expect(await models.AuthSession.countDocuments({ revokedAt: null })).toBe(1);
