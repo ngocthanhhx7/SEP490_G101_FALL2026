@@ -1,11 +1,13 @@
+import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
+
 const PHASES = [
   ['CHECK_IN', 'Tiếp nhận'],
   ['EXECUTION', 'Chăm sóc'],
   ['CHECK_OUT', 'Bàn giao']
 ];
 const LABELS = {
-  DOG: 'Chó', CAT: 'Mèo', HOME: 'Tại nhà', FACILITY: 'Tại cơ sở',
-  OUTDOOR: 'Ngoài trời', SHOP: 'Tại cửa hàng', TRANSPORT: 'Khi vận chuyển'
+  ...SERVICE_LOCATION_LABELS,
+  DOG: 'Chó', CAT: 'Mèo', SHOP: SERVICE_LOCATION_LABELS.FACILITY, TRANSPORT: 'Khi vận chuyển'
 };
 
 function isHttpsSource(value) {

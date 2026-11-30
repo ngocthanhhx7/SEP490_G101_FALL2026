@@ -24,6 +24,33 @@
 .pwc-page.pwc-service-details-page h3 { font-size: 1.075rem; line-height: 1.35; }
 .pwc-page.pwc-service-details-page p { line-height: 1.6; }
 .pwc-service-details-page a:not(.pwc-button) { color: var(--pwc-ink); text-underline-offset: .2em; }
+
+.pwc-other-services ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pwc-other-services { margin-bottom: 1rem; }
+.pwc-other-services a {
+  display: block;
+  padding: .65rem 1rem;
+  border: 1px solid var(--detail-line);
+  border-radius: .75rem;
+}
+.pwc-other-services a[aria-current="page"] {
+  background: var(--detail-panel);
+  border-color: currentColor;
+  font-weight: 800;
+  text-decoration: none;
+}
+@media (max-width: 768px) {
+  .pwc-other-services ul { flex-direction: column; }
+  .pwc-other-services a { min-height: 44px; }
+  .pwc-page.pwc-service-details-page :is(h2, h3) { text-wrap: balance; }
+}
 .pwc-service-details-page :is(a, button, summary):focus-visible {
   outline: var(--pwc-focus-width) solid var(--pwc-focus);
   outline-offset: var(--pwc-focus-offset);

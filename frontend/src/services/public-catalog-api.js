@@ -1,4 +1,5 @@
 import { ApiError, createApiClient } from './api-client.js';
+import { DEFAULT_PUBLIC_BOOKING_POLICY } from '../constants/public-booking-policy.js';
 
 const PET_SPECIES = new Set(['DOG', 'CAT']);
 
@@ -193,4 +194,13 @@ export async function loadPublicServiceAreas({ signal } = {}) {
   const response = await requestCatalog('/service-areas', { signal });
   if (response.pending) return response;
   return { ...response, data: normalizeServiceAreas(response.data) };
+}
+
+export async function loadPublicBookingPolicy({ signal } = {}) {
+  const response = await requestCatalog('/service-areas/booking-policy', { signal });
+  if (response.pending) return response;
+  const values = Object.keys(DEFAULT_PUBLIC_BOOKING_POLICY)
+    .map(field => [field, response.data?.[field]])
+    .filter(([field, value]) => Number.isSafeInteger(value) && value >= (field === 'cancellationFeePercent' ? 0 : 1));
+  return { ...response, data: Object.fromEntries(values) };
 }

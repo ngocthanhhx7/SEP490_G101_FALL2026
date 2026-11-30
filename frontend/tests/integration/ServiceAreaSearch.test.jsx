@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ServiceAreasPage } from '../../src/pages/public/ServiceAreasPage.jsx';
 
@@ -49,4 +49,21 @@ test('clearing area search restores the complete published list', async () => {
   await searchFor('Ba Đình');
   fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm khu vực' }), { target: { value: '' } });
   expect(screen.getAllByRole('heading', { level: 3 }).filter(item => names.includes(item.textContent))).toHaveLength(names.length);
+});
+
+test('shows the five R3 policy blocks with configured values and per-field defaults', async () => {
+  const loadPolicy = async () => ({ data: { noticeHours: 5, maxSpanDays: 21, paymentWindowMinutes: 17 } });
+  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} loadPolicy={loadPolicy} /></MemoryRouter>);
+  await screen.findByText(/ít nhất 5 giờ/);
+  const rules = within(screen.getByRole('region', { name: 'Quy định đặt lịch' }));
+  expect(rules.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
+    'Thời hạn đặt lịch', 'Chính sách huỷ', 'Thanh toán', 'Chính sách hoàn tiền', 'Chính sách trách nhiệm'
+  ]);
+  expect(rules.getByText(/tối đa 60 buổi.*tối đa 21 ngày/)).toBeVisible();
+  expect(rules.getByText(/24 giờ/)).toBeVisible();
+  expect(rules.getAllByText(/30%.*giá buổi/)).toHaveLength(2);
+  expect(rules.getByText(/trong vòng 17 phút/)).toBeVisible();
+  expect(rules.getByText(/payOS xác nhận chưa thanh toán/)).toBeVisible();
+  expect(rules.getByText(/chuyển khoản ngoài PWC/)).toBeVisible();
+  expect(rules.getByText(/qua đêm/)).toBeVisible();
 });
