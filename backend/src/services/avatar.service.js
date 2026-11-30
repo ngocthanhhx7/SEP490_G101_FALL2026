@@ -27,10 +27,20 @@ export function createAvatarService({ connection }) {
     const id = await scope(actor, petId);
     const row = await Avatar.findById(id).select(content ? '+body' : '').lean();
     if (content) {
-      if (!row?.present || !row.body?.length) throw missing();
-      return Buffer.isBuffer(row.body) ? row.body : Buffer.from(row.body.buffer);
+      return avatarBytes(row);
     }
     return { version: row?.version ?? 0, present: row?.present ?? false };
+  }
+  function avatarBytes(row) {
+    if (!row?.present || !row.body?.length) throw missing();
+    return Buffer.isBuffer(row.body) ? row.body : Buffer.from(row.body.buffer);
+  }
+  async function getAdminAccountContent(userId) {
+    if (!Types.ObjectId.isValid(userId) || !await User.exists({ _id: userId, synthetic: { $ne: true } })) {
+      throw missing();
+    }
+    const id = `user:${new Types.ObjectId(userId)}`;
+    return avatarBytes(await Avatar.findById(id).select('+body').lean());
   }
   async function change({ actor, petId, body, contentType, expectedVersion, idempotencyKey, remove = false }) {
     const resource = await scope(actor, petId);
@@ -70,5 +80,5 @@ export function createAvatarService({ connection }) {
       } catch (error) { if (error.code !== 11000 || attempt >= 2) throw error; }
     }
   }
-  return Object.freeze({ get, change });
+  return Object.freeze({ get, getAdminAccountContent, change });
 }

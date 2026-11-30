@@ -111,6 +111,7 @@ export function BookingDetailsContent({ booking, visitActions }) {
           <Row label="Thanh toán">{payment}</Row>
           {postpay && <Row label="Hoá đơn">Chưa có dữ liệu</Row>}
         </dl>
+        {visitActions?.paymentAction}
         {postpay && <p className="booking-details__note">Bạn trả tiền sau khi chăm sóc xong. Hoá đơn được gửi khi buổi cuối kết thúc, hạn trả là 48 giờ sau khi hoá đơn được chốt.</p>}
         {refunds.length > 0 && <div className="booking-details__refunds">
           <h4>Hoàn tiền đã ghi nhận</h4>

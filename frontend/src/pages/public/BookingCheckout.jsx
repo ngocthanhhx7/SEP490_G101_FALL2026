@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bookingStatus, bookingDate, bookingNoticeVisitIndex, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarCheck, CreditCard, RefreshCw } from 'lucide-react';
+import { CalendarCheck, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
@@ -13,6 +13,7 @@ import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx
 import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
 import { Button, Dialog } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
+import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import './booking-checkout.css';
 
 const MSG19 = 'Vui lòng đặt lịch trước ít nhất 2 giờ.';
@@ -289,8 +290,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const [savedToast, setSavedToast] = useState('');
   const [paidToast, setPaidToast] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const resource = useApiResource(load), [link, setLink] = useState(null), [error, setError] = useState(null), [busy, setBusy] = useState(false);
-  const key = useRef(`payment-link:${globalThis.crypto.randomUUID()}`), locked = useRef(false);
+  const resource = useApiResource(load);
   const clearPaymentParam = useCallback(() => {
     setParams(current => {
       if (!current.has('payment')) return current;
@@ -346,20 +346,11 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       clearPaymentParam();
     }
   }, [bookingData, bookingId, paymentReturn, clearPaymentParam]);
-  const pay = async () => {
-    if (locked.current) return; locked.current = true; setBusy(true); setError(null);
-    try {
-      const result = await api.paymentLink(bookingId, key.current), url = new URL(result.checkoutUrl);
-      if (url.origin !== 'https://pay.payos.vn' || !url.pathname.startsWith('/web/')) throw new Error('Invalid payment URL');
-      setLink(url.href);
-    } catch (failure) { setError(errorText(failure)); } finally { locked.current = false; setBusy(false); }
-  };
   if (resource.status === 'loading') return <p role="status">Đang tải đơn…</p>;
   if (resource.status !== 'success') return <div role="alert"><p>{Details
     ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
     : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
   const booking = resource.data, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
-  const awaiting = booking.state === 'AWAITING_PAYMENT' && remainingMs > 0;
   const remainingSeconds = Math.ceil(remainingMs / 1000);
   const remainingLabel = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
   const cancelledAtProvider = paymentReturn === 'cancelled' && booking.paymentState !== 'PAID';
@@ -369,6 +360,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const paymentDeadline = booking.paymentDeadlineAt && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state)
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
   const activeToast = paidToast || savedToast;
+  const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} label="Thanh toán qua payOS" />;
   return <section className="pwc-booking-confirmation">
     {!showDetails && <h2>Thanh toán lịch đặt</h2>}
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">
@@ -384,7 +376,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       {remainingMs === 0 && <p>Đã hết thời gian giữ lịch. Đang đợi hệ thống xác minh trạng thái thanh toán với payOS.</p>}
     </div>}
     {showDetails ? <>
-      <Details booking={booking} visitActions={visitActions} />
+      <Details booking={booking} visitActions={{ ...visitActions, paymentAction }} />
       {booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
       {paymentDeadline && booking.paymentMode === 'PREPAY' && <p>Hạn trả trước: {paymentDeadline}</p>}
     </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference">Mã tra cứu: {booking.id}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
@@ -404,10 +396,8 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
 
     {(booking.scheduleProposals || []).filter(row => row.state === 'PENDING_CUSTOMER_CONFIRMATION' && new Date(row.expiresAt) > new Date()).map(row =>
       <p key={row.id}><Link to={`/account/schedule-proposals/${row.id}`}>Xem đề xuất lịch chăm sóc</Link></p>)}
-    {awaiting && (link ? <a className="pwc-booking-pay-primary" href={link} rel="noopener noreferrer"><CreditCard size={18} />Thanh toán qua payOS</a>
-      : <button className="pwc-booking-pay-primary" type="button" disabled={busy} onClick={pay}><CreditCard size={18} />{busy ? 'Đang mở payOS…' : 'Thanh toán qua payOS'}</button>)}
+    {!showDetails && paymentAction}
+    <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={resource.retry}><RefreshCw size={18} /></button>
     {booking.paymentState === 'PAID' && <Link to={`/account/bookings/${encodeURIComponent(booking.id)}`}>Chi tiết lịch đặt</Link>}
-    <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={() => { setLink(null); resource.retry(); }}><RefreshCw size={18} /></button>
-    {error && <p role="alert">{error}</p>}
   </section>;
 }

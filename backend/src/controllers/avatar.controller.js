@@ -4,6 +4,7 @@ export function createAvatarController({ service }) {
   return {
     metadata: async (req, res) => res.json({ data: await service.get(input(req)), meta: metadata(req) }),
     content: async (req, res) => res.type('image/jpeg').send(await service.get({ ...input(req), content: true })),
+    adminAccountContent: async (req, res) => res.type('image/jpeg').send(await service.getAdminAccountContent(req.params.userId)),
     change: async (req, res) => {
       const remove = req.method === 'DELETE';
       const rawVersion = remove ? req.body?.expectedVersion : req.query.version;

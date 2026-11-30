@@ -25,7 +25,7 @@ test('keeps desktop routes free of compact tabs and hides tabs on the install gu
 
 test('compact deep links select their matching booking or pet tab', async () => {
   const booking = show({ role: 'CUSTOMER', path: '/account/bookings/fixture/visits/visit' });
-  expect(await screen.findByRole('link', { name: 'Lịch hẹn' })).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByRole('link', { name: 'Đơn chăm sóc' })).toHaveAttribute('aria-current', 'page');
   booking.unmount();
   show({ role: 'CUSTOMER', path: '/account/pets/fixture' });
   expect(await screen.findByRole('link', { name: 'Thú cưng' })).toHaveAttribute('aria-current', 'page');
@@ -36,7 +36,7 @@ test('sitter tabs use the existing work routes and do not show customer booking'
   const tabs = within(screen.getByRole('navigation', { name: 'Điều hướng ứng dụng' }));
   expect(await tabs.findByRole('link', { name: 'Lời mời' })).toHaveAttribute('href', '/sitter/invitations');
   expect(tabs.getByRole('link', { name: 'Ca làm' })).toHaveAttribute('href', '/sitter/schedule');
-  expect(tabs.queryByRole('link', { name: 'Lịch hẹn' })).not.toBeInTheDocument();
+  expect(tabs.queryByRole('link', { name: 'Đơn chăm sóc' })).not.toBeInTheDocument();
 });
 
 test('a product deep link and a notification resolve Back separately from the selected tab', async () => {

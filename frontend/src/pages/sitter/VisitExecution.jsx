@@ -177,7 +177,7 @@ export function VisitExecution({ api, visitId, onChanged }) {
     {!toastMessage && command.message && <p role="status">{command.message}</p>}
     {command.pending && <Button disabled={command.busy} onClick={command.retry}>Kiểm tra lại thao tác ca</Button>}
     {versioned && <VisitWorkflowExecution row={row} api={api} visitId={visitId} onSaved={() => { resource.retry(); onChanged?.(); }} locked={locked || early || expired} />}
-    {row.state === 'IN_PROGRESS' && (!versioned || allChecklistItems.length > 0) && <fieldset disabled={locked || checklistSaved}><legend>{versioned ? 'Việc bổ sung' : 'Nội dung chăm sóc'}</legend>
+    {row.state === 'IN_PROGRESS' && (!versioned || allChecklistItems.length > 0) && <fieldset disabled={locked || checklistSaved}><legend>{versioned ? 'Việc khách dặn thêm (ngoài quy trình dịch vụ)' : 'Nội dung chăm sóc'}</legend>
       {checklistSaved && <p role="status">Đã lưu checklist</p>}
       {!Array.isArray(required) ? <p role="alert">Thiếu nội dung bàn giao. Cần điều phối kiểm tra trước khi hoàn tất ca.</p> : allChecklistItems.map(entry => {
         const id = entry.itemId;
@@ -209,6 +209,8 @@ export function VisitExecution({ api, visitId, onChanged }) {
       }}>Lưu ghi chú</Button>
     </fieldset>}
     {['ASSIGNED', 'IN_PROGRESS'].includes(row.state) && <fieldset disabled={locked}><legend>Ảnh bằng chứng {row.state === 'ASSIGNED' ? 'check-in' : 'check-out'}</legend>
+      {row.state === 'IN_PROGRESS' && versioned && !workflowReady && <p role="status">Chưa thể check-out: hãy hoàn thành các bước còn lại trong danh sách quy trình dịch vụ phía trên.</p>}
+      {row.state === 'IN_PROGRESS' && !checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
       {checkInBlockedByInstructions && (
         <p role="alert">Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.</p>
       )}

@@ -13,6 +13,7 @@ import { identityModels } from '../../src/models/identity.model.js';
 import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 import { userModel } from '../../src/models/user.model.js';
 import { userAdminAuditModel } from '../../src/models/user-admin-audit.model.js';
+import { avatarModel } from '../../src/models/avatar.model.js';
 
 let replica, runtime;
 const envFor = uri => ({ NODE_ENV: 'test', PORT: '0', MONGO_URI: uri, MONGO_DB: 'pwc_foundation_test', MONGO_CONNECT_TIMEOUT_MS: '3000' });
@@ -203,10 +204,21 @@ describe('real isolated MongoDB 8.0.34 replica-set smoke', () => {
       const customer = await account('P10 Customer', 'CUSTOMER', 'customer.p10@example.test');
       const secondCustomer = await account('P10 Second Customer', 'CUSTOMER', 'second.p10@example.test');
       const locked = await account('P10 Locked User', 'CUSTOMER', 'locked.p10@example.test', 'LOCKED');
+      await User.updateOne({ _id: secondCustomer.user._id }, {
+        familyAndMiddleName: 'Synthetic Family', givenName: 'Given', birthDate: '1998-04-07', gender: 'FEMALE'
+      });
+      await avatarModel(adminRuntime.connection).create({
+        _id: `user:${secondCustomer.user._id}`, version: 1, present: true,
+        fingerprint: 'synthetic-p10-avatar', body: Buffer.from('synthetic-bytes')
+      });
       const phoneLookup = contactCrypto.lookup('PHONE', '+84912345678');
       await models.Contact.create({ userId: secondCustomer.user._id, channel: 'PHONE',
         canonicalCiphertext: contactCrypto.encrypt(phoneLookup.canonicalValue), lookupKey: phoneLookup.lookupKey,
         state: 'VERIFIED', verifiedAt: new Date() });
+      const pendingPhone = contactCrypto.lookup('PHONE', '+84912345679');
+      await models.Contact.create({ userId: secondCustomer.user._id, channel: 'PHONE',
+        canonicalCiphertext: contactCrypto.encrypt(pendingPhone.canonicalValue), lookupKey: pendingPhone.lookupKey,
+        state: 'UNVERIFIED' });
 
       async function login(email) {
         const challenge = await request(adminRuntime.server).post('/api/v1/otp-challenges')
@@ -252,10 +264,29 @@ describe('real isolated MongoDB 8.0.34 replica-set smoke', () => {
         .set('Cookie', adminCookie).expect(200);
       expect(nameSearch.body.data.users.map(user => user.id)).toContain(customer.user._id.toString());
       expect(JSON.stringify(nameSearch.body)).not.toContain(customer.email);
+      const withPhoto = await request(adminRuntime.server).get('/api/v1/users?search=P10%20Second%20Customer')
+        .set('Cookie', adminCookie).expect(200);
+      expect(withPhoto.body.data.users[0]).toMatchObject({ id: secondCustomer.user._id.toString(), hasAvatar: true });
+      expect(withPhoto.body.data.users[0]).not.toHaveProperty('body');
       const secondDetail = await request(adminRuntime.server).get(`/api/v1/users/${secondCustomer.user._id}`)
         .set('Cookie', adminCookie).expect(200);
       expect(secondDetail.body.data.contacts).toContainEqual({ channel: 'PHONE', maskedValue: '+••••••5678' });
       expect(JSON.stringify(secondDetail.body)).not.toContain('+84912345678');
+      expect(secondDetail.body.data).toMatchObject({
+        fullName: 'Synthetic Family Given', birthDate: '1998-04-07', gender: 'FEMALE'
+      });
+      expect(firstPage.body.data.users[0]).not.toHaveProperty('birthDate');
+      const contactsPath = `/api/v1/users/${secondCustomer.user._id}/contacts`;
+      await request(adminRuntime.server).get(contactsPath).expect(401);
+      await request(adminRuntime.server).get(contactsPath).set('Cookie', staffCookie).expect(403);
+      await request(adminRuntime.server).get(contactsPath).set('Cookie', customerCookie).expect(403);
+      const revealed = await request(adminRuntime.server).get(contactsPath).set('Cookie', adminCookie).expect(200);
+      expect(revealed.headers['cache-control']).toBe('private, no-store');
+      expect(revealed.body.data.contacts).toEqual(expect.arrayContaining([
+        { channel: 'EMAIL', value: secondCustomer.email, verified: true },
+        { channel: 'PHONE', value: '+84912345678', verified: true },
+        { channel: 'PHONE', value: '+84912345679', verified: false }
+      ]));
       const detail = await request(adminRuntime.server).get(`/api/v1/users/${customer.user._id}`)
         .set('Cookie', adminCookie).expect(200);
       expect(detail.body.data).toMatchObject({ id: customer.user._id.toString(), displayName: 'P10 Customer' });
