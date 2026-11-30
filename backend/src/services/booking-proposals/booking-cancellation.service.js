@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
 import { hasRole } from '../../utils/roles.js';
 import { digest, fail, id } from '../../validators/pet-care.validator.js';
@@ -101,6 +102,8 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       { session, maxTimeMS: 5000 }
     );
     if (!booking) fail('RESOURCE_NOT_FOUND', 'Booking unavailable', 404);
+    if (booking.counterPaymentBookingId && booking.state === 'AWAITING_PAYMENT')
+      fail('CANCELLATION_RECONCILIATION_REQUIRED', 'Counter basket payment is managed at the counter', 409);
     const visits = await col('visits').find(
       {
         bookingId: booking._id,
@@ -109,10 +112,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       },
       { session, maxTimeMS: 5000 }
     ).sort({ startAt: 1, _id: 1 }).limit(61).toArray();
-    const payments = await col('payments').find(
-      { bookingId: booking._id, state: 'VERIFIED' },
-      { session, maxTimeMS: 5000 }
-    ).limit(2).toArray();
+    const payments = await readVerifiedBookingReceipts(col('payments'), booking, { session, maxTimeMS: 5000 });
     const refunds = await col('refunds').find(
       { bookingId: booking._id },
       { session, maxTimeMS: 5000 }
