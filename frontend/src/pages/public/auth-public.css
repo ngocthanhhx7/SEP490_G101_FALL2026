@@ -62,7 +62,16 @@
 .pwc-registration-hub .registration-field input:focus,
 .pwc-registration-hub .registration-contact-fieldset > input:focus { border-color: #d39a00; box-shadow: 0 0 0 3px rgb(250 204 21 / 25%); outline: 0; }
 .registration-contact-readonly { position: relative; }
-.registration-contact-readonly > input { padding-right: 52px !important; }
+.pwc-registration-hub .registration-contact-readonly > input {
+  width: 100%;
+  min-height: 52px;
+  padding: 13px 52px 13px 15px;
+  border: 1px solid #d4e4dc;
+  border-radius: 12px;
+  background: var(--registration-input);
+  color: #453c4c;
+  font-size: 16px;
+}
 .registration-contact-visibility { position: absolute; top: 50%; right: 6px; display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 9px; background: transparent; color: #5c3283; cursor: pointer; transform: translateY(-50%); }
 .registration-contact-visibility:hover:not(:disabled) { background: #e8def3; }
 .registration-contact-visibility:active:not(:disabled) { transform: translateY(-50%) scale(.95); }
