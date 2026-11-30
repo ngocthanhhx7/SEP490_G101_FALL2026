@@ -200,6 +200,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               areaCode = address.areaCode;
               try { await createServiceAreaCatalog(connection).assertOpen(areaCode, session); }
               catch (error) {
+                if (counter && error.code === 'WORK_AREA_CLOSED')
+                  throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', {
+                    fields: { addressId: row.addressId }
+                  });
                 if (error.code === 'WORK_AREA_CLOSED') fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
                 throw error;
               }

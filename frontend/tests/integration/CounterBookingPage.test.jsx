@@ -216,3 +216,38 @@ test('date fields in slot section and cart display dd/mm/yyyy', async () => {
   fireEvent.change(visitDate, { target: { value: '29/11/2026' } });
   expect(visitDate).toHaveValue('29/11/2026');
 });
+
+test('UC-96 T9 places MSG18 directly below the rejected service address', async () => {
+  const api = base();
+  api.preview.mockRejectedValue({ status: 422, code: 'ADDRESS_OUT_OF_SERVICE_AREA', fields: { addressId: 'address-1' } });
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[2]);
+  const line = screen.getByTestId('counter-booking-cart-line');
+  const address = within(line).getByRole('combobox', { name: 'Địa chỉ' });
+  fireEvent.change(address, { target: { value: 'address-1' } });
+  fireEvent.change(within(line).getByLabelText('Giờ buổi 1'), { target: { value: '14:00' } });
+  const message = await within(line).findByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(address).toHaveAttribute('aria-describedby', message.id);
+  expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeDisabled();
+});
+
+test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12 shows MSG32 for a %s VietQR and allows cash', async status => {
+  const api = base();
+  api.checkout.mockResolvedValue({ status: 'PENDING', paid: false, receiptId: 'b'.repeat(64),
+    checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter' });
+  api.paymentStatus = jest.fn().mockResolvedValue({ status });
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
+  const qr = screen.getByRole('button', { name: 'Tạo mã VietQR' });
+  await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(qr);
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra thanh toán VietQR' }));
+  expect(await screen.findByText('Thanh toán chưa thành công. Vui lòng thử lại.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).not.toBeInTheDocument();
+  await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiền mặt' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
+});

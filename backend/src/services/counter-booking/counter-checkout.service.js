@@ -18,6 +18,7 @@ import { runPaymentLinkAttempt, canRecoverUnpublishedAttempt } from '../booking-
 
 const oid = value => new Types.ObjectId(value);
 const PREVIEW_MS = 10 * 60000;
+const TERMINAL_UNPAID = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const staffOnly = actor => {
   if (actor?.state !== 'ACTIVE' || actor.synthetic === true || !actor.roles?.some(role => ['SALE_STAFF', 'ADMIN'].includes(role)))
     fail('FORBIDDEN', 'Counter staff required', 403);
@@ -257,7 +258,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       return confirmedAbsent ? releasePending(intent, state) : null;
     }
     if (!matchesRemoteIntent(intent, remote) || remote.amountPaid !== 0) return null;
-    if (!['CANCELLED', 'EXPIRED', 'FAILED'].includes(remote.providerStatus)) {
+    if (!TERMINAL_UNPAID.includes(remote.providerStatus)) {
       if (!provider.cancelPaymentLink || remote.providerStatus !== 'PENDING') return null;
       try { remote = await provider.cancelPaymentLink(Number(intent.providerReference),
         state === 'CANCELLED' ? 'Counter staff cancelled booking' : 'Counter booking expired'); }
@@ -266,7 +267,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     }
     return releasePending(intent, state);
   }
-  async function qrView(result) {
+  async function qrView(result, checkRemote = false) {
     if (result.status !== 'PENDING') return result;
     const intents = col('paymentintents');
     const intent = await intents.findOne({ _id: oid(result.intentId), kind: 'COUNTER_BOOKING' });
@@ -279,6 +280,18 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       const expired = await verifyUnpaidAndRelease(intent, 'EXPIRED');
       if (expired) return expired;
       return { ...view, checkoutUrl: null }; // paid or uncertain: await verified webhook, never issue another charge
+    }
+    if (checkRemote && intent.checkoutUrl && provider?.getPaymentLink) {
+      let remote;
+      try { remote = await provider.getPaymentLink(Number(intent.providerReference)); }
+      catch { return view; }
+      if (!matchesRemoteIntent(intent, remote)) return view;
+      const latest = await Command.findById(result.receiptId).lean();
+      if (latest && latest.result.status !== 'PENDING') return latest.result;
+      if (remote.amountPaid === 0 && TERMINAL_UNPAID.includes(remote.providerStatus))
+        return (await releasePending(intent, remote.providerStatus)) ?? view;
+      if (remote.amountPaid > 0 || ['PAID', 'PROCESSING'].includes(remote.providerStatus))
+        return { ...view, status: 'PROCESSING', checkoutUrl: null };
     }
     if (intent.checkoutUrl) return view;
     if (!provider || !webOrigin) return view;
@@ -313,8 +326,10 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       }
       if (!claimed && remote) {
         if (!matchesRemoteIntent(intent, remote)) return view;
+        if (remote.amountPaid === 0 && TERMINAL_UNPAID.includes(remote.providerStatus))
+          return (await releasePending(intent, remote.providerStatus)) ?? view;
         if (['PAID', 'PROCESSING'].includes(remote.providerStatus) || remote.amountPaid > 0)
-          return { ...view, checkoutUrl: null };
+          return { ...view, status: 'PROCESSING', checkoutUrl: null };
         if (remote.providerStatus === 'PENDING') {
           const href = payosCheckoutUrl(remote.checkoutUrl ?? intent.checkoutUrl);
           if (!href) return view;
@@ -410,7 +425,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (typeof receiptId !== 'string' || !/^[a-f0-9]{64}$/.test(receiptId)) fail('VALIDATION_FAILED', 'Invalid receipt');
       const record = await Command.findById(receiptId).lean();
       if (!record || record.result.receivedBy !== staffId) fail('RESOURCE_NOT_FOUND', 'Counter receipt unavailable', 404);
-      return qrView(record.result);
+      return qrView(record.result, true);
     },
     async recordPayment({ eventId, receipt, decision }) {
       const key = 'payos:' + eventId, intentId = oid(decision.intentId), intents = col('paymentintents');

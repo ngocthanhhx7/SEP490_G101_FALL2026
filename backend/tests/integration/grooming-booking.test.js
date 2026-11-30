@@ -1043,3 +1043,33 @@ describe('storage', () => {
     expect((await GroomingAppointment.findById(saved._id).lean()).pets[0]).toMatchObject({ status: 'CHECKED_IN', confirmedDifficulty: 'NORMAL' });
   });
 });
+
+test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12: checked VietQR %s releases a known unpaid hold', async providerStatus => {
+  await sitter();
+  let amount;
+  const provider = {
+    createPaymentLink: async input => {
+      amount = input.amount;
+      return { orderCode: input.orderCode, amount, checkoutUrl: 'https://pay.payos.vn/web/terminal', paymentLinkId: 'terminal' };
+    },
+    getPaymentLink: async orderCode => ({ orderCode, amount, amountPaid: 0, providerStatus })
+  };
+  const counter = createCounterCheckout({ connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS }),
+    grooming: counterGrooming, provider, webOrigin: 'http://127.0.0.1:5471' });
+  const date = addDays(TODAY, 1), petId = String(pets.Bo._id);
+  const input = { customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
+    lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
+    pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
+  const quote = await counter.preview(actors.ADMIN, input);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId }, `terminal-${providerStatus}`);
+  expect(pending.status).toBe('PENDING');
+  expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ status: providerStatus });
+  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
+    .toMatchObject({ status: 'CANCELLED' });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
+  const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
+  expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `terminal-cash-${providerStatus}`))
+    .toMatchObject({ status: 'PAID' });
+});

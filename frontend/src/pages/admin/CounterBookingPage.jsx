@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
 import {
   buildCounterBookingInput, counterBookingCurrency, counterBookingDateLabel,
@@ -18,6 +19,7 @@ const errorMessage = error => {
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
   return 'Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.';
 };
+const unpaidQrStatuses = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const petSelectionKey = (serviceId, ids) => serviceId + ':' + [...ids].sort().join(',');
 
 function PetDialog({ onCancel, onSave, busy, api }) {
@@ -88,8 +90,9 @@ function VietnameseDateInput({ value, min, max, disabled, required, ariaLabel, o
   </span>;
 }
 
-function CartLine({ line, addresses, onRemove, onUpdate, onNewAddress, disabled }) {
+function CartLine({ line, addresses, addressError, onRemove, onUpdate, onNewAddress, disabled }) {
   const hasMoreSettings = !line.spa || line.location !== 'FACILITY';
+  const addressErrorId = addressError ? `counter-address-error-${line.key}` : undefined;
   function updateVisitStart(index, nextDate, nextTime) {
     const combined = nextDate && nextTime ? `${nextDate}T${nextTime}` : nextDate ? `${nextDate}T09:00` : '';
     onUpdate(line.key, {
@@ -122,11 +125,13 @@ function CartLine({ line, addresses, onRemove, onUpdate, onNewAddress, disabled 
       {line.unitLabel === 'ngày' && <label>Số ngày<input type="number" min="1" max="60" value={line.dayCount ?? 1}
         disabled={disabled} onChange={event => onUpdate(line.key, { dayCount: Number(event.target.value) })} /></label>}
       {line.location !== 'FACILITY' && <label>Địa chỉ<select value={line.addressId || ''} disabled={disabled}
+        aria-invalid={addressError || undefined} aria-describedby={addressErrorId}
         onChange={event => event.target.value === '__new__' ? onNewAddress({ type: 'line', key: line.key })
           : onUpdate(line.key, { addressId: event.target.value })}>
         <option value="">Chọn địa chỉ</option>{addresses.map(address => <option value={address.id} key={address.id}>{address.label || address.address || address.fullAddress}</option>)}
         <option value="__new__">+ Nhập địa chỉ mới</option>
-      </select></label>}
+      </select>{addressError && <span id={addressErrorId} className="cb-feedback cb-feedback-error" role="alert">
+        {PRODUCT_MESSAGES.MSG18}</span>}</label>}
     </div>}
     <button className="cb-cart-remove" type="button" disabled={disabled} aria-label={'Bỏ ' + line.name + ' khỏi giỏ'}
       onClick={() => onRemove(line.key)}><X size={16} /></button>
@@ -161,6 +166,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [pickupError, setPickupError] = useState('');
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState('');
+  const [rejectedAddressId, setRejectedAddressId] = useState('');
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('COUNTER_CASH');
   const [busy, setBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
@@ -241,13 +248,18 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }, [api, customer?.id, pickupEnabled, pickupAddressId]);
   useEffect(() => {
     let active = true;
-    setQuote(null); setQuoteError('');
+    setQuote(null); setQuoteError(''); setRejectedAddressId('');
     if (!currentInput || !cart.length || !chosenPets.length || (spaPets.length && (!time || !slotVerified)) || !answersReady || !scheduleReady || (pickupEnabled && !pickupQuote?.allowed))
       return () => { active = false; };
     api.preview(currentInput).then(result => { if (active) setQuote(result); })
-      .catch(error => { if (active) setQuoteError(errorMessage(error)); });
+      .catch(error => {
+        if (!active) return;
+        if (error.status === 422 && error.code === 'ADDRESS_OUT_OF_SERVICE_AREA' && error.fields?.addressId)
+          setRejectedAddressId(error.fields.addressId);
+        else setQuoteError(errorMessage(error));
+      });
     return () => { active = false; };
-  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady]);
+  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady, previewAttempt]);
 
   async function lookupCustomer(event) {
     event.preventDefault(); setCustomerError(''); setCustomerMissing(false);
@@ -329,7 +341,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
         setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
-      } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && result.status === 'PENDING') {
+      } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
         if (/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '')) setVietQrUrl(result.checkoutUrl);
         setCheckoutMessage('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.');
@@ -347,16 +359,19 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
         setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
         setPendingReceipt(null); setVietQrUrl('');
-      } else if (result.status === 'EXPIRED') {
-        setCheckoutMessage('Mã VietQR đã hết hạn. Giỏ dịch vụ được giữ nguyên; vui lòng làm mới báo giá.');
+      } else if (unpaidQrStatuses.includes(result.status)) {
+        setCheckoutMessage(PRODUCT_MESSAGES.MSG32);
         setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
-        setQuote(await api.preview(currentInput));
+        setQuote(null); setPreviewAttempt(attempt => attempt + 1);
       } else if (result.status === 'RECONCILIATION_REQUIRED') {
         setVietQrUrl('');
         setCheckoutMessage('Thanh toán cần đối soát. Không thu tiền lần nữa; vui lòng liên hệ quản trị.');
-      } else {
+      } else if (['PENDING', 'PROCESSING'].includes(result.status)) {
         setVietQrUrl(/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '') ? result.checkoutUrl : '');
         setCheckoutMessage('Chưa nhận xác nhận thanh toán từ payOS.');
+      } else {
+        setVietQrUrl('');
+        setCheckoutMessage('Chưa kiểm tra được trạng thái thanh toán. Vui lòng thử lại.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
     finally { setBusy(false); }
@@ -369,7 +384,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
         setCheckoutMessage('Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
         setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
-        setQuote(null);
+        setQuote(null); setPreviewAttempt(attempt => attempt + 1);
       } else {
         setCheckoutMessage('Chưa thể huỷ vì giao dịch đang được xác minh. Vui lòng kiểm tra thanh toán.');
       }
@@ -487,6 +502,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         <div className="cb-cart-heading"><h2 id="cb-cart-heading">Giỏ dịch vụ</h2><span className="cb-count-chip">{cart.length} dịch vụ</span></div>
         <div className="cb-cart-lines">
           {basketLines.map(line => <CartLine key={line.key} line={line} addresses={addresses}
+            addressError={Boolean(rejectedAddressId && rejectedAddressId === line.addressId)}
             onRemove={key => { setCart(old => old.filter(item => item.key !== key)); requestKey.current = null; }}
             onUpdate={updateLine} onNewAddress={setAddressTarget} disabled={busy} />)}
           {!cart.length && <p className="cb-cart-empty">Chọn thú cưng và thêm dịch vụ để bắt đầu.</p>}
