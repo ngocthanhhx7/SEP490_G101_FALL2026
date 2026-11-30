@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { RoleDashboardLayout } from '../../src/layouts/RoleDashboardLayout.jsx';
@@ -127,6 +127,9 @@ test('mobile navigation uses a dismissible drawer with focus return', async () =
     expect(await screen.findByRole('heading', { name: 'Trang tổng quan' })).toBeVisible();
 
     const toggle = screen.getByRole('button', { name: 'Mở điều hướng' });
+    const brand = screen.getByRole('link', { name: 'Paw World Care — Trang chủ' });
+    expect(toggle.nextElementSibling).toBe(brand);
+    expect(toggle.closest('header').querySelector('.pwc-role-shell__header-actions')).not.toContainElement(toggle);
     const sidebar = container.querySelector('#pwc-role-sidebar');
     expect(sidebar).toHaveAttribute('inert');
     fireEvent.click(toggle);
@@ -142,6 +145,14 @@ test('mobile navigation uses a dismissible drawer with focus return', async () =
     fireEvent.click(screen.getByRole('button', { name: 'Đóng lớp phủ điều hướng' }));
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveFocus();
+
+    fireEvent.click(toggle);
+    const media = window.matchMedia.mock.results[0].value;
+    const onResize = media.addEventListener.mock.calls[0][1];
+    act(() => onResize({ matches: false }));
+    act(() => onResize({ matches: true }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar).toHaveAttribute('inert');
   } finally {
     window.matchMedia = previousMatchMedia;
   }

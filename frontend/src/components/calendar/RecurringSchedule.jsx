@@ -4,7 +4,7 @@ import { recurringVisits } from '../../utils/recurring-visits.js';
 const days = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const labelDate = day => day.split('-').reverse().join('/');
 
-export function RecurringSchedule({ initial, minimum, replacing, onApply, onCancel }) {
+export function RecurringSchedule({ initial, minimum, maxSpanDays = 30, replacing, onApply, onCancel }) {
   const dialog = useRef(null);
   useEffect(() => {
     const node = dialog.current;
@@ -22,13 +22,13 @@ export function RecurringSchedule({ initial, minimum, replacing, onApply, onCanc
       ...(rule.until === rule.startDay ? { until: startDay } : {}) });
   }
   const update = patch => setRule(current => ({ ...current, ...patch }));
-  const { visits, error } = recurringVisits(rule, minimum);
+  const { visits, error } = recurringVisits(rule, minimum, maxSpanDays);
   return <dialog ref={dialog} className="booking-repeat" aria-labelledby="booking-repeat-title"
     onCancel={event => { event.preventDefault(); onCancel(); }}>
     <header className="booking-repeat__header"><h2 id="booking-repeat-title">Thiết lập lịch lặp</h2>
       <button type="button" aria-label="Đóng thiết lập lịch lặp" onClick={onCancel}>×</button></header>
     <div className="booking-repeat__body"><div className="booking-repeat__settings">
-      <p className="booking-schedule-hint">Lặp theo tuần · trong tối đa 30 ngày.</p>
+      <p className="booking-schedule-hint">Lặp theo tuần · trong tối đa {maxSpanDays} ngày.</p>
       <div className="booking-fields">
       <label>Ngày bắt đầu<input type="date" min={minimum.slice(0,10)} value={rule.startDay} onChange={e => changeStart(e.target.value)} /></label>
       <label>Giờ chăm sóc<input type="time" value={rule.time} onChange={e => update({ time: e.target.value })} /></label>

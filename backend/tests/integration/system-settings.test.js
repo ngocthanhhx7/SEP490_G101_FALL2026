@@ -52,6 +52,42 @@ afterAll(async () => {
 }, 30000);
 
 describe('P17 system settings on isolated MongoDB', () => {
+  test('the Admin can publish booking limits once, with access, version and validation checks', async () => {
+    const path = '/api/v1/system-settings/booking-policy';
+    await connection.collection('users').insertOne({
+      _id: new mongoose.Types.ObjectId(actors.ADMIN), roles: ['ADMIN'], state: 'ACTIVE'
+    });
+    await request(app).get(path).expect(401);
+    await request(app).get(path).set(headers('STAFF')).expect(403);
+    const initial = await request(app).get(path).set(headers('ADMIN')).expect(200);
+    expect(initial.body.data).toMatchObject({ current: { version: 0, noticeHours: 2, maxSpanDays: 30 }, history: [] });
+
+    const body = { expectedVersion: 0, noticeHours: 4, maxSpanDays: 15, reason: 'Điều chỉnh giờ nhận lịch mới' };
+    await request(app).put(path).set(headers('STAFF')).send(body).expect(403);
+    await request(app).put(path).set(headers('ADMIN', 'wrong-token')).send(body).expect(403);
+    await request(app).put(path).set(headers('ADMIN')).send({ ...body, noticeHours: 1 }).expect(422);
+    const publish = maxSpanDays => request(app).put(path).set(headers('ADMIN')).send({ ...body, maxSpanDays });
+    const storage = connection.model('SystemSettingVersion');
+    await connection.db.command({ collMod: storage.collection.name, validator: {
+      'changeAudit.action': 'SERVICE_CATALOG_VISIBILITY_CHANGED'
+    } });
+    try {
+      const blocked = await publish(15).expect(503);
+      expect(blocked.body.error.code).toBe('BOOKING_POLICY_STORAGE_NOT_READY');
+      expect(await storage.countDocuments({ key: 'BOOKING_SCHEDULE_LIMITS' })).toBe(0);
+    } finally {
+      await connection.db.command({ collMod: storage.collection.name, validator: {} });
+    }
+    const results = await Promise.all([publish(15), publish(20)]);
+    expect(results.map(response => response.status).sort()).toEqual([200, 409]);
+    const live = await request(app).get(path).set(headers('ADMIN')).expect(200);
+    const applied = results.find(response => response.status === 200).body.data;
+    expect(live.body.data).toMatchObject({ current: applied, history: [applied] });
+    expect(await connection.model('SystemSettingVersion').countDocuments({
+      key: 'BOOKING_SCHEDULE_LIMITS', 'changeAudit.action': 'BOOKING_SCHEDULE_LIMITS_CHANGED'
+    })).toBe(1);
+  });
+
   test('catalog visibility is fail-closed by default and read-only for Staff', async () => {
     await request(app).get('/api/v1/system-settings/service-catalog').expect(401);
     await request(app).get('/api/v1/system-settings/service-catalog').set(headers('CUSTOMER')).expect(403);

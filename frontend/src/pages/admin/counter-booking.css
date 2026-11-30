@@ -68,12 +68,24 @@
     min-height: 70px;
   }
   .pwc-role-shell--counter-booking .pwc-role-shell__brand { width: auto; }
-  .pwc-role-shell--counter-booking .pwc-role-shell__body { grid-template-columns: minmax(0, 1fr); }
   .pwc-role-shell--counter-booking .pwc-role-shell__sidebar {
     padding-top: 22px;
     top: 70px;
   }
   .pwc-role-shell--counter-booking .pwc-role-shell__main { padding: 22px 15px; }
+}
+@media (max-width: 48rem) {
+  .pwc-role-shell--counter-booking .pwc-role-shell__body { grid-template-columns: minmax(0, 1fr); }
+  .pwc-role-shell--counter-booking .pwc-role-shell__header {
+    position: sticky;
+    z-index: var(--pwc-z-sticky);
+    min-height: var(--pwc-compact-header-height);
+    padding: calc(7px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 7px max(8px, env(safe-area-inset-left));
+    border-bottom: 1px solid #e0e3e8;
+  }
+  .pwc-role-shell--counter-booking .pwc-role-shell__sidebar { top: var(--pwc-compact-header-height); }
+  .pwc-role-shell--counter-booking .pwc-role-shell__header-actions { gap: var(--pwc-space-1); }
+  .pwc-role-shell--counter-booking .pwc-role-shell__brand .pwc-brand-care { display: inline; }
 }
 .counter-booking-page {
   --cb-purple: #63338d;

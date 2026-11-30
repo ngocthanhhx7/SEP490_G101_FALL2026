@@ -1,4 +1,5 @@
 import { Schema } from 'mongoose';
+import { ACCESS_NOTE_VIEWED } from '../constants/access-note-audit.js';
 
 export function employeeSchedulingModels(connection) {
   const options = { strict: 'throw', bufferCommands: false, versionKey: false };
@@ -18,6 +19,10 @@ export function employeeSchedulingModels(connection) {
   const event = new Schema({ type: String, actorId: String, sitterId: String, visitId: String,
     offerId: String, at: Date, detail: Schema.Types.Mixed }, options);
   event.index({ type: 1, sitterId: 1, at: -1 });
+  event.index({ type: 1, _id: -1 }, {
+    name: 'access_note_audit_page',
+    partialFilterExpression: { type: ACCESS_NOTE_VIEWED }
+  });
   const proposal = new Schema({ customerId: String, bookingId: String, visitId: String, sitterId: String, previousSitterId: String,
     areaCode: String, previousAreaCode: String, areaLabel: String,
     slots: [Schema.Types.Mixed], availabilityVersion: Number, visitVersion: Number, state: String, version: Number,
