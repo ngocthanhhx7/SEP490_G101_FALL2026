@@ -6,7 +6,7 @@ notes still use the time-windowed access in `AssignedCare.jsx`.
 
 The mounted employee invitation screen composes `AssignedCare.jsx` for active
 assignments. Private care lives only in memory and is discarded on close/reload;
-entry notes require server authorization and expire at shift end. Legacy P24/P26
+entry notes require server authorization and close at check-out. Legacy P24/P26
 modules described below still require their separate revision/handover wiring.
 
 `VisitExecution.jsx` composes the assigned-sitter execution read, private JPG/PNG
