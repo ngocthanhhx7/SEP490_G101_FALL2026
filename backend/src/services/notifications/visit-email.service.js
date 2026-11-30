@@ -21,12 +21,22 @@ export function createVisitEmailService({ connection, contactCrypto, delivery, w
 
   async function send(row) {
     const userId = new Types.ObjectId(row.recipientId);
-    const account = await users.findOne({ _id: userId, state: 'ACTIVE', roles: row.role, synthetic: { $ne: true } },
-      { projection: { _id: 1 }, maxTimeMS: 3000 });
-    if (!account) return { status: 'SKIPPED', code: 'RECIPIENT_UNAVAILABLE' };
-    const contact = await Contact.findOne({ userId, channel: 'EMAIL', state: 'VERIFIED' })
-      .select('+canonicalCiphertext').sort({ verifiedAt: -1, _id: -1 }).maxTimeMS(3000).lean();
-    const to = contact && contactCrypto.decrypt(contact.canonicalCiphertext);
+    let contact;
+    try {
+      const account = await users.findOne({ _id: userId, state: 'ACTIVE', roles: row.role, synthetic: { $ne: true } },
+        { projection: { _id: 1 }, maxTimeMS: 3000 });
+      if (!account) return { status: 'SKIPPED', code: 'RECIPIENT_UNAVAILABLE' };
+      contact = await Contact.findOne({ userId, channel: 'EMAIL', state: 'VERIFIED' })
+        .select('+canonicalCiphertext').sort({ verifiedAt: -1, _id: -1 }).maxTimeMS(3000).lean();
+    } catch {
+      return { retryable: true, code: 'RECIPIENT_LOOKUP_UNAVAILABLE' };
+    }
+    let to;
+    try {
+      to = contact && contactCrypto.decrypt(contact.canonicalCiphertext);
+    } catch {
+      return { status: 'SKIPPED', code: 'VERIFIED_EMAIL_UNAVAILABLE' };
+    }
     if (!isMailbox(to)) return { status: 'SKIPPED', code: 'VERIFIED_EMAIL_UNAVAILABLE' };
     const link = SAFE_PATH.test(row.deepLink) ? new URL(row.deepLink, webOrigin).href : webOrigin;
     return delivery.send({ kind: 'SYSTEM', channel: 'EMAIL', title: row.title,
