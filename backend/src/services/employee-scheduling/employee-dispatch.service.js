@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { createDispatchWorkspaceService } from './dispatch-workspace.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 import { createVisitWithdrawalService, hasPendingWithdrawal } from './visit-withdrawal.service.js';
@@ -70,7 +71,8 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     if (!booking || booking.carePlanState !== 'APPROVED' || !['DISPATCH_PENDING', 'ASSIGNED', 'IN_PROGRESS'].includes(booking.state) || visit.state !== 'SCHEDULED' || visit.sitterId)
       fail('VISIT_UNAVAILABLE', 'Care plan must be finalized before sending invitations', 409);
     if (booking.paymentMode === 'PREPAY') {
-      const receipt = await col('payments').findOne({ bookingId: booking._id, state: 'VERIFIED' }, { session });
+      const receipts = await readVerifiedBookingReceipts(col('payments'), booking, { session });
+      const receipt = receipts.length === 1 ? receipts[0] : null;
       if (booking.paymentState !== 'PAID' || receipt?.receiptMoney?.currency !== 'VND' || receipt.receiptMoney.amountVnd !== booking.paymentSnapshot.amountVnd)
         fail('PAYMENT_REQUIRED', 'Full verified prepayment required before invitations', 409);
     }

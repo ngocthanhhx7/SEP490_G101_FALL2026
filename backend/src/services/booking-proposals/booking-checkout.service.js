@@ -300,7 +300,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         booking.carePlanSnapshot = { shiftMinutes: 480, approvedBy: 'SYSTEM_DISPATCH', approvedAt: at,
           allocationVersion: 'PWC-BOARDING-SHIFT-2026-10-30-v1', source: 'SYSTEM_CHECKOUT' };
         await col('bookings').insertOne(booking, { session }); await col('visits').insertMany(shifts, { session });
-        if (counter && counterPaid) {
+        if (counter && counterPaid && counter.recordReceipt !== false) {
           await col('payments').insertOne({ _id: new Types.ObjectId(), bookingId, provider: counter.providerReceipt ? 'PAYOS' : counter.method,
             providerEventId: counter.providerReceipt?.eventId ?? counter.receiptId,
             ...(counter.providerReceipt ? { intentId: counter.providerReceipt.intentId,
@@ -337,6 +337,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Idempotency key required');
       const booking = await owned(actor, bookingId);
       if (booking.state !== 'AWAITING_PAYMENT' || booking.paymentState !== 'UNPAID' || booking.paymentDeadlineAt <= now()) fail('INVALID_STATE', 'Booking is not payable', 409);
+      if (booking.counterPaymentBookingId) fail('INVALID_STATE', 'Counter basket payment is managed at the counter', 409);
       let intent = await col('paymentintents').findOne({ bookingId: booking._id, provider: 'PAYOS', state: 'PENDING' });
       if (!intent) intent = await col('paymentintents').findOne(
         { bookingId: booking._id, provider: 'PAYOS', state: 'FAILED' }, { sort: { createdAt: -1 } }

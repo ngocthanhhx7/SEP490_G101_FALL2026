@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
 
 const ACTIVE_REFUND_STATES = new Set(['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID']);
@@ -17,7 +18,10 @@ export function createBookingRefundBilling({ connection }) {
     const id = oid(bookingId);
     if (!id) return null;
     const options = session ? { session, maxTimeMS: 5000 } : { maxTimeMS: 5000 };
-    const receipts = await col('payments').find({ bookingId: id, state: 'VERIFIED' }, options).limit(2).toArray();
+    const booking = await col('bookings').findOne({ _id: id }, {
+      ...options, projection: { counterPaymentBookingId: 1, counterCheckoutId: 1 }
+    });
+    const receipts = await readVerifiedBookingReceipts(col('payments'), booking ?? { _id: id }, options);
     if (receipts.length !== 1) return null;
     const receipt = receipts[0];
     if (receipt.receiptMoney?.currency !== 'VND' || !money(receipt.receiptMoney?.amountVnd)) return null;

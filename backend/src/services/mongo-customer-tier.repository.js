@@ -81,14 +81,20 @@ export function createMongoCustomerTierRepository(connection) {
 
     readReceipts: (ids, { from, asOf }, session) => boundedRows(col('bookings').aggregate([
       { $match: { customerId: { $in: ids }, paymentMode: 'PREPAY' } },
-      { $lookup: { from: 'payments', localField: '_id', foreignField: 'bookingId', as: 'receipt', pipeline: [
+      { $set: { receiptBookingId: { $ifNull: ['$counterPaymentBookingId', '$_id'] } } },
+      { $lookup: { from: 'payments', localField: 'receiptBookingId', foreignField: 'bookingId', as: 'receipt', pipeline: [
         { $match: { state: 'VERIFIED', $or: [{ verifiedAt: { $gte: from, $lt: asOf } }, { verifiedAt: { $not: { $type: 'date' } } }] } },
-        { $project: { receiptMoney: 1, verifiedAt: 1 } }
+        { $project: { receiptMoney: 1, verifiedAt: 1, counterReceiptId: 1, bookingAllocations: 1 } }
       ] } },
       { $unwind: '$receipt' },
       { $limit: MAX_SPEND_ROWS + 1 },
+      { $set: { allocation: { $first: { $filter: { input: '$receipt.bookingAllocations',
+        as: 'row', cond: { $eq: ['$$row.bookingId', '$_id'] } } } } } },
       { $project: { _id: 0, customerId: 1, recordedAt: '$receipt.verifiedAt',
-        amountVnd: { $cond: [{ $eq: ['$receipt.receiptMoney.currency', 'VND'] }, '$receipt.receiptMoney.amountVnd', null] } } }
+        amountVnd: { $cond: [{ $eq: ['$receipt.receiptMoney.currency', 'VND'] },
+          { $cond: ['$counterPaymentBookingId',
+            { $cond: [{ $eq: ['$counterCheckoutId', '$receipt.counterReceiptId'] }, '$allocation.amountVnd', null] },
+            '$receipt.receiptMoney.amountVnd'] }, null] } } }
     ], { session, maxTimeMS: QUERY_MS })),
 
     readOrders: (ids, session) => boundedRows(col('productorders').find({
