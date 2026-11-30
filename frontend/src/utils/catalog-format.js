@@ -1,6 +1,7 @@
 const nonEmptyString = (value) =>
   typeof value === 'string' && value.trim().length > 0;
-export function formatCatalogPrice(price) {
+
+export function formatCatalogPriceParts(price) {
   if (
     !price ||
     !Number.isSafeInteger(price.amountVnd) ||
@@ -16,7 +17,13 @@ export function formatCatalogPrice(price) {
     maximumFractionDigits: 0
   }).format(price.amountVnd);
 
-  return amount + ' / ' + price.unitLabel.trim();
+  return { amount, unitLabel: price.unitLabel.trim() };
+}
+
+export function formatCatalogPrice(price) {
+  const parts = formatCatalogPriceParts(price);
+  if (!parts) return null;
+  return `${parts.amount} / ${parts.unitLabel}`;
 }
 
 export function formatPolicyDate(value) {
