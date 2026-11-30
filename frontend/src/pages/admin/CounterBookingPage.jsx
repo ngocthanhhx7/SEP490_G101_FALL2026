@@ -151,6 +151,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [catalogError, setCatalogError] = useState('');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
+  const [draftId, setDraftId] = useState(() => globalThis.crypto.randomUUID());
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState('09:00');
   const [slots, setSlots] = useState([]);
@@ -192,11 +193,11 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     (Array.from({ length: line.visitCount }, (_, i) => line.starts?.[i]).every(Boolean) &&
       (line.location === 'FACILITY' || Boolean(line.addressId))));
   const currentInput = useMemo(() => customer && buildCounterBookingInput({
-    customer, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
+    customer, draftId, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
     date, time: time || '00:00', paymentMethod,
     answers: spaPets.filter(row => groomingAnswers[row.petId]?.biteOrScratch && groomingAnswers[row.petId]?.skinCondition)
       .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] }))
-  }), [customer, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
+  }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
   const ready = isCounterBookingReady({ customer, petIds: chosenPets, lines: cart, date, time: spaPets.length ? time : '00:00',
     quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt;
 
@@ -255,7 +256,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     if (!/^0\d{9}$/.test(phone.replace(/\s/g, ''))) {
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
-    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setPickup(false); setGroomingAnswers({});
+    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setGroomingAnswers({});
     setPickupAddressId(''); setPickupQuote(null); setVietQrUrl('');
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
@@ -292,7 +293,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   async function savePet(input) {
     setPetError(''); setPetSaving(true);
     try {
-      const value = await api.createPet(customer.id, input);
+      const value = await api.createPet(customer.id, { ...input, draftId });
       setCustomer(previous => ({ ...previous, pets: [...previous.pets, value] }));
       setChosenPets(previous => [...previous, value.id]); setPetDialogOpen(false);
     } catch (error) { setPetError(errorMessage(error)); }
@@ -328,7 +329,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); requestKey.current = null;
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && result.status === 'PENDING') {
         setPendingReceipt(result.receiptId);
         if (/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '')) setVietQrUrl(result.checkoutUrl);
@@ -345,7 +346,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.paymentStatus(pendingReceipt);
       if (result.status === 'PAID') {
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); requestKey.current = null;
         setPendingReceipt(null); setVietQrUrl('');
       } else if (result.status === 'EXPIRED') {
         setCheckoutMessage('Mã VietQR đã hết hạn. Giỏ dịch vụ được giữ nguyên; vui lòng làm mới báo giá.');

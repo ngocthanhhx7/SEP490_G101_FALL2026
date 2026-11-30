@@ -95,6 +95,12 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     if (visits.length > 60) fail('VALIDATION_FAILED', 'At most sixty visits required');
     return { items, visits, spaPets, pickupCount };
   }
+  async function claimCreatedPets(input, staffId, receiptId, session) {
+    if (!input.draftId) return;
+    await col('pets').updateMany({ ownerId: oid(input.customerId), state: 'ACTIVE',
+      'counterCart.draftId': input.draftId, 'counterCart.createdBy': staffId,
+      'counterCart.receiptId': { $exists: false } }, { $set: { 'counterCart.receiptId': receiptId } }, { session });
+  }
   async function execute(actor, input, receipt, session, expected) {
     const staffId = await guardStaff(actor, session);
     const customerId = input.customerId;
@@ -165,6 +171,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         ...receiptMetadata, receivedBy: oid(staffId), receivedAt: receipt.paidAt, verifiedAt: receipt.paidAt,
         version: 0, storageContractVersion: 1 }, { session });
     }
+    if (receipt.phase !== 'PENDING') await claimCreatedPets(input, staffId, receipt.id, session);
     return { ...totals, booking, appointment };
   }
   function instantForShop(input) {
@@ -475,6 +482,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const changed = await intents.updateOne({ _id: intentId, version: intent.version, state: 'PENDING' },
               { $set: { state: 'PAID', paidAt }, $inc: { version: 1 } }, { session });
             if (!changed.matchedCount) fail('INTENT_CHANGED_DURING_WEBHOOK', 'Counter intent changed', 409);
+            await claimCreatedPets(intent.counterPreview.input, staffId, intent.counterReceiptId, session);
             await Command.updateOne({ _id: intent.counterReceiptId, 'result.status': 'PENDING' }, { $set: { result } }, { session });
             if (booking) await notifications.payment({ eventId: key, booking, reconciliation: false }, session);
             if (appointment) {

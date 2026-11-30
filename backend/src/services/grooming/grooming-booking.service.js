@@ -212,7 +212,7 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
         { $inc: { schedulingGuardVersion: 1 } }, { session, returnDocument: 'after' }
       );
       if (!customer) fail('FORBIDDEN', 'Current customer account required', 403);
-      const doc = await GroomingAppointment.findOne({ _id: id, customerId: owner }).session(session).lean();
+      const doc = await GroomingAppointment.findOne({ _id: id, customerId: owner, counterProfileHidden: { $ne: true } }).session(session).lean();
       if (!doc) throw notFound();
       if (doc.status !== 'BOOKED') throw notCancellable(doc.status);
       const now = clock();
@@ -260,7 +260,7 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
       const { page, limit, status, upcoming } = groomingListQuery(query);
       const now = clock();
       const filter = {
-        customerId: new Types.ObjectId(String(customerId)),
+        customerId: new Types.ObjectId(String(customerId)), counterProfileHidden: { $ne: true },
         ...(upcoming ? { status: status ?? 'BOOKED', 'slot.startAt': { $gte: new Date(now) } } : (status ? { status } : {}))
       };
       const sort = upcoming ? { 'slot.startAt': 1, _id: 1 } : { 'slot.startAt': -1, _id: -1 };
@@ -273,7 +273,7 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
     },
     async read(customerId, appointmentId) {
       const id = groomingAppointmentId(appointmentId);
-      const doc = id && await GroomingAppointment.findOne({ _id: id, customerId: new Types.ObjectId(String(customerId)) }).lean();
+      const doc = id && await GroomingAppointment.findOne({ _id: id, customerId: new Types.ObjectId(String(customerId)), counterProfileHidden: { $ne: true } }).lean();
       if (!doc) throw notFound();
       return toGroomingAppointmentView(doc, contact);
     }

@@ -73,6 +73,7 @@ function appointmentSchema() {
     createdChannel: { type: String, enum: ['COUNTER'] },
     createdBy: oid,
     counterCheckoutId: { type: String, maxlength: 80 },
+    counterProfileHidden: { type: Boolean, select: false },
     counterPaymentState: { type: String, enum: ['AWAITING_PAYMENT', 'PAID', 'CANCELLED'] },
     counterPaymentDeadlineAt: Date,
     prepaid: new Schema({

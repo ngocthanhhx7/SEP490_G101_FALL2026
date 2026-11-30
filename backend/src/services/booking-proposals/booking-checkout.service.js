@@ -58,7 +58,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     }
   }
   async function owned(actor, bookingId, session) {
-    const booking = await col('bookings').findOne({ _id: oid(bookingId), customerId: oid(actor.userId) }, { session });
+    const booking = await col('bookings').findOne({ _id: oid(bookingId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } }, { session });
     if (!booking) fail('RESOURCE_NOT_FOUND', 'Booking unavailable', 404); return booking;
   }
   async function view(booking, session) {

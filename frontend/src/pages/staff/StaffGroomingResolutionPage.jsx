@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import './day-off-review.css';
 
 export function StaffGroomingResolutionPage({ api }) {
@@ -136,6 +137,9 @@ export function StaffGroomingResolutionPage({ api }) {
     {searchStatus === 'empty' && <p role="status">Không tìm thấy lịch grooming theo mã này.</p>}
     {selectedRecord && searchStatus === 'success' && <section className="day-off-review__detail">
       <h2>{selectedRecord.code} — {selectedRecord.status}</h2>
+      {selectedRecord.counterCheckoutId && <CounterProfileCorrection key={selectedRecord.counterCheckoutId}
+        receiptId={selectedRecord.counterCheckoutId}
+        onCorrected={() => { setSearchRevision(value => value + 1); setRefundRevision(value => value + 1); }} />}
       <p>Ngày hẹn: {new Date(selectedRecord.startAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>
       <p>{selectedRecord.paymentRecorded ? 'Đã ghi nhận thanh toán; khoản hoàn sẽ chuyển cho kế toán.'
         : 'Chưa ghi nhận thanh toán.'}</p>

@@ -11,6 +11,7 @@ import { createCounterDirectoryService } from '../services/counter-booking/count
 import { createCounterBookingController } from '../controllers/counter-booking.controller.js';
 import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.service.js';
 import { createCounterPickupService, createPickupDrivingRoute } from '../services/counter-booking/counter-pickup.service.js';
+import { createCounterProfileCorrection } from '../services/counter-booking/counter-profile-correction.service.js';
 import { createCounterCheckout } from '../services/counter-booking/counter-checkout.service.js';
 import { createPricingService } from '../services/pricing/pricing.service.js';
 import { createPricingRepository } from '../services/pricing/pricing.repository.js';
@@ -58,12 +59,20 @@ export function counterBookingRuntimeModule({
       provider: loadPayosConfig(env) ? createPayosProvider(loadPayosConfig(env)) : null,
       webOrigin: env.BOOKING_WEB_ORIGIN })
     : null);
-  const controller = createCounterBookingController({
-    directory, pickup, checkout
-  });
+  const correction = services?.correction ?? (checkout ? createCounterProfileCorrection({ connection, clock }) : null);
+  const controller = createCounterBookingController({ directory, pickup, checkout, correction });
   const router = Router(), csrf = requireCsrf(session);
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); },
-    requireSession(session, { clock }), requireRoles('SALE_STAFF', 'ADMIN'));
+    requireSession(session, { clock }));
+  const correctionPath = '/profile-corrections/:receiptId';
+  if (correction) {
+    router.get(correctionPath, requireRoles('STAFF', 'ADMIN'), controller.readCorrection);
+    router.post(correctionPath, requireRoles('STAFF', 'ADMIN'), csrf, controller.correctProfile);
+    router.post(correctionPath + '/proposals', requireRoles('STAFF'), csrf, controller.proposeCorrectionRefund);
+    router.post(correctionPath + '/decisions', requireRoles('ADMIN'), csrf, controller.decideCorrectionRefund);
+  }
+
+  router.use(requireRoles('SALE_STAFF', 'ADMIN'));
   router.get('/services', controller.catalog);
   router.get('/pet-catalog', controller.petCatalog);
   router.post('/customer-lookups', csrf, controller.lookup);

@@ -85,6 +85,7 @@ export function createHandoverService({ repository, clock = () => new Date() } =
 
   function authorize(actor, visit, { confirm = false, replacementId = null } = {}) {
     if (isOperational(actor)) return;
+    if (hasRole(actor, 'CUSTOMER') && visit.counterProfileHidden) fail(404, 'RESOURCE_NOT_FOUND', 'Visit not found');
     if (!confirm && hasRole(actor, 'CUSTOMER') && customerIdOf(visit) === actor.userId) return;
     if (hasRole(actor, 'PET_SITTER') && (sitterIdOf(visit) === actor.userId || (confirm && replacementId === actor.userId))) return;
     if (confirm && hasRole(actor, 'CUSTOMER') && customerIdOf(visit) === actor.userId) {

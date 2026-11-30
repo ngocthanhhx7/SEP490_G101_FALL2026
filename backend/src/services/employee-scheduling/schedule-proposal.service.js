@@ -20,7 +20,10 @@ export function createEmployeeScheduleProposalService({ repository, dispatch, cl
   }
   async function proposalFor(customerId, proposalId, session) {
     id(proposalId);
-    return models.EmployeeScheduleProposal.findOne({ _id: proposalId, customerId }).session(session ?? null).lean();
+    const proposal = await models.EmployeeScheduleProposal.findOne({ _id: proposalId, customerId }).session(session ?? null).lean();
+    if (proposal && await col('bookings').findOne({ _id: oid(proposal.bookingId), counterProfileHidden: true },
+      { session, projection: { _id: 1 } })) fail('RESOURCE_NOT_FOUND', 'Schedule proposal unavailable', 404);
+    return proposal;
   }
   async function pending(input, createdBy, session) {
     const visit = await dispatch.readContext(input.visitId, session);
@@ -66,6 +69,7 @@ export function createEmployeeScheduleProposalService({ repository, dispatch, cl
       return { ...view(proposal), ...(previous ? { previousSitter: { displayName: previous.displayName } } : {}), ...(typeof sitter?.displayName === 'string' ? { sitter: { displayName: sitter.displayName } } : {}) };
     },
     async findConfirmationByIdempotency(input) {
+      await proposalFor(input.customerId, input.proposalId);
       const prior = await models.EmployeeScheduleCommand.findById(commandId(input.customerId, input.proposalId, input.idempotencyKey)).lean();
       if (!prior) return null;
       if (prior.fingerprint !== fingerprint(input)) fail('IDEMPOTENCY_CONFLICT', 'Confirmation key reused for another slot', 409);
@@ -77,9 +81,9 @@ export function createEmployeeScheduleProposalService({ repository, dispatch, cl
         ...(input.authEpoch !== undefined ? { authEpoch: input.authEpoch } : {}) },
         { $inc: { schedulingGuardVersion: 1 } }, { session, returnDocument: 'after' });
       if (!user) fail('FORBIDDEN', 'Active customer required', 403);
+      const proposal = await proposalFor(input.customerId, input.proposalId, session);
       const prior = await models.EmployeeScheduleCommand.findById(command).session(session).lean();
       if (prior) { if (prior.fingerprint !== hash) fail('IDEMPOTENCY_CONFLICT', 'Confirmation key reused', 409); return prior.result; }
-      const proposal = await proposalFor(input.customerId, input.proposalId, session);
       if (!proposal || proposal.version !== input.expectedVersion || proposal.state !== 'PENDING_CUSTOMER_CONFIRMATION' || proposal.expiresAt <= new Date(clock()))
         fail('PROPOSAL_NOT_CONFIRMABLE', 'Schedule proposal expired or changed', 409);
       if (!proposal.slots.some(row => row.startAt === input.selectedSlot.startAt && row.endAt === input.selectedSlot.endAt))

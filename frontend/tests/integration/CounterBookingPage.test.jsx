@@ -203,7 +203,7 @@ test('new pet uses the existing breed catalog and confirms care needs before the
   fireEvent.click(within(modal).getByRole('button', { name: 'Lưu thú cưng' }));
   await waitFor(() => expect(api.createPet).toHaveBeenCalledWith(customer.id, {
     name: 'Mướp', species: 'DOG', breedCode: 'dog-poodle',
-    traits: [], weightKg: 3, careNeedsConfirmed: true
+    draftId: expect.stringMatching(/^[a-f0-9-]{36}$/), traits: [], weightKg: 3, careNeedsConfirmed: true
   }));
 });
 test('date fields in slot section and cart display dd/mm/yyyy', async () => {

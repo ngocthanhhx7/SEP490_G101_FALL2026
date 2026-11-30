@@ -125,12 +125,12 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
           ...row, areaLabel: served.get(row.areaCode), served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
         })));
     },
-    async createPet(ownerId, body, key) {
+    async createPet(ownerId, body, key, counterCart) {
       if (key) {
         exact(body, petKeys, ['name', 'species', 'breedCode', 'weightKg', 'careNeedsConfirmed']);
-        return command(ownerId, 'CREATE_PET', key, body, async session => {
+        return command(ownerId, 'CREATE_PET', key, counterCart ? { ...body, counterCart } : body, async session => {
           const values = await petValues(body);
-          const [doc] = await models.Pet.create([{ ...values, ownerId, state: 'ACTIVE', version: 0 }], { session });
+          const [doc] = await models.Pet.create([{ ...values, ownerId, state: 'ACTIVE', version: 0, ...(counterCart ? { counterCart } : {}) }], { session });
           return { id: String(doc._id), version: 0 };
         });
       }
