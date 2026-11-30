@@ -8,9 +8,11 @@ import { createReviewService } from '../../src/services/reviews/review.service.j
 
 const customer = { userId: 'customer-fe18', state: 'ACTIVE', roles: ['CUSTOMER'], expiresAt: Date.now() + 3600000 };
 const staff = { userId: 'staff-fe18', state: 'ACTIVE', roles: ['STAFF'], expiresAt: Date.now() + 3600000 };
+const admin = { userId: 'admin-fe18', state: 'ACTIVE', roles: ['ADMIN'], expiresAt: Date.now() + 3600000 };
 const sessionPort = {
   authenticate: async req => req.get('x-test-role') === 'CUSTOMER' ? customer
-    : req.get('x-test-role') === 'STAFF' ? staff : null,
+    : req.get('x-test-role') === 'STAFF' ? staff
+      : req.get('x-test-role') === 'ADMIN' ? admin : null,
   verifyCsrf: async (_actor, token) => token === 'synthetic-csrf'
 };
 const visits = new Map([['visit-fe18', {
@@ -31,16 +33,20 @@ const repository = {
   }
 };
 
-const complaintBooking = { id: 'booking-fe18', customerId: customer.userId, state: 'COMPLETED', version: 2 };
+const complaintBooking = { id: 'booking-fe18', customerId: customer.userId, state: 'COMPLETED', version: 2,
+  code: 'BK-FE18', billTotalVnd: 1000 };
 const complaintVisit = { id: 'complaint-visit-fe18', bookingId: complaintBooking.id, customerId: customer.userId,
   sitterId: 'sitter-fe18', state: 'COMPLETED', version: 1, completedAt: new Date('2026-11-20T00:00:00.000Z') };
-const complaintState = { records: [], events: [], commands: new Map(), holds: [] };
+const complaintBookings = new Map([[complaintBooking.id, complaintBooking]]);
+const complaintVisits = new Map([[complaintVisit.id, complaintVisit]]);
+const complaintIncidents = new Map();
+const complaintState = { records: [], events: [], commands: new Map(), holds: [], adjustments: [] };
 const complaintTx = {
-  getBooking: async id => id === complaintBooking.id ? complaintBooking : null,
-  getVisit: async id => id === complaintVisit.id ? complaintVisit : null,
-  getVisits: async () => [complaintVisit],
+  getBooking: async id => complaintBookings.get(id) ?? null,
+  getVisit: async id => complaintVisits.get(id) ?? null,
+  getVisits: async booking => [...complaintVisits.values()].filter(visit => visit.bookingId === booking.id),
   bookingComplaints: async () => complaintState.records,
-  bookingIncidents: async () => [],
+  bookingIncidents: async bookingId => complaintIncidents.get(bookingId) ?? [],
   getComplaint: async id => complaintState.records.find(record => record.id === id) ?? null,
   assertEvidence: async () => undefined,
   changeHold: async (_booking, complaintId) => complaintState.holds.push(complaintId),
@@ -52,12 +58,36 @@ const complaintTx = {
     complaintState.records[index] = { ...complaintState.records[index], ...changes, version: expectedVersion + 1 };
     return complaintState.records[index];
   },
+  getCustomerName: async () => 'FE18 Customer',
+  getPhone: async () => '+84123456789',
+  listComplaints: async ({ actor, filter = {} }) => {
+    const { q, proposals } = filter;
+    let items = complaintState.records.filter(record => {
+      if (proposals && record.proposal?.status !== 'PENDING') return false;
+      if (actor.roles.includes('CUSTOMER') && record.customerId !== actor.userId) return false;
+      return !q || [record.id, record.bookingId, record.customerId].some(value => String(value).includes(q));
+    });
+    items = [...items].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+    return { items, nextCursor: null };
+  },
   getIdempotencyResult: async identity => complaintState.commands.get(JSON.stringify(identity)) ?? null,
   saveIdempotencyResult: async ({ identity, payloadHash, result }) =>
     complaintState.commands.set(JSON.stringify(identity), { payloadHash, result }),
   recordEvent: async ({ event }) => complaintState.events.push(event)
 };
-const complaintRepository = { run: async work => work(complaintTx) };
+const complaintRepository = {
+  run: async work => work(complaintTx),
+  listComplaints: async options => complaintTx.listComplaints(options)
+};
+const billing = {
+  read: async () => ({ basis: 'ISSUED', basisAmountVnd: 1000, billTotalVnd: 1000,
+    approvedTotalVnd: 0, paidInFull: true }),
+  applyAdjustment: async value => {
+    complaintState.adjustments.push(value);
+    return { applied: true };
+  }
+};
+const readImage = async () => ({ contentType: 'image/jpeg', body: Buffer.from('fixture-image') });
 
 const app = express();
 app.use(express.json());
@@ -67,7 +97,7 @@ app.use('/api/v1/reviews', createReviewRouter({
   allowedOrigins: ['http://localhost']
 }));
 app.use('/api/v1/complaints', createComplaintRouter({
-  service: createComplaintService({ repository: complaintRepository,
+  service: createComplaintService({ repository: complaintRepository, billing, readImage,
     clock: () => new Date('2026-11-25T00:00:00.000Z') }),
   sessionService: sessionPort,
   allowedOrigins: ['http://localhost']
@@ -87,7 +117,28 @@ function resetComplaintState() {
   complaintState.events.length = 0;
   complaintState.commands.clear();
   complaintState.holds.length = 0;
+  complaintState.adjustments.length = 0;
+  complaintBookings.clear();
+  complaintBookings.set(complaintBooking.id, complaintBooking);
+  complaintVisits.clear();
+  complaintVisits.set(complaintVisit.id, complaintVisit);
+  complaintIncidents.clear();
 }
+
+const complaintGet = (role, path) => request(app).get(`/api/v1/complaints${path}`)
+  .set('x-test-role', role).set('Origin', 'http://localhost').set('Host', 'localhost');
+const complaintCommand = (role, path, key, body) => complaintRequest(role, path, key).send(body);
+const openComplaint = async (key = `fe18-open-${Date.now()}`) => {
+  const response = await complaintCommand('CUSTOMER', `/visits/${complaintVisit.id}`, key,
+    { expectedVersion: complaintVisit.version, description: 'Complaint fixture' }).expect(201);
+  return response.body.data.complaintId;
+};
+const createStaffClosedVisit = () => {
+  const visit = { ...complaintVisit, id: 'staff-closed-visit-fe18', state: 'STAFF_CLOSED',
+    closureVerification: { outcome: 'SERVICE_PERFORMED' }, closedAt: new Date('2026-11-20T00:00:00.000Z') };
+  complaintVisits.set(visit.id, visit);
+  return visit;
+};
 
 describe('FE-18 UC-87 - Rate Visit', () => {
   beforeEach(() => reviews.clear());
@@ -107,8 +158,21 @@ describe('FE-18 UC-87 - Rate Visit', () => {
     await csrf('fe18-rating-04').send({ rating: 4 }).expect(409);
   });
 
-  test.todo('IT-FE18-UC87-03 rejects rating after the seven-day review window');
-  test.todo('IT-FE18-UC87-05 rejects a sitter with no completed Visit in the Booking');
+  test('IT-FE18-UC87-03 rejects rating after the seven-day review window', async () => {
+    visits.set('expired-visit-fe18', { ...visits.get('visit-fe18'), id: 'expired-visit-fe18', visitId: 'expired-visit-fe18',
+      completedAt: new Date('2026-11-01T00:00:00.000Z') });
+    await request(app).post('/api/v1/reviews/visits/expired-visit-fe18/ratings').set('x-test-role', 'CUSTOMER')
+      .set('Origin', 'http://localhost').set('Host', 'localhost').set('X-CSRF-Token', 'synthetic-csrf')
+      .set('Idempotency-Key', 'fe18-rating-03').send({ rating: 5 }).expect(409);
+    visits.delete('expired-visit-fe18');
+  });
+  test('IT-FE18-UC87-05 rejects a sitter with no completed Visit in the Booking', async () => {
+    visits.set('open-visit-fe18', { ...visits.get('visit-fe18'), id: 'open-visit-fe18', visitId: 'open-visit-fe18', state: 'IN_PROGRESS' });
+    await request(app).post('/api/v1/reviews/visits/open-visit-fe18/ratings').set('x-test-role', 'CUSTOMER')
+      .set('Origin', 'http://localhost').set('Host', 'localhost').set('X-CSRF-Token', 'synthetic-csrf')
+      .set('Idempotency-Key', 'fe18-rating-05').send({ rating: 5 }).expect(409);
+    visits.delete('open-visit-fe18');
+  });
   test.todo('IT-FE18-UC87-06 publishes the new rating on the Pet Sitter Profile');
   test.todo('IT-FE18-UC87-07 updates the Pet Sitter List rating aggregate');
 });
@@ -125,25 +189,107 @@ describe('FE-18 UC-52 - Submit Complaint', () => {
     expect(complaintState.holds).toEqual([response.body.data.complaintId]);
     expect(complaintState.events).toEqual(['ComplaintOpened']);
   });
-  test.todo('IT-FE18-UC52-02 submits a complaint for a Staff-closed Visit within seven days');
-  test.todo('IT-FE18-UC52-03 rejects a complaint after the seven-day window');
-  test.todo('IT-FE18-UC52-04 submits a whole-Booking complaint within seven days');
-  test.todo('IT-FE18-UC52-05 rejects a cancelled Booking without a late-cancellation hold');
-  test.todo('IT-FE18-UC52-06 allows a cancelled Booking with a late-cancellation hold');
-  test.todo('IT-FE18-UC52-07 rejects a second Open complaint for the same Visit');
-  test.todo('IT-FE18-UC52-08 rejects another whole-Booking Open complaint');
-  test.todo('IT-FE18-UC52-09 stores valid complaint evidence and exposes it to Staff');
-  test.todo('IT-FE18-UC52-10 routes an in-Visit issue to Report Incident');
-  test.todo('IT-FE18-UC52-11 lists the Customer My Complaints view newest first');
-  test.todo('IT-FE18-UC52-12 escalates one objection within 72 hours');
-  test.todo('IT-FE18-UC52-13 rejects a second objection for the same result');
-  test.todo('IT-FE18-UC52-14 rejects an objection after 72 hours and keeps Final state');
+  test('IT-FE18-UC52-02 submits a complaint for a Staff-closed Visit within seven days', async () => {
+    const visit = createStaffClosedVisit();
+    const response = await complaintCommand('CUSTOMER', `/visits/${visit.id}`, 'fe18-complaint-02',
+      { expectedVersion: visit.version, description: 'Staff closed Visit complaint' }).expect(201);
+    expect(response.body.data).toMatchObject({ visitId: visit.id, state: 'OPEN' });
+  });
+  test('IT-FE18-UC52-03 rejects a complaint after the seven-day window', async () => {
+    const visit = { ...complaintVisit, id: 'expired-complaint-visit-fe18', visitId: 'expired-complaint-visit-fe18', completedAt: new Date('2026-11-01T00:00:00.000Z') };
+    complaintVisits.set(visit.id, visit);
+    await complaintCommand('CUSTOMER', `/visits/${visit.id}`, 'fe18-complaint-03',
+      { expectedVersion: visit.version, description: 'Expired complaint' }).expect(409);
+  });
+  test('IT-FE18-UC52-04 submits a whole-Booking complaint within seven days', async () => {
+    const booking = { ...complaintBooking, id: 'whole-booking-fe18' };
+    complaintBookings.set(booking.id, booking);
+    const visit = { ...complaintVisit, id: 'whole-booking-visit-fe18', bookingId: booking.id };
+    complaintVisits.set(visit.id, visit);
+    const response = await complaintCommand('CUSTOMER', '/', 'fe18-complaint-04',
+      { expectedVersion: booking.version, scope: 'BOOKING', bookingId: booking.id, description: 'Whole booking complaint' }).expect(201);
+    expect(response.body.data).toMatchObject({ visitId: null, state: 'OPEN' });
+  });
+  test('IT-FE18-UC52-05 rejects a cancelled Booking without a late-cancellation hold', async () => {
+    const booking = { ...complaintBooking, id: 'cancelled-booking-fe18', state: 'CANCELLED' };
+    complaintBookings.set(booking.id, booking);
+    const visit = { ...complaintVisit, id: 'cancelled-visit-fe18', bookingId: booking.id, state: 'CANCELLED', cancelledAt: new Date('2026-11-20T00:00:00.000Z') };
+    complaintVisits.set(visit.id, visit);
+    await complaintCommand('CUSTOMER', `/visits/${visit.id}`, 'fe18-complaint-05',
+      { expectedVersion: visit.version, description: 'Cancelled booking complaint' }).expect(409);
+  });
+  test.todo('IT-FE18-UC52-06 allows cancelled Booking with a late-cancellation hold [runtime has no late-cancellation eligibility contract]');
+  test('IT-FE18-UC52-07 rejects a second Open complaint for the same Visit', async () => {
+    await openComplaint('fe18-complaint-07-first');
+    await complaintCommand('CUSTOMER', `/visits/${complaintVisit.id}`, 'fe18-complaint-07-second',
+      { expectedVersion: complaintVisit.version, description: 'Duplicate Visit complaint' }).expect(409);
+  });
+  test('IT-FE18-UC52-08 rejects another whole-Booking Open complaint', async () => {
+    await complaintCommand('CUSTOMER', '/', 'fe18-complaint-08-first',
+      { expectedVersion: complaintBooking.version, scope: 'BOOKING', bookingId: complaintBooking.id, description: 'First booking complaint' }).expect(201);
+    await complaintCommand('CUSTOMER', '/', 'fe18-complaint-08-second',
+      { expectedVersion: complaintBooking.version, scope: 'BOOKING', bookingId: complaintBooking.id, description: 'Second booking complaint' }).expect(409);
+  });
+  test('IT-FE18-UC52-09 stores valid complaint evidence and exposes it to Staff', async () => {
+    const mediaId = 'a'.repeat(64);
+    const opened = await complaintCommand('CUSTOMER', `/visits/${complaintVisit.id}`, 'fe18-complaint-09',
+      { expectedVersion: complaintVisit.version, description: 'Complaint with evidence', evidenceRefs: [{ mediaId, kind: 'PHOTO' }] }).expect(201);
+    expect(complaintState.records[0].evidenceRefs).toEqual([{ mediaId, kind: 'COMPLAINT', caption: null }]);
+    await complaintGet('STAFF', `/${opened.body.data.complaintId}/evidence/${mediaId}/content`).expect(200);
+  });
+  test.todo('IT-FE18-UC52-10 routes an in-Visit issue to Report Incident [router has no incident creation endpoint]');
+  test('IT-FE18-UC52-11 lists the Customer My Complaints view newest first', async () => {
+    await openComplaint('fe18-complaint-11-old');
+    complaintState.records[0].createdAt = new Date('2026-11-20T00:00:00.000Z');
+    complaintVisits.set('newer-visit-fe18', { ...complaintVisit, id: 'newer-visit-fe18' });
+    await complaintCommand('CUSTOMER', '/visits/newer-visit-fe18', 'fe18-complaint-11-new',
+      { expectedVersion: complaintVisit.version, description: 'Newer complaint' }).expect(201);
+    const response = await complaintGet('CUSTOMER', '/').expect(200);
+    expect(response.body.data.items).toHaveLength(2);
+    expect(new Date(response.body.data.items[0].createdAt).getTime()).toBeGreaterThan(new Date(response.body.data.items[1].createdAt).getTime());
+  });
+  test('IT-FE18-UC52-12 escalates one objection within 72 hours', async () => {
+    const id = await openComplaint('fe18-complaint-12-open');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-complaint-12-resolve',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Resolved result' }).expect(200);
+    const response = await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-complaint-12-object',
+      { expectedVersion: 1, reason: 'I disagree with the result' }).expect(200);
+    expect(response.body.data).toMatchObject({ complaintId: id, state: 'ESCALATED' });
+  });
+  test('IT-FE18-UC52-13 rejects a second objection for the same result', async () => {
+    const id = await openComplaint('fe18-complaint-13-open');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-complaint-13-resolve',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Resolved result' }).expect(200);
+    await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-complaint-13-object',
+      { expectedVersion: 1, reason: 'First objection' }).expect(200);
+    await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-complaint-13-object-2',
+      { expectedVersion: 2, reason: 'Second objection' }).expect(409);
+  });
+  test('IT-FE18-UC52-14 rejects an objection after 72 hours and keeps Final state', async () => {
+    const id = await openComplaint('fe18-complaint-14-open');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-complaint-14-resolve',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Resolved result' }).expect(200);
+    complaintState.records[0].appealUntil = new Date('2026-11-24T00:00:00.000Z');
+    const response = await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-complaint-14-object',
+      { expectedVersion: 1, reason: 'Late objection' }).expect(409);
+    expect(response.body.error.code).toBe('OBJECTION_WINDOW_EXPIRED');
+    expect(complaintState.records[0].state).toBe('RESOLVED');
+  });
 });
 
 describe('FE-18 UC-53 - Handle Complaint', () => {
   beforeEach(resetComplaintState);
-  test.todo('IT-FE18-UC53-01 Staff opens an Open complaint with related records');
-  test.todo('IT-FE18-UC53-02 Staff searches complaints by complaint, Booking, or Customer');
+  test('IT-FE18-UC53-01 Staff opens an Open complaint with related records', async () => {
+    const id = await openComplaint('fe18-complaint-53-01');
+    const response = await complaintGet('STAFF', `/${id}`).expect(200);
+    expect(response.body.data).toMatchObject({ id, booking: { id: complaintBooking.id }, visit: { id: complaintVisit.id },
+      customer: { displayName: 'FE18 Customer' }, state: 'OPEN' });
+  });
+  test('IT-FE18-UC53-02 Staff searches complaints by complaint, Booking, or Customer', async () => {
+    const id = await openComplaint('fe18-complaint-53-02');
+    const response = await complaintGet('STAFF', `/?q=${id}`).expect(200);
+    expect(response.body.data.items.map(item => item.id)).toContain(id);
+  });
   test('IT-FE18-UC53-03 Staff resolves a complaint without a refund proposal', async () => {
     const opened = await complaintRequest('CUSTOMER', `/visits/${complaintVisit.id}`, 'fe18-complaint-53-03')
       .send({ expectedVersion: 1, description: 'Complaint that Staff can resolve' }).expect(201);
@@ -163,15 +309,84 @@ describe('FE-18 UC-53 - Handle Complaint', () => {
       handlingNotes: 'Verified the Visit evidence' });
     expect(complaintState.events).toEqual(['ComplaintOpened', 'ComplaintResolved']);
   });
-  test.todo('IT-FE18-UC53-04 Staff proposes a valid refund and keeps the complaint Open');
-  test.todo('IT-FE18-UC53-05 rejects a refund above the Customer payment total');
-  test.todo('IT-FE18-UC53-06 Admin approves the full proposed refund');
-  test.todo('IT-FE18-UC53-07 Admin approves a reduced refund amount');
-  test.todo('IT-FE18-UC53-08 Admin rejects a refund proposal with a reason');
-  test.todo('IT-FE18-UC53-09 Admin reviews an Escalated complaint and the objection reason');
-  test.todo('IT-FE18-UC53-10 recalculates Refund after an Admin amount change');
-  test.todo('IT-FE18-UC53-11 Admin makes the final decision for an Escalated complaint');
+  test('IT-FE18-UC53-04 Staff proposes a valid refund and keeps the complaint Open', async () => {
+    const id = await openComplaint('fe18-complaint-53-04');
+    const response = await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-04',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Refund proposed', proposal: { amountVnd: 500, reason: 'Partial service issue' } }).expect(200);
+    expect(response.body.data).toMatchObject({ complaintId: id, state: 'OPEN', complaint: { proposal: { status: 'PENDING', amountVnd: 500 } } });
+  });
+  test('IT-FE18-UC53-05 rejects a refund above the Customer payment total', async () => {
+    const id = await openComplaint('fe18-complaint-53-05');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-05',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Refund proposed', proposal: { amountVnd: 1001, reason: 'Too high' } }).expect(422);
+  });
+  const proposeRefund = async key => {
+    const id = await openComplaint(`${key}-open`);
+    await complaintCommand('STAFF', `/${id}/resolution`, `${key}-proposal`,
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Refund proposed', proposal: { amountVnd: 500, reason: 'Service issue' } }).expect(200);
+    return id;
+  };
+  test('IT-FE18-UC53-06 Admin approves the full proposed refund', async () => {
+    const id = await proposeRefund('fe18-complaint-53-06');
+    const response = await complaintCommand('ADMIN', `/${id}/refund-decision`, 'fe18-refund-53-06',
+      { expectedVersion: 1, outcome: 'APPROVE' }).expect(200);
+    expect(response.body.data).toMatchObject({ state: 'RESOLVED', complaint: { proposal: { status: 'APPROVED' }, approvedAmountVnd: 500 } });
+    expect(complaintState.adjustments).toHaveLength(1);
+  });
+  test('IT-FE18-UC53-07 Admin approves a reduced refund amount', async () => {
+    const id = await proposeRefund('fe18-complaint-53-07');
+    const response = await complaintCommand('ADMIN', `/${id}/refund-decision`, 'fe18-refund-53-07',
+      { expectedVersion: 1, outcome: 'REDUCE', amountVnd: 200 }).expect(200);
+    expect(response.body.data.complaint).toMatchObject({ proposal: { status: 'REDUCED' }, approvedAmountVnd: 200 });
+  });
+  test('IT-FE18-UC53-08 Admin rejects a refund proposal with a reason', async () => {
+    const id = await proposeRefund('fe18-complaint-53-08');
+    const response = await complaintCommand('ADMIN', `/${id}/refund-decision`, 'fe18-refund-53-08',
+      { expectedVersion: 1, outcome: 'REJECT', reason: 'Evidence does not support a refund' }).expect(200);
+    expect(response.body.data.complaint).toMatchObject({ proposal: { status: 'REJECTED' }, state: 'RESOLVED' });
+  });
+  test('IT-FE18-UC53-09 Admin reviews an Escalated complaint and the objection reason', async () => {
+    const id = await openComplaint('fe18-complaint-53-09');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-09',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Resolved result' }).expect(200);
+    await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-objection-53-09',
+      { expectedVersion: 1, reason: 'Customer objection reason' }).expect(200);
+    const response = await complaintGet('STAFF', `/${id}`).expect(200);
+    expect(response.body.data).toMatchObject({ state: 'ESCALATED', objectionReason: 'Customer objection reason' });
+  });
+  test('IT-FE18-UC53-10 recalculates Refund after an Admin amount change', async () => {
+    const id = await proposeRefund('fe18-complaint-53-10');
+    const response = await complaintCommand('ADMIN', `/${id}/refund-decision`, 'fe18-refund-53-10',
+      { expectedVersion: 1, outcome: 'REDUCE', amountVnd: 250 }).expect(200);
+    expect(response.body.data.complaint.approvedAmountVnd).toBe(250);
+    expect(complaintState.adjustments[0]).toMatchObject({ amountVnd: 250 });
+  });
+  test('IT-FE18-UC53-11 Admin makes the final decision for an Escalated complaint', async () => {
+    const id = await openComplaint('fe18-complaint-53-11');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-11',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Resolved result' }).expect(200);
+    await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-objection-53-11',
+      { expectedVersion: 1, reason: 'Please review again' }).expect(200);
+    const response = await complaintCommand('ADMIN', `/${id}/decision`, 'fe18-decision-53-11',
+      { expectedVersion: 2, customerResult: 'Final Admin decision' }).expect(200);
+    expect(response.body.data).toMatchObject({ state: 'RESOLVED', complaint: { isFinal: true, customerResult: 'Final Admin decision' } });
+    expect(complaintState.holds).toHaveLength(2);
+  });
   test.todo('IT-FE18-UC53-12 marks complaints open for more than three days for the Admin Dashboard');
-  test.todo('IT-FE18-UC53-13 keeps Escalated complaints in the Admin decision flow');
-  test.todo('IT-FE18-UC53-14 keeps a pending-refund complaint Open until Admin decides');
+  test('IT-FE18-UC53-13 keeps Escalated complaints in the Admin decision flow', async () => {
+    const id = await openComplaint('fe18-complaint-53-13');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-13',
+      { expectedVersion: 0, handlingNotes: 'Reviewed evidence', customerResult: 'Resolved result' }).expect(200);
+    await complaintCommand('CUSTOMER', `/${id}/objections`, 'fe18-objection-53-13',
+      { expectedVersion: 1, reason: 'Escalate to Admin' }).expect(200);
+    const response = await complaintGet('ADMIN', '/refund-proposals').expect(200);
+    expect(response.body.data.items).toEqual([]);
+    expect(complaintState.records[0]).toMatchObject({ id, state: 'ESCALATED' });
+  });
+  test('IT-FE18-UC53-14 keeps a pending-refund complaint Open until Admin decides', async () => {
+    const id = await proposeRefund('fe18-complaint-53-14');
+    await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-14-again',
+      { expectedVersion: 1, handlingNotes: 'Reviewed again', customerResult: 'Second proposal' }).expect(409);
+    expect(complaintState.records[0]).toMatchObject({ state: 'OPEN', proposal: { status: 'PENDING' } });
+  });
 });

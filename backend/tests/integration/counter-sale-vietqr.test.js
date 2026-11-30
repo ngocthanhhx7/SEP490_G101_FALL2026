@@ -246,7 +246,7 @@ describe('UC-68 counter VietQR payment link creation', () => {
 });
 
 describe('ST-CTR-02 / GBR-18 counter VietQR webhook and completion', () => {
-  test('marks counter order PAID once as COUNTER_VIETQR even when webhook repeats, without online notification', async () => {
+  test('IT-FE24-UC68-07 / IT-FE24-UC68-09 marks counter order PAID once as COUNTER_VIETQR even when webhook repeats, without online notification', async () => {
     const p = await product();
     const order = await createCounterOrder(p, 2);
     await call('post', `${ROOT}/${order.id}/payment-link`, 'SALE_STAFF').send({}).expect(200);
@@ -282,7 +282,7 @@ describe('ST-CTR-02 / GBR-18 counter VietQR webhook and completion', () => {
 });
 
 describe('ST-CTR-04 failed VietQR, switching to cash, settler guard and late reconciliation', () => {
-  test('failed webhook marks linkState FAILED, keeps order unpaid, and allows switching to cash', async () => {
+  test('IT-FE24-UC68-08 failed webhook marks linkState FAILED, keeps order unpaid, and allows switching to cash', async () => {
     const p = await product();
     const order = await createCounterOrder(p, 1);
     await call('post', `${ROOT}/${order.id}/payment-link`, 'SALE_STAFF').send({}).expect(200);
