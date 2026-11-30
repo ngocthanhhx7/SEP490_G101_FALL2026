@@ -120,3 +120,10 @@ dialog.booking-repeat[open] { display: flex; flex-direction: column; }
   .booking-repeat__footer { padding-bottom: max(.8rem, env(safe-area-inset-bottom)); }
   .booking-repeat__settings, .booking-repeat__agenda { padding: .85rem 1rem; }
 }
+
+.booking-service-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; padding-block: 1rem; }
+.booking-service-options a { display: flex; align-items: center; min-height: 44px; padding: .55rem .8rem; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control); color: var(--pwc-ink); overflow-wrap: anywhere; }
+.booking-service-options [aria-current] { border-color: var(--pwc-ink); background: var(--pwc-lavender-soft); font-weight: 700; }
+@media (max-width: 600px) {
+  .booking-service-options { grid-template-columns: minmax(0, 1fr); }
+}

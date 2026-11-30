@@ -666,3 +666,14 @@ test.each(['exceeded', 'error'])('facility checkout can continue without pickup 
   expect(api.confirm.mock.calls[0][0].visits[0]).toMatchObject({ location: 'FACILITY' });
   expect(api.confirm.mock.calls[0][0].visits[0]).not.toHaveProperty('pickup');
 });
+
+test('UC25 disables policy consent and booking confirmation while the public policy is unpublished', async () => {
+  const api = fixture();
+  api.checkoutOptions.mockResolvedValue({ data: { responsibilityPolicyVersionId: null } });
+  await chooseSchedule(api);
+  fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Xác nhận đặt lịch' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Chính sách trách nhiệm chưa được xuất bản.');
+  expect(api.confirm).not.toHaveBeenCalled();
+});

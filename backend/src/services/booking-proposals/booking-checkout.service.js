@@ -1,5 +1,5 @@
 import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from './booking-payment-attempt.js';
-import { DEFAULT_BOOKING_LIMITS } from '../../constants/booking-policy.js';
+import { DEFAULT_BOOKING_LIMITS, ONLINE_BOOKING_SERVICE_CODES } from '../../constants/booking-policy.js';
 import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
@@ -14,6 +14,7 @@ import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js'
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { notificationModels } from '../../models/notification.model.js';
+import { serviceModel } from '../../models/service.model.js';
 import { serviceVersionModel } from '../../models/service-version.model.js';
 import { servicePolicyVersionModel } from '../../models/service-policy-version.model.js';
 import { servicePriceVersionModel } from '../../models/service-price-version.model.js';
@@ -31,8 +32,10 @@ import { createProductPricingEligibility } from '../product-sales/product-pricin
 import { assertNoUnpaidGrooming, hasUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 import { assertBookingSpan } from './booking-span-policy.js';
 import { bookingEndedAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
+import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
+import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
-export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup }) {
+export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
   const { Notification } = notificationModels(connection);
   const { FinanceSourceCommand: commands, FinanceSourceEvent: events } = financeSourceModels(connection);
@@ -41,6 +44,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
   const col = name => connection.db.collection(name), oid = value => new Types.ObjectId(value), now = () => new Date(clock());
   const uow = createUnitOfWork(connection);
   const bookingPolicy = createBookingPolicyService({ connection, clock });
+  const responsibility = onlineCheckout ? createPublicPolicyCatalog({ PolicyVersion: publicPolicyVersionModel(connection), clock }) : null;
   const details = createBookingDetailsService({ connection, clock });
   const tierEligibility = createProductPricingEligibility({ connection });
   function customer(actor) {
@@ -99,11 +103,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     },
     async options(actor) {
       customer(actor);
-      const [sitters, limits] = await Promise.all([
-        listPreviousPetSitters(connection.db, actor.userId), bookingPolicy.current()
+      const [sitters, limits, policy] = await Promise.all([
+        listPreviousPetSitters(connection.db, actor.userId), bookingPolicy.current(), responsibility?.current('booking')
       ]);
       return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters,
         groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId),
+        ...(responsibility && { responsibilityPolicyVersionId: policy?.versionId ?? null }),
         paymentWindowMinutes: PREPAY_WINDOW_MS / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
         bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays } };
     },
@@ -134,6 +139,22 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
+        if (onlineCheckout && !counter) {
+          const serviceIds = [...new Set(selections.map(selection => selection.serviceId))];
+          const allowed = await serviceModel(connection).countDocuments({
+            _id: { $in: serviceIds }, code: { $in: ONLINE_BOOKING_SERVICE_CODES }
+          }).session(session);
+          if (allowed !== serviceIds.length)
+            fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
+        }
+        let responsibilityConsent;
+        if (responsibility && !counter) {
+          const policy = await responsibility.current('booking', session, at);
+          if (!policy) fail('RESPONSIBILITY_POLICY_UNAVAILABLE', 'Chính sách trách nhiệm chưa được xuất bản.', 409);
+          if (policy.versionId !== input.responsibilityPolicyVersionId)
+            fail('RESPONSIBILITY_POLICY_CHANGED', 'Vui lòng đọc và xác nhận phiên bản hiện hành của Chính sách trách nhiệm.', 409);
+          responsibilityConsent = { versionId: policy.versionId, contentHash: policy.contentHash, effectiveAt: policy.effectiveAt, consentedAt: at };
+        }
         if (result.tier) {
           const currentTier = await tierEligibility.read(actor.userId, { session, includeReason: true });
           if (currentTier.tierCode !== result.tier.code ||
@@ -296,6 +317,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           paymentDeadlineAt: counter?.expiresAt ?? deadline, version: 0, financeGuardVersion: 0, createdAt: at,
           carePlanState: 'APPROVED', careVisitCount: visits.length,
           checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION,
+            ...(responsibilityConsent && { responsibilityConsent }),
             bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays, version: limits.version ?? 0 } } };
         const shifts = boardingCarePlan(booking, 480).map(row => ({ ...row, _id: new Types.ObjectId(), bookingId,
           customerId: booking.customerId, sitterId: null, state: 'SCHEDULED', version: 0, evidenceRefs: [] }));

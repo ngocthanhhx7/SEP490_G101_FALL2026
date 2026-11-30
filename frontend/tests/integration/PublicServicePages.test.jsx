@@ -10,7 +10,7 @@ import { ServiceListPage } from '../../src/pages/public/ServiceListPage.jsx';
 
 const services = [
   {
-    id: 'dog-walk-1',
+    id: 'dog-walk-1', code: 'dog-walking',
     name: 'Dắt chó đi dạo',
     description: 'Đồng hành cùng chó ngoài trời.',
     scope: 'Theo lịch đã xác nhận.',
@@ -35,7 +35,7 @@ const services = [
     }
   },
   {
-    id: 'cat-care-1',
+    id: 'cat-care-1', code: 'home-care',
     name: 'Ghé thăm mèo tại nhà',
     description: 'Chăm sóc mèo trong không gian quen thuộc.',
     scope: 'Theo thông tin chủ nuôi cung cấp.',

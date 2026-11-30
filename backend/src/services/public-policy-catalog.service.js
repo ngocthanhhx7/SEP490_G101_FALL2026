@@ -70,6 +70,12 @@ export function createPublicPolicyCatalog({ PolicyVersion, clock = Date.now }) {
       });
     },
 
+    async current(slug, session = null, at = new Date(clock())) {
+      const candidates = await storage().find({ ...currentAt(at), slug })
+        .sort({ effectiveAt: -1, _id: 1 }).limit(2).session(session).maxTimeMS(2000).lean();
+      return unambiguousLatest(candidates);
+    },
+
     async readVersion(slug, versionId) {
       if (typeof slug !== 'string' || typeof versionId !== 'string'
         || !slug || slug.length > 80 || !versionId || versionId.length > 80) throw versionNotFound();
