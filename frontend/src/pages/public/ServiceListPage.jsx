@@ -617,6 +617,7 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
         actions={methodSelection?.actions}
         compact={compact}
         linkState={linkState}
+        onNavigate={recordScrollPosition}
         onClose={() => setMethodSelection(null)}
       />
     </div>

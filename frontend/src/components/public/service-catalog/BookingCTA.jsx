@@ -6,6 +6,7 @@ export function BookingCTA({
   service,
   titleId,
   linkState,
+  onNavigate,
   isMethodOpen = false,
   onOpenMethods
 }) {
@@ -17,6 +18,7 @@ export function BookingCTA({
         className="pwc-svc-cta pwc-svc-cta--secondary"
         to={serviceDetailPath(service.id)}
         state={linkState}
+        onClick={onNavigate}
         aria-describedby={titleId}
       >
         Xem chi tiết

@@ -15,6 +15,7 @@ export function BookingMethodSelector({
   open = false,
   compact = false,
   linkState,
+  onNavigate,
   onClose
 }) {
   const className = compact
@@ -67,7 +68,10 @@ export function BookingMethodSelector({
               className="pwc-svc-method-detail-link"
               to={serviceDetailPath(service.id)}
               state={linkState}
-              onClick={onClose}
+              onClick={() => {
+                onNavigate?.();
+                onClose();
+              }}
             >
               Xem chi tiết dịch vụ
             </Link>

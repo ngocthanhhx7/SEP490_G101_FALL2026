@@ -79,6 +79,7 @@ export function MobileServiceCard({
           service={service}
           titleId={titleId}
           linkState={linkState}
+          onNavigate={onNavigate}
           isMethodOpen={activeMethodServiceId === service.id}
           onOpenMethods={onOpenMethods}
         />

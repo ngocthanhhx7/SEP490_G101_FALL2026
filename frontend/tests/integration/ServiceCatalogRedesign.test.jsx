@@ -340,3 +340,34 @@ describe('Service catalog mobile PWA redesign', () => {
     expect(backLink.getAttribute('href')).toContain('category=L');
   });
 });
+
+
+describe('Service detail navigation restores the catalog position', () => {
+  test.each(['card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
+    const services = buildServices();
+    const initialPath = '/services?shown=12&sort=NAME';
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 840 });
+    try {
+      renderMobile(initialPath, () => Promise.resolve({ data: { available: true, services } }));
+      await screen.findByRole('heading', { name: 'Cắt móng' });
+      if (entry === 'card CTA') {
+        const card = screen.getByRole('heading', { name: /Đưa thú cưng đến lịch hẹn thú y/ }).closest('article');
+        fireEvent.click(within(card).getByRole('link', { name: 'Xem chi tiết' }));
+      } else {
+        const card = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
+        fireEvent.click(within(card).getByRole('button', { name: 'Đặt lịch' }));
+        fireEvent.click(within(screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' }))
+          .getByRole('link', { name: 'Xem chi tiết dịch vụ' }));
+      }
+      expect(window.sessionStorage.getItem('pwc:svc:scroll:' + initialPath)).toBe('840');
+      fireEvent.click(await screen.findByRole('link', { name: 'Quay lại' }));
+      await screen.findByRole('heading', { name: 'Cắt móng' });
+      await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 840));
+      expect(screen.getByTestId('where')).toHaveTextContent(initialPath);
+    } finally {
+      if (originalScrollY) Object.defineProperty(window, 'scrollY', originalScrollY);
+      else delete window.scrollY;
+    }
+  });
+});
