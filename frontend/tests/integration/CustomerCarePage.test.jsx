@@ -261,6 +261,57 @@ test('a resolved commune with legacy city coverage clears the submitted area err
     expect.objectContaining({ areaCode: 'CITY_HANOI' }), expect.any(String)));
 });
 
+test.each(['success', 'failure'])('a delayed Place %s cannot overwrite a newer map pin or its confirmation', async outcome => {
+  const api = setup('addresses');
+  let finish, fail;
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [
+    { label: 'Old suggestion', provider: 'VIETMAP', refId: 'geocode:old' }
+  ] } });
+  api.resolveAddress.mockImplementation(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Old address' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Old suggestion' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
+  fireEvent.click(confirmation);
+  await act(async () => {
+    if (outcome === 'failure') fail(new Error('Old request failed'));
+    else finish({ data: { label: 'Old address', coordinates: [105, 20], commune: 'Old commune', areaCode: 'OLD' } });
+  });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address');
+  expect(screen.getByLabelText('Khu vực phục vụ')).toHaveValue('Xã Mẫu');
+  expect(confirmation).toBeChecked();
+  expect(screen.queryByText('Chưa xác định được vị trí địa chỉ đã chọn.')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('addresses', undefined, expect.objectContaining({
+    location: 'Synthetic map address', coordinates: [105.85, 21.03], areaCode: 'HN-TEST', pointConfirmed: true
+  }), expect.any(String)));
+});
+
+test('a new Place intent invalidates a pending reverse before the Place response arrives', async () => {
+  const api = setup('addresses');
+  let finishReverse, finishPlace;
+  api.reverseAddress.mockImplementation(() => new Promise(resolve => { finishReverse = resolve; }));
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [
+    { label: 'New suggestion', provider: 'VIETMAP', refId: 'geocode:new' }
+  ] } });
+  api.resolveAddress.mockImplementation(() => new Promise(resolve => { finishPlace = resolve; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'New address' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New suggestion' }));
+  await act(async () => { finishReverse({ data: { label: 'Stale reverse', coordinates: [105.85, 21.03], commune: 'Stale commune', areaCode: 'OLD' } }); });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).not.toHaveValue('Stale reverse');
+  await act(async () => { finishPlace({ data: { label: 'New selected address', coordinates: [106, 21], commune: 'New commune', areaCode: 'HN-TEST' } }); });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('New selected address');
+});
+
 test('a stale reverse lookup cannot replace a newer selected address', async () => {
   const api = setup('addresses');
   let finish;

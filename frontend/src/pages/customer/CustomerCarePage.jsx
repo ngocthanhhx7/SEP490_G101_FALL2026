@@ -42,7 +42,7 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted }) {
   };
   return <>
     <div className="customer-care__wide"><AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={disabled}
-      onSelect={selectAddress} />
+      selectionGeneration={generation} onSelect={selectAddress} />
       <VietmapView coordinates={draft.coordinates.every(value => value !== '' && Number.isFinite(Number(value))) ? draft.coordinates.map(Number) : null}
         onSelect={selectPoint} disabled={disabled} />
     </div>

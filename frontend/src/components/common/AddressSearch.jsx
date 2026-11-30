@@ -3,7 +3,7 @@ import { MapPin, Search } from 'lucide-react';
 import { Button, Input } from '../ui/index.js';
 const providerNames = { GOOGLE: 'Google Maps', VIETMAP: 'Vietmap' };
 
-export function AddressSearch({ search, resolve, onSelect, disabled }) {
+export function AddressSearch({ search, resolve, onSelect, disabled, selectionGeneration }) {
   const [query, setQuery] = useState(''), [items, setItems] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const generation = useRef(0);
   const [provider, setProvider] = useState('');
@@ -21,11 +21,14 @@ export function AddressSearch({ search, resolve, onSelect, disabled }) {
   };
   const select = async item => {
     const ticket = ++generation.current; setBusy(true); setError('');
+    const selectionTicket = selectionGeneration ? ++selectionGeneration.current : undefined;
+    const isCurrent = () => ticket === generation.current
+      && (!selectionGeneration || selectionTicket === selectionGeneration.current);
     try {
       const selected = item.coordinates ? item : (await resolve({ provider: item.provider, refId: item.refId })).data;
-      if (ticket !== generation.current) return;
+      if (!isCurrent()) return;
       onSelect(selected); setItems([]);
-    } catch { if (ticket === generation.current) setError('Chưa xác định được vị trí địa chỉ đã chọn.'); }
+    } catch { if (isCurrent()) setError('Chưa xác định được vị trí địa chỉ đã chọn.'); }
     finally { if (ticket === generation.current) setBusy(false); }
   };
   return <div className="pwc-address-search">
