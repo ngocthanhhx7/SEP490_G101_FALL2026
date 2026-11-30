@@ -217,6 +217,47 @@ test('wrong-profile correction records each unstarted part once and preserves ac
   await expect(counterGrooming.booking.read(actors.CUSTOMER.userId, receipt.appointmentId)).rejects.toMatchObject({ status: 404 });
 });
 
+test.each(['visit', 'case'])('wrong-profile approval blocks a stale proposal after a %s refund for the same visit', async source => {
+  const { createCounterProfileCorrection } = await import('../../src/services/counter-booking/counter-profile-correction.service.js');
+  const counter = createCounterCheckout({ connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
+    grooming: counterGrooming });
+  const date = addDays(TODAY, 1);
+  const quote = await counter.preview(actors.ADMIN, {
+    customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH', pickup: { enabled: false },
+    lines: [{ serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [String(pets.Bo._id)], visitCount: 2,
+      starts: [at(date, '14:00').toISOString(), at(addDays(date, 1), '14:00').toISOString()] }]
+  });
+  const { receiptId } = await counter.checkout(actors.ADMIN, { previewId: quote.previewId }, 'wrong-profile-refund-cap-' + source);
+  const booking = await db.collection('bookings').findOne({ counterCheckoutId: receiptId });
+  await db.collection('visits').updateMany({ bookingId: booking._id }, { $set: { state: 'IN_PROGRESS' } });
+  const correction = createCounterProfileCorrection({ connection, clock: () => NOW });
+  const { started: [first, second] } = await correction.correct(actors.STAFF, receiptId, { reason: 'Lưu nhầm hồ sơ' });
+  expect(second.limitVnd).toBeGreaterThanOrEqual(20000);
+  const propose = part => correction.propose(actors.STAFF, receiptId,
+    { kind: part.kind, id: part.id, amountVnd: 20000, reason: 'Đề xuất hoàn cho buổi đã bắt đầu' });
+  const approve = (part, proposal) => correction.decide(actors.ADMIN, receiptId,
+    { kind: part.kind, id: part.id, expectedVersion: proposal.version, approve: true });
+  const firstProposal = await propose(first);
+  const refunds = db.collection('refunds');
+  const visitId = new mongoose.Types.ObjectId(first.id);
+  const caseId = oid();
+  if (source === 'case') await db.collection('cases').insertOne({ _id: caseId, bookingId: booking._id, visitId, kind: 'INCIDENT' });
+  await refunds.insertOne({ _id: 'other-refund-' + receiptId, bookingId: booking._id,
+    ...(source === 'case' ? { sourceRef: { type: 'CASE', id: String(caseId) } } : { visitId }),
+    amountVnd: first.limitVnd - 10000, state: 'RECORDED', currency: 'VND' });
+  await expect(approve(first, firstProposal)).rejects.toMatchObject({ status: 422, code: 'REFUND_CAP_EXCEEDED',
+    details: { messageCode: 'MSG44', available: 10000 } });
+  expect((await correction.read(actors.ADMIN, receiptId)).started[0].proposal.status).toBe('PROPOSED');
+  expect(await refunds.countDocuments({ bookingId: booking._id })).toBe(1);
+  const secondProposal = await propose(second);
+  const approval = await approve(second, secondProposal);
+  expect(approval.status).toBe('APPROVED');
+  expect(await approve(second, secondProposal)).toEqual(approval);
+  expect(await refunds.countDocuments({ bookingId: booking._id })).toBe(2);
+});
+
 test('counter VietQR reserves two linked orders for 15 minutes, then verified webhook pays both without creating duplicates', async () => {
   await sitter();
   const provider = { createPaymentLink: async input => ({ orderCode: input.orderCode, amount: input.amount,

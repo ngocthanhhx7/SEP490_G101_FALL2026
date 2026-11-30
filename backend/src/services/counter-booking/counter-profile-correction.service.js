@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { AppError } from '../../utils/app-error.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { exact, fail, id } from '../../validators/pet-care.validator.js';
@@ -83,11 +84,35 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
   async function available(scope, paid, session) {
     const refunds = await col('refunds').find({ ...scope,
       $or: [{ state: { $in: activeRefunds } }, { state: { $exists: false }, status: { $in: activeRefunds } }] },
-    { session, projection: { amountVnd: 1, visitId: 1, petId: 1, kind: 1 } }).limit(1001).toArray();
+    { session, projection: { amountVnd: 1, visitId: 1, petId: 1, kind: 1, sourceRef: 1 } }).limit(1001).toArray();
     if (refunds.length > 1000 || refunds.some(row => !money(row.amountVnd))) uncertain();
-    const remaining = paid - refunds.reduce((sum, row) => sum + row.amountVnd, 0);
-    if (!money(remaining)) uncertain();
-    return { refunds, remaining };
+    const refunded = refunds.reduce((sum, row) => sum + row.amountVnd, 0);
+    if (!money(refunded)) uncertain();
+    if (scope.bookingId) {
+      // Case refunds can identify the visit through the complaint or incident ledger reference.
+      const caseIds = [...new Set(refunds.filter(row => !row.visitId && row.sourceRef?.type === 'CASE')
+        .map(row => row.sourceRef.id).filter(value => typeof value === 'string' && value))];
+      if (caseIds.length) {
+        const ids = caseIds.flatMap(value => Types.ObjectId.isValid(value) ? [value, oid(value)] : [value]);
+        const cases = await col('cases').find({ _id: { $in: ids }, bookingId: { $in: [scope.bookingId, String(scope.bookingId)] } },
+          { session, projection: { visitId: 1 } }).toArray();
+        const visitByCase = new Map(cases.map(row => [String(row._id), row.visitId]));
+        for (const row of refunds) {
+          if (!row.visitId && row.sourceRef?.type === 'CASE') row.visitId = visitByCase.get(row.sourceRef.id);
+        }
+      }
+    }
+    return { refunds, remaining: Math.max(0, paid - refunded) };
+  }
+
+  function remainingForPart(part, paid, balance) {
+    const coversPart = row => {
+      if (part.kind === 'VISIT') return same(row.visitId, part.id);
+      if (part.kind === 'PET') return same(row.petId, part.petId);
+      return row.kind === 'PICKUP';
+    };
+    const refunded = balance.refunds.filter(coversPart).reduce((sum, row) => sum + row.amountVnd, 0);
+    return Math.min(balance.remaining, Math.max(0, paid - refunded));
   }
 
   async function refund(basket, part, amountVnd, audit, session) {
@@ -104,21 +129,24 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
     }, { session });
   }
 
-  async function correctBooking(basket, booking, paid, audit, session) {
-    const scope = { bookingId: booking._id };
-    const visits = await col('visits').find({ ...scope, _id: { $in: booking.visitIds ?? [] } }, { session })
+  async function bookingVisitAllocations(booking, paid, session) {
+    const visits = await col('visits').find({ bookingId: booking._id, _id: { $in: booking.visitIds ?? [] } }, { session })
       .sort({ sequence: 1, _id: 1 }).limit(61).toArray();
     if (!visits.length || visits.length !== booking.visitIds?.length || visits.length > 60) uncertain();
     const weights = visits.map(visit => visitInitialNetVnd(visit) + (visit.snapshots?.pickup?.feeVnd ?? 0));
     if (weights.some(value => !money(value)) || (paid > 0 && weights.every(value => !value))) uncertain();
-    const amounts = allocateAmounts(paid, weights);
+    return { visits, amounts: allocateAmounts(paid, weights) };
+  }
+
+  async function correctBooking(basket, booking, paid, audit, session) {
+    const scope = { bookingId: booking._id };
+    const { visits, amounts } = await bookingVisitAllocations(booking, paid, session);
     const balance = await available(scope, paid, session);
     const cancelled = [], started = [];
     let refundVnd = 0;
     for (const [index, visit] of visits.entries()) {
       const part = { kind: 'VISIT', id: String(visit._id), parentId: String(booking._id), label: 'Buổi ' + (index + 1) };
-      const alreadyRefunded = balance.refunds.filter(row => same(row.visitId, visit._id)).reduce((sum, row) => sum + row.amountVnd, 0);
-      const limitVnd = Math.min(Math.max(0, amounts[index] - alreadyRefunded), balance.remaining);
+      const limitVnd = remainingForPart(part, amounts[index], balance);
       const began = visit.checkInAt || visit.checkedInAt || visit.checkIn?.at || visit.startedAt ||
         ['IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'].includes(visit.state);
       if (began) started.push({ ...part, limitVnd });
@@ -161,9 +189,8 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
     let refundVnd = 0, cancelledCount = 0;
     const startedPickup = Boolean(shop.pickup?.dispatchedAt || shop.pickup?.pickedUpAt);
     const parentId = String(shop._id);
-    async function handle(part, paid, relatedRefunds, began, cancel) {
-      const remaining = Math.max(0, paid - balance.refunds.filter(relatedRefunds).reduce((sum, row) => sum + row.amountVnd, 0));
-      const limitVnd = Math.min(balance.remaining, remaining);
+    async function handle(part, paid, began, cancel) {
+      const limitVnd = remainingForPart(part, paid, balance);
       if (began) started.push({ ...part, limitVnd });
       if (cancel) {
         await refund(basket, part, limitVnd, audit, session);
@@ -175,7 +202,7 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
       const began = Boolean(pet.startedAt || pet.handedBack || ['IN_PROGRESS', 'READY', 'STOPPED'].includes(pet.status));
       const cancel = !began && unstartedPets.includes(pet.status) && ['BOOKED', 'CHECKED_IN'].includes(shop.status);
       await handle({ kind: 'PET', id: String(pet._id), parentId, petId: String(pet.petId),
-        label: pet.petSnapshot?.name ?? 'Thú cưng' }, prices[index], row => same(row.petId, pet.petId), began, cancel);
+        label: pet.petSnapshot?.name ?? 'Thú cưng' }, prices[index], began, cancel);
       if (!cancel) continue;
       const sitter = pet.assignedSitterId ?? pet.reservedSitterId;
       if (sitter) await PayrollMonthGuard.findOneAndUpdate({ _id: 'employee:' + sitter },
@@ -185,7 +212,7 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
       update['pets.' + index + '.cancellation'] = { at: audit.at, byStaffId: oid(audit.staffId), reason: audit.reason };
     }
     if (pickupFee) await handle({ kind: 'PICKUP', id: parentId, parentId, label: 'Đưa đón' },
-      pickupFee, row => row.kind === 'PICKUP', startedPickup, !startedPickup && cancelledCount > 0 && !started.length);
+      pickupFee, startedPickup, !startedPickup && cancelledCount > 0 && !started.length);
     if (cancelledCount && shop.pets.every((pet, index) => update['pets.' + index + '.status'] || pet.status === 'CANCELLED_NO_CHARGE')) {
       update.status = 'CANCELLED';
       update.closedAt = audit.at;
@@ -220,6 +247,29 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
       { $set: { state: 'ARCHIVED' }, $inc: { version: 1 } }, { session });
   }
 
+  async function currentApprovalLimit(basket, part, session) {
+    const parentId = oid(part.parentId);
+    const isVisit = part.kind === 'VISIT';
+    const ledgerOwner = isVisit ? 'bookings' : 'groomingappointments';
+    const guarded = await col(ledgerOwner).updateOne({ _id: parentId }, { $inc: { financeGuardVersion: 1 } }, { session });
+    if (!guarded.matchedCount) unavailable();
+    if (isVisit) {
+      const index = basket.bookings.findIndex(row => same(row._id, parentId));
+      if (index < 0) uncertain();
+      const paid = basket.allocations[index];
+      const { visits, amounts } = await bookingVisitAllocations(basket.bookings[index], paid, session);
+      const partPaid = amounts[visits.findIndex(row => same(row._id, part.id))];
+      if (!money(partPaid)) uncertain();
+      return remainingForPart(part, partPaid, await available({ bookingId: parentId }, paid, session));
+    }
+    if (!basket.shop || !same(basket.shop._id, parentId)) uncertain();
+    const { prices, pickupFee } = groomingPetRefundPrices(basket.shop);
+    const partPaid = part.kind === 'PICKUP' ? pickupFee
+      : prices[basket.shop.pets.findIndex(pet => same(pet._id, part.id) && same(pet.petId, part.petId))];
+    if (!money(partPaid)) uncertain();
+    return remainingForPart(part, partPaid, await available({ appointmentId: parentId }, basket.shopAmount, session));
+  }
+
   async function applyProposal(actor, receiptId, input, decision) {
     const roles = decision ? ['ADMIN'] : ['STAFF'];
     requireRole(actor, roles);
@@ -250,13 +300,11 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
         proposal = { ...prior, status: input.approve ? 'APPROVED' : 'REJECTED', decidedBy: staffId, decidedAt: at };
         if (input.approve) {
           const basket = await loadBasket(receiptId, session);
-          const isVisit = part.kind === 'VISIT';
-          const scope = isVisit ? { bookingId: oid(part.parentId) } : { appointmentId: oid(part.parentId) };
-          const paid = isVisit ? basket.allocations[basket.bookings.findIndex(row => same(row._id, part.parentId))] : basket.shopAmount;
-          const balance = await available(scope, paid, session);
-          if (prior.amountVnd > balance.remaining) fail('REFUND_CAP_EXCEEDED', 'The refund exceeds the remaining payment', 409);
-          const ledgerOwner = isVisit ? 'bookings' : 'groomingappointments';
-          await col(ledgerOwner).updateOne({ _id: oid(part.parentId) }, { $inc: { financeGuardVersion: 1 } }, { session });
+          const limitVnd = await currentApprovalLimit(basket, part, session);
+          if (prior.amountVnd > limitVnd) {
+            throw new AppError(422, 'REFUND_CAP_EXCEEDED', 'The refund exceeds the remaining payment for this part',
+              { messageCode: 'MSG44', available: limitVnd });
+          }
           await refund(basket, part, prior.amountVnd, { reason: prior.reason, staffId, at }, session);
         }
       } else {

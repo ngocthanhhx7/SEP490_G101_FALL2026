@@ -43,7 +43,11 @@ export function CounterProfileCorrection({ receiptId, onCorrected, refundScope }
     lock.current = true;
     setError(''); setBusy(true);
     try { await action(); }
-    catch (failure) { setError(apiErrorFeedback(failure)); }
+    catch (failure) {
+      setError(failure.code === 'REFUND_CAP_EXCEEDED' && Number.isSafeInteger(failure.available)
+        ? 'Số tiền không được vượt quá ' + counterBookingCurrency(failure.available) + ', phần còn lại của khoản thanh toán cho phần này.'
+        : apiErrorFeedback(failure));
+    }
     finally { setBusy(false); lock.current = false; }
   }
 
