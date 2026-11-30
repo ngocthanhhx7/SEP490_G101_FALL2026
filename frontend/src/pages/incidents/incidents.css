@@ -3,7 +3,7 @@
 .incident-page__header h1, .incident-card h2 { margin: 0; font-family: var(--pwc-font-display, var(--pwc-font-body)); }
 .incident-page__header p { margin: 0; line-height: var(--pwc-leading); }
 .incident-page__eyebrow { margin: 0; color: var(--pwc-ink-muted); font-size: var(--pwc-text-small); font-weight: 900; letter-spacing: .08em; overflow-wrap: anywhere; }
-.incident-card { display: grid; gap: var(--pwc-space-3); padding: var(--pwc-space-5); border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-card); background: var(--pwc-surface); box-shadow: var(--pwc-shadow-soft); }
+.incident-card { display: grid; gap: var(--pwc-space-3); padding: var(--pwc-space-6); border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-panel); background: var(--pwc-surface); }
 .incident-form { max-width: 46rem; }
 .incident-field { display: grid; gap: .4rem; font-weight: 700; }
 .incident-field__error { color: var(--pwc-danger, #b82438); font-size: var(--pwc-text-small); font-weight: 700; }
