@@ -25,7 +25,6 @@ export function VisitWithdrawalDialog({ visitId, api, onClose, onSuccess }) {
   const data = options.status === 'success' ? options.data : null;
   const late = data?.mode === 'LATE';
   const locked = command.busy || command.pending;
-  const title = late ? 'Gửi yêu cầu rút buổi' : 'Rút khỏi buổi';
 
   function submit(event) {
     event.preventDefault();
@@ -42,12 +41,11 @@ export function VisitWithdrawalDialog({ visitId, api, onClose, onSuccess }) {
     });
   }
 
-  return <Dialog open title={title} onClose={onClose} dismissible={false} className="visit-withdrawal-dialog"
+  return <Dialog open title="Gửi yêu cầu rút buổi" onClose={onClose} dismissible={false} className="visit-withdrawal-dialog"
     footer={<>
       <Button variant="secondary" disabled={locked} onClick={onClose}>Quay lại</Button>
       {command.pending ? <Button loading={command.busy} onClick={command.retry}>Kiểm tra lại yêu cầu</Button>
-        : <Button type="submit" form={formId} variant={late ? 'primary' : 'danger'}
-          loading={command.busy} disabled={!data || !reasonCode}>{late ? 'Gửi cho nhân viên' : 'Rút khỏi buổi'}</Button>}
+        : <Button type="submit" form={formId} loading={command.busy} disabled={!data || !reasonCode}>Gửi cho nhân viên</Button>}
     </>}>
     {options.status === 'loading' && <p role="status">Đang kiểm tra giờ bắt đầu…</p>}
     {!data && options.status !== 'loading' && <p role="alert">{options.code === 'WITHDRAWAL_ALREADY_REQUESTED'
@@ -55,8 +53,7 @@ export function VisitWithdrawalDialog({ visitId, api, onClose, onSuccess }) {
     {data && <form id={formId} onSubmit={submit}>
       {late ? <p className="visit-withdrawal-dialog__notice visit-withdrawal-dialog__notice--late">
         <CircleAlert size={17} aria-hidden="true" />
-        <span>{startsIn(data.startAt, data.serverNow)} Dưới 12 giờ, bạn không tự rút được.
-          Yêu cầu sẽ gửi cho nhân viên tìm người thay. Nếu không tìm được, nhân viên sẽ huỷ buổi.</span>
+        <span>{startsIn(data.startAt, data.serverNow)} Buổi còn dưới 12 giờ. Nếu cần xử lý gấp, hãy liên hệ điều phối.</span>
       </p> : <p className="visit-withdrawal-dialog__time"><Timer size={17} aria-hidden="true" />{startsIn(data.startAt, data.serverNow)}</p>}
       <label>Lý do <span aria-hidden="true">*</span>
         <select required value={reasonCode} onChange={event => setReasonCode(event.target.value)} disabled={locked}>
@@ -67,9 +64,7 @@ export function VisitWithdrawalDialog({ visitId, api, onClose, onSuccess }) {
       <label>Ghi chú thêm
         <textarea value={note} onChange={event => setNote(event.target.value)} disabled={locked} maxLength={1000} rows={3} />
       </label>
-      {!late && <p className="visit-withdrawal-dialog__notice"><CircleAlert size={17} aria-hidden="true" />
-        <span>Buổi sẽ được mời cho người chăm sóc khác và đánh dấu cần bàn giao. Lần rút này được ghi vào hồ sơ của bạn.</span>
-      </p>}
+      <p className="visit-withdrawal-dialog__notice">Buổi vẫn thuộc lịch của bạn trong khi chờ nhân viên hoặc quản trị duyệt.</p>
     </form>}
     {command.message && <p role="alert">{command.message}</p>}
   </Dialog>;

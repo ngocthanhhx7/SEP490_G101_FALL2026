@@ -11,6 +11,8 @@ import { applicationStatusModule } from './routes/application-status.routes.js';
 import express from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
+import { createVisitEmailService } from './services/notifications/visit-email.service.js';
+import { parseWebOrigin } from './config/web-origin.js';
 import { createPorts } from './config/ports.js';
 import { requestId, notFound, errorHandler } from './middlewares/http.js';
 import { errorPayload } from './utils/app-error.js';
@@ -93,6 +95,10 @@ export function createApp({
   const pricing = pricingRuntimeModule(context);
   const petCare = petCareRuntimeModule(context);
   const auth = authenticationModule({ ...context, logger, createOtpCode });
+  if (auth && typeof connection?.model === 'function' && env.EMAIL_ENABLED === 'true') {
+    app.locals.visitEmail = createVisitEmailService({ connection, clock, contactCrypto: auth.contactCrypto,
+      delivery: ports.notificationDelivery, webOrigin: parseWebOrigin(env.BOOKING_WEB_ORIGIN) ?? 'https://pawworldvn.shop' });
+  }
   if (auth && typeof connection?.model === 'function') {
     const customerRead = customerReadRuntime({ ...context, sessionService: auth.sessionService });
     auth.router.use(customerRead.router);

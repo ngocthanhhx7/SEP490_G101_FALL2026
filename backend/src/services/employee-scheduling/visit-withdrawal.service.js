@@ -23,7 +23,7 @@ export async function publishDispatchReviewRequired({ events, notifications, act
   await notifications.publish({ type, visitId, detail }, session);
 }
 
-// Shared release path used by both early sitter withdrawal and Admin sitter suspension (UC-19, GBR-04).
+// Shared release path used by Admin sitter suspension (UC-19, GBR-04).
 // Returns the next visit version when released so callers can re-offer via dispatch.requeueWithdrawal.
 export async function releaseAssignedVisitForHandover({
   visits, bookings, offers, events, notifications, visit, actorId, at, reasonCode, detail, session, needsStaffReview = false
@@ -168,7 +168,7 @@ export async function releaseSuspendedSitterWork({ connection, sitterId, actorId
   return { withdrawnOfferCount, requeueTargets };
 }
 
-export function createVisitWithdrawalService({ repository, clock, runCommand, requeue }) {
+export function createVisitWithdrawalService({ repository, clock, runCommand }) {
   const { col, models, employeeGuard } = repository;
   const notifications = createSchedulingNotifications({ col, clock });
   const visits = col('visits');
@@ -193,7 +193,7 @@ export function createVisitWithdrawalService({ repository, clock, runCommand, re
     },
 
     async submit(actor, visitId, input, key) {
-      const result = await runCommand(actor, { visitId, ...input }, key, async session => {
+      return runCommand(actor, { visitId, ...input }, key, async session => {
         await employeeGuard(actor.userId, session, actor.authEpoch);
         const visit = await assignedVisit(actor, visitId, session);
         if (visit.version !== input.expectedVersion) fail('VERSION_CONFLICT', 'Visit changed', 409);
@@ -201,26 +201,6 @@ export function createVisitWithdrawalService({ repository, clock, runCommand, re
         if (mode !== input.expectedMode) fail('WITHDRAWAL_MODE_CHANGED', 'Withdrawal mode changed', 409);
         const { reasonCode, note } = input;
         const details = { reasonCode, ...(note ? { note } : {}) };
-        const early = mode === 'EARLY';
-        if (early) {
-          const released = await releaseAssignedVisitForHandover({
-            visits,
-            bookings: col('bookings'),
-            offers: models.EmployeeVisitOffer,
-            events: models.EmployeeScheduleEvent,
-            notifications,
-            visit,
-            actorId: actor.userId,
-            at,
-            reasonCode,
-            detail: details,
-            session,
-            // Without automatic dispatch the released visit goes straight to Staff's Needs action list.
-            needsStaffReview: !requeue
-          });
-          if (!released) fail('VERSION_CONFLICT', 'Visit changed', 409);
-          return { visitId, mode, startAt: visit.startAt, version: released.version };
-        }
         const updated = await visits.updateOne({
           _id: visit._id, sitterId: visit.sitterId, version: visit.version, state: 'ASSIGNED', checkInAt: null
         }, {
@@ -230,15 +210,12 @@ export function createVisitWithdrawalService({ repository, clock, runCommand, re
         if (!updated.matchedCount) fail('VERSION_CONFLICT', 'Visit changed', 409);
         await models.EmployeeScheduleEvent.create([{
           type: 'VisitWithdrawalRequested', actorId: actor.userId,
-          sitterId: actor.userId, visitId, at, detail: details
+          sitterId: actor.userId, visitId, at, detail: { ...details, mode }
         }], { session });
         await notifications.publish({ type: 'VisitWithdrawalRequested',
           sitterId: actor.userId, visitId, detail: { version: visit.version + 1 } }, session);
-        return { visitId, mode, startAt: visit.startAt, version: visit.version + 1 };
+        return { visitId, mode, startAt: visit.startAt, version: visit.version + 1, reviewRequired: true };
       });
-
-      if (result.mode === 'EARLY') await requeue?.(visitId, result.version);
-      return result;
     },
 
     async staffRequests() {

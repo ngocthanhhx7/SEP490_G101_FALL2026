@@ -457,6 +457,7 @@ describe('Employee Scheduling & Board Services', () => {
         findOneAndUpdate: async (_f, u) => ({ ...visit, ...(u.$set ?? {}), version: 3 })
       },
       users: {
+        find: () => cursorArr([]),
         findOne: async () => ({ _id: new Types.ObjectId(S1), displayName: 'Minh' }),
         findOneAndUpdate: async () => ({ _id: new Types.ObjectId(STAFF_ID), roles: ['STAFF'] }),
         updateOne: async () => ({})
@@ -510,6 +511,7 @@ describe('Employee Scheduling & Board Services', () => {
         findOneAndUpdate: async () => ({ ...visit, state: 'ASSIGNED', version: 3 })
       },
       users: {
+        find: () => cursorArr([]),
         findOneAndUpdate: async () => ({ _id: new Types.ObjectId(STAFF_ID), roles: ['STAFF'] }),
         updateOne: async () => ({})
       },

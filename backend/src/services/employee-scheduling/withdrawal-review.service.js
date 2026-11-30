@@ -53,7 +53,7 @@ export function createWithdrawalReviewService({ repository, clock = Date.now, re
             await col('users').updateOne({ _id: row.sitterId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
             await col('sitterstatuses').updateOne({ userId: row.sitterId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
             const at = new Date(clock()), release = input.decision === 'RELEASE';
-            const handover = release ? flagVisitHandover(row.sitterId, at, { reasonText: input.reason }) : null;
+            const handover = release ? flagVisitHandover(row.sitterId, at, { reasonText: input.reason, reasonCode: row.withdrawalRequest.reasonCode }) : null;
             // Without automatic dispatch nobody re-offers the visit, so Staff must see it at once.
             const needsStaffReview = release && !requeue;
             const saved = await col('visits').findOneAndUpdate({ _id: row._id, version: row.version, state: 'ASSIGNED', checkInAt: null }, {

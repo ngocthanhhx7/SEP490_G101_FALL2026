@@ -109,8 +109,13 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
         await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
         await models.EmployeeVisitOffer.updateMany({ visitId: visit._id, state: 'PENDING' }, { $set: { state: 'REVOKED', decidedAt: at }, $inc: { version: 1 } }, { session });
         await event({ type: 'VisitReassigned', actorId: actor.userId, sitterId: input.sitterId, visitId,
-          detail: { version: saved.version, previousSitterId: String(previousSitterId), reason: input.reason, lateCheckInExempt: exempt } }, session);
-        await event({ type: 'VisitHandoverRequired', actorId: actor.userId, sitterId: input.sitterId, visitId, detail: { version: saved.version } }, session);
+          detail: { version: saved.version, previousSitterId: String(previousSitterId), reason: input.reason, lateCheckInExempt: exempt,
+            ...(hadWithdrawal && { withdrawalApproved: true }) } }, session);
+        if (hadWithdrawal) await event({ type: 'VisitWithdrawalApproved', actorId: actor.userId,
+          sitterId: String(previousSitterId), visitId,
+          detail: { version: saved.version, reason: input.reason, reassigned: true } }, session);
+        await event({ type: 'VisitHandoverRequired', actorId: actor.userId, sitterId: input.sitterId, visitId,
+          detail: { version: saved.version, ...(hadWithdrawal && { withdrawalApproved: true }) } }, session);
         return { visitId, version: saved.version, state: saved.state, sitterId: input.sitterId, sitterName: target, startAt: saved.startAt, handoverLateCheckInExempt: exempt };
       });
     }
