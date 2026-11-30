@@ -15,7 +15,8 @@ operational lists, private contact directories or decision screens.
   detail for a scheduled dispatch visit, independent of the first queue page.
   Ineligible booking/payment states are unavailable; read does not assign anyone.
 - `GET /api/v1/employee-scheduling/visits/:id/withdrawal-review`: current pending
-  late withdrawal details and visit version. Stale/no-longer-pending returns409.
+  withdrawal details and visit version. `requiresCustomerConfirmation` is true for
+  customer-directed visits. A stale or closed request returns 409.
 - `POST /api/v1/employee-scheduling/visits/:id/withdrawal-decisions`: body contains
   `expectedVersion`, `decision` (`RELEASE` or `REJECT`), and mandatory `reason`
   (maximum 1000 characters). Same-key replay returns its committed result;

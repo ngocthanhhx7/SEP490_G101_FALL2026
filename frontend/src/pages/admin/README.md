@@ -38,8 +38,8 @@ confirmed removal return the updated product version; unknown acknowledgements
 require reload. Image bytes live in MongoDB and hidden photos use the Admin reader.
 
 `UserRolesDialog` adds versioned, reasoned role decisions from the User row menu
-and detail panel. It confirms before submission, reconciles uncertain responses
-through reload and refreshes list/detail after acknowledgement. Admins cannot
+and account detail dialog. It confirms before submission, reconciles uncertain responses
+through reload and refreshes the account list after acknowledgement. Admins cannot
 change their own roles. Pet Sitter access stays in application/status review.
 The dialog now selects one radio role, replacing membership rather than adding
 checkbox roles. Pet Sitter accounts show a read-only role and link to application
@@ -54,11 +54,20 @@ remain compatibility components. Catalog pagination currently runs over the
 existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
 
-P10 owns the account directory and its account detail panel in this folder. The user list uses server filters, signed cursor pagination and masked verified contacts; lock decisions require an explicit reason and display success only after the API acknowledges the new state.
+P10 owns the account directory and its account detail dialog. The user list uses
+server filters, signed cursor pagination, masked verified contacts, and lazy
+account photos with an initials fallback. Row avatars and “Xem chi tiết” open the
+same dialog. The dialog reads the existing profile fields from `GET /api/v1/users/:id`.
+“Hiện liên hệ” fetches one user's current contacts on demand from
+`GET /api/v1/users/:id/contacts`. Pending verification is labeled and replaced
+contacts are omitted. These responses and the account photo route
+`GET /api/v1/avatars/admin/users/:userId/content` require an Admin session and are
+private, no-store. Lock decisions require a reason and display success only after
+the API acknowledges the new state.
 
 The page requires an authenticated `ADMIN` session and the `/api/v1/users` API. Its header avatar opens on hover, keyboard focus or activation and links to the signed-in user's `/account` page and logout action. `SessionProvider` delegates logout and CSRF access to the injected session adapter. OTP login and adapter provisioning remain P06 integration work.
 
-P17 contributes three Admin pages in separate WBS branches: the service catalog editor (WBS-019), service price history (WBS-020), and system settings (WBS-021). Each page adds effective-dated records with actor audit; write success appears only after the API acknowledges the request. Staff can read published policy, price, and configuration information; Admin can change these versions.
+P17 contributes three Admin pages in separate WBS branches: the service catalog editor (WBS-019), service price history (WBS-020), and system settings (WBS-021). Each page adds effective-dated records with actor audit; write success appears only after the API acknowledges the request. Staff can read published policy, price, and configuration information; Admin can change these versions. `AdminSystemSettingsPage.jsx` organizes these settings into three tabs (`Cấu hình chung`, Admin-only `Phí đón thú` with inline auto-synced tiers, and `Lịch sử thay đổi`) using pure helpers in `utils/system-settings-format.js`.
 
 The integrated service workspace uses the P17 catalog/price APIs and is registered
 in AppRoutes. Legacy standalone editors remain for compatibility. Shared P04

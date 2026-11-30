@@ -10,6 +10,7 @@ import { customerDashboardApi } from '../../services/customer-dashboard-api.js';
 import { createGroomingBookingApi } from '../../services/grooming-booking-api.js';
 import { GroomingUpcomingRow } from '../../components/grooming/GroomingUpcomingRow.jsx';
 import { GroomingCancelDialog } from '../../components/grooming/GroomingCancelDialog.jsx';
+import { VISIT_LATE_NOTICE } from '../../constants/visit-late-notice.js';
 import './customer-home.css';
 
 const states = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã có người chăm sóc', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy', STAFF_CLOSED: 'Đã đóng' };
@@ -64,7 +65,8 @@ function CustomerCareOverview({ api, groomingApi, createGroomingApi }) {
       action={resource.status === 'error' ? <Button onClick={refreshAll}>Thử lại</Button> : undefined}>Thông tin sẽ hiển thị khi máy chủ xác nhận.</Notice>}
     {comingUp.length > 0 && <ul className="customer-home__visits">{comingUp.map(entry => (entry.kind === 'visit' ? <li key={entry.key}>
       <span className="customer-home__visit-icon"><Clock3 size={20} aria-hidden="true" /></span><div><strong>Buổi chăm sóc #{entry.row.id.slice(-8).toUpperCase()}</strong>
-        <time dateTime={entry.row.startsAt}>{new Date(entry.row.startsAt).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' })}</time></div>
+        <time dateTime={entry.row.startsAt}>{new Date(entry.row.startsAt).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' })}</time>
+        {entry.row.late === true && <p className="customer-home__visit-note">{VISIT_LATE_NOTICE}</p>}</div>
       <span className={'customer-home__status customer-home__status--' + entry.row.state}>{states[entry.row.state] ?? entry.row.state}</span>
       <Link to="/account/bookings" aria-label={`Xem đơn của buổi ${entry.row.id.slice(-8).toUpperCase()}`}><ArrowRight size={18} aria-hidden="true" /></Link>
     </li> : <GroomingUpcomingRow

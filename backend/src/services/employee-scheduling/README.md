@@ -46,7 +46,7 @@ A visit released by withdrawal or suspension ends with new offers or a Needs act
 entry: when automatic dispatch is off, and when an offer to a released visit is
 refused for any reason other than a concurrent change, `dispatchReview` records it.
 
-`withdrawal-review.service.js` handles pending late withdrawals. Staff/Admin must
+`withdrawal-review.service.js` handles all pending sitter withdrawals. The 12-hour threshold indicates urgency. Staff/Admin must
 provide a reason to reject or release. A release serializes with employee/visit
 writers, preserves price and customer-directed selection, revokes stale offers,
 and returns the visit to dispatch. It also works for suspended employees without

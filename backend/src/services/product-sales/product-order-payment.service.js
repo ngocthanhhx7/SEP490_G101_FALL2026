@@ -176,6 +176,12 @@ export async function checkProductPayment(order, payments) {
   try { return await payments.settleIfPaid(order); } catch { throw providerUnavailable(); }
 }
 
+export async function checkPickupCashPayment(order, payments) {
+  if (unresolvedProductPayment(order)) return 'RECONCILE';
+  if (typeof payments?.settleForPickupCash !== 'function') throw providerUnavailable();
+  try { return await payments.settleForPickupCash(order); } catch { throw providerUnavailable(); }
+}
+
 export function requireUnpaidProductOutcome(outcome) {
   if (outcome !== 'UNPAID') throw paymentInProgress();
 }
@@ -187,6 +193,21 @@ export function createProductOrderPaymentSettler({ provider, handleVerifiedPayme
   if (typeof provider?.getPaymentLink !== 'function' || typeof handleVerifiedPayment !== 'function') {
     throw new TypeError('A payOS provider and a payment handler are required');
   }
+
+  async function recordVerifiedLink(link) {
+    return handleVerifiedPayment({ orderCode: link.orderCode, amount: link.amountPaid, currency: 'VND',
+      code: '00', reference: `LINK-${link.orderCode}`, paymentLinkId: `LINK-${link.orderCode}`, transactionDateTime: null });
+  }
+
+  async function closePickupLink(orderCode) {
+    try {
+      return await provider.cancelPaymentLink(orderCode, 'Customer switched pickup payment to cash');
+    } catch {
+      // The cancellation or a transfer could already have reached payOS.
+      return provider.getPaymentLink(orderCode);
+    }
+  }
+
   return Object.freeze({
     // 'PAID': recorded (the order is kept); 'RECONCILE': payOS knows a payment staff must look at (the order is kept for
     // them); 'UNPAID': payOS knows none. A payOS error is thrown so the caller leaves the order alone.
@@ -201,11 +222,32 @@ export function createProductOrderPaymentSettler({ provider, handleVerifiedPayme
           continue;
         }
         if (!Number.isSafeInteger(link.amountPaid) || link.amountPaid <= 0) return 'RECONCILE';
-        const result = await handleVerifiedPayment({ orderCode: link.orderCode, amount: link.amountPaid, currency: 'VND',
-          code: '00', reference: `LINK-${link.orderCode}`, paymentLinkId: `LINK-${link.orderCode}`, transactionDateTime: null });
+        const result = await recordVerifiedLink(link);
         return result.status === 'PAYMENT_VERIFIED' ? 'PAID' : 'RECONCILE';
       }
       return outcome;
+    },
+    async settleForPickupCash(order) {
+      const references = order.payment.providerReferences;
+      for (const reference of references) {
+        const orderCode = Number(reference);
+        let link = await provider.getPaymentLink(orderCode);
+        if (link.orderCode !== orderCode || link.amount !== order.total) return 'RECONCILE';
+        if (link.providerStatus === 'PENDING' && link.amountPaid === 0 && link.amountRemaining === order.total
+            && reference === references.at(-1)
+            && typeof provider.cancelPaymentLink === 'function') {
+          link = await closePickupLink(orderCode);
+          if (link.orderCode !== orderCode || link.amount !== order.total) return 'RECONCILE';
+          if (link.providerStatus !== 'CANCELLED' && link.providerStatus !== 'PAID') return 'RECONCILE';
+        }
+        if (link.providerStatus === 'PAID' && link.amountPaid === order.total && link.amountRemaining === 0) {
+          const result = await recordVerifiedLink(link);
+          // The webhook may have committed during the lookup. The caller checks the stored receipt.
+          return ['PAYMENT_VERIFIED', 'DUPLICATE'].includes(result.status) ? 'PAID' : 'RECONCILE';
+        }
+        if (!DEAD_LINK_STATES.has(link.providerStatus) || link.amountPaid !== 0) return 'RECONCILE';
+      }
+      return 'UNPAID';
     }
   });
 }

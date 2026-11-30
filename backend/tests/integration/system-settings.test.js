@@ -133,4 +133,73 @@ describe('P17 system settings on isolated MongoDB', () => {
     expect(await connection.model('SystemSettingVersion').countDocuments({ version: 3,
       'changeAudit.eventId': { $type: 'objectId' } })).toBe(1);
   });
+
+  test('distinguishes effectiveAt collisions from stale version conflicts and maps legacy validator 121 to 503', async () => {
+    const first = await request(app).post('/api/v1/system-settings/service-catalog/visibility')
+      .set(headers('ADMIN')).send({
+        expectedVersion: 3, enabled: true, effectiveAt: inMinutes(10), reason: 'Bật ở mốc cố định'
+      }).expect(201);
+
+    const sameTime = await request(app).post('/api/v1/system-settings/service-catalog/visibility')
+      .set(headers('ADMIN')).send({
+        expectedVersion: 4, enabled: false, effectiveAt: first.body.data.effectiveAt, reason: 'Trùng mốc hiệu lực'
+      }).expect(409);
+    expect(sameTime.body.error.reasonCode).toBe('EFFECTIVE_TIME_CONFLICT');
+
+    const staleVersion = await request(app).post('/api/v1/system-settings/service-catalog/visibility')
+      .set(headers('ADMIN')).send({
+        expectedVersion: 3, enabled: false, effectiveAt: inMinutes(12), reason: 'Phiên bản cũ'
+      }).expect(409);
+    expect(staleVersion.body.error.reasonCode).toBe('STALE_VERSION');
+
+    const daysTooLarge = await request(app).put('/api/v1/system-settings/faulty-product-report-days')
+      .set(headers('ADMIN')).send({ expectedVersion: 0, days: 366 }).expect(422);
+    expect(daysTooLarge.body.error.fieldErrors.days).toBe('Vui lòng nhập số nguyên từ 1 đến 365.');
+
+    const storage = connection.model('SystemSettingVersion');
+    await connection.db.command({
+      collMod: storage.collection.name,
+      validator: { 'changeAudit.action': 'SERVICE_CATALOG_VISIBILITY_CHANGED' }
+    });
+    try {
+      const faultyBlocked = await request(app).put('/api/v1/system-settings/faulty-product-report-days')
+        .set(headers('ADMIN')).send({ expectedVersion: 0, days: 10 }).expect(503);
+      expect(faultyBlocked.body.error.code).toBe('SYSTEM_SETTING_STORAGE_NOT_READY');
+
+      const pickupBlocked = await request(app).post('/api/v1/system-settings/pickup')
+        .set(headers('ADMIN')).send({
+          expectedVersion: 0, effectiveAt: inMinutes(15), reason: 'Phí đón mới',
+          maxKm: 5, tiers: [{ fromKm: 0, toKm: 5, feeVnd: 20000 }]
+        }).expect(503);
+      expect(pickupBlocked.body.error.code).toBe('SYSTEM_SETTING_STORAGE_NOT_READY');
+    } finally {
+      await connection.db.command({ collMod: storage.collection.name, validator: {} });
+    }
+
+    await request(app).put('/api/v1/system-settings/faulty-product-report-days')
+      .set(headers('ADMIN')).send({ expectedVersion: 0, days: 14, reason: 'Mở rộng thời hạn báo lỗi' }).expect(200);
+    const overviewAfter = await request(app).get('/api/v1/system-settings/service-catalog')
+      .set(headers('STAFF')).expect(200);
+    expect(overviewAfter.body.data.faultyProductReportDays).toMatchObject({ version: 1, days: 14 });
+    expect(overviewAfter.body.data.faultyProductReportDaysHistory).toHaveLength(1);
+    expect(overviewAfter.body.data.faultyProductReportDaysHistory[0]).toMatchObject({
+      version: 1, days: 14, reason: 'Mở rộng thời hạn báo lỗi'
+    });
+  });
+
+  test('point-in-time and bounded history queries use indexes without in-memory SORT', async () => {
+    const collection = connection.collection('systemsettingversions');
+    const plans = await Promise.all([
+      collection.find({ key: 'SERVICE_CATALOG_VISIBLE', effectiveAt: { $lte: new Date() } }).sort({ effectiveAt: -1 }).limit(1).explain('executionStats'),
+      collection.find({ key: 'FAULTY_PRODUCT_REPORT_DAYS', effectiveAt: { $lte: new Date() } }).sort({ effectiveAt: -1 }).limit(1).explain('executionStats'),
+      collection.find({ key: 'PICKUP_FEES', effectiveAt: { $lte: new Date() } }).sort({ effectiveAt: -1 }).limit(1).explain('executionStats'),
+      collection.find({ key: 'SERVICE_CATALOG_VISIBLE' }).sort({ version: -1 }).limit(20).explain('executionStats'),
+      collection.find({ key: 'FAULTY_PRODUCT_REPORT_DAYS' }).sort({ version: -1 }).limit(20).explain('executionStats')
+    ]);
+    for (const plan of plans) {
+      const stages = JSON.stringify(plan.queryPlanner.winningPlan);
+      expect(stages).toContain('IXSCAN');
+      expect(stages).not.toContain('"stage":"SORT"');
+    }
+  });
 });

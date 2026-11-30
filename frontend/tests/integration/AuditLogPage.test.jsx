@@ -37,3 +37,16 @@ test('keeps the audit event readable when visit or account records are gone', as
   expect(screen.getByText('Tài khoản chưa có tên', { exact: false })).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Mở chi tiết đơn chăm sóc' })).not.toBeInTheDocument();
 });
+
+test('shows withdrawal decisions and cancellations in the visit changes view', async () => {
+  const visitId = '507f1f77bcf86cd799439001';
+  const accessNoteAudit = jest.fn(async ({ kind }) => ({ data: { items: kind === 'visitChanges'
+    ? ['VisitWithdrawalApproved', 'VisitCancelled'].map(type => ({ id: type, type, visitId,
+      actorId: '507f1f77bcf86cd799439003', actorName: 'Người xử lý', openedAt: '2026-11-29T23:32:19Z' }))
+    : [] } }));
+  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit }} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy lịch và rút buổi' }));
+  expect(await screen.findByRole('heading', { name: 'Đã duyệt yêu cầu rút buổi' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Đã hủy buổi chăm sóc' })).toBeVisible();
+  expect(accessNoteAudit).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'visitChanges' }));
+});

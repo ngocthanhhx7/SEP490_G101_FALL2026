@@ -16,6 +16,7 @@ export function createUserAdminController({ service } = {}) {
     getById: async (req, res) => {
       return respond(res, req, 200, await service.getById(req.params.id));
     },
+    getContacts: async (req, res) => respond(res, req, 200, await service.getContacts(req.params.id)),
     createByIdLockDecisions: async (req, res) => {
       if (!['LOCK', 'UNLOCK'].includes(req.body?.action)) {
         throw new AppError(

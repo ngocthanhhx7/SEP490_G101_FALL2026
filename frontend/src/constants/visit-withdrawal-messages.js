@@ -15,7 +15,7 @@ const time = new Intl.DateTimeFormat('en-GB', { ...vietnam, hour: '2-digit', min
 export const formatWithdrawalDate = value => date.format(new Date(value));
 export const formatWithdrawalTime = value => time.format(new Date(value));
 export const VISIT_WITHDRAWAL_MESSAGES = Object.freeze({
-  MSG56: 'Buổi này bắt đầu sau chưa đầy 12 giờ. Yêu cầu của bạn đã được gửi cho nhân viên.',
+  MSG56: 'Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.',
   MSG57: startAt => `Bạn đã rút khỏi buổi ngày ${formatWithdrawalDate(startAt)} lúc ${formatWithdrawalTime(startAt)}.`
 });
 export const OFFER_DECLINE_MESSAGES = Object.freeze({

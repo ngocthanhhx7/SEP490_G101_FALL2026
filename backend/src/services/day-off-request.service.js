@@ -101,7 +101,8 @@ function validateRepository(repository) {
  * transaction that serializes availability mutations through P01's
  * EligibilityGuard. Its transaction port supplies getIdempotencyResult,
  * getAvailabilityForSitter, findOverlappingDayOffRequests,
- * findConfirmedVisitConflicts (limit + hasMore), createPendingDayOffRequest, and
+ * findConfirmedVisitConflicts and findGroomingConflicts (limit + hasMore),
+ * createPendingDayOffRequest, and
  * saveIdempotencyResult. The create and idempotency methods must share the
  * transaction; the adapter must append its audit/outbox records in that unit
  * of work and must not add dates to Availability. No database model or route
@@ -157,12 +158,20 @@ export function createDayOffRequestService({ repository, clock = () => new Date(
           sitterId, startDate: dates.startDate, endDate: dates.endDate, limit: MAX_CONFLICTS + 1
         });
         const conflicts = safeConflictCount(conflictData);
-        if (conflictData.items.some(item => {
+        if (typeof transaction.findGroomingConflicts !== 'function')
+          throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Shop schedule data is unavailable');
+        const groomingData = await transaction.findGroomingConflicts({
+          sitterId, startDate: dates.startDate, endDate: dates.endDate, limit: MAX_CONFLICTS + 1
+        });
+        const grooming = safeConflictCount(groomingData);
+        if ([...conflictData.items, ...groomingData.items].some(item => {
           const visitStart = item?.startAt instanceof Date ? item.startAt.getTime()
             : typeof item?.startAt === 'string' ? Date.parse(item.startAt) : NaN;
-          return Number.isFinite(visitStart) && visitStart - nowMs < 12 * 3600000;
+          return item?.checkedIn === true || item?.state === 'IN_PROGRESS'
+            || Number.isFinite(visitStart) && visitStart - nowMs < 12 * 3600000;
         })) {
-          throw new AppError(409, 'WITHDRAWAL_REQUIRED', 'Confirmed visits within 12 hours must use visit withdrawal');
+          throw new AppError(409, 'WITHDRAWAL_REQUIRED',
+            'An affected visit or grooming appointment starts within 12 hours or is already checked in; ask Staff to resolve it first');
         }
         const result = {
           request: {
@@ -173,6 +182,7 @@ export function createDayOffRequestService({ repository, clock = () => new Date(
             availabilityVersion: availability.version
           },
           conflicts,
+          grooming,
           availabilityChanged: false,
           requiresStaffReview: true,
           hasConfirmedVisitConflicts: conflicts.count > 0

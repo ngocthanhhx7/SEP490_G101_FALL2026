@@ -236,20 +236,23 @@ test('UC-74 Staff tabs and filters combine in the list request and clear the cur
 test('UC-74 shows real hours, upcoming days off, unavailable sources, late-count thresholds and MSG132', async () => {
   const api = fixture();
   const another = { ...staffRow, id: 'c'.repeat(24), displayName: 'Trần Bình', code: 'NV-TEST-002', employmentType: 'FULL_TIME',
-    rating: null, lateCheckIns: 1, workingWindows: [], upcomingDaysOff: [] };
+    rating: null, lateCheckIns: 1, workingWindows: [
+      staffRow.workingWindows[0], { weekday: 2, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'SHOP' }
+    ], upcomingDaysOff: [] };
   const missing = { ...staffRow, id: 'd'.repeat(24), displayName: 'Phạm C', code: 'DDDDDD', workingWindows: [], upcomingDaysOff: [], lateCheckIns: 0 };
   api.list.mockImplementation(async ({ search }) => ({ data: { ...staffData,
     items: search ? [] : [staffRow, another, missing], total: search ? 0 : 3 } }));
   mountStaff(api);
   const row = await screen.findByRole('row', { name: /NV-TEST-001/ });
-  expect(within(row).getByText(/08:00–12:00/)).toBeVisible();
+  expect(within(row).getByText('1 khung tại nhà khách')).toBeVisible();
   expect(within(row).getByText('28/11, 02/12')).toBeVisible();
   expect(within(row).getAllByText('Chưa có dữ liệu')).toHaveLength(1);
   expect(within(row).getByText('★ 4,5')).toBeVisible();
   expect(within(row).getByText('2')).toHaveClass('staff-sitter-count--alert');
   expect(within(row).getByRole('link', { name: /Xem/ })).toHaveAttribute('href', '/staff/sitters/' + id);
   const fullTime = screen.getByRole('row', { name: /NV-TEST-002/ });
-  expect(within(fullTime).getByText('Chưa có lịch ca')).toBeVisible();
+  expect(within(fullTime).getByText('1 khung tại nhà khách')).toBeVisible();
+  expect(within(fullTime).getByText('1 khung tại cửa hàng')).toBeVisible();
   expect(within(fullTime).getByText('Không có')).toBeVisible();
   expect(within(fullTime).getByText('Chưa có')).toBeVisible();
   expect(within(fullTime).getByText('1')).not.toHaveClass('staff-sitter-count--alert');
@@ -283,7 +286,7 @@ test('UC-74 enables withdrawal sorting and highlights only counts of two or more
     expect(metric.classList.contains('staff-sitter-count--alert')).toBe(count === 2);
   }
   expect(screen.getByText(
-    'Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ. Ca của người toàn thời gian do Admin nhập trong lịch ca.'
+    'Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ.'
   )).toBeVisible();
 });
 

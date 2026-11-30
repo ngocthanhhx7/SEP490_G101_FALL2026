@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { createAvatarService } from '../services/avatar.service.js';
 import { createAvatarController } from '../controllers/avatar.controller.js';
 import { createSessionService } from '../services/session.service.js';
-import { requireSession, requireCsrf } from '../middlewares/session.js';
+import { requireSession, requireCsrf, requireRoles } from '../middlewares/session.js';
 import { createMediaAdmission, createAdmissionMiddleware } from './private-image.routes.js';
 
 export function avatarModule({ connection, requireAuthenticated, csrf }) {
@@ -12,6 +12,7 @@ export function avatarModule({ connection, requireAuthenticated, csrf }) {
   router.use((_req, res, next) => {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); next();
   }, requireAuthenticated);
+  router.get('/admin/users/:userId/content', requireRoles('ADMIN'), controller.adminAccountContent);
   for (const path of ['/me', '/pets/:petId']) {
     router.get(path, controller.metadata);
     router.get(path + '/content', controller.content);

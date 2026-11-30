@@ -43,6 +43,24 @@ describe('private image API adapter', () => {
     expect(fetchImpl.mock.calls[0][0]).toBe(`/api/v1/private-images/${id}/content`);
   });
 
+  test('retries a busy private image read before showing the report photo as unavailable', async () => {
+    const fetchImpl = jest.fn()
+      .mockResolvedValueOnce(response({ error: { code: 'MEDIA_BUSY' } }, 503))
+      .mockResolvedValueOnce(response(null, 200, { 'content-type': 'image/png' }));
+    const api = createPrivateImageApi({ fetchImpl });
+    await expect(api.read(id)).resolves.toMatchObject({ contentType: 'image/png', status: 200 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  test('stops retrying busy reads after a bound and does not retry unrelated failures', async () => {
+    const busy = jest.fn(async () => response({ error: { code: 'MEDIA_BUSY' } }, 503));
+    await expect(createPrivateImageApi({ fetchImpl: busy }).read(id)).rejects.toMatchObject({ code: 'MEDIA_BUSY', status: 503 });
+    expect(busy).toHaveBeenCalledTimes(4);
+    const denied = jest.fn(async () => response({ error: { code: 'FORBIDDEN' } }, 403));
+    await expect(createPrivateImageApi({ fetchImpl: denied }).read(id)).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+    expect(denied).toHaveBeenCalledTimes(1);
+  });
+
   test('requires CSRF for upload and validates ids', async () => {
     const api = createPrivateImageApi({ fetchImpl: jest.fn(), getCsrfToken: () => null });
     await expect(api.upload(file, { idempotencyKey: 'private-image-command-1' })).rejects.toBeInstanceOf(ApiError);

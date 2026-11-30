@@ -31,14 +31,17 @@ function CareDetails({ api, visitId, onAcknowledged }) {
   async function access() {
     setNotes(null); setError('');
     try { const result = await api.accessNotes(visitId); setNotes(result.data); }
-    catch (failure) { setError(failure.code === 'ACCESS_WINDOW_CLOSED' ? 'Chưa trong thời gian xem ghi chú. Chỉ mở từ 1 giờ trước ca đến lúc kết thúc ca.'
+    catch (failure) { setError(failure.code === 'ACCESS_WINDOW_CLOSED' ? 'Chưa trong thời gian xem ghi chú. Chỉ mở từ 1 giờ trước ca đến khi check-out.'
       : failure.code === 'CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED' ? 'Cần xác nhận đã đọc hồ sơ chăm sóc hiện tại trước khi mở ghi chú.'
         : failure.code === 'HANDOVER_REQUIRED' ? 'HANDOVER_REQUIRED'
           : 'Chưa mở được ghi chú ra vào. Hãy tải lại hồ sơ hoặc liên hệ điều phối.'); }
   }
   useEffect(() => {
     if (!notes) return undefined;
-    const timer = setTimeout(() => setNotes(null), Math.max(0, Date.parse(notes.expiresAt) - Date.now()));
+    if (!notes.expiresAt) return undefined;
+    const expiry = Date.parse(notes.expiresAt);
+    if (!Number.isFinite(expiry)) return undefined;
+    const timer = setTimeout(() => setNotes(null), Math.max(0, expiry - Date.now()));
     return () => clearTimeout(timer);
   }, [notes]);
   if (care.status === 'loading') return <p role="status">Đang tải hướng dẫn chăm sóc…</p>;
@@ -129,7 +132,7 @@ function CareDetails({ api, visitId, onAcknowledged }) {
 
     <p id="care-access-help">Ghi chú ra vào là hướng dẫn riêng của khách về cách vào nhà hoặc điểm chăm sóc.
       {!care.data.acknowledged && (needsNewVersionAck ? ' Bấm “Tôi đã đọc bản mới” để mở khóa nút.' : ' Bấm “Xác nhận đã đọc hồ sơ” để mở khóa nút.')}
-      {care.data.accessOpensAt && care.data.accessExpiresAt && ' Chỉ xem từ ' + formatDateTime(care.data.accessOpensAt) + ' đến ' + formatDateTime(care.data.accessExpiresAt) + ' (giờ Việt Nam).'}
+      {care.data.accessOpensAt && ' Chỉ xem từ ' + formatDateTime(care.data.accessOpensAt) + ' đến khi check-out (giờ Việt Nam).'}
     </p>
     <Button variant="secondary" aria-describedby="care-access-help" disabled={!care.data.acknowledged} onClick={access}>Mở ghi chú ra vào</Button>
     {notes && <p>{notes.privateAccessNotes || 'Không có ghi chú ra vào.'}</p>}

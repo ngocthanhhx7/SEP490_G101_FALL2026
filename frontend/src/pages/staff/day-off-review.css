@@ -1,0 +1,17 @@
+.day-off-review { display: grid; gap: 1.3rem; max-width: 78rem; margin-inline: auto; padding: 1.5rem; min-width: 0; }
+.day-off-review h1, .day-off-review h2, .day-off-review h3 { margin-top: 0; }
+.day-off-review__tabs { display: flex; flex-wrap: wrap; gap: .75rem; }
+.day-off-review button { border: 1px solid var(--pwc-border); padding: .65rem 1rem; border-radius: .5rem; background: var(--pwc-surface); color: var(--pwc-ink); cursor: pointer; }
+.day-off-review button[aria-current="page"] { border-color: var(--pwc-primary); font-weight: 750; }
+.day-off-review button:disabled { cursor: wait; opacity: .6; }
+.day-off-review__table { overflow-x: auto; }
+.day-off-review table { width: 100%; min-width: 43rem; border-collapse: collapse; text-align: left; }
+.day-off-review th, .day-off-review td { padding: .75rem; border-bottom: 1px solid var(--pwc-border); vertical-align: top; }
+.day-off-review__detail { display: grid; gap: .5rem; padding: 1.5rem; border: 1px solid var(--pwc-border); border-radius: .75rem; }
+.day-off-review__heading { display: flex; justify-content: space-between; gap: 1rem; }
+.day-off-review__actions { display: grid; gap: 1rem; }
+.day-off-review__actions label { display: grid; gap: .4rem; }
+.day-off-review__actions textarea { width: 100%; border: 1px solid var(--pwc-border); border-radius: .5rem; padding: .65rem; font: inherit; }
+.day-off-review__actions input:not([type="checkbox"]), .day-off-review__actions select { padding: .6rem; border: 1px solid var(--pwc-border); border-radius: .5rem; }
+.day-off-review__actions input[type="checkbox"] { margin-right: .5rem; }
+.day-off-review__actions > div { display: flex; flex-wrap: wrap; gap: .75rem; }

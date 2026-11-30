@@ -28,3 +28,5 @@ Reusable pure formatting and data helpers belong here, including `catalog-format
 `shop-grooming.js` recognizes shop grooming services (location `FACILITY` and category Vệ sinh or Làm đẹp) and returns the booking buttons for a service. `grooming-booking.js` holds the pure helpers of the grooming booking page: date and appointment labels, the seven-day window, and which pets and answers go into slots, price and booking.
 
 `contract-error-feedback.js` formats contract date validation messages (MSG87 end-after-start text and prior-contract start-date conflict notice in Vietnam timezone) without calling APIs or deciding eligibility.
+
+`system-settings-format.js` owns pure formatting, pickup distance tier normalization/auto-sync/validation, faulty product claim window validation, unified history merging, and Vietnamese API error mapping for Admin System Settings without calling APIs.

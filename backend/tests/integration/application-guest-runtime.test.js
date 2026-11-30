@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, afterAll, expect, test } from '@jest/globals';
+import { beforeAll, beforeEach, afterAll, expect, jest, test } from '@jest/globals';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import request from 'supertest';
 import sharp from 'sharp';
@@ -21,7 +21,9 @@ const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', RATE_LIMIT_MAX: '1000',
   R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'synthetic-private', R2_ACCESS_KEY_ID: 'b'.repeat(32),
   R2_SECRET_ACCESS_KEY: 'c'.repeat(64), SITTER_DOCUMENTS_ENABLED: 'true' };
 const base = { Host: '127.0.0.1', Origin: 'http://127.0.0.1' };
-let replica, connection, app, png, sent, mails, now;
+let replica, connection, app, png, sent, mails;
+let testClockCursor = Date.parse('2026-11-01T00:00:00.000Z');
+let now = testClockCursor;
 const col = name => connection.db.collection(name);
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
@@ -38,7 +40,9 @@ beforeAll(async () => {
   png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#dcf2e8' } }).png().toBuffer();
 }, 600000);
 beforeEach(async () => {
-  now = Date.now() + 86400000; sent = []; mails = [];
+  testClockCursor = Math.max(testClockCursor, now) + 2 * 3600000;
+  now = testClockCursor;
+  sent = []; mails = [];
   await Promise.all(Object.values(connection.models).map(model => model.deleteMany({})));
   await publicPolicyVersionModel(connection).create(['terms', 'privacy'].map(slug => ({ slug, versionId: 'synthetic-v1',
     title: 'Synthetic', purpose: 'Test only', sourceRef: 'synthetic-test', contentHash: 'synthetic-hash', sections: [],
@@ -135,39 +139,216 @@ test('Guest intake prevents cross-origin upload, missing capability, foreign doc
   expect(await col('users').countDocuments()).toBe(0);
 });
 
-test('contact-specific MSG40 requires a valid session for the verified contact owner', async () => {
+const MSG37 = {
+  code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+  message: 'An application cannot be submitted at this time'
+};
+
+const MSG40 = {
+  email: 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.',
+  phone: 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.'
+};
+
+async function linkContact(user, channel, value, state = 'VERIFIED') {
+  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
+  const contact = crypto.lookup(channel, value);
+  await identityModels(connection).Contact.create({
+    channel, userId: user._id, state, lookupKey: contact.lookupKey,
+    canonicalCiphertext: crypto.encrypt(contact.canonicalValue),
+    ...(state === 'VERIFIED' ? { verifiedAt: new Date(now) } : {})
+  });
+}
+
+async function issueSession(user) {
+  const sessions = createSessionService({
+    connection, clock: () => now, tokenSecret: env.SESSION_TOKEN_SECRET, csrfSecret: env.SESSION_CSRF_SECRET
+  });
+  return connection.transaction(session => sessions.issueInTransaction(user, session));
+}
+
+function submitWithSession(guest, session, payload, key) {
+  return request(app).post('/api/v1/applications').set(guest.headers)
+    .set('Cookie', `${guest.intakeCookie}; pwc_session=${session.token}`)
+    .set('X-CSRF-Token', session.csrfToken)
+    .set('Idempotency-Key', key).send(payload);
+}
+
+function verifiedConflict(...fields) {
+  return {
+    code: 'CONTACT_UNAVAILABLE',
+    message: 'Contact already belongs to an account',
+    conflictField: fields[0],
+    fieldErrors: Object.fromEntries(fields.map(field => [field, MSG40[field]]))
+  };
+}
+
+test.each([
+  { scenario: 'verified owner', disclose: true },
+  { scenario: 'signed-out guest' },
+  { scenario: 'different account' },
+  { scenario: 'invalid session' },
+  { scenario: 'invalid CSRF' },
+  { scenario: 'owner of UNVERIFIED contacts', contactState: 'UNVERIFIED' }
+])('ST-ONB-08 blocks account contact conflicts for $scenario', async ({ scenario, disclose, contactState }) => {
   const guest = await intake();
   const User = userModel(connection);
-  const owner = await User.create({ displayName: 'Synthetic Customer', roles: ['CUSTOMER'], state: 'ACTIVE' });
-  const other = await User.create({ displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' });
-  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
-  const contact = crypto.lookup('EMAIL', guest.body.email);
-  await identityModels(connection).Contact.create({
-    channel: 'EMAIL', userId: owner._id, state: 'VERIFIED', lookupKey: contact.lookupKey,
-    canonicalCiphertext: crypto.encrypt(contact.canonicalValue), verifiedAt: new Date(now)
+  const owner = await User.create({ displayName: 'Synthetic Owner', roles: ['CUSTOMER'], state: 'ACTIVE' });
+  await linkContact(owner, 'EMAIL', guest.body.email, contactState);
+  await linkContact(owner, 'PHONE', '+84912345678', contactState);
+
+  let session;
+  if (scenario !== 'signed-out guest') {
+    const sender = scenario === 'different account'
+      ? await User.create({ displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' })
+      : owner;
+    session = await issueSession(sender);
+    if (scenario === 'invalid session') session = { ...session, token: 'x'.repeat(64) };
+    if (scenario === 'invalid CSRF') session = { ...session, csrfToken: 'x'.repeat(64) };
+  }
+
+  const conflicts = [
+    ['email', { ...guest.body, phone: '0987654321' }],
+    ['phone', { ...guest.body, email: 'unused@example.test' }]
+  ];
+  for (const [field, payload] of conflicts) {
+    const key = `account-contact-conflict-${field}`;
+    const submission = session ? submitWithSession(guest, session, payload, key) : guest.submit(payload, key);
+    const result = await submission.expect(409);
+    expect(result.body.error).toEqual(disclose ? verifiedConflict(field) : MSG37);
+    expect(await col('sitterapplications').countDocuments()).toBe(0);
+  }
+  if (disclose) {
+    const result = await submitWithSession(guest, session, guest.body, 'both-verified-owner-contacts').expect(409);
+    expect(result.body.error).toEqual(verifiedConflict('email', 'phone'));
+    expect(await col('sitterapplications').countDocuments()).toBe(0);
+  }
+});
+
+test.each([
+  { field: 'email', otherField: 'phone', alternatives: ['+84986500001', '+84986500002', '+84986500003', '+84986500004'] },
+  { field: 'phone', otherField: 'email', alternatives: ['unused@example.test', 'verified@example.test', 'unverified@example.test', 'owner-unverified@example.test'] }
+])('ST-ONB-08 keeps the full $field conflict response identical for every secondary contact', async ({ field, otherField, alternatives }) => {
+  const guest = await intake();
+  const User = userModel(connection);
+  const [owner, other] = await User.create([
+    { displayName: 'Synthetic Owner', roles: ['CUSTOMER'], state: 'ACTIVE' },
+    { displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' }
+  ]);
+  await linkContact(owner, field.toUpperCase(), field === 'email' ? guest.body.email : '+84912345678');
+  const otherChannel = otherField.toUpperCase();
+  await linkContact(other, otherChannel, alternatives[1]);
+  await linkContact(other, otherChannel, alternatives[2], 'UNVERIFIED');
+  await linkContact(owner, otherChannel, alternatives[3], 'UNVERIFIED');
+  const session = await issueSession(owner);
+  const correlationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const expectedBody = {
+    error: verifiedConflict(field),
+    meta: { schemaVersion: 1, serverNow: new Date(now).toISOString(), correlationId }
+  };
+  // Freeze response timestamps while keeping HTTP and MongoDB timers real.
+  jest.useFakeTimers({
+    now,
+    doNotFake: ['clearImmediate', 'clearInterval', 'clearTimeout', 'hrtime', 'nextTick', 'performance',
+      'queueMicrotask', 'setImmediate', 'setInterval', 'setTimeout']
+  });
+  try {
+    for (const [index, value] of alternatives.entries()) {
+      if (index === 3) now += 3600000; // Open a new MSG50 window for the fourth variant.
+      const payload = { ...guest.body, [otherField]: value };
+      const result = await submitWithSession(guest, session, payload, `contact-conflict-${field}-${index}`)
+        .set('X-Request-ID', correlationId).expect(409);
+      expect(result.body).toEqual(expectedBody);
+      expect(await col('sitterapplications').countDocuments()).toBe(0);
+    }
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each([false, true])('ST-ONB-08 checks approved applications with a verified contact: %s', async verified => {
+  const first = await intake();
+  const created = (await first.submit(first.body, 'approved-source-app').expect(201)).body.data;
+  const provisionedUser = await userModel(connection).create({
+    displayName: 'Provisioned Sitter', roles: ['PET_SITTER'], state: 'ACTIVE'
+  });
+  await col('sitterapplications').updateOne(
+    { _id: (await col('sitterapplications').findOne({}))._id },
+    {
+      $set: { state: 'APPROVED', provisionedUserId: provisionedUser._id },
+      $unset: { activePendingContactKey: '', activePendingContactKeys: '', activePendingIdentityKey: '' }
+    }
+  );
+  if (verified) {
+    await linkContact(provisionedUser, 'EMAIL', first.body.email);
+    const other = await userModel(connection).create({ displayName: 'Synthetic Other', roles: ['CUSTOMER'], state: 'ACTIVE' });
+    await linkContact(other, 'PHONE', '+84987654321');
+  }
+  const session = await issueSession(provisionedUser);
+
+  now += 3600001;
+  const second = await intake();
+  const payload = { ...second.body, email: first.body.email, phone: '0987654321', identityNumber: '987654321098' };
+  const guestConflict = await second.submit(payload, 'approved-guest-email').expect(409);
+  expect(guestConflict.body.error).toEqual(MSG37);
+
+  const ownerConflict = await submitWithSession(second, session, payload, 'approved-owner-email').expect(409);
+  expect(ownerConflict.body.error).toEqual(verified ? verifiedConflict('email') : MSG37);
+
+  const identityConflict = await submitWithSession(second, session, {
+    ...second.body, email: 'unused@example.test', phone: '0987654322', identityNumber: first.body.identityNumber
+  }, 'approved-owner-identity').expect(409);
+  expect(identityConflict.body.error).toEqual(MSG37);
+  expect(await col('sitterapplications').countDocuments()).toBe(1);
+  expect(await col('sitterapplications').countDocuments({ state: 'APPROVED' })).toBe(1);
+  expect(created.id).toBeTruthy();
+});
+
+test('decide() blocks approving a guest application when its phone belongs to an UNVERIFIED counter customer contact', async () => {
+  const guest = await intake();
+  const created = (await guest.submit(guest.body, 'pending-before-counter').expect(201)).body.data;
+  const User = userModel(connection);
+  const adminUser = await User.create({
+    displayName: 'Synthetic Admin', roles: ['ADMIN'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
   });
   const sessions = createSessionService({ connection, clock: () => now, tokenSecret: env.SESSION_TOKEN_SECRET, csrfSecret: env.SESSION_CSRF_SECRET });
-  const issue = user => connection.transaction(session => sessions.issueInTransaction(user, session));
-  const send = async (user, key, csrfOverride) => {
-    const session = await issue(user);
-    return request(app).post('/api/v1/applications').set(guest.headers)
-      .set('Cookie', `${guest.intakeCookie}; pwc_session=${session.token}`)
-      .set('X-CSRF-Token', csrfOverride ?? session.csrfToken).set('Idempotency-Key', key).send(guest.body);
-  };
+  let session;
+  await connection.transaction(async mongoSession => { session = await sessions.issueInTransaction(adminUser, mongoSession); });
+  const admin = { ...base, Cookie: `pwc_session=${session.token}`, 'X-CSRF-Token': session.csrfToken };
+  const root = `/api/v1/applications/${created.id}`;
+  await request(app).post(`${root}/review`).set(admin).set('Idempotency-Key', 'uv-review-01').send({ expectedVersion: 0 }).expect(200);
+  await request(app).patch(`${root}/assessment`).set(admin).set('Idempotency-Key', 'uv-assess-01').send(assessmentInput(1, 0)).expect(200);
+  await request(app).post(`${root}/interview`).set(admin).set('Idempotency-Key', 'uv-interview-01').send({ expectedVersion: 1 }).expect(200);
+  const signedOn = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
+  const effectiveOn = new Date(now + 86400000 + 7 * 3600000).toISOString().slice(0, 10);
+  const contract = (await request(app).post(`${root}/employment-contract`).set(admin).set('Idempotency-Key', 'uv-contract-01')
+    .send({ applicationVersion: 2, expectedRevision: 0, terms: employmentTerms({ identityNumber: guest.body.identityNumber, plannedSigningOn: signedOn, effectiveOn }) }).expect(201)).body.data;
+  const decisionPath = `${root}/employment-contract/${contract.id}/decisions`;
+  await request(app).post(decisionPath).set(admin).set('Idempotency-Key', 'uv-issue-01').send({ action: 'ISSUE', termsHash: contract.termsHash }).expect(200);
+  await request(app).post(decisionPath).set(admin).set('Idempotency-Key', 'uv-sign-01').send({
+    action: 'SIGN', termsHash: contract.termsHash, signedOn, archiveReference: 'Synthetic archive', bothPartiesSigned: true
+  }).expect(200);
+  await request(app).patch(`${root}/assessment`).set(admin).set('Idempotency-Key', 'uv-assess-02').send(assessmentInput(2, 1, {
+    callAt: new Date(now).toISOString(), outcome: 'PASSED'
+  })).expect(200);
 
-  const anonymous = await guest.submit(guest.body, 'anonymous-conflict').expect(409);
-  expect(anonymous.body.error.code).toBe('APPLICATION_SUBMISSION_UNAVAILABLE');
-  expect(anonymous.body.error).not.toHaveProperty('conflictField');
-  const foreign = await send(other, 'foreign-verified-contact');
-  expect(foreign.status).toBe(409);
-  expect(foreign.body.error).toEqual(anonymous.body.error);
-  const rejected = await send(owner, 'owner-invalid-csrf', 'invalid-csrf-fixture');
-  expect(rejected.status).toBe(403);
-  expect(rejected.body.error.code).toBe('CSRF_REJECTED');
-  const verified = await send(owner, 'owner-verified-contact');
-  expect(verified.status).toBe(409);
-  expect(verified.body.error).toMatchObject({ code: 'CONTACT_UNAVAILABLE', conflictField: 'email' });
-  expect(await col('sitterapplications').countDocuments()).toBe(0);
+  const staff = await User.create({
+    displayName: 'Synthetic Staff', roles: ['SALE_STAFF'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
+  });
+  const counterCustomer = await User.create({
+    displayName: 'Synthetic Counter Customer', roles: ['CUSTOMER'], state: 'ACTIVE',
+    authEpoch: 0, version: 0, synthetic: false, createdChannel: 'COUNTER', createdBy: staff._id
+  });
+  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
+  const phoneContact = crypto.lookup('PHONE', '+84912345678');
+  await identityModels(connection).Contact.create({
+    channel: 'PHONE', userId: counterCustomer._id, state: 'UNVERIFIED', lookupKey: phoneContact.lookupKey,
+    canonicalCiphertext: crypto.encrypt(phoneContact.canonicalValue)
+  });
+
+  const blocked = await request(app).post(`${root}/decisions`).set(admin).set('Idempotency-Key', 'uv-approve-01')
+    .send({ action: 'APPROVE', expectedVersion: 2, reason: 'Synthetic review passed' }).expect(409);
+  expect(blocked.body.error.code).toBe('APPLICATION_SUBMISSION_UNAVAILABLE');
+  expect(await col('users').countDocuments({ roles: 'PET_SITTER' })).toBe(0);
 });
 
 test('ST-ONB-21/22 use one Vietnam reapplication date in the owner form, submit conflict and rejection mail', async () => {
@@ -213,6 +394,7 @@ test('ST-ONB-21/22 use one Vietnam reapplication date in the owner form, submit 
   await request(app).get('/api/v1/applications/me').expect(401);
 
   const entry = (await mine(ownerSession).expect(200)).body.data.application;
+  now += 3600001;
   const submit = (session, key) => request(app).post('/api/v1/applications').set(guest.headers)
     .set('Cookie', guest.intakeCookie + '; ' + headers(session).Cookie)
     .set('X-CSRF-Token', session.csrfToken).set('Idempotency-Key', key).send(guest.body);
@@ -264,4 +446,146 @@ test('GBR-25: a pending email or phone cannot open another application, includin
   });
   expect(await col('sitterapplications').countDocuments()).toBe(1);
   expect(await col('users').countDocuments()).toBe(0);
+});
+
+test('ST-ONB-08 R3 MSG40: duplicate CCCD, open application, and 30-day rejection cooldown return generic MSG37 without conflictField', async () => {
+  const first = await intake();
+  await first.submit(first.body, 'r3-open-source').expect(201);
+
+  const second = await intake();
+  const dupIdentity = await second.submit({
+    ...second.body, email: 'dup-id@example.test', phone: '0987654321', identityNumber: first.body.identityNumber
+  }, 'r3-dup-cccd').expect(409);
+  expect(dupIdentity.body.error).toEqual({
+    code: 'APPLICATION_SUBMISSION_UNAVAILABLE', message: 'An application cannot be submitted at this time'
+  });
+
+  const dupOpenEmail = await second.submit({
+    ...second.body, email: first.body.email, phone: '0987654322', identityNumber: '987654321098'
+  }, 'r3-dup-open-email').expect(409);
+  expect(dupOpenEmail.body.error).toEqual({
+    code: 'APPLICATION_SUBMISSION_UNAVAILABLE', message: 'An application cannot be submitted at this time'
+  });
+
+  await col('sitterapplications').updateOne(
+    { _id: (await col('sitterapplications').findOne({}))._id },
+    {
+      $set: { state: 'REJECTED', rejectedAt: new Date(now), reapplyAt: new Date(now + 30 * 86400000) },
+      $unset: { activePendingContactKey: '', activePendingContactKeys: '', activePendingIdentityKey: '' }
+    }
+  );
+  now += 3600001;
+  const third = await intake();
+  const cooldown = await third.submit({
+    ...third.body, email: first.body.email, phone: '0987654323', identityNumber: '987654321099'
+  }, 'r3-cooldown-30d').expect(409);
+  expect(cooldown.body.error).toEqual({
+    code: 'APPLICATION_SUBMISSION_UNAVAILABLE', message: 'An application cannot be submitted at this time'
+  });
+  expect(cooldown.body.error).not.toHaveProperty('conflictField');
+  expect(cooldown.body.error).not.toHaveProperty('reapplyAt');
+  expect(await col('sitterapplications').countDocuments()).toBe(1);
+});
+
+test('ST-ONB-08 R3 MSG40: existing abuse guards (same-origin, intake token, document ownership) block requests without returning MSG40', async () => {
+  const guest = await intake();
+  const User = userModel(connection);
+  const owner = await User.create({
+    displayName: 'Guarded Account', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
+  });
+  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
+  const emailLookup = crypto.lookup('EMAIL', guest.body.email);
+  await identityModels(connection).Contact.create({
+    channel: 'EMAIL', userId: owner._id, state: 'VERIFIED', lookupKey: emailLookup.lookupKey,
+    canonicalCiphertext: crypto.encrypt(emailLookup.canonicalValue), verifiedAt: new Date(now)
+  });
+
+  const crossOrigin = await guest.agent.post('/api/v1/applications')
+    .set({ ...guest.headers, Origin: 'https://evil.example.test', 'Idempotency-Key': 'guard-cross-origin' })
+    .send(guest.body).expect(403);
+  expect(crossOrigin.body.error.code).toBe('FORBIDDEN');
+  expect(crossOrigin.body.error).not.toHaveProperty('conflictField');
+
+  const badIntakeToken = await guest.agent.post('/api/v1/applications')
+    .set({ ...base, 'X-Application-Token': '0'.repeat(64), 'Idempotency-Key': 'guard-bad-token' })
+    .send(guest.body).expect(403);
+  expect(badIntakeToken.body.error.code).toBe('INTAKE_VERIFICATION_REQUIRED');
+  expect(badIntakeToken.body.error).not.toHaveProperty('conflictField');
+
+  const stranger = await intake();
+  const foreignDocs = await stranger.submit({
+    ...stranger.body, email: guest.body.email, documents: guest.body.documents
+  }, 'guard-foreign-docs').expect(403);
+  expect(foreignDocs.body.error.code).toBe('FORBIDDEN');
+  expect(foreignDocs.body.error).not.toHaveProperty('conflictField');
+
+  expect(await col('sitterapplications').countDocuments()).toBe(0);
+});
+
+test('ST-ONB-08 R3 MSG50: sliding 1-hour IP limit allows 3 attempts, blocks the 4th with MSG50 before contact/DB reads even for an existing account email, and allows retry after 1 hour', async () => {
+  const User = userModel(connection);
+  const owner = await User.create({
+    displayName: 'Rate Limit Account', roles: ['CUSTOMER'], state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
+  });
+  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET, encryptionKey: env.CONTACT_ENCRYPTION_KEY });
+  const takenEmail = 'rate-limit-taken@example.test';
+  const emailLookup = crypto.lookup('EMAIL', takenEmail);
+  await identityModels(connection).Contact.create({
+    channel: 'EMAIL', userId: owner._id, state: 'VERIFIED', lookupKey: emailLookup.lookupKey,
+    canonicalCiphertext: crypto.encrypt(emailLookup.canonicalValue), verifiedAt: new Date(now)
+  });
+
+  const guest = await intake();
+  // Requests blocked by requireSameOrigin or guest.require must not consume the 3/hour submission quota.
+  await guest.agent.post('/api/v1/applications')
+    .set({ ...guest.headers, Origin: 'https://evil.example.test', 'Idempotency-Key': 'msg50-pre-origin' })
+    .send(guest.body).expect(403);
+  await guest.agent.post('/api/v1/applications')
+    .set({ ...base, 'X-Application-Token': '0'.repeat(64), 'Idempotency-Key': 'msg50-pre-token' })
+    .send(guest.body).expect(403);
+
+  const firstAttemptAt = now;
+  // 3 rejected attempts (all passed requireSameOrigin and guest.require) must all be counted.
+  await guest.submit({ ...guest.body, dateOfBirth: '2020-01-01' }, 'msg50-attempt-01').expect(422);
+  now += 10 * 60000;
+  await guest.submit({ ...guest.body, dateOfBirth: '2020-01-01' }, 'msg50-attempt-02').expect(422);
+  now += 10 * 60000;
+  await guest.submit({ ...guest.body, dateOfBirth: '2020-01-01' }, 'msg50-attempt-03').expect(422);
+
+  const contactFindSpy = jest.spyOn(connection.models.Contact, 'find');
+  const appFindOneSpy = jest.spyOn(connection.models.SitterApplication, 'findOne');
+  const appCreateSpy = jest.spyOn(connection.models.SitterApplication, 'create');
+  const expectedRetryAt = new Date(firstAttemptAt + 3600000);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(expectedRetryAt).map(part => [part.type, part.value]));
+  const expectedTime = `${parts.hour}:${parts.minute}`;
+
+  try {
+    const fourth = await guest.submit({ ...guest.body, email: takenEmail }, 'msg50-attempt-04').expect(429);
+    expect(fourth.body.error).toMatchObject({
+      code: 'APPLICATION_RATE_LIMITED',
+      message: `Too many applications have been sent. Please try again after ${expectedTime}.`,
+      retryAfterAt: expectedRetryAt.toISOString()
+    });
+    expect(fourth.body.error).not.toHaveProperty('conflictField');
+    expect(Number(fourth.headers['retry-after'])).toBeGreaterThan(0);
+    expect(contactFindSpy).not.toHaveBeenCalled();
+    expect(appFindOneSpy).not.toHaveBeenCalled();
+    expect(appCreateSpy).not.toHaveBeenCalled();
+  } finally {
+    contactFindSpy.mockRestore();
+    appFindOneSpy.mockRestore();
+    appCreateSpy.mockRestore();
+  }
+
+  expect(await col('sitterapplications').countDocuments()).toBe(0);
+
+  // Sliding window: 1 hour after the 1st attempt, the oldest slot expires and submission succeeds.
+  now = firstAttemptAt + 3600000;
+  const freshGuest = await intake();
+  await freshGuest.submit({
+    ...freshGuest.body, email: 'after-hour-retry@example.test', phone: '0987654329', identityNumber: '987654321011'
+  }, 'msg50-attempt-after-1h').expect(201);
+  expect(await col('sitterapplications').countDocuments()).toBe(1);
 });
