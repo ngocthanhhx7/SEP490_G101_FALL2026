@@ -20,7 +20,9 @@ test('guest header links the shop and offers login/register with a cart entry an
   expect(screen.queryByRole('link', { name: 'Câu truyện' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Về chúng tôi' })).toHaveAttribute('href', '/about');
   expect(screen.queryByRole('button', { name: 'Tài khoản' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Mở menu' }));
+  const menu = screen.getByRole('button', { name: 'Mở menu' });
+  expect(menu.nextElementSibling).toBe(screen.getByRole('link', { name: 'PawWorldCare — Trang chủ' }));
+  fireEvent.click(menu);
   expect(screen.getByRole('button', { name: 'Đóng menu' })).toHaveAttribute('aria-expanded', 'true');
 });
 test('search submits the visitor query to the service catalog URL', () => {

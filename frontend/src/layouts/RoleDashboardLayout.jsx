@@ -95,7 +95,10 @@ export function RoleDashboardLayout({
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
     const mediaQuery = window.matchMedia('(max-width: 48rem)');
-    const handleChange = (event) => setIsMobile(event.matches);
+    const handleChange = (event) => {
+      setIsMobile(event.matches);
+      if (!event.matches) setMobileNavOpen(false);
+    };
     setIsMobile(mediaQuery.matches);
     if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', handleChange);
     else mediaQuery.addListener?.(handleChange);
@@ -202,17 +205,19 @@ export function RoleDashboardLayout({
   return <div className={'pwc-role-shell pwc-workspace-shell' + (location.pathname === '/sale-staff/counter-booking' ? ' pwc-role-shell--counter-booking' : '')}>
     <a className="pwc-role-shell__skip" href="#pwc-role-main">Đến nội dung chính</a>
     <header className="pwc-role-shell__header">
-      <Link to="/" className="pwc-role-shell__brand" aria-label="Paw World Care — Trang chủ">
-        <SiteBrandMark />
-      </Link>
-      <div className="pwc-role-shell__header-actions">
-        <NotificationBell to={notificationTo} />
+      <div className="pwc-role-shell__header-start">
         <button ref={mobileNavToggleRef} className="pwc-role-shell__mobile-nav-toggle"
           type="button" aria-expanded={mobileNavOpen} aria-controls="pwc-role-sidebar"
           onClick={() => setMobileNavOpen((open) => !open)}>
           <Menu size={20} aria-hidden="true" />
           <span className="workspace-sr-only">{mobileNavOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}</span>
         </button>
+        <Link to="/" className="pwc-role-shell__brand" aria-label="Paw World Care — Trang chủ">
+          <SiteBrandMark />
+        </Link>
+      </div>
+      <div className="pwc-role-shell__header-actions">
+        <NotificationBell to={notificationTo} />
         <AvatarMenu user={session.user} role={role} onLogout={session.logout}
           notificationTo={notificationTo} />
       </div>
