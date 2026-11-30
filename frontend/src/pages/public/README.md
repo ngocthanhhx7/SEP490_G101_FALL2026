@@ -22,6 +22,7 @@ selected private images locally through `ApplicationImagePreview`. Blob URLs are
 released when files change or the preview unmounts; selecting/viewing a file does
 not upload it. Images are limited to JPG/PNG, 5 MB and 4 megapixel. Submission
 errors identify the affected field/file and preserve input for correction.
+The form also collects gender, residence, identity number, issue date and issuer from the applicant's document. The owned pending application editor can correct these values before review; the contract editor receives them as private editable hints. Historical applications can leave missing hints for Admin to fill.
 
 `BookingCheckout.jsx` imports shared component-specific `booking-checkout.css`
 so the same controls render in catalog and recommendation flows. Customer

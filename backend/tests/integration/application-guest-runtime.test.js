@@ -60,6 +60,7 @@ async function intake() {
     documents.push({ documentId: image.body.data.id, storageRef: image.body.data.id, documentType });
   }
   const body = { displayName: 'Ứng viên kiểm thử', email: 'guest@example.test', phone: '0912345678', dateOfBirth: '1990-04-12',
+    gender: 'Nam', residence: 'Ba Đình, Hà Nội', identityIssuedOn: '2020-04-12', identityIssuedBy: 'Cơ quan kiểm thử',
     identityNumber: '012345678901', experience: 'Kinh nghiệm chăm sóc chó mèo tại nhà.', requestedServices: ['Dắt chó đi dạo'],
     workAreas: ['Hà Nội'], employmentType: 'FULL_TIME', documents, policyVersions: { terms: 'synthetic-v1', privacy: 'synthetic-v1' } };
   const submit = (payload = body, key = 'synthetic-application-guest') => agent.post('/api/v1/applications').set(headers).set('Idempotency-Key', key).send(payload);
