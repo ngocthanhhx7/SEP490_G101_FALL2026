@@ -349,7 +349,7 @@ test('different quotes for the same pet cannot reserve overlapping times, includ
     .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
     .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'cross-service-conflict')
     .send(input(next, 'OUTDOOR')).expect(409);
-  expect(response.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
+  expect(response.body.error).toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP', fieldErrors: { petName: 'Synthetic dog' } });
   expect(JSON.stringify(response.body)).not.toContain('Synthetic private address');
 });
 
@@ -586,7 +586,8 @@ test('rejects changed price/policy/pets, expired quote, missing consent, overlap
   await expect(checkout.confirm(owner, { ...body, acceptServicePolicies: false }, 'checkout-no-consent')).rejects.toMatchObject({ code: 'SERVICE_POLICY_CONSENT_REQUIRED' });
   await expect(checkout.confirm(other, body, 'checkout-foreign-quote')).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
   await expect(checkout.confirm(owner, { ...body, visits: body.visits.map(row => ({ ...row, addressId: String(oid()) })) }, 'checkout-foreign-address')).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
-  await expect(checkout.confirm(owner, { ...body, visits: body.visits.map(row => ({ ...row, startAt: body.visits[0].startAt })) }, 'checkout-overlap')).rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
+  await expect(checkout.confirm(owner, { ...body, visits: body.visits.map(row => ({ ...row, startAt: body.visits[0].startAt })) }, 'checkout-overlap')).rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP',
+    details: { lineFields: { 1: { startAt: 'VISIT_SCHEDULE_OVERLAP' } } } });
   await connection.models.Pet.updateOne({ _id: pet._id }, { $inc: { version: 1 } });
   await expect(checkout.confirm(owner, body, 'checkout-pet-change')).rejects.toMatchObject({ code: 'QUOTE_CHANGED' });
   const fresh = await quote();

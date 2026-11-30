@@ -8,7 +8,7 @@ export const pickupInput = value => value?.status === 'ready' ? {
 } : undefined;
 export const pickupPrice = value => value?.status === 'ready' ? value.quote.feeVnd : 0;
 
-export function PickupSelectionField({ addresses = [], api, value, onChange, disabled }) {
+export function PickupSelectionField({ addresses = [], api, value, onChange, disabled, allowSkip = false }) {
   const request = useRef(null);
   const [loading, setLoading] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
@@ -42,6 +42,11 @@ export function PickupSelectionField({ addresses = [], api, value, onChange, dis
       </dl>}
       {value.status === 'exceeded' && <p role="alert">Địa chỉ này cách cửa hàng {value.quote.distanceKm.toFixed(1)} km, quá {value.quote.maxKm} km. Không đón được; vui lòng mang thú cưng đến cửa hàng.</p>}
       {value.status === 'error' && <p role="alert">{PICKUP_UNAVAILABLE} <button type="button" onClick={() => void changeAddress(value.addressId)}>Thử lại</button></p>}
+      {allowSkip && ['exceeded', 'error'].includes(value.status) && <button type="button" className="booking-pickup-skip" onClick={() => {
+        request.current?.abort();
+        setLoading(false);
+        onChange(null);
+      }}>Tiếp tục không đón/trả</button>}
     </>}
   </fieldset>;
 }

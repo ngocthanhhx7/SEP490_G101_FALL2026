@@ -1,3 +1,4 @@
+import { BOOKING_VISIT_LIMIT, BOOKING_VISIT_LIMIT_MESSAGE } from '../constants/booking-messages.js';
 import { addCalendarDays } from './calendar-date.js';
 
 const validDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -11,7 +12,8 @@ export function recurringVisits({ frequency, startDay, time, weekdays, ending, c
   if (!Array.isArray(weekdays) || !weekdays.length || weekdays.some(day => !Number.isInteger(day) || day < 0 || day > 6))
     return fail('Chọn ít nhất một thứ trong tuần.');
   if (!['count', 'date'].includes(ending)) return fail('Chọn cách kết thúc lịch.');
-  if (ending === 'count' && (!Number.isInteger(Number(count)) || count < 1 || count > 60)) return fail('Chọn từ 1 đến 60 buổi.');
+  if (ending === 'count' && Number(count) > BOOKING_VISIT_LIMIT) return fail(BOOKING_VISIT_LIMIT_MESSAGE);
+  if (ending === 'count' && (!Number.isInteger(Number(count)) || count < 1)) return fail('Nhập số buổi lặp hợp lệ.');
   if (ending === 'date' && (!validDay(until) || until < startDay)) return fail('Ngày kết thúc phải từ ngày bắt đầu trở đi.');
 
   const visits = [];
@@ -21,7 +23,7 @@ export function recurringVisits({ frequency, startDay, time, weekdays, ending, c
       return fail(`Một lịch đặt kéo dài tối đa ${maxSpanDays} ngày.`);
     const date = new Date(day + 'T12:00Z');
     if (weekdays.includes(date.getUTCDay())) visits.push(day + 'T' + time);
-    if (visits.length > 60) return fail('Lịch vượt quá 60 buổi. Hãy rút ngắn khoảng thời gian.');
+    if (visits.length > BOOKING_VISIT_LIMIT) return fail(BOOKING_VISIT_LIMIT_MESSAGE);
     if (ending === 'count' && visits.length === Number(count)) break;
     if (day === '9999-12-31') break;
     day = addCalendarDays(day, 1);
