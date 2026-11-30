@@ -54,6 +54,7 @@ function errorText(error, petName = 'bé') {
     SLOT_INVALID: 'Lịch chăm sóc cần đặt trước ít nhất 2 giờ. Vui lòng kiểm tra lại thời gian.',
     PREFERRED_SITTER_HISTORY_REQUIRED: 'Bạn chỉ có thể chọn người chăm sóc đã từng chăm thú cưng này trước đó.',
     RESOURCE_NOT_FOUND: 'Không tìm thấy báo giá. Vui lòng lấy báo giá mới.',
+    BOOKING_DURATION_CHANGED: 'Thời lượng mỗi buổi đã thay đổi. Vui lòng tải lại dịch vụ và lấy báo giá mới.',
     CHECKOUT_QUOTE_EXPIRED: 'Báo giá đã hết hạn. Vui lòng lấy báo giá mới.',
     CHECKOUT_ADDRESS_UNAVAILABLE: 'Địa chỉ đã chọn không còn khả dụng. Vui lòng chọn lại hoặc cập nhật địa chỉ.',
     QUOTE_ALREADY_USED: 'Báo giá này đã được dùng để đặt dịch vụ.',
@@ -73,8 +74,8 @@ function errorText(error, petName = 'bé') {
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }
 
-export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false }) {
-  const unit = service.price?.unitLabel ?? 'lượt', boarding = unit === 'ngày';
+export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false, fixedVisitDuration = false }) {
+  const unit = fixedVisitDuration ? 'lượt' : (service.price?.unitLabel ?? 'lượt'), boarding = unit === 'ngày';
   const load = useCallback(async ({ signal }) => {
     const [pets, addresses, options] = await Promise.all([api.pets({ signal }), api.addresses({ signal }), api.checkoutOptions({ signal })]);
     if (pets.pending || addresses.pending || options.pending) return { pending: true, data: null };
@@ -471,6 +472,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         <fieldset className="booking-compose__schedule" disabled={busy}>
           <legend>Lịch chăm sóc</legend>
           <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeHours} giờ.</p>
+          {fixedVisitDuration && <p className="booking-schedule-hint">Thời lượng mỗi buổi: {durationMinutes} phút.</p>}
           {starts.length > 1 && <p className="booking-schedule-hint">Các buổi sẽ được đánh số theo thời gian từ sớm đến muộn khi xem báo giá.</p>}
           {!boarding && <>
             <button type="button" className="booking-repeat-trigger" aria-haspopup="dialog" onClick={() => setEditingRepeat(true)}>
@@ -709,7 +711,7 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
       </Link>)}
     </nav>}
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
-      : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy onBooked={booking => {
+      : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy fixedVisitDuration onBooked={booking => {
         markBookingSavedToast(booking.id);
         const back = '/booking/' + encodeURIComponent(service.id);
         rememberBookingPaymentBack(booking.id, back);

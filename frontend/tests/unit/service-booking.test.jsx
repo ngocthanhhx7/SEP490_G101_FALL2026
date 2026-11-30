@@ -726,3 +726,18 @@ test('a temporary sitter lookup failure still allows system booking', async () =
   await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
   expect(api.confirm.mock.calls[0][0].visits[0].bookingMode).toBe('SYSTEM');
 });
+
+test('R25-17 uses the published dog-walking duration with no quantity control in online checkout', async () => {
+  const api = fixture();
+  const walk = { ...service, code: 'dog-walking', name: 'Dắt chó đi dạo', price: { unitLabel: '30 phút' },
+    details: { locations: ['OUTDOOR'], durationMinutes: 30 } };
+  render(<MemoryRouter><BookingFlow service={walk} api={api} onBooked={jest.fn()} fixedVisitDuration /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  expect(screen.getByText('Thời lượng mỗi buổi: 30 phút.')).toBeVisible();
+  expect(screen.queryByLabelText(/Số đơn vị mỗi lượt/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.submit(screen.getByRole('button', { name: 'Xem báo giá' }).closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  expect(api.quote).toHaveBeenCalledWith([{ serviceId: service.id, petIds: ['pet'], durationMinutes: 30, visitCount: 1 }]);
+});

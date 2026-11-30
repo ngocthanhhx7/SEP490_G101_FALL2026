@@ -349,7 +349,7 @@ test('different quotes for the same pet cannot reserve overlapping times, includ
   expect(results.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP', status: 409 });
   expect(await connection.collection('bookings').countDocuments({})).toBe(1);
   expect(await connection.collection('visits').countDocuments({})).toBe(1);
-  const next = await quote('dog-walking', 1);
+  const next = await pricing.basket(owner.userId, { items: [{ ...item('dog-walking'), durationMinutes: 30 }] });
   const response = await request(app).post('/api/v1/checkout/bookings')
     .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
     .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'cross-service-conflict')
@@ -1432,4 +1432,18 @@ test('checkout availability distinguishes an owned expired quote and an address 
     .rejects.toMatchObject({ status: 409, code: 'CHECKOUT_QUOTE_EXPIRED' });
   await expect(availability.search(other, { quoteId: q.quoteId, visit }))
     .rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+});
+
+test('UC25 refuses a quote that priced two dog-walking units and saves a configured single-unit visit', async () => {
+  const submit = (q, key) => request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send(input(q, 'OUTDOOR'));
+  const forged = await quote('dog-walking', 1);
+  expect((await submit(forged, 'duration-stale-basket').expect(409)).body.error.code).toBe('BOOKING_DURATION_CHANGED');
+  const q = await pricing.basket(owner.userId, { items: [{ ...item('dog-walking'), durationMinutes: 30 }] }, { onlineBooking: true });
+  const { body } = await submit(q, 'duration-configured-basket').expect(201);
+  expect(q.baseVnd).toBe(80000);
+  expect(Date.parse(body.data.visits[0].endAt) - Date.parse(body.data.visits[0].startAt)).toBe(30 * 60000);
+  await expect(pricing.basket(owner.userId, { items: [item('dog-walking')] }, { onlineBooking: true }))
+    .rejects.toMatchObject({ code: 'BOOKING_DURATION_CHANGED' });
 });

@@ -183,6 +183,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (version?.state !== 'ACTIVE' || version.version !== quoted.serviceVersion || price?.version !== quoted.priceVersion ||
             pricing?.version !== quoted.policyVersion || policy?.state !== 'PUBLISHED' || policy.version !== quoted.servicePolicyVersion)
             fail('QUOTE_CHANGED', 'Service, price or policy changed; quote again', 409);
+          if (onlineCheckout && !counter &&
+            (selection.durationMinutes !== presentation?.durationMinutes || selection.dayCount !== undefined || selection.distanceMeters !== undefined
+              || pricing.billingMode === 'PER_UNIT' && quoted.lines?.[0]?.amountVnd !== price.amountVnd * quoted.visitCount))
+            fail('BOOKING_DURATION_CHANGED', 'Thời lượng mỗi buổi đã thay đổi. Vui lòng lấy báo giá mới.', 409);
           if (pricing.billingMode === 'PER_VISIT' && selection.durationMinutes !== presentation?.durationMinutes)
             fail('QUOTE_CHANGED', 'Use the published service duration', 409);
           const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).session(session).lean();
