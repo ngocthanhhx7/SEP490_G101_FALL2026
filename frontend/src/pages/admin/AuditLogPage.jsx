@@ -59,7 +59,7 @@ export function AuditLogPage({ api }) {
   const [appliedVisitId, setAppliedVisitId] = useState('');
   const [cursors, setCursors] = useState(['']);
   const cursor = cursors.at(-1);
-  const load = useCallback(({ signal }) => api.accessNoteAudit({ visitId: appliedVisitId, cursor, kind, signal }),
+  const load = useCallback(({ signal }) => api.accessNoteAudit({ visitId: appliedVisitId, cursor, signal, ...(kind && { kind }) }),
     [api, appliedVisitId, cursor, kind]);
   const resource = useApiResource(load);
   const items = resource.data?.items ?? [];
