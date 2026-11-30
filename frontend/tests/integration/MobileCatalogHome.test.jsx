@@ -58,7 +58,10 @@ test('guest home includes the seven UC-06 sections and published service actions
 test('guest can resume an existing booking after sign-in', async () => {
   showGuest(async () => catalog);
   await screen.findByRole('heading', { name: walking.name });
-  fireEvent.click(screen.getByRole('link', { name: 'Đăng nhập để theo dõi' }));
+  const resume = screen.getByRole('link', { name: 'Đăng nhập để theo dõi' });
+  expect(resume).toHaveClass('pwc-button', 'pwc-button--secondary');
+  expect(resume).toHaveAttribute('href', '/sign-in');
+  fireEvent.click(resume);
   expect(screen.getByText('/account/bookings')).toBeVisible();
 });
 

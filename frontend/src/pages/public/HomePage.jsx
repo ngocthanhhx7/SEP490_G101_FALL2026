@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { ArrowRight, HeartHandshake, MapPin, Utensils, ShoppingBag, PackageCheck } from 'lucide-react';
+import { Button } from '../../components/ui/index.js';
 import { HomeProductPreview } from '../../components/product/HomeProductPreview.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -97,7 +98,7 @@ function Paw({ className = '', file = 'home-Frame2147225474.svg' }) {
     />
   );
 }
-export function HomePage({ loadCatalog = loadPublicCatalog, productApi, showBookingResume = false }) {
+export function HomePage({ loadCatalog = loadPublicCatalog, productApi }) {
   const session = useSession({ optional: true });
   const signedIn = session.status === 'authenticated';
   const [browse, setBrowse] = useState('services');
@@ -134,8 +135,8 @@ export function HomePage({ loadCatalog = loadPublicCatalog, productApi, showBook
                 Khám phá sản phẩm
               </Link>
             </div>
-            {showBookingResume && !signedIn && <Link className="pwc-home-booking-resume" to="/sign-in"
-              state={{ from: '/account/bookings' }}>Đăng nhập để theo dõi</Link>}
+            {!signedIn && <Button as={Link} variant="secondary" className="pwc-home-booking-resume" to="/sign-in"
+              state={{ from: '/account/bookings' }}>Đăng nhập để theo dõi</Button>}
           </div>
           <figure className="pwc-design-hero-art">
             <div className="pwc-design-hero-frame">

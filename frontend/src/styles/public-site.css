@@ -58,7 +58,19 @@
 .pwc-design-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 .pwc-design-button { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; padding: 10px 20px; border-radius: 100px; background: #f7ca58; color: #29201f !important; font: 700 1rem/1.4 Nunito, sans-serif; text-align: center; text-decoration: none; }
 .pwc-design-button-white { background: white; border: 1px solid #e3e3e3; }
-.pwc-public-root .pwc-home-booking-resume { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; color: #fff; }
+.pwc-public-root .pwc-home-booking-resume {
+  min-height: 44px;
+  margin-top: 12px;
+  border-color: #fff;
+  background: #fff;
+  color: #2c0050;
+  text-decoration: none;
+}
+.pwc-public-root .pwc-home-booking-resume:hover { background: #f3e9fa; }
+.pwc-public-root .pwc-home-booking-resume:focus-visible {
+  outline: 3px solid #ffcb2e;
+  outline-offset: 3px;
+}
 .pwc-design-hero-art { position: absolute; inset: 0; margin: 0; overflow: clip; border-radius: inherit; pointer-events: none; }
 .pwc-design-hero-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #23172bf5 0%, #23172be8 45%, #23172b00 100%); }
 .pwc-design-hero-frame, .pwc-design-hero-frame > img { width: 100%; height: 100%; }
