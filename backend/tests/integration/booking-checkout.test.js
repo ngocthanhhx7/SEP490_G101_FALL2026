@@ -37,6 +37,7 @@ const provider = { createPaymentLink: jest.fn(async input => ({ orderCode: input
 const item = (code, visitCount = 1) => ({ serviceId: String(services.find(s => s.code === code)._id), petIds: [String(pet._id)], durationMinutes: 60, visitCount });
 const quote = async (code = 'home-care', visits = 2) => pricing.basket(owner.userId, { items: [item(code, visits)] });
 const input = (q, location = 'HOME') => ({ quoteId: q.quoteId, acceptServicePolicies: true, responsibilityPolicyVersionId,
+  careInstructionsConsent: { petId: q.items[0].petVersions[0].id, petVersion: q.items[0].petVersions[0].version ?? 0 },
   visits: q.items.flatMap((row, itemIndex) => Array.from({ length: row.visitCount }, (_, index) => ({ itemIndex,
     startAt: new Date(at.getTime() + (24 + itemIndex * 24 + index * 2) * 3600000).toISOString(), location,
     ...(location !== 'FACILITY' ? { addressId: String(address._id) } : {}) }))) });
@@ -350,7 +351,7 @@ test('different quotes for the same pet cannot reserve overlapping times, includ
   expect(results.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP', status: 409 });
   expect(await connection.collection('bookings').countDocuments({})).toBe(1);
   expect(await connection.collection('visits').countDocuments({})).toBe(1);
-  const next = await quote('dog-walking', 1);
+  const next = await pricing.basket(owner.userId, { items: [{ ...item('dog-walking'), durationMinutes: 30 }] });
   const response = await request(app).post('/api/v1/checkout/bookings')
     .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
     .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'cross-service-conflict')
@@ -1453,4 +1454,86 @@ test('checkout availability distinguishes an owned expired quote and an address 
     .rejects.toMatchObject({ status: 409, code: 'CHECKOUT_QUOTE_EXPIRED' });
   await expect(availability.search(other, { quoteId: q.quoteId, visit }))
     .rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+});
+
+test('UC25 refuses a quote that priced two dog-walking units and saves a configured single-unit visit', async () => {
+  const submit = (q, key) => request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send(input(q, 'OUTDOOR'));
+  const forged = await quote('dog-walking', 1);
+  expect((await submit(forged, 'duration-stale-basket').expect(409)).body.error.code).toBe('BOOKING_DURATION_CHANGED');
+  const q = await pricing.basket(owner.userId, { items: [{ ...item('dog-walking'), durationMinutes: 30 }] }, { onlineBooking: true });
+  const { body } = await submit(q, 'duration-configured-basket').expect(201);
+  expect(q.baseVnd).toBe(80000);
+  expect(Date.parse(body.data.visits[0].endAt) - Date.parse(body.data.visits[0].startAt)).toBe(30 * 60000);
+  await expect(pricing.basket(owner.userId, { items: [item('dog-walking')] }, { onlineBooking: true }))
+    .rejects.toMatchObject({ code: 'BOOKING_DURATION_CHANGED' });
+});
+
+test('UC25 queues only an accepted work-area mismatch for Staff after payment', async () => {
+  const sitterId = oid();
+  await connection.collection('users').insertOne({ _id: sitterId, state: 'ACTIVE', roles: ['PET_SITTER'] });
+  await connection.collection('sitterstatuses').insertOne({ userId: sitterId, status: 'ACTIVE' });
+  await employeeForCheckout(sitterId, item('home-care').serviceId);
+  await connection.collection('visits').insertOne({ _id: oid(), customerId: new mongoose.Types.ObjectId(owner.userId),
+    sitterId, petIds: [pet._id], state: 'COMPLETED', startAt: new Date(+at - 172800000), endAt: new Date(+at - 169200000) });
+  const otherArea = await connection.models.CustomerAddress.create({ ownerId: owner.userId, label: 'Synthetic second area',
+    location: 'Synthetic address', point: address.point, pointConfirmedAt: at, areaCode: 'DISTRICT_CAU_GIAY', version: 0 });
+  const q = await quote('home-care', 2), body = input(q);
+  body.visits = body.visits.map(row => ({ ...row, bookingMode: 'DIRECT', requestedSitterId: String(sitterId) }));
+  body.visits[1].addressId = String(otherArea._id);
+  const { requestedSitterId: ignored, bookingMode: mode, ...visit } = body.visits[1];
+  void ignored; void mode;
+  expect((await availability.search(owner, { quoteId: q.quoteId, visit })).sitters)
+    .toContainEqual(expect.objectContaining({ id: String(sitterId), unavailableReason: 'WORK_AREA_MISMATCH' }));
+  await expect(checkout.confirm(owner, body, 'outside-area-no-consent')).rejects.toMatchObject({
+    code: 'SITTER_AVAILABILITY_CONSENT_REQUIRED', details: { lineFields: { 1: { acceptUnavailableSitter: 'WORK_AREA_MISMATCH' } } }
+  });
+  body.visits[1].acceptUnavailableSitter = true;
+  const booked = await checkout.confirm(owner, body, 'outside-area-with-consent');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const shifts = await connection.collection('visits').find({ bookingId }).sort({ sequence: 1 }).toArray();
+  expect(shifts[0]).not.toHaveProperty('dispatchReview');
+  expect(shifts[1]).toMatchObject({ dispatchReview: { code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', reason: 'WORK_AREA_MISMATCH' } });
+  const staff = { userId: String(oid()), roles: ['STAFF'], state: 'ACTIVE' };
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(staff.userId), state: staff.state, roles: staff.roles });
+  const dispatch = createEmployeeDispatchService({ repository: scheduling, clock: () => +at });
+  expect((await dispatch.queue(staff, { visitId: String(shifts[1]._id) })).items).toEqual([]);
+  await checkout.paymentLink(owner, booked.id, 'outside-area-payment-link');
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: row => row },
+    repository: createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) }), clock: () => at });
+  const outcome = await webhook.handleWebhook({ orderCode: Number(intent.providerReference), reference: 'synthetic-outside-area',
+    amount: intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: intent.paymentLinkId });
+  expect(outcome.status).toBe('PAYMENT_VERIFIED');
+  expect((await dispatch.queue(staff, { visitId: String(shifts[1]._id) })).items[0]).toMatchObject({ dispatchState: 'NEEDS_STAFF' });
+  await expect(dispatch.invite(staff, String(shifts[1]._id), { expectedVersion: 0, sitterId: String(sitterId) }, 'outside-area-invite'))
+    .rejects.toMatchObject({ code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' });
+  expect(await scheduling.models.EmployeeVisitOffer.countDocuments({ visitId: shifts[1]._id })).toBe(0);
+});
+
+test('initial UC40 confirmation is versioned, required and replay-safe for online checkout', async () => {
+  await connection.models.Pet.updateOne({ _id: pet._id }, {
+    $set: { 'careProfile.feeding': { status: 'KNOWN', value: 'Synthetic evening meal' } }, $inc: { version: 1 }
+  });
+  const body = input(await quote('home-care', 1));
+  const submit = (payload, key) => request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send(payload);
+  const { careInstructionsConsent, ...withoutConsent } = body;
+  expect((await submit(withoutConsent, 'care-initial-missing').expect(422)).body.error.code).toBe('CARE_INSTRUCTIONS_CONSENT_REQUIRED');
+  expect((await submit({ ...body, careInstructionsConsent: { ...careInstructionsConsent, petVersion: 0 } }, 'care-initial-stale')
+    .expect(409)).body.error.code).toBe('CARE_INSTRUCTIONS_PROFILE_CHANGED');
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  const { body: created } = await submit(body, 'care-initial-same-command').expect(201);
+  expect((await submit(body, 'care-initial-same-command').expect(201)).body.data.id).toBe(created.data.id);
+  const bookingId = new mongoose.Types.ObjectId(created.data.id);
+  const saved = await connection.collection('bookings').findOne({ _id: bookingId });
+  expect(saved.checkoutSnapshot.careInstructionsConsent).toEqual({ ...careInstructionsConsent, consentedAt: at });
+  const savedVisit = await connection.collection('visits').findOne({ bookingId });
+  expect(savedVisit).toMatchObject({ careInstructions: { version: 1, confirmedAt: at,
+    pets: [expect.objectContaining({ feeding: 'Synthetic evening meal' })] } });
+  expect(savedVisit).not.toHaveProperty('currentInstructionVersion');
+  expect(savedVisit.snapshots.care).not.toHaveProperty('customerInstructions');
+  expect(await connection.collection('visits').countDocuments({ bookingId })).toBe(1);
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatSafeTime } from '../../utils/dispatch-format.js';
 
 const factorLabel = {
   fit: 'Phù hợp dịch vụ',
@@ -20,7 +21,11 @@ const points = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 const offerStatusText = offer => {
   const label = offerLabel[offer?.state];
-  return offer?.state === 'PENDING' && offer.deadline ? `${label} đến ${dateTime.format(new Date(offer.deadline))}` : label;
+  if (offer?.state === 'PENDING') {
+    const deadlineText = formatSafeTime(dateTime, offer.deadline);
+    if (deadlineText) return `${label} đến ${deadlineText}`;
+  }
+  return label;
 };
 
 export function DispatchRanking({ ranking, latestOffers = [], loading, failed, onRetry }) {
@@ -29,6 +34,7 @@ export function DispatchRanking({ ranking, latestOffers = [], loading, failed, o
   const automatic = new Map(latestOffers.filter(offer => offer.offeredAt === ranking?.at && invited.has(offer.sitterId))
     .map(offer => [offer.sitterId, offer]));
   const additional = [...new Map(latestOffers.filter(offer => !automatic.has(offer.sitterId)).map(offer => [offer.sitterId, offer])).values()];
+  const rankingAtText = formatSafeTime(dateTime, ranking?.at);
   return <section className="dispatch-ranking ddw-panel" aria-label="Điểm và lời mời điều phối">
     {ranking && <>
       <div className="ddw-score-panel__head">
@@ -38,7 +44,9 @@ export function DispatchRanking({ ranking, latestOffers = [], loading, failed, o
         </span>
       </div>
       <p>{ranking.eligibleCount} người phù hợp · {ranking.invitedCount} lời mời đã gửi</p>
-      <p className="ops-muted">{dateTime.format(new Date(ranking.at))} · Mục tiêu đợt này là {ranking.minimumRequested} người</p>
+      <p className="ops-muted">
+        {rankingAtText ? `${rankingAtText} · ` : ''}Mục tiêu đợt này là {ranking.minimumRequested} người
+      </p>
       {ranking.invitedCount === 0 && <p>Chưa đủ người phù hợp để gửi đợt mời tự động.</p>}
       <ol className="dispatch-ranking-list">
         {ranking.candidates.map(candidate => {

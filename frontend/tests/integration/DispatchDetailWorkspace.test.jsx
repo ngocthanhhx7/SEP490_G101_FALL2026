@@ -133,8 +133,76 @@ test('shows 0/17 auto vs 13/17 manual divergence, switches tabs via keyboard, an
   fireEvent.change(travelInput, { target: { value: '15' } });
   expect(within(simulator).getByText(/89/)).toBeInTheDocument();
 
-  // Keyboard switching to History tab keeps historical snapshot badge distinct
+  // Keyboard switching across tabs moves both aria-selected and DOM focus consecutively
   const tabs = within(dialog).getAllByRole('tab');
-  fireEvent.keyDown(tabs[1], { key: 'ArrowRight' });
+  tabs[1].focus();
+  fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+  expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[2]).toHaveFocus();
   expect(await within(dialog).findByText(/Bản ghi lịch sử · Chính sách v1/)).toBeInTheDocument();
+
+  fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[0]).toHaveFocus();
+
+  fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
+  expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[2]).toHaveFocus();
+
+  fireEvent.keyDown(document.activeElement, { key: 'Home' });
+  expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[0]).toHaveFocus();
+
+  fireEvent.keyDown(document.activeElement, { key: 'End' });
+  expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
+  expect(tabs[2]).toHaveFocus();
+});
+
+test('handles malformed timestamps safely across score detail, analysis, and history tabs', async () => {
+  const defaults = makeProps();
+  const base = makeProps({
+    active: {
+      ...defaults.active,
+      startAt: 'invalid-start',
+      endAt: 'invalid-end',
+      dispatchReviewAt: 'not-a-date',
+      dispatchRanking: {
+        at: 'invalid-at',
+        minimumRequested: 5,
+        eligibleCount: 1,
+        invitedCount: 1,
+        policyVersion: 1,
+        candidates: [{ sitterId: sitterA, displayName: 'Nguyễn Minh An', score: 88, invited: true }]
+      },
+      latestOffers: [{ sitterId: sitterA, offeredAt: 'invalid-at', state: 'PENDING', deadline: 'bad-deadline' }]
+    }
+  });
+  const baseCandidates = (await base.api.candidates()).data;
+  const malformedApi = {
+    ...base.api,
+    candidates: jest.fn().mockResolvedValue({
+      data: {
+        ...baseCandidates,
+        items: [
+          {
+            ...baseCandidates.items[0],
+            ranking: {
+              ...baseCandidates.items[0].ranking,
+              evaluatedAt: 'bad-eval-date',
+              inputs: { ...baseCandidates.items[0].ranking.inputs, statisticsAsOf: 'bad-stats-date' }
+            }
+          }
+        ],
+        evaluation: { ...baseCandidates.evaluation, evaluatedAt: 'bad-eval-date' }
+      }
+    })
+  };
+  render(<MemoryRouter><DispatchDetailWorkspace {...base} api={malformedApi} /></MemoryRouter>);
+  const dialog = screen.getByRole('dialog');
+  expect(await within(dialog).findByLabelText(/Chi tiết điểm của Nguyễn Minh An/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getAllByRole('button', { name: 'Công thức & dữ liệu' })[0]);
+  fireEvent.click(within(dialog).getByRole('tab', { name: 'Phân tích điều phối' }));
+  expect(within(dialog).getByText(/Kiểm tra tự động đã ghi nhận/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('tab', { name: 'Lịch sử điều phối' }));
+  expect(within(dialog).getByText(/Xếp hạng tự động gần nhất/)).toBeInTheDocument();
 });

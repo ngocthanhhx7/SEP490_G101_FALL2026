@@ -5,6 +5,7 @@ import {
   MODE_LABELS,
   RANKING_STATUS_LABELS,
   dispatchReason,
+  formatSafeTime,
   formatScore,
   simulateWeightedScores,
   unavailableReasonLabel
@@ -41,6 +42,8 @@ export function DispatchAnalysisTab({ active, previewData }) {
   }, [previewData]);
   const hasScored = pool.some(item => item.ranking?.status === 'SCORED' && item.ranking?.breakdown?.length === 5);
   const simulation = useMemo(() => simulateWeightedScores(pool, simWeights), [pool, simWeights]);
+  const dispatchReviewAtText = formatSafeTime(timeFormatter, active?.dispatchReviewAt);
+  const evaluatedAtText = formatSafeTime(timeFormatter, evaluation?.evaluatedAt);
 
   return <div className="ddw-analysis">
     <section className="ddw-compare-grid" aria-label="So sánh kết quả kiểm tra điều kiện">
@@ -52,7 +55,7 @@ export function DispatchAnalysisTab({ active, previewData }) {
         {autoDiag ? <>
           <p>
             <strong>{autoDiag.eligible ?? 0} / {autoDiag.registered ?? 0}</strong> nhân viên đủ điều kiện tại lần chạy tự động
-            {active?.dispatchReviewAt ? ` (${timeFormatter.format(new Date(active.dispatchReviewAt))})` : ''}.
+            {dispatchReviewAtText ? ` (${dispatchReviewAtText})` : ''}.
           </p>
           <p className="ddw-candidate-sub">
             Điều phối tự động yêu cầu đủ điểm xuất phát trong ngày, xác minh được tuyến đường (ETA) và khớp khung giờ đăng ký ngay lúc hệ thống quét.
@@ -75,7 +78,7 @@ export function DispatchAnalysisTab({ active, previewData }) {
         {manualDiag ? <>
           <p>
             <strong>{manualDiag.eligible ?? 0} / {manualDiag.registered ?? 0}</strong> nhân viên đủ điều kiện chọn giao hoặc mời
-            {evaluation?.evaluatedAt ? ` (lúc ${timeFormatter.format(new Date(evaluation.evaluatedAt))})` : ''}.
+            {evaluatedAtText ? ` (lúc ${evaluatedAtText})` : ''}.
           </p>
           <p className="ddw-candidate-sub">
             Chế độ chỉ định thủ công cho phép chọn nhân viên bán thời gian trong giờ, hoặc mời nhân viên toàn thời gian ngoài giờ nếu chưa đủ dữ liệu điểm xuất phát/tuyến đường. Những người thiếu dữ liệu tuyến đường vẫn giữ trạng thái chưa tính được điểm thay vì tự gán 0.

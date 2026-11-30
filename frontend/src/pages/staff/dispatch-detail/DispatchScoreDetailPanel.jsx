@@ -9,6 +9,7 @@ import {
   employmentLabel,
   formatDecimal,
   formatFactorInputs,
+  formatSafeTime,
   formatScore,
   unavailableReasonLabel
 } from '../../../utils/dispatch-format.js';
@@ -105,7 +106,7 @@ export function DispatchScoreDetailPanel({ candidate, evaluation, hasRequestedSi
       <div>
         <dt>Thời điểm & ngữ cảnh ca</dt>
         <dd>
-          {evaluatedAt ? timeFormatter.format(new Date(evaluatedAt)) : '—'}
+          {formatSafeTime(timeFormatter, evaluatedAt, '—')}
           {evaluation?.visitVersion !== undefined ? ` · Phiên bản v${evaluation.visitVersion}` : ''}
         </dd>
       </div>
@@ -123,6 +124,7 @@ export function DispatchScoreDetailPanel({ candidate, evaluation, hasRequestedSi
           const pct = maxWeight > 0 ? Math.max(0, Math.min(100, (Number(factor.points ?? 0) / maxWeight) * 100)) : 0;
           const open = Boolean(expandedFactors[factor.key]);
           const inputRows = formatFactorInputs(factor.key, ranking.inputs);
+          const statsAsOfText = formatSafeTime(timeFormatter, ranking.inputs?.statisticsAsOf);
           return <li key={factor.key} className="ddw-factor-card">
             <div className="ddw-factor-card__top">
               <strong>{meta.label}</strong>
@@ -143,9 +145,9 @@ export function DispatchScoreDetailPanel({ candidate, evaluation, hasRequestedSi
               {inputRows.length > 0 && <ul>
                 {inputRows.map((line, idx) => <li key={idx}>{line}</li>)}
               </ul>}
-              {ranking.inputs?.statisticsAsOf && (
+              {statsAsOfText && (
                 <div className="ddw-candidate-sub">
-                  Nguồn: {ranking.inputs.statisticsSource ?? 'VERIFIED_VISIT_OUTCOMES'} · Đối soát đến {timeFormatter.format(new Date(ranking.inputs.statisticsAsOf))}
+                  Nguồn: {ranking.inputs.statisticsSource ?? 'VERIFIED_VISIT_OUTCOMES'} · Đối soát đến {statsAsOfText}
                 </div>
               )}
             </div>}

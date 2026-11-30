@@ -219,3 +219,45 @@ test('displays SCORED 5-factor breakdown with cold-start note and UNAVAILABLE re
   expect(within(unavailPanel).getAllByText('Chưa tính được điểm').length).toBeGreaterThanOrEqual(1);
   expect(within(unavailPanel).getAllByText(/Chưa khai báo điểm xuất phát trong ngày/).length).toBeGreaterThanOrEqual(1);
 });
+
+test('direct assign confirmation dialog traps focus, handles Escape locally, and restores focus to trigger', async () => {
+  const outerKeyDown = jest.fn();
+  const command = { execute: jest.fn(fn => fn('trap-op-key')) };
+  const api = {
+    candidates: jest.fn().mockResolvedValue({
+      data: {
+        items: [{ sitterId: id, displayName: 'Full-time trapped', employmentType: 'FULL_TIME', canAssignDirectly: true }],
+        blocked: []
+      }
+    }),
+    invite: jest.fn().mockResolvedValue({ data: {} })
+  };
+  render(
+    <MemoryRouter initialEntries={['/admin/dispatch']}>
+      <div onKeyDown={outerKeyDown}>
+        <DispatchSitterPicker row={row} api={api} command={command} />
+      </div>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('radio', { name: /Full-time trapped/ }));
+  const triggerBtn = screen.getByRole('button', { name: 'Giao buổi' });
+  triggerBtn.focus();
+  fireEvent.click(triggerBtn);
+
+  const confirmDialog = screen.getByRole('alertdialog');
+  const cancelBtn = within(confirmDialog).getByRole('button', { name: 'Hủy' });
+  const confirmBtn = within(confirmDialog).getByRole('button', { name: 'Xác nhận giao buổi' });
+  expect(cancelBtn).toHaveFocus();
+
+  fireEvent.keyDown(document.activeElement, { key: 'Tab' });
+  expect(confirmBtn).toHaveFocus();
+  fireEvent.keyDown(document.activeElement, { key: 'Tab' });
+  expect(cancelBtn).toHaveFocus();
+  fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: true });
+  expect(confirmBtn).toHaveFocus();
+
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(outerKeyDown).not.toHaveBeenCalled();
+  expect(triggerBtn).toHaveFocus();
+});

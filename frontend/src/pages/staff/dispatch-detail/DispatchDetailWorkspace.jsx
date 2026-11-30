@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button, Dialog, Notice, Toast } from '../../../components/ui/index.js';
 import { formatSafeTime } from '../../../utils/dispatch-format.js';
@@ -44,6 +44,7 @@ export function DispatchDetailWorkspace({
   const [userTab, setUserTab] = useState(null);
   const tab = userTab ?? defaultTab;
   const setTab = setUserTab;
+  const tabRefs = useRef([]);
   const [previewData, setPreviewData] = useState(null);
 
   const areaLabel = useCallback(
@@ -73,13 +74,15 @@ export function DispatchDetailWorkspace({
   ];
 
   function handleTabKeyDown(event, index) {
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      setTab(tabs[(index + 1) % tabs.length].id);
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      setTab(tabs[(index - 1 + tabs.length) % tabs.length].id);
-    }
+    let nextIndex = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setTab(tabs[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
   }
 
   return <Dialog
@@ -139,6 +142,7 @@ export function DispatchDetailWorkspace({
         {tabs.map((item, index) => (
           <button
             key={item.id}
+            ref={node => { tabRefs.current[index] = node; }}
             type="button"
             role="tab"
             className="ddw-tab"

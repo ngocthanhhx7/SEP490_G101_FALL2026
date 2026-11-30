@@ -796,20 +796,23 @@ dialog.pwc-dialog.ddw-dialog[open] {
   gap: 8px;
 }
 
-/* Confirmation overlay */
-.ddw-confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
+/* Confirmation modal using native top-layer <dialog> */
+dialog.pwc-dialog.ddw-confirm-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-width: 480px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  box-shadow: none;
+}
+
+dialog.pwc-dialog.ddw-confirm-dialog::backdrop {
   background: rgba(34, 18, 56, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
 }
 
 .ddw-confirm-card {
-  width: min(480px, 100%);
+  width: 100%;
   border-radius: 14px;
   background: #ffffff;
   border: 1px solid #d5c7eb;
