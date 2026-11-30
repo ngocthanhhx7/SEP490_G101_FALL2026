@@ -101,7 +101,11 @@ function validate({
   contactValue,
   phone,
   dateOfBirth,
+  gender,
+  residence,
   identityNumber,
+  identityIssuedOn,
+  identityIssuedBy,
   experience,
   services,
   areas,
@@ -128,8 +132,13 @@ function validate({
     errors.phone = 'Nhập số điện thoại Việt Nam hợp lệ, ví dụ 0912345678.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))
     errors.dateOfBirth = 'Chọn ngày sinh hợp lệ.';
+  if (!['Nam', 'Nữ', 'Khác'].includes(gender)) errors.gender = 'Chọn giới tính theo giấy tờ.';
+  if (!residence.trim() || residence.trim().length > 500) errors.residence = 'Nhập nơi cư trú theo giấy tờ, tối đa 500 ký tự.';
   if (!/^[A-Z0-9]{8,20}$/.test(identityNumber.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase()))
     errors.identityNumber = 'Nhập số CCCD hoặc giấy tờ định danh.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(identityIssuedOn) || identityIssuedOn < dateOfBirth)
+    errors.identityIssuedOn = 'Chọn ngày cấp giấy tờ hợp lệ, sau ngày sinh.';
+  if (!identityIssuedBy.trim() || identityIssuedBy.trim().length > 500) errors.identityIssuedBy = 'Nhập nơi cấp giấy tờ, tối đa 500 ký tự.';
   if (experience.trim().length < 10)
     errors.experience = 'Mô tả ít nhất 10 ký tự về kinh nghiệm chăm sóc.';
   if (!lines(services).length)
@@ -172,7 +181,11 @@ export function SitterApplicationPage({
     contactValue: '',
     phone: '',
     dateOfBirth: '',
+    gender: '',
+    residence: '',
     identityNumber: '',
+    identityIssuedOn: '',
+    identityIssuedBy: '',
     experience: '',
     services: '',
     areas: '',
@@ -296,7 +309,11 @@ export function SitterApplicationPage({
       contactValue: 'sitter-applicant-contactValue',
       phone: 'sitter-applicant-phone',
       dateOfBirth: 'sitter-applicant-dateOfBirth',
+      gender: 'sitter-applicant-gender',
+      residence: 'sitter-applicant-residence',
       identityNumber: 'sitter-applicant-identityNumber',
+      identityIssuedOn: 'sitter-applicant-identityIssuedOn',
+      identityIssuedBy: 'sitter-applicant-identityIssuedBy',
       experience: 'sitter-applicant-experience',
       services: 'sitter-applicant-services',
       areas: 'sitter-applicant-areas',
@@ -380,7 +397,11 @@ export function SitterApplicationPage({
           email: form.contactValue.trim(),
           phone: form.phone.trim(),
           dateOfBirth: form.dateOfBirth,
+          gender: form.gender,
+          residence: form.residence.trim(),
           identityNumber: form.identityNumber.trim(),
+          identityIssuedOn: form.identityIssuedOn,
+          identityIssuedBy: form.identityIssuedBy.trim(),
           experience: form.experience.trim(),
           requestedServices: lines(form.services),
           workAreas: lines(form.areas),
@@ -398,7 +419,11 @@ export function SitterApplicationPage({
         contactValue: '',
         phone: '',
         dateOfBirth: '',
+        gender: '',
+        residence: '',
         identityNumber: '',
+        identityIssuedOn: '',
+        identityIssuedBy: '',
         experience: '',
         services: '',
         areas: '',
@@ -415,7 +440,7 @@ export function SitterApplicationPage({
       const next = {};
       for (const [key, value] of Object.entries(error.fieldErrors ?? {})) {
         const field = aliases[key] ?? key;
-        if (['familyAndMiddleName', 'givenName', 'dateOfBirth', 'contactValue', 'phone', 'identityNumber', 'experience', 'services', 'areas', 'identityFile', 'identityBackFile', 'portraitFile', 'supportingFiles', 'employmentType'].includes(field)
+        if (['familyAndMiddleName', 'givenName', 'dateOfBirth', 'gender', 'residence', 'contactValue', 'phone', 'identityNumber', 'identityIssuedOn', 'identityIssuedBy', 'experience', 'services', 'areas', 'identityFile', 'identityBackFile', 'portraitFile', 'supportingFiles', 'employmentType'].includes(field)
           && typeof value === 'string' && value.length <= 300) next[field] = value;
       }
       if (error.code === 'CONTACT_UNAVAILABLE') {
@@ -496,7 +521,18 @@ export function SitterApplicationPage({
             {field('contactValue', 'Email', { type: 'email', autoComplete: 'email' })}
             {field('phone', 'Số điện thoại', { type: 'tel', autoComplete: 'tel', placeholder: '0912345678' })}
             {field('dateOfBirth', 'Ngày sinh', { type: 'date', autoComplete: 'bday' })}
+            <label className="sitter-application__field" htmlFor="sitter-applicant-gender"><span>Giới tính theo giấy tờ <b aria-hidden="true">*</b></span>
+              <select id="sitter-applicant-gender" required value={form.gender} aria-invalid={!!errors.gender}
+                aria-describedby={errors.gender ? 'sitter-error-gender' : undefined} onChange={event => update('gender', event.target.value)}>
+                <option value="">Chọn giới tính theo giấy tờ</option>
+                {['Nam', 'Nữ', 'Khác'].map(value => <option key={value} value={value}>{value}</option>)}
+              </select>
+              {errors.gender && <small className="sitter-application__error" id="sitter-error-gender">{errors.gender}</small>}
+            </label>
+            {field('residence', 'Nơi cư trú theo giấy tờ', { maxLength: 500, placeholder: 'Nhập nơi cư trú trên giấy tờ' })}
             {field('identityNumber', 'Số CCCD hoặc giấy tờ định danh', { maxLength: 24, placeholder: 'Nhập số trên giấy tờ của bạn' })}
+            {field('identityIssuedOn', 'Ngày cấp giấy tờ', { type: 'date' })}
+            {field('identityIssuedBy', 'Nơi cấp giấy tờ', { maxLength: 500, placeholder: 'Nhập cơ quan cấp trên giấy tờ' })}
           </div>
           <div className="sitter-application__section-heading"><span>02</span><h3>Công việc mong muốn</h3></div>
           <fieldset className="sitter-application__services" id="sitter-applicant-employmentType" tabIndex={-1} aria-describedby={errors.employmentType ? 'sitter-error-employmentType' : undefined}>

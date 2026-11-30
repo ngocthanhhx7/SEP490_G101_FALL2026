@@ -22,6 +22,7 @@ selected private images locally through `ApplicationImagePreview`. Blob URLs are
 released when files change or the preview unmounts; selecting/viewing a file does
 not upload it. Images are limited to JPG/PNG, 5 MB and 4 megapixel. Submission
 errors identify the affected field/file and preserve input for correction.
+The form also collects gender, residence, identity number, issue date and issuer from the applicant's document. The owned pending application editor can correct these values before review; the contract editor receives them as private editable hints. Historical applications can leave missing hints for Admin to fill.
 
 `BookingCheckout.jsx` imports shared component-specific `booking-checkout.css`
 so the same controls render in catalog and recommendation flows. Customer
@@ -48,6 +49,11 @@ prose cannot compete with the current catalog or quote. Custom policy copy,
 effective date and version remain visible. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
+The "Dịch vụ khác" links use published catalog entries and mark the current service.
+The service areas page publishes notice hours and maximum span only after the
+public booking policy responds with valid limits. The time-limits card has a
+loading state and its own retry. Other booking policy values use their R3 defaults
+when unavailable.
 
 PublicSiteLayout handles cross-route Home anchors and focus. Responsive checks cover desktop and 320/390px widths; role dashboards keep their own layout.
 

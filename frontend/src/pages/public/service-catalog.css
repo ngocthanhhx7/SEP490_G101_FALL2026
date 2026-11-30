@@ -433,7 +433,7 @@
 }
 
 .pwc-svc-help--mobile .pwc-svc-help__btn {
-  flex: 1 1 130px;
+  flex: 1 1 100%;
   min-height: 46px;
 }
 
