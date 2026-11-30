@@ -27,7 +27,14 @@ function dashboardResponse() {
   return response(200, { data: { counts: {
     PREPARE: COUNTS.PREPARE, AWAITING_PICKUP: COUNTS.AWAITING_PICKUP, RETURNING: COUNTS.RETURNING, LOW_STOCK: COUNTS.LOW_STOCK,
     CLAIMS_TO_CHECK: COUNTS.CLAIMS_TO_CHECK
-  } } });
+  }, actionQueue: [{ id: 'a'.repeat(24), kind: 'ORDER_PICKUP', code: 'DH-0042', status: 'READY',
+    createdAt: '2026-11-29T03:00:00.000Z', updatedAt: '2026-11-29T04:00:00.000Z',
+    pickupDeadlineAt: '2026-11-30T03:00:00.000Z', isOverdue: true },
+  { id: 'b'.repeat(24), kind: 'CLAIM_CHECK', code: 'KN-0003', status: 'WAITING_CHECK',
+    createdAt: '2026-11-28T03:00:00.000Z', updatedAt: '2026-11-28T03:00:00.000Z',
+    pickupDeadlineAt: null, isOverdue: false }],
+  lowStockItems: [{ id: 'c'.repeat(24), code: 'SP-0008', name: 'Hạt cho mèo', stockOnHand: 4, quantityHeld: 2, available: 2 }],
+  lowStockThreshold: 5 } });
 }
 
 function LocationProbe() {
@@ -92,6 +99,22 @@ test('UC-94 signs Sale Staff into the dashboard and shows the three order counts
   expect(within(claimsCard).getByText(String(COUNTS.CLAIMS_TO_CHECK))).toBeVisible();
   expect(within(claimsCard).getByText('Mở Khiếu nại sản phẩm')).toBeVisible();
   expect(claimsCard).toHaveAttribute('href', '/admin/faulty-product-claims?tab=WAITING_CHECK');
+});
+
+test('shows actionable rows and stock availability with links to the exact records', async () => {
+  open(DASHBOARD);
+  const actions = await screen.findByRole('region', { name: 'Cần xử lý tiếp' });
+  expect(within(actions).getByRole('link', { name: 'Mở DH-0042' })).toHaveAttribute('href',
+    `/admin/product-orders?tab=AWAITING_PICKUP&order=${'a'.repeat(24)}`);
+  expect(within(actions).getByRole('link', { name: 'Mở KN-0003' })).toHaveAttribute('href',
+    `/admin/faulty-product-claims?tab=WAITING_CHECK&claim=${'b'.repeat(24)}`);
+  expect(within(actions).getByText('Quá hạn lấy hàng')).toBeVisible();
+  expect(within(actions).getByText('Ngày khách gửi')).toBeVisible();
+  const stock = screen.getByRole('region', { name: 'Sản phẩm sắp hết hàng' });
+  expect(within(stock).getByText('Hạt cho mèo')).toBeVisible();
+  expect(within(stock).getByText('SP-0008')).toBeVisible();
+  expect(within(stock).getAllByText('2')).toHaveLength(2);
+  expect(within(stock).getByRole('link', { name: /Mở Tồn kho/ })).toHaveAttribute('href', STOCK + '?tab=LOW_STOCK');
 });
 
 test.each(CARDS)('UC-94 opens %s in the matching Order Management tab', async (label, key, tabLabel) => {

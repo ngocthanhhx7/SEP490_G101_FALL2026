@@ -280,6 +280,14 @@ export function ProductOrderManagementPage({ api }) {
   const dismissNotice = useCallback(() => setNotice(null), []);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const loadRequestedOrder = useCallback(async ({ signal }) => ({
+    data: requestedOrderId ? await api.readOrder(requestedOrderId, { signal }) : null
+  }), [api, requestedOrderId]);
+  const requestedOrder = useApiResource(loadRequestedOrder);
+
+  useEffect(() => {
+    if (requestedOrderId) setSelectedId(requestedOrderId);
+  }, [requestedOrderId]);
 
   const clearCancelParams = useCallback(() => {
     if (!params.get('cancel') && !params.get('status')) return;
@@ -304,6 +312,7 @@ export function ProductOrderManagementPage({ api }) {
     if (key === tab) resetTabView();
     const next = new globalThis.URLSearchParams(params);
     next.set('tab', key);
+    next.delete('order');
     setParams(next, { replace: true });
   }
 
@@ -316,7 +325,9 @@ export function ProductOrderManagementPage({ api }) {
   const resource = useApiResource(load);
   const orders = resource.data ?? [];
   const counts = resource.meta?.counts;
-  const selected = orders.find((order) => order.id === selectedId) ?? orders[0];
+  const selected = requestedOrderId && selectedId === requestedOrderId
+    ? (requestedOrder.status === 'success' ? requestedOrder.data : null)
+    : (orders.find((order) => order.id === selectedId) ?? orders[0]);
 
   // Resolves to null when the change was applied, or to the error text when it was not.
   async function run(operation, { inline = false, errorText = productErrorText, successToast = false, handleError } = {}) {
@@ -326,12 +337,16 @@ export function ProductOrderManagementPage({ api }) {
       const updated = await operation();
       setNotice({ kind: successToast ? 'toast' : 'ok', text: productMessage('MSG106', { code: updated.code }) });
       resource.retry();
+      if (requestedOrderId && selectedId === requestedOrderId) requestedOrder.retry();
       return null;
     } catch (error) {
       const text = errorText(error);
       if (!inline && !handleError?.(error, text)) setNotice({ kind: 'error', text });
       // The order may have changed under us, or the answer was lost: show what the backend now holds.
-      if (error?.code === 'ORDER_STATE_CONFLICT' || isUncertainOutcome(error)) resource.retry();
+      if (error?.code === 'ORDER_STATE_CONFLICT' || isUncertainOutcome(error)) {
+        resource.retry();
+        if (requestedOrderId && selectedId === requestedOrderId) requestedOrder.retry();
+      }
       return text;
     } finally { lock.current = false; setBusy(false); }
   }
@@ -354,10 +369,17 @@ export function ProductOrderManagementPage({ api }) {
     {resource.status === 'forbidden' && <Notice state="forbidden" title="Bạn không có quyền xử lý đơn hàng." />}
     {resource.status === 'error' && <Notice state="error" title="Chưa tải được đơn hàng"
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
-    {resource.status === 'empty' && <Notice state="empty" title="Không có đơn hàng nào trong mục này." />}
-    {resource.status === 'success' && <div className="pwc-shop-split">
+    {resource.status === 'empty' && requestedOrder.status !== 'success'
+      && <Notice state="empty" title="Không có đơn hàng nào trong mục này." />}
+    {requestedOrderId && selectedId === requestedOrderId && requestedOrder.status === 'loading'
+      && <Notice state="loading" title="Đang mở đơn hàng từ đường dẫn…" />}
+    {requestedOrderId && selectedId === requestedOrderId && ['error', 'forbidden'].includes(requestedOrder.status)
+      && <Notice state="error"
+        title={requestedOrder.httpStatus === 404 ? 'Không tìm thấy đơn hàng trong đường dẫn' : 'Không mở được đơn hàng trong đường dẫn'}
+        action={<Button variant="secondary" onClick={requestedOrder.retry}>Thử lại</Button>} />}
+    {(resource.status === 'success' || (selected && requestedOrder.status === 'success')) && <div className="pwc-shop-split">
       <div className="pwc-shop-panel pwc-shop-table-wrap">
-        <table className="pwc-shop-table pwc-shop-table--wide">
+        {resource.status === 'success' ? <table className="pwc-shop-table pwc-shop-table--wide">
           <thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Cách nhận</th><th>Thanh toán</th><th>Tổng tiền</th><th><span className="pwc-visually-hidden">Xem</span></th></tr></thead>
           <tbody>{orders.map((order) => <tr key={order.id} className={order.id === selected?.id ? 'is-selected' : undefined}>
             <td><strong>{order.code}</strong></td><td>{order.customer.displayName ?? 'Khách hàng'}</td>
@@ -366,13 +388,16 @@ export function ProductOrderManagementPage({ api }) {
             <td><button type="button" className="pwc-shop-link-button" aria-label={`Xem đơn ${order.code}`}
               aria-pressed={order.id === selected?.id} onClick={() => setSelectedId(order.id)}>Xem</button></td>
           </tr>)}</tbody>
-        </table>
+        </table> : <p>Đơn được mở từ đường dẫn. Danh sách của mục này hiện chưa có dữ liệu.</p>}
       </div>
       {selected && <OrderDetail order={selected} busy={busy} run={run} api={api}
         paymentCancelled={Boolean(paymentCancelled && (!requestedOrderId || selected.id === requestedOrderId))}
-        onRefresh={resource.retry} onClearCancel={clearCancelParams} />}
+        onRefresh={() => {
+          resource.retry();
+          if (requestedOrderId && selectedId === requestedOrderId) requestedOrder.retry();
+        }} onClearCancel={clearCancelParams} />}
     </div>}
     {resource.meta?.page && <Pagination {...resource.meta.page} itemLabel="đơn hàng" disabled={busy}
-      onPageChange={next => { setPage(next); setSelectedId(null); }} />}
+        onPageChange={next => { setPage(next); setSelectedId(null); }} />}
   </section>;
 }
