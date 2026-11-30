@@ -37,9 +37,6 @@ export function PublicHeader({ notificationTo } = {}) {
 
   return <header className="pwc-public-header">
     <div className="pwc-public-header-inner">
-      <Link className="pwc-public-brand" to="/" onClick={closeMenu} aria-label="PawWorldCare — Trang chủ">
-        <SiteBrandMark />
-      </Link>
       <button
         className="pwc-menu-toggle"
         type="button"
@@ -50,6 +47,9 @@ export function PublicHeader({ notificationTo } = {}) {
       >
         {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
       </button>
+      <Link className="pwc-public-brand" to="/" onClick={closeMenu} aria-label="PawWorldCare — Trang chủ">
+        <SiteBrandMark />
+      </Link>
       <nav
         className={'pwc-public-navigation' + (menuOpen ? ' is-open' : '')}
         id="pwc-public-navigation"

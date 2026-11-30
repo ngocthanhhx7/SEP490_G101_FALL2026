@@ -31,6 +31,17 @@ test("BKG-INPUT-01-UTCID01 [N] Một lượt có địa chỉ và đồng ý ch�
     visits: [{ ...input.visits[0], startAt: new Date(input.visits[0].startAt) }] });
 });
 
+test('UC25 accepts prefilled care instructions, trims text and rejects oversized notes', () => {
+  const valid = inputFor([{ ...visit(), careRequirements: '  Cho ăn lúc 10 giờ.  ' }]);
+  expect(bookingCheckoutInput(valid).visits[0].careRequirements).toBe('Cho ăn lúc 10 giờ.');
+  expect(() => bookingCheckoutInput(inputFor([{ ...visit(), careRequirements: 'a'.repeat(4001) }]))).toThrow(
+    expect.objectContaining({ code: 'VALIDATION_FAILED', status: 422 })
+  );
+  expect(() => bookingCheckoutInput(inputFor([{ ...visit(), careRequirements: { feeding: 'x' } }]))).toThrow(
+    expect.objectContaining({ code: 'VALIDATION_FAILED', status: 422 })
+  );
+});
+
 // SRS: UC-25 bước 3; III.7.1 Visits per day; GBR-09.
 test("BKG-INPUT-01-UTCID02 [N] Hai lượt khác giờ trong một ngày được chấp nhận", () => {
   const input = inputFor([visit(), visit(8)]);

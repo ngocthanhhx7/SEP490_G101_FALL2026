@@ -11,6 +11,8 @@ export class ApiError extends Error {
     this.sitterName = typeof details.sitterName === 'string' && details.sitterName.length <= 120 ? details.sitterName : undefined;
     // Per-field reasons from a 422, e.g. { name: 'REQUIRED', sellingPrice: 'WHOLE_NUMBER' }.
     this.fields = details.fields;
+    this.noticeHours = Number.isSafeInteger(details.noticeHours) && details.noticeHours >= 2 && details.noticeHours <= 24 ? details.noticeHours : undefined;
+    this.maxSpanDays = Number.isSafeInteger(details.maxSpanDays) && details.maxSpanDays >= 1 && details.maxSpanDays <= 30 ? details.maxSpanDays : undefined;
     this.available = Number.isSafeInteger(details.available) && details.available >= 0 ? details.available : undefined;
     this.productId = /^[a-f\d]{24}$/i.test(details.productId ?? '') ? details.productId : undefined;
     this.time = typeof details.time === 'string' && Number.isFinite(Date.parse(details.time)) ? details.time : undefined;
@@ -90,6 +92,7 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
         throw new ApiError(envelope?.error?.code || 'HTTP_ERROR', response.status, {
           missingTasks: envelope?.error?.missingTasks, fieldErrors: envelope?.error?.fieldErrors, fields: envelope?.error?.fields, lineFields: envelope?.error?.lineFields, decisionIds: envelope?.error?.decisionIds,
           reasonCode: envelope?.error?.reasonCode, state: envelope?.error?.state, sitterName: envelope?.error?.sitterName,
+          noticeHours: envelope?.error?.noticeHours, maxSpanDays: envelope?.error?.maxSpanDays,
           available: envelope?.error?.available, productId: envelope?.error?.productId,
           time: envelope?.error?.time, pet: envelope?.error?.pet,
           retryAfterSeconds: envelope?.error?.retryAfterSeconds ?? Number(response.headers?.get('Retry-After')),

@@ -32,6 +32,13 @@ export function createSystemSettingsController({ service } = {}) {
   };
 }
 
+export function createBookingPolicyController(policy) {
+  return {
+    overview: async (req, res) => respond(res, req, 200, await policy.overview()),
+    update: async (req, res) => respond(res, req, 200, await policy.update(req.auth, req.body))
+  };
+}
+
 export function createPickupSettingsController(pickup) {
   return {
     current: async (req, res) => respond(res, req, 200, await pickup.current()),

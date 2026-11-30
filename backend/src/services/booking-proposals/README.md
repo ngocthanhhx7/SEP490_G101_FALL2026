@@ -97,3 +97,8 @@ original deadline. After it, JOB-03 can close a stale unpublished claim
 on the same response, provided the intent and booking still
 match and no verified or unresolved receipt exists. A response can publish
 a URL only if the original claim still owns a pending intent before expiry.
+
+`booking-policy.service.js` owns the versioned schedule limits for new website
+checkout and availability. The checkout stores the applied policy version in its
+snapshot. Counter booking, changes to existing bookings and financial policy keep
+their own business rules.

@@ -1,5 +1,6 @@
 import { handoverPending } from './visit-handover-policy.service.js';
 import { extractVisitCareInstructions } from './visit-care-instructions.service.js';
+import { ACCESS_NOTE_VIEWED } from '../../constants/access-note-audit.js';
 import { Types } from 'mongoose';
 import { id, fail, exact, digest } from '../../validators/pet-care.validator.js';
 import { schedulingKey } from '../../validators/employee-scheduling.validator.js';
@@ -40,7 +41,8 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
             updatedAfterAssigned: instructions.updatedAfterAssigned,
             requiresAcknowledgement: pendingAck,
             pets: instructions.pets,
-            tasks: instructions.tasks
+            tasks: instructions.tasks,
+            customerInstructions: care.customerInstructions ?? ''
           },
           accessOpensAt: new Date(visit.startAt.getTime() - 3600000), accessExpiresAt: visit.endAt };
       });
@@ -88,10 +90,17 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
     async accessNotes(actor, visitId) {
       return uow.run(async session => {
         const { visit } = await load(actor, visitId, session);
-        if (clock() < visit.startAt.getTime() - 3600000 || clock() >= visit.endAt.getTime()) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
+        const at = new Date(clock());
+        if (at.getTime() < visit.startAt.getTime() - 3600000 || at >= visit.endAt) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
         if (instructionPendingAck(visit) || visit.careAcknowledgement?.sitterId !== actor.userId || visit.careAcknowledgement.version !== fingerprint(visit))
           fail('CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED', 'Acknowledge current care snapshot', 403);
-        return { visitId, privateAccessNotes: visit.snapshots.care.privateAccessNotes ?? '', expiresAt: visit.endAt };
+        const privateAccessNotes = visit.snapshots.care.privateAccessNotes ?? '';
+        if (typeof privateAccessNotes === 'string' && privateAccessNotes.trim()) {
+          await models.EmployeeScheduleEvent.create([{
+            type: ACCESS_NOTE_VIEWED, actorId: actor.userId, visitId: String(visit._id), at
+          }], { session });
+        }
+        return { visitId, privateAccessNotes, expiresAt: visit.endAt };
       });
     }
   };

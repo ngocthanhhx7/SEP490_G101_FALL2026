@@ -1,4 +1,5 @@
-import { BOOKING_NOTICE_MS } from '../../constants/booking-notice.js';
+import { createBookingPolicyService } from './booking-policy.service.js';
+import { AppError } from '../../utils/app-error.js';
 import { listPreviousPetSitters } from '../customer-care-history.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
@@ -9,6 +10,7 @@ import { readServicePresentation } from '../service-presentation.service.js';
 
 export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
+  const bookingPolicy = createBookingPolicyService({ connection, clock });
   async function guard(actor, visit, session) {
     if (!repository) fail('SCHEDULING_UNAVAILABLE', 'Employee scheduling unavailable', 503);
     const sitterId = String(visit.requestedSitterId);
@@ -24,8 +26,11 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if ((body.directory !== undefined && body.directory !== true) || (body.page !== undefined && body.directory !== true)) fail('VALIDATION_FAILED', 'Invalid directory request');
       const input = bookingCheckoutInput({ quoteId: body.quoteId, visits: [body.visit], acceptServicePolicies: true }), row = input.visits[0];
       const at = clock();
-      if (row.startAt.getTime() < at + BOOKING_NOTICE_MS)
-        fail('BOOKING_NOTICE_REQUIRED', 'Booking must start at least 2 hours in advance');
+      const { noticeHours } = await bookingPolicy.current(new Date(at));
+      if (row.startAt.getTime() < at + noticeHours * 3600000) {
+        throw new AppError(422, 'BOOKING_NOTICE_REQUIRED',
+          `Vui lòng đặt lịch trước ít nhất ${noticeHours} giờ.`, { noticeHours });
+      }
       const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: new Date(at) } }).select('+snapshot').lean();
       if (!quote) fail('RESOURCE_NOT_FOUND', 'Current owned quote required', 404);
       const rawItems = quote.snapshot.input?.items;

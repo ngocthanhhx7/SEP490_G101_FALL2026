@@ -1,4 +1,5 @@
-import { fail } from '../../validators/pet-care.validator.js';
+import { AppError } from '../../utils/app-error.js';
+import { DEFAULT_BOOKING_LIMITS } from '../../constants/booking-policy.js';
 
 const DAY = 86400000;
 const formatter = new Intl.DateTimeFormat('en-US', {
@@ -12,16 +13,17 @@ const dayNumber = value => Date.parse(localDate(value) + 'T00:00:00Z') / DAY;
 
 // GBR-09 allows a difference of up to 30 Vietnam calendar days.
 // An exclusive end at midnight does not occupy the next day.
-export function exceedsBookingSpan(first, last) {
-  return dayNumber(new Date(last.getTime() - 1)) - dayNumber(first) > 30;
+export function exceedsBookingSpan(first, last, maxSpanDays = DEFAULT_BOOKING_LIMITS.maxSpanDays) {
+  return dayNumber(new Date(last.getTime() - 1)) - dayNumber(first) > maxSpanDays;
 }
 
-export function assertBookingSpan(visits) {
-  if (!Array.isArray(visits) || visits.length === 0) fail('MSG20', 'Một lịch đặt kéo dài tối đa 30 ngày.');
+export function assertBookingSpan(visits, maxSpanDays = DEFAULT_BOOKING_LIMITS.maxSpanDays) {
+  const invalid = () => new AppError(422, 'MSG20', `Một lịch đặt kéo dài tối đa ${maxSpanDays} ngày.`, { maxSpanDays });
+  if (!Array.isArray(visits) || visits.length === 0) throw invalid();
   const first = visits.reduce((min, row) => row.startAt < min ? row.startAt : min, visits[0].startAt);
   const last = visits.reduce((max, row) => row.endAt > max ? row.endAt : max, visits[0].endAt);
   if (!(first instanceof Date) || !(last instanceof Date) || !Number.isFinite(first.getTime()) ||
     !Number.isFinite(last.getTime()) || last <= first ||
-    exceedsBookingSpan(first, last))
-    fail('MSG20', 'Một lịch đặt kéo dài tối đa 30 ngày.');
+    exceedsBookingSpan(first, last, maxSpanDays))
+    throw invalid();
 }

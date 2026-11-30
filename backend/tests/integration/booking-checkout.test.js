@@ -1349,3 +1349,35 @@ test('checkout captures published workflow and later publication cannot rewrite 
     await connection.collection('services').updateOne({ _id: service._id }, { $unset: { workflowDraft: '', workflowPublished: '', workflowRevision: '' } });
   }
 });
+
+test('published website limits govern new availability and checkout without rewriting earlier bookings', async () => {
+  const baseline = await quote('home-care', 1);
+  const original = await checkout.confirm(owner, input(baseline), 'pre-policy-checkout');
+  const short = await quote('home-care', 1);
+  const shortBody = input(short);
+  shortBody.visits[0].startAt = new Date(+at + 3 * 3600000).toISOString();
+  const long = await quote();
+  const longBody = input(long);
+  longBody.visits[1].startAt = new Date(+at + 4 * 86400000).toISOString();
+  const settings = connection.model('SystemSettingVersion');
+  const row = await settings.create({
+    key: 'BOOKING_SCHEDULE_LIMITS', version: 1, bookingLimits: { noticeHours: 4, maxSpanDays: 2 },
+    changedBy: oid(), reason: 'Synthetic approved scheduling limits', effectiveAt: at, recordedAt: at
+  });
+  try {
+    expect(await checkout.options(owner)).toMatchObject({
+      bookingLimits: { noticeHours: 4, maxSpanDays: 2 }, paymentWindowMinutes: 15
+    });
+    await expect(availability.search(owner, { quoteId: short.quoteId, visit: shortBody.visits[0] }))
+      .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeHours: 4 } });
+    await expect(checkout.confirm(owner, shortBody, 'notice-after-policy'))
+      .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeHours: 4 } });
+    await expect(checkout.confirm(owner, longBody, 'span-after-policy'))
+      .rejects.toMatchObject({ code: 'MSG20', details: { maxSpanDays: 2 } });
+    expect(await checkout.confirm(owner, input(baseline), 'pre-policy-checkout')).toMatchObject({ id: original.id });
+    const stored = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(original.id) });
+    expect(stored.checkoutSnapshot.bookingLimits).toEqual({ noticeHours: 2, maxSpanDays: 30, version: 0 });
+  } finally {
+    await settings.collection.deleteOne({ _id: row._id });
+  }
+});
