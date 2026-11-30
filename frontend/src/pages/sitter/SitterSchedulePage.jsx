@@ -1,11 +1,11 @@
 import { useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterDashboardApi } from '../../services/sitter-dashboard-api.js';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, MapPin } from 'lucide-react';
 import { CompactEmpty, CompactRow } from '../../components/common/CompactSurface.jsx';
 import { SitterVisitCard } from './SitterVisitCard.jsx';
-import { Button, Input, Notice } from '../../components/ui/index.js';
+import { Button, Input, Notice, Toast } from '../../components/ui/index.js';
 
 const localDay = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
 function todayInVietnam() {
@@ -15,6 +15,12 @@ function todayInVietnam() {
 
 export function SitterSchedulePage({ api = sitterDashboardApi }) {
   const [query, setQuery] = useSearchParams();
+  const location = useLocation(), navigate = useNavigate();
+  const dismissWithdrawalToast = useCallback(() => {
+    const state = { ...location.state };
+    delete state.withdrawalToast;
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state });
+  }, [location, navigate]);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(query.get('day') ?? '') ? query.get('day') : todayInVietnam();
   const cursor = query.get('cursor') || undefined;
   const load = useCallback(({ signal }) => api.read({ group: 'agenda', from: day, to: day, limit: 20, ...(cursor && { cursor }), signal }),
@@ -29,6 +35,7 @@ export function SitterSchedulePage({ api = sitterDashboardApi }) {
   const back = '/sitter/schedule' + (query.size ? '?' + query.toString() : '');
   return <section className="pwc-mobile-screen sitter-workspace">
     <h1 data-duplicate-title>Ca làm</h1>
+    <Toast message={location.state?.withdrawalToast} onClose={dismissWithdrawalToast} />
     <div className="sitter-workspace__filter">
       <Input label="Ngày xem · Giờ Việt Nam" type="date" value={day} onChange={event => {
         if (event.target.value) setQuery({ day: event.target.value });
