@@ -2480,6 +2480,40 @@ test('UC-79 persists a Pet Sitter day-off request, restricts Staff review and re
   expect(sitterNotices.length).toBeGreaterThan(0);
 });
 
+test('UC-79 leaves released visits for Staff review when automatic dispatch is disabled', async () => {
+  const sitter = await employee(), replacement = await employee();
+  const row = await visit({ start: '2026-11-06T03:00:00Z' });
+  await connection.collection('visits').updateOne({ _id: row._id }, {
+    $set: { sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED', assignedAt: new Date(clock()) }
+  });
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+  const runtime = employeeSchedulingRuntimeModule({
+    connection, config: { auth: { enabled: true } }, clock, sessionService,
+    env: { EMPLOYEE_SCHEDULING_ENABLED: 'true', EMPLOYEE_DISPATCH_AGENT_ENABLED: 'false' }
+  });
+  const server = express();
+  server.use(express.json(), requestId);
+  server.use(runtime.mount, runtime.router);
+  server.use(errorHandler(() => {}));
+  const base = runtime.mount + '/day-off-requests';
+  const headers = actor => ({ 'x-test-actor': actor.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  try {
+    const { expectedVersion } = (await request(server).get(base + '/me').set(headers(sitter)).expect(200)).body.data;
+    const pending = await request(server).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-manual-dispatch')
+      .send({ startDate: '2026-11-06', endDate: '2026-11-06', reason: 'Nghỉ việc gia đình', expectedVersion }).expect(200);
+    await request(server).post(base + '/' + pending.body.data.request.id + '/approve').set(headers(staff)).send({}).expect(200);
+    expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id })).toBe(0);
+    expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
+      state: 'SCHEDULED', sitterId: null, handoverRequired: true, dispatchReview: { code: 'STAFF_REVIEW_REQUIRED' }
+    });
+    expect(await connection.collection('notifications').countDocuments({ eventType: 'DispatchReviewRequired',
+      recipientId: staff.userId, 'metadata.visitId': String(row._id) })).toBe(1);
+  } finally {
+    await retire(sitter, replacement);
+  }
+});
+
 test('UC-79 rejects requests with visits inside 12 hours, then preserves visits when Staff reject a different request', async () => {
   const sitter = await employee();
   const row = await visit({ start: '2026-10-30T11:00:00Z' });

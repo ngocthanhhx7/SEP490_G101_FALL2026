@@ -59,7 +59,7 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
     repository: dayOffRepository.servicePort, clock: () => new Date(clock())
   });
   const dayOffReview = createDayOffReviewService({ repository: dayOffRepository,
-    connection, dispatch, clock });
+    connection, requeue: dispatch.requeueVisit, clock });
   const daysOff = createDayOffRequestController({ service: dayOffService, repository: dayOffRepository, review: dayOffReview });
   router.get('/day-off-requests/me', sitter, daysOff.load);
   router.get('/day-off-requests/affected-visits', sitter, daysOff.preview);
