@@ -45,6 +45,11 @@ function appointmentSchema() {
     checkInPhotos: [new Schema({ storageRef: { type: String, maxlength: 300 } }, embedded)],
     checkInCondition: { type: String, maxlength: 2000 }, confirmedDifficulty: { type: String, maxlength: 40 },
     assignedSitterId: oid, dayOffOriginalSitterId: oid, dayOffReassignedAt: Date, dayOffReassignedBy: oid,
+    // The effective interval of a late staff reassignment. The original booked
+    // slot is immutable; occupancy must use this interval once it exists.
+    assignmentWindow: new Schema({
+      startAt: { type: Date, required: true }, endAt: { type: Date, required: true }
+    }, embedded),
     startedAt: Date, readyAt: Date, stoppedAt: Date, stopReason: { type: String, maxlength: 1000 },
     handedBack: Boolean,
     cancellation: new Schema({ at: Date, byStaffId: oid, reason: { type: String, maxlength: 1000 } }, embedded)
@@ -117,6 +122,7 @@ function appointmentSchema() {
   schema.index({ code: 1 }, { unique: true });
   schema.index({ 'requestReceipt.key': 1 }, { unique: true });
   schema.index({ 'pets.reservedSitterId': 1, status: 1, 'slot.endAt': 1 });
+  schema.index({ 'pets.reservedSitterId': 1, status: 1, 'pets.assignmentWindow.endAt': 1 });
   schema.index({ customerId: 1, 'slot.startAt': -1 });
   schema.index({ counterPaymentState: 1, counterPaymentDeadlineAt: 1 });
   schema.index({ 'slot.localDate': 1, status: 1, 'slot.startAt': 1 });

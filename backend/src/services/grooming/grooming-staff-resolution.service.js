@@ -148,7 +148,10 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
         [`pets.${index}.reservedSitterId`]: oid(sitterId),
         [`pets.${index}.dayOffOriginalSitterId`]: oid(previous),
         [`pets.${index}.dayOffReassignedAt`]: now(),
-        [`pets.${index}.dayOffReassignedBy`]: oid(actor.userId) },
+        [`pets.${index}.dayOffReassignedBy`]: oid(actor.userId),
+        // Persist the same effective interval verified by roster eligibility,
+        // atomically with the sitter assignment (and its notification).
+        [`pets.${index}.assignmentWindow`]: { startAt: start, endAt: end } },
       $inc: { version: 1 } }, { session });
       if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed');
       const eventId = digest(['GroomingPetReassigned', appointmentId, petId, version]);

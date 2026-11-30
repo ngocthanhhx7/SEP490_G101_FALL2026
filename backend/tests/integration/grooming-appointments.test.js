@@ -21,6 +21,7 @@ import { serviceModel } from '../../src/models/service.model.js';
 import { groomingLocalDate } from '../../src/utils/grooming-slot-time.js';
 import { createEmployeeScheduleRepository } from '../../src/services/employee-scheduling/employee-schedule.repository.js';
 import { groomingPetRefundPrices } from '../../src/services/grooming/grooming-staff-resolution.service.js';
+import { groomingOccupancy } from '../../src/services/employee-scheduling/grooming-occupancy.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const ADDRESS = 'Cửa hàng Paw World, 25 Láng Hạ, Đống Đa';
@@ -277,6 +278,75 @@ test('PR581: a late grooming reassignment rejects overlapping real-time work and
   expect(noAssignment.body.error.code).toBe('GROOMING_SERVICE_WINDOW_EXPIRED');
   expect((await db.collection('groomingappointments').findOne({ _id: original._id })).pets[0].assignedSitterId).toBeFalsy();
 });
+
+test.each(['sequential', 'concurrent'])(
+  'PR581 P1: %s late assignments cannot double-book one groomer at the effective 14:00 interval', async mode => {
+    const morning = [1, 2, 3, 4, 5, 6, 7].map(weekday => ({
+      weekday, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'SHOP'
+    }));
+    const afternoon = [1, 2, 3, 4, 5, 6, 7].map(weekday => ({
+      weekday, startLocalTime: '14:00', endLocalTime: '17:00', workLocation: 'SHOP'
+    }));
+    await sitter({ windows: morning });
+    const first = (await bookFor([row(pets.Milo, ['pet-bathing'])],
+      { startAt: startOf('10:00') }).expect(201)).body.data;
+    const second = (await bookFor([row(pets.Bo, ['pet-bathing'])],
+      { startAt: startOf('11:00') }).expect(201)).body.data;
+    const groomer = await sitter({ windows: afternoon });
+    const ids = [first.id, second.id].map(value => new mongoose.Types.ObjectId(value));
+    const initial = await db.collection('groomingappointments').find({ _id: { $in: ids } }).toArray();
+    const petIds = [first.id, second.id].map(id =>
+      String(initial.find(doc => String(doc._id) === id).pets[0]._id));
+    await db.collection('groomingappointments').updateMany({ _id: { $in: ids } }, {
+      $set: { status: 'CHECKED_IN', 'pets.0.status': 'CHECKED_IN' }
+    });
+    const path = index => `/staff/appointments/${[first.id, second.id][index]}/pets/${petIds[index]}`;
+    currentNow = at(TODAY, '14:00').getTime();
+    for (let i = 0; i < 2; i++) {
+      const candidates = await call('get', path(i) + '/candidates', 'STAFF').expect(200);
+      expect(candidates.body.data.candidates.map(person => person.sitterId)).toContain(String(groomer));
+    }
+    const send = index => call('post', path(index) + '/assign', 'STAFF')
+      .send({ sitterId: String(groomer), expectedVersion: 0 });
+    let results;
+    if (mode === 'concurrent') {
+      results = await Promise.all([send(0), send(1)]);
+    } else {
+      const accepted = await send(0).expect(200);
+      const after = await call('get', path(1) + '/candidates', 'STAFF').expect(200);
+      expect(after.body.data.candidates.map(person => person.sitterId)).not.toContain(String(groomer));
+      results = [accepted, await send(1)];
+    }
+    expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+    const rejected = results.find(result => result.status === 409);
+    expect(rejected.body.error.code).toBe('GROOMING_SITTER_NOT_ELIGIBLE');
+
+    const updated = await db.collection('groomingappointments').find({ _id: { $in: ids } }).toArray();
+    const acceptedDocs = updated.filter(doc => doc.pets[0].assignedSitterId);
+    expect(acceptedDocs).toHaveLength(1);
+    const accepted = acceptedDocs[0], rejectedDoc = updated.find(doc => doc._id.toString() !== String(accepted._id));
+    expect(accepted.pets[0].assignmentWindow).toMatchObject({
+      startAt: at(TODAY, '14:00'), endAt: at(TODAY, '15:00')
+    });
+    expect(accepted.slot.startAt).toEqual(at(TODAY, accepted._id.equals(ids[0]) ? '10:00' : '11:00'));
+    expect(rejectedDoc.pets[0].assignedSitterId).toBeFalsy();
+    expect(rejectedDoc.pets[0].assignmentWindow).toBeUndefined();
+    expect(rejectedDoc.version).toBe(0);
+
+    // Original slot has ended, yet occupancy must still see the 14:00 booking.
+    const occupied = await groomingOccupancy({
+      connection, sitterIds: [String(groomer)],
+      from: at(TODAY, '14:00'), to: at(TODAY, '15:30')
+    });
+    expect(occupied.filter(row => ids.some(id => String(id) === String(row.groomingAppointmentId))))
+      .toMatchObject([{ startAt: at(TODAY, '14:00'), endAt: at(TODAY, '15:00') }]);
+    const events = await db.collection('notifications').find({
+      eventType: 'GroomingPetReassigned', 'metadata.appointmentId': { $in: [first.id, second.id] }
+    }).toArray();
+    expect(events).toHaveLength(1);
+    expect(events[0].metadata.appointmentId).toBe(String(accepted._id));
+  }
+);
 
 const START = at(TODAY, '09:00').toISOString();
 const startOf = (time, date = TODAY) => at(date, time).toISOString();
