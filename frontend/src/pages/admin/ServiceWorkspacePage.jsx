@@ -1,7 +1,9 @@
+import { ServiceLocationsEditor } from './ServiceLocationsEditor.jsx';
+import { SERVICE_LOCATIONS } from '../../constants/service-locations.js';
 import { ServiceWorkflowBuilder } from './ServiceWorkflowBuilder.jsx';
 import { Pagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText } from 'lucide-react';
+import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin } from 'lucide-react';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -121,12 +123,14 @@ function PolicyEditor({ service, request, onSaved }) {
 
 export function ServiceWorkspacePage({ apiRequest }) {
   const session = useSession();
+  const isAdmin = session.user?.roles?.includes('ADMIN');
   const request = useMemo(() => apiRequest ?? createApiClient({ getCsrfToken: session.getCsrfToken, onUnauthorized: session.invalidate }), [apiRequest, session.getCsrfToken, session.invalidate]);
   const load = useCallback(options => request('/services/admin', options), [request]);
   const resource = useApiResource(load);
   const [search, setSearch] = useState(''), [state, setState] = useState(''), [species, setSpecies] = useState('');
   const [page, setPage] = useState(1), [size, setSize] = useState(10), [sort, setSort] = useState('name');
   const [dialog, setDialog] = useState(null), [success, setSuccess] = useState(false);
+  const [locationsBusy, setLocationsBusy] = useState(false);
   const [workflowDirty, setWorkflowDirty] = useState(false);
   const [workflowCloseSignal, setWorkflowCloseSignal] = useState(0);
   const [analyticsRevision, setAnalyticsRevision] = useState(0);
@@ -154,7 +158,7 @@ export function ServiceWorkspacePage({ apiRequest }) {
     close();
   };
   const saved = () => { close(); setSuccess(true); setAnalyticsRevision(value => value + 1); resource.retry(); };
-  const titles = { workflow: 'Quy trình thực hiện', create: 'Tạo dịch vụ', edit: 'Chỉnh sửa dịch vụ', archive: 'Lưu trữ dịch vụ', detail: 'Chi tiết dịch vụ', price: 'Giá dịch vụ', combo: 'Ưu đãi nhiều buổi', policy: 'Chính sách dịch vụ' };
+  const titles = { locations: 'Nơi thực hiện dịch vụ', workflow: 'Quy trình thực hiện', create: 'Tạo dịch vụ', edit: 'Chỉnh sửa dịch vụ', archive: 'Lưu trữ dịch vụ', detail: 'Chi tiết dịch vụ', price: 'Giá dịch vụ', combo: 'Ưu đãi nhiều buổi', policy: 'Chính sách dịch vụ' };
   return <div className="workspace-page">
     <header className="workspace-page-heading"><div><h1>Dịch vụ và giá</h1><p>Danh mục chăm sóc, giá áp dụng và ưu đãi nhiều buổi.</p></div>
       <div className="workspace-heading-actions"><Button variant="secondary" onClick={resource.retry}><RefreshCw size={17} />Tải lại</Button><Button onClick={() => open('create')}><Plus size={18} />Tạo dịch vụ</Button></div></header>
@@ -173,7 +177,7 @@ export function ServiceWorkspacePage({ apiRequest }) {
             <td><strong>{row.name}</strong><small>{row.code}</small></td><td>{row.species.map(value => value === 'DOG' ? 'Chó' : 'Mèo').join(', ')}</td>
             <td><strong>{money(row.price?.amountVnd)}</strong><small>{row.price?.unitLabel}</small></td><td><span className={'workspace-status workspace-status--' + row.state}>{states[row.state]}</span></td>
             <td><RowActionMenu label={'Thao tác ' + row.name}
-              actions={[[ 'detail', Eye, 'Xem chi tiết'], ['edit', Pencil, 'Chỉnh sửa'], ['price', CircleDollarSign, 'Cập nhật giá'], ['combo', Percent, 'Ưu đãi nhiều buổi'], ['policy', FileText, 'Chính sách'], ['workflow', FileText, 'Quy trình thực hiện'], ['archive', Archive, 'Lưu trữ']].map(([mode, icon, label]) =>
+              actions={[[ 'detail', Eye, 'Xem chi tiết'], ['edit', Pencil, 'Chỉnh sửa'], ...(isAdmin ? [['locations', MapPin, 'Nơi thực hiện']] : []), ['price', CircleDollarSign, 'Cập nhật giá'], ['combo', Percent, 'Ưu đãi nhiều buổi'], ['policy', FileText, 'Chính sách'], ['workflow', FileText, 'Quy trình thực hiện'], ['archive', Archive, 'Lưu trữ']].map(([mode, icon, label]) =>
                 ({ label, icon, disabled: mode === 'archive' && row.state === 'ARCHIVED', onClick: () => open(mode, row) }))} /></td></tr>)}
             {!filtered.length && <tr><td colSpan={5} className="workspace-empty">Không có dịch vụ phù hợp</td></tr>}
           </tbody></table></div>
@@ -181,12 +185,13 @@ export function ServiceWorkspacePage({ apiRequest }) {
         <Pagination page={current} limit={size} total={filtered.length} itemLabel="dịch vụ" onPageChange={setPage} />
       </>}
     </section>
-    <Dialog open={Boolean(dialog && dialog.mode !== 'workflow')} onClose={close} title={titles[dialog?.mode] ?? 'Dịch vụ'} className="workspace-dialog" intent={dialog?.mode === 'archive' ? 'destructive' : 'default'}>
+    <Dialog open={Boolean(dialog && dialog.mode !== 'workflow')} onClose={close} dismissible={!locationsBusy} title={titles[dialog?.mode] ?? 'Dịch vụ'} className="workspace-dialog" intent={dialog?.mode === 'archive' ? 'destructive' : 'default'}>
       {dialog && dialog.mode !== 'workflow' && <div key={dialog.mode + (dialog.service?.id ?? 'new')}>
         {['create', 'edit', 'archive'].includes(dialog.mode) && <ServiceEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} onClose={close} />}
         {['price', 'combo'].includes(dialog.mode) && <VersionEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} />}
+        {dialog.mode === 'locations' && <ServiceLocationsEditor service={dialog.service} request={request} onSaved={saved} onBusyChange={setLocationsBusy} />}
         {dialog.mode === 'policy' && <PolicyEditor service={dialog.service} request={request} onSaved={saved} />}
-        {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
+        {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Nơi thực hiện</h4><p>{SERVICE_LOCATIONS.filter(item => dialog.service.locations?.includes(item.value)).map(item => item.label).join(', ') || 'Chưa cấu hình'}</p><h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
           <h4>{dialog.service.policy?.title ?? 'Chưa xuất bản chính sách'}</h4><p>{dialog.service.policy?.body}</p><p>Giá hiệu lực: {money(dialog.service.price?.amountVnd)}</p>
           <Button variant="secondary" onClick={() => open('workflow', dialog.service)}>Xem quy trình chăm sóc</Button></div>}
       </div>}

@@ -491,8 +491,9 @@ export function createServiceCatalogService({
       presentations.map((item) => [
         item.serviceId.toString(),
         {
+          locations: item.locations ?? [],
           preparation: item.preparation,
-            ...(item.category ? { category: item.category, locations: item.locations,
+            ...(item.category ? { category: item.category,
               ...(item.durationMinutes ? { durationMinutes: item.durationMinutes } : {}) } : {}),
           exclusions: item.exclusions,
           faq: item.faq.map(({ question, answer }) => ({ question, answer }))
