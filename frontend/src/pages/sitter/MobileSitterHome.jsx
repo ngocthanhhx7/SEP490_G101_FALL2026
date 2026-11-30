@@ -1,9 +1,10 @@
 import { useCallback } from 'react';
-import { CalendarDays, ClipboardList, Clock3 } from 'lucide-react';
+import { CalendarDays, ClipboardList, Clock3, ReceiptText, Wallet } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterDashboardApi } from '../../services/sitter-dashboard-api.js';
 import { Button, Notice } from '../../components/ui/index.js';
 import { CompactEmpty, CompactRow } from '../../components/common/CompactSurface.jsx';
+import { SITTER_EARNINGS_PATH, SITTER_PAY_SLIPS_PATH } from '../../constants/sitter-payroll.js';
 
 import { SitterVisitCard } from './SitterVisitCard.jsx';
 
@@ -29,6 +30,8 @@ export function MobileSitterHome({ api = sitterDashboardApi }) {
       <CompactRow icon={CalendarDays} to="/sitter/schedule">Ca làm</CompactRow>
       <CompactRow icon={ClipboardList} to="/sitter/invitations">{offers > 0 ? offers + ' lời mời cần phản hồi' : 'Lời mời'}</CompactRow>
       <CompactRow icon={Clock3} to="/sitter/availability" state={{ mobileBack: '/sitter' }}>Giờ nhận việc</CompactRow>
+      <CompactRow icon={Wallet} to={SITTER_EARNINGS_PATH}>Thu nhập</CompactRow>
+      <CompactRow icon={ReceiptText} to={SITTER_PAY_SLIPS_PATH}>Phiếu lương</CompactRow>
     </nav>
   </section>;
 }
