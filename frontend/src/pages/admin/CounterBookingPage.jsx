@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { Button } from '../../components/ui/index.js';
+import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
+import { CounterVietQr } from './CounterVietQr.jsx';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
 import {
   buildCounterBookingInput, counterBookingCurrency, counterBookingDateLabel,
@@ -7,35 +10,25 @@ import {
   counterBookingTierLabel, COUNTER_BOOKING_LOCATION_LABELS,
   isCounterBookingReady, normalizeCounterBookingService
 } from '../../utils/counter-booking.js';
+import { petKindLabel } from '../../utils/grooming-booking.js';
 import { validateStructuredName } from '../../utils/person-name.js';
 import './counter-booking.css';
 
 const asText = value => typeof value === 'string' ? value.trim() : '';
-const petDescription = pet => [pet.species === 'DOG' ? 'Chó' : pet.species === 'CAT' ? 'Mèo' : pet.species,
-  pet.breedName ?? pet.breed ?? pet.breedCode, Number.isFinite(pet.weightKg) ? pet.weightKg + ' kg' : ''].filter(Boolean).join(' · ');
 const errorMessage = error => {
   if (error?.status === 404 || error?.status === 503) return 'Chức năng đặt dịch vụ tại quầy chưa được kích hoạt trên máy chủ.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
   return 'Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.';
 };
+const unpaidQrStatuses = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const petSelectionKey = (serviceId, ids) => serviceId + ':' + [...ids].sort().join(',');
 
-function PetDialog({ onCancel, onSave, busy, api }) {
+function PetDialog({ onCancel, onSave, busy, breeds, catalogError }) {
   const [name, setName] = useState('');
   const [species, setSpecies] = useState('DOG');
   const [breedCode, setBreedCode] = useState('');
-  const [breeds, setBreeds] = useState([]);
-  const [catalogError, setCatalogError] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [careNeedsConfirmed, setCareNeedsConfirmed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    if (!api.petCatalog) return undefined;
-    api.petCatalog().then(data => {
-      if (active) setBreeds(data?.breeds ?? []);
-    }).catch(() => { if (active) setCatalogError('Chưa tải được danh mục giống. Vui lòng thử lại sau.'); });
-    return () => { active = false; };
-  }, [api]);
   const availableBreeds = breeds.filter(breed => breed.species === species);
   return <div className="counter-booking-dialog-backdrop" onMouseDown={onCancel}>
     <section className="counter-booking-dialog" role="dialog" aria-modal="true" aria-labelledby="cb-pet-modal-title"
@@ -88,8 +81,9 @@ function VietnameseDateInput({ value, min, max, disabled, required, ariaLabel, o
   </span>;
 }
 
-function CartLine({ line, addresses, onRemove, onUpdate, onNewAddress, disabled }) {
+function CartLine({ line, addresses, addressError, onRemove, onUpdate, onNewAddress, disabled }) {
   const hasMoreSettings = !line.spa || line.location !== 'FACILITY';
+  const addressErrorId = addressError ? `counter-address-error-${line.key}` : undefined;
   function updateVisitStart(index, nextDate, nextTime) {
     const combined = nextDate && nextTime ? `${nextDate}T${nextTime}` : nextDate ? `${nextDate}T09:00` : '';
     onUpdate(line.key, {
@@ -122,11 +116,13 @@ function CartLine({ line, addresses, onRemove, onUpdate, onNewAddress, disabled 
       {line.unitLabel === 'ngày' && <label>Số ngày<input type="number" min="1" max="60" value={line.dayCount ?? 1}
         disabled={disabled} onChange={event => onUpdate(line.key, { dayCount: Number(event.target.value) })} /></label>}
       {line.location !== 'FACILITY' && <label>Địa chỉ<select value={line.addressId || ''} disabled={disabled}
+        aria-invalid={addressError || undefined} aria-describedby={addressErrorId}
         onChange={event => event.target.value === '__new__' ? onNewAddress({ type: 'line', key: line.key })
           : onUpdate(line.key, { addressId: event.target.value })}>
         <option value="">Chọn địa chỉ</option>{addresses.map(address => <option value={address.id} key={address.id}>{address.label || address.address || address.fullAddress}</option>)}
         <option value="__new__">+ Nhập địa chỉ mới</option>
-      </select></label>}
+      </select>{addressError && <span id={addressErrorId} className="cb-feedback cb-feedback-error" role="alert">
+        {PRODUCT_MESSAGES.MSG18}</span>}</label>}
     </div>}
     <button className="cb-cart-remove" type="button" disabled={disabled} aria-label={'Bỏ ' + line.name + ' khỏi giỏ'}
       onClick={() => onRemove(line.key)}><X size={16} /></button>
@@ -145,12 +141,15 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [addressTarget, setAddressTarget] = useState(null);
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState('');
+  const [breeds, setBreeds] = useState(null);
+  const [breedCatalogError, setBreedCatalogError] = useState('');
   const [chosenPets, setChosenPets] = useState([]);
   const [services, setServices] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
+  const [draftId, setDraftId] = useState(() => globalThis.crypto.randomUUID());
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState('09:00');
   const [slots, setSlots] = useState([]);
@@ -161,14 +160,32 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [pickupError, setPickupError] = useState('');
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState('');
+  const [rejectedAddressId, setRejectedAddressId] = useState('');
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('COUNTER_CASH');
   const [busy, setBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
-  const [vietQrUrl, setVietQrUrl] = useState('');
+  const [vietQrPayment, setVietQrPayment] = useState(null);
   const [pendingReceipt, setPendingReceipt] = useState(null);
   const [groomingAnswers, setGroomingAnswers] = useState({});
   const requestKey = useRef(null);
 
+  const hasCustomer = Boolean(customer);
+  useEffect(() => {
+    if (!hasCustomer || breeds || !api.petCatalog) return undefined;
+    let active = true;
+    setBreedCatalogError('');
+    api.petCatalog().then(data => {
+      if (active) setBreeds(data?.breeds ?? []);
+    }).catch(() => {
+      if (active) setBreedCatalogError('Chưa tải được danh mục giống. Vui lòng thử lại sau.');
+    });
+    return () => { active = false; };
+  }, [api, hasCustomer, breeds, petDialogOpen]);
+
+  const petDescription = pet => petKindLabel({ ...pet,
+    breedName: asText(pet.breedName) || breeds?.find(breed => breed.code === pet.breedCode && breed.species === pet.species)?.name
+  });
   const pets = customer?.pets ?? [], addresses = customer?.addresses ?? [];
   const selectedPets = pets.filter(pet => chosenPets.includes(pet.id));
   const hasFacility = cart.some(line => line.location === 'FACILITY');
@@ -192,11 +209,11 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     (Array.from({ length: line.visitCount }, (_, i) => line.starts?.[i]).every(Boolean) &&
       (line.location === 'FACILITY' || Boolean(line.addressId))));
   const currentInput = useMemo(() => customer && buildCounterBookingInput({
-    customer, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
+    customer, draftId, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
     date, time: time || '00:00', paymentMethod,
     answers: spaPets.filter(row => groomingAnswers[row.petId]?.biteOrScratch && groomingAnswers[row.petId]?.skinCondition)
       .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] }))
-  }), [customer, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
+  }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
   const ready = isCounterBookingReady({ customer, petIds: chosenPets, lines: cart, date, time: spaPets.length ? time : '00:00',
     quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt;
 
@@ -241,13 +258,18 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }, [api, customer?.id, pickupEnabled, pickupAddressId]);
   useEffect(() => {
     let active = true;
-    setQuote(null); setQuoteError('');
+    setQuote(null); setQuoteError(''); setRejectedAddressId('');
     if (!currentInput || !cart.length || !chosenPets.length || (spaPets.length && (!time || !slotVerified)) || !answersReady || !scheduleReady || (pickupEnabled && !pickupQuote?.allowed))
       return () => { active = false; };
     api.preview(currentInput).then(result => { if (active) setQuote(result); })
-      .catch(error => { if (active) setQuoteError(errorMessage(error)); });
+      .catch(error => {
+        if (!active) return;
+        if (error.status === 422 && error.code === 'ADDRESS_OUT_OF_SERVICE_AREA' && error.fields?.addressId)
+          setRejectedAddressId(error.fields.addressId);
+        else setQuoteError(errorMessage(error));
+      });
     return () => { active = false; };
-  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady]);
+  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady, previewAttempt]);
 
   async function lookupCustomer(event) {
     event.preventDefault(); setCustomerError(''); setCustomerMissing(false);
@@ -255,8 +277,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     if (!/^0\d{9}$/.test(phone.replace(/\s/g, ''))) {
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
-    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setPickup(false); setGroomingAnswers({});
-    setPickupAddressId(''); setPickupQuote(null); setVietQrUrl('');
+    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setGroomingAnswers({});
+    setPickupAddressId(''); setPickupQuote(null); setVietQrPayment(null);
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
       const found = result?.customer ?? result;
@@ -292,7 +314,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   async function savePet(input) {
     setPetError(''); setPetSaving(true);
     try {
-      const value = await api.createPet(customer.id, input);
+      const value = await api.createPet(customer.id, { ...input, draftId });
       setCustomer(previous => ({ ...previous, pets: [...previous.pets, value] }));
       setChosenPets(previous => [...previous, value.id]); setPetDialogOpen(false);
     } catch (error) { setPetError(errorMessage(error)); }
@@ -322,16 +344,16 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
   async function checkout() {
     if (!ready) return;
-    setBusy(true); setCheckoutMessage(''); setVietQrUrl('');
+    setBusy(true); setCheckoutMessage(''); setVietQrPayment(null);
     requestKey.current ??= globalThis.crypto.randomUUID();
     try {
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
-      } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && result.status === 'PENDING') {
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); requestKey.current = null;
+      } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
-        if (/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '')) setVietQrUrl(result.checkoutUrl);
+        setVietQrPayment(result);
         setCheckoutMessage('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.');
       } else setCheckoutMessage('Yêu cầu đang được xử lý. Kiểm tra trạng thái trước khi thao tác tiếp.');
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
@@ -345,18 +367,21 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.paymentStatus(pendingReceipt);
       if (result.status === 'PAID') {
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
-        setPendingReceipt(null); setVietQrUrl('');
-      } else if (result.status === 'EXPIRED') {
-        setCheckoutMessage('Mã VietQR đã hết hạn. Giỏ dịch vụ được giữ nguyên; vui lòng làm mới báo giá.');
-        setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
-        setQuote(await api.preview(currentInput));
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); requestKey.current = null;
+        setPendingReceipt(null); setVietQrPayment(null);
+      } else if (unpaidQrStatuses.includes(result.status)) {
+        setCheckoutMessage(PRODUCT_MESSAGES.MSG32);
+        setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
+        setQuote(null); setPreviewAttempt(attempt => attempt + 1);
       } else if (result.status === 'RECONCILIATION_REQUIRED') {
-        setVietQrUrl('');
+        setVietQrPayment(null);
         setCheckoutMessage('Thanh toán cần đối soát. Không thu tiền lần nữa; vui lòng liên hệ quản trị.');
-      } else {
-        setVietQrUrl(/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '') ? result.checkoutUrl : '');
+      } else if (['PENDING', 'PROCESSING'].includes(result.status)) {
+        setVietQrPayment({ ...result, receiptId: pendingReceipt });
         setCheckoutMessage('Chưa nhận xác nhận thanh toán từ payOS.');
+      } else {
+        setVietQrPayment(null);
+        setCheckoutMessage('Chưa kiểm tra được trạng thái thanh toán. Vui lòng thử lại.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
     finally { setBusy(false); }
@@ -368,9 +393,10 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.cancelPayment(pendingReceipt);
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
         setCheckoutMessage('Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
-        setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
-        setQuote(null);
+        setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
+        setQuote(null); setPreviewAttempt(attempt => attempt + 1);
       } else {
+        setVietQrPayment(null);
         setCheckoutMessage('Chưa thể huỷ vì giao dịch đang được xác minh. Vui lòng kiểm tra thanh toán.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
@@ -487,6 +513,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         <div className="cb-cart-heading"><h2 id="cb-cart-heading">Giỏ dịch vụ</h2><span className="cb-count-chip">{cart.length} dịch vụ</span></div>
         <div className="cb-cart-lines">
           {basketLines.map(line => <CartLine key={line.key} line={line} addresses={addresses}
+            addressError={Boolean(rejectedAddressId && rejectedAddressId === line.addressId)}
             onRemove={key => { setCart(old => old.filter(item => item.key !== key)); requestKey.current = null; }}
             onUpdate={updateLine} onNewAddress={setAddressTarget} disabled={busy} />)}
           {!cart.length && <p className="cb-cart-empty">Chọn thú cưng và thêm dịch vụ để bắt đầu.</p>}
@@ -531,15 +558,16 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </button>
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
         {checkoutMessage && <p className="cb-feedback cb-checkout-feedback" role="status">{checkoutMessage}</p>}
-        {vietQrUrl && <a className="cb-vietqr-link" href={vietQrUrl} target="_blank" rel="noopener noreferrer">
-          Mở trang thanh toán VietQR
-        </a>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</button>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</button>}
+        {vietQrPayment?.status === 'PENDING' && <CounterVietQr key={vietQrPayment.receiptId} payment={vietQrPayment} />}
+        {pendingReceipt && <div className="cb-vietqr-actions">
+          <Button disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</Button>
+          <Button variant="secondary" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</Button>
+        </div>}
         {!quote && cart.length > 0 && <p className="cb-quote-note">Chỉ có thể thu tiền sau khi máy chủ xác nhận giá và lịch.</p>}
       </aside>
     </div>
-    {petDialogOpen && <PetDialog api={api} onCancel={() => setPetDialogOpen(false)} onSave={savePet} busy={petSaving} />}
+    {petDialogOpen && <PetDialog breeds={breeds ?? []} catalogError={breedCatalogError}
+      onCancel={() => setPetDialogOpen(false)} onSave={savePet} busy={petSaving} />}
     {petError && <p className="cb-feedback cb-feedback-error" role="alert">{petError}</p>}
     {addressTarget && customer && <CounterAddressDialog api={api} customerId={customer.id}
       onSaved={savedAddress} onClose={() => setAddressTarget(null)} />}

@@ -10,6 +10,22 @@ export const GROOMING_STATUS_LABELS = Object.freeze({
   CANCELLED: 'Đã huỷ'
 });
 
+export const GROOMING_PET_STATUS_LABELS = Object.freeze({
+  BOOKED: GROOMING_STATUS_LABELS.BOOKED,
+  CHECKED_IN: 'Đã tiếp nhận',
+  IN_PROGRESS: 'Đang thực hiện',
+  READY: 'Sẵn sàng trả thú',
+  STOPPED: 'Đã dừng',
+  CANCELLED_NO_CHARGE: 'Đã huỷ, không tính phí'
+});
+
+export const GROOMING_REFUND_STATUS_LABELS = Object.freeze({
+  RECORDED: 'Đã ghi nhận',
+  APPROVED: 'Đã duyệt hoàn tiền',
+  TRANSFER_PENDING: 'Đang chờ chuyển khoản',
+  PAID: 'Đã hoàn tiền'
+});
+
 // MSG63: the hotline is only named when the shop has set one.
 export const msg63 = hotline => (hotline
   ? `Vui lòng gọi cửa hàng theo số ${hotline} để đặt lịch tắm và cắt tỉa cho thú này.`

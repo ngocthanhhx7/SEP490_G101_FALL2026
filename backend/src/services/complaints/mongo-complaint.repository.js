@@ -36,7 +36,7 @@ const escapeRegex = value => value.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, '\\$&');
 function matchList(actor, filter) {
   const match = { kind: filter.proposals ? { $in: ['COMPLAINT', 'INCIDENT'] } : 'COMPLAINT' };
   if (!hasRole(actor.roles, 'STAFF') && !oid(actor.userId)) fail(403, 'FORBIDDEN');
-  if (hasRole(actor.roles, 'CUSTOMER')) match.customerId = { $in: [oid(actor.userId), actor.userId] };
+  if (!hasRole(actor.roles, 'STAFF') && hasRole(actor.roles, 'CUSTOMER')) match.customerId = { $in: [oid(actor.userId), actor.userId] };
   else if (hasRole(actor.roles, 'PET_SITTER')) {
     match.sitterId = oid(actor.userId);
     match.visitId = { $type: 'objectId' };
@@ -318,12 +318,13 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
           { case: { $eq: ['$state', 'ESCALATED'] }, then: 'UNDER_REVIEW' }
         ], default: '$state' } } } });
     }
-    stages.push(join('bookings', 'bookingOid', 'bookingRows', { state: 1, version: 1, bookingCode: 1, code: 1, customerId: 1 }),
+    stages.push(join('bookings', 'bookingOid', 'bookingRows', { state: 1, version: 1, bookingCode: 1, code: 1, customerId: 1, counterProfileHidden: 1 }),
       { $set: { joinedBooking: { $first: '$bookingRows' } } });
     stages.push(join('productorders', 'orderId', 'orderRows', {
       status: 1, receiveMethod: 1, customerId: 1, code: 1, trackingCode: 1, deliveredAt: 1, deliveredBy: 1
     }), { $set: { joinedOrder: { $first: '$orderRows' } } });
-    if (hasRole(actor.roles, 'CUSTOMER')) stages.push({ $match: {
+    if (!staff && hasRole(actor.roles, 'CUSTOMER')) stages.push({ $match: {
+      counterProfileHidden: { $ne: true }, 'joinedBooking.counterProfileHidden': { $ne: true },
       $or: [{ 'joinedBooking.customerId': { $in: [oid(actor.userId), actor.userId] } },
         { 'joinedOrder.customerId': { $in: [oid(actor.userId), actor.userId] } }]
     } });

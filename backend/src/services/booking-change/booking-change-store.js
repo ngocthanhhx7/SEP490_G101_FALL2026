@@ -39,7 +39,7 @@ export function createBookingChangeStore(connection) {
   }
 
   async function readBooking(bookingId, session, customerId) {
-    const booking = await bookings.findOne({ _id: oid(bookingId), ...(customerId ? { customerId: oid(customerId) } : {}) }, { session });
+    const booking = await bookings.findOne({ _id: oid(bookingId), ...(customerId ? { customerId: oid(customerId), counterProfileHidden: { $ne: true } } : {}) }, { session });
     if (!booking) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch đặt.');
     return booking;
   }

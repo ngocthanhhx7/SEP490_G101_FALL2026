@@ -44,7 +44,7 @@ export function visitInitialNetVnd(visit) {
   return Math.max(0, gross - discount);
 }
 
-function allocateAmounts(totalVnd, weights) {
+export function allocateAmounts(totalVnd, weights) {
   if (totalVnd <= 0 || !weights.length) return weights.map(() => 0);
   const sum = weights.reduce((acc, w) => acc + BigInt(Math.max(0, w)), 0n);
   if (sum <= 0n) return weights.map(() => 0);
@@ -98,7 +98,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
 
   async function loadBookingContext(actor, bookingId, session) {
     const booking = await col('bookings').findOne(
-      { _id: oid(bookingId), customerId: oid(actor.userId) },
+      { _id: oid(bookingId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } },
       { session, maxTimeMS: 5000 }
     );
     if (!booking) fail('RESOURCE_NOT_FOUND', 'Booking unavailable', 404);

@@ -73,7 +73,7 @@ export function createVisitRemindersService({ connection, clock = Date.now }) {
           } } }, { session });
           if (!claimed.matchedCount) return { status: 'ALREADY_EXISTS' };
           const recipients = [
-            ...(!customerSent ? [{ id: String(booking.customerId), role: 'CUSTOMER', to: `/account/bookings/${booking._id}` }] : []),
+            ...(!customerSent && !booking.counterProfileHidden ? [{ id: String(booking.customerId), role: 'CUSTOMER', to: `/account/bookings/${booking._id}` }] : []),
             ...(!sitterSent ? [{ id: String(visit.sitterId), role: 'PET_SITTER', to: `/sitter/visits/${visit._id}` }] : [])
           ];
           const time = vietnamTimeDate(visit.startAt);

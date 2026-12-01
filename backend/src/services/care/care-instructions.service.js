@@ -179,7 +179,7 @@ export function createCareInstructionsService({ repository, clock = () => new Da
   async function authorizeRead(actor, visit, tx, visitId) {
     const id = actor.userId;
     if (operational(actor)) return { operational: true };
-    if (role(actor, 'CUSTOMER') && customerIdOf(visit) === id) return { customer: true };
+    if (role(actor, 'CUSTOMER') && !visit.counterProfileHidden && customerIdOf(visit) === id) return { customer: true };
     if (role(actor, 'PET_SITTER') && sitterIdOf(visit) === id) return { assigned: true };
     if (role(actor, 'PET_SITTER') && typeof tx.getOfferForSitter === 'function') {
       const offer = await tx.getOfferForSitter({ visitId, sitterId: id });
@@ -210,7 +210,7 @@ export function createCareInstructionsService({ repository, clock = () => new Da
     return inTransaction(actor, visitId, async tx => {
       if (!role(actor, 'CUSTOMER')) fail(403, 'FORBIDDEN', 'Only the Customer can update care instructions');
       const visit = await getVisit(tx, visitId);
-      if (customerIdOf(visit) !== actor.userId) fail(404, 'RESOURCE_NOT_FOUND', 'Visit not found');
+      if (visit.counterProfileHidden || customerIdOf(visit) !== actor.userId) fail(404, 'RESOURCE_NOT_FOUND', 'Visit not found');
       const now = nowValue(clock);
       if (instant(visit.startAt) - now < CARE_CUTOFF_MS) fail(409, 'DEADLINE_PASSED', 'Care instructions can only be changed at least two hours before the visit');
       if (['COMPLETED', 'CANCELLED', 'STAFF_CLOSED'].includes(visit.state)) fail(409, 'INVALID_STATE', 'Visit no longer accepts care instruction changes');

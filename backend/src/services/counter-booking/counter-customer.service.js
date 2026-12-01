@@ -1,3 +1,4 @@
+import { counterDraftId } from '../../validators/counter-booking.validator.js';
 import { AppError } from '../../utils/app-error.js';
 import { userModel } from '../../models/user.model.js';
 import { identityModels } from '../../models/identity.model.js';
@@ -91,10 +92,12 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
       return petCare.listPets(customerId);
     },
     async createPet(actor, customerId, body, key) {
-      actorId(actor);
+      const createdBy = actorId(actor);
       await requireCustomer(customerId);
       if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) throw invalid();
-      return petCare.createPet(customerId, body, key);
+      const { draftId, ...values } = body ?? {};
+      if (draftId === undefined) return petCare.createPet(customerId, body, key);
+      return petCare.createPet(customerId, values, key, { draftId: counterDraftId(draftId), createdBy });
     }
   });
 }

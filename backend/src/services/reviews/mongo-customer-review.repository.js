@@ -15,7 +15,10 @@ export function createMongoCustomerReviewRepository({ connection }) {
   return {
     async getReview({ actor, reviewId }) {
       const row = await Review.findById(reviewId).select('+comment').lean();
-      if (!row || (row.customerId !== actor.userId && !actor.roles.includes('STAFF'))) return null;
+      const staff = actor.roles.some(role => ['STAFF', 'ADMIN'].includes(role));
+      if (!row || (!staff && row.customerId !== actor.userId)) return null;
+      if (!staff && await connection.collection('visits').findOne({ _id: oid(row.visitId), counterProfileHidden: true },
+        { projection: { _id: 1 } })) return null;
       return { ...row, id: row._id };
     },
     async runForVisitActor(actor, visitId, work) {
@@ -25,7 +28,7 @@ export function createMongoCustomerReviewRepository({ connection }) {
           const user = await connection.collection('users').findOneAndUpdate({ _id: oid(actor.userId), state: 'ACTIVE', roles: 'CUSTOMER', synthetic: { $ne: true },
             ...(actor.authEpoch !== undefined ? { authEpoch: actor.authEpoch } : {}) }, { $inc: { reviewGuardVersion: 1 } }, { session, returnDocument: 'after' });
           if (!user) fail('FORBIDDEN', 'Current customer account required', 403);
-          const visit = await connection.collection('visits').findOne({ _id: oid(visitId), customerId: oid(actor.userId) }, { session });
+          const visit = await connection.collection('visits').findOne({ _id: oid(visitId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } }, { session });
           if (!visit) fail('RESOURCE_NOT_FOUND', 'Visit unavailable', 404);
           const key = identity => digest(identity);
           return work({

@@ -112,7 +112,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
       const customerId = new Types.ObjectId(actor.userId);
       return uow.run(async session => {
         const asOf = new Date(clock());
-        const booking = await col('bookings').findOne({ _id: new Types.ObjectId(bookingId), customerId },
+        const booking = await col('bookings').findOne({ _id: new Types.ObjectId(bookingId), customerId, counterProfileHidden: { $ne: true } },
           { session, ...timeLimit, projection: { state: 1, visitIds: 1, bookingCode: 1, code: 1 } });
         if (!booking) notFound();
         const visit = await col('visits').findOne({
