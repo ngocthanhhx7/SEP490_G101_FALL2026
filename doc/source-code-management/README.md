@@ -24,6 +24,23 @@ Mỗi PR phải được ít nhất một thành viên khác tác giả review v
 
 Xem [quy trình review](code-review-process.md).
 
+## Kiểm tra CI
+
+Workflow `Source quality` chạy kiểm tra backend, frontend và Python song song.
+Jest backend chia toàn bộ danh sách test thành hai shard trên hai runner riêng;
+mỗi runner vẫn dùng một worker theo `backend/package.json` để giữ giới hạn bộ nhớ.
+Kiến trúc, lint, audit dependency runtime, frontend build và cả hai nhóm Python
+đều phải đạt. Check tổng hợp `application` thất bại nếu bất kỳ nhóm nào thất bại,
+bị huỷ hoặc bị bỏ qua; không dùng việc skip job để thay thế kết quả đạt.
+
+Khi cập nhật cùng một PR, lượt kiểm tra cũ được tự huỷ để ưu tiên commit mới.
+Các lượt push trên `develop` và `main` có nhóm riêng theo run ID, nên không bị
+huỷ bởi PR hoặc push sau. Thời gian thực tế còn phụ thuộc runner và phân bố test;
+việc chạy song song không bỏ bớt test hay thay đổi điều kiện review/merge.
+
+Tham khảo [Jest sharding](https://jestjs.io/docs/cli#--shard) và
+[GitHub concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
 ## Hướng dẫn bổ sung
 
 - [Quy ước code và cấu trúc](coding-conventions.md)
