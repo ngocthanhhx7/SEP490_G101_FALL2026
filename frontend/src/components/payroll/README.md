@@ -26,6 +26,9 @@ so feedback is visible even when submit sits below a long form. Error links focu
 their corresponding input without changing the route hash or dropping entries.
 
 Gender is a required selection (`Nam`, `Nữ`, `Khác`) with no default inference.
+For an INTERVIEW application with missing gender or residence, Admin can enter only
+the missing contract values after checking the source document; populated values
+remain read-only. The backend validates the saved terms before a draft is created.
 Legacy invalid unsigned terms show a warning and require a new revision before
 issue, print or sign. Signed historical content remains unchanged. The API also
 validates gender independently of the browser and returns a localized field error.

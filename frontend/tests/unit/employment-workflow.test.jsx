@@ -196,6 +196,21 @@ test('missing applicant particulars never create a draft',async()=>{
  expect(api.save).not.toHaveBeenCalled();
 });
 
+test('legacy interview can supply missing gender and residence from checked documents',async()=>{
+ const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,gender:'',residence:''},warnings:['Đối chiếu giấy tờ.']}}),save:jest.fn().mockResolvedValue({state:'DRAFT'})};
+ render(<EmploymentContractEditor application={application} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
+ const gender=screen.getByRole('combobox',{name:'Giới tính'});
+ const residence=screen.getByRole('textbox',{name:'Nơi cư trú'});
+ expect(Array.from(gender.options).map(option=>option.value)).toEqual(['','Nam','Nữ','Khác']);
+ fireEvent.change(gender,{target:{value:'Nữ'}});
+ fireEvent.change(residence,{target:{value:'Hà Nội theo giấy tờ'}});
+ fireEvent.change(screen.getByLabelText('Thời hạn (tháng)'),{target:{value:'2'}});
+ fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
+ await waitFor(()=>expect(api.save).toHaveBeenCalledTimes(1));
+ expect(api.save.mock.calls[0][1].terms).toMatchObject({gender:'Nữ',residence:'Hà Nội theo giấy tờ'});
+});
+
 test('legal entity fields have no invented defaults and must be supplied before saving',async()=>{
  const api={get:jest.fn().mockResolvedValue({current:null,history:[],prefill:{terms:{...terms,employerName:undefined,registrationNumber:undefined,employerAddress:undefined,authorityBasis:undefined,signingPlace:undefined},warnings:[]}}),save:jest.fn()};
  render(<EmploymentContractEditor application={application} api={api}/>);
@@ -241,7 +256,7 @@ test.each(['DRAFT','ISSUED'])('legacy invalid gender in %s requires revision bef
  expect(screen.getByRole('button',{name:/Lưu PDF/})).toBeDisabled();
  expect(screen.getByRole('button',{name:state==='DRAFT'?'Chốt nội dung bản in để ký':'Xác nhận hợp đồng hai bên đã ký'})).toBeDisabled();
  fireEvent.click(screen.getByRole('button',{name:'Tạo bản sửa hợp đồng'}));
- expect(screen.getByLabelText('Giới tính')).toHaveTextContent('Chưa có thông tin');
+ expect(screen.getByRole('combobox',{name:'Giới tính'})).toHaveValue('');
  expect(api.decide).not.toHaveBeenCalled();
 });
 
