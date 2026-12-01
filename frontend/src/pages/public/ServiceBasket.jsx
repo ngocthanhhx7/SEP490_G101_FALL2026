@@ -39,6 +39,7 @@ function CustomerBasket({ services, session, compact }) {
   if (pets.status === 'loading') return <p role="status">Đang tải hồ sơ thú cưng…</p>;
   if (pets.status === 'empty') return <p><Link to="/account/pets">Thêm hồ sơ thú cưng</Link></p>;
   if (pets.status !== 'success') return <div><p role="alert">Chưa tải được hồ sơ thú cưng.</p><button type="button" onClick={pets.retry}>Thử lại</button></div>;
+  if (!services.length) return <BookingConfirmation api={api} />;
   return <><BookingConfirmation api={api} /><form onSubmit={submit} className="pwc-service-basket" hidden={compact && checkout}>
     {rows.map((row, index) => {
       const service = services.find(s => s.id === row.serviceId), unit = service?.price.unitLabel;
@@ -94,7 +95,8 @@ export function ServiceBasket({ services: catalogServices }) {
   const session = useSession();
   const compact = usePhoneApp();
   const [open, setOpen] = useState(false);
-  if (!services.length) return null;
+  const [params] = useSearchParams();
+  if (!services.length && !params.has('booking')) return null;
   return <section className="pwc-service-basket-section" aria-labelledby="basket-title"><h2 id="basket-title">Dịch vụ bạn chọn</h2>
     {session.status === 'authenticated' && session.user?.roles?.includes('CUSTOMER')
       ? compact ? <>
