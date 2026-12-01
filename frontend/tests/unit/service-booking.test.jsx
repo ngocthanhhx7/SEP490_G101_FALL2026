@@ -770,3 +770,16 @@ test('confirms the shown pet profile version before saving, with an empty option
   expect(api.confirm.mock.calls[0][0].careInstructionsConsent).toEqual({ petId: 'pet', petVersion: 7 });
   expect(api.confirm.mock.calls[0][0].visits[0]).not.toHaveProperty('careRequirements');
 });
+
+
+test.each([['km', 'Khoảng cách mỗi lượt (km)', '2.5'], ['ngày', 'Số ngày mỗi lượt', '3']])(
+  'online fixed duration preserves the %s billing quantity control', async (unitLabel, label, quantity) => {
+    const api = fixture();
+    const entry = {...service, code:'custom-service', price:{unitLabel},details:{locations:['HOME'],durationMinutes:45}};
+    render(<MemoryRouter><BookingFlow service={entry} api={api} onBooked={jest.fn()} fixedVisitDuration /></MemoryRouter>);
+    fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+    const field=screen.getByLabelText(label);
+    fireEvent.change(field,{target:{value:quantity}});
+    expect(field).toHaveValue(Number(quantity));
+    expect(screen.getByText(/45 phút mỗi buổi/,{selector:'p'})).toBeVisible();
+  });

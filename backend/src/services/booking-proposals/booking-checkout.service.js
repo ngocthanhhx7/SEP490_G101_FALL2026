@@ -1,5 +1,5 @@
 import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from './booking-payment-attempt.js';
-import { DEFAULT_BOOKING_LIMITS, ONLINE_BOOKING_SERVICE_CODES } from '../../constants/booking-policy.js';
+import { DEFAULT_BOOKING_LIMITS, PUBLISHED_VISIT_PRICING_SERVICE_CODES } from '../../constants/booking-policy.js';
 import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
@@ -142,14 +142,6 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
-        if (onlineCheckout && !counter) {
-          const serviceIds = [...new Set(selections.map(selection => selection.serviceId))];
-          const allowed = await serviceModel(connection).countDocuments({
-            _id: { $in: serviceIds }, code: { $in: ONLINE_BOOKING_SERVICE_CODES }
-          }).session(session);
-          if (allowed !== serviceIds.length)
-            fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
-        }
         let responsibilityConsent;
         if (responsibility && !counter) {
           const policy = await responsibility.current('booking', session, at);
@@ -191,9 +183,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (version?.state !== 'ACTIVE' || version.version !== quoted.serviceVersion || price?.version !== quoted.priceVersion ||
             pricing?.version !== quoted.policyVersion || policy?.state !== 'PUBLISHED' || policy.version !== quoted.servicePolicyVersion)
             fail('QUOTE_CHANGED', 'Service, price or policy changed; quote again', 409);
+          if (onlineCheckout && !counter && !presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+            fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
+          const durationMinutes = presentation?.durationMinutes ?? (pricing.billingMode === 'PER_KM' ? 60 : null);
           if (onlineCheckout && !counter &&
-            (selection.durationMinutes !== presentation?.durationMinutes || selection.dayCount !== undefined || selection.distanceMeters !== undefined
-              || pricing.billingMode === 'PER_UNIT' && quoted.lines?.[0]?.amountVnd !== price.amountVnd * quoted.visitCount))
+            (pricing.billingMode !== 'PER_DAY' && selection.durationMinutes !== durationMinutes
+              || PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes((await serviceModel(connection).findById(selection.serviceId).select('code').session(session).lean())?.code) && pricing.billingMode === 'PER_UNIT' && quoted.lines?.[0]?.amountVnd !== price.amountVnd * quoted.visitCount))
             fail('BOOKING_DURATION_CHANGED', 'Thời lượng mỗi buổi đã thay đổi. Vui lòng lấy báo giá mới.', 409);
           if (pricing.billingMode === 'PER_VISIT' && selection.durationMinutes !== presentation?.durationMinutes)
             fail('QUOTE_CHANGED', 'Use the published service duration', 409);
@@ -217,6 +212,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               const caredBefore = await hasPreviousPetSitter(connection.db, actor.userId, row.requestedSitterId, selection.petIds, session);
               if (!caredBefore) fail('PREFERRED_SITTER_HISTORY_REQUIRED', 'Preferred pet sitter must have previously cared for one of the chosen pets', 409);
             }
+            if (onlineCheckout && !counter && !['HOME', 'OUTDOOR'].includes(row.location))
+              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm tại nhà hoặc ngoài trời đã được công bố.', 422);
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
             if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||

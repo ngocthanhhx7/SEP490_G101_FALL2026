@@ -1471,14 +1471,19 @@ test('guest policy endpoint returns only the active public booking limits', asyn
   }
 });
 
-test('UC25 rejects a confirmed online quote for shop-only nail trimming before creating a booking', async () => {
+test('online checkout rejects a currently facility-only service even with a saved quote', async () => {
+  const service = services.find(row => row.code === 'nail-trimming');
+  const original = await connection.models.Service.findById(service._id).lean();
   const q = await pricing.basket(owner.userId, { items: [{ ...item('nail-trimming'), durationMinutes: 15 }] });
-  const r = await request(app).post('/api/v1/checkout/bookings')
-    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
-    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'outside-uc25-scope')
-    .send(input(q, 'HOME')).expect(422);
-  expect(r.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
-  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  try {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['FACILITY'] } });
+    const r = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'outside-online-location')
+      .send(input(q, 'FACILITY')).expect(422);
+    expect(r.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
+    expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  } finally { await connection.models.Service.updateOne({ _id: service._id }, { $set: { presentation: original.presentation } }); }
 });
 
 test('UC25 blocks absent or stale public responsibility policy and records the current version', async () => {
@@ -1597,3 +1602,53 @@ test('initial UC40 confirmation is versioned, required and replay-safe for onlin
   expect(savedVisit.snapshots.care).not.toHaveProperty('customerInstructions');
   expect(await connection.collection('visits').countDocuments({ bookingId })).toBe(1);
 });
+
+
+test('online booking follows effective Admin HOME locations instead of service code whitelist', async () => {
+  const service = services.find(row => row.code === 'pet-massage');
+  const original = await connection.models.Service.findById(service._id).lean();
+  try {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['HOME'], 'presentation.durationMinutes': 30 } });
+    const q = await pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] }, { onlineBooking: true });
+    const response = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'admin-location-online').send(input(q)).expect(201);
+    expect(response.body.data.visits[0].location).toBe('HOME');
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['FACILITY'] } });
+    await expect(pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] }, { onlineBooking: true }))
+      .rejects.toMatchObject({ code: 'ONLINE_BOOKING_SERVICE_UNSUPPORTED' });
+    const oldQuote = await pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] });
+    const rejected = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'admin-location-forged').send(input(oldQuote, 'FACILITY')).expect(422);
+    expect(rejected.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
+  } finally {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { presentation: original.presentation } });
+  }
+});
+
+
+test.each([['PER_KM', 'km', { distanceMeters: 2500 }, 25000], ['PER_DAY', 'ngày', { dayCount: 3 }, 30000]])(
+  'online %s keeps its approved billing quantity and price', async (billingMode, unitLabel, quantity, expectedBase) => {
+    const service = services.find(row => row.code === 'pet-massage');
+    const original = await connection.models.Service.findById(service._id).lean();
+    const Policy = connection.models.PricingPolicy, Price = connection.models.ServicePriceVersion;
+    const policy = await Policy.findOne({serviceId: service._id,status:'APPROVED'}).lean();
+    const price = await Price.findOne({serviceId: service._id}).sort({version:-1}).lean();
+    try {
+      await connection.models.Service.updateOne({_id:service._id},{$set:{'presentation.locations':['HOME'],'presentation.durationMinutes':30}});
+      await Policy.collection.updateOne({_id:policy._id},{$set:{billingMode}});
+      await Price.collection.updateOne({_id:price._id},{$set:{amountVnd:10000,unitLabel}});
+      const q = await pricing.basket(owner.userId,{items:[{...item('pet-massage'),durationMinutes:30,...quantity}]},{onlineBooking:true});
+      expect(q.baseVnd).toBe(expectedBase);
+      const res = await request(app).post('/api/v1/checkout/bookings')
+        .set('Host','localhost').set('Origin','http://localhost').set('x-test-actor','owner')
+        .set('x-csrf-token','synthetic-csrf').set('Idempotency-Key','online-billing-'+billingMode).send(input(q)).expect(201);
+      const visit=res.body.data.visits[0];
+      expect(Date.parse(visit.endAt)-Date.parse(visit.startAt)).toBe((billingMode==='PER_DAY'?3*1440:30)*60000);
+    } finally {
+      await connection.models.Service.updateOne({_id:service._id},{$set:{presentation:original.presentation}});
+      await Policy.collection.updateOne({_id:policy._id},{$set:{billingMode:policy.billingMode}});
+      await Price.collection.updateOne({_id:price._id},{$set:{amountVnd:price.amountVnd,unitLabel:price.unitLabel}});
+    }
+  });

@@ -11,9 +11,12 @@ export function ServiceThumbnail({
 }) {
   const visual = serviceVisual(service);
   const [failed, setFailed] = useState(false);
+  const fallbackSrc = service.code === 'ear-eye-cleaning' ? '/assets/services/ear-care.jpg' : null;
+  const [useFallback, setUseFallback] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setUseFallback(false);
   }, [visual?.src]);
 
   if (!visual?.src || failed) {
@@ -30,14 +33,17 @@ export function ServiceThumbnail({
   return (
     <img
       className={className}
-      src={visual.src}
+      src={useFallback ? fallbackSrc : visual.src}
       alt={visual.alt}
       width={width}
       height={height}
       loading={eager ? 'eager' : 'lazy'}
       decoding={eager ? 'sync' : 'async'}
       style={visual.position ? { objectPosition: visual.position } : undefined}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (fallbackSrc && !useFallback) setUseFallback(true);
+        else setFailed(true);
+      }}
     />
   );
 }
