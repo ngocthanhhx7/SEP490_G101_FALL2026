@@ -15,7 +15,10 @@ import { validateStructuredName } from '../../utils/person-name.js';
 import './counter-booking.css';
 
 const asText = value => typeof value === 'string' ? value.trim() : '';
+const CASH_FALLBACK_EXPIRED = 'Giỏ đã hết hạn. Tìm lại khách để bắt đầu giỏ mới.';
 const errorMessage = error => {
+  if (error?.code === 'COUNTER_CASH_FALLBACK_EXPIRED') return CASH_FALLBACK_EXPIRED;
+  if (error?.code === 'COUNTER_BASKET_ALREADY_PAID') return 'Giỏ này đã được thanh toán.';
   if (error?.status === 404 || error?.status === 503) return 'Chức năng đặt dịch vụ tại quầy chưa được kích hoạt trên máy chủ.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
   return 'Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.';
@@ -163,7 +166,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [rejectedAddressId, setRejectedAddressId] = useState('');
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('COUNTER_CASH');
-  const [cashOnly, setCashOnly] = useState(false);
+  const [cashFallback, setCashFallback] = useState(null);
+  const fallbackReceiptId = cashFallback?.receiptId;
   const [busy, setBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [vietQrPayment, setVietQrPayment] = useState(null);
@@ -216,7 +220,24 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] }))
   }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
   const ready = isCounterBookingReady({ customer, petIds: chosenPets, lines: cart, date, time: spaPets.length ? time : '00:00',
-    quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt;
+    quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt && !cashFallback?.expired;
+
+  useEffect(() => {
+    if (!fallbackReceiptId) return undefined;
+    let active = true, timeout;
+    async function readOldPayment() {
+      try {
+        const status = await api.paymentStatus(fallbackReceiptId);
+        if (!active) return;
+        const expired = status.status === 'EXPIRED';
+        setCashFallback({ receiptId: fallbackReceiptId, received: status.vietQrReceived === true, expired });
+        if (expired) return;
+      } catch { /* The next status check can recover after a network error. */ }
+      if (active) timeout = window.setTimeout(readOldPayment, 3000);
+    }
+    void readOldPayment();
+    return () => { active = false; window.clearTimeout(timeout); };
+  }, [api, fallbackReceiptId]);
 
   const refreshCatalog = useCallback(async () => {
     setCatalogLoading(true); setCatalogError('');
@@ -279,7 +300,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
     setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setGroomingAnswers({});
-    setPickupAddressId(''); setPickupQuote(null); setVietQrPayment(null); setCashOnly(false);
+    setPickupAddressId(''); setPickupQuote(null); setVietQrPayment(null); setCashFallback(null);
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
       const found = result?.customer ?? result;
@@ -351,7 +372,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); setCashOnly(false); requestKey.current = null;
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); setCashFallback(null); requestKey.current = null;
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
         setVietQrPayment(result);
@@ -396,7 +417,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         : await api.cancelPayment(pendingReceipt);
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
         if (switchToCash) setPaymentMethod('COUNTER_CASH');
-        setCashOnly(result.reconciliationRequired === true);
+        setCashFallback(result.reconciliationRequired ? { receiptId: pendingReceipt, expired: result.status === 'EXPIRED' } : null);
         setCheckoutMessage(result.reconciliationRequired
           ? 'Không kết nối được payOS. Mã VietQR cũ chờ đối soát. Vui lòng xác nhận khi đã nhận đủ tiền mặt.'
           : 'Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
@@ -557,7 +578,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           {[['COUNTER_CASH', 'Tiền mặt'], ['COUNTER_VIETQR', 'VietQR']].map(([value, label]) =>
             <label className={paymentMethod === value ? 'is-selected' : ''} key={value}>
               <input type="radio" name="counter-booking-payment" value={value} checked={paymentMethod === value}
-                disabled={busy || Boolean(pendingReceipt) || (cashOnly && value === 'COUNTER_VIETQR')}
+                disabled={busy || Boolean(pendingReceipt) || (Boolean(cashFallback) && value === 'COUNTER_VIETQR')}
                 onChange={() => { setPaymentMethod(value); requestKey.current = null; }} />
               <span className="cb-radio-icon" />{label}</label>)}
         </fieldset>
@@ -566,6 +587,10 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </button>
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
         {checkoutMessage && <p className="cb-feedback cb-checkout-feedback" role="status">{checkoutMessage}</p>}
+        {cashFallback?.expired && <p className="cb-feedback cb-checkout-feedback" role="status">{CASH_FALLBACK_EXPIRED}</p>}
+        {cashFallback?.received && !cashFallback.expired && <p className="cb-feedback cb-checkout-feedback" role="status">
+          Đã nhận chuyển khoản VietQR cho mã cũ. Nếu thu tiền mặt, khoản chuyển khoản sẽ được ghi hoàn cho kế toán.
+        </p>}
         {vietQrPayment?.status === 'PENDING' && <CounterVietQr key={vietQrPayment.receiptId} payment={vietQrPayment} />}
         {pendingReceipt && <div className="cb-vietqr-actions">
           <Button disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</Button>

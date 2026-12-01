@@ -297,6 +297,7 @@ test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirma
   api.checkout.mockResolvedValueOnce({ status: 'PENDING', paid: false, receiptId: 'c'.repeat(64),
     checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter' });
   api.cancelPayment = jest.fn().mockResolvedValue({ status: 'CANCELLED', reconciliationRequired: true });
+  api.paymentStatus = jest.fn().mockResolvedValue({ status: 'CANCELLED', vietQrReceived: true });
   await initialize(api);
   fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
   fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
@@ -308,6 +309,8 @@ test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirma
   fireEvent.click(await screen.findByRole('button', { name: 'Đổi sang tiền mặt' }));
   expect(api.cancelPayment).toHaveBeenCalledWith('c'.repeat(64), { switchToCash: true });
   expect(await screen.findByText(/Mã VietQR cũ chờ đối soát/)).toBeVisible();
+  expect(await screen.findByText('Đã nhận chuyển khoản VietQR cho mã cũ. Nếu thu tiền mặt, khoản chuyển khoản sẽ được ghi hoàn cho kế toán.')).toBeVisible();
+  expect(api.paymentStatus).toHaveBeenCalledWith('c'.repeat(64));
   expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).not.toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'VietQR' })).toBeDisabled();
   const cash = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
@@ -315,5 +318,6 @@ test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirma
   expect(api.checkout).toHaveBeenCalledTimes(1);
   fireEvent.click(cash);
   expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(screen.queryByText(/Đã nhận chuyển khoản VietQR cho mã cũ/)).not.toBeInTheDocument();
   expect(api.checkout).toHaveBeenCalledTimes(2);
 });

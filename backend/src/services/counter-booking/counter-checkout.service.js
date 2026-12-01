@@ -16,6 +16,7 @@ import { groomingSlotsInput } from '../../validators/grooming-booking.validator.
 import { randomInt } from 'node:crypto';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { runPaymentLinkAttempt, canRecoverUnpublishedAttempt } from '../booking-proposals/booking-payment-attempt.js';
+import { createCounterCashReconciliation } from './counter-cash-reconciliation.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const PREVIEW_MS = 10 * 60000;
@@ -46,6 +47,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
   const Service = serviceModel(connection), { PricingPolicy } = pricingModels(connection);
   const col = name => connection.db.collection(name);
   const uow = createUnitOfWork(connection), now = () => new Date(clock());
+  const cashReconciliation = createCounterCashReconciliation(connection);
   // Bug 2: pagination cursor so that deferred intents don't block later ones.
   let scanAfterId = null;
   async function guardStaff(actor, session) {
@@ -449,7 +451,13 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       return cancelled;
     },
     async expireBatch() {
-      const eligible = { kind: 'COUNTER_BOOKING', state: 'PENDING', expiresAt: { $lte: now() } };
+      const at = now();
+      const deadline = { kind: 'COUNTER_BOOKING', expiresAt: { $lte: at } };
+      const eligible = { ...deadline, state: 'PENDING' };
+      // These refunds can be recorded locally even when the payOS lookup queue is full.
+      const cashOverdue = await col('paymentintents').find({ ...deadline, state: 'RECONCILIATION_REQUIRED',
+        reconcileReason: COUNTER_PAYOS_CASH_SWITCH, cashReplacementReceiptId: { $exists: false }, cashFallbackExpiredAt: { $exists: false }
+      }).sort({ expiresAt: 1, _id: 1 }).limit(50).toArray();
       const page = afterId => col('paymentintents').find(
         afterId ? { ...eligible, _id: { $gt: afterId } } : eligible
       ).sort({ _id: 1 }).limit(50).toArray();
@@ -458,9 +466,11 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (!overdue.length && scanAfterId) { scanAfterId = null; overdue = await page(null); }
       if (overdue.length) scanAfterId = overdue[overdue.length - 1]._id;
       let expired = 0, deferred = 0;
-      for (const intent of overdue) {
+      for (const intent of [...cashOverdue, ...overdue]) {
         try {
-          if ((await verifyUnpaidAndRelease(intent, 'EXPIRED'))?.status === 'EXPIRED') expired++;
+          const closed = intent.state === 'PENDING' ? (await verifyUnpaidAndRelease(intent, 'EXPIRED'))?.status === 'EXPIRED'
+            : await cashReconciliation.expireFallback(intent._id, at);
+          if (closed) expired++;
           else deferred++;
         } catch { deferred++; }
       }
@@ -471,6 +481,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (typeof receiptId !== 'string' || !/^[a-f0-9]{64}$/.test(receiptId)) fail('VALIDATION_FAILED', 'Invalid receipt');
       const record = await Command.findById(receiptId).lean();
       if (!record || record.result.receivedBy !== staffId) fail('RESOURCE_NOT_FOUND', 'Counter receipt unavailable', 404);
+      if (record.result.reconciliationRequired) return cashReconciliation.status(record.result, now());
       return qrView(record.result, true);
     },
     async recordPayment({ eventId, receipt, decision }) {
@@ -566,9 +577,11 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
           failureReason = error.code;
         }
       }
-      return uow.run(async session => {
-        if (await Command.exists({ _id: key }).session(session)) return { status: 'DUPLICATE' };
+      const reconcile = async session => {
         const intent = await intents.findOne({ _id: intentId, kind: 'COUNTER_BOOKING' }, { session });
+        const cashOutcome = await cashReconciliation.recordTransfer(intent, eventId, receipt, paidAt, session);
+        if (cashOutcome) return cashOutcome;
+        if (await Command.exists({ _id: key }).session(session)) return { status: 'DUPLICATE' };
         if (intent && receipt.providerCode === '00') {
           await intents.updateOne({ _id: intentId, state: { $ne: 'PAID' } }, { $set: { state: 'RECONCILIATION_REQUIRED' }, $inc: { version: 1 } }, { session });
           await Command.updateOne({ _id: intent.counterReceiptId, 'result.status': { $in: ['PENDING', 'EXPIRED'] } },
@@ -583,7 +596,11 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         const result = { status: 'RECONCILIATION_REQUIRED', reason: failureReason };
         await Command.create([{ _id: key, fingerprint, result, createdAt: paidAt }], { session });
         return result;
-      });
+      };
+      for (let attempt = 0; ; attempt++) {
+        try { return await uow.run(reconcile); }
+        catch (error) { if (error.code !== 11000 || attempt >= 3) throw error; }
+      }
     },
     async expireLatePayment(intent, at, session) {
       if (!session || intent.kind !== 'COUNTER_BOOKING' || !(intent.expiresAt instanceof Date) || intent.expiresAt > at) return false;
@@ -640,6 +657,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const claim = 'counter-preview:' + previewId;
             if (await Command.exists({ _id: claim }).session(session)) fail('QUOTE_ALREADY_USED', 'Counter preview already confirmed', 409);
             const paidAt = now();
+            await cashReconciliation.claimCashFallbacks(preview.input, staffId, receiptId, paidAt, session);
             if (preview.input.paymentMethod === 'COUNTER_VIETQR') {
               if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Counter VietQR is unavailable', 503);
               const intentId = new Types.ObjectId(), expiresAt = new Date(clock() + 15 * 60000);
@@ -663,13 +681,6 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const result = { ...paidResult({ ...created, receiptId }), receivedBy: staffId, paidAt,
               method: preview.input.paymentMethod, bookingAmountVnd: bookingTotal(created.bookings),
               groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0 };
-            // Link abandoned codes to the cash receipt only for this same staff, customer and saved basket.
-            await col('paymentintents').updateMany({
-              kind: 'COUNTER_BOOKING', provider: 'PAYOS', state: 'RECONCILIATION_REQUIRED',
-              reconcileReason: COUNTER_PAYOS_CASH_SWITCH, counterStaffId: staffId,
-              customerId: oid(preview.input.customerId), cashReplacementReceiptId: { $exists: false },
-              'counterPreview.input': { ...preview.input, paymentMethod: 'COUNTER_VIETQR' }
-            }, { $set: { cashReplacementReceiptId: receiptId } }, { session });
             await Command.create([{ _id: receiptId, fingerprint, result, createdAt: paidAt },
               { _id: claim, fingerprint, result: { receiptId }, createdAt: paidAt }], { session, ordered: true });
             return result;
