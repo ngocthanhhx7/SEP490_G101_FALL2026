@@ -330,3 +330,86 @@ test.each([
   expect(data.progress).toHaveLength(4);
   expect(data.milestones).toHaveLength(5);
 });
+
+test('UC-78 projects careSummary counts, notes, structured fields, skip reasons, check-in/out evidence without leaking hidden steps, and uses indexed _id lookup', async () => {
+  const bookingId = oid(), visitId = oid(), petId = String(oid());
+  const source = await col('visits').findOne({ _id: arrived });
+  const inPhoto = 'c'.repeat(64), outPhoto = 'd'.repeat(64), stepPhoto = 'e'.repeat(64), hiddenPhoto = 'f'.repeat(64);
+  await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'IN_PROGRESS', visitIds: [visitId] });
+  await col('visits').insertOne({
+    ...source,
+    _id: visitId,
+    bookingId,
+    checklist: null,
+    location: 'HOME',
+    customerNote: 'Bơ ngoan, hợp tác khi cắt móng.',
+    evidenceRefs: [{ kind: 'CHECK_IN', mediaId: inPhoto }, { kind: 'CHECK_OUT', mediaId: outPhoto }],
+    snapshots: {
+      ...source.snapshots,
+      pets: [{ id: petId, name: 'Bơ', species: 'DOG' }],
+      workflow: {
+        revision: 4,
+        definition: {
+          title: 'Cắt móng chuẩn',
+          steps: [
+            { stepId: 'check', title: 'Tiếp nhận', phase: 'CHECK_IN', scope: 'PER_PET', customerVisible: true, locations: ['HOME'], species: ['DOG'], fields: [{ fieldId: 'mood', label: 'Thái độ' }], photoSlots: [] },
+            { stepId: 'trim', title: 'Cắt móng', phase: 'EXECUTION', scope: 'PER_PET', customerVisible: true, locations: ['HOME'], species: ['DOG'], fields: [], photoSlots: [{ photoSlotId: 'after', title: 'Ảnh sau cắt', maxPhotos: 1 }] },
+            { stepId: 'brush', title: 'Chải lông', phase: 'EXECUTION', scope: 'PER_PET', customerVisible: true, locations: ['HOME'], species: ['DOG'], fields: [], photoSlots: [] },
+            { stepId: 'internal', title: 'Ghi chú nội bộ', phase: 'EXECUTION', scope: 'PER_VISIT', customerVisible: false, locations: ['HOME'], species: ['DOG'], fields: [{ fieldId: 'secretCode', label: 'Internal' }], photoSlots: [{ photoSlotId: 'priv', title: 'Internal Photo', maxPhotos: 1 }] }
+          ]
+        }
+      }
+    },
+    workflowResults: [
+      { taskKey: `check:${petId}`, status: 'COMPLETED', updatedAt: at('07:05'), note: 'Đã kiểm tra bàn chân', values: { mood: 'Hợp tác' }, completedBy: String(sitter), evidence: [] },
+      { taskKey: `trim:${petId}`, status: 'IN_PROGRESS', updatedAt: at('07:12'), note: 'Đang cắt chân trước', values: {}, evidence: [{ photoSlotId: 'after', mediaId: stepPhoto, uploadedBy: String(sitter) }] },
+      { taskKey: `brush:${petId}`, status: 'SKIPPED', updatedAt: at('07:14'), skipReason: 'Lông đã chải sạch trước đó', values: {}, evidence: [] },
+      { taskKey: 'internal:visit', status: 'COMPLETED', updatedAt: at('07:15'), note: 'INTERNAL_SECRET_NOTE', values: { secretCode: 'SECRET_VAL' }, evidence: [{ photoSlotId: 'priv', mediaId: hiddenPhoto, uploadedBy: String(sitter) }] }
+    ]
+  });
+
+  const activeRes = await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200);
+  expect(activeRes.body.data.evidence).toEqual([{ kind: 'CHECK_IN', mediaId: inPhoto }]);
+  expect(activeRes.body.data.customerNote).toBe('Bơ ngoan, hợp tác khi cắt móng.');
+  expect(activeRes.body.data.careSummary).toMatchObject({
+    title: 'Cắt móng chuẩn',
+    revision: 4,
+    totalVisibleTasks: 3,
+    completedCount: 1,
+    skippedCount: 1,
+    inProgressCount: 1,
+    handledCount: 2,
+    latestActivityAt: at('07:14').toISOString()
+  });
+  expect(activeRes.body.data.careSummary.tasks[0]).toMatchObject({
+    taskKey: `check:${petId}`,
+    status: 'COMPLETED',
+    note: 'Đã kiểm tra bàn chân',
+    fields: [{ label: 'Thái độ', value: 'Hợp tác' }]
+  });
+  expect(activeRes.body.data.careSummary.tasks[2]).toMatchObject({
+    taskKey: `brush:${petId}`,
+    status: 'SKIPPED',
+    skipReason: 'Lông đã chải sạch trước đó'
+  });
+  expect(activeRes.text).not.toMatch(/INTERNAL_SECRET_NOTE|SECRET_VAL|completedBy|uploadedBy|SECRET_FIXTURE/);
+  expect(activeRes.text).not.toContain(hiddenPhoto);
+
+  // Transition to COMPLETED keeps careSummary, customerNote and both check-in/out evidence available
+  await col('visits').updateOne({ _id: visitId }, { $set: { state: 'COMPLETED', checkOutAt: at('07:30') } });
+  const doneRes = await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200);
+  expect(doneRes.body.data.careUpdates).toBeNull();
+  expect(doneRes.body.data.careSummary.totalVisibleTasks).toBe(3);
+  expect(doneRes.body.data.evidence).toEqual([
+    { kind: 'CHECK_IN', mediaId: inPhoto },
+    { kind: 'CHECK_OUT', mediaId: outPhoto }
+  ]);
+  expect(doneRes.body.data.customerNote).toBe('Bơ ngoan, hợp tác khi cắt móng.');
+
+  const explained = await col('visits')
+    .find({ _id: visitId, bookingId, state: { $ne: 'SUPERSEDED' } })
+    .explain('executionStats');
+  expect(explained.executionStats.totalDocsExamined).toBeLessThanOrEqual(1);
+  expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('COLLSCAN');
+  expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('"stage":"SORT"');
+});

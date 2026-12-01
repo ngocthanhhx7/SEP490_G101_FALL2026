@@ -271,3 +271,105 @@ test.each([
   if (late) expect(notice).toBeVisible();
   else expect(notice).not.toBeInTheDocument();
 });
+
+test('UC-78 separates careSummary completed/skipped counts, refresh vs activity time, 3 tabs, and distinct CLOSED copy', async () => {
+  const checkInPhoto = 'c'.repeat(64);
+  const taskPhoto = 'd'.repeat(64);
+  const getPhoto = jest.fn(async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'Content-Type': 'image/png', 'Content-Length': '3' }),
+    blob: async () => new globalThis.Blob(['png'], { type: 'image/png' })
+  }));
+  const enriched = {
+    ...active,
+    asOf: time('07:29'),
+    evidence: [{ kind: 'CHECK_IN', mediaId: checkInPhoto }],
+    customerNote: 'Bơ ăn ngoan, đã uống nước.',
+    careSummary: {
+      title: 'Cắt móng',
+      revision: 4,
+      totalVisibleTasks: 3,
+      completedCount: 1,
+      skippedCount: 1,
+      inProgressCount: 0,
+      handledCount: 2,
+      latestActivityAt: time('07:22'),
+      tasks: [
+        {
+          taskKey: 'check:bo',
+          phase: 'CHECK_IN',
+          title: 'Tiếp nhận',
+          petName: 'Bơ',
+          status: 'COMPLETED',
+          at: time('07:05'),
+          note: 'Đã kiểm tra bàn chân',
+          skipReason: null,
+          fields: [{ label: 'Thái độ', value: 'Hợp tác' }],
+          photos: [{ mediaId: taskPhoto, label: 'Ảnh chân bé' }]
+        },
+        {
+          taskKey: 'brush:bo',
+          phase: 'EXECUTION',
+          title: 'Chải lông',
+          petName: 'Bơ',
+          status: 'SKIPPED',
+          at: time('07:22'),
+          note: null,
+          skipReason: 'Chủ nuôi dặn bỏ qua hôm nay',
+          fields: [],
+          photos: []
+        },
+        {
+          taskKey: 'trim:bo',
+          phase: 'EXECUTION',
+          title: 'Cắt móng',
+          petName: 'Bơ',
+          status: 'PENDING',
+          at: null,
+          note: null,
+          skipReason: null,
+          fields: [],
+          photos: []
+        }
+      ]
+    }
+  };
+  const createObjectURL = URL.createObjectURL;
+  const revokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic');
+  URL.revokeObjectURL = jest.fn();
+  try {
+    show(() => enriched, getPhoto);
+
+    // Hero separates activity time (07:22) from refresh time (07:29) and separates completed vs skipped
+    expect(await screen.findByText(/2\/3 việc đã xử lý \(1 đã thực hiện · 1 bỏ qua có lý do\)/)).toBeVisible();
+    expect(screen.getByText(/Cập nhật gần nhất:.*07:22/)).toBeVisible();
+    expect(screen.getByText(/Đã cập nhật trang lúc 07:29/)).toBeVisible();
+
+    // Only latest recorded task (Chải lông) is expanded by default; older task expands on click
+    expect(screen.getByText(/Chủ nuôi dặn bỏ qua hôm nay/)).toBeVisible();
+    expect(screen.queryByText('Đã kiểm tra bàn chân')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
+    expect(screen.getByText('Đã kiểm tra bàn chân')).toBeVisible();
+    expect(screen.getByText('Hợp tác')).toBeVisible();
+
+    // Photos tab displays check-in photo and task photo
+    fireEvent.click(screen.getByRole('tab', { name: /Ảnh \(2\)/ }));
+    expect(await screen.findByRole('button', { name: 'Xem trước Ảnh check-in' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Xem trước Ảnh chân bé' })).toBeVisible();
+
+    // Info tab displays customer note and visit details
+    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin' }));
+    expect(screen.getAllByText('Bơ ăn ngoan, đã uống nước.').length).toBeGreaterThan(0);
+
+    // Distinct CLOSED state copy never reads as completed
+    cleanup();
+    show(() => ({ ...active, visit: { ...active.visit, status: 'CLOSED', showProgress: false }, updates: [] }));
+    expect(await screen.findByRole('heading', { name: 'Buổi chăm sóc đã được điều phối đóng' })).toBeVisible();
+  } finally {
+    cleanup();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+  }
+});

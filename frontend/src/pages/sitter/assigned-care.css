@@ -1,7 +1,110 @@
-.assigned-care { min-width: 0; padding: 16px 0; border-block: 1px solid #d4dcd8; margin-top: 12px; overflow-wrap: anywhere; }
-.assigned-care dl { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: 12px 16px; }
-.assigned-care dl > div { display: contents; }
-.assigned-care dt { font-weight: 700; }
-.assigned-care dd { margin: 0; white-space: pre-wrap; }
-.assigned-care button { margin: 8px 8px 8px 0; }
-@media (max-width: 640px) { .assigned-care dl { grid-template-columns: minmax(0, 1fr); gap: 6px; } .assigned-care dd { margin-bottom: 12px; } }
+.assigned-care-wrap {
+  min-width: 0;
+}
+.assigned-care {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+  padding: 1.1rem;
+  border: 1px solid #e4daf0;
+  border-radius: 0.9rem;
+  background: #ffffff;
+  overflow-wrap: anywhere;
+}
+.assigned-care__header {
+  display: grid;
+  gap: 0.3rem;
+}
+.assigned-care__header h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  color: #2c164d;
+}
+.assigned-care__meta {
+  margin: 0;
+  color: #5e5170;
+  font-size: 0.9rem;
+}
+.assigned-care__unread {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #fdf0c6;
+  color: #705100;
+}
+.assigned-care__pre {
+  white-space: pre-wrap;
+  margin: 0.35rem 0 0;
+}
+.assigned-care__customer-instructions,
+.assigned-care__pet-block,
+.assigned-care__tasks,
+.assigned-care__access {
+  padding-top: 0.75rem;
+  border-top: 1px solid #efe8f6;
+}
+.assigned-care__customer-instructions h3,
+.assigned-care__pet-block h4,
+.assigned-care__tasks h4 {
+  margin: 0 0 0.45rem;
+  font-size: 0.98rem;
+  color: #2c164d;
+}
+.assigned-care__pets {
+  display: grid;
+  gap: 0.75rem;
+}
+.assigned-care dl {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr);
+  gap: 0.65rem 1rem;
+  margin: 0;
+}
+.assigned-care dl > div {
+  display: contents;
+}
+.assigned-care dt {
+  font-weight: 700;
+  color: #554866;
+}
+.assigned-care dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.assigned-care__ack-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.assigned-care__access {
+  display: grid;
+  gap: 0.65rem;
+  justify-items: start;
+}
+.assigned-care__access p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #524563;
+}
+.assigned-care__access-note {
+  width: 100%;
+  padding: 0.75rem;
+  border-radius: 0.65rem;
+  background: #f8f4ff;
+  border: 1px solid #dfd3ef;
+  color: #2c164d;
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .assigned-care {
+    padding: 0.9rem;
+  }
+  .assigned-care dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+  .assigned-care dd {
+    margin-bottom: 0.65rem;
+  }
+}

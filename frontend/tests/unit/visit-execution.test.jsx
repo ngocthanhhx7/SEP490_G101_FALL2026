@@ -335,3 +335,79 @@ test('ST3-31 blocks check-out when customer note is empty or whitespace and show
     customerNote: 'Bé đã ăn đủ và ngủ ngoan.'
   }, expect.any(String)));
 });
+
+test('staged execution isolates check-in photo from EXECUTION and early Bàn giao lists missing steps with jump buttons', async () => {
+  const petId = 'c'.repeat(24);
+  const versionedRow = {
+    visitId: 'visit',
+    version: 4,
+    state: 'IN_PROGRESS',
+    checkInAt: '2026-11-28T02:00:00Z',
+    evidence: [{ kind: 'CHECK_IN', mediaId: 'a'.repeat(64) }],
+    checklistItemIds: [],
+    checklist: [],
+    workflow: {
+      mode: 'VERSIONED',
+      title: 'Cắt móng',
+      revision: 4,
+      completed: 1,
+      total: 3,
+      tasks: [
+        {
+          taskKey: `in:${petId}`,
+          stepId: 'in',
+          petId,
+          petName: 'Bơ',
+          status: 'COMPLETED',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'in', title: 'Tiếp nhận', instructions: '', phase: 'CHECK_IN', scope: 'PER_PET', inputType: 'CONFIRMATION', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        },
+        {
+          taskKey: `care:${petId}`,
+          stepId: 'care',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'care', title: 'Quan sát móng', instructions: 'Kiểm tra kỹ', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: true, canSkip: false, safetyCritical: true, customerVisible: true, fields: [], photoSlots: [] }
+        },
+        {
+          taskKey: `out:${petId}`,
+          stepId: 'out',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'out', title: 'Bàn giao cuối buổi', instructions: '', phase: 'CHECK_OUT', scope: 'PER_PET', inputType: 'CONFIRMATION', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        }
+      ]
+    }
+  };
+  const api = {
+    execution: jest.fn().mockResolvedValue({ data: versionedRow }),
+    readEvidence: jest.fn().mockResolvedValue({ blob: new globalThis.Blob(['img'], { type: 'image/png' }) })
+  };
+  render(<MemoryRouter><VisitExecution api={api} visitId="visit" /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { level: 4, name: 'Quan sát móng' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Check-out hoàn tất ca' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Bản nháp giữa ca' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  const missingBox = screen.getByText('Chưa thể hoàn tất check-out — còn thiếu các bước sau:').closest('.visit-execution__missing-box');
+  expect(missingBox).toBeVisible();
+  expect(missingBox).toHaveTextContent('Quan sát móng · Bơ');
+  fireEvent.click(screen.getByRole('button', { name: 'Đi đến bước này' }));
+
+  expect(await screen.findByLabelText('Ghi chú (khách có thể xem)')).toHaveValue('Bản nháp giữa ca');
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Đã check-in' }));
+  expect(await screen.findByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).toBeVisible();
+});
