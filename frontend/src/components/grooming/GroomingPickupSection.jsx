@@ -43,7 +43,7 @@ export function GroomingPickupSection({ addresses, api, value, block, onChange }
       {addressLoadFailed && <Notice state="error" title="Chưa tải được địa chỉ"
         action={<Button variant="secondary" onClick={addresses.retry}>Thử lại</Button>} />}
       {!confirmed.length && !addressLoading && !addressLoadFailed &&
-        <Link className="grooming-pickup-address-link" to="/account/addresses">Thêm địa chỉ</Link>}
+        <Button as={Link} variant="secondary" className="grooming-pickup-address-link" to="/account/addresses">Thêm địa chỉ</Button>}
       {value.status === 'loading' && <p role="status" className="pwc-hint">Đang tính khoảng cách…</p>}
       {value.status === 'ready' && <dl>
         <div><dt>Khoảng cách</dt><dd>{value.quote.distanceKm.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km</dd></div>

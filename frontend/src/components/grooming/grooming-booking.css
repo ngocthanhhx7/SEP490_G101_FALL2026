@@ -313,9 +313,7 @@ fieldset.grooming-steps {
 
 .grooming-pickup-address-link {
   justify-self: start;
-  color: var(--pwc-ink);
-  font-weight: 700;
-  text-underline-offset: 3px;
+  text-decoration: none;
 }
 
 .grooming-page .grooming-pickup-notice h3,
