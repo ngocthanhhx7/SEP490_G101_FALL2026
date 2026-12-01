@@ -175,6 +175,157 @@ test('the confirm button waits for a pet, a service, both answers and a time slo
   expect(confirmButton()).toBeDisabled();
 });
 
+
+test('explains the first missing confirmation requirement and lets the customer continue without pickup', async () => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: jest.fn(async () => ({ data: [{ id: addressId, label: 'Nhà riêng', pointConfirmedAt: '2026-11-01' }] })),
+    pickupQuote: jest.fn().mockRejectedValueOnce(new ApiError('PICKUP_DISTANCE_UNAVAILABLE', 503))
+      .mockResolvedValueOnce({ allowed: true, distanceKm: 2.5, feeVnd: 30000, policyVersion: 1 })
+  });
+  const reason = text => expect(confirmButton()).toHaveAccessibleDescription(text);
+  show(api);
+
+  const choices = await screen.findByRole('radiogroup', { name: 'Cách đưa bé đến cửa hàng' });
+  const self = within(choices).getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' });
+  const pickup = within(choices).getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  expect(self).toBeChecked();
+  expect(pickup).not.toBeChecked();
+  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  fireEvent.click(pickup);
+  reason('Chọn dịch vụ cho từng thú cưng.');
+  await check(/Milo/);
+  pickServices('Milo', 'Tắm và vệ sinh thú cưng');
+  reason('Trả lời đủ câu hỏi cho từng thú cưng.');
+  const time = await screen.findByRole('radio', { name: '10:00' });
+  answerAll();
+  reason('Chọn giờ hẹn còn trống.');
+  fireEvent.click(time);
+  await waitFor(() => reason('Chưa tính được phí đón và trả.'));
+  const address = screen.getByRole('combobox', { name: /Địa chỉ đón/ });
+  fireEvent.change(address, { target: { value: addressId } });
+  const alert = await screen.findByRole('alert', { name: 'Chưa tính được khoảng cách' });
+  expect(alert).toHaveClass('pwc-notice');
+  expect(self).toBeChecked();
+  expect(pickup).toBeDisabled();
+  expect(pickup).toHaveAccessibleDescription('Chưa tính được khoảng cách');
+  expect(confirmButton()).toBeEnabled();
+  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  fireEvent.click(within(alert).getByRole('button', { name: 'Thử lại' }));
+  expect(await within(summary()).findByText('Phí đón (cả hai chiều)')).toBeVisible();
+  expect(pickup).toBeChecked();
+  expect(confirmButton()).toBeEnabled();
+  expect(confirmButton()).not.toHaveAttribute('aria-describedby');
+
+  fireEvent.click(self);
+  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  expect(within(summary()).queryByText('Phí đón (cả hai chiều)')).not.toBeInTheDocument();
+  expect(confirmButton()).toBeEnabled();
+  fireEvent.click(pickup);
+  reason('Chưa tính được phí đón và trả.');
+  expect(screen.getByRole('combobox', { name: /Địa chỉ đón/ })).toHaveValue('');
+  fireEvent.click(self);
+  expect(confirmButton()).toBeEnabled();
+  fireEvent.click(confirmButton());
+  await screen.findByRole('heading', { name: 'Lịch hẹn GR-0001' });
+  expect(api.book.mock.calls[0][0]).not.toHaveProperty('pickup');
+});
+
+test('maps disabled locks pickup only and the default shop booking can be confirmed', async () => {
+  const api = fixture({
+    options: jest.fn(async () => ({ ...makeOptions(), pickupMapEnabled: false })),
+    pickupQuote: jest.fn()
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  expect(pickup).toBeDisabled();
+  expect(pickup).toHaveAccessibleDescription('Đón tận nhà chưa khả dụng vì bản đồ đang tắt.');
+  expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
+  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(confirmButton()).toBeEnabled());
+
+  fireEvent.click(confirmButton());
+  await screen.findByRole('heading', { name: 'Lịch hẹn GR-0001' });
+  expect(api.pickupQuote).not.toHaveBeenCalled();
+  expect(api.book.mock.calls[0][0]).not.toHaveProperty('pickup');
+});
+
+test('an address beyond the maximum distance disables pickup and returns to shop drop-off', async () => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
+    pickupQuote: jest.fn(async () => ({ allowed: false, distanceKm: 12, maxKm: 10 }))
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  fireEvent.click(pickup);
+  fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
+
+  await waitFor(() => expect(pickup).toBeDisabled());
+  expect(pickup).toHaveAccessibleDescription('Địa chỉ đón vượt giới hạn 10 km.');
+  expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
+  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  expect(confirmButton()).toBeEnabled();
+});
+
+test('an unavailable distance at confirmation falls back to shop drop-off', async () => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
+    pickupQuote: jest.fn(async () => ({ allowed: true, distanceKm: 2.5, feeVnd: 30000, policyVersion: 1 })),
+    book: jest.fn().mockRejectedValueOnce(new ApiError('PICKUP_DISTANCE_UNAVAILABLE', 503)).mockResolvedValueOnce(booked)
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  fireEvent.click(pickup);
+  fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
+  await waitFor(() => expect(confirmButton()).toBeEnabled());
+  fireEvent.click(confirmButton());
+
+  await screen.findByRole('alert', { name: 'Chưa tính được khoảng cách' });
+  expect(pickup).toBeDisabled();
+  expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
+  expect(confirmButton()).toBeEnabled();
+  fireEvent.click(confirmButton());
+  await screen.findByRole('heading', { name: 'Lịch hẹn GR-0001' });
+  expect(api.book.mock.calls[0][0]).toHaveProperty('pickup');
+  expect(api.book.mock.calls[1][0]).not.toHaveProperty('pickup');
+});
+
+test('shows the confirmed street address instead of the saved nickname alone', async () => {
+  const addressId = 'a'.repeat(24);
+  const dataByUrl = {
+    '/api/v1/grooming/options': makeOptions(),
+    '/api/v1/pet-care/pets': pets,
+    '/api/v1/pet-care/catalog': { breeds: [] },
+    '/api/v1/pet-care/addresses/manage': [
+      { id: addressId, label: 'â', location: '25 Láng Hạ, Đống Đa, Hà Nội', pointConfirmedAt: '2026-11-01' },
+      { id: 'b'.repeat(24), label: 'Chưa xác nhận', location: '26 Láng Hạ, Hà Nội' }
+    ]
+  };
+  const fetchImpl = jest.fn(async url => {
+    if (!(url in dataByUrl)) throw new Error('Unexpected request ' + url);
+    return { ok: true, status: 200, headers: new Headers(), json: async () => ({ data: dataByUrl[url], meta: { schemaVersion: 1 } }) };
+  });
+  show(createGroomingBookingApi({ fetchImpl }));
+
+  fireEvent.click(await screen.findByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ }));
+  const option = await screen.findByRole('option', { name: '25 Láng Hạ, Đống Đa, Hà Nội' });
+  expect(option).toHaveValue(addressId);
+  expect(screen.getByRole('combobox', { name: /Địa chỉ đón/ })).toHaveValue('');
+  expect(screen.queryByRole('option', { name: 'â' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: '26 Láng Hạ, Hà Nội' })).not.toBeInTheDocument();
+});
+
+test('offers a link to add an address when no confirmed address is available', async () => {
+  show(fixture({ addresses: async () => ({ data: [] }), pickupQuote: jest.fn() }));
+  fireEvent.click(await screen.findByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ }));
+
+  expect(screen.getByRole('combobox', { name: /Địa chỉ đón/ })).toHaveValue('');
+  expect(screen.getByRole('option', { name: 'Chọn địa chỉ' })).toBeVisible();
+  expect(await screen.findByRole('link', { name: 'Thêm địa chỉ' })).toHaveAttribute('href', '/account/addresses');
+});
+
 test('a full slot is greyed out and cannot be chosen', async () => {
   const api = fixture();
   show(api);

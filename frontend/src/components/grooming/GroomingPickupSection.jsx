@@ -1,0 +1,54 @@
+import { Link } from 'react-router-dom';
+import { Button, Notice, Select } from '../ui/index.js';
+import { usePickupSelection } from '../../hooks/usePickupSelection.js';
+import { formatVnd } from '../../utils/product-format.js';
+import { GroomingChip } from './GroomingChip.jsx';
+
+function pickupBlockMessage(block, quote) {
+  if (block === 'map') return 'Đón tận nhà chưa khả dụng vì bản đồ đang tắt.';
+  if (block === 'error') return 'Chưa tính được khoảng cách';
+  return quote ? `Địa chỉ đón vượt giới hạn ${quote.maxKm} km.` : 'Địa chỉ ngoài phạm vi đón.';
+}
+
+export function GroomingPickupSection({ addresses, api, value, block, onChange }) {
+  const { changeAddress, toggle } = usePickupSelection(api, onChange);
+  const confirmed = addresses.data ?? [];
+  const pickupSelected = Boolean(value) && !block;
+  const addressLoadFailed = ['error', 'forbidden'].includes(addresses.status);
+  const addressLoading = ['loading', 'pending'].includes(addresses.status);
+
+  return <section className="grooming-card" aria-labelledby="grooming-pickup">
+    <h2 id="grooming-pickup">Cách đưa bé đến cửa hàng</h2>
+    <div className="grooming-pickup-modes" role="radiogroup" aria-labelledby="grooming-pickup">
+      <GroomingChip type="radio" name="grooming-pickup-mode" checked={!pickupSelected} onChange={() => toggle(false)}>
+        Tôi tự mang bé đến cửa hàng
+      </GroomingChip>
+      <GroomingChip type="radio" name="grooming-pickup-mode" checked={pickupSelected} disabled={Boolean(block)}
+        describedBy={block ? 'grooming-pickup-block' : undefined} onChange={() => toggle(true)}>
+        Cửa hàng đón và trả tận nhà, phí theo quãng đường
+      </GroomingChip>
+    </div>
+    {block && <Notice className="grooming-pickup-notice" state={block === 'error' ? 'error' : 'warning'}
+      title={<span id="grooming-pickup-block">{pickupBlockMessage(block, value?.quote)}</span>}
+      action={block === 'error'
+        ? <Button variant="secondary" onClick={() => void changeAddress(value.addressId)}>Thử lại</Button>
+        : block === 'exceeded' && <Button variant="secondary" onClick={() => toggle(true)}>Chọn lại địa chỉ</Button>} />}
+    {pickupSelected && <div className="grooming-pickup-details">
+      <Select label="Địa chỉ đón" className="grooming-pickup-address" required value={value.addressId} disabled={!confirmed.length}
+        onChange={event => void changeAddress(event.target.value)}>
+        <option value="">Chọn địa chỉ</option>
+        {confirmed.map(address => <option key={address.id} value={address.id}>{address.label}</option>)}
+      </Select>
+      {addressLoading && <p role="status" className="pwc-hint">Đang tải địa chỉ…</p>}
+      {addressLoadFailed && <Notice state="error" title="Chưa tải được địa chỉ"
+        action={<Button variant="secondary" onClick={addresses.retry}>Thử lại</Button>} />}
+      {!confirmed.length && !addressLoading && !addressLoadFailed &&
+        <Link className="grooming-pickup-address-link" to="/account/addresses">Thêm địa chỉ</Link>}
+      {value.status === 'loading' && <p role="status" className="pwc-hint">Đang tính khoảng cách…</p>}
+      {value.status === 'ready' && <dl>
+        <div><dt>Khoảng cách</dt><dd>{value.quote.distanceKm.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km</dd></div>
+        <div><dt>Phí đón (cả hai chiều)</dt><dd>{formatVnd(value.quote.feeVnd)}</dd></div>
+      </dl>}
+    </div>}
+  </section>;
+}
