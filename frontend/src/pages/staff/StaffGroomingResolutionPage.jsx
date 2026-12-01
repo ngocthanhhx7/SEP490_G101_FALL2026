@@ -173,7 +173,7 @@ export function StaffGroomingResolutionPage({ api }) {
           <td>{bookingMoney(activeRefunds.items.reduce((total, item) => total + item.amountVnd, 0))}</td><td />
         </tr></tfoot>
       </table> : activeRefunds.status === 'success' && <p>Chưa có khoản hoàn được ghi nhận.</p>}
-      <p>Khoản hoàn chỉ được ghi nhận để kế toán Paw World chuyển tiền bên ngoài PWC (GBR-30), không hoàn tự động.</p>
+      <p>Khoản hoàn chỉ được ghi nhận để kế toán Paw World chuyển tiền bên ngoài PWC, không hoàn tự động.</p>
       {action && <div className="day-off-review__actions">
         <h3>{action.type === 'assign' ? 'Phân công grooming tại check-in' : `Hủy miễn phí cho ${action.pet.name}`}</h3>
         {action.type === 'assign'
