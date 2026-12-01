@@ -18,7 +18,8 @@ import { cachedMatrix } from './routing.service.js';
 export function createAiService({
   repository,
   routingProvider,
-  clock = Date.now
+  clock = Date.now,
+  homeNoticeMs
 }) {
   async function save(ownerId, kind, input, snapshot, ttl) {
     const [decision] = await repository.models.DecisionSnapshot.create([
@@ -57,7 +58,7 @@ export function createAiService({
       ['serviceId', 'petIds', 'addressId', 'startAt', 'endAt']
     );
     id(body.addressId);
-    const slot = validateSlot(body, clock());
+    const slot = validateSlot(body, clock(), homeNoticeMs);
     validatePetCareSelection({
       serviceId: body.serviceId,
       petIds: body.petIds,
@@ -306,7 +307,7 @@ export function createAiService({
         'STATIC_ETA_DOES_NOT_INCLUDE_LIVE_TRAFFIC'
       ]
     };
-    validateSlot(body, clock()); // A slow route lookup must not create a stale ready decision.
+    validateSlot(body, clock(), homeNoticeMs); // A slow route lookup must not create a stale ready decision.
     const decision = await save(
       ownerId,
       'MATCH',

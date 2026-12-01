@@ -1,5 +1,16 @@
 # Booking proposals
 
+For a dedicated demo deployment, `BOOKING_DEMO_ONE_MINUTE=true` overrides the
+effective notice and payOS payment deadline to one minute. The versioned Admin
+booking policy and existing bookings are unchanged. The public booking-policy
+endpoint and checkout options expose the effective minute values, while the
+ordinary API fields remain compatible. Remove the flag and restart to restore
+the approved notice and 15-minute payment window. A one-minute payOS deadline
+is very short: schedule the first visit several minutes ahead to allow the
+redirect and verified webhook to finish before the visit starts. This flag does
+not relax sitter availability, working hours, clinic, grooming or reschedule
+rules.
+
 `payment-expiry.service.js` is only a compatibility re-export of the canonical
 `booking-payment-expiry.service.js`; it has no separate worker or financial path.
 JOB-03 follows the finalized checkout implementation: never-submitted intents

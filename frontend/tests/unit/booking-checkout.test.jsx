@@ -14,6 +14,24 @@ const apiFixture = () => ({ addresses: jest.fn().mockResolvedValue({ data: [{ id
   checkoutOptions: jest.fn().mockResolvedValue({ data: { facilityAddress: 'Synthetic facility' } }),
   confirm: jest.fn().mockResolvedValue({ id: 'booking' }), booking: jest.fn(), paymentLink: jest.fn() });
 
+test('demo checkout presents the effective one-minute notice from the server', async () => {
+  const api = apiFixture();
+  api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'Synthetic facility',
+    bookingLimits: { noticeHours: 2, noticeMinutes: 1 }, paymentWindowMinutes: 1 } });
+  render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={jest.fn()} /></MemoryRouter>);
+  expect(await screen.findByText(/Đặt trước ít nhất 1 phút/)).toBeVisible();
+});
+
+test('demo booking toast reflects its saved one-minute payment deadline', async () => {
+  const api = apiFixture();
+  api.booking.mockResolvedValue({ id: 'demo-one-minute', state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+    createdAt: new Date(Date.now() - 1000).toISOString(), paymentDeadlineAt: new Date(Date.now() + 59000).toISOString(),
+    totalVnd: 90000, visits: [] });
+  markBookingSavedToast('demo-one-minute');
+  render(<MemoryRouter initialEntries={['/services?booking=demo-one-minute']}><BookingConfirmation api={api} /></MemoryRouter>);
+  expect(await screen.findByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 1 phút để xác nhận.')).toBeVisible();
+});
+
 test('UC25 alternate checkout demands an explicit multi-location selection and inline responsibility consent', async () => {
   const api = apiFixture();
   const multi = { ...service, details: { locations: ['HOME', 'FACILITY'] } };

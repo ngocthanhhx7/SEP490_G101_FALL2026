@@ -22,10 +22,10 @@ export function localMinute(at) {
   const date = new Date(at + 7 * 3600000);
   return date.getUTCHours() * 60 + date.getUTCMinutes();
 }
-export function validateSlot(slot, now) {
+export function validateSlot(slot, now, homeNoticeMs = HOME_BOOKING_NOTICE_MS) {
   const start = instant(slot.startAt),
     end = instant(slot.endAt);
-  const noticeMs = slot.clinicAddressId ? 24 * 3600000 : HOME_BOOKING_NOTICE_MS;
+  const noticeMs = slot.clinicAddressId ? 24 * 3600000 : homeNoticeMs;
   if (
     start < now + noticeMs ||
     end <= start ||

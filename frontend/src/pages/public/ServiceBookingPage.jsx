@@ -25,7 +25,7 @@ import {
 } from '../../constants/booking-messages.js';
 import './service-booking.css';
 
-import { bookingNoticeVisitIndex, noticeMessage, rememberBookingPaymentBack, spanMessage } from '../../utils/booking-presentation.js';
+import { bookingNoticeVisitIndex, bookingNoticeMinutes, noticeLabel, noticeMessage, rememberBookingPaymentBack, spanMessage } from '../../utils/booking-presentation.js';
 
 const MSG01 = 'Trường này là bắt buộc.';
 const MSG19 = noticeMessage(2);
@@ -47,6 +47,8 @@ function unavailableText(code) {
 }
 
 function errorText(error, petName = 'bé') {
+  if (error.noticeMinutes && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(error.code))
+    return noticeMessage(error.noticeHours ?? 2, error.noticeMinutes);
   if (['PRICING_REVIEW_REQUIRED', 'SURCHARGE_REVIEW_REQUIRED'].includes(error.code)) {
     const reason = error.fieldErrors?.petTraits;
     return [PET_PRICE_REVIEW(petName), typeof reason === 'string' && reason.length <= 1000 ? reason : ''].filter(Boolean).join(' ');
@@ -55,7 +57,7 @@ function errorText(error, petName = 'bé') {
     PRICING_POLICY_UNAVAILABLE: 'Dịch vụ chưa có chính sách giá có hiệu lực. Vui lòng liên hệ Paw World hoặc thử lại sau.',
     BOOKING_NOTICE_REQUIRED: MSG19,
     HOME_BOOKING_NOTICE_REQUIRED: MSG19,
-    SLOT_INVALID: 'Lịch chăm sóc cần đặt trước ít nhất 2 giờ. Vui lòng kiểm tra lại thời gian.',
+    SLOT_INVALID: 'Lịch chăm sóc chưa đáp ứng thời hạn đặt trước. Vui lòng kiểm tra lại thời gian.',
     PREFERRED_SITTER_HISTORY_REQUIRED: 'Bạn chỉ có thể chọn người chăm sóc đã từng chăm thú cưng này trước đó.',
     RESOURCE_NOT_FOUND: 'Không tìm thấy báo giá. Vui lòng lấy báo giá mới.',
     CARE_INSTRUCTIONS_CONSENT_REQUIRED,
@@ -168,10 +170,12 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
   const policyVersion = setup.data?.options.responsibilityPolicyVersionId;
   const responsibilityPolicyMissing = policyVersion === null || (requireResponsibilityPolicy && !policyVersion);
   const noticeHours = setup.data?.options.bookingLimits?.noticeHours ?? 2;
+  const noticeMinutes = bookingNoticeMinutes(setup.data?.options.bookingLimits);
   const maxSpanDays = setup.data?.options.bookingLimits?.maxSpanDays ?? 30;
-  const bookingNoticeMs = noticeHours * 3600000;
-  const prepayNotice = 15 * 60000;
-  const leadMs = Math.max(bookingNoticeMs, prepayNotice);
+  const bookingNoticeMs = noticeMinutes * 60000;
+  const paymentWindowMinutes = setup.data?.options.paymentWindowMinutes ?? 15;
+  const prepayNotice = paymentWindowMinutes * 60000;
+  const leadMs = Math.max(bookingNoticeMs, prepayNotice + 1);
   const minimum = vietnamDateTime(new Date(Math.ceil((Date.now() + Math.max(leadMs, 1)) / 60000) * 60000));
 
   const validForPreview = step === 0 && !busy && !editingRepeat && selectedPet && pickupsValid
@@ -259,12 +263,12 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       setAvailable({ sitters: [...byId.values()], complete: values.every(value => value.complete !== false) });
     } catch (failure) {
       if (ticket !== generation.current) return;
-      if (failure.noticeHours && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(failure.code)) {
+      if ((failure.noticeMinutes || failure.noticeHours) && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(failure.code)) {
         const visitIndex = values.length;
         setActiveVisit(visitIndex);
         setStep(0);
-        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours) });
-        if (failure.noticeHours !== noticeHours) setup.retry();
+        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours, failure.noticeMinutes ?? noticeMinutes) });
+        if (failure.noticeMinutes && failure.noticeMinutes !== noticeMinutes) setup.retry();
       } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
         returnToDraft(failure, values.length);
       } else {
@@ -304,7 +308,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         setError('');
         return;
       }
-      setScheduleError({ index: invalid, message: noticeMessage(noticeHours) });
+      setScheduleError({ index: invalid, message: noticeMessage(noticeHours, noticeMinutes) });
       setError('');
       return;
     }
@@ -416,9 +420,9 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       if (visitIndex >= 0) {
         setActiveVisit(visitIndex);
         setStep(0);
-        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours) });
+        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours, failure.noticeMinutes ?? noticeMinutes) });
         setUncertain(false);
-        if (failure.noticeHours && failure.noticeHours !== noticeHours) setup.retry();
+        if (failure.noticeMinutes && failure.noticeMinutes !== noticeMinutes) setup.retry();
         return;
       }
       if (failure.code === 'MSG20' && failure.maxSpanDays) {
@@ -498,7 +502,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       <div className="booking-compose">
         <fieldset className="booking-compose__schedule" disabled={busy}>
           <legend>Lịch chăm sóc</legend>
-          <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeHours} giờ.</p>
+          <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeLabel(noticeMinutes)}.</p>
           {starts.length > 1 && <p className="booking-schedule-hint">Các buổi sẽ được đánh số theo thời gian từ sớm đến muộn khi xem báo giá.</p>}
           {!boarding && <>
             <button type="button" className="booking-repeat-trigger" aria-haspopup="dialog" onClick={() => setEditingRepeat(true)}>
@@ -671,7 +675,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       </dl>
       <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)} · {locations[visitLocation(index)]} {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : selectedAddress?.label}</li>)}</ul>
       <QuotePriceSummary quote={{ ...quote, totalVnd: quote.totalVnd + pickupFee }} services={[service]} pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />
-      <p>Thanh toán đủ qua payOS trong 15 phút sau khi xác nhận đặt lịch. Đơn được lưu ở trạng thái Chờ thanh toán trước.</p>
+      <p>Thanh toán đủ qua payOS trong {paymentWindowMinutes} phút sau khi xác nhận đặt lịch. Đơn được lưu ở trạng thái Chờ thanh toán trước.</p>
       <p>Paw World bắt đầu tìm người chăm sóc sau khi đơn đã được thanh toán. Ca được xác nhận khi người chăm sóc nhận lời mời.</p>
       <label className="booking-check"><input type="checkbox" checked={consent} disabled={responsibilityPolicyMissing} aria-invalid={Boolean(consentError)}
         aria-describedby={responsibilityPolicyMissing ? 'booking-responsibility-policy-unavailable' : undefined} onChange={event => { setConsent(event.target.checked); setConsentError(''); }} />

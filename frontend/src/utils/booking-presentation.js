@@ -21,7 +21,9 @@ export const bookingMoney = value => Number.isSafeInteger(value) && value >= 0
   ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value) : 'Xem trong chi tiết';
 
 
-export const noticeMessage = hours => `Vui lòng đặt lịch trước ít nhất ${hours} giờ.`;
+export const bookingNoticeMinutes = limits => limits?.noticeMinutes ?? (limits?.noticeHours ?? 2) * 60;
+export const noticeLabel = minutes => minutes % 60 === 0 ? `${minutes / 60} giờ` : `${minutes} phút`;
+export const noticeMessage = (hours, minutes = hours * 60) => `Vui lòng đặt lịch trước ít nhất ${noticeLabel(minutes)}.`;
 export const spanMessage = days => `Một lịch đặt kéo dài tối đa ${days} ngày.`;
 
 const NOTICE_ERROR_CODES = new Set(['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED']);
