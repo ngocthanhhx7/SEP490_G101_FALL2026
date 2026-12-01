@@ -10,6 +10,8 @@ import { createAiService } from '../services/sitter-matching/recommendation.serv
 import { createAiManagement } from '../services/sitter-matching/management.service.js';
 import { createAiController } from '../controllers/sitter-recommendations.controller.js';
 import { createConfiguredRoutingProvider } from '../services/sitter-matching/commercial-routing.service.js';
+import { demoBookingWindow } from '../constants/demo-booking-window.js';
+import { HOME_BOOKING_NOTICE_MS } from '../constants/booking-notice.js';
 export function aiRuntimeModule({
   config,
   connection,
@@ -27,6 +29,7 @@ export function aiRuntimeModule({
   });
   const service = createAiService({
     repository,
+    homeNoticeMs: demoBookingWindow(env)?.noticeMinutes * 60000 || HOME_BOOKING_NOTICE_MS,
     routingProvider:
       routingProvider ??
       createConfiguredRoutingProvider({ env, config, clock }),

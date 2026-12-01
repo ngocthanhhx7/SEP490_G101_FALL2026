@@ -26,6 +26,7 @@ import { DEMO_WORK_AREAS } from '../../src/constants/demo-work-areas.js';
 import { applyLeashHandlingDecision } from '../../src/services/pricing/leash-handling-policy.service.js';
 import { createEmployeeDispatchService } from '../../src/services/employee-scheduling/employee-dispatch.service.js';
 import { createBookingCarePlanService } from '../../src/services/booking-proposals/booking-care-plan.service.js';
+import { demoBookingWindow } from '../../src/constants/demo-booking-window.js';
 
 const responsibilityPolicyVersionId = 'synthetic-booking-v1';
 const oid = () => new mongoose.Types.ObjectId();
@@ -166,6 +167,49 @@ test('home-care availability and checkout share the inclusive 120-minute boundar
   expect(saved.visits[0].startAt).toEqual(new Date(exact.visits[0].startAt));
   expect(await checkout.confirm(owner, exact, 'home-notice-boundary')).toMatchObject({ id: saved.id });
   expect(await connection.collection('visits').countDocuments()).toBe(1);
+});
+
+test('demo opt-in applies one-minute notice and payment window without changing stored policy', async () => {
+  const demoWindow = demoBookingWindow({ BOOKING_DEMO_ONE_MINUTE: 'true' });
+  const demoAvailability = createCheckoutAvailabilityService({ connection, repository: scheduling,
+    clock: () => +at, facilityAddress: 'Synthetic facility address', demoWindow });
+  const demoCheckout = createBookingCheckoutService({ connection, clock: () => +at,
+    selectionGuard: demoAvailability.guard, provider, webOrigin: 'http://127.0.0.1:5188',
+    facilityAddress: 'Synthetic facility address', demoWindow });
+  const q = await quote('home-care', 1), body = input(q);
+  const visitAt = minutes => ({ ...body.visits[0], startAt: new Date(+at + minutes * 60000).toISOString() });
+  expect(await demoCheckout.options(owner)).toMatchObject({
+    paymentWindowMinutes: 1, bookingLimits: { noticeHours: 2, noticeMinutes: 1 }
+  });
+  await expect(demoAvailability.search(owner, { quoteId: q.quoteId, visit: visitAt(0) }))
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeMinutes: 1 } });
+  await expect(demoAvailability.search(owner, { quoteId: q.quoteId, visit: visitAt(1) }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(demoAvailability.search(owner, { quoteId: q.quoteId, visit: visitAt(2) })).resolves.toHaveProperty('sitters');
+  await expect(demoCheckout.confirm(owner, { ...body, visits: [visitAt(1)] }, 'demo-window-exact'))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(demoCheckout.confirm(owner, { ...body, visits: [visitAt(2)] }, 'demo-counter-unpaid', {
+    counter: { staffId: owner.userId, receiptId: 'synthetic-demo-counter', method: 'COUNTER_VIETQR',
+      phase: 'PENDING', expiresAt: new Date(+at + 15 * 60000) }
+  })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  const created = await demoCheckout.confirm(owner, { ...body, visits: [visitAt(2)] }, 'demo-window-valid');
+  const saved = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(created.id) });
+  expect(saved.paymentDeadlineAt.getTime() - saved.createdAt.getTime()).toBe(60000);
+  expect(saved.checkoutSnapshot.bookingLimits).toMatchObject({ noticeMinutes: 1, noticeHours: 2 });
+  expect(saved.checkoutSnapshot.paymentWindowMinutes).toBe(1);
+  expect(await connection.model('SystemSettingVersion').countDocuments({ key: 'BOOKING_SCHEDULE_LIMITS' })).toBe(0);
+  const expired = await createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+    clock: () => +at + 60001 }).runBatch();
+  expect(expired.expired).toBe(1);
+  expect(await connection.collection('notifications').findOne({ eventType: 'BOOKING_PAYMENT_EXPIRED',
+    'metadata.bookingId': created.id })).toMatchObject({
+    message: 'Lịch đặt chưa được thanh toán trong 1 phút nên không còn được giữ. Vui lòng đặt lại.'
+  });
+  const publicModule = publicServiceAreasModule({ config: { auth: { enabled: true } }, connection,
+    clock: () => +at, env: { BOOKING_DEMO_ONE_MINUTE: 'true' } });
+  const publicApp = express(); publicApp.use(publicModule.mount, publicModule.router);
+  expect((await request(publicApp).get('/api/v1/service-areas/booking-policy').expect(200)).body.data)
+    .toMatchObject({ noticeHours: 2, noticeMinutes: 1, paymentWindowMinutes: 1 });
 });
 
 test('A1 / GBR-09: OUTDOOR and FACILITY enforce the 120-minute boundary with BOOKING_NOTICE_REQUIRED while preserving payment window check', async () => {
