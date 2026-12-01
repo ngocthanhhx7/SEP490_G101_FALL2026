@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { VisitExecution } from '../../src/pages/sitter/VisitExecution.jsx';
 import { DirectedBookingProposalPage } from '../../src/pages/customer/DirectedBookingProposalPage.jsx';
@@ -480,4 +480,73 @@ test('workflow command pending state and idempotency key survive switching stage
   fireEvent.click(retryButton);
   await waitFor(() => expect(api.saveWorkflowTask).toHaveBeenCalledTimes(2));
   expect(api.saveWorkflowTask.mock.calls[1][2]).toBe(firstKey);
+});
+
+test('selected pet filter persists across 1s clock ticks and draft edits', async () => {
+  jest.useFakeTimers();
+  try {
+    const boId = '1'.repeat(24);
+    const miloId = '2'.repeat(24);
+    const versionedRow = {
+      visitId: 'visit',
+      version: 3,
+      state: 'IN_PROGRESS',
+      startAt: new Date(Date.now() - 600000).toISOString(),
+      endAt: new Date(Date.now() + 3600000).toISOString(),
+      checkInAt: new Date(Date.now() - 300000).toISOString(),
+      checkOutClosesAt: new Date(Date.now() + 7200000).toISOString(),
+      serverNow: new Date().toISOString(),
+      checklistItemIds: [],
+      checklist: [],
+      evidence: [],
+      workflow: {
+        mode: 'VERSIONED',
+        templateId: 'e'.repeat(24),
+        title: 'Chăm sóc 2 bé',
+        revision: 1,
+        total: 2,
+        completed: 0,
+        tasks: [
+          {
+            taskKey: 'nail:bo',
+            stepId: 'nail',
+            petId: boId,
+            petName: 'Bơ',
+            status: 'PENDING',
+            note: '',
+            values: {},
+            evidence: [],
+            step: { stepId: 'nail', title: 'Quan sát móng', instructions: '', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+          },
+          {
+            taskKey: 'brush:milo',
+            stepId: 'brush',
+            petId: miloId,
+            petName: 'Milo',
+            status: 'PENDING',
+            note: '',
+            values: {},
+            evidence: [],
+            step: { stepId: 'brush', title: 'Chải lông', instructions: '', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: false, canSkip: true, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+          }
+        ]
+      }
+    };
+    const api = { execution: jest.fn().mockResolvedValue({ data: versionedRow }) };
+    render(<MemoryRouter><VisitExecution api={api} visitId="visit" /></MemoryRouter>);
+
+    const miloFilter = await screen.findByRole('button', { name: 'Milo', exact: true });
+    fireEvent.click(miloFilter);
+    expect(miloFilter).toHaveAttribute('aria-pressed', 'true');
+
+    await act(async () => {
+      jest.advanceTimersByTime(2500);
+    });
+    expect(screen.getByRole('button', { name: 'Milo', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.change(screen.getByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Giữ bộ lọc sau khi gõ' } });
+    expect(screen.getByRole('button', { name: 'Milo', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    jest.useRealTimers();
+  }
 });

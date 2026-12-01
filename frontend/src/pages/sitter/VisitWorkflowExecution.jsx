@@ -455,16 +455,20 @@ export function VisitWorkflowExecution({
   const setError = sharedCommandState ? sharedCommandState.setError : setInternalError;
   const commandTaskKey = sharedCommandState ? sharedCommandState.commandTaskKey : internalCommandTaskKey;
   const setCommandTaskKey = sharedCommandState ? sharedCommandState.setCommandTaskKey : setInternalCommandTaskKey;
+  const hasSharedCommand = Boolean(sharedCommandState);
+
+  useEffect(() => {
+    setPetFilter('ALL');
+  }, [visitId]);
 
   useEffect(() => {
     activeVisitRef.current = visitId;
-    if (!sharedCommandState) {
+    if (!hasSharedCommand) {
       internalUploadedRef.current = {};
       setInternalError('');
       setInternalCommandTaskKey(null);
     }
-    setPetFilter('ALL');
-  }, [visitId, sharedCommandState]);
+  }, [visitId, hasSharedCommand]);
 
   const drafts = controlledDrafts ?? internalDrafts;
   const updateDraft = (taskKey, updater) => {

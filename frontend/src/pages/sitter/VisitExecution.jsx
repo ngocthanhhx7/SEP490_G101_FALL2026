@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, CheckCircle2, ClipboardCheck, LogIn, LogOut, Scissors, Flag } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
@@ -298,6 +298,18 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     onChanged?.();
   });
 
+  const sharedWorkflowCommandState = useMemo(
+    () => ({
+      uploadedByTaskRef: workflowUploadedRef,
+      command: workflowCommand,
+      commandTaskKey: workflowCommandTaskKey,
+      setCommandTaskKey: setWorkflowCommandTaskKey,
+      error: workflowError,
+      setError: setWorkflowError
+    }),
+    [workflowCommand, workflowCommandTaskKey, workflowError]
+  );
+
   if (!row && resource.status === 'loading') return <p role="status">Đang tải tiến độ ca…</p>;
   if (!row) {
     return (
@@ -501,14 +513,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     onDraftChange: handleDraftChange,
     onDraftClear: handleDraftClear,
     onRequestStageSwitch: (targetPhase, key) => jumpToTask(targetPhase, key),
-    sharedCommandState: {
-      uploadedByTaskRef: workflowUploadedRef,
-      command: workflowCommand,
-      commandTaskKey: workflowCommandTaskKey,
-      setCommandTaskKey: setWorkflowCommandTaskKey,
-      error: workflowError,
-      setError: setWorkflowError
-    },
+    sharedCommandState: sharedWorkflowCommandState,
     onSaved: () => {
       resource.retry();
       onChanged?.();
