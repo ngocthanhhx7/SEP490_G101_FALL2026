@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
 import { Button, Notice } from '../../components/ui/index.js';
+import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './assigned-care.css';
 
 const MSG80 = 'Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.';
@@ -22,6 +23,37 @@ function formatDateTime(value) {
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) return 'Chưa có';
   return parsed.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
+function renderFullPetProfile(pet, traitCatalog) {
+  return (
+    <div key={pet.id} className="assigned-care__pet-block">
+      <h4>{pet.name}</h4>
+      <p>
+        {pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}
+      </p>
+      <p>
+        Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}
+        {pet.traits?.length
+          ? ` · ${pet.traits.map((code) => petTraitLabel(code, traitCatalog)).join(', ')}`
+          : ''}
+      </p>
+      <dl>
+        {Object.entries(labels).map(([key, label]) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>
+              {pet.careProfile[key]?.status === 'KNOWN'
+                ? pet.careProfile[key].value
+                : pet.careProfile[key]?.status === 'UNKNOWN'
+                  ? 'Chưa biết'
+                  : 'Chưa cung cấp'}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true, addressSection = null }) {
@@ -219,61 +251,10 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
           <Button variant="secondary" onClick={() => setShowFullProfile((value) => !value)} aria-expanded={showFullProfile}>
             {showFullProfile ? 'Ẩn hồ sơ thú cưng đầy đủ' : 'Xem hồ sơ thú cưng đầy đủ'}
           </Button>
-          {showFullProfile &&
-            careData.pets.map((pet) => (
-              <div key={pet.id} className="assigned-care__pet-block">
-                <h4>{pet.name}</h4>
-                <p>
-                  {pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}
-                </p>
-                <p>
-                  Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}
-                  {pet.traits?.length ? ` · ${pet.traits.join(', ')}` : ''}
-                </p>
-                <dl>
-                  {Object.entries(labels).map(([key, label]) => (
-                    <div key={key}>
-                      <dt>{label}</dt>
-                      <dd>
-                        {pet.careProfile[key]?.status === 'KNOWN'
-                          ? pet.careProfile[key].value
-                          : pet.careProfile[key]?.status === 'UNKNOWN'
-                            ? 'Chưa biết'
-                            : 'Chưa cung cấp'}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
+          {showFullProfile && careData.pets.map((pet) => renderFullPetProfile(pet, careData.traitCatalog))}
         </div>
       ) : (
-        careData.pets.map((pet) => (
-          <div key={pet.id} className="assigned-care__pet-block">
-            <h4>{pet.name}</h4>
-            <p>
-              {pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}
-            </p>
-            <p>
-              Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}
-              {pet.traits?.length ? ` · ${pet.traits.join(', ')}` : ''}
-            </p>
-            <dl>
-              {Object.entries(labels).map(([key, label]) => (
-                <div key={key}>
-                  <dt>{label}</dt>
-                  <dd>
-                    {pet.careProfile[key]?.status === 'KNOWN'
-                      ? pet.careProfile[key].value
-                      : pet.careProfile[key]?.status === 'UNKNOWN'
-                        ? 'Chưa biết'
-                        : 'Chưa cung cấp'}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ))
+        careData.pets.map((pet) => renderFullPetProfile(pet, careData.traitCatalog))
       )}
 
       <div className="assigned-care__access">

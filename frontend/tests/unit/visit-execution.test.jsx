@@ -411,3 +411,73 @@ test('staged execution isolates check-in photo from EXECUTION and early Bàn gia
   fireEvent.click(screen.getByRole('tab', { name: 'Đã check-in' }));
   expect(await screen.findByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).toBeVisible();
 });
+
+test('workflow command pending state and idempotency key survive switching stage tabs', async () => {
+  const petId = 'd'.repeat(24);
+  const versionedRow = {
+    visitId: 'visit',
+    version: 3,
+    state: 'IN_PROGRESS',
+    startAt: new Date(Date.now() - 600000).toISOString(),
+    endAt: new Date(Date.now() + 3600000).toISOString(),
+    checkInAt: new Date(Date.now() - 300000).toISOString(),
+    checkOutClosesAt: new Date(Date.now() + 7200000).toISOString(),
+    serverNow: new Date().toISOString(),
+    checklistItemIds: [],
+    checklist: [],
+    evidence: [],
+    workflow: {
+      mode: 'VERSIONED',
+      templateId: 'e'.repeat(24),
+      title: 'Cắt móng',
+      revision: 1,
+      total: 2,
+      completed: 0,
+      tasks: [
+        {
+          taskKey: 'nail:bo',
+          stepId: 'nail',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'nail', title: 'Quan sát móng', instructions: '', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        },
+        {
+          taskKey: 'out:bo',
+          stepId: 'out',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'out', title: 'Bàn giao cuối buổi', instructions: '', phase: 'CHECK_OUT', scope: 'PER_PET', inputType: 'CONFIRMATION', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        }
+      ]
+    }
+  };
+  const api = {
+    execution: jest.fn().mockResolvedValue({ data: versionedRow }),
+    saveWorkflowTask: jest.fn()
+      .mockRejectedValueOnce({ code: 'TIMEOUT' })
+      .mockResolvedValue({ data: { visitId: 'visit', version: 4, state: 'IN_PROGRESS' } })
+  };
+  render(<MemoryRouter><VisitExecution api={api} visitId="visit" /></MemoryRouter>);
+
+  fireEvent.change(await screen.findByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Kiểm tra an toàn' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành bước' }));
+  await screen.findByText('Chưa xác định kết quả');
+  const firstKey = api.saveWorkflowTask.mock.calls[0][2];
+
+  // Switch to Bàn giao and back to Chăm sóc while command is pending
+  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Chăm sóc' }));
+
+  const retryButton = await screen.findByRole('button', { name: 'Kiểm tra lại cùng thao tác' });
+  fireEvent.click(retryButton);
+  await waitFor(() => expect(api.saveWorkflowTask).toHaveBeenCalledTimes(2));
+  expect(api.saveWorkflowTask.mock.calls[1][2]).toBe(firstKey);
+});

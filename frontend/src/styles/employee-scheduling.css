@@ -138,6 +138,10 @@
   box-sizing: border-box; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control);
   background: var(--pwc-surface); color: var(--pwc-ink); font: inherit; font-weight: 400;
 }
+.visit-withdrawal-dialog select {
+  min-height: 44px; appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; cursor: pointer;
+}
+.visit-withdrawal-dialog select::-ms-expand { display: none; }
 .visit-withdrawal-dialog textarea { resize: vertical; }
 .visit-withdrawal-dialog__time,
 .visit-withdrawal-dialog__notice { display: flex; gap: var(--pwc-space-2); align-items: flex-start; }

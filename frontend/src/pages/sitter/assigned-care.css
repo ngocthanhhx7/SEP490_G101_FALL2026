@@ -1,6 +1,9 @@
 .assigned-care-wrap {
   min-width: 0;
 }
+.assigned-care-wrap a.pwc-button {
+  text-decoration: none;
+}
 .assigned-care {
   min-width: 0;
   display: grid;

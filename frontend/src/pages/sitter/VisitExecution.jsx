@@ -60,6 +60,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const prevReloadRef = useRef(reloadSignal);
   const prevStateRef = useRef(null);
   const prevExecDoneRef = useRef(false);
+  const careAckBaseDataRef = useRef(null);
+  const workflowUploadedRef = useRef({});
 
   const [file, setFile] = useState(null);
   const [items, setItems] = useState({});
@@ -72,6 +74,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const [selectedTaskKey, setSelectedTaskKey] = useState(null);
   const [workflowDrafts, setWorkflowDrafts] = useState({});
   const [careJustAcked, setCareJustAcked] = useState(false);
+  const [workflowCommandTaskKey, setWorkflowCommandTaskKey] = useState(null);
+  const [workflowError, setWorkflowError] = useState('');
 
   useEffect(() => {
     active.current = visitId;
@@ -79,6 +83,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     upload.current = null;
     prevStateRef.current = null;
     prevExecDoneRef.current = false;
+    careAckBaseDataRef.current = null;
+    workflowUploadedRef.current = {};
     setFile(null);
     setItems({});
     setCustomerNote(null);
@@ -88,6 +94,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     setSelectedTaskKey(null);
     setWorkflowDrafts({});
     setCareJustAcked(false);
+    setWorkflowCommandTaskKey(null);
+    setWorkflowError('');
     return () => {
       active.current = null;
     };
@@ -99,6 +107,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   useEffect(() => {
     if (reloadSignal !== prevReloadRef.current) {
       prevReloadRef.current = reloadSignal;
+      careAckBaseDataRef.current = lastRowRef.current;
       setCareJustAcked(true);
       resource.retry();
     }
@@ -121,8 +130,16 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
         : null;
 
   useEffect(() => {
-    if (resource.status === 'success') setCareJustAcked(false);
-  }, [resource.status, resource.data]);
+    if (!careJustAcked) return;
+    if (
+      resource.status === 'error' ||
+      resource.status === 'forbidden' ||
+      (resource.status === 'success' && resource.data !== careAckBaseDataRef.current)
+    ) {
+      careAckBaseDataRef.current = null;
+      setCareJustAcked(false);
+    }
+  }, [careJustAcked, resource.status, resource.data]);
 
   useEffect(() => {
     if (!resource.data) return undefined;
@@ -245,6 +262,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   );
 
   const handleDraftClear = useCallback((taskKey) => {
+    delete workflowUploadedRef.current[taskKey];
     setWorkflowDrafts((prev) => {
       if (!(taskKey in prev)) return prev;
       const copy = { ...prev };
@@ -252,6 +270,33 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       return copy;
     });
   }, []);
+
+  const workflowCommand = useSchedulingCommand((result) => {
+    const finishedKey = result?.savedTaskKey;
+    const savedStatus = result?.savedStatus;
+    if (finishedKey) {
+      handleDraftClear(finishedKey);
+      if (['COMPLETED', 'SKIPPED'].includes(savedStatus)) {
+        const currentTasks = lastRowRef.current?.workflow?.tasks ?? [];
+        const finishedTask = currentTasks.find((item) => item.taskKey === finishedKey);
+        const phaseTasks = finishedTask
+          ? currentTasks.filter((item) => item.step.phase === finishedTask.step.phase)
+          : currentTasks;
+        const currentIdx = phaseTasks.findIndex((item) => item.taskKey === finishedKey);
+        const nextTask =
+          phaseTasks
+            .slice(currentIdx + 1)
+            .find((item) => item.taskKey !== finishedKey && !['COMPLETED', 'SKIPPED'].includes(item.status)) ??
+          phaseTasks.find(
+            (item) => item.taskKey !== finishedKey && !['COMPLETED', 'SKIPPED'].includes(item.status)
+          );
+        if (nextTask) setSelectedTaskKey(nextTask.taskKey);
+      }
+    }
+    setWorkflowCommandTaskKey(null);
+    resource.retry();
+    onChanged?.();
+  });
 
   if (!row && resource.status === 'loading') return <p role="status">Đang tải tiến độ ca…</p>;
   if (!row) {
@@ -262,7 +307,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     );
   }
 
-  const locked = command.busy || command.pending;
+  const locked = command.busy || command.pending || workflowCommand.busy || workflowCommand.pending;
+  const workflowLocked = command.busy || command.pending;
   const serverTime = Date.parse(row?.serverNow);
   const time =
     clockReading && clockReading.row === row
@@ -445,6 +491,30 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const extraChecklistCount =
     row.state === 'IN_PROGRESS' && allChecklistItems.length > 0 && !checklistSaved ? allChecklistItems.length : 0;
 
+  const sharedWorkflowProps = {
+    row,
+    api,
+    visitId,
+    selectedTaskKey,
+    onSelectTask: setSelectedTaskKey,
+    draftsByTaskKey: workflowDrafts,
+    onDraftChange: handleDraftChange,
+    onDraftClear: handleDraftClear,
+    onRequestStageSwitch: (targetPhase, key) => jumpToTask(targetPhase, key),
+    sharedCommandState: {
+      uploadedByTaskRef: workflowUploadedRef,
+      command: workflowCommand,
+      commandTaskKey: workflowCommandTaskKey,
+      setCommandTaskKey: setWorkflowCommandTaskKey,
+      error: workflowError,
+      setError: setWorkflowError
+    },
+    onSaved: () => {
+      resource.retry();
+      onChanged?.();
+    }
+  };
+
   return (
     <section className="visit-execution" aria-label="Thực hiện ca chăm sóc">
       <Toast message={toastMessage} onClose={() => setToastMessage('')} />
@@ -551,21 +621,9 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
 
               {hasCheckInTasks && (
                 <VisitWorkflowExecution
-                  row={row}
-                  api={api}
-                  visitId={visitId}
+                  {...sharedWorkflowProps}
                   phaseFilter="CHECK_IN"
-                  selectedTaskKey={selectedTaskKey}
-                  onSelectTask={setSelectedTaskKey}
-                  draftsByTaskKey={workflowDrafts}
-                  onDraftChange={handleDraftChange}
-                  onDraftClear={handleDraftClear}
-                  onRequestStageSwitch={(targetPhase, key) => jumpToTask(targetPhase, key)}
-                  onSaved={() => {
-                    resource.retry();
-                    onChanged?.();
-                  }}
-                  locked={locked || early || expired}
+                  locked={workflowLocked || early || expired}
                 />
               )}
 
@@ -661,20 +719,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
               )}
               {hasCheckInTasks && (
                 <VisitWorkflowExecution
-                  row={row}
-                  api={api}
-                  visitId={visitId}
+                  {...sharedWorkflowProps}
                   phaseFilter="CHECK_IN"
-                  selectedTaskKey={selectedTaskKey}
-                  onSelectTask={setSelectedTaskKey}
-                  draftsByTaskKey={workflowDrafts}
-                  onDraftChange={handleDraftChange}
-                  onDraftClear={handleDraftClear}
-                  onRequestStageSwitch={(targetPhase, key) => jumpToTask(targetPhase, key)}
-                  onSaved={() => {
-                    resource.retry();
-                    onChanged?.();
-                  }}
                   readOnly
                   locked
                 />
@@ -697,22 +743,10 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
             <>
               {versioned && hasExecutionTasks ? (
                 <VisitWorkflowExecution
-                  row={row}
-                  api={api}
-                  visitId={visitId}
+                  {...sharedWorkflowProps}
                   phaseFilter="EXECUTION"
-                  selectedTaskKey={selectedTaskKey}
-                  onSelectTask={setSelectedTaskKey}
-                  draftsByTaskKey={workflowDrafts}
-                  onDraftChange={handleDraftChange}
-                  onDraftClear={handleDraftClear}
-                  onRequestStageSwitch={(targetPhase, key) => jumpToTask(targetPhase, key)}
-                  onSaved={() => {
-                    resource.retry();
-                    onChanged?.();
-                  }}
                   readOnly={isTerminal}
-                  locked={locked || early || expired || isTerminal}
+                  locked={workflowLocked || early || expired || isTerminal}
                 />
               ) : (
                 <p className="visit-execution__notice">
@@ -772,22 +806,10 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
 
               {hasCheckOutTasks && (
                 <VisitWorkflowExecution
-                  row={row}
-                  api={api}
-                  visitId={visitId}
+                  {...sharedWorkflowProps}
                   phaseFilter="CHECK_OUT"
-                  selectedTaskKey={selectedTaskKey}
-                  onSelectTask={setSelectedTaskKey}
-                  draftsByTaskKey={workflowDrafts}
-                  onDraftChange={handleDraftChange}
-                  onDraftClear={handleDraftClear}
-                  onRequestStageSwitch={(targetPhase, key) => jumpToTask(targetPhase, key)}
-                  onSaved={() => {
-                    resource.retry();
-                    onChanged?.();
-                  }}
                   readOnly={isTerminal}
-                  locked={locked || early || expired || isTerminal}
+                  locked={workflowLocked || early || expired || isTerminal}
                 />
               )}
 

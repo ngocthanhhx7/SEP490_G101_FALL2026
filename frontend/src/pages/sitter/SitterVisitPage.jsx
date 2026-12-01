@@ -78,7 +78,7 @@ export function SitterVisitPage({ api, visitId }) {
             : 'Máy chủ chưa trả dữ liệu buổi.'}
         </p>
         <Button onClick={visit.retry}>Thử lại</Button>{' '}
-        <Link className="pwc-button pwc-button--secondary" data-page-back to="/sitter/schedule">
+        <Link className="pwc-button pwc-button--secondary sitter-workspace-btn" data-page-back to="/sitter/schedule">
           Về ca làm
         </Link>
       </section>

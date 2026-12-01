@@ -437,25 +437,34 @@ export function VisitWorkflowExecution({
   onDraftChange,
   onDraftClear,
   onRequestStageSwitch,
+  sharedCommandState = null,
   readOnly = false
 }) {
   const workflow = row.workflow;
-  const uploadedByTaskRef = useRef({});
+  const internalUploadedRef = useRef({});
+  const uploadedByTaskRef = sharedCommandState?.uploadedByTaskRef ?? internalUploadedRef;
   const activeVisitRef = useRef(visitId);
   const [internalSelected, setInternalSelected] = useState(null);
   const [internalDrafts, setInternalDrafts] = useState({});
   const [petFilter, setPetFilter] = useState('ALL');
   const [mobileListOpen, setMobileListOpen] = useState(false);
-  const [error, setError] = useState('');
-  const [commandTaskKey, setCommandTaskKey] = useState(null);
+  const [internalError, setInternalError] = useState('');
+  const [internalCommandTaskKey, setInternalCommandTaskKey] = useState(null);
+
+  const error = sharedCommandState ? sharedCommandState.error : internalError;
+  const setError = sharedCommandState ? sharedCommandState.setError : setInternalError;
+  const commandTaskKey = sharedCommandState ? sharedCommandState.commandTaskKey : internalCommandTaskKey;
+  const setCommandTaskKey = sharedCommandState ? sharedCommandState.setCommandTaskKey : setInternalCommandTaskKey;
 
   useEffect(() => {
     activeVisitRef.current = visitId;
-    uploadedByTaskRef.current = {};
+    if (!sharedCommandState) {
+      internalUploadedRef.current = {};
+      setInternalError('');
+      setInternalCommandTaskKey(null);
+    }
     setPetFilter('ALL');
-    setError('');
-    setCommandTaskKey(null);
-  }, [visitId]);
+  }, [visitId, sharedCommandState]);
 
   const drafts = controlledDrafts ?? internalDrafts;
   const updateDraft = (taskKey, updater) => {
@@ -512,7 +521,8 @@ export function VisitWorkflowExecution({
     scopedTasks[0] ??
     null;
 
-  const command = useSchedulingCommand((result) => {
+  const internalCommand = useSchedulingCommand((result) => {
+    if (sharedCommandState) return;
     const finishedKey = result?.savedTaskKey;
     const savedStatus = result?.savedStatus;
     if (finishedKey) {
@@ -531,6 +541,7 @@ export function VisitWorkflowExecution({
     setCommandTaskKey(null);
     onSaved?.(result);
   });
+  const command = sharedCommandState?.command ?? internalCommand;
 
   function saveTask(targetTask, status) {
     const taskDraft = drafts[targetTask.taskKey] ?? createEmptyTaskDraft(targetTask);

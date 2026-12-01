@@ -354,19 +354,35 @@ test('UC-78 separates careSummary completed/skipped counts, refresh vs activity 
     expect(screen.getByText('Đã kiểm tra bàn chân')).toBeVisible();
     expect(screen.getByText('Hợp tác')).toBeVisible();
 
-    // Photos tab displays check-in photo and task photo
-    fireEvent.click(screen.getByRole('tab', { name: /Ảnh \(2\)/ }));
+    // Keyboard ArrowRight/ArrowLeft/End/Home transfers focus across all 3 tabs consecutively
+    const progressTab = screen.getByRole('tab', { name: 'Tiến độ' });
+    const photosTab = screen.getByRole('tab', { name: /Ảnh \(2\)/ });
+    const infoTab = screen.getByRole('tab', { name: 'Thông tin' });
+    progressTab.focus();
+    fireEvent.keyDown(progressTab, { key: 'ArrowRight' });
+    expect(photosTab).toHaveFocus();
+    expect(photosTab).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: 'Xem trước Ảnh check-in' })).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Xem trước Ảnh chân bé' })).toBeVisible();
 
-    // Info tab displays customer note and visit details
-    fireEvent.click(screen.getByRole('tab', { name: 'Thông tin' }));
+    fireEvent.keyDown(photosTab, { key: 'ArrowRight' });
+    expect(infoTab).toHaveFocus();
+    expect(infoTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByText('Bơ ăn ngoan, đã uống nước.').length).toBeGreaterThan(0);
 
-    // Distinct CLOSED state copy never reads as completed
+    fireEvent.keyDown(infoTab, { key: 'Home' });
+    expect(progressTab).toHaveFocus();
+    expect(progressTab).toHaveAttribute('aria-selected', 'true');
+
+    // Distinct CLOSED and CANCELLED states keep default Tiến độ panel non-empty
     cleanup();
     show(() => ({ ...active, visit: { ...active.visit, status: 'CLOSED', showProgress: false }, updates: [] }));
     expect(await screen.findByRole('heading', { name: 'Buổi chăm sóc đã được điều phối đóng' })).toBeVisible();
+
+    cleanup();
+    show(() => ({ ...active, visit: { ...active.visit, status: 'CANCELLED', showProgress: false }, updates: [] }));
+    expect(await screen.findByRole('heading', { name: 'Buổi chăm sóc đã huỷ' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Tiến trình buổi' })).toBeVisible();
   } finally {
     cleanup();
     URL.createObjectURL = createObjectURL;

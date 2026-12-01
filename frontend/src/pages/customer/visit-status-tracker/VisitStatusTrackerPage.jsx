@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Camera, Check, Clock3, HeartHandshake, Info, LifeBuoy, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { BookingVisitReport } from '../../../components/common/BookingVisitReport.jsx';
@@ -311,6 +311,7 @@ function Tracker({ bookingId, visitId }) {
   const location = useLocation();
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('progress');
+  const tabRefs = useRef([]);
   const read = useMemo(() => createVisitTrackerApi(), []);
   const images = useMemo(() => createPrivateImageApi(), []);
   const { getCsrfToken } = useSession();
@@ -356,7 +357,6 @@ function Tracker({ bookingId, visitId }) {
   const date = start ? weekday.format(start) + ', ' + fullDay.format(start) : null;
   const serviceName = visit.serviceDisplayName || visit.serviceName;
   const caption = [serviceName, date, range, petNames].filter(Boolean).join(' · ');
-  const cancelled = visit.status === 'CANCELLED';
 
   const normalizedTasks = careSummary?.tasks
     ? careSummary.tasks
@@ -401,19 +401,15 @@ function Tracker({ bookingId, visitId }) {
   ];
 
   function handleTabKeyDown(event, index) {
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      setActiveTab(tabs[(index + 1) % tabs.length].id);
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      setActiveTab(tabs[(index - 1 + tabs.length) % tabs.length].id);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      setActiveTab(tabs[0].id);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      setActiveTab(tabs[tabs.length - 1].id);
-    }
+    let nextIndex = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setActiveTab(tabs[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
   }
 
   const visitFactsDl = (
@@ -508,12 +504,19 @@ function Tracker({ bookingId, visitId }) {
           <div className="visit-tracker-tabs" role="tablist" aria-label="Thông tin theo dõi buổi">
             {tabs.map((tab, idx) => {
               const Icon = tab.icon;
+              const selected = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
+                  id={`visit-tracker-tab-${tab.id}`}
                   type="button"
                   role="tab"
-                  aria-selected={activeTab === tab.id}
+                  aria-selected={selected}
+                  aria-controls={`visit-tracker-panel-${tab.id}`}
+                  tabIndex={selected ? 0 : -1}
                   className="visit-tracker-tab"
                   onClick={() => setActiveTab(tab.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, idx)}
@@ -526,8 +529,13 @@ function Tracker({ bookingId, visitId }) {
           </div>
 
           {activeTab === 'progress' && (
-            <div className="visit-tracker-stack" role="tabpanel" aria-label="Tiến độ buổi chăm sóc">
-              {!cancelled && <Progress visit={visit} steps={progress} />}
+            <div
+              id="visit-tracker-panel-progress"
+              className="visit-tracker-stack"
+              role="tabpanel"
+              aria-labelledby="visit-tracker-tab-progress"
+            >
+              <Progress visit={visit} steps={progress} />
               {normalizedTasks !== null && <CareUpdates tasks={normalizedTasks} startAt={visit.startAt} />}
               {updates.length > 0 && (
                 <Panel title="Cập nhật trong buổi">
@@ -545,7 +553,12 @@ function Tracker({ bookingId, visitId }) {
           )}
 
           {activeTab === 'photos' && (
-            <div className="visit-tracker-stack" role="tabpanel" aria-label="Ảnh buổi chăm sóc">
+            <div
+              id="visit-tracker-panel-photos"
+              className="visit-tracker-stack"
+              role="tabpanel"
+              aria-labelledby="visit-tracker-tab-photos"
+            >
               <Panel title="Ảnh đã chia sẻ">
                 {totalPhotos === 0 ? (
                   <p>Chưa có ảnh nào được chia sẻ trong buổi này.</p>
@@ -588,7 +601,12 @@ function Tracker({ bookingId, visitId }) {
           )}
 
           {activeTab === 'info' && (
-            <div className="visit-tracker-stack" role="tabpanel" aria-label="Thông tin chi tiết buổi">
+            <div
+              id="visit-tracker-panel-info"
+              className="visit-tracker-stack"
+              role="tabpanel"
+              aria-labelledby="visit-tracker-tab-info"
+            >
               <Panel title="Thông tin buổi">
                 {visitFactsDl}
                 {customerNote && (
