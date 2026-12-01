@@ -1,5 +1,6 @@
 import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
+import { VISIT_AWAITING_PAYMENT } from '../../constants/booking-messages.js';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import './booking-details.css';
 
@@ -29,6 +30,7 @@ const visitStatus = {
 const paymentStatus = { PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' };
 const refundSourceLabels = {
   BOOKING_CANCELLATION: 'Huỷ lịch đặt',
+  PAYOS_LATE_PAYMENT: 'Thanh toán đến sau hạn',
   COMPLAINT: 'Khiếu nại',
   INCIDENT: 'Sự cố'
 };
@@ -136,13 +138,15 @@ export function BookingDetailsContent({ booking, visitActions }) {
             <thead><tr>{['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo', ...(visitActions?.forVisit && visitActions.showColumn !== false ? [visitActions.columnLabel ?? 'Khiếu nại'] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
             <tbody>{visits.map(visit => {
               const reportReady = hasVisitReport(visit);
+              const visitState = visit.state === 'SCHEDULED' && booking.state === 'AWAITING_PAYMENT' ? 'AWAITING_PAYMENT' : visit.state;
+              const visitStatusLabel = visitState === 'AWAITING_PAYMENT' ? VISIT_AWAITING_PAYMENT : visitStatus[visitState];
               return <tr key={visit.id}>
               <td><time dateTime={visit.startAt ?? undefined} title={date(visit.startAt)}>
                 {visitDay(visit.startAt)}
               </time></td>
               <td>{time(visit.startAt)} – {time(visit.endAt)}{visit.endAt && date(visit.startAt) !== date(visit.endAt) && ` (${date(visit.endAt)})`}</td>
               <td>{visit.sitterName ?? '—'}</td>
-              <td><span className="booking-details__status" data-state={reportReady ? 'REPORT_READY' : visit.state}>{reportReady ? 'Có báo cáo' : visitStatus[visit.state] ?? 'Đang cập nhật'}</span>
+              <td><span className="booking-details__status" data-state={reportReady ? 'REPORT_READY' : visitState}>{reportReady ? 'Có báo cáo' : visitStatusLabel ?? 'Đang cập nhật'}</span>
                 {visit.pickup && <div>
                   <p>Đón và trả tận nhà · {visit.pickup.addressText} · {(visit.pickup.distanceMeters / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km · {amount(visit.pickup.feeVnd)}</p>
                   {visit.pickup.pickedUpAt && <p>Đã đón</p>}

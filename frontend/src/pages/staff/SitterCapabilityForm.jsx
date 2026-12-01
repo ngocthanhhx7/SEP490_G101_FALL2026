@@ -34,7 +34,7 @@ export function SitterCapabilityForm({ data, api, onSaved }) {
       {!data.serviceCatalog?.length && <p>Chưa có dịch vụ để xác minh. Cần thêm dịch vụ vào danh mục trước.</p>}
     </fieldset><fieldset disabled={busy || Boolean(operation.current)}><legend>Thú cưng có thể chăm sóc</legend>
       {['DOG', 'CAT'].map(value => <label key={value}><input type="checkbox" checked={species.includes(value)} onChange={() => setSpecies(toggle(species, value))} />{value === 'DOG' ? 'Chó' : 'Mèo'}</label>)}
-      {(data.traitCatalog ?? []).map(trait => <label key={trait.code}><input type="checkbox" checked={traits.includes(trait.code)} onChange={() => setTraits(toggle(traits, trait.code))} />{trait.label}</label>)}
+      {(data.traitCatalog ?? []).filter(trait => trait.selectable !== false).map(trait => <label key={trait.code}><input type="checkbox" checked={traits.includes(trait.code)} onChange={() => setTraits(toggle(traits, trait.code))} />{trait.label}</label>)}
       <Input label="Số thú cưng tối đa mỗi buổi" type="number" min="1" max="10" required value={maxPets} onChange={e => setMaxPets(e.target.value)} />
       <Input label="Cân nặng tối đa mỗi thú cưng (kg)" type="number" min="0.1" max="150" step="0.1" required value={maxWeightKg} onChange={e => setWeight(e.target.value)} />
       <label><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />Cho phép nhận việc trong năng lực này</label>

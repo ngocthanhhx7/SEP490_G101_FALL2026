@@ -14,8 +14,19 @@
 .booking-flow legend { font-weight: 700; margin-bottom: .75rem; }
 .booking-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .booking-fields label { display: grid; gap: .5rem; }
+@media (width > 600px) {
+  /* Keep the visit count in its original grid cell when the unit input is removed. */
+  .booking-fields[data-previous-unit-label]::before {
+    content: attr(data-previous-unit-label);
+    visibility: hidden;
+    padding-block-end: calc(.5rem + max(44px, 1lh + 1.5rem + 2px));
+  }
+}
 .booking-flow input:not([type=checkbox]):not([type=radio]), .booking-flow select { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #91a29b; padding: .75rem; background: white; color: #213c32; border-radius: 4px; font: inherit; }
 .booking-check { display: flex; align-items: start; gap: .6rem; margin: 1rem 0; }
+.booking-pet-option small { display: block; margin-top: .25rem; }
+.booking-pet-option:has(input:disabled) { color: #596960; }
+.booking-pickup-skip { min-height: 44px; padding: .45rem .65rem; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control); background: var(--pwc-surface); color: var(--pwc-ink); font: inherit; cursor: pointer; }
 .booking-check input, .booking-modes input, .booking-sitters input { width: 18px; height: 18px; flex: none; accent-color: var(--pwc-ink); }
 .booking-refresh { display: inline-flex; align-items: center; gap: .35rem; margin-left: 1rem; background: transparent; border: 0; color: var(--pwc-ink); cursor: pointer; }
 .booking-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
@@ -27,6 +38,8 @@
 .booking-review { max-width: 700px; }
 .booking-review > div { display: flex; justify-content: space-between; gap: 1rem; padding: .65rem 0; border-bottom: 1px solid #d5ddd8; }
 .booking-review dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.booking-review--price dd { overflow-wrap: normal; }
+.booking-actions > button, .booking-flow .booking-check { min-height: 44px; }
 .booking-actions { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1.5rem; }
 .booking-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; }
 .booking-actions > button:not(.pwc-button) { background: transparent; border: 0; font: inherit; color: var(--pwc-ink); cursor: pointer; }
@@ -67,14 +80,14 @@
   .booking-flow .booking-compose { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .booking-flow fieldset.booking-compose__schedule { padding-inline: .65rem; }
 }
-.booking-flow .booking-compose + .booking-actions { justify-content: flex-end; }
+.booking-flow .booking-form-summary + .booking-actions { justify-content: flex-end; }
 .booking-flow .booking-schedule-next {
   min-height: 44px; padding: .4rem .65rem; border: 1px solid var(--pwc-border);
   border-radius: var(--pwc-radius-control); background: var(--pwc-surface); color: var(--pwc-ink);
   font: inherit; font-weight: 700; cursor: pointer;
 }
 .booking-flow .booking-schedule-next:hover { background: var(--pwc-lavender-soft); }
-.pwc-phone-app .booking-flow .booking-compose + .booking-actions {
+.pwc-phone-app .booking-flow .booking-form-summary + .booking-actions {
   position: static; margin-top: .75rem; padding-inline: 0;
 }
 
@@ -114,3 +127,15 @@ dialog.booking-repeat[open] { display: flex; flex-direction: column; }
   .booking-repeat__footer { padding-bottom: max(.8rem, env(safe-area-inset-bottom)); }
   .booking-repeat__settings, .booking-repeat__agenda { padding: .85rem 1rem; }
 }
+
+.booking-service-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; padding-block: 1rem; }
+.booking-service-options a { display: flex; align-items: center; min-height: 44px; padding: .55rem .8rem; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control); color: var(--pwc-ink); overflow-wrap: anywhere; }
+.booking-service-options [aria-current] { border-color: var(--pwc-ink); background: var(--pwc-lavender-soft); font-weight: 700; }
+@media (max-width: 600px) {
+  .booking-service-options { grid-template-columns: minmax(0, 1fr); }
+}
+
+.booking-form-summary { margin-top: 1rem; padding: .75rem 1rem; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-panel); }
+.booking-form-summary details > summary { min-height: 44px; padding-block: .55rem; cursor: pointer; }
+.booking-form-summary dl { margin-bottom: .5rem; }
+.booking-care-scope { white-space: pre-line; overflow-wrap: anywhere; }

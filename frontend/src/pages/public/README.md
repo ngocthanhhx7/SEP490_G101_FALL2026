@@ -28,7 +28,7 @@ The form also collects gender, residence, identity number, issue date and issuer
 so the same controls render in catalog and recommendation flows. Customer
 completion ratings remain separate from public profile moderation.
 
-HomePage implements Figma 280:7416 using local exported images/icons and FC DK Cool Crayon, Nunito and the Figma navigation/wordmark fonts. The header and footer use their dedicated supplied frames; the old embedded shopping header is not used.
+PhoneHomePage reuses the responsive HomePage sections inside the mobile shell, with the same catalog and public footer. HomePage implements Figma 280:7416 using local exported images/icons and FC DK Cool Crayon, Nunito and the Figma navigation/wordmark fonts. The header and footer use their dedicated supplied frames; the old embedded shopping header is not used.
 
 ServiceListPage reads `q`, `species`, `category`, `location`, `sort`, `page` and `shown` query parameters so header search, footer service links, filters and Back navigation preserve state. Desktop renders a 3-column (2-column at narrower widths) card grid with a 232px sidebar, breadcrumb, category chips, top search, result count, sorting control and numbered pagination; Mobile PWA renders a compact header flow with direct search, category chips, horizontal cards, load-more, filter bottom sheet and booking method selector (`service-catalog/`). Only published catalog entries carry real prices and service-detail actions. The empty/error/skeleton states remain explicit; illustrative care cards do not create unpublished offers.
 
@@ -49,6 +49,11 @@ prose cannot compete with the current catalog or quote. Custom policy copy,
 effective date and version remain visible. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
+The "Dịch vụ khác" links use published catalog entries and mark the current service.
+The service areas page publishes notice hours and maximum span only after the
+public booking policy responds with valid limits. The time-limits card has a
+loading state and its own retry. Other booking policy values use their R3 defaults
+when unavailable.
 
 PublicSiteLayout handles cross-route Home anchors and focus. Responsive checks cover desktop and 320/390px widths; role dashboards keep their own layout.
 

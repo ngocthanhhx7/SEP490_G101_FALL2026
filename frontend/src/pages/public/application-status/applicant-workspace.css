@@ -4,3 +4,16 @@
 .applicant-edit-name-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .applicant-edit-name-row label{margin:8px 0}
 @media(max-width:600px){.applicant-edit-name-row{grid-template-columns:1fr;gap:0}}
+
+.applicant-edit select[name='gender'] {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+  min-height: 44px;
+  cursor: pointer;
+}
+.applicant-edit select[name='gender']::-ms-expand { display: none; }
+.applicant-edit select[name='gender']:focus-visible {
+  outline: 2px solid #6f5297;
+  outline-offset: 2px;
+}

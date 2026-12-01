@@ -17,7 +17,8 @@ test('self declaration sends chosen pin and Vietnam day bounds, preserving the s
 });
 test('employee without verified capability sees the next onboarding step', async () => {
   render(<SitterDayOriginForm api={{ getOrigins: jest.fn().mockResolvedValue({ data: { version: 0, capabilityReady: false, items: [] } }) }} />);
-  await screen.findByText(/Nhờ Staff xác minh năng lực/); expect(screen.queryByRole('button', { name: 'Lưu điểm xuất phát' })).not.toBeInTheDocument();
+  await screen.findByText(/Nhờ Admin xác minh năng lực/);
+  expect(screen.queryByRole('button', { name: 'Lưu điểm xuất phát' })).not.toBeInTheDocument();
 });
 test('search result moves the departure map and saves its coordinates', async () => {
   const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 2, capabilityReady: true, items: [] } }),

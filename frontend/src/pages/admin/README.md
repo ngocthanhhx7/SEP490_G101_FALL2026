@@ -126,9 +126,11 @@ the related transport.
 `CounterSalePage.jsx` ghép Tra sản phẩm, Đơn tại quầy và Đơn chưa xong; URL `?order=<id>` mở lại đơn trên máy khác. `counter-sale.css` dùng token sẵn có, không đổi theme. Sau tạo khoá dòng/khách; unpaid có thu tiền/huỷ, paid có hoàn tất, terminal có tạo đơn mới. UI chỉ hiện totals/audit tiền backend trả.
 `ServiceAreasPage` configures global home-care coverage with province/child paging, explicit selection/reason/confirmation and uncertain-result replay. It does not activate every child when a province is selected.
 
-`ServiceWorkflowBuilder.jsx` extends the existing Services contextual dialog with draft steps, keyboard ordering, phase/scope/applicability, named photo slots, structured fields, preview, validation/publication/retirement and paginated immutable history. Transport lives in service-workflow-api; uncertain writes retain the same operation.
+`ServiceWorkflowBuilder.jsx` renders a dedicated two-pane workflow editor inside `workflow-editor-dialog` (with `workflow-builder/` components: `WorkflowStepNavigator`, `WorkflowStepEditor`, `PhotoSlotEditor`, `WorkflowFieldEditor`, `WorkflowActionBar`, `WorkflowPreview`, `WorkflowVersionHistory`, `WorkflowConfirmModal`, and `service-workflow-builder.css`), preserving `useSchedulingCommand`, `expectedVersion`, `Idempotency-Key`, pending retry, keyboard ordering, photo/field IDs, confirmation modals for publication/retirement/step-deletion/unsaved-close, and mobile two-screen PWA editing while leaving other workspace dialogs and Pet Sitter execution styles unchanged. Transport lives in `service-workflow-api` and pure validation helpers live in `utils/service-workflow-validation.js`.
 
 `BookingPolicyPage` provides Admin control of the booking notice and maximum
 Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
 Admins find recorded opens of home access notes by visit. Transport is in
 `services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
+
+`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.

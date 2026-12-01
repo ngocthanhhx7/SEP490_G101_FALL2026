@@ -34,3 +34,5 @@ Reusable pure formatting and data helpers belong here, including `catalog-format
 `navigation-search.js` owns pure diacritic-insensitive navigation filtering, keyword matching, active path resolution, and sequential group organization for collapsible workspace shells without importing React or services.
 
 `person-name.js` owns pure Option 2 name normalization, composition (`familyAndMiddleName` + `givenName`), legacy single-string display-name splitting for pre-fill, and client-side structured name validation matching backend rules.
+
+`service-workflow-validation.js` mirrors service workflow draft/publication constraints (step/photo-slot/field limits, phase ordering, safety/skip compatibility, and species/location branch coverage) and formats workflow applicability and Vietnam timestamps without calling APIs.

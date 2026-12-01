@@ -1,5 +1,7 @@
+import { SERVICE_LOCATION_LABELS } from '../../../constants/service-locations.js';
+
 export const SPECIES_LABELS = { DOG: 'Chó', CAT: 'Mèo' };
-export const LOCATION_LABELS = { FACILITY: 'Tại cơ sở', HOME: 'Tại gia', OUTDOOR: 'Ngoài trời' };
+export const LOCATION_LABELS = SERVICE_LOCATION_LABELS;
 
 export const SPECIES_OPTIONS = [
   { value: 'ALL', label: 'Tất cả thú cưng', shortLabel: 'Tất cả' },
@@ -9,9 +11,9 @@ export const SPECIES_OPTIONS = [
 
 export const LOCATION_OPTIONS = [
   { value: 'ALL', label: 'Tất cả địa điểm', shortLabel: 'Tất cả' },
-  { value: 'FACILITY', label: 'Tại cơ sở', shortLabel: 'Tại cơ sở' },
-  { value: 'HOME', label: 'Tại gia', shortLabel: 'Tại gia' },
-  { value: 'OUTDOOR', label: 'Ngoài trời', shortLabel: 'Ngoài trời' }
+  ...['FACILITY', 'HOME', 'OUTDOOR'].map(value => ({
+    value, label: LOCATION_LABELS[value], shortLabel: LOCATION_LABELS[value]
+  }))
 ];
 
 export const SORT_OPTIONS = [

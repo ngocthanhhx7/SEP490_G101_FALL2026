@@ -374,6 +374,16 @@ test('execution read exposes timing and bound evidence while excluding private n
   await request(server).post(`/api/v1/visits/${row._id}/check-ins`).set('x-test-actor', sitter.userId).send({ expectedVersion: 0 }).expect(403);
 });
 
+// Older sitter schedules remain readable and eligible after the save-time cap is introduced.
+async function seedLegacyAvailability(sitter) {
+  const { EmployeeAvailability, EmployeeAvailabilityRevision } = module.repository.models;
+  const effectiveFrom = '2026-10-30';
+  await EmployeeAvailability.updateOne({ _id: sitter.userId }, { $set: { effectiveFrom, workingWindows: windows, version: 2 } });
+  await EmployeeAvailabilityRevision.create({ sitterId: sitter.userId, effectiveFrom, workingWindows: windows, version: 2 });
+}
+
+const contractHoursFixture = [1, 2, 3, 4, 5].map(weekday => ({ weekday, startLocalTime: '08:00', endLocalTime: '12:00' }));
+
 async function employee({ configure = true, contract = true } = {}) {
   const value = actor('PET_SITTER'), userId = new mongoose.Types.ObjectId(value.userId);
   await connection.collection('users').insertOne({ _id: userId, ...value });
@@ -388,8 +398,7 @@ async function employee({ configure = true, contract = true } = {}) {
     contractReference: `synthetic-contract-${userId}`, workplaceRegion: 1, workplaceReference: 'Synthetic Hanoi workplace', verifiedBy: staff.userId, recordedAt: new Date(clock()) });
   if (configure) {
     await module.repository.areas.replaceMine({ actor: value, areas: ['DISTRICT_HAI_BA_TRUNG'], expectedVersion: 0, idempotencyKey: 'setup-areas' });
-    await module.repository.availability.updateMine({ actor: value, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-      workingWindows: windows, expectedVersion: 1, idempotencyKey: 'setup-windows' } });
+    await seedLegacyAvailability(value);
   }
   return value;
 }
@@ -452,13 +461,16 @@ test('travel access is scoped, location is ordered, stop invalidates in-flight u
 test('care snapshot is assigned-only, excludes access notes, requires acknowledgement and revokes reassigned access', async () => {
   const sitter = await employee(), other = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' });
   const visitId = String(row._id), root = `/api/v1/employee-scheduling/visits/${visitId}`;
+  const trait = { code: 'inactive-snapshot-trait', label: 'Cần làm quen chậm', active: false };
+  await connection.collection('aitraits').insertOne({ ...trait, species: ['DOG'] });
   const care = { schemaVersion: 1, capturedAt: new Date(clock()), privateAccessNotes: 'Synthetic private entry',
-    pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, careProfile: { allergies: { status: 'UNKNOWN' } } }] };
+    pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, traits: [trait.code], careProfile: { allergies: { status: 'UNKNOWN' } } }] };
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId), 'snapshots.care': care } });
   const get = (actor, path = '/care') => request(app).get(root + path).set('x-test-actor', actor.userId);
   await get(other).expect(404); await get(customer).expect(403); await get(staff).expect(403);
   const result = await get(sitter).expect(200);
   expect(result.body.data).toMatchObject({ source: 'OWNER_DECLARED_AT_CHECKOUT', acknowledged: false, pets: care.pets });
+  expect(result.body.data.traitCatalog).toEqual([{ code: trait.code, label: trait.label }]);
   expect(JSON.stringify(result.body)).not.toContain('Synthetic private entry');
   await get(sitter, '/access-notes').expect(403);
   const acknowledge = () => request(app).post(root + '/care/acknowledgements').set('x-test-actor', sitter.userId).set('Host', 'localhost')
@@ -577,7 +589,7 @@ test('two screens persist shared versions, replay commands, keep future schedule
 test('verified Admin contract unlocks both scheduling screens without creating bookings or duplicate contracts', async () => {
   const sitter = await employee({ configure: false, contract: false });
   const areas = { actor: sitter, areas: ['DISTRICT_HAI_BA_TRUNG'], expectedVersion: 0, idempotencyKey: 'recover-areas-key' };
-  const command = { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', workingWindows: windows,
+  const command = { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', workingWindows: contractHoursFixture,
     expectedVersion: 1, idempotencyKey: 'recover-hours-key' };
   await expect(module.repository.areas.replaceMine(areas)).rejects.toMatchObject({ code: 'CONTRACT_REQUIRED' });
   const input = { employeeId: sitter.userId, expectedVersion: 0, employmentType: 'PART_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 3000000,
@@ -1078,13 +1090,18 @@ test('new employee can be verified, manually invited and accept without any prev
   const row = await visit({ requestedSitterId: newcomer.userId });
   const before = await module.dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
   expect(before.items).toEqual([]); expect(before.blocked).toEqual([expect.objectContaining({ sitterId: newcomer.userId, reason: 'SERVICE_CAPABILITY_REQUIRED' })]);
-  const capabilities = createSitterCapabilityService({ connection, clock }), actor = { ...staff, expiresAt: clock() + 60000 };
+  const capabilities = createSitterCapabilityService({ connection, clock });
+  const admin = { ...actor('ADMIN'), expiresAt: clock() + 60000 };
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
   const body = { expectedVersion: 0, serviceIds: [String(serviceId)], species: ['DOG'], allowedTraits: [], maxPets: 2, maxWeightKg: 10, active: true, reason: 'Synthetic practical skill verification' };
   await expect(capabilities.save({ actor: { ...customer, expiresAt: clock() + 60000 }, userId: newcomer.userId, body, key: 'verify-no-customer' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  const result = await capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-skill' });
-  expect(await capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-skill' })).toEqual(result);
-  await expect(capabilities.save({ actor, userId: newcomer.userId, body: { ...body, maxPets: 3 }, key: 'verify-newcomer-skill' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
-  await expect(capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-stale' })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+  for (const roles of [['STAFF'], ['ADMIN']]) {
+    await expect(capabilities.save({ actor: { ...staff, roles, expiresAt: admin.expiresAt }, userId: newcomer.userId, body, key: 'verify-no-staff' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  }
+  const result = await capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-skill' });
+  expect(await capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-skill' })).toEqual(result);
+  await expect(capabilities.save({ actor: admin, userId: newcomer.userId, body: { ...body, maxPets: 3 }, key: 'verify-newcomer-skill' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+  await expect(capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-stale' })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
   const profile = await connection.collection('aisitterprofiles').findOne({ userId });
   expect(profile.starts).toEqual([]); expect(profile.windows).toEqual([]);
   const manual = await module.dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
@@ -1793,14 +1810,13 @@ test('invite rejects with 409 ACTION_CHANGED if availability hours change betwee
   const fullTime = await employee({ configure: false }), secondFullTime = await employee({ configure: false });
   for (const s of [fullTime, secondFullTime]) {
     await module.repository.areas.replaceMine({ actor: s, areas: ['DISTRICT_HOAN_KIEM'], expectedVersion: 0, idempotencyKey: `setup-hk-${s.userId}` });
-    await module.repository.availability.updateMine({ actor: s, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-      workingWindows: windows, expectedVersion: 1, idempotencyKey: `setup-hk-win-${s.userId}` } });
+    await seedLegacyAvailability(s);
   }
   await payroll.EmploymentContract.updateMany(
     { employeeId: { $in: [fullTime, secondFullTime].map(s => new mongoose.Types.ObjectId(s.userId)) } },
     { $set: { employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, weeklyMinutes: 2400 } }
   );
-  // Part 1: preview outside hours (19:00–20:00 VN = 12:00–13:00 UTC) -> INVITE, then hours expand to cover 08:00–21:00 VN
+  // Part 1: preview outside hours (19:00–20:00 VN = 12:00–13:00 UTC) -> INVITE, then hours change to cover 19:00–20:00 VN
   const outsideRow = await visit({ start: '2026-11-02T12:00:00Z', areaCode: 'DISTRICT_HOAN_KIEM' }), outsideId = String(outsideRow._id);
   const previewOutside = await module.dispatch.previewCandidates(staff, outsideId, { startAt: outsideRow.startAt.toISOString(), mode: 'MANUAL' });
   expect(previewOutside.items).toContainEqual(expect.objectContaining({ sitterId: fullTime.userId, canAssignDirectly: false }));
@@ -1810,7 +1826,7 @@ test('invite rejects with 409 ACTION_CHANGED if availability hours change betwee
   // Shift registered hours of secondFullTime to cover 19:00–20:00 VN (visit version remains 1!)
   await module.repository.availability.updateMine({ actor: secondFullTime, command: {
     zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', expectedVersion: 2, idempotencyKey: `expand-${secondFullTime.userId}`,
-    workingWindows: Array.from({ length: 7 }, (_, index) => ({ weekday: index + 1, startLocalTime: '08:00', endLocalTime: '21:00' }))
+    workingWindows: [{ weekday: 1, startLocalTime: '13:00', endLocalTime: '21:00' }]
   } });
   await expect(module.dispatch.invite(staff, outsideId, { sitterId: secondFullTime.userId, expectedVersion: 1, expectedAction: 'INVITE' }, `stale-invite-${outsideId}`))
     .rejects.toMatchObject({ code: 'ACTION_CHANGED', status: 409 });
@@ -1839,8 +1855,7 @@ test('directed REPLACEMENT preview separates designatedSitter canAssignDirectly 
   const designated = await employee({ configure: false }), replacement = await employee({ configure: false });
   for (const s of [designated, replacement]) {
     await module.repository.areas.replaceMine({ actor: s, areas: ['DISTRICT_CAU_GIAY'], expectedVersion: 0, idempotencyKey: `setup-cg-${s.userId}` });
-    await module.repository.availability.updateMine({ actor: s, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-      workingWindows: windows, expectedVersion: 1, idempotencyKey: `setup-cg-win-${s.userId}` } });
+    await seedLegacyAvailability(s);
   }
   await payroll.EmploymentContract.updateMany(
     { employeeId: { $in: [designated, replacement].map(s => new mongoose.Types.ObjectId(s.userId)) } },
@@ -1871,10 +1886,7 @@ test('directed REPLACEMENT preview separates designatedSitter canAssignDirectly 
 test('legacy invite payload without expectedAction never direct-assigns an in-hours FULL_TIME sitter', async () => {
   const fullTime = await employee({ configure: false });
   await module.repository.areas.replaceMine({ actor: fullTime, areas: ['DISTRICT_CAU_GIAY'], expectedVersion: 0, idempotencyKey: `legacy-area-${fullTime.userId}` });
-  await module.repository.availability.updateMine({ actor: fullTime, command: {
-    zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-    workingWindows: windows, expectedVersion: 1, idempotencyKey: `legacy-win-${fullTime.userId}`
-  } });
+  await seedLegacyAvailability(fullTime);
   await payroll.EmploymentContract.updateOne({ employeeId: new mongoose.Types.ObjectId(fullTime.userId) },
     { $set: { employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, weeklyMinutes: 2400 } });
 
@@ -1924,7 +1936,7 @@ test('signed upcoming contract permits onboarding preparation but does not autho
  const saved=await module.repository.areas.replaceMine({actor:sitter,areas:['DISTRICT_HAI_BA_TRUNG'],expectedVersion:0,idempotencyKey:'future-contract-area'});expect(saved.expectedVersion).toBe(1);
  const availability=await module.repository.availability.getMine({actor:sitter});expect(availability.registrationContract.state).toBe('UPCOMING');
  await expect(module.repository.availability.updateMine({actor:sitter,command:{zone:'Asia/Ho_Chi_Minh',effectiveFrom:'2026-10-30',workingWindows:windows,expectedVersion:1,idempotencyKey:'before-contract-shifts'}})).rejects.toMatchObject({code:'CONTRACT_REQUIRED'});
- await module.repository.availability.updateMine({actor:sitter,command:{zone:'Asia/Ho_Chi_Minh',effectiveFrom:'2026-10-31',workingWindows:windows,expectedVersion:1,idempotencyKey:'future-contract-shifts'}});
+ await module.repository.availability.updateMine({actor:sitter,command:{zone:'Asia/Ho_Chi_Minh',effectiveFrom:'2026-10-31',workingWindows:contractHoursFixture,expectedVersion:1,idempotencyKey:'future-contract-shifts'}});
  await expect(module.repository.contractAt(sitter.userId,new Date(clock()),new Date(clock()))).rejects.toMatchObject({code:'CONTRACT_REQUIRED'});
  expect((await module.repository.contractAt(sitter.userId,effectiveAt,effectiveAt)).employmentType).toBe('PART_TIME');
  await connection.collection('employmentcontracts').updateOne({employeeId:new mongoose.Types.ObjectId(sitter.userId)},{$unset:{verifiedBy:''}});
@@ -2662,4 +2674,53 @@ test('UC-79 Staff approval rejects a newly added near-term spa, then can approve
     $set: { status: 'CANCELLED', 'pets.0.status': 'CANCELLED_NO_CHARGE' } });
   const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(200);
   expect(approved.body.data.state).toBe('APPROVED');
+});
+
+test.each([
+  ['FULL_TIME', 2400, [8, 8, 8, 8, 8]],
+  ['PART_TIME', 1200, [8, 8, 4]],
+  ['PART_TIME', 1320, [8, 8, 6]]
+])('UC-29 enforces daily and contract caps for %s (%i minutes)', async (employmentType, weeklyMinutes, days) => {
+  const sitter = await employee({ configure: false });
+  await payroll.EmploymentContract.updateOne({ employeeId: sitter.userId }, { $set: { employmentType, weeklyMinutes } });
+  const planned = days.map((hours, index) => ({ weekday: index + 1, startLocalTime: '08:00',
+    endLocalTime: `${String(8 + hours).padStart(2, '0')}:00` }));
+  if (employmentType === 'FULL_TIME') {
+    const groomingId = oid();
+    await connection.collection('services').insertOne({ _id: groomingId, code: `synthetic-spa-${groomingId}`,
+      presentation: { locations: ['FACILITY'], category: 'Vệ sinh' } });
+    await connection.collection('aisitterprofiles').updateOne({ userId: new mongoose.Types.ObjectId(sitter.userId) },
+      { $addToSet: { serviceIds: groomingId } });
+    planned[1].workLocation = 'SHOP';
+  }
+  const save = (workingWindows, expectedVersion, idempotencyKey) => module.repository.availability.updateMine({
+    actor: sitter, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', workingWindows, expectedVersion, idempotencyKey }
+  });
+  await expect(save(planned, 0, 'hours-caps-exact')).resolves.toMatchObject({ expectedVersion: 1, workingWindows: planned });
+  await expect(module.repository.availability.getMine({ actor: sitter }))
+    .resolves.toMatchObject({ registrationContract: { employmentType, weeklyMinutes } });
+  const longDay = [{ weekday: 1, startLocalTime: '08:00', endLocalTime: '16:30' }];
+  await expect(save(longDay, 1, 'hours-caps-day')).rejects.toMatchObject({
+    code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { daily: [{ weekday: 1, minutes: 510 }] } }
+  });
+  const longWeek = [...planned, { weekday: days.length + 1, startLocalTime: '08:00', endLocalTime: '09:00' }];
+  await expect(save(longWeek, 1, 'hours-caps-week')).rejects.toMatchObject({
+    code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { weekly: { minutes: weeklyMinutes + 60, limitMinutes: weeklyMinutes } } }
+  });
+  await expect(save([...planned, { weekday: 1, startLocalTime: '09:00', endLocalTime: '10:00' }], 1, 'hours-caps-overlap'))
+    .rejects.toMatchObject({ code: 'AVAILABILITY_WINDOW_OVERLAP' });
+  expect(await module.repository.availability.getMine({ actor: sitter })).toMatchObject({ expectedVersion: 1, workingWindows: planned });
+});
+
+test('UC-29 preserves legacy windows and counts an overnight window on both calendar days', async () => {
+  const sitter = await employee();
+  const before = await module.repository.availability.getMine({ actor: sitter });
+  const workingWindows = [
+    { weekday: 7, startLocalTime: '22:00', endLocalTime: '02:00' },
+    { weekday: 1, startLocalTime: '08:00', endLocalTime: '14:30' }
+  ];
+  await expect(module.repository.availability.updateMine({ actor: sitter, command: {
+    zone: before.zone, effectiveFrom: '2026-10-30', workingWindows, expectedVersion: before.expectedVersion, idempotencyKey: 'hours-overnight-limit'
+  }})).rejects.toMatchObject({ code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { daily: [{ weekday: 1, minutes: 510 }] } } });
+  expect(await module.repository.availability.getMine({ actor: sitter })).toEqual(before);
 });

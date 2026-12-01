@@ -10,7 +10,7 @@ import { ServiceListPage } from '../../src/pages/public/ServiceListPage.jsx';
 
 const services = [
   {
-    id: 'dog-walk-1',
+    id: 'dog-walk-1', code: 'dog-walking',
     name: 'Dắt chó đi dạo',
     description: 'Đồng hành cùng chó ngoài trời.',
     scope: 'Theo lịch đã xác nhận.',
@@ -35,7 +35,7 @@ const services = [
     }
   },
   {
-    id: 'cat-care-1',
+    id: 'cat-care-1', code: 'home-care',
     name: 'Ghé thăm mèo tại nhà',
     description: 'Chăm sóc mèo trong không gian quen thuộc.',
     scope: 'Theo thông tin chủ nuôi cung cấp.',
@@ -272,6 +272,7 @@ test('service areas page uses published areas and service policy data', async ()
 });
 
 test('service area page announces pending and forbidden states', async () => {
+  const loadPolicy = async () => ({ data: { noticeHours: 8, maxSpanDays: 7 } });
   const pending = render(
     <MemoryRouter initialEntries={['/service-areas']}>
       <Routes>
@@ -281,6 +282,7 @@ test('service area page announces pending and forbidden states', async () => {
             <ServiceAreasPage
               loadAreas={() => Promise.resolve({ data: null, pending: true })}
               loadCatalog={() => Promise.resolve({ data: catalog })}
+              loadPolicy={loadPolicy}
             />
           }
         />
@@ -305,6 +307,7 @@ test('service area page announces pending and forbidden states', async () => {
                 )
               }
               loadCatalog={() => Promise.resolve({ data: catalog })}
+              loadPolicy={loadPolicy}
             />
           }
         />

@@ -16,6 +16,7 @@ function fakeConnection({ payments = [], refunds = [] } = {}) {
         if (name === 'payments') {
           return { find: jest.fn(() => makeCursor(payments)) };
         }
+        if (name === 'bookings') return { findOne: async () => null };
         if (name === 'refunds') {
           return {
             find: jest.fn(() => makeCursor(storedRefunds)),
