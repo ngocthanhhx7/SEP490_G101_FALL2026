@@ -24,8 +24,9 @@ test('demo checkout presents the effective one-minute notice from the server', a
 
 test('demo booking toast reflects its saved one-minute payment deadline', async () => {
   const api = apiFixture();
+  const createdAt = new Date(Date.now() - 1000);
   api.booking.mockResolvedValue({ id: 'demo-one-minute', state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
-    createdAt: new Date(Date.now() - 1000).toISOString(), paymentDeadlineAt: new Date(Date.now() + 59000).toISOString(),
+    createdAt: createdAt.toISOString(), paymentDeadlineAt: new Date(createdAt.getTime() + 60000).toISOString(),
     totalVnd: 90000, visits: [] });
   markBookingSavedToast('demo-one-minute');
   render(<MemoryRouter initialEntries={['/services?booking=demo-one-minute']}><BookingConfirmation api={api} /></MemoryRouter>);
