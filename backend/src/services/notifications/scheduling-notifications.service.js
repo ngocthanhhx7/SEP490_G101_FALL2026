@@ -101,7 +101,7 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     const seen = new Set();
     const createdAt = new Date(clock());
     for (const recipient of recipients) {
-      if (!recipient.id) continue;
+      if (!recipient.id || (booking?.counterProfileHidden && recipient.role === 'CUSTOMER')) continue;
       const firstForAccount = !seen.has(recipient.id);
       seen.add(recipient.id);
       const noticeMessage = event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'

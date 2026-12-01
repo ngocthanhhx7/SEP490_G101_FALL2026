@@ -45,7 +45,7 @@ export function createCustomerBookingsService({ connection, cursorSecret, clock 
     const startAt = {};
     if (query.from) startAt.$gte = new Date(`${query.from}T00:00:00+07:00`);
     if (query.to) startAt.$lt = new Date(new Date(`${query.to}T00:00:00+07:00`).getTime() + 86400000);
-    const filter = { customerId: new Types.ObjectId(actor.userId), ...groupFilter,
+    const filter = { customerId: new Types.ObjectId(actor.userId), counterProfileHidden: { $ne: true }, ...groupFilter,
       ...(stateFilter ? { state: stateFilter } : {}),
       ...(group !== 'upcoming' && Object.keys(startAt).length
         ? { 'checkoutSnapshot.customerVisits': { $elemMatch: { startAt } } } : {}) };

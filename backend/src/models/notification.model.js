@@ -6,7 +6,7 @@ export function notificationModels(connection) {
     role: { type: String, default: null }, eventType: String, title: String, message: String,
     channel: { type: String, default: 'IN_APP' }, deepLink: String, metadata: Schema.Types.Mixed,
     createdAt: { type: Date, required: true }, readAt: { type: Date, default: null },
-    emailDueAt: Date, emailDelivery: { state: String, operationId: String, attempts: Number, code: String } }, options);
+    counterProfileHidden: { type: Boolean, select: false }, emailDueAt: Date, emailDelivery: { state: String, operationId: String, attempts: Number, code: String } }, options);
   notification.index({ recipientId: 1, createdAt: -1, _id: -1 });
   notification.index({ 'emailDelivery.state': 1, emailDueAt: 1, _id: 1 }, {
     name: 'visit_email_due', partialFilterExpression: { emailDueAt: { $exists: true } }

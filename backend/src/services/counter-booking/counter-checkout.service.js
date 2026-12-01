@@ -19,6 +19,7 @@ import { runPaymentLinkAttempt, canRecoverUnpublishedAttempt } from '../booking-
 
 const oid = value => new Types.ObjectId(value);
 const PREVIEW_MS = 10 * 60000;
+const TERMINAL_UNPAID = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const payosUnavailable = error => error?.status === 503 && (
   ['PAYOS_TIMEOUT', 'PROVIDER_UNAVAILABLE'].includes(error.code) ||
   (error.code === 'PAYOS_REQUEST_FAILED' && error.details?.providerHttpStatus >= 500)
@@ -111,6 +112,12 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     if (visitCount > 60) fail('VALIDATION_FAILED', 'At most sixty visits required');
     return { groups: [...groups.values()], spaPets, pickupCount };
   }
+  async function claimCreatedPets(input, staffId, receiptId, session) {
+    if (!input.draftId) return;
+    await col('pets').updateMany({ ownerId: oid(input.customerId), state: 'ACTIVE',
+      'counterCart.draftId': input.draftId, 'counterCart.createdBy': staffId,
+      'counterCart.receiptId': { $exists: false } }, { $set: { 'counterCart.receiptId': receiptId } }, { session });
+  }
   async function execute(actor, input, receipt, session, expected) {
     const staffId = await guardStaff(actor, session);
     const customerId = input.customerId;
@@ -192,6 +199,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         ...receiptMetadata, receivedBy: oid(staffId), receivedAt: receipt.paidAt, verifiedAt: receipt.paidAt,
         version: 0, storageContractVersion: 1 }, { session });
     }
+    if (receipt.phase !== 'PENDING') await claimCreatedPets(input, staffId, receipt.id, session);
     return { ...totals, bookings, appointment };
   }
   function instantForShop(input) {
@@ -290,7 +298,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       return confirmedAbsent ? releasePending(intent, state) : unavailable(error);
     }
     if (!matchesRemoteIntent(intent, remote) || remote.amountPaid !== 0) return null;
-    if (!['CANCELLED', 'EXPIRED', 'FAILED'].includes(remote.providerStatus)) {
+    if (!TERMINAL_UNPAID.includes(remote.providerStatus)) {
       if (!provider.cancelPaymentLink || remote.providerStatus !== 'PENDING') return null;
       try { remote = await provider.cancelPaymentLink(Number(intent.providerReference),
         state === 'CANCELLED' ? 'Counter staff cancelled booking' : 'Counter booking expired'); }
@@ -299,21 +307,34 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     }
     return releasePending(intent, state);
   }
-  async function qrView(result) {
+  async function qrView(result, checkRemote = false) {
     if (result.status !== 'PENDING') return result;
     const intents = col('paymentintents');
     const intent = await intents.findOne({ _id: oid(result.intentId), kind: 'COUNTER_BOOKING' });
     if (!intent) fail('PAYMENT_INTENT_MISSING', 'Counter payment unavailable', 409);
     const current = await Command.findById(result.receiptId).lean();
     if (current?.result.status !== 'PENDING') return current.result;
-    const view = { ...result, expiresAt: intent.expiresAt, ...(intent.checkoutUrl ? { checkoutUrl: intent.checkoutUrl } : {}) };
+    const view = { ...result, expiresAt: intent.expiresAt };
+    const paymentLink = intent.checkoutUrl ? { checkoutUrl: intent.checkoutUrl, ...(intent.qrCode ? { qrCode: intent.qrCode } : {}) } : {};
     if (intent.state !== 'PENDING') return current.result;
     if (+intent.expiresAt <= clock()) {
       const expired = await verifyUnpaidAndRelease(intent, 'EXPIRED');
       if (expired) return expired;
       return { ...view, checkoutUrl: null }; // paid or uncertain: await verified webhook, never issue another charge
     }
-    if (intent.checkoutUrl) return view;
+    if (checkRemote && intent.checkoutUrl && provider?.getPaymentLink) {
+      let remote;
+      try { remote = await provider.getPaymentLink(Number(intent.providerReference)); }
+      catch { return { ...view, ...paymentLink }; }
+      if (!matchesRemoteIntent(intent, remote)) return { ...view, ...paymentLink };
+      const latest = await Command.findById(result.receiptId).lean();
+      if (latest && latest.result.status !== 'PENDING') return latest.result;
+      if (remote.amountPaid === 0 && TERMINAL_UNPAID.includes(remote.providerStatus))
+        return (await releasePending(intent, remote.providerStatus)) ?? { ...view, ...paymentLink };
+      if (remote.amountPaid > 0 || ['PAID', 'PROCESSING'].includes(remote.providerStatus))
+        return { ...view, status: 'PROCESSING', checkoutUrl: null };
+    }
+    if (intent.checkoutUrl) return { ...view, ...paymentLink };
     if (!provider || !webOrigin) return view;
 
     const unpublished = { checkoutUrl: { $exists: false }, paymentLinkId: { $exists: false } };
@@ -346,8 +367,10 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       }
       if (!claimed && remote) {
         if (!matchesRemoteIntent(intent, remote)) return view;
+        if (remote.amountPaid === 0 && TERMINAL_UNPAID.includes(remote.providerStatus))
+          return (await releasePending(intent, remote.providerStatus)) ?? view;
         if (['PAID', 'PROCESSING'].includes(remote.providerStatus) || remote.amountPaid > 0)
-          return { ...view, checkoutUrl: null };
+          return { ...view, status: 'PROCESSING', checkoutUrl: null };
         if (remote.providerStatus === 'PENDING') {
           const href = payosCheckoutUrl(remote.checkoutUrl ?? intent.checkoutUrl);
           if (!href) return view;
@@ -378,11 +401,13 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         const href = payosCheckoutUrl(link.checkoutUrl);
         if (!href || link.amount !== claimed.amountVnd || link.orderCode !== Number(claimed.providerReference) ||
           (link.currency !== undefined && link.currency !== 'VND')) return view;
+        const qr = typeof link.qrCode === 'string' && link.qrCode.trim() && Buffer.byteLength(link.qrCode) <= 1024
+          ? { qrCode: link.qrCode } : {};
         const saved = await intents.updateOne(
           { _id: claimed._id, state: 'PENDING', linkState: 'CREATING', linkRequestedAt: claimed.linkRequestedAt, expiresAt: { $gt: now() } },
-          { $set: { linkState: 'READY', checkoutUrl: href, paymentLinkId: link.paymentLinkId } }
+          { $set: { linkState: 'READY', checkoutUrl: href, paymentLinkId: link.paymentLinkId, ...qr } }
         );
-        return saved.matchedCount ? { ...view, checkoutUrl: href } : view;
+        return saved.matchedCount ? { ...view, checkoutUrl: href, ...qr } : view;
       } catch (error) {
         // PAYOS_REQUEST_REJECTED means payOS responded but rejected the business request (HTTP 200 with
         // non-00 code). The POST reached payOS and may have created the link (e.g., duplicate orderCode
@@ -446,7 +471,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (typeof receiptId !== 'string' || !/^[a-f0-9]{64}$/.test(receiptId)) fail('VALIDATION_FAILED', 'Invalid receipt');
       const record = await Command.findById(receiptId).lean();
       if (!record || record.result.receivedBy !== staffId) fail('RESOURCE_NOT_FOUND', 'Counter receipt unavailable', 404);
-      return qrView(record.result);
+      return qrView(record.result, true);
     },
     async recordPayment({ eventId, receipt, decision }) {
       const key = 'payos:' + eventId, intentId = oid(decision.intentId), intents = col('paymentintents');
@@ -517,6 +542,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const changed = await intents.updateOne({ _id: intentId, version: intent.version, state: 'PENDING' },
               { $set: { state: 'PAID', paidAt }, $inc: { version: 1 } }, { session });
             if (!changed.matchedCount) fail('INTENT_CHANGED_DURING_WEBHOOK', 'Counter intent changed', 409);
+            await claimCreatedPets(intent.counterPreview.input, staffId, intent.counterReceiptId, session);
             await Command.updateOne({ _id: intent.counterReceiptId, 'result.status': 'PENDING' }, { $set: { result } }, { session });
             for (const member of bookings) {
               const eventId = member === booking ? key : `${key}:${member._id}`;

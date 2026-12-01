@@ -59,7 +59,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     }
   }
   async function owned(actor, bookingId, session) {
-    const booking = await col('bookings').findOne({ _id: oid(bookingId), customerId: oid(actor.userId) }, { session });
+    const booking = await col('bookings').findOne({ _id: oid(bookingId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } }, { session });
     if (!booking) fail('RESOURCE_NOT_FOUND', 'Booking unavailable', 404); return booking;
   }
   async function view(booking, session) {
@@ -232,6 +232,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               areaCode = address.areaCode;
               try { await createServiceAreaCatalog(connection).assertOpen(areaCode, session); }
               catch (error) {
+                if (counter && error.code === 'WORK_AREA_CLOSED')
+                  throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', {
+                    fields: { addressId: row.addressId }
+                  });
                 if (error.code === 'WORK_AREA_CLOSED') fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'ADDRESS_OUT_OF_SERVICE_AREA',
                   'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
                 throw error;

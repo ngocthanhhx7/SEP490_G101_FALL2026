@@ -34,7 +34,7 @@ export function createVisitWorkflowService({ connection, clock = Date.now }) {
       (await col('bookings').findOne({ _id: visit.bookingId, visitIds: visit._id }, { session, maxTimeMS: 2000 }));
     const staff = actor.roles.some((role) => ['ADMIN', 'STAFF'].includes(role)),
       sitter = actor.roles.includes('PET_SITTER') && String(visit?.sitterId) === actor.userId;
-    const customer = actor.roles.includes('CUSTOMER') && String(booking?.customerId) === actor.userId;
+    const customer = actor.roles.includes('CUSTOMER') && !booking?.counterProfileHidden && String(booking?.customerId) === actor.userId;
     if (!visit || !booking || (!staff && !sitter && !customer))
       workflowFail('RESOURCE_NOT_FOUND', 'Visit unavailable', 404);
     if (sitter && handoverPending(visit))

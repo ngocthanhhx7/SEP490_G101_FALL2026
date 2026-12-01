@@ -46,7 +46,7 @@ export function createVisitEmailService({ connection, contactCrypto, delivery, w
   return { async runBatch() {
     const result = { processed: 0, accepted: 0, failed: 0, unknown: 0, skipped: 0, retried: 0 };
     for (let index = 0; index < 10; index++) {
-      const due = { emailDueAt: { $exists: true, $lte: new Date(clock()) } };
+      const due = { counterProfileHidden: { $ne: true }, emailDueAt: { $exists: true, $lte: new Date(clock()) } };
       const stale = await notifications.findOneAndUpdate({ ...due, 'emailDelivery.state': 'SENDING' },
         { $set: { 'emailDelivery.state': 'UNKNOWN', 'emailDelivery.code': 'ACKNOWLEDGEMENT_UNKNOWN' }, $unset: { emailDueAt: 1 } },
         { sort: order, projection: { _id: 1 }, maxTimeMS: 3000 });

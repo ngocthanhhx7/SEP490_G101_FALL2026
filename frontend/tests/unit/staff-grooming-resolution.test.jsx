@@ -110,3 +110,21 @@ test('PR581: refund fetch failure blocks stale actions and retry recovers for th
   expect(screen.getByRole('button', { name: 'Staff hủy miễn phí' })).toBeEnabled();
   expect(api.cancel).not.toHaveBeenCalled();
 });
+
+test('shows cancelled grooming, its refund and the appointment time in Vietnamese', async () => {
+  const doc = { id: appointmentId, code: 'GR-1234', status: 'CANCELLED', version: 2,
+    startAt: '2026-12-06T08:00:32.000Z', paymentRecorded: true,
+    pets: [{ id: petId, name: 'Bông', status: 'CANCELLED_NO_CHARGE' }] };
+  const api = {
+    search: jest.fn().mockResolvedValue(doc),
+    refunds: jest.fn().mockResolvedValue({ items: [{ id: 'refund', kind: 'PET', amountVnd: 110000, state: 'RECORDED' }] })
+  };
+  render(<MemoryRouter initialEntries={['/staff/grooming?code=GR-1234']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'GR-1234 — Đã huỷ' })).toBeVisible();
+  expect(screen.getByText('Đã huỷ, không tính phí', { exact: false })).toBeVisible();
+  expect(screen.getByText('15:00 06/12/2026')).toBeVisible();
+  expect(screen.queryByText(/GBR-40\/45:/)).not.toBeInTheDocument();
+  const table = await screen.findByRole('table', { name: 'Các khoản hoàn của lịch grooming này' });
+  expect(table).toHaveTextContent('Đã ghi nhận');
+  expect(screen.getByRole('row', { name: /Tổng của lịch này.*110[.\s]000/ })).toBeVisible();
+});

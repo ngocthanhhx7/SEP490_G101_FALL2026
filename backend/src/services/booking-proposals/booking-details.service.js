@@ -186,6 +186,8 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
         state: booking.state,
         paymentMode: booking.paymentMode,
         paymentState: booking.paymentState,
+        ...(booking.createdChannel === 'COUNTER' && booking.paymentState === 'PAID' && booking.counterCheckoutId
+          ? { counterCheckoutId: booking.counterCheckoutId } : {}),
         ...(booking.paymentMode === 'PREPAY' ? { paymentDeadlineAt: booking.paymentDeadlineAt } : {}),
         ...await project(booking, { includeCustomerName: true })
       };

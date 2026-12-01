@@ -1,6 +1,10 @@
+import QRCode from 'qrcode';
 import { beforeAll } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CounterBookingPage } from '../../src/pages/admin/CounterBookingPage.jsx';
+jest.mock('qrcode', () => ({
+  toDataURL: jest.fn(async () => 'data:image/png;base64,c3ludGhldGlj')
+}), { virtual: true });
 jest.mock('../../src/components/common/VietmapView.jsx', () => ({
   VietmapView: () => <div role="region" aria-label="Bản đồ địa chỉ" />
 }));
@@ -203,7 +207,7 @@ test('new pet uses the existing breed catalog and confirms care needs before the
   fireEvent.click(within(modal).getByRole('button', { name: 'Lưu thú cưng' }));
   await waitFor(() => expect(api.createPet).toHaveBeenCalledWith(customer.id, {
     name: 'Mướp', species: 'DOG', breedCode: 'dog-poodle',
-    traits: [], weightKg: 3, careNeedsConfirmed: true
+    draftId: expect.stringMatching(/^[a-f0-9-]{36}$/), traits: [], weightKg: 3, careNeedsConfirmed: true
   }));
 });
 test('date fields in slot section and cart display dd/mm/yyyy', async () => {
@@ -215,6 +219,77 @@ test('date fields in slot section and cart display dd/mm/yyyy', async () => {
   expect(visitDate).toHaveAttribute('placeholder', 'dd/mm/yyyy');
   fireEvent.change(visitDate, { target: { value: '29/11/2026' } });
   expect(visitDate).toHaveValue('29/11/2026');
+});
+
+test('UC-96 T9 places MSG18 directly below the rejected service address', async () => {
+  const api = base();
+  api.preview.mockRejectedValue({ status: 422, code: 'ADDRESS_OUT_OF_SERVICE_AREA', fields: { addressId: 'address-1' } });
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[2]);
+  const line = screen.getByTestId('counter-booking-cart-line');
+  const address = within(line).getByRole('combobox', { name: 'Địa chỉ' });
+  fireEvent.change(address, { target: { value: 'address-1' } });
+  fireEvent.change(within(line).getByLabelText('Giờ buổi 1'), { target: { value: '14:00' } });
+  const message = await within(line).findByText('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(address).toHaveAttribute('aria-describedby', message.id);
+  expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeDisabled();
+});
+
+test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12 shows MSG32 for a %s VietQR and allows cash', async status => {
+  const api = base();
+  api.checkout.mockResolvedValue({ status: 'PENDING', paid: false, receiptId: 'b'.repeat(64),
+    checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter' });
+  api.paymentStatus = jest.fn().mockResolvedValue({ status });
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
+  const qr = screen.getByRole('button', { name: 'Tạo mã VietQR' });
+  await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(qr);
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra thanh toán VietQR' }));
+  expect(await screen.findByText('Thanh toán chưa thành công. Vui lòng thử lại.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).not.toBeInTheDocument();
+  await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiền mặt' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
+});
+
+test('UC-96 T11 draws provider QR text locally with the cart amount and countdown', async () => {
+  const api = base();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-28T03:00:00Z').getTime());
+  const qrCode = 'synthetic-vietqr-provider-data';
+  api.lookup.mockResolvedValue({ customer: { ...customer, pets: [
+    { ...customer.pets[0], breedName: undefined, breedCode: 'dog-mixed' },
+    { ...customer.pets[1], breedName: undefined, breedCode: 'legacy-cat-code' }
+  ] } });
+  api.petCatalog.mockResolvedValue({ breeds: [{ code: 'dog-mixed', name: 'Chó lai / chưa xác định', species: 'DOG' }] });
+  api.checkout.mockResolvedValue({ status: 'PENDING', paid: false, receiptId: 'a'.repeat(64), qrCode,
+    totalVnd: 182500, expiresAt: '2026-11-28T03:15:00Z', checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter' });
+  api.paymentStatus = jest.fn().mockResolvedValue({ status: 'PROCESSING' });
+  try {
+    await initialize(api);
+    fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+    fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
+    const button = screen.getByRole('button', { name: 'Tạo mã VietQR' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByRole('img', { name: 'Mã VietQR thanh toán tại quầy' })).toHaveAttribute('src', 'data:image/png;base64,c3ludGhldGlj');
+    expect(QRCode.toDataURL).toHaveBeenCalledWith(qrCode, expect.any(Object));
+    expect(screen.getByText('15:00')).toBeVisible();
+    expect(screen.getAllByText(/Chó lai \/ chưa xác định/)).toHaveLength(2);
+    expect(screen.queryByText(/dog-mixed|legacy-cat-code/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán VietQR' })).toHaveClass('pwc-button--primary');
+    expect(screen.getByRole('button', { name: 'Huỷ VietQR' })).toHaveClass('pwc-button--secondary');
+    expect(within(screen.getByRole('region', { name: 'Thanh toán VietQR' })).getByText(/182[.\s]500/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra thanh toán VietQR' }));
+    await waitFor(() => expect(screen.queryByRole('img', { name: /Mã VietQR/ })).not.toBeInTheDocument());
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirmation after reconciliation', async () => {
