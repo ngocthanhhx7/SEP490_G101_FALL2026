@@ -117,6 +117,8 @@ Payroll and settlement workspaces use full-width tables, server-derived reports 
 AI Models includes a separate bounded source-readiness audit. It does not train from public research/demo data or automatically promote a model.
 
 `CounterBookingPage.jsx` owns the UC-96 service basket and customer lookup screen.
+Facility services default to customer drop-off. A pickup distance failure returns
+the basket to drop-off and refreshes the service quote before payment.
 `CounterAddressDialog.jsx` reuses the shared `AddressSearch` and `VietmapView` for
 new service and pickup addresses. It persists an address through the counter-only
 API and selects the returned ID for the current basket; the backend excludes it

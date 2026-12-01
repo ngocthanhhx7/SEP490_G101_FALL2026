@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
-import { Button } from '../../components/ui/index.js';
+import { Button, Notice } from '../../components/ui/index.js';
 import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
 import { CounterVietQr } from './CounterVietQr.jsx';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
@@ -20,6 +20,15 @@ const errorMessage = error => {
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
   return 'Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.';
 };
+const distanceUnavailable = { reason: 'Chưa tính được khoảng cách', retryAddress: true };
+const distanceExceeded = { reason: 'Địa chỉ ngoài phạm vi đón.', retryAddress: false };
+
+function pickupFailureForError(error) {
+  if (error?.code === 'PICKUP_DISTANCE_UNAVAILABLE') return distanceUnavailable;
+  if (error?.code === 'PICKUP_DISTANCE_EXCEEDED') return distanceExceeded;
+  return null;
+}
+
 const unpaidQrStatuses = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const petSelectionKey = (serviceId, ids) => serviceId + ':' + [...ids].sort().join(',');
 
@@ -157,8 +166,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [pickup, setPickup] = useState(false);
   const [pickupAddressId, setPickupAddressId] = useState('');
   const [pickupQuote, setPickupQuote] = useState(null);
-  const [pickupError, setPickupError] = useState('');
-  const [quote, setQuote] = useState(null);
+  const [pickupFailure, setPickupFailure] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [quoteError, setQuoteError] = useState('');
   const [rejectedAddressId, setRejectedAddressId] = useState('');
   const [previewAttempt, setPreviewAttempt] = useState(0);
@@ -214,6 +223,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     answers: spaPets.filter(row => groomingAnswers[row.petId]?.biteOrScratch && groomingAnswers[row.petId]?.skinCondition)
       .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] }))
   }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
+  const quote = preview?.input === currentInput ? preview?.quote : null;
   const ready = isCounterBookingReady({ customer, petIds: chosenPets, lines: cart, date, time: spaPets.length ? time : '00:00',
     quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt;
 
@@ -241,35 +251,52 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     }).catch(() => { if (active) setSlotVerified(false); });
     return () => { active = false; };
   }, [api, date, customer?.id, spaKey]);
+  const rejectPickup = useCallback(failure => {
+    setPickup(false); setPickupQuote(null); setPickupFailure(failure);
+    requestKey.current = null;
+  }, []);
   useEffect(() => {
+    if (!pickupEnabled || !pickupAddressId || !customer?.id) return undefined;
     let active = true;
-    setPickupQuote(null); setPickupError('');
-    if (!pickupEnabled || !pickupAddressId || !customer?.id) return () => { active = false; };
     api.pickupQuote({ customerId: customer.id, addressId: pickupAddressId }).then(result => {
       if (!active) return;
-      setPickupQuote(result);
-      if (result.allowed === false) setPickupError(Number.isFinite(result.distanceKm) && Number.isFinite(result.maxKm)
-        ? `Địa chỉ này cách cửa hàng ${result.distanceKm} km, quá ${result.maxKm} km. Không đón được; vui lòng mang thú cưng đến cửa hàng.`
-        : 'Hiện chưa tính được khoảng cách nên chưa đón được. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.');
-    }).catch(() => {
-      if (active) setPickupError('Hiện chưa tính được khoảng cách nên chưa đón được. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.');
+      if (result?.allowed === true) setPickupQuote(result);
+      else if (result?.allowed === false && Number.isFinite(result.maxKm))
+        rejectPickup({ ...distanceExceeded, reason: `Địa chỉ đón vượt giới hạn ${result.maxKm} km.` });
+      else rejectPickup(distanceUnavailable);
+    }).catch(error => {
+      if (active) rejectPickup(pickupFailureForError(error) ?? distanceUnavailable);
     });
     return () => { active = false; };
-  }, [api, customer?.id, pickupEnabled, pickupAddressId]);
+  }, [api, customer?.id, pickupEnabled, pickupAddressId, rejectPickup]);
   useEffect(() => {
     let active = true;
-    setQuote(null); setQuoteError(''); setRejectedAddressId('');
+    setPreview(null); setQuoteError(''); setRejectedAddressId('');
     if (!currentInput || !cart.length || !chosenPets.length || (spaPets.length && (!time || !slotVerified)) || !answersReady || !scheduleReady || (pickupEnabled && !pickupQuote?.allowed))
       return () => { active = false; };
-    api.preview(currentInput).then(result => { if (active) setQuote(result); })
+    api.preview(currentInput).then(result => {
+      if (active) setPreview({ input: currentInput, quote: result });
+    })
       .catch(error => {
         if (!active) return;
-        if (error.status === 422 && error.code === 'ADDRESS_OUT_OF_SERVICE_AREA' && error.fields?.addressId)
+        const failure = pickupEnabled && pickupFailureForError(error);
+        if (failure) rejectPickup(failure);
+        else if (error.status === 422 && error.code === 'ADDRESS_OUT_OF_SERVICE_AREA' && error.fields?.addressId)
           setRejectedAddressId(error.fields.addressId);
         else setQuoteError(errorMessage(error));
       });
     return () => { active = false; };
-  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady, previewAttempt]);
+  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady, previewAttempt, rejectPickup]);
+
+  function selectPickupMode(enabled, addressId = '') {
+    setPickup(enabled); setPickupAddressId(addressId); setPickupQuote(null); setPickupFailure(null);
+    requestKey.current = null;
+  }
+
+  function selectPickupAddress(addressId) {
+    setPickupAddressId(addressId); setPickupQuote(null);
+    requestKey.current = null;
+  }
 
   async function lookupCustomer(event) {
     event.preventDefault(); setCustomerError(''); setCustomerMissing(false);
@@ -277,8 +304,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     if (!/^0\d{9}$/.test(phone.replace(/\s/g, ''))) {
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
-    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setGroomingAnswers({});
-    setPickupAddressId(''); setPickupQuote(null); setVietQrPayment(null);
+    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setGroomingAnswers({});
+    setVietQrPayment(null);
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
       const found = result?.customer ?? result;
@@ -322,7 +349,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
   function savedAddress(value) {
     setCustomer(previous => ({ ...previous, addresses: [...previous.addresses, value] }));
-    if (addressTarget?.type === 'pickup') setPickupAddressId(value.id);
+    if (addressTarget?.type === 'pickup') selectPickupAddress(value.id);
     else if (addressTarget?.type === 'line') updateLine(addressTarget.key, { addressId: value.id });
     requestKey.current = null;
     setAddressTarget(null);
@@ -350,14 +377,17 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); requestKey.current = null;
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
         setVietQrPayment(result);
         setCheckoutMessage('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.');
       } else setCheckoutMessage('Yêu cầu đang được xử lý. Kiểm tra trạng thái trước khi thao tác tiếp.');
-    } catch (error) { setCheckoutMessage(errorMessage(error)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      const failure = pickupEnabled && pickupFailureForError(error);
+      if (failure) rejectPickup(failure);
+      else setCheckoutMessage(errorMessage(error));
+    } finally { setBusy(false); }
   }
 
   async function checkPayment() {
@@ -367,12 +397,12 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.paymentStatus(pendingReceipt);
       if (result.status === 'PAID') {
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
-        setCart([]); setDraftId(globalThis.crypto.randomUUID()); setPickup(false); setPickupQuote(null); requestKey.current = null;
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
         setPendingReceipt(null); setVietQrPayment(null);
       } else if (unpaidQrStatuses.includes(result.status)) {
         setCheckoutMessage(PRODUCT_MESSAGES.MSG32);
         setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
-        setQuote(null); setPreviewAttempt(attempt => attempt + 1);
+        setPreview(null); setPreviewAttempt(attempt => attempt + 1);
       } else if (result.status === 'RECONCILIATION_REQUIRED') {
         setVietQrPayment(null);
         setCheckoutMessage('Thanh toán cần đối soát. Không thu tiền lần nữa; vui lòng liên hệ quản trị.');
@@ -394,7 +424,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
         setCheckoutMessage('Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
         setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
-        setQuote(null); setPreviewAttempt(attempt => attempt + 1);
+        setPreview(null); setPreviewAttempt(attempt => attempt + 1);
       } else {
         setVietQrPayment(null);
         setCheckoutMessage('Chưa thể huỷ vì giao dịch đang được xác minh. Vui lòng kiểm tra thanh toán.');
@@ -518,31 +548,43 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
             onUpdate={updateLine} onNewAddress={setAddressTarget} disabled={busy} />)}
           {!cart.length && <p className="cb-cart-empty">Chọn thú cưng và thêm dịch vụ để bắt đầu.</p>}
         </div>
-        {hasFacility && <div className="cb-pickup">
-          <label className={'cb-pickup-toggle' + (pickupEnabled ? ' is-selected' : '')}>
-            <input type="checkbox" checked={pickupEnabled} onChange={event => { setPickup(event.target.checked); requestKey.current = null; }} />
-            <span className="cb-checkbox-icon"><Check size={15} /></span>
-            <span><strong>Đón và trả tận nhà</strong><small>Cửa hàng đến nhà đón và đưa thú cưng về</small></span></label>
+        {hasFacility && <fieldset className="cb-pickup" disabled={busy || Boolean(pendingReceipt)}>
+          <legend>Cách đưa bé đến cửa hàng</legend>
+          <div className="cb-pickup-modes">
+            <label className={'cb-pickup-toggle' + (pickupEnabled ? '' : ' is-selected')}>
+              <input type="radio" name="counter-booking-pickup" checked={!pickupEnabled} onChange={() => selectPickupMode(false)} />
+              <span className="cb-radio-icon" aria-hidden="true" />Khách tự mang bé đến cửa hàng
+            </label>
+            <label className={'cb-pickup-toggle' + (pickupEnabled ? ' is-selected' : '')}>
+              <input type="radio" name="counter-booking-pickup" checked={pickupEnabled} disabled={Boolean(pickupFailure)}
+                aria-describedby={pickupFailure ? 'cb-pickup-reason' : undefined} onChange={() => selectPickupMode(true)} />
+              <span className="cb-radio-icon" aria-hidden="true" />Cửa hàng đón và trả tận nhà, phí theo quãng đường
+            </label>
+          </div>
+          {pickupFailure && <Notice className="cb-pickup-notice" state="warning"
+            title={<span id="cb-pickup-reason">{pickupFailure.reason}</span>}
+            action={<Button variant="secondary" onClick={() => selectPickupMode(true, pickupFailure.retryAddress ? pickupAddressId : '')}>
+              {pickupFailure.retryAddress ? 'Thử lại' : 'Chọn lại địa chỉ'}
+            </Button>} />}
           {pickupEnabled && <><label className="cb-pickup-address"><span className="cb-visually-hidden">Địa chỉ đón</span>
-            <select value={pickupAddressId} onChange={event => {
+            <select className="pwc-control pwc-pickup-address-select" value={pickupAddressId} onChange={event => {
               if (event.target.value === '__new__') setAddressTarget({ type: 'pickup' });
-              else { setPickupAddressId(event.target.value); requestKey.current = null; }
+              else selectPickupAddress(event.target.value);
             }}>
               <option value="">Chọn địa chỉ đón</option>
               {addresses.map(address => <option key={address.id} value={address.id}>
                 {address.label ?? address.fullAddress ?? address.address}</option>)}
               <option value="__new__">+ Nhập địa chỉ mới</option>
-            </select><ChevronDown size={15} aria-hidden="true" /></label>
+            </select></label>
             {pickupQuote?.allowed && <div className="cb-pickup-distance"><span>Khoảng cách</span><b>
               {Number(pickupQuote.distanceKm).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km</b></div>}
-            {pickupError && <p className="cb-feedback cb-feedback-error" role="alert">{pickupError}</p>}
           </>}
-        </div>}
+        </fieldset>}
         <div className="cb-checkout-summary">
           <div><span>Tạm tính</span><b>{counterBookingCurrency(subtotal)}</b></div>
           <div><span>Giảm giá hạng {counterBookingTierLabel(customer?.tier?.code ?? customer?.tierCode)}</span>
             <b>{discount === null ? '—' : '− ' + counterBookingCurrency(discount)}</b></div>
-          {pickupEnabled && <div><span>Phí đón (cả hai chiều)</span><b>{counterBookingCurrency(pickupFee)}</b></div>}
+          {pickupEnabled && pickupQuote?.allowed && <div><span>Phí đón (cả hai chiều)</span><b>{counterBookingCurrency(pickupFee)}</b></div>}
           <div className="cb-total"><span>Tổng tiền</span><strong>{counterBookingCurrency(total)}</strong></div>
         </div>
         {quoteError && <p role="alert" className="cb-feedback cb-feedback-error">{quoteError}</p>}
