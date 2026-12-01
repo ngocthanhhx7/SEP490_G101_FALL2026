@@ -53,6 +53,53 @@ function projectProgress(booking, visit, checklistAt, asOf) {
     inCare: showProgress && visit.state === 'IN_PROGRESS' && Boolean(checkInAt) && !visit.checkOutAt };
 }
 
+function buildCareSummary(workflow, asOf) {
+  if (!workflow) return null;
+  const tasks = workflow.tasks.map(task => {
+    const recordedAt = currentDate(task.updatedAt, asOf);
+    const status = recordedAt ? task.status : 'PENDING';
+    const fields = recordedAt
+      ? Object.entries(task.values ?? {}).map(([fieldId, value]) => ({
+        label: task.step.fields?.find(field => field.fieldId === fieldId)?.label ?? fieldId,
+        value: String(value)
+      }))
+      : [];
+    const photos = recordedAt
+      ? (task.evidence ?? []).map(photo => ({
+        mediaId: photo.mediaId,
+        label: task.step.photoSlots?.find(slot => slot.photoSlotId === photo.photoSlotId)?.title ?? 'Ảnh nhiệm vụ'
+      }))
+      : [];
+    return {
+      taskKey: task.taskKey,
+      phase: task.step.phase,
+      title: task.step.title,
+      petName: task.petName,
+      status,
+      at: recordedAt,
+      note: recordedAt && typeof task.note === 'string' && task.note.trim() ? task.note : null,
+      skipReason: recordedAt && status === 'SKIPPED' && typeof task.skipReason === 'string' && task.skipReason.trim() ? task.skipReason : null,
+      fields,
+      photos
+    };
+  });
+  const completedCount = tasks.filter(task => task.status === 'COMPLETED').length;
+  const skippedCount = tasks.filter(task => task.status === 'SKIPPED').length;
+  const inProgressCount = tasks.filter(task => task.status === 'IN_PROGRESS').length;
+  const latestActivityAt = tasks.reduce((latest, task) => !latest || (task.at && task.at > latest) ? task.at : latest, null);
+  return {
+    title: workflow.title ?? null,
+    revision: workflow.revision ?? null,
+    totalVisibleTasks: tasks.length,
+    completedCount,
+    skippedCount,
+    inProgressCount,
+    handledCount: completedCount + skippedCount,
+    latestActivityAt,
+    tasks
+  };
+}
+
 export function createVisitTrackerService({ connection, clock = Date.now, travelEnabled = false, incidentEnabled = false }) {
   const col = name => connection.db.collection(name);
   const uow = createUnitOfWork(connection);
@@ -119,7 +166,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
           _id: new Types.ObjectId(visitId), bookingId: booking._id, state: { $ne: 'SUPERSEDED' }
         }, { session, ...timeLimit, projection: {
           state: 1, sequence: 1, serviceId: 1, sitterId: 1, startAt: 1, endAt: 1, assignedAt: 1, checkInAt: 1, checkOutAt: 1,
-          location: 1, checklist: 1, workflowResults: 1, 'snapshots.workflow': 1,
+          location: 1, checklist: 1, evidenceRefs: 1, customerNote: 1, workflowResults: 1, 'snapshots.workflow': 1,
           'snapshots.serviceName': 1, 'snapshots.serviceScope': 1, 'snapshots.serviceAddress': 1, 'snapshots.careMinutes': 1, 'snapshots.pets': 1
         } });
         const ids = booking.visitIds?.length ? booking.visitIds.map(String) : (await col('visits').find({
@@ -143,6 +190,21 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
           && Boolean(booking.visitIds?.some(id => id instanceof Types.ObjectId && id.equals(visit._id)));
         const pets = await visitPets(visit, customerId, session);
         const sitter = await visitSitter(visit.sitterId, session, ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED'].includes(visit.state));
+        const checkInVisible = Boolean(currentDate(visit.checkInAt, asOf));
+        const checkOutVisible = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(visitReportCheckoutAt(visit.checkOutAt, asOf)));
+        const allowedEvidenceKinds = ['IN_PROGRESS', 'COMPLETED'].includes(visit.state)
+          ? [...(checkInVisible ? ['CHECK_IN'] : []), ...(checkOutVisible ? ['CHECK_OUT'] : [])]
+          : [];
+        const evidence = allowedEvidenceKinds.length
+          ? (visit.evidenceRefs ?? [])
+            .filter(item => allowedEvidenceKinds.includes(item?.kind) && /^[a-f0-9]{64}$/i.test(item?.mediaId ?? ''))
+            .slice(0, 2)
+            .map(({ kind, mediaId }) => ({ kind, mediaId }))
+          : [];
+        const customerNote = (visit.state === 'IN_PROGRESS' && checkInVisible || checkOutVisible)
+          && typeof visit.customerNote === 'string' && visit.customerNote.trim()
+          ? visit.customerNote
+          : null;
         return {
           asOf,
           booking: { id: String(booking._id), code: booking.bookingCode ?? booking.code ?? null, visitNumber: index + 1, visitCount: ids.length },
@@ -151,6 +213,9 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
             ...trackerServiceLabel(visit), durationMinutes: visit.snapshots?.careMinutes ?? null,
             address: visit.snapshots?.serviceAddress ?? null, pets },
           milestones, progress, updates, sitter,
+          evidence,
+          customerNote,
+          careSummary: buildCareSummary(workflow, asOf),
           careUpdates: inCare && workflow ? recorded.map(task => ({
             taskKey: task.taskKey, petName: task.petName, title: task.step.title, status: task.status, at: task.updatedAt,
             photos: task.evidence.map(photo => ({ mediaId: photo.mediaId,

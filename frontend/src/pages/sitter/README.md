@@ -51,7 +51,7 @@ Staff private notes; no Sitter complaint creation or Staff command is exposed.
 
 The invitation workspace uses compact tables for pending offers, assignments and lazy-loaded invitation history. Only assignment details mount private care, evidence previews and execution controls. A server-synchronized clock disables early/expired evidence submission before upload. The shared photo preview supports selected files, authenticated bound images, zoom-dialog viewing, cancellation and blob cleanup.
 
-`VisitWorkflowExecution.jsx` renders immutable server tasks with a direct selector, per-Pet slot counts, private photo capture/preview/retry, server-persisted notes/values and explicit blocked escalation. VisitExecution keeps its existing arrival/departure commands and legacy checklist.
+`VisitWorkflowExecution.jsx` renders immutable server tasks with a desktop side-by-side step list (`260–300 px`) and a mobile step-picker drawer, multi-pet/`Cả buổi` filters, persistent per-task unsaved drafts across step/stage switches, task-type-driven inputs, per-Pet slot counts, private photo capture/preview/retry, safety-critical banners, and explicit blocked escalation. `VisitExecution.jsx` organizes the visit into three stages (`CHECK_IN`, `EXECUTION`, `CHECK_OUT`) with explicit missing-condition checklists, early-handover jump links, and check-in/check-out evidence isolation while keeping legacy checklists compatible. `SitterVisitPage.jsx` surfaces pet names and location prominently during arrival and collapses reference care instructions and directions behind a header toggle during active care unless unread instruction updates (`MSG80`) require attention.
 
 ## Web and PWA workspace
 

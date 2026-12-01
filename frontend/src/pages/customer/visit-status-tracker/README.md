@@ -1,6 +1,3 @@
 # Customer visit tracker
 
-UC-78 shows the owner's current visit and saved execution milestones. Its read
-adapter uses the shared API client. The polling hook pauses on hidden tabs and
-stops at terminal states. A ready report uses the booking owner's existing
-report dialog and private evidence reader.
+UC-78 shows the owner's current visit and saved execution milestones in a three-tab workspace (`Tiến độ`, `Ảnh`, `Thông tin`), distinguishing latest care activity timestamps from page refresh (`asOf`) timestamps, separating completed vs skipped task counts via `careSummary`, surfacing check-in/out evidence and customer notes across active and completed states, and keeping sitter support/incident actions immediately accessible. Its read adapter uses the shared API client. The polling hook pauses on hidden tabs and stops at terminal states. A ready report uses the booking owner's full-height mobile-friendly report dialog and private evidence reader.
