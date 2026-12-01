@@ -8,8 +8,14 @@ function petIds(value) {
   return value.map(id);
 }
 
+export function counterDraftId(value) {
+  if (typeof value !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value))
+    fail('VALIDATION_FAILED', 'Invalid counter basket draft');
+  return value;
+}
+
 export function counterBookingInput(body) {
-  exact(body, ['customerId', 'petIds', 'date', 'slot', 'paymentMethod', 'lines', 'pickup', 'answers'],
+  exact(body, ['customerId', 'petIds', 'date', 'slot', 'paymentMethod', 'lines', 'pickup', 'answers', 'draftId'],
     ['customerId', 'date', 'slot', 'paymentMethod', 'lines', 'pickup']);
   const customerId = id(body.customerId);
   if (body.petIds !== undefined) petIds(body.petIds);
@@ -47,5 +53,5 @@ export function counterBookingInput(body) {
       !GROOMING_SKIN_ANSWERS.includes(answer.skinCondition)) fail('VALIDATION_FAILED', 'Complete each pet grooming answer');
     seen.add(answer.petId);
   }
-  return { customerId, date: body.date, slot: body.slot, paymentMethod: body.paymentMethod, lines, pickup, answers };
+  return { customerId, ...(body.draftId === undefined ? {} : { draftId: counterDraftId(body.draftId) }), date: body.date, slot: body.slot, paymentMethod: body.paymentMethod, lines, pickup, answers };
 }

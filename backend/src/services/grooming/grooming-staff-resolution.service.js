@@ -58,6 +58,8 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
   const view = doc => ({ id: String(doc._id), code: doc.code, status: doc.status,
     startAt: doc.slot.startAt, version: doc.version ?? 0, hasPickup: Boolean(doc.pickup),
     paymentRecorded: Boolean(doc.prepaid || doc.payment),
+    ...(doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'PAID' && doc.counterCheckoutId
+      ? { counterCheckoutId: doc.counterCheckoutId } : {}),
     pets: doc.pets.map(pet => ({ id: String(pet._id), name: pet.petSnapshot?.name ?? 'Thú cưng',
       status: pet.status, assignedSitterId: pet.assignedSitterId ? String(pet.assignedSitterId) : null,
       reservedSitterId: pet.reservedSitterId ? String(pet.reservedSitterId) : null })) });

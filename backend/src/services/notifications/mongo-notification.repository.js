@@ -6,7 +6,7 @@ import { digest, fail } from '../../validators/pet-care.validator.js';
 export function createMongoNotificationRepository({ connection, cursorSecret, clock = Date.now }) {
   const { Notification, NotificationEvent } = notificationModels(connection);
   const cursor = createScopedCursor({ secret: cursorSecret, namespace: 'notifications-v1', clock });
-  const scope = ({ recipientId, roles }) => ({ recipientId, $or: [{ role: null }, { role: { $in: roles } }] });
+  const scope = ({ recipientId, roles }) => ({ recipientId, counterProfileHidden: { $ne: true }, $or: [{ role: null }, { role: { $in: roles } }] });
   return {
     async resolve({ recipientId, roles, notificationId }) {
       const row = await Notification.findOne({ _id: notificationId, ...scope({ recipientId, roles }) })
@@ -21,7 +21,9 @@ export function createMongoNotificationRepository({ connection, cursorSecret, cl
       const owner = new Types.ObjectId(recipientId);
       if (booking && roles.includes('CUSTOMER')) {
         const bookingId = new Types.ObjectId(booking[1]);
-        const allowed = await db.collection('bookings').findOne({ _id: bookingId, customerId: owner }, projection);
+        const allowed = await db.collection('bookings').findOne({ _id: bookingId, customerId: owner },
+          { ...projection, projection: { _id: 1, counterProfileHidden: 1 } });
+        if (allowed?.counterProfileHidden) return null;
         if (!allowed) return { to: null };
         if (!booking[2]) return { to: '/account/bookings/' + booking[1] };
         const visit = await db.collection('visits').findOne({ _id: new Types.ObjectId(booking[2]), bookingId,

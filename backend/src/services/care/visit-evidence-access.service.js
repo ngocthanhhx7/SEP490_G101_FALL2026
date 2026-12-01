@@ -30,12 +30,12 @@ export function createVisitEvidenceAccess({ connection }) {
       task = result && workflowTasks(visit.snapshots?.workflow, visit.snapshots?.pets, visit.location).find(row => row.taskKey === result.taskKey);
       if (!task) return false;
     }
-    const booking = await col('bookings').findOne({ _id: visit.bookingId, visitIds: visit._id }, { projection: { customerId: 1, state: 1, visitIds: 1 }, maxTimeMS: 2000 });
+    const booking = await col('bookings').findOne({ _id: visit.bookingId, visitIds: visit._id }, { projection: { customerId: 1, state: 1, visitIds: 1, counterProfileHidden: 1 }, maxTimeMS: 2000 });
     if (!booking) return false;
     if (isOperator) return true;
     if (workflow && actor.roles?.includes('PET_SITTER') && String(visit.sitterId) === actor.userId && ['ASSIGNED', 'IN_PROGRESS'].includes(visit.state)
       && !handoverPending(visit)) return true;
-    if (actor.roles?.includes('CUSTOMER') && String(booking.customerId) === actor.userId && (!workflow || task.step.customerVisible)) return true;
+    if (actor.roles?.includes('CUSTOMER') && !booking.counterProfileHidden && String(booking.customerId) === actor.userId && (!workflow || task.step.customerVisible)) return true;
     if (actor.roles?.includes('PET_SITTER') && (!workflow || task.step.customerVisible)
       && isCompletedEarlierVisit(visit) && ACTIVE_BOOKING_STATES.includes(booking.state)
       && visit.startAt instanceof Date && Array.isArray(booking.visitIds)) {

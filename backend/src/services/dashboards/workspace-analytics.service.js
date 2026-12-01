@@ -43,7 +43,7 @@ export function createWorkspaceAnalytics({ connection, clock = Date.now }) {
         if (kind === 'sitter') delete owner.sitterId;
         const scopedVisits = kind === 'customer' ? [
           { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: 'booking' } },
-          { $match: { 'booking.customerId': new Types.ObjectId(actor.userId) } }
+          { $match: { 'booking.customerId': new Types.ObjectId(actor.userId), 'booking.counterProfileHidden': { $ne: true } } }
         ] : [];
         const match = { ...owner, state: { $ne: 'SUPERSEDED' }, startAt: { $gte: start, $lt: end } };
         const states = await aggregate('visits', [{ $match: match }, ...scopedVisits, { $group: { _id: '$state', value: { $sum: 1 } } }]);

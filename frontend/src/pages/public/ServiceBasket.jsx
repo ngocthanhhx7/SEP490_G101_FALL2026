@@ -76,7 +76,7 @@ function CustomerBasket({ services, session, compact }) {
         [`Giảm giá hạng ${({ MEMBER: 'Member', SILVER: 'Silver', GOLD: 'Gold' })[result.tier?.code] ?? ''}`, -(result.tierDiscountVnd ?? 0)],
         ['Tổng thanh toán', result.totalVnd]
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-      <p>Thanh toán toàn bộ qua payOS trong 15 phút sau khi đặt lịch. Báo giá có hiệu lực đến {new Date(result.expiresAt).toLocaleTimeString('vi-VN')}.</p>
+      <p>Thanh toán toàn bộ qua payOS theo hạn hiển thị sau khi đặt lịch. Báo giá có hiệu lực đến {new Date(result.expiresAt).toLocaleTimeString('vi-VN')}.</p>
       {compact && result.items?.length > 0 && <Button type="button" onClick={() => setCheckout(true)}>Chọn lịch cho các buổi</Button>}
     </div>}
   </form>{result?.items?.length > 0 && <div hidden={compact && !checkout}>

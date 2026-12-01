@@ -36,7 +36,7 @@ import { bookingEndedAt, RATING_WINDOW_MS } from '../reviews/booking-rating-wind
 import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
 import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
-export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false }) {
+export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false, demoWindow = null }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
   const { Notification } = notificationModels(connection);
   const { FinanceSourceCommand: commands, FinanceSourceEvent: events } = financeSourceModels(connection);
@@ -44,7 +44,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     Setting = systemSettingVersionModel(connection), { PricingPolicy } = pricingModels(connection);
   const col = name => connection.db.collection(name), oid = value => new Types.ObjectId(value), now = () => new Date(clock());
   const uow = createUnitOfWork(connection);
-  const bookingPolicy = createBookingPolicyService({ connection, clock });
+  const bookingPolicy = createBookingPolicyService({ connection, clock, demoWindow });
+  const paymentWindowMs = (demoWindow?.paymentWindowMinutes ?? PREPAY_WINDOW_MS / 60000) * 60000;
   const responsibility = onlineCheckout ? createPublicPolicyCatalog({ PolicyVersion: publicPolicyVersionModel(connection), clock }) : null;
   const details = createBookingDetailsService({ connection, clock });
   const tierEligibility = createProductPricingEligibility({ connection });
@@ -59,7 +60,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     }
   }
   async function owned(actor, bookingId, session) {
-    const booking = await col('bookings').findOne({ _id: oid(bookingId), customerId: oid(actor.userId) }, { session });
+    const booking = await col('bookings').findOne({ _id: oid(bookingId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } }, { session });
     if (!booking) fail('RESOURCE_NOT_FOUND', 'Booking unavailable', 404); return booking;
   }
   async function view(booking, session) {
@@ -110,8 +111,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters,
         groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId),
         ...(responsibility && { responsibilityPolicyVersionId: policy?.versionId ?? null }),
-        paymentWindowMinutes: PREPAY_WINDOW_MS / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
-        bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays } };
+        paymentWindowMinutes: paymentWindowMs / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
+        bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays,
+          ...(demoWindow ? { noticeMinutes: limits.noticeMinutes } : {}) } };
     },
     async confirm(actor, body, key, { session: outerSession = null, counter = null } = {}) {
       customer(actor); const input = bookingCheckoutInput(body);
@@ -166,9 +168,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         }
         const money = checkoutVisitMoney(result);
         if (input.visits.length !== money.length) fail('VALIDATION_FAILED', 'Schedule every quoted visit');
-        const limits = counter ? DEFAULT_BOOKING_LIMITS : await bookingPolicy.current(at, session);
-        const noticeMs = limits.noticeHours * 3600000;
-        const deadline = new Date(at.getTime() + PREPAY_WINDOW_MS);
+        const limits = counter && !demoWindow ? { ...DEFAULT_BOOKING_LIMITS, noticeMinutes: DEFAULT_BOOKING_LIMITS.noticeHours * 60 }
+          : await bookingPolicy.current(at, session);
+        const noticeMs = limits.noticeMinutes * 60000;
+        // Counter VietQR keeps its own expiry; a visit must start after that expiry too.
+        const deadline = counter?.expiresAt ?? new Date(at.getTime() + paymentWindowMs);
         const visible = await Setting.findOne({ key: 'SERVICE_CATALOG_VISIBLE', effectiveAt: { $lte: at } }).sort({ effectiveAt: -1 }).session(session).lean();
         if (visible?.enabled !== true) fail('SERVICE_UNAVAILABLE', 'Catalogue unavailable', 409);
         const careConsent = onlineCheckout && !counter ? input.careInstructionsConsent : null;
@@ -217,10 +221,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
             if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||
               row.startAt.getTime() > at.getTime() + 30 * 86400000))
-              fail('VALIDATION_FAILED', 'Counter visits must start at least two hours and within thirty days');
+              fail('VALIDATION_FAILED', 'Counter visits must meet the booking notice and thirty-day limits');
             if (row.startAt.getTime() < at.getTime() + noticeMs)
-              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', `Vui lòng đặt lịch trước ít nhất ${limits.noticeHours} giờ.`, {
-                noticeHours: limits.noticeHours, lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
+              throw new AppError(422, 'BOOKING_NOTICE_REQUIRED', `Vui lòng đặt lịch trước ít nhất ${limits.noticeMinutes} phút.`, {
+                noticeHours: limits.noticeHours, noticeMinutes: limits.noticeMinutes,
+                lineFields: { [input.visits.indexOf(row)]: { startAt: 'BOOKING_NOTICE_REQUIRED' } }
               });
             let privateAccessNotes = '', selectedAddress;
             let serviceAddress = facilityAddress, areaCode = 'DISTRICT_HAI_BA_TRUNG', point = facilityCoordinates ? { type: 'Point', coordinates: [...facilityCoordinates] } : undefined;
@@ -232,6 +237,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               areaCode = address.areaCode;
               try { await createServiceAreaCatalog(connection).assertOpen(areaCode, session); }
               catch (error) {
+                if (counter && error.code === 'WORK_AREA_CLOSED')
+                  throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', {
+                    fields: { addressId: row.addressId }
+                  });
                 if (error.code === 'WORK_AREA_CLOSED') fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'ADDRESS_OUT_OF_SERVICE_AREA',
                   'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
                 throw error;
@@ -341,7 +350,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           checkoutSnapshot: { quote: pickupFeeVnd ? { ...result, pickupFeeVnd, serviceTotalVnd: result.totalVnd, totalVnd: payableVnd } : result, selections, customerVisits: visits, consentAt: at, policyVersion: CHECKOUT_POLICY_VERSION,
             ...(responsibilityConsent && { responsibilityConsent }),
             ...(careConsent && { careInstructionsConsent: { ...careConsent, consentedAt: at } }),
-            bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays, version: limits.version ?? 0 } } };
+            ...(demoWindow ? { paymentWindowMinutes: demoWindow.paymentWindowMinutes } : {}),
+            bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays, version: limits.version ?? 0,
+              ...(demoWindow ? { noticeMinutes: limits.noticeMinutes } : {}) } } };
         const shifts = boardingCarePlan(booking, 480).map(row => ({ ...row, _id: new Types.ObjectId(), bookingId,
           customerId: booking.customerId, sitterId: null, state: 'SCHEDULED', version: 0, evidenceRefs: [] }));
         booking.careVisitCount = shifts.length;
@@ -369,7 +380,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           actorId: counter?.staffId ?? actor.userId, resourceId: String(bookingId), at }], { session });
         await Notification.create([{ _id: digest(['BOOKING_CREATED', String(bookingId)]), eventId: `booking:${bookingId}`,
           recipientId: actor.userId, role: 'CUSTOMER', eventType: 'BOOKING_CREATED', title: 'Đã tiếp nhận đơn chăm sóc',
-          message: counter && counterPaid ? 'Đơn đã được đặt tại quầy và thanh toán.' : 'Đơn đã được tạo. Vui lòng hoàn tất thanh toán trước trong 15 phút.',
+          message: counter && counterPaid ? 'Đơn đã được đặt tại quầy và thanh toán.' : `Đơn đã được tạo. Vui lòng hoàn tất thanh toán trước trong ${paymentWindowMs / 60000} phút.`,
           deepLink: '/account/bookings', createdAt: at }], { session });
         return view(booking, session);
       };

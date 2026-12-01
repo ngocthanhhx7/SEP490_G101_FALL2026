@@ -12,6 +12,7 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
     Pet: {
       fields: {
         bookingGuard: concurrencyGuardField(),
+        counterCart: { type: sub({ draftId: String, createdBy: String, receiptId: String }), select: false },
         ownerId: { type: oid, required: true, index: true },
         name: { type: String, required: true, maxlength: 100 },
         species: { type: String, enum: ['DOG', 'CAT'], required: true },
@@ -34,6 +35,7 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
     CustomerAddress: {
       fields: {
         bookingGuard: concurrencyGuardField(),
+        counterCart: { type: sub({ draftId: String, createdBy: String, receiptId: String }), select: false },
         ownerId: { type: oid, required: true, index: true },
         label: { type: String, required: true, maxlength: 100 },
         location: {

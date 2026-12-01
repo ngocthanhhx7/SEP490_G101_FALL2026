@@ -396,6 +396,11 @@
 .cb-feedback { padding: 10px 12px; border-radius: 9px; font-size: 12px; margin: 12px 0; line-height: 1.5; }
 .cb-feedback-error { color: #a23b47; background: #fff2f3; border: 1px solid #f5d5d9; }
 .cb-checkout-feedback { color: #4c3173; background: #f2e8fa; }
+.cb-vietqr-panel { display: grid; justify-items: center; gap: 6px; margin: 12px 0; padding: 10px; border: 1px solid var(--cb-line); border-radius: 12px; font-size: 13px; }
+.cb-vietqr-panel > strong { font-size: 17px; color: var(--cb-purple); }
+.cb-vietqr-panel [role="timer"] { font-variant-numeric: tabular-nums; font-weight: 800; }
+.cb-vietqr-panel > img { width: min(100%, 224px); height: auto; background: #fff; }
+.cb-vietqr-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
 .cb-vietqr-link { display: block; padding: 9px 12px; text-align: center; border: 1px solid var(--cb-purple); border-radius: 9px; color: var(--cb-purple); font-weight: 800; font-size: 12px; margin-top: 8px; }
 .cb-quote-note { font-size: 11px; color: #85738b; margin: 9px 0 0; }
 .cb-feedback button { background: transparent; border: 0; color: inherit; font-weight: 800; text-decoration: underline; margin-left: 10px; }

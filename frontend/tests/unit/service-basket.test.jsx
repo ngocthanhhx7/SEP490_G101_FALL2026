@@ -26,7 +26,7 @@ test('guest sees sign-in and does not query private pets', () => {
 });
 test('customer sends service visits and owned pet to backend, then clears stale quote on edit', async () => {
   const api = setup(); renderBasket(); await fillBasket(); fireEvent.click(screen.getByText('Xem báo giá'));
-  await screen.findByText(/Thanh toán toàn bộ qua payOS trong 15 phút/);
+  await screen.findByText(/Thanh toán toàn bộ qua payOS theo hạn hiển thị sau khi đặt lịch/);
   expect(api.quote).toHaveBeenCalledWith([{ serviceId, petIds: [petId], visitCount: 3, durationMinutes: 60 }]);
   fireEvent.change(screen.getByLabelText('Số lượt'), { target: { value: '4' } });
   expect(screen.queryByText('Tổng dự kiến')).toBeNull();

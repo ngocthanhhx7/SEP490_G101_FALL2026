@@ -71,6 +71,14 @@ test('shows the five R3 policy blocks with configured values and per-field defau
   expect(rules.getByText(/qua đêm/)).toBeVisible();
 });
 
+test('shows the effective one-minute demo notice and payment window', async () => {
+  const loadPolicy = async () => ({ data: { noticeHours: 2, noticeMinutes: 1,
+    maxSpanDays: 30, paymentWindowMinutes: 1 } });
+  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} loadPolicy={loadPolicy} /></MemoryRouter>);
+  expect(await screen.findByText(/Đặt trước ít nhất 1 phút/)).toBeVisible();
+  expect(screen.getByText(/trong vòng 1 phút/)).toBeVisible();
+});
+
 const policyResponse = (data, status = 200) => ({
   ok: status < 400,
   status,

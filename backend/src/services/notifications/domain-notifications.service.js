@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { visitEmailFields } from './visit-email.service.js';
 import { digest } from '../../validators/pet-care.validator.js';
 
@@ -13,6 +14,10 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
   async function write(eventId, eventType, recipients, title, message, session, { email = false } = {}) {
     const createdAt = new Date(clock());
     for (const recipient of recipients.filter(row => row.id)) {
+      const bookingRef = /^\/account\/bookings\/([a-f0-9]{24})(?:\/|[?#]|$)/u.exec(recipient.to ?? '')?.[1];
+      if (recipient.role === 'CUSTOMER' && bookingRef && await col('bookings').findOne({
+        _id: new Types.ObjectId(bookingRef), counterProfileHidden: true
+      }, { session, projection: { _id: 1 } })) continue;
       await col('notifications').updateOne({ _id: digest([eventId, String(recipient.id), recipient.role ?? null]) }, { $setOnInsert: {
         eventId, eventType, recipientId: String(recipient.id), role: recipient.role ?? null,
         title, message, channel: 'IN_APP', deepLink: recipient.to, createdAt, readAt: null, ...(email && visitEmailFields(createdAt))
@@ -165,6 +170,10 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       const meta = { claimId, orderId, claimStatus: claim.status };
       const writeClaim = async (recipients, title, message) => {
         for (const recipient of recipients.filter(row => row.id)) {
+      const bookingRef = /^\/account\/bookings\/([a-f0-9]{24})(?:\/|[?#]|$)/u.exec(recipient.to ?? '')?.[1];
+      if (recipient.role === 'CUSTOMER' && bookingRef && await col('bookings').findOne({
+        _id: new Types.ObjectId(bookingRef), counterProfileHidden: true
+      }, { session, projection: { _id: 1 } })) continue;
           await col('notifications').updateOne(
             { _id: digest([eventId, String(recipient.id), recipient.role ?? null]) },
             {

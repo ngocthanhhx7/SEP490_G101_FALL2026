@@ -40,6 +40,8 @@ export function createVisitTravelService({ repository, routingProvider, clock = 
     const visit = await col('visits').findOne({ _id: oid(visitId) });
     const owner = access(actor, visit);
     const booking = await col('bookings').findOne({ _id: visit.bookingId });
+    const operator = !dogWalk && actor.roles?.some(role => ['STAFF', 'ADMIN'].includes(role));
+    if (!owner && !operator && booking?.counterProfileHidden) fail('RESOURCE_NOT_FOUND', 'Visit unavailable', 404);
     if (dogWalk && !owner && String(booking?.customerId) !== actor.userId) fail('RESOURCE_NOT_FOUND', 'Visit unavailable', 404);
     if (!TRAVEL_BOOKING_STATES.includes(booking?.state) || (dogWalk && !await isDogWalkService(col, visit))) visit.state = 'CLOSED';
     const row = !dogWalk || windowOpen(visit, clock()) ? await Travel.findById(recordId(visitId)).lean() : null;
