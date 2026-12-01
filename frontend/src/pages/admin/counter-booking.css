@@ -375,9 +375,7 @@
 .cb-pickup-toggle { font-size: 13px; font-weight: 800; }
 .cb-pickup-toggle:has(input:focus-visible) { outline: 2px solid var(--cb-purple); outline-offset: 2px; }
 .cb-pickup-toggle:has(input:disabled) { opacity: .65; cursor: not-allowed; }
-.cb-pickup-address { display: flex; align-items: center; margin-top: 13px; position: relative; }
-.cb-pickup-address select { width: 100%; appearance: none; background: #fff; border: 1px solid #e6e2ea; border-radius: 11px; height: 41px; padding: 0 36px 0 13px; color: var(--cb-dark); font-size: 12px; }
-.cb-pickup-address svg { position: absolute; right: 12px; pointer-events: none; }
+.cb-pickup-address { display: flex; align-items: center; margin-top: 13px; }
 .cb-pickup-distance { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12px; font-weight: 700; }
 .cb-pickup-distance span { color: #6a5285; }
 .cb-checkout-summary { border-top: 1px solid var(--cb-line); margin-top: 14px; padding-top: 14px; display: grid; gap: 15px; font-size: 12px; }

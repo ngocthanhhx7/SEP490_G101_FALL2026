@@ -567,7 +567,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
               {pickupFailure.retryAddress ? 'Thử lại' : 'Chọn lại địa chỉ'}
             </Button>} />}
           {pickupEnabled && <><label className="cb-pickup-address"><span className="cb-visually-hidden">Địa chỉ đón</span>
-            <select value={pickupAddressId} onChange={event => {
+            <select className="pwc-control pwc-pickup-address-select" value={pickupAddressId} onChange={event => {
               if (event.target.value === '__new__') setAddressTarget({ type: 'pickup' });
               else selectPickupAddress(event.target.value);
             }}>
@@ -575,7 +575,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
               {addresses.map(address => <option key={address.id} value={address.id}>
                 {address.label ?? address.fullAddress ?? address.address}</option>)}
               <option value="__new__">+ Nhập địa chỉ mới</option>
-            </select><ChevronDown size={15} aria-hidden="true" /></label>
+            </select></label>
             {pickupQuote?.allowed && <div className="cb-pickup-distance"><span>Khoảng cách</span><b>
               {Number(pickupQuote.distanceKm).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km</b></div>}
           </>}

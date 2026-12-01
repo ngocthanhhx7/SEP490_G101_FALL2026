@@ -306,11 +306,6 @@ fieldset.grooming-steps {
   margin-top: var(--pwc-space-4);
 }
 
-.grooming-pickup-details .grooming-pickup-address {
-  padding-inline: var(--pwc-space-2);
-  text-overflow: ellipsis;
-}
-
 .grooming-pickup-address-link {
   justify-self: start;
   text-decoration: none;

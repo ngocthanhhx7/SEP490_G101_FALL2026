@@ -27,6 +27,15 @@
 .pwc-control[aria-invalid='true'] { border-color: var(--pwc-error); }
 .pwc-control:disabled { color: var(--pwc-disabled-ink); background: var(--pwc-disabled-surface); opacity: 1; }
 .pwc-control[readonly] { background: var(--pwc-lavender-soft); }
+.pwc-pickup-address-select {
+  appearance: none;
+  padding-inline: var(--pwc-space-2);
+  text-overflow: ellipsis;
+}
+.pwc-control.pwc-pickup-address-select:focus-visible {
+  outline: var(--pwc-focus-width) solid var(--pwc-focus);
+  outline-offset: var(--pwc-focus-offset);
+}
 .pwc-notice {
   padding: var(--pwc-space-4); border: 2px solid var(--pwc-border); border-radius: var(--pwc-radius-panel);
   color: var(--pwc-ink); background: var(--pwc-lavender-soft); overflow-wrap: anywhere;

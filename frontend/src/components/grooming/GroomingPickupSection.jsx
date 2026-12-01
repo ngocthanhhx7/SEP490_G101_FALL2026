@@ -34,7 +34,7 @@ export function GroomingPickupSection({ addresses, api, value, block, onChange }
         ? <Button variant="secondary" onClick={() => void changeAddress(value.addressId)}>Thử lại</Button>
         : block === 'exceeded' && <Button variant="secondary" onClick={() => toggle(true)}>Chọn lại địa chỉ</Button>} />}
     {pickupSelected && <div className="grooming-pickup-details">
-      <Select label="Địa chỉ đón" className="grooming-pickup-address" required value={value.addressId} disabled={!confirmed.length}
+      <Select label="Địa chỉ đón" className="pwc-pickup-address-select" required value={value.addressId} disabled={!confirmed.length}
         onChange={event => void changeAddress(event.target.value)}>
         <option value="">Chọn địa chỉ</option>
         {confirmed.map(address => <option key={address.id} value={address.id}>{address.label}</option>)}
