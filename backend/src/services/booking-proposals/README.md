@@ -113,3 +113,5 @@ a URL only if the original claim still owns a pending intent before expiry.
 checkout and availability. The checkout stores the applied policy version in its
 snapshot. Counter booking, changes to existing bookings and financial policy keep
 their own business rules.
+
+Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.

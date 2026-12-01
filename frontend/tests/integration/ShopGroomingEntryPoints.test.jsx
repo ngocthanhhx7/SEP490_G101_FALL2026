@@ -1,5 +1,5 @@
 import { bookingActions } from '../../src/utils/shop-grooming.js';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { ServiceBookingPage } from '../../src/pages/public/ServiceBookingPage.jsx';
@@ -73,12 +73,12 @@ describe('Service Details', () => {
     expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
   });
 
-  test('nail trimming shows only the shop path even with legacy HOME metadata', async () => {
+  test('nail trimming exposes both published locations', async () => {
     renderAt('/services/nail-2');
     await screen.findByRole('heading', { name: 'Cắt móng' });
     const shop = screen.getAllByRole('link', { name: 'Đặt lịch tại cửa hàng' });
     expect(shop).toHaveLength(2);
-    expect(screen.queryByRole('link', { name: 'Đặt tại nhà' })).not.toBeInTheDocument();
+    for (const action of screen.getAllByRole('link', { name: 'Đặt tại nhà' })) expect(action).toHaveAttribute('href', '/booking/nail-2');
     for (const action of shop) expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
     expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
   });
@@ -108,7 +108,10 @@ describe('service cards', () => {
     expect(walk.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/walk-3');
 
     const nail = within(card('Cắt móng'));
-    expect(nail.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
+    fireEvent.click(nail.getByRole('button', { name: 'Đặt lịch' }));
+    const methods = within(screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' }));
+    expect(methods.getByRole('link', { name: /^Tại cửa hàng/ })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
+    expect(methods.getByRole('link', { name: /^Tại nhà/ })).toHaveAttribute('href', '/booking/nail-2');
   });
 
   test('disabled shop booking hides shop action and falls back cleanly on single-shop vs dual services', async () => {
@@ -147,7 +150,7 @@ describe('service cards', () => {
     expect(bath.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
 
     const nail = within(card('Cắt móng'));
-    expect(nail.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
+    expect(nail.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/nail-2');
 
     const escort = within(card('Đưa thú cưng đến lịch hẹn thú y'));
     expect(escort.getByText('Chưa mở đặt lịch trực tuyến')).toBeVisible();
@@ -168,14 +171,17 @@ describe('the old booking page', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/booking/bath-1?booking=b1');
   });
 
-  test('the old home booking URL for nail trimming goes to Grooming Booking', async () => {
+  test('configured HOME keeps the nail trimming booking URL', async () => {
     renderAt('/booking/nail-2');
-    expect(await screen.findByRole('heading', { name: 'Trang đặt lịch cửa hàng' })).toBeVisible();
-    expect(screen.getByTestId('where')).toHaveTextContent('/grooming-booking?serviceId=nail-2');
+    expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
+    expect(screen.getByTestId('where')).toHaveTextContent('/booking/nail-2');
   });
 });
 
-test('UC25 offers nail trimming only through the shop booking CTA', () => {
+test('a service with both places offers both booking paths', () => {
   const service = { id: 'nails', code: 'nail-trimming', details: { category: 'Làm đẹp', locations: ['HOME', 'FACILITY'] } };
-  expect(bookingActions(service)).toEqual([{ kind: 'SHOP', to: '/grooming-booking?serviceId=nails', label: 'Đặt lịch tại cửa hàng' }]);
+  expect(bookingActions(service)).toEqual([
+    { kind: 'SHOP', to: '/grooming-booking?serviceId=nails', label: 'Đặt lịch tại cửa hàng' },
+    { kind: 'HOME', to: '/booking/nails', label: 'Đặt tại nhà' }
+  ]);
 });

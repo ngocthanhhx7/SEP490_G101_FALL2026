@@ -31,6 +31,7 @@ function ServiceLocationsForm({ service, apiRequest, onSaved }) {
       {LOCATIONS.map(item => <label key={item.value}><input type="checkbox" checked={locations.includes(item.value)}
         onChange={event => setLocations(previous => event.target.checked ? [...previous, item.value] : previous.filter(value => value !== item.value))} />{item.label}</label>)}
     </fieldset>
+    <p>Khách đặt online tại nhà hoặc ngoài trời theo nơi làm đã chọn, khi dịch vụ, chính sách và giá đã công bố. Lịch tại cửa hàng tiếp tục theo luồng chuyên biệt.</p>
     {!locations.length && <p>Chọn ít nhất một nơi làm.</p>}
     <Input label="Lý do thay đổi nơi làm" required minLength={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
     {feedback && <Notice state="error" title="Chưa hoàn tất">{feedback}</Notice>}
