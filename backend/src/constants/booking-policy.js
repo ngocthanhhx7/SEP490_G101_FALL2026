@@ -6,4 +6,5 @@ export const BOOKING_LIMIT_BOUNDS = Object.freeze({
   maxSpanDays: Object.freeze({ min: 1, max: 30 })
 });
 
-export const ONLINE_BOOKING_SERVICE_CODES = Object.freeze(['home-care', 'dog-walking', 'vet-escort']);
+// Historical per-published-visit pricing stays compatible; online eligibility uses current service locations.
+export const PUBLISHED_VISIT_PRICING_SERVICE_CODES = Object.freeze(['home-care', 'dog-walking', 'vet-escort']);
