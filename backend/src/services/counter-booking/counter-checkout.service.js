@@ -473,7 +473,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (!record || record.result.receivedBy !== staffId) fail('RESOURCE_NOT_FOUND', 'Counter receipt unavailable', 404);
       return qrView(record.result, true);
     },
-    async recordPayment({ eventId, receipt, decision }) {
+    async recordPayment({ eventId, receipt, decision, reconcileLatePayment }) {
       const key = 'payos:' + eventId, intentId = oid(decision.intentId), intents = col('paymentintents');
       const fingerprint = digest(receipt), paidAt = new Date(receipt.receivedAt);
       let failureReason = decision.type === 'RECONCILE' ? decision.reason : null;
@@ -567,6 +567,10 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         }
       }
       return uow.run(async session => {
+        // Recheck after a failed apply in the same transaction that would store
+        // reconciliation: the cash switch may have committed since classification.
+        const late = await reconcileLatePayment?.(session);
+        if (late) return late;
         if (await Command.exists({ _id: key }).session(session)) return { status: 'DUPLICATE' };
         const intent = await intents.findOne({ _id: intentId, kind: 'COUNTER_BOOKING' }, { session });
         if (intent && receipt.providerCode === '00') {

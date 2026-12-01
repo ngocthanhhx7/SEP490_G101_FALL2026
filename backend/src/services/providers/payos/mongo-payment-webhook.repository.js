@@ -23,7 +23,7 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
       catch (error) { if (error.code !== 11000 || attempt >= 3) throw error; }
     }
   }
-  async function recordLatePayment({ eventId, receipt, decision, counter }) {
+  async function recordLatePayment({ eventId, receipt, decision, counter, session: outerSession = null }) {
     const at = new Date(receipt.receivedAt), intentId = id(decision.intentId);
     const reference = receipt.providerTransactionReference;
     if (!intentId || !reference || receipt.providerCode !== '00' || receipt.currency !== 'VND'
@@ -31,19 +31,18 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     const key = 'payos:' + eventId;
     const transactionHash = createHash('sha256').update(reference).digest('hex');
     const transactionKey = 'payos-late:' + transactionHash;
-    return retry(async session => {
+    const work = async session => {
       if (await commands.exists({ _id: { $in: [key, transactionKey] } }).session(session)) return { status: 'DUPLICATE' };
       const intent = await col('paymentintents').findOne({ _id: intentId, provider: 'PAYOS' }, { session });
       if (!intent || intent.providerReference !== receipt.providerOrderCode || intent.currency !== 'VND'
         || (intent.paymentLinkId && intent.paymentLinkId !== receipt.providerPaymentLinkId)) return null;
       const counterBooking = intent.kind === 'COUNTER_BOOKING';
+      // The QR basket was cancelled by the cash-switch transaction. Any later
+      // capture belongs in refunds even if staff has not collected cash yet.
       const cashFallback = counterBooking && intent.state === 'RECONCILIATION_REQUIRED'
-        && intent.reconcileReason === COUNTER_PAYOS_CASH_SWITCH && intent.cashReplacementReceiptId;
-      if (cashFallback) {
-        const cash = await col('payments').findOne({ counterReceiptId: intent.cashReplacementReceiptId, provider: 'COUNTER_CASH',
-          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED'] } }, { session, projection: { _id: 1 } });
-        if (!cash) return null;
-      } else if (!['PENDING', 'EXPIRED'].includes(intent.state) || !(intent.expiresAt instanceof Date) || intent.expiresAt > at) return null;
+        && intent.reconcileReason === COUNTER_PAYOS_CASH_SWITCH;
+      if (!cashFallback && (!['PENDING', 'EXPIRED'].includes(intent.state)
+        || !(intent.expiresAt instanceof Date) || intent.expiresAt > at)) return null;
       const booking = intent.bookingId ? await col('bookings').findOne({ _id: intent.bookingId }, { session }) : null;
       if (counterBooking ? !intent.counterReceiptId || (!intent.bookingId && !intent.groomingAppointmentId) : !booking) return null;
       const alreadyRecorded = await col('payments').findOne({ provider: 'PAYOS', providerTransactionReference: reference },
@@ -82,7 +81,8 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
         { _id: key, fingerprint: createHash('sha256').update(JSON.stringify(receipt)).digest('hex'), result, createdAt: at }], { session, ordered: true });
       await notifications.payment({ eventId: key, booking, reconciliation: true }, session);
       return result;
-    });
+    };
+    return outerSession ? work(outerSession) : retry(work);
   }
   return Object.freeze({
     async findPaymentIntentByProviderReference(providerReference) {
@@ -105,7 +105,8 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
         const late = await recordLatePayment({ eventId, receipt, decision, counter });
         if (late) return late;
       }
-      if (counter) return counter.recordPayment({ eventId, receipt, decision });
+      if (counter) return counter.recordPayment({ eventId, receipt, decision,
+        reconcileLatePayment: session => recordLatePayment({ eventId, receipt, decision, counter, session }) });
       const key = `payos:${eventId}`;
       const fingerprint = createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
       return retry(async session => {

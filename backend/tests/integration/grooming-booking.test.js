@@ -1230,7 +1230,9 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12: checked VietQR %s rele
     .toMatchObject({ status: 'PAID' });
 });
 
-test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'])('UC-96 T13: %s permits explicit cash switch and keeps the QR for reconciliation', async failure => {
+test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure =>
+  ['AFTER_CASH', 'BEFORE_CASH', 'CONCURRENT_CASH', 'STALE_APPLY', 'CONCURRENT_STALE_APPLY'].map(timing => [failure, timing])))
+('UC-96 T13: %s / %s refunds an abandoned QR capture once', async (failure, timing) => {
   await sitter();
   let amount, cancelCalls = 0;
   const provider = {
@@ -1259,7 +1261,7 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'])('UC-96 T13: %s permits explicit cash
     lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
   const qrQuote = await counter.preview(actors.ADMIN, input);
-  const pending = await counter.checkout(actors.ADMIN, { previewId: qrQuote.previewId }, `cash-fallback-${failure}`);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: qrQuote.previewId }, `cash-fallback-${failure}-${timing}`);
   await expect(counter.cancel(actors.ADMIN, pending.receiptId)).rejects.toMatchObject({ code: 'PAYMENT_RECONCILIATION_REQUIRED' });
   const switched = await counter.cancel(actors.ADMIN, pending.receiptId, { switchToCash: true });
   expect(switched).toMatchObject({ status: 'CANCELLED', reconciliationRequired: true });
@@ -1268,17 +1270,38 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'])('UC-96 T13: %s permits explicit cash
   expect(await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) }))
     .toMatchObject({ state: 'RECONCILIATION_REQUIRED', counterReceiptId: pending.receiptId, amountVnd: qrQuote.totalVnd });
   expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
-  const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
-  const paid = await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}`);
-  expect(paid).toMatchObject({ status: 'PAID', method: 'COUNTER_CASH', totalVnd: qrQuote.totalVnd });
-  expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}`)).toEqual(paid);
   const intentId = new mongoose.Types.ObjectId(pending.intentId);
   const intent = await db.collection('paymentintents').findOne({ _id: intentId });
+  const webhookRepository = createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter });
   const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(NOW),
-    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter }) });
-  const capture = { orderCode: Number(intent.providerReference), reference: 'late-after-cash-' + failure,
+    repository: timing.includes('STALE_APPLY') ? { ...webhookRepository,
+      findPaymentIntentByProviderReference: async reference => ({
+        ...await webhookRepository.findPaymentIntentByProviderReference(reference), state: 'PENDING', version: 0
+      })
+    } : webhookRepository });
+  const capture = { orderCode: Number(intent.providerReference), reference: 'late-after-cash-' + failure + '-' + timing,
     amount: qrQuote.totalVnd, currency: 'VND', code: '00', paymentLinkId: 'offline-cash' };
-  expect(await webhook.handleWebhook(capture)).toEqual({
+  const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
+  const collect = () => counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `collect-cash-${failure}-${timing}`);
+  let firstCapture, paid;
+  if (timing === 'BEFORE_CASH' || timing === 'STALE_APPLY') {
+    firstCapture = await webhook.handleWebhook(capture);
+    paid = await collect();
+  } else if (timing === 'CONCURRENT_STALE_APPLY') {
+    const outcomes = await Promise.all([webhook.handleWebhook(capture), collect(),
+      webhook.handleWebhook({ ...capture, transactionDateTime: new Date(NOW).toISOString() })]);
+    firstCapture = [outcomes[0], outcomes[2]].find(outcome => outcome.status !== 'DUPLICATE');
+    expect([outcomes[0], outcomes[2]].filter(outcome => outcome.status === 'DUPLICATE')).toHaveLength(1);
+    paid = outcomes[1];
+  } else if (timing === 'CONCURRENT_CASH') {
+    [firstCapture, paid] = await Promise.all([webhook.handleWebhook(capture), collect()]);
+  } else {
+    paid = await collect();
+    firstCapture = await webhook.handleWebhook(capture);
+  }
+  expect(paid).toMatchObject({ status: 'PAID', method: 'COUNTER_CASH', totalVnd: qrQuote.totalVnd });
+  expect(await collect()).toEqual(paid);
+  expect(firstCapture).toEqual({
     status: 'RECONCILIATION_REQUIRED', reason: 'COUNTER_CASH_REPLACED'
   });
   expect(await webhook.handleWebhook(capture)).toEqual({ status: 'DUPLICATE' });
