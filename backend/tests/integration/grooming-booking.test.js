@@ -1230,9 +1230,9 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12: checked VietQR %s rele
     .toMatchObject({ status: 'PAID' });
 });
 
-const t13Orders = ['before cash', 'after cash', 'before and replay after', 'legacy receipt before cash',
+const t13Orders = ['before cash', 'stale classification before cash', 'after cash', 'before and replay after', 'legacy receipt before cash',
   'repair missing refund on replay', 'several transfers', 'expiry', 'after expiry',
-  'concurrent #1', 'concurrent #2', 'concurrent #3', 'concurrent #4'];
+  'concurrent #1', 'concurrent #2', 'concurrent stale #3', 'concurrent stale #4'];
 test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure => t13Orders.map(order => [failure, order])))(
   'UC-96 T13: %s / %s refunds every unapplied VietQR transfer once', async (failure, order) => {
   await sitter();
@@ -1275,8 +1275,14 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure => t13Orders.map(orde
   expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
   const intentId = new mongoose.Types.ObjectId(pending.intentId);
   const intent = await db.collection('paymentintents').findOne({ _id: intentId });
+  const webhookRepository = createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter });
   const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(currentTime),
-    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter }) });
+    repository: order.includes('stale') ? { ...webhookRepository,
+      async findPaymentIntentByProviderReference(reference) {
+        // Reproduce classification based on a read that completed before the cash switch.
+        return { ...await webhookRepository.findPaymentIntentByProviderReference(reference), state: 'PENDING', version: 0 };
+      }
+    } : webhookRepository });
   const capture = { orderCode: Number(intent.providerReference), reference: 'late-t13-' + suffix,
     amount: qrQuote.totalVnd, currency: 'VND', code: '00', paymentLinkId: 'offline-cash' };
   const second = { ...capture, reference: 'second-t13-' + suffix, amount: capture.amount + 10000 };
@@ -1286,7 +1292,8 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure => t13Orders.map(orde
   const countRefunds = () => db.collection('refunds').countDocuments({ providerTransactionReference: capture.reference });
   const abandoned = ['expiry', 'after expiry'].includes(order);
   let paid, statusBeforeCash;
-  const beforeCash = ['before cash', 'before and replay after', 'legacy receipt before cash', 'several transfers', 'expiry'];
+  const beforeCash = ['before cash', 'stale classification before cash', 'before and replay after',
+    'legacy receipt before cash', 'several transfers', 'expiry'];
   if (beforeCash.includes(order)) {
     expect(await deliver()).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
     if (order === 'legacy receipt before cash') {
