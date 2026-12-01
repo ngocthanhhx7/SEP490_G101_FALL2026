@@ -8,6 +8,7 @@ import { createApiClient } from '../../services/api-client.js';
 import { readStaffBooking, recordVisitPickup } from '../../services/booking-details-api.js';
 import { createPrivateImageApi } from '../../services/private-image-api.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
+import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeRequests.jsx';
 
 export function StaffBookingDetailPage() {
@@ -46,6 +47,8 @@ function StaffBookingDetail({ bookingId }) {
     <h1>Chi tiết lịch đặt</h1>
     <StaffBookingChangeRequests bookingId={bookingId} enabled={resource.status === 'success'} onDecision={resource.retry} />
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải lịch đặt" />}
+    {resource.data?.counterCheckoutId && <CounterProfileCorrection key={resource.data.counterCheckoutId}
+      receiptId={resource.data.counterCheckoutId} onCorrected={resource.retry} />}
     {pickupFeedback && <Notice state={pickupFeedback.state} title={pickupFeedback.text} />}
     {resource.status === 'success' && <BookingDetailsContent booking={resource.data} visitActions={{
       readEvidence: images.read,

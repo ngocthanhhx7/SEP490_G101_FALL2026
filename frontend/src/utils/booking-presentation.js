@@ -21,7 +21,9 @@ export const bookingMoney = value => Number.isSafeInteger(value) && value >= 0
   ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value) : 'Xem trong chi tiết';
 
 
-export const noticeMessage = hours => `Vui lòng đặt lịch trước ít nhất ${hours} giờ.`;
+export const bookingNoticeMinutes = limits => limits?.noticeMinutes ?? (limits?.noticeHours ?? 2) * 60;
+export const noticeLabel = minutes => minutes % 60 === 0 ? `${minutes / 60} giờ` : `${minutes} phút`;
+export const noticeMessage = (hours, minutes = hours * 60) => `Vui lòng đặt lịch trước ít nhất ${noticeLabel(minutes)}.`;
 export const spanMessage = days => `Một lịch đặt kéo dài tối đa ${days} ngày.`;
 
 const NOTICE_ERROR_CODES = new Set(['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED']);
@@ -33,3 +35,23 @@ export function bookingNoticeVisitIndex(error, visits) {
 }
 
 export const homeNoticeVisitIndex = bookingNoticeVisitIndex;
+
+const BOOKING_ID = /^[a-f0-9]{24}$/i;
+const BOOKINGS_PATH = /^\/account\/bookings(?:\?[^#]*)?$/;
+const CREATE_BOOKING_PATH = /^\/booking\/[a-f0-9]{24}$/i;
+
+export function bookingPaymentBackPath(value) {
+  return typeof value === 'string' && (BOOKINGS_PATH.test(value) || CREATE_BOOKING_PATH.test(value)) ? value : null;
+}
+
+export function rememberBookingPaymentBack(bookingId, path) {
+  if (!BOOKING_ID.test(bookingId) || !bookingPaymentBackPath(path)) return;
+  try { window.sessionStorage.setItem('pwc:booking-payment-back:' + bookingId, path); }
+  catch { /* Session storage can be disabled. */ }
+}
+
+export function readBookingPaymentBack(bookingId) {
+  if (!BOOKING_ID.test(bookingId)) return null;
+  try { return bookingPaymentBackPath(window.sessionStorage.getItem('pwc:booking-payment-back:' + bookingId)); }
+  catch { return null; }
+}

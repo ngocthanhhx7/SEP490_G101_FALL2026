@@ -173,7 +173,7 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
 
   async function loadBookingVisits(actor, bookingId, session) {
     const booking = await col('bookings').findOne(
-      { _id: oid(bookingId), customerId: oid(actor.userId) },
+      { _id: oid(bookingId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } },
       { session, maxTimeMS: 2000 }
     );
     if (!booking) fail(404, 'RESOURCE_NOT_FOUND', 'Booking not found');

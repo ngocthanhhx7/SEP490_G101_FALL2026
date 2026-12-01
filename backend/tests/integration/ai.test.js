@@ -598,7 +598,8 @@ test('changed pricing policy caps and special care readiness fail closed', async
     .send(quoteBody())
     .expect(409).expect(response => {
       expect(response.body.error.code).toBe('PRICING_REVIEW_REQUIRED');
-      expect(response.body.error.fieldErrors.petTraits).toContain('not-priced-yet');
+      expect(response.body.error.fieldErrors.petTraits).toContain('Đặc điểm chưa có nhãn');
+      expect(response.body.error.fieldErrors.petTraits).not.toContain('not-priced-yet');
     });
 });
 test('approved policy is the only ranking source and archived models cannot be activated over HTTP', async () => {

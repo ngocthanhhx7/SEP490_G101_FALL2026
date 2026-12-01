@@ -14,6 +14,25 @@ const apiFixture = () => ({ addresses: jest.fn().mockResolvedValue({ data: [{ id
   checkoutOptions: jest.fn().mockResolvedValue({ data: { facilityAddress: 'Synthetic facility' } }),
   confirm: jest.fn().mockResolvedValue({ id: 'booking' }), booking: jest.fn(), paymentLink: jest.fn() });
 
+test('demo checkout presents the effective one-minute notice from the server', async () => {
+  const api = apiFixture();
+  api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'Synthetic facility',
+    bookingLimits: { noticeHours: 2, noticeMinutes: 1 }, paymentWindowMinutes: 1 } });
+  render(<MemoryRouter><BookingCheckoutForm quote={quote} services={[service]} api={api} onConfirmed={jest.fn()} /></MemoryRouter>);
+  expect(await screen.findByText(/Đặt trước ít nhất 1 phút/)).toBeVisible();
+});
+
+test('demo booking toast reflects its saved one-minute payment deadline', async () => {
+  const api = apiFixture();
+  const createdAt = new Date(Date.now() - 1000);
+  api.booking.mockResolvedValue({ id: 'demo-one-minute', state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+    createdAt: createdAt.toISOString(), paymentDeadlineAt: new Date(createdAt.getTime() + 60000).toISOString(),
+    totalVnd: 90000, visits: [] });
+  markBookingSavedToast('demo-one-minute');
+  render(<MemoryRouter initialEntries={['/services?booking=demo-one-minute']}><BookingConfirmation api={api} /></MemoryRouter>);
+  expect(await screen.findByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 1 phút để xác nhận.')).toBeVisible();
+});
+
 test('UC25 alternate checkout demands an explicit multi-location selection and inline responsibility consent', async () => {
   const api = apiFixture();
   const multi = { ...service, details: { locations: ['HOME', 'FACILITY'] } };
@@ -132,7 +151,7 @@ test('return URL reads actual unpaid state; a disabled provider never creates a 
   api.paymentLink.mockRejectedValue({ code: 'PAYMENT_PROVIDER_UNAVAILABLE' });
   render(<MemoryRouter initialEntries={['/services?booking=booking']}><BookingConfirmation api={api} /></MemoryRouter>);
   await screen.findByText('Chờ thanh toán trước'); fireEvent.click(screen.getByText('Thanh toán qua payOS'));
-  await screen.findByText(/Không thể mở trang thanh toán ngay lúc này/);
+  await screen.findByText(/Chưa thể mở trang thanh toán lúc này/);
   expect(screen.queryByRole('link', { name: 'Thanh toán qua payOS' })).toBeNull(); expect(api.booking).toHaveBeenCalledWith('booking', expect.any(Object));
 });
 

@@ -6,11 +6,12 @@ import { petCareModels } from '../../models/pet-care.model.js';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
 import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { exact, fail } from '../../validators/pet-care.validator.js';
+import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { readServicePresentation } from '../service-presentation.service.js';
 
-export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates }) {
+export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates, demoWindow = null }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
-  const bookingPolicy = createBookingPolicyService({ connection, clock });
+  const bookingPolicy = createBookingPolicyService({ connection, clock, demoWindow });
   async function guard(actor, visit, session) {
     if (!repository) fail('SCHEDULING_UNAVAILABLE', 'Employee scheduling unavailable', 503);
     const sitterId = String(visit.requestedSitterId);
@@ -26,13 +27,18 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if ((body.directory !== undefined && body.directory !== true) || (body.page !== undefined && body.directory !== true)) fail('VALIDATION_FAILED', 'Invalid directory request');
       const input = bookingCheckoutInput({ quoteId: body.quoteId, visits: [body.visit], acceptServicePolicies: true }), row = input.visits[0];
       const at = clock();
-      const { noticeHours } = await bookingPolicy.current(new Date(at));
-      if (row.startAt.getTime() < at + noticeHours * 3600000) {
+      const { noticeHours, noticeMinutes } = await bookingPolicy.current(new Date(at));
+      if (row.startAt.getTime() < at + noticeMinutes * 60000) {
         throw new AppError(422, 'BOOKING_NOTICE_REQUIRED',
-          `Vui lòng đặt lịch trước ít nhất ${noticeHours} giờ.`, { noticeHours });
+          `Vui lòng đặt lịch trước ít nhất ${noticeMinutes} phút.`, { noticeHours, noticeMinutes });
       }
-      const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: new Date(at) } }).select('+snapshot').lean();
+      // A prepay checkout cannot confirm a visit at its own payment expiry.
+      if (demoWindow && row.startAt.getTime() <= at + demoWindow.paymentWindowMinutes * 60000) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'Visit must start after payment window');
+      }
+      const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE' }).select('+snapshot').lean();
       if (!quote) fail('RESOURCE_NOT_FOUND', 'Current owned quote required', 404);
+      if (!(new Date(quote.expiresAt).getTime() > at)) fail('CHECKOUT_QUOTE_EXPIRED', 'Quote expired', 409);
       const rawItems = quote.snapshot.input?.items;
       if (!Array.isArray(rawItems) || !rawItems.length || !rawItems[row.itemIndex]) fail('VALIDATION_FAILED', 'Quoted item required');
       const selections = rawItems.map(item => validatePricingSelection(item));
@@ -45,7 +51,14 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
         fail('QUOTE_CHANGED', 'Pet profile changed', 409);
       if (selection.dayCount) return { sitters: [], status: 'STAFF_CARE_PLAN_REQUIRED', complete: true };
       const address = row.location !== 'FACILITY' && await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null }, profileHidden: { $ne: true } }).select('+point').lean();
-      if (row.location !== 'FACILITY' && !address) fail('RESOURCE_NOT_FOUND', 'Owned confirmed address required', 404);
+      if (row.location !== 'FACILITY' && !address) fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Owned confirmed address required', 404);
+      if (address) {
+        try { await createServiceAreaCatalog(connection).assertOpen(address.areaCode); }
+        catch (error) {
+          if (error.code === 'WORK_AREA_CLOSED') fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Address no longer served', 409);
+          throw error;
+        }
+      }
       const visit = { ...row, serviceId: selection.serviceId, endAt: new Date(row.startAt.getTime() + selection.durationMinutes * 60000),
         areaCode: address?.areaCode ?? 'DISTRICT_HAI_BA_TRUNG', snapshots: { pets, serviceAddress: facilityAddress,
           point: address?.point ?? (facilityCoordinates ? { type: 'Point', coordinates: facilityCoordinates } : undefined) } };

@@ -21,17 +21,19 @@ export function PublicFooter({ policyReading = false }) {
       <nav className="pwc-footer-column" aria-label="Dịch vụ">
         <h2>DỊCH VỤ</h2>
         <Link to="/services?q=dắt chó">Dắt chó đi dạo</Link>
-        <Link to="/services?q=thú y">Đưa thú cưng đến lịch hẹn thú y</Link>
+        <Link to="/services/vet-escort">Đưa thú cưng đến lịch hẹn thú y</Link>
         <Link to="/services?q=chăm sóc">Chăm sóc thú cưng tại nhà</Link>
       </nav>
       <nav className="pwc-footer-column" aria-label="Liên kết hỗ trợ">
         <h2>HỖ TRỢ</h2>
         <Link to="/about">Về chúng tôi</Link>
         <Link to="/products">Sản phẩm</Link><Link className="pwc-footer-contact" to="/contact">Liên hệ</Link>
+        <Link to="/sitter/apply">Trở thành Pet Sitter</Link>
         <Link to="/install">Cài ứng dụng</Link>
       </nav>
       <nav className="pwc-footer-column" aria-label="Trang chính sách">
         <h2>CHÍNH SÁCH</h2>
+        <Link to="/service-areas">Vùng phục vụ và chính sách</Link>
         {!policyReading && <Link to="/policies">Tất cả chính sách dịch vụ</Link>}
         <Link to="/policies/terms">Điều khoản sử dụng</Link>
         <Link to="/policies/privacy">Chính sách bảo mật</Link>

@@ -127,7 +127,11 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
   expect(feedingBox).toHaveValue('Ăn hạt');
   expect(screen.getByText('Đã huỷ')).toBeInTheDocument();
 
-  fireEvent.change(feedingBox, { target: { value: 'Pate gà' } });
+  fireEvent.change(feedingBox, { target: { value: 'Bản nháp không lưu' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Huỷ thay đổi' }));
+  expect(screen.getByLabelText('Cho ăn (Milo)')).toHaveValue('Ăn hạt');
+  expect(api.confirmVisitCareInstructions).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Cho ăn (Milo)'), { target: { value: 'Pate gà' } });
   fireEvent.click(screen.getByRole('button', { name: /Thêm việc/i }));
   const newTaskInput = screen.getByLabelText('Việc cần làm 3');
   fireEvent.change(newTaskInput, { target: { value: 'Chải lông' } });

@@ -321,7 +321,7 @@ test('service details hide the R3 groups that are absent from the catalog', asyn
 });
 
 describe('Service catalog mobile PWA redesign', () => {
-  test('renders mobile horizontal list, filter bottom sheet, load-more, booking sheet and back link preservation', async () => {
+  test('renders mobile horizontal list, filter bottom sheet, load-more, shop booking and back link preservation', async () => {
     const services = buildServices();
     renderMobile('/services', () => Promise.resolve({ data: { available: true, services } }));
 
@@ -345,18 +345,10 @@ describe('Service catalog mobile PWA redesign', () => {
     expect(screen.getByText('2 dịch vụ')).toBeVisible();
 
     const nailCard = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
-    fireEvent.click(within(nailCard).getByRole('button', { name: 'Đặt lịch' }));
-    const methodSheet = screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' });
-    expect(within(methodSheet).getByRole('link', { name: /Tại cửa hàng/ })).toHaveAttribute(
-      'href',
-      '/grooming-booking?serviceId=svc-nail-01'
+    expect(within(nailCard).getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute(
+      'href', '/grooming-booking?serviceId=svc-nail-01'
     );
-    expect(within(methodSheet).getByRole('link', { name: /Tại nhà/ })).toHaveAttribute(
-      'href',
-      '/booking/svc-nail-01'
-    );
-
-    fireEvent.click(within(methodSheet).getByRole('link', { name: 'Xem chi tiết dịch vụ' }));
+    fireEvent.click(within(nailCard).getByRole('link', { name: 'Cắt móng', exact: true }));
     await waitFor(() => {
       expect(screen.getByTestId('where')).toHaveTextContent('/services/svc-nail-01');
     });
@@ -371,7 +363,8 @@ describe('Service catalog mobile PWA redesign', () => {
 
 describe('Service detail navigation restores the catalog position', () => {
   test.each(['card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
-    const services = buildServices();
+    const services = buildServices().map(service => entry === 'method dialog' && service.code === 'nail-trimming'
+      ? { ...service, code: 'home-care' } : service);
     const initialPath = '/services?shown=12&sort=NAME';
     const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 840 });

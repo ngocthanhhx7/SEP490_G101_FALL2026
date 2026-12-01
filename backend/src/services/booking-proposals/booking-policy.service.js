@@ -16,22 +16,24 @@ function view(row) {
   } : { ...DEFAULT_BOOKING_LIMITS, version: 0, effectiveAt: null };
 }
 
-export function createBookingPolicyService({ connection, clock = Date.now }) {
+export function createBookingPolicyService({ connection, clock = Date.now, demoWindow = null }) {
   const Setting = systemSettingVersionModel(connection);
   const uow = createUnitOfWork(connection);
   const key = BOOKING_POLICY_KEY;
   const latest = session => Setting.findOne({ key }).sort({ version: -1 }).session(session).maxTimeMS(2000).lean();
 
   async function current(at = new Date(clock()), session = null) {
-    return view(await Setting.findOne({ key, effectiveAt: { $lte: at } })
+    const limits = view(await Setting.findOne({ key, effectiveAt: { $lte: at } })
       .sort({ effectiveAt: -1 }).session(session).maxTimeMS(2000).lean());
+    return { ...limits, noticeMinutes: demoWindow?.noticeMinutes ?? limits.noticeHours * 60 };
   }
 
   return {
     current,
     async publicLimits() {
-      const { noticeHours, maxSpanDays } = await current();
-      return { noticeHours, maxSpanDays };
+      const { noticeHours, noticeMinutes, maxSpanDays } = await current();
+      return { noticeHours, maxSpanDays,
+        ...(demoWindow ? { noticeMinutes, paymentWindowMinutes: demoWindow.paymentWindowMinutes } : {}) };
     },
     async overview() {
       return uow.run(async session => {

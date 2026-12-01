@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { bookingStatus, bookingDate, bookingNoticeVisitIndex, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
+import { bookingStatus, bookingDate, bookingNoticeVisitIndex, bookingNoticeMinutes, noticeLabel, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CalendarCheck, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -16,10 +16,12 @@ import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNA
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import './booking-checkout.css';
 
-const MSG19 = 'Vui lòng đặt lịch trước ít nhất 2 giờ.';
+const MSG19 = 'Vui lòng kiểm tra lại thời gian đặt lịch.';
 const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
 const locations = { HOME: 'Tại nhà', FACILITY: 'Tại cửa hàng', OUTDOOR: 'Ngoài trời' };
-const errorText = error => ({ QUOTE_CHANGED: 'Giá, điều kiện hoặc hồ sơ đã thay đổi. Vui lòng lấy báo giá mới.',
+const errorText = error => error.noticeMinutes && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(error.code)
+  ? noticeMessage(error.noticeHours ?? 2, error.noticeMinutes)
+  : ({ QUOTE_CHANGED: 'Giá, điều kiện hoặc hồ sơ đã thay đổi. Vui lòng lấy báo giá mới.',
   MATCH_EXPIRED: 'Gợi ý đã hết hạn. Vui lòng tìm lại sitter.', MATCH_CHANGED: 'Hồ sơ hoặc lịch khác với gợi ý. Vui lòng tìm lại sitter.',
   MATCH_ALREADY_USED: 'Gợi ý này đã tạo đơn. Kiểm tra đơn của bạn trước khi tìm lại.',
   RESOURCE_NOT_FOUND: 'Báo giá, địa chỉ hoặc đơn không còn khả dụng.', QUOTE_ALREADY_USED: 'Báo giá này đã được dùng để đặt dịch vụ.',
@@ -41,7 +43,7 @@ const errorText = error => ({ QUOTE_CHANGED: 'Giá, điều kiện hoặc hồ s
   PICKUP_QUOTE_CHANGED: 'Phí đón vừa thay đổi. Vui lòng xem lại trước khi xác nhận.',
   PICKUP_DISTANCE_EXCEEDED: 'Địa chỉ đón vượt quá khoảng cách cho phép. Vui lòng chọn lại địa chỉ.',
   COMMAND_PENDING: 'Yêu cầu đang được xử lý.', INVALID_STATE: 'Đơn không còn ở trạng thái có thể thanh toán.',
-  VALIDATION_FAILED: 'Kiểm tra ngày giờ và địa điểm của từng buổi; buổi trả trước phải bắt đầu sau hạn thanh toán 15 phút.' })[error.code] || apiErrorFeedback(error, 'Chưa xác nhận được thao tác. Vui lòng thử lại.');
+  VALIDATION_FAILED: 'Kiểm tra ngày giờ và địa điểm của từng buổi; buổi trả trước phải bắt đầu sau hạn thanh toán.' })[error.code] || apiErrorFeedback(error, 'Chưa xác nhận được thao tác. Vui lòng thử lại.');
 
 const busyReasons = new Set(['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE']);
 
@@ -78,9 +80,11 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
   const [busySlots, setBusySlots] = useState([]);
   const today = vietnamDate();
   const noticeHours = options.data?.bookingLimits?.noticeHours ?? 2;
+  const noticeMinutes = bookingNoticeMinutes(options.data?.bookingLimits);
+  const paymentWindowMinutes = options.data?.paymentWindowMinutes ?? 15;
   const maxSpanDays = options.data?.bookingLimits?.maxSpanDays ?? 30;
   const minimumFor = () => vietnamDateTime(new Date(Math.ceil((Date.now() + Math.max(
-    noticeHours * 3600000, quote.paymentMode === 'PREPAY' ? 15 * 60000 : 1
+    noticeMinutes * 60000, quote.paymentMode === 'PREPAY' ? paymentWindowMinutes * 60000 + 1 : 1
   )) / 60000) * 60000));
   const submit = async event => {
     event.preventDefault(); if (locked.current || (!uncertain && !allPickupsReady)) return;
@@ -107,7 +111,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
           if (!value) {
             nextVisitErrors[index] = 'Trường này là bắt buộc.';
           } else if (value < minimumFor(selectedLocations[index])) {
-            nextVisitErrors[index] = noticeMessage(noticeHours);
+            nextVisitErrors[index] = noticeMessage(noticeHours, noticeMinutes);
           }
         });
         if (Object.keys(nextVisitErrors).length > 0) {
@@ -166,8 +170,8 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
     catch (failure) {
       const visitIndex = bookingNoticeVisitIndex(failure, command.current.body.visits);
       if (visitIndex >= 0) {
-        setVisitErrors({ [visitIndex]: noticeMessage(failure.noticeHours ?? noticeHours) });
-        if (failure.noticeHours && failure.noticeHours !== noticeHours) options.retry();
+        setVisitErrors({ [visitIndex]: noticeMessage(failure.noticeHours ?? noticeHours, failure.noticeMinutes ?? noticeMinutes) });
+        if (failure.noticeMinutes && failure.noticeMinutes !== noticeMinutes) options.retry();
         setUncertain(false);
         return;
       }
@@ -189,7 +193,7 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
     finally { locked.current = false; setBusy(false); }
   };
   return <form noValidate className="pwc-booking-checkout" onSubmit={submit}><h3>Lịch chăm sóc</h3>
-    <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeHours} giờ.</p>
+    <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeLabel(noticeMinutes)}.</p>
     {options.data?.groomingPaymentOutstanding && <p role="alert">{GROOMING_DEBT_BLOCKS_BOOKING}</p>}
     {!configuredLocations && <p role="alert">Có dịch vụ chưa cấu hình địa điểm đã chọn.</p>}
     <fieldset disabled={busy || uncertain}>
@@ -249,15 +253,17 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
 
 }
 
-export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details, visitActions }) {
+export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details, visitActions, openCheckout }) {
   const [params] = useSearchParams(), bookingId = suppliedBookingId ?? params.get('booking');
   const load = useCallback(({ signal }) => api.booking(bookingId, { signal }).then(data => ({ data })), [api, bookingId]);
-  return bookingId ? <BookingConfirmationDetail key={bookingId} bookingId={bookingId} api={api} load={load} Details={Details} visitActions={visitActions} /> : null;
+  return bookingId ? <BookingConfirmationDetail key={bookingId} bookingId={bookingId} api={api} load={load} Details={Details} visitActions={visitActions} openCheckout={openCheckout} /> : null;
 }
-const MSG22_BOOKING_SAVED_TOAST = 'Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.';
+const paymentWindowFor = booking => booking?.createdAt && booking?.paymentDeadlineAt &&
+  Date.parse(booking.paymentDeadlineAt) - Date.parse(booking.createdAt) === 60000 ? 1 : 15;
+const savedBookingToast = booking => `Lịch đặt đã được lưu. Vui lòng thanh toán trong ${paymentWindowFor(booking)} phút để xác nhận.`;
 const MSG31_PAID_TOAST = 'Đã nhận thanh toán. Cảm ơn bạn!';
 const MSG32_PAYMENT_CANCELLED = 'Thanh toán chưa thành công. Vui lòng thử lại.';
-const MSG67_PAYMENT_EXPIRED = 'Lịch đặt chưa được thanh toán trong 15 phút nên không còn được giữ. Vui lòng đặt lại.';
+const expiredBookingToast = booking => `Lịch đặt chưa được thanh toán trong ${paymentWindowFor(booking)} phút nên không còn được giữ. Vui lòng đặt lại.`;
 
 export function markBookingSavedToast(bookingId) {
   if (!bookingId) return;
@@ -281,7 +287,7 @@ function markPaidToastShown(bookingId) {
   catch { /* ignore storage restrictions */ }
 }
 
-function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions }) {
+function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout }) {
   const [params, setParams] = useSearchParams();
   const paymentQuery = params.get('payment');
   const [paymentReturn, setPaymentReturn] = useState(() => (
@@ -328,7 +334,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       && bookingData.paymentState !== 'PAID'
       && new Date(bookingData.paymentDeadlineAt) > new Date();
     if (!paymentReturn && awaitingPayment) {
-      setSavedToast(MSG22_BOOKING_SAVED_TOAST);
+      setSavedToast(savedBookingToast(bookingData));
     }
   }, [bookingData, bookingId, paymentReturn]);
   useEffect(() => {
@@ -360,7 +366,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const paymentDeadline = booking.paymentDeadlineAt && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state)
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
   const activeToast = paidToast || savedToast;
-  const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} label="Thanh toán qua payOS" />;
+  const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} openCheckout={openCheckout} label="Thanh toán qua payOS" />;
   return <section className="pwc-booking-confirmation">
     {!showDetails && <h2>Thanh toán lịch đặt</h2>}
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">
@@ -368,7 +374,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       <button type="button" aria-label="Đóng thông báo" onClick={() => { setPaidToast(''); setSavedToast(''); }}>×</button>
     </div>}
     {waitingWebhook && <p className="pwc-booking-pending-payment" role="status">Đang chờ xác nhận thanh toán từ payOS. Nếu bạn vừa thanh toán, hãy bấm cập nhật trạng thái đơn sau ít giây.</p>}
-    {paymentExpired && <p className="pwc-booking-alert" role="alert">{MSG67_PAYMENT_EXPIRED}</p>}
+    {paymentExpired && <p className="pwc-booking-alert" role="alert">{expiredBookingToast(booking)}</p>}
     {cancelledAtProvider && <p className="pwc-booking-alert" role="alert">{MSG32_PAYMENT_CANCELLED}</p>}
     {booking.paymentState === 'PAID' && <p className="pwc-booking-paid" role="status">Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.</p>}
     {booking.state === 'AWAITING_PAYMENT' && <div className="pwc-booking-countdown" aria-label="Thời gian thanh toán còn lại">

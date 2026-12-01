@@ -33,7 +33,7 @@ function authorizeRole(actor, role) {
 
 function authorizeRead(actor, record, booking, visit) {
   if (hasRole(actor.roles, 'STAFF')) return;
-  if (hasRole(actor.roles, 'CUSTOMER') && booking.customerId === actor.userId) return;
+  if (hasRole(actor.roles, 'CUSTOMER') && !booking.counterProfileHidden && !record.counterProfileHidden && booking.customerId === actor.userId) return;
   if (hasRole(actor.roles, 'PET_SITTER') && visit?.sitterId === actor.userId
     && (!record.sitterId || record.sitterId === actor.userId)) return;
   notFound();
@@ -197,7 +197,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
       const visit = target.visitId ? await tx.getVisit(target.visitId) : null;
       if (target.visitId && !visit) notFound();
       const booking = await loadBooking(tx, target.bookingId ?? visit?.bookingId);
-      if (booking.customerId !== actor.userId || (visit && visit.bookingId !== booking.id)) notFound();
+      if (booking.counterProfileHidden || booking.customerId !== actor.userId || (visit && visit.bookingId !== booking.id)) notFound();
       const previous = await tx.getIdempotencyResult(identity);
       if (previous && previous.payloadHash === legacyFingerprint) return previous.result;
       const payload = { ...target, ...normalizeSubmission(input) };
@@ -264,7 +264,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     return run(async tx => {
       const asOf = now();
       const booking = await loadBooking(tx, complaintId(bookingId, 'bookingId'));
-      if (booking.customerId !== actor.userId) notFound();
+      if (booking.counterProfileHidden || booking.customerId !== actor.userId) notFound();
       const visits = await tx.getVisits(booking);
       const records = await tx.bookingComplaints(booking.id);
       const incidents = await tx.bookingIncidents?.(booking.id) ?? [];

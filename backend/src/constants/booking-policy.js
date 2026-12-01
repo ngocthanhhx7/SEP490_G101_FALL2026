@@ -5,3 +5,5 @@ export const BOOKING_LIMIT_BOUNDS = Object.freeze({
   noticeHours: Object.freeze({ min: 2, max: 24 }),
   maxSpanDays: Object.freeze({ min: 1, max: 30 })
 });
+
+export const ONLINE_BOOKING_SERVICE_CODES = Object.freeze(['home-care', 'dog-walking', 'vet-escort']);
