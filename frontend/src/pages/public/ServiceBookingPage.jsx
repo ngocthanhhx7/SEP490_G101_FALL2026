@@ -8,7 +8,7 @@ import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
-import { canBookOnline, groomingPath, homeLocations, isShopGrooming, ONLINE_BOOKING_SERVICE_CODES } from '../../utils/shop-grooming.js';
+import { canBookOnline, groomingPath, homeLocations, onlineLocations, isShopGrooming } from '../../utils/shop-grooming.js';
 import { Button, Dialog } from '../../components/ui/index.js';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
@@ -84,7 +84,7 @@ function errorText(error, petName = 'bé') {
 
 export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false, fixedVisitDuration = false, requireCareConfirmation = false }) {
   const serviceUnit = service.price?.unitLabel ?? 'lượt';
-  const unit = fixedVisitDuration ? 'lượt' : serviceUnit, boarding = unit === 'ngày';
+  const unit = fixedVisitDuration && !['ngày', 'km'].includes(serviceUnit) ? 'lượt' : serviceUnit, boarding = unit === 'ngày';
   const hasVisitUnits = ['tiếng', '30 phút', 'ngày', 'km'].includes(serviceUnit);
   const visitUnitsLabel = serviceUnit === 'ngày' ? 'Số ngày mỗi lượt' : serviceUnit === 'km' ? 'Khoảng cách mỗi lượt (km)' : 'Số đơn vị mỗi lượt (' + serviceUnit + ')';
   const load = useCallback(async ({ signal }) => {
@@ -95,7 +95,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
   const setup = useApiResource(load);
   const pets = setup.data?.pets ?? [];
   const addresses = useMemo(() => setup.data?.addresses ?? [], [setup.data]);
-  const places = homeLocations(service);
+  const places = fixedVisitDuration ? onlineLocations(service) : homeLocations(service);
   const location = places.length === 1 ? places[0] : '';
   const [petId, setPetId] = useState('');
   const compatible = pet => service.species.includes(pet.species);
@@ -559,7 +559,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
           </fieldset>
           <fieldset className="booking-fields" disabled={busy || editingRepeat}
             data-previous-unit-label={fixedVisitDuration && hasVisitUnits ? visitUnitsLabel : undefined}>
-            {!fixedVisitDuration && hasVisitUnits && <label>{visitUnitsLabel}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
+            {(!fixedVisitDuration || ['ngày', 'km'].includes(unit)) && hasVisitUnits && <label>{visitUnitsLabel}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
             <label>Số buổi<input type="number" min="1" required value={count} aria-invalid={countTooHigh} aria-describedby={countTooHigh ? 'booking-visit-limit-error' : undefined} onChange={event => {
               invalidate();
               const value = Number(event.target.value);
@@ -739,10 +739,9 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
     : <Navigate to={groomingPath(service)} replace />;
   if (!params.get('booking') && !canBookOnline(service))
     return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
-      <p role="alert" className="booking-error">Bạn có thể đặt online dịch vụ Chăm sóc tại nhà, Dắt chó đi dạo hoặc Đưa đi khám đang mở.</p>
+      <p role="alert" className="booking-error">Đặt online áp dụng cho dịch vụ đang công bố địa điểm tại nhà hoặc ngoài trời. Dịch vụ tại cửa hàng dùng luồng đặt lịch riêng.</p>
       <Link to="/services">Về danh mục</Link></main>;
-  const options = ONLINE_BOOKING_SERVICE_CODES.flatMap(code =>
-    catalog.data.services.filter(entry => entry.code === code && canBookOnline(entry)));
+  const options = catalog.data.services.filter(canBookOnline);
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p>{formatCatalogPrice(service.price)}</p></div></header>

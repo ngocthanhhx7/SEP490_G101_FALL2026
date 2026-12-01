@@ -345,9 +345,7 @@ describe('Service catalog mobile PWA redesign', () => {
     expect(screen.getByText('2 dịch vụ')).toBeVisible();
 
     const nailCard = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
-    expect(within(nailCard).getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute(
-      'href', '/grooming-booking?serviceId=svc-nail-01'
-    );
+    expect(within(nailCard).getByRole('button', { name: 'Đặt lịch' })).toHaveAttribute('aria-haspopup', 'dialog');
     fireEvent.click(within(nailCard).getByRole('link', { name: 'Cắt móng', exact: true }));
     await waitFor(() => {
       expect(screen.getByTestId('where')).toHaveTextContent('/services/svc-nail-01');
@@ -363,8 +361,8 @@ describe('Service catalog mobile PWA redesign', () => {
 
 describe('Service detail navigation restores the catalog position', () => {
   test.each(['card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
-    const services = buildServices().map(service => entry === 'method dialog' && service.code === 'nail-trimming'
-      ? { ...service, code: 'home-care' } : service);
+    const services = buildServices().map(service => service.code === 'vet-escort'
+      ? { ...service, details: { ...service.details, locations: [] } } : service);
     const initialPath = '/services?shown=12&sort=NAME';
     const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 840 });
