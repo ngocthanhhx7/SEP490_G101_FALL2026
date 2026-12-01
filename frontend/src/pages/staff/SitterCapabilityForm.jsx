@@ -12,7 +12,12 @@ export function SitterCapabilityForm({ data, api, onSaved }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), operation = useRef(null);
   const toggle = (values, value) => values.includes(value) ? values.filter(v => v !== value) : [...values, value];
   async function save(event) {
-    event.preventDefault(); setBusy(true); setMessage('');
+    event.preventDefault();
+    if (!services.length || !species.length) {
+      setMessage(!services.length ? 'Chọn ít nhất một dịch vụ đã xác minh.' : 'Chọn ít nhất một loài thú cưng có thể chăm sóc.');
+      return;
+    }
+    setBusy(true); setMessage('');
     operation.current ??= { key: globalThis.crypto.randomUUID(), body: { expectedVersion: capability?.version ?? 0,
       serviceIds: services, species, maxPets: Number(maxPets), maxWeightKg: Number(maxWeightKg), active,
       allowedTraits: traits, reason } };
@@ -26,6 +31,7 @@ export function SitterCapabilityForm({ data, api, onSaved }) {
     <p>Chọn đúng kỹ năng đã kiểm tra thực tế. Nguyện vọng ứng tuyển và số đánh giá không thay thế xác minh. Sitter mới không cần có đơn hay đánh giá trước.</p>
     <form onSubmit={save} className="workspace-form"><fieldset disabled={busy || Boolean(operation.current)}><legend>Dịch vụ đã xác minh</legend>
       {(data.serviceCatalog ?? []).map(service => <label key={service.id}><input type="checkbox" checked={services.includes(service.id)} onChange={() => setServices(toggle(services, service.id))} />{service.name ?? sitterLabel(service.code)}</label>)}
+      {!data.serviceCatalog?.length && <p>Chưa có dịch vụ để xác minh. Cần thêm dịch vụ vào danh mục trước.</p>}
     </fieldset><fieldset disabled={busy || Boolean(operation.current)}><legend>Thú cưng có thể chăm sóc</legend>
       {['DOG', 'CAT'].map(value => <label key={value}><input type="checkbox" checked={species.includes(value)} onChange={() => setSpecies(toggle(species, value))} />{value === 'DOG' ? 'Chó' : 'Mèo'}</label>)}
       {(data.traitCatalog ?? []).filter(trait => trait.selectable !== false).map(trait => <label key={trait.code}><input type="checkbox" checked={traits.includes(trait.code)} onChange={() => setTraits(toggle(traits, trait.code))} />{trait.label}</label>)}
@@ -35,6 +41,6 @@ export function SitterCapabilityForm({ data, api, onSaved }) {
       <Input label="Căn cứ xác minh / lý do" required minLength={3} maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} />
     </fieldset><p>Chỉ chọn đặc điểm chăm sóc đã xác minh. Lịch làm việc và điểm xuất phát được giữ nguyên. Thao tác này được lưu lịch sử.</p>
     {message && <Notice state="error" title="Chưa hoàn tất">{message}</Notice>}
-    <Button type="submit" disabled={busy || !services.length || !species.length}>{operation.current ? 'Kiểm tra lại thao tác' : 'Lưu xác minh năng lực'}</Button></form>
+    <Button type="submit" disabled={busy}>{operation.current ? 'Kiểm tra lại thao tác' : 'Lưu xác minh năng lực'}</Button></form>
   </details>;
 }

@@ -74,7 +74,6 @@ export function sitterApplicationModule({
     Applicant: models.SitterApplication,
     User: userModel(connection),
     Audit: models.SitterApplicationAudit,
-    DownloadQuota: models.SitterApplicationDownloadQuota,
     SitterStatus: models.SitterStatus,
     contactCrypto,
     privateMedia: intake ?? ports.privateMedia,

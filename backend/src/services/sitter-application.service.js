@@ -17,7 +17,6 @@ import { validateApplicationAssessment } from '../validators/sitter-application-
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * DAY_MS;
-const MAX_DOCUMENT_VIEWS_PER_HOUR = 20;
 const ALLOWED_STATES = new Set(['PENDING', 'UNDER_REVIEW', 'INTERVIEW', 'APPROVED', 'REJECTED']);
 const ACTIVE_STATES = ['PENDING', 'UNDER_REVIEW', 'INTERVIEW'];
 const PAGE_LIMIT = 50;
@@ -257,10 +256,10 @@ function contactUnavailableError(matchedEmail, matchedPhone) {
   });
 }
 
-export function createSitterApplicationService({ connection, Applicant, User, Audit, DownloadQuota, SitterStatus,
+export function createSitterApplicationService({ connection, Applicant, User, Audit, SitterStatus,
   contactCrypto, privateMedia, lookupSecret, cursorSecret, registrationPolicyService, applicationMail, employmentDocuments,
   guestSubmission = false, requeueVisit, clock = Date.now }) {
-  if (typeof employmentDocuments?.activate !== 'function' || !connection?.transaction || !Applicant || !User || !Audit || !DownloadQuota || !SitterStatus
+  if (typeof employmentDocuments?.activate !== 'function' || !connection?.transaction || !Applicant || !User || !Audit || !SitterStatus
     || typeof contactCrypto?.lookup !== 'function' || typeof contactCrypto?.encrypt !== 'function'
     || typeof contactCrypto?.decrypt !== 'function' || typeof lookupSecret !== 'string'
     || Buffer.byteLength(lookupSecret, 'utf8') < 32 || typeof cursorSecret !== 'string'
@@ -746,7 +745,10 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
               { $set: { roles: ['PET_SITTER'] }, $inc: { authEpoch: 1, version: 1 } }, { returnDocument: 'after', session });
             if (!user) throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Applicant account is no longer eligible');
           } else {
-            if (await identityModels(connection).Contact.exists({ lookupKey: { $in: [current.contactLookupKey, current.phoneLookupKey].filter(Boolean) }, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session))
+            if (await identityModels(connection).Contact.exists({ $or: [
+              { lookupKey: current.contactLookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] } },
+              ...(current.phoneLookupKey ? [{ lookupKey: current.phoneLookupKey, state: 'UNVERIFIED' }] : [])
+            ] }).session(session))
               throw submissionUnavailable();
             [user] = await User.create([{
               displayName: current.displayName,
@@ -897,33 +899,16 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     }
     const id = new Types.ObjectId(applicationId);
     const now = clock();
-    const windowStart = new Date(Math.floor(now / (60 * 60 * 1000)) * (60 * 60 * 1000));
     const application = await Applicant.findOne({ _id: id, 'privateDocuments.documentId': documentId })
       .select('+privateDocuments.storageRef').lean();
     const document = application?.privateDocuments.find(item => item.documentId === documentId);
     if (!document) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Document not found');
     const actorId = new Types.ObjectId(actor.userId);
-    let recorded = false;
-    for (let attempt = 0; attempt < 2 && !recorded; attempt += 1) {
-      try {
-        await connection.transaction(async session => {
-          const quota = await DownloadQuota.findOneAndUpdate({ actorId, windowStart },
-            { $inc: { count: 1 } }, { upsert: true, returnDocument: 'after', session });
-          if (!quota || quota.count > MAX_DOCUMENT_VIEWS_PER_HOUR) {
-            throw new AppError(429, 'RATE_LIMITED', 'Document view limit reached');
-          }
-          await Audit.create([{
-            actorId, actorRoles: [...actor.roles],
-            action: 'APPLICATION_DOCUMENT_REQUESTED', resourceId: id, occurredAt: new Date(now),
-            state: application.state, documentId, correlationId: correlationId ?? null
-          }], { session });
-        }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
-        recorded = true;
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        if (error?.code !== 11000 || attempt > 0) throw error;
-      }
-    }
+    await Audit.create({
+      actorId, actorRoles: [...actor.roles],
+      action: 'APPLICATION_DOCUMENT_REQUESTED', resourceId: id, occurredAt: new Date(now),
+      state: application.state, documentId, correlationId: correlationId ?? null
+    });
     let content;
     try { content = await privateMedia.readDocument({ storageRef: document.storageRef }); }
     catch { throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Private document storage is unavailable'); }
