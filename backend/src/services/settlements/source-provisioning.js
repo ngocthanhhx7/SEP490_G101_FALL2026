@@ -37,7 +37,7 @@ export async function provisionFinanceSources(connection, { legacyTasks = false 
 
 export async function assertFinanceSourceStorage(connection, { legacyTasks = false } = {}) {
   try {
-    for (const [name, keys, options] of primaryIndexes) {
+    for (const [name, keys, options] of [...primaryIndexes, counterRefundIndex]) {
       const indexes = await connection.db.collection(name).listIndexes().toArray();
       const index = indexes.find(row => row.name === options.name);
       if (!index?.unique || JSON.stringify(index.key) !== JSON.stringify(keys)
