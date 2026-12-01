@@ -170,6 +170,18 @@ test('two registration adapters use separate endpoints, cookie transport, shared
   expect(request.mock.calls[1][1].body).toEqual({ expectedVersion: 8, areas: ['CITY_HANOI'] });
 });
 
+test('departure point search uses the authenticated maps endpoints', async () => {
+  const request = jest.fn().mockResolvedValue({ data: {} }), api = createEmployeeSchedulingApi(request);
+  await api.searchAddress('Điểm thử');
+  await api.resolveAddress({ provider: 'VIETMAP', refId: 'place-1' });
+  await api.reverseAddress([105.8, 21]);
+  expect(request.mock.calls).toEqual([
+    ['/maps/search', { method: 'POST', body: { query: 'Điểm thử' } }],
+    ['/maps/places/resolve', { method: 'POST', body: { provider: 'VIETMAP', refId: 'place-1' } }],
+    ['/maps/reverse', { method: 'POST', body: { coordinates: [105.8, 21] } }]
+  ]);
+});
+
 test('customer confirmation keeps the same slot and key after an unknown acknowledgement', async () => {
   const proposal = { id: 'proposal', version: 0, state: 'PENDING_CUSTOMER_CONFIRMATION', sitterId: 'employee',
     slots: [{ startAt: '2026-11-03T02:00:00Z', endAt: '2026-11-03T03:00:00Z' }] };
