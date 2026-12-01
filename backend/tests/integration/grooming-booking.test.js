@@ -516,6 +516,7 @@ describe('options and access', () => {
     expect(data.services.find(row => row.code === 'pet-bathing')).toMatchObject({ durationMinutes: 60, fromPriceVnd: 100000 });
     expect(data.services.find(row => row.code === 'hair-trimming')).toMatchObject({ durationMinutes: 90, fromPriceVnd: 200000 });
     expect(data.shop).toEqual({ address: ADDRESS, hotline: null });
+    expect(data.pickupMapEnabled).toBe(false);
     expect(data.window).toEqual({ slotMinutes: 60, firstDate: TODAY, lastDate: addDays(TODAY, 6), minLeadMinutes: 60 });
     expect(data.questions.map(row => row.code)).toEqual(['biteOrScratch', 'skinCondition']);
     expect(data.questions[0]).toMatchObject({ blocking: ['YES'], answers: [['NO', 'Không'], ['SOMETIMES', 'Đôi khi'], ['YES', 'Có']] });
