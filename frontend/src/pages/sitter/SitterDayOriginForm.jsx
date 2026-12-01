@@ -46,7 +46,7 @@ export function SitterDayOriginForm({ api }) {
   }
   return <section className="sitter-availability__panel sitter-origin"><h2 id="sitter-origin-heading" tabIndex={-1}>Điểm xuất phát theo ngày</h2><p>Khai báo nơi bắt đầu và kết thúc ngày làm việc để hệ thống kiểm tra đường đi khi đề xuất ca. Không thay thế lịch rảnh đã đăng ký.</p>
     {resource.status === 'loading' && <p>Đang tải…</p>}{resource.status === 'error' && <Button variant="secondary" onClick={resource.retry}>Tải lại điểm xuất phát</Button>}
-    {resource.data && !resource.data.capabilityReady && <p>Nhờ Staff xác minh năng lực nhận việc trước khi khai báo điểm xuất phát.</p>}
+    {resource.data && !resource.data.capabilityReady && <p>Nhờ Admin xác minh năng lực nhận việc trước khi khai báo điểm xuất phát.</p>}
     {resource.data?.capabilityReady && <><ul>{resource.data.items.map((item, index) => <li key={item.localDate}>{item.localDate} · {localTime(item.availableFrom)} – {localTime(item.availableUntil)} · Điểm xuất phát: {addressNames[item.coordinates?.join(',')] || (index >= 9 && addressNames[item.coordinates?.join(',')] === undefined ? 'Xem trên bản đồ để tải tên địa điểm' : addressNames[item.coordinates?.join(',')] === undefined && api.reverseAddress ? 'Đang tìm tên địa điểm…' : 'Chưa xác định được tên địa điểm')}{' '}
       <Button type="button" variant="secondary" disabled={frozen} onClick={() => selectSavedOrigin(item)}>Xem trên bản đồ</Button>
       </li>)}</ul>
