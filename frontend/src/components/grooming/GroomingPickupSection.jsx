@@ -5,7 +5,7 @@ import { formatVnd } from '../../utils/product-format.js';
 import { GroomingChip } from './GroomingChip.jsx';
 
 function pickupBlockMessage(block, quote) {
-  if (block === 'map') return 'Đón tận nhà chưa khả dụng vì bản đồ đang tắt.';
+  if (block === 'map') return 'Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.';
   if (block === 'error') return 'Chưa tính được khoảng cách';
   return quote ? `Địa chỉ đón vượt giới hạn ${quote.maxKm} km.` : 'Địa chỉ ngoài phạm vi đón.';
 }
@@ -28,7 +28,7 @@ export function GroomingPickupSection({ addresses, api, value, block, onChange }
         Cửa hàng đón và trả tận nhà, phí theo quãng đường
       </GroomingChip>
     </div>
-    {block && <Notice className="grooming-pickup-notice" state={block === 'error' ? 'error' : 'warning'}
+    {block && <Notice className="grooming-pickup-notice" state="warning"
       title={<span id="grooming-pickup-block">{pickupBlockMessage(block, value?.quote)}</span>}
       action={block === 'error'
         ? <Button variant="secondary" onClick={() => void changeAddress(value.addressId)}>Thử lại</Button>

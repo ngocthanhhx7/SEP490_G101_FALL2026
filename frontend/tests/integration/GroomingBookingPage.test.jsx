@@ -204,8 +204,8 @@ test('explains the first missing confirmation requirement and lets the customer 
   await waitFor(() => reason('Chưa tính được phí đón và trả.'));
   const address = screen.getByRole('combobox', { name: /Địa chỉ đón/ });
   fireEvent.change(address, { target: { value: addressId } });
-  const alert = await screen.findByRole('alert', { name: 'Chưa tính được khoảng cách' });
-  expect(alert).toHaveClass('pwc-notice');
+  const alert = await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' });
+  expect(alert).toHaveClass('pwc-notice--warning');
   expect(self).toBeChecked();
   expect(pickup).toBeDisabled();
   expect(pickup).toHaveAccessibleDescription('Chưa tính được khoảng cách');
@@ -239,7 +239,7 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   await fillMilo(api);
   const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
   expect(pickup).toBeDisabled();
-  expect(pickup).toHaveAccessibleDescription('Đón tận nhà chưa khả dụng vì bản đồ đang tắt.');
+  expect(pickup).toHaveAccessibleDescription('Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.');
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   await waitFor(() => expect(confirmButton()).toBeEnabled());
@@ -282,7 +282,7 @@ test('an unavailable distance at confirmation falls back to shop drop-off', asyn
   await waitFor(() => expect(confirmButton()).toBeEnabled());
   fireEvent.click(confirmButton());
 
-  await screen.findByRole('alert', { name: 'Chưa tính được khoảng cách' });
+  await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' });
   expect(pickup).toBeDisabled();
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(confirmButton()).toBeEnabled();
