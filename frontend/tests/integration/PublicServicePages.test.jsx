@@ -198,15 +198,15 @@ test('catalog query links filter published results without inventing extra servi
   ).toHaveAttribute('href', '/contact');
 });
 
-test('service detail reads price and policy and opens the same booking flow from both actions', async () => {
+test('service detail reads price and opens the same booking flow from both actions without extra sections', async () => {
   renderAt('/services/dog-walk-1');
   expect(
     await screen.findByRole('heading', { name: 'Dắt chó đi dạo' })
   ).toBeVisible();
   expect(screen.getAllByText(/50\.000.*mỗi lượt/)).toHaveLength(2);
-  expect(
-    screen.getByText('Nội dung hiện hành do catalog cung cấp.')
-  ).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Chính sách dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Tiện ích của dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Đường dẫn' })).not.toBeInTheDocument();
   const actions = screen.getAllByRole('link', { name: 'Đặt dịch vụ này' });
   expect(actions).toHaveLength(2);
@@ -244,7 +244,7 @@ test('service detail keeps the safety clause and current base price when old pro
   const safety = await screen.findByRole('region', { name: 'Lưu ý an toàn và giới hạn chăm sóc' });
   expect(within(safety).getByText(/không thay thế chẩn đoán/)).toBeVisible();
   expect(screen.queryByText(/99\.000|Combo giảm 1%/)).not.toBeInTheDocument();
-  expect(screen.getByText('Giữ nguyên điều khoản công bố riêng.')).toBeVisible();
+  expect(screen.queryByText('Giữ nguyên điều khoản công bố riêng.')).not.toBeInTheDocument();
 });
 
 test('service details return a not-found state for an unpublished service', async () => {

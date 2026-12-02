@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CalendarDays, ClipboardList, Clock3, Images, MapPin, PawPrint, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Clock3, FileText, MapPin, PawPrint, ShieldAlert } from 'lucide-react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { serviceDetailPath } from '../../components/public/service-catalog/service-catalog-helpers.js';
 import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
+import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
-import { formatCatalogPrice, formatPolicyDate } from '../../utils/catalog-format.js';
+import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { bookingActions, isShopGrooming } from '../../utils/shop-grooming.js';
 import { CatalogState } from './PublicCatalog.jsx';
 import { ServiceCareWorkflow } from './ServiceCareWorkflow.jsx';
@@ -20,8 +21,7 @@ const SERVICE_GROUPS = [
   { label: 'Tắm và cắt tỉa', codes: ['bath-grooming', 'pet-bathing', 'hair-trimming'] }
 ];
 const SAFETY_SERVICES = new Set(['post-operative-care', 'basic-health-check', 'vet-escort', 'ear-eye-cleaning', 'pet-massage']);
-// Recognize the old provisioning copy only. Custom policy text and FAQ answers are published content.
-const LEGACY_DETAILS = /^Địa điểm: (?:Tại cơ sở|Tại gia|Tại cửa hàng|Tại nhà|Ngoài trời)(?: \/ (?:Tại cơ sở|Tại gia|Tại cửa hàng|Tại nhà|Ngoài trời))*\. Giá cơ bản [\d.,]+ VND\/[^.]+\.(?: Thời lượng tham khảo: \d+ phút\.)?$/;
+// Preserve the safety clause from old provisioning copy without displaying outdated prices.
 const LEGACY_CHARGES = /^Phụ phí lấy mức cao nhất trong từng nhóm lông\/da, cân nặng và hành vi\/sức khỏe; các nhóm cộng trên giá cơ bản\. Combo giảm \d+% mỗi lượt, tối đa \d+% tiền dịch vụ trước phụ phí\. Phí bậc giá áp dụng theo chính sách báo giá hiện hành\. (Chăm sóc sức khỏe không thay thế chẩn đoán hoặc điều trị của bác sĩ thú y\.)$/;
 const LEGACY_PRICE_ANSWER = 'Tiền dịch vụ theo đơn vị công bố, trừ combo rồi cộng phụ phí theo nhóm và phí bậc giá. Báo giá được xác nhận trước khi đặt.';
 const BOOKING_STEPS = [
@@ -38,22 +38,19 @@ const SHOP_STEPS = [
 
 function getPublicCopy(service) {
   const safetyService = SAFETY_SERVICES.has(service.code);
-  const policy = [];
   const safety = [];
-  for (const value of service.policy.body.trim().split(/\r?\n/)) {
-    const line = value.trim();
-    if (!line || line === service.description || line === service.scope || LEGACY_DETAILS.test(line)) continue;
-    const legacy = line.match(LEGACY_CHARGES);
-    if (!legacy) policy.push(line);
-    else if (safetyService) safety.push(legacy[1]);
-    else policy.push(legacy[1]);
-  }
   const exclusions = service.details?.exclusions ?? [];
-  if (safetyService) safety.push(...exclusions);
+  if (safetyService) {
+    for (const line of service.policy.body.split(/\r?\n/)) {
+      const legacy = line.trim().match(LEGACY_CHARGES);
+      if (legacy) safety.push(legacy[1]);
+    }
+    safety.push(...exclusions);
+  }
   const faq = service.details?.faq?.filter(item =>
     item.question !== 'Giá cuối cùng được tính như thế nào?' || item.answer !== LEGACY_PRICE_ANSWER
   ) ?? [];
-  return { policy, safety, exclusions: safetyService ? [] : exclusions, faq };
+  return { safety, exclusions: safetyService ? [] : exclusions, faq };
 }
 
 function BookingActions({ actions, fallback }) {
@@ -91,10 +88,29 @@ function ServicePhoto({ visual }) {
 }
 
 function ServiceHero({ service, actions, price, showAreas }) {
+  const compact = usePhoneApp();
   const visual = serviceVisual(service, { allowGeneric: false });
   const locations = service.details?.locations?.map(code => SERVICE_LOCATION_LABELS[code]).join(' / ');
   const duration = service.details?.durationMinutes;
   const shopClosed = service.groomingBookingEnabled === false && isShopGrooming(service);
+  const priceAction = (
+    <button type="button" className={compact ? 'pwc-detail-quick-action' : 'pwc-button pwc-button-light pwc-detail-price-button'}
+      aria-label="Chi tiết giá và phụ phí" aria-controls="pricing"
+      onClick={() => {
+        const pricing = document.getElementById('pricing');
+        pricing?.focus({ preventScroll: true });
+        pricing?.scrollIntoView?.({ block: 'start' });
+      }}>
+      {compact && <FileText size={22} aria-hidden="true" />}
+      {compact ? 'Giá và phụ phí' : 'Chi tiết giá và phụ phí'}
+    </button>
+  );
+  const areaAction = showAreas && (
+    <Link className={compact ? 'pwc-detail-quick-action' : 'pwc-button pwc-button-light'} to="/service-areas" aria-label="Kiểm tra khu vực phục vụ">
+      <MapPin size={compact ? 22 : 17} aria-hidden="true" />
+      {compact ? 'Khu vực phục vụ' : 'Kiểm tra khu vực phục vụ'}
+    </Link>
+  );
   return (
     <section className="pwc-service-detail-hero" aria-labelledby="pwc-service-title">
       <div className="pwc-detail-intro">
@@ -108,12 +124,15 @@ function ServiceHero({ service, actions, price, showAreas }) {
         <div className="pwc-detail-rate">
           <span>Giá cơ bản</span>
           <strong>{price ?? 'Chưa công bố'}</strong>
-          <a href="#pricing">Chi tiết giá và phụ phí</a>
+          {compact ? <div className="pwc-detail-quick-actions" role="group" aria-label="Thông tin đặt dịch vụ">
+            {priceAction}
+            {areaAction}
+          </div> : priceAction}
         </div>
         {shopClosed && <p className="pwc-detail-availability">Đặt lịch chăm sóc tại cửa hàng chưa mở.</p>}
         <div className="pwc-service-detail-actions">
           <BookingActions actions={actions} fallback={<Link className="pwc-button pwc-button-light" to="/contact">Hỏi về lịch phục vụ</Link>} />
-          {showAreas && <Link className="pwc-detail-area-link" to="/service-areas"><MapPin size={17} aria-hidden="true" /> Kiểm tra khu vực phục vụ</Link>}
+          {!compact && areaAction}
         </div>
       </div>
       <ServicePhoto key={visual?.src} visual={visual} />
@@ -141,23 +160,6 @@ function OtherServices({ service, services, navigationState }) {
         ))}
       </ul>
     </nav>
-  );
-}
-
-function ServiceBenefits({ hasWorkflow, actions, shopBooking }) {
-  const benefits = [
-    hasWorkflow && [ClipboardList, 'Checklist theo từng lượt chăm sóc', '#care-workflow'],
-    actions.length > 0 && [CalendarDays, 'Theo dõi lịch hẹn trong tài khoản', '#booking-steps'],
-    hasWorkflow && actions.length > 0 && !shopBooking && [Images, 'Ảnh và ghi chú được chia sẻ', '#booking-report']
-  ].filter(Boolean);
-  if (!benefits.length) return null;
-  return (
-    <section className="pwc-detail-benefits" aria-labelledby="pwc-detail-benefits-title">
-      <h2 id="pwc-detail-benefits-title">Tiện ích của dịch vụ</h2>
-      <ul role="list">
-        {benefits.map(([Icon, label, href]) => <li key={href}><a href={href}><Icon aria-hidden="true" />{label}</a></li>)}
-      </ul>
-    </section>
   );
 }
 
@@ -228,18 +230,16 @@ function ServiceDetails({ service, services }) {
     const target = document.getElementById(hash.slice(1));
     if (target?.closest('.pwc-service-details-page')) target.scrollIntoView?.({ block: 'start' });
   }, [hash]);
-  const { policy, safety, exclusions, faq } = getPublicCopy(service);
+  const { safety, exclusions, faq } = getPublicCopy(service);
   const actions = bookingActions(service);
   const price = formatCatalogPrice(service.price);
   const hasWorkflow = Boolean(service.careWorkflow?.steps.length);
   const shopBooking = actions[0]?.kind === 'SHOP' && actions.length === 1;
   const showAreas = !service.details?.locations || service.details.locations.some(location => location !== 'FACILITY');
-  const effectiveDate = formatPolicyDate(service.policy.effectiveAt);
   return (
     <div className="pwc-page pwc-service-details-page">
       <ServiceHero service={service} actions={actions} price={price} showAreas={showAreas} />
       <OtherServices service={service} services={services} navigationState={state} />
-      <ServiceBenefits hasWorkflow={hasWorkflow} actions={actions} shopBooking={shopBooking} />
       <ServiceScope service={service} exclusions={exclusions} />
       {safety.length > 0 && (
         <section className="pwc-detail-section pwc-detail-safety" aria-labelledby="pwc-detail-safety-title">
@@ -262,15 +262,6 @@ function ServiceDetails({ service, services }) {
           ))}
         </section>
       )}
-      <section className="pwc-detail-section pwc-detail-policy" id="policy" tabIndex={-1} aria-labelledby="pwc-detail-policy-title">
-        <h2 id="pwc-detail-policy-title">Chính sách dịch vụ</h2>
-        <h3>{service.policy.title}</h3>
-        <p className="pwc-detail-meta">
-          Phiên bản {service.policy.version}{effectiveDate && <> · Hiệu lực từ <time dateTime={service.policy.effectiveAt}>{effectiveDate}</time></>}
-        </p>
-        {policy.map((line, index) => <p key={index}>{line}</p>)}
-        <Link to="/policies">Xem các chính sách của PawWorld</Link>
-      </section>
       <section className="pwc-detail-section pwc-detail-next" aria-labelledby="pwc-detail-next-title">
         <div>
           <h2 id="pwc-detail-next-title">{actions.length ? 'Đặt lịch cho bé' : 'Bạn cần tìm lịch phù hợp?'}</h2>
