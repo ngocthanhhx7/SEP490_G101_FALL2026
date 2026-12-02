@@ -97,7 +97,7 @@ export function ServicePoliciesPage({ loadCatalog = loadPublicCatalog, loadPolic
                   <h3>{service.policy.title}</h3>
                   <p className="pwc-policy-body">{service.policy.body}</p>
                   <Link
-                    className="pwc-inline-link"
+                    className="pwc-button pwc-button-light"
                     to={
                       '/services/' + encodeURIComponent(service.id)
                     }

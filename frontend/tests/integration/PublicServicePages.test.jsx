@@ -276,6 +276,10 @@ test('UC-09 separates published service areas and policies with working navigati
     await screen.findByText('Nội dung hiện hành do catalog cung cấp.')
   ).toBeVisible();
   expect(screen.getByText('Nội dung hiện hành dành cho mèo.')).toBeVisible();
+  const policyCards = screen.getByRole('region', { name: 'Chính sách theo từng dịch vụ' });
+  const serviceLinks = within(policyCards).getAllByRole('link', { name: 'Xem dịch vụ' });
+  expect(serviceLinks).toHaveLength(2);
+  serviceLinks.forEach(link => expect(link).toHaveClass('pwc-button', 'pwc-button-light'));
   expect(screen.queryByText('Trước khi đặt lịch')).not.toBeInTheDocument();
   expect(screen.queryByText('Xem quy định đặt lịch và các chính sách đang áp dụng cho dịch vụ.')).not.toBeInTheDocument();
   expect(screen.queryByText(/Nội dung dưới đây lấy từ phiên bản chính sách/)).not.toBeInTheDocument();
