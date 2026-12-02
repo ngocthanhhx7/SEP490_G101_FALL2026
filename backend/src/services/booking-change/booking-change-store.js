@@ -4,11 +4,12 @@ import { AppError } from '../../utils/app-error.js';
 import { changeDeadline } from './booking-change-policy.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
+import { MAX_BOOKING_VISITS } from '../../constants/booking-policy.js';
 import { notificationModels } from '../../models/notification.model.js';
 
 export const oid = value => new Types.ObjectId(value);
 export const RECHECK_MS = 60000;
-const VISIT_LIMIT = 60;
+const VISIT_LIMIT = MAX_BOOKING_VISITS;
 
 export function activeItems(change) {
   const removed = new Set(change.removedVisitIds);

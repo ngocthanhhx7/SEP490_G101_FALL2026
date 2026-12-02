@@ -1,5 +1,4 @@
 import { ApiError, createApiClient } from './api-client.js';
-import { DEFAULT_PUBLIC_BOOKING_POLICY } from '../constants/public-booking-policy.js';
 
 const PET_SPECIES = new Set(['DOG', 'CAT']);
 
@@ -199,14 +198,36 @@ export async function loadPublicServiceAreas({ signal } = {}) {
 export async function loadPublicBookingPolicy({ signal } = {}) {
   const response = await requestCatalog('/service-areas/booking-policy', { signal });
   if (response.pending) return response;
-  const { noticeHours, noticeMinutes, maxSpanDays } = response.data ?? {};
-  if (!Number.isSafeInteger(noticeHours) || noticeHours <= 0 ||
-      (noticeMinutes !== undefined && (!Number.isSafeInteger(noticeMinutes) || noticeMinutes < 1 || noticeMinutes > 1440)) ||
-      !Number.isSafeInteger(maxSpanDays) || maxSpanDays <= 0) {
+  const {
+    noticeHours,
+    noticeMinutes,
+    maxSpanDays,
+    maxVisits,
+    freeCancellationHours,
+    cancellationFeePercent,
+    paymentWindowMinutes
+  } = response.data ?? {};
+  if (
+    !Number.isSafeInteger(noticeHours) || noticeHours <= 0 ||
+    (noticeMinutes !== undefined && (!Number.isSafeInteger(noticeMinutes) || noticeMinutes < 1 || noticeMinutes > 1440)) ||
+    !Number.isSafeInteger(maxSpanDays) || maxSpanDays <= 0 ||
+    !Number.isSafeInteger(maxVisits) || maxVisits < 1 ||
+    !Number.isSafeInteger(freeCancellationHours) || freeCancellationHours < 1 ||
+    !Number.isSafeInteger(cancellationFeePercent) || cancellationFeePercent < 0 || cancellationFeePercent > 100 ||
+    !Number.isSafeInteger(paymentWindowMinutes) || paymentWindowMinutes < 1
+  ) {
     invalidResponse();
   }
-  const values = Object.keys(DEFAULT_PUBLIC_BOOKING_POLICY)
-    .map(field => [field, response.data?.[field]])
-    .filter(([field, value]) => Number.isSafeInteger(value) && value >= (field === 'cancellationFeePercent' ? 0 : 1));
-  return { ...response, data: { noticeHours, noticeMinutes: noticeMinutes ?? noticeHours * 60, maxSpanDays, ...Object.fromEntries(values) } };
+  return {
+    ...response,
+    data: {
+      noticeHours,
+      noticeMinutes: noticeMinutes ?? noticeHours * 60,
+      maxSpanDays,
+      maxVisits,
+      freeCancellationHours,
+      cancellationFeePercent,
+      paymentWindowMinutes
+    }
+  };
 }

@@ -51,3 +51,8 @@ export async function loadPublicPolicyVersion(slug, version, { signal } = {}) {
     throw new PublicPolicyApiError('INVALID_RESPONSE', response.status);
   return { data: { ...policy, version: policy.versionId, summary: policy.purpose, effectiveDate: policy.effectiveAt } };
 }
+
+export async function loadBookingResponsibilityPolicy({ signal, fetchImpl } = {}) {
+  const policies = await loadPublicPolicies({ signal, fetchImpl });
+  return { data: policies.find(policy => policy.slug === 'booking') ?? null };
+}
