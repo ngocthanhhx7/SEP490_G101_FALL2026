@@ -115,3 +115,14 @@ snapshot. Counter booking, changes to existing bookings and financial policy kee
 their own business rules.
 
 Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.
+
+Website multi-pet selection is a convenience for independent one-pet bookings
+(GBR-20), not multi-pet pricing. `POST /checkout/booking-batches` accepts 2–10
+ordinary checkout bodies with distinct owned pet/quote pairs and confirmed care
+profile versions. One outer transaction writes every booking, its own PREPAY
+intent and the batch idempotency receipt, or none. Each quote is for one service
+and one pet; combo and tier discounts remain per booking. Each booking keeps
+its own payment deadline and payOS link, cancellation and dispatch lifecycle;
+there is no shared online payment or new collection. Availability preview also
+checks existing visit overlap; confirmation still performs the authoritative
+transactional check.
