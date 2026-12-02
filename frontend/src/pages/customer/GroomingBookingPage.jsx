@@ -37,8 +37,8 @@ function Booked({ appointment, onAnother }) {
   </section>;
 }
 
-function confirmationReason(flow, pickup, unpaid, noShowBlocked, noShowMessage) {
-  if (noShowBlocked) return noShowMessage;
+function confirmationReason(flow, pickup, unpaid, noShowBlocked) {
+  if (noShowBlocked) return null;
   if (unpaid) return 'Thanh toán lịch spa còn nợ tại cửa hàng.';
   if (flow.busy) return 'Vui lòng chờ hệ thống xử lý yêu cầu.';
   if (flow.orderIssue === 'service') return 'Chọn dịch vụ cho từng thú cưng.';
@@ -103,7 +103,7 @@ function GroomingBooking({ api, serviceId, onAnother }) {
     </fieldset>
     <GroomingPriceSummary quote={flow.quote} priceReady={flow.priceReady} date={flow.date} slot={flow.selectedSlot} address={options.shop.address}
       notice={flow.notice} canConfirm={canConfirm}
-      disabledReason={canConfirm ? null : confirmationReason(flow, selectedPickup, options.groomingPaymentOutstanding, noShowBlocked, noShowMessage)}
+      disabledReason={canConfirm ? null : confirmationReason(flow, selectedPickup, options.groomingPaymentOutstanding, noShowBlocked)}
       requirements={!canConfirm && !flow.busy && !flow.pending && !bookingBlocked
         ? confirmationRequirements(flow, selectedPickup) : []}
       pickupFeeVnd={selectedPickup?.status === 'ready' ? pickupPrice(selectedPickup) : null} busy={flow.busy}

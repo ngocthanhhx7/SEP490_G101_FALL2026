@@ -11,6 +11,27 @@ export const GROOMING_STATUS_LABELS = Object.freeze({
   CANCELLED: 'Đã huỷ'
 });
 
+// Staff Grooming Appointments (R3 22.2.1): 9 display statuses and 4 tabs.
+export const GROOMING_STAFF_STATUS_LABELS = Object.freeze({
+  NOT_ARRIVED: 'Chưa đến',
+  BOOKED: 'Chưa đến',
+  CHECKED_IN: 'Đã đến',
+  IN_PROGRESS: 'Đang làm',
+  READY_FOR_HANDBACK: 'Sẵn sàng trả',
+  HANDED_BACK_PAID: 'Đã trả',
+  NOT_PAID: 'Chưa trả',
+  CLOSED_NO_CHARGE: 'Đóng không thu tiền',
+  NO_SHOW: GROOMING_STATUS_LABELS.NO_SHOW,
+  CANCELLED: GROOMING_STATUS_LABELS.CANCELLED
+});
+
+export const GROOMING_STAFF_TABS = Object.freeze([
+  ['today', 'Hôm nay'],
+  ['in_progress', 'Đang làm'],
+  ['ready', 'Sẵn sàng trả'],
+  ['unpaid', 'Chưa trả']
+]);
+
 export const GROOMING_PET_STATUS_LABELS = Object.freeze({
   BOOKED: GROOMING_STATUS_LABELS.BOOKED,
   CHECKED_IN: 'Đã tiếp nhận',

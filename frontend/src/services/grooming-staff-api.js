@@ -1,10 +1,11 @@
 export function createGroomingStaffApi(request) {
   const base = '/grooming/staff/appointments';
   return {
-    async list({ status, date, limit } = {}) {
+    async list({ tab, date, status, limit } = {}) {
       const params = new globalThis.URLSearchParams();
-      if (status) params.set('status', status);
+      if (tab) params.set('tab', tab);
       if (date) params.set('date', date);
+      if (status) params.set('status', status);
       if (limit !== undefined) params.set('limit', String(limit));
       const query = params.toString();
       const response = await request(query ? `${base}?${query}` : base);

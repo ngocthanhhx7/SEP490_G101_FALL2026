@@ -14,6 +14,7 @@ import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.
 import { createCounterPickupService, createPickupDrivingRoute } from '../services/counter-booking/counter-pickup.service.js';
 import { createGroomingStaffResolution } from '../services/grooming/grooming-staff-resolution.service.js';
 import { createGroomingStaffController } from '../controllers/grooming-staff.controller.js';
+import { createContactCrypto } from '../services/contact-crypto.service.js';
 
 // Disabled unless GROOMING_BOOKING_ENABLED=true; needs authentication and provisioned grooming storage.
 export function groomingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService }) {
@@ -40,7 +41,11 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
   const limit = limiter(), bookLimit = limiter();
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, requireSession(session, { clock }));
   const staff = requireRoles('STAFF', 'ADMIN');
-  const staffController = createGroomingStaffController(createGroomingStaffResolution({ connection, clock }));
+  const { contactLookupSecret, contactEncryptionKey } = config.auth ?? {};
+  const contactCrypto = contactLookupSecret && contactEncryptionKey
+    ? createContactCrypto({ lookupSecret: contactLookupSecret, encryptionKey: contactEncryptionKey })
+    : null;
+  const staffController = createGroomingStaffController(createGroomingStaffResolution({ connection, clock, contactCrypto }));
   router.get('/staff/appointments', staff, staffController.search);
   router.get('/staff/appointments/:id', staff, staffController.read);
   router.get('/staff/appointments/:id/refunds', staff, staffController.refunds);

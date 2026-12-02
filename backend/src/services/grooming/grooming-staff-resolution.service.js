@@ -1,21 +1,42 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import {
-  GROOMING_APPOINTMENT_STATUSES, GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_RELEASED_PET_STATUS
+  GROOMING_APPOINTMENT_STATUSES, GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_RELEASED_PET_STATUS, GROOMING_STAFF_TABS
 } from '../../constants/grooming.js';
-import { groomingNoShowAvailableAt, isGroomingDate } from '../../utils/grooming-slot-time.js';
+import { groomingLocalDate, groomingNoShowAvailableAt, isGroomingDate } from '../../utils/grooming-slot-time.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createShopShiftSource } from './shop-shift-source.service.js';
 import { schedulingDate } from '../employee-scheduling/schedule-policy.service.js';
 import { createEmployeeScheduleRepository } from '../employee-scheduling/employee-schedule.repository.js';
 import { payrollModels } from '../../models/payroll.model.js';
+import { groomingUnpaidAmountVnd, isGroomingAppointmentUnpaid } from './grooming-unpaid.service.js';
 
 const oid = value => new Types.ObjectId(String(value));
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const fail = (code, message, status = 409) => { throw new AppError(status, code, message); };
 const money = value => Number.isSafeInteger(value) && value >= 0;
 const GROOMING_REFUND_SOURCE_TYPES = Object.freeze(['GROOMING_CANCELLATION', 'GROOMING_NO_SHOW']);
+const FINISHED_PET_STATUSES = new Set(['READY', 'STOPPED', 'CANCELLED_NO_CHARGE']);
+
+// Maps persisted appointment + pet fields to the 9 R3 22.2.1 display states without adding model fields.
+export function groomingStaffDisplayStatus(doc) {
+  if (!doc) return 'NOT_ARRIVED';
+  if (doc.status === 'NO_SHOW') return 'NO_SHOW';
+  if (doc.status === 'CANCELLED') return 'CANCELLED';
+  if (doc.status === 'CLOSED_NO_CHARGE') return 'CLOSED_NO_CHARGE';
+  if (isGroomingAppointmentUnpaid(doc)) return 'NOT_PAID';
+  if (doc.status === 'HANDED_BACK_PAID') return 'HANDED_BACK_PAID';
+  if (doc.status === 'CHECKED_IN') {
+    const pets = Array.isArray(doc.pets) ? doc.pets : [];
+    const allFinished = pets.length > 0 && pets.every(pet => FINISHED_PET_STATUSES.has(pet.status))
+      && pets.some(pet => pet.status === 'READY' || pet.status === 'STOPPED');
+    if (!doc.handedBackAt && allFinished) return 'READY_FOR_HANDBACK';
+    if (!doc.handedBackAt && pets.some(pet => pet.status === 'IN_PROGRESS')) return 'IN_PROGRESS';
+    return 'CHECKED_IN';
+  }
+  return doc.checkIn?.at ? 'CHECKED_IN' : 'NOT_ARRIVED';
+}
 
 // UC-58 records each pet's undiscounted price; the membership discount belongs
 // to the entire appointment. Apportion once using largest remainders (integer VND).
@@ -42,7 +63,7 @@ export function groomingPetRefundPrices(doc) {
   return { prices: prices.map((price, index) => price - shares[index].base), pickupFee };
 }
 
-export function createGroomingStaffResolution({ connection, clock = Date.now }) {
+export function createGroomingStaffResolution({ connection, clock = Date.now, contactCrypto = null }) {
   const col = name => connection.db.collection(name), unit = createUnitOfWork(connection);
   const employee = createEmployeeScheduleRepository({ connection, clock });
   const shop = createShopShiftSource({ connection, clock });
@@ -64,15 +85,30 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
     && !(doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT')
     && doc.pets.every(pet => ['BOOKED', 'CANCELLED_NO_CHARGE'].includes(pet.status)
       && !pet.startedAt && !pet.assignedSitterId);
-  const view = (doc, customerNames = null) => {
+  const view = (doc, ctx = null) => {
     const currentNow = now();
     const eligibleAt = groomingNoShowAvailableAt(doc.slot.startAt);
     const canShowNoShowAction = notArrived(doc);
     const canMarkNoShow = canShowNoShowAction && currentNow.getTime() >= eligibleAt.getTime();
+    const customerKey = doc.customerId ? String(doc.customerId) : null;
+    const remainingDueVnd = groomingUnpaidAmountVnd(doc);
     return {
       id: String(doc._id), code: doc.code, status: doc.status,
+      displayStatus: groomingStaffDisplayStatus(doc),
+      petCount: Array.isArray(doc.pets) ? doc.pets.length : 0,
       startAt: doc.slot.startAt, localDate: doc.slot.localDate, startLocalTime: doc.slot.startLocalTime,
+      bookedAt: doc.bookedAt ?? null,
+      handedBackAt: doc.handedBackAt ?? null,
+      pricingTotalVnd: Number.isSafeInteger(doc.pricing?.totalVnd) ? doc.pricing.totalVnd : null,
+      remainingDueVnd,
       version: doc.version ?? 0, hasPickup: Boolean(doc.pickup),
+      pickup: doc.pickup ? {
+        addressText: doc.pickup.addressText ?? null,
+        distanceMeters: Number.isFinite(doc.pickup.distanceMeters) ? doc.pickup.distanceMeters : null,
+        feeVnd: Number.isSafeInteger(doc.pickup.feeVnd) ? doc.pickup.feeVnd : null,
+        dispatchedAt: doc.pickup.dispatchedAt ?? null,
+        pickedUpAt: doc.pickup.pickedUpAt ?? null
+      } : null,
       pickedUpAt: doc.pickup?.pickedUpAt ?? null,
       dispatchedAt: doc.pickup?.dispatchedAt ?? null,
       checkInAt: doc.checkIn?.at ?? null,
@@ -81,22 +117,81 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
       canShowNoShowAction,
       canMarkNoShow,
       serverNow: currentNow.toISOString(),
-      ...(customerNames ? { customerName: customerNames.get(String(doc.customerId)) ?? null } : {}),
+      ...(ctx?.userNames && customerKey ? { customerName: ctx.userNames.get(customerKey) ?? null } : {}),
+      ...(ctx?.customerPhones && customerKey ? { customerPhone: ctx.customerPhones.get(customerKey) ?? null } : {}),
       paymentRecorded: Boolean(doc.prepaid || doc.payment),
       ...(doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'PAID' && doc.counterCheckoutId
         ? { counterCheckoutId: doc.counterCheckoutId } : {}),
-      pets: doc.pets.map(pet => ({ id: String(pet._id), name: pet.petSnapshot?.name ?? 'Thú cưng',
-        status: pet.status, assignedSitterId: pet.assignedSitterId ? String(pet.assignedSitterId) : null,
-        reservedSitterId: pet.reservedSitterId ? String(pet.reservedSitterId) : null }))
+      pets: doc.pets.map(pet => {
+        const assignedId = pet.assignedSitterId ? String(pet.assignedSitterId) : null;
+        const reservedId = pet.reservedSitterId ? String(pet.reservedSitterId) : null;
+        const breedCode = pet.petSnapshot?.breedCode ?? null;
+        return {
+          id: String(pet._id),
+          name: pet.petSnapshot?.name ?? 'Thú cưng',
+          species: pet.petSnapshot?.species ?? null,
+          breedCode,
+          breedName: breedCode && ctx?.breedNames ? (ctx.breedNames.get(breedCode) ?? null) : null,
+          weightKg: Number.isFinite(pet.petSnapshot?.weightKg) ? pet.petSnapshot.weightKg : null,
+          traits: Array.isArray(pet.petSnapshot?.traits) ? pet.petSnapshot.traits : [],
+          services: (pet.services ?? []).map(service => ({
+            name: service.name,
+            durationMinutes: service.durationMinutes,
+            priceVnd: service.priceVnd
+          })),
+          answers: pet.answers ? {
+            biteOrScratch: pet.answers.biteOrScratch ?? null,
+            skinCondition: pet.answers.skinCondition ?? null
+          } : null,
+          finalPriceVnd: Number.isSafeInteger(pet.finalPriceVnd) ? pet.finalPriceVnd : null,
+          status: pet.status,
+          assignedSitterId: assignedId,
+          assignedSitterName: assignedId && ctx?.userNames ? (ctx.userNames.get(assignedId) ?? null) : null,
+          reservedSitterId: reservedId,
+          reservedSitterName: reservedId && ctx?.userNames ? (ctx.userNames.get(reservedId) ?? null) : null,
+          surchargeVnd: Number.isSafeInteger(pet.surchargeVnd) ? pet.surchargeVnd : null,
+          surchargeConsent: typeof pet.surchargeConsent === 'boolean' ? pet.surchargeConsent : null,
+          checkInCondition: pet.checkInCondition ?? null,
+          confirmedDifficulty: pet.confirmedDifficulty ?? null,
+          stopReason: pet.stopReason ?? null
+        };
+      })
     };
   };
-  async function loadCustomerNames(docs) {
-    const ids = [...new Set(docs.map(doc => doc.customerId).filter(Boolean).map(String))]
-      .filter(validId).map(oid);
-    if (!ids.length) return new Map();
-    const people = await col('users').find({ _id: { $in: ids } },
-      { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray();
-    return new Map(people.map(user => [String(user._id), user.displayName ?? null]));
+  async function loadViewContext(docs) {
+    const customerIds = [...new Set(docs.map(doc => doc.customerId).filter(Boolean).map(String))].filter(validId);
+    const sitterIds = [...new Set(docs.flatMap(doc => (doc.pets ?? [])
+      .flatMap(pet => [pet.assignedSitterId, pet.reservedSitterId]))
+      .filter(Boolean).map(String))].filter(validId);
+    const userIds = [...new Set([...customerIds, ...sitterIds])].map(oid);
+    const breedCodes = [...new Set(docs.flatMap(doc => (doc.pets ?? [])
+      .map(pet => pet.petSnapshot?.breedCode)).filter(code => typeof code === 'string' && code))];
+
+    const [people, phoneRows, breedRows] = await Promise.all([
+      userIds.length
+        ? col('users').find({ _id: { $in: userIds } }, { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray()
+        : [],
+      customerIds.length && typeof contactCrypto?.decrypt === 'function'
+        ? col('contacts').find({
+          userId: { $in: customerIds.map(oid) },
+          channel: 'PHONE',
+          state: { $in: ['VERIFIED', 'UNVERIFIED'] }
+        }, { projection: { userId: 1, state: 1, canonicalCiphertext: 1 }, maxTimeMS: 2000 }).toArray()
+        : [],
+      breedCodes.length
+        ? col('reference_catalog').find({ kind: 'BREED', code: { $in: breedCodes } }, { projection: { code: 1, name: 1 }, maxTimeMS: 2000 }).toArray()
+        : []
+    ]);
+    const userNames = new Map(people.map(user => [String(user._id), user.displayName ?? null]));
+    const customerPhones = new Map();
+    const sortedPhones = [...phoneRows].sort((a, b) => (a.state === 'VERIFIED' ? 0 : 1) - (b.state === 'VERIFIED' ? 0 : 1));
+    for (const row of sortedPhones) {
+      const key = String(row.userId);
+      if (customerPhones.has(key) || !row.canonicalCiphertext) continue;
+      try { customerPhones.set(key, contactCrypto.decrypt(row.canonicalCiphertext)); } catch { /* ignore undecryptable contact */ }
+    }
+    const breedNames = new Map(breedRows.map(breed => [breed.code, breed.name]));
+    return { userNames, customerPhones, breedNames };
   }
   function role(actor) {
     if (!validId(actor?.userId) || actor.state !== 'ACTIVE' ||
@@ -124,46 +219,100 @@ export function createGroomingStaffResolution({ connection, clock = Date.now }) 
   }
   async function list(actor, query = {}) {
     role(actor);
-    const allowed = ['status', 'date', 'limit'];
+    const allowed = ['tab', 'status', 'date', 'limit'];
     if (Object.keys(query).some(key => !allowed.includes(key))) {
       fail('VALIDATION_FAILED', 'Unknown grooming list filter', 422);
     }
-    const filter = { counterProfileHidden: { $ne: true } };
-    if (query.status !== undefined && query.status !== '') {
-      if (!GROOMING_APPOINTMENT_STATUSES.includes(query.status)) {
-        fail('VALIDATION_FAILED', 'Unknown grooming status filter', 422);
-      }
-      filter.status = query.status;
-    }
+    const currentNow = now();
+    const todayDate = groomingLocalDate(currentNow);
+    let selectedDate = todayDate;
     if (query.date !== undefined && query.date !== '') {
       if (!isGroomingDate(query.date)) {
         fail('VALIDATION_FAILED', 'Invalid grooming date filter', 422);
       }
-      filter['slot.localDate'] = query.date;
+      selectedDate = query.date;
     }
-    let limit = 30;
+    let activeTab = 'today';
+    if (query.tab !== undefined && query.tab !== '') {
+      if (!GROOMING_STAFF_TABS.includes(query.tab)) {
+        fail('VALIDATION_FAILED', 'Unknown grooming tab filter', 422);
+      }
+      activeTab = query.tab;
+    }
+    let statusFilter = null;
+    if (query.status !== undefined && query.status !== '') {
+      if (!GROOMING_APPOINTMENT_STATUSES.includes(query.status)) {
+        fail('VALIDATION_FAILED', 'Unknown grooming status filter', 422);
+      }
+      statusFilter = query.status;
+    }
+    let limit = 50;
     if (query.limit !== undefined && query.limit !== '') {
       if (!/^[1-9][0-9]?$/.test(String(query.limit)) || Number(query.limit) > 50) {
         fail('VALIDATION_FAILED', 'Limit must be between 1 and 50', 422);
       }
       limit = Number(query.limit);
     }
-    const rows = await col('groomingappointments').find(filter, { maxTimeMS: 5000 })
-      .sort({ 'slot.startAt': -1, _id: -1 }).limit(limit).toArray();
-    const names = await loadCustomerNames(rows);
-    return { items: rows.map(doc => view(doc, names)), serverNow: now().toISOString() };
+    const dayDocs = await col('groomingappointments').find(
+      { counterProfileHidden: { $ne: true }, 'slot.localDate': selectedDate },
+      { maxTimeMS: 5000 }
+    ).sort({ 'slot.startAt': 1, _id: 1 }).limit(201).toArray();
+    const handedBackCandidates = await col('groomingappointments').find(
+      {
+        counterProfileHidden: { $ne: true },
+        handedBackAt: { $type: 'date' },
+        status: { $nin: ['CLOSED_NO_CHARGE', 'CANCELLED', 'NO_SHOW'] }
+      },
+      { maxTimeMS: 5000 }
+    ).sort({ handedBackAt: -1, 'slot.startAt': -1, _id: -1 }).limit(201).toArray();
+
+    const inProgressDocs = dayDocs.filter(doc => groomingStaffDisplayStatus(doc) === 'IN_PROGRESS');
+    const readyDocs = dayDocs.filter(doc => groomingStaffDisplayStatus(doc) === 'READY_FOR_HANDBACK');
+    const unpaidDocs = handedBackCandidates.filter(isGroomingAppointmentUnpaid);
+    const counts = {
+      today: dayDocs.length,
+      in_progress: inProgressDocs.length,
+      ready: readyDocs.length,
+      unpaid: unpaidDocs.length
+    };
+
+    let selectedDocs;
+    if (statusFilter && !query.tab) {
+      const legacyFilter = { counterProfileHidden: { $ne: true }, status: statusFilter };
+      if (query.date !== undefined && query.date !== '') legacyFilter['slot.localDate'] = selectedDate;
+      selectedDocs = await col('groomingappointments').find(legacyFilter, { maxTimeMS: 5000 })
+        .sort({ 'slot.startAt': -1, _id: -1 }).limit(limit).toArray();
+    } else {
+      const bucket = activeTab === 'in_progress'
+        ? inProgressDocs
+        : activeTab === 'ready'
+          ? readyDocs
+          : activeTab === 'unpaid'
+            ? unpaidDocs
+            : dayDocs;
+      selectedDocs = bucket.slice(0, limit);
+    }
+    const ctx = await loadViewContext(selectedDocs);
+    return {
+      date: selectedDate,
+      today: todayDate,
+      tab: activeTab,
+      counts,
+      items: selectedDocs.map(doc => view(doc, ctx)),
+      serverNow: currentNow.toISOString()
+    };
   }
   async function findByCode(actor, code) {
     role(actor);
     if (typeof code !== 'string' || !/^GR-\d{4,}$/.test(code))
       fail('VALIDATION_FAILED', 'Use exact GR-0000 appointment code', 422);
     const doc = await col('groomingappointments').findOne({ code });
-    return doc ? view(doc, await loadCustomerNames([doc])) : null;
+    return doc ? view(doc, await loadViewContext([doc])) : null;
   }
   async function read(actor, id) {
     role(actor);
     const doc = await load(id, null);
-    return view(doc, await loadCustomerNames([doc]));
+    return view(doc, await loadViewContext([doc]));
   }
   async function refunds(actor, appointmentId) {
     role(actor);

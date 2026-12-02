@@ -28,8 +28,8 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
 test('GBR-45 Staff cancels only after confirming customer call and entering reason', async () => {
   const api = fixture({ pickup: true });
   expect(await screen.findByText('Bông')).toBeVisible();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Staff hủy miễn phí' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Staff hủy miễn phí' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' }));
   const save = screen.getByRole('button', { name: 'Xác nhận hủy thú' });
   expect(save).toBeDisabled();
   fireEvent.click(screen.getByLabelText(/Tôi xác nhận đã gọi/));
@@ -81,7 +81,7 @@ test('PR581: refunds remain scoped to the selected appointment across slow repli
   await act(async () => pendingA.resolve({ items: [{ id: 'a', kind: 'PET', amountVnd: 125000, state: 'RECORDED' }] }));
   expect(screen.queryByText('125.000')).toBeNull();
   expect(screen.getByText(/Đang tải khoản hoàn của GR-5678/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Staff hủy miễn phí' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeDisabled();
   await act(async () => pendingB.resolve({ items: [{ id: 'b', kind: 'PET', amountVnd: 220000, state: 'RECORDED' }] }));
   expect(await screen.findByText('220.000')).toBeVisible();
   fireEvent.change(screen.getByLabelText(/Mã lịch grooming/), { target: { value: 'GR-1234' } });
@@ -104,15 +104,15 @@ test('PR581: refund fetch failure blocks stale actions and retry recovers for th
   };
   render(<MemoryRouter initialEntries={['/staff/grooming?code=GR-1234']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
   expect(await screen.findByRole('alert')).toHaveTextContent('Không tải được khoản hoàn của GR-1234');
-  expect(screen.getByRole('button', { name: 'Staff hủy miễn phí' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Tải lại khoản hoàn' }));
   expect(await screen.findByText('78.000')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Staff hủy miễn phí' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeEnabled();
   expect(api.cancel).not.toHaveBeenCalled();
 });
 
 test('shows cancelled grooming, its refund and the appointment time in Vietnamese', async () => {
-  const doc = { id: appointmentId, code: 'GR-1234', status: 'CANCELLED', version: 2,
+  const doc = { id: appointmentId, code: 'GR-1234', status: 'CANCELLED', displayStatus: 'CANCELLED', version: 2,
     startAt: '2026-12-06T08:00:32.000Z', paymentRecorded: true,
     pets: [{ id: petId, name: 'Bông', status: 'CANCELLED_NO_CHARGE' }] };
   const api = {
@@ -129,73 +129,98 @@ test('shows cancelled grooming, its refund and the appointment time in Vietnames
   expect(screen.getByRole('row', { name: /Tổng của lịch này.*110[.\s]000/ })).toBeVisible();
 });
 
-test('UC-59 GBR-40: shows No-show status badge, enables button after 30 minutes, hides for checked-in/picked-up, and shows MSG142 toast', async () => {
+test('UC-59 GBR-40: clicking rows opens detail, enables No-show after 30 minutes, locks early with Ghi được từ hh:mm, hides when picked up or NO_SHOW, and shows MSG142', async () => {
   const readyDoc = {
-    id: appointmentId, code: 'GR-2001', status: 'BOOKED', version: 0,
-    startAt: '2026-12-03T02:00:00.000Z', customerName: 'Khách A',
-    hasPickup: true, pickedUpAt: null, checkInAt: null,
-    canShowNoShowAction: true, canMarkNoShow: true,
-    pets: [{ id: petId, name: 'Milo', status: 'BOOKED', assignedSitterId: null }]
+    id: appointmentId, code: 'GR-2001', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 0,
+    startAt: '2026-12-03T02:00:00.000Z', localDate: '2026-12-03', startLocalTime: '09:00',
+    customerName: 'Hoàng Anh Tuấn', customerPhone: '0912345128', pricingTotalVnd: 250000,
+    hasPickup: true, pickup: { addressText: '25 Láng Hạ, Đống Đa', distanceMeters: 3200, feeVnd: 35000, pickedUpAt: null },
+    pickedUpAt: null, checkInAt: null, noShowEligibleAt: '2026-12-03T02:30:00.000Z',
+    canShowNoShowAction: true, canMarkNoShow: true, petCount: 1,
+    pets: [{ id: petId, name: 'Milo', species: 'DOG', breedName: 'Corgi', weightKg: 12,
+      services: [{ name: 'Tắm và vệ sinh' }], answers: { biteOrScratch: 'NO', skinCondition: 'NO' },
+      status: 'BOOKED', assignedSitterId: null }]
   };
   const earlyDoc = {
-    id: '222222222222222222222222', code: 'GR-2002', status: 'BOOKED', version: 0,
-    startAt: '2026-12-03T02:45:00.000Z', customerName: 'Khách B',
-    hasPickup: false, pickedUpAt: null, checkInAt: null,
-    canShowNoShowAction: true, canMarkNoShow: false,
+    id: '222222222222222222222222', code: 'GR-2002', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 0,
+    startAt: '2026-12-03T07:00:00.000Z', localDate: '2026-12-03', startLocalTime: '14:00',
+    customerName: 'Đỗ Quang Huy', pricingTotalVnd: 180000,
+    hasPickup: false, pickedUpAt: null, checkInAt: null, noShowEligibleAt: '2026-12-03T07:30:00.000Z',
+    canShowNoShowAction: true, canMarkNoShow: false, petCount: 1,
     pets: [{ id: '333333333333333333333333', name: 'Bơ', status: 'BOOKED', assignedSitterId: null }]
   };
   const pickedUpDoc = {
-    id: '444444444444444444444444', code: 'GR-2003', status: 'BOOKED', version: 0,
-    startAt: '2026-12-03T02:00:00.000Z', customerName: 'Khách C',
+    id: '444444444444444444444444', code: 'GR-2003', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 0,
+    startAt: '2026-12-03T02:00:00.000Z', localDate: '2026-12-03', startLocalTime: '09:00',
+    customerName: 'Khách Đã Đón',
     hasPickup: true, pickedUpAt: '2026-12-03T01:50:00.000Z', checkInAt: null,
-    canShowNoShowAction: false, canMarkNoShow: false,
+    canShowNoShowAction: false, canMarkNoShow: false, petCount: 1,
     pets: [{ id: '555555555555555555555555', name: 'Mướp', status: 'BOOKED', assignedSitterId: null }]
   };
   const noShowDoc = {
-    id: '666666666666666666666666', code: 'GR-2004', status: 'NO_SHOW', version: 1,
-    startAt: '2026-12-02T02:00:00.000Z', customerName: 'Khách D',
-    hasPickup: false, noShowAt: '2026-12-02T02:35:00.000Z',
-    canShowNoShowAction: false, canMarkNoShow: false,
+    id: '666666666666666666666666', code: 'GR-2004', status: 'NO_SHOW', displayStatus: 'NO_SHOW', version: 1,
+    startAt: '2026-12-03T01:00:00.000Z', localDate: '2026-12-03', startLocalTime: '08:00',
+    customerName: 'Khách Vắng', hasPickup: false, noShowAt: '2026-12-03T01:35:00.000Z',
+    canShowNoShowAction: false, canMarkNoShow: false, petCount: 1,
     pets: [{ id: '777777777777777777777777', name: 'Lu', status: 'CANCELLED_NO_CHARGE', assignedSitterId: null }]
   };
+  const counts = { today: 4, in_progress: 0, ready: 0, unpaid: 0 };
+  const updatedReady = { ...readyDoc, status: 'NO_SHOW', displayStatus: 'NO_SHOW', version: 1, canShowNoShowAction: false, canMarkNoShow: false };
   const api = {
     list: jest.fn()
-      .mockResolvedValueOnce({ items: [readyDoc, earlyDoc, pickedUpDoc, noShowDoc] })
-      .mockResolvedValue({ items: [{ ...readyDoc, status: 'NO_SHOW', canShowNoShowAction: false, canMarkNoShow: false }, earlyDoc, pickedUpDoc, noShowDoc] }),
+      .mockResolvedValueOnce({ date: '2026-12-03', today: '2026-12-03', tab: 'today', counts, items: [readyDoc, earlyDoc, pickedUpDoc, noShowDoc] })
+      .mockResolvedValue({ date: '2026-12-03', today: '2026-12-03', tab: 'today', counts, items: [updatedReady, earlyDoc, pickedUpDoc, noShowDoc] }),
     search: jest.fn().mockResolvedValue(readyDoc),
-    read: jest.fn().mockResolvedValue({ ...readyDoc, status: 'NO_SHOW', version: 1, canShowNoShowAction: false, canMarkNoShow: false }),
+    read: jest.fn().mockResolvedValue(updatedReady),
     refunds: jest.fn().mockResolvedValue({ items: [] }),
     markNoShow: jest.fn().mockResolvedValue({ appointmentId, status: 'NO_SHOW', version: 1, refundRecordedVnd: 0, messageCode: 'MSG142' })
   };
   render(<MemoryRouter initialEntries={['/staff/grooming']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
 
   const table = await screen.findByRole('table', { name: 'Danh sách lịch spa' });
-  const readyRow = within(table).getByText('GR-2001').closest('tr');
-  const earlyRow = within(table).getByText('GR-2002').closest('tr');
-  const pickedRow = within(table).getByText('GR-2003').closest('tr');
-  const noShowRow = within(table).getByText('GR-2004').closest('tr');
+  expect(within(table).getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Giờ', 'Khách hàng', 'Số thú', 'Trạng thái']);
+  expect(within(table).getByText('Không đến')).toBeVisible();
 
-  expect(within(readyRow).getByRole('button', { name: 'Ghi khách không đến' })).toBeEnabled();
-  expect(within(earlyRow).getByRole('button', { name: 'Ghi khách không đến' })).toBeDisabled();
-  expect(within(pickedRow).queryByRole('button', { name: 'Ghi khách không đến' })).toBeNull();
-  expect(within(noShowRow).getByText('Không đến')).toBeVisible();
-  expect(within(noShowRow).queryByRole('button', { name: 'Ghi khách không đến' })).toBeNull();
+  // First row (readyDoc) is selected by default; detail shows pickup box, customer declaration, and enabled no-show button.
+  const detail = screen.getByRole('region', { name: 'Chi tiết lịch spa' });
+  expect(within(detail).getByRole('heading', { name: 'Hoàng Anh Tuấn' })).toBeVisible();
+  expect(within(detail).getByText('25 Láng Hạ, Đống Đa')).toBeVisible();
+  expect(within(detail).getByText(/không cắn hay cào/)).toBeVisible();
+  await waitFor(() => expect(within(detail).getByRole('button', { name: 'Ghi khách không đến' })).toBeEnabled());
 
-  fireEvent.click(within(readyRow).getByRole('button', { name: 'Ghi khách không đến' }));
+  // Click early row -> button is disabled and explanation shows "Ghi được từ 14:30".
+  fireEvent.click(within(table).getByText('Đỗ Quang Huy').closest('tr'));
+  expect(await within(detail).findByRole('heading', { name: 'Đỗ Quang Huy' })).toBeVisible();
+  expect(within(detail).getByRole('button', { name: 'Ghi khách không đến' })).toBeDisabled();
+  expect(within(detail).getByText(/Ghi được từ 14:30/)).toBeVisible();
+
+  // Click picked-up row and NO_SHOW row -> no-show button hidden.
+  fireEvent.click(within(table).getByText('Khách Đã Đón').closest('tr'));
+  expect(await within(detail).findByRole('heading', { name: 'Khách Đã Đón' })).toBeVisible();
+  expect(within(detail).queryByRole('button', { name: 'Ghi khách không đến' })).toBeNull();
+
+  fireEvent.click(within(table).getByText('Khách Vắng').closest('tr'));
+  expect(await within(detail).findByRole('heading', { name: 'Khách Vắng' })).toBeVisible();
+  expect(within(detail).queryByRole('button', { name: 'Ghi khách không đến' })).toBeNull();
+
+  // Switch back to readyDoc and mark no-show -> MSG142 toast.
+  fireEvent.click(within(table).getByText('Hoàng Anh Tuấn').closest('tr'));
+  await waitFor(() => expect(within(detail).getByRole('button', { name: 'Ghi khách không đến' })).toBeEnabled());
+  fireEvent.click(within(detail).getByRole('button', { name: 'Ghi khách không đến' }));
   await waitFor(() => expect(api.markNoShow).toHaveBeenCalledWith(appointmentId, { expectedVersion: 0 }));
   expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi nhận khách không đến.');
 });
 
 test('UC-59 detail view shows MSG142 with recorded refund and maps GROOMING_NO_SHOW_TOO_EARLY cleanly', async () => {
   const doc = {
-    id: appointmentId, code: 'GR-3001', status: 'BOOKED', version: 1,
+    id: appointmentId, code: 'GR-3001', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 1,
     startAt: '2026-12-03T02:00:00.000Z', hasPickup: true, pickedUpAt: null,
     paymentRecorded: true, canShowNoShowAction: true, canMarkNoShow: true,
     pets: [{ id: petId, name: 'Milo', status: 'BOOKED', assignedSitterId: null }]
   };
   const api = {
     search: jest.fn().mockResolvedValue(doc),
-    read: jest.fn().mockResolvedValue({ ...doc, status: 'NO_SHOW', version: 2, canShowNoShowAction: false, canMarkNoShow: false }),
+    read: jest.fn().mockResolvedValue({ ...doc, status: 'NO_SHOW', displayStatus: 'NO_SHOW', version: 2, canShowNoShowAction: false, canMarkNoShow: false }),
     refunds: jest.fn()
       .mockResolvedValueOnce({ items: [] })
       .mockResolvedValue({ items: [{ id: 'ns-1', kind: 'PET', amountVnd: 150000, state: 'RECORDED' }] }),
@@ -214,4 +239,69 @@ test('UC-59 detail view shows MSG142 with recorded refund and maps GROOMING_NO_S
   expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi nhận khách không đến.');
   expect(screen.getByRole('status')).toHaveTextContent('150.000 VNĐ');
   expect(await screen.findByRole('heading', { name: 'GR-3001 — Không đến' })).toBeVisible();
+});
+
+test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, and multi-day Chưa trả tab', async () => {
+  const checkedInDoc = {
+    id: appointmentId, code: 'GR-0231', status: 'CHECKED_IN', displayStatus: 'CHECKED_IN', version: 1,
+    startAt: '2026-12-03T06:00:00.000Z', localDate: '2026-12-03', startLocalTime: '13:00',
+    bookedAt: '2026-11-28T13:15:00.000Z', customerName: 'Trần Văn Minh', customerPhone: '0912345128',
+    pricingTotalVnd: 520000, hasPickup: false, petCount: 2,
+    pets: [
+      { id: petId, name: 'Milo', species: 'DOG', breedName: 'Corgi', weightKg: 12,
+        services: [{ name: 'Tắm' }, { name: 'Cắt tỉa toàn thân' }],
+        answers: { biteOrScratch: 'NO', skinCondition: 'NO' }, status: 'CHECKED_IN', assignedSitterId: null },
+      { id: '999999999999999999999999', name: 'Bơ', species: 'CAT', breedName: 'Anh lông ngắn', weightKg: 4,
+        services: [{ name: 'Tắm' }], answers: { biteOrScratch: 'NO', skinCondition: 'NO' },
+        status: 'CHECKED_IN', assignedSitterId: sitterId, assignedSitterName: 'Lê Quang Huy' }
+    ]
+  };
+  const unpaidOlderDoc = {
+    id: '888888888888888888888888', code: 'GR-0190', status: 'HANDED_BACK_PAID', displayStatus: 'NOT_PAID', version: 2,
+    startAt: '2026-12-01T04:00:00.000Z', localDate: '2026-12-01', startLocalTime: '11:00',
+    handedBackAt: '2026-12-01T05:15:00.000Z', customerName: 'Nguyễn Thị Mai', customerPhone: '0987654321',
+    pricingTotalVnd: 320000, remainingDueVnd: 220000, hasPickup: false, petCount: 1,
+    pets: [{ id: '777777777777777777777777', name: 'Mun', species: 'CAT', weightKg: 4, status: 'READY' }]
+  };
+  const api = {
+    list: jest.fn(async ({ tab, date }) => {
+      if (tab === 'unpaid') {
+        return { date, today: '2026-12-03', tab: 'unpaid', counts: { today: 6, in_progress: 1, ready: 1, unpaid: 2 }, items: [unpaidOlderDoc] };
+      }
+      return { date, today: '2026-12-03', tab, counts: { today: 6, in_progress: 1, ready: 1, unpaid: 2 }, items: [checkedInDoc] };
+    }),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
+    candidates: jest.fn().mockResolvedValue([{ sitterId, name: 'Vũ Thảo My' }])
+  };
+  render(<MemoryRouter initialEntries={['/staff/grooming']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Lịch spa tại cửa hàng' })).toBeVisible();
+  expect(screen.getByRole('tab', { name: /Hôm nay\s*6/ })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', { name: /Đang làm\s*1/ })).toBeVisible();
+  expect(screen.getByRole('tab', { name: /Sẵn sàng trả\s*1/ })).toBeVisible();
+  expect(screen.getByRole('tab', { name: /Chưa trả\s*2/ })).toBeVisible();
+
+  // Checked-in detail displays 4-metric strip and per-pet check-in cards.
+  const detail = screen.getByRole('region', { name: 'Chi tiết lịch spa' });
+  expect(await within(detail).findByRole('heading', { name: 'Trần Văn Minh' })).toBeVisible();
+  expect(within(detail).getByText('0912 345 128')).toBeVisible();
+  expect(within(detail).getByText('520.000 đ')).toBeVisible();
+  expect(within(detail).getByRole('heading', { name: 'Check-in từng thú' })).toBeVisible();
+  expect(within(detail).getByRole('button', { name: 'Huỷ không tính phí' })).toBeVisible();
+  expect(within(detail).getByRole('button', { name: 'Giao nhân viên' })).toBeVisible();
+  expect(within(detail).getByText('Lê Quang Huy')).toBeVisible();
+
+  // Change date to a later date -> re-queries api.list with selected date.
+  fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2026-12-05' } });
+  await waitFor(() => expect(api.list).toHaveBeenCalledWith({ tab: 'today', date: '2026-12-05' }));
+
+  // Switch to Chưa trả tab -> shows unpaid appointment from another day (01/12/2026) with remaining amount.
+  fireEvent.click(screen.getByRole('tab', { name: /Chưa trả\s*2/ }));
+  await waitFor(() => expect(api.list).toHaveBeenCalledWith({ tab: 'unpaid', date: '2026-12-05' }));
+  const table = screen.getByRole('table', { name: 'Danh sách lịch spa' });
+  expect(await within(table).findByText('Nguyễn Thị Mai')).toBeVisible();
+  expect(within(table).getByText('01/12/2026')).toBeVisible();
+  expect(within(table).getByText('Còn 220.000 đ')).toBeVisible();
+  expect(within(table).getByText('Chưa trả')).toBeVisible();
+  expect(within(detail).getByText(/Đã trả thú — còn tiền chưa thu/)).toBeVisible();
 });

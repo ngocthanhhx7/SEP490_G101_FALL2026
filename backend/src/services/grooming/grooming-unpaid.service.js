@@ -1,26 +1,45 @@
 import { Types } from 'mongoose';
 import { fail } from '../../validators/pet-care.validator.js';
 
+const hasDate = value => value instanceof Date
+  ? Number.isFinite(value.getTime())
+  : (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+
+// Computes the remaining unpaid amount in integer VND for a handed-back appointment.
+// Returns 0 when not handed back (unless requireHandedBack is false because the query already filtered),
+// terminal non-payable, or fully paid; null if money fields are malformed.
+export function groomingUnpaidAmountVnd(row, { requireHandedBack = true } = {}) {
+  if (!row || (requireHandedBack && !hasDate(row.handedBackAt))) return 0;
+  if (['CLOSED_NO_CHARGE', 'CANCELLED', 'NO_SHOW'].includes(row.status)) return 0;
+  const total = row.pricing?.totalVnd, paid = row.payment?.amountVnd ?? 0;
+  if (row.createdChannel === 'COUNTER' && row.prepaid) {
+    const advance = row.prepaid.amountVnd;
+    const applied = row.payment?.amountVnd === undefined ? advance : paid;
+    const extra = (row.pets ?? []).filter(pet => pet.surchargeConsent === true).reduce((sum, pet) => sum + (pet.surchargeVnd ?? 0), 0);
+    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(advance) || advance < 0 ||
+      !Number.isSafeInteger(applied) || applied < 0 || !Number.isSafeInteger(extra) || extra < 0) {
+      return null;
+    }
+    return Math.max(0, total + extra - applied);
+  }
+  if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(paid) || paid < 0) return null;
+  return Math.max(0, total - paid);
+}
+
 // A handed-back shop appointment remains due until the recorded amount covers
 // the agreed total. The status alone is not proof of payment.
+export function isGroomingAppointmentUnpaid(row, options) {
+  const remaining = groomingUnpaidAmountVnd(row, options);
+  return remaining === null || remaining > 0;
+}
+
 export async function hasUnpaidGrooming(connection, customerId, session = null) {
   const rows = await connection.db.collection('groomingappointments').find({
     customerId: new Types.ObjectId(String(customerId)),
     handedBackAt: { $type: 'date' }
-  }, { session, projection: { 'pricing.totalVnd': 1, 'payment.amountVnd': 1, 'prepaid.amountVnd': 1, createdChannel: 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1 }, maxTimeMS: 2000 }).limit(201).toArray();
+  }, { session, projection: { status: 1, handedBackAt: 1, 'pricing.totalVnd': 1, 'payment.amountVnd': 1, 'prepaid.amountVnd': 1, createdChannel: 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1 }, maxTimeMS: 2000 }).limit(201).toArray();
   if (rows.length > 200) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Shop payment history needs review', 503);
-  return rows.some(row => {
-    const total = row.pricing?.totalVnd, paid = row.payment?.amountVnd ?? 0;
-    if (row.createdChannel === 'COUNTER' && row.prepaid) {
-      const advance = row.prepaid.amountVnd;
-      const applied = row.payment?.amountVnd === undefined ? advance : paid;
-      const extra = (row.pets ?? []).filter(pet => pet.surchargeConsent === true).reduce((sum, pet) => sum + (pet.surchargeVnd ?? 0), 0);
-      return !Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(advance) || advance < 0 ||
-        !Number.isSafeInteger(applied) || applied < 0 || !Number.isSafeInteger(extra) || extra < 0 ||
-        applied < total + extra;
-    }
-    return !Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(paid) || paid < total;
-  });
+  return rows.some(row => isGroomingAppointmentUnpaid(row, { requireHandedBack: false }));
 }
 
 export async function assertNoUnpaidGrooming(connection, customerId, session = null) {

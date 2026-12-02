@@ -61,7 +61,7 @@ test.each([
     fireEvent.click(navigation.getByRole('button', { name: 'Vận hành dịch vụ' }));
     for (const [label, path] of [
       ['Điều phối ca', '/staff/dispatch'],
-      ['Xử lý spa', '/staff/grooming'],
+      ['Lịch spa', '/staff/grooming'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
@@ -72,7 +72,7 @@ test.each([
     for (const [label, path] of [
       ['Điều phối ca', '/staff/dispatch'],
       ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
-      ['Xử lý spa', '/staff/grooming'],
+      ['Lịch spa', '/staff/grooming'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);

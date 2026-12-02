@@ -624,22 +624,24 @@ describe('the page around the form', () => {
     expect(within(summary()).getByText('Ưu đãi hạng Vàng')).toBeVisible();
   });
 
-  test('UC-58 MSG160 is shown at the top of the form and blocks saving when no-show limit is exceeded', async () => {
+  test('UC-58 MSG160 is shown once at the top of the form and blocks saving when no-show limit is exceeded', async () => {
     const api = fixture({
       options: jest.fn(async () => ({ ...makeOptions('024-7300-8899'), noShowLimitExceeded: true, noShowCount: 3, noShowLimit: 2, noShowWindowMonths: 12 }))
     });
     show(api);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.'
-    );
+    const msg = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg);
+    expect(screen.getAllByText(msg)).toHaveLength(1);
     expect(screen.getByRole('group', { name: 'Thông tin lịch hẹn' })).toBeDisabled();
     expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
     expect(api.book).not.toHaveBeenCalled();
   });
 
-  test('UC-58 MSG160 is shown and blocks further saving if confirmation returns GROOMING_NO_SHOW_LIMIT_EXCEEDED', async () => {
+  test('UC-58 MSG160 is shown once and blocks further saving if confirmation returns GROOMING_NO_SHOW_LIMIT_EXCEEDED', async () => {
+    const msg = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
     const err = new ApiError('GROOMING_NO_SHOW_LIMIT_EXCEEDED', 409);
-    err.serverMessage = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
+    err.serverMessage = msg;
     err.details = { messageCode: 'MSG160', hotline: '024-7300-8899' };
     const api = fixture({
       options: jest.fn(async () => makeOptions('024-7300-8899')),
@@ -648,9 +650,9 @@ describe('the page around the form', () => {
     await fillMilo(api);
     await waitFor(() => expect(confirmButton()).toBeEnabled());
     fireEvent.click(confirmButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.'
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg);
+    expect(screen.getAllByText(msg)).toHaveLength(1);
     expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
   });
 });

@@ -1,44 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PET_STATUS_LABELS, GROOMING_REFUND_STATUS_LABELS,
-  GROOMING_STATUS_LABELS, MSG142
+  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142
 } from '../../constants/grooming-messages.js';
-import { bookingMoney } from '../../utils/booking-presentation.js';
-import { formatVietnamDateTime } from '../../utils/system-settings-format.js';
-import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
+import {
+  formatStaffVnd, formatVietnamDateLong, formatVietnamDateShort, formatVietnamTime,
+  shiftVietnamDate, vietnamTodayDate
+} from '../../utils/grooming-staff-format.js';
+import { StaffGroomingDetailPanel, canMarkNoShowNow, resolveDisplayStatus } from './StaffGroomingDetailPanel.jsx';
 import './day-off-review.css';
 import './staff-grooming-resolution.css';
 
-const LIST_FILTERS = [
-  ['', 'Tất cả'],
-  ['BOOKED', GROOMING_STATUS_LABELS.BOOKED],
-  ['CHECKED_IN', GROOMING_STATUS_LABELS.CHECKED_IN],
-  ['NO_SHOW', GROOMING_STATUS_LABELS.NO_SHOW],
-  ['CANCELLED', GROOMING_STATUS_LABELS.CANCELLED],
-  ['HANDED_BACK_PAID', GROOMING_STATUS_LABELS.HANDED_BACK_PAID]
-];
+const EMPTY_COUNTS = Object.freeze({ today: 0, in_progress: 0, ready: 0, unpaid: 0 });
 
-function canShowNoShow(doc) {
-  if (!doc) return false;
-  if (typeof doc.canShowNoShowAction === 'boolean') return doc.canShowNoShowAction;
-  return doc.status === 'BOOKED' && !doc.checkInAt && !doc.pickedUpAt
-    && (doc.pets ?? []).every(pet => ['BOOKED', 'CANCELLED_NO_CHARGE'].includes(pet.status) && !pet.assignedSitterId);
-}
-
-function canMarkNoShowNow(doc) {
-  if (!canShowNoShow(doc)) return false;
-  if (typeof doc.canMarkNoShow === 'boolean') return doc.canMarkNoShow;
-  const startMs = Date.parse(doc.startAt ?? '');
-  const nowMs = doc.serverNow ? Date.parse(doc.serverNow) : Date.now();
-  return Number.isFinite(startMs) && Number.isFinite(nowMs)
-    && nowMs >= startMs + GROOMING_NO_SHOW_GRACE_MINUTES * 60000;
+function formatListSubline(item, activeTab, statusKey) {
+  if (activeTab === 'unpaid' || statusKey === 'NOT_PAID') {
+    return Number.isSafeInteger(item.remainingDueVnd) && item.remainingDueVnd > 0
+      ? `Còn ${formatStaffVnd(item.remainingDueVnd)}`
+      : 'Còn tiền chưa thu';
+  }
+  if (item.hasPickup) {
+    return item.pickedUpAt ? 'Đón tận nhà · Đã đón' : 'Đón tận nhà · Chưa đón';
+  }
+  return 'Tự mang bé đến';
 }
 
 export function StaffGroomingResolutionPage({ api }) {
   const [params, setParams] = useSearchParams();
   const [code, setCode] = useState(params.get('code') ?? '');
   const [record, setRecord] = useState(null);
+  const [pickedItem, setPickedItem] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -52,29 +43,49 @@ export function StaffGroomingResolutionPage({ api }) {
   const [searchStatus, setSearchStatus] = useState('idle');
   const [searchRevision, setSearchRevision] = useState(0);
   const [refundRevision, setRefundRevision] = useState(0);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [listState, setListState] = useState({ status: 'idle', items: [] });
+  const [selectedDate, setSelectedDate] = useState(vietnamTodayDate);
+  const [todayDate, setTodayDate] = useState(vietnamTodayDate);
+  const [activeTab, setActiveTab] = useState('today');
+  const [listState, setListState] = useState({ status: 'idle', items: [], counts: EMPTY_COUNTS, serverNow: null });
   const [listRevision, setListRevision] = useState(0);
   const generation = useRef(0);
   const activeCode = params.get('code') ?? '';
-  const selectedRecord = record?.code === activeCode ? record : null;
+  const supportsList = typeof api?.list === 'function';
+  const selectedRecord = activeCode
+    ? (record?.code === activeCode ? record : null)
+    : (supportsList ? pickedItem : null);
+  const detailReady = activeCode ? searchStatus === 'success' : Boolean(selectedRecord);
   const refundKey = selectedRecord ? `${selectedRecord.id}:${selectedRecord.version}` : null;
   const activeRefunds = refundKey && refunds.key === refundKey ? refunds : { status: 'loading', items: [] };
-  const supportsList = typeof api?.list === 'function';
 
   useEffect(() => {
     if (!supportsList) return undefined;
     let alive = true;
-    setListState(current => ({ status: 'loading', items: current.items }));
-    api.list({ status: statusFilter || undefined }).then(result => {
+    setListState(current => ({ ...current, status: 'loading' }));
+    api.list({ tab: activeTab, date: selectedDate }).then(result => {
       if (!alive) return;
-      setListState({ status: 'success', items: result?.items ?? [] });
+      if (result?.today) setTodayDate(result.today);
+      const items = result?.items ?? [];
+      setListState({
+        status: 'success',
+        items,
+        counts: result?.counts ?? EMPTY_COUNTS,
+        serverNow: result?.serverNow ?? null
+      });
+      setPickedItem(current => {
+        if (!items.length) return null;
+        if (current) {
+          const refreshed = items.find(item => item.id === current.id);
+          if (refreshed) return refreshed;
+        }
+        return items[0];
+      });
     }).catch(() => {
       if (!alive) return;
-      setListState({ status: 'error', items: [] });
+      setListState(current => ({ status: 'error', items: [], counts: current.counts, serverNow: current.serverNow }));
     });
     return () => { alive = false; };
-  }, [api, supportsList, statusFilter, listRevision]);
+  }, [api, supportsList, activeTab, selectedDate, listRevision]);
 
   useEffect(() => {
     const current = activeCode;
@@ -113,7 +124,7 @@ export function StaffGroomingResolutionPage({ api }) {
   }, [api, refundKey, selectedRecord?.id, refundRevision]);
 
   function openAppointmentCode(targetCode) {
-    if (busy) return;
+    if (busy || !targetCode) return;
     generation.current++;
     setCode(targetCode);
     setRecord(null);
@@ -126,16 +137,27 @@ export function StaffGroomingResolutionPage({ api }) {
     setParams({ code: targetCode });
   }
 
-  async function search(event) {
+  function selectListItem(item) {
+    if (busy || !item) return;
+    generation.current++;
+    setPickedItem(item);
+    setCode(item.code ?? '');
+    setChoices([]);
+    setSitterId('');
+    setError(''); setSuccess(''); setAction(null);
+    if (activeCode) setParams({});
+  }
+
+  function search(event) {
     event.preventDefault();
     openAppointmentCode(code.trim());
   }
 
-  async function choose(actionName, pet) {
-    if (!selectedRecord || searchStatus !== 'success' || busy) return;
+  async function choose(actionName, pet, extra = {}) {
+    if (!selectedRecord || !detailReady || busy) return;
     const token = ++generation.current;
     const currentId = selectedRecord.id;
-    setAction({ type: actionName, pet });
+    setAction({ type: actionName, pet, ...extra });
     setChoices([]); setSitterId(''); setCalled(false); setReason(''); setPickupState(''); setError(''); setSuccess('');
     if (actionName === 'assign') {
       try {
@@ -147,10 +169,21 @@ export function StaffGroomingResolutionPage({ api }) {
     }
   }
 
+  async function refreshAfterMutation(targetId, token) {
+    if (supportsList) setListRevision(value => value + 1);
+    if (typeof api.read === 'function') {
+      const updated = await api.read(targetId);
+      if (token === generation.current) {
+        if (activeCode) setRecord(updated);
+        else setPickedItem(updated);
+        setRefundRevision(value => value + 1);
+      }
+    }
+  }
+
   async function handleMarkNoShow(target) {
     if (!target || busy || typeof api.markNoShow !== 'function' || !canMarkNoShowNow(target)) return;
-    const isDetailTarget = selectedRecord && selectedRecord.id === target.id;
-    if (isDetailTarget && activeRefunds.status !== 'success') return;
+    if (activeRefunds.status !== 'success') return;
     const token = generation.current;
     setBusy(true); setError(''); setSuccess(''); setAction(null);
     try {
@@ -160,14 +193,7 @@ export function StaffGroomingResolutionPage({ api }) {
         ? ` Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ (kế toán chuyển ngoài hệ thống).`
         : '';
       setSuccess(`${MSG142}${refundNote}`);
-      if (supportsList) setListRevision(value => value + 1);
-      if (isDetailTarget && typeof api.read === 'function') {
-        const updated = await api.read(target.id);
-        if (token === generation.current) {
-          setRecord(updated);
-          setRefundRevision(value => value + 1);
-        }
-      }
+      await refreshAfterMutation(target.id, token);
     } catch (failure) {
       if (token !== generation.current) return;
       setError(failure?.code === 'GROOMING_NO_SHOW_TOO_EARLY'
@@ -185,7 +211,7 @@ export function StaffGroomingResolutionPage({ api }) {
   }
 
   async function save() {
-    if (!action || busy || !selectedRecord || searchStatus !== 'success' || activeRefunds.status !== 'success') return;
+    if (!action || busy || !selectedRecord || !detailReady || activeRefunds.status !== 'success') return;
     const id = selectedRecord.id, version = selectedRecord.version, token = generation.current, selectedAction = action;
     setBusy(true); setError(''); setSuccess('');
     try {
@@ -200,191 +226,232 @@ export function StaffGroomingResolutionPage({ api }) {
       setSuccess(selectedAction.type === 'assign'
         ? 'Đã phân công Pet Sitter đủ kỹ năng grooming cho thú được check-in.'
         : `Đã hủy miễn phí cho thú. Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`);
-      if (supportsList) setListRevision(value => value + 1);
-      const updated = await api.read(id);
-      if (token === generation.current) { setRecord(updated); setAction(null); }
+      setAction(null);
+      await refreshAfterMutation(id, token);
     } catch (failure) {
       if (token !== generation.current) return;
       setError(failure?.code === 'VERSION_CONFLICT' ? 'Lịch đã thay đổi. Tìm lại lịch trước khi thao tác.'
         : failure?.code === 'PICKUP_STATUS_REQUIRED' ? 'Cần xác nhận xe đón đã xuất phát hay chưa.'
           : failure?.code === 'COUNTER_CHECKOUT_CANCEL_REQUIRED'
             ? 'Lịch này còn giao dịch VietQR tại quầy đang chờ thanh toán. Staff cần hủy hoặc đối soát giao dịch trong màn Đặt dịch vụ tại quầy trước khi xử lý lịch spa.'
-          : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
-            : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
-              ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
-              : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
+            : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
+              : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
+                ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
+                : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
     } finally { setBusy(false); }
   }
 
-  const allExcept = petId => selectedRecord?.pets.every(pet => pet.id === petId || pet.status === 'CANCELLED_NO_CHARGE');
-  const detailShowNoShow = selectedRecord && canShowNoShow(selectedRecord) && typeof api?.markNoShow === 'function';
-  const detailCanNoShow = detailShowNoShow && canMarkNoShowNow(selectedRecord);
+  const nowClock = formatVietnamTime(listState.serverNow ?? new Date().toISOString());
 
   return <main className="day-off-review staff-grooming-resolution">
-    <header><h1>Staff xử lý lịch grooming</h1>
-      <p>Staff quản lý lịch spa tại cửa hàng, ghi nhận khách không đến sau 30 phút kể từ đầu khung giờ, phân công Pet Sitter lúc check-in hoặc hủy miễn phí khi thiếu nhân sự.</p>
+    <header className="staff-grooming__topbar">
+      <div className="staff-grooming__heading">
+        <h1>Lịch spa tại cửa hàng</h1>
+        <p className="staff-grooming__subtitle">
+          Tắm và cắt tỉa tại cửa hàng: check-in từng thú, giao người làm và xử lý khách đến muộn hoặc không đến.
+        </p>
+      </div>
+      {supportsList && <div className="staff-grooming__date-toolbar" aria-label="Chọn ngày xem lịch spa">
+        <span className="staff-grooming__date-caption">Ngày</span>
+        <div className="staff-grooming__date-controls">
+          <button
+            type="button"
+            className="staff-grooming__nav-btn"
+            aria-label="Ngày trước"
+            disabled={busy}
+            onClick={() => setSelectedDate(current => shiftVietnamDate(current, -1))}>
+            ‹
+          </button>
+          <div className="staff-grooming__date-field">
+            <span className="staff-grooming__date-pretty" aria-hidden="true">
+              {formatVietnamDateLong(selectedDate)}
+            </span>
+            <input
+              type="date"
+              aria-label="Ngày"
+              value={selectedDate}
+              disabled={busy}
+              onClick={event => { try { event.currentTarget.showPicker?.(); } catch { /* ignore */ } }}
+              onChange={event => { if (event.target.value) setSelectedDate(event.target.value); }}
+            />
+          </div>
+          <button
+            type="button"
+            className="staff-grooming__nav-btn"
+            aria-label="Ngày sau"
+            disabled={busy}
+            onClick={() => setSelectedDate(current => shiftVietnamDate(current, 1))}>
+            ›
+          </button>
+          <button
+            type="button"
+            className="staff-grooming__today-btn"
+            disabled={busy || selectedDate === todayDate}
+            onClick={() => setSelectedDate(todayDate)}>
+            Hôm nay
+          </button>
+        </div>
+      </div>}
     </header>
+
+    {supportsList && <div className="staff-grooming__tabbar">
+      <div className="staff-grooming__tabs" role="tablist" aria-label="Phân loại lịch spa">
+        {GROOMING_STAFF_TABS.map(([tabKey, label]) => (
+          <button
+            key={tabKey}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tabKey}
+            className={activeTab === tabKey ? 'staff-grooming-resolution__tab--active' : undefined}
+            disabled={busy}
+            onClick={() => setActiveTab(tabKey)}>
+            <span>{label}</span>
+            <span className="staff-grooming-resolution__tab-count">{listState.counts[tabKey] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+      <p className="staff-grooming__clock-note">
+        {nowClock ? `Bây giờ ${nowClock} · ` : ''}Chưa trả gồm lịch của mọi ngày còn tiền chưa thu
+      </p>
+    </div>}
+
     {error && <p role="alert" className="staff-grooming-resolution__banner staff-grooming-resolution__banner--error">{error}</p>}
     {success && <p role="status" className="staff-grooming-resolution__banner staff-grooming-resolution__banner--success">{success}</p>}
-    <form onSubmit={search} className="day-off-review__actions">
-      <label>Mã lịch grooming (GR-xxxx)
-        <input value={code} onChange={event => setCode(event.target.value)} required pattern="GR-[0-9]{4,}" disabled={busy} />
-      </label>
-      <div><button type="submit" disabled={busy}>Tìm lịch</button></div>
-    </form>
-    {supportsList && <section className="staff-grooming-resolution__list" aria-labelledby="staff-grooming-list-heading">
-      <div className="staff-grooming-resolution__list-header">
-        <h2 id="staff-grooming-list-heading">Danh sách lịch spa</h2>
-        <div className="day-off-review__tabs" role="group" aria-label="Lọc trạng thái lịch spa">
-          {LIST_FILTERS.map(([value, label]) => (
-            <button key={value || 'ALL'} type="button" aria-pressed={statusFilter === value}
-              className={statusFilter === value ? 'staff-grooming-resolution__tab--active' : undefined}
-              disabled={busy} onClick={() => setStatusFilter(value)}>{label}</button>
-          ))}
-        </div>
-      </div>
-      {listState.status === 'loading' && !listState.items.length && <p role="status">Đang tải danh sách lịch spa…</p>}
-      {listState.status === 'error' && <p role="alert">Không tải được danh sách lịch spa.
-        {' '}<button type="button" onClick={() => setListRevision(value => value + 1)}>Thử lại</button>
-      </p>}
-      {listState.status === 'success' && !listState.items.length && <p>Chưa có lịch spa phù hợp bộ lọc.</p>}
-      {listState.items.length > 0 && <div className="staff-grooming-resolution__table-wrap">
-        <table className="staff-grooming-resolution__table" aria-labelledby="staff-grooming-list-heading">
-          <thead>
-            <tr>
-              <th scope="col">Mã lịch</th>
-              <th scope="col">Giờ hẹn</th>
-              <th scope="col">Khách hàng</th>
-              <th scope="col">Thú cưng</th>
-              <th scope="col">Trạng thái</th>
-              <th scope="col">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {listState.items.map(item => {
-              const showNoShow = canShowNoShow(item) && typeof api?.markNoShow === 'function';
-              const allowNoShow = showNoShow && canMarkNoShowNow(item);
-              const isSelected = selectedRecord?.id === item.id;
-              return <tr key={item.id} className={isSelected ? 'staff-grooming-resolution__row--selected' : undefined}>
-                <td data-label="Mã lịch">
-                  <strong>{item.code}</strong>
-                  {item.hasPickup && <small className="staff-grooming-resolution__meta">
-                    {item.pickedUpAt ? 'Đón tận nhà · Đã đón' : 'Đón tận nhà · Chưa đón'}
-                  </small>}
-                </td>
-                <td data-label="Giờ hẹn">
-                  <time dateTime={item.startAt}>{formatVietnamDateTime(item.startAt)}</time>
-                </td>
-                <td data-label="Khách hàng">{item.customerName ?? 'Khách hàng'}</td>
-                <td data-label="Thú cưng">{item.pets.map(pet => pet.name).join(', ')}</td>
-                <td data-label="Trạng thái">
-                  <span className={`staff-grooming-status staff-grooming-status--${item.status}`}>
-                    {GROOMING_STATUS_LABELS[item.status] ?? 'Chưa xác định'}
-                  </span>
-                </td>
-                <td data-label="Thao tác">
-                  <div className="staff-grooming-resolution__row-actions">
-                    <button type="button" disabled={busy} onClick={() => openAppointmentCode(item.code)}>
-                      Xem chi tiết
-                    </button>
-                    {showNoShow && <button
-                      type="button"
-                      className="staff-grooming-resolution__noshow-btn"
-                      disabled={busy || !allowNoShow}
-                      title={!allowNoShow ? 'Chỉ ghi nhận từ 30 phút sau đầu khung giờ' : undefined}
-                      onClick={() => handleMarkNoShow(item)}>
-                      Ghi khách không đến
-                    </button>}
-                  </div>
-                </td>
-              </tr>;
-            })}
-          </tbody>
-        </table>
-      </div>}
-    </section>}
-    {searchStatus === 'loading' && <p role="status">Đang tìm lịch grooming…</p>}
-    {searchStatus === 'empty' && <p role="status">Không tìm thấy lịch grooming theo mã này.</p>}
-    {selectedRecord && searchStatus === 'success' && <section className="day-off-review__detail">
-      <h2>{selectedRecord.code} — {GROOMING_STATUS_LABELS[selectedRecord.status] ?? 'Chưa xác định'}</h2>
-      {selectedRecord.counterCheckoutId && <CounterProfileCorrection key={selectedRecord.counterCheckoutId}
-        receiptId={selectedRecord.counterCheckoutId} refundScope="cả giỏ"
-        onCorrected={() => { setSearchRevision(value => value + 1); setRefundRevision(value => value + 1); }} />}
-      {selectedRecord.customerName && <p>Khách hàng: <strong>{selectedRecord.customerName}</strong></p>}
-      <p>Ngày hẹn: <time dateTime={selectedRecord.startAt}>{formatVietnamDateTime(selectedRecord.startAt)}</time></p>
-      {selectedRecord.hasPickup && <p>Đưa đón: {selectedRecord.pickedUpAt ? 'Đã đón thú' : 'Đón tận nhà (chưa đón)'}</p>}
-      {selectedRecord.noShowAt && <p>Ghi nhận không đến lúc: <time dateTime={selectedRecord.noShowAt}>{formatVietnamDateTime(selectedRecord.noShowAt)}</time></p>}
-      <p>{selectedRecord.paymentRecorded ? 'Đã ghi nhận thanh toán; khoản hoàn sẽ chuyển cho kế toán.'
-        : 'Chưa ghi nhận thanh toán.'}</p>
-      {detailShowNoShow && <div className="staff-grooming-resolution__detail-actions">
-        <button
-          type="button"
-          className="staff-grooming-resolution__noshow-btn"
-          disabled={busy || activeRefunds.status !== 'success' || !detailCanNoShow}
-          onClick={() => handleMarkNoShow(selectedRecord)}>
-          Ghi khách không đến
-        </button>
-        {!detailCanNoShow && <span className="staff-grooming-resolution__hint">
-          Chỉ bật từ 30 phút sau đầu khung giờ.
-        </span>}
-      </div>}
-      <ul>{selectedRecord.pets.map(pet => <li key={pet.id}>
-        <strong>{pet.name}</strong> — {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác định'}
-        {pet.assignedSitterId && ' — Đã có nhân viên phụ trách'}
-        {['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId && <>
-          {selectedRecord.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN' &&
-            <button type="button" disabled={busy || activeRefunds.status !== 'success'} onClick={() => choose('assign', pet)}>Giao nhân viên</button>}
-          <button type="button" disabled={busy || activeRefunds.status !== 'success'} onClick={() => choose('cancel', pet)}>Staff hủy miễn phí</button>
-        </>}
-      </li>)}</ul>
-      <h3 id="staff-grooming-refunds">Các khoản hoàn của lịch grooming này</h3>
-      {activeRefunds.status === 'loading' && <p role="status">Đang tải khoản hoàn của {selectedRecord.code}…</p>}
-      {activeRefunds.status === 'error' && <p role="alert">Không tải được khoản hoàn của {selectedRecord.code}. Vui lòng thử lại trước khi thao tác.
-        {' '}<button type="button" onClick={() => setRefundRevision(value => value + 1)}>Tải lại khoản hoàn</button>
-      </p>}
-      {activeRefunds.status === 'success' && activeRefunds.items.length ? <table
-        className="staff-grooming-resolution__refunds" aria-labelledby="staff-grooming-refunds">
-        <thead><tr><th scope="col">Khoản hoàn</th><th scope="col">Số tiền (VNĐ)</th><th scope="col">Trạng thái</th></tr></thead>
-        <tbody>{activeRefunds.items.map(item => <tr key={item.id}>
-          <td>{item.kind === 'PICKUP' ? 'Phí đón thú' : 'Dịch vụ grooming cho thú'}</td>
-          <td>{item.amountVnd.toLocaleString('vi-VN')}</td>
-          <td>{GROOMING_REFUND_STATUS_LABELS[item.state] ?? 'Chưa xác định'}</td>
-        </tr>)}</tbody>
-        <tfoot><tr><th scope="row">Tổng của lịch này</th>
-          <td>{bookingMoney(activeRefunds.items.reduce((total, item) => total + item.amountVnd, 0))}</td><td />
-        </tr></tfoot>
-      </table> : activeRefunds.status === 'success' && <p>Chưa có khoản hoàn được ghi nhận.</p>}
-      <p>Khoản hoàn chỉ được ghi nhận để kế toán Paw World chuyển tiền bên ngoài PWC, không hoàn tự động.</p>
-      {action && <div className="day-off-review__actions">
-        <h3>{action.type === 'assign' ? 'Phân công grooming tại check-in' : `Hủy miễn phí cho ${action.pet.name}`}</h3>
-        {action.type === 'assign'
-          ? <label>Chọn Pet Sitter đủ điều kiện
-            <select value={sitterId} onChange={event => setSitterId(event.target.value)}>
-              <option value="">Chọn người chăm sóc</option>
-              {choices.map(candidate => <option key={candidate.sitterId} value={candidate.sitterId}>{candidate.name}</option>)}
-            </select>
+
+    <div className={`staff-grooming__workspace ${supportsList ? '' : 'staff-grooming__workspace--single'}`}>
+      {supportsList && <section className="staff-grooming__list-card" aria-label="Danh sách lịch spa">
+        <form onSubmit={search} className="staff-grooming__code-search">
+          <label className="staff-grooming__code-label">
+            <span>Mã lịch grooming (GR-xxxx)</span>
+            <input
+              value={code}
+              placeholder="Tìm nhanh theo mã GR-xxxx"
+              onChange={event => setCode(event.target.value)}
+              required
+              pattern="GR-[0-9]{4,}"
+              disabled={busy}
+            />
           </label>
-          : <>
-            <label><input type="checkbox" checked={called} onChange={event => setCalled(event.target.checked)} />
-              Tôi xác nhận đã gọi cho khách hàng (GBR-45)</label>
-            <label>Lý do hủy
-              <textarea value={reason} maxLength={1000} rows={3} onChange={event => setReason(event.target.value)} />
-            </label>
-            {selectedRecord.hasPickup && allExcept(action.pet.id) && <label>Trạng thái đón thú (GBR-53)
-              <select value={pickupState} onChange={event => setPickupState(event.target.value)}>
-                <option value="">Chọn trạng thái đã xác minh</option>
-                <option value="NOT_DEPARTED">Chưa xuất phát, chưa đón thú — hoàn phí đón</option>
-                <option value="DEPARTED">Đã xuất phát hoặc đã đón — giữ phí đón</option>
-              </select>
-            </label>}
-          </>}
-        <div>
-          <button type="button" disabled={busy || activeRefunds.status !== 'success' || (action.type === 'assign' ? !sitterId
-            : !called || !reason.trim() || selectedRecord.hasPickup && allExcept(action.pet.id) && !pickupState)}
-          onClick={save}>Xác nhận {action.type === 'assign' ? 'phân công' : 'hủy thú'}</button>
-          <button type="button" onClick={() => setAction(null)}>Đóng</button>
-        </div>
-      </div>}
-    </section>}
+          <button type="submit" className="staff-grooming__search-btn" disabled={busy}>Tìm lịch</button>
+        </form>
+
+        {listState.status === 'loading' && !listState.items.length && (
+          <p role="status" className="staff-grooming__list-state">Đang tải danh sách lịch spa…</p>
+        )}
+        {listState.status === 'error' && (
+          <p role="alert" className="staff-grooming__list-state">Không tải được danh sách lịch spa.
+            {' '}<button type="button" onClick={() => setListRevision(value => value + 1)}>Thử lại</button>
+          </p>
+        )}
+        {listState.status === 'success' && !listState.items.length && (
+          <p className="staff-grooming__list-state">Chưa có lịch spa nào trong mục này.</p>
+        )}
+
+        {listState.items.length > 0 && <div className="staff-grooming__table-wrap">
+          <table className="staff-grooming__table" aria-label="Danh sách lịch spa">
+            <thead>
+              <tr>
+                <th scope="col">Giờ</th>
+                <th scope="col">Khách hàng</th>
+                <th scope="col">Số thú</th>
+                <th scope="col">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listState.items.map(item => {
+                const isSelected = selectedRecord?.id === item.id;
+                const statusKey = resolveDisplayStatus(item);
+                const statusLabel = GROOMING_STAFF_STATUS_LABELS[statusKey] ?? 'Chưa xác định';
+                const petCount = item.petCount ?? item.pets?.length ?? 0;
+                const slotTime = item.startLocalTime || formatVietnamTime(item.startAt);
+                const subline = formatListSubline(item, activeTab, statusKey);
+                const showDateUnderTime = activeTab === 'unpaid' || (item.localDate && item.localDate !== selectedDate);
+                return <tr
+                  key={item.id}
+                  className={`staff-grooming__row ${isSelected ? 'staff-grooming-resolution__row--selected' : ''}`}
+                  aria-selected={isSelected}
+                  onClick={() => selectListItem(item)}>
+                  <td className="staff-grooming__col-time">
+                    <button
+                      type="button"
+                      className="staff-grooming__row-trigger"
+                      aria-label={`Mở chi tiết ${item.code} ${item.customerName ?? ''}`.trim()}
+                      onClick={event => { event.stopPropagation(); selectListItem(item); }}>
+                      <time dateTime={item.startAt}>{slotTime}</time>
+                    </button>
+                    {showDateUnderTime && item.localDate && (
+                      <small className="staff-grooming-resolution__meta">{formatVietnamDateShort(item.localDate)}</small>
+                    )}
+                  </td>
+                  <td className="staff-grooming__col-customer">
+                    <span className="staff-grooming__customer-name">{item.customerName ?? item.code}</span>
+                    <small className={`staff-grooming-resolution__meta ${activeTab === 'unpaid' || statusKey === 'NOT_PAID' ? 'staff-grooming__debt-meta' : ''}`}>
+                      {subline}
+                    </small>
+                  </td>
+                  <td className="staff-grooming__col-pets">{petCount}</td>
+                  <td className="staff-grooming__col-status">
+                    <span className={`staff-grooming-status staff-grooming-status--${statusKey}`}>
+                      {statusLabel}
+                    </span>
+                  </td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+        </div>}
+
+        {listState.status === 'success' && <p className="staff-grooming__list-footer">
+          {activeTab === 'unpaid'
+            ? `${listState.items.length} lịch còn tiền chưa thu`
+            : `${listState.items.length} lịch ngày ${formatVietnamDateShort(selectedDate)}`}
+        </p>}
+      </section>}
+
+      <div className="staff-grooming__detail-col">
+        {!supportsList && <form onSubmit={search} className="day-off-review__actions staff-grooming__fallback-search">
+          <label>Mã lịch grooming (GR-xxxx)
+            <input value={code} onChange={event => setCode(event.target.value)} required pattern="GR-[0-9]{4,}" disabled={busy} />
+          </label>
+          <div><button type="submit" disabled={busy}>Tìm lịch</button></div>
+        </form>}
+
+        {searchStatus === 'loading' && <p role="status" className="staff-grooming__detail-empty">Đang tìm lịch grooming…</p>}
+        {searchStatus === 'empty' && <p role="status" className="staff-grooming__detail-empty">Không tìm thấy lịch grooming theo mã này.</p>}
+        {supportsList && !activeCode && !selectedRecord && listState.status === 'success' && (
+          <section className="staff-grooming__detail-card staff-grooming__detail-empty">
+            <p>Chọn một lịch ở danh sách bên trái hoặc tìm theo mã GR-xxxx để xem chi tiết.</p>
+          </section>
+        )}
+
+        {selectedRecord && detailReady && <StaffGroomingDetailPanel
+          record={selectedRecord}
+          activeRefunds={activeRefunds}
+          busy={busy}
+          action={action}
+          choices={choices}
+          sitterId={sitterId}
+          called={called}
+          reason={reason}
+          pickupState={pickupState}
+          canMarkNoShowApi={typeof api?.markNoShow === 'function'}
+          onChoose={choose}
+          onSelectCancelPet={pet => setAction(current => current ? { ...current, pet } : current)}
+          onSitterChange={setSitterId}
+          onCalledChange={setCalled}
+          onReasonChange={setReason}
+          onPickupStateChange={setPickupState}
+          onSaveAction={save}
+          onCloseAction={() => setAction(null)}
+          onMarkNoShow={handleMarkNoShow}
+          onRetryRefunds={() => setRefundRevision(value => value + 1)}
+          onCounterCorrected={() => {
+            if (activeCode) setSearchRevision(value => value + 1);
+            if (supportsList) setListRevision(value => value + 1);
+            setRefundRevision(value => value + 1);
+          }}
+        />}
+      </div>
+    </div>
   </main>;
 }

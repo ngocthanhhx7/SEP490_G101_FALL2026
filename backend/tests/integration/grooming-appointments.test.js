@@ -1269,3 +1269,109 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     expect(refunds[0].amountVnd).toBe(paid);
   });
 });
+
+describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpaid view', () => {
+  test('filters today/in_progress/ready by selected date while unpaid spans all dates with accurate counts', async () => {
+    const sitterA = await sitter();
+    const tomorrow = addDays(TODAY, 1);
+    const twoDaysAgo = addDays(TODAY, -2);
+    const bookedNotArrived = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const bookedInProgress = (await bookFor([row(pets.Bo, ['pet-bathing'])], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const bookedReady = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('14:00') }).expect(201)).body.data;
+    const bookedTomorrow = (await bookFor([row(pets.Bo, ['pet-bathing'])], { startAt: at(tomorrow, '09:00').toISOString() }).expect(201)).body.data;
+
+    const inProgressId = new mongoose.Types.ObjectId(bookedInProgress.id);
+    const readyId = new mongoose.Types.ObjectId(bookedReady.id);
+    await db.collection('groomingappointments').updateOne({ _id: inProgressId }, {
+      $set: {
+        status: 'CHECKED_IN',
+        checkIn: { at: at(TODAY, '10:05'), byStaffId: oid(actors.STAFF.userId) },
+        'pets.0.status': 'IN_PROGRESS',
+        'pets.0.assignedSitterId': sitterA
+      }
+    });
+    await db.collection('groomingappointments').updateOne({ _id: readyId }, {
+      $set: {
+        status: 'CHECKED_IN',
+        checkIn: { at: at(TODAY, '14:02'), byStaffId: oid(actors.STAFF.userId) },
+        'pets.0.status': 'READY',
+        'pets.0.assignedSitterId': sitterA
+      }
+    });
+
+    // Seed two earlier-day appointments: one handed back unpaid (must appear in unpaid tab across all dates)
+    // and one handed back paid (must NOT appear in unpaid tab).
+    const baseDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(bookedNotArrived.id) });
+    const unpaidOlderId = oid(), paidOlderId = oid();
+    await db.collection('groomingappointments').insertMany([
+      {
+        ...baseDoc,
+        _id: unpaidOlderId,
+        code: 'GR-9901',
+        status: 'HANDED_BACK_PAID',
+        slot: { startAt: at(twoDaysAgo, '11:00'), endAt: at(twoDaysAgo, '12:00'), localDate: twoDaysAgo, startLocalTime: '11:00' },
+        handedBackAt: at(twoDaysAgo, '12:10'),
+        pricing: { ...baseDoc.pricing, totalVnd: 320000 },
+        payment: { method: 'CASH', amountVnd: 100000, paidAt: at(twoDaysAgo, '12:10'), receivedBy: oid(actors.STAFF.userId) },
+        requestReceipt: { key: 'r3-unpaid-older', fingerprint: 'fp-u', result: {} }
+      },
+      {
+        ...baseDoc,
+        _id: paidOlderId,
+        code: 'GR-9902',
+        status: 'HANDED_BACK_PAID',
+        slot: { startAt: at(twoDaysAgo, '13:00'), endAt: at(twoDaysAgo, '14:00'), localDate: twoDaysAgo, startLocalTime: '13:00' },
+        handedBackAt: at(twoDaysAgo, '14:10'),
+        pricing: { ...baseDoc.pricing, totalVnd: 200000 },
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: at(twoDaysAgo, '14:10'), receivedBy: oid(actors.STAFF.userId) },
+        requestReceipt: { key: 'r3-paid-older', fingerprint: 'fp-p', result: {} }
+      }
+    ]);
+
+    const todayList = (await call('get', '/staff/appointments', 'STAFF').expect(200)).body.data;
+    expect(todayList.date).toBe(TODAY);
+    expect(todayList.today).toBe(TODAY);
+    expect(todayList.tab).toBe('today');
+    expect(todayList.counts).toEqual({ today: 3, in_progress: 1, ready: 1, unpaid: 1 });
+    expect(todayList.items.map(item => [item.code, item.displayStatus])).toEqual([
+      [bookedNotArrived.code, 'NOT_ARRIVED'],
+      [bookedInProgress.code, 'IN_PROGRESS'],
+      [bookedReady.code, 'READY_FOR_HANDBACK']
+    ]);
+    expect(todayList.items[0]).toMatchObject({
+      petCount: 1,
+      pricingTotalVnd: expect.any(Number),
+      bookedAt: expect.any(String),
+      pets: [expect.objectContaining({
+        name: 'Milo',
+        species: 'DOG',
+        answers: { biteOrScratch: 'NO', skinCondition: 'NO' }
+      })]
+    });
+
+    const inProgressTab = (await call('get', `/staff/appointments?tab=in_progress&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(inProgressTab.items.map(item => item.code)).toEqual([bookedInProgress.code]);
+
+    const readyTab = (await call('get', `/staff/appointments?tab=ready&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(readyTab.items.map(item => item.code)).toEqual([bookedReady.code]);
+
+    // Selecting tomorrow updates date-scoped counts, while unpaid still includes the older unpaid appointment.
+    const tomorrowList = (await call('get', `/staff/appointments?tab=today&date=${tomorrow}`, 'STAFF').expect(200)).body.data;
+    expect(tomorrowList.date).toBe(tomorrow);
+    expect(tomorrowList.counts).toEqual({ today: 1, in_progress: 0, ready: 0, unpaid: 1 });
+    expect(tomorrowList.items.map(item => item.code)).toEqual([bookedTomorrow.code]);
+
+    const unpaidTab = (await call('get', `/staff/appointments?tab=unpaid&date=${tomorrow}`, 'STAFF').expect(200)).body.data;
+    expect(unpaidTab.counts).toEqual({ today: 1, in_progress: 0, ready: 0, unpaid: 1 });
+    expect(unpaidTab.items).toHaveLength(1);
+    expect(unpaidTab.items[0]).toMatchObject({
+      code: 'GR-9901',
+      localDate: twoDaysAgo,
+      displayStatus: 'NOT_PAID',
+      remainingDueVnd: 220000
+    });
+
+    await call('get', '/staff/appointments?tab=unknown', 'STAFF').expect(422);
+    await call('get', '/staff/appointments?date=2026-13-40', 'STAFF').expect(422);
+  });
+});
