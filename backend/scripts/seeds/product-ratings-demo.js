@@ -49,6 +49,7 @@ async function ensureOrder(ProductOrder, spec) {
   if (existing) return existing;
   const subtotal = spec.lines.reduce((sum, line) => sum + line.sellingPriceWhenOrdered * line.quantity, 0);
   const shippingFee = spec.receiveMethod === 'DELIVERY' ? 25000 : 0;
+  const placedAt = spec.createdAt ?? new Date(spec.deliveredAt.getTime() - 3 * DAY_MS);
   const created = await ProductOrder.create({
     code: spec.code,
     channel: 'ONLINE',
@@ -73,7 +74,9 @@ async function ensureOrder(ProductOrder, spec) {
     total: subtotal + shippingFee,
     idempotencyKey: `seed-rating-order-${spec.code}`,
     requestFingerprint: `seed-rating-fp-${spec.code}`,
-    version: 0
+    version: 0,
+    createdAt: placedAt,
+    updatedAt: spec.deliveredAt
   });
   return created.toObject();
 }
@@ -138,6 +141,7 @@ if (!process.argv.includes('--apply')) {
       customerId: users['rating-demo-customer-an']._id,
       receiveMethod: 'DELIVERY',
       status: 'DELIVERED',
+      createdAt: new Date(now - 6 * DAY_MS),
       deliveredAt: new Date(now - 3 * DAY_MS),
       lines: [toLine(p1, 1), toLine(p2, 1)]
     });
@@ -146,6 +150,7 @@ if (!process.argv.includes('--apply')) {
       customerId: users['rating-demo-customer-linh']._id,
       receiveMethod: 'PICKUP',
       status: 'PICKED_UP',
+      createdAt: new Date(now - 7 * DAY_MS),
       deliveredAt: new Date(now - 5 * DAY_MS),
       lines: [toLine(p1, 1), toLine(p3, 1)]
     });
@@ -154,6 +159,7 @@ if (!process.argv.includes('--apply')) {
       customerId: users['rating-demo-customer-khoi']._id,
       receiveMethod: 'DELIVERY',
       status: 'DELIVERED',
+      createdAt: new Date(now - 10 * DAY_MS),
       deliveredAt: new Date(now - 7 * DAY_MS),
       lines: [toLine(p1, 1), toLine(p2, 1)]
     });
@@ -162,6 +168,7 @@ if (!process.argv.includes('--apply')) {
       customerId: users['rating-demo-customer-an']._id,
       receiveMethod: 'PICKUP',
       status: 'PICKED_UP',
+      createdAt: new Date(now - 4 * DAY_MS),
       deliveredAt: new Date(now - 2 * DAY_MS),
       lines: [toLine(p1, 2)]
     });
