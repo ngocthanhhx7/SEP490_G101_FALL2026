@@ -10,7 +10,8 @@ const row = value => value && ID.test(value.id) && text(value.displayName) && ty
   && Array.isArray(value.areas) && value.areas.every(text);
 
 const nullableCount = value => value === null || count(value);
-const staffRow = value => row(value) && value.accountState === 'ACTIVE' && value.status === 'ACTIVE' && text(value.code)
+const nullableText = value => value === null || text(value);
+const staffRow = value => row(value) && value.accountState === 'ACTIVE' && value.status === 'ACTIVE' && nullableText(value.code)
   && (value.rating === null || (Number.isFinite(value.rating) && value.rating >= 1 && value.rating <= 5))
   && nullableCount(value.withdrawals) && nullableCount(value.lateCheckIns) && value.shift === null && value.approvedLeave === null
   && Array.isArray(value.workingWindows) && value.workingWindows.every(window => window

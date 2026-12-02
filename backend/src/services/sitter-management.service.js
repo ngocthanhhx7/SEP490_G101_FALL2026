@@ -35,7 +35,8 @@ function phoneSearch(term) {
 }
 
 function codeFor(user) {
-  return user.contracts[0]?.employeeCode || id(user._id).slice(-6).toUpperCase();
+  const value = typeof user.contracts[0]?.employeeCode === 'string' ? user.contracts[0].employeeCode.trim() : '';
+  return value || null;
 }
 
 function normalizedSearch(value) {
@@ -121,7 +122,8 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       const batch = rows.slice(offset, offset + STAFF_BATCH_SIZE);
       const phoneCandidates = new Map();
       for (const user of batch) {
-        if (normalizedSearch(user.displayName).includes(term) || normalizedSearch(codeFor(user)).includes(term)) matching.push(user);
+        const code = codeFor(user);
+        if (normalizedSearch(user.displayName).includes(term) || (code && normalizedSearch(code).includes(term))) matching.push(user);
         else if (phoneTerm) phoneCandidates.set(id(user._id), user);
       }
       if (!phoneCandidates.size) continue;

@@ -312,8 +312,8 @@ describe('UC-74 Staff sitter list', () => {
     expect(fullTime.items.map(item => item.id)).toEqual([String(ids[1])]);
     const allPartTime = (await read({ employmentType: 'PART_TIME' }, staff).expect(200)).body.data;
     expect(allPartTime.total).toBe(21);
-    const missing = (await read({ search: String(ids[2]).slice(-6) }, staff).expect(200)).body.data;
-    expect(missing.items[0]).toMatchObject({ id: String(ids[2]), employmentType: 'MISSING' });
+    const missing = (await read({ employmentType: 'MISSING' }, staff).expect(200)).body.data;
+    expect(missing.items).toEqual([expect.objectContaining({ id: String(ids[2]), employmentType: 'MISSING', code: null })]);
     for (const search of ['[an]', 'test-001', '0912 001 234', phone, '1234']) {
       const response = await read({ search, employmentType: 'PART_TIME', area: 'DISTRICT_CAU_GIAY' }, staff).expect(200);
       expect(response.headers['cache-control']).toContain('no-store');
@@ -359,8 +359,8 @@ describe('UC-74 Staff sitter list', () => {
     try {
       const result = (await read({ employmentType: 'FULL_TIME' }, staff).expect(200)).body.data;
       expect(result.items).toEqual([expect.objectContaining({ id, workingWindows: [saved] })]);
-      const noHours = (await read({ search: String(ids[3]).slice(-6) }, staff).expect(200)).body.data;
-      expect(noHours.items).toEqual([expect.objectContaining({ id: String(ids[3]), employmentType: 'PART_TIME', workingWindows: [] })]);
+      const noHours = (await read({ search: 'Ứ'.repeat(98) + '03' }, staff).expect(200)).body.data;
+      expect(noHours.items).toEqual([expect.objectContaining({ id: String(ids[3]), employmentType: 'PART_TIME', code: null, workingWindows: [] })]);
     } finally {
       await revisions.deleteMany({ sitterId: id });
     }
@@ -447,6 +447,47 @@ describe('UC-74 Staff sitter list', () => {
       expect(second.items[0]).toMatchObject({ id: String(ids[0]), withdrawals: count });
     } finally {
       await col('employeescheduleevents').deleteOne({ _id: eventId });
+    }
+  });
+
+  test('UC-74 returns only active contract employeeCode, null when missing, and searches codes only by employeeCode', async () => {
+    const codedId = new mongoose.Types.ObjectId('674d00000000000000a1b2c3');
+    const blankContractId = new mongoose.Types.ObjectId('674d00000000000000d4e5f6');
+    const upcomingOnlyId = new mongoose.Types.ObjectId('674d00000000000000f1e2d3');
+    const extraIds = [codedId, blankContractId, upcomingOnlyId];
+    const past = new Date(+fixtureTime - 10 * 86400000);
+    const future = new Date(+fixtureTime + 10 * 86400000);
+    await col('users').insertMany([
+      { _id: codedId, displayName: 'Mã Hợp Đồng Active', roles: ['PET_SITTER'], state: 'ACTIVE' },
+      { _id: blankContractId, displayName: 'Mã Trống Whitespace', roles: ['PET_SITTER'], state: 'ACTIVE' },
+      { _id: upcomingOnlyId, displayName: 'Hợp Đồng Tương Lai', roles: ['PET_SITTER'], state: 'ACTIVE' }
+    ]);
+    await col('sitterstatuses').insertMany(extraIds.map(userId => ({ userId, status: 'ACTIVE' })));
+    await col('employmentcontracts').insertMany([
+      { employeeId: codedId, employmentType: 'FULL_TIME', employeeCode: 'NV-2026-000777', signedAt: past, effectiveAt: past, version: 1 },
+      { employeeId: blankContractId, employmentType: 'PART_TIME', employeeCode: '   ', signedAt: past, effectiveAt: past, version: 1 },
+      { employeeId: upcomingOnlyId, employmentType: 'FULL_TIME', employeeCode: 'NV-FUTURE-999', signedAt: past, effectiveAt: future,
+        verifiedBy: new mongoose.Types.ObjectId(admin.user.id), version: 1 }
+    ]);
+    try {
+      const byCode = (await read({ search: 'nv-2026-000777' }, staff).expect(200)).body.data;
+      expect(byCode.items).toEqual([expect.objectContaining({ id: String(codedId), code: 'NV-2026-000777' })]);
+
+      const blankRow = (await read({ search: 'Mã Trống Whitespace' }, staff).expect(200)).body.data;
+      expect(blankRow.items).toEqual([expect.objectContaining({ id: String(blankContractId), code: null })]);
+
+      const upcomingRow = (await read({ search: 'Hợp Đồng Tương Lai' }, staff).expect(200)).body.data;
+      expect(upcomingRow.items).toEqual([expect.objectContaining({ id: String(upcomingOnlyId), code: null })]);
+
+      expect((await read({ search: 'NV-FUTURE-999' }, staff).expect(200)).body.data.items).toEqual([]);
+      for (const suffix of ['A1B2C3', 'D4E5F6', 'F1E2D3']) {
+        const res = (await read({ search: suffix }, staff).expect(200)).body.data;
+        expect(res.items.filter(item => extraIds.some(extra => String(extra) === item.id))).toEqual([]);
+      }
+    } finally {
+      await col('employmentcontracts').deleteMany({ employeeId: { $in: extraIds } });
+      await col('sitterstatuses').deleteMany({ userId: { $in: extraIds } });
+      await col('users').deleteMany({ _id: { $in: extraIds } });
     }
   });
 

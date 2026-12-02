@@ -1,5 +1,5 @@
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, Search, RefreshCw, RotateCcw, Users, UserCheck, PauseCircle, FileWarning } from 'lucide-react';
 import { Button, Input, Select, Notice } from '../../components/ui/index.js';
@@ -104,7 +104,42 @@ const STAFF_FILTERS = { search: '', area: '', employmentType: '', sort: 'rating'
 const STAFF_TABS = [['', 'Tất cả', 'all'], ['PART_TIME', 'Bán thời gian', 'partTime'], ['FULL_TIME', 'Toàn thời gian', 'fullTime']];
 const STAFF_COLUMNS = ['Người chăm sóc', 'Hợp đồng', 'Khu vực phục vụ', 'Giờ làm', 'Ngày nghỉ',
   'Đánh giá', 'Rút buổi', 'Đến muộn', 'Xem'];
+const MAX_VISIBLE_AREAS = 2;
 const RATING_FORMAT = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function StaffServiceAreas({ areas, areaName }) {
+  const [expanded, setExpanded] = useState(false);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+  const tooltipId = useId();
+  const labels = areas.map(areaName);
+  if (labels.length === 0) return 'Chưa đăng ký';
+  if (labels.length <= MAX_VISIBLE_AREAS) return labels.join(', ');
+  const visible = labels.slice(0, MAX_VISIBLE_AREAS).join(', ');
+  const hiddenCount = labels.length - MAX_VISIBLE_AREAS;
+  const fullList = labels.join(', ');
+  if (expanded) {
+    return <div className="staff-sitter-areas staff-sitter-areas--expanded">
+      <span>{fullList}</span>
+      <button type="button" className="staff-sitter-areas__more" aria-expanded="true" onClick={() => setExpanded(false)}>
+        Thu gọn
+      </button>
+    </div>;
+  }
+  return <div className="staff-sitter-areas" title={fullList}
+    onMouseEnter={() => setTooltipOpen(true)} onMouseLeave={() => setTooltipOpen(false)}>
+    <span className="staff-sitter-areas__summary">{visible}</span>
+    <span className="staff-sitter-areas__trigger">
+      <button type="button" className="staff-sitter-areas__more" title={fullList} aria-expanded="false"
+        aria-describedby={tooltipOpen ? tooltipId : undefined}
+        onFocus={() => setTooltipOpen(true)} onBlur={() => setTooltipOpen(false)}
+        onKeyDown={event => { if (event.key === 'Escape') setTooltipOpen(false); }}
+        onClick={() => { setTooltipOpen(false); setExpanded(true); }}>
+        +{hiddenCount} khu vực
+      </button>
+      {tooltipOpen && <span id={tooltipId} role="tooltip" className="staff-sitter-areas__tooltip">{fullList}</span>}
+    </span>
+  </div>;
+}
 
 function MetricCount({ value }) {
   return value === null ? 'Chưa có dữ liệu' : <strong className={value >= 2 ? 'staff-sitter-count--alert' : undefined}>{value}</strong>;
@@ -203,19 +238,25 @@ function StaffSitterList({ api }) {
         {data.items.length ? <table className="workspace-table staff-sitter-table">
           <caption className="pwc-visually-hidden">Danh sách người chăm sóc đang hoạt động</caption>
           <thead><tr>{STAFF_COLUMNS.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-          <tbody>{data.items.map(sitter => <tr key={sitter.id}>
-            <td data-label="Người chăm sóc"><strong>{sitter.displayName}</strong><small>{sitter.code}</small></td>
-            <td data-label="Hợp đồng"><span className={'staff-sitter-contract staff-sitter-contract--' + sitter.employmentType}>
-              {sitter.upcomingContract ? 'Đã ký · Hiệu lực từ ' + managementDate(sitter.upcomingContract.effectiveAt) : sitter.employmentType === 'MISSING' ? 'Chưa có hợp đồng' : sitterLabel(sitter.employmentType)}
-            </span></td>
-            <td data-label="Khu vực phục vụ">{sitter.areas.map(areaName).join(', ') || 'Chưa đăng ký'}</td>
-            <td data-label="Giờ làm"><StaffHours sitter={sitter} /></td>
-            <td data-label="Ngày nghỉ"><StaffDaysOff dates={sitter.upcomingDaysOff} /></td>
-            <td data-label="Đánh giá">{sitter.rating === null ? 'Chưa có' : '★ ' + RATING_FORMAT.format(sitter.rating)}</td>
-            <td data-label="Rút buổi"><MetricCount value={sitter.withdrawals} /></td>
-            <td data-label="Đến muộn"><MetricCount value={sitter.lateCheckIns} /></td>
-            <td data-label="Xem"><Link to={'/staff/sitters/' + sitter.id} aria-label={'Xem hồ sơ ' + sitter.displayName}>Xem</Link></td>
-          </tr>)}</tbody>
+          <tbody>{data.items.map(sitter => {
+            const employeeCode = typeof sitter.code === 'string' ? sitter.code.trim() : '';
+            return <tr key={sitter.id}>
+              <td data-label="Người chăm sóc">
+                <strong>{sitter.displayName}</strong>
+                <small className={employeeCode ? undefined : 'staff-sitter-code--missing'}>{employeeCode || 'Chưa có mã'}</small>
+              </td>
+              <td data-label="Hợp đồng"><span className={'staff-sitter-contract staff-sitter-contract--' + sitter.employmentType}>
+                {sitter.upcomingContract ? 'Đã ký · Hiệu lực từ ' + managementDate(sitter.upcomingContract.effectiveAt) : sitter.employmentType === 'MISSING' ? 'Chưa có hợp đồng' : sitterLabel(sitter.employmentType)}
+              </span></td>
+              <td data-label="Khu vực phục vụ"><StaffServiceAreas areas={sitter.areas} areaName={areaName} /></td>
+              <td data-label="Giờ làm"><StaffHours sitter={sitter} /></td>
+              <td data-label="Ngày nghỉ"><StaffDaysOff dates={sitter.upcomingDaysOff} /></td>
+              <td data-label="Đánh giá">{sitter.rating === null ? 'Chưa có' : '★ ' + RATING_FORMAT.format(sitter.rating)}</td>
+              <td data-label="Rút buổi"><MetricCount value={sitter.withdrawals} /></td>
+              <td data-label="Đến muộn"><MetricCount value={sitter.lateCheckIns} /></td>
+              <td data-label="Xem"><Link to={'/staff/sitters/' + sitter.id} aria-label={'Xem hồ sơ ' + sitter.displayName}>Xem</Link></td>
+            </tr>;
+          })}</tbody>
         </table> : <p className="workspace-empty">Không có người chăm sóc phù hợp.</p>}
         <CursorPagination page={history.length + 1} label="người chăm sóc" hasNext={Boolean(data.nextCursor)}
           onFirst={firstPage} onPrevious={() => { setCursor(history.at(-1)); setHistory(history.slice(0, -1)); }}
