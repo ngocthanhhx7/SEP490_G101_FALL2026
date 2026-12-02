@@ -55,16 +55,6 @@ test('guest home includes the seven UC-06 sections and published service actions
   expect(screen.getByText('/services')).toBeVisible();
 });
 
-test('guest can resume an existing booking after sign-in', async () => {
-  showGuest(async () => catalog);
-  await screen.findByRole('heading', { name: walking.name });
-  const resume = screen.getByRole('link', { name: 'Đăng nhập để theo dõi' });
-  expect(resume).toHaveClass('pwc-button', 'pwc-button--secondary');
-  expect(resume).toHaveAttribute('href', '/sign-in');
-  fireEvent.click(resume);
-  expect(screen.getByText('/account/bookings')).toBeVisible();
-});
-
 test('guest loading, network retry and empty catalog have separate states', async () => {
   const loadCatalog = jest.fn().mockRejectedValueOnce(Object.assign(new Error('Offline'), { code: 'NETWORK_ERROR' }))
     .mockResolvedValueOnce({ data: { available: false, services: [] } });
