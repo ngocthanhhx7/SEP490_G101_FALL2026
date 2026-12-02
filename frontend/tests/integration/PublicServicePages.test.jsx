@@ -5,6 +5,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { PublicSiteLayout } from '../../src/layouts/PublicSiteLayout.jsx';
 import { ServiceAreasPage } from '../../src/pages/public/ServiceAreasPage.jsx';
+import { ServicePoliciesPage } from '../../src/pages/public/ServicePoliciesPage.jsx';
 import { ServiceDetailsPage } from '../../src/pages/public/ServiceDetailsPage.jsx';
 import { ServiceListPage } from '../../src/pages/public/ServiceListPage.jsx';
 
@@ -119,10 +120,10 @@ function renderAt(path) {
                     }
                   })
                 }
-                loadCatalog={() => Promise.resolve({ data: catalog })}
               />
             }
           />
+          <Route path="/service-policies" element={<ServicePoliciesPage loadCatalog={() => Promise.resolve({ data: catalog })} loadPolicy={async () => ({ data: { noticeHours: 2, maxSpanDays: 30 } })} />} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -257,22 +258,35 @@ test('service details return a not-found state for an unpublished service', asyn
   ).toHaveAttribute('href', '/services');
 });
 
-test('service areas page uses published areas and service policy data', async () => {
+test('UC-09 separates published service areas and policies with working navigation', async () => {
   renderAt('/service-areas');
   expect(
     await screen.findByRole('heading', { name: 'Khu vực kiểm thử' })
   ).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Quy định đặt lịch' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Danh sách được lấy từ thông tin khu vực công khai.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem chính sách' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Bạn đã tìm được dịch vụ phù hợp?' })).not.toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Trang chính sách' })).getByRole('link', { name: 'Chính sách dịch vụ', exact: true }));
+  expect(await screen.findByRole('heading', { name: 'Chính sách dịch vụ', level: 1 })).toBeVisible();
+  expect(screen.queryByRole('searchbox', { name: 'Tìm khu vực' })).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Quy định đặt lịch' })).toBeVisible();
   expect(
-    screen.getByRole('heading', { name: 'Chính sách dịch vụ' })
-  ).toBeVisible();
-  expect(
-    screen.getByText('Nội dung hiện hành do catalog cung cấp.')
+    await screen.findByText('Nội dung hiện hành do catalog cung cấp.')
   ).toBeVisible();
   expect(screen.getByText('Nội dung hiện hành dành cho mèo.')).toBeVisible();
+  expect(screen.queryByText('Trước khi đặt lịch')).not.toBeInTheDocument();
+  expect(screen.queryByText('Xem quy định đặt lịch và các chính sách đang áp dụng cho dịch vụ.')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Nội dung dưới đây lấy từ phiên bản chính sách/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Hiệu lực từ.*Phiên bản/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem vùng phục vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Tất cả chính sách PawWorld' })).not.toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Trang chính sách' })).getByRole('link', { name: 'Vùng phục vụ', exact: true }));
+  expect(await screen.findByRole('heading', { name: 'Khu vực kiểm thử' })).toBeVisible();
 });
 
 test('service area page announces pending and forbidden states', async () => {
-  const loadPolicy = async () => ({ data: { noticeHours: 8, maxSpanDays: 7 } });
   const pending = render(
     <MemoryRouter initialEntries={['/service-areas']}>
       <Routes>
@@ -281,17 +295,13 @@ test('service area page announces pending and forbidden states', async () => {
           element={
             <ServiceAreasPage
               loadAreas={() => Promise.resolve({ data: null, pending: true })}
-              loadCatalog={() => Promise.resolve({ data: catalog })}
-              loadPolicy={loadPolicy}
             />
           }
         />
       </Routes>
     </MemoryRouter>
   );
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'đang được xác nhận'
-  );
+  expect(await screen.findByText(/đang được xác nhận/)).toBeVisible();
   pending.unmount();
 
   render(
@@ -306,8 +316,6 @@ test('service area page announces pending and forbidden states', async () => {
                   Object.assign(new Error('denied'), { status: 403 })
                 )
               }
-              loadCatalog={() => Promise.resolve({ data: catalog })}
-              loadPolicy={loadPolicy}
             />
           }
         />

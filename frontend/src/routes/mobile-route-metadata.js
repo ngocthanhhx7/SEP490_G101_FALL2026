@@ -44,6 +44,7 @@ const metadata = [
   ["M40","/customer/cart","Giỏ hàng","shop","detail",["CUSTOMER"]],
   ["M41","/customer/product-checkout","Xác nhận đơn mua","shop","task",["CUSTOMER"]],
   ["M42","/service-areas","Vùng phục vụ","account","detail",["GUEST","CUSTOMER"]],
+  ["M42B","/service-policies","Chính sách dịch vụ","account","detail",["GUEST","CUSTOMER"]],
   ["M43","/sign-in","Đăng nhập","account","task",["GUEST","CUSTOMER","PET_SITTER"]],
   ["M44","/register","Tạo tài khoản","account","task",["GUEST","CUSTOMER"]],
   ["M45","/sitter/apply","Ứng tuyển Pet Sitter","account","task",["GUEST","CUSTOMER"]],
