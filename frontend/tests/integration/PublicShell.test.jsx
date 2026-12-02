@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { PublicHeader } from '../../src/components/public/PublicHeader.jsx';
 import { PublicFooter } from '../../src/components/public/PublicFooter.jsx';
+import { PublicSiteLayout } from '../../src/layouts/PublicSiteLayout.jsx';
 const guest = { resolve: async () => ({ status: 'guest' }) };
 function Destination() { const location = useLocation(); return <p>{location.pathname + location.search}</p>; }
 function show(element, adapter = guest) {
@@ -55,6 +56,32 @@ test('footer shows one Vietnamese link to each policy page', () => {
     .toEqual([screen.getByRole('link', { name: 'Chính sách bảo mật' })]);
   expect(screen.getAllByRole('link').filter(link => link.getAttribute('href') === '/policies/terms'))
     .toEqual([screen.getByRole('link', { name: 'Điều khoản sử dụng' })]);
-  expect(screen.getByRole('link', { name: 'Tất cả chính sách dịch vụ' })).toHaveAttribute('href', '/policies');
+  expect(screen.getByRole('link', { name: 'Vùng phục vụ' })).toHaveAttribute('href', '/service-areas');
+  expect(screen.getByRole('link', { name: 'Chính sách dịch vụ' })).toHaveAttribute('href', '/service-policies');
+  expect(screen.getByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
+test('footer policy navigation scrolls to the top across public layouts and on a repeated click', async () => {
+  const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  try {
+    render(<MemoryRouter><SessionProvider adapter={guest}><Routes>
+      <Route element={<PublicSiteLayout />}>
+        <Route index element={<Destination />} />
+        <Route path="/service-areas" element={<Destination />} />
+        <Route path="/service-policies" element={<Destination />} />
+      </Route>
+      <Route element={<PublicSiteLayout policyReading />}>
+        <Route path="/policies" element={<Destination />} />
+        <Route path="/policies/:slug" element={<Destination />} />
+      </Route>
+    </Routes></SessionProvider></MemoryRouter>);
+    for (const [name, path] of [['Vùng phục vụ', '/service-areas'], ['Vùng phục vụ', '/service-areas'], ['Chính sách dịch vụ', '/service-policies'], ['Tất cả chính sách', '/policies'], ['Điều khoản sử dụng', '/policies/terms'], ['Chính sách bảo mật', '/policies/privacy']]) {
+      scroll.mockClear();
+      fireEvent.click(screen.getByRole('link', { name, exact: true }));
+      expect(await screen.findByText(path)).toBeVisible();
+      expect(scroll).toHaveBeenCalledWith(0, 0);
+      expect(screen.getByRole('main')).toHaveFocus();
+    }
+  } finally { scroll.mockRestore(); }
 });
