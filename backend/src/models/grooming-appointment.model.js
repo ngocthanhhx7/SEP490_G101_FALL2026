@@ -125,8 +125,10 @@ function appointmentSchema() {
   schema.index({ 'pets.reservedSitterId': 1, status: 1, 'slot.endAt': 1 });
   schema.index({ 'pets.reservedSitterId': 1, status: 1, 'pets.assignmentWindow.endAt': 1 });
   schema.index({ customerId: 1, 'slot.startAt': -1 });
+  schema.index({ customerId: 1, status: 1, 'noShow.at': -1 });
   schema.index({ counterPaymentState: 1, counterPaymentDeadlineAt: 1 });
   schema.index({ 'slot.localDate': 1, status: 1, 'slot.startAt': 1 });
+  schema.index({ status: 1, 'slot.startAt': 1 });
   schema.index({ 'pets.petId': 1, 'slot.startAt': 1 });
   return schema;
 }

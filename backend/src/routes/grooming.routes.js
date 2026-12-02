@@ -24,13 +24,14 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
   const pickup = createCounterPickupService({ connection, settings: createPickupFeeSettings({ connection, clock }),
     facilityCoordinates: env.BOOKING_FACILITY_COORDINATES ? JSON.parse(env.BOOKING_FACILITY_COORDINATES) : null,
     routeDistance: createPickupDrivingRoute({ baseUrl: config.ai?.routingUrl }) });
-  const pricing = createGroomingPricing({ connection, clock, shopServices, hotline: env.GROOMING_SHOP_HOTLINE?.trim() || null,
+  const hotline = env.GROOMING_SHOP_HOTLINE?.trim() || env.PAWWORLD_HOTLINE?.trim() || null;
+  const pricing = createGroomingPricing({ connection, clock, shopServices, hotline,
     refusalLimit: env.PRODUCT_REFUSAL_LIMIT });
   const slots = createGroomingSlots({ connection, clock, shopServices, shiftSource });
   const booking = createGroomingBooking({ connection, clock, pricing, shiftSource, codes: createGroomingAppointmentCode({ connection }),
-    facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline: env.GROOMING_SHOP_HOTLINE, pickup });
+    facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline, pickup });
   const service = createGroomingService({
-    shopServices, connection, clock, facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline: env.GROOMING_SHOP_HOTLINE, pricing, pickup,
+    shopServices, connection, clock, facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline, pricing, pickup,
     slots, booking, pickupMapEnabled: env.MAPS_ENABLED === 'true'
   });
   const session = sessionService ?? createSessionService({ connection, clock, tokenSecret: config.auth.tokenSecret, csrfSecret: config.auth.csrfSecret });
@@ -46,6 +47,7 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
   router.get('/staff/appointments/:id/pets/:petId/candidates', staff, staffController.candidates);
   router.post('/staff/appointments/:id/pets/:petId/assign', staff, csrf, staffController.assign);
   router.post('/staff/appointments/:id/pets/:petId/cancel', staff, csrf, staffController.cancel);
+  router.post('/staff/appointments/:id/no-show', staff, csrf, staffController.noShow);
   router.use(requireRoles('CUSTOMER'));
   router.get('/options', controller.options);
   router.post('/slots', csrf, limit, controller.slots);

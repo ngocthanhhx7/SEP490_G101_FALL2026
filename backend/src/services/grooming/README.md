@@ -20,6 +20,8 @@ frontend hides shop booking actions while disabled, retaining eligible home care
 | `grooming-discount-hold.service.js` | Compatibility adapter to common checkout eligibility; no copied financial rule. |
 | `grooming-booking.service.js` | Transactional price/ownership recheck, pet guard, shared employee guards, customer cancellation (free until 2 hours before start) and embedded reservation/receipt. Owner-scoped reads hide staff identities, receipts, care evidence and payment internals. |
 | `grooming-unpaid.service.js` | GBR-11 shared Customer payment hold: refuses new home or shop bookings when a handed-back grooming appointment still has an unpaid amount. Checks authoritative recorded money under the Customer scheduling guard. |
+| `grooming-no-show.service.js` | GBR-40 fixed rolling 12-month no-show counter (based on `noShow.at`) and MSG160 online-booking limit check (> 2 no-shows blocks online UC-58 only, never counter UC-96). |
+| `grooming-staff-resolution.service.js` | Staff grooming list/lookup, check-in sitter assignment, Staff free cancellation, and 30-minute post-slot no-show recording (releasing slots and writing immediate per-pet accounting refunds for counter-paid appointments while retaining pickup fees). |
 | `grooming-appointment-code.service.js` | Independent GR sequence; failed transactions may leave harmless gaps. |
 | `grooming-storage.service.js` | Explicit additive provisioning of appointments and counters only; runtime does not create indexes. |
 | `grooming-demo-seed.service.js` | Development-only synthetic shop fixtures, never production employment evidence. |

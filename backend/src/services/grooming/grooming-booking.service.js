@@ -18,6 +18,7 @@ import { readBusyGroomingAppointments } from './grooming-pet-occupancy.service.j
 import { petCareModels } from '../../models/pet-care.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { assertNoUnpaidGrooming } from './grooming-unpaid.service.js';
+import { assertOnlineGroomingNoShowAllowed } from './grooming-no-show.service.js';
 
 const MAX_ATTEMPTS = 4;
 const CANCEL_LEAD_MS = GROOMING_CANCEL_MIN_LEAD_MINUTES * 60000;
@@ -113,6 +114,9 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
         { $inc: { schedulingGuardVersion: 1 } }, { session, returnDocument: 'after' });
       if (!customer) fail('FORBIDDEN', 'Current customer account required', 403);
       await assertNoUnpaidGrooming(connection, customerId, session);
+      if (!counter) {
+        await assertOnlineGroomingNoShowAllowed(connection, customerId, { clock, hotline: contact, session });
+      }
       const priced = await pricing.price(String(customerId), { pets: input.pets }, { session, counter: Boolean(counter) });
       for (const { pet } of [...priced.pets].sort((a, b) => String(a.pet._id).localeCompare(String(b.pet._id)))) {
         const guarded = await Pet.collection.updateOne({ _id: pet._id, ownerId: owner, state: 'ACTIVE', version: pet.version },

@@ -8,6 +8,10 @@ export const GROOMING_MAX_SERVICES_PER_PET = 10;
 export const GROOMING_UTC_OFFSET_MINUTES = 7 * 60;
 export const GROOMING_CATEGORIES = Object.freeze(['Vệ sinh', 'Làm đẹp']);
 export const GROOMING_DEFAULT_REFUSAL_LIMIT = 2;
+// Fixed grooming no-show policy (R3 GBR-40, decision 2026-12-03: fixed in code, not Admin settings).
+export const GROOMING_NO_SHOW_GRACE_MINUTES = 30;
+export const GROOMING_NO_SHOW_LIMIT = 2;
+export const GROOMING_NO_SHOW_WINDOW_MONTHS = 12;
 
 export const GROOMING_APPOINTMENT_STATUSES = Object.freeze(['BOOKED', 'CHECKED_IN', 'HANDED_BACK_PAID', 'NO_SHOW', 'CLOSED_NO_CHARGE', 'CANCELLED']);
 export const GROOMING_CANCELLATION_ROLES = Object.freeze(['CUSTOMER', 'STAFF', 'SYSTEM']);

@@ -1,6 +1,7 @@
 // Messages of the shop grooming booking and cancellation (R3 sections 7.2.1, 22.1.1, GBR-40).
 export const GROOMING_TIERS = Object.freeze({ MEMBER: 'Thành viên', SILVER: 'Bạc', GOLD: 'Vàng' });
 export const GROOMING_CANCEL_MIN_LEAD_MINUTES = 120;
+export const GROOMING_NO_SHOW_GRACE_MINUTES = 30;
 export const GROOMING_STATUS_LABELS = Object.freeze({
   BOOKED: 'Đã đặt',
   CHECKED_IN: 'Đã check-in',
@@ -43,10 +44,16 @@ export const msg157 = (localDate, time) => {
 };
 // MSG158: toast message after a customer cancels a shop appointment.
 export const MSG158 = 'Lịch hẹn đã được huỷ.';
+// MSG142: toast message after Staff records a grooming no-show (UC-59, GBR-40).
+export const MSG142 = 'Đã ghi nhận khách không đến.';
 // MSG159: in-line message when the appointment starts in less than 2 hours.
 export const msg159 = hotline => (hotline
   ? `Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng theo số ${hotline}.`
   : 'Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng.');
+// MSG160: banner at the top of online grooming booking when customer exceeds no-show limit (UC-58, GBR-40).
+export const msg160 = hotline => (hotline
+  ? `Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số ${hotline} để đặt lịch tắm và cắt tỉa.`
+  : 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng để đặt lịch tắm và cắt tỉa.');
 export const NO_DEPOSIT = 'Không cần đặt cọc. Bạn trả tiền khi đón thú tại cửa hàng, bằng tiền mặt hoặc VietQR.';
 export const VERY_RISKY_NOTE = 'Thú rất hung dữ hoặc dễ hoảng sợ không đặt được trên web. Vui lòng gọi cửa hàng để được hẹn riêng.';
 export const NO_PETS = 'Bạn chưa có hồ sơ thú cưng nào. Hãy thêm thú cưng trước khi đặt lịch.';

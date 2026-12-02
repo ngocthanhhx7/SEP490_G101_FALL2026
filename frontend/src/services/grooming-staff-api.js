@@ -1,6 +1,15 @@
 export function createGroomingStaffApi(request) {
   const base = '/grooming/staff/appointments';
   return {
+    async list({ status, date, limit } = {}) {
+      const params = new globalThis.URLSearchParams();
+      if (status) params.set('status', status);
+      if (date) params.set('date', date);
+      if (limit !== undefined) params.set('limit', String(limit));
+      const query = params.toString();
+      const response = await request(query ? `${base}?${query}` : base);
+      return response.data;
+    },
     async search(code) {
       const response = await request(base + '?' + new globalThis.URLSearchParams({ code }));
       return response.data;
@@ -28,6 +37,12 @@ export function createGroomingStaffApi(request) {
     async cancel(id, petId, body) {
       const response = await request(base + '/' + encodeURIComponent(id) +
         '/pets/' + encodeURIComponent(petId) + '/cancel', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
+    async markNoShow(id, body = {}) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/no-show', {
         method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
       });
       return response.data;
