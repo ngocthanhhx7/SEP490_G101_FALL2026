@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import { counterBookingRuntimeModule } from '../../src/routes/counter-booking.routes.js';
 import { groomingRuntimeModule } from '../../src/routes/grooming.routes.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
@@ -45,16 +46,15 @@ const SHOP_CODES = ['pet-bathing', 'hair-trimming', 'nail-trimming', 'ear-eye-cl
 const WINDOWS = [1, 2, 3, 4, 5, 6, 7].flatMap(weekday => [
   { weekday, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'SHOP' }, { weekday, startLocalTime: '14:00', endLocalTime: '17:00', workLocation: 'SHOP' }
 ]);
-const actors = Object.fromEntries(['CUSTOMER', 'CUSTOMER2', 'STAFF', 'PET_SITTER', 'ADMIN'].map(role =>
-  [role, { userId: String(oid()), roles: [role === 'CUSTOMER2' ? 'CUSTOMER' : role], state: 'ACTIVE' }]));
-let replica, connection, server, base, db, services, pets, repository, payroll, scheduling, product, counterGrooming;
+let actors, replica, connection, server, base, db, services, pets, repository, payroll, scheduling, product, counterGrooming;
 const sid = code => String(services[code]);
-const call = (method, path, role = 'CUSTOMER', csrf = true) => {
-  const req = request(base)[method](`/api/v1/grooming${path}`);
+const callApi = (method, path, role, csrf = true) => {
+  const req = request(base)[method](path);
   if (role) req.set('x-test-role', role);
   if (method !== 'get') { req.set('Origin', base); if (csrf) req.set('X-CSRF-Token', 'synthetic-csrf'); }
   return req;
 };
+const call = (method, path, role = 'CUSTOMER', csrf = true) => callApi(method, '/api/v1/grooming' + path, role, csrf);
 const pet = (name, code, answers = {}) => ({ petId: String(pets[name]._id), serviceIds: code.map(sid), answers: { biteOrScratch: 'NO', skinCondition: 'NO', ...answers } });
 const slotBody = (date, ...rows) => ({ date, pets: rows.map(({ petId, serviceIds }) => ({ petId, serviceIds })) });
 const slotsOf = async (date, ...rows) => (await call('post', '/slots').send(slotBody(date, ...rows)).expect(200)).body.data.slots;
@@ -102,9 +102,14 @@ beforeAll(async () => {
   const session = { authenticate: async req => actors[req.get('x-test-role')] ? { ...actors[req.get('x-test-role')], expiresAt: NOW + HOUR } : null,
     verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const app = express(); app.use(express.json(), requestId);
-  counterGrooming = groomingRuntimeModule({ connection, sessionService: session, clock: () => NOW,
-    env: { GROOMING_BOOKING_ENABLED: 'true', BOOKING_FACILITY_ADDRESS: ADDRESS }, config: { auth: { enabled: true } } });
-  registerModules(app, [counterGrooming]);
+  const runtime = { connection, sessionService: session, clock: () => NOW, config: { auth: { enabled: true } } };
+  counterGrooming = groomingRuntimeModule({ ...runtime, env: { GROOMING_BOOKING_ENABLED: 'true', BOOKING_FACILITY_ADDRESS: ADDRESS } });
+  const counter = counterBookingRuntimeModule({
+    ...runtime, env: { COUNTER_BOOKING_ENABLED: 'true', FINANCE_SOURCES_ENABLED: 'true' },
+    grooming: counterGrooming, bookingCheckout: createBookingCheckoutService({ connection, clock: runtime.clock }),
+    services: { directory: {}, pickup: {} }
+  });
+  registerModules(app, [counterGrooming, counter]);
   app.use(errorHandler(() => {}));
   server = createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -112,6 +117,9 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise(resolve => server?.close(resolve) ?? resolve()); await connection?.close(); await replica?.stop(); }, 30000);
 
 beforeEach(async () => {
+  // The shared server keeps rate-limit counters by user ID across requests.
+  actors = Object.fromEntries(['CUSTOMER', 'CUSTOMER2', 'STAFF', 'SALE_STAFF', 'PET_SITTER', 'ADMIN'].map(role =>
+    [role, { userId: String(oid()), roles: [role === 'CUSTOMER2' ? 'CUSTOMER' : role], state: 'ACTIVE' }]));
   for (const name of ['users', 'sitterstatuses', 'aisitterprofiles', 'visits', 'bookings', 'customer_tiers']) await db.collection(name).deleteMany({});
   for (const model of [payroll.EmploymentContract, scheduling.EmployeeAvailability, scheduling.EmployeeAvailabilityRevision, ...Object.values(groomingModels(connection))]) await model.deleteMany({});
   await product.ProductCustomerRefusal.collection.deleteMany({});
@@ -555,6 +563,40 @@ describe('options and access', () => {
     await call('post', '/quotes').send({ pets: [pet('Bo', ['pet-bathing'])] }).expect(409).expect(res => expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE'));
     await sitter();
     await call('post', '/slots').send(slotBody(addDays(TODAY, 1), pet('Bo', ['pet-bathing']))).expect(409);
+  });
+});
+
+describe.each([
+  ['UC-58', '/api/v1/grooming/slots', 'CUSTOMER'],
+  ['UC-96', '/api/v1/counter-bookings/slots', 'SALE_STAFF']
+])('%s short shop shift', (_useCase, path, role) => {
+  const date = addDays(TODAY, 1);
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay() || 7;
+  const windows = [{ weekday, startLocalTime: '08:00', endLocalTime: '08:45', workLocation: 'SHOP' }];
+  const slot = { startAt: at(date, '08:00').toISOString(), time: '08:00' };
+  const list = async (...pets) => {
+    const body = slotBody(date, ...pets);
+    if (role === 'SALE_STAFF') body.customerId = actors.CUSTOMER.userId;
+    const response = await callApi('post', path, role).send(body).expect(200);
+    return response.body.data.slots;
+  };
+
+  test('lists 08:00 when the shop shift covers the 45-minute service', async () => {
+    await sitter({ windows });
+    expect(await list(pet('Bo', ['coat-brushing']))).toEqual([{ ...slot, state: 'AVAILABLE' }]);
+  });
+
+  test('lists no slot when the same shift cannot cover a 60-minute service', async () => {
+    await sitter({ windows });
+    expect(await list(pet('Bo', ['pet-bathing']))).toEqual([]);
+  });
+
+  test('lists 08:00 as full until two distinct sitters cover both pets', async () => {
+    const selected = [pet('Bo', ['coat-brushing']), pet('Milo', ['coat-brushing'])];
+    await sitter({ windows });
+    expect(await list(...selected)).toEqual([{ ...slot, state: 'FULL' }]);
+    await sitter({ windows });
+    expect(await list(...selected)).toEqual([{ ...slot, state: 'AVAILABLE' }]);
   });
 });
 
