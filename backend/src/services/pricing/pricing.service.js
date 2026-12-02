@@ -1,4 +1,4 @@
-import { ONLINE_BOOKING_SERVICE_CODES } from '../../constants/booking-policy.js';
+import { PUBLISHED_VISIT_PRICING_SERVICE_CODES } from '../../constants/booking-policy.js';
 import { AppError } from '../../utils/app-error.js';
 import {
   id,
@@ -27,11 +27,13 @@ export function createPricingService({ repository, clock = Date.now }) {
   async function calculate(ownerId, body, deferOrderAdjustments = false, session = null, { counter = false, onlineBooking = false } = {}) {
     const input = validatePricingSelection(body, { maxPets: counter ? 10 : 1 }),
       context = await repository.context(ownerId, input, ...(session ? [{ session }] : []));
-    const fixedVisitDuration = !counter && onlineBooking && ONLINE_BOOKING_SERVICE_CODES.includes(context.service.code);
-    const serviceMinutes = fixedVisitDuration ? context.service.presentation?.durationMinutes : null;
-    if (fixedVisitDuration && (input.durationMinutes !== serviceMinutes || input.dayCount !== undefined || input.distanceMeters !== undefined))
+    const fixedVisitDuration = !counter && onlineBooking;
+    if (fixedVisitDuration && !context.service.presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+      fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
+    const serviceMinutes = fixedVisitDuration ? (context.service.presentation?.durationMinutes ?? (context.policy.billingMode === 'PER_KM' ? 60 : null)) : null;
+    if (fixedVisitDuration && context.policy.billingMode !== 'PER_DAY' && input.durationMinutes !== serviceMinutes)
       fail('BOOKING_DURATION_CHANGED', 'Dùng đúng thời lượng của dịch vụ cho mỗi buổi.', 422);
-    const policy = fixedVisitDuration && context.policy.billingMode === 'PER_UNIT'
+    const policy = fixedVisitDuration && PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes(context.service.code) && context.policy.billingMode === 'PER_UNIT'
       ? { ...context.policy, unitMinutes: serviceMinutes } : context.policy;
     const missing = [...new Set(context.pets.flatMap(p => p.traits.filter(code =>
       !context.policy.rules.some(rule => rule.when?.traitCode === code))))];

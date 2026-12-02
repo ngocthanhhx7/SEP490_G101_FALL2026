@@ -15,8 +15,10 @@ import { createBookingPaymentExpiryService } from '../services/booking-proposals
 import { rateLimit } from 'express-rate-limit';
 import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.service.js';
 import { createCounterPickupService, createPickupDrivingRoute } from '../services/counter-booking/counter-pickup.service.js';
+import { demoBookingWindow } from '../constants/demo-booking-window.js';
 
 export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, provider }) {
+  const demoWindow = demoBookingWindow(env);
   if (env.BOOKING_CHECKOUT_ENABLED !== undefined && !['true', 'false'].includes(env.BOOKING_CHECKOUT_ENABLED)) throw new TypeError('Invalid BOOKING_CHECKOUT_ENABLED');
   if (env.BOOKING_CHECKOUT_ENABLED !== 'true' || !config.auth?.enabled || !connection?.db) return null;
   let webOrigin;
@@ -32,11 +34,11 @@ export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clo
     facilityCoordinates = JSON.parse(env.BOOKING_FACILITY_COORDINATES);
     point(facilityCoordinates);
   }
-  const availability = createCheckoutAvailabilityService({ connection, clock, facilityAddress: env.BOOKING_FACILITY_ADDRESS, facilityCoordinates,
+  const availability = createCheckoutAvailabilityService({ connection, clock, demoWindow, facilityAddress: env.BOOKING_FACILITY_ADDRESS, facilityCoordinates,
     repository: env.EMPLOYEE_SCHEDULING_ENABLED === 'true' ? createEmployeeScheduleRepository({ connection, clock,
       routingProvider: createConfiguredRoutingProvider({ env, config, clock }) }) : null });
   const paymentProvider = provider ?? (payos ? createPayosProvider(payos) : null);
-  const service = createBookingCheckoutService({ connection, clock, selectionGuard: availability.guard, provider: paymentProvider,
+  const service = createBookingCheckoutService({ connection, clock, demoWindow, selectionGuard: availability.guard, provider: paymentProvider,
     webOrigin, facilityAddress: env.BOOKING_FACILITY_ADDRESS, facilityCoordinates, onlineCheckout: true,
     pickup: createCounterPickupService({ connection, settings: createPickupFeeSettings({ connection, clock }), facilityCoordinates,
       routeDistance: createPickupDrivingRoute({ baseUrl: config.ai?.routingUrl }) }) });
@@ -46,6 +48,7 @@ export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clo
   const router = Router(), c = createBookingCheckoutController(service), cancel = createBookingCheckoutController(cancellation), csrf = requireCsrf(session);
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, requireSession(session, { clock }), requireRoles('CUSTOMER'));
   router.post('/bookings', csrf, c.confirm);
+  router.post('/booking-batches', csrf, c.confirmBatch);
   router.post('/availability', csrf, rateLimit({ windowMs: 300000, limit: 60, keyGenerator: req => req.auth.userId,
     standardHeaders: 'draft-8', legacyHeaders: false }), createBookingCheckoutController(availability).availability);
   router.get('/options', c.options);

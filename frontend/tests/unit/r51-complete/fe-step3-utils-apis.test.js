@@ -145,15 +145,15 @@ describe('Frontend Grooming & Visit Format Utils', () => {
     expect(groomingPath({ id: 'svc 1/a' })).toBe('/grooming-booking?serviceId=svc%201%2Fa');
   });
 
-  test('FE-SHOP-GRM-05-UTCID01 [N] returns a shop action for grooming services including legacy hybrid metadata', () => {
+  test('FE-SHOP-GRM-05-UTCID01 [N] returns a shop action for grooming services with both published locations', () => {
     expect(bookingActions(shopOnlySvc)).toEqual([
       { kind: 'SHOP', to: '/grooming-booking?serviceId=svc-1', label: 'Đặt lịch tại cửa hàng' }
     ]);
-    expect(bookingActions(hybridSvc)).toHaveLength(1);
+    expect(bookingActions(hybridSvc).map(action => action.kind)).toEqual(['SHOP', 'HOME']);
   });
   test('FE-SHOP-GRM-05-UTCID02 [B] hides SHOP button when groomingBookingEnabled is false', () => {
     expect(bookingActions({ ...shopOnlySvc, groomingBookingEnabled: false })).toEqual([]);
-    expect(bookingActions({ ...hybridSvc, groomingBookingEnabled: false })).toEqual([]);
+    expect(bookingActions({ ...hybridSvc, groomingBookingEnabled: false }).map(action => action.kind)).toEqual(['HOME']);
   });
 
   // FE-VISIT-FMT-01..04

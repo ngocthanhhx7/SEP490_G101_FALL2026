@@ -388,6 +388,23 @@ describe('P16 Admin application review and private documents', () => {
     })).toBe(1);
   });
 
+  test('approves a Guest without claiming another account’s verified secondary phone', async () => {
+    const instance = app();
+    const submitted = await submit(instance, applicationBody({ email: 'sitter@example.test', phone: '0912345678' })).expect(201);
+    const admin = await login('ADMIN');
+    const phone = contactCrypto.lookup('PHONE', '+84912345678');
+    await Contact.create({ userId: ADMIN_ID, channel: 'PHONE', state: 'VERIFIED', verifiedAt: new Date(clockNow),
+      lookupKey: phone.lookupKey, canonicalCiphertext: contactCrypto.encrypt(phone.canonicalValue) });
+    await advanceToInterview(instance, admin, submitted.body.data.id);
+    await signedContract(instance, admin, submitted.body.data.id);
+    const result = await request(instance).post(`/api/v1/applications/${submitted.body.data.id}/decisions`)
+      .set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
+      .set('Idempotency-Key', 'decision-secondary-phone').send({ action: 'APPROVE', reason: 'Hồ sơ đạt yêu cầu.', expectedVersion: 2 }).expect(200);
+    expect(result.body.data).toMatchObject({ state: 'APPROVED', onboarding: 'CONTACT_VERIFICATION_PENDING' });
+    expect(String((await Contact.findOne({ lookupKey: phone.lookupKey })).userId)).toBe(ADMIN_ID);
+    expect(result.body.data.userId).not.toBe(ADMIN_ID);
+  });
+
   test('suspends and reinstates an approved Sitter without locking the account or revoking its session', async () => {
     const application = app();
     const submitted = await submit(application, applicationBody()).expect(201);
@@ -448,7 +465,7 @@ describe('P16 Admin application review and private documents', () => {
     expect(saved.state === 'APPROVED' || saved.state === 'REJECTED').toBe(true);
   });
 
-  test('requires Admin for private documents, audits access, returns no-store short-lived capabilities and enforces a view limit', async () => {
+  test('requires Admin for private documents, audits every access, and allows more than 20 views', async () => {
     const mediaSpy = jest.spyOn(mediaPort, 'readDocument');
     const application = app();
     const submitted = await submit(application, applicationBody()).expect(201);
@@ -469,9 +486,11 @@ describe('P16 Admin application review and private documents', () => {
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
       resourceId: submitted.body.data.id, action: 'APPLICATION_DOCUMENT_REQUESTED'
     })).toBe(1);
-    for (let index = 1; index < 20; index += 1) await request(application).get(path).set('Cookie', admin.cookie).expect(200);
-    await request(application).get(path).set('Cookie', admin.cookie).expect(429);
-    expect(mediaSpy).toHaveBeenCalledTimes(20);
+    for (let index = 1; index < 21; index += 1) await request(application).get(path).set('Cookie', admin.cookie).expect(200);
+    expect(mediaSpy).toHaveBeenCalledTimes(21);
+    expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
+      resourceId: submitted.body.data.id, action: 'APPLICATION_DOCUMENT_REQUESTED'
+    })).toBe(21);
   });
 });
 

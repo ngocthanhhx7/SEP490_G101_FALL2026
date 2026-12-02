@@ -12,10 +12,11 @@ describe('bookingActions: one button per way to book, never two with the same de
     expect(bookingActions(beauty).map(action => action.kind)).toEqual(['SHOP']);
   });
 
-  test('nail trimming with legacy home metadata still books only through grooming', () => {
+  test('Admin home and shop locations offer distinct booking flows', () => {
     const actions = bookingActions(shopAndHome);
     expect(actions).toEqual([
-      { kind: 'SHOP', to: '/grooming-booking?serviceId=nail%202', label: 'Đặt lịch tại cửa hàng' }
+      { kind: 'SHOP', to: '/grooming-booking?serviceId=nail%202', label: 'Đặt lịch tại cửa hàng' },
+      { kind: 'HOME', to: '/booking/nail%202', label: 'Đặt tại nhà' }
     ]);
     expect(new Set(actions.map(action => action.to)).size).toBe(actions.length);
   });
@@ -55,4 +56,8 @@ describe('shop grooming recognition (by the category name Vệ sinh or Làm đ�
   test('the grooming path carries the service id, encoded', () => {
     expect(groomingPath({ id: 'a b&c' })).toBe('/grooming-booking?serviceId=a%20b%26c');
   });
+});
+
+test('Admin HOME/OUTDOOR locations enable a custom published code without opening facility-only services', () => {
+  expect(bookingActions({ id: 'custom', code: 'new-service', details: { locations: ['FACILITY', 'OUTDOOR'] } })).toEqual([{ kind: 'HOME', to: '/booking/custom', label: 'Đặt dịch vụ này' }]);
 });

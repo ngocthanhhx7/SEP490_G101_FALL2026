@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { VisitExecution } from '../../src/pages/sitter/VisitExecution.jsx';
 import { DirectedBookingProposalPage } from '../../src/pages/customer/DirectedBookingProposalPage.jsx';
@@ -334,4 +334,219 @@ test('ST3-31 blocks check-out when customer note is empty or whitespace and show
     mediaId: 'b'.repeat(64),
     customerNote: 'Bé đã ăn đủ và ngủ ngoan.'
   }, expect.any(String)));
+});
+
+test('staged execution isolates check-in photo from EXECUTION and early Bàn giao lists missing steps with jump buttons', async () => {
+  const petId = 'c'.repeat(24);
+  const versionedRow = {
+    visitId: 'visit',
+    version: 4,
+    state: 'IN_PROGRESS',
+    checkInAt: '2026-11-28T02:00:00Z',
+    evidence: [{ kind: 'CHECK_IN', mediaId: 'a'.repeat(64) }],
+    checklistItemIds: [],
+    checklist: [],
+    workflow: {
+      mode: 'VERSIONED',
+      title: 'Cắt móng',
+      revision: 4,
+      completed: 1,
+      total: 3,
+      tasks: [
+        {
+          taskKey: `in:${petId}`,
+          stepId: 'in',
+          petId,
+          petName: 'Bơ',
+          status: 'COMPLETED',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'in', title: 'Tiếp nhận', instructions: '', phase: 'CHECK_IN', scope: 'PER_PET', inputType: 'CONFIRMATION', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        },
+        {
+          taskKey: `care:${petId}`,
+          stepId: 'care',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'care', title: 'Quan sát móng', instructions: 'Kiểm tra kỹ', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: true, canSkip: false, safetyCritical: true, customerVisible: true, fields: [], photoSlots: [] }
+        },
+        {
+          taskKey: `out:${petId}`,
+          stepId: 'out',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'out', title: 'Bàn giao cuối buổi', instructions: '', phase: 'CHECK_OUT', scope: 'PER_PET', inputType: 'CONFIRMATION', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        }
+      ]
+    }
+  };
+  const api = {
+    execution: jest.fn().mockResolvedValue({ data: versionedRow }),
+    readEvidence: jest.fn().mockResolvedValue({ blob: new globalThis.Blob(['img'], { type: 'image/png' }) })
+  };
+  render(<MemoryRouter><VisitExecution api={api} visitId="visit" /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { level: 4, name: 'Quan sát móng' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Check-out hoàn tất ca' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Bản nháp giữa ca' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  const missingBox = screen.getByText('Chưa thể hoàn tất check-out — còn thiếu các bước sau:').closest('.visit-execution__missing-box');
+  expect(missingBox).toBeVisible();
+  expect(missingBox).toHaveTextContent('Quan sát móng · Bơ');
+  fireEvent.click(screen.getByRole('button', { name: 'Đi đến bước này' }));
+
+  expect(await screen.findByLabelText('Ghi chú (khách có thể xem)')).toHaveValue('Bản nháp giữa ca');
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Đã check-in' }));
+  expect(await screen.findByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).toBeVisible();
+});
+
+test('workflow command pending state and idempotency key survive switching stage tabs', async () => {
+  const petId = 'd'.repeat(24);
+  const versionedRow = {
+    visitId: 'visit',
+    version: 3,
+    state: 'IN_PROGRESS',
+    startAt: new Date(Date.now() - 600000).toISOString(),
+    endAt: new Date(Date.now() + 3600000).toISOString(),
+    checkInAt: new Date(Date.now() - 300000).toISOString(),
+    checkOutClosesAt: new Date(Date.now() + 7200000).toISOString(),
+    serverNow: new Date().toISOString(),
+    checklistItemIds: [],
+    checklist: [],
+    evidence: [],
+    workflow: {
+      mode: 'VERSIONED',
+      templateId: 'e'.repeat(24),
+      title: 'Cắt móng',
+      revision: 1,
+      total: 2,
+      completed: 0,
+      tasks: [
+        {
+          taskKey: 'nail:bo',
+          stepId: 'nail',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'nail', title: 'Quan sát móng', instructions: '', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        },
+        {
+          taskKey: 'out:bo',
+          stepId: 'out',
+          petId,
+          petName: 'Bơ',
+          status: 'PENDING',
+          note: '',
+          values: {},
+          evidence: [],
+          step: { stepId: 'out', title: 'Bàn giao cuối buổi', instructions: '', phase: 'CHECK_OUT', scope: 'PER_PET', inputType: 'CONFIRMATION', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+        }
+      ]
+    }
+  };
+  const api = {
+    execution: jest.fn().mockResolvedValue({ data: versionedRow }),
+    saveWorkflowTask: jest.fn()
+      .mockRejectedValueOnce({ code: 'TIMEOUT' })
+      .mockResolvedValue({ data: { visitId: 'visit', version: 4, state: 'IN_PROGRESS' } })
+  };
+  render(<MemoryRouter><VisitExecution api={api} visitId="visit" /></MemoryRouter>);
+
+  fireEvent.change(await screen.findByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Kiểm tra an toàn' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành bước' }));
+  await screen.findByText('Chưa xác định kết quả');
+  const firstKey = api.saveWorkflowTask.mock.calls[0][2];
+
+  // Switch to Bàn giao and back to Chăm sóc while command is pending
+  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Chăm sóc' }));
+
+  const retryButton = await screen.findByRole('button', { name: 'Kiểm tra lại cùng thao tác' });
+  fireEvent.click(retryButton);
+  await waitFor(() => expect(api.saveWorkflowTask).toHaveBeenCalledTimes(2));
+  expect(api.saveWorkflowTask.mock.calls[1][2]).toBe(firstKey);
+});
+
+test('selected pet filter persists across 1s clock ticks and draft edits', async () => {
+  jest.useFakeTimers();
+  try {
+    const boId = '1'.repeat(24);
+    const miloId = '2'.repeat(24);
+    const versionedRow = {
+      visitId: 'visit',
+      version: 3,
+      state: 'IN_PROGRESS',
+      startAt: new Date(Date.now() - 600000).toISOString(),
+      endAt: new Date(Date.now() + 3600000).toISOString(),
+      checkInAt: new Date(Date.now() - 300000).toISOString(),
+      checkOutClosesAt: new Date(Date.now() + 7200000).toISOString(),
+      serverNow: new Date().toISOString(),
+      checklistItemIds: [],
+      checklist: [],
+      evidence: [],
+      workflow: {
+        mode: 'VERSIONED',
+        templateId: 'e'.repeat(24),
+        title: 'Chăm sóc 2 bé',
+        revision: 1,
+        total: 2,
+        completed: 0,
+        tasks: [
+          {
+            taskKey: 'nail:bo',
+            stepId: 'nail',
+            petId: boId,
+            petName: 'Bơ',
+            status: 'PENDING',
+            note: '',
+            values: {},
+            evidence: [],
+            step: { stepId: 'nail', title: 'Quan sát móng', instructions: '', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: true, canSkip: false, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+          },
+          {
+            taskKey: 'brush:milo',
+            stepId: 'brush',
+            petId: miloId,
+            petName: 'Milo',
+            status: 'PENDING',
+            note: '',
+            values: {},
+            evidence: [],
+            step: { stepId: 'brush', title: 'Chải lông', instructions: '', phase: 'EXECUTION', scope: 'PER_PET', inputType: 'NOTE', required: false, canSkip: true, safetyCritical: false, customerVisible: true, fields: [], photoSlots: [] }
+          }
+        ]
+      }
+    };
+    const api = { execution: jest.fn().mockResolvedValue({ data: versionedRow }) };
+    render(<MemoryRouter><VisitExecution api={api} visitId="visit" /></MemoryRouter>);
+
+    const miloFilter = await screen.findByRole('button', { name: 'Milo', exact: true });
+    fireEvent.click(miloFilter);
+    expect(miloFilter).toHaveAttribute('aria-pressed', 'true');
+
+    await act(async () => {
+      jest.advanceTimersByTime(2500);
+    });
+    expect(screen.getByRole('button', { name: 'Milo', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.change(screen.getByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Giữ bộ lọc sau khi gõ' } });
+    expect(screen.getByRole('button', { name: 'Milo', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    jest.useRealTimers();
+  }
 });

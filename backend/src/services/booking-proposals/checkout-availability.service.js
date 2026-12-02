@@ -9,9 +9,9 @@ import { exact, fail } from '../../validators/pet-care.validator.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { readServicePresentation } from '../service-presentation.service.js';
 
-export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates }) {
+export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates, demoWindow = null }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
-  const bookingPolicy = createBookingPolicyService({ connection, clock });
+  const bookingPolicy = createBookingPolicyService({ connection, clock, demoWindow });
   async function guard(actor, visit, session) {
     if (!repository) fail('SCHEDULING_UNAVAILABLE', 'Employee scheduling unavailable', 503);
     const sitterId = String(visit.requestedSitterId);
@@ -27,10 +27,14 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if ((body.directory !== undefined && body.directory !== true) || (body.page !== undefined && body.directory !== true)) fail('VALIDATION_FAILED', 'Invalid directory request');
       const input = bookingCheckoutInput({ quoteId: body.quoteId, visits: [body.visit], acceptServicePolicies: true }), row = input.visits[0];
       const at = clock();
-      const { noticeHours } = await bookingPolicy.current(new Date(at));
-      if (row.startAt.getTime() < at + noticeHours * 3600000) {
+      const { noticeHours, noticeMinutes } = await bookingPolicy.current(new Date(at));
+      if (row.startAt.getTime() < at + noticeMinutes * 60000) {
         throw new AppError(422, 'BOOKING_NOTICE_REQUIRED',
-          `Vui lòng đặt lịch trước ít nhất ${noticeHours} giờ.`, { noticeHours });
+          `Vui lòng đặt lịch trước ít nhất ${noticeMinutes} phút.`, { noticeHours, noticeMinutes });
+      }
+      // A prepay checkout cannot confirm a visit at its own payment expiry.
+      if (demoWindow && row.startAt.getTime() <= at + demoWindow.paymentWindowMinutes * 60000) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'Visit must start after payment window');
       }
       const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE' }).select('+snapshot').lean();
       if (!quote) fail('RESOURCE_NOT_FOUND', 'Current owned quote required', 404);
@@ -58,6 +62,11 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       const visit = { ...row, serviceId: selection.serviceId, endAt: new Date(row.startAt.getTime() + selection.durationMinutes * 60000),
         areaCode: address?.areaCode ?? 'DISTRICT_HAI_BA_TRUNG', snapshots: { pets, serviceAddress: facilityAddress,
           point: address?.point ?? (facilityCoordinates ? { type: 'Point', coordinates: facilityCoordinates } : undefined) } };
+      const conflict = await connection.db.collection('visits').findOne({
+        petIds: { $in: pets.flatMap(pet => [pet._id, String(pet._id)]) }, state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
+        startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
+      }, { projection: { _id: 1 }, maxTimeMS: 2000 });
+      if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', { fieldErrors: { petName: pets[0].name } });
       if (row.location === 'FACILITY' && !facilityAddress) fail('FACILITY_ADDRESS_REQUIRED', 'Facility address unavailable', 409);
       const previousSitters = await listPreviousPetSitters(connection.db, actor.userId, selection.petIds);
       const sitters = [], deadline = Date.now() + 10000;

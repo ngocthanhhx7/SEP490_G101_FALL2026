@@ -4,7 +4,7 @@ import { apiErrorFeedback } from '../utils/api-error-feedback.js';
 import { isUncertainOutcome } from '../utils/product-format.js';
 import { GROOMING_DEBT_BLOCKS_BOOKING } from '../constants/booking-messages.js';
 import { MSG64 } from '../constants/grooming-messages.js';
-import { orderReady, quotePets, slotPets } from '../utils/grooming-booking.js';
+import { groomingOrderIssue, quotePets, slotPets } from '../utils/grooming-booking.js';
 
 const UNCERTAIN = 'Chưa nhận được xác nhận lịch hẹn. Bạn có thể bấm "Xác nhận đặt lịch" lần nữa: một lịch đã đặt sẽ không bị đặt hai lần.';
 const blank = { status: 'idle' };
@@ -20,7 +20,7 @@ export function useGroomingBooking({ api, serviceId }) {
   const setup = useApiResource(load);
   const options = setup.data?.options ?? null, pets = setup.data?.pets ?? [];
   const [picked, setPicked] = useState({}), [date, setDate] = useState(''), [time, setTime] = useState('');
-  const [slots, setSlots] = useState(blank), [quote, setQuote] = useState(blank);
+  const [slotResult, setSlots] = useState(blank), [quoteResult, setQuote] = useState(blank);
   const [slotRevision, setSlotRevision] = useState(0), [quoteRevision, setQuoteRevision] = useState(0);
   const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [booked, setBooked] = useState(null);
   const [pending, setPending] = useState(false);
@@ -29,25 +29,30 @@ export function useGroomingBooking({ api, serviceId }) {
   useEffect(() => { if (options && !date) setDate(options.window.firstDate); }, [options, date]);
 
   const slotKey = date && slotPets(picked).length ? JSON.stringify({ date, pets: slotPets(picked) }) : '';
+  const slots = !slotKey ? blank : slotResult.key === slotKey && slotResult.revision === slotRevision
+    ? slotResult : { status: 'loading' };
   useEffect(() => {
     if (!slotKey) { setSlots(blank); return undefined; }
     const controller = new AbortController();
-    setSlots({ status: 'loading' });
+    setSlots({ status: 'loading', key: slotKey, revision: slotRevision });
     api.slots(JSON.parse(slotKey), { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setSlots({ status: 'success', items: data.slots }); })
-      .catch(error => { if (!controller.signal.aborted) setSlots({ status: 'error', error }); });
+      .then(data => { if (!controller.signal.aborted) setSlots({ status: 'success', items: data.slots, key: slotKey, revision: slotRevision }); })
+      .catch(error => { if (!controller.signal.aborted) setSlots({ status: 'error', error, key: slotKey, revision: slotRevision }); });
     return () => controller.abort();
   }, [api, slotKey, slotRevision]);
 
-  const ready = orderReady(picked);
+  const orderIssue = groomingOrderIssue(picked);
+  const ready = orderIssue === null;
   const quoteKey = ready ? JSON.stringify(quotePets(picked)) : '';
+  const quote = !quoteKey ? blank : quoteResult.key === quoteKey && quoteResult.revision === quoteRevision
+    ? quoteResult : { status: 'loading' };
   useEffect(() => {
     if (!quoteKey) { setQuote(blank); return undefined; }
     const controller = new AbortController();
-    setQuote({ status: 'loading' });
+    setQuote({ status: 'loading', key: quoteKey, revision: quoteRevision });
     api.quote({ pets: JSON.parse(quoteKey) }, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setQuote({ status: 'success', data, key: quoteKey }); })
-      .catch(error => { if (!controller.signal.aborted) setQuote({ status: 'error', error }); });
+      .then(data => { if (!controller.signal.aborted) setQuote({ status: 'success', data, key: quoteKey, revision: quoteRevision }); })
+      .catch(error => { if (!controller.signal.aborted) setQuote({ status: 'error', error, key: quoteKey, revision: quoteRevision }); });
     return () => controller.abort();
   }, [api, quoteKey, quoteRevision]);
 
@@ -70,7 +75,7 @@ export function useGroomingBooking({ api, serviceId }) {
   const chooseDate = value => { changed(); setDate(value); setTime(''); };
   const chooseTime = value => { if (busy || pending) return; setNotice(''); setTime(value); };
 
-  async function confirm(pickup) {
+  async function confirm(pickup, onPickupBlocked) {
     if (locked.current || !canConfirm) return;
     const body = pending ? command.current.body : { startAt: selectedSlot.startAt, pets: quotePets(picked),
       expectedTotalVnd: quote.data.totalVnd + (pickup?.expectedFeeVnd ?? 0), ...(pickup ? { pickup } : {}) };
@@ -88,14 +93,17 @@ export function useGroomingBooking({ api, serviceId }) {
       } else if (error.code === 'GROOMING_PRICE_CHANGED' || error.code === 'GROOMING_PET_ALREADY_BOOKED') {
         command.current = null; setNotice(error.serverMessage || apiErrorFeedback(error));
         if (error.code === 'GROOMING_PRICE_CHANGED') setQuoteRevision(value => value + 1);
+        else { setTime(''); setSlotRevision(value => value + 1); }
       } else if (error.code === 'GROOMING_PET_REFERRAL_REQUIRED' && error.details?.petId && picked[error.details.petId]) {
         command.current = null; answer(error.details.petId, 'biteOrScratch', 'YES');
       } else if (error.code === 'GROOMING_PAYMENT_OUTSTANDING') {
         command.current = null; setNotice(GROOMING_DEBT_BLOCKS_BOOKING);
-      } else if (['PICKUP_QUOTE_CHANGED', 'PICKUP_DISTANCE_EXCEEDED', 'PICKUP_DISTANCE_UNAVAILABLE'].includes(error.code)) {
+      } else if (error.code === 'PICKUP_DISTANCE_UNAVAILABLE' || error.code === 'PICKUP_DISTANCE_EXCEEDED') {
         command.current = null;
-        setNotice(error.code === 'PICKUP_DISTANCE_UNAVAILABLE' ? 'Hiện chưa tính được khoảng cách nên chưa đón được. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.'
-          : error.serverMessage || 'Phí đón vừa thay đổi. Vui lòng chọn lại địa chỉ đón.');
+        onPickupBlocked(error.code === 'PICKUP_DISTANCE_UNAVAILABLE' ? 'error' : 'exceeded');
+      } else if (error.code === 'PICKUP_QUOTE_CHANGED') {
+        command.current = null;
+        setNotice(error.serverMessage || 'Phí đón vừa thay đổi. Vui lòng chọn lại địa chỉ đón.');
       } else if (isUncertainOutcome(error)) {
         setPending(true); setNotice(UNCERTAIN);
       } else {
@@ -104,7 +112,7 @@ export function useGroomingBooking({ api, serviceId }) {
     } finally { locked.current = false; setBusy(false); }
   }
 
-  return { setup, options, pets, picked, date, time, slots, quote, priceReady, selectedSlot, canConfirm, notice, busy, pending, booked,
+  return { setup, options, pets, picked, date, time, slots, quote, priceReady, selectedSlot, orderIssue, canConfirm, notice, busy, pending, booked,
     togglePet, toggleService, answer, chooseDate, chooseTime, confirm,
     reloadSlots: () => setSlotRevision(value => value + 1), reloadQuote: () => setQuoteRevision(value => value + 1) };
 }

@@ -1,7 +1,8 @@
-/* Scoped to Customer Visit Status Tracker. Mockup-measured colors live in local custom properties. */
+/* Scoped to Customer Visit Status Tracker. Uses PawWorld purple-gold-neutral palette. */
 .visit-tracker {
   --vt-ink-strong: #19112b;
   --vt-plum: #583188;
+  --vt-plum-dark: #452275;
   --vt-border: #ebe3f4;
   --vt-divider: #f1eaf8;
   --vt-shadow: 0 8px 24px rgb(63 42 107 / 6%);
@@ -20,26 +21,19 @@
   max-width: 73.5rem;
   margin-inline: auto;
   padding-block: var(--pwc-space-4) var(--pwc-space-8);
+  min-width: 0;
 }
 
 .visit-tracker-back {
   display: inline-flex;
   align-items: center;
   gap: var(--pwc-space-2);
-  color: var(--pwc-ink-muted);
-  font-size: var(--pwc-text-small);
-  font-weight: 700;
+  min-height: 44px;
   text-decoration: none;
 }
 
-.visit-tracker-back:hover {
-  color: var(--pwc-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .visit-tracker-heading {
-  margin-block: 1.25rem var(--pwc-space-6);
+  margin-block: 1rem var(--pwc-space-4);
 }
 
 .visit-tracker-heading > div {
@@ -51,15 +45,38 @@
 
 .visit-tracker .visit-tracker-heading h1 {
   margin: 0;
-  font: 400 clamp(1.85rem, 3.4vw, 2.4rem)/1.18 var(--pwc-font-display);
+  font: 700 clamp(1.5rem, 3vw, 2.1rem)/1.2 var(--pwc-font-body);
   color: var(--vt-ink-strong);
 }
 
 .visit-tracker-heading p {
-  margin: 0.55rem 0 0;
+  margin: 0.45rem 0 0;
   color: var(--pwc-ink-muted);
   font-size: 0.95rem;
   font-weight: 600;
+}
+
+.visit-tracker-late {
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: #fff8e0;
+  border: 1px solid #eed180;
+  color: #705100;
+}
+
+.visit-tracker-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: var(--pwc-space-4);
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  background: #fff0f1;
+  border: 1px solid #f0b6bc;
+  color: #a52232;
+  font-weight: 700;
 }
 
 .visit-tracker-status {
@@ -82,36 +99,141 @@
   color: var(--vt-status-waiting-ink);
 }
 
-.visit-tracker-status[data-status="CANCELLED"] {
+.visit-tracker-status[data-status="CANCELLED"],
+.visit-tracker-status[data-status="CLOSED"] {
   background: var(--vt-status-cancelled-bg);
   color: var(--vt-status-cancelled-ink);
 }
 
 .visit-tracker-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
   align-items: start;
   gap: var(--pwc-space-6);
 }
 
 .visit-tracker-stack {
   display: grid;
-  gap: var(--pwc-space-6);
+  gap: var(--pwc-space-4);
   min-width: 0;
+}
+
+.visit-tracker-hero {
+  display: grid;
+  gap: 0.6rem;
+  padding: clamp(1.2rem, 2.8vw, 1.75rem);
+  border-radius: var(--pwc-radius-panel);
+  background: var(--vt-plum);
+  color: #ffffff;
+  box-shadow: var(--vt-shadow);
+}
+
+.visit-tracker-hero[data-status="CANCELLED"],
+.visit-tracker-hero[data-status="CLOSED"] {
+  background: #4e4461;
+}
+
+.visit-tracker-hero[data-status="REPORT_READY"] {
+  background: #3d2168;
+}
+
+.visit-tracker-hero__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.visit-tracker-hero__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.visit-tracker-hero__refresh {
+  font-size: 0.8125rem;
+  color: #ebe2f8;
+  font-weight: 600;
+}
+
+.visit-tracker-hero__title {
+  margin: 0;
+  font-size: clamp(1.2rem, 2.4vw, 1.5rem);
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.visit-tracker-hero__progress,
+.visit-tracker-hero__activity {
+  margin: 0;
+  color: #f4eefc;
+  font-size: 0.95rem;
+}
+
+.visit-tracker-hero__cta {
+  margin-top: 0.35rem;
+}
+
+.visit-tracker-hero__cta .pwc-button {
+  min-height: 44px;
+  background: var(--pwc-sun);
+  border-color: var(--pwc-sun);
+  color: #19112b;
+  font-weight: 800;
+}
+
+.visit-tracker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--vt-border);
+  padding-bottom: 0.5rem;
+}
+
+.visit-tracker-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid transparent;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: #4f4166;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.visit-tracker-tab:hover {
+  background: #f5effd;
+}
+
+.visit-tracker-tab[aria-selected="true"] {
+  background: #f3ebfc;
+  border-color: #cbb5e8;
+  color: #2c164d;
 }
 
 .visit-tracker-panel {
   border: 1px solid var(--vt-border);
   border-radius: var(--pwc-radius-panel);
   background: var(--pwc-surface);
-  padding: clamp(1.25rem, 2.8vw, 1.9rem);
+  padding: clamp(1.1rem, 2.5vw, 1.6rem);
   box-shadow: var(--vt-shadow);
+  min-width: 0;
 }
 
 .visit-tracker-panel h2 {
   margin: 0 0 var(--pwc-space-4);
   color: var(--vt-ink-strong);
-  font-size: 1.3rem;
+  font-size: 1.2rem;
   font-weight: 800;
 }
 
@@ -119,10 +241,12 @@
   margin-bottom: 0;
 }
 
-.visit-tracker-panel .pwc-button {
+.visit-tracker-panel .pwc-button,
+.visit-tracker-sitter-actions a {
   border-radius: 999px;
-  min-height: 2.9rem;
-  font-weight: 800;
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .visit-tracker-panel .pwc-button--primary:enabled {
@@ -144,7 +268,105 @@
 .visit-tracker-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--pwc-space-3);
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+}
+
+.visit-tracker-task-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.visit-tracker-task-row {
+  border: 1px solid var(--vt-border);
+  border-radius: 0.85rem;
+  padding: 0.85rem 1rem;
+  background: #fcfbfe;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.visit-tracker-task-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.visit-tracker-task-row__head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--vt-ink-strong);
+}
+
+.visit-tracker-task-row__meta {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--pwc-ink-muted);
+}
+
+.visit-tracker-task-row__details {
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--vt-divider);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.visit-tracker-task-row__details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.visit-tracker-task-row__fields {
+  margin: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.visit-tracker-task-row__fields > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.visit-tracker-task-row__fields dt {
+  font-weight: 700;
+  color: var(--pwc-ink-muted);
+}
+
+.visit-tracker-task-row__fields dd {
+  margin: 0;
+}
+
+.visit-tracker-photo-groups {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.visit-tracker-photo-group h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.visit-tracker-customer-note {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--vt-divider);
+}
+
+.visit-tracker-customer-note h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.visit-tracker-customer-note p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .visit-tracker-steps,
@@ -200,7 +422,7 @@
 }
 
 .visit-tracker-note {
-  margin-top: var(--pwc-space-6);
+  margin-top: var(--pwc-space-4);
   border-radius: 0.9rem;
   background: var(--pwc-warning-surface);
   padding: 0.85rem 1rem;
@@ -251,8 +473,8 @@
 }
 
 .visit-tracker-person > span {
-  flex: 0 0 3.5rem;
-  height: 3.5rem;
+  flex: 0 0 3.25rem;
+  height: 3.25rem;
   display: grid;
   place-items: center;
   background: var(--vt-avatar-bg);
@@ -263,7 +485,7 @@
 
 .visit-tracker-person strong {
   color: var(--vt-ink-strong);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
 }
 
 .visit-tracker-person p {
@@ -275,6 +497,9 @@
 @media (max-width: 840px) {
   .visit-tracker-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .visit-tracker-desktop-facts {
+    display: none;
   }
 }
 
@@ -289,5 +514,11 @@
     align-items: center;
     justify-items: start;
     gap: 0.6rem;
+  }
+
+  .visit-tracker-updates li,
+  .visit-tracker-facts div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
   }
 }

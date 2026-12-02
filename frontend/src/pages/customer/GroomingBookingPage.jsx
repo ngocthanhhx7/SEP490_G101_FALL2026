@@ -8,13 +8,14 @@ import { GroomingPetsSection } from '../../components/grooming/GroomingPetsSecti
 import { GroomingQuestionsSection } from '../../components/grooming/GroomingQuestionsSection.jsx';
 import { GroomingSlotsSection } from '../../components/grooming/GroomingSlotsSection.jsx';
 import { GroomingPriceSummary } from '../../components/grooming/GroomingPriceSummary.jsx';
+import { GroomingPickupSection } from '../../components/grooming/GroomingPickupSection.jsx';
 import { GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
 import { GROOMING_TIERS, msg65 } from '../../constants/grooming-messages.js';
-import { appointmentLabel } from '../../utils/grooming-booking.js';
+import { appointmentLabel, isAnswered, orderedPets } from '../../utils/grooming-booking.js';
 import { formatVnd } from '../../utils/product-format.js';
 import { hasRole } from '../../utils/role-access.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
-import { PickupSelectionField, pickupReady, pickupInput, pickupPrice } from '../../components/common/PickupSelectionField.jsx';
+import { pickupReady, pickupInput, pickupPrice } from '../../components/common/PickupSelectionField.jsx';
 import '../../components/grooming/grooming-booking.css';
 
 function Booked({ appointment, onAnother }) {
@@ -36,6 +37,35 @@ function Booked({ appointment, onAnother }) {
   </section>;
 }
 
+function confirmationReason(flow, pickup, unpaid) {
+  if (unpaid) return 'Thanh toán lịch spa còn nợ tại cửa hàng.';
+  if (flow.busy) return 'Vui lòng chờ hệ thống xử lý yêu cầu.';
+  if (flow.orderIssue === 'service') return 'Chọn dịch vụ cho từng thú cưng.';
+  if (flow.orderIssue === 'questions') return 'Trả lời đủ câu hỏi cho từng thú cưng.';
+  if (!flow.selectedSlot) {
+    if (flow.slots.status === 'loading') return 'Đang kiểm tra giờ hẹn.';
+    if (flow.slots.status === 'error') return 'Tải lại giờ hẹn để tiếp tục.';
+    if (flow.slots.status === 'success' && !flow.slots.items.some(slot => slot.state === 'AVAILABLE')) {
+      return 'Ngày này không có giờ hẹn phù hợp. Vui lòng chọn ngày khác.';
+    }
+    return 'Chọn giờ hẹn còn trống.';
+  }
+  if (!pickupReady(pickup)) return 'Chưa tính được phí đón và trả.';
+  return flow.quote.status === 'error' ? 'Thử tính lại giá dịch vụ.' : 'Đang chờ giá dịch vụ.';
+}
+
+function confirmationRequirements(flow, pickup) {
+  const pets = orderedPets(flow.picked);
+  return [
+    { label: 'Thú cưng đủ điều kiện đặt trực tuyến', complete: pets.length > 0 },
+    { label: 'Dịch vụ cho từng thú cưng', complete: pets.length > 0 && pets.every(([, choice]) => choice.serviceIds.length > 0) },
+    { label: 'Câu hỏi về từng thú cưng', complete: pets.length > 0 && pets.every(([, choice]) => isAnswered(choice)) },
+    { label: 'Giờ hẹn còn trống', complete: Boolean(flow.selectedSlot) },
+    { label: 'Cách đưa bé đến cửa hàng', complete: pickupReady(pickup) },
+    { label: 'Giá cuối của lịch hẹn', complete: flow.priceReady }
+  ];
+}
+
 function GroomingBooking({ api, serviceId, onAnother }) {
   const flow = useGroomingBooking({ api, serviceId });
   const [pickup, setPickup] = useState(null);
@@ -50,6 +80,10 @@ function GroomingBooking({ api, serviceId, onAnother }) {
     </section>;
   }
   if (flow.booked) return <Booked appointment={flow.booked} onAnother={onAnother} />;
+  const pickupBlock = options.pickupMapEnabled === false ? 'map' : ['error', 'exceeded'].includes(pickup?.status) ? pickup.status : null;
+  const selectedPickup = pickupBlock ? null : pickup;
+  const canConfirm = flow.canConfirm && (flow.pending || pickupReady(selectedPickup)) && !options.groomingPaymentOutstanding;
+  const setPickupBlocked = status => setPickup(current => current && { addressId: current.addressId, status });
   const hasPets = Object.values(flow.picked).some(choice => choice.answers.biteOrScratch !== 'YES' && choice.serviceIds.length > 0);
   return <>{options.groomingPaymentOutstanding && <p role="alert" className="grooming-inline">
     {GROOMING_DEBT_BLOCKS_BOOKING}
@@ -59,11 +93,15 @@ function GroomingBooking({ api, serviceId, onAnother }) {
       <GroomingQuestionsSection pets={flow.pets} options={options} picked={flow.picked} hotline={options.shop.hotline} onAnswer={flow.answer} />
       <GroomingSlotsSection options={options} date={flow.date} time={flow.time} slots={flow.slots} hasPets={hasPets}
         onDate={flow.chooseDate} onTime={flow.chooseTime} onRetry={flow.reloadSlots} />
-      {api.pickupQuote && <PickupSelectionField addresses={addresses.data ?? []} api={api} value={pickup} onChange={setPickup} />}
+      {api.pickupQuote && <GroomingPickupSection addresses={addresses} api={api} value={pickup} block={pickupBlock} onChange={setPickup} />}
     </fieldset>
     <GroomingPriceSummary quote={flow.quote} priceReady={flow.priceReady} date={flow.date} slot={flow.selectedSlot} address={options.shop.address}
-      notice={flow.notice} canConfirm={flow.canConfirm && (flow.pending || pickupReady(pickup)) && !options.groomingPaymentOutstanding}
-      pickupFeeVnd={pickup ? pickupPrice(pickup) : null} busy={flow.busy} onConfirm={() => flow.confirm(pickupInput(pickup))} onRetry={flow.reloadQuote} />
+      notice={flow.notice} canConfirm={canConfirm}
+      disabledReason={canConfirm ? null : confirmationReason(flow, selectedPickup, options.groomingPaymentOutstanding)}
+      requirements={!canConfirm && !flow.busy && !flow.pending && !options.groomingPaymentOutstanding
+        ? confirmationRequirements(flow, selectedPickup) : []}
+      pickupFeeVnd={selectedPickup?.status === 'ready' ? pickupPrice(selectedPickup) : null} busy={flow.busy}
+      onConfirm={() => flow.confirm(pickupInput(selectedPickup), setPickupBlocked)} onRetry={flow.reloadQuote} />
   </div></>;
 }
 

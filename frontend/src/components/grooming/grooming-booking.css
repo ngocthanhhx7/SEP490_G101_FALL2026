@@ -240,6 +240,45 @@ fieldset.grooming-steps {
   padding: 0;
 }
 
+.grooming-required {
+  color: var(--pwc-error);
+}
+
+.grooming-question-progress {
+  color: var(--pwc-ink-muted);
+  font-size: var(--pwc-text-small);
+  margin: 0.35rem 0 0;
+}
+
+.grooming-requirements {
+  display: grid;
+  gap: 0.55rem;
+  list-style: none;
+  padding: 0;
+  margin: var(--pwc-space-4) 0;
+  font-size: var(--pwc-text-small);
+}
+
+.grooming-requirements li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--pwc-ink-muted);
+}
+
+.grooming-requirements li svg {
+  flex: none;
+}
+
+.grooming-requirements li.is-complete {
+  color: var(--gb-ink-strong);
+}
+
+.grooming-requirement-status {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 .pwc-page .grooming-inline {
   margin: var(--pwc-space-3) 0 0;
   padding: 0.7rem 0.95rem;
@@ -278,6 +317,47 @@ fieldset.grooming-steps {
 .pwc-page .grooming-note svg {
   flex: none;
   margin-top: 0.15rem;
+}
+
+.grooming-pickup-modes {
+  display: grid;
+  gap: var(--pwc-space-2);
+  margin-top: var(--pwc-space-3);
+}
+
+.grooming-pickup-modes .grooming-chip {
+  width: fit-content;
+  max-width: 100%;
+  padding-block: var(--pwc-space-2);
+}
+
+.grooming-pickup-modes .grooming-chip svg {
+  flex: none;
+}
+
+.grooming-pickup-notice {
+  margin-top: var(--pwc-space-3);
+}
+
+.grooming-pickup-details {
+  display: grid;
+  gap: var(--pwc-space-3);
+  margin-top: var(--pwc-space-4);
+}
+
+.grooming-pickup-address-link {
+  justify-self: start;
+  text-decoration: none;
+}
+
+.grooming-page .grooming-pickup-notice h3,
+.grooming-page .grooming-pickup-details .pwc-notice h3 {
+  margin: 0 0 var(--pwc-space-2);
+  color: inherit;
+}
+
+.grooming-page .grooming-pickup-notice h3 {
+  margin: 0;
 }
 
 .grooming-summary {
@@ -412,4 +492,23 @@ fieldset.grooming-steps {
   .grooming-summary {
     position: static;
   }
+}
+
+/* Keep every UC-58 field on phones; use compact cards and full-width actions. */
+@media (max-width: 768px) {
+  .pwc-page.grooming-page { padding-bottom: 1.5rem; }
+  .pwc-page.grooming-page h1 { font-size: 1.65rem; }
+  .pwc-page.grooming-page .grooming-lead { margin-bottom: 1rem; }
+  .grooming-page .grooming-layout, .grooming-page .grooming-steps { gap: .75rem; }
+  .grooming-page .grooming-card { padding: 1rem; box-shadow: none; }
+  .grooming-page .grooming-card h2 { font-size: 1.15rem; }
+  .grooming-page .grooming-pet { padding: .75rem; }
+  .grooming-page .grooming-chip { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .grooming-page .grooming-requirements li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: .4rem; }
+  .grooming-page .grooming-requirements li > span { min-width: 0; overflow-wrap: anywhere; }
+  .grooming-page .grooming-requirement-status { font-size: .75rem; }
+  .grooming-page .grooming-card dl > div { gap: .5rem; }
+  .grooming-page .grooming-card dt { min-width: 0; overflow-wrap: anywhere; }
+  .grooming-page .grooming-card dd { max-width: 55%; overflow-wrap: anywhere; white-space: normal; }
+  .grooming-page .grooming-inline button { min-height: 44px; }
 }

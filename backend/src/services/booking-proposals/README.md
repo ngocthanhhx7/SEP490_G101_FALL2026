@@ -1,5 +1,16 @@
 # Booking proposals
 
+For a dedicated demo deployment, `BOOKING_DEMO_ONE_MINUTE=true` overrides the
+effective notice and payOS payment deadline to one minute. The versioned Admin
+booking policy and existing bookings are unchanged. The public booking-policy
+endpoint and checkout options expose the effective minute values, while the
+ordinary API fields remain compatible. Remove the flag and restart to restore
+the approved notice and 15-minute payment window. A one-minute payOS deadline
+is very short: schedule the first visit several minutes ahead to allow the
+redirect and verified webhook to finish before the visit starts. This flag does
+not relax sitter availability, working hours, clinic, grooming or reschedule
+rules.
+
 `payment-expiry.service.js` is only a compatibility re-export of the canonical
 `booking-payment-expiry.service.js`; it has no separate worker or financial path.
 JOB-03 follows the finalized checkout implementation: never-submitted intents
@@ -102,3 +113,16 @@ a URL only if the original claim still owns a pending intent before expiry.
 checkout and availability. The checkout stores the applied policy version in its
 snapshot. Counter booking, changes to existing bookings and financial policy keep
 their own business rules.
+
+Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.
+
+Website multi-pet selection is a convenience for independent one-pet bookings
+(GBR-20), not multi-pet pricing. `POST /checkout/booking-batches` accepts 2–10
+ordinary checkout bodies with distinct owned pet/quote pairs and confirmed care
+profile versions. One outer transaction writes every booking, its own PREPAY
+intent and the batch idempotency receipt, or none. Each quote is for one service
+and one pet; combo and tier discounts remain per booking. Each booking keeps
+its own payment deadline and payOS link, cancellation and dispatch lifecycle;
+there is no shared online payment or new collection. Availability preview also
+checks existing visit overlap; confirmation still performs the authoritative
+transactional check.

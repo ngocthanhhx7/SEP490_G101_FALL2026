@@ -22,10 +22,10 @@ export function localMinute(at) {
   const date = new Date(at + 7 * 3600000);
   return date.getUTCHours() * 60 + date.getUTCMinutes();
 }
-export function validateSlot(slot, now) {
+export function validateSlot(slot, now, homeNoticeMs = HOME_BOOKING_NOTICE_MS) {
   const start = instant(slot.startAt),
     end = instant(slot.endAt);
-  const noticeMs = slot.clinicAddressId ? 24 * 3600000 : HOME_BOOKING_NOTICE_MS;
+  const noticeMs = slot.clinicAddressId ? 24 * 3600000 : homeNoticeMs;
   if (
     start < now + noticeMs ||
     end <= start ||
@@ -90,22 +90,15 @@ async function timeline(items, origin, endPoint, matrix) {
     return { reason: 'DAILY_CAPACITY' };
   return { busyMinutes: busy, routeMinutes: route, serviceMinutes: service };
 }
-export async function planInsertion({
-  profile,
-  blocks,
-  slot,
-  address,
-  matrix,
-  serviceEndPoint
-}) {
-  const originRecord = profile.starts.find(
+export function precheckInsertion({ profile, blocks, slot }) {
+  const originRecord = profile.starts?.find(
     (x) => x.localDate === slot.localDate
   );
   if (!originRecord) return { eligible: false, reason: 'DAY_ORIGIN_MISSING' };
-  if (profile.dayOffDates.includes(slot.localDate))
+  if (profile.dayOffDates?.includes(slot.localDate))
     return { eligible: false, reason: 'DAY_OFF' };
   const weekday = new Date(slot.start + 7 * 3600000).getUTCDay();
-  const window = profile.windows.find(
+  const window = profile.windows?.find(
     (x) =>
       x.weekday === weekday &&
       x.startMinute <= localMinute(slot.start) &&
@@ -157,6 +150,19 @@ export async function planInsertion({
       return { eligible: false, reason: 'SCHEDULE_DATA_INVALID' };
   if (existing.some((b) => b.start < slot.end && b.end > slot.start))
     return { eligible: false, reason: 'VISIT_CONFLICT' };
+  return { eligible: true, origin, finish, existing };
+}
+export async function planInsertion({
+  profile,
+  blocks,
+  slot,
+  address,
+  matrix,
+  serviceEndPoint
+}) {
+  const precheck = precheckInsertion({ profile, blocks, slot });
+  if (!precheck.eligible) return precheck;
+  const { origin, finish, existing } = precheck;
   const added = {
     start: slot.start,
     end: slot.end,

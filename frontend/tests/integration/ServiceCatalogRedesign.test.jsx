@@ -301,6 +301,11 @@ test('service details link to the four published R3 groups and mark the current 
   renderDesktop('/services/svc-home', async () => ({ data: { available: true, services } }));
 
   const other = await screen.findByRole('navigation', { name: 'Dịch vụ khác' });
+  const pricing = screen.getByRole('region', { name: 'Giá và phụ phí' });
+  expect(screen.queryByRole('group', { name: 'Thông tin đặt dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Kiểm tra khu vực phục vụ' })).toHaveAttribute('href', '/service-areas');
+  fireEvent.click(screen.getByRole('button', { name: 'Chi tiết giá và phụ phí' }));
+  expect(pricing).toHaveFocus();
   expect(within(other).getAllByRole('link').map(link => link.textContent)).toEqual([
     'Chăm sóc tại nhà', 'Dắt chó đi dạo', 'Đưa thú đi khám (Vet trip)', 'Tắm và cắt tỉa'
   ]);
@@ -310,12 +315,21 @@ test('service details link to the four published R3 groups and mark the current 
   const current = screen.getByRole('navigation', { name: 'Dịch vụ khác' });
   expect(within(current).getByRole('link', { name: 'Tắm và cắt tỉa' })).toHaveAttribute('aria-current', 'page');
   expect(within(screen.getByRole('list', { name: 'Thông tin dịch vụ' })).getByText('Tại cửa hàng')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Kiểm tra khu vực phục vụ' })).not.toBeInTheDocument();
 });
 
 test('service details hide the R3 groups that are absent from the catalog', async () => {
   const services = buildServices().filter(service => service.code === 'dog-walking');
   renderMobile('/services/svc-walk-03', async () => ({ data: { available: true, services } }));
   const other = await screen.findByRole('navigation', { name: 'Dịch vụ khác' });
+  const quickActions = screen.getByRole('group', { name: 'Thông tin đặt dịch vụ' });
+  expect(within(quickActions).getByRole('button', { name: 'Chi tiết giá và phụ phí' })).toHaveTextContent('Giá và phụ phí');
+  expect(within(quickActions).getByRole('link', { name: 'Kiểm tra khu vực phục vụ' })).toHaveAttribute('href', '/service-areas');
+  expect(within(quickActions).queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Tiện ích của dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Chính sách dịch vụ' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Chi tiết giá và phụ phí' }));
+  expect(screen.getByRole('region', { name: 'Giá và phụ phí' })).toHaveFocus();
   expect(within(other).getAllByRole('link')).toHaveLength(1);
   expect(within(other).getByRole('link', { name: 'Dắt chó đi dạo' })).toHaveAttribute('aria-current', 'page');
 });
@@ -345,9 +359,7 @@ describe('Service catalog mobile PWA redesign', () => {
     expect(screen.getByText('2 dịch vụ')).toBeVisible();
 
     const nailCard = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
-    expect(within(nailCard).getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute(
-      'href', '/grooming-booking?serviceId=svc-nail-01'
-    );
+    expect(within(nailCard).getByRole('button', { name: 'Đặt lịch' })).toHaveAttribute('aria-haspopup', 'dialog');
     fireEvent.click(within(nailCard).getByRole('link', { name: 'Cắt móng', exact: true }));
     await waitFor(() => {
       expect(screen.getByTestId('where')).toHaveTextContent('/services/svc-nail-01');
@@ -363,8 +375,8 @@ describe('Service catalog mobile PWA redesign', () => {
 
 describe('Service detail navigation restores the catalog position', () => {
   test.each(['card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
-    const services = buildServices().map(service => entry === 'method dialog' && service.code === 'nail-trimming'
-      ? { ...service, code: 'home-care' } : service);
+    const services = buildServices().map(service => service.code === 'vet-escort'
+      ? { ...service, details: { ...service.details, locations: [] } } : service);
     const initialPath = '/services?shown=12&sort=NAME';
     const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 840 });

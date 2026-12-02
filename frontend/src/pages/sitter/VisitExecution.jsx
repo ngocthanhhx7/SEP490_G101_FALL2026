@@ -1,19 +1,17 @@
-import { VisitWorkflowExecution } from './VisitWorkflowExecution.jsx';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, LogIn, LogOut } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, Check, CheckCircle2, ClipboardCheck, LogIn, LogOut, Scissors, Flag } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
 import { Button, Toast } from '../../components/ui/index.js';
-
-import { CareProgressSteps } from '../../components/common/CareProgressSteps.jsx';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
+import { createEmptyTaskDraft, VisitWorkflowExecution } from './VisitWorkflowExecution.jsx';
 
 const MSG01 = 'Trường này là bắt buộc.';
 const MSG85 = 'Checklist đã được lưu.';
 const pendingToastByVisit = new Map();
-const date = value => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-const timeVietnam = value => {
+const date = (value) => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+const timeVietnam = (value) => {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return null;
   return new Intl.DateTimeFormat('vi-VN', {
@@ -24,28 +22,136 @@ const timeVietnam = value => {
   }).format(new Date(timestamp));
 };
 const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Kiểm tra tình trạng thú cưng' };
-const states = { ASSIGNED: 'Đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn thành', STAFF_CLOSED: 'Buổi đã được điều phối đóng', CANCELLED: 'Buổi đã hủy' };
-export function VisitExecution({ api, visitId, onChanged }) {
-  const active = useRef(visitId), upload = useRef(null), input = useRef(null), noteInput = useRef(null);
-  useEffect(() => {
-    active.current = visitId; upload.current = null;
-    setFile(null); setItems({}); setCustomerNote(null); setNoteError(''); setToastMessage('');
-    return () => { active.current = null; };
-  }, [visitId]);
-  const load = useCallback(({ signal }) => api.execution(visitId, { signal }), [api, visitId]);
-  const resource = useApiResource(load);
-  const [file, setFile] = useState(null), [items, setItems] = useState({}), [fileError, setFileError] = useState('');
-  const [customerNote, setCustomerNote] = useState(null), [noteError, setNoteError] = useState('');
+const states = {
+  ASSIGNED: 'Đã nhận ca',
+  IN_PROGRESS: 'Đang chăm sóc',
+  COMPLETED: 'Đã hoàn thành',
+  STAFF_CLOSED: 'Buổi đã được điều phối đóng',
+  CANCELLED: 'Buổi đã hủy'
+};
+
+function isWorkflowTaskComplete(task) {
+  return (
+    !['BLOCKED', 'NEEDS_REVIEW'].includes(task.status) &&
+    (!task.step.required || task.status === 'COMPLETED' || (task.status === 'SKIPPED' && task.step.canSkip)) &&
+    task.step.photoSlots.every(
+      (slot) => task.evidence.filter((photo) => photo.photoSlotId === slot.photoSlotId).length >= slot.minPhotos
+    )
+  );
+}
+
+function describeMissingReasons(task) {
+  const reasons = [];
+  if (['BLOCKED', 'NEEDS_REVIEW'].includes(task.status)) reasons.push('đang chờ điều phối');
+  else if (task.step.required && !['COMPLETED', 'SKIPPED'].includes(task.status)) reasons.push('chưa hoàn thành bước');
+  for (const slot of task.step.photoSlots) {
+    const have = task.evidence.filter((photo) => photo.photoSlotId === slot.photoSlotId).length;
+    if (have < slot.minPhotos) reasons.push(`thiếu ảnh ${slot.title} (${have}/${slot.minPhotos})`);
+  }
+  return reasons.join(', ');
+}
+
+export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSummary, onFocusCare }) {
+  const active = useRef(visitId);
+  const lastRowRef = useRef(null);
+  const upload = useRef(null);
+  const input = useRef(null);
+  const noteInput = useRef(null);
+  const prevReloadRef = useRef(reloadSignal);
+  const prevStateRef = useRef(null);
+  const prevExecDoneRef = useRef(false);
+  const careAckBaseDataRef = useRef(null);
+  const workflowUploadedRef = useRef({});
+
+  const [file, setFile] = useState(null);
+  const [items, setItems] = useState({});
+  const [fileError, setFileError] = useState('');
+  const [customerNote, setCustomerNote] = useState(null);
+  const [noteError, setNoteError] = useState('');
   const [toastMessage, setToastMessage] = useState('');
   const [clockReading, setClockReading] = useState(null);
+  const [stage, setStage] = useState(null);
+  const [selectedTaskKey, setSelectedTaskKey] = useState(null);
+  const [workflowDrafts, setWorkflowDrafts] = useState({});
+  const [careJustAcked, setCareJustAcked] = useState(false);
+  const [workflowCommandTaskKey, setWorkflowCommandTaskKey] = useState(null);
+  const [workflowError, setWorkflowError] = useState('');
+
+  useEffect(() => {
+    active.current = visitId;
+    lastRowRef.current = null;
+    upload.current = null;
+    prevStateRef.current = null;
+    prevExecDoneRef.current = false;
+    careAckBaseDataRef.current = null;
+    workflowUploadedRef.current = {};
+    setFile(null);
+    setItems({});
+    setCustomerNote(null);
+    setNoteError('');
+    setToastMessage('');
+    setStage(null);
+    setSelectedTaskKey(null);
+    setWorkflowDrafts({});
+    setCareJustAcked(false);
+    setWorkflowCommandTaskKey(null);
+    setWorkflowError('');
+    return () => {
+      active.current = null;
+    };
+  }, [visitId]);
+
+  const load = useCallback(({ signal }) => api.execution(visitId, { signal }), [api, visitId]);
+  const resource = useApiResource(load);
+
+  useEffect(() => {
+    if (reloadSignal !== prevReloadRef.current) {
+      prevReloadRef.current = reloadSignal;
+      careAckBaseDataRef.current = lastRowRef.current;
+      setCareJustAcked(true);
+      resource.retry();
+    }
+  }, [reloadSignal, resource.retry]);
+
+  if (resource.status === 'success' && resource.data) {
+    lastRowRef.current = resource.data;
+  } else if (resource.status === 'error' || resource.status === 'forbidden') {
+    lastRowRef.current = null;
+  }
+
+  const resolvedRow =
+    resource.status === 'success'
+      ? resource.data
+      : resource.status === 'loading' && lastRowRef.current
+        ? {
+            ...lastRowRef.current,
+            ...(careJustAcked ? { careInstructionsPendingAck: false } : {})
+          }
+        : null;
+
+  useEffect(() => {
+    if (!careJustAcked) return;
+    if (
+      resource.status === 'error' ||
+      resource.status === 'forbidden' ||
+      (resource.status === 'success' && resource.data !== careAckBaseDataRef.current)
+    ) {
+      careAckBaseDataRef.current = null;
+      setCareJustAcked(false);
+    }
+  }, [careJustAcked, resource.status, resource.data]);
+
   useEffect(() => {
     if (!resource.data) return undefined;
-    const receivedAt = globalThis.performance.now(), server = Date.parse(resource.data.serverNow);
+    const receivedAt = globalThis.performance.now();
+    const server = Date.parse(resource.data.serverNow);
     const base = Number.isFinite(server) ? server : Date.now();
     const update = () => setClockReading({ row: resource.data, time: base + globalThis.performance.now() - receivedAt });
-    update(); const timer = globalThis.setInterval(update, 1000);
+    update();
+    const timer = globalThis.setInterval(update, 1000);
     return () => globalThis.clearInterval(timer);
   }, [resource.data]);
+
   useEffect(() => {
     const pending = pendingToastByVisit.get(visitId);
     if (!pending) return;
@@ -67,8 +173,67 @@ export function VisitExecution({ api, visitId, onChanged }) {
       pendingToastByVisit.delete(visitId);
     }
   }, [visitId, resource.status, resource.data]);
-  function clearFile() { setFile(null); setFileError(''); upload.current = null; if (input.current) input.current.value = ''; }
-  const command = useSchedulingCommand(result => {
+
+  const row = resolvedRow;
+  const versioned = row?.workflow?.mode === 'VERSIONED';
+  const workflowTasks = row?.workflow?.tasks ?? [];
+  const hasExecutionTasks = versioned && workflowTasks.some((task) => task.step.phase === 'EXECUTION');
+  const hasCheckInTasks = versioned && workflowTasks.some((task) => task.step.phase === 'CHECK_IN');
+  const hasCheckOutTasks = versioned && workflowTasks.some((task) => task.step.phase === 'CHECK_OUT');
+  const executionPhaseDone =
+    !versioned || workflowTasks.filter((task) => task.step.phase === 'EXECUTION').every(isWorkflowTaskComplete);
+  const executionAllHandled =
+    !versioned ||
+    workflowTasks
+      .filter((task) => task.step.phase === 'EXECUTION')
+      .every((task) => isWorkflowTaskComplete(task) && ['COMPLETED', 'SKIPPED'].includes(task.status));
+
+  useEffect(() => {
+    if (!row) return;
+    const pets = [];
+    const seen = new Set();
+    for (const t of row.workflow?.tasks ?? []) {
+      if (t.petName && !seen.has(t.petName)) {
+        seen.add(t.petName);
+        pets.push({ id: t.petId, name: t.petName });
+      }
+    }
+    onSummary?.({ state: row.state, pets, careInstructionsPendingAck: row.careInstructionsPendingAck === true });
+  }, [row, onSummary]);
+
+  useEffect(() => {
+    if (!row) return;
+    const naturalStage =
+      row.state === 'ASSIGNED'
+        ? 'CHECK_IN'
+        : row.state === 'IN_PROGRESS'
+          ? hasExecutionTasks && !executionPhaseDone
+            ? 'EXECUTION'
+            : 'CHECK_OUT'
+          : 'EXECUTION';
+
+    if (prevStateRef.current !== row.state) {
+      prevStateRef.current = row.state;
+      prevExecDoneRef.current = executionAllHandled;
+      setStage(naturalStage);
+      return;
+    }
+    if (!stage) {
+      setStage(naturalStage);
+    } else if (row.state === 'IN_PROGRESS' && hasExecutionTasks && !prevExecDoneRef.current && executionAllHandled && stage === 'EXECUTION') {
+      setStage('CHECK_OUT');
+    }
+    prevExecDoneRef.current = executionAllHandled;
+  }, [row, stage, hasExecutionTasks, executionPhaseDone, executionAllHandled]);
+
+  function clearFile() {
+    setFile(null);
+    setFileError('');
+    upload.current = null;
+    if (input.current) input.current.value = '';
+  }
+
+  const command = useSchedulingCommand((result) => {
     if (result?.action === 'check-ins') pendingToastByVisit.set(visitId, 'CHECK_IN');
     if (result?.action === 'check-outs') pendingToastByVisit.set(visitId, 'CHECK_OUT');
     if (result?.action === 'checklists') {
@@ -84,14 +249,92 @@ export function VisitExecution({ api, visitId, onChanged }) {
     }
     resource.retry();
   });
-  const row = resource.data, locked = command.busy || command.pending;
+
+  const handleDraftChange = useCallback(
+    (taskKey, updater) => {
+      setWorkflowDrafts((prev) => {
+        const currentTask = row?.workflow?.tasks?.find((item) => item.taskKey === taskKey);
+        const base = prev[taskKey] ?? createEmptyTaskDraft(currentTask);
+        return { ...prev, [taskKey]: updater(base) };
+      });
+    },
+    [row?.workflow?.tasks]
+  );
+
+  const handleDraftClear = useCallback((taskKey) => {
+    delete workflowUploadedRef.current[taskKey];
+    setWorkflowDrafts((prev) => {
+      if (!(taskKey in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[taskKey];
+      return copy;
+    });
+  }, []);
+
+  const workflowCommand = useSchedulingCommand((result) => {
+    const finishedKey = result?.savedTaskKey;
+    const savedStatus = result?.savedStatus;
+    if (finishedKey) {
+      handleDraftClear(finishedKey);
+      if (['COMPLETED', 'SKIPPED'].includes(savedStatus)) {
+        const currentTasks = lastRowRef.current?.workflow?.tasks ?? [];
+        const finishedTask = currentTasks.find((item) => item.taskKey === finishedKey);
+        const phaseTasks = finishedTask
+          ? currentTasks.filter((item) => item.step.phase === finishedTask.step.phase)
+          : currentTasks;
+        const currentIdx = phaseTasks.findIndex((item) => item.taskKey === finishedKey);
+        const nextTask =
+          phaseTasks
+            .slice(currentIdx + 1)
+            .find((item) => item.taskKey !== finishedKey && !['COMPLETED', 'SKIPPED'].includes(item.status)) ??
+          phaseTasks.find(
+            (item) => item.taskKey !== finishedKey && !['COMPLETED', 'SKIPPED'].includes(item.status)
+          );
+        if (nextTask) setSelectedTaskKey(nextTask.taskKey);
+      }
+    }
+    setWorkflowCommandTaskKey(null);
+    resource.retry();
+    onChanged?.();
+  });
+
+  const sharedWorkflowCommandState = useMemo(
+    () => ({
+      uploadedByTaskRef: workflowUploadedRef,
+      command: workflowCommand,
+      commandTaskKey: workflowCommandTaskKey,
+      setCommandTaskKey: setWorkflowCommandTaskKey,
+      error: workflowError,
+      setError: setWorkflowError
+    }),
+    [workflowCommand, workflowCommandTaskKey, workflowError]
+  );
+
+  if (!row && resource.status === 'loading') return <p role="status">Đang tải tiến độ ca…</p>;
+  if (!row) {
+    return (
+      <p role="alert">
+        Chưa tải được tiến độ ca. <button type="button" onClick={resource.retry}>Tải lại tiến độ</button>
+      </p>
+    );
+  }
+
+  const locked = command.busy || command.pending || workflowCommand.busy || workflowCommand.pending;
+  const workflowLocked = command.busy || command.pending;
   const serverTime = Date.parse(row?.serverNow);
-  const time = clockReading && clockReading.row === row ? clockReading.time
-    : Number.isFinite(serverTime) ? serverTime : Date.now();
-  const opensAt = row?.checkInOpensAt ?? (Number.isFinite(Date.parse(row?.startAt)) ? new Date(Date.parse(row.startAt) - 1800000).toISOString() : null);
+  const time =
+    clockReading && clockReading.row === row
+      ? clockReading.time
+      : Number.isFinite(serverTime)
+        ? serverTime
+        : Date.now();
+  const opensAt =
+    row?.checkInOpensAt ??
+    (Number.isFinite(Date.parse(row?.startAt)) ? new Date(Date.parse(row.startAt) - 1800000).toISOString() : null);
   const early = row?.state === 'ASSIGNED' && opensAt && time < Date.parse(opensAt);
   const expiresAt = row?.state === 'ASSIGNED' ? row?.checkInClosesAt ?? row?.endAt : row?.checkOutClosesAt;
   const expired = expiresAt && time > Date.parse(expiresAt);
+
   function evidence(action) {
     if (!file || fileError || locked || early || expired) return;
     if (action === 'check-outs') {
@@ -104,15 +347,19 @@ export function VisitExecution({ api, visitId, onChanged }) {
     }
     setNoteError('');
     setToastMessage('');
-    // Upload and visit mutation keep their own stable keys across a lost acknowledgement.
-    const selectedFile = file, expectedVersion = row.version, uploadKey = globalThis.crypto.randomUUID();
+    const selectedFile = file;
+    const expectedVersion = row.version;
+    const uploadKey = globalThis.crypto.randomUUID();
     const noteToSend = action === 'check-outs' && customerNote !== null ? customerNote : undefined;
     let mediaId = upload.current?.file === file ? upload.current.mediaId : null;
-    command.execute(async key => {
+    command.execute(async (key) => {
       if (!mediaId) {
         const uploaded = await api.uploadEvidence(selectedFile, uploadKey, visitId);
-        if (!/^[a-f0-9]{64}$/i.test(uploaded?.id ?? '') || uploaded.state !== 'READY') throw new Error('Upload acknowledgement missing');
-        mediaId = uploaded.id; upload.current = { file: selectedFile, mediaId };
+        if (!/^[a-f0-9]{64}$/i.test(uploaded?.id ?? '') || uploaded.state !== 'READY') {
+          throw new Error('Upload acknowledgement missing');
+        }
+        mediaId = uploaded.id;
+        upload.current = { file: selectedFile, mediaId };
       }
       if (active.current !== visitId) throw new Error('Visit workspace closed');
       const payload = { expectedVersion, mediaId, ...(noteToSend !== undefined ? { customerNote: noteToSend } : {}) };
@@ -128,106 +375,656 @@ export function VisitExecution({ api, visitId, onChanged }) {
       }
     });
   }
-  if (resource.status === 'loading') return <p role="status">Đang tải tiến độ ca…</p>;
-  if (resource.status !== 'success') return <p role="alert">Chưa tải được tiến độ ca. <button onClick={resource.retry}>Tải lại tiến độ</button></p>;
+
   const required = row.checklistItemIds;
   const allChecklistItems = row.checklistItems?.length
     ? row.checklistItems
-    : (Array.isArray(required) ? required.map(id => ({ itemId: id, label: labels[id] || id, required: true })) : []);
-  const label = id => allChecklistItems.find(item => item.itemId === id)?.label || labels[id] || id;
-  const checklistSaved = row.checklistSaved ?? (Boolean(row.checklist?.length) && Array.isArray(required)
-    && required.every(id => row.checklist.some(item => item.itemId === id
-      && (item.status === 'DONE' || item.status === 'SKIPPED' && item.reason?.trim()))));
-  const current = id => (checklistSaved ? undefined : items[id])
-    ?? row.checklist?.find(item => item.itemId === id) ?? { itemId: id, status: '', reason: '' };
-  const complete = Array.isArray(required) && required.every(id => {
-    const item = current(id); return item.status === 'DONE' || item.status === 'SKIPPED' && item.reason?.trim();
-  });
-  const chosenChecklist = allChecklistItems.map(entry => current(entry.itemId))
-    .filter(item => item.status === 'DONE' || (item.status === 'SKIPPED' && item.reason?.trim()));
+    : Array.isArray(required)
+      ? required.map((id) => ({ itemId: id, label: labels[id] || id, required: true }))
+      : [];
+  const label = (id) => allChecklistItems.find((item) => item.itemId === id)?.label || labels[id] || id;
+  const checklistSaved =
+    row.checklistSaved ??
+    (Boolean(row.checklist?.length) &&
+      Array.isArray(required) &&
+      required.every((id) =>
+        row.checklist.some(
+          (item) => item.itemId === id && (item.status === 'DONE' || (item.status === 'SKIPPED' && item.reason?.trim()))
+        )
+      ));
+  const current = (id) =>
+    (checklistSaved ? undefined : items[id]) ??
+    row.checklist?.find((item) => item.itemId === id) ?? { itemId: id, status: '', reason: '' };
+  const complete =
+    Array.isArray(required) &&
+    required.every((id) => {
+      const item = current(id);
+      return item.status === 'DONE' || (item.status === 'SKIPPED' && item.reason?.trim());
+    });
+  const chosenChecklist = allChecklistItems
+    .map((entry) => current(entry.itemId))
+    .filter((item) => item.status === 'DONE' || (item.status === 'SKIPPED' && item.reason?.trim()));
+
   const checkInBlockedByInstructions = row.state === 'ASSIGNED' && row.careInstructionsPendingAck === true;
-  const versioned = row.workflow?.mode === 'VERSIONED';
-  const phaseComplete = phase => row.workflow?.tasks.filter(task => task.step.phase === phase).every(task => !['BLOCKED','NEEDS_REVIEW'].includes(task.status) && (!task.step.required || task.status === 'COMPLETED' || task.status === 'SKIPPED' && task.step.canSkip) && task.step.photoSlots.every(slot => task.evidence.filter(photo => photo.photoSlotId === slot.photoSlotId).length >= slot.minPhotos));
-  const workflowReady = !versioned || (row.state === 'ASSIGNED' ? phaseComplete('CHECK_IN') : ['CHECK_IN','EXECUTION','CHECK_OUT'].every(phaseComplete));
-  const checkoutChecklistReady = checklistSaved || versioned && Array.isArray(required) && !required.length;
-  const noteField = <label>Ghi chú cho khách
-    <textarea ref={noteInput} rows={3} maxLength={2000} value={customerNote ?? row.customerNote ?? ''}
-      aria-invalid={Boolean(noteError)} aria-describedby={noteError ? 'visit-customer-note-error' : undefined}
-      onChange={event => { setCustomerNote(event.target.value); if (noteError) setNoteError(''); }} />
-    {noteError && <small id="visit-customer-note-error" className="visit-execution__field-error" role="alert">{noteError}</small>}
-  </label>;
-  return <section className="visit-execution" aria-label="Thực hiện ca chăm sóc">
-    <Toast message={toastMessage} onClose={() => setToastMessage('')} />
-    <CareProgressSteps steps={['Đã nhận ca', 'Check-in', 'Chăm sóc', 'Check-out']} current={row.state === 'ASSIGNED' ? 1 : row.state === 'IN_PROGRESS' ? 2 : 3} complete={row.state === 'COMPLETED'} />
-    {row.workflow?.mode === 'LEGACY' && <p>Buổi này dùng danh sách việc đã lưu.</p>}
-    <h4>{states[row.state] ?? 'Cần kiểm tra trạng thái ca'}</h4>
-    {row.walkLocationAvailable === true && row.state === 'IN_PROGRESS' && !expired &&
-      <VisitTravel api={api.dogWalk} visitId={visitId} employee available dogWalk />}
-    {row.completionAttention === 'COMPLETION_REVIEW_REQUIRED' && <p role="alert">Cần xác minh kết thúc. Buổi đã quá hạn check-out; điều phối và quản trị đã được thông báo để hỗ trợ.</p>}
-    {row.completionAttention === 'COMPLETION_VERIFICATION_PENDING' && <p role="status">Đang chờ quản trị đối chiếu bằng chứng và giờ kết thúc thực tế.</p>}
-    {row.closureOutcome && <p role="status">Kết quả đối chiếu: {row.closureOutcome === 'SERVICE_PERFORMED' ? 'Đã xác minh dịch vụ thực hiện' : 'Không thực hiện dịch vụ, cần đối soát tài chính'}.</p>}
-    <Button variant="ghost" disabled={locked} onClick={resource.retry}>Tải lại tiến độ</Button>
-    {row.checkInAt && <p>Check-in: {new Date(row.checkInAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
-    {row.checkOutAt && <p>Check-out: {new Date(row.checkOutAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
-    {row.state === 'ASSIGNED' && opensAt && <p role="status">{early ? 'Chưa đến giờ check-in. ' : ''}Có thể check-in từ <strong>{date(opensAt)}</strong> đến {date(row.checkInClosesAt ?? row.endAt)} (giờ Việt Nam).</p>}
-    {expired && <p role="alert">Đã hết thời gian {row.state === 'ASSIGNED' ? 'check-in' : 'check-out'} cho ca này. Liên hệ điều phối để đối chiếu.</p>}
-    {row.state === 'ASSIGNED' && <p>Check-in đúng giờ kèm ảnh để mở nội dung chăm sóc. Sau khi lưu đủ nhiệm vụ, bạn có thể check-out với ảnh mới.</p>}
-    {row.checklistItems?.length > 0 && row.state === 'ASSIGNED' && <details><summary>Nội dung cần thực hiện trong ca</summary><ul>{row.checklistItems.map(item => <li key={item.itemId}>{item.label}</li>)}</ul></details>}
-    {row.evidence?.length > 0 && <div className="visit-evidence-gallery" aria-label="Ảnh bằng chứng đã lưu">{row.evidence.map(item => <VisitEvidencePreview key={item.kind + item.mediaId} mediaId={item.mediaId} read={api.readEvidence} label={item.kind === 'CHECK_IN' ? 'Ảnh check-in đã lưu' : 'Ảnh check-out đã lưu'} />)}</div>}
-    {!toastMessage && command.message && <p role="status">{command.message}</p>}
-    {command.pending && <Button disabled={command.busy} onClick={command.retry}>Kiểm tra lại thao tác ca</Button>}
-    {versioned && <VisitWorkflowExecution row={row} api={api} visitId={visitId} onSaved={() => { resource.retry(); onChanged?.(); }} locked={locked || early || expired} />}
-    {row.state === 'IN_PROGRESS' && (!versioned || allChecklistItems.length > 0) && <fieldset disabled={locked || checklistSaved}><legend>{versioned ? 'Việc khách dặn thêm (ngoài quy trình dịch vụ)' : 'Nội dung chăm sóc'}</legend>
-      {checklistSaved && <p role="status">Đã lưu checklist</p>}
-      {!Array.isArray(required) ? <p role="alert">Thiếu nội dung bàn giao. Cần điều phối kiểm tra trước khi hoàn tất ca.</p> : allChecklistItems.map(entry => {
-        const id = entry.itemId;
-        const item = current(id);
-        return <div key={id}><label>{label(id)}{entry.required === false ? ' (Tuỳ chọn)' : ''}<select aria-label={label(id)} value={item.status}
-          onChange={event => setItems(value => ({ ...value, [id]: { ...item, status: event.target.value } }))}>
-          <option value="">Chưa ghi nhận</option><option value="DONE">Đã thực hiện</option><option value="SKIPPED">Không thực hiện</option>
-        </select></label>{item.status === 'SKIPPED' && <label>Lý do không thực hiện: {label(id)}
-          <textarea maxLength={1000} value={item.reason ?? ''} onChange={event => setItems(value => ({ ...value, [id]: { ...item, reason: event.target.value } }))} />
-        </label>}</div>;
-      })}
-      {!checklistSaved && <Button disabled={!complete || !chosenChecklist.length || locked} onClick={() => {
-        setToastMessage('');
-        const payload = { expectedVersion: row.version, items: chosenChecklist.map(item => ({
-          itemId: item.itemId, status: item.status, ...(item.status === 'SKIPPED' ? { reason: item.reason } : {})
-        })) };
-        command.execute(async key => ({ ...await api.executeVisit(visitId, 'checklists', payload, key), action: 'checklists' }));
-      }}><Check size={18} />Lưu nội dung chăm sóc</Button>}
-    </fieldset>}
-    {row.state === 'IN_PROGRESS' && <fieldset disabled={locked || expired}>
-      <legend>Ghi chú check-out</legend>
-      {noteField}
-      <Button disabled={customerNote === null || customerNote === (row.customerNote ?? '')} onClick={() => {
-        setToastMessage('');
-        command.execute(async key => ({
-          ...await api.executeVisit(visitId, 'checklists', { expectedVersion: row.version, customerNote }, key),
-          action: 'checklists', noteOnly: true
-        }));
-      }}>Lưu ghi chú</Button>
-    </fieldset>}
-    {['ASSIGNED', 'IN_PROGRESS'].includes(row.state) && <fieldset disabled={locked}><legend>Ảnh bằng chứng {row.state === 'ASSIGNED' ? 'check-in' : 'check-out'}</legend>
-      {row.state === 'IN_PROGRESS' && versioned && !workflowReady && <p role="status">Chưa thể check-out: hãy hoàn thành các bước còn lại trong danh sách quy trình dịch vụ phía trên.</p>}
-      {row.state === 'IN_PROGRESS' && !checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
-      {checkInBlockedByInstructions && (
-        <p role="alert">Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.</p>
+  const phaseComplete = (phase) =>
+    !versioned || workflowTasks.filter((task) => task.step.phase === phase).every(isWorkflowTaskComplete);
+  const workflowReady =
+    !versioned || (row.state === 'ASSIGNED' ? phaseComplete('CHECK_IN') : ['CHECK_IN', 'EXECUTION', 'CHECK_OUT'].every(phaseComplete));
+  const checkoutChecklistReady = checklistSaved || (versioned && Array.isArray(required) && !required.length);
+
+  const missingBeforeHandover = versioned
+    ? workflowTasks.filter((task) => ['CHECK_IN', 'EXECUTION'].includes(task.step.phase) && !isWorkflowTaskComplete(task))
+    : [];
+
+  const checkInEvidence = (row.evidence ?? []).filter((item) => item.kind === 'CHECK_IN');
+  const checkOutEvidence = (row.evidence ?? []).filter((item) => item.kind === 'CHECK_OUT');
+  const isTerminal = !['ASSIGNED', 'IN_PROGRESS'].includes(row.state);
+  const naturalStage =
+    row.state === 'ASSIGNED'
+      ? 'CHECK_IN'
+      : row.state === 'IN_PROGRESS'
+        ? hasExecutionTasks && !executionPhaseDone
+          ? 'EXECUTION'
+          : 'CHECK_OUT'
+        : 'EXECUTION';
+  const currentStage = stage ?? naturalStage;
+
+  function jumpToTask(targetStage, taskKey) {
+    setStage(targetStage);
+    if (taskKey) setSelectedTaskKey(taskKey);
+  }
+
+  const checkInMissing = [];
+  if (row.state === 'ASSIGNED') {
+    if (checkInBlockedByInstructions) {
+      checkInMissing.push({ key: 'care', label: 'Xác nhận hướng dẫn chăm sóc bản mới', action: onFocusCare });
+    }
+    if (!phaseComplete('CHECK_IN')) {
+      const firstCheckIn = workflowTasks.find((t) => t.step.phase === 'CHECK_IN' && !isWorkflowTaskComplete(t));
+      checkInMissing.push({
+        key: 'checkin-task',
+        label: 'Hoàn thành bước tiếp nhận trong quy trình',
+        action: () => firstCheckIn && setSelectedTaskKey(firstCheckIn.taskKey)
+      });
+    }
+    if (!file) {
+      checkInMissing.push({
+        key: 'checkin-photo',
+        label: 'Chọn ảnh check-in tại ca chăm sóc',
+        action: () => input.current?.focus()
+      });
+    }
+  }
+
+  const noteField = (
+    <label>
+      Ghi chú cho khách
+      <textarea
+        ref={noteInput}
+        rows={3}
+        maxLength={2000}
+        value={customerNote ?? row.customerNote ?? ''}
+        aria-invalid={Boolean(noteError)}
+        aria-describedby={noteError ? 'visit-customer-note-error' : undefined}
+        onChange={(event) => {
+          setCustomerNote(event.target.value);
+          if (noteError) setNoteError('');
+        }}
+      />
+      {noteError && (
+        <small id="visit-customer-note-error" className="visit-execution__field-error" role="alert">
+          {noteError}
+        </small>
       )}
-      <label><Camera size={18} />Ảnh tại ca chăm sóc<input ref={input} type="file" accept="image/jpeg,image/png" capture="environment" onChange={event => {
-        const selected = event.target.files?.[0] ?? null;
-        upload.current = null;
-        if (selected && (!['image/jpeg', 'image/png'].includes(selected.type) || selected.size < 1 || selected.size > 5 * 1024 * 1024)) { setFile(null); setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.'); return; }
-        setFileError(''); setFile(selected);
-      }} /></label>
-      <p>JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.</p>
-      {fileError && <p role="alert">{fileError}</p>}
-      {file && <VisitEvidencePreview file={file} label="Ảnh bằng chứng đã chọn" onRemove={clearFile} disabled={locked} onInvalid={setFileError} />}
-      {!api.uploadEvidence && <p role="alert">Chưa có kết nối tải ảnh bằng chứng.</p>}
-      <Button disabled={locked || checkInBlockedByInstructions || !workflowReady || !file || !!fileError || early || expired || !api.uploadEvidence || row.state === 'IN_PROGRESS' && !checkoutChecklistReady}
-        onClick={() => evidence(row.state === 'ASSIGNED' ? 'check-ins' : 'check-outs')}>
-        {row.state === 'ASSIGNED' ? <LogIn size={18} /> : <LogOut size={18} />}{row.state === 'ASSIGNED' ? 'Check-in bắt đầu ca' : 'Check-out hoàn tất ca'}
-      </Button>
-    </fieldset>}
-  </section>;
+    </label>
+  );
+
+  const stageTabs = [
+    {
+      id: 'CHECK_IN',
+      label: row.state === 'ASSIGNED' ? 'Check-in' : 'Đã check-in',
+      icon: row.state === 'ASSIGNED' ? LogIn : CheckCircle2,
+      done: row.state !== 'ASSIGNED'
+    },
+    {
+      id: 'EXECUTION',
+      label: 'Chăm sóc',
+      icon: Scissors,
+      done: row.state === 'COMPLETED' || (row.state === 'IN_PROGRESS' && executionPhaseDone)
+    },
+    {
+      id: 'CHECK_OUT',
+      label: 'Bàn giao',
+      icon: Flag,
+      done: row.state === 'COMPLETED'
+    }
+  ];
+
+  const extraChecklistCount =
+    row.state === 'IN_PROGRESS' && allChecklistItems.length > 0 && !checklistSaved ? allChecklistItems.length : 0;
+
+  const sharedWorkflowProps = {
+    row,
+    api,
+    visitId,
+    selectedTaskKey,
+    onSelectTask: setSelectedTaskKey,
+    draftsByTaskKey: workflowDrafts,
+    onDraftChange: handleDraftChange,
+    onDraftClear: handleDraftClear,
+    onRequestStageSwitch: (targetPhase, key) => jumpToTask(targetPhase, key),
+    sharedCommandState: sharedWorkflowCommandState,
+    onSaved: () => {
+      resource.retry();
+      onChanged?.();
+    }
+  };
+
+  return (
+    <section className="visit-execution" aria-label="Thực hiện ca chăm sóc">
+      <Toast message={toastMessage} onClose={() => setToastMessage('')} />
+
+      <div className="visit-execution__top-bar">
+        <div className="visit-execution__stage-tabs" role="tablist" aria-label="Giai đoạn buổi chăm sóc">
+          {stageTabs.map((tab) => {
+            const Icon = tab.icon;
+            const activeTab = currentStage === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab}
+                className="visit-execution__stage-tab"
+                data-done={tab.done || undefined}
+                onClick={() => setStage(tab.id)}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="visit-execution__status-row">
+          <h4 className="visit-execution__state-heading">{states[row.state] ?? 'Cần kiểm tra trạng thái ca'}</h4>
+          <Button variant="ghost" disabled={locked} onClick={resource.retry}>
+            Tải lại tiến độ
+          </Button>
+        </div>
+      </div>
+
+      {row.walkLocationAvailable === true && row.state === 'IN_PROGRESS' && !expired && (
+        <VisitTravel api={api.dogWalk} visitId={visitId} employee available dogWalk />
+      )}
+      {row.completionAttention === 'COMPLETION_REVIEW_REQUIRED' && (
+        <p className="visit-execution__notice visit-execution__notice--alert" role="alert">
+          Cần xác minh kết thúc. Buổi đã quá hạn check-out; điều phối và quản trị đã được thông báo để hỗ trợ.
+        </p>
+      )}
+      {row.completionAttention === 'COMPLETION_VERIFICATION_PENDING' && (
+        <p className="visit-execution__notice" role="status">
+          Đang chờ quản trị đối chiếu bằng chứng và giờ kết thúc thực tế.
+        </p>
+      )}
+      {row.closureOutcome && (
+        <p className="visit-execution__notice" role="status">
+          Kết quả đối chiếu:{' '}
+          {row.closureOutcome === 'SERVICE_PERFORMED'
+            ? 'Đã xác minh dịch vụ thực hiện'
+            : 'Không thực hiện dịch vụ, cần đối soát tài chính'}
+          .
+        </p>
+      )}
+      {expired && (
+        <p className="visit-execution__notice visit-execution__notice--alert" role="alert">
+          Đã hết thời gian {row.state === 'ASSIGNED' ? 'check-in' : 'check-out'} cho ca này. Liên hệ điều phối để đối
+          chiếu.
+        </p>
+      )}
+      {!toastMessage && command.message && <p role="status">{command.message}</p>}
+      {command.pending && (
+        <Button disabled={command.busy} onClick={command.retry}>
+          Kiểm tra lại thao tác ca
+        </Button>
+      )}
+
+      {row.workflow?.mode === 'LEGACY' && <p>Buổi này dùng danh sách việc đã lưu.</p>}
+
+      {currentStage === 'CHECK_IN' && (
+        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn tiếp nhận và check-in">
+          {row.state === 'ASSIGNED' ? (
+            <>
+              <div className="visit-execution__window-banner">
+                <span className="visit-execution__window-pill" data-state={early ? 'early' : expired ? 'expired' : 'open'}>
+                  {early ? 'Sắp đến giờ check-in' : expired ? 'Đã quá hạn check-in' : 'Trong thời gian check-in'}
+                </span>
+                {opensAt && (
+                  <p role="status">
+                    {early ? 'Chưa đến giờ check-in. ' : ''}Có thể check-in từ <strong>{date(opensAt)}</strong> đến{' '}
+                    {date(row.checkInClosesAt ?? row.endAt)} (giờ Việt Nam).
+                  </p>
+                )}
+              </div>
+
+              {checkInMissing.length > 0 && (
+                <div className="visit-execution__missing-box" role="status">
+                  <strong>Còn thiếu để check-in:</strong>
+                  <ul>
+                    {checkInMissing.map((item) => (
+                      <li key={item.key}>
+                        <span>{item.label}</span>
+                        {item.action && (
+                          <Button variant="ghost" onClick={item.action}>
+                            Đi tới mục này
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {hasCheckInTasks && (
+                <VisitWorkflowExecution
+                  {...sharedWorkflowProps}
+                  phaseFilter="CHECK_IN"
+                  locked={workflowLocked || early || expired}
+                />
+              )}
+
+              {row.checklistItems?.length > 0 && (
+                <details className="visit-execution__preview-list">
+                  <summary>Nội dung cần thực hiện trong ca ({row.checklistItems.length})</summary>
+                  <ul>
+                    {row.checklistItems.map((item) => (
+                      <li key={item.itemId}>{item.label}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+
+              <fieldset disabled={locked} className="visit-execution__evidence-card">
+                <legend>Ảnh bằng chứng check-in</legend>
+                {checkInBlockedByInstructions && (
+                  <p role="alert">Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.</p>
+                )}
+                <label>
+                  <Camera size={18} aria-hidden="true" />
+                  Ảnh tại ca chăm sóc
+                  <input
+                    ref={input}
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    capture="environment"
+                    onChange={(event) => {
+                      const selected = event.target.files?.[0] ?? null;
+                      upload.current = null;
+                      if (
+                        selected &&
+                        (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                          selected.size < 1 ||
+                          selected.size > 5 * 1024 * 1024)
+                      ) {
+                        setFile(null);
+                        setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
+                        return;
+                      }
+                      setFileError('');
+                      setFile(selected);
+                    }}
+                  />
+                </label>
+                <p className="visit-execution__hint">
+                  JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
+                </p>
+                {fileError && <p role="alert">{fileError}</p>}
+                {file && (
+                  <VisitEvidencePreview
+                    file={file}
+                    label="Ảnh bằng chứng đã chọn"
+                    onRemove={clearFile}
+                    disabled={locked}
+                    onInvalid={setFileError}
+                  />
+                )}
+                {!api.uploadEvidence && <p role="alert">Chưa có kết nối tải ảnh bằng chứng.</p>}
+                <Button
+                  disabled={
+                    locked ||
+                    checkInBlockedByInstructions ||
+                    !workflowReady ||
+                    !file ||
+                    !!fileError ||
+                    early ||
+                    expired ||
+                    !api.uploadEvidence
+                  }
+                  onClick={() => evidence('check-ins')}
+                >
+                  <LogIn size={18} aria-hidden="true" />
+                  Check-in bắt đầu ca
+                </Button>
+              </fieldset>
+            </>
+          ) : (
+            <div className="visit-execution__review-card">
+              <h3>Đã check-in</h3>
+              {row.checkInAt && <p>Check-in: {date(row.checkInAt)}</p>}
+              {checkInEvidence.length > 0 && (
+                <div className="visit-evidence-gallery" aria-label="Ảnh check-in đã lưu">
+                  {checkInEvidence.map((item) => (
+                    <VisitEvidencePreview
+                      key={item.kind + item.mediaId}
+                      mediaId={item.mediaId}
+                      read={api.readEvidence}
+                      label="Ảnh check-in đã lưu"
+                    />
+                  ))}
+                </div>
+              )}
+              {hasCheckInTasks && (
+                <VisitWorkflowExecution
+                  {...sharedWorkflowProps}
+                  phaseFilter="CHECK_IN"
+                  readOnly
+                  locked
+                />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {currentStage === 'EXECUTION' && (
+        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn thực hiện dịch vụ">
+          {row.state === 'ASSIGNED' ? (
+            <div className="visit-execution__notice">
+              <p>Hãy hoàn thành Check-in để mở các bước thực hiện dịch vụ.</p>
+              <Button variant="secondary" onClick={() => setStage('CHECK_IN')}>
+                Quay lại Check-in
+              </Button>
+            </div>
+          ) : (
+            <>
+              {versioned && hasExecutionTasks ? (
+                <VisitWorkflowExecution
+                  {...sharedWorkflowProps}
+                  phaseFilter="EXECUTION"
+                  readOnly={isTerminal}
+                  locked={workflowLocked || early || expired || isTerminal}
+                />
+              ) : (
+                <p className="visit-execution__notice">
+                  Buổi này không có bước thực hiện riêng trong quy trình mẫu. Vui lòng chuyển sang mục Bàn giao để lưu
+                  nội dung và hoàn tất ca.
+                </p>
+              )}
+
+              {extraChecklistCount > 0 && (
+                <div className="visit-execution__extra-banner" role="status">
+                  <span>
+                    <ClipboardCheck size={16} aria-hidden="true" /> Còn {extraChecklistCount} việc khách dặn thêm (ngoài
+                    quy trình dịch vụ).
+                  </span>
+                  <Button variant="secondary" onClick={() => setStage('CHECK_OUT')}>
+                    Đi tới Bàn giao
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {currentStage === 'CHECK_OUT' && (
+        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn bàn giao và check-out">
+          {row.state === 'ASSIGNED' ? (
+            <div className="visit-execution__notice">
+              <p>Cần hoàn thành Check-in và các bước thực hiện trước khi bàn giao.</p>
+              <Button variant="secondary" onClick={() => setStage('CHECK_IN')}>
+                Quay lại Check-in
+              </Button>
+            </div>
+          ) : (
+            <>
+              {row.state === 'IN_PROGRESS' && missingBeforeHandover.length > 0 && (
+                <div className="visit-execution__missing-box" role="status">
+                  <strong>Chưa thể hoàn tất check-out — còn thiếu các bước sau:</strong>
+                  <ul>
+                    {missingBeforeHandover.map((task) => (
+                      <li key={task.taskKey}>
+                        <span>
+                          {task.step.title}
+                          {task.petName ? ` · ${task.petName}` : ''} ({describeMissingReasons(task)})
+                        </span>
+                        <Button
+                          variant="secondary"
+                          onClick={() => jumpToTask(task.step.phase, task.taskKey)}
+                        >
+                          Đi đến bước này
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {hasCheckOutTasks && (
+                <VisitWorkflowExecution
+                  {...sharedWorkflowProps}
+                  phaseFilter="CHECK_OUT"
+                  readOnly={isTerminal}
+                  locked={workflowLocked || early || expired || isTerminal}
+                />
+              )}
+
+              {row.state === 'IN_PROGRESS' && (!versioned || allChecklistItems.length > 0) && (
+                <fieldset disabled={locked || checklistSaved} className="visit-execution__card">
+                  <legend>
+                    {versioned ? 'Việc khách dặn thêm (ngoài quy trình dịch vụ)' : 'Nội dung chăm sóc'}
+                  </legend>
+                  {checklistSaved && <p role="status">Đã lưu checklist</p>}
+                  {!Array.isArray(required) ? (
+                    <p role="alert">Thiếu nội dung bàn giao. Cần điều phối kiểm tra trước khi hoàn tất ca.</p>
+                  ) : (
+                    allChecklistItems.map((entry) => {
+                      const id = entry.itemId;
+                      const item = current(id);
+                      return (
+                        <div key={id} className="visit-execution__checklist-row">
+                          <label>
+                            {label(id)}
+                            {entry.required === false ? ' (Tuỳ chọn)' : ''}
+                            <select
+                              className="visit-execution__select"
+                              aria-label={label(id)}
+                              value={item.status}
+                              onChange={(event) =>
+                                setItems((value) => ({ ...value, [id]: { ...item, status: event.target.value } }))
+                              }
+                            >
+                              <option value="">Chưa ghi nhận</option>
+                              <option value="DONE">Đã thực hiện</option>
+                              <option value="SKIPPED">Không thực hiện</option>
+                            </select>
+                          </label>
+                          {item.status === 'SKIPPED' && (
+                            <label>
+                              Lý do không thực hiện: {label(id)}
+                              <textarea
+                                maxLength={1000}
+                                value={item.reason ?? ''}
+                                onChange={(event) =>
+                                  setItems((value) => ({ ...value, [id]: { ...item, reason: event.target.value } }))
+                                }
+                              />
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                  {!checklistSaved && (
+                    <Button
+                      disabled={!complete || !chosenChecklist.length || locked}
+                      onClick={() => {
+                        setToastMessage('');
+                        const payload = {
+                          expectedVersion: row.version,
+                          items: chosenChecklist.map((item) => ({
+                            itemId: item.itemId,
+                            status: item.status,
+                            ...(item.status === 'SKIPPED' ? { reason: item.reason } : {})
+                          }))
+                        };
+                        command.execute(async (key) => ({
+                          ...(await api.executeVisit(visitId, 'checklists', payload, key)),
+                          action: 'checklists'
+                        }));
+                      }}
+                    >
+                      <Check size={18} aria-hidden="true" />
+                      Lưu nội dung chăm sóc
+                    </Button>
+                  )}
+                </fieldset>
+              )}
+
+              {row.state === 'IN_PROGRESS' && (
+                <fieldset disabled={locked || expired} className="visit-execution__card">
+                  <legend>Ghi chú check-out</legend>
+                  {noteField}
+                  <Button
+                    variant="secondary"
+                    disabled={customerNote === null || customerNote === (row.customerNote ?? '')}
+                    onClick={() => {
+                      setToastMessage('');
+                      command.execute(async (key) => ({
+                        ...(await api.executeVisit(
+                          visitId,
+                          'checklists',
+                          { expectedVersion: row.version, customerNote },
+                          key
+                        )),
+                        action: 'checklists',
+                        noteOnly: true
+                      }));
+                    }}
+                  >
+                    Lưu ghi chú
+                  </Button>
+                </fieldset>
+              )}
+
+              {row.state === 'IN_PROGRESS' && (
+                <fieldset disabled={locked} className="visit-execution__evidence-card">
+                  <legend>Ảnh bằng chứng check-out</legend>
+                  {versioned && !workflowReady && (
+                    <p role="status">
+                      Chưa thể check-out: hãy hoàn thành các bước còn lại trong danh sách quy trình dịch vụ.
+                    </p>
+                  )}
+                  {!checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
+                  <label>
+                    <Camera size={18} aria-hidden="true" />
+                    Ảnh tại ca chăm sóc
+                    <input
+                      ref={input}
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      capture="environment"
+                      onChange={(event) => {
+                        const selected = event.target.files?.[0] ?? null;
+                        upload.current = null;
+                        if (
+                          selected &&
+                          (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                            selected.size < 1 ||
+                            selected.size > 5 * 1024 * 1024)
+                        ) {
+                          setFile(null);
+                          setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
+                          return;
+                        }
+                        setFileError('');
+                        setFile(selected);
+                      }}
+                    />
+                  </label>
+                  <p className="visit-execution__hint">
+                    JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
+                  </p>
+                  {fileError && <p role="alert">{fileError}</p>}
+                  {file && (
+                    <VisitEvidencePreview
+                      file={file}
+                      label="Ảnh bằng chứng đã chọn"
+                      onRemove={clearFile}
+                      disabled={locked}
+                      onInvalid={setFileError}
+                    />
+                  )}
+                  {!api.uploadEvidence && <p role="alert">Chưa có kết nối tải ảnh bằng chứng.</p>}
+                  <Button
+                    disabled={
+                      locked ||
+                      checkInBlockedByInstructions ||
+                      !workflowReady ||
+                      !file ||
+                      !!fileError ||
+                      early ||
+                      expired ||
+                      !api.uploadEvidence ||
+                      !checkoutChecklistReady
+                    }
+                    onClick={() => evidence('check-outs')}
+                  >
+                    <LogOut size={18} aria-hidden="true" />
+                    Check-out hoàn tất ca
+                  </Button>
+                </fieldset>
+              )}
+
+              {!versioned && checkInEvidence.length > 0 && (
+                <div className="visit-evidence-gallery" aria-label="Ảnh bằng chứng đã lưu">
+                  {checkInEvidence.map((item) => (
+                    <VisitEvidencePreview
+                      key={item.kind + item.mediaId}
+                      mediaId={item.mediaId}
+                      read={api.readEvidence}
+                      label="Ảnh check-in đã lưu"
+                    />
+                  ))}
+                </div>
+              )}
+
+              {isTerminal && (
+                <div className="visit-execution__review-card">
+                  {row.checkInAt && <p>Check-in: {date(row.checkInAt)}</p>}
+                  {row.checkOutAt && <p>Check-out: {date(row.checkOutAt)}</p>}
+                  {row.customerNote && (
+                    <p>
+                      <strong>Ghi chú cho khách:</strong> {row.customerNote}
+                    </p>
+                  )}
+                  {(checkInEvidence.length > 0 || checkOutEvidence.length > 0) && (
+                    <div className="visit-evidence-gallery" aria-label="Ảnh bằng chứng đã lưu">
+                      {row.evidence.map((item) => (
+                        <VisitEvidencePreview
+                          key={item.kind + item.mediaId}
+                          mediaId={item.mediaId}
+                          read={api.readEvidence}
+                          label={item.kind === 'CHECK_IN' ? 'Ảnh check-in đã lưu' : 'Ảnh check-out đã lưu'}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }

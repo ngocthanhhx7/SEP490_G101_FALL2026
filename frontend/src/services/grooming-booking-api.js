@@ -7,6 +7,7 @@ const pending = response => { if (response.pending) throw new ApiError('COMMAND_
 
 function checkOptions(data) {
   if (!data || !Array.isArray(data.services) || !Array.isArray(data.questions) || !text(data.window?.firstDate) || !text(data.window?.lastDate)
+    || (data.pickupMapEnabled !== undefined && typeof data.pickupMapEnabled !== 'boolean')
     || data.services.some(row => !text(row?.id) || !text(row.name) || !Array.isArray(row.species) || typeof row.bookable !== 'boolean')) invalid();
   return data;
 }
@@ -57,7 +58,16 @@ export function createGroomingBookingApi({ getCsrfToken = () => null, fetchImpl 
   }
   return {
     async options({ signal } = {}) { return checkOptions((await call('/grooming/options', { signal })).data); },
-    async addresses({ signal } = {}) { return call('/pet-care/addresses', { signal }); },
+    async addresses({ signal } = {}) {
+      const result = await call('/pet-care/addresses/manage', { signal });
+      if (!Array.isArray(result.data)) invalid();
+      const data = result.data.flatMap(address => {
+        const id = address?.id ?? address?._id;
+        const label = [address?.location, address?.label].find(value => typeof value === 'string' && value.trim())?.trim();
+        return text(id) && text(label) && address.pointConfirmedAt ? [{ id, label, pointConfirmedAt: address.pointConfirmedAt }] : [];
+      });
+      return { ...result, data };
+    },
     async pickupQuote(body, { signal } = {}) {
       const data = (await call('/grooming/pickup-quotes', { method: 'POST', body, signal })).data;
       if (typeof data?.allowed !== 'boolean') invalid();

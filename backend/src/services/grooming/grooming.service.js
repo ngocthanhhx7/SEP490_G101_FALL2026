@@ -7,7 +7,7 @@ import { exact, fail, id } from '../../validators/pet-care.validator.js';
 import { hasUnpaidGrooming } from './grooming-unpaid.service.js';
 
 // Customer-facing shop grooming (UC-58): the reads of steps 1 to 4 (options, time slots, final price) and the booking of step 5.
-export function createGroomingService({ shopServices, slots, pricing, booking, connection, facilityAddress = null, hotline = null, clock = Date.now, pickup }) {
+export function createGroomingService({ shopServices, slots, pricing, booking, connection, facilityAddress = null, hotline = null, clock = Date.now, pickup, pickupMapEnabled = false }) {
   function customerId(actor) {
     if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('CUSTOMER') || actor.synthetic) fail('FORBIDDEN', 'Customer required', 403);
     return actor.userId;
@@ -20,6 +20,7 @@ export function createGroomingService({ shopServices, slots, pricing, booking, c
         shop: { address: facilityAddress?.trim() || null, hotline: hotline?.trim() || null },
         window: { slotMinutes: GROOMING_SLOT_MINUTES, firstDate, lastDate, minLeadMinutes: GROOMING_MIN_LEAD_MINUTES },
         services: await shopServices.list(),
+        pickupMapEnabled,
         groomingPaymentOutstanding: connection ? await hasUnpaidGrooming(connection, customer) : false,
         questions: GROOMING_QUESTIONS
       };

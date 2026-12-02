@@ -248,8 +248,8 @@
   place-items: center;
   background: #fff;
 }
-.cb-pet-option.is-selected .cb-checkbox-icon,
-.cb-pickup-toggle.is-selected .cb-checkbox-icon { background: var(--cb-purple); border-color: var(--cb-purple); color: #fff; }
+.cb-pet-option.is-selected .cb-checkbox-icon { background: var(--cb-purple); border-color: var(--cb-purple); color: #fff; }
+
 .cb-pet-option strong, .cb-pet-option small { display: block; }
 .cb-pet-option strong { font-weight: 800; font-size: 13px; margin-bottom: 4px; }
 .cb-pet-option small { color: #625b75; font-size: 12px; line-height: 1.25; }
@@ -358,7 +358,10 @@
 .cb-cart-line-detail input[type="number"] { width: 70px; }
 .cb-visit-datetime-inputs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cb-cart-empty { border: 1px dashed #d6cddc; text-align: center; padding: 25px 10px; color: #726a7e; border-radius: 12px; font-size: 13px; }
-.cb-pickup { margin-top: 14px; }
+.cb-pickup { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
+.cb-pickup legend { padding: 0 0 8px; font-size: 14px; font-weight: 800; }
+.cb-pickup-modes { display: grid; gap: 8px; }
+.cb-pickup .cb-pickup-notice { margin: 10px 0 0; }
 .cb-pickup-toggle {
   border: 1px solid #ded3e9;
   border-radius: 12px;
@@ -369,12 +372,10 @@
   cursor: pointer;
 }
 .cb-pickup-toggle.is-selected { border: 2px solid var(--cb-purple); background: var(--cb-lavender); padding: 11px 13px; }
-.cb-pickup-toggle strong, .cb-pickup-toggle small { display: block; }
-.cb-pickup-toggle strong { font-weight: 800; font-size: 13px; }
-.cb-pickup-toggle small { font-size: 11px; color: #655b72; margin-top: 5px; }
-.cb-pickup-address { display: flex; align-items: center; margin-top: 13px; position: relative; }
-.cb-pickup-address select { width: 100%; appearance: none; background: #fff; border: 1px solid #e6e2ea; border-radius: 11px; height: 41px; padding: 0 36px 0 13px; color: var(--cb-dark); font-size: 12px; }
-.cb-pickup-address svg { position: absolute; right: 12px; pointer-events: none; }
+.cb-pickup-toggle { font-size: 13px; font-weight: 800; }
+.cb-pickup-toggle:has(input:focus-visible) { outline: 2px solid var(--cb-purple); outline-offset: 2px; }
+.cb-pickup-toggle:has(input:disabled) { opacity: .65; cursor: not-allowed; }
+.cb-pickup-address { display: flex; align-items: center; margin-top: 13px; }
 .cb-pickup-distance { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12px; font-weight: 700; }
 .cb-pickup-distance span { color: #6a5285; }
 .cb-checkout-summary { border-top: 1px solid var(--cb-line); margin-top: 14px; padding-top: 14px; display: grid; gap: 15px; font-size: 12px; }
@@ -388,6 +389,7 @@
 .cb-payment-method label { display: flex; align-items: center; gap: 8px; border: 1px solid #e9e5ec; border-radius: 12px; padding: 12px 13px; font-size: 13px; font-weight: 800; cursor: pointer; }
 .cb-payment-method label.is-selected { background: var(--cb-lavender); border: 2px solid var(--cb-purple); padding: 11px 12px; }
 .cb-radio-icon { display: inline-flex; width: 20px; height: 20px; border: 2px solid #d5cfdc; border-radius: 50%; flex-shrink: 0; align-items: center; justify-content: center; }
+.cb-pickup-toggle.is-selected .cb-radio-icon,
 .cb-payment-method label.is-selected .cb-radio-icon { border: 6px solid var(--cb-purple); background: #fff; }
 .cb-checkout-button { width: 100%; border: 0; background: #ffd232; color: #36233f; border-radius: 40px; min-height: 45px; padding: 11px 15px; font-weight: 900; font-size: 13px; box-shadow: 0 3px 8px #af83001a; }
 .cb-checkout-button:hover:not(:disabled) { background: #ffca19; }

@@ -28,7 +28,7 @@ The form also collects gender, residence, identity number, issue date and issuer
 so the same controls render in catalog and recommendation flows. Customer
 completion ratings remain separate from public profile moderation.
 
-HomePage implements Figma 280:7416 using local exported images/icons and FC DK Cool Crayon, Nunito and the Figma navigation/wordmark fonts. The header and footer use their dedicated supplied frames; the old embedded shopping header is not used.
+PhoneHomePage reuses the responsive HomePage sections inside the mobile shell, with the same catalog and public footer. HomePage implements Figma 280:7416 using local exported images/icons and FC DK Cool Crayon, Nunito and the Figma navigation/wordmark fonts. The header and footer use their dedicated supplied frames; the old embedded shopping header is not used.
 
 ServiceListPage reads `q`, `species`, `category`, `location`, `sort`, `page` and `shown` query parameters so header search, footer service links, filters and Back navigation preserve state. Desktop renders a 3-column (2-column at narrower widths) card grid with a 232px sidebar, breadcrumb, category chips, top search, result count, sorting control and numbered pagination; Mobile PWA renders a compact header flow with direct search, category chips, horizontal cards, load-more, filter bottom sheet and booking method selector (`service-catalog/`). Only published catalog entries carry real prices and service-detail actions. The empty/error/skeleton states remain explicit; illustrative care cards do not create unpublished offers.
 
@@ -44,9 +44,9 @@ The catalog uses photo cards, price badges, server-owned scope lists and detail 
 catalog response and the published customer-visible steps in `ServiceCareWorkflow`.
 Both booking entry points share `bookingActions`. The price section shows the
 active catalog unit price and sends the customer to booking for a personalized
-quote. Known legacy provisioning copy is summarized so an old number in policy
-prose cannot compete with the current catalog or quote. Custom policy copy,
-effective date and version remain visible. `service-detail.css` is scoped to the
+quote. The separate service-benefits and policy sections are omitted on desktop
+and mobile; safety notices, service scope and the published care workflow remain.
+Legacy pricing prose is not displayed. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
 The "Dịch vụ khác" links use published catalog entries and mark the current service.
@@ -101,3 +101,29 @@ BookingFlow numbers visits from earliest to latest after validating the draft,
 before availability and confirmation. The availability request and its unavailable
 visit labels use that same ordered schedule; selecting times never changes their
 values. Overlapping visits still require correction before requesting a quote.
+The website manual date/time field displays `dd/mm/yyyy HH:mm` independently
+of browser locale; it validates actual calendar dates and keeps Vietnam-local
+ISO values for API conversion. The step-one action explains why it is blocked
+when no confirmed address in an open service area exists, and directs the
+customer to the address management link. Valid drafts continue to sitter review.
+
+The website booking page lets Customers select up to ten compatible pets, with
+one shared draft schedule/address applied to a separate booking for each pet.
+It requests one authoritative quote per pet and sums only the returned totals;
+it never combines visit counts for discounts. The estimate appears as soon as
+valid pets and quantities are selected, before the schedule/address is complete.
+Multi-pet prices use a table on desktop and expandable pet price cards on phones
+(five pets per page), with the same breakdowns and totals over all selected pets.
+Price disclosures use Xem chi tiết/Thu gọn instead of decorative arrows, retain
+native summary/button keyboard behavior and show focus; desktop buttons expose aria-expanded.
+Both draft and confirmation share the booking state and submission path.
+UC25 explicitly labels the catalog price as the base price and enables the detailed server quote breakdown for one pet and each multi-pet price card in both steps. The same amounts and explanations are presented on phones without horizontal scrolling inside a price card; no pricing rules are evaluated in the browser.
+The phone layout stacks visit fields, keeps touch-sized controls and uses the
+same validation messages and date format as desktop. The selected service is
+fixed on both layouts.
+The preferred-sitter lists and
+care confirmation versions are per pet. A multi-pet confirmation uses the
+atomic batch endpoint, replays the same key/body when uncertain, and opens the
+Customer booking list for separate payments. The single-pet route still uses
+the original checkout endpoint. Returning from the pet/address management tab
+refreshes setup and invalidates changed selected profiles and quotes.

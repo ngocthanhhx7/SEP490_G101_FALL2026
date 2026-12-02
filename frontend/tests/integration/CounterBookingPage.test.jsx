@@ -91,7 +91,7 @@ test('new counter-only address can be attached to a home service', async () => {
 test('new counter-only address can be selected for pickup', async () => {
   const api = await initialize();
   fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
-  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: '__new__' } });
   const modal = await screen.findByRole('dialog', { name: 'Nhập địa chỉ mới' });
   await within(modal).findByRole('option', { name: 'Quận thử nghiệm' });
@@ -111,7 +111,7 @@ test('counter booking mockup: search customer, pick pet, add services and choose
   expect(screen.getByRole('heading', { name: 'Giỏ dịch vụ' })).toBeInTheDocument();
   expect(screen.getByText('2 dịch vụ')).toBeInTheDocument();
   expect(screen.getAllByTestId('counter-booking-cart-line')).toHaveLength(2);
-  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: 'address-1' } });
   await waitFor(() => expect(api.pickupQuote).toHaveBeenCalledWith({ customerId: customer.id, addressId: 'address-1' }));
   expect(await screen.findByText('6,8 km')).toBeInTheDocument();
@@ -175,16 +175,87 @@ test('new phone reveals customer creation form with exact message', async () => 
     displayName: 'Nguyễn Văn Khách'
   }));
 });
-test('pickup out of range blocks payment and shows exact user guidance', async () => {
+test.each([
+  ['distance is unavailable', 'Chưa tính được khoảng cách'],
+  ['address is out of range', 'Địa chỉ đón vượt giới hạn 10 km.']
+])('counter pickup falls back to drop-off when %s', async (scenario, message) => {
   const api = base();
-  api.pickupQuote.mockResolvedValue({ allowed: false, distanceKm: 12.2, maxKm: 10 });
+  if (scenario === 'distance is unavailable') {
+    api.pickupQuote.mockRejectedValueOnce({ status: 503, code: 'PICKUP_DISTANCE_UNAVAILABLE' });
+  } else {
+    api.pickupQuote.mockResolvedValueOnce({ allowed: false, distanceKm: 12.2, maxKm: 10 });
+  }
+  api.preview.mockImplementation(async input => ({
+    previewId: input.pickup.enabled ? 'with-pickup' : 'without-pickup',
+    subtotalVnd: 100000, pickupFeeVnd: input.pickup.enabled ? 40000 : 0, totalVnd: input.pickup.enabled ? 140000 : 100000
+  }));
   await initialize(api);
   fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
-  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const self = screen.getByRole('radio', { name: 'Khách tự mang bé đến cửa hàng' });
+  const pickup = screen.getByRole('radio', { name: /đón và trả tận nhà/i });
+  const checkout = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  expect(self).toBeChecked();
+  expect(pickup).not.toBeChecked();
+  expect(api.pickupQuote).not.toHaveBeenCalled();
+  await waitFor(() => expect(checkout).toBeEnabled());
+
+  fireEvent.click(pickup);
   fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: 'address-1' } });
-  expect(await screen.findByText('Địa chỉ này cách cửa hàng 12.2 km, quá 10 km. Không đón được; vui lòng mang thú cưng đến cửa hàng.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeDisabled();
+  const notice = await screen.findByRole('status', { name: message });
+  expect(notice).toHaveClass('pwc-notice--warning');
+  expect(self).toBeChecked();
+  expect(pickup).toBeDisabled();
+  expect(pickup).toHaveAccessibleDescription(message);
+  expect(screen.queryByRole('combobox', { name: 'Địa chỉ đón' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Phí đón (cả hai chiều)')).not.toBeInTheDocument();
+  await waitFor(() => expect(checkout).toBeEnabled());
+  expect(api.preview.mock.calls.at(-1)[0].pickup).toEqual({ enabled: false });
+
+  if (scenario === 'distance is unavailable') {
+    fireEvent.click(within(notice).getByRole('button', { name: 'Thử lại' }));
+    await waitFor(() => expect(api.pickupQuote).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Phí đón (cả hai chiều)')).toBeInTheDocument();
+    await waitFor(() => expect(checkout).toBeEnabled());
+    expect(pickup).toBeChecked();
+    fireEvent.click(self);
+    expect(screen.queryByText('Phí đón (cả hai chiều)')).not.toBeInTheDocument();
+    await waitFor(() => expect(checkout).toBeEnabled());
+  }
+
+  fireEvent.click(checkout);
+  await waitFor(() => expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'without-pickup' }));
 });
+test.each(['preview', 'checkout'])('counter pickup can fall back after a distance recheck in %s', async stage => {
+  const api = base();
+  const distanceError = { status: 503, code: 'PICKUP_DISTANCE_UNAVAILABLE' };
+  api.preview.mockImplementation(async ({ pickup }) => {
+    if (stage === 'preview' && pickup.enabled) throw distanceError;
+    return { previewId: pickup.enabled ? 'with-pickup' : 'without-pickup', totalVnd: pickup.enabled ? 140000 : 100000 };
+  });
+  if (stage === 'checkout') api.checkout.mockRejectedValueOnce(distanceError);
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+  const checkout = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: 'address-1' } });
+  if (stage === 'checkout') {
+    await waitFor(() => expect(checkout).toBeEnabled());
+    fireEvent.click(checkout);
+  }
+  expect(await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' })).toBeVisible();
+  expect(screen.getByRole('radio', { name: 'Khách tự mang bé đến cửa hàng' })).toBeChecked();
+  await waitFor(() => expect(checkout).toBeEnabled());
+  expect(api.checkout).toHaveBeenCalledTimes(stage === 'checkout' ? 1 : 0);
+  fireEvent.click(checkout);
+  await waitFor(() => expect(api.checkout.mock.calls.at(-1)[0]).toEqual({ previewId: 'without-pickup' }));
+  if (stage === 'checkout') expect(api.checkout.mock.calls[0][1]).not.toBe(api.checkout.mock.calls[1][1]);
+});
+
 test('cart removes one selected service without affecting others', async () => {
   await initialize();
   fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);

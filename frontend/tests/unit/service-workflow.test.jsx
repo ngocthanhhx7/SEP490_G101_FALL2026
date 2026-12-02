@@ -103,7 +103,8 @@ test('named slots show counts, review selected photo, lost save retries same ver
   fireEvent.change(screen.getByLabelText('Chụp hoặc chọn ảnh'), {
     target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] }
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu tiến độ và ảnh' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu tiến độ' }));
+  expect(await screen.findByText('Chưa xác định kết quả')).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại cùng thao tác' }));
   await waitFor(() => expect(api.saveWorkflowTask).toHaveBeenCalledTimes(2));
   expect(api.saveWorkflowTask.mock.calls[0]).toEqual(api.saveWorkflowTask.mock.calls[1]);
@@ -124,12 +125,12 @@ test('blocked task renders escalation and no fake completion button', () => {
     />
   );
   expect(screen.getByRole('alert')).toHaveTextContent('Đã chuyển điều phối xử lý');
-  expect(screen.queryByRole('button', { name: 'Xác nhận đã thực hiện bước này' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hoàn thành bước' })).not.toBeInTheDocument();
 });
 test('pre-check-in execution steps cannot upload or claim completion', () => {
   render(<VisitWorkflowExecution row={{ ...row, state: 'ASSIGNED' }} api={{}} visitId={visitId} />);
   expect(screen.getByLabelText('Chụp hoặc chọn ảnh')).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Xác nhận đã thực hiện bước này' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Hoàn thành bước' })).toBeDisabled();
 });
 test('report renders only the authorized projected tasks and legacy is explicit', () => {
   const { rerender } = render(<CareWorkflowReport workflow={workflow} />);
@@ -372,4 +373,87 @@ test('confirmation consumes Escape before the underlying editor and blocks dismi
   view.rerender(<WorkflowConfirmModal {...props} busy />);
   expect(fireEvent.keyDown(window, { key: 'Escape', cancelable: true })).toBe(false);
   expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+test('workflow execution preserves unsaved drafts across step switches and supports pet filters, safety callout, mobile step picker, and auto-advance', async () => {
+  const pet2Id = 'e'.repeat(24);
+  const noteStep = {
+    stepId: 'observe',
+    title: 'Quan sát móng',
+    instructions: 'Chỉ thực hiện khi bé hợp tác',
+    phase: 'EXECUTION',
+    scope: 'PER_PET',
+    inputType: 'NOTE',
+    required: true,
+    canSkip: false,
+    safetyCritical: true,
+    customerVisible: true,
+    fields: [],
+    species: [],
+    locations: [],
+    photoSlots: []
+  };
+  const visitStep = {
+    stepId: 'clean',
+    title: 'Dọn dụng cụ',
+    instructions: 'Vệ sinh sau khi chăm sóc',
+    phase: 'EXECUTION',
+    scope: 'PER_VISIT',
+    inputType: 'CONFIRMATION',
+    required: true,
+    canSkip: false,
+    safetyCritical: false,
+    customerVisible: true,
+    fields: [],
+    species: [],
+    locations: [],
+    photoSlots: []
+  };
+  const tasks = [
+    { ...task, taskKey: `observe:${petId}`, stepId: 'observe', petName: 'Bơ', step: noteStep },
+    { ...task, taskKey: `observe:${pet2Id}`, stepId: 'observe', petId: pet2Id, petName: 'Milo', step: noteStep },
+    { ...task, taskKey: 'clean:visit', stepId: 'clean', petId: null, petName: null, step: visitStep }
+  ];
+  const api = {
+    saveWorkflowTask: jest.fn().mockResolvedValue({ data: { visitId, version: 4, state: 'IN_PROGRESS' } })
+  };
+  const multiRow = {
+    visitId,
+    version: 3,
+    state: 'IN_PROGRESS',
+    workflow: { mode: 'VERSIONED', title: 'Cắt móng', revision: 4, tasks, completed: 0, total: 3 }
+  };
+
+  render(<VisitWorkflowExecution row={multiRow} api={api} visitId={visitId} />);
+
+  // Safety-critical notice is visible and note field opens for NOTE step
+  expect(screen.getByText('Lưu ý an toàn')).toBeVisible();
+  const noteInput = screen.getByLabelText('Ghi chú (khách có thể xem)');
+  fireEvent.change(noteInput, { target: { value: 'Nháp chưa lưu của Bơ' } });
+  expect(screen.getByText('Chưa lưu')).toBeVisible();
+
+  // Pet filter shows Milo & Cả buổi options; switching step preserves Bơ's draft
+  const filterGroup = screen.getByRole('group', { name: 'Lọc theo thú cưng' });
+  expect(filterGroup).toHaveTextContent('Cả buổi');
+  fireEvent.click(screen.getByRole('button', { name: 'Milo' }));
+  const miloBtn = screen.getAllByRole('button', { name: /Quan sát móng · Milo/ })[0];
+  fireEvent.click(miloBtn);
+  expect(screen.getByRole('heading', { level: 4, name: 'Quan sát móng' })).toBeVisible();
+  expect(screen.getByLabelText('Ghi chú (khách có thể xem)')).toHaveValue('');
+
+  // Switch back to All -> Bơ -> draft is still there
+  fireEvent.click(screen.getByRole('button', { name: 'Tất cả' }));
+  fireEvent.click(screen.getAllByRole('button', { name: /Quan sát móng · Bơ/ })[0]);
+  expect(screen.getByLabelText('Ghi chú (khách có thể xem)')).toHaveValue('Nháp chưa lưu của Bơ');
+
+  // Mobile step picker toggles cleanly
+  const pickerBtn = screen.getByRole('button', { name: /Danh sách bước/ });
+  fireEvent.click(pickerBtn);
+  expect(screen.getByRole('region', { name: 'Chọn bước quy trình' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+
+  // Complete step 1 -> submits and auto-advances to Milo
+  fireEvent.click(screen.getByRole('button', { name: 'Hoàn thành bước' }));
+  await waitFor(() => expect(api.saveWorkflowTask).toHaveBeenCalledTimes(1));
+  expect(screen.getByText(/Bước 2 · Milo/)).toBeVisible();
 });

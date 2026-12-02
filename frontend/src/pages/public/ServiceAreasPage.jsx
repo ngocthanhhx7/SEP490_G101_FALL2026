@@ -10,6 +10,7 @@ import {
 } from '../../services/public-catalog-api.js';
 import { formatPolicyDate } from '../../utils/catalog-format.js';
 import { filterServiceAreas } from '../../utils/service-area-search.js';
+import { bookingNoticeMinutes, noticeLabel } from '../../utils/booking-presentation.js';
 
 function BookingTimeLimits({ policy, maxVisits }) {
   if (policy.status === 'loading') {
@@ -23,8 +24,8 @@ function BookingTimeLimits({ policy, maxVisits }) {
       </>
     );
   }
-  const { noticeHours, maxSpanDays } = policy.data;
-  return <p>Đặt trước ít nhất {noticeHours} giờ. Một lịch đặt có tối đa {maxVisits} buổi và kéo dài tối đa {maxSpanDays} ngày tính từ buổi đầu đến buổi cuối.</p>;
+  const { maxSpanDays } = policy.data;
+  return <p>Đặt trước ít nhất {noticeLabel(bookingNoticeMinutes(policy.data))}. Một lịch đặt có tối đa {maxVisits} buổi và kéo dài tối đa {maxSpanDays} ngày tính từ buổi đầu đến buổi cuối.</p>;
 }
 
 function BookingPolicySummary({ policy }) {

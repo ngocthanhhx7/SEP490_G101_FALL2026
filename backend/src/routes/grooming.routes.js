@@ -31,7 +31,7 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
     facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline: env.GROOMING_SHOP_HOTLINE, pickup });
   const service = createGroomingService({
     shopServices, connection, clock, facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline: env.GROOMING_SHOP_HOTLINE, pricing, pickup,
-    slots, booking
+    slots, booking, pickupMapEnabled: env.MAPS_ENABLED === 'true'
   });
   const session = sessionService ?? createSessionService({ connection, clock, tokenSecret: config.auth.tokenSecret, csrfSecret: config.auth.csrfSecret });
   const csrf = requireCsrf(session), controller = createGroomingBookingController(service), router = Router();

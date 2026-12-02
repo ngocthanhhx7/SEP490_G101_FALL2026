@@ -26,6 +26,7 @@ import { DEMO_WORK_AREAS } from '../../src/constants/demo-work-areas.js';
 import { applyLeashHandlingDecision } from '../../src/services/pricing/leash-handling-policy.service.js';
 import { createEmployeeDispatchService } from '../../src/services/employee-scheduling/employee-dispatch.service.js';
 import { createBookingCarePlanService } from '../../src/services/booking-proposals/booking-care-plan.service.js';
+import { demoBookingWindow } from '../../src/constants/demo-booking-window.js';
 
 const responsibilityPolicyVersionId = 'synthetic-booking-v1';
 const oid = () => new mongoose.Types.ObjectId();
@@ -166,6 +167,49 @@ test('home-care availability and checkout share the inclusive 120-minute boundar
   expect(saved.visits[0].startAt).toEqual(new Date(exact.visits[0].startAt));
   expect(await checkout.confirm(owner, exact, 'home-notice-boundary')).toMatchObject({ id: saved.id });
   expect(await connection.collection('visits').countDocuments()).toBe(1);
+});
+
+test('demo opt-in applies one-minute notice and payment window without changing stored policy', async () => {
+  const demoWindow = demoBookingWindow({ BOOKING_DEMO_ONE_MINUTE: 'true' });
+  const demoAvailability = createCheckoutAvailabilityService({ connection, repository: scheduling,
+    clock: () => +at, facilityAddress: 'Synthetic facility address', demoWindow });
+  const demoCheckout = createBookingCheckoutService({ connection, clock: () => +at,
+    selectionGuard: demoAvailability.guard, provider, webOrigin: 'http://127.0.0.1:5188',
+    facilityAddress: 'Synthetic facility address', demoWindow });
+  const q = await quote('home-care', 1), body = input(q);
+  const visitAt = minutes => ({ ...body.visits[0], startAt: new Date(+at + minutes * 60000).toISOString() });
+  expect(await demoCheckout.options(owner)).toMatchObject({
+    paymentWindowMinutes: 1, bookingLimits: { noticeHours: 2, noticeMinutes: 1 }
+  });
+  await expect(demoAvailability.search(owner, { quoteId: q.quoteId, visit: visitAt(0) }))
+    .rejects.toMatchObject({ code: 'BOOKING_NOTICE_REQUIRED', details: { noticeMinutes: 1 } });
+  await expect(demoAvailability.search(owner, { quoteId: q.quoteId, visit: visitAt(1) }))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(demoAvailability.search(owner, { quoteId: q.quoteId, visit: visitAt(2) })).resolves.toHaveProperty('sitters');
+  await expect(demoCheckout.confirm(owner, { ...body, visits: [visitAt(1)] }, 'demo-window-exact'))
+    .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  await expect(demoCheckout.confirm(owner, { ...body, visits: [visitAt(2)] }, 'demo-counter-unpaid', {
+    counter: { staffId: owner.userId, receiptId: 'synthetic-demo-counter', method: 'COUNTER_VIETQR',
+      phase: 'PENDING', expiresAt: new Date(+at + 15 * 60000) }
+  })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  const created = await demoCheckout.confirm(owner, { ...body, visits: [visitAt(2)] }, 'demo-window-valid');
+  const saved = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(created.id) });
+  expect(saved.paymentDeadlineAt.getTime() - saved.createdAt.getTime()).toBe(60000);
+  expect(saved.checkoutSnapshot.bookingLimits).toMatchObject({ noticeMinutes: 1, noticeHours: 2 });
+  expect(saved.checkoutSnapshot.paymentWindowMinutes).toBe(1);
+  expect(await connection.model('SystemSettingVersion').countDocuments({ key: 'BOOKING_SCHEDULE_LIMITS' })).toBe(0);
+  const expired = await createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
+    clock: () => +at + 60001 }).runBatch();
+  expect(expired.expired).toBe(1);
+  expect(await connection.collection('notifications').findOne({ eventType: 'BOOKING_PAYMENT_EXPIRED',
+    'metadata.bookingId': created.id })).toMatchObject({
+    message: 'Lịch đặt chưa được thanh toán trong 1 phút nên không còn được giữ. Vui lòng đặt lại.'
+  });
+  const publicModule = publicServiceAreasModule({ config: { auth: { enabled: true } }, connection,
+    clock: () => +at, env: { BOOKING_DEMO_ONE_MINUTE: 'true' } });
+  const publicApp = express(); publicApp.use(publicModule.mount, publicModule.router);
+  expect((await request(publicApp).get('/api/v1/service-areas/booking-policy').expect(200)).body.data)
+    .toMatchObject({ noticeHours: 2, noticeMinutes: 1, paymentWindowMinutes: 1 });
 });
 
 test('A1 / GBR-09: OUTDOOR and FACILITY enforce the 120-minute boundary with BOOKING_NOTICE_REQUIRED while preserving payment window check', async () => {
@@ -339,6 +383,41 @@ test('A2 / GBR-20: customer HTTP calls to /pricing/basket-quotes and /checkout/b
 
   expect(await connection.collection('bookings').countDocuments()).toBe(0);
   expect(await connection.collection('visits').countDocuments()).toBe(0);
+});
+
+test('UC25 website batch saves separate one-pet prices and intents atomically and replays one group', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Synthetic second dog', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 6, traits: [], careNeedsConfirmed: true });
+  const q1 = await pricing.basket(owner.userId, { items: [item('home-care', 2)] }, { onlineBooking: true });
+  const q2 = await pricing.basket(owner.userId, { items: [{ ...item('home-care', 2), petIds: [String(secondPet._id)] }] }, { onlineBooking: true });
+  const bodies = [input(q1), input(q2)];
+  const endpoint = '/api/v1/checkout/booking-batches';
+  const headers = { Host: 'localhost', Origin: 'http://localhost', 'x-test-actor': 'owner', 'x-csrf-token': 'synthetic-csrf', 'Idempotency-Key': 'website-multi-pet-group' };
+  const wrong = { ...bodies[1], careInstructionsConsent: { ...bodies[1].careInstructionsConsent, petVersion: 999 } };
+  const rejected = await request(app).post(endpoint).set(headers).send({ bookings: [bodies[0], wrong] }).expect(409);
+  expect(rejected.body.error).toMatchObject({ code: 'CARE_INSTRUCTIONS_PROFILE_CHANGED', fieldErrors: { batchIndex: 1 } });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+  const response = await request(app).post(endpoint).set(headers).send({ bookings: bodies }).expect(201);
+  const bookings = response.body.data.bookings;
+  expect(bookings.map(row => row.totalVnd)).toEqual([q1.totalVnd, q2.totalVnd]);
+  expect(bookings.map(row => row.state)).toEqual(['AWAITING_PAYMENT', 'AWAITING_PAYMENT']);
+  expect(bookings.every(row => row.paymentState === 'UNPAID')).toBe(true);
+  const ids = bookings.map(row => new mongoose.Types.ObjectId(row.id));
+  const visits = await connection.collection('visits').find({ bookingId: { $in: ids } }).toArray();
+  expect(visits).toHaveLength(4);
+  expect(visits.filter(row => String(row.bookingId) === bookings[0].id).every(row => row.petIds.map(String).join() === String(pet._id))).toBe(true);
+  expect(visits.filter(row => String(row.bookingId) === bookings[1].id).every(row => row.petIds.map(String).join() === String(secondPet._id))).toBe(true);
+  const intents = await connection.collection('paymentintents').find({ bookingId: { $in: ids } }).toArray();
+  expect(intents).toHaveLength(2);
+  expect(intents.map(row => row.amountVnd).sort((a, b) => a - b)).toEqual([q1.totalVnd, q2.totalVnd].sort((a, b) => a - b));
+  const replay = await request(app).post(endpoint).set(headers).send({ bookings: bodies }).expect(201);
+  expect(replay.body.data.bookings.map(row => row.id)).toEqual(bookings.map(row => row.id));
+  await request(app).post(endpoint).set(headers).send({ bookings: [...bodies].reverse() }).expect(409);
+  expect(await connection.collection('bookings').countDocuments()).toBe(2);
+  expect(await connection.collection('visits').countDocuments()).toBe(4);
+  await expect(availability.search(owner, { quoteId: q1.quoteId, visit: bodies[0].visits[0] }))
+    .rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
 });
 
 test('different quotes for the same pet cannot reserve overlapping times, including concurrent checkout', async () => {
@@ -1427,14 +1506,19 @@ test('guest policy endpoint returns only the active public booking limits', asyn
   }
 });
 
-test('UC25 rejects a confirmed online quote for shop-only nail trimming before creating a booking', async () => {
+test('online checkout rejects a currently facility-only service even with a saved quote', async () => {
+  const service = services.find(row => row.code === 'nail-trimming');
+  const original = await connection.models.Service.findById(service._id).lean();
   const q = await pricing.basket(owner.userId, { items: [{ ...item('nail-trimming'), durationMinutes: 15 }] });
-  const r = await request(app).post('/api/v1/checkout/bookings')
-    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
-    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'outside-uc25-scope')
-    .send(input(q, 'HOME')).expect(422);
-  expect(r.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
-  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  try {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['FACILITY'] } });
+    const r = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'outside-online-location')
+      .send(input(q, 'FACILITY')).expect(422);
+    expect(r.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
+    expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  } finally { await connection.models.Service.updateOne({ _id: service._id }, { $set: { presentation: original.presentation } }); }
 });
 
 test('UC25 blocks absent or stale public responsibility policy and records the current version', async () => {
@@ -1553,3 +1637,53 @@ test('initial UC40 confirmation is versioned, required and replay-safe for onlin
   expect(savedVisit.snapshots.care).not.toHaveProperty('customerInstructions');
   expect(await connection.collection('visits').countDocuments({ bookingId })).toBe(1);
 });
+
+
+test('online booking follows effective Admin HOME locations instead of service code whitelist', async () => {
+  const service = services.find(row => row.code === 'pet-massage');
+  const original = await connection.models.Service.findById(service._id).lean();
+  try {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['HOME'], 'presentation.durationMinutes': 30 } });
+    const q = await pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] }, { onlineBooking: true });
+    const response = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'admin-location-online').send(input(q)).expect(201);
+    expect(response.body.data.visits[0].location).toBe('HOME');
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['FACILITY'] } });
+    await expect(pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] }, { onlineBooking: true }))
+      .rejects.toMatchObject({ code: 'ONLINE_BOOKING_SERVICE_UNSUPPORTED' });
+    const oldQuote = await pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] });
+    const rejected = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'admin-location-forged').send(input(oldQuote, 'FACILITY')).expect(422);
+    expect(rejected.body.error.code).toBe('ONLINE_BOOKING_SERVICE_UNSUPPORTED');
+  } finally {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { presentation: original.presentation } });
+  }
+});
+
+
+test.each([['PER_KM', 'km', { distanceMeters: 2500 }, 25000], ['PER_DAY', 'ngày', { dayCount: 3 }, 30000]])(
+  'online %s keeps its approved billing quantity and price', async (billingMode, unitLabel, quantity, expectedBase) => {
+    const service = services.find(row => row.code === 'pet-massage');
+    const original = await connection.models.Service.findById(service._id).lean();
+    const Policy = connection.models.PricingPolicy, Price = connection.models.ServicePriceVersion;
+    const policy = await Policy.findOne({serviceId: service._id,status:'APPROVED'}).lean();
+    const price = await Price.findOne({serviceId: service._id}).sort({version:-1}).lean();
+    try {
+      await connection.models.Service.updateOne({_id:service._id},{$set:{'presentation.locations':['HOME'],'presentation.durationMinutes':30}});
+      await Policy.collection.updateOne({_id:policy._id},{$set:{billingMode}});
+      await Price.collection.updateOne({_id:price._id},{$set:{amountVnd:10000,unitLabel}});
+      const q = await pricing.basket(owner.userId,{items:[{...item('pet-massage'),durationMinutes:30,...quantity}]},{onlineBooking:true});
+      expect(q.baseVnd).toBe(expectedBase);
+      const res = await request(app).post('/api/v1/checkout/bookings')
+        .set('Host','localhost').set('Origin','http://localhost').set('x-test-actor','owner')
+        .set('x-csrf-token','synthetic-csrf').set('Idempotency-Key','online-billing-'+billingMode).send(input(q)).expect(201);
+      const visit=res.body.data.visits[0];
+      expect(Date.parse(visit.endAt)-Date.parse(visit.startAt)).toBe((billingMode==='PER_DAY'?3*1440:30)*60000);
+    } finally {
+      await connection.models.Service.updateOne({_id:service._id},{$set:{presentation:original.presentation}});
+      await Policy.collection.updateOne({_id:policy._id},{$set:{billingMode:policy.billingMode}});
+      await Price.collection.updateOne({_id:price._id},{$set:{amountVnd:price.amountVnd,unitLabel:price.unitLabel}});
+    }
+  });
