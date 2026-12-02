@@ -44,9 +44,9 @@ The catalog uses photo cards, price badges, server-owned scope lists and detail 
 catalog response and the published customer-visible steps in `ServiceCareWorkflow`.
 Both booking entry points share `bookingActions`. The price section shows the
 active catalog unit price and sends the customer to booking for a personalized
-quote. Known legacy provisioning copy is summarized so an old number in policy
-prose cannot compete with the current catalog or quote. Custom policy copy,
-effective date and version remain visible. `service-detail.css` is scoped to the
+quote. The separate service-benefits and policy sections are omitted on desktop
+and mobile; safety notices, service scope and the published care workflow remain.
+Legacy pricing prose is not displayed. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
 The "Dịch vụ khác" links use published catalog entries and mark the current service.
