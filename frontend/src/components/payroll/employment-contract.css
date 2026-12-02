@@ -2,6 +2,8 @@
 .employment-contract-editor fieldset { display: grid; gap: 14px; min-width: 0; }
 .employment-contract-editor label { display: grid; gap: 6px; }
 .employment-contract-editor input:not([type=checkbox]):not([type=hidden]), .employment-contract-editor select { width: 100%; box-sizing: border-box; min-width: 0; padding: 10px; font: inherit; }
+.employment-contract-editor select { min-height: 44px; appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; cursor: pointer; }
+.employment-contract-editor select::-ms-expand { display: none; }
 .contract-readonly-value { display: block; min-height: 24px; padding: 10px; background: #f7f5f9; border: 1px solid #d8d0e3; border-radius: 6px; white-space: pre-wrap; }
 .employment-contract-editor input[type=checkbox] { width: auto; }
 .employment-contract-editor button { padding: 12px; margin: 8px 8px 8px 0; min-height: 44px; font: inherit; cursor: pointer; }
