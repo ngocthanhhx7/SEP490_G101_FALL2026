@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useOptionalProductCart } from '../../contexts/ProductCartContext.jsx';
 import { formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
 import { ProductPhoto } from './ProductPhoto.jsx';
+import { ProductRatingSummary } from './ProductRatingStars.jsx';
 import './product-shop.css';
 
 export function ProductCard({ product }) {
@@ -22,6 +23,7 @@ export function ProductCard({ product }) {
   return <article className="pwc-shop-card pwc-product-card">
     <Link className="pwc-shop-photo-link" to={to} aria-label={`Ảnh ${product.name}`}><ProductPhoto product={product} /></Link>
     <h2 className="pwc-shop-card-title"><Link to={to}>{product.name}</Link></h2>
+    <ProductRatingSummary average={product.ratingAverage} count={product.ratingCount} compact />
     <p className="pwc-shop-card-caption">{product.description || 'Xem chi tiết sản phẩm và thông tin sử dụng.'}</p>
     <div className="pwc-shop-card-meta">
       <strong className="pwc-shop-price">{formatVnd(product.sellingPrice)}</strong>

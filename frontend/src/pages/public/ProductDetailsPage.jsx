@@ -4,11 +4,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useProductCart } from '../../hooks/useProductCart.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
-import { Notice, Button } from '../../components/ui/index.js';
+import { Notice, Button, Pagination } from '../../components/ui/index.js';
 import { ProductGallery } from '../../components/product/ProductGallery.jsx';
+import { ProductRatingSummary, StarRatingDisplay } from '../../components/product/ProductRatingStars.jsx';
 import { QuantityStepper } from '../../components/product/QuantityStepper.jsx';
 import { PRODUCT_CATEGORY_LABELS, PRODUCT_PET_LABELS, PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
-import { formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
+import { formatOrderDate, formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
 import { hasRole } from '../../utils/role-access.js';
 import '../../components/product/product-shop.css';
 
@@ -30,8 +31,21 @@ export function ProductDetailsPage() {
   const [quantity, setQuantity] = useState(1);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  useEffect(() => { setFresh(null); setQuantity(1); setFeedback(null); }, [productId]);
+  const [ratingsPage, setRatingsPage] = useState(1);
+  useEffect(() => { setFresh(null); setQuantity(1); setFeedback(null); setRatingsPage(1); }, [productId]);
+  const loadRatings = useCallback(({ signal }) => {
+    if (typeof api.listProductRatings !== 'function') {
+      return Promise.resolve({ data: { summary: null, items: [] }, meta: {} });
+    }
+    return api.listProductRatings(productId, { page: ratingsPage, limit: 10 }, { signal });
+  }, [api, productId, ratingsPage]);
+  const ratingsResource = useApiResource(loadRatings);
   const product = fresh ?? resource.data;
+  const ratingSummary = ratingsResource.data?.summary ?? {
+    average: product?.ratingAverage ?? null,
+    count: product?.ratingCount ?? 0
+  };
+  const ratingItems = ratingsResource.data?.items ?? [];
   const inCart = cart?.lines?.find((item) => item.productId === product?.id)?.quantity ?? 0;
   const remaining = product ? Math.max(0, product.available - inCart) : 0;
   const stepperMax = product ? (inCart > 0 ? Math.max(1, remaining) : product.available) : 1;
@@ -81,7 +95,8 @@ export function ProductDetailsPage() {
       <div className="pwc-shop-panel">
         <p className="pwc-shop-eyebrow">{PRODUCT_CATEGORY_LABELS[product.category]} · {PRODUCT_PET_LABELS[product.petType]}</p>
         <h1 id="product-title">{product.name}</h1>
-        <span className={`pwc-shop-badge ${product.inStock ? 'is-in' : 'is-out'}`}>{product.inStock ? 'Còn hàng' : 'Hết hàng'}</span>
+        <ProductRatingSummary average={ratingSummary.average} count={ratingSummary.count} showEmpty />
+        <div><span className={`pwc-shop-badge ${product.inStock ? 'is-in' : 'is-out'}`}>{product.inStock ? 'Còn hàng' : 'Hết hàng'}</span></div>
         <div className="pwc-shop-detail-price">
           <span>{hasDiscount ? 'Giá của bạn' : 'Giá bán'}</span><br />
           <strong className="pwc-shop-price pwc-shop-price--large">{formatVnd(hasDiscount ? price.discountedUnitPrice : product.sellingPrice)}</strong>
@@ -113,5 +128,38 @@ export function ProductDetailsPage() {
         <dt>Dành cho</dt><dd>{PRODUCT_PET_LABELS[product.petType]}</dd>
       </dl>
     </div>
+    <section className="pwc-shop-panel" style={{ marginTop: '1.5rem' }} aria-labelledby="product-ratings-title">
+      <h2 id="product-ratings-title">Đánh giá của khách hàng</h2>
+      {ratingsResource.status === 'loading' && <Notice state="loading" title="Đang tải đánh giá…" />}
+      {ratingsResource.status === 'error' && (
+        <Notice state="error" title="Chưa tải được đánh giá" action={<Button variant="secondary" onClick={ratingsResource.retry}>Thử lại</Button>} />
+      )}
+      {ratingsResource.status !== 'loading' && ratingsResource.status !== 'error' && ratingItems.length === 0 && (
+        <p className="pwc-shop-hint">Chưa có đánh giá</p>
+      )}
+      {ratingItems.length > 0 && <>
+        <ul className="pwc-product-ratings-list">
+          {ratingItems.map((item) => (
+            <li key={item.id} className="pwc-product-rating-item">
+              <div className="pwc-product-rating-head">
+                <div className="pwc-product-rating-author">
+                  <strong>{item.reviewerName}</strong>
+                  <StarRatingDisplay rating={item.rating} />
+                </div>
+                <span className="pwc-product-rating-date">{formatOrderDate(item.submittedAt)}</span>
+              </div>
+              {item.comment && <p className="pwc-product-rating-comment">{item.comment}</p>}
+            </li>
+          ))}
+        </ul>
+        {ratingsResource.meta?.page && (
+          <Pagination
+            {...ratingsResource.meta.page}
+            itemLabel="đánh giá"
+            onPageChange={setRatingsPage}
+          />
+        )}
+      </>}
+    </section>
   </section>;
 }

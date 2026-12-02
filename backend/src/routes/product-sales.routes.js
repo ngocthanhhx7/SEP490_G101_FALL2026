@@ -42,6 +42,8 @@ import { createProductCustomerPriceController } from '../controllers/product-cus
 import { createProductCustomerPriceService } from '../services/product-sales/product-customer-price.service.js';
 import { createFaultyProductClaimController } from '../controllers/faulty-product-claim.controller.js';
 import { createFaultyProductClaimService } from '../services/product-sales/faulty-product-claim.service.js';
+import { createProductRatingController } from '../controllers/product-rating.controller.js';
+import { createProductRatingService } from '../services/product-sales/product-rating.service.js';
 import { loadR2Config } from '../config/r2.js';
 import { createPrivateImageService } from '../services/private-image.service.js';
 
@@ -61,12 +63,14 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
 
   const catalogService = createProductCatalogService({ connection });
   const catalog = createProductCatalogController(catalogService);
+  const ratings = createProductRatingController(createProductRatingService({ connection, clock }));
   const photos = createProductPhotoController(createProductPhotoService({ connection }));
   const catalogRouter = Router();
   catalogRouter.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   catalogRouter.get('/', catalog.list);
   catalogRouter.get('/:productId/customer-price', noStore, requireSession(session, { clock }), customer,
     createProductCustomerPriceController(createProductCustomerPriceService({ catalog: catalogService, eligibility })));
+  catalogRouter.get('/:productId/ratings', ratings.listPublic);
   catalogRouter.get('/:productId', catalog.read);
   catalogRouter.get('/:productId/photos/:digest', photos.read);
 
@@ -106,6 +110,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   orderRouter.post('/:orderId/payment-link', csrf, payments.paymentLink);
   orderRouter.post('/:orderId/cancel', csrf, orders.cancel);
   orderRouter.post('/:orderId/confirm-received', csrf, orders.confirmReceived);
+  orderRouter.post('/:orderId/ratings', csrf, ratings.submit);
 
   // Order handlers read verified customer phone numbers through the same contact keys as sign-in (D-217).
   const contactCrypto = createContactCrypto({
@@ -241,6 +246,13 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   faultyClaimsRouter.post('/:claimId/decide', requireRoles(...PRODUCT_PERMISSIONS.DECIDE_FAULTY_CLAIMS), csrf, faultyClaims.decide);
   faultyClaimsRouter.post('/:claimId/exchange-sent', processClaim, csrf, faultyClaims.exchangeSent);
 
+  // Admin Product Ratings (R3 UC-98): Admin only — list all, hide with reason, show again.
+  const adminRatingRouter = Router();
+  adminRatingRouter.use(noStore, requireSession(session, { clock }), requireRoles(...PRODUCT_PERMISSIONS.MODERATE_PRODUCT_RATINGS));
+  adminRatingRouter.get('/', ratings.listAdmin);
+  adminRatingRouter.post('/:ratingId/hide', csrf, ratings.hide);
+  adminRatingRouter.post('/:ratingId/show', csrf, ratings.show);
+
   return [
     { name: 'products', mount: '/api/v1/products', router: catalogRouter },
     { name: 'product-cart', mount: '/api/v1/product-cart', router: cartRouter },
@@ -253,6 +265,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
     { name: 'admin-goods-receipts', mount: '/api/v1/admin/goods-receipts', router: receiptRouter },
     { name: 'admin-stock-levels', mount: '/api/v1/admin/stock-levels', router: stockRouter },
     { name: 'admin-stock-adjustments', mount: '/api/v1/admin/stock-adjustments', router: adjustmentRouter },
-    { name: 'admin-faulty-product-claims', mount: '/api/v1/admin/faulty-product-claims', router: faultyClaimsRouter }
+    { name: 'admin-faulty-product-claims', mount: '/api/v1/admin/faulty-product-claims', router: faultyClaimsRouter },
+    { name: 'admin-product-ratings', mount: '/api/v1/admin/product-ratings', router: adminRatingRouter }
   ];
 }

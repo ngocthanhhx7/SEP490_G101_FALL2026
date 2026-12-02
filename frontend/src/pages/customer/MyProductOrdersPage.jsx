@@ -6,6 +6,7 @@ import { useProductCart } from '../../hooks/useProductCart.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { Notice, Button, Dialog, Pagination, Toast } from '../../components/ui/index.js';
 import { OrderStatusBadge } from '../../components/product/OrderStatusBadge.jsx';
+import { RateProductDialog } from '../../components/product/RateProductDialog.jsx';
 import { ReportFaultyProductDialog } from '../../components/product/ReportFaultyProductDialog.jsx';
 import { createFaultyProductClaimApi } from '../../services/faulty-product-claim-api.js';
 import { createPrivateImageApi } from '../../services/private-image-api.js';
@@ -59,7 +60,7 @@ function cancelKey(orderId) {
   return `cust-cancel-${orderId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onCancelled, onConfirmed, onClaimSubmitted, onRefresh }) {
+function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onCancelled, onConfirmed, onClaimSubmitted, onProductRated, onProductRateUnavailable, onRefresh }) {
   const { pathname, search } = useLocation();
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -69,6 +70,7 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
   const [receiveBusy, setReceiveBusy] = useState(false);
   const [receiveError, setReceiveError] = useState('');
   const [claimDialogOpen, setClaimDialogOpen] = useState(false);
+  const [ratingLine, setRatingLine] = useState(null);
   const [notReceivedOpen, setNotReceivedOpen] = useState(false);
   const [complaintText, setComplaintText] = useState('');
   const [complaintError, setComplaintError] = useState('');
@@ -89,6 +91,7 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
     setReceiveDialogOpen(false);
     setReceiveError('');
     setClaimDialogOpen(false);
+    setRatingLine(null);
     setNotReceivedOpen(false);
     setComplaintText('');
     setComplaintError('');
@@ -169,6 +172,7 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
     )}
     <dl className="pwc-shop-facts">
       <dt>Ngày đặt</dt><dd>{formatOrderDate(order.createdAt)}</dd>
+      {order.deliveredAt && <><dt>Ngày nhận</dt><dd>{formatOrderDate(order.deliveredAt)}</dd></>}
       <dt>Cách nhận</dt><dd>{PRODUCT_RECEIVE_LABELS[order.receiveMethod]}</dd>
       {order.deliveryAddress && <><dt>Địa chỉ</dt><dd>{order.deliveryAddress.location}</dd></>}
       <dt>Thanh toán</dt><dd>{PRODUCT_PAYMENT_LABELS[order.paymentMethod].title}<br />
@@ -176,8 +180,20 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
       {order.trackingCode && <><dt>Mã vận đơn</dt><dd>{order.trackingCode}</dd></>}
     </dl>
     <div style={{ borderTop: '1px solid var(--shop-border)', marginTop: '1rem', paddingTop: '.75rem' }}>
-      {order.lines.map((line) => <div key={line.productId} className="pwc-shop-summary-row">
-        <span>{line.productName} × {line.quantity}</span><strong>{formatVnd(line.lineTotal)}</strong></div>)}
+      {order.lines.map((line) => <div key={line.productId} className="pwc-order-line-item">
+        <div className="pwc-shop-summary-row">
+          <span>{line.productName} × {line.quantity}</span><strong>{formatVnd(line.lineTotal)}</strong>
+        </div>
+        {canReportFaulty && (line.rated || line.canRate) && (
+          <div className="pwc-order-line-rating">
+            {line.rated
+              ? <span className="pwc-shop-status pwc-shop-status--done">Đã đánh giá</span>
+              : <Button type="button" variant="secondary" className="pwc-rate-line-btn" onClick={() => setRatingLine(line)}>
+                Đánh giá
+              </Button>}
+          </div>
+        )}
+      </div>)}
       <div className="pwc-shop-summary-row"><span>Tạm tính</span><span>{formatVnd(order.subtotal)}</span></div>
       {order.tierDiscount > 0 && <div className="pwc-shop-summary-row">
         <span>Giảm giá hạng {PRODUCT_TIER_LABELS[order.tierCode]}</span><span>− {formatVnd(order.tierDiscount)}</span></div>}
@@ -221,6 +237,21 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
     {['HANDED_TO_CARRIER', 'READY'].includes(order.status) && (
       <p className="pwc-shop-hint" role="status" style={{ marginTop: '1rem' }}>{productMessage('MSG156')}</p>
     )}
+    <RateProductDialog
+      open={Boolean(ratingLine)}
+      order={order}
+      line={ratingLine}
+      api={api}
+      onClose={() => setRatingLine(null)}
+      onRated={(ratedLine) => {
+        setRatingLine(null);
+        onProductRated?.(ratedLine);
+      }}
+      onUnavailable={(message) => {
+        setRatingLine(null);
+        onProductRateUnavailable?.(message);
+      }}
+    />
     <ReportFaultyProductDialog
       open={claimDialogOpen}
       order={order}
@@ -331,12 +362,23 @@ export function MyProductOrdersPage() {
     refreshOrders();
   }, [refreshOrders]);
 
+  const handleProductRated = useCallback((line) => {
+    setToastMessage(productMessage('MSG184', { product: line.productName }));
+    refreshOrders();
+  }, [refreshOrders]);
+
+  const handleProductRateUnavailable = useCallback((message) => {
+    setToastMessage(message || productMessage('MSG185'));
+    refreshOrders();
+  }, [refreshOrders]);
+
   if (compact && requested) return <section className="pwc-shop" aria-labelledby="orders-title">
     <h1 id="orders-title" data-duplicate-title>Chi tiết đơn mua</h1>
     <Link data-page-back to={listUrl}>Về đơn mua hàng</Link>
     <Toast message={toastMessage} onClose={dismissToast} />
     {selected?.id === requested ? <OrderDetail key={selected.id} order={selected} api={api} claimApi={claimApi} complaintApi={complaintApi} imageApi={imageApi} notice={noticeFor(selected)}
-      onCancelled={handleOrderCancelled} onConfirmed={handleOrderConfirmed} onClaimSubmitted={handleClaimSubmitted} onRefresh={refreshOrders} /> : requestedOrder.status === 'loading'
+      onCancelled={handleOrderCancelled} onConfirmed={handleOrderConfirmed} onClaimSubmitted={handleClaimSubmitted}
+      onProductRated={handleProductRated} onProductRateUnavailable={handleProductRateUnavailable} onRefresh={refreshOrders} /> : requestedOrder.status === 'loading'
       ? <Notice state="loading" title="Đang tải chi tiết đơn…" />
       : <Notice state="error" title="Chưa mở được chi tiết đơn" action={<Button onClick={requestedOrder.retry}>Thử lại</Button>} />}
   </section>;
@@ -375,7 +417,8 @@ export function MyProductOrdersPage() {
         </table>
       </div>
       {selected && <OrderDetail key={selected.id} order={selected} api={api} claimApi={claimApi} complaintApi={complaintApi} imageApi={imageApi} notice={noticeFor(selected)}
-        onCancelled={handleOrderCancelled} onConfirmed={handleOrderConfirmed} onClaimSubmitted={handleClaimSubmitted} onRefresh={refreshOrders} />}
+        onCancelled={handleOrderCancelled} onConfirmed={handleOrderConfirmed} onClaimSubmitted={handleClaimSubmitted}
+        onProductRated={handleProductRated} onProductRateUnavailable={handleProductRateUnavailable} onRefresh={refreshOrders} />}
     </div>}
     {requested && requestedOrder.status === 'error' && <Notice state="error" title="Chưa mở được đơn hàng từ thông báo" action={<Button onClick={requestedOrder.retry}>Thử lại</Button>} />}
     {resource.meta?.page && (page > 1 || orders.length > 0) && <Pagination {...resource.meta.page} itemLabel="đơn hàng" onPageChange={next => {
