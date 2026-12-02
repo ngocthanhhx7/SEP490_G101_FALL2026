@@ -15,7 +15,7 @@ const sitter = { userId: String(oid()), roles: ['PET_SITTER'], state: 'ACTIVE' }
 const contract = () => ({ employeeId: sitter.userId, expectedVersion: 0, employmentType: 'PART_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 3000000,
   payCycle: 'MONTHLY', weeklyMinutes: 1200, signedAt: '2026-10-01T00:00:00Z', effectiveAt: '2026-10-01T00:00:00Z',
   contractReference: 'synthetic-contract-reference', workplaceRegion: 1, workplaceReference: 'synthetic-workplace' });
-const advance = () => ({ amountVnd: 1500000, reason: 'Synthetic requested advance', settlementPeriod: '2026-11', settlementConsentReference: 'synthetic-agreed-settlement' });
+const advance = () => ({ amountVnd: 1500000, reason: 'Synthetic requested advance', settlementPeriod: '2026-11', consentAccepted: true });
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
   connection = await mongoose.createConnection(replica.getUri(), { dbName: 'synthetic_payroll' }).asPromise();
@@ -42,9 +42,16 @@ test('parallel submissions create one pending advance; rejection reason required
   const results = await Promise.allSettled([service.submitAdvance(sitter, advance(), 'advance-first-001'), service.submitAdvance(sitter, advance(), 'advance-second-002')]);
   expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
   const saved = results.find(r => r.status === 'fulfilled').value;
+  expect(saved).toMatchObject({ settlementConsentReference: 'TU-202610-000001', consentAccepted: true,
+    consentAcceptedAt: at, consentTextVersion: 'UC20-ADVANCE-CONSENT-v1' });
+  const successfulKey = results[0].status === 'fulfilled' ? 'advance-first-001' : 'advance-second-002';
+  expect(await service.submitAdvance(sitter, advance(), successfulKey)).toMatchObject({ id: saved.id, settlementConsentReference: saved.settlementConsentReference });
   await expect(service.decideAdvance(admin, saved.id, { expectedVersion: 0, action: 'REJECT' }, 'reject-first-001')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   await service.decideAdvance(admin, saved.id, { expectedVersion: 0, action: 'REJECT', reason: 'Synthetic reason' }, 'reject-first-001');
-  expect((await service.submitAdvance(sitter, advance(), 'advance-third-003')).status).toBe('SUBMITTED');
+  const next = await service.submitAdvance(sitter, advance(), 'advance-third-003');
+  expect(next).toMatchObject({ status: 'SUBMITTED', settlementConsentReference: 'TU-202610-000002' });
+  expect((await service.own(sitter)).advances).toEqual(expect.arrayContaining([expect.objectContaining({ id: next.id, settlementConsentReference: next.settlementConsentReference })]));
+  expect((await service.listAdvances(admin, {})).items).toEqual(expect.arrayContaining([expect.objectContaining({ id: next.id, consentAccepted: true })]));
 });
 test('advance cap, independent role checks, approval/payment retry and monthly uniqueness', async () => {
   await expect(service.submitAdvance(sitter, { ...advance(), amountVnd: 1500001 }, 'over-cap-advance')).rejects.toMatchObject({ code: 'ADVANCE_LIMIT_EXCEEDED' });
@@ -64,6 +71,9 @@ test('HTTP session, role and CSRF protections apply', async () => {
   await request(app).get('/api/v1/payroll/me').expect(401);
   await request(app).get('/api/v1/payroll/advances').set('x-test-actor', 'sitter').expect(403);
   await request(app).post('/api/v1/payroll/advances').set('x-test-actor', 'sitter').send(advance()).expect(403);
+  await request(app).post('/api/v1/payroll/advances').set('x-test-actor', 'sitter').set('X-CSRF-Token', 'test-csrf')
+    .set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
+    .set('Idempotency-Key', 'consent-missing-001').send({ ...advance(), consentAccepted: false }).expect(422);
   await request(app).get('/api/v1/payroll/me').set('x-test-actor', 'sitter').expect(200).expect('Cache-Control', 'private, no-store');
 });
 

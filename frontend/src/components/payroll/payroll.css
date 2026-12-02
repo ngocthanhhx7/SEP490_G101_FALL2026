@@ -30,10 +30,30 @@
 .payroll-toast { position: fixed; top: 1.25rem; right: 1.25rem; z-index: 60; display: flex; align-items: center; gap: .75rem; padding: .85rem 1.1rem; border: 1px solid #216443; border-radius: 10px; background: #edf8f1; color: #195136; box-shadow: 0 8px 24px #18272224; font-weight: 600; }
 .payroll-workspace .payroll-toast button { padding: 0 .35rem; border: 0; background: transparent; color: inherit; font-size: 1.2rem; }
 
+.sitter-payroll-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; background: #f1eaf8; border-radius: 12px; padding: .35rem; }
+.sitter-payroll .sitter-payroll-tabs button { min-width: 0; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #3f2a6b; font-weight: 700; }
+.sitter-payroll .sitter-payroll-tabs button[aria-selected=true] { background: #3f2a6b; color: white; }
+.sitter-payroll button:focus-visible, .sitter-payroll input:focus-visible, .sitter-payroll textarea:focus-visible { outline: 3px solid #786889; outline-offset: 2px; }
+.sitter-payroll [role=tabpanel][hidden] { display: none !important; }
+.sitter-payroll [role=tabpanel] { margin-top: .75rem; border-top: 0; }
+.sitter-advance-limit { background: #f1eaf8; color: #3f2a6b; border-radius: 10px; padding: .85rem 1rem; }
+.sitter-advance-form { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; background: #fff; border: 1px solid #ded5e8; border-radius: 12px; }
+.sitter-advance-wide { grid-column: 1 / -1; }
+.sitter-advance-reference { min-height: 44px; box-sizing: border-box; display: flex; align-items: center; padding: .6rem; border: 1px solid #ded5e8; border-radius: 4px; background: #f5f2f8; color: #63557b; cursor: default; user-select: none; overflow-wrap: anywhere; }
+.sitter-advance-form textarea { resize: vertical; }
+.sitter-advance-consent { display: flex; align-items: flex-start; gap: .75rem; padding: .85rem; border: 1px solid #d9cce8; border-radius: 8px; background: #f7f3fc; color: #3f2a6b; cursor: pointer; line-height: 1.5; }
+.sitter-advance-consent input { flex: 0 0 auto; width: 20px; height: 20px; margin: .15rem 0 0; accent-color: #3f2a6b; }
+.sitter-payroll .sitter-advance-form button[type=submit] { min-height: 44px; background: #ffcb2e; border-color: #ffcb2e; color: #3f2a6b; font-weight: 700; }
+.sitter-payroll .sitter-advance-form button[type=submit]:disabled { opacity: 1; background: #e7e4e9; border-color: #e7e4e9; color: #63557b; cursor: not-allowed; }
+
 @media (max-width: 768px) {
   .sitter-payroll { min-width: 0; }
   .sitter-payroll :is(button, .payroll-field input), .automatic-payroll button { min-height: 44px; }
   .sitter-payroll .payroll-statement { padding: .8rem; }
   .sitter-payroll .payroll-toast { left: 1rem; right: 1rem; }
+  .sitter-payroll-tabs { gap: .15rem; padding: .25rem; }
+  .sitter-payroll .sitter-payroll-tabs button { padding: .5rem .2rem; font-size: .86rem; }
+  .sitter-advance-form { grid-template-columns: minmax(0, 1fr); padding: .8rem; gap: .8rem; }
+  .sitter-advance-consent { min-height: 44px; }
   .automatic-payroll fieldset { min-width: 0; }
 }

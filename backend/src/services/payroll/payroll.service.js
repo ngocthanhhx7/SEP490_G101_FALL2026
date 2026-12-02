@@ -22,9 +22,14 @@ import { vietnamDate } from '../../utils/vietnam-date.js';
 const DAY_MS = 86400000;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const payrollMonth = at => new Date(at.getTime() + 7 * 3600000).toISOString().slice(0, 7);
+const ADVANCE_CONSENT_VERSION = 'UC20-ADVANCE-CONSENT-v1';
+const advanceConsentSelect = '+settlementConsentReference';
 const publicAdvance = row => ({ id: String(row._id), amountVnd: row.amountVnd, currency: 'VND', monthKey: row.monthKey,
   settlementPeriod: row.settlementPeriod, status: row.status, version: row.version, reason: row.reason,
-  decisionReason: row.decisionReason ?? null, requestedAt: row.requestedAt, paidAt: row.paidAt ?? null });
+  decisionReason: row.decisionReason ?? null, requestedAt: row.requestedAt, paidAt: row.paidAt ?? null,
+  // Legacy manually entered evidence stays private; only generated consent codes are displayed.
+  ...(row.consentAccepted === true ? { consentAccepted: true, consentAcceptedAt: row.consentAcceptedAt,
+    consentTextVersion: row.consentTextVersion, settlementConsentReference: row.settlementConsentReference } : {}) });
 const publicStatement = row => ({ reference: row.reference ?? null, employeeName: row.employeeName ?? null, employeeCode: row.employeeCode ?? null, id: String(row._id), employeeId: String(row.employeeId), periodStart: row.periodStart, periodEnd: row.periodEnd,
   dueAt: row.dueAt, status: row.status, version: row.version, payCycle: row.payCycle, breakdown: row.breakdown, heldCommissionCredits: row.heldCreditIds?.length ?? 0, paidAt: row.paidAt ?? null, voidReason: row.voidReason ?? null });
 
@@ -85,6 +90,20 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
   }
   async function employeeGuard(employeeId, session) {
     await models.PayrollMonthGuard.findOneAndUpdate({ _id: `employee:${employeeId}` }, { $inc: { version: 1 } }, { upsert: true, session });
+  }
+  async function nextAdvanceReference(monthKey, session) {
+    // A dedicated counter document in the existing collection, scoped to the Vietnam request month.
+    // MongoDB serializes concurrent updates; rollback/replay is handled by command().
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const counter = await models.PayrollMonthGuard.findOneAndUpdate(
+        { _id: 'advance-reference:' + monthKey }, { $inc: { version: 1 } },
+        { upsert: true, returnDocument: 'after', session }).lean();
+      if (!Number.isSafeInteger(counter?.version) || counter.version < 1 || counter.version > 999999)
+        fail('ADVANCE_REFERENCE_EXHAUSTED', 'Monthly salary advance reference limit reached', 409);
+      const reference = 'TU-' + monthKey.replace('-', '') + '-' + String(counter.version).padStart(6, '0');
+      if (!await models.SalaryAdvance.exists({ settlementConsentReference: reference }).session(session)) return reference;
+    }
+    fail('ADVANCE_REFERENCE_EXHAUSTED', 'Salary advance reference requires reconciliation', 409);
   }
   async function claimTransfer(reference, resource, session) {
     const claimId = `transfer:${reference}`;
@@ -177,7 +196,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       if (active && !contracts.some(c => String(c._id) === String(active._id))) contracts.push(active);
       const nextStarts = await readNextContractStarts(connection, contracts[0]?.employeeId, contracts, asOf);
       const advances = await page(models.SalaryAdvance, { employeeId: actor.userId }, actor,
-        { limit: input.limit, cursor: input.advanceCursor }, 'requestedAt', 'own-advances', publicAdvance);
+        { limit: input.limit, cursor: input.advanceCursor }, 'requestedAt', 'own-advances', publicAdvance, advanceConsentSelect);
       const statements = await page(models.PayrollStatement, { employeeId: actor.userId }, actor,
         { limit: input.limit, cursor: input.statementCursor }, 'periodEnd', 'own-statements', publicStatement);
       const adjustments = await page(models.PayrollAdjustment, { employeeId: actor.userId }, actor,
@@ -190,10 +209,11 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         adjustments: adjustments.items, adjustmentNextCursor: adjustments.nextCursor };
     },
     async submitAdvance(actor, body, key) {
-      role(actor, 'PET_SITTER'); const input = advanceInput(body), approved = await policyFor('ADVANCE');
-      const monthKey = payrollMonth(now());
-      if (input.settlementPeriod < monthKey) fail('VALIDATION_FAILED', 'Settlement period cannot be past');
+      role(actor, 'PET_SITTER'); const input = advanceInput(body);
       return command(actor, 'ADVANCE', key, input, async session => {
+        const requestedAt = now(), monthKey = payrollMonth(requestedAt);
+        const approved = await policyFor('ADVANCE');
+        if (input.settlementPeriod < monthKey) fail('VALIDATION_FAILED', 'Settlement period cannot be past');
         await employeeGuard(actor.userId, session);
         const contract = await currentContract(actor.userId, session);
         if (!await SitterStatus.exists({ userId: actor.userId, status: 'ACTIVE' }).session(session)) fail('EMPLOYEE_NOT_ACTIVE', 'Employee is not active', 409);
@@ -203,8 +223,10 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         if (await models.SalaryAdvance.exists({ employeeId: actor.userId, status: 'SUBMITTED' }).session(session)) fail('ADVANCE_MONTH_ALREADY_USED', 'Another advance is pending', 409);
         const guard = await models.PayrollMonthGuard.findOneAndUpdate({ _id: guardId }, { $inc: { version: 1 } }, { upsert: true, returnDocument: 'after', session }).lean();
         if (guard.pendingId || guard.approvedId) fail('ADVANCE_MONTH_ALREADY_USED', 'An advance is pending or approved this month', 409);
+        const settlementConsentReference = await nextAdvanceReference(monthKey, session);
         const [record] = await models.SalaryAdvance.create([{ ...input, employeeId: actor.userId, contractId: contract._id, monthKey,
-          policyVersion: approved.version, status: 'SUBMITTED', version: 0, requestedAt: now() }], { session });
+          settlementConsentReference, consentAcceptedAt: requestedAt, consentTextVersion: ADVANCE_CONSENT_VERSION,
+          policyVersion: approved.version, status: 'SUBMITTED', version: 0, requestedAt }], { session });
         await models.PayrollMonthGuard.updateOne({ _id: guardId }, { $set: { pendingId: record._id } }, { session });
         await event(actor, actor.userId, record._id, 'ADVANCE_SUBMITTED', input.reason, session); return publicAdvance(record);
       });
@@ -239,7 +261,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
           fields = { status: { APPROVE: 'APPROVED', REJECT: 'REJECTED', WITHDRAW: 'WITHDRAWN' }[input.action],
             decidedBy: actor.userId, decidedAt: now(), ...(input.reason ? { decisionReason: input.reason } : {}) };
         }
-        const updated = await models.SalaryAdvance.findOneAndUpdate({ _id: advanceId, version: record.version }, { $set: fields, $inc: { version: 1 } }, { returnDocument: 'after', session }).lean();
+        const updated = await models.SalaryAdvance.findOneAndUpdate({ _id: advanceId, version: record.version }, { $set: fields, $inc: { version: 1 } }, { returnDocument: 'after', session }).select(advanceConsentSelect).lean();
         if (!updated) fail('VERSION_CONFLICT', 'Advance changed', 409);
         await event(actor, record.employeeId, record._id, 'ADVANCE_' + input.action, input.reason, session); return publicAdvance(updated);
       });
@@ -358,7 +380,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       role(actor, 'ADMIN'); const input = payrollPageInput(query);
       await assertPayrollStorage(connection);
       return page(models.SalaryAdvance, input.view === 'HISTORY' ? {} : { status: { $in: ['SUBMITTED', 'APPROVED'] } }, actor,
-        input, 'requestedAt', 'admin-advances', row => ({ ...publicAdvance(row), employeeId: String(row.employeeId) }));
+        input, 'requestedAt', 'admin-advances', row => ({ ...publicAdvance(row), employeeId: String(row.employeeId) }), advanceConsentSelect);
     }
   };
 }
