@@ -49,6 +49,7 @@ Customer AvatarMenu distinguishes Đơn chăm sóc from Đơn mua sản phẩm a
 `BookingDetailsContent.jsx` renders the shared read-only terms, visits, status and saved pricing for Customer and Staff/Admin.
 
 `QuotePriceSummary.jsx` renders visit counts, per-visit prices, discounts and the final amount from the same server quote in both booking confirmation forms.
+The optional detailed presentation keeps the base amount, aggregate surcharges, discount rates and final amount visible. The aggregate surcharge row expands to show only the applied surcharge labels, rates and amounts. Missing line details never produce invented charges; the authoritative server total remains unchanged.
 
 `VisitEvidencePreview` renders local or authenticated private image blobs with a dialog, abort and URL cleanup. `BookingVisitReport` shows the owning customer the saved care checklist, optional customer note, real check-in/out times and evidence per visit. The customer page supplies its read port. These components do not create public media URLs or infer completion/payment.
 

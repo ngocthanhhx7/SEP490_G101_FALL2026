@@ -787,6 +787,54 @@ test('updates visit totals inline when a complete schedule changes before review
   expect(api.quote).toHaveBeenCalledTimes(2);
 });
 
+test.each([false, true])('UC25 displays the server price breakdown in draft and confirmation (mobile=%s)', async mobile => {
+  const api = fixture();
+  api.quote.mockResolvedValue({ ...quote, baseVnd: 200000, surchargeVnd: 40000, discountVnd: 2000, comboBps: 100,
+    subtotalVnd: 238000, tierDiscountVnd: 0, tier: { code: 'MEMBER', discountBps: 0 }, totalVnd: 238000,
+    items: [{ ...quote.items[0], serviceId: service.id, visitCount: 1, subtotalVnd: 240000, lines: [
+      { code: 'BASE', amountVnd: 200000, explanation: '1 lượt × 200000 VND/lượt.' },
+      { code: 'WEIGHT', label: 'Phụ phí cân nặng', amountVnd: 10000, basisVnd: 200000, bps: 500, explanation: 'Theo khoảng cân nặng của bé.' },
+      { code: 'TRAIT', label: 'Cần tiếp cận chậm', amountVnd: 30000, basisVnd: 200000, bps: 1500, explanation: 'Nhóm BEHAVIOUR_HEALTH: chỉ áp dụng mức cao nhất trong nhóm.' },
+      { code: 'ORDER_VALUE_TIER', amountVnd: 0, bps: 0, explanation: 'Không phải phụ phí thú cưng.' }
+    ] }] });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} allowMultiplePets fixedVisitDuration requireCareConfirmation mobile={mobile} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  const summary = screen.getByRole('region', { name: 'Tóm tắt và giá' });
+  const checkBreakdown = scope => {
+    expect(scope.getByText('Giá cơ bản').parentElement).toHaveTextContent('200.000');
+    const disclosure = scope.getByText('Tổng phụ phí thú cưng').closest('details');
+    expect(disclosure.querySelector('summary')).toHaveTextContent('40.000');
+    expect(disclosure).not.toHaveAttribute('open');
+    expect(scope.getByText('Tổng thanh toán').parentElement).toHaveTextContent('238.000');
+    fireEvent.click(disclosure.querySelector('summary'));
+    expect(disclosure).toHaveAttribute('open');
+    expect(scope.getByText('Phụ phí cân nặng').parentElement).toHaveTextContent('10.000');
+    expect(scope.getByText('Cần tiếp cận chậm').parentElement).toHaveTextContent('30.000');
+    expect(scope.getByText('5%')).toBeVisible();
+    expect(scope.getByText('15%')).toBeVisible();
+    expect(scope.queryByText('Milo · Chó · 4 kg')).not.toBeInTheDocument();
+    expect(scope.queryByText(/BEHAVIOUR_HEALTH/)).not.toBeInTheDocument();
+    expect(scope.queryByText(/200\.000 ₫ ×/)).not.toBeInTheDocument();
+    expect(scope.getByText('Giảm nhiều buổi (1%)').parentElement).toHaveTextContent('2.000');
+    expect(scope.getByText('Giảm giá hạng Member (0%)').parentElement).toHaveTextContent('0 ₫');
+    expect(scope.getByText('Tổng số tiền được giảm').parentElement).toHaveTextContent('2.000');
+    expect(scope.getByText('Tổng thanh toán').parentElement).toHaveTextContent('238.000');
+    expect(scope.queryByText('Không phải phụ phí thú cưng.')).not.toBeInTheDocument();
+    fireEvent.click(disclosure.querySelector('summary'));
+    expect(disclosure).not.toHaveAttribute('open');
+    expect(scope.getByText('Tổng thanh toán')).toBeVisible();
+  };
+  await within(summary).findByText('Tổng thanh toán');
+  checkBreakdown(within(summary));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lại đơn' }));
+  checkBreakdown(screen);
+  expect(api.confirm).not.toHaveBeenCalled();
+});
+
 test.each([false, true])('UC25 selects several pets, requotes separately, and submits independent bookings (mobile=%s)', async mobile => {
   const api = fixture(), onBooked = jest.fn();
   api.pets.mockResolvedValue({ data: [

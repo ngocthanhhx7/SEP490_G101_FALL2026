@@ -115,6 +115,7 @@ valid pets and quantities are selected, before the schedule/address is complete.
 Multi-pet prices use a table on desktop and expandable pet price cards on phones
 (five pets per page), with the same breakdowns and totals over all selected pets.
 Both draft and confirmation share the booking state and submission path.
+UC25 explicitly labels the catalog price as the base price and enables the detailed server quote breakdown for one pet and each multi-pet price card in both steps. The same amounts and explanations are presented on phones without horizontal scrolling inside a price card; no pricing rules are evaluated in the browser.
 The phone layout stacks visit fields, keeps touch-sized controls and uses the
 same validation messages and date format as desktop. The selected service is
 fixed on both layouts.

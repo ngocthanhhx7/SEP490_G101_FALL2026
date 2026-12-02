@@ -103,7 +103,7 @@ function BookingPetPriceSummary({ quote, service, pickupFee, mobile = false }) {
   const [page, setPage] = useState(0);
   const [expandedPet, setExpandedPet] = useState(null);
   if (!quote.petQuotes) return <QuotePriceSummary quote={{ ...quote, totalVnd: quote.totalVnd + pickupFee }} services={[service]}
-    pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />;
+    pickupFeeVnd={pickupFee} className="booking-review booking-review--price" showBreakdown />;
   const rows = quote.petQuotes;
   const pageSize = 5, pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
@@ -119,7 +119,7 @@ function BookingPetPriceSummary({ quote, service, pickupFee, mobile = false }) {
       {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(row => <details key={row.petId}>
         <summary><strong>{row.petName}</strong><span>{money(row.quote.totalVnd + pickupFee)}</span></summary>
         <QuotePriceSummary quote={{ ...row.quote, totalVnd: row.quote.totalVnd + pickupFee }} services={[service]}
-          pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />
+          pickupFeeVnd={pickupFee} className="booking-review booking-review--price" showBreakdown />
       </details>)}
     </div> : <div className="booking-pet-prices__scroll" role="region" aria-label="Bảng báo giá từng thú cưng" tabIndex={0}>
       <table className="booking-pet-prices__table" aria-label="Giá từng thú cưng">
@@ -136,7 +136,7 @@ function BookingPetPriceSummary({ quote, service, pickupFee, mobile = false }) {
           </tr>
           {expandedPet === row.petId && <tr className="booking-pet-prices__expanded"><td colSpan={5}>
             <QuotePriceSummary quote={{ ...row.quote, totalVnd: row.quote.totalVnd + pickupFee }} services={[service]}
-              pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />
+              pickupFeeVnd={pickupFee} className="booking-review booking-review--price" showBreakdown />
           </td></tr>}
         </tbody>)}
       </table>
@@ -153,6 +153,7 @@ function BookingPetPriceSummary({ quote, service, pickupFee, mobile = false }) {
       <div><dt>Tạm tính</dt><dd>{money(base + surcharge)}</dd></div>
       <div><dt>Giảm nhiều buổi</dt><dd>− {money(sum('discountVnd'))}</dd></div>
       <div><dt>Giảm giá theo hạng</dt><dd>− {money(sum('tierDiscountVnd'))}</dd></div>
+      <div><dt>Tổng số tiền được giảm</dt><dd>{money(sum('discountVnd') + sum('tierDiscountVnd'))}</dd></div>
       {totalPickupFee > 0 && <div><dt>Phí đón và trả tận nhà (theo khoảng cách)</dt><dd>{money(totalPickupFee)}</dd></div>}
       <div className="booking-pet-prices__grand-total"><dt>Tổng tiền tất cả lịch đặt</dt><dd><strong>{money(quote.totalVnd + totalPickupFee)}</strong></dd></div>
     </dl>
@@ -971,7 +972,7 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
       <Link to="/services">Về danh mục</Link></main>;
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
-    <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p>{formatCatalogPrice(service.price)}</p></div></header>
+    <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p><strong>Giá cơ bản:</strong> {formatCatalogPrice(service.price)}</p><p className="booking-service__price-note">Giá thực tế phụ thuộc vào thú cưng, số buổi và các ưu đãi áp dụng.</p></div></header>
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
       : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy fixedVisitDuration requireCareConfirmation allowMultiplePets mobile={mobile} onBooked={booking => {
         if (booking.bookings) {
