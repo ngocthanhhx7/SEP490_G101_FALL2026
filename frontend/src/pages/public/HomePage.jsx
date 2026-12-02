@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { ArrowRight, HeartHandshake, MapPin, Utensils, ShoppingBag, PackageCheck } from 'lucide-react';
-import { Button } from '../../components/ui/index.js';
 import { HomeProductPreview } from '../../components/product/HomeProductPreview.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -135,8 +134,6 @@ export function HomePage({ loadCatalog = loadPublicCatalog, productApi }) {
                 Khám phá sản phẩm
               </Link>
             </div>
-            {!signedIn && <Button as={Link} variant="secondary" className="pwc-home-booking-resume" to="/sign-in"
-              state={{ from: '/account/bookings' }}>Đăng nhập để theo dõi</Button>}
           </div>
           <figure className="pwc-design-hero-art">
             <div className="pwc-design-hero-frame">
