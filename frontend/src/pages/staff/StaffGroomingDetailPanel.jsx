@@ -64,7 +64,7 @@ function statusSummaryCopy(statusKey, doc) {
     case 'NOT_PAID':
       return {
         title: 'Đã trả thú — còn tiền chưa thu',
-        body: `${doc.handedBackAt ? `Đã trả thú lúc ${formatVietnamDateTime(doc.handedBackAt)}. ` : ''}${Number.isSafeInteger(doc.remainingDueVnd) && doc.remainingDueVnd > 0 ? `Còn ${formatStaffVnd(doc.remainingDueVnd)} chưa thu.` : 'Còn khoản tiền chưa thu đủ.'} Khách tạm không đặt được lịch mới cho đến khi thanh toán đủ (GBR-11).`
+        body: `${doc.handedBackAt ? `Đã trả thú lúc ${formatVietnamDateTime(doc.handedBackAt)}. ` : ''}${Number.isSafeInteger(doc.remainingDueVnd) && doc.remainingDueVnd > 0 ? `Còn ${formatStaffVnd(doc.remainingDueVnd)} chưa thu.` : 'Còn khoản tiền chưa thu đủ.'} Khách tạm không đặt được lịch mới cho đến khi thanh toán đủ.`
       };
     case 'NO_SHOW':
       return {
@@ -381,12 +381,12 @@ export function StaffGroomingDetailPanel({
       </label>}
       <label className="staff-grooming__checkbox-label">
         <input type="checkbox" checked={called} onChange={event => onCalledChange(event.target.checked)} />
-        <span>Tôi xác nhận đã gọi cho khách hàng (GBR-45)</span>
+        <span>Tôi xác nhận đã gọi cho khách hàng</span>
       </label>
       <label>Lý do hủy
         <textarea value={reason} maxLength={1000} rows={3} onChange={event => onReasonChange(event.target.value)} />
       </label>
-      {record.hasPickup && allExcept(action.pet.id) && <label>Trạng thái đón thú (GBR-53)
+      {record.hasPickup && allExcept(action.pet.id) && <label>Trạng thái đón thú
         <select value={pickupState} onChange={event => onPickupStateChange(event.target.value)}>
           <option value="">Chọn trạng thái đã xác minh</option>
           <option value="NOT_DEPARTED">Chưa xuất phát, chưa đón thú — hoàn phí đón</option>
