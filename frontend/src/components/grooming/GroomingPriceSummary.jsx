@@ -1,10 +1,10 @@
-import { Info } from 'lucide-react';
+import { CheckCircle2, Circle, Info } from 'lucide-react';
 import { GROOMING_TIERS, NO_DEPOSIT } from '../../constants/grooming-messages.js';
 import { appointmentLabel } from '../../utils/grooming-booking.js';
 import { formatVnd } from '../../utils/product-format.js';
 
 // "Giá cuối": the price of each service by pet size, of each pet, the tier discount and the total, the chosen time and the shop.
-export function GroomingPriceSummary({ quote, priceReady, date, slot, address, notice, canConfirm, disabledReason, busy, onConfirm, onRetry, pickupFeeVnd = null }) {
+export function GroomingPriceSummary({ quote, priceReady, date, slot, address, notice, canConfirm, disabledReason, requirements = [], busy, onConfirm, onRetry, pickupFeeVnd = null }) {
   const data = priceReady ? quote.data : null;
   const tierName = data ? GROOMING_TIERS[data.tier.code] ?? '' : '';
   const held = data && data.tier.discountVnd === 0 && data.tier.code && ['OVERDUE', 'PREPAID_ONLY'].includes(data.tier.blockedReason);
@@ -26,6 +26,12 @@ export function GroomingPriceSummary({ quote, priceReady, date, slot, address, n
       </dl>
     </>}
     {slot && <div className="grooming-when"><strong>{appointmentLabel(date, slot.time)}</strong>{address && <span>{address}</span>}</div>}
+    {requirements.length > 0 && <ul className="grooming-requirements" aria-label="Điều kiện xác nhận lịch hẹn">
+      {requirements.map(({ label, complete }) => <li key={label} className={complete ? 'is-complete' : ''}>
+        {complete ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
+        <span>{label}</span><span className="grooming-requirement-status">{complete ? 'Hoàn tất' : 'Còn thiếu'}</span>
+      </li>)}
+    </ul>}
     <p className="grooming-note"><Info size={16} aria-hidden="true" />{NO_DEPOSIT}</p>
     {notice && <p role="alert" className="grooming-inline">{notice}</p>}
     <button type="button" className="pwc-button pwc-button-primary" disabled={!canConfirm}

@@ -175,6 +175,9 @@ describe('the old booking page', () => {
     renderAt('/booking/nail-2');
     expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
     expect(screen.getByTestId('where')).toHaveTextContent('/booking/nail-2');
+    expect(screen.queryByRole('navigation', { name: 'Dịch vụ đặt lịch online' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Dắt chó đi dạo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Chi tiết dịch vụ/ })).toHaveAttribute('href', '/services/nail-2');
   });
 });
 

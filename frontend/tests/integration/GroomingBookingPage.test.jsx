@@ -175,6 +175,48 @@ test('the confirm button waits for a pet, a service, both answers and a time slo
   expect(confirmButton()).toBeDisabled();
 });
 
+test('shows unanswered questions and missing availability together, then allows a refreshed slot', async () => {
+  const slots = jest.fn().mockResolvedValueOnce({ date: '2026-11-05', slots: [] })
+    .mockResolvedValue({ date: '2026-11-05', slots: slotRows });
+  const api = fixture({ slots });
+  show(api);
+  await check(/Milo/);
+  pickServices('Milo', 'Tắm và vệ sinh thú cưng');
+  expect(await screen.findByText('Không còn giờ hẹn nào trong ngày này. Hãy chọn ngày khác.')).toBeVisible();
+  const requirements = within(screen.getByRole('list', { name: 'Điều kiện xác nhận lịch hẹn' }));
+  expect(requirements.getByText('Câu hỏi về từng thú cưng').closest('li')).toHaveTextContent('Còn thiếu');
+  expect(requirements.getByText('Giờ hẹn còn trống').closest('li')).toHaveTextContent('Còn thiếu');
+  expect(screen.getByText('Đã trả lời 0/2 câu hỏi bắt buộc.')).toBeVisible();
+  answerAll();
+  expect(screen.getByText('Đã trả lời đầy đủ câu hỏi.')).toBeVisible();
+  expect(confirmButton()).toHaveAccessibleDescription('Ngày này không có giờ hẹn phù hợp. Vui lòng chọn ngày khác.');
+  expect(await within(summary()).findByRole('region', { name: 'Giá của Milo' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại giờ hẹn' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '10:00' }));
+  expect(confirmButton()).toBeEnabled();
+});
+
+test('requires fresh availability when the chosen services change', async () => {
+  let resolveSlots;
+  const slots = jest.fn().mockResolvedValueOnce({ date: '2026-11-05', slots: slotRows })
+    .mockImplementationOnce(() => new Promise(resolve => { resolveSlots = resolve; }));
+  const api = fixture({ slots });
+  show(api);
+  await check(/Milo/);
+  pickServices('Milo', 'Tắm và vệ sinh thú cưng');
+  answerAll();
+  fireEvent.click(await screen.findByRole('radio', { name: '10:00' }));
+  await waitFor(() => expect(confirmButton()).toBeEnabled());
+  pickServices('Milo', 'Cắt móng');
+  expect(confirmButton()).toBeDisabled();
+  expect(screen.queryByRole('radio', { name: '10:00' })).not.toBeInTheDocument();
+  await waitFor(() => expect(slots).toHaveBeenCalledTimes(2));
+  resolveSlots({ date: '2026-11-05', slots: [] });
+  expect(await screen.findByText('Không còn giờ hẹn nào trong ngày này. Hãy chọn ngày khác.')).toBeVisible();
+  expect(confirmButton()).toBeDisabled();
+  expect(api.book).not.toHaveBeenCalled();
+});
+
 
 test('explains the first missing confirmation requirement and lets the customer continue without pickup', async () => {
   const addressId = 'f'.repeat(24);
