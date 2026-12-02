@@ -1,5 +1,6 @@
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { OperationsMetrics, OperationsTable, OperationsBadge } from '../../components/common/OperationsWorkspace.jsx';
+import { StaffServiceAreas } from '../../components/common/StaffServiceAreas.jsx';
 import { Dialog } from '../../components/ui/index.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -39,11 +40,13 @@ function ProfileReview({ row, api, refresh, onLock }) {
       setBusy(false);
     }
   }
+  const employeeCode = typeof row.code === 'string' ? row.code.trim() : '';
   return (
-    <article aria-label={`Hồ sơ ${row.userId}`}>
-      <h2>{row.displayName ?? row.userId}</h2>
+    <article aria-label={`Hồ sơ ${row.displayName ?? (employeeCode || 'người chăm sóc')}`}>
+      <h2>{row.displayName ?? 'Người chăm sóc'}</h2>
+      <p className="ops-muted">Mã nhân viên: {employeeCode || 'Chưa có mã'}</p>
       <p className="profile-bio">{row.bio}</p>
-      <p>{row.areas.join(', ')}</p>
+      <p>{row.areas.join(', ') || '—'}</p>
       {error && <p role="alert">Chưa lưu được quyết định ({error}).</p>}
       {pending && (
         <button type="button" disabled={busy} onClick={submit}>
@@ -165,19 +168,22 @@ export function SitterProfileReviewsPage({ api, userId }) {
             {
               key: 'name',
               label: 'Người chăm sóc',
-              render: (r) => (
-                <>
-                  <strong>{r.displayName ?? 'Người chăm sóc'}</strong>
-                  <small title={r.userId}>…{r.userId.slice(-6)}</small>
-                </>
-              ),
+              render: (r) => {
+                const employeeCode = typeof r.code === 'string' ? r.code.trim() : '';
+                return (
+                  <>
+                    <strong>{r.displayName ?? 'Người chăm sóc'}</strong>
+                    <small>{employeeCode || 'Chưa có mã'}</small>
+                  </>
+                );
+              },
             },
             {
               key: 'bio',
               label: 'Giới thiệu',
               render: (r) => <span>{r.bio.length > 130 ? r.bio.slice(0, 130) + '…' : r.bio}</span>,
             },
-            { key: 'areas', label: 'Khu vực', render: (r) => r.areas.join(', ') },
+            { key: 'areas', label: 'Khu vực', render: (r) => <StaffServiceAreas areas={r.areas} emptyLabel="—" /> },
             {
               key: 'updatedAt',
               label: 'Cập nhật',

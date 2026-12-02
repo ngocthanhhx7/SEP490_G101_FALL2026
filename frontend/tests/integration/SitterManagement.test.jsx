@@ -7,7 +7,7 @@ import { EmployeeDispatchPage } from '../../src/pages/staff/EmployeeDispatchPage
 import { createSitterManagementApi } from '../../src/services/sitter-management-api.js';
 
 const id = 'a'.repeat(24), appId = 'b'.repeat(24);
-const sitter = { id, displayName: 'Nguyễn Hà (Demo)', accountState: 'ACTIVE', demo: true, status: 'ACTIVE', profileState: 'APPROVED',
+const sitter = { id, code: 'NV-2026-000001', displayName: 'Nguyễn Hà (Demo)', accountState: 'ACTIVE', demo: true, status: 'ACTIVE', profileState: 'APPROVED',
   areas: ['DISTRICT_TAY_HO'], employmentType: 'PART_TIME', capabilityActive: true };
 const area = { code: 'DISTRICT_TAY_HO', label: 'Khu vực Tây Hồ' };
 const asOf = '2026-10-30T10:00:00Z';
@@ -431,3 +431,61 @@ test.each([['Staff', mountStaff, false], ['Admin', mount, true]])(
     }
   }
 );
+
+test('Admin sitters table uses employeeCode/Chưa có mã without ID suffix and compacts service areas', async () => {
+  const api = fixture();
+  const areaCatalog = [
+    { code: 'DISTRICT_TAY_HO', label: 'Khu vực Tây Hồ' },
+    { code: 'DISTRICT_CAU_GIAY', label: 'Khu vực Cầu Giấy' },
+    { code: 'DISTRICT_BA_DINH', label: 'Khu vực Ba Đình' },
+    { code: 'DISTRICT_DONG_DA', label: 'Khu vực Đống Đa' }
+  ];
+  const fullLabel = areaCatalog.map(item => item.label).join(', ');
+  api.list.mockResolvedValue({
+    data: {
+      asOf,
+      total: 2,
+      areas: areaCatalog,
+      nextCursor: null,
+      items: [
+        { ...sitter, id: '1'.repeat(24), code: 'NV-2026-000011', displayName: 'Nguyễn Ánh', areas: areaCatalog.map(a => a.code) },
+        { ...sitter, id: '2'.repeat(24), code: null, displayName: 'Lê Bình', demo: false, areas: ['DISTRICT_CAU_GIAY'] }
+      ]
+    }
+  });
+  mount(api);
+
+  const codedRow = await screen.findByRole('row', { name: /Nguyễn Ánh/ });
+  expect(within(codedRow).getByText(/NV-2026-000011/)).toBeVisible();
+  expect(codedRow).not.toHaveTextContent('111111');
+  expect(within(codedRow).getByText('Khu vực Tây Hồ, Khu vực Cầu Giấy')).toBeVisible();
+  expect(codedRow).not.toHaveTextContent('Khu vực Đống Đa');
+  const moreButton = within(codedRow).getByRole('button', { name: '+2 khu vực' });
+  fireEvent.mouseEnter(moreButton.closest('.staff-sitter-areas'));
+  expect(within(codedRow).getByRole('tooltip')).toHaveTextContent(fullLabel);
+  fireEvent.click(moreButton);
+  expect(within(codedRow).getByText(fullLabel)).toBeVisible();
+  fireEvent.click(within(codedRow).getByRole('button', { name: 'Thu gọn' }));
+  expect(codedRow).not.toHaveTextContent('Khu vực Đống Đa');
+
+  const missingRow = screen.getByRole('row', { name: /Lê Bình/ });
+  expect(within(missingRow).getByText(/Chưa có mã/)).toBeVisible();
+  expect(missingRow).not.toHaveTextContent('222222');
+});
+
+test.each([
+  ['/admin/sitters/' + id, 'NV-2026-000042', 'Mã nhân viên: NV-2026-000042'],
+  ['/staff/sitters/' + id, null, 'Mã nhân viên: Chưa có mã']
+])('Sitter detail %s shows employeeCode or Chưa có mã and omits 24-char Mã hồ sơ', async (route, code, expectedHeading) => {
+  const api = fixture();
+  const detailData = (await api.get()).data;
+  api.get.mockResolvedValue({ data: { ...detailData, code } });
+  render(<MemoryRouter initialEntries={[route]}><Routes>
+    <Route path="/admin/sitters/:userId" element={<SitterManagementDetailPage api={api} />} />
+    <Route path="/staff/sitters/:userId" element={<SitterManagementDetailPage api={api} />} />
+  </Routes></MemoryRouter>);
+
+  expect(await screen.findByText(expectedHeading)).toBeVisible();
+  expect(screen.queryByText(/Mã hồ sơ:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(id)).not.toBeInTheDocument();
+});

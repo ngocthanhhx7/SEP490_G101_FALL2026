@@ -548,3 +548,40 @@ test('management distinguishes a verified signed upcoming contract from an absen
  expect(result.body.data.permissions.manageCapability).toBe(true);
  }finally{await col('employmentcontracts').updateOne({employeeId},{$set:{effectiveAt:new Date(0)}});}
 });
+
+test('Admin list and detail return active contract employeeCode or null without ID suffix and search matches employeeCode only', async () => {
+  const codedId = new mongoose.Types.ObjectId('674e00000000000000aa1122');
+  const missingId = new mongoose.Types.ObjectId('674e00000000000000bb3344');
+  const past = new Date(Date.now() - 86400000);
+  await col('users').insertMany([
+    { _id: codedId, displayName: 'Admin List Coded', roles: ['PET_SITTER'], state: 'ACTIVE' },
+    { _id: missingId, displayName: 'Admin List Missing', roles: ['PET_SITTER'], state: 'ACTIVE' }
+  ]);
+  await col('sitterstatuses').insertMany([
+    { userId: codedId, status: 'ACTIVE' },
+    { userId: missingId, status: 'ACTIVE' }
+  ]);
+  await col('employmentcontracts').insertMany([
+    { employeeId: codedId, employmentType: 'FULL_TIME', employeeCode: 'NV-2026-000888', signedAt: past, effectiveAt: past, version: 1 },
+    { employeeId: missingId, employmentType: 'PART_TIME', signedAt: past, effectiveAt: past, version: 1 }
+  ]);
+  try {
+    const byCode = (await request(app).get(root).query({ search: 'NV-2026-000888' }).set(headers(admin)).expect(200)).body.data;
+    expect(byCode.items).toEqual([expect.objectContaining({ id: String(codedId), code: 'NV-2026-000888' })]);
+
+    const byName = (await request(app).get(root).query({ search: 'Admin List Missing' }).set(headers(admin)).expect(200)).body.data;
+    expect(byName.items).toEqual([expect.objectContaining({ id: String(missingId), code: null })]);
+
+    const bySuffix = (await request(app).get(root).query({ search: 'BB3344' }).set(headers(admin)).expect(200)).body.data;
+    expect(bySuffix.items).toEqual([]);
+
+    const codedDetail = (await request(app).get(root + '/' + codedId).set(headers(admin)).expect(200)).body.data;
+    expect(codedDetail.code).toBe('NV-2026-000888');
+    const missingDetail = (await request(app).get(root + '/' + missingId).set(headers(staff)).expect(200)).body.data;
+    expect(missingDetail.code).toBeNull();
+  } finally {
+    await col('employmentcontracts').deleteMany({ employeeId: { $in: [codedId, missingId] } });
+    await col('sitterstatuses').deleteMany({ userId: { $in: [codedId, missingId] } });
+    await col('users').deleteMany({ _id: { $in: [codedId, missingId] } });
+  }
+});

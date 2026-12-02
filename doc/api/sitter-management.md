@@ -15,9 +15,10 @@ All endpoints require an active authenticated Staff/Admin session and return
 | `GET /api/v1/sitter-management/:userId` | Operational profile, application summary, capabilities, current contracts, schedule and permitted audit |
 | `GET /api/v1/sitter-management/:userId/activity` | Cursor page of assigned visits in the period; no customer address/contact/care notes |
 
-List and reports filters: `search` (literal name), `status` (ACTIVE/SUSPENDED/MISSING),
+List and reports filters: `search` (literal name or active contract `employeeCode`), `status` (ACTIVE/SUSPENDED/MISSING),
 `area` (operational code), `employmentType` (FULL_TIME/PART_TIME/MISSING),
 `profileState` (APPROVED/SUBMITTED/REJECTED/MISSING), `source` (ALL/REAL/DEMO).
+Rows in Admin list, Staff list and sitter detail include `code`: the active contract's `employeeCode` or `null` when missing (never an account ID suffix).
 Reports and activity accept `days=7|30|90`, default30, using Vietnam calendar days
 through the current day. List/activity accept `limit=1..50`, default20, and signed
 `cursor`. Cursors bind actor, filters and target; changing filters resets pagination.

@@ -17,6 +17,7 @@ import { createCommissionSources } from './commission-source.service.js';
 
 import { createContractDirectory } from './contract-directory.service.js';
 import { contractDisplayEndDate, readNextContractStarts } from './contract-display.service.js';
+import { cleanEmployeeCode, findActiveEmployeeCodes, resolveOrCreateEmployeeCode } from './employee-code.service.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
 
 const DAY_MS = 86400000;
@@ -48,8 +49,25 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       { [field]: new Date(position.at), _id: { $lt: position.id } }] } : {}) };
     const rows = await model.find(filter).select(select).sort({ [field]: -1, _id: -1 }).limit(input.limit + 1).maxTimeMS(5000).lean();
     const items = rows.slice(0, input.limit), last = items.at(-1);
-    const names = kind.startsWith('admin-') ? await User.find({ _id: { $in: items.map(row => row.employeeId) } }).select('displayName').lean() : [];
-    const mapped = items.map(row => { const result = project(row); const name = names.find(user => String(user._id) === String(row.employeeId))?.displayName; return name ? { ...result, employeeName: result.employeeName ?? name } : result; });
+    const employeeIds = kind.startsWith('admin-') ? items.map(row => row.employeeId) : [];
+    const [names, activeCodes] = kind.startsWith('admin-') && items.length
+      ? await Promise.all([
+        User.find({ _id: { $in: employeeIds } }).select('displayName').lean(),
+        findActiveEmployeeCodes({ connection, employeeIds, asOf: now() })
+      ])
+      : [[], new Map()];
+    const mapped = items.map(row => {
+      const result = project(row);
+      if (!kind.startsWith('admin-')) return result;
+      const key = String(row.employeeId);
+      const name = names.find(user => String(user._id) === key)?.displayName;
+      const employeeCode = cleanEmployeeCode(result.employeeCode) ?? activeCodes.get(key) ?? null;
+      return {
+        ...result,
+        ...(name ? { employeeName: result.employeeName ?? name } : {}),
+        employeeCode
+      };
+    });
     let nextCursor = null;
     if (rows.length > input.limit) {
       if (!codec) fail('PAYROLL_STORAGE_NOT_READY', 'Payroll cursor configuration required', 503);
@@ -71,7 +89,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         if (prior) { if (prior.fingerprint !== fingerprint) fail('IDEMPOTENCY_KEY_REUSED', 'Key already used', 409); return prior.result; }
         const result = await work(session);
         await models.PayrollCommand.create([{ _id: commandId, fingerprint, ...(input.sourceDraft ? { sourceRequestHash: hash({ input: input.sourceDraft.input, sourceHash: input.sourceDraft.sourceHash }) } : {}), result, createdAt: now() }], { session }); return result;
-      }); } catch (error) { if (error.code !== 11000 || attempt >= 3) throw error; }
+      }); } catch (error) { if (error.code !== 11000 || attempt >= 5) throw error; }
     }
   }
   async function event(actor, employeeId, resourceId, type, reason, session) {
@@ -162,7 +180,8 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
           await models.EmploymentContract.updateOne({ _id: preceding._id }, { $set: { endsOn, endsAt: input.effectiveAt } }, { session });
         }
         const { expectedVersion, ...fields } = input;
-        const [record] = await models.EmploymentContract.create([{ ...fields, version: expectedVersion + 1, verifiedBy: actor.userId, recordedAt: now() }], { session });
+        const employeeCode = await resolveOrCreateEmployeeCode({ connection, employeeId: input.employeeId, clock: () => now().getTime(), session });
+        const [record] = await models.EmploymentContract.create([{ ...fields, employeeCode, version: expectedVersion + 1, verifiedBy: actor.userId, recordedAt: now() }], { session });
         await event(actor, input.employeeId, record._id, 'CONTRACT_RECORDED', 'Admin verified signed contract', session);
         return { id: String(record._id), version: record.version };
       });

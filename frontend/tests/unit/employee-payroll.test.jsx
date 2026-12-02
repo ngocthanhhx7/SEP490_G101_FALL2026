@@ -320,3 +320,40 @@ test('ST-ONB-23 shows UC-21 contract tabs, filters and refreshes counts in Admin
   fireEvent.submit(form);
   await screen.findByRole('tab', { name: 'Tất cả (24)' });
 });
+
+test('Admin payroll contract directory and adjustments show employeeCode or Chưa có mã without ID suffix or raw employeeId', async () => {
+  const api = apiFixture();
+  const missingId = 'b'.repeat(24);
+  api.listContracts.mockResolvedValue({
+    asOf: '2026-12-03T00:00:00Z',
+    page: 1,
+    pageSize: 20,
+    counts: { active: 2, ended: 0, all: 2 },
+    items: [
+      { ...contract, id: 'c1', employeeId, employeeName: 'Nguyễn Minh', employeeCode: 'NV-2026-000008', effectiveOn: '2026-10-01', endsOn: null, status: 'ACTIVE' },
+      { ...contract, id: 'c2', employeeId: missingId, employeeName: 'Trần Chưa Mã', employeeCode: null, effectiveOn: '2026-10-01', endsOn: null, status: 'ACTIVE' }
+    ]
+  });
+  api.adjustments.mockResolvedValue({
+    items: [
+      { id: 'adj1', employeeId, employeeName: 'Nguyễn Minh', employeeCode: 'NV-2026-000008', statementId: 'st1', direction: 'SUPPLEMENT', amountVnd: 150000, status: 'SUBMITTED', version: 0, reason: 'Bù giờ thêm' },
+      { id: 'adj2', employeeId: missingId, employeeName: 'Trần Chưa Mã', employeeCode: null, statementId: 'st2', direction: 'RECOVERY', amountVnd: 50000, status: 'APPROVED', version: 1, reason: 'Đối soát lại' }
+    ]
+  });
+  render(<EmployeePayrollAdminPage api={api} />);
+
+  const contractsTable = await screen.findByRole('table', { name: 'Hợp đồng người chăm sóc' });
+  expect(contractsTable).toHaveTextContent('Nguyễn Minh');
+  expect(contractsTable).toHaveTextContent('NV-2026-000008');
+  expect(contractsTable).toHaveTextContent('Trần Chưa Mã');
+  expect(contractsTable).toHaveTextContent('Chưa có mã');
+  expect(contractsTable).not.toHaveTextContent('BBBBBB');
+
+  const adjustmentsTable = screen.getByRole('table', { name: 'Danh sách điều chỉnh' });
+  expect(adjustmentsTable).toHaveTextContent('Nguyễn Minh');
+  expect(adjustmentsTable).toHaveTextContent('NV-2026-000008');
+  expect(adjustmentsTable).toHaveTextContent('Trần Chưa Mã');
+  expect(adjustmentsTable).toHaveTextContent('Chưa có mã');
+  expect(adjustmentsTable).not.toHaveTextContent(employeeId);
+  expect(adjustmentsTable).not.toHaveTextContent(missingId);
+});

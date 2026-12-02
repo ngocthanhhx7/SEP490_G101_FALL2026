@@ -1,9 +1,10 @@
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, Search, RefreshCw, RotateCcw, Users, UserCheck, PauseCircle, FileWarning } from 'lucide-react';
 import { Button, Input, Select, Notice } from '../../components/ui/index.js';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
+import { StaffServiceAreas } from '../../components/common/StaffServiceAreas.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterLabel, managementDate } from '../../utils/sitter-management-format.js';
 import '../../styles/workspaces.css';
@@ -52,14 +53,18 @@ function AdminSitterManagementPage({ api }) {
       {list.status === 'success' && <><div className="sitter-table-caption"><h2>Người chăm sóc <span>{data.total}</span></h2></div>
         <div className="workspace-table-wrap" tabIndex={0} aria-label="Bảng người chăm sóc"><table className="workspace-table sitter-table"><thead><tr>
           <th scope="col">Người chăm sóc</th><th scope="col">Hoạt động</th><th scope="col">Hợp đồng hiệu lực</th><th scope="col">Khu vực / năng lực</th><th scope="col">Hồ sơ công khai</th><th scope="col">Thao tác</th>
-        </tr></thead><tbody>{data.items.length ? data.items.map(s => <tr key={s.id}><td><Link className="sitter-name" to={base + '/' + s.id}>{s.displayName}</Link>
-          <small>{s.demo ? 'Dữ liệu Demo' : 'Hồ sơ thực'} · {s.id.slice(-6).toUpperCase()}</small></td>
-          <td><SitterStatus value={s.status} />{s.accountState !== 'ACTIVE' && <small>Tài khoản: {sitterLabel(s.accountState)}</small>}</td>
-          <td>{s.upcomingContract ? <>{sitterLabel(s.upcomingContract.employmentType)}<small>Đã ký · Hiệu lực từ {managementDate(s.upcomingContract.effectiveAt)}</small></> : sitterLabel(s.employmentType)}</td><td>{s.areas.length ? s.areas.slice(0, 2).map(areaName).join(', ') : 'Chưa đăng ký'}
-            {s.areas.length > 2 && <small>+{s.areas.length - 2} khu vực</small>}<small>{s.capabilityActive ? 'Năng lực đã bật' : 'Năng lực chưa bật'}</small></td>
-          <td><SitterStatus value={s.profileState} /></td><td><RowActionMenu label={'Thao tác ' + s.displayName} actions={[
-            { label: 'Xem hồ sơ', icon: Eye, onClick: () => navigate(base + '/' + s.id) }
-          ]} /></td></tr>)
+        </tr></thead><tbody>{data.items.length ? data.items.map(s => {
+          const employeeCode = typeof s.code === 'string' ? s.code.trim() : '';
+          return <tr key={s.id}><td><Link className="sitter-name" to={base + '/' + s.id}>{s.displayName}</Link>
+            <small>{s.demo ? 'Dữ liệu Demo' : 'Hồ sơ thực'} · {employeeCode || 'Chưa có mã'}</small></td>
+            <td><SitterStatus value={s.status} />{s.accountState !== 'ACTIVE' && <small>Tài khoản: {sitterLabel(s.accountState)}</small>}</td>
+            <td>{s.upcomingContract ? <>{sitterLabel(s.upcomingContract.employmentType)}<small>Đã ký · Hiệu lực từ {managementDate(s.upcomingContract.effectiveAt)}</small></> : sitterLabel(s.employmentType)}</td>
+            <td><StaffServiceAreas areas={s.areas} areaName={areaName} />
+              <small>{s.capabilityActive ? 'Năng lực đã bật' : 'Năng lực chưa bật'}</small></td>
+            <td><SitterStatus value={s.profileState} /></td><td><RowActionMenu label={'Thao tác ' + s.displayName} actions={[
+              { label: 'Xem hồ sơ', icon: Eye, onClick: () => navigate(base + '/' + s.id) }
+            ]} /></td></tr>;
+        })
           : <tr><td colSpan={6} className="workspace-empty">Không có người chăm sóc phù hợp.</td></tr>}</tbody></table></div>
         <CursorPagination page={history.length + 1} label="người chăm sóc" hasNext onFirst={() => { setCursor(''); setHistory([]); }}
  onPrevious={() => { const h = [...history]; setCursor(h.pop() ?? ''); setHistory(h); }} onNext={() => { setHistory([...history, cursor]); setCursor(data.nextCursor); }}
@@ -104,42 +109,7 @@ const STAFF_FILTERS = { search: '', area: '', employmentType: '', sort: 'rating'
 const STAFF_TABS = [['', 'Tất cả', 'all'], ['PART_TIME', 'Bán thời gian', 'partTime'], ['FULL_TIME', 'Toàn thời gian', 'fullTime']];
 const STAFF_COLUMNS = ['Người chăm sóc', 'Hợp đồng', 'Khu vực phục vụ', 'Giờ làm', 'Ngày nghỉ',
   'Đánh giá', 'Rút buổi', 'Đến muộn', 'Xem'];
-const MAX_VISIBLE_AREAS = 2;
 const RATING_FORMAT = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-function StaffServiceAreas({ areas, areaName }) {
-  const [expanded, setExpanded] = useState(false);
-  const [tooltipOpen, setTooltipOpen] = useState(false);
-  const tooltipId = useId();
-  const labels = areas.map(areaName);
-  if (labels.length === 0) return 'Chưa đăng ký';
-  if (labels.length <= MAX_VISIBLE_AREAS) return labels.join(', ');
-  const visible = labels.slice(0, MAX_VISIBLE_AREAS).join(', ');
-  const hiddenCount = labels.length - MAX_VISIBLE_AREAS;
-  const fullList = labels.join(', ');
-  if (expanded) {
-    return <div className="staff-sitter-areas staff-sitter-areas--expanded">
-      <span>{fullList}</span>
-      <button type="button" className="staff-sitter-areas__more" aria-expanded="true" onClick={() => setExpanded(false)}>
-        Thu gọn
-      </button>
-    </div>;
-  }
-  return <div className="staff-sitter-areas" title={fullList}
-    onMouseEnter={() => setTooltipOpen(true)} onMouseLeave={() => setTooltipOpen(false)}>
-    <span className="staff-sitter-areas__summary">{visible}</span>
-    <span className="staff-sitter-areas__trigger">
-      <button type="button" className="staff-sitter-areas__more" title={fullList} aria-expanded="false"
-        aria-describedby={tooltipOpen ? tooltipId : undefined}
-        onFocus={() => setTooltipOpen(true)} onBlur={() => setTooltipOpen(false)}
-        onKeyDown={event => { if (event.key === 'Escape') setTooltipOpen(false); }}
-        onClick={() => { setTooltipOpen(false); setExpanded(true); }}>
-        +{hiddenCount} khu vực
-      </button>
-      {tooltipOpen && <span id={tooltipId} role="tooltip" className="staff-sitter-areas__tooltip">{fullList}</span>}
-    </span>
-  </div>;
-}
 
 function MetricCount({ value }) {
   return value === null ? 'Chưa có dữ liệu' : <strong className={value >= 2 ? 'staff-sitter-count--alert' : undefined}>{value}</strong>;

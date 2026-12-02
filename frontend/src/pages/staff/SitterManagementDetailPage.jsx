@@ -167,8 +167,9 @@ export function SitterManagementDetailPage({ api, payrollApi }) {
   const { userId } = useParams(), location = useLocation();
   const load = useCallback(options => api.get(userId, options), [api, userId]);
   const resource = useApiResource(load), data = resource.data;
+  const employeeCode = typeof data?.code === 'string' ? data.code.trim() : '';
   return <div className="workspace-page sitter-management"><Link className="sitter-back" to={location.pathname.startsWith('/admin') ? '/admin/sitters' : '/staff/sitters'}><ArrowLeft size={16} />Người chăm sóc</Link>
-    <header className="workspace-page-heading"><div><h1>{data?.displayName ?? 'Hồ sơ người chăm sóc'}</h1>{data && <p>Mã hồ sơ: {data.id}</p>}</div>
+    <header className="workspace-page-heading"><div><h1>{data?.displayName ?? 'Hồ sơ người chăm sóc'}</h1>{data && <p>Mã nhân viên: {employeeCode || 'Chưa có mã'}</p>}</div>
       <button type="button" className="workspace-icon-button" aria-label="Tải lại hồ sơ" title="Tải lại hồ sơ" onClick={resource.retry}><RefreshCw size={17} /></button></header>
     <ManagementState resource={resource} title="hồ sơ" />
     {resource.status === 'success' && <ProfileContent key={data.id + ':' + data.asOf} data={data} api={api} payrollApi={payrollApi} refresh={resource.retry} />}
