@@ -117,7 +117,10 @@ function BookingPetPriceSummary({ quote, service, pickupFee, mobile = false }) {
     <p className="booking-pet-prices__hint">{rows.length} thú cưng · {rows.length} lịch đặt riêng</p>
     {mobile ? <div className="booking-pet-prices__mobile" aria-label="Giá từng thú cưng">
       {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(row => <details key={row.petId}>
-        <summary><strong>{row.petName}</strong><span>{money(row.quote.totalVnd + pickupFee)}</span></summary>
+        <summary><span className="booking-pet-prices__mobile-label"><strong>{row.petName}</strong>
+          <span className="booking-disclosure-action booking-disclosure-action--closed">Xem chi tiết</span>
+          <span className="booking-disclosure-action booking-disclosure-action--open">Thu gọn</span>
+        </span><span className="booking-pet-prices__mobile-amount">{money(row.quote.totalVnd + pickupFee)}</span></summary>
         <QuotePriceSummary quote={{ ...row.quote, totalVnd: row.quote.totalVnd + pickupFee }} services={[service]}
           pickupFeeVnd={pickupFee} className="booking-review booking-review--price" showBreakdown />
       </details>)}
@@ -131,7 +134,7 @@ function BookingPetPriceSummary({ quote, service, pickupFee, mobile = false }) {
             <td><button type="button" className="booking-pet-prices__toggle" aria-expanded={expandedPet === row.petId}
               aria-label={`${expandedPet === row.petId ? 'Thu gọn' : 'Xem chi tiết giá'} ${row.petName}`}
               onClick={() => setExpandedPet(current => current === row.petId ? null : row.petId)}>
-              {expandedPet === row.petId ? 'Thu gọn' : 'Xem'}<span aria-hidden="true">{expandedPet === row.petId ? '▴' : '▾'}</span>
+              {expandedPet === row.petId ? 'Thu gọn' : 'Xem chi tiết'}
             </button></td>
           </tr>
           {expandedPet === row.petId && <tr className="booking-pet-prices__expanded"><td colSpan={5}>

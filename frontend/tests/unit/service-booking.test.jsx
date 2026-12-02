@@ -803,11 +803,17 @@ test.each([false, true])('UC25 displays the server price breakdown in draft and 
   const checkBreakdown = scope => {
     expect(scope.getByText('Giá cơ bản').parentElement).toHaveTextContent('200.000');
     const disclosure = scope.getByText('Tổng phụ phí thú cưng').closest('details');
-    expect(disclosure.querySelector('summary')).toHaveTextContent('40.000');
+    const trigger = disclosure.querySelector('summary');
+    expect(trigger).toHaveTextContent('40.000');
+    expect(trigger.querySelector('.booking-disclosure-action--closed')).toHaveTextContent('Xem chi tiết');
+    expect(trigger.querySelector('.booking-disclosure-action--open')).toHaveTextContent('Thu gọn');
+    expect(trigger).not.toHaveTextContent(/[▴▾▸]/);
     expect(disclosure).not.toHaveAttribute('open');
     expect(scope.getByText('Tổng thanh toán').parentElement).toHaveTextContent('238.000');
-    fireEvent.click(disclosure.querySelector('summary'));
+    trigger.focus();
+    fireEvent.click(trigger);
     expect(disclosure).toHaveAttribute('open');
+    expect(trigger).toHaveFocus();
     expect(scope.getByText('Phụ phí cân nặng').parentElement).toHaveTextContent('10.000');
     expect(scope.getByText('Cần tiếp cận chậm').parentElement).toHaveTextContent('30.000');
     expect(scope.getByText('5%')).toBeVisible();
@@ -820,7 +826,7 @@ test.each([false, true])('UC25 displays the server price breakdown in draft and 
     expect(scope.getByText('Tổng số tiền được giảm').parentElement).toHaveTextContent('2.000');
     expect(scope.getByText('Tổng thanh toán').parentElement).toHaveTextContent('238.000');
     expect(scope.queryByText('Không phải phụ phí thú cưng.')).not.toBeInTheDocument();
-    fireEvent.click(disclosure.querySelector('summary'));
+    fireEvent.click(trigger);
     expect(disclosure).not.toHaveAttribute('open');
     expect(scope.getByText('Tổng thanh toán')).toBeVisible();
   };
@@ -847,7 +853,8 @@ test.each([false, true])('UC25 selects several pets, requotes separately, and su
     const discountVnd = baseVnd * selection.visitCount / 100;
     const totalVnd = baseVnd + surchargeVnd - discountVnd;
     return { ...quote, quoteId: `quote-${id}`, baseVnd, surchargeVnd, discountVnd, tierDiscountVnd: 0, totalVnd,
-      items: [{ serviceId: service.id, visitCount: selection.visitCount, subtotalVnd: baseVnd + surchargeVnd }] };
+      items: [{ serviceId: service.id, visitCount: selection.visitCount, subtotalVnd: baseVnd + surchargeVnd,
+        lines: surchargeVnd ? [{ code: 'WEIGHT', label: 'Phụ phí cân nặng', amountVnd: surchargeVnd }] : [] }] };
   });
   api.confirmBatch = jest.fn(async () => ({ bookings: [{ id: 'b1' }, { id: 'b2' }] }));
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={onBooked} allowMultiplePets requireCareConfirmation fixedVisitDuration mobile={mobile} /></MemoryRouter>);
@@ -859,23 +866,51 @@ test.each([false, true])('UC25 selects several pets, requotes separately, and su
   expect(screen.getByRole('link', { name: 'Cập nhật hồ sơ chăm sóc' })).toHaveAttribute('target', '_blank');
   const summary = screen.getByRole('region', { name: 'Tóm tắt và giá' });
   expect((await within(summary).findByText('Tổng tiền tất cả lịch đặt')).parentElement).toHaveTextContent('247.600');
-  if (mobile) {
-    expect(within(summary).queryByRole('table')).not.toBeInTheDocument();
-    const card = within(summary).getByText('Milo', { selector: 'strong' }).closest('details');
-    expect(card).not.toHaveAttribute('open');
-    fireEvent.click(card.querySelector('summary'));
-    expect(card).toHaveAttribute('open');
-    expect(within(card).getByText('Giá một buổi', { exact: false })).toBeVisible();
-    fireEvent.click(card.querySelector('summary'));
-    expect(card).not.toHaveAttribute('open');
-  } else {
-    expect(within(summary).getByRole('table', { name: 'Giá từng thú cưng' })).toBeVisible();
-    expect(within(summary).queryByText('Giá một buổi', { exact: false })).not.toBeInTheDocument();
-    fireEvent.click(within(summary).getByRole('button', { name: 'Xem chi tiết giá Milo' }));
-    expect(within(summary).getByText('Giá một buổi', { exact: false })).toBeVisible();
-    fireEvent.click(within(summary).getByRole('button', { name: 'Thu gọn Milo' }));
-    expect(within(summary).queryByText('Giá một buổi', { exact: false })).not.toBeInTheDocument();
-  }
+  const checkPetDetails = scope => {
+    let trigger, card;
+    if (mobile) {
+      expect(scope.queryByRole('table')).not.toBeInTheDocument();
+      card = scope.getByText('Mimi', { selector: 'strong' }).closest('details');
+      trigger = card.querySelector('summary');
+      expect(trigger.querySelector('.booking-disclosure-action--closed')).toHaveTextContent('Xem chi tiết');
+      expect(trigger.querySelector('.booking-disclosure-action--open')).toHaveTextContent('Thu gọn');
+      expect(card).not.toHaveAttribute('open');
+    } else {
+      expect(scope.getByRole('table', { name: 'Giá từng thú cưng' })).toBeVisible();
+      trigger = scope.getByRole('button', { name: 'Xem chi tiết giá Mimi' });
+      expect(trigger).toHaveTextContent('Xem chi tiết');
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    }
+    expect(trigger).not.toHaveTextContent(/[▴▾▸]/);
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveFocus();
+    if (mobile) expect(card).toHaveAttribute('open');
+    else {
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(trigger).toHaveTextContent('Thu gọn');
+    }
+    const petScope = mobile ? within(card) : scope;
+    expect(petScope.getByText('Giá một buổi', { exact: false })).toBeVisible();
+    const surcharge = petScope.getByText('Tổng phụ phí thú cưng').closest('details');
+    const surchargeTrigger = surcharge.querySelector('summary');
+    fireEvent.click(surchargeTrigger);
+    expect(surcharge).toHaveAttribute('open');
+    expect(petScope.getByText('Phụ phí cân nặng').parentElement).toHaveTextContent('10.000');
+    fireEvent.click(surchargeTrigger);
+    expect(surcharge).not.toHaveAttribute('open');
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveFocus();
+    if (mobile) expect(card).not.toHaveAttribute('open');
+    else {
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveTextContent('Xem chi tiết');
+      expect(scope.queryByText('Giá một buổi', { exact: false })).not.toBeInTheDocument();
+    }
+    expect(scope.getByText('Tổng tiền tất cả lịch đặt').parentElement).toHaveTextContent('247.600');
+  };
+  checkPetDetails(within(summary));
   expect(api.confirmBatch).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
   fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
@@ -896,6 +931,7 @@ test.each([false, true])('UC25 selects several pets, requotes separately, and su
   fireEvent.click(within(first).getByRole('radio', { name: /Sitter từng chăm/ }));
   expect(within(second).getByRole('radio', { name: /Sitter từng chăm/ })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Xem lại đơn' }));
+  checkPetDetails(screen);
   fireEvent.click(screen.getByRole('checkbox', { name: /xác nhận hướng dẫn chăm sóc của tất cả/ }));
   fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));

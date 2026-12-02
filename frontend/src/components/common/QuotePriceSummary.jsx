@@ -18,7 +18,10 @@ export function QuotePriceSummary({ quote, services, className, pickupFeeVnd = 0
       {(quote.surchargeVnd > 0 || applied.length > 0) ? <div className="booking-price-breakdown__disclosure">
         <dt className="pwc-visually-hidden">Phụ phí</dt><dd>
           <details className="booking-price-breakdown__details">
-            <summary><span className="booking-price-breakdown__summary-label"><span className="booking-price-breakdown__expand-label" aria-hidden="true" />Tổng phụ phí thú cưng</span><strong>{quote.surchargeVnd > 0 ? '+ ' : ''}{money(quote.surchargeVnd)}</strong></summary>
+            <summary><span className="booking-price-breakdown__summary-label"><span>Tổng phụ phí thú cưng</span>
+              <span className="booking-disclosure-action booking-disclosure-action--closed">Xem chi tiết</span>
+              <span className="booking-disclosure-action booking-disclosure-action--open">Thu gọn</span>
+            </span><strong>{quote.surchargeVnd > 0 ? '+ ' : ''}{money(quote.surchargeVnd)}</strong></summary>
             <div className="booking-price-breakdown__body">
               <dl className="booking-price-breakdown__lines">
                 {applied.map(({ item, index, line }, lineIndex) => <div className="booking-price-breakdown__detail" key={`${index}:${line.code}:${line.petId ?? ''}:${lineIndex}`}>

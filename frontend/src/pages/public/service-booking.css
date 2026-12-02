@@ -156,6 +156,7 @@ dialog.booking-repeat[open] { display: flex; flex-direction: column; }
 .booking-pet-prices__expanded .booking-review { max-width: none; margin: 0; }
 .booking-pet-prices__toggle { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-width: 44px; min-height: 44px; padding: .4rem .65rem; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control); color: var(--pwc-ink); background: var(--pwc-surface); font: inherit; cursor: pointer; }
 .booking-pet-prices__toggle:hover:not(:disabled) { background: var(--pwc-lavender-soft); border-color: var(--pwc-ink); }
+.booking-pet-prices__toggle:focus-visible { outline: 2px solid var(--pwc-ink); outline-offset: 2px; }
 .booking-pet-prices__pagination, .booking-pet-prices__pagination > div { display: flex; align-items: center; gap: .5rem; }
 .booking-pet-prices__pagination { justify-content: space-between; flex-wrap: wrap; margin-top: .75rem; font-size: .875rem; }
 .booking-pet-prices__totals { max-width: none; }
@@ -186,11 +187,9 @@ dialog.booking-repeat[open] { display: flex; flex-direction: column; }
 .booking-flow--mobile .booking-review dd { flex-shrink: 0; max-width: 55%; overflow-wrap: anywhere; }
 .booking-pet-prices__mobile { display: grid; gap: .5rem; }
 .booking-pet-prices__mobile > details { min-width: 0; padding: .15rem .7rem; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control); }
-.booking-pet-prices__mobile > details > summary { display: flex; align-items: center; gap: .5rem; justify-content: space-between; min-height: 48px; padding: .35rem 0; cursor: pointer; }
-.booking-pet-prices__mobile > details > summary::after { content: '▾'; flex: none; }
-.booking-pet-prices__mobile > details[open] > summary::after { content: '▴'; }
-.booking-pet-prices__mobile > details > summary strong { min-width: 0; overflow-wrap: anywhere; }
-.booking-pet-prices__mobile > details > summary span { margin-left: auto; white-space: nowrap; font-weight: 700; }
+.booking-pet-prices__mobile > details > summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 40%); align-items: center; gap: .5rem; min-height: 48px; padding: .35rem 0; cursor: pointer; list-style: none; }
+.booking-pet-prices__mobile-label { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.booking-pet-prices__mobile-amount { text-align: end; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 .booking-flow--mobile .booking-pet-prices__grand-total { align-items: center; }
 
 /* UC25: render authoritative quote details without squeezing long rule labels. */
@@ -208,11 +207,14 @@ dialog.booking-repeat[open] { display: flex; flex-direction: column; }
 .booking-price-breakdown__details { min-width: 0; }
 .booking-price-breakdown__details > summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, auto); align-items: center; gap: .75rem; min-height: 44px; box-sizing: border-box; padding: .65rem 0; cursor: pointer; color: var(--pwc-ink); list-style: none; }
 .booking-price-breakdown__details > summary > strong { text-align: end; overflow-wrap: anywhere; }
-.booking-price-breakdown__summary-label { display: flex; gap: .4rem; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.booking-price-breakdown__summary-label { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.booking-pet-prices__mobile > details > summary::-webkit-details-marker,
 .booking-price-breakdown__details > summary::-webkit-details-marker { display: none; }
+.booking-pet-prices__mobile > details > summary:focus-visible,
 .booking-price-breakdown__details > summary:focus-visible { outline: 2px solid var(--pwc-ink); outline-offset: 2px; border-radius: var(--pwc-radius-control); }
-.booking-price-breakdown__expand-label::after { content: '▸'; font-size: .8rem; }
-.booking-price-breakdown__details[open] > summary .booking-price-breakdown__expand-label::after { content: '▾'; }
+.booking-disclosure-action { font-size: .875rem; font-weight: 600; text-decoration: underline; }
+details:not([open]) > summary .booking-disclosure-action--open,
+details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-price-breakdown__body { padding: 0 0 .4rem .9rem; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .booking-price-breakdown__body > p { margin: .6rem 0; }
 .booking-price-breakdown__lines { margin: 0; }
