@@ -1,0 +1,179 @@
+import { AppError } from '../utils/app-error.js';
+import { GROOMING_CHECKIN_MAX_PHOTOS, GROOMING_MAX_PETS } from '../constants/grooming.js';
+
+const OBJECT_ID = /^[0-9a-f]{24}$/i;
+const PHOTO_ID = /^[0-9a-f]{64}$/i;
+const RULE_CODE = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
+const BAD_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+
+function invalid(message, details) {
+  throw new AppError(422, 'VALIDATION_FAILED', message, details);
+}
+
+function assertObject(value, message = 'Request body must be an object') {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid(message);
+}
+
+function assertAllowedKeys(obj, allowed, message = 'Unexpected request field') {
+  if (Object.keys(obj).some(key => !allowed.includes(key))) invalid(message);
+}
+
+function parseOptionalVersion(value) {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || value < 0) invalid('Invalid expectedVersion');
+  return value;
+}
+
+function parseRequiredVersion(value) {
+  if (!Number.isSafeInteger(value) || value < 0) invalid('Invalid expectedVersion');
+  return value;
+}
+
+function parseRequiredText(value, field, maxLen, message) {
+  if (typeof value !== 'string' || !value.trim()) {
+    invalid(message, { messageCode: 'MSG01', field });
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > maxLen || BAD_CONTROL.test(trimmed)) {
+    invalid(`Invalid ${field}`, { field });
+  }
+  return trimmed;
+}
+
+export function groomingPickedUpInput(body) {
+  const value = body === undefined || body === null ? {} : body;
+  assertObject(value, 'Invalid pickup request body');
+  assertAllowedKeys(value, ['expectedVersion'], 'Invalid pickup request body');
+  return { expectedVersion: parseOptionalVersion(value.expectedVersion) };
+}
+
+export function groomingCheckInInput(body) {
+  assertObject(body, 'Invalid check-in request body');
+  assertAllowedKeys(body, ['expectedVersion', 'pets', 'pickupTransportState'], 'Invalid check-in request body');
+  const expectedVersion = parseRequiredVersion(body.expectedVersion);
+  if (body.pickupTransportState !== undefined && !['NOT_DEPARTED', 'DEPARTED'].includes(body.pickupTransportState)) {
+    invalid('Invalid pickupTransportState');
+  }
+  if (!Array.isArray(body.pets) || body.pets.length < 1 || body.pets.length > GROOMING_MAX_PETS) {
+    invalid('Check-in must include at least one pet');
+  }
+  const seenPets = new Set();
+  const pets = body.pets.map((entry, index) => {
+    assertObject(entry, `Invalid check-in pet entry at index ${index}`);
+    assertAllowedKeys(
+      entry,
+      ['petId', 'photoIds', 'condition', 'sitterId', 'surchargeRuleCode', 'surchargeRuleCodes', 'surchargeConsent', 'surchargeRefusalReason'],
+      'Unexpected check-in pet field'
+    );
+    if (typeof entry.petId !== 'string' || !OBJECT_ID.test(entry.petId)) {
+      invalid('Invalid petId');
+    }
+    if (seenPets.has(entry.petId)) invalid('Duplicate petId in check-in request');
+    seenPets.add(entry.petId);
+
+    let surchargeRuleCodes = [];
+    if (entry.surchargeRuleCodes !== undefined) {
+      if (!Array.isArray(entry.surchargeRuleCodes) || entry.surchargeRuleCodes.length > 10) {
+        invalid('Invalid surchargeRuleCodes');
+      }
+      surchargeRuleCodes = entry.surchargeRuleCodes.map(code => {
+        if (typeof code !== 'string' || !RULE_CODE.test(code.trim())) {
+          invalid('Invalid surcharge rule code');
+        }
+        return code.trim();
+      });
+    }
+    if (entry.surchargeRuleCode !== undefined && entry.surchargeRuleCode !== null && entry.surchargeRuleCode !== '') {
+      if (typeof entry.surchargeRuleCode !== 'string' || !RULE_CODE.test(entry.surchargeRuleCode.trim())) {
+        invalid('Invalid surcharge rule code');
+      }
+      surchargeRuleCodes.push(entry.surchargeRuleCode.trim());
+    }
+    surchargeRuleCodes = [...new Set(surchargeRuleCodes)];
+
+    if (surchargeRuleCodes.length > 0 && typeof entry.surchargeConsent !== 'boolean') {
+      invalid('Customer surcharge consent is required', { messageCode: 'MSG01', field: 'surchargeConsent', petId: entry.petId });
+    }
+    if (surchargeRuleCodes.length === 0 && entry.surchargeConsent !== undefined && entry.surchargeConsent !== null) {
+      invalid('surchargeConsent requires a configured surcharge rule');
+    }
+
+    const refusedSurcharge = surchargeRuleCodes.length > 0 && entry.surchargeConsent === false;
+    let surchargeRefusalReason = null;
+    if (entry.surchargeRefusalReason !== undefined && entry.surchargeRefusalReason !== null && entry.surchargeRefusalReason !== '') {
+      if (typeof entry.surchargeRefusalReason !== 'string' || entry.surchargeRefusalReason.trim().length > 1000
+        || BAD_CONTROL.test(entry.surchargeRefusalReason)) {
+        invalid('Invalid surchargeRefusalReason');
+      }
+      surchargeRefusalReason = entry.surchargeRefusalReason.trim();
+    }
+
+    if (refusedSurcharge) {
+      return {
+        petId: entry.petId,
+        refusedSurcharge: true,
+        surchargeRuleCodes,
+        surchargeConsent: false,
+        surchargeRefusalReason: surchargeRefusalReason || 'Khách không đồng ý phụ phí lúc check-in.'
+      };
+    }
+
+    if (!Array.isArray(entry.photoIds) || entry.photoIds.length < 1) {
+      invalid('At least one check-in photo is required for each pet', { messageCode: 'MSG01', field: 'photoIds', petId: entry.petId });
+    }
+    if (entry.photoIds.length > GROOMING_CHECKIN_MAX_PHOTOS) {
+      invalid('Too many check-in photos for one pet', { field: 'photoIds', petId: entry.petId });
+    }
+    const photoIds = [];
+    const seenPhotos = new Set();
+    for (const rawId of entry.photoIds) {
+      if (typeof rawId !== 'string' || !PHOTO_ID.test(rawId)) {
+        invalid('Invalid check-in photo ID', { field: 'photoIds', petId: entry.petId });
+      }
+      const normalized = rawId.toLowerCase();
+      if (seenPhotos.has(normalized)) invalid('Duplicate check-in photo ID', { field: 'photoIds', petId: entry.petId });
+      seenPhotos.add(normalized);
+      photoIds.push(normalized);
+    }
+
+    const condition = parseRequiredText(entry.condition, 'condition', 2000, 'Check-in condition is required');
+    if (typeof entry.sitterId !== 'string' || !OBJECT_ID.test(entry.sitterId)) {
+      invalid('Assigned pet sitter is required', { messageCode: 'MSG01', field: 'sitterId', petId: entry.petId });
+    }
+
+    return {
+      petId: entry.petId,
+      refusedSurcharge: false,
+      photoIds,
+      condition,
+      sitterId: entry.sitterId,
+      surchargeRuleCodes,
+      surchargeConsent: surchargeRuleCodes.length > 0 ? true : null
+    };
+  });
+  return { expectedVersion, pets, pickupTransportState: body.pickupTransportState };
+}
+
+export function groomingSitterActionInput(body) {
+  const value = body === undefined || body === null ? {} : body;
+  assertObject(value, 'Invalid grooming work request body');
+  assertAllowedKeys(value, ['expectedVersion'], 'Invalid grooming work request body');
+  return { expectedVersion: parseOptionalVersion(value.expectedVersion) };
+}
+
+export function groomingStopPetInput(body) {
+  assertObject(body, 'Invalid stop request body');
+  assertAllowedKeys(body, ['reason', 'expectedVersion'], 'Invalid stop request body');
+  return {
+    reason: parseRequiredText(body.reason, 'reason', 1000, 'Stop reason is required'),
+    expectedVersion: parseOptionalVersion(body.expectedVersion)
+  };
+}
+
+export function groomingPetNoteInput(body) {
+  assertObject(body, 'Invalid pet note request body');
+  assertAllowedKeys(body, ['note'], 'Invalid pet note request body');
+  return {
+    note: parseRequiredText(body.note, 'note', 1000, 'Pet profile note is required')
+  };
+}

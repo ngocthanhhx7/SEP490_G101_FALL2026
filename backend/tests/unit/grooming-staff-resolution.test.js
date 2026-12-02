@@ -2,6 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import {
   groomingPetRefundPrices, groomingStaffDisplayStatus
 } from '../../src/services/grooming/grooming-staff-resolution.service.js';
+import { calculateGroomingPayable } from '../../src/services/grooming/grooming-payable.service.js';
 import { groomingUnpaidAmountVnd } from '../../src/services/grooming/grooming-unpaid.service.js';
 
 describe('BA UC-79 / GBR-51/53 grooming accounting allocation', () => {
@@ -65,5 +66,74 @@ describe('R3 22.2.1 groomingStaffDisplayStatus and groomingUnpaidAmountVnd', () 
     expect(groomingUnpaidAmountVnd({
       status: 'NO_SHOW', handedBackAt: handBackAt, pricing: { totalVnd: 450000 }
     })).toBe(0);
+  });
+
+  test('calculateGroomingPayable and groomingUnpaidAmountVnd handle online surcharges, tier discounts, stopped/cancelled exclusions, counter prepayments and tips', () => {
+    // Online booking: Pet A READY (110k + 20k surcharge), Pet B STOPPED (200k + 30k surcharge), GOLD 5%, pickup 30k, tip 10k.
+    const online = {
+      status: 'CHECKED_IN',
+      handedBackAt: handBackAt,
+      tier: { code: 'GOLD', discountBps: 500 },
+      pricing: { subtotalVnd: 310000, tierDiscountVnd: 15500, pickupFeeVnd: 30000, totalVnd: 324500 },
+      pets: [
+        { status: 'READY', finalPriceVnd: 110000, surchargeVnd: 20000, surchargeConsent: true },
+        { status: 'STOPPED', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true }
+      ]
+    };
+    expect(calculateGroomingPayable(online, { tipVnd: 10000 })).toEqual({
+      valid: true,
+      readyPetCount: 1,
+      serviceSubtotalVnd: 110000,
+      surchargeVnd: 20000,
+      tierDiscountVnd: 5500,
+      pickupFeeVnd: 30000,
+      tipVnd: 10000,
+      grossTotalVnd: 164500,
+      prepaidAppliedVnd: 0,
+      paidVnd: 0,
+      remainingDueVnd: 164500
+    });
+    // Online unpaid due (without tip) includes agreed surcharge of READY pet and excludes STOPPED pet!
+    expect(groomingUnpaidAmountVnd(online)).toBe(154500);
+    // Partial payment on online appointment with surcharge leaves exact remaining balance.
+    expect(groomingUnpaidAmountVnd({ ...online, payment: { amountVnd: 100000 } })).toBe(54500);
+
+    // Counter prepaid: 2 pets prepaid (200k + 30k pickup = 230k). Pet A READY (+40k surcharge), Pet B CANCELLED_NO_CHARGE (refunded outside PWC).
+    const counter = {
+      status: 'CHECKED_IN',
+      handedBackAt: handBackAt,
+      createdChannel: 'COUNTER',
+      tier: { code: null, discountBps: 0 },
+      pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 230000 },
+      prepaid: { amountVnd: 230000 },
+      payment: { amountVnd: 230000 },
+      pets: [
+        { status: 'READY', finalPriceVnd: 100000, surchargeVnd: 40000, surchargeConsent: true },
+        { status: 'CANCELLED_NO_CHARGE', finalPriceVnd: 100000 }
+      ]
+    };
+    expect(calculateGroomingPayable(counter, { tipVnd: 15000 })).toMatchObject({
+      valid: true,
+      readyPetCount: 1,
+      serviceSubtotalVnd: 100000,
+      surchargeVnd: 40000,
+      pickupFeeVnd: 30000,
+      tipVnd: 15000,
+      prepaidAppliedVnd: 130000,
+      paidVnd: 130000,
+      remainingDueVnd: 55000
+    });
+    // Without tip, unpaid due for counter prepaid is strictly the agreed surcharge (40,000 VND).
+    expect(groomingUnpaidAmountVnd(counter)).toBe(40000);
+
+    // No READY pets (all STOPPED / CANCELLED_NO_CHARGE) -> 0 payable.
+    const noReady = {
+      status: 'CHECKED_IN',
+      handedBackAt: handBackAt,
+      pricing: { subtotalVnd: 110000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 140000 },
+      pets: [{ status: 'STOPPED', finalPriceVnd: 110000, surchargeVnd: 20000, surchargeConsent: true }]
+    };
+    expect(calculateGroomingPayable(noReady)).toMatchObject({ valid: true, readyPetCount: 0, remainingDueVnd: 0 });
+    expect(groomingUnpaidAmountVnd(noReady)).toBe(0);
   });
 });

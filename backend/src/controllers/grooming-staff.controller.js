@@ -9,11 +9,24 @@ export function createGroomingStaffController(service) {
         : await service.list(req.auth, req.query)),
     read: async (req, res) => send(req, res, await service.read(req.auth, req.params.id)),
     refunds: async (req, res) => send(req, res, await service.refunds(req.auth, req.params.id)),
+    pickedUp: async (req, res) => send(req, res,
+      await service.markPickedUp(req.auth, req.params.id, req.body)),
+    checkIn: async (req, res) => send(req, res,
+      await service.checkIn(req.auth, req.params.id, req.body)),
     candidates: async (req, res) => send(req, res,
       await service.candidates(req.auth, req.params.id, req.params.petId)),
     assign: async (req, res) => send(req, res,
       await service.assign(req.auth, req.params.id, req.params.petId,
         req.body?.sitterId, req.body?.expectedVersion)),
+    photo: async (req, res) => {
+      const result = await service.readPhoto(req.auth, req.params.id, req.params.photoId);
+      res.set({
+        'Content-Type': result.contentType,
+        'Content-Disposition': 'attachment; filename="grooming-checkin-photo"',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.send(result.body);
+    },
     cancel: async (req, res) => send(req, res,
       await service.cancelPet(req.auth, req.params.id, req.params.petId, req.body)),
     noShow: async (req, res) => send(req, res,

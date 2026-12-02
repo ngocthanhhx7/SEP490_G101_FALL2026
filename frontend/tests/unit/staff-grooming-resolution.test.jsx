@@ -305,3 +305,94 @@ test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, 
   expect(within(table).getByText('Chưa trả')).toBeVisible();
   expect(within(detail).getByText(/Đã trả thú — còn tiền chưa thu/)).toBeVisible();
 });
+
+test('UC-59: Đã đón button respects 2-hour lead, shows MSG174, check-in validates MSG01, uploads photo, applies surcharge Có/Không, submits MSG143, and shows zero R3 rule codes in UI', async () => {
+  const photoId = 'a'.repeat(64);
+  const bookedDoc = {
+    id: appointmentId, code: 'GR-4001', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 0,
+    startAt: '2026-12-03T03:00:00.000Z', localDate: '2026-12-03', startLocalTime: '10:00',
+    customerName: 'Lê Minh Khôi', customerPhone: '0912345128', pricingTotalVnd: 140000,
+    hasPickup: true,
+    pickup: { addressText: '25 Láng Hạ, Đống Đa', distanceMeters: 2500, feeVnd: 30000, pickedUpAt: null },
+    pickedUpAt: null, pickupEligibleAt: '2026-12-03T01:00:00.000Z',
+    canShowPickupAction: true, canMarkPickedUp: true, canCheckIn: true,
+    canShowNoShowAction: true, canMarkNoShow: false, petCount: 1,
+    pets: [{
+      id: petId, name: 'Milo', species: 'DOG', breedName: 'Corgi', weightKg: 12,
+      services: [{ name: 'Tắm và vệ sinh thú cưng' }],
+      answers: { biteOrScratch: 'NO', skinCondition: 'NO' },
+      status: 'BOOKED', assignedSitterId: null,
+      groomingNotes: [{ text: 'Nhạy cảm quanh tai trái', kind: 'NOTE', createdAt: '2026-11-28T03:00:00.000Z' }],
+      surchargeOptions: [{ code: 'tangled-coat', label: 'Lông rối', amountVnd: 15000 }]
+    }]
+  };
+  const pickedDoc = {
+    ...bookedDoc, version: 1, pickedUpAt: '2026-12-03T01:05:00.000Z',
+    pickup: { ...bookedDoc.pickup, pickedUpAt: '2026-12-03T01:05:00.000Z' },
+    canShowPickupAction: false, canMarkPickedUp: false, canShowNoShowAction: false
+  };
+  const checkedDoc = {
+    ...pickedDoc, status: 'CHECKED_IN', displayStatus: 'CHECKED_IN', version: 2, canCheckIn: false,
+    pets: [{
+      ...pickedDoc.pets[0], status: 'CHECKED_IN', assignedSitterId: sitterId,
+      assignedSitterName: 'Nguyễn Đức Anh', checkInCondition: 'Lông rối ở đuôi',
+      surchargeLabel: 'Lông rối', surchargeVnd: 15000, surchargeConsent: true, checkInPhotos: [photoId]
+    }]
+  };
+  const api = {
+    search: jest.fn().mockResolvedValue(bookedDoc),
+    read: jest.fn().mockResolvedValueOnce(pickedDoc).mockResolvedValue(checkedDoc),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
+    candidates: jest.fn().mockResolvedValue([{ sitterId, name: 'Nguyễn Đức Anh', isReserved: true }]),
+    markPickedUp: jest.fn().mockResolvedValue({ appointmentId, petNames: ['Milo'], version: 1, messageCode: 'MSG174' }),
+    uploadPhoto: jest.fn().mockResolvedValue({ id: photoId, state: 'READY', replayed: false }),
+    checkIn: jest.fn().mockResolvedValue({ appointmentId, status: 'CHECKED_IN', version: 2, messageCode: 'MSG143' })
+  };
+
+  const { container } = render(
+    <MemoryRouter initialEntries={['/staff/grooming?code=GR-4001']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  // Prior pet profile note is visible and no R3 rule codes appear in UI copy.
+  expect(await screen.findByText(/Nhạy cảm quanh tai trái/)).toBeVisible();
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+
+  // Click Đã đón -> shows MSG174.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Đã đón' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Đã đón' }));
+  await waitFor(() => expect(api.markPickedUp).toHaveBeenCalledWith(appointmentId, { expectedVersion: 0 }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Milo đã được đón.');
+
+  // Submitting check-in without photo/condition shows MSG01 inline.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Check-in và giao việc' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Check-in và giao việc' }));
+  expect((await screen.findAllByText('Vui lòng nhập thông tin này.')).length).toBeGreaterThanOrEqual(2);
+  expect(api.checkIn).not.toHaveBeenCalled();
+
+  // Upload a photo, fill condition, choose surcharge from pricing table and click "Có".
+  const file = new globalThis.File(['png'], 'milo.png', { type: 'image/png' });
+  const fileInput = container.querySelector('input[type="file"]');
+  fireEvent.change(fileInput, { target: { files: [file] } });
+  await waitFor(() => expect(api.uploadPhoto).toHaveBeenCalled());
+
+  fireEvent.change(screen.getByLabelText(/Tình trạng so với khách khai/), {
+    target: { value: 'Lông rối ở đuôi' }
+  });
+  fireEvent.click(screen.getByLabelText(/Bé khác khách khai/));
+  fireEvent.change(screen.getByLabelText(/Phụ phí cho Milo/), { target: { value: 'tangled-coat' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Có' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Check-in và giao việc' }));
+  await waitFor(() => expect(api.checkIn).toHaveBeenCalledWith(appointmentId, {
+    expectedVersion: 1,
+    pets: [{
+      petId, photoIds: [photoId], condition: 'Lông rối ở đuôi',
+      sitterId, surchargeRuleCode: 'tangled-coat', surchargeConsent: true
+    }]
+  }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Đã check-in và giao các bé cho người chăm sóc.');
+  expect(await screen.findByRole('button', { name: 'Đổi người' })).toBeVisible();
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});

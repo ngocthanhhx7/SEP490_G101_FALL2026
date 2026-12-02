@@ -57,6 +57,8 @@ import { DayOffReviewPage } from '../pages/staff/DayOffReviewPage.jsx';
 import { createDayOffRequestApi } from '../services/day-off-request-api.js';
 import { StaffGroomingResolutionPage } from '../pages/staff/StaffGroomingResolutionPage.jsx';
 import { createGroomingStaffApi } from '../services/grooming-staff-api.js';
+import { SitterGroomingWorkPage } from '../pages/sitter/SitterGroomingWorkPage.jsx';
+import { createGroomingSitterApi } from '../services/grooming-sitter-api.js';
 import { RoleDashboardLayout } from '../layouts/RoleDashboardLayout.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { ApplicantWorkspacePage } from '../pages/public/application-status/ApplicantWorkspacePage.jsx';
@@ -256,8 +258,14 @@ function DayOffRoute({ staff = false }) {
 }
 function StaffGroomingRoute() {
   const { getCsrfToken, user } = useSession();
-  const api = useMemo(() => createGroomingStaffApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  const api = useMemo(() => createGroomingStaffApi(createApiClient({ getCsrfToken }), { getCsrfToken }), [getCsrfToken]);
   return <StaffGroomingResolutionPage key={user?.id} api={api} />;
+}
+
+function SitterGroomingWorkRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createGroomingSitterApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return <SitterGroomingWorkPage key={user?.id} api={api} />;
 }
 
 function EmployeePayrollRoute({ admin = false }) {
@@ -511,6 +519,7 @@ const navigationByRole = {
   ],
   PET_SITTER: [
     ['Công việc của tôi', '/sitter', 'Công việc'],
+    ['Công việc spa', '/sitter/grooming-work', 'Công việc'],
     ['Lời mời nhận việc', '/sitter/invitations', 'Công việc'],
     ['Ca làm', '/sitter/schedule', 'Công việc'],
     ['Giờ nhận việc', '/sitter/availability', 'Công việc'],
@@ -715,6 +724,7 @@ export function AppRoutes({
           <Route path="sitter/payroll" element={<EmployeePayrollRoute />} />
           <Route path="sitter/work-areas" element={<EmployeeScheduleRoute view="areas" />} />
           <Route path="sitter/schedule" element={<SitterSchedulePage />} />
+          <Route path="sitter/grooming-work" element={<SitterGroomingWorkRoute />} />
           <Route path="sitter/visits/:visitId" element={<EmployeeScheduleRoute view="visit" />} />
           <Route path="sitter/visits/:visitId/handover" element={<EmployeeScheduleRoute view="handover" />} />
           <Route path="sitter/invitations" element={<EmployeeScheduleRoute view="invitations" />} />

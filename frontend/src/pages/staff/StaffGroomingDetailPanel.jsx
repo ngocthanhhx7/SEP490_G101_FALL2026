@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import {
-  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PET_STATUS_LABELS, GROOMING_REFUND_STATUS_LABELS,
-  GROOMING_STAFF_STATUS_LABELS
+  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PET_STATUS_LABELS, GROOMING_PICKUP_LEAD_MINUTES,
+  GROOMING_REFUND_STATUS_LABELS, GROOMING_STAFF_STATUS_LABELS
 } from '../../constants/grooming-messages.js';
 import { bookingMoney } from '../../utils/booking-presentation.js';
 import {
@@ -9,6 +10,7 @@ import {
 } from '../../utils/grooming-staff-format.js';
 import { formatVietnamDateTime } from '../../utils/system-settings-format.js';
 import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
+import { StaffGroomingCheckInForm } from './StaffGroomingCheckInForm.jsx';
 
 export function resolveDisplayStatus(doc) {
   if (doc?.displayStatus) return doc.displayStatus;
@@ -32,11 +34,73 @@ export function canMarkNoShowNow(doc) {
     && nowMs >= startMs + GROOMING_NO_SHOW_GRACE_MINUTES * 60000;
 }
 
+export function canShowPickup(doc) {
+  if (!doc) return false;
+  if (typeof doc.canShowPickupAction === 'boolean') return doc.canShowPickupAction;
+  return Boolean(doc.hasPickup || doc.pickup) && doc.status === 'BOOKED' && !doc.checkInAt && !doc.pickedUpAt && !doc.pickup?.pickedUpAt;
+}
+
+export function canMarkPickedUpNow(doc) {
+  if (!canShowPickup(doc)) return false;
+  if (typeof doc.canMarkPickedUp === 'boolean') return doc.canMarkPickedUp;
+  const startMs = Date.parse(doc.startAt ?? '');
+  const nowMs = doc.serverNow ? Date.parse(doc.serverNow) : Date.now();
+  return Number.isFinite(startMs) && Number.isFinite(nowMs)
+    && nowMs >= startMs - GROOMING_PICKUP_LEAD_MINUTES * 60000;
+}
+
 function noShowEligibleTime(doc) {
   if (doc?.noShowEligibleAt) return formatVietnamTime(doc.noShowEligibleAt);
   const startMs = Date.parse(doc?.startAt ?? '');
   if (!Number.isFinite(startMs)) return '';
   return formatVietnamTime(new Date(startMs + GROOMING_NO_SHOW_GRACE_MINUTES * 60000).toISOString());
+}
+
+function pickupEligibleTime(doc) {
+  if (doc?.pickupEligibleAt) return formatVietnamTime(doc.pickupEligibleAt);
+  const startMs = Date.parse(doc?.startAt ?? '');
+  if (!Number.isFinite(startMs)) return '';
+  return formatVietnamTime(new Date(startMs - GROOMING_PICKUP_LEAD_MINUTES * 60000).toISOString());
+}
+
+function CheckInPhotoGallery({ appointmentId, photoIds, readPhoto }) {
+  const [urls, setUrls] = useState({});
+  useEffect(() => {
+    if (!appointmentId || !photoIds?.length || typeof readPhoto !== 'function') return undefined;
+    let alive = true;
+    const controller = new AbortController();
+    const created = [];
+    Promise.all(photoIds.map(async id => {
+      try {
+        const res = await readPhoto(appointmentId, id, { signal: controller.signal });
+        const url = globalThis.URL?.createObjectURL?.(res.blob);
+        if (url) created.push(url);
+        return [id, url];
+      } catch {
+        return [id, null];
+      }
+    })).then(entries => {
+      if (alive) setUrls(Object.fromEntries(entries.filter(([, url]) => Boolean(url))));
+    });
+    return () => {
+      alive = false;
+      controller.abort();
+      for (const url of created) {
+        try { globalThis.URL?.revokeObjectURL?.(url); } catch { /* ignore */ }
+      }
+    };
+  }, [appointmentId, photoIds?.join(','), readPhoto]);
+
+  if (!photoIds?.length) return null;
+  return <div className="staff-grooming__photo-list" aria-label="Ảnh lúc check-in">
+    {photoIds.map((id, index) => (
+      <div key={id} className="staff-grooming__photo-tile staff-grooming__photo-tile--readonly">
+        {urls[id]
+          ? <img src={urls[id]} alt={`Ảnh check-in ${index + 1}`} />
+          : <span className="staff-grooming__photo-placeholder">Ảnh #{index + 1}</span>}
+      </div>
+    ))}
+  </div>;
 }
 
 function statusSummaryCopy(statusKey, doc) {
@@ -64,7 +128,7 @@ function statusSummaryCopy(statusKey, doc) {
     case 'NOT_PAID':
       return {
         title: 'Đã trả thú — còn tiền chưa thu',
-        body: `${doc.handedBackAt ? `Đã trả thú lúc ${formatVietnamDateTime(doc.handedBackAt)}. ` : ''}${Number.isSafeInteger(doc.remainingDueVnd) && doc.remainingDueVnd > 0 ? `Còn ${formatStaffVnd(doc.remainingDueVnd)} chưa thu.` : 'Còn khoản tiền chưa thu đủ.'} Khách tạm không đặt được lịch mới cho đến khi thanh toán đủ (GBR-11).`
+        body: `${doc.handedBackAt ? `Đã trả thú lúc ${formatVietnamDateTime(doc.handedBackAt)}. ` : ''}${Number.isSafeInteger(doc.remainingDueVnd) && doc.remainingDueVnd > 0 ? `Còn ${formatStaffVnd(doc.remainingDueVnd)} chưa thu.` : 'Còn khoản tiền chưa thu đủ.'} Khách tạm không đặt được lịch mới cho đến khi thanh toán đủ.`
       };
     case 'NO_SHOW':
       return {
@@ -87,9 +151,11 @@ function statusSummaryCopy(statusKey, doc) {
 }
 
 export function StaffGroomingDetailPanel({
-  record, activeRefunds, busy, action, choices, sitterId, called, reason, pickupState,
-  canMarkNoShowApi, onChoose, onSelectCancelPet, onSitterChange, onCalledChange, onReasonChange,
-  onPickupStateChange, onSaveAction, onCloseAction, onMarkNoShow, onRetryRefunds, onCounterCorrected
+  record, api, activeRefunds, busy, action, choices, sitterId, called, reason, pickupState,
+  canMarkNoShowApi, canMarkPickedUpApi, canCheckInApi,
+  onChoose, onSelectCancelPet, onSitterChange, onCalledChange, onReasonChange,
+  onPickupStateChange, onSaveAction, onCloseAction, onMarkNoShow, onMarkPickedUp,
+  onCheckInSuccess, onCheckInError, onRetryRefunds, onCounterCorrected
 }) {
   const displayStatus = resolveDisplayStatus(record);
   const statusLabel = GROOMING_STAFF_STATUS_LABELS[displayStatus] ?? 'Chưa xác định';
@@ -98,7 +164,11 @@ export function StaffGroomingDetailPanel({
   const cancellablePets = pets.filter(pet => ['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId);
   const showNoShow = canShowNoShow(record) && canMarkNoShowApi;
   const allowNoShow = showNoShow && canMarkNoShowNow(record);
+  const showPickupBtn = canShowPickup(record) && canMarkPickedUpApi;
+  const allowPickup = showPickupBtn && canMarkPickedUpNow(record);
+  const showCheckInForm = displayStatus === 'NOT_ARRIVED' && canCheckInApi && Boolean(record.canCheckIn);
   const eligibleHm = noShowEligibleTime(record);
+  const pickupHm = pickupEligibleTime(record);
   const slotDateLabel = record.localDate ? formatVietnamDateShort(record.localDate) : '';
   const slotTimeLabel = record.startLocalTime || formatVietnamTime(record.startAt);
   const allExcept = petId => pets.every(pet => pet.id === petId || pet.status === 'CANCELLED_NO_CHARGE');
@@ -158,36 +228,72 @@ export function StaffGroomingDetailPanel({
         <p className="staff-grooming__pickup-meta">
           {formatDistanceKm(pickupInfo.distanceMeters) ? `Quãng đường: ${formatDistanceKm(pickupInfo.distanceMeters)}` : 'Lịch có đăng ký đưa đón tận nhà'}
           {Number.isSafeInteger(pickupInfo.feeVnd) ? ` · Phí đón: ${formatStaffVnd(pickupInfo.feeVnd)}` : ''}
+          {pickupInfo.pickedUpAt ? ` · Đã đón lúc ${formatVietnamTime(pickupInfo.pickedUpAt)}` : ''}
         </p>
+        {showPickupBtn && <div className="staff-grooming__pickup-actions">
+          <button
+            type="button"
+            className="staff-grooming__primary-btn"
+            disabled={busy || !refundsReady || !allowPickup}
+            onClick={() => onMarkPickedUp(record)}>
+            Đã đón
+          </button>
+          <span className="staff-grooming-resolution__hint">
+            {allowPickup
+              ? 'Ghi nhận thú đã được đón từ nhà khách để chuẩn bị check-in.'
+              : pickupHm
+                ? `Bấm được từ ${pickupHm} (2 giờ trước giờ hẹn).`
+                : 'Chỉ bấm được từ 2 giờ trước giờ hẹn.'}
+          </span>
+        </div>}
       </div>}
 
-      <div className="staff-grooming__section">
-        <h3>Danh sách thú</h3>
-        <div className="staff-grooming__pet-cards">
-          {pets.map(pet => {
-            const subtitle = formatPetSubtitle(pet);
-            const canCancelPet = ['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId;
-            return <article key={pet.id} className="staff-grooming__pet-card">
-              <div className="staff-grooming__pet-card-head">
-                <div>
-                  <strong className="staff-grooming__pet-name">{pet.name}</strong>
-                  {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
+      {showCheckInForm
+        ? <StaffGroomingCheckInForm
+          key={`${record.id}:${record.version}`}
+          record={record}
+          busy={busy}
+          refundsReady={refundsReady}
+          api={api}
+          onChooseCancel={pet => onChoose('cancel', pet)}
+          onSubmitted={onCheckInSuccess}
+          onError={onCheckInError}
+        />
+        : <div className="staff-grooming__section">
+          <h3>Danh sách thú</h3>
+          <div className="staff-grooming__pet-cards">
+            {pets.map(pet => {
+              const subtitle = formatPetSubtitle(pet);
+              const canCancelPet = ['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId;
+              return <article key={pet.id} className="staff-grooming__pet-card">
+                <div className="staff-grooming__pet-card-head">
+                  <div>
+                    <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                    {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
+                  </div>
+                  {canCancelPet && pets.length > 1 && <button
+                    type="button"
+                    className="staff-grooming__danger-link"
+                    disabled={busy || !refundsReady}
+                    onClick={() => onChoose('cancel', pet)}>
+                    Huỷ không tính phí
+                  </button>}
                 </div>
-                {canCancelPet && pets.length > 1 && <button
-                  type="button"
-                  className="staff-grooming__danger-link"
-                  disabled={busy || !refundsReady}
-                  onClick={() => onChoose('cancel', pet)}>
-                  Huỷ không tính phí
-                </button>}
-              </div>
-              <p className="staff-grooming__declaration">
-                <strong>Khách khai:</strong> {formatCustomerDeclaration(pet)}
-              </p>
-            </article>;
-          })}
-        </div>
-      </div>
+                <p className="staff-grooming__declaration">
+                  <strong>Khách khai:</strong> {formatCustomerDeclaration(pet)}
+                </p>
+                {pet.groomingNotes?.length > 0 && <div className="staff-grooming__profile-notes">
+                  <strong>Ghi chú hồ sơ thú cưng từ lần trước:</strong>
+                  <ul>
+                    {pet.groomingNotes.map((note, idx) => (
+                      <li key={`${note.createdAt ?? idx}-${idx}`}>{note.text}</li>
+                    ))}
+                  </ul>
+                </div>}
+              </article>;
+            })}
+          </div>
+        </div>}
 
       {(showNoShow || cancellablePets.length > 0) && <div className="staff-grooming__noshow-box">
         <h3>Khách chưa đến</h3>
@@ -223,7 +329,7 @@ export function StaffGroomingDetailPanel({
         {pets.map(pet => {
           const subtitle = formatPetSubtitle(pet);
           const canCancelPet = ['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId;
-          const canAssignPet = record.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN' && !pet.assignedSitterId;
+          const canAssignOrReassign = record.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN';
           const assigningThisPet = action?.type === 'assign' && action.pet.id === pet.id;
           return <article key={pet.id} className="staff-grooming__pet-card staff-grooming__pet-card--checkin">
             <div className="staff-grooming__pet-card-head">
@@ -246,61 +352,81 @@ export function StaffGroomingDetailPanel({
             <p className="staff-grooming__declaration">
               <strong>Khách khai:</strong> {formatCustomerDeclaration(pet)}
             </p>
+            {pet.checkInPhotos?.length > 0 && (
+              <CheckInPhotoGallery appointmentId={record.id} photoIds={pet.checkInPhotos} readPhoto={api?.readPhoto} />
+            )}
             {(pet.checkInCondition || pet.confirmedDifficulty) && <p className="staff-grooming__checkin-note">
               <strong>Tình trạng thực tế:</strong>{' '}
               {[pet.checkInCondition, pet.confirmedDifficulty].filter(Boolean).join(' · ')}
             </p>}
             {Number.isSafeInteger(pet.surchargeVnd) && pet.surchargeVnd > 0 && <p className="staff-grooming__surcharge-note">
-              <strong>Phụ phí:</strong> {formatStaffVnd(pet.surchargeVnd)}
+              <strong>Phụ phí:</strong> {pet.surchargeLabel ? `${pet.surchargeLabel} · ` : ''}{formatStaffVnd(pet.surchargeVnd)}
               {pet.surchargeConsent === true ? ' (Khách đã đồng ý)' : pet.surchargeConsent === false ? ' (Khách không đồng ý)' : ''}
             </p>}
+            {pet.groomingNotes?.length > 0 && <div className="staff-grooming__profile-notes">
+              <strong>Ghi chú hồ sơ thú cưng:</strong>
+              <ul>
+                {pet.groomingNotes.map((note, idx) => (
+                  <li key={`${note.createdAt ?? idx}-${idx}`}>{note.text}</li>
+                ))}
+              </ul>
+            </div>}
             <div className="staff-grooming__assign-area">
               <span className="staff-grooming__field-label">Giao cho</span>
-              {pet.assignedSitterId
-                ? <p className="staff-grooming__assigned-value">
+              {pet.assignedSitterId && !assigningThisPet && <div className="staff-grooming__assigned-row">
+                <p className="staff-grooming__assigned-value">
                   {pet.assignedSitterName ?? 'Đã có nhân viên phụ trách'}
                 </p>
-                : canAssignPet
-                  ? assigningThisPet
-                    ? <div className="staff-grooming__inline-assign">
-                      <label>
-                        <span className="staff-grooming__sr-label">Chọn Pet Sitter đủ điều kiện</span>
-                        <select value={sitterId} onChange={event => onSitterChange(event.target.value)} disabled={busy}>
-                          <option value="">Chọn người chăm sóc</option>
-                          {choices.map(candidate => (
-                            <option key={candidate.sitterId} value={candidate.sitterId}>{candidate.name}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <p className="staff-grooming-resolution__hint">
-                        Chỉ người biết tắm và cắt tỉa, đang trong ca ở cửa hàng và không làm bé nào khác giờ này. Mỗi bé một người.
-                      </p>
-                      <div className="staff-grooming__inline-actions">
-                        <button
-                          type="button"
-                          className="staff-grooming__primary-btn"
-                          disabled={busy || !refundsReady || !sitterId}
-                          onClick={onSaveAction}>
-                          Xác nhận phân công
-                        </button>
-                        <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onCloseAction}>
-                          Đóng
-                        </button>
-                      </div>
-                    </div>
-                    : <div className="staff-grooming__assign-trigger">
-                      <button
-                        type="button"
-                        className="staff-grooming__primary-btn"
-                        disabled={busy || !refundsReady}
-                        onClick={() => onChoose('assign', pet)}>
-                        Giao nhân viên
-                      </button>
-                      <span className="staff-grooming-resolution__hint">
-                        Chọn Pet Sitter đủ kỹ năng grooming cho bé lúc check-in.
-                      </span>
-                    </div>
-                  : <p className="staff-grooming-resolution__hint">Không cần phân công thêm.</p>}
+                {canAssignOrReassign && typeof api?.candidates === 'function' && <button
+                  type="button"
+                  className="staff-grooming__secondary-btn"
+                  disabled={busy || !refundsReady}
+                  onClick={() => onChoose('assign', pet)}>
+                  Đổi người
+                </button>}
+              </div>}
+              {assigningThisPet && <div className="staff-grooming__inline-assign">
+                <label>
+                  <span className="staff-grooming__sr-label">Chọn Pet Sitter đủ điều kiện</span>
+                  <select value={sitterId} onChange={event => onSitterChange(event.target.value)} disabled={busy}>
+                    <option value="">Chọn người chăm sóc</option>
+                    {choices.map(candidate => (
+                      <option key={candidate.sitterId} value={candidate.sitterId}>{candidate.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <p className="staff-grooming-resolution__hint">
+                  Chỉ người biết tắm và cắt tỉa, đang trong ca ở cửa hàng và không làm bé nào khác giờ này. Mỗi bé một người.
+                </p>
+                <div className="staff-grooming__inline-actions">
+                  <button
+                    type="button"
+                    className="staff-grooming__primary-btn"
+                    disabled={busy || !refundsReady || !sitterId}
+                    onClick={onSaveAction}>
+                    Xác nhận phân công
+                  </button>
+                  <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onCloseAction}>
+                    Đóng
+                  </button>
+                </div>
+              </div>}
+              {!pet.assignedSitterId && !assigningThisPet && (
+                canAssignOrReassign
+                  ? <div className="staff-grooming__assign-trigger">
+                    <button
+                      type="button"
+                      className="staff-grooming__primary-btn"
+                      disabled={busy || !refundsReady}
+                      onClick={() => onChoose('assign', pet)}>
+                      Giao nhân viên
+                    </button>
+                    <span className="staff-grooming-resolution__hint">
+                      Chọn Pet Sitter đủ kỹ năng grooming cho bé lúc check-in.
+                    </span>
+                  </div>
+                  : <p className="staff-grooming-resolution__hint">Không cần phân công thêm.</p>
+              )}
             </div>
           </article>;
         })}
@@ -319,7 +445,7 @@ export function StaffGroomingDetailPanel({
             const subtitle = formatPetSubtitle(pet);
             const canCancelPet = ['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId
               && ['BOOKED', 'CHECKED_IN'].includes(record.status);
-            const canAssignPet = record.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN' && !pet.assignedSitterId;
+            const canAssignPet = record.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN';
             return <li key={pet.id} className="staff-grooming__pet-summary-item">
               <div>
                 <strong className="staff-grooming__pet-name">{pet.name}</strong>
@@ -328,6 +454,7 @@ export function StaffGroomingDetailPanel({
                   {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác định'}
                   {pet.assignedSitterId ? ` · Phụ trách: ${pet.assignedSitterName ?? 'Đã phân công'}` : ''}
                 </p>
+                {pet.stopReason && <p className="staff-grooming-resolution__hint">Lý do dừng: {pet.stopReason}</p>}
               </div>
               {(canAssignPet || canCancelPet) && <div className="staff-grooming__inline-actions">
                 {canAssignPet && <button
@@ -335,7 +462,7 @@ export function StaffGroomingDetailPanel({
                   className="staff-grooming__secondary-btn"
                   disabled={busy || !refundsReady}
                   onClick={() => onChoose('assign', pet)}>
-                  Giao nhân viên
+                  {pet.assignedSitterId ? 'Đổi người' : 'Giao nhân viên'}
                 </button>}
                 {canCancelPet && <button
                   type="button"
@@ -381,12 +508,12 @@ export function StaffGroomingDetailPanel({
       </label>}
       <label className="staff-grooming__checkbox-label">
         <input type="checkbox" checked={called} onChange={event => onCalledChange(event.target.checked)} />
-        <span>Tôi xác nhận đã gọi cho khách hàng (GBR-45)</span>
+        <span>Tôi xác nhận đã gọi cho khách hàng</span>
       </label>
       <label>Lý do hủy
         <textarea value={reason} maxLength={1000} rows={3} onChange={event => onReasonChange(event.target.value)} />
       </label>
-      {record.hasPickup && allExcept(action.pet.id) && <label>Trạng thái đón thú (GBR-53)
+      {record.hasPickup && allExcept(action.pet.id) && <label>Trạng thái đón thú
         <select value={pickupState} onChange={event => onPickupStateChange(event.target.value)}>
           <option value="">Chọn trạng thái đã xác minh</option>
           <option value="NOT_DEPARTED">Chưa xuất phát, chưa đón thú — hoàn phí đón</option>

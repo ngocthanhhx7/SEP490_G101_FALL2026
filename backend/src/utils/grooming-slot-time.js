@@ -1,6 +1,6 @@
 import {
-  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_NO_SHOW_WINDOW_MONTHS, GROOMING_SLOT_MINUTES, GROOMING_UTC_OFFSET_MINUTES,
-  GROOMING_WINDOW_DAYS
+  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_NO_SHOW_WINDOW_MONTHS, GROOMING_PICKUP_LEAD_MINUTES,
+  GROOMING_SLOT_MINUTES, GROOMING_UTC_OFFSET_MINUTES, GROOMING_WINDOW_DAYS
 } from '../constants/grooming.js';
 
 const MINUTE = 60000;
@@ -40,6 +40,10 @@ export function groomingCoveredSlots(startAt, durationMinutes) {
 
 export function groomingNoShowAvailableAt(startAt) {
   return new Date(new Date(startAt).getTime() + GROOMING_NO_SHOW_GRACE_MINUTES * MINUTE);
+}
+
+export function groomingPickupAvailableAt(startAt) {
+  return new Date(new Date(startAt).getTime() - GROOMING_PICKUP_LEAD_MINUTES * MINUTE);
 }
 
 // Rolling calendar-month window in Vietnam local time (UTC+7, no DST).

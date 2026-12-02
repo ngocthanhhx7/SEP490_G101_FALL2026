@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { fail } from '../../validators/pet-care.validator.js';
+import { calculateGroomingPayable } from './grooming-payable.service.js';
 
 const hasDate = value => value instanceof Date
   ? Number.isFinite(value.getTime())
@@ -10,20 +11,8 @@ const hasDate = value => value instanceof Date
 // terminal non-payable, or fully paid; null if money fields are malformed.
 export function groomingUnpaidAmountVnd(row, { requireHandedBack = true } = {}) {
   if (!row || (requireHandedBack && !hasDate(row.handedBackAt))) return 0;
-  if (['CLOSED_NO_CHARGE', 'CANCELLED', 'NO_SHOW'].includes(row.status)) return 0;
-  const total = row.pricing?.totalVnd, paid = row.payment?.amountVnd ?? 0;
-  if (row.createdChannel === 'COUNTER' && row.prepaid) {
-    const advance = row.prepaid.amountVnd;
-    const applied = row.payment?.amountVnd === undefined ? advance : paid;
-    const extra = (row.pets ?? []).filter(pet => pet.surchargeConsent === true).reduce((sum, pet) => sum + (pet.surchargeVnd ?? 0), 0);
-    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(advance) || advance < 0 ||
-      !Number.isSafeInteger(applied) || applied < 0 || !Number.isSafeInteger(extra) || extra < 0) {
-      return null;
-    }
-    return Math.max(0, total + extra - applied);
-  }
-  if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(paid) || paid < 0) return null;
-  return Math.max(0, total - paid);
+  const summary = calculateGroomingPayable(row, { assumeHandedBack: !requireHandedBack });
+  return summary.valid ? summary.remainingDueVnd : null;
 }
 
 // A handed-back shop appointment remains due until the recorded amount covers
@@ -37,7 +26,16 @@ export async function hasUnpaidGrooming(connection, customerId, session = null) 
   const rows = await connection.db.collection('groomingappointments').find({
     customerId: new Types.ObjectId(String(customerId)),
     handedBackAt: { $type: 'date' }
-  }, { session, projection: { status: 1, handedBackAt: 1, 'pricing.totalVnd': 1, 'payment.amountVnd': 1, 'prepaid.amountVnd': 1, createdChannel: 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1 }, maxTimeMS: 2000 }).limit(201).toArray();
+  }, {
+    session,
+    projection: {
+      status: 1, handedBackAt: 1, createdChannel: 1,
+      pricing: 1, 'pickup.feeVnd': 1, 'tier.discountBps': 1,
+      payment: 1, prepaid: 1,
+      'pets.status': 1, 'pets.finalPriceVnd': 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1
+    },
+    maxTimeMS: 2000
+  }).limit(201).toArray();
   if (rows.length > 200) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Shop payment history needs review', 503);
   return rows.some(row => isGroomingAppointmentUnpaid(row, { requireHandedBack: false }));
 }
