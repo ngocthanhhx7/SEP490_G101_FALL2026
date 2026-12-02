@@ -50,7 +50,10 @@ Legacy pricing prose is not displayed. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
 The "Dịch vụ khác" links use published catalog entries and mark the current service.
-The service areas page publishes notice hours and maximum span only after the
+UC-09 has two public pages: `/service-areas` lists published coverage, while
+`/service-policies` displays the five booking rules and per-service policy text.
+The separate `/policies` library continues to serve approved legal documents.
+The service policies page publishes notice hours and maximum span only after the
 public booking policy responds with valid limits. The time-limits card has a
 loading state and its own retry. Other booking policy values use their R3 defaults
 when unavailable.

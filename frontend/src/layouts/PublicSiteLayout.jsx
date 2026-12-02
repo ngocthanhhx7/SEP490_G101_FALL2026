@@ -1,6 +1,6 @@
 import '../styles/public-site.css';
 import { useEffect, useRef } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { primaryRole, roleLanding } from '../utils/role-access.js';
 import { PublicFooter } from '../components/public/PublicFooter.jsx';
@@ -9,7 +9,14 @@ import { PublicHeader } from '../components/public/PublicHeader.jsx';
 export function PublicSiteLayout({ policyReading = false }) {
   const session = useSession();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const main = useRef(null);
+
+  useEffect(() => {
+    if (navigationType === 'POP' || location.hash || !location.state?.scrollToTop) return;
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [location.key, location.hash, location.state?.scrollToTop, navigationType]);
 
   useEffect(() => {
     if (location.hash) {

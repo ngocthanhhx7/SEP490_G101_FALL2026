@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ServiceAreasPage } from '../../src/pages/public/ServiceAreasPage.jsx';
+import { ServicePoliciesPage } from '../../src/pages/public/ServicePoliciesPage.jsx';
 
 const description = 'Khu vực đã mở phục vụ. Lịch cụ thể còn phụ thuộc địa chỉ và người chăm sóc đủ điều kiện.';
 const names = [
@@ -17,7 +18,7 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 async function searchFor(query) {
-  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} /></MemoryRouter>);
+  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} /></MemoryRouter>);
   await screen.findByRole('heading', { name: 'Phường Ba Đình' });
   fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm khu vực' }), { target: { value: query } });
   return names.filter(name => screen.queryByRole('heading', { name }));
@@ -56,7 +57,7 @@ test('clearing area search restores the complete published list', async () => {
 
 test('shows the five R3 policy blocks with configured values and per-field defaults', async () => {
   const loadPolicy = async () => ({ data: { noticeHours: 5, maxSpanDays: 21, paymentWindowMinutes: 17 } });
-  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} loadPolicy={loadPolicy} /></MemoryRouter>);
+  render(<MemoryRouter><ServicePoliciesPage loadCatalog={loadCatalog} loadPolicy={loadPolicy} /></MemoryRouter>);
   await screen.findByText(/ít nhất 5 giờ/);
   const rules = within(screen.getByRole('region', { name: 'Quy định đặt lịch' }));
   expect(rules.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
@@ -74,7 +75,7 @@ test('shows the five R3 policy blocks with configured values and per-field defau
 test('shows the effective one-minute demo notice and payment window', async () => {
   const loadPolicy = async () => ({ data: { noticeHours: 2, noticeMinutes: 1,
     maxSpanDays: 30, paymentWindowMinutes: 1 } });
-  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} loadPolicy={loadPolicy} /></MemoryRouter>);
+  render(<MemoryRouter><ServicePoliciesPage loadCatalog={loadCatalog} loadPolicy={loadPolicy} /></MemoryRouter>);
   expect(await screen.findByText(/Đặt trước ít nhất 1 phút/)).toBeVisible();
   expect(screen.getByText(/trong vòng 1 phút/)).toBeVisible();
 });
@@ -87,7 +88,7 @@ const policyResponse = (data, status = 200) => ({
 
 function renderPolicyRequests(fetchPolicy) {
   globalThis.fetch = fetchPolicy;
-  render(<MemoryRouter><ServiceAreasPage loadAreas={loadAreas} loadCatalog={loadCatalog} /></MemoryRouter>);
+  render(<MemoryRouter><ServicePoliciesPage loadCatalog={loadCatalog} /></MemoryRouter>);
   return within(screen.getByRole('region', { name: 'Quy định đặt lịch' }));
 }
 
@@ -101,7 +102,7 @@ test('policy failure displays retry without publishing defaults and recovers wit
 
   expect(await rules.findByRole('alert')).toHaveTextContent(policyError);
   expect(rules.queryByText(/2 giờ|30 ngày/)).not.toBeInTheDocument();
-  expect(await screen.findByRole('heading', { name: 'Phường Ba Đình' })).toBeVisible();
+  expect(screen.queryByRole('searchbox', { name: 'Tìm khu vực' })).not.toBeInTheDocument();
   expect(rules.getByText(/24 giờ/)).toBeVisible();
   expect(rules.getByText(/15 phút/)).toBeVisible();
   expect(rules.getByRole('heading', { name: 'Chính sách hoàn tiền' })).toBeVisible();
@@ -133,7 +134,7 @@ test('shows a waiting frame without booking limits while a request is in flight'
 
   expect(rules.getByRole('status')).toHaveTextContent('Đang tải thời hạn đặt lịch');
   expect(rules.queryByText(/Đặt trước ít nhất|60 buổi/)).not.toBeInTheDocument();
-  await screen.findByRole('heading', { name: 'Phường Ba Đình' });
+  await screen.findByRole('heading', { name: 'Chưa có chính sách được công bố' });
   resolvePolicy(policyResponse({ noticeHours: 8, maxSpanDays: 7 }));
   expect(await rules.findByText(/ít nhất 8 giờ.*tối đa 7 ngày/)).toBeVisible();
 });

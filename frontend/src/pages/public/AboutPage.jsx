@@ -61,7 +61,7 @@ export function AboutPage() {
     <section className="pwc-about-explore" aria-labelledby="pwc-about-explore-title">
       <h2 id="pwc-about-explore-title">Cùng PawWorld chăm bé mỗi ngày</h2>
       <nav aria-label="Khám phá Paw World Care"><Link to="/services">Dịch vụ chăm sóc</Link>
-        <Link to="/service-areas">Khu vực phục vụ</Link><Link to="/policies">Chính sách dịch vụ</Link>
+        <Link to="/service-areas">Khu vực phục vụ</Link><Link to="/service-policies">Chính sách dịch vụ</Link>
         <Link to="/sitter/apply">Trở thành người chăm sóc</Link></nav>
     </section>
   </div>;

@@ -48,7 +48,7 @@ test('guest home includes the seven UC-06 sections and published service actions
   expect(within(stories).getByText('Câu chuyện minh họa từ PawWorld.')).toBeVisible();
   const footer = screen.getByRole('contentinfo');
   for (const [name, path] of [['Liên hệ', '/contact'], ['Điều khoản sử dụng', '/policies/terms'],
-    ['Vùng phục vụ và chính sách', '/service-areas'], ['Trở thành Pet Sitter', '/sitter/apply']]) {
+    ['Vùng phục vụ', '/service-areas'], ['Chính sách dịch vụ', '/service-policies'], ['Trở thành Pet Sitter', '/sitter/apply']]) {
     expect(within(footer).getByRole('link', { name })).toHaveAttribute('href', path);
   }
   fireEvent.click(screen.getByRole('link', { name: 'Đặt dịch vụ ngay' }));
