@@ -30,6 +30,7 @@ import {
   bookingCancellationPreviewInput, bookingCancellationInput, adminBookingRefundsQuery
 } from '../../../src/validators/booking-cancellation.validator.js';
 import { createBookingCancellationService } from '../../../src/services/booking-proposals/booking-cancellation.service.js';
+import { provisionedFinanceIndexes } from '../../fixtures/finance-source-indexes.js';
 import {
   handoverPending, flagVisitHandover, urgentReplacement, lateCheckInExempt
 } from '../../../src/services/care/visit-handover-policy.service.js';
@@ -526,18 +527,8 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
         ] }) } }),
         transaction: fn => fn({}),
         db: {
-          collection: () => ({
-            listIndexes: () => ({ toArray: async () => [
-              { name: '_id_', key: { _id: 1 } },
-              { name: 'verified_provider_event', unique: true, key: { provider: 1, providerEventId: 1 } },
-              { name: 'one_verified_booking_receipt', unique: true, key: { bookingId: 1 }, partialFilterExpression: { state: 'VERIFIED' } },
-              { name: 'one_verified_bank_reference', unique: true, key: { provider: 1, providerTransactionReference: 1 }, partialFilterExpression: { state: 'VERIFIED', providerTransactionReference: { $type: 'string' } } },
-              { name: 'one_confirmed_booking_assessment', unique: true, key: { bookingId: 1 }, partialFilterExpression: { state: 'CONFIRMED' } },
-              { name: 'payment_intent_provider_reference', unique: true, key: { providerReference: 1 } },
-              { name: 'booking_source_lookup', key: { bookingId: 1 } },
-              { name: 'booking_receipt_state', key: { bookingId: 1, state: 1 } },
-              { name: 'booking_payment_intent_state', key: { bookingId: 1, provider: 1, state: 1 } }
-            ] }),
+          collection: name => ({
+            listIndexes: () => ({ toArray: async () => provisionedFinanceIndexes(name) }),
             find: () => ({ sort: () => ({ limit: () => ({ toArray: async () => [] }) }) }),
             countDocuments: async () => 0
           })
