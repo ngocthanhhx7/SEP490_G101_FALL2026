@@ -62,6 +62,11 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       const visit = { ...row, serviceId: selection.serviceId, endAt: new Date(row.startAt.getTime() + selection.durationMinutes * 60000),
         areaCode: address?.areaCode ?? 'DISTRICT_HAI_BA_TRUNG', snapshots: { pets, serviceAddress: facilityAddress,
           point: address?.point ?? (facilityCoordinates ? { type: 'Point', coordinates: facilityCoordinates } : undefined) } };
+      const conflict = await connection.db.collection('visits').findOne({
+        petIds: { $in: pets.flatMap(pet => [pet._id, String(pet._id)]) }, state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
+        startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
+      }, { projection: { _id: 1 }, maxTimeMS: 2000 });
+      if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', { fieldErrors: { petName: pets[0].name } });
       if (row.location === 'FACILITY' && !facilityAddress) fail('FACILITY_ADDRESS_REQUIRED', 'Facility address unavailable', 409);
       const previousSitters = await listPreviousPetSitters(connection.db, actor.userId, selection.petIds);
       const sitters = [], deadline = Date.now() + 10000;

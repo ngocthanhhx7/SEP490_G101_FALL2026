@@ -6,7 +6,7 @@ import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-h
 import { randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
-import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
+import { bookingCheckoutInput, bookingCheckoutBatchInput } from '../../validators/booking-checkout.validator.js';
 import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
@@ -96,7 +96,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         requestedSitterId: row.requestedSitterId && String(row.requestedSitterId) }))
         .sort((a, b) => new Date(a.startAt) - new Date(b.startAt)) };
   }
-  return {
+  const service = {
     async pickupQuote(actor, body) {
       customer(actor);
       if (!pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
@@ -114,6 +114,45 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         paymentWindowMinutes: paymentWindowMs / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
         bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays,
           ...(demoWindow ? { noticeMinutes: limits.noticeMinutes } : {}) } };
+    },
+    async confirmBatch(actor, body, key) {
+      customer(actor);
+      if (!onlineCheckout) fail('FORBIDDEN', 'Website checkout required', 403);
+      const inputs = bookingCheckoutBatchInput(body);
+      if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Idempotency key required');
+      const commandId = digest([actor.userId, 'BOOKING_CHECKOUT_BATCH', key]);
+      const fingerprint = digest(inputs);
+      return transact(async session => {
+        const previous = await commands.findById(commandId).session(session).lean();
+        if (previous) {
+          if (previous.fingerprint !== fingerprint) fail('IDEMPOTENCY_KEY_REUSED', 'Checkout key already used', 409);
+          const bookings = [];
+          for (const bookingId of previous.result.bookingIds) bookings.push(await view(await owned(actor, bookingId, session), session));
+          return { bookings };
+        }
+        const bookings = [];
+        for (const [index, input] of inputs.entries()) {
+          const childKey = `batch:${digest([commandId, index])}`;
+          if (await commands.exists({ _id: digest([actor.userId, 'BOOKING_CHECKOUT', childKey]) }).session(session))
+            fail('IDEMPOTENCY_KEY_REUSED', 'Checkout key already used', 409);
+          try {
+            const quote = await DecisionSnapshot.findOne({ _id: input.quoteId, ownerId: actor.userId, kind: 'QUOTE', expiresAt: { $gt: now() } }).select('+snapshot').session(session).lean();
+            if (!quote) fail('CHECKOUT_QUOTE_EXPIRED', 'Quote unavailable or expired', 404);
+            const items = quote.snapshot.input?.items;
+            if (!Array.isArray(items) || items.length !== 1 || items[0].petIds?.length !== 1 ||
+              String(items[0].petIds[0]).toLowerCase() !== input.careInstructionsConsent.petId.toLowerCase())
+              fail('VALIDATION_FAILED', 'Each quote must be for one service and one confirmed pet');
+            bookings.push(await service.confirm(actor, body.bookings[index], childKey, { session }));
+          } catch (error) {
+            if (error instanceof AppError) throw new AppError(error.status, error.code, error.message, {
+              ...error.details, fieldErrors: { ...error.details.fieldErrors, batchIndex: index }
+            });
+            throw error;
+          }
+        }
+        await commands.create([{ _id: commandId, fingerprint, result: { bookingIds: bookings.map(row => row.id) }, createdAt: now() }], { session });
+        return { bookings };
+      });
     },
     async confirm(actor, body, key, { session: outerSession = null, counter = null } = {}) {
       customer(actor); const input = bookingCheckoutInput(body);
@@ -513,4 +552,5 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       });
     }
   };
+  return service;
 }

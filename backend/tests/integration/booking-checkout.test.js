@@ -385,6 +385,41 @@ test('A2 / GBR-20: customer HTTP calls to /pricing/basket-quotes and /checkout/b
   expect(await connection.collection('visits').countDocuments()).toBe(0);
 });
 
+test('UC25 website batch saves separate one-pet prices and intents atomically and replays one group', async () => {
+  const secondPet = await connection.models.Pet.create({ ownerId: owner.userId, name: 'Synthetic second dog', species: 'DOG',
+    breedCode: pet.breedCode, weightKg: 6, traits: [], careNeedsConfirmed: true });
+  const q1 = await pricing.basket(owner.userId, { items: [item('home-care', 2)] }, { onlineBooking: true });
+  const q2 = await pricing.basket(owner.userId, { items: [{ ...item('home-care', 2), petIds: [String(secondPet._id)] }] }, { onlineBooking: true });
+  const bodies = [input(q1), input(q2)];
+  const endpoint = '/api/v1/checkout/booking-batches';
+  const headers = { Host: 'localhost', Origin: 'http://localhost', 'x-test-actor': 'owner', 'x-csrf-token': 'synthetic-csrf', 'Idempotency-Key': 'website-multi-pet-group' };
+  const wrong = { ...bodies[1], careInstructionsConsent: { ...bodies[1].careInstructionsConsent, petVersion: 999 } };
+  const rejected = await request(app).post(endpoint).set(headers).send({ bookings: [bodies[0], wrong] }).expect(409);
+  expect(rejected.body.error).toMatchObject({ code: 'CARE_INSTRUCTIONS_PROFILE_CHANGED', fieldErrors: { batchIndex: 1 } });
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+  expect(await connection.collection('visits').countDocuments()).toBe(0);
+  const response = await request(app).post(endpoint).set(headers).send({ bookings: bodies }).expect(201);
+  const bookings = response.body.data.bookings;
+  expect(bookings.map(row => row.totalVnd)).toEqual([q1.totalVnd, q2.totalVnd]);
+  expect(bookings.map(row => row.state)).toEqual(['AWAITING_PAYMENT', 'AWAITING_PAYMENT']);
+  expect(bookings.every(row => row.paymentState === 'UNPAID')).toBe(true);
+  const ids = bookings.map(row => new mongoose.Types.ObjectId(row.id));
+  const visits = await connection.collection('visits').find({ bookingId: { $in: ids } }).toArray();
+  expect(visits).toHaveLength(4);
+  expect(visits.filter(row => String(row.bookingId) === bookings[0].id).every(row => row.petIds.map(String).join() === String(pet._id))).toBe(true);
+  expect(visits.filter(row => String(row.bookingId) === bookings[1].id).every(row => row.petIds.map(String).join() === String(secondPet._id))).toBe(true);
+  const intents = await connection.collection('paymentintents').find({ bookingId: { $in: ids } }).toArray();
+  expect(intents).toHaveLength(2);
+  expect(intents.map(row => row.amountVnd).sort((a, b) => a - b)).toEqual([q1.totalVnd, q2.totalVnd].sort((a, b) => a - b));
+  const replay = await request(app).post(endpoint).set(headers).send({ bookings: bodies }).expect(201);
+  expect(replay.body.data.bookings.map(row => row.id)).toEqual(bookings.map(row => row.id));
+  await request(app).post(endpoint).set(headers).send({ bookings: [...bodies].reverse() }).expect(409);
+  expect(await connection.collection('bookings').countDocuments()).toBe(2);
+  expect(await connection.collection('visits').countDocuments()).toBe(4);
+  await expect(availability.search(owner, { quoteId: q1.quoteId, visit: bodies[0].visits[0] }))
+    .rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
+});
+
 test('different quotes for the same pet cannot reserve overlapping times, including concurrent checkout', async () => {
   const q1 = await quote('home-care', 1), q2 = await quote('home-care', 1);
   const results = await Promise.allSettled([

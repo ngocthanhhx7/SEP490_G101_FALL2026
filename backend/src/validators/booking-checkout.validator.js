@@ -40,3 +40,16 @@ export function bookingCheckoutInput(value) {
     ...(policyVersion === undefined ? {} : { responsibilityPolicyVersionId: policyVersion }),
     ...(careConsent === undefined ? {} : { careInstructionsConsent: careConsent }) };
 }
+
+// A website submission groups independent one-pet bookings, not pricing lines.
+export function bookingCheckoutBatchInput(value) {
+  exact(value, ['bookings'], ['bookings']);
+  if (!Array.isArray(value.bookings) || value.bookings.length < 2 || value.bookings.length > 10)
+    fail('VALIDATION_FAILED', 'Two to ten bookings required');
+  const bookings = value.bookings.map(bookingCheckoutInput);
+  const pets = bookings.map(row => row.careInstructionsConsent?.petId?.toLowerCase());
+  if (pets.some(pet => !pet) || new Set(pets).size !== pets.length ||
+    new Set(bookings.map(row => row.quoteId.toLowerCase())).size !== bookings.length)
+    fail('VALIDATION_FAILED', 'Each booking needs its own pet, quote and care confirmation');
+  return bookings;
+}

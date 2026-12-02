@@ -21,6 +21,19 @@ export function vietnamDateTime(now = new Date()) {
   return new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 16);
 }
 
+// Booking drafts use timezone-free Vietnam local ISO values internally.
+export function formatBookingDateTime(value) {
+  return value ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)} ${value.slice(11, 16)}` : '';
+}
+
+export function parseBookingDateTime(value) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(value.trim());
+  const iso = match ? `${match[3]}-${match[2]}-${match[1]}T${match[4]}:${match[5]}` : value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(iso)) return '';
+  const parsed = new Date(`${iso}:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 16) === iso ? iso : '';
+}
+
 export function addCalendarDays(date, days) {
   const cursor = new Date(date + 'T12:00:00Z');
   cursor.setUTCDate(cursor.getUTCDate() + days);

@@ -33,6 +33,14 @@ export function createServiceBasketApi(options) {
       if (!response.data?.id) throw new ApiError('INVALID_RESPONSE');
       return response.data;
     },
+    async confirmBatch(bookings, idempotencyKey) {
+      const response = await request('/checkout/booking-batches', { method: 'POST', body: { bookings }, idempotencyKey });
+      if (response.pending) throw new ApiError('COMMAND_PENDING', 202);
+      if (!Array.isArray(response.data?.bookings) || response.data.bookings.length !== bookings.length ||
+        response.data.bookings.some(row => !row?.id) || new Set(response.data.bookings.map(row => row.id)).size !== bookings.length)
+        throw new ApiError('INVALID_RESPONSE');
+      return response.data;
+    },
     async booking(id, { signal } = {}) { return (await request(`/checkout/bookings/${encodeURIComponent(id)}`, { signal })).data; },
     async paymentLink(id, idempotencyKey) {
       return (await request(`/checkout/bookings/${encodeURIComponent(id)}/payment-link`, { method: 'POST', body: {}, idempotencyKey })).data;
