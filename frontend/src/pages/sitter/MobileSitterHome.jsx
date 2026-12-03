@@ -7,14 +7,16 @@ import { CompactEmpty, CompactRow } from '../../components/common/CompactSurface
 import { SITTER_EARNINGS_PATH, SITTER_PAY_SLIPS_PATH } from '../../constants/sitter-payroll.js';
 
 import { SitterVisitCard } from './SitterVisitCard.jsx';
+import { SitterShopShiftBanner } from './SitterShopShiftBanner.jsx';
 
-export function MobileSitterHome({ api = sitterDashboardApi }) {
+export function MobileSitterHome({ api = sitterDashboardApi, groomingApi = null }) {
   const load = useCallback(({ signal }) => api.read({ group: 'next', limit: 1, signal }), [api]);
   const result = useApiResource(load);
   const visit = result.data?.items?.[0];
   const offers = result.data?.metrics?.find(metric => metric.key === 'pendingOffers')?.value;
   return <section className="pwc-mobile-screen sitter-workspace">
     <h1 data-duplicate-title>Hôm nay</h1>
+    <SitterShopShiftBanner api={groomingApi} />
     {result.status === 'loading' && <Notice state="loading" title="Đang tìm ca cần xem…" />}
     {['error', 'pending', 'forbidden'].includes(result.status) &&
       <Notice state={result.status} title="Chưa cập nhật được ca làm"
