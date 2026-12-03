@@ -73,8 +73,12 @@ export function MobileServiceCard({
         </div>
       </div>
 
+      {service.description && (
+        <p className="pwc-svc-card__desc pwc-svc-mcard__desc">{service.description}</p>
+      )}
+
       <div className="pwc-svc-mcard__bottom">
-        <ServicePrice price={service.price} variant="mobile" showLabel={false} />
+        <ServicePrice price={service.price} variant="mobile" />
         <BookingCTA
           service={service}
           titleId={titleId}
