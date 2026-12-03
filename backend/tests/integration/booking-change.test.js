@@ -240,6 +240,16 @@ describe('UC-84 customer requests', () => {
     expect(updated[1].startAt - updated[0].startAt).toBe(25 * HOUR);
   });
 
+  test('legacy whole-booking requests keep both explicitly selected slot times through approval', async () => {
+    const record = await booking([BASE + DAY + 2 * HOUR, BASE + DAY + 8 * HOUR]);
+    const expected = ['10:00', '17:00'].map(time => new Date('2030-01-06T' + time + ':00+07:00'));
+    const change = (await submit(record, whole('2030-01-06', '10:00', '17:00')).expect(201)).body.data;
+    expect(change.items.map(item => item.newStartAt)).toEqual(expected.map(value => value.toISOString()));
+    await decision(change).expect(200);
+    const updated = await col('visits').find({ bookingId: record._id }).sort({ startAt: 1 }).toArray();
+    expect(updated.map(visit => visit.startAt)).toEqual(expected);
+  });
+
   test('whole booking cannot be changed when every upcoming visit has less than 24 hours of notice', async () => {
     const record = await booking([BASE + DAY - MINUTE]);
     const options = (await request(app).get(customerPath(record._id) + '/change-options').set(headers(owner)).expect(200)).body.data;
