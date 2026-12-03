@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { jest, test, expect } from '@jest/globals';
 import { MemoryRouter } from 'react-router-dom';
 import { StaffGroomingResolutionPage } from '../../src/pages/staff/StaffGroomingResolutionPage.jsx';
+import { StaffGroomingCheckInForm } from '../../src/pages/staff/StaffGroomingCheckInForm.jsx';
 
 const appointmentId = 'aaaaaaaaaaaaaaaaaaaaaaaa', petId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const sitterId = 'cccccccccccccccccccccccc';
@@ -450,4 +451,20 @@ test('PR690 [P2]: Staff detail shows latest 5 pet grooming notes and loads older
   expect(await screen.findByText('Ghi chú lịch sử #1')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Xem thêm ghi chú' })).toBeNull();
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('check-in uploads only the remaining photos and reports the selection limit', async () => {
+  const uploadPhoto = jest.fn(async file => ({ id: file.name }));
+  const { container } = render(<StaffGroomingCheckInForm
+    record={{ id: appointmentId, pets: [{ id: petId, name: 'Milo', status: 'BOOKED' }] }}
+    api={{ uploadPhoto }} refundsReady />);
+  const input = container.querySelector('input[type="file"]');
+  const photos = Array.from({ length: 11 }, (_, index) => new globalThis.File(['img'], `photo-${index}.png`, { type: 'image/png' }));
+  fireEvent.change(input, { target: { files: photos.slice(0, 9) } });
+  await screen.findByRole('button', { name: 'Xoá ảnh photo-8.png' });
+  fireEvent.change(input, { target: { files: photos.slice(9) } });
+  expect(await screen.findByText(/Các ảnh còn lại chưa được tải lên/)).toBeVisible();
+  expect(uploadPhoto).toHaveBeenCalledTimes(10);
+  expect(screen.getByRole('button', { name: 'Xoá ảnh photo-9.png' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Xoá ảnh photo-10.png' })).not.toBeInTheDocument();
 });

@@ -364,12 +364,14 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         createdByName: displayName,
         createdAt: at
       };
+      let savedToPetProfile = false;
       if (pet.petId) {
-        await col('pets').updateOne(
+        const profileUpdate = await col('pets').updateOne(
           { _id: oid(pet.petId) },
           { $push: { groomingNotes: noteDoc } },
           { session }
         );
+        savedToPetProfile = profileUpdate.matchedCount === 1;
       }
       // Never send a separate stop notification; only notify customer to pick up if every pet has now finished.
       const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(doc, index, at, session);
@@ -385,7 +387,9 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         customerNotified,
         version: (doc.version ?? 0) + 1,
         messageCode: 'MSG145',
-        message: `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
+        message: savedToPetProfile
+          ? `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
+          : `${petName} đã được dừng. Lý do đã được ghi trong lịch hẹn.`
       };
     });
   }

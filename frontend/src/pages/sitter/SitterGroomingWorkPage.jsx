@@ -100,11 +100,11 @@ export function SitterGroomingWorkPage({ api }) {
     if (busyKey) return;
     setBusyKey(`${cardKey}:stop`); setBanner(null);
     try {
-      await api.stop(item.appointmentId, item.petId, { reason, expectedVersion: item.version });
+      const stopped = await api.stop(item.appointmentId, item.petId, { reason, expectedVersion: item.version });
       setStopOpen(null);
       setStopReasons(current => ({ ...current, [cardKey]: '' }));
       setStopErrors(current => ({ ...current, [cardKey]: '' }));
-      setBanner({ kind: 'success', text: msg145(item.petName) });
+      setBanner({ kind: 'success', text: stopped?.message ?? msg145(item.petName) });
       loadWork();
     } catch (failure) {
       setBanner({ kind: 'error', text: errorCopy(failure) });
