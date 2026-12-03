@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 export const bookingPetLabel = pet => `${pet.name} · ${pet.species === 'DOG' ? 'Chó' : pet.species === 'CAT' ? 'Mèo' : pet.species} · ${pet.weightKg} kg`;
 
@@ -50,7 +50,6 @@ export function BookingPetDropdown({ pets, species, value, onChange, disabled, e
       aria-describedby={[id + '-help', error && 'booking-pet-error'].filter(Boolean).join(' ')}
       disabled={disabled || !pets.length} onClick={() => setOpen(current => !current)}>
       <span id={id + '-value'}>{selected ? bookingPetLabel(selected) : 'Chọn thú cưng'}</span>
-      <ChevronDown size={18} aria-hidden="true" />
     </button>
     {expanded && <div className="booking-pet-dropdown__menu" role="listbox" ref={menu} id={id + '-options'} aria-labelledby={id + '-label'}>
       {pets.map(pet => {

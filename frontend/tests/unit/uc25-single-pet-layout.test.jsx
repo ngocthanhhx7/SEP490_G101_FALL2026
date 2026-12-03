@@ -51,8 +51,12 @@ test('single pet listbox supports keyboard, unavailable pets and one selected va
   render(<BookingPetDropdown pets={pets} species={['DOG']} value="milo" onChange={select} />);
   const button = petButton();
   expect(button).toHaveTextContent('Milo · Chó · 8 kg');
+  expect(button.querySelector('svg')).toBeNull();
+  expect(button).toHaveAttribute('aria-expanded', 'false');
   button.focus();
   fireEvent.keyDown(button, { key: 'ArrowDown' });
+  expect(button.querySelector('svg')).toBeNull();
+  expect(button).toHaveAttribute('aria-expanded', 'true');
   const list = screen.getByRole('listbox');
   const first = within(list).getByRole('option', { name: 'Milo · Chó · 8 kg' });
   const second = within(list).getByRole('option', { name: 'Miu · Chó · 4 kg' });
@@ -70,6 +74,8 @@ test('single pet listbox supports keyboard, unavailable pets and one selected va
   fireEvent.click(button);
   fireEvent.keyDown(screen.getByRole('option', { name: 'Milo · Chó · 8 kg' }), { key: 'Escape' });
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+  expect(button).toHaveAttribute('aria-expanded', 'false');
 });
 
 test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (mobile=%s)', async mobile => {
@@ -78,6 +84,7 @@ test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (
   await choosePet('Milo · Chó · 8 kg');
   await choosePet('Miu · Chó · 4 kg');
   expect(petButton()).toHaveTextContent('Miu · Chó · 4 kg');
+  expect(petButton().querySelector('svg')).toBeNull();
   expect(screen.queryByRole('checkbox', { name: /Milo|Miu/ })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
   addVisit('03/11/2098', '09:15');
