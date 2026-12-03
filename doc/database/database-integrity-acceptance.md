@@ -84,3 +84,64 @@ Candidate digest (SHA-256 của BASE_SHA và manifest hash từng file đổi, t
 | Thực nghiệm cô lập | R1a, R2a–R2c, R3a, R4a–R4b | R1b UNKNOWN — chưa có đủ postcheck cho toàn phạm vi. R3b UNKNOWN — kết quả đo tập trung hai query, workload tuần tự. | 30/40 |
 
 Tổng điểm bằng chứng tạm tính 75/100. Số này chưa phải điểm nghiệm thu độc lập. Dữ liệu, readiness và SLA production chưa đánh giá.
+
+## Giai đoạn 2
+
+Audit ban đầu là `51ac5dada08cdc509b333a60e110c5255b1e0679`. Base thực hiện giai đoạn 1 là `66e811c40ff2e20c6da67f3465b53a7e2fd33223`. Kết quả giai đoạn 1 và HEAD khi bắt đầu giai đoạn 2 cùng là `09e82cf1ce890df6ad4d8d8d7a53acbd70af0fcf`. Tác giả được giao là Đoàn Tiến Đạt, đã đối chiếu phiên GitHub. Cách chấm và mẫu số giữ theo bảng trên. Quyết định F4 đã được chủ dự án xác nhận ngày 03/12/2026 và ghi ở approved decisions của skill đang cài.
+
+### 25 điểm chưa có bằng chứng ở giai đoạn 1
+
+| Mục | Điểm tối đa | Điểm trước | Phân loại | Điều kiện cần xác nhận |
+| --- | ---: | ---: | --- | --- |
+| D1a | 5 | 0 | MISSING_DOCUMENTATION, MISSING_VERIFICATION | Đối chiếu inventory ở source base, hai compensation profile và metadata provision trên replica set. |
+| D1b | 5 | 0 | MISSING_DOCUMENTATION | Lập hợp đồng cho aggregate chịu tác động, gồm khởi tạo, writer, khóa, cardinality, kiểu ID và các trường legacy. |
+| D4b | 5 | 0 | CONFIRMED_DEFECT, MISSING_VERIFICATION | Phát hiện ràng buộc raw còn thiếu trước lúc mở HTTP, giữ startup chỉ đọc và xác nhận các biến thể provision/rollback. |
+| R1b | 5 | 0 | MISSING_VERIFICATION | Kiểm hash BSON và metadata trước/sau phục hồi, thử lại uniqueness, validator, legacy và giá trị tài chính. |
+| R3b | 5 | 0 | MISSING_MEASUREMENT | Đo latency phân vị, throughput, số khóa/document đọc và chi phí ghi trên cùng topology, có nhiều client và hotspot. |
+
+### Readiness và phục hồi
+
+Trong giai đoạn 1, startup production đi qua danh sách Mongoose models, trong khi receipt indexes và validator native do các provisioner riêng quản lý. Regression test trên MongoDB 8.0.34 xác nhận runtime vẫn khởi động khi một unique partial index ở payments bị thiếu. Các command tài chính có thể phát hiện thiếu storage muộn hơn, khi luồng đã được gọi.
+
+[Runtime](../../backend/src/runtime.js) kiểm lại ràng buộc finance đã có trước khi mở HTTP nếu bật module finance ở production mode. Kiểm cả các validator raw mà ensure-indexes đã yêu cầu. Runtime chỉ xác nhận metadata, giữ nguyên profile, schema, index hiện hành, autoCreate và autoIndex. Provision vẫn là bước riêng. Index pet overlap phục vụ hiệu năng vẫn thuộc kiểm tra metadata và benchmark, không được nâng thành điều kiện uniqueness. [MongoDB 8.0 createIndexes](https://www.mongodb.com/docs/v8.0/reference/method/db.collection.createindexes/) · [MongoDB 8.0 schema validation](https://www.mongodb.com/docs/v8.0/core/schema-validation/)
+
+[Diễn tập archive](../../backend/scripts/database/rehearse-archive-restore.js) tạo hai replica set MongoDB 8.0.34 dùng một lần. Dùng Database Tools 100.20.1 để tạo archive gzip với oplog rồi phục hồi vào replica thứ hai. So sánh BSON và metadata của 12 collection, thử provision hai lần, xác nhận xuất lỗi khi ghi receipt trùng hoặc counter sai, và giữ lookup legacy pet ID dạng chuỗi. Archive chỉ chứa fixture và được xóa cuối lượt. Diễn tập không xác nhận mã hóa, quyền vận hành hoặc backup production. [mongodump](https://www.mongodb.com/docs/database-tools/mongodump/) · [mongorestore](https://www.mongodb.com/docs/database-tools/mongorestore/)
+
+Phần xét độ đúng song song ưu tiên chạy lại race cùng pet, hai sitter cùng visit, callback đến muộn, refund trùng, payroll serialization và failpoints hiện có. Bổ sung trường hợp điều chỉnh giảm tồn chạy cùng giao đơn đã thu, gồm đối chiếu tồn sau cùng, replays và trạng thái giao. Mỗi command có request/session riêng. [MongoDB 8.0 transactions](https://www.mongodb.com/docs/v8.0/core/transactions/) · [Mongoose transactions](https://mongoosejs.com/docs/transactions.html)
+
+Điều chỉnh thứ hai đưa bốn collection tier vào [storage inspector](../../backend/src/services/storage-contract-inspection.service.js) khi bật tier job. Index unique theo run/customer và TTL dùng chung khai báo với provisioner. Regression chứng minh metadata thiếu hoặc TTL sai bị báo, dữ liệu không đổi và cờ tắt không tự phát sinh yêu cầu storage.
+
+### Bằng chứng và giới hạn
+
+- [Kiểm kê và contracts](phase-2-collection-contracts.md) ghi 121 tên vật lý đối chiếu từ source, 111 collection thực sự provision trong hợp của năm profile, cùng mô hình ownership và quan hệ. Còn 28 dòng thiếu ít nhất một vị trí reader/writer, kể cả store legacy và tooling. Các link gốc vẫn ghim `09e82cf1`; metadata có hash riêng của source đã chạy.
+- [Kiểm toán aggregate và fixtures](phase-2-data-integrity-audit.md) thực thi chỉ đọc. Fixture chủ ý tạo lỗi, có case legacy và archived hợp lệ, giữ nguyên BSON của nguồn và store tham chiếu, kiểm snapshot khi session khác ghi và kiểm kết quả còn đúng sau chạy lại. Mẫu bị cắt hoặc thiếu collection được báo riêng.
+- [Danh mục truy vấn và benchmark](phase-2-query-catalog.md) ghi 12 query shape. Prototype lịch sắp tới giảm p95 đọc từ 179,81 xuống 76,67 ms tại 8 client trên 120.000 visit, nhưng thêm khoảng 5,15 MiB và p95 ghi tranh chấp một visit tăng từ 199,05 lên 325,60 ms. Prototype tra mã đối soát chưa tồn tại giảm p95 từ 29,44 xuống 1,51 ms, thêm 245.760 byte và giữ được kết quả các giao dịch chờ đối soát. Cả hai index chỉ xuất hiện trong fixture. Không có thay đổi runtime latency được xác nhận từ hai prototype.
+- Môi trường test dùng Node 24.22.1, npm 11.19.1, MongoDB 8.0.34, Mongoose 9.11.4. Fixture archive phục hồi đủ 12 collection và đối chiếu hash tài liệu, index, validator sau hai lần provision. Khoản đã hoàn và khoản bồi thường giữ riêng. Phạm vi postcheck áp dụng cho archive và fixtures đã công bố.
+- Browser Chromium qua Playwright 1.64.1 trong phiên một tab riêng. Guest 1280 × 850 trên `http://127.0.0.1:51667/ready` gặp kết nối bị từ chối khi thiếu unique index receipt. Sau provision, cùng URL trả HTTP 200 và `data.status=ready`. Rehearsal trước commit trên `http://localhost:4397` dùng Customer/Admin synthetic, hủy boarding, hủy đơn đã thu, xác minh danh sách hoàn, duyệt bồi thường và kiểm công nợ ở 1280 × 850 và 390 × 844. F3 có regression concurrency và hai thứ tự tạo từ suite MongoDB. Khác biệt reuse browser fixture giới hạn đối với production bootstrap đã có phép kiểm /ready riêng.
+
+### Rủi ro còn mở
+
+| Mức | Rủi ro | Điều kiện đóng |
+| --- | --- | --- |
+| Cao trước release | Chưa có metadata và rehearsal với backup của môi trường thực. Runtime khi bật finance giờ chặn trước HTTP nếu thiếu hợp đồng raw. | Khi có quyền và SHA reviewed, kiểm archive mã hóa, restore cô lập, đối chiếu metadata và provision theo runbook. Không relax guard startup để bỏ qua. |
+| Trung bình | Chưa truy vết hết reader/writer qua alias, cardinality và retention theo từng collection. Mười store không materialize trong năm profile. | Review theo domain, gọi các flow lazy hợp lệ trong fixture với scope xác định, hoàn thiện contracts và chính sách retention đã duyệt. |
+| Trung bình | Audit dùng mẫu _id; chưa đo lịch sử sản xuất, availability, expired reservations và đối chiếu chứng từ kho lịch sử. | Bổ sung fixture và phạm vi đọc đã duyệt trước khi đưa ra kết luận dữ liệu đầy đủ. |
+| Trung bình | Index đọc thử nghiệm thay đổi chi phí ghi và lựa chọn plan dưới tải. | Không rollout trong giai đoạn này; xác minh workload hỗn hợp và repeatability rồi đối chiếu tradeoff. |
+
+### Chấm lại theo cùng rubric
+
+| Nhóm | Giai đoạn 1 | Giai đoạn 2 | Bằng chứng tăng thêm |
+| --- | ---: | ---: | --- |
+| Thiết kế và mã nguồn | 45/60 | 55/60 | D1a +5 qua inventory và năm profile. D4b +5 qua sửa startup/metadata và test bắt lỗi. D1b giữ UNKNOWN do các hợp đồng từng collection chưa đủ. |
+| Thực nghiệm cô lập | 30/40 | 40/40 | R1b +5 qua phục hồi archive, BSON contract và postcheck trong phạm vi fixture. R3b +5 qua benchmark cùng dữ liệu, có p95/p99, throughput, chi phí ghi và index size. |
+| Tổng điểm theo bằng chứng | 75/100 | 95/100 | +5 từ sửa cơ chế kiểm tra storage đi kèm regression; +15 từ inventory và thực nghiệm mới. |
+
+Điểm 95/100 là chấm theo bằng chứng trong phạm vi cô lập. Hợp đồng D1b vẫn UNKNOWN, nên chưa kết luận đạt gate nghiệm thu toàn phạm vi theo rubric và chưa sẵn sàng xác nhận release. Candidate đủ để đưa sang review mã nguồn và rà tiếp hợp đồng theo domain. GitHub approval, production readiness, dữ liệu, SLA và bản backup mã hóa thật chưa được xác minh.
+
+### Kiểm thử và rà soát giai đoạn 2
+
+- Backend unit đạt 3.173 test trên 347 suite. Ma trận profile, metadata, stock và deployment đạt 49 test trên bốn suite ở candidate. Sáu suite regression còn lại của lượt concurrency đều đạt. Có 15 TODO có sẵn trong lượt này. Lượt đầu có assertion sai ở suite stock (query bằng trường DTO thay cho trường persistence), đã sửa và rerun cả suite stock thành công trong ma trận 49 test. Kiến trúc, lint backend, frontend build và whitespace đạt. Frontend không đổi trong Phase 2, nên giữ evidence 2.458 frontend test của Phase 1.
+- Audit chạy 3 integration test, gồm CLI, snapshot khi ghi đồng thời và postcheck BSON. Fixture chính có 38 quy tắc hoàn thành, 33 có kết quả khác 0 chủ đích, gồm một observation hết hạn phiên. Mã thoát của chế độ báo cáo không đủ để kết luận thiếu vi phạm; consumer phải đọc status, scope và affected của từng quy tắc.
+- Reviewer kỹ thuật độc lập xác nhận bảy test chọn lọc trên bốn suite và chạy lại archive restore. Hai phát hiện trước nghiệm thu gồm assertion TTL chưa tính chẩn đoán unmatched và timeout driver chưa bao hết ngân sách đọc, đã được sửa và kiểm lại. Reviewer không thấy lỗi chặn trong phạm vi thay đổi đã xem và đồng ý giữ D1b UNKNOWN. Kết quả này không thay thế review hoặc approval trên GitHub.
+
+Candidate Phase 2 SHA-256 theo manifest file thay đổi, không tính báo cáo này: 1da58b6253810278d97d5d4519fad00ae8268bac4a4db04f260357a654a99653.

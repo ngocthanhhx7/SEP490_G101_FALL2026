@@ -1,6 +1,10 @@
 import mongoose from 'mongoose';
 import { loadConfig } from '../../src/config/environment.js';
 import { createApp } from '../../src/app.js';
+import { inspectDataIntegrity } from '../../src/services/data-integrity-inspection.service.js';
+
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 1 || args[0] !== '--integrity')) throw new TypeError('Expected no arguments or --integrity');
 
 // Aggregate-only diagnostics. Never calls syncIndexes, provisioning or startup.
 mongoose.set('autoCreate', false);
@@ -28,6 +32,14 @@ const references = [
   ['application_mails', 'applicationId', 'sitterapplications']
 ];
 try {
+  if (args[0] === '--integrity') {
+    console.log(JSON.stringify(await inspectDataIntegrity(connection.db)));
+  } else {
+    await auditLayout();
+  }
+} finally { await connection.close(); }
+
+async function auditLayout() {
   createApp({ config, connection, lifecycle: { draining: false }, env: process.env });
   const collections = await connection.db.listCollections({}, { nameOnly: true }).toArray();
   const names = new Set(collections.map(row => row.name));
@@ -77,4 +89,4 @@ try {
     report.references.push({ source, field, target, ...(counts === null ? { unavailable: true } : counts[0] ?? { checked: 0, missing: 0 }) });
   }
   console.log(JSON.stringify(report));
-} finally { await connection.close(); }
+}

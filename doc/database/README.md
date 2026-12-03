@@ -1,5 +1,10 @@
 # Database contracts — Paw World Care
 
+- [Nghiệm thu tính toàn vẹn database](database-integrity-acceptance.md) giữ rubric, kết quả F1–F5 và bằng chứng giai đoạn 2.
+- [Kiểm kê, ownership và sơ đồ lưu trữ](phase-2-collection-contracts.md) đối chiếu source với các profile đã provision trên MongoDB dùng một lần.
+- [Kiểm tra chất lượng dữ liệu](phase-2-data-integrity-audit.md) mô tả phép kiểm, fixture và giới hạn của báo cáo aggregate.
+- [Danh mục truy vấn và benchmark](phase-2-query-catalog.md) ghi query shape, plan, chi phí ghi và kết quả index thử nghiệm.
+
 [Quy tắc kỹ thuật database](database-engineering-rules.md) áp dụng cho thay đổi storage, truy vấn và nghiệp vụ tác động dữ liệu.
 
 Thư mục chứa thiết kế logical records, quan hệ, khóa/index đề xuất, snapshots và invariants. P01 chuẩn hóa Mongoose schema; module owner và P34 áp migration/tích hợp theo phân công. Thiết kế không là bằng chứng database hoặc transaction đã chạy.

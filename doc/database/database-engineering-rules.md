@@ -46,6 +46,18 @@ R19. Không đổi public API/DTO không cần thiết; khi thay phải rà cust
 
 R20. Mọi kết luận/chấm điểm phải gắn SHA, môi trường và evidence. Chưa chạy thì ghi chưa chạy; synthetic không chứng minh production. Reviewer được quyền kết luận chưa đạt mục tiêu.
 
+## Hồ sơ thay đổi database
+
+| Thay đổi | Bằng chứng cần có khi review |
+| --- | --- |
+| Collection, ownership, reference | Cập nhật inventory với tên vật lý, writer và reader. Ghi riêng khai báo, đăng ký theo profile và metadata đã provision. Bản audit dữ liệu phải giới hạn phạm vi đọc và cho biết phần chưa kiểm được. |
+| Booking, lịch, tiền, snapshot | Ghi nguồn policy, thời điểm chốt, khóa, BSON và guard. Test dữ liệu hợp lệ, kiểu cũ và lỗi thật, cùng session cạnh tranh nếu có. |
+| Thêm hoặc bỏ index, sửa truy vấn chậm | Ghi đủ query shape và workload. Đối chiếu index thật, explain, chi phí ghi và kích thước. Chạy baseline và candidate cùng dataset và cấu hình. Bỏ index cần kiểm correctness, TTL, query hiếm và đường rollback. |
+| Migration hoặc thay đổi retention | Chốt điều kiện chạy, giới hạn, checkpoint, thứ tự deploy, kiểm tra sau chạy và cách phục hồi. Diễn tập metadata và BSON trên replica set cô lập. Phạm vi dữ liệu có nguy cơ mất cần quyết định của chủ dự án. |
+| Deploy và readiness | Tách bước tạo index/validator khỏi startup. Kiểm profile có và thiếu storage, index sai, ràng buộc native, lần provision thứ hai và lỗi topology. Readiness chỉ được ghi PASS trong phạm vi đã chạy. |
+
+Reviewer kiểm bằng chứng theo SHA hoặc digest, kiểm lại phép thử đại diện và giữ nguyên trọng số rubric. Bộ kiểm metadata hoặc báo cáo aggregate không cấp quyền sửa dữ liệu thật. Mặc định dùng checker, Jest và replica set dùng một lần có sẵn của dự án.
+
 ## Nghiệm thu
 
 Trước mỗi commit, chạy trình duyệt trên đúng candidate với vai trò, luồng và trạng thái liên quan theo AGENTS.md. Lưu kết quả thực tế cùng version/diff, môi trường và fixtures tổng hợp. Chạy architecture, lint, test và build theo phạm vi. Reviewer độc lập phải kiểm đúng candidate và evidence trước khi xác nhận nghiệm thu.
