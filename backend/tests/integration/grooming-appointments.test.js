@@ -21,6 +21,7 @@ import { serviceModel } from '../../src/models/service.model.js';
 import { groomingLocalDate } from '../../src/utils/grooming-slot-time.js';
 import { createEmployeeScheduleRepository } from '../../src/services/employee-scheduling/employee-schedule.repository.js';
 import { groomingPetRefundPrices } from '../../src/services/grooming/grooming-staff-resolution.service.js';
+import { groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid } from '../../src/services/grooming/grooming-unpaid.service.js';
 import { groomingOccupancy } from '../../src/services/employee-scheduling/grooming-occupancy.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
@@ -820,14 +821,11 @@ test('IT-FE22-UC58-04 rejects a new appointment while a handed-back appointment 
 });
 
 describe('FE-22 scenarios pending integration coverage', () => {
-  test.todo('IT-FE22-UC58-05 blocks online booking when the customer exceeds the no-show limit (MSG160)');
-
   test.todo('IT-FE22-UC59-01 shows the appointment, customer, pets, answers and services to Staff');
   test.todo('IT-FE22-UC59-02 stores check-in condition photos for the correct pet');
   test.todo('IT-FE22-UC59-03 stores confirmed difficulty for difficulty bonus calculation');
   test.todo('IT-FE22-UC59-04 assigns an eligible on-shift grooming Pet Sitter and exposes Grooming Work');
   test.todo('IT-FE22-UC59-05 allows check-in within thirty minutes and cancels work that cannot finish');
-  test.todo('IT-FE22-UC59-06 records no-show after thirty minutes');
   test.todo('IT-FE22-UC59-07 lets the shop cancel without no-show when no eligible sitter is available and notifies the customer');
   test.todo('IT-FE22-UC59-08 applies the configured surcharge only after customer consent');
   test.todo('IT-FE22-UC59-09 cancels the affected pet without charge when surcharge consent is refused');
@@ -1008,5 +1006,523 @@ describe('customer cancellation (ST-GRM-07, GBR-40)', () => {
       await book(c2Body, 'synthetic-after-cancel-book', 'CUSTOMER2').expect(201);
       expect(await held('11:00')).toBe(1);
     }
+  });
+});
+
+describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
+  const HOTLINE = '024-7300-8899';
+  const mine = more => ({ customerId: new mongoose.Types.ObjectId(actors.CUSTOMER.userId), ...more });
+  const markNoShow = (id, body = {}, role = 'STAFF', csrf = true) =>
+    call('post', `/staff/appointments/${id}/no-show`, role, csrf).send(body);
+
+  beforeEach(async () => {
+    await db.collection('notifications').deleteMany({});
+    await db.collection('refunds').deleteMany({});
+  });
+
+  test('IT-FE22-UC59-06: rejects no-show before 30 minutes and records no-show at exact 30 minutes, releasing slots without charging or notifying the customer', async () => {
+    await startApp({ hotline: HOTLINE });
+    await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const otherPet = await petOf('CUSTOMER2', 'Lu');
+
+    // Before 30 minutes (09:29:59.999) -> rejected; staff list shows disabled no-show button.
+    currentNow = at(TODAY, '09:00').getTime() + 30 * 60000 - 1;
+    const listBefore = (await call('get', '/staff/appointments', 'STAFF').expect(200)).body.data;
+    expect(listBefore.items.find(item => item.id === booked.id)).toMatchObject({
+      code: booked.code, status: 'BOOKED', canShowNoShowAction: true, canMarkNoShow: false
+    });
+    const tooEarly = await markNoShow(booked.id, { expectedVersion: 0 }).expect(409);
+    expect(tooEarly.body.error.code).toBe('GROOMING_NO_SHOW_TOO_EARLY');
+    expect((await APPOINTMENTS().findById(booked.id).lean()).status).toBe('BOOKED');
+
+    // At exact 30 minutes (09:30:00.000) -> allowed!
+    currentNow = at(TODAY, '09:00').getTime() + 30 * 60000;
+    const listAtBoundary = (await call('get', '/staff/appointments', 'STAFF').expect(200)).body.data;
+    expect(listAtBoundary.items.find(item => item.id === booked.id)).toMatchObject({
+      code: booked.code, status: 'BOOKED', canShowNoShowAction: true, canMarkNoShow: true
+    });
+
+    // Role / auth / CSRF / validation gates.
+    await markNoShow(booked.id, {}, null).expect(401);
+    await markNoShow(booked.id, {}, 'CUSTOMER').expect(403);
+    await markNoShow(booked.id, {}, 'PET_SITTER').expect(403);
+    await markNoShow(booked.id, {}, 'STAFF', false).expect(403);
+    await markNoShow(booked.id, { unexpected: true }).expect(422);
+
+    const recorded = (await markNoShow(booked.id, { expectedVersion: 0 }).expect(200)).body.data;
+    expect(recorded).toMatchObject({
+      appointmentId: booked.id,
+      code: booked.code,
+      status: 'NO_SHOW',
+      version: 1,
+      refundRecordedVnd: 0,
+      pickupFeeRetainedVnd: 0,
+      refundIds: [],
+      messageCode: 'MSG142',
+      noShow: { at: new Date(currentNow).toISOString(), byStaffId: actors.STAFF.userId }
+    });
+
+    const saved = await APPOINTMENTS().findById(booked.id).lean();
+    expect(saved).toMatchObject({
+      status: 'NO_SHOW',
+      version: 1,
+      closedAt: new Date(currentNow),
+      noShow: { at: new Date(currentNow), byStaffId: new mongoose.Types.ObjectId(actors.STAFF.userId) }
+    });
+    expect(saved.pets.every(pet => pet.status === 'CANCELLED_NO_CHARGE')).toBe(true);
+    // Online booking: never charged, no payment, no refunds, no customer notification.
+    expect(saved.payment).toBeUndefined();
+    expect(saved.prepaid).toBeUndefined();
+    expect(await db.collection('refunds').countDocuments({ appointmentId: saved._id })).toBe(0);
+    expect(await db.collection('notifications').countDocuments({ recipientId: actors.CUSTOMER.userId })).toBe(0);
+    // Held slots are released immediately (both sitter and pet occupancy).
+    expect(await held('09:00')).toBeUndefined();
+    expect(await groomingOccupancy({
+      connection, sitterIds: [String(saved.pets[0].reservedSitterId)],
+      from: at(TODAY, '09:00'), to: at(TODAY, '10:00')
+    })).toEqual([]);
+    // Another customer's pet can book later hours without being blocked by the released slot.
+    expect((await call('post', '/slots', 'CUSTOMER2').send(slotBody(TODAY, { petId: String(otherPet._id), serviceIds: [sid('pet-bathing')] })).expect(200))
+      .body.data.slots.find(slot => slot.time === '11:00')?.state).toBe('AVAILABLE');
+
+    // Staff list filters NO_SHOW and hides no-show action after recording.
+    const noShowList = (await call('get', '/staff/appointments?status=NO_SHOW', 'STAFF').expect(200)).body.data;
+    expect(noShowList.items.map(item => item.code)).toEqual([booked.code]);
+    expect(noShowList.items[0]).toMatchObject({ status: 'NO_SHOW', canShowNoShowAction: false, canMarkNoShow: false });
+  });
+
+  test('rejects no-show when appointment is checked in or already marked picked up, and allows pickup appointment when nobody was home', async () => {
+    await startApp({ hotline: HOTLINE });
+    const checkedIn = await seed({
+      code: 'GR-5001', times: ['09:00'], status: 'CHECKED_IN',
+      more: mine({ checkIn: { at: at(TODAY, '09:05'), byStaffId: new mongoose.Types.ObjectId(actors.STAFF.userId) } })
+    });
+    const pickedUp = await seed({
+      code: 'GR-5002', times: ['09:00'], status: 'BOOKED',
+      more: mine({
+        pricing: { subtotalVnd: 110000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 140000, currency: 'VND' },
+        pickup: {
+          addressId: oid(), addressText: '25 Láng Hạ', distanceMeters: 2500,
+          tier: { fromKm: 0, toKm: 5 }, feeVnd: 30000, policyVersion: 1,
+          dispatchedAt: at(TODAY, '08:30'), pickedUpAt: at(TODAY, '08:50')
+        }
+      })
+    });
+    const nobodyHomeOnline = await seed({
+      code: 'GR-5003', times: ['09:00'], status: 'BOOKED',
+      more: mine({
+        pricing: { subtotalVnd: 110000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 140000, currency: 'VND' },
+        pickup: {
+          addressId: oid(), addressText: '25 Láng Hạ', distanceMeters: 2500,
+          tier: { fromKm: 0, toKm: 5 }, feeVnd: 30000, policyVersion: 1,
+          dispatchedAt: at(TODAY, '08:30')
+        }
+      })
+    });
+
+    currentNow = at(TODAY, '09:30').getTime();
+
+    const checkedView = (await call('get', `/staff/appointments/${checkedIn._id}`, 'STAFF').expect(200)).body.data;
+    expect(checkedView).toMatchObject({ canShowNoShowAction: false, canMarkNoShow: false });
+    expect((await markNoShow(String(checkedIn._id)).expect(409)).body.error.code).toBe('GROOMING_NO_SHOW_NOT_ELIGIBLE');
+
+    const pickedView = (await call('get', `/staff/appointments/${pickedUp._id}`, 'STAFF').expect(200)).body.data;
+    expect(pickedView).toMatchObject({ canShowNoShowAction: false, canMarkNoShow: false });
+    expect((await markNoShow(String(pickedUp._id)).expect(409)).body.error.code).toBe('GROOMING_NO_SHOW_NOT_ELIGIBLE');
+
+    // Pickup dispatched, nobody at home (pickedUpAt absent) -> Staff can mark no-show; online collects nothing (not even pickup fee).
+    const pickupView = (await call('get', `/staff/appointments/${nobodyHomeOnline._id}`, 'STAFF').expect(200)).body.data;
+    expect(pickupView).toMatchObject({ canShowNoShowAction: true, canMarkNoShow: true });
+    const marked = (await markNoShow(String(nobodyHomeOnline._id), { expectedVersion: 0 }).expect(200)).body.data;
+    expect(marked).toMatchObject({ status: 'NO_SHOW', refundRecordedVnd: 0, pickupFeeRetainedVnd: 0, messageCode: 'MSG142' });
+    const saved = await APPOINTMENTS().findById(nobodyHomeOnline._id).lean();
+    expect(saved.status).toBe('NO_SHOW');
+    expect(saved.payment).toBeUndefined();
+    expect(await db.collection('refunds').countDocuments({ appointmentId: saved._id })).toBe(0);
+  });
+
+  test('IT-FE22-UC58-05: allows 2 no-shows, blocks online booking from the 3rd within 12 months (MSG160), and ignores older no-shows and shop/customer cancellations', async () => {
+    await startApp({ hotline: HOTLINE });
+    await sitter();
+
+    // 2 recent no-shows + 1 older than 12 months + shop cancel + customer free cancel => count is 2 -> NOT blocked!
+    const exactCutoffMs = new Date('2025-12-03T01:00:00.000Z').getTime(); // just check dynamic relative to NOW below
+    const twelveMonthsAgo = new Date(NOW);
+    twelveMonthsAgo.setUTCFullYear(twelveMonthsAgo.getUTCFullYear() - 1);
+    const staffId = new mongoose.Types.ObjectId(actors.STAFF.userId);
+    const customerOid = new mongoose.Types.ObjectId(actors.CUSTOMER.userId);
+
+    await seed({ code: 'GR-6001', status: 'NO_SHOW', times: ['09:00'], more: mine({ noShow: { at: new Date(NOW - 10 * DAY), byStaffId: staffId } }) });
+    await seed({ code: 'GR-6002', status: 'NO_SHOW', times: ['10:00'], more: mine({ noShow: { at: new Date(NOW - 5 * DAY), byStaffId: staffId } }) });
+    // Older than 12 months (1ms before rolling cutoff) -> MUST NOT count.
+    await seed({ code: 'GR-6003', status: 'NO_SHOW', times: ['11:00'], more: mine({ noShow: { at: new Date(twelveMonthsAgo.getTime() - 1), byStaffId: staffId } }) });
+    // Shop cancellation & customer free cancellation -> MUST NOT count.
+    await seed({ code: 'GR-6004', status: 'CANCELLED', times: ['14:00'], more: mine({ cancellation: { at: new Date(NOW - 2 * DAY), byRole: 'STAFF', byUserId: staffId, reason: 'Thiếu người' } }) });
+    await seed({ code: 'GR-6005', status: 'CANCELLED', times: ['15:00'], more: mine({ cancellation: { at: new Date(NOW - DAY), byRole: 'CUSTOMER', byUserId: customerOid } }) });
+
+    const optionsAtTwo = (await call('get', '/options').expect(200)).body.data;
+    expect(optionsAtTwo).toMatchObject({
+      noShowLimitExceeded: false, noShowCount: 2, noShowLimit: 2, noShowWindowMonths: 12
+    });
+    const rows = [row(pets.Milo, ['pet-bathing'])];
+    const okBooking = await bookFor(rows, { startAt: startOf('10:00'), key: 'noshow-at-two-ok' }).expect(201);
+    expect(okBooking.body.data.status).toBe('BOOKED');
+    expect(exactCutoffMs).toBeGreaterThan(0);
+
+    // Add 3rd no-show within 12 months -> GET /options flags blocked AND POST /appointments rejects with MSG160.
+    await seed({ code: 'GR-6006', status: 'NO_SHOW', times: ['16:00'], more: mine({ noShow: { at: new Date(NOW - HOUR), byStaffId: staffId } }) });
+
+    const optionsAtThree = (await call('get', '/options').expect(200)).body.data;
+    expect(optionsAtThree).toMatchObject({
+      noShowLimitExceeded: true, noShowCount: 3, noShowLimit: 2, noShowWindowMonths: 12
+    });
+
+    const beforeCount = await APPOINTMENTS().countDocuments();
+    const denied = await bookFor([row(pets.Bo, ['pet-bathing'])], { startAt: startOf('11:00'), key: 'noshow-at-three-blocked' }).expect(409);
+    expect(denied.body.error).toMatchObject({
+      code: 'GROOMING_NO_SHOW_LIMIT_EXCEEDED',
+      messageCode: 'MSG160',
+      noShowCount: 3,
+      noShowLimit: 2,
+      windowMonths: 12,
+      hotline: HOTLINE
+    });
+    expect(denied.body.error.message).toBe(
+      `Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số ${HOTLINE} để đặt lịch tắm và cắt tỉa.`
+    );
+    expect(await APPOINTMENTS().countDocuments()).toBe(beforeCount);
+  });
+
+  test('GBR-51/GBR-53: counter-paid no-show records immediate per-pet accounting refunds and retains pickup fee', async () => {
+    await sitter(); await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
+      { startAt: startOf('09:00') }).expect(201)).body.data;
+    const id = booked.id, _id = new mongoose.Types.ObjectId(id);
+    const original = await APPOINTMENTS().findById(id).lean();
+    const fee = 35000, paid = original.pricing.totalVnd + fee;
+    await db.collection('groomingappointments').updateOne({ _id }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID',
+      'pricing.pickupFeeVnd': fee, 'pricing.totalVnd': paid,
+      pickup: {
+        addressId: oid(), addressText: '25 Láng Hạ', distanceMeters: 3200,
+        tier: { fromKm: 0, toKm: 5 }, feeVnd: fee, policyVersion: 1,
+        dispatchedAt: at(TODAY, '08:30')
+      },
+      prepaid: { receiptId: 'counter-r-01', amountVnd: paid, method: 'COUNTER_CASH', receivedBy: oid(), paidAt: new Date(NOW) },
+      payment: { method: 'CASH', amountVnd: paid, paidAt: new Date(NOW), receivedBy: oid() }
+    } });
+    const current = await db.collection('groomingappointments').findOne({ _id });
+    const allocated = groomingPetRefundPrices(current);
+
+    currentNow = at(TODAY, '09:30').getTime();
+    const result = (await markNoShow(id, { expectedVersion: 0 }).expect(200)).body.data;
+    const expectedPetRefund = allocated.prices.reduce((sum, value) => sum + value, 0);
+    expect(result).toMatchObject({
+      status: 'NO_SHOW',
+      refundRecordedVnd: expectedPetRefund,
+      pickupFeeRetainedVnd: fee,
+      transferMethod: 'OUTSIDE_PWC',
+      messageCode: 'MSG142'
+    });
+    expect(result.refundIds).toHaveLength(2);
+
+    const refunds = await db.collection('refunds').find({ appointmentId: _id }).toArray();
+    expect(refunds).toHaveLength(2);
+    expect(refunds.every(item =>
+      item.sourceType === 'GROOMING_NO_SHOW' && item.kind === 'PET' &&
+      item.state === 'RECORDED' && item.disposition === 'ACCOUNTING_REFUND'
+    )).toBe(true);
+    expect(refunds.some(item => item.kind === 'PICKUP')).toBe(false);
+    expect(refunds.reduce((sum, item) => sum + item.amountVnd, 0)).toBe(expectedPetRefund);
+    expect(expectedPetRefund + fee).toBe(paid);
+
+    // Staff refunds reader includes GROOMING_NO_SHOW refunds immediately.
+    const staffRefunds = (await call('get', `/staff/appointments/${id}/refunds`, 'STAFF').expect(200)).body.data;
+    expect(staffRefunds.items).toHaveLength(2);
+    expect(staffRefunds.transferMethod).toBe('OUTSIDE_PWC');
+    expect(await db.collection('notifications').countDocuments({ recipientId: actors.CUSTOMER.userId })).toBe(0);
+  });
+
+  test('serializes concurrent double markNoShow so only one write and one refund set commit', async () => {
+    await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const id = booked.id, _id = new mongoose.Types.ObjectId(id);
+    const original = await APPOINTMENTS().findById(id).lean();
+    const paid = original.pricing.totalVnd;
+    await db.collection('groomingappointments').updateOne({ _id }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID',
+      prepaid: { receiptId: 'counter-race-01', amountVnd: paid, method: 'COUNTER_CASH', receivedBy: oid(), paidAt: new Date(NOW) },
+      payment: { method: 'CASH', amountVnd: paid, paidAt: new Date(NOW), receivedBy: oid() }
+    } });
+
+    currentNow = at(TODAY, '09:30').getTime();
+    const [r1, r2] = await Promise.all([
+      markNoShow(id, { expectedVersion: 0 }, 'STAFF'),
+      markNoShow(id, { expectedVersion: 0 }, 'ADMIN')
+    ]);
+    expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+    const saved = await APPOINTMENTS().findById(id).lean();
+    expect(saved.status).toBe('NO_SHOW');
+    expect(saved.version).toBe(1);
+    const refunds = await db.collection('refunds').find({ appointmentId: _id }).toArray();
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0].amountVnd).toBe(paid);
+  });
+});
+
+describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpaid view', () => {
+  test('filters today/in_progress/ready by selected date while unpaid spans all dates with accurate counts', async () => {
+    const sitterA = await sitter();
+    const tomorrow = addDays(TODAY, 1);
+    const twoDaysAgo = addDays(TODAY, -2);
+    const bookedNotArrived = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const bookedInProgress = (await bookFor([row(pets.Bo, ['pet-bathing'])], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const bookedReady = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('14:00') }).expect(201)).body.data;
+    const bookedTomorrow = (await bookFor([row(pets.Bo, ['pet-bathing'])], { startAt: at(tomorrow, '09:00').toISOString() }).expect(201)).body.data;
+
+    const inProgressId = new mongoose.Types.ObjectId(bookedInProgress.id);
+    const readyId = new mongoose.Types.ObjectId(bookedReady.id);
+    await db.collection('groomingappointments').updateOne({ _id: inProgressId }, {
+      $set: {
+        status: 'CHECKED_IN',
+        checkIn: { at: at(TODAY, '10:05'), byStaffId: oid(actors.STAFF.userId) },
+        'pets.0.status': 'IN_PROGRESS',
+        'pets.0.assignedSitterId': sitterA
+      }
+    });
+    await db.collection('groomingappointments').updateOne({ _id: readyId }, {
+      $set: {
+        status: 'CHECKED_IN',
+        checkIn: { at: at(TODAY, '14:02'), byStaffId: oid(actors.STAFF.userId) },
+        'pets.0.status': 'READY',
+        'pets.0.assignedSitterId': sitterA
+      }
+    });
+
+    // Seed two earlier-day appointments: one handed back unpaid (must appear in unpaid tab across all dates)
+    // and one handed back paid (must NOT appear in unpaid tab).
+    const baseDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(bookedNotArrived.id) });
+    const unpaidOlderId = oid(), paidOlderId = oid();
+    await db.collection('groomingappointments').insertMany([
+      {
+        ...baseDoc,
+        _id: unpaidOlderId,
+        code: 'GR-9901',
+        status: 'HANDED_BACK_PAID',
+        slot: { startAt: at(twoDaysAgo, '11:00'), endAt: at(twoDaysAgo, '12:00'), localDate: twoDaysAgo, startLocalTime: '11:00' },
+        handedBackAt: at(twoDaysAgo, '12:10'),
+        pricing: { ...baseDoc.pricing, totalVnd: 320000 },
+        payment: { method: 'CASH', amountVnd: 100000, paidAt: at(twoDaysAgo, '12:10'), receivedBy: oid(actors.STAFF.userId) },
+        requestReceipt: { key: 'r3-unpaid-older', fingerprint: 'fp-u', result: {} }
+      },
+      {
+        ...baseDoc,
+        _id: paidOlderId,
+        code: 'GR-9902',
+        status: 'HANDED_BACK_PAID',
+        slot: { startAt: at(twoDaysAgo, '13:00'), endAt: at(twoDaysAgo, '14:00'), localDate: twoDaysAgo, startLocalTime: '13:00' },
+        handedBackAt: at(twoDaysAgo, '14:10'),
+        pricing: { ...baseDoc.pricing, totalVnd: 200000 },
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: at(twoDaysAgo, '14:10'), receivedBy: oid(actors.STAFF.userId) },
+        requestReceipt: { key: 'r3-paid-older', fingerprint: 'fp-p', result: {} }
+      }
+    ]);
+
+    const todayList = (await call('get', '/staff/appointments', 'STAFF').expect(200)).body.data;
+    expect(todayList.date).toBe(TODAY);
+    expect(todayList.today).toBe(TODAY);
+    expect(todayList.tab).toBe('today');
+    expect(todayList.counts).toEqual({ today: 3, in_progress: 1, ready: 1, unpaid: 1 });
+    expect(todayList.items.map(item => [item.code, item.displayStatus])).toEqual([
+      [bookedNotArrived.code, 'NOT_ARRIVED'],
+      [bookedInProgress.code, 'IN_PROGRESS'],
+      [bookedReady.code, 'READY_FOR_HANDBACK']
+    ]);
+    expect(todayList.items[0]).toMatchObject({
+      petCount: 1,
+      pricingTotalVnd: expect.any(Number),
+      bookedAt: expect.any(String),
+      pets: [expect.objectContaining({
+        name: 'Milo',
+        species: 'DOG',
+        answers: { biteOrScratch: 'NO', skinCondition: 'NO' }
+      })]
+    });
+
+    const inProgressTab = (await call('get', `/staff/appointments?tab=in_progress&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(inProgressTab.items.map(item => item.code)).toEqual([bookedInProgress.code]);
+
+    const readyTab = (await call('get', `/staff/appointments?tab=ready&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(readyTab.items.map(item => item.code)).toEqual([bookedReady.code]);
+
+    // Selecting tomorrow updates date-scoped counts, while unpaid still includes the older unpaid appointment.
+    const tomorrowList = (await call('get', `/staff/appointments?tab=today&date=${tomorrow}`, 'STAFF').expect(200)).body.data;
+    expect(tomorrowList.date).toBe(tomorrow);
+    expect(tomorrowList.counts).toEqual({ today: 1, in_progress: 0, ready: 0, unpaid: 1 });
+    expect(tomorrowList.items.map(item => item.code)).toEqual([bookedTomorrow.code]);
+
+    const unpaidTab = (await call('get', `/staff/appointments?tab=unpaid&date=${tomorrow}`, 'STAFF').expect(200)).body.data;
+    expect(unpaidTab.counts).toEqual({ today: 1, in_progress: 0, ready: 0, unpaid: 1 });
+    expect(unpaidTab.items).toHaveLength(1);
+    expect(unpaidTab.items[0]).toMatchObject({
+      code: 'GR-9901',
+      localDate: twoDaysAgo,
+      displayStatus: 'NOT_PAID',
+      remainingDueVnd: 220000
+    });
+
+    await call('get', '/staff/appointments?tab=unknown', 'STAFF').expect(422);
+    await call('get', '/staff/appointments?date=2026-13-40', 'STAFF').expect(422);
+  });
+
+  test('regression: keeps an older unpaid appointment visible when 201 newer handed-back appointments are fully paid', async () => {
+    await sitter();
+    const template = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const baseDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(template.id) });
+    const oldDay = addDays(TODAY, -30);
+    const newerDay = addDays(TODAY, -1);
+
+    const oldUnpaid = {
+      ...baseDoc,
+      _id: oid(),
+      code: 'GR-99000',
+      status: 'HANDED_BACK_PAID',
+      slot: { startAt: at(oldDay, '09:00'), endAt: at(oldDay, '10:00'), localDate: oldDay, startLocalTime: '09:00' },
+      handedBackAt: at(oldDay, '10:15'),
+      pricing: { ...baseDoc.pricing, totalVnd: 320000 },
+      payment: { method: 'CASH', amountVnd: 100000, paidAt: at(oldDay, '10:15'), receivedBy: oid(actors.STAFF.userId) },
+      requestReceipt: { key: 'regression-old-unpaid', fingerprint: 'fp-old-unpaid', result: {} }
+    };
+
+    const newerPaidDocs = Array.from({ length: 201 }, (_, index) => {
+      const handedBackAt = new Date(at(newerDay, '09:00').getTime() + index * 60000);
+      return {
+        ...baseDoc,
+        _id: oid(),
+        code: `GR-${99100 + index}`,
+        status: 'HANDED_BACK_PAID',
+        slot: { startAt: at(newerDay, '08:00'), endAt: at(newerDay, '09:00'), localDate: newerDay, startLocalTime: '08:00' },
+        handedBackAt,
+        pricing: { ...baseDoc.pricing, totalVnd: 200000 },
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: handedBackAt, receivedBy: oid(actors.STAFF.userId) },
+        requestReceipt: { key: `regression-paid-${index}`, fingerprint: `fp-paid-${index}`, result: {} }
+      };
+    });
+
+    await db.collection('groomingappointments').insertMany([oldUnpaid, ...newerPaidDocs]);
+
+    const unpaidTab = (await call('get', `/staff/appointments?tab=unpaid&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(unpaidTab.counts.unpaid).toBe(1);
+    expect(unpaidTab.items).toHaveLength(1);
+    expect(unpaidTab.items[0]).toMatchObject({
+      code: 'GR-99000',
+      localDate: oldDay,
+      displayStatus: 'NOT_PAID',
+      remainingDueVnd: 220000
+    });
+
+    const todayTab = (await call('get', `/staff/appointments?tab=today&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(todayTab.counts.unpaid).toBe(1);
+  });
+
+  test('parity: groomingUnpaidMongoFilter matches isGroomingAppointmentUnpaid across all payment and status cases', async () => {
+    await sitter();
+    const template = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const baseDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(template.id) });
+    const day = addDays(TODAY, -3);
+    const hb = at(day, '11:00');
+    const staffOid = oid(actors.STAFF.userId);
+    const petBase = baseDoc.pets[0];
+
+    const makeCase = (suffix, overrides) => ({
+      ...baseDoc,
+      _id: oid(),
+      code: `GR-98${suffix}`,
+      status: 'HANDED_BACK_PAID',
+      slot: { startAt: at(day, '10:00'), endAt: at(day, '11:00'), localDate: day, startLocalTime: '10:00' },
+      handedBackAt: hb,
+      pricing: { ...baseDoc.pricing, totalVnd: 300000 },
+      pets: [{ ...petBase, _id: oid() }],
+      requestReceipt: { key: `parity-${suffix}`, fingerprint: `fp-parity-${suffix}`, result: {} },
+      ...overrides
+    });
+
+    const fixtures = [
+      // 01: online handed back without payment -> UNPAID
+      makeCase('01', { payment: undefined }),
+      // 02: online handed back partially paid -> UNPAID
+      makeCase('02', { payment: { method: 'CASH', amountVnd: 150000, paidAt: hb, receivedBy: staffOid } }),
+      // 03: online handed back fully paid -> PAID
+      makeCase('03', { payment: { method: 'CASH', amountVnd: 300000, paidAt: hb, receivedBy: staffOid } }),
+      // 04: online handed back overpaid -> PAID
+      makeCase('04', { payment: { method: 'CASH', amountVnd: 350000, paidAt: hb, receivedBy: staffOid } }),
+      // 05: online handed back with invalid/negative total -> UNPAID (fail-closed)
+      makeCase('05', { pricing: { ...baseDoc.pricing, totalVnd: -1 }, payment: { method: 'CASH', amountVnd: 300000, paidAt: hb, receivedBy: staffOid } }),
+      // 06: online handed back with non-integer paid -> UNPAID (fail-closed)
+      makeCase('06', { payment: { method: 'CASH', amountVnd: 300000.5, paidAt: hb, receivedBy: staffOid } }),
+      // 07: online handed back with string total -> UNPAID (fail-closed, no $mod type error)
+      makeCase('07', { pricing: { ...baseDoc.pricing, totalVnd: '300000' }, payment: { method: 'CASH', amountVnd: 300000, paidAt: hb, receivedBy: staffOid } }),
+      // 08: not handed back yet (no handedBackAt) -> NOT unpaid
+      makeCase('08', { status: 'CHECKED_IN', handedBackAt: undefined, payment: undefined }),
+      // 09: handedBackAt is null -> NOT unpaid
+      makeCase('09', { status: 'CHECKED_IN', handedBackAt: null, payment: undefined }),
+      // 10: counter prepaid exact total, no surcharge, no extra payment -> PAID
+      makeCase('10', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-10', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: undefined
+      }),
+      // 11: counter prepaid exact total, consented surcharge unpaid -> UNPAID
+      makeCase('11', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-11', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: undefined,
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: true }]
+      }),
+      // 12: counter prepaid exact total, declined surcharge -> PAID
+      makeCase('12', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-12', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: undefined,
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: false }]
+      }),
+      // 13: counter prepaid + consented surcharge fully covered by payment -> PAID
+      makeCase('13', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-13', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: { method: 'CASH', amountVnd: 350000, paidAt: hb, receivedBy: staffOid },
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: true }]
+      }),
+      // 14: counter prepaid + consented surcharge only partially covered by payment -> UNPAID
+      makeCase('14', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-14', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: { method: 'CASH', amountVnd: 320000, paidAt: hb, receivedBy: staffOid },
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: true }]
+      }),
+      // 15: counter prepaid + payment.amountVnd explicitly null -> applied = 0 < total -> UNPAID
+      makeCase('15', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-15', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: { method: 'CASH', amountVnd: null, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 16..18: terminal non-payable statuses with handedBackAt -> NOT unpaid
+      makeCase('16', { status: 'CLOSED_NO_CHARGE', payment: undefined }),
+      makeCase('17', { status: 'NO_SHOW', payment: undefined }),
+      makeCase('18', { status: 'CANCELLED', payment: undefined })
+    ];
+
+    await db.collection('groomingappointments').insertMany(fixtures);
+    const ids = fixtures.map(doc => doc._id);
+    const loaded = await db.collection('groomingappointments').find({ _id: { $in: ids } }).toArray();
+
+    const fromJs = loaded.filter(doc => isGroomingAppointmentUnpaid(doc)).map(doc => doc.code).sort();
+    const fromMongo = (await db.collection('groomingappointments')
+      .find({ _id: { $in: ids }, ...groomingUnpaidMongoFilter() }, { projection: { code: 1 } })
+      .toArray()).map(doc => doc.code).sort();
+
+    expect(fromMongo).toEqual(fromJs);
+    expect(fromMongo).toEqual(['GR-9801', 'GR-9802', 'GR-9805', 'GR-9806', 'GR-9807', 'GR-9811', 'GR-9814', 'GR-9815']);
   });
 });

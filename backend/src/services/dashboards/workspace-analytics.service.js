@@ -22,6 +22,9 @@ export function createWorkspaceAnalytics({ connection, clock = Date.now }) {
     if (collections.some(name => !existing.some(row => row.name === name))) {
       throw new AppError(503, 'ANALYTICS_SOURCE_UNAVAILABLE', 'Workspace data is not provisioned');
     }
+    const hasGrooming = kind === 'staff'
+      ? (await connection.db.listCollections({ name: 'groomingappointments' }, { nameOnly: true }).toArray()).length > 0
+      : false;
     return connection.transaction(async session => {
       const options = { session, maxTimeMS: 5000 };
       const aggregate = (name, pipeline) => connection.db.collection(name).aggregate(pipeline, options).toArray();
@@ -53,6 +56,21 @@ export function createWorkspaceAnalytics({ connection, clock = Date.now }) {
           { label: 'Đã hoàn thành', value: count('COMPLETED') }, { label: 'Đang chăm sóc', value: count('IN_PROGRESS') },
           { label: 'Chờ phân công', value: count('SCHEDULED') }];
         groups = states; points = trend;
+        if (kind === 'staff') {
+          const spaStates = hasGrooming
+            ? await aggregate('groomingappointments', [
+              { $match: { counterProfileHidden: { $ne: true }, 'slot.startAt': { $gte: start, $lt: end } } },
+              { $group: { _id: '$status', value: { $sum: 1 } } }
+            ])
+            : [];
+          const spaCount = status => spaStates.find(row => row._id === status)?.value ?? 0;
+          metrics = [
+            ...metrics,
+            { label: 'Lịch spa đã xong', value: spaCount('HANDED_BACK_PAID') + spaCount('CLOSED_NO_CHARGE') },
+            { label: 'Lịch spa đã huỷ', value: spaCount('CANCELLED') },
+            { label: 'Lịch spa không đến (No-show)', value: spaCount('NO_SHOW') }
+          ];
+        }
         if (kind === 'services') {
           const services = await connection.db.collection('services').find({}, { ...options, projection: { _id: 1 } }).limit(1001).toArray();
           if (services.length > 1000) throw new AppError(503, 'ANALYTICS_SOURCE_LIMIT', 'Service catalog exceeds the analytics budget');

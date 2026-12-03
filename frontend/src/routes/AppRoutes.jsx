@@ -333,12 +333,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['lich cham soc', 'phan cong', 'ca lam', 'dispatch']
   },
   {
-    label: 'Xử lý spa',
+    label: 'Lịch spa',
     to: '/staff/grooming',
     group: 'Vận hành dịch vụ',
     groupId: 'operations',
     groupIcon: 'operations',
-    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang']
+    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang', 'lich spa']
   },
   {
     label: 'Tất cả lịch đặt',
@@ -552,8 +552,8 @@ const navigationByRole = {
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
+    ['Lịch spa', '/staff/grooming', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
-    ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],

@@ -14,6 +14,7 @@ import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.
 import { createCounterPickupService, createPickupDrivingRoute } from '../services/counter-booking/counter-pickup.service.js';
 import { createGroomingStaffResolution } from '../services/grooming/grooming-staff-resolution.service.js';
 import { createGroomingStaffController } from '../controllers/grooming-staff.controller.js';
+import { createContactCrypto } from '../services/contact-crypto.service.js';
 
 // Disabled unless GROOMING_BOOKING_ENABLED=true; needs authentication and provisioned grooming storage.
 export function groomingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService }) {
@@ -24,13 +25,14 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
   const pickup = createCounterPickupService({ connection, settings: createPickupFeeSettings({ connection, clock }),
     facilityCoordinates: env.BOOKING_FACILITY_COORDINATES ? JSON.parse(env.BOOKING_FACILITY_COORDINATES) : null,
     routeDistance: createPickupDrivingRoute({ baseUrl: config.ai?.routingUrl }) });
-  const pricing = createGroomingPricing({ connection, clock, shopServices, hotline: env.GROOMING_SHOP_HOTLINE?.trim() || null,
+  const hotline = env.GROOMING_SHOP_HOTLINE?.trim() || env.PAWWORLD_HOTLINE?.trim() || null;
+  const pricing = createGroomingPricing({ connection, clock, shopServices, hotline,
     refusalLimit: env.PRODUCT_REFUSAL_LIMIT });
   const slots = createGroomingSlots({ connection, clock, shopServices, shiftSource });
   const booking = createGroomingBooking({ connection, clock, pricing, shiftSource, codes: createGroomingAppointmentCode({ connection }),
-    facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline: env.GROOMING_SHOP_HOTLINE, pickup });
+    facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline, pickup });
   const service = createGroomingService({
-    shopServices, connection, clock, facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline: env.GROOMING_SHOP_HOTLINE, pricing, pickup,
+    shopServices, connection, clock, facilityAddress: env.BOOKING_FACILITY_ADDRESS, hotline, pricing, pickup,
     slots, booking, pickupMapEnabled: env.MAPS_ENABLED === 'true'
   });
   const session = sessionService ?? createSessionService({ connection, clock, tokenSecret: config.auth.tokenSecret, csrfSecret: config.auth.csrfSecret });
@@ -39,13 +41,18 @@ export function groomingRuntimeModule({ config, connection, env = {}, clock = Da
   const limit = limiter(), bookLimit = limiter();
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, requireSession(session, { clock }));
   const staff = requireRoles('STAFF', 'ADMIN');
-  const staffController = createGroomingStaffController(createGroomingStaffResolution({ connection, clock }));
+  const { contactLookupSecret, contactEncryptionKey } = config.auth ?? {};
+  const contactCrypto = contactLookupSecret && contactEncryptionKey
+    ? createContactCrypto({ lookupSecret: contactLookupSecret, encryptionKey: contactEncryptionKey })
+    : null;
+  const staffController = createGroomingStaffController(createGroomingStaffResolution({ connection, clock, contactCrypto }));
   router.get('/staff/appointments', staff, staffController.search);
   router.get('/staff/appointments/:id', staff, staffController.read);
   router.get('/staff/appointments/:id/refunds', staff, staffController.refunds);
   router.get('/staff/appointments/:id/pets/:petId/candidates', staff, staffController.candidates);
   router.post('/staff/appointments/:id/pets/:petId/assign', staff, csrf, staffController.assign);
   router.post('/staff/appointments/:id/pets/:petId/cancel', staff, csrf, staffController.cancel);
+  router.post('/staff/appointments/:id/no-show', staff, csrf, staffController.noShow);
   router.use(requireRoles('CUSTOMER'));
   router.get('/options', controller.options);
   router.post('/slots', csrf, limit, controller.slots);

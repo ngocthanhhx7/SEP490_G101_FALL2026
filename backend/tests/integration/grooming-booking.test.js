@@ -1273,6 +1273,59 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12: checked VietQR %s rele
     .toMatchObject({ status: 'PAID' });
 });
 
+test('UC-96 GBR-40: Sale Staff can still book grooming at the counter for a customer who exceeded the 12-month no-show limit', async () => {
+  await sitter();
+  const ownerOid = new mongoose.Types.ObjectId(actors.CUSTOMER.userId);
+  const staffOid = new mongoose.Types.ObjectId(actors.STAFF.userId);
+  for (let i = 1; i <= 3; i += 1) {
+    const startAt = at(addDays(TODAY, -i), '09:00');
+    await db.collection('groomingappointments').insertOne({
+      code: `GR-960${i}`,
+      customerId: ownerOid,
+      status: 'NO_SHOW',
+      slot: { startAt, endAt: new Date(+startAt + HOUR), localDate: addDays(TODAY, -i), startLocalTime: '09:00' },
+      pets: [{
+        _id: oid(), petId: pets.Bo._id, reservedSitterId: oid(), status: 'CANCELLED_NO_CHARGE',
+        petSnapshot: { name: 'Bơ', species: 'DOG', breedCode: 'dog-mixed', weightKg: 4, petVersion: 0 },
+        services: [{ serviceId: services['pet-bathing'], name: 'Tắm và vệ sinh thú cưng', durationMinutes: 60, priceVnd: 110000 }],
+        answers: { biteOrScratch: 'NO', skinCondition: 'NO' }, finalPriceVnd: 110000, durationMinutes: 60,
+        slotKeys: [groomingSlotKey(startAt)]
+      }],
+      tier: { code: null, discountBps: 0, discountBlockedReason: null },
+      pricing: { subtotalVnd: 110000, tierDiscountVnd: 0, totalVnd: 110000, currency: 'VND' },
+      shop: { address: ADDRESS },
+      bookedAt: new Date(NOW - (i + 1) * DAY),
+      noShow: { at: new Date(NOW - i * DAY), byStaffId: staffOid },
+      requestReceipt: { key: `noshow-seed-${i}`, fingerprint: 'seed', result: {} },
+      version: 1
+    });
+  }
+
+  // Online UC-58 is blocked for this customer...
+  const options = (await call('get', '/options').expect(200)).body.data;
+  expect(options).toMatchObject({ noShowLimitExceeded: true, noShowCount: 3 });
+
+  // ...while Sale Staff counter booking (UC-96) succeeds without being blocked!
+  const counter = createCounterCheckout({
+    connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS }),
+    grooming: counterGrooming
+  });
+  const date = addDays(TODAY, 1), petId = String(pets.Bo._id);
+  const input = {
+    customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH',
+    lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
+    pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }]
+  };
+  const preview = await counter.preview(actors.SALE_STAFF, input);
+  const paid = await counter.checkout(actors.SALE_STAFF, { previewId: preview.previewId }, 'counter-noshow-allowed');
+  expect(paid).toMatchObject({ status: 'PAID', paid: true });
+  expect(paid.appointmentId).toBeTruthy();
+  const saved = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(paid.appointmentId) });
+  expect(saved).toMatchObject({ status: 'BOOKED', createdChannel: 'COUNTER', counterPaymentState: 'PAID' });
+});
+
 const t13Orders = ['before cash', 'stale classification before cash', 'after cash', 'before and replay after', 'legacy receipt before cash',
   'repair missing refund on replay', 'several transfers', 'expiry', 'after expiry',
   'concurrent #1', 'concurrent #2', 'concurrent stale #3', 'concurrent stale #4'];

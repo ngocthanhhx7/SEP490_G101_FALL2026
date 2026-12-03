@@ -88,6 +88,26 @@ test('analytics enforce roles, aggregate all rows and retain zero Vietnam days',
   await request(app).get('/api/v1/workspaces/services/analytics').set(headers(admin)).expect(503);
   await connection.models.ServiceVersion.createCollection();
   await connection.models.ServiceVersion.createIndexes();
+
+  // R3 10.2.1 Staff Dashboard summary counts completed, cancelled and no-show grooming appointments in period.
+  await connection.db.createCollection('groomingappointments').catch(() => {});
+  const nowDate = new Date();
+  const oldDate = new Date(nowDate.getTime() - 20 * 86400000);
+  await connection.db.collection('groomingappointments').insertMany([
+    { status: 'HANDED_BACK_PAID', slot: { startAt: nowDate } },
+    { status: 'CLOSED_NO_CHARGE', slot: { startAt: nowDate } },
+    { status: 'CANCELLED', slot: { startAt: nowDate } },
+    { status: 'NO_SHOW', slot: { startAt: nowDate } },
+    { status: 'NO_SHOW', slot: { startAt: nowDate } },
+    { status: 'NO_SHOW', slot: { startAt: oldDate } },
+    { status: 'NO_SHOW', counterProfileHidden: true, slot: { startAt: nowDate } }
+  ]);
+  const staffAnalytics = await request(app).get('/api/v1/workspaces/staff/analytics?days=7').set(headers(staff)).expect(200);
+  expect(staffAnalytics.body.data.metrics).toEqual(expect.arrayContaining([
+    { label: 'Lịch spa đã xong', value: 2 },
+    { label: 'Lịch spa đã huỷ', value: 1 },
+    { label: 'Lịch spa không đến (No-show)', value: 2 }
+  ]));
 });
 
 test('combo revisions preserve the complete prior policy, reject stale edits and bound discounts', async () => {
