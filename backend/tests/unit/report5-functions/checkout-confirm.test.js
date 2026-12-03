@@ -45,7 +45,7 @@ function query(value) {
   const result = {
     select: jest.fn(() => result), sort: jest.fn(() => result), limit: jest.fn(() => result),
     session: jest.fn(() => result), maxTimeMS: jest.fn(() => result),
-    lean: jest.fn(async () => value), toArray: jest.fn(async () => value),
+    lean: jest.fn(async () => value), toArray: jest.fn(async () => value), next: jest.fn(async () => value[0] ?? null),
     then: (resolve, reject) => Promise.resolve(value).then(resolve, reject)
   };
   return result;

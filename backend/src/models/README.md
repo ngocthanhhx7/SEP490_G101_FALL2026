@@ -138,6 +138,12 @@ See [Web Push storage plan](../../../doc/database/pwa-web-push.md).
 
 `product.model.js` also registers `FaultyProductClaim` in `faultyproductclaims` (`KN-0001` via `ProductCounter` `FAULTY_CLAIM_CODE`): customer faulty/wrong-product claims with private image IDs, Sale Staff inspection notes, Admin exchange/refund/reject decisions, and single-use `EXCHANGE_SENT` audit fields. `SystemSettingVersion` (`system-setting-version.model.js`) adds optional `valueDays` for `FAULTY_PRODUCT_REPORT_DAYS`.
 
+New faulty-product claims can snapshot the order line's `unitDiscountVnd`. An
+Admin refund decision persists `refundAmountVnd` and `compensationAmountVnd`
+under the existing order and claim guards. Both fields use integer VND. Old
+approved claims keep their stored amounts. Older pending claims are checked
+against the order line at decision time.
+
 Visit withdrawal requests, reviews and customer cancellations use the existing
 `employeescheduleevents` audit history. Each cancelled visit has a row for lookup
 by visit ID, while the finance event remains the authoritative booking-cancellation

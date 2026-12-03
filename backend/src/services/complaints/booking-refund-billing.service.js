@@ -31,7 +31,9 @@ export function createBookingRefundBilling({ connection }) {
     if (receipt.receiptMoney?.currency !== 'VND' || !money(receipt.receiptMoney?.amountVnd)) return null;
     const paidAmountVnd = receipt.receiptMoney.amountVnd;
 
-    const refunds = await col('refunds').find({ bookingId: id }, options).limit(1001).toArray();
+    // A late transfer was never applied to this booking's verified receipt.
+    const refunds = await col('refunds').find({ bookingId: id, sourceType: { $ne: 'PAYOS_LATE_PAYMENT' } },
+      options).limit(1001).toArray();
     if (refunds.length > 1000) return null;
     let approvedTotalVnd = 0;
     for (const row of refunds) {

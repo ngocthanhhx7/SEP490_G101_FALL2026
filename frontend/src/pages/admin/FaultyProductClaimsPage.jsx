@@ -188,8 +188,10 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
       setDecisionNote('');
       listResource.retry();
       if (requestedClaimId && selectedId === requestedClaimId) requestedClaim.retry();
-    } catch {
-      setActionError('Chưa lưu được quyết định. Vui lòng tải lại và thử lại.');
+    } catch (error) {
+      setActionError(error?.code === 'REFUND_BASIS_UNAVAILABLE'
+        ? 'Cần đối chiếu số tiền thực thu trên dòng hàng của đơn gốc trước khi duyệt hoàn.'
+        : 'Chưa lưu được quyết định. Vui lòng tải lại và thử lại.');
     } finally {
       setBusy(false);
     }
@@ -331,8 +333,12 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
                 <dd>{selected.description || 'Không có mô tả thêm'}</dd>
                 <dt>Đơn giá trên đơn</dt>
                 <dd>{formatVnd(selected.unitPriceVnd)}</dd>
-                <dt>Số tiền hoàn (nếu hoàn tiền)</dt>
-                <dd><strong>{formatVnd(selected.refundEstimateVnd)}</strong></dd>
+                <dt>Tiền hoàn dự kiến</dt>
+                <dd><strong>{formatVnd(selected.refundEstimateVnd) || 'Cần đối chiếu đơn gốc'}</strong></dd>
+                {selected.compensationEstimateVnd > 0 && <>
+                  <dt>Bồi thường dự kiến</dt>
+                  <dd>{formatVnd(selected.compensationEstimateVnd)}</dd>
+                </>}
               </dl>
 
               <div>
@@ -355,9 +361,15 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
                   <strong>Quyết định của Admin</strong>
                   <p style={{ margin: 0 }}>
                     {selected.decision === 'EXCHANGE' && 'Duyệt đổi hàng (cùng sản phẩm)'}
-                    {selected.decision === 'REFUND' && `Duyệt hoàn tiền ${formatVnd(selected.refundAmountVnd ?? selected.refundEstimateVnd)} (kế toán chi trả ngoài hệ thống)`}
+                    {selected.decision === 'REFUND' && `Duyệt hoàn tiền ${formatVnd(selected.refundAmountVnd ?? selected.refundEstimateVnd)}`}
                     {selected.decision === 'REJECT' && 'Từ chối khiếu nại'}
                   </p>
+                  {selected.decision === 'REFUND' && <>
+                    {selected.compensationAmountVnd > 0 && <p style={{ margin: 0 }}>
+                      Bồi thường đã duyệt {formatVnd(selected.compensationAmountVnd)}
+                    </p>}
+                    <p style={{ margin: 0 }}>Kế toán chi trả ngoài hệ thống.</p>
+                  </>}
                   {selected.decisionNote && <p style={{ margin: 0 }}>Ghi chú: {selected.decisionNote}</p>}
                   <small>
                     {selected.decidedByName || 'Admin'}
@@ -405,7 +417,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
               {selected.status === 'WAITING_ADMIN' && isAdmin && (
                 <div className="faulty-claims__section">
                   <p style={{ margin: 0 }}>
-                    Số tiền hoàn (chỉ đọc): <strong>{formatVnd(selected.refundEstimateVnd)}</strong> (kế toán trả ngoài hệ thống).
+                    Kế toán chi trả tiền hoàn và khoản bồi thường đã duyệt ngoài hệ thống.
                   </p>
                   <label htmlFor="claim-decision-note">Ghi chú quyết định (tuỳ chọn)</label>
                   <textarea
@@ -450,7 +462,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
                       {isAdmin && (
                         <div className="faulty-claims__actions">
                           <Button type="button" variant="secondary" disabled={busy} onClick={() => handleDecide('REFUND')}>
-                            Chuyển sang duyệt hoàn tiền ({formatVnd(selected.refundEstimateVnd)})
+                            Chuyển sang duyệt hoàn tiền
                           </Button>
                         </div>
                       )}

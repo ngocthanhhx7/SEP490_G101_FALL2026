@@ -13,7 +13,7 @@ const hasDate = value => value instanceof Date
 // without letting $mod evaluate on non-numeric or non-finite values).
 const validMoneyExpr = expr => ({
   $cond: {
-    if: { $isNumber: expr },
+    if: { $in: [{ $type: expr }, ['int', 'long', 'double']] },
     then: {
       $cond: {
         if: { $and: [{ $gte: [expr, 0] }, { $lte: [expr, Number.MAX_SAFE_INTEGER] }] },
@@ -330,21 +330,11 @@ export function isGroomingAppointmentUnpaid(row, options) {
 }
 
 export async function hasUnpaidGrooming(connection, customerId, session = null) {
-  const rows = await connection.db.collection('groomingappointments').find({
+  const appointment = await connection.db.collection('groomingappointments').findOne({
     customerId: new Types.ObjectId(String(customerId)),
-    handedBackAt: { $type: 'date' }
-  }, {
-    session,
-    projection: {
-      status: 1, handedBackAt: 1, createdChannel: 1,
-      pricing: 1, 'pickup.feeVnd': 1, 'tier.discountBps': 1, 'tier.discountBlockedReason': 1,
-      payment: 1, prepaid: 1, shopPayments: 1, tips: 1,
-      'pets.status': 1, 'pets.finalPriceVnd': 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1
-    },
-    maxTimeMS: 2000
-  }).limit(201).toArray();
-  if (rows.length > 200) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Shop payment history needs review', 503);
-  return rows.some(row => isGroomingAppointmentUnpaid(row, { requireHandedBack: false }));
+    ...groomingUnpaidMongoFilter()
+  }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
+  return appointment !== null;
 }
 
 export async function assertNoUnpaidGrooming(connection, customerId, session = null) {

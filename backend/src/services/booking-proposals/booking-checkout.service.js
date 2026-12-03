@@ -3,6 +3,7 @@ import { DEFAULT_BOOKING_LIMITS, PUBLISHED_VISIT_PRICING_SERVICE_CODES } from '.
 import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 import { randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
@@ -326,23 +327,17 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         }
         // Each selected Pet was written through bookingGuard above. Competing
         // checkouts for that pet retry their snapshot before checking persisted
-        // visits, so two different quotes cannot both reserve the same time.
+        // visits and grooming appointments, so either booking channel can
+        // retry against the other channel's committed reservation.
         for (const visit of visits) {
-          const conflict = await col('visits').findOne({
-            petIds: { $in: visit.petIds.flatMap(petId => [petId, String(petId)]) },
-            state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
-            startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
-          }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
+          const conflict = await findOverlappingPetVisit(col, { ...visit, session });
           if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', {
             ...(counter ? {} : { fieldErrors: { petName: visit.snapshots.pets[0].name } })
           });
-          if (counter) {
-            const shop = await col('groomingappointments').findOne({
-              status: { $in: ['BOOKED', 'CHECKED_IN'] }, 'slot.startAt': { $lt: visit.endAt }, 'slot.endAt': { $gt: visit.startAt },
-              pets: { $elemMatch: { petId: { $in: visit.petIds }, status: { $ne: 'CANCELLED_NO_CHARGE' } } }
-            }, { session, projection: { _id: 1 } });
-            if (shop) fail('VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping grooming appointment', 409);
-          }
+          const shop = await findOverlappingGroomingPet(col, { ...visit, session });
+          if (shop) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping grooming appointment', {
+            ...(counter ? {} : { fieldErrors: { petName: visit.snapshots.pets.find(pet => pet.id === shop)?.name } })
+          });
         }
         const unavailableVisits = {};
         for (const [index, visit] of visits.entries()) {

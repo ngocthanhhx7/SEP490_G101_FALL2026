@@ -16,6 +16,7 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createShopShiftSource } from './shop-shift-source.service.js';
 import { schedulingDate } from '../employee-scheduling/schedule-policy.service.js';
 import { createEmployeeScheduleRepository } from '../employee-scheduling/employee-schedule.repository.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { calculateGroomingPayable } from './grooming-payable.service.js';
 import { groomingPetRefundPrices } from './grooming-refund.service.js';
@@ -571,6 +572,15 @@ export function createGroomingStaffResolution({
         resolvedSurcharges.set(entry.petId, computed);
       }
 
+      // Serialize pet occupancy before checking the effective arrival-time windows.
+      const checkedInPetIds = [...new Set(checkedInEntries.map(entry =>
+        String(bookedPetIndices.get(entry.petId).pet.petId)))].sort();
+      for (const petId of checkedInPetIds) {
+        const guarded = await col('pets').updateOne({ _id: oid(petId), ownerId: doc.customerId, state: 'ACTIVE' },
+          { $inc: { bookingGuard: 1 } }, { session });
+        if (!guarded.matchedCount) fail('VERSION_CONFLICT', 'Pet profile changed during grooming check-in');
+      }
+
       // Guard all affected employees in deterministic sorted order.
       const guardSitterIds = [...new Set([
         ...doc.pets.filter(pet => pet.status === 'BOOKED' && pet.reservedSitterId).map(pet => String(pet.reservedSitterId)),
@@ -597,6 +607,10 @@ export function createGroomingStaffResolution({
         for (const entry of checkedInEntries) {
           const { pet } = bookedPetIndices.get(entry.petId);
           const win = assignmentWindow(doc, pet);
+          const interval = { petIds: [pet.petId], startAt: win.start, endAt: win.end, session };
+          if (await findOverlappingPetVisit(col, interval)
+            || await findOverlappingGroomingPet(col, { ...interval, excludeAppointmentId: doc._id }))
+            fail('VISIT_SCHEDULE_OVERLAP', 'The pet already has a service at this time');
           windowsByPetId.set(entry.petId, win);
           if (!minStart || win.start < minStart) minStart = win.start;
           if (!maxEnd || win.end > maxEnd) maxEnd = win.end;
@@ -823,10 +837,18 @@ export function createGroomingStaffResolution({
       if ((doc.version ?? 0) !== version) fail('VERSION_CONFLICT', 'Appointment changed');
       const previous = String(pet.assignedSitterId ?? pet.reservedSitterId);
       if (previous === sitterId) fail('GROOMING_SITTER_CONFLICT', 'Choose another groomer');
+      const guarded = await col('pets').updateOne({ _id: oid(pet.petId), ownerId: doc.customerId, state: 'ACTIVE' },
+        { $inc: { bookingGuard: 1 } }, { session });
+      if (!guarded.matchedCount) fail('VERSION_CONFLICT', 'Pet profile changed during grooming assignment');
+      const { start, end } = assignmentWindow(doc, pet);
+      const interval = { petIds: [pet.petId], startAt: start, endAt: end, session };
+      if (await findOverlappingPetVisit(col, interval)
+        || await findOverlappingGroomingPet(col, { ...interval, excludeAppointmentId: doc._id }))
+        fail('VISIT_SCHEDULE_OVERLAP', 'The pet already has a service at this time');
       for (const guardId of [...new Set([previous, sitterId])].sort()) {
         await employee.employeeGuard(guardId, session);
       }
-      const { start, end } = assignmentWindow(doc, pet);
+
       const serviceIds = pet.services.map(item => String(item.serviceId));
       const roster = await shop.openRoster({ serviceIds, from: start, to: end, session });
       const duplicate = doc.pets.some(item => String(item._id) !== petId &&

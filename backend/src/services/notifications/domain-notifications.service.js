@@ -215,8 +215,11 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
         if (claim.decision === 'EXCHANGE') {
           message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã được duyệt đổi hàng mới.`;
         } else if (claim.decision === 'REFUND') {
-          const formatted = `${new Intl.NumberFormat('vi-VN').format(claim.refundAmountVnd ?? 0)} đ`;
-          message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã được duyệt hoàn tiền ${formatted}. Kế toán sẽ hoàn tiền ngoài hệ thống.`;
+          const formatter = new Intl.NumberFormat('vi-VN');
+          const refund = `${formatter.format(claim.refundAmountVnd ?? 0)} đ`;
+          const compensation = claim.compensationAmountVnd > 0
+            ? ` và bồi thường ${formatter.format(claim.compensationAmountVnd)} đ` : '';
+          message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã được duyệt hoàn tiền ${refund}${compensation}. Kế toán sẽ chi trả ngoài hệ thống.`;
         } else if (claim.decision === 'REJECT') {
           message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã bị từ chối.`;
         }

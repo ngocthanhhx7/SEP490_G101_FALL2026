@@ -1,5 +1,12 @@
 # Domain services
 
+`pet-schedule-occupancy.service.js` reads the existing `visits` and
+`groomingappointments` stores for half-open pet interval overlaps. Checkout,
+booking change and schedule proposal services read under their existing
+transactions and serialize scheduling writes with `Pet.bookingGuard`. The
+reader accepts string and ObjectId references. Released pets and terminal
+grooming appointments do not occupy time.
+
 `product-sales/stock-list.service.js` provides read-only Admin stock levels and scoped
 history for `PRODUCT_PERMISSIONS.VIEW_STOCK`. It includes hidden products,
 excludes deleted ones, and computes availability/status without stock or order writes.

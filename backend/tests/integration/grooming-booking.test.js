@@ -23,9 +23,11 @@ import { payrollModels } from '../../src/models/payroll.model.js';
 import { employeeSchedulingModels } from '../../src/models/employee-scheduling.model.js';
 import { productSalesModels } from '../../src/models/product.model.js';
 import { serviceModel } from '../../src/models/service.model.js';
+import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 import { groomingLocalDate, groomingSlotKey } from '../../src/utils/grooming-slot-time.js';
 import { createCounterCheckout } from '../../src/services/counter-booking/counter-checkout.service.js';
 import { createBookingRefundBilling } from '../../src/services/complaints/booking-refund-billing.service.js';
+import { createBookingCancellationService } from '../../src/services/booking-proposals/booking-cancellation.service.js';
 import { createBookingCheckoutService } from '../../src/services/booking-proposals/booking-checkout.service.js';
 import { createPricingService } from '../../src/services/pricing/pricing.service.js';
 import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
@@ -36,6 +38,7 @@ import { hasUnpaidGrooming } from '../../src/services/grooming/grooming-unpaid.s
 
 const oid = () => new mongoose.Types.ObjectId();
 const ADDRESS = 'Cửa hàng Paw World, 25 Láng Hạ, Đống Đa';
+const RESPONSIBILITY_VERSION = 'synthetic-overlap-policy';
 const DAY = 86400000, HOUR = 3600000;
 // The clock sits on the day after provisioning so every catalog version is already effective.
 const TODAY = groomingLocalDate(Date.now() + DAY);
@@ -92,6 +95,13 @@ beforeAll(async () => {
   for (const name of ['users', 'bookings', 'payments', 'productorders', 'sitterstatuses', 'aisitterprofiles', 'visits']) await db.createCollection(name).catch(() => {});
   await provisionCustomerTierStorage(connection); await provisionGroomingStorage(connection);
   await provisionFinanceSources(connection);
+  const policy = publicPolicyVersionModel(connection);
+  await policy.createCollection();
+  await policy.create({
+    slug: 'booking', versionId: RESPONSIBILITY_VERSION, status: 'APPROVED', title: 'Synthetic booking policy',
+    purpose: 'Synthetic fixture', effectiveAt: new Date(NOW - 1), approvedAt: new Date(NOW - 1),
+    approvedBy: 'synthetic', sourceRef: 'synthetic-occupancy-fixture', contentHash: 'synthetic-v1', sections: []
+  });
   for (const model of Object.values(notificationModels(connection))) { await model.createCollection(); await model.createIndexes(); }
   await db.collection('customer_tier_policies').updateOne({ _id: 'current' }, { $set: {
     state: 'APPROVED', approvedAt: new Date(0), approvedBy: 'synthetic-reviewer', approvalReference: 'synthetic-fixture-only' } });
@@ -130,6 +140,86 @@ beforeEach(async () => {
   const owner = actors.CUSTOMER.userId;
   const make = (name, species, breedCode, weightKg, more = {}) => repository.models.Pet.create({ ownerId: owner, name, species, breedCode, weightKg, traits: [], careNeedsConfirmed: true, ...more });
   pets = { Milo: await make('Milo', 'DOG', 'dog-mixed', 12), Bo: await make('Bơ', 'DOG', 'dog-mixed', 4), Muop: await make('Mướp', 'CAT', 'cat-mixed', 4) };
+});
+
+async function overlappingBookings(counterKind = null) {
+  // Home care is unassigned, so no shared sitter can hide a missing pet check.
+  await sitter();
+  const customer = actors.CUSTOMER;
+  const date = addDays(TODAY, 1), startAt = at(date, '09:00').toISOString();
+  const petId = String(pets.Bo._id);
+  const address = await repository.models.CustomerAddress.create({ ownerId: customer.userId,
+    label: 'Synthetic home', location: 'Synthetic address', pointConfirmedAt: new Date(NOW), areaCode: 'DISTRICT_HAI_BA_TRUNG',
+    point: { type: 'Point', coordinates: [105.85, 21.02] }, version: 0 });
+  const pricing = createPricingService({ repository, clock: () => NOW });
+  const checkout = createBookingCheckoutService({ connection, clock: () => NOW, onlineCheckout: true });
+  const home = await pricing.basket(customer.userId, { items: [
+    { serviceId: sid('home-care'), petIds: [petId], durationMinutes: 60, visitCount: 1 }
+  ] }, { onlineBooking: true });
+  const rows = [pet('Bo', ['pet-bathing'])];
+  const grooming = await counterGrooming.pricing.price(customer.userId, { pets: rows });
+  const counter = createCounterCheckout({ connection, clock: () => NOW, pricing, checkout, grooming: counterGrooming });
+  const preview = counterKind && await counter.preview(actors.ADMIN, {
+    customerId: customer.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH', pickup: { enabled: false },
+    lines: counterKind === 'grooming' ? [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }]
+      : [{ serviceId: sid('home-care'), location: 'HOME', petIds: [petId], addressId: String(address._id), visitCount: 1, starts: [startAt] }],
+    answers: counterKind === 'grooming' ? [{ petId, ...rows[0].answers }] : []
+  });
+  return {
+    bookHome: () => checkout.confirm(customer, {
+      quoteId: home.quoteId, acceptServicePolicies: true, responsibilityPolicyVersionId: RESPONSIBILITY_VERSION,
+      careInstructionsConsent: { petId, petVersion: pets.Bo.version },
+      visits: [{ itemIndex: 0, startAt, location: 'HOME', addressId: String(address._id) }]
+    }, 'online-overlap-home'),
+    bookGrooming: () => call('post', '/appointments').set('Idempotency-Key', 'online-overlap-grooming')
+      .send({ startAt, pets: rows, expectedTotalVnd: grooming.totalVnd }),
+    bookCounter: () => counter.checkout(actors.ADMIN, { previewId: preview.previewId }, 'counter-overlap-pet')
+  };
+}
+
+test('online grooming then home care rejects the overlap and accepts the cancelled grooming slot', async () => {
+  const { bookHome, bookGrooming } = await overlappingBookings();
+  const appointment = (await bookGrooming().expect(201)).body.data;
+  await expect(bookHome()).rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
+  expect(await db.collection('visits').countDocuments()).toBe(0);
+  await call('post', '/appointments/' + appointment.id + '/cancel').set('Idempotency-Key', 'cancel-overlap-grooming').send({}).expect(200);
+  await expect(bookHome()).resolves.toMatchObject({ visits: expect.any(Array) });
+});
+
+test('online home care then grooming rejects the overlap with a legacy string pet ID', async () => {
+  const { bookHome, bookGrooming } = await overlappingBookings();
+  await bookHome();
+  const home = await db.collection('visits').findOne();
+  await db.collection('visits').updateOne({ _id: home._id }, { $set: { petIds: home.petIds.map(String) } });
+  const conflict = await bookGrooming().expect(409);
+  expect(conflict.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
+  expect(await db.collection('groomingappointments').countDocuments()).toBe(0);
+});
+
+test('concurrent online home care and grooming commit exactly one active reservation', async () => {
+  const { bookHome, bookGrooming } = await overlappingBookings();
+  const [home, groom] = await Promise.allSettled([bookHome(), bookGrooming()]);
+  expect(groom.status).toBe('fulfilled');
+  if (home.status === 'fulfilled') {
+    expect(groom.value.status).toBe(409);
+    expect(groom.value.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
+  } else {
+    expect(home.reason).toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
+    expect(groom.value.status).toBe(201);
+  }
+  expect(await db.collection('visits').countDocuments() +
+    await db.collection('groomingappointments').countDocuments()).toBe(1);
+});
+
+test.each(['grooming', 'home'])('counter %s rechecks a conflicting online reservation created after preview', async counterKind => {
+  const { bookCounter, bookGrooming, bookHome } = await overlappingBookings(counterKind);
+  if (counterKind === 'grooming') await bookHome();
+  else await bookGrooming().expect(201);
+  const receipts = await db.collection('payments').countDocuments({ counterReceiptId: { $exists: true } });
+  await expect(bookCounter()).rejects.toMatchObject({ code: 'VISIT_SCHEDULE_OVERLAP' });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: { $exists: true } })).toBe(receipts);
+  expect(await db.collection('visits').countDocuments() +
+    await db.collection('groomingappointments').countDocuments()).toBe(1);
 });
 
 test('UC-96 T2: a home care and a walk for one pet create two bookings and one verified receipt', async () => {
@@ -265,7 +355,7 @@ test('wrong-profile correction records each unstarted part once and preserves ac
   await expect(counterGrooming.booking.read(actors.CUSTOMER.userId, receipt.appointmentId)).rejects.toMatchObject({ status: 404 });
 });
 
-test.each(['visit', 'case'])('wrong-profile approval blocks a stale proposal after a %s refund for the same visit', async source => {
+test.each(['visit', 'incident case', 'legacy complaint case'])('wrong-profile approval blocks a stale proposal after a %s refund for the same visit', async source => {
   const { createCounterProfileCorrection } = await import('../../src/services/counter-booking/counter-profile-correction.service.js');
   const counter = createCounterCheckout({ connection, clock: () => NOW,
     pricing: createPricingService({ repository, clock: () => NOW }),
@@ -277,7 +367,8 @@ test.each(['visit', 'case'])('wrong-profile approval blocks a stale proposal aft
     lines: [{ serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [String(pets.Bo._id)], visitCount: 2,
       starts: [at(date, '14:00').toISOString(), at(addDays(date, 1), '14:00').toISOString()] }]
   });
-  const { receiptId } = await counter.checkout(actors.ADMIN, { previewId: quote.previewId }, 'wrong-profile-refund-cap-' + source);
+  const { receiptId } = await counter.checkout(actors.ADMIN, { previewId: quote.previewId },
+    'wrong-profile-refund-cap-' + source.replaceAll(' ', '-'));
   const booking = await db.collection('bookings').findOne({ counterCheckoutId: receiptId });
   await db.collection('visits').updateMany({ bookingId: booking._id }, { $set: { state: 'IN_PROGRESS' } });
   const correction = createCounterProfileCorrection({ connection, clock: () => NOW });
@@ -290,10 +381,14 @@ test.each(['visit', 'case'])('wrong-profile approval blocks a stale proposal aft
   const firstProposal = await propose(first);
   const refunds = db.collection('refunds');
   const visitId = new mongoose.Types.ObjectId(first.id);
-  const caseId = oid();
-  if (source === 'case') await db.collection('cases').insertOne({ _id: caseId, bookingId: booking._id, visitId, kind: 'INCIDENT' });
+  const legacyCase = source === 'legacy complaint case';
+  const caseId = legacyCase ? '51810c51-a903-4fab-8361-b645f1f73c15' : oid();
+  if (source !== 'visit') {
+    await db.collection('cases').insertOne({ _id: caseId, bookingId: legacyCase ? String(booking._id) : booking._id,
+      visitId: String(visitId), kind: legacyCase ? 'COMPLAINT' : 'INCIDENT' });
+  }
   await refunds.insertOne({ _id: 'other-refund-' + receiptId, bookingId: booking._id,
-    ...(source === 'case' ? { sourceRef: { type: 'CASE', id: String(caseId) } } : { visitId }),
+    ...(source === 'visit' ? { visitId } : { sourceRef: { type: 'CASE', id: String(caseId) } }),
     amountVnd: first.limitVnd - 10000, state: 'RECORDED', currency: 'VND' });
   await expect(approve(first, firstProposal)).rejects.toMatchObject({ status: 422, code: 'REFUND_CAP_EXCEEDED',
     details: { messageCode: 'MSG44', available: 10000 } });
@@ -358,6 +453,29 @@ test('counter VietQR reserves three linked orders for 15 minutes, then verified 
   const bookedVnd = members.reduce((sum, row) => sum + row.paymentSnapshot.amountVnd, 0);
   expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
     .toMatchObject({ counterPaymentState: 'PAID', payment: { method: 'VIETQR', amountVnd: pending.totalVnd - bookedVnd } });
+
+  const bookingId = String(receipt.bookingId);
+  const billing = createBookingRefundBilling({ connection });
+  const cancellation = createBookingCancellationService({ connection, clock: () => NOW });
+  const preview = () => cancellation.preview(actors.CUSTOMER, bookingId, { scope: 'BOOKING' });
+  const before = await preview();
+  expect(before.capRemainingVnd).toBe(receipt.receiptMoney.amountVnd);
+  const extra = { ...payload, reference: 'synthetic-extra-counter-transfer' };
+  expect(await webhook.handleWebhook(extra)).toEqual({
+    status: 'RECONCILIATION_REQUIRED', reason: 'COUNTER_VIETQR_ALREADY_PAID'
+  });
+  const refunds = db.collection('refunds');
+  const lateRefund = await refunds.findOne({ sourceType: 'PAYOS_LATE_PAYMENT', counterReceiptId: pending.receiptId });
+  expect(lateRefund).toMatchObject({ state: 'RECORDED', amountVnd: quote.totalVnd, bookingId: receipt.bookingId });
+  expect(lateRefund.paymentId).not.toEqual(receipt._id);
+  expect(await billing.read({ bookingId })).toMatchObject({ approvedTotalVnd: 0, billTotalVnd: receipt.receiptMoney.amountVnd });
+  expect(await preview()).toEqual(before);
+
+  const { createCounterProfileCorrection } = await import('../../src/services/counter-booking/counter-profile-correction.service.js');
+  const correction = createCounterProfileCorrection({ connection, clock: () => NOW });
+  expect(await correction.correct(actors.STAFF, pending.receiptId, { reason: 'Lưu nhầm hồ sơ tại quầy' }))
+    .toMatchObject({ refundVnd: quote.totalVnd });
+  expect(await refunds.findOne({ _id: lateRefund._id })).toEqual(lateRefund);
 });
 
 test.each([true, false])('counter late VietQR queues one full refund and keeps both reservations expired (worker ran: %s)', async workerRan => {

@@ -257,6 +257,27 @@ test('GBR-50 serializes a decrease against a new order hold on the same product'
   expect(await models.StockAdjustment.countDocuments()+await models.ProductOrder.countDocuments()).toBe(1);
 });
 
+test('stock decrease racing with paid pickup handover preserves sold, held and adjusted quantities', async () => {
+  const item = await product('SP-0001', { stockOnHand: 9 });
+  await createProductCartService({ connection }).addLine(actors.CUSTOMER, { productId: item.id, quantity: 1 });
+  const order = await createProductOrderService({ connection }).place(actors.CUSTOMER,
+    { receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP' }, 'synthetic-hold-handover');
+  const orderAction = action => request(base).post('/api/v1/admin/product-orders/' + order.id + '/' + action)
+    .set('Origin', base).set('X-CSRF-Token', 'synthetic-csrf').set('x-test-role', 'ADMIN').send({});
+  await orderAction('mark-ready').expect(200);
+  await orderAction('record-payment').expect(200);
+
+  const command = values(item, { quantity: 8 });
+  const commandKey = key();
+  await Promise.all([save(command, commandKey).expect(201), orderAction('hand-to-customer').expect(200)]);
+  await save(command, commandKey).expect(201);
+  await orderAction('hand-to-customer').expect(409);
+
+  expect(await models.Product.findById(item.id).lean()).toMatchObject({ stockOnHand: 0, quantityHeld: 0, version: 3 });
+  expect(await models.ProductOrder.findById(order.id).lean()).toMatchObject({ status: 'PICKED_UP', paid: true });
+  expect(await models.StockAdjustment.countDocuments({ productId: item._id, type: 'DECREASE', quantity: 8 })).toBe(1);
+});
+
 test('D-263 permits hidden products, excludes deleted from picker and blocks missing/deleted saves', async () => {
   const hidden = await product('SP-0001', { visible: false, name: 'Synthetic Hạt [Dog]' });
   const deleted = await product('SP-0002', { deletedAt: new Date() });

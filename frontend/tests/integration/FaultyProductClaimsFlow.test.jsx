@@ -166,15 +166,15 @@ test('FaultyProductClaimsPage enforces MSG107 for Sale Staff, MSG108/MSG109, and
   unmount();
 
   // Admin flow on EXCHANGE_APPROVED without stock: Exchange sent button hidden, switch to refund available -> MSG109
+  const approvedRefund = { ...baseClaim, status: 'REFUND_APPROVED', decision: 'REFUND',
+    refundAmountVnd: 220000, compensationAmountVnd: 20000, version: 3 };
+  const claimsPage = { counts: { WAITING_CHECK: 0, WAITING_ADMIN: 0, DONE: 1 }, page: 1, limit: 20, total: 1 };
   const adminApi = {
-    listClaims: jest.fn().mockResolvedValue({
-      items: [{ ...baseClaim, status: 'EXCHANGE_APPROVED', decision: 'EXCHANGE', version: 2, productAvailable: 0, canSendExchange: false }],
-      counts: { WAITING_CHECK: 0, WAITING_ADMIN: 0, DONE: 1 },
-      page: 1,
-      limit: 20,
-      total: 1
-    }),
-    decideClaim: jest.fn().mockResolvedValue({ ...baseClaim, status: 'REFUND_APPROVED', decision: 'REFUND', refundAmountVnd: 240000, version: 3 }),
+    listClaims: jest.fn().mockResolvedValue({ ...claimsPage, items: [approvedRefund] })
+      .mockResolvedValueOnce({ ...claimsPage, items: [
+        { ...baseClaim, status: 'EXCHANGE_APPROVED', decision: 'EXCHANGE', version: 2, productAvailable: 0, canSendExchange: false }
+      ] }),
+    decideClaim: jest.fn().mockResolvedValue(approvedRefund),
     readAdminPhoto: jest.fn()
   };
   withRole(<FaultyProductClaimsPage api={adminApi} />, ['ADMIN'], '/admin/faulty-product-claims?tab=DONE');
@@ -183,6 +183,8 @@ test('FaultyProductClaimsPage enforces MSG107 for Sale Staff, MSG108/MSG109, and
   fireEvent.click(screen.getByRole('button', { name: /Chuyển sang duyệt hoàn tiền/i }));
   await waitFor(() => expect(adminApi.decideClaim).toHaveBeenCalledWith(CLAIM_ID, expect.objectContaining({ decision: 'REFUND' })));
   expect(await screen.findByText('Đã lưu quyết định. Khách đã được báo.')).toBeInTheDocument();
+  expect(await screen.findByText(/Duyệt hoàn tiền 220\.000/)).toBeInTheDocument();
+  expect(screen.getByText(/Bồi thường đã duyệt 20\.000/)).toBeInTheDocument();
 });
 
 test.each([
