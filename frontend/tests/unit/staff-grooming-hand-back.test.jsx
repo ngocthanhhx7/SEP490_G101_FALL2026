@@ -195,3 +195,52 @@ test('UC-60 handles VietQR failure with retry/switch to cash, unpaid hand-back r
   expect(onUpdated).toHaveBeenCalledWith('Milo, Bơ đã được trả về nhà.');
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
+
+test('UC-60 VietQR displays total including tip and invalidates stale QR when tip changes', async () => {
+  const qrWithTipSummary = buildSummary({
+    activeVietQr: {
+      intentId: 'intent-1',
+      orderCode: '6910201888',
+      state: 'PENDING',
+      amountVnd: 150000,
+      billAmountVnd: 130000,
+      tipVnd: 20000,
+      tipSitterId: sitterId,
+      qrCode: '00020101021238570010A000000727012700069704220113691020188854061500006304ABCD',
+      checkoutUrl: 'https://pay.payos.vn/web/demo6910201888',
+      expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+      failureCode: null
+    }
+  });
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(qrWithTipSummary),
+    createVietQrPayment: jest.fn().mockResolvedValue({
+      intentId: 'intent-2', orderCode: '6910201999', state: 'PENDING',
+      amountVnd: 160000, billAmountVnd: 130000, tipVnd: 30000, tipSitterId: sitterId
+    })
+  };
+
+  const { container } = render(
+    <StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+  );
+
+  // Initial load hydrates Tip = 20000 from the existing PENDING VietQR -> QR shows 150.000 đ (gồm tip 20.000 đ) and QR image is visible immediately.
+  expect(await screen.findByLabelText(/Tip cho người chăm sóc/)).toHaveValue('20000');
+  fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+  expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
+  expect(screen.getByText(/Số tiền thanh toán: 150\.000 đ \(gồm tip 20\.000 đ\)/)).toBeVisible();
+
+  // Change Tip to 30000 -> old QR image & link MUST hide immediately; staff must regenerate for 160.000 đ.
+  fireEvent.change(screen.getByLabelText(/Tip cho người chăm sóc/), { target: { value: '30000' } });
+  expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent(/Không dùng mã cũ/);
+
+  fireEvent.click(screen.getByRole('button', { name: /Tạo lại mã mới \(160\.000 đ\)/ }));
+  await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledWith(
+    appId,
+    { expectedVersion: 3, amountVnd: 130000, tipVnd: 30000, tipSitterId: sitterId },
+    expect.any(String)
+  ));
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});

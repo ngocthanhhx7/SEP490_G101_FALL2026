@@ -22,32 +22,42 @@ function formatCountdown(seconds) {
     .join(':');
 }
 
-function GroomingVietQrBox({ intent, onRetry, onSwitchCash, onRefresh, busy }) {
+function GroomingVietQrBox({
+  intent, expectedBillAmountVnd, expectedTipVnd, expectedTipSitterId,
+  onRetry, onSwitchCash, onRefresh, busy
+}) {
   const [now, setNow] = useState(Date.now);
   const [qrImage, setQrImage] = useState(null);
   const expiry = intent?.expiresAt ? Date.parse(intent.expiresAt) : NaN;
   const remaining = Number.isFinite(expiry) ? secondsLeft(expiry, now) : null;
   const expired = remaining === 0;
+  const intentTipVnd = intent?.tipVnd ?? 0;
+  const expectedTotalVnd = expectedBillAmountVnd + expectedTipVnd;
+  const isStale = intent?.state === 'PENDING' && (
+    intent.billAmountVnd !== expectedBillAmountVnd
+    || intentTipVnd !== expectedTipVnd
+    || (expectedTipVnd > 0 && intent.tipSitterId && intent.tipSitterId !== expectedTipSitterId)
+  );
   const safeUrl = /^https:\/\/pay\.payos\.vn\/web\//u.test(intent?.checkoutUrl ?? '')
     ? intent.checkoutUrl
     : null;
 
   useEffect(() => {
-    if (!Number.isFinite(expiry) || expired || intent?.state !== 'PENDING') return undefined;
+    if (!Number.isFinite(expiry) || expired || isStale || intent?.state !== 'PENDING') return undefined;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [expiry, expired, intent?.state]);
+  }, [expiry, expired, isStale, intent?.state]);
 
   useEffect(() => {
-    if (!intent?.qrCode || expired || intent?.state !== 'PENDING') return undefined;
+    if (!intent?.qrCode || expired || isStale || intent?.state !== 'PENDING') return undefined;
     let active = true;
     QRCode.toDataURL(intent.qrCode, { errorCorrectionLevel: 'M', width: 240, margin: 3 })
       .then(src => { if (active) setQrImage({ code: intent.qrCode, src }); })
       .catch(() => { if (active) setQrImage(null); });
     return () => { active = false; };
-  }, [intent?.qrCode, expired, intent?.state]);
+  }, [intent?.qrCode, expired, isStale, intent?.state]);
 
-  if (!intent) return null;
+  if (!intent || intent.state === 'CANCELLED') return null;
 
   if (intent.state === 'FAILED') {
     return <div className="staff-grooming__vietqr-error" role="alert">
@@ -65,13 +75,38 @@ function GroomingVietQrBox({ intent, onRetry, onSwitchCash, onRefresh, busy }) {
 
   if (intent.state === 'PAID') {
     return <p className="staff-grooming__pill staff-grooming__pill--ok">
-      Đã xác nhận thanh toán VietQR ({formatStaffVnd(intent.amountVnd)}).
+      Đã xác nhận thanh toán VietQR ({formatStaffVnd(intent.amountVnd)}
+      {intentTipVnd > 0 ? `, gồm tip ${formatStaffVnd(intentTipVnd)}` : ''}).
     </p>;
+  }
+
+  if (isStale) {
+    return <div className="staff-grooming__vietqr-box" aria-label="Cần tạo lại mã VietQR">
+      <p className="staff-grooming__unpaid-warning" role="status">
+        Số tiền hoặc tiền tip đã thay đổi so với mã VietQR trước đó ({formatStaffVnd(intent.amountVnd)}).
+        Không dùng mã cũ — bấm tạo lại mã mới cho số tiền{' '}
+        <strong>
+          {formatStaffVnd(expectedTotalVnd)}
+          {expectedTipVnd > 0 ? ` (gồm tip ${formatStaffVnd(expectedTipVnd)})` : ''}
+        </strong>.
+      </p>
+      <div className="staff-grooming__inline-actions">
+        <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={onRetry}>
+          Tạo lại mã mới ({formatStaffVnd(expectedTotalVnd)})
+        </button>
+        <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onSwitchCash}>
+          Đổi sang tiền mặt
+        </button>
+      </div>
+    </div>;
   }
 
   return <div className="staff-grooming__vietqr-box" aria-label="Mã VietQR thanh toán">
     <div className="staff-grooming__vietqr-head">
-      <strong>Số tiền thanh toán: {formatStaffVnd(intent.amountVnd)}</strong>
+      <strong>
+        Số tiền thanh toán: {formatStaffVnd(intent.amountVnd)}
+        {intentTipVnd > 0 ? ` (gồm tip ${formatStaffVnd(intentTipVnd)})` : ''}
+      </strong>
       {remaining !== null && !expired && (
         <span className="staff-grooming-resolution__meta">Hết hạn sau {formatCountdown(remaining)}</span>
       )}
@@ -118,17 +153,35 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
 
   const busy = parentBusy || localBusy;
 
-  const refreshSummary = useCallback(async () => {
+  const refreshSummary = useCallback(async ({ preserveInputs = false } = {}) => {
     if (!record?.id || typeof api?.handBackSummary !== 'function') return null;
     try {
       const data = await api.handBackSummary(record.id);
       setSummary(data);
       setLoadState('success');
-      if (data?.payable?.remainingDueVnd !== undefined) {
-        setBillAmountText(String(data.payable.remainingDueVnd));
-      }
-      if (data?.eligibleTipSitters?.length === 1) {
-        setTipSitterId(current => current || data.eligibleTipSitters[0].id);
+      const pendingQr = data?.activeVietQr?.state === 'PENDING' ? data.activeVietQr : null;
+      if (!preserveInputs) {
+        if (pendingQr) {
+          setBillAmountText(String(pendingQr.billAmountVnd ?? data?.payable?.remainingDueVnd ?? 0));
+          setTipText(pendingQr.tipVnd > 0 ? String(pendingQr.tipVnd) : '');
+          if (pendingQr.tipSitterId) {
+            setTipSitterId(pendingQr.tipSitterId);
+          } else if (data?.eligibleTipSitters?.length === 1) {
+            setTipSitterId(data.eligibleTipSitters[0].id);
+          }
+        } else {
+          if (data?.payable?.remainingDueVnd !== undefined) {
+            setBillAmountText(String(data.payable.remainingDueVnd));
+          }
+          if (data?.eligibleTipSitters?.length === 1) {
+            setTipSitterId(current => current || data.eligibleTipSitters[0].id);
+          }
+        }
+      } else if (data?.activeVietQr?.state === 'PAID') {
+        if (data?.payable?.remainingDueVnd !== undefined) {
+          setBillAmountText(String(data.payable.remainingDueVnd));
+        }
+        setTipText('');
       }
       return data;
     } catch {
@@ -136,6 +189,13 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
       return null;
     }
   }, [api, record?.id]);
+
+  useEffect(() => {
+    setMethod('CASH');
+    setCashGivenText('');
+    setTipText('');
+    setTipSitterId('');
+  }, [record?.id]);
 
   useEffect(() => {
     setLoadState('loading');
@@ -156,7 +216,7 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
   if (loadState === 'error' && !summary) {
     return <section className="staff-grooming__handback" aria-label="Trả thú và thu tiền">
       <p role="alert">Không tải được thông tin trả thú và thu tiền.</p>
-      <button type="button" className="staff-grooming__secondary-btn" onClick={refreshSummary}>Thử lại</button>
+      <button type="button" className="staff-grooming__secondary-btn" onClick={() => refreshSummary()}>Thử lại</button>
     </section>;
   }
 
@@ -476,16 +536,20 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
           </div>
         </div>}
 
-        {summary.activeVietQr
+        {summary.activeVietQr && summary.activeVietQr.state !== 'CANCELLED'
           ? <GroomingVietQrBox
             intent={summary.activeVietQr}
+            expectedBillAmountVnd={billAmountVnd}
+            expectedTipVnd={tipVnd}
+            expectedTipSitterId={tipSitterId}
             busy={busy}
             onRetry={handleCreateVietQr}
-            onRefresh={refreshSummary}
+            onRefresh={() => refreshSummary({ preserveInputs: true })}
             onSwitchCash={() => { setMethod('CASH'); setVietQrError(''); }}
           />
           : !vietQrError && <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={handleCreateVietQr}>
-            Tạo mã VietQR ({formatStaffVnd(totalCollectWithTipVnd)})
+            Tạo mã VietQR ({formatStaffVnd(totalCollectWithTipVnd)}
+            {tipVnd > 0 ? `, gồm tip ${formatStaffVnd(tipVnd)}` : ''})
           </button>}
       </div>}
     </div>}

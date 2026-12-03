@@ -93,6 +93,7 @@ const dynamicActors = new Map();
 const photoBytesStore = new Map();
 let payosCreateFailure = false;
 let activePayosWebhook = null;
+const payosLinkRequests = [];
 
 // A new app for every test starts the rate limiters from zero, so the many bookings of one customer never reach the limit.
 async function startApp({ hotline } = {}) {
@@ -117,7 +118,8 @@ async function startApp({ hotline } = {}) {
     }
   };
   const mockPayos = {
-    async createPaymentLink({ orderCode, amount }) {
+    async createPaymentLink({ orderCode, amount, description }) {
+      payosLinkRequests.push({ orderCode, amount, description });
       if (payosCreateFailure) throw new Error('Synthetic payOS error');
       return {
         paymentLinkId: `plink-${orderCode}`,
@@ -161,6 +163,7 @@ afterEach(stopApp);
 beforeEach(async () => {
   currentNow = NOW;
   payosCreateFailure = false;
+  payosLinkRequests.length = 0;
   dynamicActors.clear();
   photoBytesStore.clear();
   await startApp();
@@ -1146,6 +1149,89 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     });
     expect(finalDoc.tips).toHaveLength(1);
     expect(finalDoc.tips[0].amountVnd).toBe(15000);
+  });
+
+  test('UC-60 VietQR with tip sends payable + tip to payOS, cancels old QR on tip change, records payment and tip once on webhook, and keeps tip out of debt', async () => {
+    const ctx = await seedCheckedInAppointment({
+      petRows: [row(pets.Milo, ['pet-bathing'])],
+      surchargeRuleCode: 'tangled-coat'
+    });
+    const miloSub = ctx.doc.pets[0];
+    const miloId = String(miloSub._id);
+    const expectedBill = miloSub.finalPriceVnd + miloSub.surchargeVnd;
+
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${miloId}/start`, ctx.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${miloId}/ready`, ctx.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+
+    // 1) Initial QR created without tip -> payOS receives exact payable amount.
+    const qrNoTip = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'uc60-tip-qr-0')
+      .send({ expectedVersion: 3 })
+      .expect(200)).body.data;
+    expect(payosLinkRequests[0].amount).toBe(expectedBill);
+    expect(qrNoTip).toMatchObject({ amountVnd: expectedBill, billAmountVnd: expectedBill, tipVnd: 0, tipSitterId: null });
+
+    // 2) Staff adds 20,000 VND tip and regenerates QR -> payOS receives payable + tip, old QR is CANCELLED.
+    const qrWithTip = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'uc60-tip-qr-20k')
+      .send({ expectedVersion: 3, tipVnd: 20000, tipSitterId: String(ctx.sitters[0]) })
+      .expect(200)).body.data;
+    expect(payosLinkRequests[1].amount).toBe(expectedBill + 20000);
+    expect(qrWithTip).toMatchObject({
+      amountVnd: expectedBill + 20000,
+      billAmountVnd: expectedBill,
+      tipVnd: 20000,
+      tipSitterId: String(ctx.sitters[0])
+    });
+
+    const oldIntent = await db.collection('paymentintents').findOne({ providerReference: qrNoTip.orderCode });
+    expect(oldIntent.state).toBe('CANCELLED');
+
+    // 3) Stale webhook for cancelled old QR must NOT record payment or tip.
+    const staleWebhook = await activePayosWebhook.handleWebhook({
+      data: {
+        orderCode: Number(qrNoTip.orderCode),
+        amount: expectedBill,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-STALE-OLD',
+        paymentLinkId: `plink-${qrNoTip.orderCode}`,
+        transactionDateTime: '2026-12-03 10:15:00'
+      }
+    });
+    expect(staleWebhook).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
+    const midDoc = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(midDoc.shopPayments ?? []).toHaveLength(0);
+    expect(midDoc.tips ?? []).toHaveLength(0);
+
+    // 4) Valid webhook for new QR (payable + tip) records bill and tip ONCE; duplicate is ignored; tip is NOT debt.
+    const validPayload = {
+      data: {
+        orderCode: Number(qrWithTip.orderCode),
+        amount: expectedBill + 20000,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-TIP-OK-20K',
+        paymentLinkId: `plink-${qrWithTip.orderCode}`,
+        transactionDateTime: '2026-12-03 10:17:00'
+      }
+    };
+    expect(await activePayosWebhook.handleWebhook(validPayload)).toEqual({ status: 'PAYMENT_VERIFIED' });
+    expect(await activePayosWebhook.handleWebhook(validPayload)).toEqual({ status: 'DUPLICATE' });
+
+    const paidSummary = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(paidSummary.payable).toMatchObject({
+      grossTotalVnd: expectedBill,
+      paidVnd: expectedBill,
+      tipVnd: 20000,
+      remainingDueVnd: 0
+    });
+    expect(paidSummary.shopPayments).toHaveLength(1);
+    expect(paidSummary.tips).toHaveLength(1);
+    expect(paidSummary.tips[0]).toMatchObject({ sitterId: String(ctx.sitters[0]), amountVnd: 20000, method: 'VIETQR' });
+
+    const storedAfter = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(isGroomingAppointmentUnpaid({ ...storedAfter, handedBackAt: new Date(currentNow) })).toBe(false);
   });
 
   test('IT-FE22-UC60-08: closes with zero payable amount (CLOSED_NO_CHARGE) when no pet is READY, even with online pickup', async () => {

@@ -211,6 +211,7 @@ export function createGroomingHandBack({
         amountVnd: latestIntent.amountVnd,
         billAmountVnd: latestIntent.billAmountVnd,
         tipVnd: latestIntent.tipVnd ?? 0,
+        tipSitterId: latestIntent.tipSitterId ? String(latestIntent.tipSitterId) : null,
         qrCode: latestIntent.qrCode ?? null,
         checkoutUrl: latestIntent.checkoutUrl ?? null,
         expiresAt: latestIntent.expiresAt ?? null,
@@ -371,6 +372,7 @@ export function createGroomingHandBack({
         amountVnd: existing.amountVnd,
         billAmountVnd: existing.billAmountVnd,
         tipVnd: existing.tipVnd ?? 0,
+        tipSitterId: existing.tipSitterId ? String(existing.tipSitterId) : null,
         qrCode: existing.qrCode ?? null,
         checkoutUrl: existing.checkoutUrl ?? null,
         expiresAt: existing.expiresAt ?? null
@@ -428,6 +430,7 @@ export function createGroomingHandBack({
           amountVnd: duplicate.amountVnd,
           billAmountVnd: duplicate.billAmountVnd,
           tipVnd: duplicate.tipVnd ?? 0,
+          tipSitterId: duplicate.tipSitterId ? String(duplicate.tipSitterId) : null,
           qrCode: duplicate.qrCode ?? null,
           checkoutUrl: duplicate.checkoutUrl ?? null,
           expiresAt: duplicate.expiresAt ?? null
@@ -472,6 +475,7 @@ export function createGroomingHandBack({
         amountVnd: totalChargeVnd,
         billAmountVnd,
         tipVnd: input.tipVnd,
+        tipSitterId: input.tipSitterId ?? null,
         qrCode: providerLink.qrCode ?? null,
         checkoutUrl: providerLink.checkoutUrl ?? null,
         expiresAt: expiresAt.toISOString()
