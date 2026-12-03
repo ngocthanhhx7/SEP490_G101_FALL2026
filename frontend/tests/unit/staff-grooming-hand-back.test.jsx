@@ -244,3 +244,35 @@ test('UC-60 VietQR displays total including tip and invalidates stale QR when ti
   ));
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
+
+test('UC-60 PR696 [P1]: shows clear Vietnamese notice when late VietQR payment for an old QR code was recorded for refund with zero R3 codes', async () => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(buildSummary({
+      reconciliationPayments: [{
+        paymentId: 'pay-reconcile-1',
+        amountVnd: 164000,
+        currency: 'VND',
+        providerTransactionReference: 'TX-OLD-164K',
+        reconcileReason: 'INTENT_CANCELLED_REPLACED',
+        lateRefundId: 'grooming-vietqr-refund:abc'
+      }],
+      refunds: [{
+        id: 'grooming-vietqr-refund:abc',
+        kind: 'VIETQR_OVERPAYMENT',
+        sourceType: 'PAYOS_LATE_PAYMENT',
+        amountVnd: 164000,
+        state: 'RECORDED',
+        providerTransactionReference: 'TX-OLD-164K'
+      }]
+    }))
+  };
+
+  const { container } = render(
+    <StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+  );
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Có tiền VietQR về cho mã cũ: đã ghi hoàn 164.000 đ (mã giao dịch TX-OLD-164K).'
+  );
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});

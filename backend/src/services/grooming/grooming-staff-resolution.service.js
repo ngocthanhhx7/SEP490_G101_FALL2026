@@ -1,8 +1,9 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import {
-  GROOMING_APPOINTMENT_STATUSES, GROOMING_FINISHED_PET_STATUSES, GROOMING_NO_SHOW_GRACE_MINUTES,
-  GROOMING_PICKUP_LEAD_MINUTES, GROOMING_REFUND_SOURCE_TYPES, GROOMING_RELEASED_PET_STATUS, GROOMING_STAFF_TABS
+  GROOMING_APPOINTMENT_STATUSES, GROOMING_DISPLAY_REFUND_SOURCE_TYPES, GROOMING_FINISHED_PET_STATUSES,
+  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PICKUP_LEAD_MINUTES, GROOMING_REFUND_SOURCE_TYPES,
+  GROOMING_RELEASED_PET_STATUS, GROOMING_STAFF_TABS
 } from '../../constants/grooming.js';
 import {
   groomingLocalDate, groomingNoShowAvailableAt, groomingPickupAvailableAt, isGroomingDate
@@ -384,12 +385,15 @@ export function createGroomingStaffResolution({
     role(actor);
     const appointment = await load(appointmentId, null);
     const rows = await col('refunds').find({
-      appointmentId: appointment._id, sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES }
-    }, { projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, recordedAt: 1, sourceType: 1 } })
-      .sort({ recordedAt: -1, _id: -1 }).limit(100).toArray();
+      appointmentId: appointment._id, sourceType: { $in: GROOMING_DISPLAY_REFUND_SOURCE_TYPES }
+    }, {
+      projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, recordedAt: 1, sourceType: 1, providerTransactionReference: 1, reason: 1 }
+    }).sort({ recordedAt: -1, _id: -1 }).limit(100).toArray();
     return { items: rows.map(row => ({
       id: row._id, kind: row.kind, amountVnd: row.amountVnd, state: row.state, recordedAt: row.recordedAt,
-      ...(row.sourceType ? { sourceType: row.sourceType } : {})
+      ...(row.sourceType ? { sourceType: row.sourceType } : {}),
+      ...(row.providerTransactionReference ? { providerTransactionReference: row.providerTransactionReference } : {}),
+      ...(row.reason ? { reason: row.reason } : {})
     })), transferMethod: 'OUTSIDE_PWC' };
   }
 

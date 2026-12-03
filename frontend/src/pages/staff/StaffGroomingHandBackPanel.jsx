@@ -372,6 +372,10 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
     }
   }
 
+  const reconciliationNotices = Array.isArray(summary.reconciliationPayments) && summary.reconciliationPayments.length > 0
+    ? summary.reconciliationPayments
+    : (summary.refunds ?? []).filter(item => item.sourceType === 'PAYOS_LATE_PAYMENT');
+
   return <section className="staff-grooming__handback" aria-label="Trả thú và thu tiền">
     <div className="staff-grooming__handback-head">
       <h3>{isUnpaidDebtView ? 'Thu tiền còn nợ' : 'Trả thú và thu tiền'}</h3>
@@ -379,6 +383,15 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
         <span className="staff-grooming__pill staff-grooming__pill--ok">Đặt tại quầy (đã trả trước)</span>
       )}
     </div>
+
+    {reconciliationNotices.length > 0 && <div className="staff-grooming__unpaid-warning" role="status">
+      {reconciliationNotices.map((item, index) => (
+        <p key={item.paymentId ?? item.id ?? index}>
+          Có tiền VietQR về cho mã cũ: đã ghi hoàn <strong>{formatStaffVnd(item.amountVnd)}</strong>
+          {item.providerTransactionReference ? ` (mã giao dịch ${item.providerTransactionReference})` : ''}.
+        </p>
+      ))}
+    </div>}
 
     <div className="staff-grooming__bill-card">
       <h4>Bảng tính thanh toán</h4>

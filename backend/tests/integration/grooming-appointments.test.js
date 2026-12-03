@@ -21,6 +21,7 @@ import { serviceModel } from '../../src/models/service.model.js';
 import { groomingLocalDate } from '../../src/utils/grooming-slot-time.js';
 import { createEmployeeScheduleRepository } from '../../src/services/employee-scheduling/employee-schedule.repository.js';
 import { groomingPetRefundPrices } from '../../src/services/grooming/grooming-staff-resolution.service.js';
+import { calculateGroomingPayable } from '../../src/services/grooming/grooming-payable.service.js';
 import { groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid } from '../../src/services/grooming/grooming-unpaid.service.js';
 import { groomingOccupancy } from '../../src/services/employee-scheduling/grooming-occupancy.service.js';
 import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
@@ -1232,6 +1233,223 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
 
     const storedAfter = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
     expect(isGroomingAppointmentUnpaid({ ...storedAfter, handedBackAt: new Date(currentNow) })).toBe(false);
+  });
+
+  test('UC-60 PR696 [P1]: cancelled QR (tip change or cash payment), repeated callbacks (3x concurrent), and second transaction on PAID intent record exactly one reconciliation payment + outside-PWC refund without mutating appointment payment state', async () => {
+    // --- A) Tip change cancels old QR -> 3 concurrent callbacks for old QR with same reference -> 1 reconciliation payment + 1 refund; new QR still pays cleanly ---
+    const ctx1 = await seedCheckedInAppointment({
+      petRows: [row(pets.Milo, ['pet-bathing'])],
+      surchargeRuleCode: 'tangled-coat'
+    });
+    const milo1 = ctx1.doc.pets[0];
+    const milo1Id = String(milo1._id);
+    const bill1 = milo1.finalPriceVnd + milo1.surchargeVnd;
+    await call('post', `/sitter/appointments/${ctx1.id}/pets/${milo1Id}/start`, ctx1.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx1.id}/pets/${milo1Id}/ready`, ctx1.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+
+    const qrOld = (await call('post', `/staff/appointments/${ctx1.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'p1-tip-qr-old')
+      .send({ expectedVersion: 3 })
+      .expect(200)).body.data;
+    const qrNew = (await call('post', `/staff/appointments/${ctx1.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'p1-tip-qr-new')
+      .send({ expectedVersion: 3, tipVnd: 20000, tipSitterId: String(ctx1.sitters[0]) })
+      .expect(200)).body.data;
+
+    // Fire 3 concurrent callbacks for cancelled qrOld with the SAME bank reference (different timestamps/eventIds).
+    const oldCallbacks = await Promise.all([1, 2, 3].map(seq => activePayosWebhook.handleWebhook({
+      data: {
+        orderCode: Number(qrOld.orderCode),
+        amount: bill1,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-P1-OLD-CANCELLED',
+        paymentLinkId: `plink-${qrOld.orderCode}`,
+        transactionDateTime: `2026-12-03 10:15:0${seq}`
+      }
+    })));
+    expect(oldCallbacks.filter(r => r.status === 'RECONCILIATION_REQUIRED')).toHaveLength(1);
+    expect(oldCallbacks.filter(r => r.status === 'DUPLICATE')).toHaveLength(2);
+    expect(oldCallbacks.find(r => r.status === 'RECONCILIATION_REQUIRED').reason).toBe('INTENT_CANCELLED_REPLACED');
+
+    const paymentsAfterOld = await db.collection('payments').find({ groomingAppointmentId: ctx1.doc._id }).toArray();
+    const refundsAfterOld = await db.collection('refunds').find({ appointmentId: ctx1.doc._id }).toArray();
+    expect(paymentsAfterOld).toHaveLength(1);
+    expect(paymentsAfterOld[0]).toMatchObject({
+      provider: 'PAYOS',
+      state: 'RECONCILIATION_REQUIRED',
+      reconcileReason: 'INTENT_CANCELLED_REPLACED',
+      providerTransactionReference: 'TX-P1-OLD-CANCELLED',
+      appointmentCode: ctx1.doc.code,
+      receiptMoney: { amountVnd: bill1, currency: 'VND' }
+    });
+    expect(refundsAfterOld).toHaveLength(1);
+    expect(refundsAfterOld[0]).toMatchObject({
+      sourceType: 'PAYOS_LATE_PAYMENT',
+      kind: 'VIETQR_OVERPAYMENT',
+      disposition: 'ACCOUNTING_REFUND',
+      state: 'RECORDED',
+      amountVnd: bill1,
+      currency: 'VND',
+      providerTransactionReference: 'TX-P1-OLD-CANCELLED'
+    });
+    expect((await db.collection('paymentintents').findOne({ providerReference: qrOld.orderCode })).state).toBe('CANCELLED');
+    const docAfterOld = await db.collection('groomingappointments').findOne({ _id: ctx1.doc._id });
+    expect(docAfterOld.shopPayments ?? []).toHaveLength(0);
+    expect(calculateGroomingPayable(docAfterOld).remainingDueVnd).toBe(bill1);
+
+    // Refund & reconciliation receipt are exposed to Staff via both /refunds and /hand-back-summary.
+    const staffRefunds = (await call('get', `/staff/appointments/${ctx1.id}/refunds`, 'STAFF').expect(200)).body.data;
+    expect(staffRefunds.items).toHaveLength(1);
+    expect(staffRefunds.items[0]).toMatchObject({
+      sourceType: 'PAYOS_LATE_PAYMENT',
+      kind: 'VIETQR_OVERPAYMENT',
+      amountVnd: bill1,
+      providerTransactionReference: 'TX-P1-OLD-CANCELLED'
+    });
+    const midSummary = (await call('get', `/staff/appointments/${ctx1.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(midSummary.reconciliationPayments).toHaveLength(1);
+    expect(midSummary.reconciliationPayments[0]).toMatchObject({
+      amountVnd: bill1,
+      currency: 'VND',
+      providerTransactionReference: 'TX-P1-OLD-CANCELLED'
+    });
+
+    // New QR still settles cleanly once.
+    const validNewPayload = {
+      data: {
+        orderCode: Number(qrNew.orderCode),
+        amount: bill1 + 20000,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-P1-NEW-PAID',
+        paymentLinkId: `plink-${qrNew.orderCode}`,
+        transactionDateTime: '2026-12-03 10:18:00'
+      }
+    };
+    expect(await activePayosWebhook.handleWebhook(validNewPayload)).toEqual({ status: 'PAYMENT_VERIFIED' });
+    // Replaying the SAME bank reference on PAID intent -> DUPLICATE (no extra payment/refund).
+    expect(await activePayosWebhook.handleWebhook({
+      data: { ...validNewPayload.data, transactionDateTime: '2026-12-03 10:18:30' }
+    })).toEqual({ status: 'DUPLICATE' });
+
+    // --- B) DIFFERENT bank reference arriving on already-PAID intent -> reconciliation payment + outside-PWC refund, appointment unchanged ---
+    const extraOnPaid = await activePayosWebhook.handleWebhook({
+      data: {
+        orderCode: Number(qrNew.orderCode),
+        amount: bill1 + 20000,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-P1-SECOND-ON-PAID',
+        paymentLinkId: `plink-${qrNew.orderCode}`,
+        transactionDateTime: '2026-12-03 10:19:00'
+      }
+    });
+    expect(extraOnPaid).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_ALREADY_PAID' });
+    // Repeating that second reference is idempotent.
+    expect(await activePayosWebhook.handleWebhook({
+      data: {
+        orderCode: Number(qrNew.orderCode),
+        amount: bill1 + 20000,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-P1-SECOND-ON-PAID',
+        paymentLinkId: `plink-${qrNew.orderCode}`,
+        transactionDateTime: '2026-12-03 10:19:30'
+      }
+    })).toEqual({ status: 'DUPLICATE' });
+
+    expect(await db.collection('payments').countDocuments({ groomingAppointmentId: ctx1.doc._id, state: 'RECONCILIATION_REQUIRED' })).toBe(2);
+    expect(await db.collection('refunds').countDocuments({ appointmentId: ctx1.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' })).toBe(2);
+    const docAfterPaidExtra = await db.collection('groomingappointments').findOne({ _id: ctx1.doc._id });
+    expect(docAfterPaidExtra.shopPayments).toHaveLength(1);
+    expect(docAfterPaidExtra.tips).toHaveLength(1);
+
+    // --- C) Cash payment taken + appointment closed HANDED_BACK_PAID -> late callback on cancelled QR -> 1 reconciliation payment + 1 refund ---
+    const ctx2 = await seedCheckedInAppointment({ petRows: [row(pets.Bo, ['pet-bathing'])] });
+    const bo2 = ctx2.doc.pets[0];
+    const bo2Id = String(bo2._id);
+    const bill2 = bo2.finalPriceVnd;
+    await call('post', `/sitter/appointments/${ctx2.id}/pets/${bo2Id}/start`, ctx2.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx2.id}/pets/${bo2Id}/ready`, ctx2.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+
+    const qrBeforeCash = (await call('post', `/staff/appointments/${ctx2.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'p1-cash-qr-old')
+      .send({ expectedVersion: 3 })
+      .expect(200)).body.data;
+
+    await call('post', `/staff/appointments/${ctx2.id}/payments/cash`, 'STAFF')
+      .send({ expectedVersion: 3, amountVnd: bill2, cashGivenVnd: bill2 }).expect(200);
+    await call('post', `/staff/appointments/${ctx2.id}/pets/${bo2Id}/hand-back`, 'STAFF')
+      .send({ handedBack: true, expectedVersion: 4 }).expect(200);
+    await call('post', `/staff/appointments/${ctx2.id}/hand-back-complete`, 'STAFF')
+      .send({ expectedVersion: 5 }).expect(200);
+
+    const lateAfterCash = await activePayosWebhook.handleWebhook({
+      data: {
+        orderCode: Number(qrBeforeCash.orderCode),
+        amount: bill2,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-P1-AFTER-CASH',
+        paymentLinkId: `plink-${qrBeforeCash.orderCode}`,
+        transactionDateTime: '2026-12-03 10:25:00'
+      }
+    });
+    expect(lateAfterCash).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_CANCELLED_CASH_PAID' });
+    const doc2 = await db.collection('groomingappointments').findOne({ _id: ctx2.doc._id });
+    expect(doc2.status).toBe('HANDED_BACK_PAID');
+    expect(doc2.shopPayments).toHaveLength(1);
+    expect(doc2.shopPayments[0].method).toBe('CASH');
+    expect((await db.collection('paymentintents').findOne({ providerReference: qrBeforeCash.orderCode })).state).toBe('CANCELLED');
+    expect(await db.collection('payments').countDocuments({ groomingAppointmentId: ctx2.doc._id, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+    expect(await db.collection('refunds').countDocuments({ appointmentId: ctx2.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' })).toBe(1);
+  });
+
+  test('UC-60 PR696 [P1]: concurrent Staff cash payment and PayOS webhook serialize cleanly without double collection', async () => {
+    const ctx = await seedCheckedInAppointment({ petRows: [row(pets.Milo, ['pet-bathing'])] });
+    const miloSub = ctx.doc.pets[0];
+    const miloId = String(miloSub._id);
+    const bill = miloSub.finalPriceVnd;
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${miloId}/start`, ctx.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${miloId}/ready`, ctx.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+
+    const qr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'p1-race-qr-01')
+      .send({ expectedVersion: 3 })
+      .expect(200)).body.data;
+
+    const [cashRes, webhookRes] = await Promise.all([
+      call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+        .send({ expectedVersion: 3, amountVnd: bill, cashGivenVnd: bill }),
+      activePayosWebhook.handleWebhook({
+        data: {
+          orderCode: Number(qr.orderCode),
+          amount: bill,
+          currency: 'VND',
+          code: '00',
+          reference: 'TX-P1-RACE-01',
+          paymentLinkId: `plink-${qr.orderCode}`,
+          transactionDateTime: '2026-12-03 10:30:00'
+        }
+      })
+    ]);
+
+    const finalDoc = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(finalDoc.shopPayments).toHaveLength(1);
+    expect(calculateGroomingPayable(finalDoc).remainingDueVnd).toBe(0);
+
+    if (cashRes.status === 200) {
+      expect(finalDoc.shopPayments[0].method).toBe('CASH');
+      expect(webhookRes.status).toBe('RECONCILIATION_REQUIRED');
+      expect(await db.collection('payments').countDocuments({ groomingAppointmentId: ctx.doc._id, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+      expect(await db.collection('refunds').countDocuments({ appointmentId: ctx.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' })).toBe(1);
+    } else {
+      expect(cashRes.status).toBe(409);
+      expect(webhookRes.status).toBe('PAYMENT_VERIFIED');
+      expect(finalDoc.shopPayments[0].method).toBe('VIETQR');
+      expect(await db.collection('refunds').countDocuments({ appointmentId: ctx.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' })).toBe(0);
+    }
   });
 
   test('IT-FE22-UC60-08: closes with zero payable amount (CLOSED_NO_CHARGE) when no pet is READY, even with online pickup', async () => {
@@ -2813,10 +3031,35 @@ describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpai
         pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
         pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 }],
         shopPayments: [{ paymentId: 'p-35', method: 'CASH', amountVnd: '200000', paidAt: hb }]
+      }),
+      // 36: NOT_PAID appointment that has a late-VietQR RECONCILIATION_REQUIRED payment + refund in payments/refunds -> STILL UNPAID
+      makeCase('36', {
+        status: 'NOT_PAID',
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 }],
+        shopPayments: []
       })
     ];
 
     await db.collection('groomingappointments').insertMany(fixtures);
+    const case36 = fixtures.find(doc => doc.code === 'GR-9836');
+    await db.collection('payments').insertOne({
+      _id: oid(),
+      bookingId: null,
+      groomingAppointmentId: case36._id,
+      appointmentCode: case36.code,
+      intentId: oid(),
+      provider: 'PAYOS',
+      providerEventId: 'evt-gr-9836-reconcile',
+      providerTransactionReference: 'TX-GR-9836-RECON',
+      state: 'RECONCILIATION_REQUIRED',
+      reconcileReason: 'INTENT_CANCELLED_REPLACED',
+      receiptMoney: { amountVnd: 200000, currency: 'VND' },
+      receivedAt: hb,
+      verifiedAt: hb,
+      version: 0,
+      storageContractVersion: 1
+    });
     const ids = fixtures.map(doc => doc._id);
     const loaded = await db.collection('groomingappointments').find({ _id: { $in: ids } }).toArray();
 
@@ -2828,7 +3071,7 @@ describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpai
     expect(fromMongo).toEqual(fromJs);
     expect(fromMongo).toEqual([
       'GR-9801', 'GR-9802', 'GR-9805', 'GR-9806', 'GR-9807', 'GR-9811', 'GR-9814', 'GR-9815',
-      'GR-9819', 'GR-9823', 'GR-9825', 'GR-9827', 'GR-9828', 'GR-9830', 'GR-9831', 'GR-9834', 'GR-9835'
+      'GR-9819', 'GR-9823', 'GR-9825', 'GR-9827', 'GR-9828', 'GR-9830', 'GR-9831', 'GR-9834', 'GR-9835', 'GR-9836'
     ]);
   });
 });

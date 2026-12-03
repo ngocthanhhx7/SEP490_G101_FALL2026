@@ -2,12 +2,15 @@ import { createHash, randomInt } from 'node:crypto';
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import {
-  GROOMING_FINISHED_PET_STATUSES, GROOMING_IDEMPOTENCY_KEY, GROOMING_REFUND_SOURCE_TYPES
+  GROOMING_DISPLAY_REFUND_SOURCE_TYPES, GROOMING_FINISHED_PET_STATUSES, GROOMING_IDEMPOTENCY_KEY,
+  GROOMING_LATE_VIETQR_REFUND_SOURCE_TYPE
 } from '../../constants/grooming.js';
 import {
   groomingCashPaymentInput, groomingCompleteHandBackInput, groomingDeliveredInput,
   groomingHandBackUnpaidInput, groomingPetHandBackInput, groomingVietQrPaymentInput
 } from '../../validators/grooming-staff.validator.js';
+import { digest } from '../../validators/pet-care.validator.js';
+import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { calculateGroomingPayable } from './grooming-payable.service.js';
@@ -67,8 +70,27 @@ export function createGroomingHandBack({
 }) {
   const col = name => connection.db.collection(name);
   const unit = createUnitOfWork(connection);
+  const notifications = createDomainNotifications({ connection });
   const { FinanceSourceCommand: commands, FinanceSourceEvent: events } = financeSourceModels(connection);
   const now = () => new Date(clock());
+
+  async function retryDuplicate(work) {
+    for (let attempt = 0; ; attempt += 1) {
+      try { return await unit.run(work); }
+      catch (error) {
+        if (error?.code !== 11000 || attempt >= 3) throw error;
+      }
+    }
+  }
+
+  async function lockIntent(intent, session, fields = {}) {
+    const changed = await col('paymentintents').updateOne(
+      { _id: intent._id, state: intent.state, version: intent.version },
+      { ...(Object.keys(fields).length ? { $set: fields } : {}), $inc: { version: 1 } },
+      { session }
+    );
+    if (changed.matchedCount !== 1) fail('INTENT_CHANGED_DURING_WEBHOOK', 'Payment intent changed', 409);
+  }
 
   function assertStaffRole(actor) {
     if (!validId(actor?.userId) || actor.state !== 'ACTIVE' ||
@@ -111,7 +133,7 @@ export function createGroomingHandBack({
       ...(doc.tips ?? []).map(tip => tip.sitterId)
     ].filter(Boolean).map(String))].filter(validId);
 
-    const [users, latestIntent, refundRows] = await Promise.all([
+    const [users, latestIntent, refundRows, reconciliationRows] = await Promise.all([
       sitterIds.length
         ? col('users').find({ _id: { $in: sitterIds.map(oid) } }, { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray()
         : [],
@@ -120,9 +142,19 @@ export function createGroomingHandBack({
         { sort: { createdAt: -1, _id: -1 }, maxTimeMS: 2000 }
       ),
       col('refunds').find(
-        { appointmentId: doc._id, sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES } },
-        { projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, recordedAt: 1, sourceType: 1 }, maxTimeMS: 2000 }
-      ).sort({ recordedAt: -1, _id: -1 }).limit(100).toArray()
+        { appointmentId: doc._id, sourceType: { $in: GROOMING_DISPLAY_REFUND_SOURCE_TYPES } },
+        { projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, recordedAt: 1, sourceType: 1, providerTransactionReference: 1, reason: 1 }, maxTimeMS: 2000 }
+      ).sort({ recordedAt: -1, _id: -1 }).limit(100).toArray(),
+      col('payments').find(
+        { groomingAppointmentId: doc._id, provider: 'PAYOS', state: 'RECONCILIATION_REQUIRED' },
+        {
+          projection: {
+            _id: 1, intentId: 1, providerTransactionReference: 1, reconcileReason: 1,
+            lateRefundId: 1, receiptMoney: 1, receivedAt: 1
+          },
+          maxTimeMS: 2000
+        }
+      ).sort({ receivedAt: -1, _id: -1 }).limit(20).toArray()
     ]);
 
     const userNames = new Map(users.map(u => [String(u._id), u.displayName ?? 'Người chăm sóc']));
@@ -223,7 +255,19 @@ export function createGroomingHandBack({
         amountVnd: row.amountVnd,
         state: row.state,
         sourceType: row.sourceType,
+        ...(row.providerTransactionReference ? { providerTransactionReference: row.providerTransactionReference } : {}),
+        ...(row.reason ? { reason: row.reason } : {}),
         recordedAt: row.recordedAt
+      })),
+      reconciliationPayments: reconciliationRows.map(row => ({
+        paymentId: String(row._id),
+        intentId: row.intentId ? String(row.intentId) : null,
+        amountVnd: row.receiptMoney?.amountVnd ?? 0,
+        currency: row.receiptMoney?.currency ?? 'VND',
+        providerTransactionReference: row.providerTransactionReference ?? null,
+        reconcileReason: row.reconcileReason ?? null,
+        lateRefundId: row.lateRefundId ?? null,
+        receivedAt: row.receivedAt ?? null
       }))
     };
   }
@@ -331,7 +375,7 @@ export function createGroomingHandBack({
       // Cancel any stale PENDING VietQR intents for this appointment once cash is taken.
       await col('paymentintents').updateMany(
         { groomingAppointmentId: doc._id, kind: 'GROOMING_PAYMENT', state: 'PENDING' },
-        { $set: { state: 'CANCELLED', cancelledAt: at }, $inc: { version: 1 } },
+        { $set: { state: 'CANCELLED', cancelledAt: at, cancelReason: 'CASH_PAYMENT_RECORDED' }, $inc: { version: 1 } },
         { session }
       );
 
@@ -440,7 +484,7 @@ export function createGroomingHandBack({
       // Cancel older PENDING intents for this appointment before inserting the fresh one.
       await col('paymentintents').updateMany(
         { groomingAppointmentId: fresh._id, kind: 'GROOMING_PAYMENT', state: 'PENDING' },
-        { $set: { state: 'CANCELLED', cancelledAt: createdAt }, $inc: { version: 1 } },
+        { $set: { state: 'CANCELLED', cancelledAt: createdAt, cancelReason: 'REPLACED_BY_NEW_QR' }, $inc: { version: 1 } },
         { session }
       );
 
@@ -483,14 +527,51 @@ export function createGroomingHandBack({
     });
   }
 
+  function lateVietQrRefundReason(reason) {
+    if (reason === 'INTENT_CANCELLED_CASH_PAID' || reason === 'APPOINTMENT_ALREADY_PAID') {
+      return 'Lịch spa đã thu tiền mặt. Kế toán hoàn đủ khoản VietQR đã nhận cho mã cũ.';
+    }
+    if (reason === 'INTENT_CANCELLED_REPLACED') {
+      return 'Mã VietQR cũ đã được thay bằng mã mới. Kế toán hoàn đủ khoản VietQR đã nhận.';
+    }
+    if (reason === 'INTENT_ALREADY_PAID') {
+      return 'Mã VietQR đã thanh toán trước đó. Kế toán hoàn đủ giao dịch VietQR nhận thêm.';
+    }
+    if (reason === 'INTENT_EXPIRED') {
+      return 'Thanh toán VietQR đến sau hạn. Kế toán hoàn đủ khoản đã nhận.';
+    }
+    return 'Khoản VietQR nhận được không còn khớp với lịch spa. Kế toán hoàn đủ khoản đã nhận.';
+  }
+
+  function resolveReconciliationReason(intent, decision, payable, at) {
+    if (intent.state === 'PAID') return 'INTENT_ALREADY_PAID';
+    if (intent.state === 'CANCELLED') {
+      return intent.cancelReason === 'CASH_PAYMENT_RECORDED'
+        ? 'INTENT_CANCELLED_CASH_PAID'
+        : 'INTENT_CANCELLED_REPLACED';
+    }
+    if (intent.state === 'EXPIRED' || (intent.expiresAt instanceof Date && at >= intent.expiresAt)) {
+      return 'INTENT_EXPIRED';
+    }
+    if (payable.valid && payable.remainingDueVnd < intent.billAmountVnd) {
+      return 'APPOINTMENT_ALREADY_PAID';
+    }
+    return decision.reason ?? 'INTENT_CHANGED_DURING_WEBHOOK';
+  }
+
   // Called by mongo-payment-webhook.repository.js after PayOS signature verification for kind === 'GROOMING_PAYMENT'.
-  // Idempotent on repeated webhooks (UC60-12) and handles failed PayOS transactions with MSG32 (UC60-05).
+  // Idempotent on repeated webhooks (UC60-12), handles failed PayOS attempts with MSG32 (UC60-05), and records a
+  // reconciliation payment + immediate outside-PWC accounting refund whenever verified money arrives on a cancelled,
+  // expired, already-paid or mismatched VietQR intent without reviving the intent or altering appointment payment state.
   async function recordVietQrWebhook({ eventId, receipt, decision }) {
     const key = `payos:${eventId}`;
     const fingerprint = sha256(receipt);
     const at = new Date(receipt.receivedAt);
+    const reference = typeof receipt.providerTransactionReference === 'string'
+      ? receipt.providerTransactionReference.trim()
+      : '';
 
-    return unit.run(async session => {
+    return retryDuplicate(async session => {
       if (await commands.exists({ _id: key }).session(session)) return { status: 'DUPLICATE' };
 
       const intentId = validId(decision.intentId) ? oid(decision.intentId) : null;
@@ -500,12 +581,6 @@ export function createGroomingHandBack({
 
       if (!intent) {
         const result = { status: 'RECONCILIATION_REQUIRED', reason: decision.reason ?? 'UNKNOWN_REFERENCE' };
-        await commands.create([{ _id: key, fingerprint, result, createdAt: at }], { session });
-        return result;
-      }
-
-      if (intent.state === 'PAID') {
-        const result = { status: 'DUPLICATE' };
         await commands.create([{ _id: key, fingerprint, result, createdAt: at }], { session });
         return result;
       }
@@ -532,33 +607,116 @@ export function createGroomingHandBack({
         return result;
       }
 
-      const reference = receipt.providerTransactionReference;
-      const existingRef = reference
-        ? await col('groomingappointments').findOne(
-          { 'shopPayments.providerTransactionReference': reference },
-          { session, projection: { _id: 1 } }
-        )
-        : null;
-      if (existingRef) {
+      // Same bank reference replaying an already-PAID intent is a harmless duplicate;
+      // a DIFFERENT bank reference on an already-PAID intent is real money that MUST be reconciled & refunded.
+      if (intent.state === 'PAID' && reference && intent.providerTransactionReference === reference) {
         const result = { status: 'DUPLICATE' };
         await commands.create([{ _id: key, fingerprint, result, createdAt: at }], { session });
         return result;
       }
 
+      const appointmentIdStr = String(intent.groomingAppointmentId);
+      const pairHash = reference ? digest([appointmentIdStr, reference]) : null;
+      const transactionKey = pairHash ? `grooming-payos-late:${pairHash}` : null;
+      const refundKey = pairHash ? `grooming-vietqr-refund:${pairHash}` : null;
+
+      if (reference) {
+        const [existingOnAppointment, existingReconcilePayment, existingLateCommand, existingRefund] = await Promise.all([
+          col('groomingappointments').findOne(
+            { _id: intent.groomingAppointmentId, 'shopPayments.providerTransactionReference': reference },
+            { session, projection: { _id: 1 } }
+          ),
+          col('payments').findOne(
+            { groomingAppointmentId: intent.groomingAppointmentId, provider: 'PAYOS', providerTransactionReference: reference },
+            { session, projection: { _id: 1 } }
+          ),
+          commands.exists({ _id: transactionKey }).session(session),
+          col('refunds').findOne({ _id: refundKey }, { session, projection: { _id: 1 } })
+        ]);
+        if (existingOnAppointment || existingReconcilePayment || existingLateCommand || existingRefund) {
+          const result = { status: 'DUPLICATE' };
+          await commands.create([{ _id: key, fingerprint, result, createdAt: at }], { session });
+          return result;
+        }
+      }
+
       const doc = await col('groomingappointments').findOne({ _id: intent.groomingAppointmentId }, { session });
       const payable = doc ? calculateGroomingPayable(doc) : { valid: false };
+      const validMoneyReceipt = receipt.providerCode === '00'
+        && receipt.currency === 'VND'
+        && Number.isSafeInteger(receipt.amountVnd) && receipt.amountVnd > 0
+        && Number.isFinite(+at)
+        && Boolean(reference)
+        && intent.providerReference === receipt.providerOrderCode
+        && (!intent.paymentLinkId || !receipt.providerPaymentLinkId || intent.paymentLinkId === receipt.providerPaymentLinkId);
+
       const validPreconditions = decision.type === 'MARK_PAID'
+        && validMoneyReceipt
         && doc && payable.valid
         && intent.state === 'PENDING'
         && intent.version === decision.expectedIntentVersion
-        && intent.providerReference === receipt.providerOrderCode
         && intent.amountVnd === receipt.amountVnd
-        && receipt.providerCode === '00'
-        && Boolean(reference)
+        && (!(intent.expiresAt instanceof Date) || at < intent.expiresAt)
         && payable.remainingDueVnd >= intent.billAmountVnd;
 
       if (!validPreconditions) {
-        const result = { status: 'RECONCILIATION_REQUIRED', reason: decision.reason ?? 'INTENT_CHANGED_DURING_WEBHOOK' };
+        const reason = resolveReconciliationReason(intent, decision, payable, at);
+        const result = { status: 'RECONCILIATION_REQUIRED', reason };
+
+        if (validMoneyReceipt) {
+          // Serialize against concurrent cash payment / QR replacement without changing intent.state.
+          await lockIntent(intent, session);
+          const paymentId = new Types.ObjectId();
+          await col('payments').insertOne({
+            _id: paymentId,
+            bookingId: null,
+            groomingAppointmentId: intent.groomingAppointmentId,
+            appointmentCode: doc?.code ?? null,
+            intentId: intent._id,
+            provider: 'PAYOS',
+            providerEventId: eventId,
+            providerTransactionReference: reference,
+            state: 'RECONCILIATION_REQUIRED',
+            reconcileReason: reason,
+            lateRefundId: refundKey,
+            receiptMoney: { amountVnd: receipt.amountVnd, currency: 'VND' },
+            receivedAt: at,
+            verifiedAt: at,
+            version: 0,
+            storageContractVersion: 1
+          }, { session });
+          await col('refunds').insertOne({
+            _id: refundKey,
+            appointmentId: intent.groomingAppointmentId,
+            groomingAppointmentId: intent.groomingAppointmentId,
+            bookingId: null,
+            paymentId,
+            customerId: intent.customerId ?? doc?.customerId ?? null,
+            sourceType: GROOMING_LATE_VIETQR_REFUND_SOURCE_TYPE,
+            sourceRef: { type: 'PAYMENT_INTENT', id: String(intent._id) },
+            kind: 'VIETQR_OVERPAYMENT',
+            disposition: 'ACCOUNTING_REFUND',
+            state: 'RECORDED',
+            currency: 'VND',
+            amountVnd: receipt.amountVnd,
+            providerTransactionReference: reference,
+            reason: lateVietQrRefundReason(reason),
+            decidedBy: 'SYSTEM',
+            recordedAt: at,
+            version: 0
+          }, { session });
+          await events.create([{
+            _id: key, type: 'PaymentReconciliationRequired', bookingId: null,
+            resourceId: String(paymentId), actorId: null, at
+          }], { session });
+          await commands.create([
+            { _id: transactionKey, fingerprint: pairHash, result, createdAt: at },
+            { _id: key, fingerprint, result, createdAt: at }
+          ], { session, ordered: true });
+          await notifications.payment({ eventId: key, booking: null, reconciliation: true }, session);
+          return result;
+        }
+
         await events.create([{
           _id: key, type: 'PaymentReconciliationRequired', bookingId: null,
           resourceId: String(intent._id), actorId: null, at
