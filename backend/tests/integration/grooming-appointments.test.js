@@ -2251,3 +2251,20 @@ describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpai
     ]);
   });
 });
+
+test('late check-in rejects the same pet home visit in the effective service window', async () => {
+  const groomer = await sitter();
+  const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+  const appointment = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(booked.id) });
+  currentNow = at(TODAY, '10:00').getTime();
+  await db.collection('visits').insertOne({ _id: oid(), bookingId: oid(), petIds: [pets.Milo._id], sitterId: oid(),
+    state: 'ASSIGNED', startAt: at(TODAY, '10:00'), endAt: at(TODAY, '11:00'), version: 0 });
+  const photo = 'f'.repeat(64);
+  await db.collection('privateimages').insertOne({ _id: photo,
+    ownerId: new mongoose.Types.ObjectId(actors.STAFF.userId), state: 'READY' });
+  const result = await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({ expectedVersion: 0,
+    pets: [{ petId: String(appointment.pets[0]._id), photoIds: [photo], condition: 'Bé khỏe', sitterId: String(groomer) }] });
+  expect(result.status).toBe(409);
+  expect(result.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
+  expect((await db.collection('groomingappointments').findOne({ _id: appointment._id })).status).toBe('BOOKED');
+});

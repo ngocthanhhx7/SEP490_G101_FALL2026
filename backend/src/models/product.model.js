@@ -192,7 +192,7 @@ export function productSalesModels(connection) {
         returnReason: { type: String, enum: PRODUCT_RETURN_REASONS },
         returnNote: { type: String, maxlength: PRODUCT_RETURN_LIMITS.noteMax },
         returnedAt: { type: Date },
-        // A paid advance payment on an order that was cancelled or returned; accounting works out and pays the money outside PWC.
+        // An accounting refund obligation for a paid order that was cancelled or returned. Accounting pays outside PWC.
         refundMarked: { type: Boolean, default: false },
         // The amount accounting refunds for a marked order, integer VND (GBR-37). Not set until the order is marked.
         refundAmountVnd: { ...integer() },
@@ -300,6 +300,7 @@ export function productSalesModels(connection) {
         productName: { type: String, required: true, maxlength: 200 },
         orderedQuantity: { ...integer(1), required: true },
         unitPriceVnd: { ...integer(), required: true },
+        unitDiscountVnd: { ...integer(), immutable: true },
         quantity: { ...integer(1), required: true },
         problemType: { type: String, enum: FAULTY_CLAIM_PROBLEM_TYPES, required: true },
         description: { type: String, default: '', maxlength: FAULTY_CLAIM_LIMITS.descriptionMax },
@@ -316,6 +317,7 @@ export function productSalesModels(connection) {
         decision: { type: String, enum: FAULTY_CLAIM_DECISIONS },
         decisionNote: { type: String, maxlength: FAULTY_CLAIM_LIMITS.decisionNoteMax },
         refundAmountVnd: { ...integer() },
+        compensationAmountVnd: { ...integer() },
         decidedBy: { type: oid },
         decidedByName: { type: String, maxlength: 100 },
         decidedAt: { type: Date },

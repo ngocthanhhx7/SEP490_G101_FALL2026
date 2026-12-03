@@ -7,22 +7,20 @@ import { createProductPricingEligibility } from './product-pricing-eligibility.s
 import { petCareModels } from '../../models/pet-care.model.js';
 import { COUNTER_CHANNEL } from '../../constants/counter-sale-fields.js';
 import {
-  DEFAULT_PRODUCT_PAYMENT_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS, PRODUCT_PREPAID_PAYMENT_METHODS
+  DEFAULT_PRODUCT_PAYMENT_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS
 } from '../../constants/product-fields.js';
 import { createProductOrderCodeService } from './product-order-code.service.js';
 import { parsePlaceOrder, parseIdempotencyKey, parseOrderListQuery, parseCancelOrder, parseObjectId } from '../../validators/product-order.validator.js';
 import { parseNoBody } from '../../validators/product-order-management.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
-import { createDeliveryCompletion, createOrderTransition } from './product-order-transition.js';
-import { priceProductOrder, ProductOrderAmountError, productOrderRefundAmount, sellableQuantity } from './product-order-pricing.js';
+import { createDeliveryCompletion, createOrderTransition, productOrderRefundChanges } from './product-order-transition.js';
+import { priceProductOrder, ProductOrderAmountError, sellableQuantity } from './product-order-pricing.js';
 import { checkProductPayment, requireUnpaidProductOutcome } from './product-order-payment.service.js';
 import { computeOrderLineRatingState } from './product-rating.service.js';
 import { PRODUCT_RATING_ELIGIBLE_ORDER_STATUSES } from '../../constants/product-rating-fields.js';
 import { productSalesErrors, requireCustomer } from './product-sales-errors.js';
 
 const HOUR_MS = 3_600_000;
-const customerRefundChanges = (order) => PRODUCT_PREPAID_PAYMENT_METHODS.includes(order.paymentMethod) && order.paid
-  ? { refundMarked: true, refundAmountVnd: productOrderRefundAmount(order) } : {};
 const providerRefs = (order) => order?.payment?.providerReferences ?? [];
 const sameProviderReferences = (a, b) => {
   const left = providerRefs(a), right = providerRefs(b);
@@ -249,7 +247,7 @@ export function createProductOrderService({
       return view;
     },
     // Customer cancels own order while still PLACED (UC-63, GBR-36, GBR-37, MSG154-MSG156).
-    // Releases quantityHeld only (stockOnHand unchanged), never writes a refusal record, marks full refund when prepaid & paid.
+    // Releases the hold and records any refund obligation in the same transaction.
     async cancel(actor, orderId, body, idempotencyKey) {
       const customerId = requireCustomer(actor);
       const id = parseObjectId(orderId, 'orderId');
@@ -304,7 +302,7 @@ export function createProductOrderService({
               cancelledAt: now,
               cancelledBy: 'CUSTOMER',
               ...(key ? { cancelIdempotencyKey: key } : {}),
-              ...customerRefundChanges(order)
+              ...productOrderRefundChanges(order)
             },
             $inc: { version: 1 }
           },

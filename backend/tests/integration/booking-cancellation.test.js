@@ -8,6 +8,7 @@ import { provisionFinanceSources } from '../../src/services/settlements/source-p
 import { provisionBookingChanges } from '../../src/services/booking-change/booking-change-store.js';
 import { createBookingRefundBilling } from '../../src/services/complaints/booking-refund-billing.service.js';
 import { createBookingCancellationService } from '../../src/services/booking-proposals/booking-cancellation.service.js';
+import { boardingCarePlan } from '../../src/services/booking-proposals/boarding-care-plan.service.js';
 import { pricingModels } from '../../src/models/pricing.model.js';
 import { bookingChangeModels } from '../../src/models/booking-change.model.js';
 import { employeeSchedulingModels } from '../../src/models/employee-scheduling.model.js';
@@ -180,6 +181,49 @@ async function seedBooking({
   return { bookingId: String(bookingId), bookingOid: bookingId, visits, totalVnd, totalDiscount };
 }
 
+async function seedBoarding({ states, startHours = 1, comboPerVisitBps = 0, extraVisit = false, surchargeVnd = 0, useCurrentSplitter = false }) {
+  const source = await seedBooking({
+    comboPerVisitBps,
+    bookingState: 'ASSIGNED',
+    visitSpecs: [
+      { startAt: BASE_NOW + startHours * 3600000, baseVnd: 300000, surchargeVnd },
+      ...(extraVisit ? [{ startAt: BASE_NOW + 90 * 3600000 }] : [])
+    ]
+  });
+  const [commercialVisit, ...otherVisits] = source.visits;
+  const commercialEnd = new Date(+commercialVisit.startAt + 24 * 3600000);
+  const snapshots = { ...commercialVisit.snapshots, boarding: true };
+  const checkoutVisit = { ...commercialVisit, endAt: commercialEnd, snapshots };
+  const split = useCurrentSplitter
+    ? boardingCarePlan({ checkoutSnapshot: { customerVisits: [checkoutVisit] } }, 480)
+    : states.map((_, index) => ({
+      customerVisitId: String(commercialVisit._id),
+      sequence: index,
+      startAt: new Date(+commercialVisit.startAt + index * 8 * 3600000),
+      endAt: new Date(+commercialVisit.startAt + (index + 1) * 8 * 3600000),
+      snapshots: {
+        ...snapshots, careMinutes: 480, employeeServiceNetVnd: snapshots.employeeServiceNetVnd / 3,
+        allocationVersion: 'PWC-BOARDING-SHIFT-2026-10-30-v1'
+      }
+    }));
+  const shifts = split.map((row, index) => ({
+    ...commercialVisit,
+    ...row,
+    _id: new mongoose.Types.ObjectId(),
+    state: states[index],
+    sitterId: states[index] === 'ASSIGNED' ? sitterId : null
+  }));
+  await connection.db.collection('visits').updateOne({ _id: commercialVisit._id }, { $set: { state: 'SUPERSEDED' } });
+  await connection.db.collection('visits').insertMany(shifts);
+  await connection.db.collection('bookings').updateOne({ _id: source.bookingOid }, { $set: {
+    visitIds: [...shifts, ...otherVisits].map(row => row._id),
+    careVisitCount: shifts.length + otherVisits.length,
+    'checkoutSnapshot.customerVisits.0.endAt': commercialEnd,
+    'checkoutSnapshot.customerVisits.0.snapshots': snapshots
+  } });
+  return { ...source, shifts };
+}
+
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
   connection = await mongoose.createConnection(replica.getUri(), { dbName: 'booking_cancel_test' }).asPromise();
@@ -258,6 +302,81 @@ beforeEach(async () => {
 });
 
 describe('Customer cancel booking or visit (UC-39, GBR-15, GBR-17, GBR-19)', () => {
+  test('cancels a paid legacy boarding booking using the conserved commercial price', async () => {
+    const customerSession = await issueSession(customerId);
+    const { bookingId, shifts } = await seedBoarding({ states: ['ASSIGNED', 'ASSIGNED', 'ASSIGNED'] });
+    const cancel = await request(app)
+      .post(`/api/v1/checkout/bookings/${bookingId}/cancellations`)
+      .set({ ...authHeaders(customerSession), 'Idempotency-Key': 'cancel-boarding-legacy' })
+      .send({ scope: 'BOOKING', reason: 'Thay đổi kế hoạch' });
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.data).toMatchObject({ lateFeeTotalVnd: 90000, refundTotalVnd: 210000, bookingState: 'CANCELLED' });
+    const rows = await connection.db.collection('visits').find({ _id: { $in: shifts.map(row => row._id) } }).toArray();
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row).toMatchObject({ state: 'CANCELLED', cancellationFeeVnd: 30000,
+        snapshots: { baseVnd: 300000, employeeServiceNetVnd: 100000 } });
+    }
+  });
+
+  test('does not charge unaccepted shifts or accepted shifts starting exactly 24 hours later', async () => {
+    const customerSession = await issueSession(customerId);
+    const { bookingId } = await seedBoarding({ states: ['ASSIGNED', 'SCHEDULED', 'ASSIGNED'], startHours: 8 });
+    const preview = await request(app)
+      .post(`/api/v1/checkout/bookings/${bookingId}/cancellation-preview`)
+      .set(authHeaders(customerSession))
+      .send({ scope: 'BOOKING' });
+    expect(preview.status).toBe(200);
+    expect(preview.body.data).toMatchObject({ lateFeeTotalVnd: 30000, refundTotalVnd: 270000 });
+    expect(preview.body.data.items.map(row => row.lateFeeVnd)).toEqual([30000, 0, 0]);
+  });
+
+  test('allocates the rounded fee once when the original boarding price includes a surcharge', async () => {
+    const customerSession = await issueSession(customerId);
+    const { bookingId } = await seedBoarding({ states: ['ASSIGNED', 'ASSIGNED', 'ASSIGNED'], surchargeVnd: 3,
+      useCurrentSplitter: true });
+    const preview = await request(app)
+      .post(`/api/v1/checkout/bookings/${bookingId}/cancellation-preview`)
+      .set(authHeaders(customerSession))
+      .send({ scope: 'BOOKING' });
+    expect(preview.status).toBe(200);
+    expect(preview.body.data).toMatchObject({ paidTotalVnd: 300003, lateFeeTotalVnd: 90001, refundTotalVnd: 210002 });
+    expect(preview.body.data.items.map(row => row.lateFeeVnd)).toEqual([30001, 30000, 30000]);
+  });
+
+  test('preserves commercial combo quantity when cancelling only one boarding shift', async () => {
+    const customerSession = await issueSession(customerId);
+    const { bookingId, shifts } = await seedBoarding({ states: ['ASSIGNED', 'SCHEDULED', 'ASSIGNED'],
+      comboPerVisitBps: 100, extraVisit: true });
+    const cancel = await request(app)
+      .post(`/api/v1/checkout/bookings/${bookingId}/cancellations`)
+      .set({ ...authHeaders(customerSession), 'Idempotency-Key': 'cancel-one-boarding-shift' })
+      .send({ scope: 'VISIT', visitId: String(shifts[0]._id), reason: 'Thay đổi kế hoạch' });
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.data).toMatchObject({ lateFeeTotalVnd: 30000, comboDiscountAdjustmentVnd: 0, refundTotalVnd: 68000 });
+
+    const preview = await request(app)
+      .post(`/api/v1/checkout/bookings/${bookingId}/cancellation-preview`)
+      .set(authHeaders(customerSession))
+      .send({ scope: 'BOOKING' });
+    expect(preview.status).toBe(200);
+    expect(preview.body.data).toMatchObject({ priorRefundedVnd: 68000, lateFeeTotalVnd: 30000, refundTotalVnd: 283600 });
+  });
+
+  test('requires reconciliation when the stored boarding allocation does not match the checkout snapshot', async () => {
+    const customerSession = await issueSession(customerId);
+    const { bookingId, shifts } = await seedBoarding({ states: ['ASSIGNED', 'ASSIGNED', 'ASSIGNED'] });
+    await connection.db.collection('visits').updateOne({ _id: shifts[0]._id }, { $inc: { 'snapshots.employeeServiceNetVnd': 1 } });
+    const cancel = await request(app)
+      .post(`/api/v1/checkout/bookings/${bookingId}/cancellations`)
+      .set({ ...authHeaders(customerSession), 'Idempotency-Key': 'cancel-boarding-reconcile' })
+      .send({ scope: 'BOOKING', reason: 'Thay đổi kế hoạch' });
+    expect(cancel.status).toBe(409);
+    expect(cancel.body.error.code).toBe('CANCELLATION_RECONCILIATION_REQUIRED');
+    expect(await connection.db.collection('refunds').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('visits').countDocuments({ state: 'ASSIGNED' })).toBe(3);
+  });
+
   test('ST-BKG-30: free cancellation >= 24h cancels whole booking, revokes offers, records refunds and notifies sitter', async () => {
     const customerSession = await issueSession(customerId);
     const { bookingId, visits } = await seedBooking({

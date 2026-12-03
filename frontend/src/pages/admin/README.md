@@ -98,6 +98,9 @@ is allowed and moves the stock; the page shows its answer and reloads after a co
 `FaultyProductClaimsPage` similarly resolves a direct `claim` query parameter
 through the existing detail endpoint. An inaccessible or missing record shows an
 explicit read error instead of selecting the first row.
+Refund decisions show the collected amount to refund and any compensation as
+separate accounting amounts. A claim with an unresolved order-line basis shows
+the reconciliation message returned by the server.
 
 `ProductManagementPage` at `/admin/products` uses a full-width paged table, explicit edit/delete actions, MongoDB overview counts and a modal editor including persisted image upload/replacement/removal. New products start hidden. Deletion requires a complete reason, current version, no stock/holds and no historical orders; blocked deletion offers hiding instead. The backend retains deletion audit and code. Unknown write replies require reload. See [product management verification](../../../../doc/testing/product-management-lifecycle-2026-11-05.md).
 

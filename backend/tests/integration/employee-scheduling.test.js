@@ -130,6 +130,16 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     .send({ expectedVersion: 0, startAt: '2026-10-30T03:15:00Z' }).expect(200);
   const proposal = proposed.body.data;
   const confirmation = { expectedVersion: 0, selectedSlot: proposal.slots[0] };
+  const grooming = await connection.collection('groomingappointments').insertOne({
+    status: 'BOOKED',
+    slot: { startAt: new Date(confirmation.selectedSlot.startAt), endAt: new Date(confirmation.selectedSlot.endAt) },
+    pets: [{ petId: String(row.petIds[0]), status: 'BOOKED', durationMinutes: 30 }]
+  });
+  const conflict = await request(server).post(`${root}/proposals/${proposal.id}/confirmation`).set(headers(customer, 'synthetic-confirm-care'))
+    .send(confirmation).expect(409);
+  expect(conflict.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ startAt: row.startAt, version: 0 });
+  await connection.collection('groomingappointments').deleteOne({ _id: grooming.insertedId });
   const confirmed = await request(server).post(`${root}/proposals/${proposal.id}/confirmation`).set(headers(customer, 'synthetic-confirm-care')).send(confirmation).expect(200);
   const replay = await request(server).post(`${root}/proposals/${proposal.id}/confirmation`).set(headers(customer, 'synthetic-confirm-care')).send(confirmation).expect(200);
   expect(replay.body.data).toEqual(confirmed.body.data);
@@ -407,6 +417,7 @@ async function visit({ start = '2026-11-02T02:00:00Z', minutes = 60, prepay = fa
     serviceId, petIds: [oid()], sitterId: null, requestedSitterId: requestedSitterId ? new mongoose.Types.ObjectId(requestedSitterId) : null,
     state: 'SCHEDULED', version: 0, sequence: 0, dispatchReview: { code: 'NO_ELIGIBLE_SITTER' }, areaCode, location: 'FACILITY', startAt: new Date(start), endAt: new Date(Date.parse(start) + minutes * 60000),
     snapshots: { serviceName: 'Synthetic service', point: { type: 'Point', coordinates: [105.86, 21.02] }, serviceAddress: 'Synthetic private facility', employeeServiceNetVnd: net, boarding, pets: [{ id: String(oid()), name: 'Synthetic dog', species: 'DOG', weightKg: 4, traits: [] }] } };
+  await connection.collection('pets').insertOne({ _id: row.petIds[0], ownerId: row.customerId, state: 'ACTIVE', version: 0 });
   await connection.collection('bookings').insertOne({ _id: bookingId, customerId: row.customerId, version: 0, financeGuardVersion: 0,
     originalVisitCount: 1, careVisitCount: 1, visitIds: [visitId], carePlanState: 'APPROVED', state: prepay ? 'AWAITING_PAYMENT' : 'DISPATCH_PENDING',
     paymentMode: prepay ? 'PREPAY' : 'POSTPAY', paymentState: 'UNPAID', paymentSnapshot: { amountVnd: net, currency: 'VND' },

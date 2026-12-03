@@ -142,6 +142,7 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
             discountsBps: { MEMBER: 0, SILVER: 500, GOLD: 1000 }
           };
           if (name === 'bookings') return overdue;
+          if (name === 'groomingappointments') return grooming[0] ?? null;
           return null;
         }
       })
