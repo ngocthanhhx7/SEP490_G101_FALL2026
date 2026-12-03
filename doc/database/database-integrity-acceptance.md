@@ -145,3 +145,7 @@ Phần xét độ đúng song song ưu tiên chạy lại race cùng pet, hai si
 - Reviewer kỹ thuật độc lập xác nhận bảy test chọn lọc trên bốn suite và chạy lại archive restore. Hai phát hiện trước nghiệm thu gồm assertion TTL chưa tính chẩn đoán unmatched và timeout driver chưa bao hết ngân sách đọc, đã được sửa và kiểm lại. Reviewer không thấy lỗi chặn trong phạm vi thay đổi đã xem và đồng ý giữ D1b UNKNOWN. Kết quả này không thay thế review hoặc approval trên GitHub.
 
 Candidate Phase 2 SHA-256 theo manifest file thay đổi, không tính báo cáo này: 1da58b6253810278d97d5d4519fad00ae8268bac4a4db04f260357a654a99653.
+
+## Giai đoạn 3
+
+[Xác minh kiến trúc Phase 3](phase-3-architecture-assurance.md) giữ nguyên rubric và ghi scorecard, quyết định index, inventory theo profile, audit và recovery. Bằng chứng Phase 3 dùng MongoDB replica set disposable và dữ liệu tổng hợp.

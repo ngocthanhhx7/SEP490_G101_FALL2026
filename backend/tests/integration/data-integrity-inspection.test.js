@@ -204,3 +204,20 @@ describe('Phase 2 read-only data integrity diagnostics', () => {
     expect(retry.booking_customer_missing.affected).toBe(0);
   });
 });
+
+test('large owner audit reports only capped source rows and excludes archived ownership from findings', async () => {
+  const database = connection.getClient().db('phase3_large_integrity_fixture');
+  const ownerId = id();
+  await database.collection('users').insertOne({ _id: ownerId, state: 'DEACTIVATED' });
+  await database.collection('pets').insertMany(Array.from({ length: 12000 }, (_, index) => ({
+    _id: index,
+    ownerId: index === 500 || index === 11000 ? id() : ownerId,
+    state: 'ARCHIVED'
+  })));
+  const report = byId(await inspectDataIntegrity(database, { maxRows: 1000 }));
+  expect(report.pet_owner_missing).toMatchObject({ status: 'TRUNCATED', sampled: 1000, affected: 1 });
+  expect(report.booking_customer_missing).toMatchObject({ status: 'NOT_AVAILABLE' });
+  const expanded = byId(await inspectDataIntegrity(database, { maxRows: 10000 }));
+  expect(expanded.pet_owner_missing).toMatchObject({ status: 'TRUNCATED', sampled: 10000, affected: 1 });
+  expect(await database.collection('pets').countDocuments()).toBe(12000);
+});

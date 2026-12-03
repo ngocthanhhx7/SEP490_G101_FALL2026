@@ -121,6 +121,35 @@ test.each(['EMPLOYEE', 'LEGACY_PARTNER'])('production startup refuses raw financ
   await assertNoStart();
   expect(await payments.listIndexes().toArray()).not.toContainEqual(expect.objectContaining({ name: 'one_verified_booking_receipt' }));
 
+  const wrongIndexes = [
+    [{ customerId: 1, provider: 1 }, { unique: true, partialFilterExpression: { state: 'VERIFIED' } }],
+    [{ bookingId: 1 }, { partialFilterExpression: { state: 'VERIFIED' } }],
+    [{ bookingId: 1 }, { unique: true, partialFilterExpression: { state: 'RECONCILIATION_REQUIRED' } }],
+    [{ bookingId: 1 }, { unique: true, hidden: true, partialFilterExpression: { state: 'VERIFIED' } }],
+    [{ bookingId: 1 }, { unique: true, collation: { locale: 'en', strength: 2 }, partialFilterExpression: { state: 'VERIFIED' } }]
+  ];
+  for (const [key, options] of wrongIndexes) {
+    await payments.createIndex(key, { ...options, name: 'one_verified_booking_receipt' });
+    await assertNoStart();
+    await payments.dropIndex('one_verified_booking_receipt');
+  }
+  await provisionDeploymentStorage({ connection, env });
+  const eventIndex = (await payments.listIndexes().toArray()).find(index => index.name === 'verified_provider_event');
+  await payments.dropIndex(eventIndex.name);
+  await payments.createIndex(Object.fromEntries(Object.entries(eventIndex.key).reverse()), {
+    name: eventIndex.name, unique: true
+  });
+  await assertNoStart();
+  await payments.dropIndex(eventIndex.name);
+  await provisionDeploymentStorage({ connection, env });
+  const bindings = connection.db.collection('caremediabindings');
+  const bindingIndex = 'visitId_1_kind_1';
+  await bindings.dropIndex(bindingIndex);
+  await bindings.createIndex({ visitId: 1, kind: 1 }, {
+    name: bindingIndex, unique: true, partialFilterExpression: { kind: 'SYNTHETIC_UNUSED_KIND' }
+  });
+  await assertNoStart();
+  await bindings.dropIndex(bindingIndex);
   await provisionDeploymentStorage({ connection, env });
   await connection.db.command({ collMod: 'payments', validator: {}, validationLevel: 'strict', validationAction: 'error' });
   const missingValidator = await connection.db.listCollections({ name: 'payments' }).next();

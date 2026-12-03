@@ -69,6 +69,7 @@ try {
       const storage = await connection.db.command({ collStats: 'payments' });
       const cases = [
         { name: 'late-existing', index: rows, expected: oid(rows) },
+        { name: 'verified-existing', index: rows - 1, expected: oid(rows - 1) },
         { name: 'missing', index: rows + 1, expected: undefined }
       ];
       const reads = [];
@@ -80,8 +81,21 @@ try {
           assert.equal(found?._id.toString(), expected?.toString());
         }), explain: plan(await payments.find(predicate, { projection }).limit(1).explain('executionStats')) });
       }
+      const verified = payment(rows - 1);
+      const late = payment(rows);
+      await assert.rejects(payments.insertOne({ ...verified, _id: oid(rows * 8) }), { code: 11000 });
+      await assert.rejects(payments.insertOne({ ...verified, _id: oid(rows * 8 + 1), bookingId: oid(rows * 9),
+        providerEventId: 'synthetic-different-event' }), { code: 11000 });
+      const attempts = await Promise.allSettled([0, 1].map(i => payments.insertOne({
+        ...verified, _id: oid(rows * 8 + 2 + i), bookingId: oid(rows * 9 + 1 + i),
+        providerEventId: 'synthetic-bank-race-' + i, providerTransactionReference: 'synthetic-bank-race'
+      })));
+      assert.equal(attempts.filter(row => row.status === 'fulfilled').length, 1);
+      assert.equal(attempts.find(row => row.status === 'rejected').reason.code, 11000);
+      assert.equal((await payments.findOne({ provider: late.provider, providerTransactionReference: late.providerTransactionReference })).state,
+        'RECONCILIATION_REQUIRED');
       const inserts = await latency(i => payments.insertOne(payment(5 * rows + i)));
-      assert.equal(await payments.countDocuments(), rows + warmup + samples);
+      assert.equal(await payments.countDocuments(), rows + warmup + samples + 1);
       results[variant] = { reads, inserts, indexSizes: storage.indexSizes };
     } finally { await connection.close(); }
   }

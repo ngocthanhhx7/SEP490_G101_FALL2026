@@ -17,6 +17,9 @@ const pageLimit = 20;
 const maxWorkers = 8;
 const sampleCount = 128;
 const warmup = 16;
+const mixedOnly = process.argv.length === 3 && process.argv[2] === '--mixed';
+if (!mixedOnly && process.argv.length !== 2) throw new Error('Expected --mixed or no arguments');
+const mixes = { readHeavy: 8, balanced: 5, writeHeavy: 2, dispatchHotspot: 5 };
 const oid = number => new mongoose.Types.ObjectId(number.toString(16).padStart(24, '0'));
 const prototypeIndex = { name: 'benchmark_booking_start', key: { bookingId: 1, startAt: 1, _id: 1, state: 1 } };
 const profile = {
@@ -141,16 +144,17 @@ async function profileReads(db, tier) {
     resultIdentity: { first, upcoming, cursorPage } };
 }
 
-async function profileWrites(connection) {
+function visitWriter(connection, { preserveUpcomingPage = false } = {}) {
   const visits = connection.db.collection('visits');
-  const shared = data(0).visits.at(-1)._id;
+  const shared = data(preserveUpcomingPage ? 1 : 0).visits.at(-1)._id;
   // Independent sessions model competing writers moving the same synthetic visit.
   function moveVisit(hot) {
     return async i => {
       const session = await connection.startSession();
       let attempts = 0;
       try {
-        const id = hot ? shared : data(i + 1).visits.at(-1)._id;
+        const independentIndex = preserveUpcomingPage ? i * 5 + 1 : i + 1;
+        const id = hot ? shared : data(independentIndex).visits.at(-1)._id;
         await session.withTransaction(async () => {
           attempts++;
           const current = await visits.findOne({ _id: id }, { projection: { version: 1 }, session, maxTimeMS: 2000 });
@@ -163,17 +167,63 @@ async function profileWrites(connection) {
       } finally { await session.endSession(); }
     };
   }
+  return { moveVisit, visits, shared };
+}
+
+async function profileWrites(connection) {
+  const { moveVisit, visits, shared } = visitWriter(connection);
   const independent = await measure(moveVisit(false), maxWorkers);
   const hotspot = await measure(moveVisit(true), maxWorkers);
   assert.equal((await visits.findOne({ _id: shared })).version, warmup + hotspot.samples);
   return { independent, hotspot };
 }
 
+async function mixedWorkloads(connection) {
+  const { moveVisit, visits, shared } = visitWriter(connection, { preserveUpcomingPage: true });
+  const service = customerService(connection.db);
+  const actor = actorFor(1);
+  const expected = await service.list(actor, { group: 'upcoming' });
+  const workloads = {};
+  for (const [label, readsPerTen] of Object.entries(mixes)) {
+    const read = async () => assert.deepEqual(await service.list(actor, { group: 'upcoming' }), expected);
+    for (let i = 0; i < warmup; i++) await read();
+    const hot = label === 'dispatchHotspot';
+    const write = moveVisit(hot);
+    const readLatency = [], writeLatency = [];
+    let retries = 0, failures = 0;
+    const versionBefore = hot ? (await visits.findOne({ _id: shared })).version : null;
+    const beforeCpu = process.cpuUsage(), start = performance.now();
+    await Promise.all(Array.from({ length: maxWorkers }, async (_, client) => {
+      for (let i = client; i < 200; i += maxWorkers) {
+        const isRead = (i * 7) % 10 < readsPerTen;
+        const began = performance.now();
+        try {
+          if (isRead) await read();
+          else retries += await write(i);
+          (isRead ? readLatency : writeLatency).push(performance.now() - began);
+        } catch (error) {
+          if (error.code === 'ERR_ASSERTION') throw error;
+          failures++;
+        }
+      }
+    }));
+    const elapsed = performance.now() - start;
+    const describe = samples => ({ count: samples.length, p50: percentile(samples, 0.5),
+      p95: percentile(samples, 0.95), p99: percentile(samples, 0.99) });
+    if (hot) assert.equal((await visits.findOne({ _id: shared })).version, versionBefore + writeLatency.length);
+    assert.equal(readLatency.length + writeLatency.length + failures, 200);
+    workloads[label] = { readsPerTen, read: describe(readLatency), write: describe(writeLatency), failures, retries,
+      successfulOpsPerSecond: (200 - failures) * 1000 / elapsed, nodeCpuMicros: process.cpuUsage(beforeCpu),
+      nodeRssBytes: process.memoryUsage.rss() };
+  }
+  return workloads;
+}
+
 async function main() {
   const replica = await MongoMemoryReplSet.create({ binary: { version: mongoVersion }, replSet: { count: 1 } });
   const results = [];
   try {
-    for (const [tier, count] of [['small', 1000], ['medium', 10000], ['large', 30000]]) {
+    for (const [tier, count] of (mixedOnly ? [['large', 30000]] : [['small', 1000], ['medium', 10000], ['large', 30000]])) {
       const measurements = {};
       // Reverse order on the middle tier to balance systematic run-order bias.
       for (const variant of tier === 'medium' ? ['prototype', 'baseline'] : ['baseline', 'prototype']) {
@@ -190,7 +240,7 @@ async function main() {
           await db.admin().command({ fsync: 1 });
           const storage = await db.command({ collStats: 'visits' });
           measurements[variant] = {
-            ...(await profileReads(db, tier)), writes: await profileWrites(connection),
+            ...(await profileReads(db, tier)), ...(mixedOnly ? { mixed: await mixedWorkloads(connection) } : { writes: await profileWrites(connection) }),
             visitDocuments: storage.count, indexBytes: storage.totalIndexSize, indexSizes: storage.indexSizes
           };
         } finally { await connection.close(); }
@@ -198,7 +248,7 @@ async function main() {
       assert.deepEqual(measurements.baseline.resultIdentity, measurements.prototype.resultIdentity);
       for (const variant of Object.values(measurements)) {
         delete variant.resultIdentity;
-        for (const run of [...variant.reads, ...Object.values(variant.writes)]) assert.equal(run.samples, sampleCount, JSON.stringify(run.errors));
+        for (const run of [...variant.reads, ...Object.values(variant.writes ?? {})]) assert.equal(run.samples, sampleCount, JSON.stringify(run.errors));
       }
       results.push({ tier, bookings: count, identicalOwnerCursorAndUpcoming: true, measurements });
     }

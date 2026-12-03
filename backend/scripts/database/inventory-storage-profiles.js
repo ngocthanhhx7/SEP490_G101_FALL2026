@@ -116,7 +116,43 @@ async function inventoryProfile(uri, scenario) {
   }
 }
 
-if (process.argv.length !== 2) throw new Error('This tool accepts no external URI or flags');
+const [option, ...extra] = process.argv.slice(2);
+if (extra.length || (option !== undefined && option !== '--verify')) {
+  throw new Error('This tool accepts only --verify and never uses an external URI');
+}
+
+function verifyProfiles(profiles, toolingModels) {
+  const contract = new URL('../../../doc/database/phase-3-storage-profiles.csv', import.meta.url);
+  const [header, ...rows] = readFileSync(contract, 'utf8').trim().split(/\r?\n/);
+  const [collectionColumn, ...labels] = header.split(',');
+  const expected = new Map(rows.map(row => {
+    const [name, ...markers] = row.split(',');
+    if (!/^[a-z0-9_]+$/u.test(name) || markers.length !== labels.length
+        || markers.some(marker => !/^R?C?P?$/u.test(marker))) {
+      throw new Error('Invalid inventory contract row: ' + name);
+    }
+    return [name, markers];
+  }));
+  if (collectionColumn !== 'collection' || expected.size !== rows.length
+      || labels.join(',') !== profiles.map(profile => profile.label).join(',')) {
+    throw new Error('Invalid inventory contract header or duplicate collection');
+  }
+  const drift = toolingModels.filter(model => !expected.has(model.collection))
+    .map(model => 'undeclared tooling model ' + model.collection);
+  for (const [index, profile] of profiles.entries()) {
+    if (profile.inspection.state !== 'READY') drift.push(profile.label + ' metadata: ' + profile.inspection.state);
+    const registered = new Set(profile.composedModels.map(model => model.collection));
+    const composed = new Set(profile.composedContracts);
+    const materialized = new Set(profile.materialized.map(entry => entry.name));
+    for (const name of new Set([...expected.keys(), ...registered, ...composed, ...materialized])) {
+      const observed = (registered.has(name) ? 'R' : '') + (composed.has(name) ? 'C' : '')
+        + (materialized.has(name) ? 'P' : '');
+      const marker = expected.get(name)?.[index];
+      if (observed !== marker) drift.push(profile.label + '/' + name + ' expected ' + (marker || '–') + ', observed ' + (observed || '–'));
+    }
+  }
+  return drift;
+}
 const cwd = new URL('../../', import.meta.url);
 const getRevision = () => execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', cwd }).trim();
 function getStorageSourceSha256() {
@@ -146,8 +182,10 @@ try {
     }
     const declaredToolingModels = describeModels(localRegistry);
     if (revision !== getRevision() || storageSourceSha256 !== getStorageSourceSha256()) throw new Error('Source changed during inventory');
+    const drift = option === '--verify' ? verifyProfiles(profiles, declaredToolingModels) : null;
+    if (drift?.length) process.exitCode = 1;
     console.log(JSON.stringify({ sourceRevision: revision, storageSourceSha256, toolOnly: true, node: process.version, mongo: mongoVersion,
-      mongoose: mongoose.version, profiles, declaredToolingModels }, null, 2));
+      mongoose: mongoose.version, profiles, declaredToolingModels, ...(drift && { verification: { passed: drift.length === 0, drift } }) }, null, 2));
   } finally {
     await localRegistry.close();
   }

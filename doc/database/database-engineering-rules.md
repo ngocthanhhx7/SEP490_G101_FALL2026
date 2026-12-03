@@ -58,6 +58,10 @@ R20. Mọi kết luận/chấm điểm phải gắn SHA, môi trường và evid
 
 Reviewer kiểm bằng chứng theo SHA hoặc digest, kiểm lại phép thử đại diện và giữ nguyên trọng số rubric. Bộ kiểm metadata hoặc báo cáo aggregate không cấp quyền sửa dữ liệu thật. Mặc định dùng checker, Jest và replica set dùng một lần có sẵn của dự án.
 
+Khi thay đổi persistence, chạy `node scripts/database/inventory-storage-profiles.js --verify` từ backend. Runner chỉ dựng MongoDB disposable. Nó so các tên đăng ký, composition, provision và trạng thái readiness với [ma trận profile](phase-3-storage-profiles.csv), trả mã khác 0 khi drift. Nếu thay đổi có chủ đích, cập nhật cùng lúc ma trận, hợp đồng owner/reader/writer/khóa/ID, lý do vòng đời và fixture đại diện. Ô trống là storage ngoài coverage materialization của profile, vẫn cần lý do trong hợp đồng. Công cụ này không duyệt thay đổi nghiệp vụ hay phát hiện mọi store tạo qua đường lazy runtime.
+
+Nếu đổi index/validator, kiểm cả metadata đúng và metadata drift. Dùng truy vấn thật, fixture tương thích, đối chứng khi bật/tắt profile và kết quả provision lặp. Với audit, ghi chỗ predicate hoặc shape còn bỏ qua dù đã CHECKED. Rà đường dẫn tài liệu, architecture checker và integration suite tương ứng trong cùng lượt review.
+
 ## Nghiệm thu
 
 Trước mỗi commit, chạy trình duyệt trên đúng candidate với vai trò, luồng và trạng thái liên quan theo AGENTS.md. Lưu kết quả thực tế cùng version/diff, môi trường và fixtures tổng hợp. Chạy architecture, lint, test và build theo phạm vi. Reviewer độc lập phải kiểm đúng candidate và evidence trước khi xác nhận nghiệm thu.

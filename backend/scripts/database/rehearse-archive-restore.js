@@ -12,6 +12,8 @@ import { inspectBookingReadStorage, provisionBookingReadStorage } from '../../sr
 import { assertRawOperationalValidation } from '../../src/services/raw-operational-validation.service.js';
 import { assertFinanceSourceStorage, provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
 import { findOverlappingPetVisit } from '../../src/services/pet-schedule-occupancy.service.js';
+import { provisionCustomerTierStorage } from '../../src/services/customer-tier-storage.service.js';
+import { provisionGroomingStorage } from '../../src/services/grooming/grooming-storage.service.js';
 
 const exec = promisify(execFile);
 const [dump, restore] = process.argv.slice(2);
@@ -51,6 +53,8 @@ try {
   restoreServer = await MongoMemoryReplSet.create(replicaOptions);
   source = await mongoose.createConnection(sourceServer.getUri(), mongooseOptions).asPromise();
   await provisionFinanceSources(source);
+  await provisionCustomerTierStorage(source);
+  await provisionGroomingStorage(source);
   const bookingRead = await inspectBookingReadStorage(source);
   await provisionBookingReadStorage({ connection: source, apply: true, expectedDigest: bookingRead.digest });
   const oid = () => new mongoose.Types.ObjectId();
@@ -68,6 +72,13 @@ try {
   await source.db.collection('productorders').insertOne({ _id: orderId, customerId, total: 90000, paid: true });
   await source.db.collection('faultyproductclaims').insertOne({ orderId, status: 'REFUND_APPROVED',
     refundAmountVnd: 90000, compensationAmountVnd: 10000 });
+  const validUntil = new Date('2099-01-01T00:00:00Z');
+  const tier = { runId: 'synthetic-tier-run', customerId: String(customerId), expiresAt: validUntil,
+    totals: { signedBsonLong: BSON.Long.fromString('9007199254740993'), exactDecimal: BSON.Decimal128.fromString('12.3400') } };
+  await source.db.collection('customer_tier_results').insertOne(tier);
+  await source.db.collection('groomingappointments').insertOne({ code: 'SYN-ARCHIVE', requestReceipt: { key: 'synthetic-recovery' },
+    customerId, status: 'BOOKED', slot: { startAt, endAt },
+    pets: [{ petId, reservedSitterId: oid(), durationMinutes: 60 }] });
   const before = await snapshot(source.db);
 
   await tool(dump, '--uri', sourceServer.getUri(), '--oplog', '--gzip', `--archive=${archive}`);
@@ -75,8 +86,11 @@ try {
   restored = await mongoose.createConnection(restoreServer.getUri(), mongooseOptions).asPromise();
 
   assert.deepEqual(await snapshot(restored.db), before);
-  await provisionFinanceSources(restored);
-  await provisionFinanceSources(restored);
+  for (let pass = 0; pass < 2; pass++) {
+    await provisionFinanceSources(restored);
+    await provisionCustomerTierStorage(restored);
+    await provisionGroomingStorage(restored);
+  }
   assert.deepEqual(await snapshot(restored.db), before);
   await assertFinanceSourceStorage(restored);
   await assertRawOperationalValidation(restored.db);
@@ -84,6 +98,9 @@ try {
   assert.ok(await findOverlappingPetVisit(col, { petIds: [petId], startAt, endAt }));
   await assert.rejects(col('payments').updateOne({ bookingId }, { $set: { version: -1 } }), { code: 121 });
   await assert.rejects(col('payments').insertOne({ ...receipt, _id: oid(), providerEventId: 'second-event' }), { code: 11000 });
+  await assert.rejects(col('customer_tier_results').insertOne({ ...tier, _id: oid() }), { code: 11000 });
+  assert.ok((await col('customer_tier_results').indexes()).some(index =>
+    index.name === 'customer_tier_result_expiry' && index.expireAfterSeconds === 0));
   assert.deepEqual(await snapshot(restored.db), before);
   const output = createHash('sha256');
   for await (const chunk of createReadStream(archive)) output.update(chunk);
