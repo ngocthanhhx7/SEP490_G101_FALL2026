@@ -370,6 +370,32 @@ describe('cart', () => {
     expect(removed.body.data.lineCount).toBe(0);
     await api('b').patch(`/api/v1/product-cart/lines/${productId}`).send({ quantity: 1 }).expect(404);
   });
+
+  test('UC-61 removes selected lines atomically, preserves other carts and stock, and safely repeats absent IDs', async () => {
+    const first = await idOf('SP-0012'), second = await idOf('SP-0014'), third = await idOf('SP-0031');
+    await addToCart('a', 'SP-0012', 1).then(response => expect(response.status).toBe(201));
+    await addToCart('a', 'SP-0014', 1).then(response => expect(response.status).toBe(201));
+    await addToCart('a', 'SP-0031', 1).then(response => expect(response.status).toBe(201));
+    await addToCart('b', 'SP-0012', 1).then(response => expect(response.status).toBe(201));
+    const before = await api('a').get('/api/v1/product-cart').expect(200);
+    const stock = await product('SP-0012');
+    const path = '/api/v1/product-cart/lines/remove';
+    await api().post(path).send({ productIds: [first] }).expect(401);
+    await api('admin').post(path).send({ productIds: [first] }).expect(403);
+    await api('a').post(path).send({ productIds: [first, 'bad'] }).expect(422);
+    expect((await api('a').get('/api/v1/product-cart').expect(200)).body.data).toEqual(before.body.data);
+    const one = await api('a').post(path).send({ productIds: [first, third] }).expect(200);
+    expect(one.body.data).toMatchObject({ lineCount: 1, lines: [{ productId: second }] });
+    expect(one.body.data.total).toBe(one.body.data.subtotal - one.body.data.tierDiscount);
+    const repeated = await api('a').post(path).send({ productIds: [first, third] }).expect(200);
+    expect(repeated.body.data).toEqual(one.body.data);
+    const remaining = await api('a').post(path).send({ productIds: [second] }).expect(200);
+    expect(remaining.body.data).toMatchObject({ lines: [], lineCount: 0, subtotal: 0, total: 0 });
+    const retry = await api('a').post(path).send({ productIds: [first, second] }).expect(200);
+    expect(retry.body.data).toEqual(remaining.body.data);
+    expect((await api('b').get('/api/v1/product-cart').expect(200)).body.data.lines).toMatchObject([{ productId: first, quantity: 1 }]);
+    expect(await product('SP-0012')).toMatchObject({ stockOnHand: stock.stockOnHand, quantityHeld: stock.quantityHeld });
+  });
 });
 
 describe('placing an order', () => {

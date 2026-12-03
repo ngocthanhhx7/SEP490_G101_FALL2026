@@ -1,7 +1,7 @@
 import { productSalesModels } from '../../models/product.model.js';
 import { createProductPricingEligibility } from './product-pricing-eligibility.service.js';
 import { PRODUCT_LIMITS, PRODUCT_DEMO_SHIPPING_FEE_VND } from '../../constants/product-fields.js';
-import { parseAddCartLine, parseSetCartLine, parseRemoveCartLine } from '../../validators/product-cart.validator.js';
+import { parseAddCartLine, parseSetCartLine, parseRemoveCartLine, parseRemoveCartLines } from '../../validators/product-cart.validator.js';
 import { priceProductOrder, ProductOrderAmountError, sellableQuantity } from './product-order-pricing.js';
 import { productSalesErrors, requireCustomer } from './product-sales-errors.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -111,6 +111,15 @@ export function createProductCartService({ connection, eligibility = createProdu
       const input = parseRemoveCartLine(productId);
       await ProductCart.updateOne({ customerId }, { $pull: { lines: { productId: input.productId } }, $inc: { version: 1 } });
       return view(customerId);
+    },
+    async removeLines(actor, body) {
+      const customerId = requireCustomer(actor);
+      const { productIds } = parseRemoveCartLines(body);
+      return unitOfWork.run(async session => {
+        await ProductCart.updateOne({ customerId, 'lines.productId': { $in: productIds } },
+          { $pull: { lines: { productId: { $in: productIds } } }, $inc: { version: 1 } }, { session });
+        return view(customerId, session);
+      });
     }
   });
 }

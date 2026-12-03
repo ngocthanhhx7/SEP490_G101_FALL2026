@@ -55,6 +55,16 @@
 .pwc-shop-table tr.is-selected td { background: var(--shop-green-soft); }
 .pwc-shop-table-wrap { overflow-x: auto; }
 .pwc-shop-line { display: flex; align-items: center; gap: .75rem; }
+.pwc-cart-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding-bottom: .75rem; }
+.pwc-cart-selection > button { margin-left: auto; color: var(--shop-danger); }
+.pwc-cart-selection > button:disabled { color: var(--pwc-disabled-ink); }
+.pwc-cart-check { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; cursor: pointer; }
+.pwc-cart-check--line { flex: 0 0 44px; justify-content: center; }
+.pwc-cart-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--shop-green); cursor: pointer; }
+.pwc-cart-check input:focus-visible { outline: 2px solid var(--pwc-focus); outline-offset: 3px; }
+.pwc-cart-product { min-width: 0; }
+.pwc-cart-product > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.pwc-cart-confirm-list { overflow-wrap: anywhere; padding-inline-start: 1.5rem; }
 .pwc-shop-link-button { background: none; border: 0; color: var(--shop-green); font: inherit; font-weight: 800; cursor: pointer; padding: .5rem; min-height: 2.75rem; }
 .pwc-shop-danger-button { background: none; border: 0; color: var(--shop-danger); cursor: pointer; min-width: 2.75rem; min-height: 2.75rem; }
 .pwc-shop-option-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
@@ -99,10 +109,18 @@
   .pwc-shop-panel { padding: 1rem; }
   .pwc-shop-cart-table, .pwc-shop-cart-table tbody { display: block; }
   .pwc-shop-cart-table thead { display: none; }
-  .pwc-shop-cart-table tr { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: .5rem .75rem; padding: .75rem 0; border-bottom: 1px solid var(--shop-border); }
+  .pwc-shop-cart-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem .75rem; padding: .75rem 0; border-bottom: 1px solid var(--shop-border); }
   .pwc-shop-cart-table td { border: 0; padding: 0; }
   .pwc-shop-cart-table td:first-child { grid-column: 1 / -1; }
-  .pwc-shop-cart-table td:nth-child(2) { display: none; }
+  .pwc-shop-cart-table td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .pwc-shop-cart-table td:nth-child(4) { grid-column: 2; grid-row: 2; justify-self: end; }
+  .pwc-shop-cart-table td:nth-child(3) { grid-column: 1; grid-row: 3; }
+  .pwc-shop-cart-table td:nth-child(5) { grid-column: 2; grid-row: 3; justify-self: end; }
+  .pwc-shop-cart-table td:nth-child(2)::before { content: 'Đơn giá'; display: block; font-size: .75rem; color: var(--shop-muted); }
+  .pwc-shop-cart-table td:nth-child(4)::before { content: 'Thành tiền'; display: block; font-size: .75rem; color: var(--shop-muted); text-align: right; }
+  .pwc-cart-selection > button { width: 100%; margin-left: 0; }
+  .pwc-cart-product { gap: .4rem; }
+  .pwc-shop-cart-table tr.is-selected { background: var(--shop-green-soft); }
 }
 
 /* Product card from Figma 2:3052; photos and copy remain database supplied. */
