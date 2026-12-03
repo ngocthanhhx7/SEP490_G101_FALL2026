@@ -87,7 +87,7 @@ function GroomingBooking({ api, serviceId, onAnother }) {
   const noShowMessage = msg160(flow.noShowHotline ?? options.shop?.hotline);
   const bookingBlocked = Boolean(options.groomingPaymentOutstanding || noShowBlocked);
   const canConfirm = flow.canConfirm && (flow.pending || pickupReady(selectedPickup)) && !bookingBlocked;
-  const setPickupBlocked = status => setPickup(current => current && { addressId: current.addressId, status });
+  const setPickupBlocked = (status, quote) => setPickup(current => current && { addressId: current.addressId, status, quote });
   const hasPets = Object.values(flow.picked).some(choice => choice.answers.biteOrScratch !== 'YES' && choice.serviceIds.length > 0);
   return <>{noShowBlocked && <p role="alert" className="grooming-inline grooming-inline-warn">
     {noShowMessage}

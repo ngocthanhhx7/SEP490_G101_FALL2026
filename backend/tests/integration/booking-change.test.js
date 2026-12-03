@@ -220,7 +220,7 @@ describe('UC-84 customer requests', () => {
     await decision(change).expect(200);
 
     for (const [index, visit] of moved.entries()) {
-      const startAt = new Date(Date.parse('2030-01-06T08:00:00+07:00') + index * DAY);
+      const startAt = new Date(Date.parse('2030-01-06T08:00:00+07:00') + (moved[index].startAt - moved[0].startAt));
       expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({ startAt, version: 1 });
     }
     if (keepsOldTime) {
@@ -228,6 +228,16 @@ describe('UC-84 customer requests', () => {
         startAt: firstVisit.startAt, endAt: firstVisit.endAt, version: firstVisit.version
       });
     }
+  });
+
+  test('TN-UC84-08 preserves the 25-hour offset through approval', async () => {
+    const record = await booking([BASE + DAY + 7 * HOUR, BASE + 2 * DAY + 8 * HOUR]);
+    const change = (await submit(record, whole('2030-01-06', '08:00')).expect(201)).body.data;
+    const movedStarts = change.items.map(item => Date.parse(item.newStartAt));
+    expect(movedStarts[1] - movedStarts[0]).toBe(25 * HOUR);
+    await decision(change).expect(200);
+    const updated = await col('visits').find({ bookingId: record._id }).sort({ startAt: 1 }).toArray();
+    expect(updated[1].startAt - updated[0].startAt).toBe(25 * HOUR);
   });
 
   test('whole booking cannot be changed when every upcoming visit has less than 24 hours of notice', async () => {

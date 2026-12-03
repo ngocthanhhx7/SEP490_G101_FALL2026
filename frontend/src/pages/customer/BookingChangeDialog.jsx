@@ -42,7 +42,7 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
   const [scope, setScope] = useState(initialVisitId ? 'VISIT' : 'BOOKING');
   const [selectedId, setSelectedId] = useState(initialVisit.id);
   const [date, setDate] = useState(() => defaultDate(initialVisitId ? initialVisit : first, options.serverNow));
-  const [times, setTimes] = useState({});
+  const [time, setTime] = useState('');
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState('');
@@ -50,12 +50,11 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
   const operation = useRef(null);
   const selected = selectable.find(visit => visit.id === selectedId) ?? first;
   const single = scope === 'VISIT';
-  const slots = single ? [selected.slotNumber] : options.slotNumbers;
   const locked = busy || uncertain;
 
   function resetFields(visit) {
     setDate(defaultDate(visit, options.serverNow));
-    setTimes({});
+    setTime('');
     setError('');
   }
 
@@ -87,10 +86,10 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
 
   function submit(event) {
     event.preventDefault();
-    if (locked || inFlight.current || !date || !slots.length || slots.some(slot => !times[slot])) return;
+    if (locked || inFlight.current || !date || !time) return;
     const body = single
-      ? { scope, visitId: selected.id, startAt: date + 'T' + times[selected.slotNumber] + ':00+07:00' }
-      : { scope, firstDay: date, times: slots.map(slot => times[slot]) };
+      ? { scope, visitId: selected.id, startAt: date + 'T' + time + ':00+07:00' }
+      : { scope, firstDay: date, times: [time] };
     operation.current = { body, key: globalThis.crypto.randomUUID() };
     void execute();
   }
@@ -100,7 +99,7 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
     footer={<>
       <Button variant="secondary" onClick={onClose} disabled={locked}>Quay lại</Button>
       {uncertain ? <Button loading={busy} onClick={execute}>Kiểm tra lại yêu cầu</Button>
-        : <Button type="submit" form={formId} loading={busy} disabled={!date || !slots.length || slots.some(slot => !times[slot])}>
+        : <Button type="submit" form={formId} loading={busy} disabled={!date || !time}>
           Gửi yêu cầu
         </Button>}
     </>}>
@@ -132,9 +131,9 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
           <DateTimeField label={single ? 'Ngày mới' : 'Ngày đầu mới'} type="date" value={date}
             min={earliestNewDate(options.serverNow)}
             display={bookingChangeDateLabel(date)} onChange={value => { setDate(value); setError(''); }} />
-          {slots.map(slot => <DateTimeField key={slot} label={single ? 'Giờ mới' : 'Giờ mới buổi ' + slot}
-            type="time" value={times[slot] ?? ''} display={bookingChangeTimeLabel(date, times[slot], single ? selected : null)}
-            onChange={value => { setTimes(previous => ({ ...previous, [slot]: value })); setError(''); }} />)}
+          <DateTimeField label={single ? 'Giờ mới' : 'Giờ mới buổi đầu'} type="time" value={time}
+            display={bookingChangeTimeLabel(date, time, single ? selected : null)}
+            onChange={value => { setTime(value); setError(''); }} />
         </div>
       </fieldset>
       {error && <p className="booking-change-error" role="alert">{error}</p>}

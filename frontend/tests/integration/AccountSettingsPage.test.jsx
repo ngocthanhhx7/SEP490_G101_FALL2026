@@ -14,6 +14,15 @@ function renderPage(api) {
 }
 
 describe('account settings page', () => {
+  test('TN-UC04-07 rejects an email of 101 characters before requesting an OTP', async () => {
+    const api = { getContacts: async () => [oldEmail], requestContactOtp: jest.fn() };
+    renderPage(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Đổi email' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'a'.repeat(50) + '@' + 'b'.repeat(45) + '.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi mã xác minh' }));
+    expect(await screen.findByText('Nhập email hợp lệ.')).toBeVisible();
+    expect(api.requestContactOtp).not.toHaveBeenCalled();
+  });
   test('UC-04 explains what to do after losing the only verified contact', async () => {
     renderPage({ getContacts: async () => [oldEmail] });
     await screen.findByText('p*****@example.test');
