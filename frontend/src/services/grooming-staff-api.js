@@ -63,6 +63,46 @@ export function createGroomingStaffApi(request, { privateImages = null, getCsrfT
       });
       return response.data;
     },
+    async handBackSummary(id) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/hand-back-summary');
+      return response.data;
+    },
+    async recordCashPayment(id, body) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/payments/cash', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
+    async createVietQrPayment(id, body = {}, idempotencyKey = globalThis.crypto.randomUUID()) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/payments/vietqr', {
+        method: 'POST', body, idempotencyKey
+      });
+      return response.data;
+    },
+    async markPetHandedBack(id, petId, body = {}) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/pets/' + encodeURIComponent(petId) + '/hand-back', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
+    async completeHandBack(id, body = {}) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/hand-back-complete', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
+    async handBackUnpaid(id, body) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/hand-back-unpaid', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
+    async markDelivered(id, body = {}) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/delivered', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
     async uploadPhoto(file, idempotencyKey = globalThis.crypto.randomUUID()) {
       return uploader.upload(file, { idempotencyKey });
     },

@@ -19,6 +19,7 @@ import { petCareModels } from '../../models/pet-care.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { assertNoUnpaidGrooming } from './grooming-unpaid.service.js';
 import { assertOnlineGroomingNoShowAllowed } from './grooming-no-show.service.js';
+import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
 
 const MAX_ATTEMPTS = 4;
 const CANCEL_LEAD_MS = GROOMING_CANCEL_MIN_LEAD_MINUTES * 60000;
@@ -246,7 +247,28 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
         { session, returnDocument: 'after' }
       ).lean();
       if (!updated) throw notCancellable(doc.status);
-      return toGroomingAppointmentView(updated, contact);
+      // UC-60 step 3.1 & GBR-51/GBR-53: customer cancellation >= 2h before startAt on a prepaid counter booking
+      // immediately records accounting refunds for every non-cancelled pet and for the pickup fee (before departure).
+      const petIndices = (doc.pets ?? [])
+        .map((pet, index) => (pet.status === GROOMING_RELEASED_PET_STATUS ? -1 : index))
+        .filter(index => index >= 0);
+      const refundPickupFee = Boolean(doc.pickup) && !doc.pickup.dispatchedAt && !doc.pickup.pickedUpAt;
+      const refundResult = await recordCounterGroomingRefunds({
+        db: connection.db,
+        doc,
+        petIndices,
+        refundPickupFee,
+        sourceType: 'GROOMING_CANCELLATION',
+        idPrefix: 'grooming-customer-cancel',
+        reason: 'Khách hàng huỷ lịch spa trước 2 giờ so với giờ hẹn.',
+        decidedBy: owner,
+        at,
+        session
+      });
+      const resultView = toGroomingAppointmentView(updated, contact);
+      return refundResult.refundRecordedVnd > 0
+        ? { ...resultView, refundRecordedVnd: refundResult.refundRecordedVnd, refundIds: refundResult.refundIds, transferMethod: 'OUTSIDE_PWC' }
+        : resultView;
     });
     for (let attempt = 1; ; attempt += 1) {
       try {

@@ -11,6 +11,7 @@ import {
 import { formatVietnamDateTime } from '../../utils/system-settings-format.js';
 import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import { StaffGroomingCheckInForm } from './StaffGroomingCheckInForm.jsx';
+import { StaffGroomingHandBackPanel } from './StaffGroomingHandBackPanel.jsx';
 
 export function resolveDisplayStatus(doc) {
   if (doc?.displayStatus) return doc.displayStatus;
@@ -155,7 +156,7 @@ export function StaffGroomingDetailPanel({
   canMarkNoShowApi, canMarkPickedUpApi, canCheckInApi,
   onChoose, onSelectCancelPet, onSitterChange, onCalledChange, onReasonChange,
   onPickupStateChange, onSaveAction, onCloseAction, onMarkNoShow, onMarkPickedUp,
-  onCheckInSuccess, onCheckInError, onRetryRefunds, onCounterCorrected
+  onCheckInSuccess, onCheckInError, onHandBackUpdated, onHandBackError, onRetryRefunds, onCounterCorrected
 }) {
   const displayStatus = resolveDisplayStatus(record);
   const statusLabel = GROOMING_STAFF_STATUS_LABELS[displayStatus] ?? 'Chưa xác định';
@@ -438,6 +439,16 @@ export function StaffGroomingDetailPanel({
         <h3>{summaryCopy.title}</h3>
         <p>{summaryCopy.body}</p>
       </div>}
+      {typeof api?.handBackSummary === 'function'
+        && (record.canOpenHandBack || ['READY_FOR_HANDBACK', 'NOT_PAID', 'HANDED_BACK_PAID', 'CLOSED_NO_CHARGE'].includes(displayStatus))
+        && <StaffGroomingHandBackPanel
+          key={`${record.id}:${record.version}`}
+          record={record}
+          api={api}
+          busy={busy}
+          onUpdated={onHandBackUpdated}
+          onError={onHandBackError}
+        />}
       <div className="staff-grooming__section">
         <h3>Thú cưng trong lịch</h3>
         <ul className="staff-grooming__pet-summary-list">
