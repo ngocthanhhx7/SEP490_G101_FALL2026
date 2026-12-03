@@ -873,7 +873,9 @@
   font-size: .9rem;
 }
 
-.staff-grooming__field select {
+.staff-grooming__field select,
+.staff-grooming__inline-assign select {
+  appearance: none;
   min-height: 44px;
 }
 
