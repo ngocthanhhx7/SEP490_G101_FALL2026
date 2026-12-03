@@ -171,7 +171,7 @@ test('service list filters catalog results by Vietnamese search and species', as
     screen.getByRole('img', { name: 'Người chăm sóc dắt chó đi dạo' })
   ).toHaveAttribute('src', '/assets/figma-public/home-Image658.webp');
   expect(
-    screen.getAllByRole('link', { name: 'Đặt lịch' })[0]
+    screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]
   ).toHaveAttribute('href', '/booking/dog-walk-1');
   expect(screen.getByText('50.000 ₫')).toBeVisible();
   expect(screen.getAllByText('/ mỗi lượt')[0]).toBeVisible();
@@ -204,12 +204,12 @@ test('service toolbar shows result count and sorting above grid and resets with 
   expect(sort.closest('.pwc-svc-sidebar')).toBeNull();
   expect(sort.closest('.pwc-svc-toolbar')).not.toBeNull();
   fireEvent.change(sort, { target: { value: 'PRICE_DESC' } });
-  expect(screen.getAllByRole('link', { name: 'Đặt lịch' })[0]).toHaveAttribute('href', '/booking/cat-care-1');
+  expect(screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]).toHaveAttribute('href', '/booking/cat-care-1');
   fireEvent.click(
     within(screen.getByLabelText('Bộ lọc đang áp dụng')).getByRole('button', { name: 'Xóa bộ lọc' })
   );
   expect(sort).toHaveValue('DEFAULT');
-  expect(screen.getAllByRole('link', { name: 'Đặt lịch' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
+  expect(screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
 });
 
 test('catalog query links filter published results without inventing extra services', async () => {
@@ -387,7 +387,7 @@ test('A4: ServiceListPage hides multi-service ServiceBasket for signed-in custom
     </MemoryRouter>
   );
   expect(await screen.findByRole('heading', { name: 'Dắt chó đi dạo' })).toBeVisible();
-  expect(screen.getAllByRole('link', { name: 'Đặt lịch' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
+  expect(screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
   expect(screen.queryByRole('heading', { name: 'Dịch vụ bạn chọn' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Mở giỏ dịch vụ' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Thêm dịch vụ' })).not.toBeInTheDocument();
