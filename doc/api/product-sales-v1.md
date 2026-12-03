@@ -24,6 +24,7 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | `POST /api/v1/product-cart/lines` | Customer | `{ productId, quantity }` adds to the existing quantity |
 | `PATCH /api/v1/product-cart/lines/:productId` | Customer | `{ quantity }` sets the quantity |
 | `DELETE /api/v1/product-cart/lines/:productId` | Customer | Removes the line; removing an absent line succeeds |
+| `POST /api/v1/product-cart/lines/remove` | Customer | `{ productIds: [...] }` removes 1–30 distinct product IDs from the owner's cart atomically and returns the full recalculated cart; absent IDs are ignored |
 | `POST /api/v1/product-orders` | Customer | Places the order from the cart. Needs `Idempotency-Key`. Body: `{ receiveMethod, paymentMethod, addressId? }` |
 | `GET /api/v1/product-orders` | Customer | The caller's orders, newest first (`limit` 1-50) |
 | `GET /api/v1/product-orders/:orderId` | Customer | One of the caller's orders; another Customer's id is a 404 |

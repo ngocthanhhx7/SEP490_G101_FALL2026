@@ -65,7 +65,8 @@ export function ProductCartProvider({ api: apiOverride, children }) {
     api, enabled, sessionStatus: session.status, status, cart, lineCount: cart?.lineCount ?? 0, refresh,
     addLine: (productId, quantity) => apply(() => api.addToCart(productId, quantity)),
     setLine: (productId, quantity) => apply(() => api.setCartLine(productId, quantity)),
-    removeLine: (productId) => apply(() => api.removeCartLine(productId))
+    removeLine: (productId) => apply(() => api.removeCartLine(productId)),
+    removeLines: (productIds) => apply(() => api.removeCartLines(productIds))
   }), [api, enabled, session.status, status, cart, refresh, apply]);
   return <ProductCartContext.Provider value={value}>{children}</ProductCartContext.Provider>;
 }
