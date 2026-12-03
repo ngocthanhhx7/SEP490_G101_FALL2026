@@ -91,10 +91,13 @@ from selecting a time and address for each visit. `BookingCheckoutForm` owns
 confirmation and replays the same command when the server result is uncertain.
 
 The booking calendar shows a Monday-first Vietnam-local time grid with a month
-navigator on wide screens and a single-day timeline on phones. A time cell
-sets the draft start of the selected visit. Availability and checkout validate
-the selected schedule. The basket opens the same timetable on demand. Grooming
-uses the shared date navigator with the server-provided date range and slots.
+navigator on wide screens and a single-day timeline on phones. In the UC-25
+single-pet layout, a free cell adds a visit; selecting a visit block or the visit
+selector enters edit mode, and a subsequent free cell moves that visit. Direct
+entry adds a visit using a Vietnamese date and a start time. The draft checks
+notice, span, overlapping visits and the 60-visit limit before adding/moving;
+availability and checkout still validate the authoritative schedule. Other
+calendar callers retain their existing behavior.
 
 BookingFlow numbers visits from earliest to latest after validating the draft,
 before availability and confirmation. The availability request and its unavailable
@@ -106,23 +109,20 @@ ISO values for API conversion. The step-one action explains why it is blocked
 when no confirmed address in an open service area exists, and directs the
 customer to the address management link. Valid drafts continue to sitter review.
 
-The website booking page lets Customers select up to ten compatible pets, with
-one shared draft schedule/address applied to a separate booking for each pet.
-It requests one authoritative quote per pet and sums only the returned totals;
-it never combines visit counts for discounts. The estimate appears as soon as
-valid pets and quantities are selected, before the schedule/address is complete.
-Multi-pet prices use a table on desktop and expandable pet price cards on phones
-(five pets per page), with the same breakdowns and totals over all selected pets.
-Price disclosures use Xem chi tiết/Thu gọn instead of decorative arrows, retain
-native summary/button keyboard behavior and show focus; desktop buttons expose aria-expanded.
-Both draft and confirmation share the booking state and submission path.
-UC25 explicitly labels the catalog price as the base price and enables the detailed server quote breakdown for one pet and each multi-pet price card in both steps. The same amounts and explanations are presented on phones without horizontal scrolling inside a price card; no pricing rules are evaluated in the browser.
+The customer UC-25 route uses the single-pet layout (R3 03/12/2026, GBR-20):
+one pet for each booking, with another booking required for a different pet.
+The accessible pet dropdown shows incompatible pets disabled with an explanation.
+The draft summary presents the schedule and current server quote side by side,
+including base price, applied surcharge lines, per-visit price, both discounts
+and the total; phones stack these sections. No pricing rules are evaluated in
+the browser. A changed quote returns the customer to the draft to review the
+new price before confirming again. The historical batch-capable BookingFlow
+compatibility path is not enabled by the customer UC-25 route.
 The phone layout stacks visit fields, keeps touch-sized controls and uses the
 same validation messages and date format as desktop. The selected service is
 fixed on both layouts.
-The preferred-sitter lists and
-care confirmation versions are per pet. A multi-pet confirmation uses the
-atomic batch endpoint, replays the same key/body when uncertain, and opens the
-Customer booking list for separate payments. The single-pet route still uses
-the original checkout endpoint. Returning from the pet/address management tab
+The preferred-sitter list is restricted to people who previously cared for the
+chosen pet. Confirmation includes the selected profile version and responsibility
+policy, uses the original single-booking checkout endpoint, and replays the same
+key/body when uncertain. Returning from the pet/address management tab
 refreshes setup and invalidates changed selected profiles and quotes.
