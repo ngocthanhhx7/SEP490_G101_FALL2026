@@ -85,14 +85,34 @@ beforeAll(async () => {
 }, 600000);
 
 let currentNow = NOW;
+const dynamicActors = new Map();
+const photoBytesStore = new Map();
 
 // A new app for every test starts the rate limiters from zero, so the many bookings of one customer never reach the limit.
 async function startApp({ hotline } = {}) {
   await stopApp();
-  const session = { authenticate: async req => actors[req.get('x-test-role')] ? { ...actors[req.get('x-test-role')], expiresAt: currentNow + HOUR } : null,
-    verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
+  const session = {
+    authenticate: async req => {
+      const roleKey = req.get('x-test-role');
+      const actor = actors[roleKey] ?? dynamicActors.get(roleKey);
+      return actor ? { ...actor, expiresAt: currentNow + HOUR } : null;
+    },
+    verifyCsrf: async (_actor, token) => token === 'synthetic-csrf'
+  };
+  const mockPrivateImages = {
+    async readScoped({ id, authorize }) {
+      const entry = photoBytesStore.get(id);
+      if (!entry || !(await authorize(entry))) {
+        const err = new Error('Private image not found');
+        err.status = 404; err.code = 'RESOURCE_NOT_FOUND';
+        throw err;
+      }
+      return { body: entry.body, contentType: entry.contentType };
+    }
+  };
   const app = express(); app.use(express.json(), requestId);
   registerModules(app, [groomingRuntimeModule({ connection, sessionService: session, clock: () => currentNow,
+    privateImages: mockPrivateImages,
     env: { GROOMING_BOOKING_ENABLED: 'true', BOOKING_FACILITY_ADDRESS: ADDRESS, ...(hotline ? { GROOMING_SHOP_HOTLINE: hotline } : {}) },
     config: { auth: { enabled: true } } })]);
   app.use(errorHandler(() => {}));
@@ -105,8 +125,10 @@ afterEach(stopApp);
 
 beforeEach(async () => {
   currentNow = NOW;
+  dynamicActors.clear();
+  photoBytesStore.clear();
   await startApp();
-  for (const name of ['users', 'sitterstatuses', 'aisitterprofiles', 'visits', 'bookings', 'customer_tiers']) await db.collection(name).deleteMany({});
+  for (const name of ['users', 'sitterstatuses', 'aisitterprofiles', 'visits', 'bookings', 'customer_tiers', 'privateimages', 'notifications', 'refunds']) await db.collection(name).deleteMany({});
   for (const model of [payroll.EmploymentContract, scheduling.EmployeeAvailability, scheduling.EmployeeAvailabilityRevision, ...Object.values(groomingModels(connection))]) await model.deleteMany({});
   await product.ProductCustomerRefusal.collection.deleteMany({});
   await repository.models.Pet.deleteMany({});
@@ -820,17 +842,7 @@ test('IT-FE22-UC58-04 rejects a new appointment while a handed-back appointment 
   });
 });
 
-describe('FE-22 scenarios pending integration coverage', () => {
-  test.todo('IT-FE22-UC59-01 shows the appointment, customer, pets, answers and services to Staff');
-  test.todo('IT-FE22-UC59-02 stores check-in condition photos for the correct pet');
-  test.todo('IT-FE22-UC59-03 stores confirmed difficulty for difficulty bonus calculation');
-  test.todo('IT-FE22-UC59-04 assigns an eligible on-shift grooming Pet Sitter and exposes Grooming Work');
-  test.todo('IT-FE22-UC59-05 allows check-in within thirty minutes and cancels work that cannot finish');
-  test.todo('IT-FE22-UC59-07 lets the shop cancel without no-show when no eligible sitter is available and notifies the customer');
-  test.todo('IT-FE22-UC59-08 applies the configured surcharge only after customer consent');
-  test.todo('IT-FE22-UC59-09 cancels the affected pet without charge when surcharge consent is refused');
-  test.todo('IT-FE22-UC59-10 stores independent check-in evidence, difficulty and sitter assignments for multiple pets');
-
+describe('FE-22 Round 2 (UC-60) scenarios pending integration coverage', () => {
   test.todo('IT-FE22-UC60-01 allows hand-back only after every pet is Ready, Cancelled or Stopped');
   test.todo('IT-FE22-UC60-02 notifies the customer and displays the payable amount after all pets finish');
   test.todo('IT-FE22-UC60-03 records a full cash payment and updates appointment payment state');
@@ -843,16 +855,630 @@ describe('FE-22 scenarios pending integration coverage', () => {
   test.todo('IT-FE22-UC60-10 records an additional payment against a Not paid appointment');
   test.todo('IT-FE22-UC60-11 refuses completion until every pet is handed back');
   test.todo('IT-FE22-UC60-12 processes a repeated payOS result idempotently');
+});
 
-  test.todo('IT-FE22-UC91-01 lists only pets assigned to the signed-in Pet Sitter');
-  test.todo('IT-FE22-UC91-02 updates the assigned pet to In Progress');
-  test.todo('IT-FE22-UC91-03 updates the assigned pet to Ready and synchronizes the appointment');
-  test.todo('IT-FE22-UC91-04 does not notify hand-back while another pet remains In Progress');
-  test.todo('IT-FE22-UC91-05 notifies the customer and enables UC-60 after all pets finish');
-  test.todo('IT-FE22-UC91-06 stores Stopped reason in Pet Profile and excludes the pet from charges');
-  test.todo('IT-FE22-UC91-07 records higher-difficulty notes for future bookings without changing current confirmed difficulty');
-  test.todo('IT-FE22-UC91-08 rejects status updates for a pet not assigned to the Pet Sitter');
-  test.todo('IT-FE22-UC91-09 updates only the selected pet in a multi-pet appointment');
+describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassignment and Pet Sitter Grooming Work', () => {
+  const registerSitterActor = sitterId => {
+    const key = `SITTER_${String(sitterId)}`;
+    dynamicActors.set(key, { userId: String(sitterId), roles: ['PET_SITTER'], state: 'ACTIVE' });
+    return key;
+  };
+  let photoSeq = 1;
+  async function seedCheckInPhoto(ownerUserId = actors.STAFF.userId) {
+    const id = String(photoSeq++).padStart(64, 'a');
+    const body = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await db.collection('privateimages').insertOne({
+      _id: id,
+      ownerId: new mongoose.Types.ObjectId(ownerUserId),
+      inputDigest: 'synthetic-digest',
+      storageRef: `private-images/${id}`,
+      contentType: 'image/png',
+      contentDigest: 'synthetic-content-digest',
+      byteLength: body.length,
+      state: 'READY'
+    });
+    photoBytesStore.set(id, { id, body, contentType: 'image/png' });
+    return id;
+  }
+
+  test('UC-59 step 1.4 (GBR-53): Đã đón enforces 2-hour lead, writes once concurrently, returns MSG174, blocks no-show and rejects drop-off appointments', async () => {
+    await sitter();
+    const dropOff = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('11:00') }).expect(201)).body.data;
+    const noPickup = await call('post', `/staff/appointments/${dropOff.id}/picked-up`, 'STAFF').send({ expectedVersion: 0 }).expect(409);
+    expect(noPickup.body.error.code).toBe('GROOMING_PICKUP_NOT_APPLICABLE');
+
+    const pickupApp = await seed({
+      code: 'GR-7001', times: ['11:00'], status: 'BOOKED',
+      more: {
+        customerId: new mongoose.Types.ObjectId(actors.CUSTOMER.userId),
+        pricing: { subtotalVnd: 110000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 140000, currency: 'VND' },
+        pickup: {
+          addressId: oid(), addressText: '25 Láng Hạ, Đống Đa', distanceMeters: 3000,
+          tier: { fromKm: 0, toKm: 5 }, feeVnd: 30000, policyVersion: 1
+        }
+      }
+    });
+
+    // 2h and 1ms before 11:00 -> rejected.
+    currentNow = at(TODAY, '09:00').getTime() - 1;
+    const tooEarly = await call('post', `/staff/appointments/${pickupApp._id}/picked-up`, 'STAFF')
+      .send({ expectedVersion: 0 }).expect(409);
+    expect(tooEarly.body.error.code).toBe('GROOMING_PICKUP_TOO_EARLY');
+
+    // Role / CSRF checks.
+    currentNow = at(TODAY, '09:00').getTime();
+    await call('post', `/staff/appointments/${pickupApp._id}/picked-up`, 'CUSTOMER').send({}).expect(403);
+    await call('post', `/staff/appointments/${pickupApp._id}/picked-up`, 'PET_SITTER').send({}).expect(403);
+    await call('post', `/staff/appointments/${pickupApp._id}/picked-up`, 'STAFF', false).send({}).expect(403);
+
+    // Concurrent double click at exact 2-hour boundary -> exactly one succeeds with MSG174.
+    const [p1, p2] = await Promise.all([
+      call('post', `/staff/appointments/${pickupApp._id}/picked-up`, 'STAFF').send({ expectedVersion: 0 }),
+      call('post', `/staff/appointments/${pickupApp._id}/picked-up`, 'ADMIN').send({ expectedVersion: 0 })
+    ]);
+    expect([p1.status, p2.status].sort()).toEqual([200, 409]);
+    const ok = [p1, p2].find(res => res.status === 200);
+    expect(ok.body.data).toMatchObject({
+      code: 'GR-7001',
+      version: 1,
+      petNames: ['Milo'],
+      messageCode: 'MSG174',
+      pickedUpAt: at(TODAY, '09:00').toISOString()
+    });
+    const after = await APPOINTMENTS().findById(pickupApp._id).lean();
+    expect(after.pickup.pickedUpAt).toEqual(at(TODAY, '09:00'));
+
+    // Once picked up, no-show is permanently rejected even after +30 minutes.
+    currentNow = at(TODAY, '11:35').getTime();
+    const deniedNoShow = await call('post', `/staff/appointments/${pickupApp._id}/no-show`, 'STAFF')
+      .send({ expectedVersion: 1 }).expect(409);
+    expect(deniedNoShow.body.error.code).toBe('GROOMING_NO_SHOW_NOT_ELIGIBLE');
+  });
+
+  test('IT-FE22-UC59-01/02/03/04: Staff views appointment details, stores check-in photos, free-text condition/difficulty (no scale, no price change), assigns eligible on-shift sitter and exposes Grooming Work', async () => {
+    const sitterA = await sitter();
+    const sitterB = await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing', 'nail-trimming'])], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const savedBefore = await APPOINTMENTS().findById(booked.id).lean();
+    const petSubId = String(savedBefore.pets[0]._id);
+
+    // IT-FE22-UC59-01: Staff sees appointment, customer, pets, answers, services and approved surcharge options.
+    const detail = (await call('get', `/staff/appointments/${booked.id}`, 'STAFF').expect(200)).body.data;
+    expect(detail).toMatchObject({
+      code: booked.code,
+      status: 'BOOKED',
+      canCheckIn: true,
+      pets: [expect.objectContaining({
+        id: petSubId,
+        name: 'Milo',
+        answers: { biteOrScratch: 'NO', skinCondition: 'NO' },
+        services: expect.arrayContaining([
+          expect.objectContaining({ name: 'Tắm và vệ sinh thú cưng' }),
+          expect.objectContaining({ name: 'Cắt móng' })
+        ]),
+        surchargeOptions: expect.arrayContaining([
+          expect.objectContaining({ code: 'tangled-coat', amountVnd: expect.any(Number) })
+        ])
+      })]
+    });
+
+    // BOOKED candidates include reservedSitterId as well as other eligible sitters.
+    const candidates = (await call('get', `/staff/appointments/${booked.id}/pets/${petSubId}/candidates`, 'STAFF').expect(200)).body.data.candidates;
+    expect(candidates.map(c => c.sitterId)).toEqual(expect.arrayContaining([String(sitterA), String(sitterB)]));
+    expect(candidates.find(c => c.sitterId === String(savedBefore.pets[0].reservedSitterId))?.isReserved).toBe(true);
+
+    // Missing photo or blank condition rejected with 422 MSG01.
+    const photo1 = await seedCheckInPhoto();
+    const missingPhoto = await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [{ petId: petSubId, photoIds: [], condition: 'Lông hơi rối ở đuôi', sitterId: String(sitterA) }]
+    }).expect(422);
+    expect(missingPhoto.body.error.messageCode).toBe('MSG01');
+
+    const missingCondition = await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [{ petId: petSubId, photoIds: [photo1], condition: '   ', sitterId: String(sitterA) }]
+    }).expect(422);
+    expect(missingCondition.body.error.messageCode).toBe('MSG01');
+
+    // Ineligible sitter rejected with 409 GROOMING_SITTER_NOT_ELIGIBLE.
+    const ineligibleSitter = await sitter({ codes: ['coat-brushing'] });
+    const badSitter = await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [{ petId: petSubId, photoIds: [photo1], condition: 'Bé hợp tác tốt', sitterId: String(ineligibleSitter) }]
+    }).expect(409);
+    expect(badSitter.body.error.code).toBe('GROOMING_SITTER_NOT_ELIGIBLE');
+
+    // IT-FE22-UC59-02/03/04: Valid check-in (concurrent double-submit writes only once, returns MSG143).
+    const photo2 = await seedCheckInPhoto();
+    const checkInBody = {
+      expectedVersion: 0,
+      pets: [{
+        petId: petSubId,
+        photoIds: [photo1, photo2],
+        condition: 'Bé hơi sợ máy sấy, cần làm chậm nhẹ nhàng.',
+        sitterId: String(sitterA)
+      }]
+    };
+    const [ci1, ci2] = await Promise.all([
+      call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send(checkInBody),
+      call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send(checkInBody)
+    ]);
+    expect([ci1.status, ci2.status].sort()).toEqual([200, 409]);
+    const ciOk = [ci1, ci2].find(res => res.status === 200);
+    expect(ciOk.body.data).toMatchObject({ status: 'CHECKED_IN', version: 1, messageCode: 'MSG143' });
+
+    const checked = await APPOINTMENTS().findById(booked.id).lean();
+    expect(checked.status).toBe('CHECKED_IN');
+    expect(checked.pets[0].checkInPhotos.map(p => p.storageRef)).toEqual([`private-image:${photo1}`, `private-image:${photo2}`]);
+    expect(checked.pets[0].checkInCondition).toBe('Bé hơi sợ máy sấy, cần làm chậm nhẹ nhàng.');
+    // GBR-43: no difficulty scale and no price change.
+    expect(checked.pets[0].confirmedDifficulty).toBeUndefined();
+    expect(checked.pets[0].finalPriceVnd).toBe(savedBefore.pets[0].finalPriceVnd);
+    expect(String(checked.pets[0].assignedSitterId)).toBe(String(sitterA));
+    expect(String(checked.pets[0].reservedSitterId)).toBe(String(sitterA));
+
+    // Scoped check-in photo read: STAFF/ADMIN allowed, CUSTOMER/PET_SITTER denied.
+    await call('get', `/staff/appointments/${booked.id}/photos/${photo1}`, 'ADMIN').expect(200);
+    await call('get', `/staff/appointments/${booked.id}/photos/${photo1}`, 'CUSTOMER').expect(403);
+    await call('get', `/staff/appointments/${booked.id}/photos/${photo1}`, 'PET_SITTER').expect(403);
+
+    // Grooming Work lists the checked-in pet for sitterA and NOT for sitterB.
+    const actorA = registerSitterActor(sitterA);
+    const actorB = registerSitterActor(sitterB);
+    const workA = (await call('get', `/sitter/work?date=${TODAY}`, actorA).expect(200)).body.data;
+    expect(workA.shifts.length).toBeGreaterThan(0);
+    expect(workA.totalAssignedPets).toBe(1);
+    expect(workA.items[0]).toMatchObject({
+      appointmentId: booked.id,
+      petId: petSubId,
+      petName: 'Milo',
+      status: 'CHECKED_IN',
+      checkInCondition: 'Bé hơi sợ máy sấy, cần làm chậm nhẹ nhàng.'
+    });
+    const workB = (await call('get', `/sitter/work?date=${TODAY}`, actorB).expect(200)).body.data;
+    expect(workB.items).toHaveLength(0);
+
+    // Reassign before IN_PROGRESS moves pet from sitterA to sitterB.
+    const reassigned = (await call('post', `/staff/appointments/${booked.id}/pets/${petSubId}/assign`, 'STAFF')
+      .send({ sitterId: String(sitterB), expectedVersion: 1 }).expect(200)).body.data;
+    expect(reassigned).toMatchObject({ assignedSitterId: String(sitterB), version: 2 });
+    expect((await call('get', `/sitter/work?date=${TODAY}`, actorA).expect(200)).body.data.items).toHaveLength(0);
+    expect((await call('get', `/sitter/work?date=${TODAY}`, actorB).expect(200)).body.data.items).toHaveLength(1);
+
+    // Once sitterB starts the pet (IN_PROGRESS), reassignment is rejected with 409 GROOMING_PET_ALREADY_STARTED.
+    await call('post', `/sitter/appointments/${booked.id}/pets/${petSubId}/start`, actorB)
+      .send({ expectedVersion: 2 }).expect(200);
+    const lateReassign = await call('post', `/staff/appointments/${booked.id}/pets/${petSubId}/assign`, 'STAFF')
+      .send({ sitterId: String(sitterA), expectedVersion: 3 }).expect(409);
+    expect(lateReassign.body.error.code).toBe('GROOMING_PET_ALREADY_STARTED');
+  });
+
+  test('IT-FE22-UC59-05: allows late check-in within 30 minutes and lets Staff cancel a pet whose work cannot finish in shift', async () => {
+    const shortMorning = [1, 2, 3, 4, 5, 6, 7].map(weekday => ({
+      weekday, startLocalTime: '08:00', endLocalTime: '11:30', workLocation: 'SHOP'
+    }));
+    const sitterA = await sitter({ windows: shortMorning });
+    const sitterB = await sitter({ windows: shortMorning });
+    const booked = (await bookFor([
+      row(pets.Milo, ['pet-bathing']),
+      row(pets.Bo, ['hair-trimming'])
+    ], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const doc = await APPOINTMENTS().findById(booked.id).lean();
+    const miloSubId = String(doc.pets[0]._id);
+    const boSubId = String(doc.pets[1]._id);
+
+    // Customer arrives 20 minutes late (10:20): Milo (60m -> 11:20) fits, Bo (90m -> 11:50) does NOT fit shift ending 11:30.
+    currentNow = at(TODAY, '10:20').getTime();
+    await call('post', `/staff/appointments/${booked.id}/pets/${boSubId}/cancel`, 'STAFF').send({
+      customerContacted: true, reason: 'Khách đến trễ 20 phút, không kịp cắt tỉa trong ca sáng', expectedVersion: 0
+    }).expect(200);
+
+    const photo = await seedCheckInPhoto();
+    const ci = (await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 1,
+      pets: [{ petId: miloSubId, photoIds: [photo], condition: 'Khách đến muộn 20 phút, bé ổn định', sitterId: String(sitterA) }]
+    }).expect(200)).body.data;
+    expect(ci).toMatchObject({ status: 'CHECKED_IN', messageCode: 'MSG143' });
+    const updated = await APPOINTMENTS().findById(booked.id).lean();
+    expect(updated.pets.map(p => p.status)).toEqual(['CHECKED_IN', 'CANCELLED_NO_CHARGE']);
+    expect(sitterB).toBeTruthy();
+  });
+
+  test('IT-FE22-UC59-07: lets the shop cancel without no-show when no eligible sitter is available and notifies the customer', async () => {
+    const sitterA = await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const doc = await APPOINTMENTS().findById(booked.id).lean();
+    const petSubId = String(doc.pets[0]._id);
+    await db.collection('sitterstatuses').updateOne({ userId: sitterA }, { $set: { status: 'SUSPENDED' } });
+    const cands = (await call('get', `/staff/appointments/${booked.id}/pets/${petSubId}/candidates`, 'STAFF').expect(200)).body.data.candidates;
+    expect(cands).toEqual([]);
+
+    const cancelled = (await call('post', `/staff/appointments/${booked.id}/pets/${petSubId}/cancel`, 'STAFF').send({
+      customerContacted: true, reason: 'Không còn nhân viên spa đủ điều kiện trong ca', expectedVersion: 0
+    }).expect(200)).body.data;
+    expect(cancelled).toMatchObject({ appointmentCancelled: true, refundRecordedVnd: 0 });
+    const after = await APPOINTMENTS().findById(booked.id).lean();
+    expect(after.status).toBe('CANCELLED');
+    expect(after.noShow).toBeUndefined();
+    expect(await db.collection('notifications').countDocuments({
+      recipientId: actors.CUSTOMER.userId, eventType: 'GroomingPetCancelledNoCharge'
+    })).toBe(1);
+  });
+
+  test('IT-FE22-UC59-08/09: applies configured PricingPolicy surcharge (MAX per exclusiveGroup) only with consent, rejects off-table codes/free-form VND, and cancels only refused pet while others continue', async () => {
+    const sitterA = await sitter();
+    const sitterB = await sitter();
+    const booked = (await bookFor([
+      row(pets.Milo, ['pet-bathing']),
+      row(pets.Bo, ['pet-bathing'])
+    ], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const doc = await APPOINTMENTS().findById(booked.id).lean();
+    const miloSubId = String(doc.pets[0]._id);
+    const boSubId = String(doc.pets[1]._id);
+    const photo = await seedCheckInPhoto();
+
+    // Free-form surchargeVnd rejected (422).
+    await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [
+        { petId: miloSubId, photoIds: [photo], condition: 'Lông rối', sitterId: String(sitterA), surchargeVnd: 99999 },
+        { petId: boSubId, photoIds: [photo], condition: 'Bình thường', sitterId: String(sitterB) }
+      ]
+    }).expect(422);
+
+    // Off-table rule code or WEIGHT rule rejected (422).
+    await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [
+        { petId: miloSubId, photoIds: [photo], condition: 'Lông rối', sitterId: String(sitterA), surchargeRuleCode: 'invented-fee', surchargeConsent: true },
+        { petId: boSubId, photoIds: [photo], condition: 'Bình thường', sitterId: String(sitterB) }
+      ]
+    }).expect(422);
+
+    // Two rules in the SAME exclusiveGroup (COAT_SKIN: tangled-coat 15% + muddy-coat 40%): only MAX (40% of 100k = 40,000 VND) is charged!
+    // Meanwhile customer refuses surcharge on Bo -> Bo is cancelled without charge while Milo is checked in!
+    const res = (await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [
+        {
+          petId: miloSubId, photoIds: [photo], condition: 'Lông dính bùn và rối nhiều hơn khách khai',
+          sitterId: String(sitterA), surchargeRuleCodes: ['tangled-coat', 'muddy-coat'], surchargeConsent: true
+        },
+        {
+          petId: boSubId, surchargeRuleCode: 'fleas', surchargeConsent: false
+        }
+      ]
+    }).expect(200)).body.data;
+    expect(res).toMatchObject({
+      status: 'CHECKED_IN',
+      checkedInPetIds: [miloSubId],
+      cancelledPetIds: [boSubId],
+      messageCode: 'MSG143'
+    });
+
+    const saved = await APPOINTMENTS().findById(booked.id).lean();
+    // Milo: finalPriceVnd is UNCHANGED (110k); surcharge stored separately (40k = MAX of 15% & 40% on 100k base).
+    expect(saved.pets[0].finalPriceVnd).toBe(110000);
+    expect(saved.pets[0].surchargeVnd).toBe(40000);
+    expect(saved.pets[0].surchargeConsent).toBe(true);
+    expect(saved.pets[0].surchargeRuleCode).toBe('muddy-coat');
+    // Bo: cancelled without charge, customer notified.
+    expect(saved.pets[1].status).toBe('CANCELLED_NO_CHARGE');
+    expect(saved.pets[1].surchargeConsent).toBe(false);
+    expect(await db.collection('notifications').countDocuments({
+      recipientId: actors.CUSTOMER.userId, eventType: 'GroomingPetCancelledNoCharge'
+    })).toBe(1);
+  });
+
+  test('IT-FE22-UC59-10 & IT-FE22-UC91-01..09: independent multi-pet check-in, Grooming Work lifecycle, safety stop profile note, future notes without mutating checkInCondition, role isolation and single pickup notification', async () => {
+    const sitterA = await sitter();
+    const sitterB = await sitter();
+    const actorA = registerSitterActor(sitterA);
+    const actorB = registerSitterActor(sitterB);
+
+    const booked = (await bookFor([
+      row(pets.Milo, ['pet-bathing']),
+      row(pets.Bo, ['pet-bathing'])
+    ], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const initial = await APPOINTMENTS().findById(booked.id).lean();
+    const miloSubId = String(initial.pets[0]._id);
+    const boSubId = String(initial.pets[1]._id);
+    const photoMilo = await seedCheckInPhoto();
+    const photoBo = await seedCheckInPhoto();
+
+    // IT-FE22-UC59-10: independent photos, conditions and distinct sitters per pet.
+    await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [
+        { petId: miloSubId, photoIds: [photoMilo], condition: 'Milo ngoan, lông hơi khô', sitterId: String(sitterA) },
+        { petId: boSubId, photoIds: [photoBo], condition: 'Bơ hơi nhát khi chạm chân', sitterId: String(sitterB) }
+      ]
+    }).expect(200);
+
+    // IT-FE22-UC91-01: each sitter sees ONLY their own assigned pet.
+    const listA = (await call('get', `/sitter/work?date=${TODAY}`, actorA).expect(200)).body.data;
+    const listB = (await call('get', `/sitter/work?date=${TODAY}`, actorB).expect(200)).body.data;
+    expect(listA.items.map(item => item.petId)).toEqual([miloSubId]);
+    expect(listB.items.map(item => item.petId)).toEqual([boSubId]);
+
+    // IT-FE22-UC91-08: sitterA cannot start/ready/stop/note sitterB's pet (403).
+    await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/start`, actorA).send({}).expect(403);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/stop`, actorA).send({ reason: 'Test' }).expect(403);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/notes`, actorA).send({ note: 'Test' }).expect(403);
+
+    // IT-FE22-UC91-02 & 09: sitterA starts Milo -> only Milo moves to IN_PROGRESS.
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/start`, actorA).send({ expectedVersion: 1 }).expect(200);
+    let current = await APPOINTMENTS().findById(booked.id).lean();
+    expect(current.pets.map(p => p.status)).toEqual(['IN_PROGRESS', 'CHECKED_IN']);
+
+    // IT-FE22-UC91-07: sitterA saves a note to Milo's Pet Profile (MSG51) without changing current checkInCondition.
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'uc91-07-blank-key')
+      .send({ note: '   ' }).expect(422);
+    const savedNote = (await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'uc91-07-milo-note-01')
+      .send({ note: 'Milo nhạy cảm quanh tai trái, nên sấy mức nhẹ ở lần sau.' }).expect(200)).body.data;
+    expect(savedNote.messageCode).toBe('MSG51');
+    expect(savedNote.duplicate).toBe(false);
+
+    // Note is stored on Pet.groomingNotes, hidden from default Pet queries / customer view, visible to Staff & assigned Sitter.
+    const petDefault = await repository.models.Pet.findById(pets.Milo._id).lean();
+    expect(petDefault.groomingNotes).toBeUndefined();
+    const petWithNotes = await db.collection('pets').findOne({ _id: pets.Milo._id });
+    expect(petWithNotes.groomingNotes).toHaveLength(1);
+    expect(petWithNotes.groomingNotes[0].text).toBe('Milo nhạy cảm quanh tai trái, nên sấy mức nhẹ ở lần sau.');
+    const staffDetail = (await call('get', `/staff/appointments/${booked.id}`, 'STAFF').expect(200)).body.data;
+    expect(staffDetail.pets[0].checkInCondition).toBe('Milo ngoan, lông hơi khô');
+    expect(staffDetail.pets[0].groomingNotes[0].text).toBe('Milo nhạy cảm quanh tai trái, nên sấy mức nhẹ ở lần sau.');
+    const customerRead = (await call('get', `/appointments/${booked.id}`, 'CUSTOMER').expect(200)).body.data;
+    expect(JSON.stringify(customerRead)).not.toContain('nhạy cảm quanh tai trái');
+
+    // IT-FE22-UC91-03 & 04: sitterA marks Milo READY (MSG144); Bo is still CHECKED_IN -> NO pickup notification yet!
+    const readyA = (await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/ready`, actorA)
+      .send({ expectedVersion: 2 }).expect(200)).body.data;
+    expect(readyA).toMatchObject({
+      petName: 'Milo',
+      status: 'READY',
+      allPetsFinished: false,
+      customerNotified: false,
+      messageCode: 'MSG144',
+      message: 'Milo đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.'
+    });
+    expect(await db.collection('notifications').countDocuments({
+      recipientId: actors.CUSTOMER.userId, eventType: 'GroomingReadyForPickup'
+    })).toBe(0);
+
+    // IT-FE22-UC91-06 & 05: sitterB starts Bo, blank stop reason rejected (422 MSG01), valid safety stop saves reason to Bo's profile,
+    // excludes Bo from payable amount, sends NO separate stop notification, and sends EXACTLY ONE pickup notification!
+    await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/start`, actorB).send({ expectedVersion: 3 }).expect(200);
+    const blankStop = await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/stop`, actorB)
+      .send({ reason: '  ', expectedVersion: 4 }).expect(422);
+    expect(blankStop.body.error.messageCode).toBe('MSG01');
+
+    const stoppedB = (await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/stop`, actorB)
+      .send({ reason: 'Bơ hoảng sợ và cắn khi mở máy sấy, dừng để đảm bảo an toàn.', expectedVersion: 4 }).expect(200)).body.data;
+    expect(stoppedB).toMatchObject({
+      petName: 'Bơ',
+      status: 'STOPPED',
+      allPetsFinished: true,
+      customerNotified: true,
+      messageCode: 'MSG145',
+      message: 'Bơ đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.'
+    });
+
+    const boProfile = await db.collection('pets').findOne({ _id: pets.Bo._id });
+    expect(boProfile.groomingNotes).toHaveLength(1);
+    expect(boProfile.groomingNotes[0]).toMatchObject({
+      kind: 'SAFETY_STOP',
+      text: 'Bơ hoảng sợ và cắn khi mở máy sấy, dừng để đảm bảo an toàn.'
+    });
+
+    // Customer received ONLY the single GroomingReadyForPickup notification (no separate safety-stop notification).
+    const customerNotifs = await db.collection('notifications').find({ recipientId: actors.CUSTOMER.userId }).toArray();
+    expect(customerNotifs).toHaveLength(1);
+    expect(customerNotifs[0].eventType).toBe('GroomingReadyForPickup');
+
+    // Appointment is now READY_FOR_HANDBACK and payable excludes STOPPED Bo (only Milo's 110,000 VND).
+    const finalDetail = (await call('get', `/staff/appointments/${booked.id}`, 'STAFF').expect(200)).body.data;
+    expect(finalDetail.displayStatus).toBe('READY_FOR_HANDBACK');
+    expect(finalDetail.payable).toMatchObject({
+      readyPetCount: 1,
+      serviceSubtotalVnd: 110000,
+      remainingDueVnd: 110000
+    });
+  });
+
+  test('UC-91 concurrent completion of the final two pets notifies the customer exactly once', async () => {
+    const sitterA = await sitter();
+    const sitterB = await sitter();
+    const actorA = registerSitterActor(sitterA);
+    const actorB = registerSitterActor(sitterB);
+    const booked = (await bookFor([
+      row(pets.Milo, ['pet-bathing']),
+      row(pets.Bo, ['pet-bathing'])
+    ], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const doc = await APPOINTMENTS().findById(booked.id).lean();
+    const miloSubId = String(doc.pets[0]._id);
+    const boSubId = String(doc.pets[1]._id);
+    const photo = await seedCheckInPhoto();
+
+    await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [
+        { petId: miloSubId, photoIds: [photo], condition: 'Ổn định', sitterId: String(sitterA) },
+        { petId: boSubId, photoIds: [photo], condition: 'Ổn định', sitterId: String(sitterB) }
+      ]
+    }).expect(200);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/start`, actorA).send({}).expect(200);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/start`, actorB).send({}).expect(200);
+
+    // Finish both pets concurrently (omit expectedVersion to race directly on MongoDB version guard/retries).
+    const [r1, r2] = await Promise.all([
+      call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/ready`, actorA).send({}),
+      call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/ready`, actorB).send({})
+    ]);
+    // Retry whichever got a version conflict so both finish.
+    if (r1.status === 409) await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/ready`, actorA).send({}).expect(200);
+    if (r2.status === 409) await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/ready`, actorB).send({}).expect(200);
+
+    expect(await db.collection('notifications').countDocuments({
+      recipientId: actors.CUSTOMER.userId, eventType: 'GroomingReadyForPickup'
+    })).toBe(1);
+  });
+
+  test('UC-91 PR690 [P2]: pet profile notes enforce open-appointment scope, 25x idempotent replay, max 5 per appointment, sitter authorization, 5-note hot slice and 20/page history', async () => {
+    const sitterA = await sitter();
+    const sitterB = await sitter();
+    const actorA = registerSitterActor(sitterA);
+    const actorB = registerSitterActor(sitterB);
+
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const initial = await APPOINTMENTS().findById(booked.id).lean();
+    const miloSubId = String(initial.pets[0]._id);
+
+    const photo = await seedCheckInPhoto();
+    await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [{ petId: miloSubId, photoIds: [photo], condition: 'Milo bình thường', sitterId: String(sitterA) }]
+    }).expect(200);
+
+    // Missing retry key is rejected with 422; unassigned sitterB is rejected with 403 for both write and read.
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .send({ note: 'Thiếu khoá chống lặp' }).expect(422);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorB)
+      .set('Idempotency-Key', 'note-unassigned-001')
+      .send({ note: 'Không được giao bé' }).expect(403);
+    await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, actorB).expect(403);
+
+    // Customer cannot read paginated notes via either sitter or staff endpoint.
+    await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, 'CUSTOMER').expect(403);
+    await call('get', `/staff/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, 'CUSTOMER').expect(403);
+
+    // 25 repeated submissions with the SAME key and 1,000-char text create EXACTLY 1 note.
+    const maxLenText = 'A'.repeat(1000);
+    const first = (await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'note-replay-25x-key')
+      .send({ note: maxLenText }).expect(200)).body.data;
+    expect(first.duplicate).toBe(false);
+    expect(first.messageCode).toBe('MSG51');
+
+    const replays = await Promise.all(Array.from({ length: 24 }, () =>
+      call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+        .set('Idempotency-Key', 'note-replay-25x-key')
+        .send({ note: maxLenText })
+    ));
+    for (const res of replays) {
+      expect(res.status).toBe(200);
+      expect(res.body.data.duplicate).toBe(true);
+      expect(res.body.data.note.text).toBe(maxLenText);
+      expect(res.body.data.note.createdAt).toBe(first.note.createdAt);
+    }
+    let petDoc = await db.collection('pets').findOne({ _id: pets.Milo._id });
+    expect(petDoc.groomingNotes).toHaveLength(1);
+
+    // Reusing the same key with different text is rejected with 409 IDEMPOTENCY_CONFLICT.
+    const conflict = await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'note-replay-25x-key')
+      .send({ note: 'Nội dung khác dùng lại cùng khoá' }).expect(409);
+    expect(conflict.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+    // Add 4 more distinct keys (total 5 NOTE entries); a SAFETY_STOP does NOT count toward the 5-note cap.
+    for (let i = 2; i <= 5; i += 1) {
+      await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+        .send({ note: `Ghi chú lần ${i}`, clientNoteId: `note-distinct-key-0${i}` }).expect(200);
+    }
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/stop`, actorA)
+      .send({ reason: 'Bé hoảng sợ khi mở máy sấy.', expectedVersion: 1 }).expect(200);
+
+    // 6th distinct NOTE key in the same appointment is blocked with 409 and clear Vietnamese copy (no R3 code).
+    const sixth = await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'note-distinct-key-06')
+      .send({ note: 'Ghi chú thứ 6 vượt giới hạn' }).expect(409);
+    expect(sixth.body.error.code).toBe('GROOMING_NOTE_LIMIT_REACHED');
+    expect(sixth.body.error.message).toMatch(/tối đa 5 ghi chú/i);
+    expect(sixth.body.error.message).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+
+    petDoc = await db.collection('pets').findOne({ _id: pets.Milo._id });
+    expect(petDoc.groomingNotes.filter(n => n.kind === 'NOTE')).toHaveLength(5);
+    expect(petDoc.groomingNotes.filter(n => n.kind === 'SAFETY_STOP')).toHaveLength(1);
+
+    // Reproducing the exact review scenario: once the appointment is HANDED_BACK_PAID, NOT_PAID or CLOSED_NO_CHARGE,
+    // submitting notes is blocked with 409 and adds 0 elements.
+    const countBeforeClose = petDoc.groomingNotes.length;
+    for (const closedStatus of ['HANDED_BACK_PAID', 'NOT_PAID', 'CLOSED_NO_CHARGE']) {
+      await db.collection('groomingappointments').updateOne(
+        { _id: new mongoose.Types.ObjectId(booked.id) },
+        { $set: { status: closedStatus, handedBackAt: new Date(NOW), closedAt: new Date(NOW) } }
+      );
+      const closedAttempt = await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+        .set('Idempotency-Key', `note-after-${closedStatus.toLowerCase()}`)
+        .send({ note: maxLenText }).expect(409);
+      expect(closedAttempt.body.error.code).toBe('GROOMING_NOTE_NOT_ALLOWED');
+      expect(closedAttempt.body.error.message).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+    }
+    await db.collection('groomingappointments').updateOne(
+      { _id: new mongoose.Types.ObjectId(booked.id) },
+      { $set: { status: 'HANDED_BACK_PAID', handedBackAt: new Date(NOW), closedAt: new Date(NOW) } }
+    );
+    expect((await db.collection('pets').findOne({ _id: pets.Milo._id })).groomingNotes).toHaveLength(countBeforeClose);
+    await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=21`, actorA).expect(422);
+
+    // Hot slice & paginated history: seed 30 historical notes on Milo (oldest #01 .. newest #30).
+    const thirtyNotes = Array.from({ length: 30 }, (_, idx) => ({
+      text: `Lịch sử ghi chú #${String(idx + 1).padStart(2, '0')}`,
+      kind: 'NOTE',
+      appointmentId: new mongoose.Types.ObjectId(),
+      appointmentCode: `GR-70${String(idx + 1).padStart(2, '0')}`,
+      clientNoteId: `seed-hist-note-${String(idx + 1).padStart(2, '0')}`,
+      createdBy: sitterA,
+      createdByName: 'Sitter A',
+      createdAt: new Date(NOW - (30 - idx) * 60000)
+    }));
+    await db.collection('pets').updateOne({ _id: pets.Milo._id }, { $set: { groomingNotes: thirtyNotes } });
+
+    // listWork returns ONLY the 5 newest notes + groomingNotesTotal = 30 + canAddNote = false (HANDED_BACK_PAID).
+    const workData = (await call('get', `/sitter/work?date=${TODAY}`, actorA).expect(200)).body.data;
+    expect(workData.items).toHaveLength(1);
+    expect(workData.items[0].canAddNote).toBe(false);
+    expect(workData.items[0].groomingNotesTotal).toBe(30);
+    expect(workData.items[0].groomingNotes.map(n => n.text)).toEqual([
+      'Lịch sử ghi chú #30', 'Lịch sử ghi chú #29', 'Lịch sử ghi chú #28', 'Lịch sử ghi chú #27', 'Lịch sử ghi chú #26'
+    ]);
+
+    // Staff detail & list also return ONLY the 5 newest notes + groomingNotesTotal = 30.
+    const staffDetail = (await call('get', `/staff/appointments/${booked.id}`, 'STAFF').expect(200)).body.data;
+    expect(staffDetail.pets[0].groomingNotesTotal).toBe(30);
+    expect(staffDetail.pets[0].groomingNotes.map(n => n.text)).toEqual([
+      'Lịch sử ghi chú #30', 'Lịch sử ghi chú #29', 'Lịch sử ghi chú #28', 'Lịch sử ghi chú #27', 'Lịch sử ghi chú #26'
+    ]);
+
+    // Paginated history (20/page, newest first) for assigned sitter and Staff:
+    // page 1 -> #30..#11 (20 items, hasMore: true); page 2 -> #10..#01 (10 items, hasMore: false).
+    const sitterPage1 = (await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, actorA)
+      .expect(200)).body.data;
+    expect(sitterPage1.total).toBe(30);
+    expect(sitterPage1.hasMore).toBe(true);
+    expect(sitterPage1.items).toHaveLength(20);
+    expect(sitterPage1.items[0].text).toBe('Lịch sử ghi chú #30');
+    expect(sitterPage1.items[19].text).toBe('Lịch sử ghi chú #11');
+
+    const sitterPage2 = (await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=2&limit=20`, actorA)
+      .expect(200)).body.data;
+    expect(sitterPage2.total).toBe(30);
+    expect(sitterPage2.hasMore).toBe(false);
+    expect(sitterPage2.items).toHaveLength(10);
+    expect(sitterPage2.items[0].text).toBe('Lịch sử ghi chú #10');
+    expect(sitterPage2.items[9].text).toBe('Lịch sử ghi chú #01');
+
+    const staffPage2 = (await call('get', `/staff/appointments/${booked.id}/pets/${miloSubId}/notes?page=2&limit=20`, 'STAFF')
+      .expect(200)).body.data;
+    expect(staffPage2.items.map(n => n.text)).toEqual(sitterPage2.items.map(n => n.text));
+
+    // All 30 notes remain intact in Pet.groomingNotes (no truncation/deletion) and hidden from default Pet queries.
+    expect((await db.collection('pets').findOne({ _id: pets.Milo._id })).groomingNotes).toHaveLength(30);
+    expect((await repository.models.Pet.findById(pets.Milo._id).lean()).groomingNotes).toBeUndefined();
+  });
 });
 
 describe('customer cancellation (ST-GRM-07, GBR-40)', () => {
@@ -1510,7 +2136,103 @@ describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpai
       // 16..18: terminal non-payable statuses with handedBackAt -> NOT unpaid
       makeCase('16', { status: 'CLOSED_NO_CHARGE', payment: undefined }),
       makeCase('17', { status: 'NO_SHOW', payment: undefined }),
-      makeCase('18', { status: 'CANCELLED', payment: undefined })
+      makeCase('18', { status: 'CANCELLED', payment: undefined }),
+      // 19: online READY pet + agreed surcharge unpaid -> UNPAID
+      makeCase('19', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 50000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 20: online READY pet + agreed surcharge fully paid -> PAID
+      makeCase('20', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 50000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 250000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 21: online READY pet + refused surcharge, base paid -> PAID
+      makeCase('21', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 50000, surchargeConsent: false }],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 22: online READY + STOPPED (with surcharge) -> STOPPED excluded -> PAID
+      makeCase('22', {
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 0, totalVnd: 350000, currency: 'VND' },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 },
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 150000, surchargeVnd: 40000, surchargeConsent: true }
+        ],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 23: online READY + CANCELLED_NO_CHARGE partially paid -> UNPAID
+      makeCase('23', {
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 0, totalVnd: 350000, currency: 'VND' },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 },
+          { ...petBase, _id: oid(), status: 'CANCELLED_NO_CHARGE', finalPriceVnd: 150000 }
+        ],
+        payment: { method: 'CASH', amountVnd: 150000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 24: online all pets STOPPED / CANCELLED_NO_CHARGE (0 READY) -> 0 due -> NOT unpaid
+      makeCase('24', {
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 380000, currency: 'VND' },
+        pets: [
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true },
+          { ...petBase, _id: oid(), status: 'CANCELLED_NO_CHARGE', finalPriceVnd: 150000 }
+        ],
+        payment: undefined
+      }),
+      // 25: online READY + GOLD 10% + pickup + tip + agreed surcharge, short by 1 VND -> UNPAID
+      makeCase('25', {
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 20000, pickupFeeVnd: 30000, totalVnd: 210000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 259999, tipVnd: 20000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 26: same as 25, paid exact 260,000 VND -> PAID
+      makeCase('26', {
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 20000, pickupFeeVnd: 30000, totalVnd: 210000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 260000, tipVnd: 20000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 27: online READY + tier.discountBlockedReason suppresses discount -> 20,000 VND still due -> UNPAID
+      makeCase('27', {
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: 'OVERDUE' },
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 }],
+        payment: { method: 'CASH', amountVnd: 180000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 28: counter prepaid 345k (2 pets), 1 STOPPED + 1 READY with 45k agreed surcharge unpaid -> UNPAID
+      makeCase('28', {
+        createdChannel: 'COUNTER',
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 35000, pickupFeeVnd: 30000, totalVnd: 345000, currency: 'VND' },
+        prepaid: { receiptId: 'r-28', amountVnd: 345000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 45000, surchargeConsent: true },
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 150000 }
+        ],
+        payment: undefined
+      }),
+      // 29: same as 28, surcharge 45k covered by additional payment -> PAID
+      makeCase('29', {
+        createdChannel: 'COUNTER',
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 35000, pickupFeeVnd: 30000, totalVnd: 345000, currency: 'VND' },
+        prepaid: { receiptId: 'r-29', amountVnd: 345000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 45000, surchargeConsent: true },
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 150000 }
+        ],
+        payment: { method: 'CASH', amountVnd: 390000, tipVnd: 0, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 30: online READY pet with malformed negative finalPriceVnd -> UNPAID (fail-closed)
+      makeCase('30', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: -10 }],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      })
     ];
 
     await db.collection('groomingappointments').insertMany(fixtures);
@@ -1523,6 +2245,9 @@ describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpai
       .toArray()).map(doc => doc.code).sort();
 
     expect(fromMongo).toEqual(fromJs);
-    expect(fromMongo).toEqual(['GR-9801', 'GR-9802', 'GR-9805', 'GR-9806', 'GR-9807', 'GR-9811', 'GR-9814', 'GR-9815']);
+    expect(fromMongo).toEqual([
+      'GR-9801', 'GR-9802', 'GR-9805', 'GR-9806', 'GR-9807', 'GR-9811', 'GR-9814', 'GR-9815',
+      'GR-9819', 'GR-9823', 'GR-9825', 'GR-9827', 'GR-9828', 'GR-9830'
+    ]);
   });
 });

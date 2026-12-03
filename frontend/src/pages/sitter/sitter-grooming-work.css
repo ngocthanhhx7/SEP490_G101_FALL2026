@@ -1,0 +1,407 @@
+.grooming-work {
+  --gw-accent: #4c2a85;
+  --gw-accent-soft: #f3ecfc;
+  --gw-border: #e4def0;
+  --gw-border-strong: #cfc6e2;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 2.25rem;
+  display: grid;
+  gap: 1.1rem;
+}
+
+.grooming-work button {
+  min-height: 44px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.grooming-work__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .85rem 1.25rem;
+}
+
+.grooming-work__header h1 {
+  margin: 0 0 .25rem;
+  font-size: 1.55rem;
+  color: var(--pwc-ink);
+}
+
+.grooming-work__subtitle {
+  margin: 0;
+  color: var(--pwc-ink-muted);
+  font-size: .92rem;
+}
+
+.grooming-work__date-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+
+.grooming-work__nav-btn,
+.grooming-work__today-btn,
+.grooming-work__secondary-btn {
+  border: 1px solid var(--gw-border-strong);
+  border-radius: .6rem;
+  background: #fff;
+  color: var(--pwc-ink);
+  font-weight: 650;
+  padding: 0 .9rem;
+}
+
+.grooming-work__nav-btn {
+  width: 44px;
+  padding: 0;
+  font-size: 1.2rem;
+}
+
+.grooming-work__date-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 .85rem;
+  border: 1px solid var(--gw-border-strong);
+  border-radius: .6rem;
+  background: #fff;
+  color: var(--pwc-ink);
+  font-weight: 650;
+}
+
+.grooming-work__date-pretty {
+  white-space: nowrap;
+  font-size: .9rem;
+}
+
+.grooming-work__date-field input[type="date"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.grooming-work__shift-strip {
+  display: grid;
+  gap: .55rem;
+}
+
+.grooming-work__shift-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .85rem 1rem;
+  border-radius: .85rem;
+  border: 1px solid #d9cff0;
+  background: var(--gw-accent-soft);
+  color: var(--pwc-ink);
+}
+
+.grooming-work__shift-row--empty {
+  background: #faf9fd;
+  border-color: var(--gw-border);
+}
+
+.grooming-work__shift-count {
+  display: inline-flex;
+  align-items: center;
+  padding: .25rem .65rem;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--gw-accent);
+  font-weight: 750;
+  font-size: .85rem;
+}
+
+.grooming-work__banner {
+  margin: 0;
+  padding: .85rem 1rem;
+  border-radius: .75rem;
+  font-weight: 700;
+}
+
+.grooming-work__banner--success {
+  background: #e9f7f0;
+  border: 1px solid #9bd8ba;
+  color: #1c5c3d;
+}
+
+.grooming-work__banner--error {
+  background: #fff0f1;
+  border: 1px solid #f0b3ba;
+  color: #a52232;
+}
+
+.grooming-work__empty,
+.grooming-work__empty-card {
+  margin: 0;
+  padding: 1.25rem;
+  border-radius: .9rem;
+  border: 1px solid var(--gw-border);
+  background: #fff;
+  color: var(--pwc-ink-muted);
+}
+
+.grooming-work__empty-card h2 {
+  margin: 0 0 .35rem;
+  color: var(--pwc-ink);
+  font-size: 1.1rem;
+}
+
+.grooming-work__empty-card p {
+  margin: 0;
+}
+
+.grooming-work__cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.grooming-work__card {
+  display: grid;
+  gap: .85rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: 1rem;
+  border: 1px solid var(--gw-border);
+  background: #fff;
+}
+
+.grooming-work__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+
+.grooming-work__pet-name {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--pwc-ink);
+}
+
+.grooming-work__pet-sub {
+  margin: .2rem 0 0;
+  color: var(--pwc-ink-muted);
+  font-size: .88rem;
+}
+
+.grooming-work__status {
+  display: inline-flex;
+  align-items: center;
+  padding: .28rem .7rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 750;
+}
+
+.grooming-work__status--CHECKED_IN { background: #e9f1fc; color: #235390; }
+.grooming-work__status--IN_PROGRESS { background: #fff5cc; color: #8a6100; }
+.grooming-work__status--READY { background: #e5f6ea; color: #1f6e3d; }
+.grooming-work__status--STOPPED { background: #fdecef; color: #a52232; }
+
+.grooming-work__meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .65rem;
+  margin: 0;
+  padding: .75rem .9rem;
+  border-radius: .7rem;
+  background: #f7f5fb;
+}
+
+.grooming-work__meta dt {
+  font-size: .76rem;
+  color: var(--pwc-ink-muted);
+  font-weight: 600;
+}
+
+.grooming-work__meta dd {
+  margin: .15rem 0 0;
+  font-size: .9rem;
+  font-weight: 700;
+  color: var(--pwc-ink);
+}
+
+.grooming-work__box {
+  margin: 0;
+  padding: .65rem .85rem;
+  border-radius: .6rem;
+  background: #f6f6fa;
+  font-size: .88rem;
+  color: var(--pwc-ink);
+}
+
+.grooming-work__box--checkin {
+  background: #f5f9ff;
+  border: 1px solid #d9e6f7;
+}
+
+.grooming-work__box--stopped {
+  background: #fff2f4;
+  border: 1px solid #f0c2c9;
+  color: #8f1d2c;
+}
+
+.grooming-work__actions,
+.grooming-work__inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+
+.grooming-work__primary-btn {
+  border: 1px solid var(--gw-accent);
+  border-radius: .65rem;
+  background: var(--gw-accent);
+  color: #fff;
+  font-weight: 700;
+  padding: 0 1.15rem;
+}
+
+.grooming-work__danger-btn {
+  border: 1px solid #d68b94;
+  border-radius: .65rem;
+  background: #fff1f3;
+  color: #9e1f2e;
+  font-weight: 700;
+  padding: 0 1rem;
+}
+
+.grooming-work__danger-solid-btn {
+  border: 1px solid #b42334;
+  border-radius: .65rem;
+  background: #b42334;
+  color: #fff;
+  font-weight: 700;
+  padding: 0 1.1rem;
+}
+
+.grooming-work__stop-form {
+  display: grid;
+  gap: .6rem;
+  padding: .9rem 1rem;
+  border-radius: .75rem;
+  border: 1px solid #f0c2c9;
+  background: #fff8f9;
+}
+
+.grooming-work__notes-section {
+  display: grid;
+  gap: .55rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--gw-border);
+}
+
+.grooming-work__notes-section h3 {
+  margin: 0;
+  font-size: .95rem;
+  color: var(--pwc-ink);
+}
+
+.grooming-work__notes-list {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: .3rem;
+  font-size: .86rem;
+  color: var(--pwc-ink);
+}
+
+.grooming-work__note-tag {
+  display: inline-block;
+  margin-right: .35rem;
+  padding: .1rem .4rem;
+  border-radius: .35rem;
+  background: #fdecef;
+  color: #9e1f2e;
+  font-size: .74rem;
+  font-weight: 700;
+}
+
+.grooming-work__field {
+  display: grid;
+  gap: .35rem;
+}
+
+.grooming-work__field textarea {
+  width: 100%;
+  padding: .55rem .75rem;
+  border: 1px solid var(--gw-border-strong);
+  border-radius: .6rem;
+  font: inherit;
+  font-size: .9rem;
+}
+
+.grooming-work__sr-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.grooming-work__field-error {
+  margin: 0;
+  color: #b42334;
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.sitter-shop-shift-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  margin-bottom: 1rem;
+  padding: .95rem 1.1rem;
+  border-radius: .9rem;
+  border: 1px solid #d9cff0;
+  background: #f6f1fd;
+}
+
+.sitter-shop-shift-banner__body {
+  display: grid;
+  gap: .25rem;
+}
+
+.sitter-shop-shift-banner__body h2 {
+  margin: 0;
+  font-size: 1rem;
+  color: #2f1a55;
+}
+
+.sitter-shop-shift-banner__body p {
+  margin: 0;
+  font-size: .88rem;
+  color: #4f4466;
+}
+
+.sitter-shop-shift-banner__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: .65rem;
+  background: #4c2a85;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .grooming-work {
+    padding: 1rem .9rem 2rem;
+  }
+  .grooming-work__meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

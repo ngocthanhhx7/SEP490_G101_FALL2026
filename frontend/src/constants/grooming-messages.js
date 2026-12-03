@@ -1,6 +1,7 @@
-// Messages of the shop grooming booking and cancellation (R3 sections 7.2.1, 22.1.1, GBR-40).
+// Messages of shop grooming booking, check-in, cancellation and sitter work (R3 sections 7.2.1, 22.1.1, 22.2.1, 22.3.1, GBR-40, GBR-43, GBR-53).
 export const GROOMING_TIERS = Object.freeze({ MEMBER: 'Thành viên', SILVER: 'Bạc', GOLD: 'Vàng' });
 export const GROOMING_CANCEL_MIN_LEAD_MINUTES = 120;
+export const GROOMING_PICKUP_LEAD_MINUTES = 120;
 export const GROOMING_NO_SHOW_GRACE_MINUTES = 30;
 export const GROOMING_STATUS_LABELS = Object.freeze({
   BOOKED: 'Đã đặt',
@@ -41,6 +42,14 @@ export const GROOMING_PET_STATUS_LABELS = Object.freeze({
   CANCELLED_NO_CHARGE: 'Đã huỷ, không tính phí'
 });
 
+// Pet Sitter Grooming Work (R3 22.3.1): 4 pet work statuses.
+export const GROOMING_WORK_PET_STATUS_LABELS = Object.freeze({
+  CHECKED_IN: 'Chờ làm',
+  IN_PROGRESS: 'Đang làm',
+  READY: 'Sẵn sàng',
+  STOPPED: 'Đã dừng'
+});
+
 export const GROOMING_REFUND_STATUS_LABELS = Object.freeze({
   RECORDED: 'Đã ghi nhận',
   APPROVED: 'Đã duyệt hoàn tiền',
@@ -48,6 +57,10 @@ export const GROOMING_REFUND_STATUS_LABELS = Object.freeze({
   PAID: 'Đã hoàn tiền'
 });
 
+// MSG01: required field.
+export const MSG01 = 'Vui lòng nhập thông tin này.';
+// MSG51: profile note saved.
+export const MSG51 = 'Thay đổi của bạn đã được lưu.';
 // MSG63: the hotline is only named when the shop has set one.
 export const msg63 = hotline => (hotline
   ? `Vui lòng gọi cửa hàng theo số ${hotline} để đặt lịch tắm và cắt tỉa cho thú này.`
@@ -67,6 +80,14 @@ export const msg157 = (localDate, time) => {
 export const MSG158 = 'Lịch hẹn đã được huỷ.';
 // MSG142: toast message after Staff records a grooming no-show (UC-59, GBR-40).
 export const MSG142 = 'Đã ghi nhận khách không đến.';
+// MSG143: toast message after Staff checks in pets and assigns sitters (UC-59).
+export const MSG143 = 'Đã check-in và giao các bé cho người chăm sóc.';
+// MSG144: toast message after Pet Sitter marks a pet Ready (UC-91).
+export const msg144 = petName => `${petName || 'Thú cưng'} đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.`;
+// MSG145: toast message after Pet Sitter stops a pet for safety (UC-91).
+export const msg145 = petName => `${petName || 'Thú cưng'} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`;
+// MSG174: toast message after Staff marks home-pickup pets as picked up (UC-59, GBR-53).
+export const msg174 = petNames => `${petNames || 'Thú cưng'} đã được đón.`;
 // MSG159: in-line message when the appointment starts in less than 2 hours.
 export const msg159 = hotline => (hotline
   ? `Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng theo số ${hotline}.`

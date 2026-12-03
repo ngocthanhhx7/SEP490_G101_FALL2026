@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142
+  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142, MSG143, msg174
 } from '../../constants/grooming-messages.js';
 import {
   formatStaffVnd, formatVietnamDateLong, formatVietnamDateShort, formatVietnamTime,
   shiftVietnamDate, vietnamTodayDate
 } from '../../utils/grooming-staff-format.js';
-import { StaffGroomingDetailPanel, canMarkNoShowNow, resolveDisplayStatus } from './StaffGroomingDetailPanel.jsx';
+import {
+  StaffGroomingDetailPanel, canMarkNoShowNow, canMarkPickedUpNow, resolveDisplayStatus
+} from './StaffGroomingDetailPanel.jsx';
 import './day-off-review.css';
 import './staff-grooming-resolution.css';
 
@@ -25,11 +27,25 @@ function formatListSubline(item, activeTab, statusKey) {
   return 'Tự mang bé đến';
 }
 
+function mapCheckInError(failure) {
+  if (failure?.code === 'VERSION_CONFLICT') return 'Lịch đã thay đổi. Tải lại lịch trước khi check-in.';
+  if (failure?.code === 'GROOMING_ALREADY_CHECKED_IN') return 'Lịch hẹn này đã được check-in.';
+  if (failure?.code === 'GROOMING_CHECKIN_WRONG_DATE') return 'Chỉ có thể check-in cho lịch spa của hôm nay.';
+  if (failure?.code === 'GROOMING_SITTER_CONFLICT') return 'Mỗi thú cưng phải được giao cho một người chăm sóc khác nhau.';
+  if (failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE') return 'Người chăm sóc được chọn không đủ kỹ năng hoặc không còn trống ca.';
+  if (failure?.code === 'COUNTER_CHECKOUT_CANCEL_REQUIRED') {
+    return 'Lịch này còn giao dịch VietQR tại quầy đang chờ thanh toán. Staff cần hủy hoặc đối soát giao dịch trong màn Đặt dịch vụ tại quầy trước khi xử lý lịch spa.';
+  }
+  if (failure?.status === 422) return 'Vui lòng kiểm tra ảnh, tình trạng thực tế, phụ phí và người chăm sóc cho từng thú.';
+  return 'Không check-in được lịch spa. Vui lòng kiểm tra lại và thử lại.';
+}
+
 export function StaffGroomingResolutionPage({ api }) {
   const [params, setParams] = useSearchParams();
   const [code, setCode] = useState(params.get('code') ?? '');
   const [record, setRecord] = useState(null);
   const [pickedItem, setPickedItem] = useState(null);
+  const [detailSnapshot, setDetailSnapshot] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -51,9 +67,12 @@ export function StaffGroomingResolutionPage({ api }) {
   const generation = useRef(0);
   const activeCode = params.get('code') ?? '';
   const supportsList = typeof api?.list === 'function';
-  const selectedRecord = activeCode
+  const basePicked = activeCode
     ? (record?.code === activeCode ? record : null)
     : (supportsList ? pickedItem : null);
+  const selectedRecord = basePicked && detailSnapshot?.id === basePicked.id && detailSnapshot?.version === basePicked.version
+    ? detailSnapshot
+    : basePicked;
   const detailReady = activeCode ? searchStatus === 'success' : Boolean(selectedRecord);
   const refundKey = selectedRecord ? `${selectedRecord.id}:${selectedRecord.version}` : null;
   const activeRefunds = refundKey && refunds.key === refundKey ? refunds : { status: 'loading', items: [] };
@@ -88,9 +107,20 @@ export function StaffGroomingResolutionPage({ api }) {
   }, [api, supportsList, activeTab, selectedDate, listRevision]);
 
   useEffect(() => {
+    if (activeCode || !pickedItem?.id || typeof api?.read !== 'function') return undefined;
+    if (pickedItem.status !== 'BOOKED' && !pickedItem.canCheckIn) return undefined;
+    let alive = true;
+    api.read(pickedItem.id).then(full => {
+      if (alive && full?.id === pickedItem.id) setDetailSnapshot(full);
+    }).catch(() => { /* fallback to list item snapshot */ });
+    return () => { alive = false; };
+  }, [api, activeCode, pickedItem?.id, pickedItem?.version, pickedItem?.status, pickedItem?.canCheckIn]);
+
+  useEffect(() => {
     const current = activeCode;
     const token = ++generation.current;
     setRecord(null);
+    setDetailSnapshot(null);
     setRefunds({ key: null, status: 'idle', items: [] });
     if (!current) { setSearchStatus('idle'); return; }
     let alive = true;
@@ -128,6 +158,7 @@ export function StaffGroomingResolutionPage({ api }) {
     generation.current++;
     setCode(targetCode);
     setRecord(null);
+    setDetailSnapshot(null);
     setRefunds({ key: null, status: 'idle', items: [] });
     setSearchStatus('loading');
     setChoices([]);
@@ -140,7 +171,9 @@ export function StaffGroomingResolutionPage({ api }) {
   function selectListItem(item) {
     if (busy || !item) return;
     generation.current++;
+    const sameRow = pickedItem?.id === item.id;
     setPickedItem(item);
+    if (!sameRow) setDetailSnapshot(null);
     setCode(item.code ?? '');
     setChoices([]);
     setSitterId('');
@@ -163,8 +196,13 @@ export function StaffGroomingResolutionPage({ api }) {
       try {
         const people = await api.candidates(currentId, pet.id);
         if (token === generation.current) setChoices(people);
-      } catch {
-        if (token === generation.current) { setError('Không tải được danh sách nhân viên grooming phù hợp.'); setChoices([]); }
+      } catch (failure) {
+        if (token === generation.current) {
+          setError(failure?.code === 'GROOMING_PET_ALREADY_STARTED'
+            ? 'Không thể đổi người chăm sóc khi bé đã bắt đầu làm.'
+            : 'Không tải được danh sách nhân viên grooming phù hợp.');
+          setChoices([]);
+        }
       }
     }
   }
@@ -175,10 +213,51 @@ export function StaffGroomingResolutionPage({ api }) {
       const updated = await api.read(targetId);
       if (token === generation.current) {
         if (activeCode) setRecord(updated);
-        else setPickedItem(updated);
+        else {
+          setPickedItem(updated);
+          setDetailSnapshot(updated);
+        }
         setRefundRevision(value => value + 1);
       }
     }
+  }
+
+  async function handleMarkPickedUp(target) {
+    if (!target || busy || typeof api.markPickedUp !== 'function' || !canMarkPickedUpNow(target)) return;
+    if (activeRefunds.status !== 'success') return;
+    const token = generation.current;
+    setBusy(true); setError(''); setSuccess(''); setAction(null);
+    try {
+      const result = await api.markPickedUp(target.id, { expectedVersion: target.version });
+      if (token !== generation.current) return;
+      const names = (result?.petNames?.length ? result.petNames : (target.pets ?? []).map(p => p.name)).join(', ');
+      setSuccess(msg174(names));
+      await refreshAfterMutation(target.id, token);
+    } catch (failure) {
+      if (token !== generation.current) return;
+      setError(failure?.code === 'GROOMING_PICKUP_TOO_EARLY'
+        ? 'Chỉ có thể ghi nhận Đã đón từ 2 giờ trước giờ hẹn.'
+        : failure?.code === 'GROOMING_ALREADY_PICKED_UP'
+          ? 'Lịch hẹn này đã được ghi nhận Đã đón.'
+          : failure?.code === 'VERSION_CONFLICT'
+            ? 'Lịch đã thay đổi. Tải lại lịch trước khi thao tác.'
+            : 'Không ghi nhận được Đã đón. Kiểm tra điều kiện và thử lại.');
+    } finally { setBusy(false); }
+  }
+
+  async function handleCheckInSuccess(result) {
+    const token = generation.current;
+    setError('');
+    setAction(null);
+    setSuccess(result?.status === 'CANCELLED'
+      ? 'Đã huỷ các thú không áp dụng phụ phí.'
+      : MSG143);
+    await refreshAfterMutation(selectedRecord.id, token);
+  }
+
+  function handleCheckInError(failure) {
+    setSuccess('');
+    setError(mapCheckInError(failure));
   }
 
   async function handleMarkNoShow(target) {
@@ -231,13 +310,14 @@ export function StaffGroomingResolutionPage({ api }) {
     } catch (failure) {
       if (token !== generation.current) return;
       setError(failure?.code === 'VERSION_CONFLICT' ? 'Lịch đã thay đổi. Tìm lại lịch trước khi thao tác.'
-        : failure?.code === 'PICKUP_STATUS_REQUIRED' ? 'Cần xác nhận xe đón đã xuất phát hay chưa.'
-          : failure?.code === 'COUNTER_CHECKOUT_CANCEL_REQUIRED'
-            ? 'Lịch này còn giao dịch VietQR tại quầy đang chờ thanh toán. Staff cần hủy hoặc đối soát giao dịch trong màn Đặt dịch vụ tại quầy trước khi xử lý lịch spa.'
-            : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
-              : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
-                ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
-                : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
+        : failure?.code === 'GROOMING_PET_ALREADY_STARTED' ? 'Không thể đổi người chăm sóc khi bé đã bắt đầu làm.'
+          : failure?.code === 'PICKUP_STATUS_REQUIRED' ? 'Cần xác nhận xe đón đã xuất phát hay chưa.'
+            : failure?.code === 'COUNTER_CHECKOUT_CANCEL_REQUIRED'
+              ? 'Lịch này còn giao dịch VietQR tại quầy đang chờ thanh toán. Staff cần hủy hoặc đối soát giao dịch trong màn Đặt dịch vụ tại quầy trước khi xử lý lịch spa.'
+              : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
+                : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
+                  ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
+                  : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
     } finally { setBusy(false); }
   }
 
@@ -426,6 +506,7 @@ export function StaffGroomingResolutionPage({ api }) {
 
         {selectedRecord && detailReady && <StaffGroomingDetailPanel
           record={selectedRecord}
+          api={api}
           activeRefunds={activeRefunds}
           busy={busy}
           action={action}
@@ -435,6 +516,8 @@ export function StaffGroomingResolutionPage({ api }) {
           reason={reason}
           pickupState={pickupState}
           canMarkNoShowApi={typeof api?.markNoShow === 'function'}
+          canMarkPickedUpApi={typeof api?.markPickedUp === 'function'}
+          canCheckInApi={typeof api?.checkIn === 'function'}
           onChoose={choose}
           onSelectCancelPet={pet => setAction(current => current ? { ...current, pet } : current)}
           onSitterChange={setSitterId}
@@ -444,6 +527,9 @@ export function StaffGroomingResolutionPage({ api }) {
           onSaveAction={save}
           onCloseAction={() => setAction(null)}
           onMarkNoShow={handleMarkNoShow}
+          onMarkPickedUp={handleMarkPickedUp}
+          onCheckInSuccess={handleCheckInSuccess}
+          onCheckInError={handleCheckInError}
           onRetryRefunds={() => setRefundRevision(value => value + 1)}
           onCounterCorrected={() => {
             if (activeCode) setSearchRevision(value => value + 1);
