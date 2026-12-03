@@ -194,6 +194,13 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
   const [addressId, setAddressId] = useState(''), [units, setUnits] = useState('1'), [count, setCount] = useState('1');
   const [starts, setStarts] = useState(['']), [activeVisit, setActiveVisit] = useState(0), [editingRepeat, setEditingRepeat] = useState(false);
   const [editingCalendarVisit, setEditingCalendarVisit] = useState(false);
+  const visitSelector = useRef(null);
+  const focusVisitAfterCalendarPick = useRef(false);
+  useEffect(() => {
+    if (!focusVisitAfterCalendarPick.current) return;
+    focusVisitAfterCalendarPick.current = false;
+    visitSelector.current?.focus();
+  }, [activeVisit]);
   // Each pickup belongs to a stable visit identity, not to a reusable array index.
   const [pickupSlots, setPickupSlots] = useState([{ id: 0, value: null }]);
   const nextPickupId = useRef(1);
@@ -357,6 +364,9 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
     }
     setStarts(next);
     setCount(String(next.length));
+    if (singlePetLayout && index !== activeVisit && globalThis.document?.activeElement?.matches('.pwc-booking-daytime button:focus-visible')) {
+      focusVisitAfterCalendarPick.current = true;
+    }
     setActiveVisit(index);
     setEditingCalendarVisit(false);
     return '';
@@ -760,7 +770,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
               onApply={values => { invalidate(); setStarts(values); setCount(values.length); setPickupSlots(values.map(() => ({ id: nextPickupId.current++, value: null }))); setVisitLocations(values.map(() => activeLocation)); setActiveVisit(0); setEditingCalendarVisit(false); setEditingRepeat(false); }} />}
           </>}
           {starts.length > 1 && <label className="booking-visit-select">Buổi cần chỉnh
-            <select value={activeVisit} onChange={event => editCalendarVisit(Number(event.target.value))}>
+            <select ref={visitSelector} value={activeVisit} onChange={event => editCalendarVisit(Number(event.target.value))}>
               {starts.map((start, index) => <option key={index} value={index}>
                 {start ? `Buổi ${index + 1} · ${scheduleLabel(start)}` : `Buổi ${index + 1} · Chưa chọn giờ`}
               </option>)}

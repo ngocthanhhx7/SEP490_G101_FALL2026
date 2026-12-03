@@ -42,12 +42,23 @@ export function chooseChange(input, visits, now) {
     throw new AppError(422, 'VALIDATION_FAILED', 'Chọn giờ mới cho buổi đầu đủ điều kiện đổi lịch.');
   }
   const first = eligible[0];
-  // Older clients send one time per slot. Use the time intended for the anchor visit.
-  const anchorTime = input.times.length === 1 ? input.times[0] : input.times[slotOrder.indexOf(first.slot)];
-  const newFirst = Date.parse(input.firstDay + 'T' + anchorTime + ':00+07:00');
-  const shiftMs = newFirst - first.visit.startAt;
+  let selected;
+  if (input.times.length === 1) {
+    const newFirst = Date.parse(input.firstDay + 'T' + input.times[0] + ':00+07:00');
+    const shiftMs = newFirst - first.visit.startAt;
+    selected = eligible.map(({ visit }) => ({ visit, startAt: new Date(+visit.startAt + shiftMs) }));
+  } else {
+    // Legacy payloads provide one explicit time for each eligible slot.
+    const oldFirstDay = Date.parse(first.day + 'T00:00:00Z');
+    const newFirstDay = Date.parse(input.firstDay + 'T00:00:00Z');
+    selected = eligible.map(({ visit, day, slot }) => {
+      const dayOffset = Date.parse(day + 'T00:00:00Z') - oldFirstDay;
+      const newDay = new Date(newFirstDay + dayOffset).toISOString().slice(0, 10);
+      return { visit, startAt: new Date(newDay + 'T' + input.times[slotOrder.indexOf(slot)] + ':00+07:00') };
+    });
+  }
   return {
-    selected: eligible.map(({ visit }) => ({ visit, startAt: new Date(+visit.startAt + shiftMs) })),
+    selected,
     keptVisitIds: slots.filter(({ visit }) => !hasOldVisitChangeLeadTime(visit, now)).map(({ visit }) => String(visit._id))
   };
 }
