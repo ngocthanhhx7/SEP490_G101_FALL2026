@@ -141,8 +141,17 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
   expect(await screen.findByText('Đã lưu thay đổi.')).toBeInTheDocument();
 
   // Switch to under-2h visit and verify notice
-  fireEvent.click(screen.getByRole('button', { name: /Buổi 2/i }));
+  const picker = screen.getByLabelText('Chọn buổi chăm sóc');
+  expect(picker.tagName).toBe('SELECT');
+  expect(picker).toHaveValue(VISIT_1);
+  picker.focus();
+  expect(picker).toHaveFocus();
+  fireEvent.change(picker, { target: { value: VISIT_2 } });
+  expect(picker).toHaveValue(VISIT_2);
+  expect(picker).toHaveFocus();
   expect(await screen.findByText(/dưới 2 giờ trước giờ bắt đầu/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Buổi 1/i }));
+  expect(picker).toHaveValue(VISIT_1);
 });
 
 test('crossing the cutoff requires rereading the affected visits and confirming a second time', async () => {
