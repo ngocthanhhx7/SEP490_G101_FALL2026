@@ -1,7 +1,8 @@
+import { PAYMENT_WINDOW_MINUTES } from '../../constants/booking-policy.js';
 import { fail } from '../../validators/pet-care.validator.js';
 
 export const CHECKOUT_POLICY_VERSION = 'PWC-CHECKOUT-2026-10-30-v1';
-export const PREPAY_WINDOW_MS = 15 * 60000;
+export const PREPAY_WINDOW_MS = PAYMENT_WINDOW_MINUTES * 60000;
 
 // Largest-remainder allocation keeps both visit-count and customer-tier discounts exact.
 // Stable item/visit order resolves ties; no customer fee or disbursement enters commission.
