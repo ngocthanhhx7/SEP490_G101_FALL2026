@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Info, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useProductCart } from '../../hooks/useProductCart.js';
-import { Notice, Button } from '../../components/ui/index.js';
+import { Notice, Button, Dialog } from '../../components/ui/index.js';
 import { ProductPhoto } from '../../components/product/ProductPhoto.jsx';
 import { QuantityStepper } from '../../components/product/QuantityStepper.jsx';
 import { formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
@@ -10,18 +10,38 @@ import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import '../../components/product/product-shop.css';
 
 export function ShoppingCartPage() {
-  const { cart, status, refresh, setLine, removeLine } = useProductCart();
+  const { cart, status, refresh, setLine, removeLine, removeLines } = useProductCart();
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [confirmIds, setConfirmIds] = useState(null);
+  const inFlight = useRef(false);
+  const selectAllRef = useRef(null);
+  const selected = (cart?.lines ?? []).filter(line => selectedIds.includes(line.productId));
+  const allSelected = Boolean(cart?.lineCount && selected.length === cart.lineCount);
+  const busy = busyId !== null || status === 'loading';
   useEffect(() => { refresh().catch(() => {}); }, [refresh]);
+  useEffect(() => {
+    const ids = new Set((cart?.lines ?? []).map(line => line.productId));
+    setSelectedIds(previous => previous.filter(id => ids.has(id)));
+  }, [cart]);
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selected.length > 0 && !allSelected;
+  }, [selected.length, allSelected]);
 
   async function run(productId, operation) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusyId(productId); setError('');
     try { await operation(); } catch (failure) {
       let available;
       try { const latest = await refresh(); available = latest.lines.find((line) => line.productId === productId)?.available; } catch { /* keep going */ }
       setError(productErrorText(failure, { available }));
-    } finally { setBusyId(null); }
+    } finally { inFlight.current = false; setBusyId(null); }
+  }
+
+  function toggleLine(id, checked) {
+    setSelectedIds(previous => checked ? [...new Set([...previous, id])] : previous.filter(value => value !== id));
   }
 
   const back = <Link className="pwc-shop-back" data-page-back to="/products"><ArrowLeft aria-hidden="true" size={18} />Tiếp tục mua sắm</Link>;
@@ -39,10 +59,19 @@ export function ShoppingCartPage() {
     {error && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{error}</p>}
     <div className="pwc-shop-split">
       <div className="pwc-shop-panel pwc-shop-table-wrap">
+        <div className="pwc-cart-selection">
+          <label className="pwc-cart-check"><input ref={selectAllRef} type="checkbox" checked={allSelected} disabled={busy}
+            onChange={event => setSelectedIds(event.target.checked ? cart.lines.map(line => line.productId) : [])} />Chọn tất cả</label>
+          <span role="status">Đã chọn {selected.length}/{cart.lineCount}</span>
+          <Button variant="secondary" disabled={busy || selected.length === 0}
+            onClick={() => setConfirmIds(selected.map(line => line.productId))}><Trash2 size={18} aria-hidden="true" />Xóa đã chọn ({selected.length})</Button>
+        </div>
         <table className="pwc-shop-table pwc-shop-cart-table">
           <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Số lượng</th><th>Thành tiền</th><th><span className="pwc-visually-hidden">Xoá</span></th></tr></thead>
-          <tbody>{cart.lines.map((line) => <tr key={line.productId}>
-            <td><div className="pwc-shop-line"><ProductPhoto product={line} size="thumb" />
+          <tbody>{cart.lines.map((line) => <tr key={line.productId} className={selectedIds.includes(line.productId) ? 'is-selected' : undefined}>
+            <td><div className="pwc-shop-line pwc-cart-product"><label className="pwc-cart-check pwc-cart-check--line">
+              <input type="checkbox" aria-label={`Chọn ${line.name || line.code || 'sản phẩm không còn bán'}`} checked={selectedIds.includes(line.productId)} disabled={busy}
+                onChange={event => toggleLine(line.productId, event.target.checked)} /></label><ProductPhoto product={line} size="thumb" />
               <div><Link to={`/products/${encodeURIComponent(line.productId)}`}>{line.name}</Link><br /><small>{line.code}</small>
                 {!line.purchasable && <><br /><small className="pwc-shop-alert--error">Sản phẩm không còn được bán.</small></>}
                 {line.purchasable && line.exceedsAvailable && <><br /><small className="pwc-shop-alert--error">{productMessage('MSG58', { n: line.available })}</small></>}
@@ -50,11 +79,11 @@ export function ShoppingCartPage() {
             <td><strong>{formatVnd(line.discountedUnitPrice ?? line.unitPrice)}</strong>
               {line.unitDiscount > 0 && <><br /><small><del>{formatVnd(line.unitPrice)}</del></small></>}</td>
             <td><QuantityStepper value={line.quantity} max={line.available} label={`Số lượng ${line.name}`}
-              disabled={busyId === line.productId || !line.purchasable}
+              disabled={busy || !line.purchasable}
               onChange={(next) => run(line.productId, () => setLine(line.productId, next))} /></td>
             <td><strong className="pwc-shop-price">{formatVnd(line.netLineTotal ?? line.lineTotal)}</strong></td>
             <td><button type="button" className="pwc-shop-danger-button" aria-label={`Xoá ${line.name} khỏi giỏ hàng`}
-              disabled={busyId === line.productId} onClick={() => run(line.productId, () => removeLine(line.productId))}><Trash2 aria-hidden="true" size={18} /></button></td>
+              disabled={busy} onClick={() => run(line.productId, () => removeLine(line.productId))}><Trash2 aria-hidden="true" size={18} /></button></td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -65,11 +94,22 @@ export function ShoppingCartPage() {
           <span>Giảm giá hạng {PRODUCT_TIER_LABELS[cart.tierCode]}</span><span>− {formatVnd(cart.tierDiscount)}</span></div>}
         <div className="pwc-shop-summary-row pwc-shop-summary-total"><span>Tổng</span><strong>{formatVnd(cart.total)}</strong></div>
         <p className="pwc-shop-note"><Info aria-hidden="true" size={16} /> Phí giao hàng được hiển thị trước khi xác nhận đặt hàng.</p>
-        {cart.hasUnavailable
+        {cart.hasUnavailable || busy
           ? <button type="button" className="pwc-shop-primary-button" disabled>Thanh toán</button>
           : <Link className="pwc-shop-primary-button" to="/customer/product-checkout">Thanh toán</Link>}
         <p className="pwc-shop-hint" style={{ marginTop: '1rem' }}>Chọn giao đến nhà hoặc nhận tại cửa hàng ở bước tiếp theo.</p>
       </aside>
     </div>
+    {confirmIds && <Dialog open intent="destructive" title="Xóa sản phẩm đã chọn" onClose={() => setConfirmIds(null)}
+      description={`Bạn có muốn xóa ${confirmIds.length} sản phẩm đã chọn khỏi giỏ hàng?`}
+      footer={<><Button variant="secondary" onClick={() => setConfirmIds(null)}>Hủy</Button>
+        <Button variant="danger" disabled={busy} onClick={() => {
+          const ids = confirmIds.filter(id => cart.lines.some(line => line.productId === id));
+          setConfirmIds(null);
+          if (ids.length) run('bulk', () => removeLines(ids));
+        }}>Xác nhận xóa</Button></>}>
+      <ul className="pwc-cart-confirm-list">{cart.lines.filter(line => confirmIds.includes(line.productId)).map(line =>
+        <li key={line.productId}>{line.name || line.code || 'Sản phẩm không còn bán'}</li>)}</ul>
+    </Dialog>}
   </section>;
 }

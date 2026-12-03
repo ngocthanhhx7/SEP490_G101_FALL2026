@@ -8,8 +8,11 @@ const tabs = [['ACTIVE', 'Đang hiệu lực'], ['ENDED', 'Đã kết thúc'], [
 const types = { FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' };
 const displayDate = value => value ? value.split('-').reverse().join('/') : '—';
 const columns = [
-  { key: 'employeeName', label: 'Người chăm sóc', render: row => <>{row.employeeName} <small>{row.employeeCode}</small>
-    {row.status === 'UPCOMING' && <OperationsBadge tone="warning">Đã ký, chờ hiệu lực</OperationsBadge>}</> },
+  { key: 'employeeName', label: 'Người chăm sóc', render: row => {
+    const employeeCode = typeof row.employeeCode === 'string' ? row.employeeCode.trim() : '';
+    return <>{row.employeeName} <small>{employeeCode || 'Chưa có mã'}</small>
+      {row.status === 'UPCOMING' && <OperationsBadge tone="warning">Đã ký, chờ hiệu lực</OperationsBadge>}</>;
+  } },
   { key: 'employmentType', label: 'Loại hợp đồng', render: row => types[row.employmentType] },
   { key: 'monthlyBaseVnd', label: 'Lương tháng', render: row => money(row.monthlyBaseVnd) },
   { key: 'effectiveOn', label: 'Từ ngày', render: row => displayDate(row.effectiveOn) },

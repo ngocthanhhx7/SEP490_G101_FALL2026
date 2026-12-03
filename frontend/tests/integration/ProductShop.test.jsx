@@ -21,7 +21,7 @@ const order = (over = {}) => ({ id: 'o1', code: 'DH-0031', createdAt: '2026-10-2
 
 function fakeApi(over = {}) {
   return { listProducts: jest.fn().mockResolvedValue({ data: [product()] }), getProduct: jest.fn().mockResolvedValue({ data: product() }),
-    getCart: jest.fn().mockResolvedValue({ data: cartOf([]) }), addToCart: jest.fn(), setCartLine: jest.fn(), removeCartLine: jest.fn(),
+    getCart: jest.fn().mockResolvedValue({ data: cartOf([]) }), addToCart: jest.fn(), setCartLine: jest.fn(), removeCartLine: jest.fn(), removeCartLines: jest.fn(),
     addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
 }
 const customer = { id: 'customer-1', roles: ['CUSTOMER'] };
@@ -236,9 +236,70 @@ describe('Product Details', () => {
 });
 
 describe('Shopping Cart', () => {
+  beforeEach(() => {
+    window.HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); });
+    window.HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
+  });
+
   test('explains an empty cart', async () => {
     show(fakeApi(), '/customer/cart');
     expect(await screen.findByText('Giỏ hàng của bạn đang trống. Vui lòng chọn sản phẩm trước.')).toBeVisible();
+  });
+
+  test('UC-61 selection affects only deletion, supports cancellation and removes the exact selected IDs', async () => {
+    const rows = [line(), line({ productId: 'p2', name: 'Pate', lineTotal: 100000 }), line({ productId: 'p3', name: 'Vòng cổ', lineTotal: 120000 })];
+    const api = fakeApi({ getCart: jest.fn().mockResolvedValue({ data: cartOf(rows) }),
+      removeCartLines: jest.fn().mockResolvedValue(cartOf([rows[1]])) });
+    show(api, '/customer/cart');
+    const all = await screen.findByRole('checkbox', { name: 'Chọn tất cả' });
+    expect(all).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Xóa đã chọn (0)' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Chọn Thức ăn/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn Vòng cổ' }));
+    expect(all).toBePartiallyChecked();
+    const summary = screen.getByRole('complementary', { name: 'Tóm tắt giỏ hàng' });
+    expect(within(summary).getAllByText('720.000 đ')).toHaveLength(2);
+    expect(within(summary).getByRole('link', { name: 'Thanh toán' })).toHaveAttribute('href', '/customer/product-checkout');
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa đã chọn (2)' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Hủy' }));
+    expect(api.removeCartLines).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa đã chọn (2)' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Xác nhận xóa' }));
+    await waitFor(() => expect(api.removeCartLines).toHaveBeenCalledWith(['p1', 'p3']));
+    expect(api.removeCartLine).not.toHaveBeenCalled();
+    expect(await screen.findByText('1 sản phẩm')).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Chọn Pate' })).not.toBeChecked();
+    expect(within(summary).getAllByText('100.000 đ')).toHaveLength(2);
+  });
+
+  test('UC-61 select all, deselect all and empty-cart MSG100 after confirmed deletion', async () => {
+    const api = fakeApi({ getCart: jest.fn().mockResolvedValue({ data: cartOf([line(), line({ productId: 'p2', name: 'Pate' })]) }),
+      removeCartLines: jest.fn().mockResolvedValue(cartOf([])) });
+    show(api, '/customer/cart');
+    const all = await screen.findByRole('checkbox', { name: 'Chọn tất cả' });
+    fireEvent.click(all);
+    expect(all).toBeChecked();
+    fireEvent.click(all);
+    expect(screen.getByRole('button', { name: 'Xóa đã chọn (0)' })).toBeDisabled();
+    fireEvent.click(all);
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa đã chọn (2)' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Xác nhận xóa' }));
+    expect(await screen.findByText('Giỏ hàng của bạn đang trống. Vui lòng chọn sản phẩm trước.')).toBeVisible();
+    expect(api.removeCartLines).toHaveBeenCalledTimes(1);
+  });
+
+  test('UC-61 failed batch reloads cart and never silently deletes other products', async () => {
+    const api = fakeApi({ getCart: jest.fn().mockResolvedValue({ data: cartOf([line(), line({ productId: 'p2', name: 'Pate' })]) }),
+      removeCartLines: jest.fn().mockRejectedValue({ code: 'NETWORK_ERROR' }) });
+    show(api, '/customer/cart');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Chọn Pate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa đã chọn (1)' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Xác nhận xóa' }));
+    await screen.findByRole('alert');
+    expect(api.removeCartLines).toHaveBeenCalledWith(['p2']);
+    expect(api.removeCartLines).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('checkbox', { name: 'Chọn Pate' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Chọn Thức ăn/ })).not.toBeChecked();
   });
 
   test('lists lines with totals, changes quantity and removes a line', async () => {

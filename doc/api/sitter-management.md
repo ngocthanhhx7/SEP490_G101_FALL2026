@@ -15,9 +15,10 @@ All endpoints require an active authenticated Staff/Admin session and return
 | `GET /api/v1/sitter-management/:userId` | Operational profile, application summary, capabilities, current contracts, schedule and permitted audit |
 | `GET /api/v1/sitter-management/:userId/activity` | Cursor page of assigned visits in the period; no customer address/contact/care notes |
 
-List and reports filters: `search` (literal name), `status` (ACTIVE/SUSPENDED/MISSING),
+List and reports filters: `search` (literal name or active contract `employeeCode`), `status` (ACTIVE/SUSPENDED/MISSING),
 `area` (operational code), `employmentType` (FULL_TIME/PART_TIME/MISSING),
 `profileState` (APPROVED/SUBMITTED/REJECTED/MISSING), `source` (ALL/REAL/DEMO).
+Rows in Admin list, Staff list and sitter detail include `code`: the active contract's `employeeCode` or `null` when missing (never an account ID suffix).
 Reports and activity accept `days=7|30|90`, default30, using Vietnam calendar days
 through the current day. List/activity accept `limit=1..50`, default20, and signed
 `cursor`. Cursors bind actor, filters and target; changing filters resets pagination.
@@ -52,17 +53,19 @@ page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
   descending, unknown values last, followed by name and ID for ties.
   Sorting by `withdrawals` returns `422 VALIDATION_FAILED` when the
   `employeescheduleevents` collection is absent.
-- `search` matches a literal substring of the name, displayed employee code
-  or verified phone. Vietnamese local and international mobile formats are
-  equivalent. Phones and their ciphertext stay on the server.
+- `search` matches a literal substring of the name, active contract's
+  `employeeCode` or verified phone. Vietnamese local and international mobile
+  formats are equivalent. Account ID suffixes are not matched. Phones and their
+  ciphertext stay on the server.
 - `employmentType`, `area`, `profileState`, `source`, `limit` and `cursor`
   retain their existing validation. The signed Staff cursor is bound to actor,
   filters, sort and the as-of time used for the 30-day window.
 - `tabCounts` contains `all`, `partTime` and `fullTime` for the active population,
   before search or other filters. An active sitter without a current contract
   contributes to `all` only. `total` reflects the filtered result.
-- Rows include the current contract's `employeeCode` as `code`, or the
-  previously displayed six-character ID suffix. `workingWindows` shows the
+- Rows include the current contract's `employeeCode` as `code`, or `null` when
+  the active contract has no `employeeCode` or no active contract exists (the
+  UI shows `Chưa có mã` instead of an account ID suffix). `workingWindows` shows the
   effective self-registered weekly revision for both contract types. A missing
   `workLocation` means home care, and `SHOP` means work at the shop. `rating`
   is the mean of published customer

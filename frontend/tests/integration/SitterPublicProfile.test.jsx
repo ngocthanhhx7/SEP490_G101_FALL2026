@@ -1,5 +1,5 @@
 import { beforeAll } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SitterPublicProfilePage } from '../../src/pages/sitter/SitterPublicProfilePage.jsx';
 import { SitterProfileReviewsPage } from '../../src/pages/staff/SitterProfileReviewsPage.jsx';
@@ -76,4 +76,60 @@ test('unknown review freezes decision and keeps its original key until acknowled
   fireEvent.click(screen.getByRole('button',{name:'Kiểm tra lại cùng quyết định'}));
   await waitFor(()=>expect(api.review).toHaveBeenCalledTimes(2));
   expect(api.review.mock.calls[0]).toEqual(api.review.mock.calls[1]);
+});
+
+test('Staff sitter profiles table shows employeeCode/Chưa có mã without ID suffix and compacts service areas', async () => {
+  const codedId = 'a'.repeat(24);
+  const missingId = 'b'.repeat(24);
+  const api = {
+    list: jest.fn().mockResolvedValue({
+      summary: { total: 2, SUBMITTED: 2, APPROVED: 0, REJECTED: 0 },
+      items: [
+        {
+          userId: codedId,
+          displayName: 'Nguyễn Hạnh',
+          code: 'NV-2026-000009',
+          bio: 'Chăm sóc thú cưng cẩn thận',
+          areas: ['Cầu Giấy', 'Đống Đa', 'Ba Đình', 'Tây Hồ'],
+          state: 'SUBMITTED',
+          version: 1,
+          updatedAt: '2026-12-01T08:00:00.000Z'
+        },
+        {
+          userId: missingId,
+          displayName: 'Phạm Quỳnh',
+          code: null,
+          bio: 'Chăm sóc mèo tại nhà',
+          areas: ['Hoàn Kiếm'],
+          state: 'SUBMITTED',
+          version: 1,
+          updatedAt: '2026-12-01T09:00:00.000Z'
+        }
+      ],
+      nextCursor: null
+    }),
+    review: jest.fn()
+  };
+
+  render(<SitterProfileReviewsPage api={api} />);
+  const codedRow = await screen.findByRole('row', { name: /Nguyễn Hạnh/ });
+  expect(within(codedRow).getByText('NV-2026-000009')).toBeVisible();
+  expect(codedRow).not.toHaveTextContent('aaaaaa');
+  expect(within(codedRow).getByText('Cầu Giấy, Đống Đa')).toBeVisible();
+  expect(codedRow).not.toHaveTextContent('Tây Hồ');
+  const moreButton = within(codedRow).getByRole('button', { name: '+2 khu vực' });
+  fireEvent.mouseEnter(moreButton.closest('.staff-sitter-areas'));
+  expect(within(codedRow).getByRole('tooltip')).toHaveTextContent('Cầu Giấy, Đống Đa, Ba Đình, Tây Hồ');
+  fireEvent.click(moreButton);
+  expect(within(codedRow).getByText('Cầu Giấy, Đống Đa, Ba Đình, Tây Hồ')).toBeVisible();
+  fireEvent.click(within(codedRow).getByRole('button', { name: 'Thu gọn' }));
+  expect(codedRow).not.toHaveTextContent('Tây Hồ');
+
+  const missingRow = screen.getByRole('row', { name: /Phạm Quỳnh/ });
+  expect(within(missingRow).getByText('Chưa có mã')).toBeVisible();
+  expect(missingRow).not.toHaveTextContent('bbbbbb');
+
+  fireEvent.click(within(missingRow).getByRole('button', { name: 'Xem và duyệt' }));
+  expect(await screen.findByText('Mã nhân viên: Chưa có mã')).toBeVisible();
+  expect(screen.queryByText(missingId)).not.toBeInTheDocument();
 });

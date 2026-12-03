@@ -119,6 +119,7 @@ function buildPayrollHarness(overrides = {}) {
     collection: { name: 'payrollmonthguards' },
     findOneAndUpdate: jest.fn((filter) => {
       if (String(filter._id).startsWith('employee:')) return chainDoc({ _id: filter._id, version: 1 });
+      if (String(filter._id).startsWith('advance-reference:')) return chainDoc({ _id: filter._id, version: 1 });
       return chainDoc(state.monthGuard);
     }),
     updateOne: jest.fn(async () => ({ acknowledged: true, matchedCount: 1 }))
@@ -204,7 +205,7 @@ const validAdvanceBody = {
   amountVnd: 3_000_000,
   reason: 'Tạm ứng chi phí đi lại và chăm sóc định kỳ trong tháng',
   settlementPeriod: '2026-11',
-  settlementConsentReference: 'CONSENT-2026-11-01'
+  consentAccepted: true
 };
 
 test.each([
@@ -232,6 +233,10 @@ describe('PAYROLL-04 submitAdvance & PAYROLL-05 decideAdvance', () => {
       currency: 'VND',
       monthKey: '2026-11',
       settlementPeriod: '2026-11',
+      settlementConsentReference: 'TU-202611-000001',
+      consentAccepted: true,
+      consentAcceptedAt: NOW,
+      consentTextVersion: 'UC20-ADVANCE-CONSENT-v1',
       status: 'SUBMITTED',
       version: 0
     });

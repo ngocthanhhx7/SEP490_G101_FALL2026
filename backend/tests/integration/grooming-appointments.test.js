@@ -21,6 +21,7 @@ import { serviceModel } from '../../src/models/service.model.js';
 import { groomingLocalDate } from '../../src/utils/grooming-slot-time.js';
 import { createEmployeeScheduleRepository } from '../../src/services/employee-scheduling/employee-schedule.repository.js';
 import { groomingPetRefundPrices } from '../../src/services/grooming/grooming-staff-resolution.service.js';
+import { groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid } from '../../src/services/grooming/grooming-unpaid.service.js';
 import { groomingOccupancy } from '../../src/services/employee-scheduling/grooming-occupancy.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
@@ -1842,5 +1843,254 @@ describe('R3 22.2.1 Staff Grooming Appointments tabs, counts and multi-day unpai
 
     await call('get', '/staff/appointments?tab=unknown', 'STAFF').expect(422);
     await call('get', '/staff/appointments?date=2026-13-40', 'STAFF').expect(422);
+  });
+
+  test('regression: keeps an older unpaid appointment visible when 201 newer handed-back appointments are fully paid', async () => {
+    await sitter();
+    const template = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const baseDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(template.id) });
+    const oldDay = addDays(TODAY, -30);
+    const newerDay = addDays(TODAY, -1);
+
+    const oldUnpaid = {
+      ...baseDoc,
+      _id: oid(),
+      code: 'GR-99000',
+      status: 'HANDED_BACK_PAID',
+      slot: { startAt: at(oldDay, '09:00'), endAt: at(oldDay, '10:00'), localDate: oldDay, startLocalTime: '09:00' },
+      handedBackAt: at(oldDay, '10:15'),
+      pricing: { ...baseDoc.pricing, totalVnd: 320000 },
+      payment: { method: 'CASH', amountVnd: 100000, paidAt: at(oldDay, '10:15'), receivedBy: oid(actors.STAFF.userId) },
+      requestReceipt: { key: 'regression-old-unpaid', fingerprint: 'fp-old-unpaid', result: {} }
+    };
+
+    const newerPaidDocs = Array.from({ length: 201 }, (_, index) => {
+      const handedBackAt = new Date(at(newerDay, '09:00').getTime() + index * 60000);
+      return {
+        ...baseDoc,
+        _id: oid(),
+        code: `GR-${99100 + index}`,
+        status: 'HANDED_BACK_PAID',
+        slot: { startAt: at(newerDay, '08:00'), endAt: at(newerDay, '09:00'), localDate: newerDay, startLocalTime: '08:00' },
+        handedBackAt,
+        pricing: { ...baseDoc.pricing, totalVnd: 200000 },
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: handedBackAt, receivedBy: oid(actors.STAFF.userId) },
+        requestReceipt: { key: `regression-paid-${index}`, fingerprint: `fp-paid-${index}`, result: {} }
+      };
+    });
+
+    await db.collection('groomingappointments').insertMany([oldUnpaid, ...newerPaidDocs]);
+
+    const unpaidTab = (await call('get', `/staff/appointments?tab=unpaid&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(unpaidTab.counts.unpaid).toBe(1);
+    expect(unpaidTab.items).toHaveLength(1);
+    expect(unpaidTab.items[0]).toMatchObject({
+      code: 'GR-99000',
+      localDate: oldDay,
+      displayStatus: 'NOT_PAID',
+      remainingDueVnd: 220000
+    });
+
+    const todayTab = (await call('get', `/staff/appointments?tab=today&date=${TODAY}`, 'STAFF').expect(200)).body.data;
+    expect(todayTab.counts.unpaid).toBe(1);
+  });
+
+  test('parity: groomingUnpaidMongoFilter matches isGroomingAppointmentUnpaid across all payment and status cases', async () => {
+    await sitter();
+    const template = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const baseDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(template.id) });
+    const day = addDays(TODAY, -3);
+    const hb = at(day, '11:00');
+    const staffOid = oid(actors.STAFF.userId);
+    const petBase = baseDoc.pets[0];
+
+    const makeCase = (suffix, overrides) => ({
+      ...baseDoc,
+      _id: oid(),
+      code: `GR-98${suffix}`,
+      status: 'HANDED_BACK_PAID',
+      slot: { startAt: at(day, '10:00'), endAt: at(day, '11:00'), localDate: day, startLocalTime: '10:00' },
+      handedBackAt: hb,
+      pricing: { ...baseDoc.pricing, totalVnd: 300000 },
+      pets: [{ ...petBase, _id: oid() }],
+      requestReceipt: { key: `parity-${suffix}`, fingerprint: `fp-parity-${suffix}`, result: {} },
+      ...overrides
+    });
+
+    const fixtures = [
+      // 01: online handed back without payment -> UNPAID
+      makeCase('01', { payment: undefined }),
+      // 02: online handed back partially paid -> UNPAID
+      makeCase('02', { payment: { method: 'CASH', amountVnd: 150000, paidAt: hb, receivedBy: staffOid } }),
+      // 03: online handed back fully paid -> PAID
+      makeCase('03', { payment: { method: 'CASH', amountVnd: 300000, paidAt: hb, receivedBy: staffOid } }),
+      // 04: online handed back overpaid -> PAID
+      makeCase('04', { payment: { method: 'CASH', amountVnd: 350000, paidAt: hb, receivedBy: staffOid } }),
+      // 05: online handed back with invalid/negative total -> UNPAID (fail-closed)
+      makeCase('05', { pricing: { ...baseDoc.pricing, totalVnd: -1 }, payment: { method: 'CASH', amountVnd: 300000, paidAt: hb, receivedBy: staffOid } }),
+      // 06: online handed back with non-integer paid -> UNPAID (fail-closed)
+      makeCase('06', { payment: { method: 'CASH', amountVnd: 300000.5, paidAt: hb, receivedBy: staffOid } }),
+      // 07: online handed back with string total -> UNPAID (fail-closed, no $mod type error)
+      makeCase('07', { pricing: { ...baseDoc.pricing, totalVnd: '300000' }, payment: { method: 'CASH', amountVnd: 300000, paidAt: hb, receivedBy: staffOid } }),
+      // 08: not handed back yet (no handedBackAt) -> NOT unpaid
+      makeCase('08', { status: 'CHECKED_IN', handedBackAt: undefined, payment: undefined }),
+      // 09: handedBackAt is null -> NOT unpaid
+      makeCase('09', { status: 'CHECKED_IN', handedBackAt: null, payment: undefined }),
+      // 10: counter prepaid exact total, no surcharge, no extra payment -> PAID
+      makeCase('10', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-10', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: undefined
+      }),
+      // 11: counter prepaid exact total, consented surcharge unpaid -> UNPAID
+      makeCase('11', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-11', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: undefined,
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: true }]
+      }),
+      // 12: counter prepaid exact total, declined surcharge -> PAID
+      makeCase('12', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-12', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: undefined,
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: false }]
+      }),
+      // 13: counter prepaid + consented surcharge fully covered by payment -> PAID
+      makeCase('13', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-13', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: { method: 'CASH', amountVnd: 350000, paidAt: hb, receivedBy: staffOid },
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: true }]
+      }),
+      // 14: counter prepaid + consented surcharge only partially covered by payment -> UNPAID
+      makeCase('14', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-14', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: { method: 'CASH', amountVnd: 320000, paidAt: hb, receivedBy: staffOid },
+        pets: [{ ...petBase, _id: oid(), surchargeVnd: 50000, surchargeConsent: true }]
+      }),
+      // 15: counter prepaid + payment.amountVnd explicitly null -> applied = 0 < total -> UNPAID
+      makeCase('15', {
+        createdChannel: 'COUNTER',
+        prepaid: { receiptId: 'r-15', amountVnd: 300000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        payment: { method: 'CASH', amountVnd: null, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 16..18: terminal non-payable statuses with handedBackAt -> NOT unpaid
+      makeCase('16', { status: 'CLOSED_NO_CHARGE', payment: undefined }),
+      makeCase('17', { status: 'NO_SHOW', payment: undefined }),
+      makeCase('18', { status: 'CANCELLED', payment: undefined }),
+      // 19: online READY pet + agreed surcharge unpaid -> UNPAID
+      makeCase('19', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 50000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 20: online READY pet + agreed surcharge fully paid -> PAID
+      makeCase('20', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 50000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 250000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 21: online READY pet + refused surcharge, base paid -> PAID
+      makeCase('21', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 50000, surchargeConsent: false }],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 22: online READY + STOPPED (with surcharge) -> STOPPED excluded -> PAID
+      makeCase('22', {
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 0, totalVnd: 350000, currency: 'VND' },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 },
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 150000, surchargeVnd: 40000, surchargeConsent: true }
+        ],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 23: online READY + CANCELLED_NO_CHARGE partially paid -> UNPAID
+      makeCase('23', {
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 0, totalVnd: 350000, currency: 'VND' },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 },
+          { ...petBase, _id: oid(), status: 'CANCELLED_NO_CHARGE', finalPriceVnd: 150000 }
+        ],
+        payment: { method: 'CASH', amountVnd: 150000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 24: online all pets STOPPED / CANCELLED_NO_CHARGE (0 READY) -> 0 due -> NOT unpaid
+      makeCase('24', {
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 0, pickupFeeVnd: 30000, totalVnd: 380000, currency: 'VND' },
+        pets: [
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true },
+          { ...petBase, _id: oid(), status: 'CANCELLED_NO_CHARGE', finalPriceVnd: 150000 }
+        ],
+        payment: undefined
+      }),
+      // 25: online READY + GOLD 10% + pickup + tip + agreed surcharge, short by 1 VND -> UNPAID
+      makeCase('25', {
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 20000, pickupFeeVnd: 30000, totalVnd: 210000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 259999, tipVnd: 20000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 26: same as 25, paid exact 260,000 VND -> PAID
+      makeCase('26', {
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 20000, pickupFeeVnd: 30000, totalVnd: 210000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true }],
+        payment: { method: 'CASH', amountVnd: 260000, tipVnd: 20000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 27: online READY + tier.discountBlockedReason suppresses discount -> 20,000 VND still due -> UNPAID
+      makeCase('27', {
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: 'OVERDUE' },
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000 }],
+        payment: { method: 'CASH', amountVnd: 180000, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 28: counter prepaid 345k (2 pets), 1 STOPPED + 1 READY with 45k agreed surcharge unpaid -> UNPAID
+      makeCase('28', {
+        createdChannel: 'COUNTER',
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 35000, pickupFeeVnd: 30000, totalVnd: 345000, currency: 'VND' },
+        prepaid: { receiptId: 'r-28', amountVnd: 345000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 45000, surchargeConsent: true },
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 150000 }
+        ],
+        payment: undefined
+      }),
+      // 29: same as 28, surcharge 45k covered by additional payment -> PAID
+      makeCase('29', {
+        createdChannel: 'COUNTER',
+        tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: null },
+        pricing: { subtotalVnd: 350000, tierDiscountVnd: 35000, pickupFeeVnd: 30000, totalVnd: 345000, currency: 'VND' },
+        prepaid: { receiptId: 'r-29', amountVnd: 345000, method: 'COUNTER_CASH', receivedBy: staffOid, paidAt: hb },
+        pets: [
+          { ...petBase, _id: oid(), status: 'READY', finalPriceVnd: 200000, surchargeVnd: 45000, surchargeConsent: true },
+          { ...petBase, _id: oid(), status: 'STOPPED', finalPriceVnd: 150000 }
+        ],
+        payment: { method: 'CASH', amountVnd: 390000, tipVnd: 0, paidAt: hb, receivedBy: staffOid }
+      }),
+      // 30: online READY pet with malformed negative finalPriceVnd -> UNPAID (fail-closed)
+      makeCase('30', {
+        pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, totalVnd: 200000, currency: 'VND' },
+        pets: [{ ...petBase, _id: oid(), status: 'READY', finalPriceVnd: -10 }],
+        payment: { method: 'CASH', amountVnd: 200000, paidAt: hb, receivedBy: staffOid }
+      })
+    ];
+
+    await db.collection('groomingappointments').insertMany(fixtures);
+    const ids = fixtures.map(doc => doc._id);
+    const loaded = await db.collection('groomingappointments').find({ _id: { $in: ids } }).toArray();
+
+    const fromJs = loaded.filter(doc => isGroomingAppointmentUnpaid(doc)).map(doc => doc.code).sort();
+    const fromMongo = (await db.collection('groomingappointments')
+      .find({ _id: { $in: ids }, ...groomingUnpaidMongoFilter() }, { projection: { code: 1 } })
+      .toArray()).map(doc => doc.code).sort();
+
+    expect(fromMongo).toEqual(fromJs);
+    expect(fromMongo).toEqual([
+      'GR-9801', 'GR-9802', 'GR-9805', 'GR-9806', 'GR-9807', 'GR-9811', 'GR-9814', 'GR-9815',
+      'GR-9819', 'GR-9823', 'GR-9825', 'GR-9827', 'GR-9828', 'GR-9830'
+    ]);
   });
 });

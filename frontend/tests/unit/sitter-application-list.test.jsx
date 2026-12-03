@@ -90,3 +90,29 @@ test('an empty bounded search window still exposes continuation without claiming
   expect(await screen.findByRole('table')).toBeVisible();
   expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'continue-search' }));
 });
+
+test('UC-17 compacts service areas beyond two with hover tooltip and inline expand toggle', async () => {
+  const manyAreasRow = {
+    ...row,
+    id: 'many-areas-app',
+    displayName: 'Trần Thị Lan',
+    workAreas: ['Cầu Giấy', 'Đống Đa', 'Ba Đình', 'Tây Hồ', 'Hoàn Kiếm']
+  };
+  const emptyAreasRow = { ...row, id: 'empty-areas-app', displayName: 'Lê Minh', workAreas: [] };
+  const list = jest.fn().mockResolvedValue({ data: { applications: [manyAreasRow, emptyAreasRow] } });
+  show(list);
+
+  const manyRow = await screen.findByRole('row', { name: /Trần Thị Lan/ });
+  expect(within(manyRow).getByText('Cầu Giấy, Đống Đa')).toBeVisible();
+  expect(manyRow).not.toHaveTextContent('Hoàn Kiếm');
+  const moreButton = within(manyRow).getByRole('button', { name: '+3 khu vực' });
+  fireEvent.mouseEnter(moreButton.closest('.staff-sitter-areas'));
+  expect(within(manyRow).getByRole('tooltip')).toHaveTextContent('Cầu Giấy, Đống Đa, Ba Đình, Tây Hồ, Hoàn Kiếm');
+  fireEvent.click(moreButton);
+  expect(within(manyRow).getByText('Cầu Giấy, Đống Đa, Ba Đình, Tây Hồ, Hoàn Kiếm')).toBeVisible();
+  fireEvent.click(within(manyRow).getByRole('button', { name: 'Thu gọn' }));
+  expect(manyRow).not.toHaveTextContent('Hoàn Kiếm');
+
+  const emptyRow = screen.getByRole('row', { name: /Lê Minh/ });
+  expect(within(emptyRow).getByText('—')).toBeVisible();
+});

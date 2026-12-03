@@ -74,3 +74,44 @@ test('saved origin does not present coordinates as an address when reverse looku
   expect(await screen.findByText(/Điểm xuất phát: Chưa xác định được tên địa điểm/)).toBeInTheDocument();
   expect(screen.queryByText(/21\.00000|105\.80000/)).not.toBeInTheDocument();
 });
+
+test('UC-29 requests GPS once only on explicit click, places the pin and requires a separate save', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis.navigator, 'geolocation');
+  const getCurrentPosition = jest.fn(resolve => resolve({ coords: { longitude: 105.84, latitude: 21.04, accuracy: 15 }, timestamp: Date.now() }));
+  Object.defineProperty(globalThis.navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
+  try {
+    const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 2, capabilityReady: true, items: [] } }),
+      saveOrigin: jest.fn().mockResolvedValue({ data: { version: 3 } }) };
+    render(<SitterDayOriginForm api={api} />);
+    const locate = await screen.findByRole('button', { name: 'Sử dụng vị trí hiện tại' });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Ngày làm việc/), { target: { value: '2026-12-10' } });
+    fireEvent.click(locate);
+    await waitFor(() => expect(screen.getByLabelText('Tâm bản đồ')).toHaveTextContent('105.84, 21.04'));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(api.saveOrigin).not.toHaveBeenCalled();
+    fireEvent.submit(screen.getByRole('button', { name: 'Lưu điểm xuất phát' }).closest('form'));
+    await waitFor(() => expect(api.saveOrigin).toHaveBeenCalledWith(expect.objectContaining({ coordinates: [105.84, 21.04] }), expect.any(String)));
+  } finally {
+    if (previous) Object.defineProperty(globalThis.navigator, 'geolocation', previous);
+    else delete globalThis.navigator.geolocation;
+  }
+});
+
+test('UC-29 handles denied GPS permission and retains manual map selection', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis.navigator, 'geolocation');
+  Object.defineProperty(globalThis.navigator, 'geolocation', { configurable: true,
+    value: { getCurrentPosition: (_resolve, reject) => reject({ code: 1 }) } });
+  try {
+    const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 0, capabilityReady: true, items: [] } }), saveOrigin: jest.fn() };
+    render(<SitterDayOriginForm api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sử dụng vị trí hiện tại' }));
+    await screen.findByText(/Bạn chưa cấp quyền vị trí/);
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn ghim thử' }));
+    expect(screen.getByLabelText('Tâm bản đồ')).toHaveTextContent('105.86, 21.02');
+    expect(api.saveOrigin).not.toHaveBeenCalled();
+  } finally {
+    if (previous) Object.defineProperty(globalThis.navigator, 'geolocation', previous);
+    else delete globalThis.navigator.geolocation;
+  }
+});

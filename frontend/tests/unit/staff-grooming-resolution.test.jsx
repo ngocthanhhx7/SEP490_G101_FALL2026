@@ -30,6 +30,7 @@ test('GBR-45 Staff cancels only after confirming customer call and entering reas
   expect(await screen.findByText('Bông')).toBeVisible();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' }));
+  expect(document.body.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
   const save = screen.getByRole('button', { name: 'Xác nhận hủy thú' });
   expect(save).toBeDisabled();
   fireEvent.click(screen.getByLabelText(/Tôi xác nhận đã gọi/));
@@ -304,6 +305,7 @@ test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, 
   expect(within(table).getByText('Còn 220.000 đ')).toBeVisible();
   expect(within(table).getByText('Chưa trả')).toBeVisible();
   expect(within(detail).getByText(/Đã trả thú — còn tiền chưa thu/)).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
 test('UC-59: Đã đón button respects 2-hour lead, shows MSG174, check-in validates MSG01, uploads photo, applies surcharge Có/Không, submits MSG143, and shows zero R3 rule codes in UI', async () => {

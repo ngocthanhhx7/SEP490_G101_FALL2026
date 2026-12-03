@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { getSitterCalendarRange, SitterAvailabilityPage } from '../../src/pages/sitter/SitterAvailabilityPage.jsx';
 
 const currentAvailability = { zone: 'Asia/Ho_Chi_Minh', expectedVersion: 4, effectiveFrom: '2026-10-14',
-  workingWindows: [{ weekday: 1, startLocalTime: '09:00', endLocalTime: '12:00' }], areas: ['HCMC:D1'], dayOffDates: [] };
+  workingWindows: [{ weekday: 1, startLocalTime: '09:00', endLocalTime: '12:00' }], areas: ['HCMC:D1'], dayOffDates: [],
+  registrationContract: { employmentType: 'FULL_TIME', weeklyMinutes: 2400, shopHoursAllowed: true } };
 
 function buildApi({ data = currentAvailability, saveAvailability = jest.fn(async () => ({ status: 200, data })) } = {}) {
   return { getAvailability: jest.fn(async () => ({ data })), saveAvailability };
@@ -66,7 +67,7 @@ describe('SitterAvailabilityPage', () => {
       workingWindows: [{ weekday: 1, startLocalTime: '10:00', endLocalTime: '13:00' }]
     }));
     await waitFor(() => expect(api.getAvailability).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('Máy chủ đã xác nhận thay đổi lịch.')).toBeInTheDocument();
+    expect(await screen.findByText('Thay đổi của bạn đã được lưu.')).toBeInTheDocument();
   });
 
   test('keeps the old schedule and directs confirmed-visit conflicts to Staff', async () => {
@@ -81,9 +82,9 @@ describe('SitterAvailabilityPage', () => {
     await screen.findByRole('heading', { name: 'Giờ có thể nhận việc' });
     await screen.findByLabelText(/Bắt đầu/);
     fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
-    expect(await screen.findByText(/Staff cần xem và xử lý xung đột/)).toBeInTheDocument();
+    expect(await screen.findByText(/nhờ Staff xử lý trước/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Bắt đầu/)).toHaveValue('09:00');
-    expect(screen.queryByText('Máy chủ đã xác nhận thay đổi lịch.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay đổi của bạn đã được lưu.')).not.toBeInTheDocument();
     expect(api.getAvailability).toHaveBeenCalledTimes(1);
   });
 
@@ -91,7 +92,7 @@ describe('SitterAvailabilityPage', () => {
     const emptyApi = buildApi({ data: null });
     render(<SitterAvailabilityPage api={emptyApi} />);
     expect(await screen.findByText('Bạn chưa khai báo giờ làm việc')).toBeInTheDocument();
-    expect(screen.getByText('Thêm các khung giờ lặp hằng tuần. Ngày nghỉ và khu vực phục vụ được quản lý riêng.')).toBeInTheDocument();
+    expect(screen.getByText('Thêm các khung giờ lặp hằng tuần và chọn khu vực phục vụ.')).toBeInTheDocument();
 
     const { unmount } = render(<SitterAvailabilityPage />);
     expect(await screen.findByText(/API lịch Sitter chưa được kết nối/)).toBeInTheDocument();
@@ -127,7 +128,7 @@ describe('SitterAvailabilityPage', () => {
     await screen.findByLabelText(/Bắt đầu/);
     fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
     expect(await screen.findByRole('button', { name: /ki.*m tra y.*u c.*u/i })).toBeEnabled();
-    expect(screen.queryByText('Máy chủ đã xác nhận thay đổi lịch.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay đổi của bạn đã được lưu.')).not.toBeInTheDocument();
   });
 
   test('keeps a future effective date and explains the missing contract without claiming a save', async () => {
@@ -139,7 +140,7 @@ describe('SitterAvailabilityPage', () => {
     expect(date).toHaveAttribute('min', '2026-10-30');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
     expect(await screen.findByText(/Hãy liên hệ Admin để xác minh hợp đồng/)).toBeVisible();
-    expect(screen.queryByText('Máy chủ đã xác nhận thay đổi lịch.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Thay đổi của bạn đã được lưu.')).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Bắt đầu/)).toHaveValue('09:00');
   });
 });
@@ -203,7 +204,7 @@ test.each([
   await waitFor(() => expect(screen.getAllByLabelText(/Bắt đầu/)).toHaveLength(days.length));
   fireEvent.click(submit);
   await waitFor(() => expect(api.saveAvailability).toHaveBeenCalledTimes(1));
-  await screen.findByText('Máy chủ đã xác nhận thay đổi lịch.');
+  await screen.findByText('Thay đổi của bạn đã được lưu.');
   const sunday = await screen.findByRole('region', { name: 'Chủ Nhật' });
   fireEvent.click(within(sunday).getByRole('button', { name: /Thêm khung giờ/ }));
   fireEvent.change(within(sunday).getByLabelText(/Kết thúc/), { target: { value: '10:00' } });
@@ -230,5 +231,86 @@ test('UC-29 prevents a zero-length interval and puts MSG87 below the end time', 
   fireEvent.change(end, { target: { value: '09:00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
   expect(end).toHaveAccessibleDescription('Giờ kết thúc phải sau giờ bắt đầu.');
+  expect(api.saveAvailability).not.toHaveBeenCalled();
+});
+
+test('UC-29 saves weekly hours and selected work areas in one versioned request', async () => {
+  const data = { ...currentAvailability, areas: ['DISTRICT_HAI_BA_TRUNG'] };
+  const api = buildApi({ data, saveAvailability: jest.fn().mockResolvedValue({ status: 200, data: {
+    ...data, expectedVersion: 5, areas: ['DISTRICT_THANH_XUAN'], workingWindows: []
+  } }) });
+  api.load = jest.fn().mockResolvedValue({ data: { expectedVersion: 4, selectedCodes: data.areas, options: [
+    { code: 'DISTRICT_HAI_BA_TRUNG', level: 'DISTRICT', label: 'Hai Bà Trưng' },
+    { code: 'DISTRICT_THANH_XUAN', level: 'DISTRICT', label: 'Thanh Xuân' }
+  ] } });
+  api.save = jest.fn();
+  render(<SitterAvailabilityPage api={api} createOperationKey={() => 'uc29-combined-key'} />);
+  const monday = await screen.findByRole('switch', { name: 'Làm việc Thứ Hai' });
+  await waitFor(() => expect(monday).toBeChecked());
+  fireEvent.click(monday);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Hai Bà Trưng' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Thanh Xuân' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(api.saveAvailability).toHaveBeenCalledWith(expect.objectContaining({
+    areas: ['DISTRICT_THANH_XUAN'], workingWindows: [], expectedVersion: 4, idempotencyKey: 'uc29-combined-key'
+  })));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(await screen.findByText('Thay đổi của bạn đã được lưu.')).toBeInTheDocument();
+});
+
+test('UC-29 blocks combined saving when area and schedule versions disagree', async () => {
+  const api = buildApi();
+  api.load = jest.fn().mockResolvedValue({ data: { expectedVersion: 5, selectedCodes: [], options: [] } });
+  render(<SitterAvailabilityPage api={api} />);
+  await screen.findByText(/Cần dữ liệu giờ làm và khu vực cùng phiên bản/);
+  expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+  expect(api.saveAvailability).not.toHaveBeenCalled();
+});
+
+test('UC-29 shows MSG89 for the day with overlapping hours', async () => {
+  const api = buildApi({ data: { ...currentAvailability, workingWindows: [
+    { weekday: 1, startLocalTime: '09:00', endLocalTime: '12:00' },
+    { weekday: 1, startLocalTime: '10:00', endLocalTime: '13:00' }
+  ] } });
+  render(<SitterAvailabilityPage api={api} />);
+  await waitFor(() => expect(screen.getAllByLabelText(/Bắt đầu/)).toHaveLength(2));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch' }));
+  expect(within(screen.getByRole('region', { name: 'Thứ Hai' })).getByText('Hai khung giờ của Thứ Hai bị trùng nhau.')).toBeVisible();
+  expect(api.saveAvailability).not.toHaveBeenCalled();
+});
+
+test('UC-29 keeps hour limits and accepted-work warning without the redundant footer', async () => {
+  const api = buildApi({ data: { ...currentAvailability, registrationContract: {
+    ...currentAvailability.registrationContract, weeklyMinutes: 1200
+  } } });
+  render(<SitterAvailabilityPage api={api} />);
+  expect(await screen.findByText(/Tối đa 8 giờ\/ngày và 20 giờ\/tuần theo hợp đồng/)).toBeVisible();
+  expect(screen.getByText(/Thay đổi giờ làm hoặc khu vực phục vụ không được ảnh hưởng đến các buổi đã nhận/)).toBeVisible();
+  expect(screen.queryByText('Khi thay đổi lịch')).not.toBeInTheDocument();
+});
+
+test('UC-29 province filter keeps native labelled selection and filters without changing registered areas', async () => {
+  const data = { ...currentAvailability, areas: ['DISTRICT_THANH_XUAN'] };
+  const api = buildApi({ data });
+  api.save = jest.fn();
+  api.load = jest.fn().mockResolvedValue({ data: { expectedVersion: 4, selectedCodes: data.areas, options: [
+    { code: 'PROVINCE_HN', level: 'PROVINCE', label: 'Ha Noi', enabled: true },
+    { code: 'PROVINCE_HCM', level: 'PROVINCE', label: 'Ho Chi Minh', enabled: true },
+    { code: 'DISTRICT_THANH_XUAN', level: 'DISTRICT', parentCode: 'PROVINCE_HN', label: 'Thanh Xuan', enabled: true },
+    { code: 'DISTRICT_1', level: 'DISTRICT', parentCode: 'PROVINCE_HCM', label: 'District 1', enabled: true }
+  ] } });
+  render(<SitterAvailabilityPage api={api} />);
+  const picker = await screen.findByRole('combobox', { name: /T.nh, th.nh ph./ });
+  expect(picker.tagName).toBe('SELECT');
+  expect(picker).toHaveValue('');
+  picker.focus();
+  expect(picker).toHaveFocus();
+  fireEvent.change(picker, { target: { value: 'PROVINCE_HCM' } });
+  expect(picker).toHaveValue('PROVINCE_HCM');
+  expect(picker).toHaveFocus();
+  expect(screen.getByRole('checkbox', { name: 'District 1' })).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: 'Thanh Xuan' })).not.toBeInTheDocument();
+  fireEvent.change(picker, { target: { value: '' } });
+  expect(screen.getByRole('checkbox', { name: 'Thanh Xuan' })).toBeChecked();
   expect(api.saveAvailability).not.toHaveBeenCalled();
 });

@@ -172,3 +172,13 @@ Short ranges may pay consistency overhead; timings are not production capacity.
 `repair-four-employee-onboarding.js` is restricted to the owner's four-employee confirmation of 09/11/2026. Default dry-run requires a new private `EMPLOYEE_ONBOARDING_MANIFEST` path. Explicit `--apply` additionally requires `CONFIRMED_EMPLOYEE_DATABASE`, `CONFIRMED_EMPLOYEE_ONBOARDING=OWNER_FOUR_EMPLOYEES_2026_11_09` and an existing active `EMPLOYEE_ONBOARDING_ADMIN_ID`. Freeze writers, compare the fresh plan digest/population and rehearse on an isolated restored backup. It preserves old contracts, audits corrected versions and never creates coordinates/reviews. After superseding a future contract, retain a backend with superseded-aware readers; do not revive older readers blindly. See [design and rollout](../../../doc/testing/dispatch-onboarding-2026-11-09.md).
 
 `upgrade-system-setting-validator.js` inspects `systemsettingversions` in dry-run mode by default. With `--apply` and `CONFIRMED_SYSTEM_SETTING_DATABASE` matching `config.database`, it additively expands `changeAudit.action.enum` to include all four approved `system-setting` provenance actions while preserving `strict`/`error` validation and blocking on incompatible or missing validators. See [system settings storage](../../../doc/database/system-settings-storage.md).
+
+`backfill-employee-codes.js` assigns missing `employeeCode` values (`NV-<YYYY>-<6 digits>`) on `employmentcontracts` using the shared `EmploymentDocumentCounter` (`_id: 'employment'`). All contracts belonging to the same pet sitter receive the same code (reusing an existing contract or `EmploymentDocument` code first, otherwise allocating a new sequential code). Default mode is read-only dry-run and prints the count of contracts and planned codes without writing; pass `--apply` to execute atomically in a transaction. Re-running `--apply` changes nothing.
+
+```bash
+# Dry-run (mặc định, không ghi dữ liệu)
+node --env-file-if-exists=.env scripts/database/backfill-employee-codes.js
+
+# Áp dụng ghi dữ liệu
+node --env-file-if-exists=.env scripts/database/backfill-employee-codes.js --apply
+```

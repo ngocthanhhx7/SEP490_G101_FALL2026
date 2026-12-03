@@ -142,7 +142,15 @@
   border: 1px solid var(--sm-card-border);
   border-radius: var(--pwc-radius-panel);
   box-shadow: var(--sm-shadow);
-  overflow: hidden;
+  overflow: visible;
+}
+
+.staff-sitter-table thead th:first-child {
+  border-top-left-radius: var(--pwc-radius-panel);
+}
+
+.staff-sitter-table thead th:last-child {
+  border-top-right-radius: var(--pwc-radius-panel);
 }
 
 .staff-sitter-directory .workspace-empty {
@@ -180,8 +188,9 @@
 }
 
 .staff-sitter-table th:first-child { width: 17%; }
-.staff-sitter-table th:nth-child(3),
+.staff-sitter-table th:nth-child(3) { width: 17%; }
 .staff-sitter-table th:nth-child(4) { width: 14%; }
+.staff-sitter-table td:nth-child(3) { max-width: 220px; }
 
 .staff-sitter-table td strong {
   color: var(--sm-ink-strong);
@@ -191,6 +200,10 @@
   display: block;
   margin-top: var(--pwc-space-1);
   color: var(--pwc-ink-muted);
+}
+
+.staff-sitter-table td:first-child small.staff-sitter-code--missing {
+  font-style: italic;
 }
 
 .staff-sitter-table td a {
@@ -242,7 +255,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     border-bottom: 1px solid var(--sm-divider);
   }
-  .staff-sitter-table tbody td { display: block; border: 0; white-space: normal; }
+  .staff-sitter-table tbody td { display: block; border: 0; white-space: normal; max-width: none; }
   .staff-sitter-table td::before {
     display: block;
     margin-bottom: 0.2rem;

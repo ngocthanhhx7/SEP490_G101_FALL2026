@@ -35,7 +35,8 @@ function phoneSearch(term) {
 }
 
 function codeFor(user) {
-  return user.contracts[0]?.employeeCode || id(user._id).slice(-6).toUpperCase();
+  const value = typeof user.contracts[0]?.employeeCode === 'string' ? user.contracts[0].employeeCode.trim() : '';
+  return value || null;
 }
 
 function normalizedSearch(value) {
@@ -85,12 +86,15 @@ export function createSitterManagementService({ connection, cursorSecret, contac
   function pipeline(query, now) {
     const match = { roles: 'PET_SITTER', synthetic: { $ne: true } };
     if (query.view === 'staffList') match.state = 'ACTIVE';
-    if (query.search) match.displayName = { $regex: query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (query.source === 'DEMO') match.fixtureKey = { $type: 'string', $ne: '' };
     if (query.source === 'REAL') match.$or = [{ fixtureKey: { $exists: false } }, { fixtureKey: null }, { fixtureKey: '' }];
     const filter = {};
     for (const key of ['status', 'employmentType', 'profileState']) if (query[key]) filter[key] = query[key];
     if (query.area) filter.areas = query.area;
+    if (query.search) {
+      const pattern = { $regex: query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+      filter.$or = [{ displayName: pattern }, { 'contracts.employeeCode': pattern }];
+    }
     return [{ $match: match }, { $project: fields(['displayName', 'state', 'fixtureKey', 'createdAt', 'updatedAt']) },
       ...joins(now), { $match: filter }];
   }
@@ -101,7 +105,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
     return { start: new Date(end.getTime() - days * 86400000), end, from: dayKey(end.getTime() - days * 86400000), to: today };
   };
   function row(user) {
-    return { id: id(user._id), displayName: user.displayName, accountState: user.state, demo: isDemo(user),
+    return { id: id(user._id), code: codeFor(user), displayName: user.displayName, accountState: user.state, demo: isDemo(user),
       status: user.status, profileState: user.profileState, areas: user.areas, employmentType: user.employmentType,
       capabilityActive: user.capabilities[0]?.active === true, createdAt: iso(user.createdAt), updatedAt: iso(user.updatedAt),
       upcomingContract: !user.contracts.length && user.upcomingContracts[0] ? {
@@ -121,7 +125,8 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       const batch = rows.slice(offset, offset + STAFF_BATCH_SIZE);
       const phoneCandidates = new Map();
       for (const user of batch) {
-        if (normalizedSearch(user.displayName).includes(term) || normalizedSearch(codeFor(user)).includes(term)) matching.push(user);
+        const code = codeFor(user);
+        if (normalizedSearch(user.displayName).includes(term) || (code && normalizedSearch(code).includes(term))) matching.push(user);
         else if (phoneTerm) phoneCandidates.set(id(user._id), user);
       }
       if (!phoneCandidates.size) continue;
@@ -254,7 +259,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         const { ratings, late, withdrawals } = await staffMetrics(matching, sources, from, asOf, session);
         total += matching.length;
         for (const user of matching) {
-          const item = { ...row(user), code: codeFor(user), rating: ratings.get(id(user._id)) ?? null,
+          const item = { ...row(user), rating: ratings.get(id(user._id)) ?? null,
             lateCheckIns: sources.has('visits') ? late.get(id(user._id)) ?? 0 : null,
             withdrawals: withdrawalsAvailable ? withdrawals.get(id(user._id)) ?? 0 : null };
           if (!position || compareStaffPosition(key(item), position) > 0) best.push(item);

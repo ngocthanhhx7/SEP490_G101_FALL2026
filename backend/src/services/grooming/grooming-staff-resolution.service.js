@@ -17,7 +17,9 @@ import { schedulingDate } from '../employee-scheduling/schedule-policy.service.j
 import { createEmployeeScheduleRepository } from '../employee-scheduling/employee-schedule.repository.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { calculateGroomingPayable } from './grooming-payable.service.js';
-import { groomingUnpaidAmountVnd, isGroomingAppointmentUnpaid } from './grooming-unpaid.service.js';
+import {
+  groomingUnpaidAmountVnd, groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid
+} from './grooming-unpaid.service.js';
 import { createGroomingSurchargeService } from './grooming-surcharge.service.js';
 
 const oid = value => new Types.ObjectId(String(value));
@@ -332,43 +334,43 @@ export function createGroomingStaffResolution({
       }
       limit = Number(query.limit);
     }
-    const dayDocs = await col('groomingappointments').find(
-      { counterProfileHidden: { $ne: true }, 'slot.localDate': selectedDate },
-      { maxTimeMS: 5000 }
-    ).sort({ 'slot.startAt': 1, _id: 1 }).limit(201).toArray();
-    const handedBackCandidates = await col('groomingappointments').find(
-      {
-        counterProfileHidden: { $ne: true },
-        handedBackAt: { $type: 'date' },
-        status: { $nin: ['CLOSED_NO_CHARGE', 'CANCELLED', 'NO_SHOW'] }
-      },
-      { maxTimeMS: 5000 }
-    ).sort({ handedBackAt: -1, 'slot.startAt': -1, _id: -1 }).limit(201).toArray();
+    const unpaidFilter = { counterProfileHidden: { $ne: true }, ...groomingUnpaidMongoFilter() };
+    const useLegacyStatus = Boolean(statusFilter && !query.tab);
+    const [dayDocs, unpaidCount, unpaidDocs] = await Promise.all([
+      col('groomingappointments').find(
+        { counterProfileHidden: { $ne: true }, 'slot.localDate': selectedDate },
+        { maxTimeMS: 5000 }
+      ).sort({ 'slot.startAt': 1, _id: 1 }).limit(201).toArray(),
+      col('groomingappointments').countDocuments(unpaidFilter, { maxTimeMS: 5000 }),
+      !useLegacyStatus && activeTab === 'unpaid'
+        ? col('groomingappointments').find(unpaidFilter, { maxTimeMS: 5000 })
+          .sort({ handedBackAt: -1, 'slot.startAt': -1, _id: -1 }).limit(limit).toArray()
+        : Promise.resolve([])
+    ]);
 
     const inProgressDocs = dayDocs.filter(doc => groomingStaffDisplayStatus(doc) === 'IN_PROGRESS');
     const readyDocs = dayDocs.filter(doc => groomingStaffDisplayStatus(doc) === 'READY_FOR_HANDBACK');
-    const unpaidDocs = handedBackCandidates.filter(isGroomingAppointmentUnpaid);
     const counts = {
       today: dayDocs.length,
       in_progress: inProgressDocs.length,
       ready: readyDocs.length,
-      unpaid: unpaidDocs.length
+      unpaid: unpaidCount
     };
 
     let selectedDocs;
-    if (statusFilter && !query.tab) {
+    if (useLegacyStatus) {
       const legacyFilter = { counterProfileHidden: { $ne: true }, status: statusFilter };
       if (query.date !== undefined && query.date !== '') legacyFilter['slot.localDate'] = selectedDate;
       selectedDocs = await col('groomingappointments').find(legacyFilter, { maxTimeMS: 5000 })
         .sort({ 'slot.startAt': -1, _id: -1 }).limit(limit).toArray();
+    } else if (activeTab === 'unpaid') {
+      selectedDocs = unpaidDocs;
     } else {
       const bucket = activeTab === 'in_progress'
         ? inProgressDocs
         : activeTab === 'ready'
           ? readyDocs
-          : activeTab === 'unpaid'
-            ? unpaidDocs
-            : dayDocs;
+          : dayDocs;
       selectedDocs = bucket.slice(0, limit);
     }
     const ctx = await loadViewContext(selectedDocs);
