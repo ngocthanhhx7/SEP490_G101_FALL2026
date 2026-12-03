@@ -31,7 +31,10 @@ export function payrollModels(connection) {
     transferReference: { type: String, maxlength: 160, select: false },
     policyVersion: { type: String, required: true },
     settlementPeriod: { type: String, required: true },
-    settlementConsentReference: { type: String, required: true, maxlength: 160, select: false }
+    settlementConsentReference: { type: String, required: true, maxlength: 160, select: false },
+    consentAccepted: { type: Boolean, immutable: true },
+    consentAcceptedAt: { type: Date, immutable: true },
+    consentTextVersion: { type: String, maxlength: 80, immutable: true }
   }, options);
   advances.index({ employeeId: 1, monthKey: 1, status: 1, requestedAt: -1 });
   advances.index({ employeeId: 1, requestedAt: -1, _id: -1 });

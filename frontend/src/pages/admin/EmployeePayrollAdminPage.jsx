@@ -560,6 +560,11 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
                   {money(selectedRow.amountVnd)} · {payrollStatus(selectedRow.status)}
                 </p>
                 <p>{selectedRow.reason}</p>
+                {selectedRow.settlementConsentReference && <p>Mã thỏa thuận đối trừ: {selectedRow.settlementConsentReference}</p>}
+                {selectedRow.settlementPeriod && <p>Tháng đối trừ: {selectedRow.settlementPeriod}</p>}
+                {selectedRow.consentAccepted === true
+                  ? <p>Pet Sitter đã xác nhận đồng ý tạm ứng và đối trừ lương{selectedRow.consentAcceptedAt ? ' — ' + new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(selectedRow.consentAcceptedAt)) : ''}.</p>
+                  : <p>Đề nghị cũ — chưa có thông tin xác nhận điện tử trong hệ thống.</p>}
                 {selectedRow.decisionReason && <p>{selectedRow.decisionReason}</p>}
                 <DecisionForm
                   key={selectedRow.id + selectedRow.version}
