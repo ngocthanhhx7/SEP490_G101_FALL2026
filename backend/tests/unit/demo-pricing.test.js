@@ -42,3 +42,14 @@ test('owner-approved leash handling rule acknowledges capability without adding 
   expect(handling.totalVnd).toBe(base.totalVnd);
   expect(handling.lines.find(line => line.code === 'leash-handling').amountVnd).toBe(0);
 });
+
+test('home care demo does not sell medication administration as a surcharge', () => {
+  const policy = demoPricingPolicy(item('home-care'));
+  expect(policy.rules.some(rule => rule.when.traitCode === 'prescribed-medication')).toBe(false);
+  const result = quote('home-care', {}, { ...pet, traits: ['prescribed-medication'] });
+  expect(result.totalVnd).toBe(quote('home-care').totalVnd);
+  expect(result.lines.some(line => line.code === 'prescribed-medication')).toBe(false);
+  expect(policy.maxSurchargeBps).toBe(13500);
+  expect(policy.comboPerVisitBps).toBe(100);
+  expect(policy.comboMaxBps).toBe(1000);
+});

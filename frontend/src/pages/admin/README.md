@@ -98,6 +98,9 @@ is allowed and moves the stock; the page shows its answer and reloads after a co
 `FaultyProductClaimsPage` similarly resolves a direct `claim` query parameter
 through the existing detail endpoint. An inaccessible or missing record shows an
 explicit read error instead of selecting the first row.
+Refund decisions show the collected amount to refund and any compensation as
+separate accounting amounts. A claim with an unresolved order-line basis shows
+the reconciliation message returned by the server.
 
 `ProductManagementPage` at `/admin/products` uses a full-width paged table, explicit edit/delete actions, MongoDB overview counts and a modal editor including persisted image upload/replacement/removal. New products start hidden. Deletion requires a complete reason, current version, no stock/holds and no historical orders; blocked deletion offers hiding instead. The backend retains deletion audit and code. Unknown write replies require reload. See [product management verification](../../../../doc/testing/product-management-lifecycle-2026-11-05.md).
 
@@ -136,3 +139,5 @@ Admins find recorded opens of home access notes by visit. Transport is in
 `services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
 
 `ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
+
+`AdminProductRatingsPage.jsx` at `/admin/product-ratings` (Admin-only, menu group "Bán hàng", item "Đánh giá sản phẩm") implements R3 UC-98: filters by product name/code, star rating (1–5), and status (All/Shown/Hidden); renders a read-only newest-first paged table (20 per page) with full customer names and hidden metadata (reason, hiding Admin, hidden time), showing MSG186 inside the table when empty; lets Admin hide a shown rating with a mandatory reason (MSG01, max 500 chars) or restore a hidden rating, displaying MSG187 without notifying the customer. Transport lives in `services/product-rating-admin-api.js`.

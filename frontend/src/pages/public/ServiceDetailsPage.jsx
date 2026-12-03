@@ -10,6 +10,7 @@ import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { bookingActions, isShopGrooming } from '../../utils/shop-grooming.js';
 import { CatalogState } from './PublicCatalog.jsx';
 import { ServiceCareWorkflow } from './ServiceCareWorkflow.jsx';
+import { ServicePriceDetails } from './ServicePriceDetails.jsx';
 import { serviceVisual } from './service-visuals.js';
 import './service-detail.css';
 
@@ -122,7 +123,7 @@ function ServiceHero({ service, actions, price, showAreas }) {
           {duration && <li><Clock3 aria-hidden="true" />{duration} phút</li>}
         </ul>
         <div className="pwc-detail-rate">
-          <span>Giá cơ bản</span>
+          <span>Giá tham khảo</span>
           <strong>{price ?? 'Chưa công bố'}</strong>
           {compact ? <div className="pwc-detail-quick-actions" role="group" aria-label="Thông tin đặt dịch vụ">
             {priceAction}
@@ -173,7 +174,7 @@ function ServiceScope({ service, exclusions }) {
   const preparation = service.details?.preparation?.filter(text => text.trim()) ?? [];
   return (
     <section className="pwc-detail-section" aria-labelledby="pwc-detail-scope-title">
-      <h2 id="pwc-detail-scope-title">Phạm vi chăm sóc và chuẩn bị</h2>
+      <h2 id="pwc-detail-scope-title">Phạm vi dịch vụ và giới hạn</h2>
       <div className="pwc-detail-scope">
         {scope.length > 0 ? <DetailList title="Công việc thực hiện" items={scope} /> : <p>Phạm vi chi tiết chưa được công bố.</p>}
         <DetailList title="Chủ nuôi cần chuẩn bị" items={preparation} />
@@ -184,12 +185,12 @@ function ServiceScope({ service, exclusions }) {
 }
 
 function ServicePricing({ price, service, actions }) {
-  const generalBooking = actions.some(action => action.kind !== 'SHOP');
+  const generalBooking = service.details?.locations?.some(location => location !== 'FACILITY') === true;
   return (
     <section className="pwc-detail-section pwc-detail-pricing" id="pricing" tabIndex={-1} aria-labelledby="pwc-detail-pricing-title">
       <h2 id="pwc-detail-pricing-title">Giá và phụ phí</h2>
       <dl>
-        <div><dt>Giá cơ bản</dt><dd>{price ?? 'Chưa công bố'}</dd></div>
+        <div><dt>Giá tham khảo</dt><dd>{price ?? 'Chưa công bố'}</dd></div>
         <div>
           <dt>Giá cuối cùng</dt>
           <dd>{actions.length ? 'Xem báo giá theo thông tin đặt lịch trước khi xác nhận.' : 'Hỏi PawWorld để biết giá áp dụng cho nhu cầu của bạn.'}</dd>
@@ -203,6 +204,7 @@ function ServicePricing({ price, service, actions }) {
           <dd>{service.groomingBookingEnabled === false ? 'Chưa mở đặt lịch trực tuyến.' : 'Xem báo giá theo thú cưng và lịch đã chọn tại cửa hàng.'}</dd>
         </div>}
       </dl>
+      <ServicePriceDetails service={service} grooming={isShopGrooming(service)} generalBooking={generalBooking} />
     </section>
   );
 }
@@ -231,7 +233,7 @@ function ServiceDetails({ service, services }) {
     if (target?.closest('.pwc-service-details-page')) target.scrollIntoView?.({ block: 'start' });
   }, [hash]);
   const { safety, exclusions, faq } = getPublicCopy(service);
-  const actions = bookingActions(service);
+  const actions = bookingActions(service, 'Đặt dịch vụ');
   const price = formatCatalogPrice(service.price);
   const hasWorkflow = Boolean(service.careWorkflow?.steps.length);
   const shopBooking = actions[0]?.kind === 'SHOP' && actions.length === 1;
@@ -240,6 +242,18 @@ function ServiceDetails({ service, services }) {
     <div className="pwc-page pwc-service-details-page">
       <ServiceHero service={service} actions={actions} price={price} showAreas={showAreas} />
       <OtherServices service={service} services={services} navigationState={state} />
+      {service.details?.locations?.some(location => location !== 'FACILITY') && <section className="pwc-detail-section" aria-labelledby="pwc-detail-tasks-title">
+        <h2 id="pwc-detail-tasks-title">Việc trong mỗi buổi</h2>
+        {service.careWorkflow?.steps.some(step => step.phase === 'EXECUTION') ?
+          <ul>{service.careWorkflow.steps.filter(step => step.phase === 'EXECUTION').map((step, index) =>
+            <li key={index}>{step.title}</li>)}</ul> : <p>Danh sách công việc tiêu chuẩn chưa được công bố.</p>}
+      </section>}
+      {isShopGrooming(service) && <section className="pwc-detail-section" aria-labelledby="pwc-shop-services-title">
+        <h2 id="pwc-shop-services-title">Dịch vụ tại cửa hàng</h2>
+        <ul>{services.filter(isShopGrooming).map(item => <li key={item.id}>
+          <Link to={serviceDetailPath(item.id)} state={state} aria-current={item.id === service.id ? 'page' : undefined}>{item.name}</Link>
+        </li>)}</ul>
+      </section>}
       <ServiceScope service={service} exclusions={exclusions} />
       {safety.length > 0 && (
         <section className="pwc-detail-section pwc-detail-safety" aria-labelledby="pwc-detail-safety-title">

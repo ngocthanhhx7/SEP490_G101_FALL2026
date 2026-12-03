@@ -17,6 +17,8 @@ import { createPayosPaymentWebhookService } from './services/providers/payos/pay
 import { createMongoPaymentWebhookRepository } from './services/providers/payos/mongo-payment-webhook.repository.js';
 import { createPayosProvider, loadPayosConfig } from './services/providers/payos/payos.provider.js';
 import { assertRuntimeStorageProfile } from './config/storage-profile.js';
+import { assertFinanceSourceStorage } from './services/settlements/source-provisioning.js';
+import { assertRawOperationalValidation } from './services/raw-operational-validation.service.js';
 import { referenceCatalogSource } from './models/reference-catalog-source.js';
 import { assertReferenceCatalogStorage } from './services/reference-catalog-storage.service.js';
 import { startVisitCompletionMonitor } from './jobs/visit-completion-monitor.job.js';
@@ -33,7 +35,13 @@ export async function startRuntime({ env = process.env, logger = () => {}, ...ap
   let server, accrualWorker, dispatchWorker, applicationMailWorker, customerTierWorker, productPickupExpiryWorker, completionMonitor, bookingChangeWorker, bookingPaymentExpiryWorker;
   try {
     const app = createApp({ ...appOptions, config, connection, lifecycle, logger, env });
-    if (config.nodeEnv === 'production') await assertRuntimeStorageProfile(connection, app.locals.compensationProfile);
+    if (config.nodeEnv === 'production') {
+      await assertRuntimeStorageProfile(connection, app.locals.compensationProfile);
+      if (app.locals.financeSources) {
+        await assertFinanceSourceStorage(connection, { legacyTasks: app.locals.compensationProfile === 'LEGACY_PARTNER' });
+        await assertRawOperationalValidation(connection.db);
+      }
+    }
     if (referenceCatalogSource(connection) === 'target') await assertReferenceCatalogStorage(connection.db);
     server = createServer(app);
     server.requestTimeout = 15000;

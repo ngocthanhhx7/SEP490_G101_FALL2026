@@ -1,7 +1,18 @@
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { COUNTER_CHANNEL } from '../../constants/counter-sale-fields.js';
+import { PRODUCT_PREPAID_PAYMENT_METHODS } from '../../constants/product-fields.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
+import { productOrderRefundAmount } from './product-order-pricing.js';
 import { productSalesErrors } from './product-sales-errors.js';
+
+// For an online cancellation or return, paid records collection of the order total.
+// Pickup writers set it after cash collection or a verified full-amount VietQR receipt.
+export function productOrderRefundChanges(order, options) {
+  if (order.paid !== true || order.refundMarked === true || order.channel === COUNTER_CHANNEL) return {};
+  const paidAtShop = order.receiveMethod === 'PICKUP' && order.paymentMethod === 'PAY_AT_SHOP';
+  if (!paidAtShop && !PRODUCT_PREPAID_PAYMENT_METHODS.includes(order.paymentMethod)) return {};
+  return { refundMarked: true, refundAmountVnd: productOrderRefundAmount(order, options) };
+}
 
 // Shared changes for HANDED_TO_CARRIER -> DELIVERED across Sale Staff, Customer confirmation and JOB-04 (GBR-36).
 // Only a person can confirm that the carrier collected the COD payment.

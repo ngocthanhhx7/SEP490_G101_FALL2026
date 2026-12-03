@@ -19,6 +19,12 @@
   --bd-status-cancelled-ink: #6b5e7a;
 }
 
+.booking-details__progress > h3 {
+  margin: 0 0 var(--pwc-space-2);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 .customer-booking-detail__back,
 .staff-booking-detail__back {
   display: inline-flex;

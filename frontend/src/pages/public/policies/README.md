@@ -11,6 +11,10 @@ P45 owns the approved-only public policy index/article UI and reusable policy li
 
 ## Content and status
 
+UC-09's separate `/policies/purchase` page summarizes the five R3 purchase rules. It reads the active operational values from `GET /api/v1/public/purchase-policy`; it is not an invented approved legal-document version and is not inserted into the approved-only policy catalog. Missing or malformed operational data shows a retry state.
+
+Product Checkout (UC-62) opens the standalone purchase policy in a new tab through `PolicyContextLinks` (`productOrder`), preserving the checkout form and the existing account-policy dialogs. The faulty-product report window is read again whenever the purchase page opens or reloads, not copied into legal text.
+
 `policy-catalog.js` is an approved-only empty fallback. Runtime data comes from `/api/v1/public/public-policies`, which returns only approved, effective, unexpired records with approval metadata. The 12 synthetic draft articles are isolated in `frontend/tests/fixtures/policy-draft-catalog.js`; public application code does not import that fixture. Draft routes display only a generic unpublished state, and unknown slugs display the in-app not-found state. The fixture is not the P17 Admin policy manager or a P01 DTO/API. Unresolved fees, legal language, coverage, deadlines and provider behavior remain pending approval.
 
 Backend registration and sitter application submissions must still validate the latest effective Terms and Privacy IDs and persist their exact `policyConsents`. Historical policy records and saved booking/service conditions remain unchanged for audit; the public API can still read historical records directly, but public UI never links to them.

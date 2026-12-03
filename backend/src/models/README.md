@@ -138,6 +138,12 @@ See [Web Push storage plan](../../../doc/database/pwa-web-push.md).
 
 `product.model.js` also registers `FaultyProductClaim` in `faultyproductclaims` (`KN-0001` via `ProductCounter` `FAULTY_CLAIM_CODE`): customer faulty/wrong-product claims with private image IDs, Sale Staff inspection notes, Admin exchange/refund/reject decisions, and single-use `EXCHANGE_SENT` audit fields. `SystemSettingVersion` (`system-setting-version.model.js`) adds optional `valueDays` for `FAULTY_PRODUCT_REPORT_DAYS`.
 
+New faulty-product claims can snapshot the order line's `unitDiscountVnd`. An
+Admin refund decision persists `refundAmountVnd` and `compensationAmountVnd`
+under the existing order and claim guards. Both fields use integer VND. Old
+approved claims keep their stored amounts. Older pending claims are checked
+against the order line at decision time.
+
 Visit withdrawal requests, reviews and customer cancellations use the existing
 `employeescheduleevents` audit history. Each cancelled visit has a row for lookup
 by visit ID, while the finance event remains the authoritative booking-cancellation
@@ -163,3 +169,5 @@ via `upgrade-system-setting-validator.js`; see
 `SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.
 
 Embedded `Service.presentation` permits Admin-entered locations without a provisioningRunId; serviceversions owns the Admin provenance. Legacy provisioning tooling retains its required run identifier. See [the location entry contract](../../../doc/architecture/service-location-admin-entry.md).
+
+`product.model.js` also registers `ProductRating` in `productratings`: one rating per delivered or picked-up online order line, enforced by the unique compound index `{ orderId: 1, productId: 1 }`. Ratings have lifecycle `SHOWN -> HIDDEN -> SHOWN`; hidden ratings record `hiddenReason`, `hiddenBy`, `hiddenByName` and `hiddenAt`. Compound indexes support public shown ratings and summaries (`{ productId: 1, status: 1, submittedAt: -1, _id: -1 }`), Admin moderation queues (`{ submittedAt: -1, _id: -1 }`, `{ status: 1, rating: 1, submittedAt: -1, _id: -1 }`), and customer order-line lookups (`{ customerId: 1, orderId: 1 }`). Provision via the deployment index command.

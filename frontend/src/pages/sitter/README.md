@@ -68,3 +68,5 @@ and shows the status for the selected date. The recurring editor adds a draft
 interval when a time cell is selected. Selecting a draft block opens its time
 inputs, and copying to empty weekdays stages intervals without replacing
 already configured days. The existing save command validates the draft.
+
+`SitterShopShiftBanner.jsx` displays the signed-in Pet Sitter's shop shifts and assigned grooming pet counts on desktop (`SitterDashboardPage.jsx`) and mobile (`MobileSitterHome.jsx`) dashboards with a direct link to `/sitter/grooming-work`. `SitterGroomingWorkPage.jsx` implements R3 22.3.1 (UC-91) Grooming Work using `services/grooming-sitter-api.js`: shop shift summary, assigned pet cards, Start (`Bắt đầu`), Ready (`Xong, sẵn sàng`), Safety Stop (`Dừng vì nguy hiểm` with required reason saved to Pet Profile), and Pet Profile grooming notes (`Lưu ghi chú`).

@@ -78,7 +78,9 @@ export function createCounterPickupService({
     quoteForCustomer,
     async confirm(customerId, selection, session, options) {
       const fare = await quoteForCustomer(customerId, selection.addressId, session, options);
-      if (!fare.allowed) fail('PICKUP_DISTANCE_EXCEEDED', 'Địa chỉ này cách cửa hàng ' + fare.distanceKm.toFixed(1) + ' km, quá ' + fare.maxKm + ' km. Không đón được; vui lòng mang thú cưng đến cửa hàng.', 422);
+      if (!fare.allowed) throw new AppError(422, 'PICKUP_DISTANCE_EXCEEDED',
+        'Địa chỉ này cách cửa hàng ' + fare.distanceKm.toLocaleString('vi-VN', { maximumFractionDigits: 3 }) +
+        ' km, quá ' + fare.maxKm + ' km. Vui lòng mang thú cưng đến cửa hàng.', { distanceKm: fare.distanceKm, maxKm: fare.maxKm });
       if (fare.policyVersion !== selection.policyVersion || fare.feeVnd !== selection.expectedFeeVnd)
         fail('PICKUP_QUOTE_CHANGED', 'Phí đón vừa thay đổi. Vui lòng xem lại trước khi xác nhận.', 409);
       return fare.snapshot;

@@ -57,6 +57,8 @@ import { DayOffReviewPage } from '../pages/staff/DayOffReviewPage.jsx';
 import { createDayOffRequestApi } from '../services/day-off-request-api.js';
 import { StaffGroomingResolutionPage } from '../pages/staff/StaffGroomingResolutionPage.jsx';
 import { createGroomingStaffApi } from '../services/grooming-staff-api.js';
+import { SitterGroomingWorkPage } from '../pages/sitter/SitterGroomingWorkPage.jsx';
+import { createGroomingSitterApi } from '../services/grooming-sitter-api.js';
 import { RoleDashboardLayout } from '../layouts/RoleDashboardLayout.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { ApplicantWorkspacePage } from '../pages/public/application-status/ApplicantWorkspacePage.jsx';
@@ -112,6 +114,14 @@ import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
 import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
+import { AdminProductRatingsPage } from '../pages/admin/AdminProductRatingsPage.jsx';
+import { createProductRatingAdminApi } from '../services/product-rating-admin-api.js';
+
+function AdminProductRatingsRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createProductRatingAdminApi({ getCsrfToken }), [getCsrfToken]);
+  return <AdminProductRatingsPage key={user?.id} api={api} />;
+}
 
 function FaultyProductClaimsRoute() {
   const { getCsrfToken, user } = useSession();
@@ -256,8 +266,14 @@ function DayOffRoute({ staff = false }) {
 }
 function StaffGroomingRoute() {
   const { getCsrfToken, user } = useSession();
-  const api = useMemo(() => createGroomingStaffApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  const api = useMemo(() => createGroomingStaffApi(createApiClient({ getCsrfToken }), { getCsrfToken }), [getCsrfToken]);
   return <StaffGroomingResolutionPage key={user?.id} api={api} />;
+}
+
+function SitterGroomingWorkRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createGroomingSitterApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return <SitterGroomingWorkPage key={user?.id} api={api} />;
 }
 
 function EmployeePayrollRoute({ admin = false }) {
@@ -325,12 +341,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['lich cham soc', 'phan cong', 'ca lam', 'dispatch']
   },
   {
-    label: 'Xử lý spa',
+    label: 'Lịch spa',
     to: '/staff/grooming',
     group: 'Vận hành dịch vụ',
     groupId: 'operations',
     groupIcon: 'operations',
-    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang']
+    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang', 'lich spa']
   },
   {
     label: 'Tất cả lịch đặt',
@@ -406,6 +422,14 @@ const ADMIN_NAVIGATION = [
     groupId: 'sales',
     groupIcon: 'sales',
     keywords: ['hang loi', 'doi tra', 'bao san pham loi']
+  },
+  {
+    label: 'Đánh giá sản phẩm',
+    to: '/admin/product-ratings',
+    group: 'Bán hàng',
+    groupId: 'sales',
+    groupIcon: 'sales',
+    keywords: ['danh gia', 'rating', 'sao', 'nhan xet', 'san pham', 'an danh gia']
   },
   {
     label: 'Bán tại quầy',
@@ -511,6 +535,7 @@ const navigationByRole = {
   ],
   PET_SITTER: [
     ['Công việc của tôi', '/sitter', 'Công việc'],
+    ['Công việc spa', '/sitter/grooming-work', 'Công việc'],
     ['Lời mời nhận việc', '/sitter/invitations', 'Công việc'],
     ['Ca làm', '/sitter/schedule', 'Công việc'],
     ['Giờ nhận việc', '/sitter/availability', 'Công việc'],
@@ -536,8 +561,8 @@ const navigationByRole = {
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
+    ['Lịch spa', '/staff/grooming', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
-    ['Xử lý spa', '/staff/grooming', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
@@ -628,6 +653,7 @@ export function AppRoutes({
           <Route path="admin/sitter-ranking" element={<SitterRankingPolicyPage />} />
           <Route path="admin/ai-models" element={<Navigate replace to="/admin/sitter-ranking" />} />
           <Route path="admin/products" element={<ProductManagementRoute />} />
+          <Route path="admin/product-ratings" element={<AdminProductRatingsRoute />} />
           <Route path="admin/suppliers" element={<SupplierManagementRoute />} />
           <Route path="admin/stock-adjustments" element={<StockAdjustmentRoute />} />
           <Route path="admin/service-areas" element={<ServiceAreasRoute />} />
@@ -715,6 +741,7 @@ export function AppRoutes({
           <Route path="sitter/payroll" element={<EmployeePayrollRoute />} />
           <Route path="sitter/work-areas" element={<EmployeeScheduleRoute view="areas" />} />
           <Route path="sitter/schedule" element={<SitterSchedulePage />} />
+          <Route path="sitter/grooming-work" element={<SitterGroomingWorkRoute />} />
           <Route path="sitter/visits/:visitId" element={<EmployeeScheduleRoute view="visit" />} />
           <Route path="sitter/visits/:visitId/handover" element={<EmployeeScheduleRoute view="handover" />} />
           <Route path="sitter/invitations" element={<EmployeeScheduleRoute view="invitations" />} />

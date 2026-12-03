@@ -469,36 +469,6 @@
   text-underline-offset: 3px;
 }
 
-.pwc-svc-page .pwc-pagination-actions button {
-  width: 44px;
-  height: 44px;
-  padding: 8px;
-  border-color: #c8bad6;
-  color: #28242c;
-  font-size: 15px;
-}
-
-.pwc-svc-page .pwc-pagination-actions button[aria-current='page'] {
-  background: #2c0050;
-  border-color: #2c0050;
-  color: #ffffff;
-}
-
-.pwc-svc-page .pwc-pagination-actions button:not(:disabled):hover {
-  border-color: #673b91;
-  background: #f0e6f8;
-}
-
-.pwc-svc-page .pwc-pagination-actions button[aria-current='page']:hover {
-  background: #2c0050;
-  color: #ffffff;
-}
-
-.pwc-svc-page .pwc-pagination-actions button:focus-visible {
-  outline: 3px solid #673b91;
-  outline-offset: 2px;
-}
-
 @media (max-width: 1120px) {
   .pwc-svc-workspace {
     grid-template-columns: 220px minmax(0, 1fr);

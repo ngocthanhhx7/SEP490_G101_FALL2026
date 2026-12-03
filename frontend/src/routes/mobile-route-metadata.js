@@ -15,6 +15,7 @@ const metadata = [
   ["M11","/customer/product-orders","Đơn mua hàng","account","detail",["CUSTOMER"]],
   ["M12","/account/bookings/:bookingId","Chi tiết đơn","bookings","detail",["CUSTOMER"]],
   ["M12B","/account/bookings/:bookingId/visits","Lịch các buổi","bookings","detail",["CUSTOMER"]],
+  ["M12C","/account/bookings/:bookingId/care-instructions","Hướng dẫn chăm sóc","bookings","detail",["CUSTOMER"]],
   ["M13","/account/bookings/:bookingId/visits/:visitId","Theo dõi buổi chăm sóc","bookings","detail",["CUSTOMER"]],
   ["M14","/account/bookings/:bookingId/complaints/new","Gửi khiếu nại","bookings","task",["CUSTOMER"]],
   ["M15","/account/schedule-proposals/:proposalId","Đề nghị đổi lịch","bookings","detail",["CUSTOMER"]],
@@ -56,6 +57,7 @@ const metadata = [
   ["N01","/sitter/schedule","Ca làm","schedule","root",["PET_SITTER"]],
   ["N02","/sitter/visits/:visitId","Buổi chăm sóc","schedule","task",["PET_SITTER"]],
   ["N03","/sitter/visits/:visitId/handover","Xác nhận bàn giao","schedule","task",["PET_SITTER"]],
+  ["N04","/sitter/grooming-work","Công việc spa","schedule","detail",["PET_SITTER"]],
 ];
 
 export const mobileRoutes = metadata.map(([id, path, title, tab, kind, roles]) =>

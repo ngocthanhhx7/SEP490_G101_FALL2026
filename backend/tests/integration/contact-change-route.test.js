@@ -80,4 +80,14 @@ describe('UC-04 POST /api/v1/me/contact-changes (HTTP route, MSG04, MSG05, GBR-0
     expect(contactDelivery.send).toHaveBeenCalledTimes(1);
     expect(await models.OtpChallenge.countDocuments({})).toBe(1);
   });
+
+  test('TN-UC04-07 accepts 100 characters and rejects 101 before sending a code', async () => {
+    const email = length => 'a'.repeat(50) + '@' + 'b'.repeat(length - 56) + '.test';
+    const send = length => request(app).post('/api/v1/me/contact-changes').send({ channel: 'EMAIL', contact: email(length) });
+    const rejected = await send(101).expect(422);
+    expect(rejected.body.error).toMatchObject({ code: 'MSG02' });
+    await nothingStarted();
+    await send(100).expect(202);
+    expect(contactDelivery.send).toHaveBeenCalledTimes(1);
+  });
 });

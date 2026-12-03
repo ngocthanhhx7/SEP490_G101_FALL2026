@@ -51,6 +51,13 @@ cancelled or returned gets `refundMarked` and `refundAmountVnd` (GBR-37): the
 whole amount, or the price of the goods when the customer refused them without a
 reason. PWC does not call payOS to refund; accounting pays outside the system.
 
+When an Admin or customer cancels an eligible online pickup paid at the shop,
+the order's settled `paid` state records collection of the full stored total.
+This covers both cash collection and verified VietQR. The cancellation records
+the accounting obligation on the order in the same transaction as the stock
+release. A previously recorded obligation is kept. The accounting entry does
+not initiate a payment or confirm a transfer.
+
 ## Counter VietQR (payOS)
 
 Counter orders (`channel: 'COUNTER'`, `status: 'AWAITING_PAYMENT'`) reuse the same
@@ -85,8 +92,7 @@ in-transit orders without `handedToCarrierAt`.
 
 `faulty-product-claim.service.js` handles post-delivery/pick-up faulty or
 wrong-product claims within the `FAULTY_PRODUCT_REPORT_DAYS` window (default 7
-days), Sale Staff inspection, Admin exchange/refund/reject decisions (read-only
-`sellingPriceWhenOrdered * quantity` refund paid outside PWC), and single-step
+days), Sale Staff inspection, Admin exchange/refund/reject decisions, and single-step
 `EXCHANGE_SENT` stock deduction without creating `StockAdjustment`.
 `stock-history.service.js` merges `EXCHANGE_SENT` claims as `FAULTY_EXCHANGE`
 entries alongside goods receipts and stock adjustments.
@@ -108,13 +114,22 @@ history reads the same claim that records the exchange and its stock deduction.
 | Submission quantity check for one purchased line | `orderId: 1, productId: 1, status: 1` |
 
 New submissions serialize on the affected order and count existing claims for
-the purchased line inside the transaction. `product-order-refund-totals.service.js`
+the purchased line inside the transaction. For a refund decision, the claimed
+quantity is multiplied by the net unit price on the purchased order line.
+The same decision records the unit discount times the claimed quantity as a
+separate `compensationAmountVnd`. Both are accounting obligations paid outside PWC.
+The order line freezes the original quantities, unit prices and rounded discounts.
+An order with an unresolvable legacy payment basis needs reconciliation. A prior
+approved decision keeps its recorded amount without retroactive reclassification.
+
+`product-order-refund-totals.service.js`
 reads approved faulty-product refunds and complaint decisions so both writers
 enforce the remaining paid-order refund cap under the same order guard.
 Every REFUND decision applies this cap, including the first faulty-item refund
 with no complaint. The basis is the collected order total after discounts (zero
 until `paid === true`), less marked order refunds, approved faulty-item refunds
-and complaint money decisions. A rejected decision rolls back the order guard
+and complaint money decisions. Compensation is excluded from this paid-order cap.
+A rejected decision rolls back the order guard
 and leaves the claim state/version unchanged.
 Pending, approved and fulfilled
 claims count against the purchased quantity. A rejected claim releases its
@@ -128,3 +143,21 @@ are available only through the staff endpoints.
 Sale Staff record the inspection and mark an approved replacement as sent.
 Admin record the exchange, refund or rejection decision. Both roles can read
 claims and their photos.
+
+## Product ratings (GBR-54, UC-97, UC-98)
+
+`product-rating.service.js` manages customer product ratings for delivered
+(`DELIVERED`) and picked-up (`PICKED_UP`) online orders within 30 days of
+`deliveredAt`. Counter orders (`channel: 'COUNTER'`), other customers' orders,
+ineligible statuses, expired windows and repeat submissions are rejected; the
+database unique index `{ orderId: 1, productId: 1 }` rejects concurrent
+duplicates with `PRODUCT_RATING_ALREADY_SUBMITTED` (`MSG185`). Ratings cannot
+be edited or deleted.
+
+Public product catalog reads (`product-catalog.service.js`) and
+`GET /api/v1/products/:productId/ratings` count and display `SHOWN` ratings
+only, return shortened customer names (`shortenCustomerName`, e.g.
+`Nguyễn V. A.`) and never expose full names, customer IDs or order codes.
+Admin moderation (`GET /api/v1/admin/product-ratings`, `hide`, `show`) is
+Admin-only, requires a non-empty hide reason (`MSG01`, max 500 chars), records
+the moderating Admin and timestamp, and never notifies the customer.

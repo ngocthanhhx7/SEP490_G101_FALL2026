@@ -8,6 +8,10 @@ const pending = response => { if (response.pending) throw new ApiError('COMMAND_
 function checkOptions(data) {
   if (!data || !Array.isArray(data.services) || !Array.isArray(data.questions) || !text(data.window?.firstDate) || !text(data.window?.lastDate)
     || (data.pickupMapEnabled !== undefined && typeof data.pickupMapEnabled !== 'boolean')
+    || (data.noShowLimitExceeded !== undefined && typeof data.noShowLimitExceeded !== 'boolean')
+    || (data.noShowCount !== undefined && !count(data.noShowCount))
+    || (data.noShowLimit !== undefined && !count(data.noShowLimit))
+    || (data.noShowWindowMonths !== undefined && !count(data.noShowWindowMonths))
     || data.services.some(row => !text(row?.id) || !text(row.name) || !Array.isArray(row.species) || typeof row.bookable !== 'boolean')) invalid();
   return data;
 }

@@ -46,6 +46,11 @@ Bulk care-instruction updates carry the selected visit's version and the exact
 IDs/versions of the later visits shown to the customer. A changed target or
 crossed two-hour cutoff requires a fresh view and confirmation before writes.
 Each target keeps the locked task labels from its own visit snapshot.
+Bulk UC-40 revisions apply only to later eligible visits with the same set of
+pet IDs; the server rejects a mismatched target list or a foreign pet ID.
+Medication notes remain informational (LI-03); explicit administration task
+wording is rejected by the input validator. Free-text validation is not clinical
+or semantic verification of every possible instruction.
 
 For a visit with a published workflow, the execution checklist contains only
 customer-added tasks. Checkout verifies their required items along with the

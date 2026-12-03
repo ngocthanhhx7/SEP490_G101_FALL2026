@@ -58,6 +58,7 @@ test('footer shows one Vietnamese link to each policy page', () => {
     .toEqual([screen.getByRole('link', { name: 'Điều khoản sử dụng' })]);
   expect(screen.getByRole('link', { name: 'Vùng phục vụ' })).toHaveAttribute('href', '/service-areas');
   expect(screen.getByRole('link', { name: 'Chính sách dịch vụ' })).toHaveAttribute('href', '/service-policies');
+  expect(screen.getByRole('link', { name: 'Chính sách mua hàng' })).toHaveAttribute('href', '/policies/purchase');
   expect(screen.getByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
@@ -76,7 +77,7 @@ test('footer policy navigation scrolls to the top across public layouts and on a
         <Route path="/policies/:slug" element={<Destination />} />
       </Route>
     </Routes></SessionProvider></MemoryRouter>);
-    for (const [name, path] of [['Vùng phục vụ', '/service-areas'], ['Vùng phục vụ', '/service-areas'], ['Chính sách dịch vụ', '/service-policies'], ['Tất cả chính sách', '/policies'], ['Điều khoản sử dụng', '/policies/terms'], ['Chính sách bảo mật', '/policies/privacy']]) {
+    for (const [name, path] of [['Vùng phục vụ', '/service-areas'], ['Vùng phục vụ', '/service-areas'], ['Chính sách dịch vụ', '/service-policies'], ['Chính sách mua hàng', '/policies/purchase'], ['Chính sách mua hàng', '/policies/purchase'], ['Điều khoản sử dụng', '/policies/terms'], ['Chính sách bảo mật', '/policies/privacy'], ['Vùng phục vụ', '/service-areas'], ['Tất cả chính sách', '/policies']]) {
       scroll.mockClear();
       fireEvent.click(screen.getByRole('link', { name, exact: true }));
       expect(await screen.findByText(path)).toBeVisible();

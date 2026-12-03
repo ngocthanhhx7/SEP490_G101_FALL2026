@@ -102,18 +102,18 @@ test('UC-84 shows the visit action at exactly 24 hours based on server options',
   expect(dialog.getByLabelText(/Buổi cần đổi/)).toHaveValue(firstVisit.id);
 });
 
-test('UC-84 whole booking shows the visit with 23 hours 59 minutes in the kept list and sends times in slot order', async () => {
+test('TN-UC84-08 whole booking keeps the near visit and asks only for the new first visit time', async () => {
   show();
   fireEvent.click(await screen.findByRole('button', { name: 'Đổi giờ cho cả lịch đặt' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Gửi yêu cầu đổi giờ' }));
   expect(dialog.getByText(/Giữ giờ cũ/)).toBeVisible();
   expect(dialog.getByText(/04\/11\/2026.*17:00.*Lê Văn Minh/)).toBeVisible();
   fireEvent.change(dialog.getByLabelText(/Ngày đầu mới/), { target: { value: '2026-11-08' } });
-  fireEvent.change(dialog.getByLabelText(/Giờ mới buổi 1/), { target: { value: '08:00' } });
-  fireEvent.change(dialog.getByLabelText(/Giờ mới buổi 2/), { target: { value: '18:00' } });
+  fireEvent.change(dialog.getByLabelText(/Giờ mới buổi đầu/), { target: { value: '18:00' } });
+  expect(dialog.getAllByLabelText(/Giờ mới buổi/)).toHaveLength(1);
   fireEvent.click(dialog.getByRole('button', { name: 'Gửi yêu cầu' }));
   await waitFor(() => expect(submitted()).toHaveLength(1));
-  expect(JSON.parse(submitted()[0].body)).toEqual({ scope: 'BOOKING', firstDay: '2026-11-08', times: ['08:00', '18:00'] });
+  expect(JSON.parse(submitted()[0].body)).toEqual({ scope: 'BOOKING', firstDay: '2026-11-08', times: ['18:00'] });
 });
 
 test('UC-84 hides both change entry points when boarding options are unavailable', async () => {

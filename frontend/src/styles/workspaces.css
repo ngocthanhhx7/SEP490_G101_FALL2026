@@ -22,6 +22,9 @@
 .workspace-metric-icon--1 { color: #168978; background: #e9f7f3; }
 .workspace-metric-icon--2 { color: #9b7300; background: #fff7dc; }
 .workspace-metric-icon--3 { color: #4581c4; background: #eef5fc; }
+.workspace-metric-icon--4 { color: #168978; background: #e9f7f3; }
+.workspace-metric-icon--5 { color: #667080; background: #f2f4f7; }
+.workspace-metric-icon--6 { color: #a52232; background: #fff0f1; }
 .workspace-analysis-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 20px; }
 .workspace-analysis { min-width: 0; background: #fff; border: 1px solid #e0e3e8; border-radius: 8px; padding: 20px; }
 .workspace-analysis h2 { font: 800 16px/1.4 var(--pwc-font-body); margin: 0 0 20px; }

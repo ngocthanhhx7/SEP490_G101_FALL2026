@@ -152,6 +152,7 @@ test.each([['SCHEDULED', true], ['ASSIGNED awaiting handover', true], ['COMPLETE
     const awaitingHandover = state === 'ASSIGNED awaiting handover';
     await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'IN_PROGRESS', visitIds: [visitId] });
     await col('visits').insertOne({ _id: visitId, bookingId, state: awaitingHandover ? 'ASSIGNED' : state,
+      startAt: at('07:00'), ...(state === 'COMPLETED' && { checkOutAt: at('07:31') }),
       ...(awaitingHandover && { sitterId: sitter, handoverRequired: true, handoverAccepted: false }) });
 
     const { actions } = (await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200)).body.data;
@@ -159,6 +160,21 @@ test.each([['SCHEDULED', true], ['ASSIGNED awaiting handover', true], ['COMPLETE
     expect(actions.incident).toBe(eligible);
   }
 );
+
+test.each([
+  ['scheduled next day', { state: 'SCHEDULED', startAt: new Date('2026-11-05T07:00:00+07:00') }, false],
+  ['scheduled later today', { state: 'SCHEDULED', startAt: at('20:00') }, true],
+  ['exactly two hours after checkout', { state: 'COMPLETED', checkOutAt: at('06:12') }, true],
+  ['two hours one minute after checkout', { state: 'COMPLETED', checkOutAt: at('06:11') }, false],
+  ['exactly two hours after staff closure', { state: 'STAFF_CLOSED', closedAt: at('06:12') }, true],
+  ['two hours one minute after staff closure', { state: 'STAFF_CLOSED', closure: { at: at('06:11') } }, false]
+])('TN-UC78-06 limits the Tracker incident action for %s', async (_name, visit, expected) => {
+  const bookingId = oid(), visitId = oid();
+  await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'IN_PROGRESS', visitIds: [visitId] });
+  await col('visits').insertOne({ _id: visitId, bookingId, startAt: at('05:00'), ...visit });
+  const response = await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200);
+  expect(response.body.data.actions.incident).toBe(expected);
+});
 
 test.each(['CANCELLED', 'EXPIRED'])('ST-CAS-01 hides the customer incident action on a %s booking', async state => {
   const bookingId = oid(), visitId = oid();

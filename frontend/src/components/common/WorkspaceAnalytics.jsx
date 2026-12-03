@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, DoughnutController, ArcElement, Tooltip, Legend } from 'chart.js';
-import { Activity, CheckCircle2, Users, CalendarDays } from 'lucide-react';
+import { Activity, Ban, CheckCircle2, Scissors, Users, CalendarDays, UserX } from 'lucide-react';
 import { createWorkspaceApi } from '../../services/workspace-api.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -12,7 +12,7 @@ const labels = { ADMIN: 'Quản trị viên', STAFF: 'Nhân viên', SALE_STAFF: 
   COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy', SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công',
   IN_PROGRESS: 'Đang chăm sóc', STAFF_CLOSED: 'Đã đóng', UNKNOWN: 'Chưa phân loại' };
 const palette = ['#7351ac', '#168978', '#d69b00', '#4581c4', '#bd527b', '#69717c'];
-const icons = [Users, CheckCircle2, Activity, CalendarDays];
+const icons = [Users, CheckCircle2, Activity, CalendarDays, Scissors, Ban, UserX];
 
 function AnalyticsChart({ type, data, label }) {
   const canvas = useRef(null);

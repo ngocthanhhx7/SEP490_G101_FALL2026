@@ -41,6 +41,9 @@ function appointmentSchema() {
     slotKeys: { type: [String], required: true },
     reservedSitterId: { type: oid, required: true },
     status: { type: String, enum: GROOMING_PET_STATUSES, default: 'BOOKED', required: true },
+    surchargeRuleCode: { type: String, maxlength: 80 },
+    surchargeRuleCodes: { type: [String], default: undefined },
+    surchargeLabel: { type: String, maxlength: 240 },
     surchargeVnd: money, surchargeConsent: Boolean,
     checkInPhotos: [new Schema({ storageRef: { type: String, maxlength: 300 } }, embedded)],
     checkInCondition: { type: String, maxlength: 2000 }, confirmedDifficulty: { type: String, maxlength: 40 },
@@ -124,9 +127,12 @@ function appointmentSchema() {
   schema.index({ 'requestReceipt.key': 1 }, { unique: true });
   schema.index({ 'pets.reservedSitterId': 1, status: 1, 'slot.endAt': 1 });
   schema.index({ 'pets.reservedSitterId': 1, status: 1, 'pets.assignmentWindow.endAt': 1 });
+  schema.index({ 'pets.assignedSitterId': 1, status: 1, 'slot.localDate': 1 });
   schema.index({ customerId: 1, 'slot.startAt': -1 });
+  schema.index({ customerId: 1, status: 1, 'noShow.at': -1 });
   schema.index({ counterPaymentState: 1, counterPaymentDeadlineAt: 1 });
   schema.index({ 'slot.localDate': 1, status: 1, 'slot.startAt': 1 });
+  schema.index({ status: 1, 'slot.startAt': 1 });
   schema.index({ 'pets.petId': 1, 'slot.startAt': 1 });
   return schema;
 }

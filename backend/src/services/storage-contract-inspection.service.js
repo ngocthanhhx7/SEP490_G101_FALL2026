@@ -5,6 +5,7 @@ import { referenceCatalogCollectionOptions, referenceCatalogIndexes } from '../m
 import { CATALOG_VERSION_AUDITS, catalogProvenanceValidator } from '../models/catalog-change-provenance.model.js';
 import { rawOperationalCollections, rawOperationalCollectionOptions } from '../models/raw-operational.storage.js';
 import { singleAccountRoleOptions } from '../models/user-role.storage.js';
+import { CUSTOMER_TIER_COLLECTIONS, customerTierResultIndexes } from '../models/customer-tier.model.js';
 
 const MAX_TIME_MS = 5000;
 const collationFields = ['locale', 'caseLevel', 'caseFirst', 'strength', 'numericOrdering',
@@ -64,6 +65,11 @@ export function buildStorageContractManifest({ connection, env = {}, catalogProv
   if (env.BOOKING_CHECKOUT_ENABLED === 'true' || env.FINANCE_SOURCES_ENABLED === 'true') {
     // Existing readiness permits either direction after an equality owner prefix.
     store('bookings').bookingOwnerCursor = true;
+  }
+  if (env.CUSTOMER_TIER_JOB_ENABLED === 'true') {
+    for (const name of Object.values(CUSTOMER_TIER_COLLECTIONS)) store(name).sources.push('customer-tier');
+    for (const [key, options] of customerTierResultIndexes)
+      add(CUSTOMER_TIER_COLLECTIONS.results, key, { ...options, requireName: true }, 'customer-tier');
   }
   if (stores.has('reference_catalog')) {
     const entry = store('reference_catalog');

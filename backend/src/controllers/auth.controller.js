@@ -151,6 +151,9 @@ export function createAuthController({
       ) {
         throw new AppError(422, 'VALIDATION_FAILED', 'Contact change request is invalid');
       }
+      if (req.body.channel === 'EMAIL' && req.body.contact.trim().length > 100) {
+        throw new AppError(422, 'MSG02', 'Nhập email hợp lệ.');
+      }
       const challenge = await otpService.begin({
         ...req.body,
         purpose: 'CONTACT_CHANGE',

@@ -12,7 +12,7 @@ const labels = {
   handling: 'Tiếp cận và thói quen',
   health: 'Sức khỏe',
   allergies: 'Dị ứng',
-  medication: 'Thuốc theo hướng dẫn thú y',
+  medication: 'Thuốc (chỉ tham khảo)',
   vaccination: 'Vaccine',
   emergencyContact: 'Liên hệ khẩn cấp',
   veterinaryContact: 'Phòng khám thú y'
@@ -22,7 +22,8 @@ function formatDateTime(value) {
   if (!value) return 'Chưa có';
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) return 'Chưa có';
-  return parsed.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  return parsed.toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
 function renderFullPetProfile(pet, traitCatalog) {
@@ -194,7 +195,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
                 {pet.medicine && (
                   <div>
                     <dt>Thuốc (chỉ tham khảo)</dt>
-                    <dd>{pet.medicine}</dd>
+                    <dd>{pet.medicine}<small className="assigned-care__medicine-note">Không thực hiện cho thú cưng dùng thuốc.</small></dd>
                   </div>
                 )}
                 <div>
@@ -213,7 +214,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
           <ul>
             {instructionTasks.map((task) => (
               <li key={task.itemId}>
-                {task.label} — <span>{task.required ? 'Bắt buộc' : 'Không bắt buộc'}</span>
+                <span>{task.label}</span><strong>{task.required ? 'Bắt buộc' : 'Không bắt buộc'}</strong>
               </li>
             ))}
           </ul>

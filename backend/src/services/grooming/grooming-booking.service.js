@@ -14,10 +14,11 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { paginate } from '../pagination.service.js';
 import { createEmployeeScheduleRepository } from '../employee-scheduling/employee-schedule.repository.js';
 import { assertGroomingReservations } from './grooming-reservation.service.js';
-import { readBusyGroomingAppointments } from './grooming-pet-occupancy.service.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { assertNoUnpaidGrooming } from './grooming-unpaid.service.js';
+import { assertOnlineGroomingNoShowAllowed } from './grooming-no-show.service.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 
 const MAX_ATTEMPTS = 4;
 const CANCEL_LEAD_MS = GROOMING_CANCEL_MIN_LEAD_MINUTES * 60000;
@@ -57,6 +58,7 @@ export function toGroomingAppointmentView(doc, hotline = null) {
 //  - distinct qualified employees are reserved in one transaction across the existing employee guards;
 //  - the same Idempotency-Key with the same content answers with the appointment already saved.
 export function createGroomingBooking({ connection, clock = Date.now, pricing, shiftSource, codes, facilityAddress = null, hotline = null, pickup }) {
+  const col = name => connection.db.collection(name);
   const { GroomingAppointment } = groomingModels(connection);
   const employee = createEmployeeScheduleRepository({ connection, clock, coverageAreas: [] });
   const { Pet } = petCareModels(connection);
@@ -73,18 +75,17 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
       fail('VALIDATION_FAILED', 'Slot starts too soon');
   }
 
-  // Q6: a pet cannot have two shop appointments at overlapping times. Only BOOKED and CHECKED_IN appointments keep a pet busy,
-  // and a pet released with no charge no longer does.
-  async function assertPetsFree(pets, session = null) {
-    const ids = pets.map(pet => pet.petId), keys = [...new Set(pets.flatMap(pet => pet.slotKeys))];
-    const found = await readBusyGroomingAppointments(GroomingAppointment, ids, keys, session);
+  // Each pet's own service interval can conflict with another appointment or a visit.
+  async function assertPetsFree(pets, startAt, session) {
     for (const pet of pets) {
-      const busy = found.some(doc => doc.pets.some(other => String(other.petId) === String(pet.petId)
-        && other.status !== GROOMING_RELEASED_PET_STATUS && other.slotKeys.some(key => pet.slotKeys.includes(key))));
-      if (busy) {
+      const endAt = new Date(+startAt + pet.durationMinutes * 60000);
+      const interval = { petIds: [pet.petId], startAt, endAt, session };
+      if (await findOverlappingGroomingPet(col, interval)) {
         throw new AppError(409, 'GROOMING_PET_ALREADY_BOOKED', `${pet.petSnapshot.name} đã có lịch tại cửa hàng vào giờ này. Vui lòng chọn giờ khác.`,
           { petId: String(pet.petId), petName: pet.petSnapshot.name });
       }
+      if (await findOverlappingPetVisit(col, interval))
+        fail('VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', 409);
     }
   }
 
@@ -113,6 +114,9 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
         { $inc: { schedulingGuardVersion: 1 } }, { session, returnDocument: 'after' });
       if (!customer) fail('FORBIDDEN', 'Current customer account required', 403);
       await assertNoUnpaidGrooming(connection, customerId, session);
+      if (!counter) {
+        await assertOnlineGroomingNoShowAllowed(connection, customerId, { clock, hotline: contact, session });
+      }
       const priced = await pricing.price(String(customerId), { pets: input.pets }, { session, counter: Boolean(counter) });
       for (const { pet } of [...priced.pets].sort((a, b) => String(a.pet._id).localeCompare(String(b.pet._id)))) {
         const guarded = await Pet.collection.updateOne({ _id: pet._id, ownerId: owner, state: 'ACTIVE', version: pet.version },
@@ -141,15 +145,7 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
       const slot = { startAt: input.startAt, endAt: new Date(input.startAt.getTime() + longestMinutes * 60000),
         localDate: groomingLocalDate(input.startAt), startLocalTime: groomingLocalTime(input.startAt) };
 
-      await assertPetsFree(pets, session);
-      if (counter) for (const pet of pets) {
-        const endAt = new Date(+slot.startAt + pet.durationMinutes * 60000);
-        const conflict = await connection.db.collection('visits').findOne({
-          petIds: { $in: [pet.petId, String(pet.petId)] }, state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
-          startAt: { $lt: endAt }, endAt: { $gt: slot.startAt }
-        }, { session, projection: { _id: 1 } });
-        if (conflict) fail('VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', 409);
-      }
+      await assertPetsFree(pets, slot.startAt, session);
       const services = [...new Set(input.pets.flatMap(row => row.serviceIds))];
       let roster = await shiftSource.openRoster({ serviceIds: services, from: slot.startAt, to: slot.endAt, session });
       const selected = assertGroomingReservations(roster, pets, slot.startAt);

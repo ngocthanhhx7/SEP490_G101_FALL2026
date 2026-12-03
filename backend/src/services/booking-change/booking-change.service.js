@@ -8,6 +8,7 @@ import { activeItems, createBookingChangeStore, oid, RECHECK_MS } from './bookin
 import { assertSchedule, BOOKING_CHANGE_STATES, buildChangeItems, changeDeadline, checkLeadTime, chooseChange,
   futureVisit, hasOldVisitChangeLeadTime, newVisitLeadViolation, resultingSchedule, scheduleViolation, visitSlots } from './booking-change-policy.js';
 import { assessAssignments, hasChanged, moveVisits, visitChanged } from './booking-change-assignments.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 
 const BATCH_SIZE = 25;
 const recipient = (recipientId, role) => ({ recipientId: String(recipientId), role });
@@ -31,7 +32,7 @@ function requestView(change) {
 
 export function createBookingChangeService({ connection, repository, cursorSecret, requeue, clock = Date.now }) {
   const store = createBookingChangeStore(connection);
-  const { col, bookings, visits, requests, commands } = store;
+  const { col, bookings, requests, commands } = store;
   const cursor = createScopedCursor({ secret: cursorSecret, namespace: 'booking-change-queue-v1', clock });
   const { uow } = repository;
   const now = () => new Date(clock());
@@ -68,13 +69,12 @@ export function createBookingChangeService({ connection, repository, cursorSecre
     }
     for (const visit of selected) {
       const petIds = (visit.petIds ?? []).map(String);
-      const conflict = await visits.findOne({
-        _id: { $nin: movedIds.map(oid) }, petIds: { $in: petIds.flatMap(petId => [oid(petId), petId]) },
-        state: { $nin: ['CANCELLED', 'SUPERSEDED'] }, startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
-      }, { session, projection: { petIds: 1 }, maxTimeMS: 2000 });
+      const interval = { petIds, startAt: visit.startAt, endAt: visit.endAt, session };
+      const conflict = await findOverlappingPetVisit(col, { ...interval, excludeVisitIds: movedIds });
       const anotherMovedVisit = selected.find(other => other !== visit && other.startAt < visit.endAt &&
         other.endAt > visit.startAt && other.petIds?.some(value => petIds.includes(String(value))));
-      const sharedPet = (conflict ?? anotherMovedVisit)?.petIds?.map(String).find(petId => petIds.includes(petId));
+      const sharedPet = (conflict ?? anotherMovedVisit)?.petIds?.map(String).find(petId => petIds.includes(petId))
+        ?? await findOverlappingGroomingPet(col, interval);
       if (sharedPet) {
         const pet = visit.snapshots?.pets?.find(item => String(item.id) === sharedPet)?.name ?? 'Thú cưng';
         return { code: 'MSG68', reasonCode: 'PET_OVERLAP', message: pet + ' đã có lịch đặt khác vào giờ này.', pet };

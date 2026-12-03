@@ -596,13 +596,26 @@
 }
 
 .pwc-svc-card__footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 12px;
   padding: 14px 16px;
   border-top: 1px solid #f0ecf5;
   background: #fdfcff;
+}
+
+.pwc-svc-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pwc-svc-card__actions .pwc-svc-cta {
+  flex: 1 1 108px;
+  min-width: 0;
+  padding-inline: 8px;
+  white-space: normal;
+  text-align: center;
 }
 
 /* Mobile Horizontal Service Card */
@@ -688,19 +701,22 @@
   color: var(--svc-accent);
 }
 
+.pwc-svc-mcard__desc {
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
 .pwc-svc-mcard__bottom {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 12px;
+  display: grid;
+  gap: 10px;
   padding-top: 10px;
   border-top: 1px solid #f0ecf5;
 }
 
 .pwc-svc-mcard__bottom .pwc-svc-cta {
   min-height: 44px;
-  padding: 9px 16px;
+  padding: 9px 8px;
 }
 
 @media (max-width: 350px) {
@@ -715,7 +731,7 @@
   }
 
   .pwc-svc-mcard__bottom .pwc-svc-cta {
-    padding: 8px 14px;
+    padding: 8px;
     font-size: 13.5px;
   }
 }

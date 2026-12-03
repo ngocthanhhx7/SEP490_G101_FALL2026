@@ -292,7 +292,7 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   expect(api.book.mock.calls[0][0]).not.toHaveProperty('pickup');
 });
 
-test('an address beyond the maximum distance disables pickup and returns to shop drop-off', async () => {
+test('TN-UC58-06 gives the measured distance and pickup limit before falling back to shop drop-off', async () => {
   const addressId = 'f'.repeat(24);
   const api = fixture({
     addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
@@ -304,10 +304,26 @@ test('an address beyond the maximum distance disables pickup and returns to shop
   fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
 
   await waitFor(() => expect(pickup).toBeDisabled());
-  expect(pickup).toHaveAccessibleDescription('Địa chỉ đón vượt giới hạn 10 km.');
+  expect(pickup).toHaveAccessibleDescription(/Địa chỉ này cách cửa hàng 12 km, quá 10 km/);
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   expect(confirmButton()).toBeEnabled();
+});
+
+test('TN-UC58-06 displays the new distance if the address becomes too far at confirmation', async () => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
+    pickupQuote: jest.fn(async () => ({ allowed: true, distanceKm: 2.5, feeVnd: 30000, policyVersion: 1 })),
+    book: jest.fn().mockRejectedValueOnce(new ApiError('PICKUP_DISTANCE_EXCEEDED', 422, { distanceKm: 11, maxKm: 10 }))
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  fireEvent.click(pickup);
+  fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
+  await waitFor(() => expect(confirmButton()).toBeEnabled());
+  fireEvent.click(confirmButton());
+  await waitFor(() => expect(pickup).toHaveAccessibleDescription(/cách cửa hàng 11 km, quá 10 km/));
 });
 
 test('an unavailable distance at confirmation falls back to shop drop-off', async () => {
@@ -622,5 +638,37 @@ describe('the page around the form', () => {
     await fillMilo(api);
     expect(await within(summary()).findByText('chưa áp dụng')).toBeVisible();
     expect(within(summary()).getByText('Ưu đãi hạng Vàng')).toBeVisible();
+  });
+
+  test('UC-58 MSG160 is shown once at the top of the form and blocks saving when no-show limit is exceeded', async () => {
+    const api = fixture({
+      options: jest.fn(async () => ({ ...makeOptions('024-7300-8899'), noShowLimitExceeded: true, noShowCount: 3, noShowLimit: 2, noShowWindowMonths: 12 }))
+    });
+    show(api);
+    const msg = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg);
+    expect(screen.getAllByText(msg)).toHaveLength(1);
+    expect(screen.getByRole('group', { name: 'Thông tin lịch hẹn' })).toBeDisabled();
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
+    expect(api.book).not.toHaveBeenCalled();
+  });
+
+  test('UC-58 MSG160 is shown once and blocks further saving if confirmation returns GROOMING_NO_SHOW_LIMIT_EXCEEDED', async () => {
+    const msg = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
+    const err = new ApiError('GROOMING_NO_SHOW_LIMIT_EXCEEDED', 409);
+    err.serverMessage = msg;
+    err.details = { messageCode: 'MSG160', hotline: '024-7300-8899' };
+    const api = fixture({
+      options: jest.fn(async () => makeOptions('024-7300-8899')),
+      book: jest.fn().mockRejectedValue(err)
+    });
+    await fillMilo(api);
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    fireEvent.click(confirmButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg);
+    expect(screen.getAllByText(msg)).toHaveLength(1);
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
   });
 });

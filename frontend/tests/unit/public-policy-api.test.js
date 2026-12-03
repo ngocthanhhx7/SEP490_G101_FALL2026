@@ -1,4 +1,4 @@
-import { loadPublicPolicies, PublicPolicyApiError } from '../../src/services/public-policy-api.js';
+import { loadPublicPolicies, loadPublicPurchasePolicy, PublicPolicyApiError } from '../../src/services/public-policy-api.js';
 
 function response(data, meta = { schemaVersion: 1 }) {
   return { ok: true, status: 200, json: async () => ({ data, meta }) };
@@ -20,4 +20,15 @@ test('rejects a malformed or unauthenticated policy response', async () => {
     .rejects.toBeInstanceOf(PublicPolicyApiError);
   await expect(loadPublicPolicies({ fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }) }))
     .rejects.toMatchObject({ code: 'INVALID_RESPONSE', status: 503 });
+});
+
+test('purchase policy projects only valid operational policy fields', async () => {
+  const data = { deliveryFeeVnd: 25000, paymentDeadlineHours: 2, pickupDeadlineHours: 48,
+    refusalLimit: 0, faultyProductReportDays: 9, ratingWindowDays: 30 };
+  await expect(loadPublicPurchasePolicy({ fetchImpl: async () => response({ ...data, changedBy: 'private' }) }))
+    .resolves.toEqual({ data });
+  for (const invalid of [{ faultyProductReportDays: 0 }, { deliveryFeeVnd: -1 }, { refusalLimit: 1.5 }, { pickupDeadlineHours: '72' }]) {
+    await expect(loadPublicPurchasePolicy({ fetchImpl: async () => response({ ...data, ...invalid }) }))
+      .rejects.toBeInstanceOf(PublicPolicyApiError);
+  }
 });
