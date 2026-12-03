@@ -27,12 +27,12 @@ function PurchaseRules({ policy }) {
       <li>Bạn có thể huỷ đơn khi còn ở trạng thái Đã đặt, trước khi đơn được bàn giao cho đơn vị vận chuyển hoặc được đánh dấu sẵn sàng để nhận tại cửa hàng. Việc huỷ này không tính là từ chối nhận hàng.</li>
       <li>Đối với đơn đã thanh toán trước bị huỷ hoặc trả lại: hoàn toàn bộ số tiền, bao gồm phí giao hàng, nếu Paw World có lỗi, đơn vị vận chuyển không giao được hoặc khách hàng huỷ đơn khi còn ở trạng thái Đã đặt.</li>
       <li>Đối với đơn đã thanh toán trước, nếu khách hàng từ chối nhận hàng không có lý do, chỉ hoàn tiền hàng, không hoàn phí giao hàng.</li>
-      <li>Kế toán Paw World thực hiện hoàn tiền ngoài hệ thống PWC.</li>
+      <li>Paw World chuyển khoản hoàn tiền cho bạn.</li>
     </ul>,
     <ul key="faulty">
-      <li>Khi nhận sản phẩm lỗi hoặc sai sản phẩm, hãy gửi báo cáo kèm ảnh trong vòng {policy.faultyProductReportDays} ngày kể từ khi đơn được giao hoặc được nhận tại cửa hàng (thời hạn hiện hành do Admin thiết lập).</li>
-      <li>Nhân viên bán hàng kiểm tra báo cáo; Admin quyết định chấp thuận đổi đúng cùng sản phẩm, hoàn tiền hoặc từ chối yêu cầu. Nếu không còn cùng sản phẩm để đổi, Admin chấp thuận hoàn tiền thay thế.</li>
-      <li>Khi được hoàn tiền, số tiền hoàn là số tiền đã trả cho số lượng sản phẩm lỗi trên dòng đơn hàng, sau giảm giá theo hạng khách hàng, không bao gồm phí giao hàng. Kế toán Paw World thực hiện hoàn tiền ngoài hệ thống PWC.</li>
+      <li>Khi nhận sản phẩm lỗi hoặc sai sản phẩm, hãy gửi báo cáo kèm ảnh trong vòng {policy.faultyProductReportDays} ngày kể từ khi đơn được giao hoặc được nhận tại cửa hàng (thời hạn hiện hành).</li>
+      <li>Paw World kiểm tra và quyết định đổi đúng cùng sản phẩm, hoàn tiền hoặc từ chối yêu cầu. Nếu không còn cùng sản phẩm để đổi, Paw World sẽ hoàn tiền thay thế.</li>
+      <li>Khi được hoàn tiền, số tiền hoàn là số tiền đã trả cho số lượng sản phẩm lỗi trên dòng đơn hàng, sau giảm giá theo hạng khách hàng, không bao gồm phí giao hàng. Paw World chuyển khoản hoàn tiền cho bạn.</li>
       <li>Không nhận lại sản phẩm chỉ vì khách hàng đổi ý.</li>
     </ul>,
     <p key="ratings">Mỗi sản phẩm trong một đơn hàng trực tuyến được đánh giá một lần, từ 1 đến 5 sao, trong {policy.ratingWindowDays} ngày kể từ khi đơn được giao hoặc được nhận tại cửa hàng. Bạn có thể viết nhận xét nếu muốn. Không đánh giá sản phẩm mua tại quầy. Admin có thể ẩn đánh giá vi phạm quy định.</p>

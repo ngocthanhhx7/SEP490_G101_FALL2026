@@ -30,6 +30,18 @@ const placedOrder = { id: 'o1', code: 'DH-0001', receiveMethod: 'DELIVERY', paym
   lines: [], subtotal: 500000, shippingFee: 25000, total: 525000 };
 const payos = 'Thanh toán trước qua payOS';
 
+test('checkout links to the standalone purchase policy without replacing checkout choices', async () => {
+  const api = show(cart);
+  fireEvent.click(await screen.findByLabelText(/Nhận tại cửa hàng/));
+  const link = screen.getByRole('link', { name: 'Chính sách mua hàng' });
+  expect(link).toBeVisible();
+  expect(link).toHaveAttribute('href', '/policies/purchase');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(screen.getByLabelText(/Nhận tại cửa hàng/)).toBeChecked();
+  expect(api.placeOrder).not.toHaveBeenCalled();
+});
+
 test('ST-ORD-02 a delivery offers payOS in advance or cash on delivery, and sends the one chosen', async () => {
   const api = show(cart, { placeOrder: jest.fn().mockResolvedValue(placedOrder),
     createPaymentLink: jest.fn().mockRejectedValue({ code: 'PAYMENT_PROVIDER_UNAVAILABLE', status: 503 }) });

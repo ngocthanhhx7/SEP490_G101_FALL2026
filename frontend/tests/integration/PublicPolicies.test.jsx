@@ -111,6 +111,9 @@ test('the footer purchase link opens a dedicated page with five current purchase
     expect(screen.getByText(/25\.000 đ/)).toBeVisible();
     expect(screen.getByText(/trong 72 giờ/)).toBeVisible();
     expect(screen.getByText(/trong vòng 9 ngày/)).toBeVisible();
+    expect(screen.getByText(/trong vòng 9 ngày/)).toHaveTextContent('(thời hạn hiện hành)');
+    expect(screen.getByText(/Paw World kiểm tra và quyết định đổi đúng cùng sản phẩm/)).toBeVisible();
+    expect(screen.getAllByText(/Paw World chuyển khoản hoàn tiền cho bạn/)).toHaveLength(2);
     expect(screen.getByText(/trong 1 giờ kể từ khi đặt hàng/)).toBeVisible();
     expect(screen.getByText(/quá 2 lần, tính từ khi tạo tài khoản/)).toHaveTextContent('chỉ được thanh toán trước');
     expect(screen.getByText(/hoàn toàn bộ số tiền, bao gồm phí giao hàng/)).toBeVisible();
@@ -119,6 +122,7 @@ test('the footer purchase link opens a dedicated page with five current purchase
     expect(screen.getByText(/sau giảm giá theo hạng khách hàng/)).toHaveTextContent('không bao gồm phí giao hàng');
     expect(screen.getByText(/trong 30 ngày/)).toHaveTextContent('Không đánh giá sản phẩm mua tại quầy');
     const article = screen.getByRole('article', { name: 'Chính sách mua hàng' });
+    expect(article).not.toHaveTextContent(/do Admin thiết lập|ngoài hệ thống PWC|Nhân viên bán hàng kiểm tra báo cáo/);
     expect(article.querySelector('.policy-back-link')).toHaveTextContent('Tất cả chính sách');
     expect(article.querySelector('.policy-back-link')).toHaveAttribute('href', '/policies');
     expect(article.querySelector('.policy-contents')).not.toBeInTheDocument();

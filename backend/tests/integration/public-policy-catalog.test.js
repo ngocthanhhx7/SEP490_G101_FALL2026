@@ -9,6 +9,7 @@ import { publicPolicyModule } from '../../src/routes/public-policy.routes.js';
 import { createPublicPolicyCatalog } from '../../src/services/public-policy-catalog.service.js';
 import { createRegistrationPolicyService } from '../../src/services/registration-policy.service.js';
 import { systemSettingVersionModel } from '../../src/models/system-setting-version.model.js';
+import { createSystemSettingsService } from '../../src/services/system-settings.service.js';
 
 let replica, connection, Policy;
 const now = Date.parse('2026-10-29T00:00:00Z');
@@ -131,5 +132,29 @@ test('public purchase policy reads only current operational values without authe
     });
   } finally {
     await settings.collection.deleteMany({ key: 'FAULTY_PRODUCT_REPORT_DAYS' });
+  }
+});
+
+test('public purchase policy follows an Admin report-window update on the next request', async () => {
+  const SettingVersion = systemSettingVersionModel(connection);
+  await SettingVersion.init();
+  const settings = createSystemSettingsService({ connection, SettingVersion });
+  const actor = { userId: String(new mongoose.Types.ObjectId()) };
+  const app = express();
+  const { mount, router } = publicPolicyModule({ connection, config: {} });
+  app.use(requestId);
+  app.use(mount, router);
+  app.use(errorHandler(() => {}));
+  const read = () => request(app).get('/api/v1/public/purchase-policy').expect(200);
+  try {
+    expect((await read()).body.data.faultyProductReportDays).toBe(7);
+    await settings.updateFaultyProductReportDays({ actor, body: { expectedVersion: 0, days: 10, reason: 'Synthetic window update' } });
+    const updated = await read();
+    expect(updated.headers['cache-control']).toBe('no-store');
+    expect(updated.body.data.faultyProductReportDays).toBe(10);
+    await settings.updateFaultyProductReportDays({ actor, body: { expectedVersion: 1, days: 7, reason: 'Restore synthetic window' } });
+    expect((await read()).body.data.faultyProductReportDays).toBe(7);
+  } finally {
+    await SettingVersion.collection.deleteMany({ key: 'FAULTY_PRODUCT_REPORT_DAYS' });
   }
 });
