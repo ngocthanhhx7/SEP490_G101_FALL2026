@@ -48,7 +48,8 @@ export function MobileAccountHub({ role, user, logout }) {
   const cards = isCustomer ? [personal, ['Địa chỉ', '/account/addresses', MapPin, 'Nơi chăm sóc bé'],
     ['Đơn mua hàng', '/customer/product-orders', Package, 'Theo dõi đơn của bạn'], notifications] : [personal, notifications];
   const initials = user?.displayName?.trim().split(/\s+/u).slice(-2).map(part => Array.from(part)[0]).join('').toUpperCase() || 'PW';
-  const secondary = common.filter(([, to]) => isCustomer || to !== '/contact');
+  const secondary = [...common.filter(([, to]) => isCustomer || to !== '/contact'),
+    ...(isCustomer ? [['Vùng phục vụ', '/service-areas', MapPin], ['Chính sách dịch vụ', '/service-policies', FileText]] : [])];
   const more = [...customer, ...(showInstallGuide ? [['Cài ứng dụng', '/install', Download]] : [])];
   return <section className="pwc-mobile-screen pwc-mobile-account">
     <h1 className="workspace-sr-only">Tài khoản</h1>

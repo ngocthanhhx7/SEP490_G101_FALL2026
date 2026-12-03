@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LocateFixed, MapPin, Navigation, Pause, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/index.js';
 import { VietmapView } from './VietmapView.jsx';
+import { locateDevice as locate } from '../../utils/device-location.js';
 
 const states = { EN_ROUTE: 'Đang di chuyển', ARRIVED: 'Đã đến', STOPPED: 'Đã dừng chia sẻ', NOT_SHARING: 'Chưa chia sẻ vị trí' };
 const routeNames = { GOOGLE_DRIVE_STATIC_ROAD_ETA: 'Google Maps · Ô tô',
@@ -9,12 +10,6 @@ const routeNames = { GOOGLE_DRIVE_STATIC_ROAD_ETA: 'Google Maps · Ô tô',
 const errorText = error => error?.code === 'TRAVEL_WINDOW_CLOSED' ? 'Ngoài thời gian di chuyển của ca.' :
   error?.code === 'VERSION_CONFLICT' ? 'Trạng thái đã đổi. Vui lòng tải lại.' :
     error?.code === 'LOCATION_STALE' ? 'Chưa có vị trí mới để tính ETA.' : 'Chưa cập nhật được vị trí hoặc tuyến đường.';
-const locate = () => new Promise((resolve, reject) => {
-  if (!globalThis.navigator?.geolocation) { reject(new Error('GPS unavailable')); return; }
-  globalThis.navigator.geolocation.getCurrentPosition(position => resolve({ coordinates: [position.coords.longitude, position.coords.latitude],
-    accuracyMeters: position.coords.accuracy, observedAt: new Date(position.timestamp).toISOString() }), reject,
-  { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
-});
 function TravelPanel({ api, visitId, employee, dogWalk }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [eta, setEta] = useState(null), [active, setActive] = useState(null);
   const sequence = useRef(0), live = useRef(null), mounted = useRef(true);

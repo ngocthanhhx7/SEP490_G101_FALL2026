@@ -14,9 +14,14 @@ import { assertFinanceSourceStorage } from '../settlements/source-provisioning.j
 import { finalizeExceptionalBooking } from '../employee-scheduling/booking-terminal.service.js';
 import { createBookingChangeStore } from '../booking-change/booking-change-store.js';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
+import {
+  FREE_CANCELLATION_HOURS,
+  LATE_CANCELLATION_FEE_PERCENT,
+  MAX_BOOKING_VISITS
+} from '../../constants/booking-policy.js';
 
-export const LATE_CANCEL_WINDOW_MS = 24 * 60 * 60 * 1000;
-const LATE_CANCEL_FEE_BPS = 3000;
+export const LATE_CANCEL_WINDOW_MS = FREE_CANCELLATION_HOURS * 60 * 60 * 1000;
+export const LATE_CANCEL_FEE_BPS = LATE_CANCELLATION_FEE_PERCENT * 100;
 const CANCELLABLE_VISIT_STATES = new Set(['SCHEDULED', 'OFFERED', 'ASSIGNED']);
 const NON_CANCELLABLE_BOOKING_STATES = new Set(['CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED', 'OVERDUE']);
 const ACTIVE_REFUND_STATES = new Set(['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID']);
@@ -117,7 +122,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       { bookingId: booking._id },
       { session, maxTimeMS: 5000 }
     ).limit(1001).toArray();
-    if (visits.length > 60 || refunds.length > 1000 || payments.length > 1) {
+    if (visits.length > MAX_BOOKING_VISITS || refunds.length > 1000 || payments.length > 1) {
       fail('CANCELLATION_RECONCILIATION_REQUIRED', 'Booking requires reconciliation before cancellation', 409);
     }
     return { booking, visits, payments, refunds };

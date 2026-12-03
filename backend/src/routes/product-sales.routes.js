@@ -75,6 +75,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   cartRouter.use(noStore, requireSession(session, { clock }), customer);
   cartRouter.get('/', cart.read);
   cartRouter.post('/lines', csrf, cart.addLine);
+  cartRouter.post('/lines/remove', csrf, cart.removeLines);
   cartRouter.patch('/lines/:productId', csrf, cart.setLine);
   cartRouter.delete('/lines/:productId', csrf, cart.removeLine);
 

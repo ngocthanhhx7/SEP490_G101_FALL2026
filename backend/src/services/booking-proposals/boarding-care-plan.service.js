@@ -1,3 +1,4 @@
+import { MAX_BOOKING_VISITS } from '../../constants/booking-policy.js';
 import { fail } from '../../validators/pet-care.validator.js';
 
 export function boardingCarePlan(booking, shiftMinutes) {
@@ -29,6 +30,6 @@ export function boardingCarePlan(booking, shiftMinutes) {
       start = end;
     }
   }
-  if (shifts.length > 60) fail('CARE_PLAN_REVIEW_REQUIRED', 'Split bookings that exceed sixty care shifts', 409);
+  if (shifts.length > MAX_BOOKING_VISITS) fail('CARE_PLAN_REVIEW_REQUIRED', 'Split bookings that exceed sixty care shifts', 409);
   return shifts;
 }

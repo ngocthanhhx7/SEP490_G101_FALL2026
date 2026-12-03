@@ -12,7 +12,13 @@ export function GroomingSlotsSection({ options, date, time, slots, hasPets, onDa
     {!hasPets && <p className="grooming-hint">Chọn thú cưng và dịch vụ để xem giờ hẹn.</p>}
     {hasPets && slots.status === 'loading' && <p role="status" className="grooming-hint">Đang tải giờ hẹn…</p>}
     {hasPets && slots.status === 'error' && <p role="alert" className="grooming-inline">Chưa tải được giờ hẹn. <button type="button" onClick={onRetry}>Thử lại</button></p>}
-    {hasPets && slots.status === 'success' && !slots.items.length && <p role="status" className="grooming-hint">Không còn giờ hẹn nào trong ngày này. Hãy chọn ngày khác.</p>}
+    {hasPets && slots.status === 'success' && !slots.items.length && <div role="status" className="grooming-inline grooming-inline-warn">
+      <p>Không còn giờ hẹn nào trong ngày này. Hãy chọn ngày khác.</p>
+      <p>Giờ hẹn chỉ mở khi có đủ Pet Sitter phù hợp với thú cưng và dịch vụ đã chọn.</p>
+      <button type="button" onClick={onRetry}>Tải lại giờ hẹn</button>
+    </div>}
+    {hasPets && slots.status === 'success' && slots.items.length > 0 && !slots.items.some(slot => slot.state === 'AVAILABLE') &&
+      <p role="status" className="grooming-hint">Tất cả giờ hẹn hiện đều đã kín hoặc trùng lịch của thú cưng. Vui lòng chọn ngày khác.</p>}
     {hasPets && slots.status === 'success' && slots.items.length > 0 && <div className="grooming-chips" role="radiogroup" aria-label="Giờ hẹn">
       {slots.items.map((slot, index) => {
         const isPetBooked = slot.state === 'PET_ALREADY_BOOKED';

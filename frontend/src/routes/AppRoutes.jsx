@@ -34,6 +34,7 @@ import { HomePage } from '../pages/public/HomePage.jsx';
 import { AboutPage } from '../pages/public/AboutPage.jsx';
 import { ContactPage } from '../pages/public/ContactPage.jsx';
 import { ServiceAreasPage } from '../pages/public/ServiceAreasPage.jsx';
+import { ServicePoliciesPage } from '../pages/public/ServicePoliciesPage.jsx';
 import { ServiceDetailsPage } from '../pages/public/ServiceDetailsPage.jsx';
 import { ServiceListPage } from '../pages/public/ServiceListPage.jsx';
 import { GroomingBookingPage } from '../pages/customer/GroomingBookingPage.jsx';
@@ -764,6 +765,7 @@ export function AppRoutes({
           <Route path="customer/product-checkout" element={<ProductCheckoutPage />} />
         </Route>
         <Route path="service-areas" element={<ServiceAreasPage />} />
+        <Route path="service-policies" element={<ServicePoliciesPage />} />
         <Route path="sign-in" element={<SignInPage />} />
         <Route path="register" element={<RegistrationPage />} />
         <Route

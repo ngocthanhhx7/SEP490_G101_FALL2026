@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { timelineMinute } from './CalendarTimeline.jsx';
 import { WeekCalendar } from './WeekCalendar.jsx';
+import { formatBookingDateTime, parseBookingDateTime } from '../../utils/calendar-date.js';
 
 export function BookingDateTime({ label, value, onChange, today, minimum, name, disabled, readOnly, compact = false, visits, activeVisit = 0, durationMinutes, markedDays, error = '', errorId }) {
   const [visible, setVisible] = useState(!compact);
   const [draftDay, setDraftDay] = useState('');
+  const [manualDraft, setManualDraft] = useState(null);
+  const [manualTouched, setManualTouched] = useState(false);
   const [savedDay = '', time = ''] = value.split('T');
   const day = draftDay || savedDay;
   const selectedEnd = time && durationMinutes > 0 ? timelineMinute(time) + durationMinutes : null;
@@ -16,10 +19,23 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
     onChange(value);
     setDraftDay('');
   }
+  const manualValue = manualDraft !== null && !value ? manualDraft : formatBookingDateTime(value);
+  const invalidManual = !compact && manualTouched && Boolean(manualValue) && !parseBookingDateTime(manualValue);
   const directField = <label className="pwc-booking-daytime__manual">{label}
+    {!compact && !readOnly ? <input type="text" name={name} placeholder="dd/mm/yyyy hh:mm" autoComplete="off"
+      value={manualValue} disabled={disabled} aria-invalid={Boolean(error) || invalidManual}
+      aria-describedby={[error && errorId, invalidManual && `${errorId || 'booking-date'}-format`].filter(Boolean).join(' ') || undefined}
+      onBlur={() => setManualTouched(true)} onChange={event => {
+        const text = event.target.value;
+        const next = parseBookingDateTime(text);
+        setManualDraft(next ? null : text);
+        setDraftDay('');
+        onChange(next);
+      }} /> :
     <input type="datetime-local" name={name} required={compact} readOnly={readOnly} disabled={disabled}
       value={value} aria-invalid={Boolean(error)} aria-describedby={error && errorId ? errorId : undefined}
-      onChange={changeNative} />
+      onChange={changeNative} />}
+    {invalidManual && <span id={`${errorId || 'booking-date'}-format`} className="booking-error" role="alert">Nhập ngày giờ hợp lệ theo dd/mm/yyyy hh:mm, ví dụ 03/12/2026 21:00.</span>}
   </label>;
   return <div className="pwc-booking-daytime">
     {compact && !readOnly && <button type="button" className="pwc-button pwc-button-secondary" aria-expanded={visible}
@@ -27,6 +43,8 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
     {visible && !readOnly && <>
       <WeekCalendar value={day} today={today} min={minimum.slice(0, 10)} markedDays={markedDays} monthOverview={!compact}
         onChange={selectedDay => {
+          setManualDraft(null);
+          setManualTouched(false);
           setDraftDay(selectedDay);
           // A highlighted day must agree with the value submitted by the form.
           if (time) onChange(`${selectedDay}T${time}` >= minimum ? `${selectedDay}T${time}` : '');
@@ -39,7 +57,7 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
         timeline={{
           label: 'Chọn giờ trên lịch', initiallyAt: time, selectedAt: value,
           canPick: (date, hour) => !disabled && `${date}T${hour}` >= minimum,
-          onPick: (date, hour) => { onChange(`${date}T${hour}`); setDraftDay(''); },
+          onPick: (date, hour) => { setManualDraft(null); setManualTouched(false); onChange(`${date}T${hour}`); setDraftDay(''); },
           eventsFor: date => (visits ?? [value]).flatMap((visit, index) => {
             if (!visit) return [];
             const hour = visit.slice(11);
@@ -64,6 +82,8 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
           aria-invalid={Boolean(error)} aria-describedby={error && errorId ? errorId : undefined}
           onChange={event => {
             const hour = event.target.value;
+            setManualDraft(null);
+            setManualTouched(false);
             setDraftDay(day);
             onChange(hour ? `${day}T${hour}` : '');
           }} />

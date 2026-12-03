@@ -81,7 +81,7 @@ Root `/api/v1/employee-scheduling`, opt-in `EMPLOYEE_SCHEDULING_ENABLED=true`.
 
 | Method/path | Role and purpose |
 | --- | --- |
-| GET/PUT `/availability` | PET_SITTER, own recurring windows and shared expectedVersion |
+| GET/PUT `/availability` | PET_SITTER, own recurring windows and shared expectedVersion; optional `areas` on PUT saves the area selection atomically with the weekly revision (area changes apply immediately). Read registrationContract includes shopHoursAllowed based on verified contract and grooming capability. |
 | GET `/calendar` | PET_SITTER, own fromLocalDate/toLocalDate, maximum 31 days |
 | GET/PUT `/work-areas` | PET_SITTER, own operational area codes, shared expectedVersion |
 | GET `/offers`, `/assignments` | PET_SITTER, own bounded lists; optional cursor and limit. Assignments include `canWithdraw` for eligible visits. |

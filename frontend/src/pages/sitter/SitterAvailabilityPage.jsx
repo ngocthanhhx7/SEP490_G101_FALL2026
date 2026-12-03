@@ -1,4 +1,4 @@
-import { Copy, Plus } from 'lucide-react';
+import { Copy, Info, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -7,6 +7,8 @@ import { timelineMinute } from '../../components/calendar/CalendarTimeline.jsx';
 import { WeekCalendar } from '../../components/calendar/WeekCalendar.jsx';
 import { addCalendarDays, calendarDateLabel, vietnamDate } from '../../utils/calendar-date.js';
 import { SitterDayOriginForm } from './SitterDayOriginForm.jsx';
+import { AvailabilityAreaPicker } from './AvailabilityAreaPicker.jsx';
+import { preparePanelData } from './SitterWorkAreasPanel.jsx';
 
 const DAYS = [
   { value: 1, label: 'Thứ Hai' }, { value: 2, label: 'Thứ Ba' }, { value: 3, label: 'Thứ Tư' },
@@ -32,9 +34,9 @@ function workingHourIssues(windows, weeklyLimitMinutes) {
       days[weekday - 1].push([start, end]);
     }
   }
-  for (const day of days) {
+  for (const [index, day] of days.entries()) {
     day.sort((left, right) => left[0] - right[0]);
-    if (day.some(([start], index) => index > 0 && start < day[index - 1][1])) return { overlap: true };
+    if (day.some(([start], i) => i > 0 && start < day[i - 1][1])) return { overlap: true, weekday: index + 1 };
   }
   const totals = days.map(day => day.reduce((sum, [start, end]) => sum + end - start, 0));
   const daily = totals.flatMap((minutes, index) => minutes > dailyLimitMinutes ? [{ weekday: index + 1, minutes }] : []);
@@ -81,7 +83,7 @@ function messageFor(error) {
   if (error?.code === 'AVAILABILITY_WINDOW_OVERLAP') return 'Hai khung giờ bị trùng. Kiểm tra cả phần qua nửa đêm của ngày trước.';
   if (error?.status === 422) return 'Kiểm tra ngày áp dụng và các khung giờ đã nhập trước khi lưu lại.';
   if (error?.code === 'CONFIRMED_VISIT_CONFLICT') {
-    return 'Thay đổi này làm buổi đã nhận hoặc lịch spa nằm ngoài giờ làm. Lịch cũ vẫn được giữ nguyên. Staff cần xem và xử lý xung đột trước khi thay đổi.';
+    return 'Thay đổi này khiến buổi đã nhận hoặc lịch tại cửa hàng nằm ngoài giờ làm hoặc khu vực phục vụ. Không thể lưu, giờ làm và khu vực hiện tại được giữ nguyên. Hãy rút khỏi buổi hoặc nhờ Staff xử lý trước.';
   }
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã được cập nhật ở nơi khác. Hãy tải lại trước khi lưu.';
   if (error?.code === 'DEADLINE_PASSED') return 'Ngày bắt đầu đã qua theo giờ Asia/Saigon. Hãy chọn ngày hôm nay hoặc ngày sau.';
@@ -95,6 +97,12 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     return api.getAvailability({ signal });
   }, [api]);
   const resource = useApiResource(load);
+  const combinedAreas = typeof api?.load === 'function';
+  const loadAreas = useCallback(({ signal }) => combinedAreas ? api.load({ signal }) : Promise.resolve({ data: null }), [api, combinedAreas]);
+  const areaResource = useApiResource(loadAreas);
+  const areaData = useMemo(() => areaResource.status === 'success' ? preparePanelData(areaResource.data) : null, [areaResource.status, areaResource.data]);
+  const [draftAreas, setDraftAreas] = useState(null);
+  useEffect(() => { setDraftAreas(areaData?.selectedCodes ?? null); }, [areaData]);
   const [today] = useState(() => vietnamDate(now));
   const [view, setView] = useState(() => typeof api?.listCalendar === 'function' ? 'calendar' : 'hours');
   const [originOpened, setOriginOpened] = useState(false);
@@ -126,9 +134,21 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
   const fieldsDisabled = saving || pendingAcknowledgement;
   const hourLimits = commandStatus?.hourLimits;
   const contract = resource.data?.registrationContract;
+  const shopAllowed = contract?.shopHoursAllowed === true &&
+    (!contract.effectiveAt || effectiveFrom >= vietnamDate(new Date(contract.effectiveAt))) &&
+    (!contract.endsAt || effectiveFrom < vietnamDate(new Date(contract.endsAt)));
+  const areasReady = !combinedAreas || (areaData && areaData.expectedVersion === currentVersion && draftAreas !== null);
+  const selectedAreas = draftAreas ?? resource.data?.areas ?? [];
   const normalizedWindows = useMemo(() => windows.map(({ weekday, startLocalTime, endLocalTime, workLocation }) => ({
     weekday: Number(weekday), startLocalTime, endLocalTime, ...(workLocation === 'SHOP' ? { workLocation } : {})
   })), [windows]);
+  const registeredMinutes = normalizedWindows.reduce((sum, row) => {
+    if (!row.startLocalTime || !row.endLocalTime) return sum;
+    const start = timelineMinute(row.startLocalTime), end = timelineMinute(row.endLocalTime);
+    return sum + (Number.isFinite(start) && Number.isFinite(end) ? (end - start + 1440) % 1440 : 0);
+  }, 0);
+  const registeredDays = new Set(normalizedWindows.flatMap(row =>
+    row.endLocalTime < row.startLocalTime && row.endLocalTime !== '00:00' ? [row.weekday, row.weekday % 7 + 1] : [row.weekday])).size;
 
   function changeWindow(rowId, field, value) {
     setWindows(rows => rows.map(row => row.rowId === rowId ? { ...row, [field]: field === 'weekday' ? Number(value) : value } : row));
@@ -179,7 +199,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
 
   async function submit(event) {
     event.preventDefault();
-    if (typeof api?.saveAvailability !== 'function' || saving) return;
+    if (typeof api?.saveAvailability !== 'function' || saving || !areasReady) return;
     setCommandStatus(null);
     if (!pendingAcknowledgement) {
       const invalidEnd = windows.find(row => row.startLocalTime && row.startLocalTime === row.endLocalTime);
@@ -190,7 +210,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
       const contractEnd = contract?.endsAt ? vietnamDate(new Date(contract.endsAt)) : null;
       const limits = workingHourIssues(normalizedWindows, !contractEnd || effectiveFrom < contractEnd ? contract?.weeklyMinutes : null);
       if (limits.overlap) {
-        setCommandStatus({ state: 'error', message: messageFor({ code: 'AVAILABILITY_WINDOW_OVERLAP' }) });
+        setCommandStatus({ state: 'error', overlapDay: limits.weekday });
         return;
       }
       if (limits.daily.length || limits.weekly) {
@@ -201,7 +221,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     setSaving(true);
     const command = {
       zone: 'Asia/Ho_Chi_Minh', effectiveFrom, expectedVersion: currentVersion,
-      workingWindows: normalizedWindows
+      workingWindows: normalizedWindows, ...(combinedAreas ? { areas: selectedAreas } : {})
     };
     const fingerprint = JSON.stringify(command);
     try {
@@ -209,13 +229,16 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
         operation.current = { fingerprint, key: createOperationKey() };
       }
       const result = await api.saveAvailability({ ...command, idempotencyKey: operation.current.key });
-      if (result?.pending || result?.status === 202) {
+      if (result?.pending || result?.status === 202 || (combinedAreas &&
+        (result?.data?.expectedVersion !== currentVersion + 1 || !Array.isArray(result?.data?.areas) ||
+          JSON.stringify([...result.data.areas].sort()) !== JSON.stringify(selectedAreas)))) {
         setCommandStatus({ state: 'pending', message: 'Máy chủ đang xử lý yêu cầu. Lịch chưa được xác nhận là đã lưu; dùng cùng nút để hỏi lại với cùng mã yêu cầu.' });
       } else {
         operation.current = null;
-        setCommandStatus({ state: 'success', message: 'Máy chủ đã xác nhận thay đổi lịch.' });
+        setCommandStatus({ state: 'success', message: 'Thay đổi của bạn đã được lưu.' });
         resource.retry();
         calendarResource.retry();
+        if (combinedAreas) areaResource.retry();
       }
     } catch (error) {
       if (error?.code === 'WORKING_HOURS_LIMIT_EXCEEDED' && error.fields) {
@@ -240,7 +263,7 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
 
   const isEmpty = resource.status === 'empty' || !resource.data;
   const refreshAction = commandStatus?.code === 'VERSION_CONFLICT'
-    ? <Button variant="secondary" onClick={() => { operation.current = null; resource.retry(); }}>Tải lại lịch</Button>
+    ? <Button variant="secondary" onClick={() => { operation.current = null; resource.retry(); areaResource.retry(); }}>Tải lại lịch</Button>
     : undefined;
   const calendarEntries = Array.isArray(calendarResource.data) ? calendarResource.data : [];
   const calendarEntry = calendarEntries.find(entry => entry.localDate === calendarDay);
@@ -258,6 +281,12 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
   return <section className="sitter-availability">
     <header className="sitter-availability__header">
       <h1 data-duplicate-title>Giờ nhận việc</h1>
+      <div className="sitter-availability__summary" aria-label="Trạng thái cài đặt">
+        <div><strong>{registeredDays}/7</strong><span>Ngày làm việc</span></div>
+        <div><strong>{hours(registeredMinutes)}{contract?.weeklyMinutes ? '/' + hours(contract.weeklyMinutes) : ''}</strong><span>Giờ/tuần</span></div>
+        <div><strong>{selectedAreas.length}</strong><span>Khu vực phục vụ</span></div>
+      </div>
+      <p className="sitter-availability__summary-hint">Tối đa 8 giờ/ngày và {contract?.weeklyMinutes ? `${hours(contract.weeklyMinutes)} giờ/tuần` : 'số giờ/tuần'} theo hợp đồng. Giờ tại nhà khách và cửa hàng được cộng chung.</p>
       {resource.data?.registrationContract?.state === 'UPCOMING' && <Notice state="pending" title="Hợp đồng đã ký, sắp có hiệu lực">
         Đăng ký lịch áp dụng từ {vietnamDate(new Date(resource.data.registrationContract.effectiveAt))}. Ca chăm sóc vẫn phải nằm trong thời hạn hợp đồng và năng lực đã được xác minh.
       </Notice>}
@@ -272,9 +301,9 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     </header>
 
     {isEmpty && <Notice state="empty" title="Bạn chưa khai báo giờ làm việc">
-      Thêm các khung giờ lặp hằng tuần. Ngày nghỉ và khu vực phục vụ được quản lý riêng.
+      Thêm các khung giờ lặp hằng tuần và chọn khu vực phục vụ.
     </Notice>}
-    {commandStatus && !hourLimits && !commandStatus.invalidEnd && <Notice state={commandStatus.state} title={commandStatus.state === 'success' ? 'Đã cập nhật lịch' :
+    {commandStatus && !hourLimits && !commandStatus.invalidEnd && !commandStatus.overlapDay && <Notice state={commandStatus.state} title={commandStatus.state === 'success' ? 'Đã cập nhật lịch' :
       commandStatus.state === 'pending' ? 'Đang chờ máy chủ' : commandStatus.state === 'forbidden' ? 'Không được phép thay đổi' : 'Chưa lưu được lịch'} action={refreshAction}>
       {commandStatus.message}
     </Notice>}
@@ -338,9 +367,9 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
         <div className="sitter-availability__actions">
           <Input label="Áp dụng từ ngày" type="date" value={effectiveFrom} min={today}
             onChange={event => { setEffectiveFrom(event.target.value); operation.current = null; setCommandStatus(null); }} required disabled={fieldsDisabled} />
-          <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={typeof api?.saveAvailability !== 'function'}>
+          {!combinedAreas && <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={typeof api?.saveAvailability !== 'function' || !areasReady}>
             {pendingAcknowledgement ? 'Kiểm tra yêu cầu' : 'Lưu lịch'}
-          </Button>
+          </Button>}
         </div>
         <p className="sitter-availability__edit-hint">Bấm ô giờ để thêm khung một tiếng. Bấm một khung đã có để chỉnh giờ và nơi làm việc.</p>
         <WeekCalendar recurring label="Chỉnh lịch lặp hằng tuần" today={today} value={editorDay} onChange={setEditorDay}
@@ -362,6 +391,15 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
             return <section key={value} className="sitter-availability__weekday" aria-label={label}>
               <div className="sitter-availability__weekday-header">
                 <h3>{label}</h3>
+                <label className="sitter-availability__switch">
+                  <input type="checkbox" role="switch" aria-label={'Làm việc ' + label} checked={dayWindows.length > 0}
+                    disabled={fieldsDisabled || (!dayWindows.length && windows.length >= maxWindows)}
+                    onChange={event => {
+                      if (event.target.checked) addWindow(value);
+                      else { setWindows(rows => rows.filter(row => row.weekday !== value)); operation.current = null; setCommandStatus(null); }
+                    }} />
+                  <span>{dayWindows.length ? 'Bật' : 'Tắt'}</span>
+                </label>
                 {!dayWindows.length && <span>Không nhận việc</span>}
                 {canCopy && <Button variant="ghost" title="Chép sang các ngày thứ Hai đến thứ Sáu chưa có giờ"
                   onClick={() => copyToEmptyWeekdays(dayWindows, emptyWeekdays)} disabled={fieldsDisabled}
@@ -382,7 +420,8 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
                   onChange={event => changeWindow(window.rowId, 'endLocalTime', event.target.value)} required disabled={fieldsDisabled} />
                 <Select label="Nơi làm việc" value={window.workLocation ?? 'HOME'}
                   onChange={event => changeWindow(window.rowId, 'workLocation', event.target.value)} disabled={fieldsDisabled}>
-                  <option value="HOME">Chăm sóc tại nhà khách</option><option value="SHOP">Tại cửa hàng</option>
+                  <option value="HOME">Chăm sóc tại nhà khách</option>
+                  {(shopAllowed || window.workLocation === 'SHOP') && <option value="SHOP" disabled={!shopAllowed}>Tại cửa hàng{!shopAllowed ? ' (cần xác minh)' : ''}</option>}
                 </Select>
                 <Button variant="ghost" className="sitter-availability__remove" aria-label={`Xóa khung giờ ${index + 1} ${label}`}
                   onClick={() => removeWindow(window.rowId)} disabled={fieldsDisabled}>Xóa</Button>
@@ -390,8 +429,22 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
               {dailyLimitError && <p className="sitter-availability__limit-error" role="alert">
                 Một ngày làm tối đa 8 giờ. {label} đang có {hours(dailyLimitError.minutes)} giờ.
               </p>}
+              {commandStatus?.overlapDay === value && <p className="sitter-availability__limit-error" role="alert">Hai khung giờ của {label} bị trùng nhau.</p>}
             </section>;
           })}
+        </div>
+        {combinedAreas && (areasReady ? <AvailabilityAreaPicker options={areaData.options} selectedCodes={selectedAreas} disabled={fieldsDisabled}
+          onChange={codes => { setDraftAreas(codes); operation.current = null; setCommandStatus(null); }} /> :
+          <Notice state={areaResource.status === 'loading' ? 'loading' : 'error'} title="Chưa xác nhận được khu vực phục vụ"
+            action={<Button type="button" variant="secondary" onClick={() => { resource.retry(); areaResource.retry(); }}>Tải lại lịch và khu vực</Button>}>
+            Cần dữ liệu giờ làm và khu vực cùng phiên bản trước khi lưu.
+          </Notice>)}
+        <div className="sitter-availability__save-bottom">
+          <div className="sitter-availability__save-note">
+            <Info size={19} aria-hidden="true" />
+            <p>Thay đổi giờ làm hoặc khu vực phục vụ không được ảnh hưởng đến các buổi đã nhận hoặc lịch tại cửa hàng. Nếu có xung đột, vui lòng rút khỏi buổi hoặc liên hệ nhân viên để xử lý trước khi lưu.</p>
+          </div>
+          {combinedAreas && <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={typeof api?.saveAvailability !== 'function' || !areasReady}>{pendingAcknowledgement ? 'Kiểm tra yêu cầu' : 'Lưu thay đổi'}</Button>}
         </div>
         {typeof api?.saveAvailability !== 'function' && <p className="sitter-availability__integration-note">
           INTEGRATION_PENDING: route, phiên CSRF và API lưu lịch do P34 tích hợp.
@@ -400,12 +453,6 @@ export function SitterAvailabilityPage({ api, createOperationKey = newOperationK
     </section>
 
     {originOpened && api?.getOrigins && <div hidden={view !== 'origin'}><SitterDayOriginForm api={api} /></div>}
-    <details className="sitter-availability__safety"><summary>Khi thay đổi lịch</summary>
-      <p>Lịch rảnh chỉ giúp tìm ứng viên; thao tác lưu không tạo booking hoặc offer. Buổi đã xác nhận không bị xóa. Nếu lịch mới ảnh hưởng buổi đã nhận, Staff cần xử lý theo chính sách.</p>
-      <p>Tối đa 8 giờ mỗi ngày và {contract?.weeklyMinutes ? `${hours(contract.weeklyMinutes)} giờ mỗi tuần theo hợp đồng` :
-        'số giờ mỗi tuần ghi trong hợp đồng'}. Giờ tại nhà và tại cửa hàng được cộng chung.</p>
-      <p>Ngày nghỉ và khu vực phục vụ được lưu như các phần cấu hình riêng; cập nhật giờ không thay đổi hai phần đó.</p>
-    </details>
   </section>;
 }
 

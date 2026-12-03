@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import { counterBookingRuntimeModule } from '../../src/routes/counter-booking.routes.js';
 import { groomingRuntimeModule } from '../../src/routes/grooming.routes.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
@@ -45,16 +46,15 @@ const SHOP_CODES = ['pet-bathing', 'hair-trimming', 'nail-trimming', 'ear-eye-cl
 const WINDOWS = [1, 2, 3, 4, 5, 6, 7].flatMap(weekday => [
   { weekday, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'SHOP' }, { weekday, startLocalTime: '14:00', endLocalTime: '17:00', workLocation: 'SHOP' }
 ]);
-const actors = Object.fromEntries(['CUSTOMER', 'CUSTOMER2', 'STAFF', 'PET_SITTER', 'ADMIN'].map(role =>
-  [role, { userId: String(oid()), roles: [role === 'CUSTOMER2' ? 'CUSTOMER' : role], state: 'ACTIVE' }]));
-let replica, connection, server, base, db, services, pets, repository, payroll, scheduling, product, counterGrooming;
+let actors, replica, connection, server, base, db, services, pets, repository, payroll, scheduling, product, counterGrooming;
 const sid = code => String(services[code]);
-const call = (method, path, role = 'CUSTOMER', csrf = true) => {
-  const req = request(base)[method](`/api/v1/grooming${path}`);
+const callApi = (method, path, role, csrf = true) => {
+  const req = request(base)[method](path);
   if (role) req.set('x-test-role', role);
   if (method !== 'get') { req.set('Origin', base); if (csrf) req.set('X-CSRF-Token', 'synthetic-csrf'); }
   return req;
 };
+const call = (method, path, role = 'CUSTOMER', csrf = true) => callApi(method, '/api/v1/grooming' + path, role, csrf);
 const pet = (name, code, answers = {}) => ({ petId: String(pets[name]._id), serviceIds: code.map(sid), answers: { biteOrScratch: 'NO', skinCondition: 'NO', ...answers } });
 const slotBody = (date, ...rows) => ({ date, pets: rows.map(({ petId, serviceIds }) => ({ petId, serviceIds })) });
 const slotsOf = async (date, ...rows) => (await call('post', '/slots').send(slotBody(date, ...rows)).expect(200)).body.data.slots;
@@ -102,9 +102,14 @@ beforeAll(async () => {
   const session = { authenticate: async req => actors[req.get('x-test-role')] ? { ...actors[req.get('x-test-role')], expiresAt: NOW + HOUR } : null,
     verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const app = express(); app.use(express.json(), requestId);
-  counterGrooming = groomingRuntimeModule({ connection, sessionService: session, clock: () => NOW,
-    env: { GROOMING_BOOKING_ENABLED: 'true', BOOKING_FACILITY_ADDRESS: ADDRESS }, config: { auth: { enabled: true } } });
-  registerModules(app, [counterGrooming]);
+  const runtime = { connection, sessionService: session, clock: () => NOW, config: { auth: { enabled: true } } };
+  counterGrooming = groomingRuntimeModule({ ...runtime, env: { GROOMING_BOOKING_ENABLED: 'true', BOOKING_FACILITY_ADDRESS: ADDRESS } });
+  const counter = counterBookingRuntimeModule({
+    ...runtime, env: { COUNTER_BOOKING_ENABLED: 'true', FINANCE_SOURCES_ENABLED: 'true' },
+    grooming: counterGrooming, bookingCheckout: createBookingCheckoutService({ connection, clock: runtime.clock }),
+    services: { directory: {}, pickup: {} }
+  });
+  registerModules(app, [counterGrooming, counter]);
   app.use(errorHandler(() => {}));
   server = createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -112,6 +117,9 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise(resolve => server?.close(resolve) ?? resolve()); await connection?.close(); await replica?.stop(); }, 30000);
 
 beforeEach(async () => {
+  // The shared server keeps rate-limit counters by user ID across requests.
+  actors = Object.fromEntries(['CUSTOMER', 'CUSTOMER2', 'STAFF', 'SALE_STAFF', 'PET_SITTER', 'ADMIN'].map(role =>
+    [role, { userId: String(oid()), roles: [role === 'CUSTOMER2' ? 'CUSTOMER' : role], state: 'ACTIVE' }]));
   for (const name of ['users', 'sitterstatuses', 'aisitterprofiles', 'visits', 'bookings', 'customer_tiers']) await db.collection(name).deleteMany({});
   for (const model of [payroll.EmploymentContract, scheduling.EmployeeAvailability, scheduling.EmployeeAvailabilityRevision, ...Object.values(groomingModels(connection))]) await model.deleteMany({});
   await product.ProductCustomerRefusal.collection.deleteMany({});
@@ -555,6 +563,40 @@ describe('options and access', () => {
     await call('post', '/quotes').send({ pets: [pet('Bo', ['pet-bathing'])] }).expect(409).expect(res => expect(res.body.error.code).toBe('SERVICE_UNAVAILABLE'));
     await sitter();
     await call('post', '/slots').send(slotBody(addDays(TODAY, 1), pet('Bo', ['pet-bathing']))).expect(409);
+  });
+});
+
+describe.each([
+  ['UC-58', '/api/v1/grooming/slots', 'CUSTOMER'],
+  ['UC-96', '/api/v1/counter-bookings/slots', 'SALE_STAFF']
+])('%s short shop shift', (_useCase, path, role) => {
+  const date = addDays(TODAY, 1);
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay() || 7;
+  const windows = [{ weekday, startLocalTime: '08:00', endLocalTime: '08:45', workLocation: 'SHOP' }];
+  const slot = { startAt: at(date, '08:00').toISOString(), time: '08:00' };
+  const list = async (...pets) => {
+    const body = slotBody(date, ...pets);
+    if (role === 'SALE_STAFF') body.customerId = actors.CUSTOMER.userId;
+    const response = await callApi('post', path, role).send(body).expect(200);
+    return response.body.data.slots;
+  };
+
+  test('lists 08:00 when the shop shift covers the 45-minute service', async () => {
+    await sitter({ windows });
+    expect(await list(pet('Bo', ['coat-brushing']))).toEqual([{ ...slot, state: 'AVAILABLE' }]);
+  });
+
+  test('lists no slot when the same shift cannot cover a 60-minute service', async () => {
+    await sitter({ windows });
+    expect(await list(pet('Bo', ['pet-bathing']))).toEqual([]);
+  });
+
+  test('lists 08:00 as full until two distinct sitters cover both pets', async () => {
+    const selected = [pet('Bo', ['coat-brushing']), pet('Milo', ['coat-brushing'])];
+    await sitter({ windows });
+    expect(await list(...selected)).toEqual([{ ...slot, state: 'FULL' }]);
+    await sitter({ windows });
+    expect(await list(...selected)).toEqual([{ ...slot, state: 'AVAILABLE' }]);
   });
 });
 
@@ -1229,4 +1271,141 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12: checked VietQR %s rele
   const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
   expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId }, `terminal-cash-${providerStatus}`))
     .toMatchObject({ status: 'PAID' });
+});
+
+const t13Orders = ['before cash', 'stale classification before cash', 'after cash', 'before and replay after', 'legacy receipt before cash',
+  'repair missing refund on replay', 'several transfers', 'expiry', 'after expiry',
+  'concurrent #1', 'concurrent #2', 'concurrent stale #3', 'concurrent stale #4'];
+test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure => t13Orders.map(order => [failure, order])))(
+  'UC-96 T13: %s / %s refunds every unapplied VietQR transfer once', async (failure, order) => {
+  await sitter();
+  let amount, cancelCalls = 0, currentTime = NOW;
+  const provider = {
+    verifyWebhook: async body => body,
+    createPaymentLink: async input => {
+      amount = input.amount;
+      return { orderCode: input.orderCode, amount, checkoutUrl: 'https://pay.payos.vn/web/offline-cash', paymentLinkId: 'offline-cash' };
+    },
+    getPaymentLink: async orderCode => {
+      if (failure === 'LOOKUP_503') throw Object.assign(new Error('Provider HTTP 503'), {
+        code: 'PAYOS_REQUEST_FAILED', status: 503, details: { providerHttpStatus: 503 }
+      });
+      return { orderCode, amount, amountPaid: 0, providerStatus: 'PENDING' };
+    },
+    cancelPaymentLink: async () => {
+      cancelCalls++;
+      throw Object.assign(new Error('Cancel timed out'), { code: 'PAYOS_TIMEOUT', status: 503 });
+    }
+  };
+  const counter = createCounterCheckout({ connection, clock: () => currentTime,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS }),
+    grooming: counterGrooming, provider, webOrigin: 'http://127.0.0.1:5471' });
+  const date = addDays(TODAY, 1), petId = String(pets.Bo._id);
+  const input = { customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
+    lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
+    pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
+  const suffix = String(oid());
+  const qrQuote = await counter.preview(actors.ADMIN, input);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: qrQuote.previewId }, `cash-fallback-${suffix}`);
+  await expect(counter.cancel(actors.ADMIN, pending.receiptId)).rejects.toMatchObject({ code: 'PAYMENT_RECONCILIATION_REQUIRED' });
+  const switched = await counter.cancel(actors.ADMIN, pending.receiptId, { switchToCash: true });
+  expect(switched).toMatchObject({ status: 'CANCELLED', reconciliationRequired: true });
+  expect(await counter.cancel(actors.ADMIN, pending.receiptId, { switchToCash: true })).toEqual(switched);
+  expect(cancelCalls).toBe(failure === 'LOOKUP_503' ? 0 : 2);
+  expect(await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) }))
+    .toMatchObject({ state: 'RECONCILIATION_REQUIRED', counterReceiptId: pending.receiptId, amountVnd: qrQuote.totalVnd });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
+  const intentId = new mongoose.Types.ObjectId(pending.intentId);
+  const intent = await db.collection('paymentintents').findOne({ _id: intentId });
+  const webhookRepository = createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter });
+  const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(currentTime),
+    repository: order.includes('stale') ? { ...webhookRepository,
+      async findPaymentIntentByProviderReference(reference) {
+        // Reproduce classification based on a read that completed before the cash switch.
+        return { ...await webhookRepository.findPaymentIntentByProviderReference(reference), state: 'PENDING', version: 0 };
+      }
+    } : webhookRepository });
+  const capture = { orderCode: Number(intent.providerReference), reference: 'late-t13-' + suffix,
+    amount: qrQuote.totalVnd, currency: 'VND', code: '00', paymentLinkId: 'offline-cash' };
+  const second = { ...capture, reference: 'second-t13-' + suffix, amount: capture.amount + 10000 };
+  const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
+  const collect = () => counter.checkout(actors.ADMIN, { previewId: cash.previewId }, 'collect-cash-' + suffix);
+  const deliver = () => webhook.handleWebhook(capture);
+  const countRefunds = () => db.collection('refunds').countDocuments({ providerTransactionReference: capture.reference });
+  const abandoned = ['expiry', 'after expiry'].includes(order);
+  let paid, statusBeforeCash;
+  const beforeCash = ['before cash', 'stale classification before cash', 'before and replay after',
+    'legacy receipt before cash', 'several transfers', 'expiry'];
+  if (beforeCash.includes(order)) {
+    expect(await deliver()).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
+    if (order === 'legacy receipt before cash') {
+      // Shape of a successful early callback stored by the previous PR head.
+      await db.collection('payments').updateOne({ providerTransactionReference: capture.reference },
+        { $set: { reconcileReason: 'INTENT_NOT_PENDING', bookingId: null }, $unset: { counterReceiptId: '', verifiedAt: '' } });
+    }
+    if (order === 'several transfers') {
+      expect(await webhook.handleWebhook(second)).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
+      expect(await db.collection('refunds').countDocuments({ providerTransactionReference: second.reference })).toBe(0);
+    }
+    expect(await countRefunds()).toBe(0);
+    statusBeforeCash = await counter.status(actors.ADMIN, pending.receiptId);
+  }
+  if (abandoned) {
+    currentTime = +intent.expiresAt + 1000;
+    await counter.expireBatch();
+    if (order === 'after expiry') expect(await deliver()).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
+    expect(await countRefunds()).toBe(1);
+    await counter.expireBatch();
+    expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ status: 'EXPIRED' });
+  } else if (order.startsWith('concurrent')) {
+    const cashFirst = order.endsWith('1') || order.endsWith('3');
+    const operations = cashFirst ? [collect(), deliver(), deliver()] : [deliver(), collect(), deliver()];
+    paid = (await Promise.all(operations))[cashFirst ? 0 : 1];
+  } else {
+    paid = await collect();
+    if (['after cash', 'repair missing refund on replay'].includes(order)) expect(await deliver()).toEqual({
+      status: 'RECONCILIATION_REQUIRED', reason: 'COUNTER_CASH_REPLACED'
+    });
+    expect(await countRefunds()).toBe(1);
+    if (order === 'repair missing refund on replay') {
+      // The receipt and event commands remain committed across retries.
+      await db.collection('refunds').deleteOne({ providerTransactionReference: capture.reference });
+      expect(await deliver()).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'COUNTER_CASH_REPLACED' });
+    }
+    if (order === 'several transfers') {
+      expect(await webhook.handleWebhook(second)).toEqual({ status: 'DUPLICATE' });
+      const extraRefund = await db.collection('refunds').find({ providerTransactionReference: second.reference }).toArray();
+      expect(extraRefund).toEqual([expect.objectContaining({ counterReceiptId: pending.receiptId, amountVnd: second.amount })]);
+    }
+  }
+  if (paid) {
+    expect(paid).toMatchObject({ status: 'PAID', method: 'COUNTER_CASH', totalVnd: qrQuote.totalVnd });
+    expect(await collect()).toEqual(paid);
+  }
+  if (order !== 'before cash') {
+    expect(await deliver()).toEqual({ status: 'DUPLICATE' });
+    expect(await webhook.handleWebhook({ ...capture, transactionDateTime: new Date(currentTime).toISOString() }))
+      .toEqual({ status: 'DUPLICATE' });
+  }
+  if (statusBeforeCash) expect(statusBeforeCash).toMatchObject({ status: 'CANCELLED', vietQrReceived: true });
+  const payments = db.collection('payments');
+  const late = await payments.find({ providerTransactionReference: capture.reference }).toArray();
+  expect(late).toHaveLength(1);
+  expect(late[0]).toMatchObject({ intentId, counterReceiptId: pending.receiptId, state: 'RECONCILIATION_REQUIRED',
+    receiptMoney: { amountVnd: capture.amount, currency: 'VND' } });
+  const refunds = await db.collection('refunds').find({ providerTransactionReference: capture.reference }).toArray();
+  expect(refunds).toHaveLength(1);
+  expect(refunds[0]).toMatchObject({ paymentId: late[0]._id, amountVnd: capture.amount,
+    state: 'RECORDED', sourceType: 'PAYOS_LATE_PAYMENT' });
+  const appointments = db.collection('groomingappointments');
+  const applied = await payments.find({ groomingAppointmentId: { $in: (await appointments.find({
+    'pets.petId': pets.Bo._id
+  }).toArray()).map(row => row._id) }, state: { $in: ['VERIFIED', 'COUNTER_VERIFIED'] } }).toArray();
+  expect(applied).toHaveLength(paid ? 1 : 0);
+  if (paid) expect(applied[0]).toMatchObject({ provider: 'COUNTER_CASH', counterReceiptId: paid.receiptId });
+  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
+    .toMatchObject({ status: 'CANCELLED', counterPaymentState: 'CANCELLED' });
+  if (paid) expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: paid.receiptId }))
+    .toMatchObject({ status: 'BOOKED', counterPaymentState: 'PAID' });
 });

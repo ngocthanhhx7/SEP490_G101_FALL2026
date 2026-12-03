@@ -11,6 +11,11 @@ No dashboard read changes order, claim or stock state.
 discount for each unit before applying quantity. Shipping is added after the
 discount. Public catalog reads continue to expose the selling price.
 
+UC-61 bulk removal accepts only a bounded list of distinct product IDs. It
+removes matching lines from the authenticated Customer's cart in one transaction
+and returns the existing priced cart projection. Missing lines are a no-op;
+the operation does not hold or release stock, place orders or change pricing.
+
 `product-pricing-eligibility.service.js` reads the stored tier, current approved
 policy, refusal count and stored booking overdue state. A missing or unapproved
 policy gives a zero discount. `PRODUCT_REFUSAL_LIMIT` defaults to 2. Counts

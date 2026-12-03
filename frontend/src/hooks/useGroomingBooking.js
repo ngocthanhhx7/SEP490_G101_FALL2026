@@ -20,7 +20,7 @@ export function useGroomingBooking({ api, serviceId }) {
   const setup = useApiResource(load);
   const options = setup.data?.options ?? null, pets = setup.data?.pets ?? [];
   const [picked, setPicked] = useState({}), [date, setDate] = useState(''), [time, setTime] = useState('');
-  const [slots, setSlots] = useState(blank), [quote, setQuote] = useState(blank);
+  const [slotResult, setSlots] = useState(blank), [quoteResult, setQuote] = useState(blank);
   const [slotRevision, setSlotRevision] = useState(0), [quoteRevision, setQuoteRevision] = useState(0);
   const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [booked, setBooked] = useState(null);
   const [pending, setPending] = useState(false);
@@ -29,26 +29,30 @@ export function useGroomingBooking({ api, serviceId }) {
   useEffect(() => { if (options && !date) setDate(options.window.firstDate); }, [options, date]);
 
   const slotKey = date && slotPets(picked).length ? JSON.stringify({ date, pets: slotPets(picked) }) : '';
+  const slots = !slotKey ? blank : slotResult.key === slotKey && slotResult.revision === slotRevision
+    ? slotResult : { status: 'loading' };
   useEffect(() => {
     if (!slotKey) { setSlots(blank); return undefined; }
     const controller = new AbortController();
-    setSlots({ status: 'loading' });
+    setSlots({ status: 'loading', key: slotKey, revision: slotRevision });
     api.slots(JSON.parse(slotKey), { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setSlots({ status: 'success', items: data.slots }); })
-      .catch(error => { if (!controller.signal.aborted) setSlots({ status: 'error', error }); });
+      .then(data => { if (!controller.signal.aborted) setSlots({ status: 'success', items: data.slots, key: slotKey, revision: slotRevision }); })
+      .catch(error => { if (!controller.signal.aborted) setSlots({ status: 'error', error, key: slotKey, revision: slotRevision }); });
     return () => controller.abort();
   }, [api, slotKey, slotRevision]);
 
   const orderIssue = groomingOrderIssue(picked);
   const ready = orderIssue === null;
   const quoteKey = ready ? JSON.stringify(quotePets(picked)) : '';
+  const quote = !quoteKey ? blank : quoteResult.key === quoteKey && quoteResult.revision === quoteRevision
+    ? quoteResult : { status: 'loading' };
   useEffect(() => {
     if (!quoteKey) { setQuote(blank); return undefined; }
     const controller = new AbortController();
-    setQuote({ status: 'loading' });
+    setQuote({ status: 'loading', key: quoteKey, revision: quoteRevision });
     api.quote({ pets: JSON.parse(quoteKey) }, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setQuote({ status: 'success', data, key: quoteKey }); })
-      .catch(error => { if (!controller.signal.aborted) setQuote({ status: 'error', error }); });
+      .then(data => { if (!controller.signal.aborted) setQuote({ status: 'success', data, key: quoteKey, revision: quoteRevision }); })
+      .catch(error => { if (!controller.signal.aborted) setQuote({ status: 'error', error, key: quoteKey, revision: quoteRevision }); });
     return () => controller.abort();
   }, [api, quoteKey, quoteRevision]);
 
@@ -89,6 +93,7 @@ export function useGroomingBooking({ api, serviceId }) {
       } else if (error.code === 'GROOMING_PRICE_CHANGED' || error.code === 'GROOMING_PET_ALREADY_BOOKED') {
         command.current = null; setNotice(error.serverMessage || apiErrorFeedback(error));
         if (error.code === 'GROOMING_PRICE_CHANGED') setQuoteRevision(value => value + 1);
+        else { setTime(''); setSlotRevision(value => value + 1); }
       } else if (error.code === 'GROOMING_PET_REFERRAL_REQUIRED' && error.details?.petId && picked[error.details.petId]) {
         command.current = null; answer(error.details.petId, 'biteOrScratch', 'YES');
       } else if (error.code === 'GROOMING_PAYMENT_OUTSTANDING') {

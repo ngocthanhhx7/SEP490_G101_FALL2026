@@ -2,6 +2,7 @@ import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Notice, Select } from '../../components/ui/index.js';
+import { StaffServiceAreas } from '../../components/common/StaffServiceAreas.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterApplicationAdminApi } from '../../services/sitter-application-api.js';
 import { formatPhone } from '../../utils/product-format.js';
@@ -123,7 +124,7 @@ export function SitterApplicationsPage({ api = sitterApplicationAdminApi }) {
             <td data-label="Mã">{application.applicationCode ?? '—'}</td>
             <td data-label="Họ tên"><strong>{application.displayName}</strong></td>
             <td data-label="Số điện thoại">{phoneText(application.phoneNumber)}</td>
-            <td data-label="Khu vực phục vụ">{application.workAreas.join(', ') || '—'}</td>
+            <td data-label="Khu vực phục vụ"><StaffServiceAreas areas={application.workAreas} emptyLabel="—" /></td>
             <td data-label="Ngày gửi"><time dateTime={application.createdAt}>
               {DATE_FORMAT.format(new Date(application.createdAt))} {TIME_FORMAT.format(new Date(application.createdAt))}
             </time></td>

@@ -58,6 +58,17 @@ test('refuses cart writes until CSRF is ready', async () => {
   expect(fetchImpl).not.toHaveBeenCalled();
 });
 
+test('bulk removes only the chosen product IDs in one CSRF-protected request', async () => {
+  const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope(cart)));
+  expect(await api(fetchImpl).removeCartLines(['p2', 'p3'])).toEqual(cart);
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  const [path, init] = fetchImpl.mock.calls[0];
+  expect(path).toBe('/api/v1/product-cart/lines/remove');
+  expect(init.method).toBe('POST');
+  expect(init.headers.get('X-CSRF-Token')).toBe('csrf-token');
+  expect(JSON.parse(init.body)).toEqual({ productIds: ['p2', 'p3'] });
+});
+
 test('places an order with the idempotency key and treats 202 as uncertain', async () => {
   const fetchImpl = jest.fn().mockResolvedValueOnce(reply(201, envelope(order))).mockResolvedValueOnce(reply(202, envelope(order)));
   const client = api(fetchImpl);

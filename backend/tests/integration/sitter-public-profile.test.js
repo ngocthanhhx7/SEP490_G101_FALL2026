@@ -119,3 +119,33 @@ test('runtime requires real session, Staff review role and CSRF', async () => {
   await request(f.app).get('/api/v1/sitter-public-profiles').set('Cookie', f.cookie).expect(403);
   await request(f.app).put('/api/v1/sitter-public-profiles/me').set('Cookie', f.cookie).send(body).expect(403);
 });
+
+test('listPending enriches active contract employeeCode and returns null when missing or expired', async () => {
+  await submit();
+  const past = new Date(Date.now() - 86400000);
+  const contracts = connection.db.collection('employmentcontracts');
+  const withoutContract = await service.listPending({ actor: staff });
+  expect(withoutContract.items[0].code).toBeNull();
+
+  await contracts.insertOne({
+    employeeId: new mongoose.Types.ObjectId(sitter.userId),
+    employeeCode: 'NV-2026-000123',
+    version: 1,
+    supersededAt: null,
+    signedAt: past,
+    effectiveAt: past
+  });
+  try {
+    const withActive = await service.listPending({ actor: staff });
+    expect(withActive.items[0].code).toBe('NV-2026-000123');
+
+    await contracts.updateOne(
+      { employeeId: new mongoose.Types.ObjectId(sitter.userId) },
+      { $set: { endsAt: new Date(Date.now() - 1000) } }
+    );
+    const withExpired = await service.listPending({ actor: staff });
+    expect(withExpired.items[0].code).toBeNull();
+  } finally {
+    await contracts.deleteMany({ employeeId: new mongoose.Types.ObjectId(sitter.userId) });
+  }
+});

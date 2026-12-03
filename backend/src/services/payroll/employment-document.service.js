@@ -8,6 +8,7 @@ import { employeePayrollPolicyResolver } from '../../constants/employee-payroll-
 import { employmentTermsInput, contractDate, contractFieldError, normalizeContractGender } from '../../validators/employment-document.validator.js';
 import { exact, id, number, fail } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
+import { cleanEmployeeCode, nextEmploymentNumber, resolveOrCreateEmployeeCode } from './employee-code.service.js';
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const TEMPLATE = 'PWC-VN-LABOUR-2026-11-05-v2';
 function formatPayPolicy(value) {
@@ -32,7 +33,7 @@ function policyBaseFor(approved, employmentType) {
 }
 export function createEmploymentDocumentService({ connection, crypto, lookupSecret, clock = Date.now, policy = employeePayrollPolicyResolver }) {
   if (typeof lookupSecret !== 'string' || lookupSecret.length < 32 || typeof crypto?.encrypt !== 'function' || typeof crypto?.decrypt !== 'function') throw new TypeError('Private crypto and identity lookup key required');
-  const { EmploymentDocument: Document, EmploymentDocumentCounter: Counter, EmploymentDocumentCommand: Command } = employmentDocumentModels(connection);
+  const { EmploymentDocument: Document, EmploymentDocumentCommand: Command } = employmentDocumentModels(connection);
   const { SitterApplication: Application } = sitterApplicationModels(connection), { EmploymentContract: Contract } = payrollModels(connection), uow = createUnitOfWork(connection);
   const prefill = createEmploymentPrefillService({ connection, crypto, lookupSecret });
   const admin = actor => { if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403); id(actor.userId); };
@@ -91,10 +92,9 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
         if (application.version !== body.applicationVersion) fail('VERSION_CONFLICT', 'Application changed', 409);
         const prior = await Document.findOne({ applicationId }).sort({ revision: -1 }).session(session).lean();
         if ((prior?.revision ?? 0) !== body.expectedRevision || prior?.state === 'SIGNED') fail('VERSION_CONFLICT', 'Reload contract state', 409);
-        const counter = await Counter.findOneAndUpdate({ _id: 'employment' }, { $inc: { value: 1 } }, { upsert: true, returnDocument: 'after', session }).lean();
-        const sequence = String(counter.value).padStart(6, '0'), year = new Date(clock()).getUTCFullYear();
+        const issued = await nextEmploymentNumber({ connection, clock, session });
         const [row] = await Document.create([{ applicationId, applicationVersion: application.version, revision: body.expectedRevision + 1,
-          reference: `HDLD-${year}-${sequence}`, employeeCode: prior?.employeeCode ?? `NV-${year}-${sequence}`, templateVersion: TEMPLATE,
+          reference: issued.reference, employeeCode: cleanEmployeeCode(prior?.employeeCode) ?? issued.employeeCode, templateVersion: TEMPLATE,
           state: 'DRAFT', encryptedTerms: crypto.encrypt(JSON.stringify(terms)), termsHash: hash(terms), createdBy: actor.userId, createdAt: new Date(clock()) }], { session });
         return row.toObject();
       });
@@ -128,11 +128,13 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
       const terms = view(row).terms;
       if (await Contract.exists({ employeeId }).session(session)) fail('VERSION_CONFLICT', 'Employee already has a contract', 409);
       if (terms.payCycle !== 'MONTHLY') fail('PAYROLL_CONTRACT_CYCLE_REVIEW_REQUIRED', 'Verify a signed monthly-pay contract before activating employment', 409);
+      const employeeCode = cleanEmployeeCode(row.employeeCode)
+        ?? await resolveOrCreateEmployeeCode({ connection, employeeId, clock, session });
       await Contract.create([{ employeeId, version: 1, employmentType: terms.employmentType, salaryBasis: 'GROSS', monthlyBaseVnd: terms.monthlyBaseVnd,
         monthlyAllowanceVnd: terms.monthlyAllowanceVnd, payCycle: terms.payCycle, weeklyMinutes: terms.weeklyMinutes, effectiveAt: contractDate(terms.effectiveOn),
         ...(terms.endsOn ? { endsAt: contractDate(terms.endsOn) } : {}), signedAt: row.signedAt, contractReference: row.reference,
         workplaceRegion: terms.workplaceRegion, workplaceReference: terms.workplaceReference, verifiedBy: row.verifiedBy, recordedAt: new Date(clock()),
-        documentId: row._id, employeeCode: row.employeeCode, ...(terms.workScheduleMode === 'SELF_REGISTERED' ? { workScheduleMode: terms.workScheduleMode, minimumWeeklyMinutes: terms.minimumWeeklyMinutes } : { schedule: { weekdays: terms.weekdays, dailyMinutes: terms.dailyMinutes } }), paySchedule: terms.paySchedule }], { session });
+        documentId: row._id, employeeCode, ...(terms.workScheduleMode === 'SELF_REGISTERED' ? { workScheduleMode: terms.workScheduleMode, minimumWeeklyMinutes: terms.minimumWeeklyMinutes } : { schedule: { weekdays: terms.weekdays, dailyMinutes: terms.dailyMinutes } }), paySchedule: terms.paySchedule }], { session });
       await Document.updateOne({ _id: row._id, state: 'SIGNED' }, { $set: { state: 'ACTIVATED', employeeId } }, { session });
       await payrollModels(connection).PayrollEvent.create([{ actorId: actor.userId, employeeId, resourceId: row._id, type: 'CONTRACT_RECORDED', reason: 'Signed application contract activated', at: new Date(clock()) }], { session });
     }

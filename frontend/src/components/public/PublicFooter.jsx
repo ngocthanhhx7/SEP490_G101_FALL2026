@@ -33,10 +33,11 @@ export function PublicFooter({ policyReading = false }) {
       </nav>
       <nav className="pwc-footer-column" aria-label="Trang chính sách">
         <h2>CHÍNH SÁCH</h2>
-        <Link to="/service-areas">Vùng phục vụ và chính sách</Link>
-        {!policyReading && <Link to="/policies">Tất cả chính sách dịch vụ</Link>}
-        <Link to="/policies/terms">Điều khoản sử dụng</Link>
-        <Link to="/policies/privacy">Chính sách bảo mật</Link>
+        <Link to="/service-areas" state={{ scrollToTop: true }}>Vùng phục vụ</Link>
+        <Link to="/service-policies" state={{ scrollToTop: true }}>Chính sách dịch vụ</Link>
+        {!policyReading && <Link to="/policies" state={{ scrollToTop: true }}>Tất cả chính sách</Link>}
+        <Link to="/policies/terms" state={{ scrollToTop: true }}>Điều khoản sử dụng</Link>
+        <Link to="/policies/privacy" state={{ scrollToTop: true }}>Chính sách bảo mật</Link>
       </nav>
       <div className="pwc-footer-bottom"><p>© 2026 Paw World Care. Mọi quyền được bảo lưu.</p></div>
     </div>

@@ -1,3 +1,4 @@
+import { PAYMENT_WINDOW_MINUTES } from '../../constants/booking-policy.js';
 import { canRecoverUnpublishedAttempt } from './booking-payment-attempt.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
@@ -47,7 +48,7 @@ export async function expireUnpaidBooking({ connection, current, pendingIntentId
   await col('notifications').updateOne({ _id: digest([eventId, String(current.customerId)]) }, { $setOnInsert: {
     eventId, eventType: 'BOOKING_PAYMENT_EXPIRED', recipientId: String(current.customerId), role: 'CUSTOMER', channel: 'IN_APP',
     title: 'Đơn đã hết hạn thanh toán',
-    message: `Lịch đặt chưa được thanh toán trong ${current.checkoutSnapshot?.paymentWindowMinutes ?? 15} phút nên không còn được giữ. Vui lòng đặt lại.`,
+    message: `Lịch đặt chưa được thanh toán trong ${current.checkoutSnapshot?.paymentWindowMinutes ?? PAYMENT_WINDOW_MINUTES} phút nên không còn được giữ. Vui lòng đặt lại.`,
     metadata: { bookingId: String(current._id) }, deepLink: `/account/bookings/${current._id}`,
     createdAt: at, readAt: null
   } }, { session, upsert: true });

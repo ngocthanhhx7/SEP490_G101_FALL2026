@@ -25,7 +25,14 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = originalFetch; jest.useRealTimers(); });
 
 test.each(['ADMIN', 'STAFF', 'PET_SITTER', 'CUSTOMER'])('hover preview and red unread dot work for %s without initial toast', async role => {
- const { container } = mount(role);
+ // Resolve the initial session and notification effects before testing the preview.
+ // Under CI load, a real-timer DOM query can otherwise expire during React's
+ // initial asynchronous renders, even though the mocked request is immediate.
+ const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+ let container;
+ try {
+   await act(async () => { ({ container } = mount(role)); });
+ } finally { hidden.mockRestore(); }
  const bell = await screen.findByRole('button', { name: 'Thông báo, 1 chưa đọc' });
  expect(container.querySelector('.workspace-notification-bell > .pwc-notification-dot')).toBeInTheDocument();
  expect(screen.queryByText('Thông báo mới')).not.toBeInTheDocument();
