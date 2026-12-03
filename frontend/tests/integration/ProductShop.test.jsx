@@ -42,6 +42,30 @@ function show(api, path, user = customer) {
 }
 
 describe('Product List', () => {
+  test('UC55 expands only clipped descriptions without navigating away and removes the list photo-credits link', async () => {
+    const long = 'Mô tả dài của sản phẩm. '.repeat(8);
+    const height = jest.spyOn(globalThis.HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(38);
+    const scroll = jest.spyOn(globalThis.HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function () {
+      return this.classList.contains('pwc-product-description__text') && this.textContent === long ? 90 : 38;
+    });
+    try {
+      const api = fakeApi({ listProducts: jest.fn().mockResolvedValue({ data: [
+        product({ description: long }),
+        product({ id: 'p2', name: 'Pate', description: 'Mô tả ngắn.' })
+      ] }) });
+      show(api, '/products', null);
+      const toggle = await screen.findByRole('button', { name: /Xem mô tả đầy đủ/ });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByText('Mô tả ngắn.').closest('button')).toBeNull();
+      fireEvent.click(within(toggle).getByText(long.trim()));
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(within(toggle).getByText('Thu gọn')).toBeVisible();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
+      expect(api.getProduct).not.toHaveBeenCalled();
+    } finally { height.mockRestore(); scroll.mockRestore(); }
+  });
   test('quick add on the card requires login for guests and preserves the selected product', async () => {
     const api = fakeApi(); show(api, '/products', null);
     fireEvent.click(await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ }));
@@ -49,17 +73,51 @@ describe('Product List', () => {
     expect(api.addToCart).not.toHaveBeenCalled();
   });
   test('quick add reports the confirmed cart update and blocks another add after a lost acknowledgement', async () => {
-    const api = fakeApi(); show(api, '/products');
+    const api = fakeApi({ addToCart: jest.fn().mockResolvedValue(cartOf([line({ quantity: 1, lineTotal: 250000 })])) }); show(api, '/products');
     const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
     await waitFor(() => expect(api.getCart).toHaveBeenCalled());
     fireEvent.click(add);
     await waitFor(() => expect(api.addToCart).toHaveBeenCalledWith('p1', 1));
     expect(await screen.findByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/customer/cart');
+    expect(screen.getByRole('status')).toHaveTextContent('Đã thêm sản phẩm vào giỏ hàng.');
     api.addToCart.mockRejectedValueOnce(Object.assign(new Error('lost reply'), { code: 'NETWORK_ERROR', status: 0 }));
     fireEvent.click(add);
     await waitFor(() => expect(add).toBeDisabled());
     expect(await screen.findByText(/Kiểm tra giỏ hàng hoặc tải lại/)).toBeVisible();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
     expect(api.addToCart).toHaveBeenCalledTimes(2);
+  });
+  test('UC55 MSG99 appears only after confirmed add, and can be dismissed', async () => {
+    let resolve;
+    const api = fakeApi({ addToCart: jest.fn(() => new Promise(done => { resolve = done; })) });
+    show(api, '/products');
+    const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    await waitFor(() => expect(api.addToCart).toHaveBeenCalledWith('p1', 1));
+    expect(add).toBeDisabled();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
+    fireEvent.click(add);
+    expect(api.addToCart).toHaveBeenCalledTimes(1);
+    resolve(cartOf([line({ quantity: 1, lineTotal: 250000 })]));
+    expect(await screen.findByText('Đã thêm sản phẩm vào giỏ hàng.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }));
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
+  });
+  test('UC55 displays no success for out-of-stock rejection or unknown acknowledgement', async () => {
+    const api = fakeApi({ addToCart: jest.fn()
+      .mockRejectedValueOnce({ code: 'PRODUCT_OUT_OF_STOCK', status: 409 })
+      .mockRejectedValueOnce({ code: 'INVALID_RESPONSE', status: 200 }) });
+    show(api, '/products');
+    const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    expect(await screen.findByText('Sản phẩm này đã hết hàng.')).toBeVisible();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
+    fireEvent.click(add);
+    expect(await screen.findByText(/Kiểm tra giỏ hàng hoặc tải lại/)).toBeVisible();
+    expect(add).toBeDisabled();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
   });
   test('notification links open the owner-scoped order even when it is outside the current list page', async () => {
     const id = 'a'.repeat(24), api = fakeApi({ getOrder: jest.fn().mockResolvedValue({ data: order({ id, code: 'DH-0099' }) }) });

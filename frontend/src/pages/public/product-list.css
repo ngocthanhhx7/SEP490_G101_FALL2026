@@ -1,0 +1,105 @@
+/* UC-55 only: keep the shared Home, details and cart photo/card layouts intact. */
+.pwc-shop.pwc-product-list-page {
+  width: min(calc(100% - 3rem), 82rem);
+  max-width: 82rem;
+}
+.pwc-product-list-page .pwc-catalog-results { container-type: inline-size; }
+.pwc-shop.pwc-product-list-page .pwc-shop-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+  align-items: stretch;
+}
+@container (min-width: 290px) {
+  .pwc-shop.pwc-product-list-page .pwc-shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 620px) {
+  .pwc-shop.pwc-product-list-page .pwc-shop-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (min-width: 820px) {
+  .pwc-shop.pwc-product-list-page .pwc-shop-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.pwc-shop.pwc-product-list-page .pwc-product-card {
+  min-width: 0;
+  padding: .7rem;
+  gap: .45rem;
+  border: 1px solid #e8e0ec;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.pwc-product-list-page .pwc-product-card .pwc-shop-photo {
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: #f5f2f8;
+}
+.pwc-product-list-page .pwc-product-card .pwc-shop-photo img { object-fit: contain; }
+.pwc-product-list-page .pwc-product-card .pwc-shop-card-title {
+  padding: .15rem 0 0;
+  font: 800 .98rem/1.4 Nunito, sans-serif;
+}
+.pwc-shop.pwc-product-list-page .pwc-product-card .pwc-shop-card-caption {
+  display: -webkit-box;
+  font: 500 .83rem/1.45 Nunito, sans-serif;
+  min-height: 2.9em;
+  margin: 0 0 .15rem;
+}
+.pwc-product-list-page .pwc-product-description {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0 0 .15rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  color: #584235;
+  font: 500 .83rem/1.45 Nunito, sans-serif;
+  overflow-wrap: anywhere;
+}
+.pwc-product-list-page button.pwc-product-description { cursor: pointer; }
+.pwc-product-list-page .pwc-product-description__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2.9em;
+}
+.pwc-product-list-page .pwc-product-description__text[data-expanded="true"] {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+.pwc-product-list-page .pwc-product-description__toggle {
+  display: block;
+  margin-top: .25rem;
+  color: #60328b;
+  font-weight: 800;
+  font-size: .78rem;
+}
+.pwc-product-list-page .pwc-rating-summary--compact { flex-wrap: wrap; font-size: .78rem; gap: .25rem; margin: 0; }
+.pwc-product-list-page .pwc-product-card .pwc-shop-card-meta {
+  padding-top: .6rem;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.pwc-product-list-page .pwc-product-card .pwc-shop-price { font: 800 1.05rem/1.4 Nunito, sans-serif; }
+.pwc-product-list-page .pwc-product-add { min-width: 44px; min-height: 44px; padding: .45rem; margin-left: auto; }
+.pwc-product-list-page .pwc-product-add img { width: 23px; height: 23px; }
+.pwc-product-list-page .pwc-shop-badge { align-self: flex-start; }
+.pwc-product-list-page .pwc-product-card-feedback { padding: .45rem; background: #fdf0ed; border-radius: 6px; }
+.pwc-product-list-toast__content { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6rem; align-items: start; }
+.pwc-product-list-toast__content > svg { color: #247048; }
+.pwc-product-list-toast__content strong, .pwc-product-list-toast__name { display: block; }
+.pwc-product-list-toast__name { color: #57505c; font-size: .82rem; font-weight: 500; margin: .2rem 0; }
+.pwc-product-list-toast__content a { display: inline-flex; align-items: center; min-height: 44px; color: #60328b; }
+.pwc-product-list-toast .pwc-toast__close { width: 44px; height: 44px; }
+@media (max-width: 768px) {
+  .pwc-shop.pwc-product-list-page { width: calc(100% - 1.5rem); padding-inline: 0; }
+  .pwc-product-list-toast .pwc-toast-region {
+    left: max(.75rem, env(safe-area-inset-left));
+    right: max(.75rem, env(safe-area-inset-right));
+    width: auto;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+  .pwc-shop.pwc-product-list-page .pwc-shop-grid { gap: .65rem; }
+}

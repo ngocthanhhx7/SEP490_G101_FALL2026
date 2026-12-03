@@ -1,20 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Search, X } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle, Search, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useProductCart } from '../../hooks/useProductCart.js';
-import { Notice, Button, Pagination } from '../../components/ui/index.js';
+import { Notice, Button, Pagination, Toast } from '../../components/ui/index.js';
 import { CatalogLayout } from '../../components/public/CatalogLayout.jsx';
 import { ProductCard } from '../../components/product/ProductCard.jsx';
 import { productMessage } from '../../utils/product-format.js';
 import '../../components/product/product-shop.css';
+import './product-list.css';
 
 const CATEGORY_FILTERS = [['', 'Tất cả'], ['FOOD', 'Thức ăn'], ['ACCESSORY', 'Phụ kiện']];
 const PET_FILTERS = [['', 'Tất cả'], ['DOG', 'Chó'], ['CAT', 'Mèo']];
 const allowed = (value, options) => (options.some(([code]) => code === value) ? value : '');
 
 export function ProductListPage() {
-  const { api } = useProductCart();
+  const { api, enabled } = useProductCart();
+  const [added, setAdded] = useState(null);
+  const toastSequence = useRef(0);
+  const onAdded = useCallback(product => setAdded({ id: ++toastSequence.current, name: product.name }), []);
+  const dismissAdded = useCallback(() => setAdded(null), []);
+  useEffect(() => { if (!enabled) setAdded(null); }, [enabled]);
   const [params, setParams] = useSearchParams();
   const search = (params.get('q') ?? '').slice(0, 100);
   const category = allowed(params.get('category') ?? '', CATEGORY_FILTERS);
@@ -69,11 +75,17 @@ export function ProductListPage() {
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>}>Vui lòng thử lại sau ít phút.</Notice>}
     {resource.status === 'empty' && <Notice state="empty" title={productMessage('MSG97')} />}
     {resource.status === 'success' && <>
-      <div className="pwc-shop-grid">{resource.data.map((product) => <ProductCard key={product.id} product={product} />)}</div>
+      <div className="pwc-shop-grid">{resource.data.map((product) => <ProductCard key={product.id} product={product} expandableDescription onAddStart={dismissAdded} onAdded={onAdded} />)}</div>
     </>}
     {(resource.status === 'success' || resource.status === 'empty') && resource.meta?.page && <Pagination {...resource.meta.page}
       itemLabel="sản phẩm" onPageChange={(next) => update({ page: String(next) })} />}
     </CatalogLayout>
-    <p className="pwc-photo-credits"><a href="/assets/products/credits.html">Ảnh minh họa sản phẩm và nguồn ảnh</a></p>
+    {enabled && added && <div className="pwc-product-list-toast">
+      <Toast key={added.id} onClose={dismissAdded} message={<span className="pwc-product-list-toast__content">
+        <CheckCircle size={22} aria-hidden="true" />
+        <span><strong>{productMessage('MSG99')}</strong><span className="pwc-product-list-toast__name">{added.name}</span>
+          <Link to="/customer/cart">Xem giỏ hàng</Link></span>
+      </span>} />
+    </div>}
   </section>;
 }

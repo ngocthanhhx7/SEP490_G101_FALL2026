@@ -161,7 +161,7 @@ describe('catalog', () => {
     expect((await product('SP-0014')).photos).toEqual([]);
     expect((await product('SP-0037')).photos).toEqual([]);
     const updated = await product('SP-0016');
-    expect(updated).toMatchObject({ photos: ['/assets/products/cat-wet-food.webp'], detailsVersion: 1 });
+    expect(updated).toMatchObject({ photos: ['/assets/products/demo-pwc/cat-wet-food.svg'], detailsVersion: 1 });
     await models.Product.updateOne({ _id: updated._id }, { $set: { name: 'Tên được sửa trong database', sellingPrice: 31000 } });
     const response = await api().get(`/api/v1/products/${updated._id}`).expect(200);
     expect(response.body.data).toMatchObject({ name: 'Tên được sửa trong database', sellingPrice: 31000, photos: updated.photos });
