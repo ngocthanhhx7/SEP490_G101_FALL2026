@@ -14,7 +14,7 @@ const LEVELS = Object.freeze([
 const SAFE_CODE = /^(CITY|DISTRICT|PROVINCE|COMMUNE)_[A-Z0-9][A-Z0-9_-]{0,55}$/;
 const HAS_LETTER = /[\p{L}]/u;
 
-function preparePanelData(data) {
+export function preparePanelData(data) {
   if (!data || !Array.isArray(data.options) || !Array.isArray(data.selectedCodes)
     || !Number.isSafeInteger(data.expectedVersion) || data.expectedVersion < 0) return null;
 

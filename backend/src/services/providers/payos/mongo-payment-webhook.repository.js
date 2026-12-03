@@ -31,11 +31,11 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     const transactionHash = createHash('sha256').update(reference).digest('hex');
     const transactionKey = 'payos-late:' + transactionHash;
     return retry(async session => {
-      if (await commands.exists({ _id: { $in: [key, transactionKey] } }).session(session)) return { status: 'DUPLICATE' };
       const intent = await col('paymentintents').findOne({ _id: intentId, provider: 'PAYOS' }, { session });
       if (!intent || !['PENDING', 'EXPIRED'].includes(intent.state) || !(intent.expiresAt instanceof Date) || intent.expiresAt > at
         || intent.providerReference !== receipt.providerOrderCode || intent.currency !== 'VND'
         || (intent.paymentLinkId && intent.paymentLinkId !== receipt.providerPaymentLinkId)) return null;
+      if (await commands.exists({ _id: { $in: [key, transactionKey] } }).session(session)) return { status: 'DUPLICATE' };
       const counterBooking = intent.kind === 'COUNTER_BOOKING';
       const booking = intent.bookingId ? await col('bookings').findOne({ _id: intent.bookingId }, { session }) : null;
       if (counterBooking ? !intent.counterReceiptId || (!intent.bookingId && !intent.groomingAppointmentId) : !booking) return null;
@@ -55,9 +55,10 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
       }
       const paymentId = new Types.ObjectId();
       const bookingId = booking?._id ?? null;
-      const result = { status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' };
+      const reason = 'INTENT_EXPIRED';
+      const result = { status: 'RECONCILIATION_REQUIRED', reason };
       await col('payments').insertOne({ _id: paymentId, bookingId, intentId, provider: 'PAYOS', providerEventId: eventId,
-        providerTransactionReference: reference, state: 'RECONCILIATION_REQUIRED', reconcileReason: 'INTENT_EXPIRED',
+        providerTransactionReference: reference, state: 'RECONCILIATION_REQUIRED', reconcileReason: reason,
         ...(counterBooking && { counterReceiptId: intent.counterReceiptId }),
         lateRefundId: transactionKey, receiptMoney: { amountVnd: receipt.amountVnd, currency: 'VND' },
         receivedAt: at, verifiedAt: at, version: 0, storageContractVersion: 1 }, { session });
@@ -91,7 +92,7 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     async recordWebhookOutcome({ eventId, receipt, decision }) {
       await assertFinanceSourceStorage(connection);
       const counter = decision.kind === 'COUNTER_BOOKING' ? getCounterCheckout?.() : null;
-      if (decision.kind !== 'PRODUCT_ORDER' && decision.type === 'RECONCILE' && decision.reason === 'INTENT_EXPIRED') {
+      if (decision.type === 'RECONCILE' && decision.kind !== 'PRODUCT_ORDER' && decision.reason === 'INTENT_EXPIRED') {
         const late = await recordLatePayment({ eventId, receipt, decision, counter });
         if (late) return late;
       }

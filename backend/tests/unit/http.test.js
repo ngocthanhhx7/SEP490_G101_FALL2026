@@ -39,7 +39,7 @@ describe('HTTP foundation (controlled DB/session doubles, not provider integrati
     const enabled = await request(app).get('/api/v1/service-areas').expect(200);
     expect(enabled.body.data.available).toBe(true);
     expect(enabled.body.data.areas.map(row => row.id)).toEqual(DEMO_WORK_AREAS.filter(row => row.level !== 'CITY').map(row => row.code));
-    expect(enabled.body.data.areas[0]).toMatchObject({ name: 'Khu vực Hai Bà Trưng' });
+    expect(enabled.body.data.areas[0]).toEqual({ id: 'DISTRICT_HAI_BA_TRUNG', name: 'Khu vực Hai Bà Trưng' });
   });
   test('unsupported JSON charset or compression is 415, not an internal server fault', async () => {
     const { app } = fixture();

@@ -123,7 +123,36 @@ function renderAt(path) {
               />
             }
           />
-          <Route path="/service-policies" element={<ServicePoliciesPage loadCatalog={() => Promise.resolve({ data: catalog })} loadPolicy={async () => ({ data: { noticeHours: 2, maxSpanDays: 30 } })} />} />
+          <Route
+            path="/service-policies"
+            element={
+              <ServicePoliciesPage
+                loadPolicy={async () => ({
+                  data: {
+                    noticeHours: 2,
+                    noticeMinutes: 120,
+                    maxSpanDays: 30,
+                    maxVisits: 60,
+                    freeCancellationHours: 24,
+                    cancellationFeePercent: 30,
+                    paymentWindowMinutes: 15
+                  }
+                })}
+                loadResponsibility={async () => ({
+                  data: {
+                    slug: 'booking',
+                    title: 'Chính sách trách nhiệm',
+                    sections: [
+                      {
+                        heading: 'Giới hạn dịch vụ',
+                        paragraphs: ['Không cho uống thuốc, không điều trị thú y và không ở lại qua đêm.']
+                      }
+                    ]
+                  }
+                })}
+              />
+            }
+          />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -263,6 +292,7 @@ test('UC-09 separates published service areas and policies with working navigati
   expect(
     await screen.findByRole('heading', { name: 'Khu vực kiểm thử' })
   ).toBeVisible();
+  expect(screen.queryByText('Fixture tổng hợp.')).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Quy định đặt lịch' })).not.toBeInTheDocument();
   expect(screen.queryByText('Danh sách được lấy từ thông tin khu vực công khai.')).not.toBeInTheDocument();
   expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
@@ -271,17 +301,16 @@ test('UC-09 separates published service areas and policies with working navigati
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Trang chính sách' })).getByRole('link', { name: 'Chính sách dịch vụ', exact: true }));
   expect(await screen.findByRole('heading', { name: 'Chính sách dịch vụ', level: 1 })).toBeVisible();
   expect(screen.queryByRole('searchbox', { name: 'Tìm khu vực' })).not.toBeInTheDocument();
-  expect(screen.getByRole('region', { name: 'Quy định đặt lịch' })).toBeVisible();
-  expect(
-    await screen.findByText('Nội dung hiện hành do catalog cung cấp.')
-  ).toBeVisible();
-  expect(screen.getByText('Nội dung hiện hành dành cho mèo.')).toBeVisible();
-  const policyCards = screen.getByRole('region', { name: 'Chính sách theo từng dịch vụ' });
-  const serviceLinks = within(policyCards).getAllByRole('link', { name: 'Xem dịch vụ' });
-  expect(serviceLinks).toHaveLength(2);
-  serviceLinks.forEach(link => expect(link).toHaveClass('pwc-button', 'pwc-button-light'));
+  const rules = screen.getByRole('region', { name: 'Quy định đặt lịch' });
+  expect(rules).toBeVisible();
+  expect(await within(rules).findByText(/Đặt trước ít nhất 2 giờ/)).toBeVisible();
+  expect(within(rules).getByText(/không ở lại qua đêm/)).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Chính sách theo từng dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành dành cho mèo.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Xem danh sách dịch vụ' })).toHaveAttribute('href', '/services');
   expect(screen.queryByText('Trước khi đặt lịch')).not.toBeInTheDocument();
-  expect(screen.queryByText('Xem quy định đặt lịch và các chính sách đang áp dụng cho dịch vụ.')).not.toBeInTheDocument();
   expect(screen.queryByText(/Nội dung dưới đây lấy từ phiên bản chính sách/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Hiệu lực từ.*Phiên bản/)).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Xem vùng phục vụ' })).not.toBeInTheDocument();

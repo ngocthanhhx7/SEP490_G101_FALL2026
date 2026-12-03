@@ -7,7 +7,7 @@ import { EmployeeDispatchPage } from '../../src/pages/staff/EmployeeDispatchPage
 import { createSitterManagementApi } from '../../src/services/sitter-management-api.js';
 
 const id = 'a'.repeat(24), appId = 'b'.repeat(24);
-const sitter = { id, displayName: 'Nguyễn Hà (Demo)', accountState: 'ACTIVE', demo: true, status: 'ACTIVE', profileState: 'APPROVED',
+const sitter = { id, code: 'NV-2026-000001', displayName: 'Nguyễn Hà (Demo)', accountState: 'ACTIVE', demo: true, status: 'ACTIVE', profileState: 'APPROVED',
   areas: ['DISTRICT_TAY_HO'], employmentType: 'PART_TIME', capabilityActive: true };
 const area = { code: 'DISTRICT_TAY_HO', label: 'Khu vực Tây Hồ' };
 const asOf = '2026-10-30T10:00:00Z';
@@ -267,7 +267,7 @@ test('UC-74 shows real hours, upcoming days off, unavailable sources, late-count
     rating: null, lateCheckIns: 1, workingWindows: [
       staffRow.workingWindows[0], { weekday: 2, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'SHOP' }
     ], upcomingDaysOff: [] };
-  const missing = { ...staffRow, id: 'd'.repeat(24), displayName: 'Phạm C', code: 'DDDDDD', workingWindows: [], upcomingDaysOff: [], lateCheckIns: 0 };
+  const missing = { ...staffRow, id: 'd'.repeat(24), displayName: 'Phạm C', code: null, workingWindows: [], upcomingDaysOff: [], lateCheckIns: 0 };
   api.list.mockImplementation(async ({ search }) => ({ data: { ...staffData,
     items: search ? [] : [staffRow, another, missing], total: search ? 0 : 3 } }));
   mountStaff(api);
@@ -284,7 +284,9 @@ test('UC-74 shows real hours, upcoming days off, unavailable sources, late-count
   expect(within(fullTime).getByText('Không có')).toBeVisible();
   expect(within(fullTime).getByText('Chưa có')).toBeVisible();
   expect(within(fullTime).getByText('1')).not.toHaveClass('staff-sitter-count--alert');
-  const noHours = screen.getByRole('row', { name: /DDDDDD/ });
+  const noHours = screen.getByRole('row', { name: /Phạm C/ });
+  expect(within(noHours).getByText('Chưa có mã')).toBeVisible();
+  expect(noHours).not.toHaveTextContent('DDDDDD');
   expect(within(noHours).getByText('Chưa đặt giờ làm')).toBeVisible();
   expect(within(noHours).getByText('Không có')).toBeVisible();
   expect(within(noHours).getByText('0')).not.toHaveClass('staff-sitter-count--alert');
@@ -318,6 +320,97 @@ test('UC-74 enables withdrawal sorting and highlights only counts of two or more
   )).toBeVisible();
 });
 
+test('UC-74 API adapter accepts nullable employeeCode and rejects non-string non-null code', async () => {
+  const request = jest.fn().mockResolvedValue({
+    data: { ...staffData, items: [{ ...staffRow, code: null }] }
+  });
+  const api = createSitterManagementApi(request);
+  const res = await api.list({ view: 'staffList' });
+  expect(res.data.items[0].code).toBeNull();
+
+  request.mockResolvedValueOnce({
+    data: { ...staffData, items: [{ ...staffRow, code: 12345 }] }
+  });
+  await expect(api.list({ view: 'staffList' })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});
+
+test('UC-74 shows Chưa có mã without ID suffix and collapses service areas beyond two with hover and toggle', async () => {
+  const api = fixture();
+  const areaCatalog = [
+    { code: 'DISTRICT_TAY_HO', label: 'Khu vực Tây Hồ' },
+    { code: 'DISTRICT_CAU_GIAY', label: 'Khu vực Cầu Giấy' },
+    { code: 'DISTRICT_BA_DINH', label: 'Khu vực Ba Đình' },
+    { code: 'DISTRICT_DONG_DA', label: 'Khu vực Đống Đa' },
+    { code: 'DISTRICT_HOAN_KIEM', label: 'Khu vực Hoàn Kiếm' }
+  ];
+  const fullAreas = areaCatalog.map(item => item.code);
+  const fullLabel = areaCatalog.map(item => item.label).join(', ');
+  const manyAreasSitter = {
+    ...staffRow,
+    id: '1'.repeat(24),
+    displayName: 'Nguyễn Minh Anh',
+    code: 'NV-2026-000001',
+    areas: fullAreas
+  };
+  const twoAreasNoCode = {
+    ...staffRow,
+    id: '2'.repeat(24),
+    displayName: 'Trần Thu Hà',
+    code: null,
+    areas: ['DISTRICT_CAU_GIAY', 'DISTRICT_BA_DINH']
+  };
+  const noAreasBlankCode = {
+    ...staffRow,
+    id: '3'.repeat(24),
+    displayName: 'Vũ Thảo My',
+    code: '   ',
+    areas: []
+  };
+  api.list.mockResolvedValue({
+    data: { ...staffData, areas: areaCatalog, items: [manyAreasSitter, twoAreasNoCode, noAreasBlankCode], total: 3 }
+  });
+  mountStaff(api);
+
+  const manyRow = await screen.findByRole('row', { name: /Nguyễn Minh Anh/ });
+  expect(within(manyRow).getByText('NV-2026-000001')).toBeVisible();
+  expect(within(manyRow).getByText('Khu vực Tây Hồ, Khu vực Cầu Giấy')).toBeVisible();
+  expect(manyRow).not.toHaveTextContent('Khu vực Hoàn Kiếm');
+
+  const moreButton = within(manyRow).getByRole('button', { name: '+3 khu vực' });
+  expect(moreButton).toHaveAttribute('aria-expanded', 'false');
+  expect(moreButton).toHaveAttribute('title', fullLabel);
+
+  fireEvent.mouseEnter(moreButton.closest('.staff-sitter-areas'));
+  const tooltip = within(manyRow).getByRole('tooltip');
+  expect(tooltip).toHaveTextContent(fullLabel);
+  fireEvent.mouseLeave(moreButton.closest('.staff-sitter-areas'));
+  expect(within(manyRow).queryByRole('tooltip')).not.toBeInTheDocument();
+
+  fireEvent.focus(moreButton);
+  expect(within(manyRow).getByRole('tooltip')).toHaveTextContent(fullLabel);
+  fireEvent.keyDown(moreButton, { key: 'Escape' });
+  expect(within(manyRow).queryByRole('tooltip')).not.toBeInTheDocument();
+
+  fireEvent.click(moreButton);
+  expect(within(manyRow).getByText(fullLabel)).toBeVisible();
+  const collapseButton = within(manyRow).getByRole('button', { name: 'Thu gọn' });
+  expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(collapseButton);
+  expect(within(manyRow).getByRole('button', { name: '+3 khu vực' })).toBeVisible();
+  expect(manyRow).not.toHaveTextContent('Khu vực Hoàn Kiếm');
+
+  const twoRow = screen.getByRole('row', { name: /Trần Thu Hà/ });
+  expect(within(twoRow).getByText('Chưa có mã')).toBeVisible();
+  expect(twoRow).not.toHaveTextContent('222222');
+  expect(within(twoRow).getByText('Khu vực Cầu Giấy, Khu vực Ba Đình')).toBeVisible();
+  expect(within(twoRow).queryByRole('button', { name: /khu vực/ })).not.toBeInTheDocument();
+
+  const emptyRow = screen.getByRole('row', { name: /Vũ Thảo My/ });
+  expect(within(emptyRow).getByText('Chưa có mã')).toBeVisible();
+  expect(emptyRow).not.toHaveTextContent('333333');
+  expect(within(emptyRow).getByText('Chưa đăng ký')).toBeVisible();
+});
+
 test.each([['Staff', mountStaff, false], ['Admin', mount, true]])(
   'UC-74 %s report keeps period controls and shows summary cards only in Admin',
   async (_role, renderList, showMetrics) => {
@@ -338,3 +431,61 @@ test.each([['Staff', mountStaff, false], ['Admin', mount, true]])(
     }
   }
 );
+
+test('Admin sitters table uses employeeCode/Chưa có mã without ID suffix and compacts service areas', async () => {
+  const api = fixture();
+  const areaCatalog = [
+    { code: 'DISTRICT_TAY_HO', label: 'Khu vực Tây Hồ' },
+    { code: 'DISTRICT_CAU_GIAY', label: 'Khu vực Cầu Giấy' },
+    { code: 'DISTRICT_BA_DINH', label: 'Khu vực Ba Đình' },
+    { code: 'DISTRICT_DONG_DA', label: 'Khu vực Đống Đa' }
+  ];
+  const fullLabel = areaCatalog.map(item => item.label).join(', ');
+  api.list.mockResolvedValue({
+    data: {
+      asOf,
+      total: 2,
+      areas: areaCatalog,
+      nextCursor: null,
+      items: [
+        { ...sitter, id: '1'.repeat(24), code: 'NV-2026-000011', displayName: 'Nguyễn Ánh', areas: areaCatalog.map(a => a.code) },
+        { ...sitter, id: '2'.repeat(24), code: null, displayName: 'Lê Bình', demo: false, areas: ['DISTRICT_CAU_GIAY'] }
+      ]
+    }
+  });
+  mount(api);
+
+  const codedRow = await screen.findByRole('row', { name: /Nguyễn Ánh/ });
+  expect(within(codedRow).getByText(/NV-2026-000011/)).toBeVisible();
+  expect(codedRow).not.toHaveTextContent('111111');
+  expect(within(codedRow).getByText('Khu vực Tây Hồ, Khu vực Cầu Giấy')).toBeVisible();
+  expect(codedRow).not.toHaveTextContent('Khu vực Đống Đa');
+  const moreButton = within(codedRow).getByRole('button', { name: '+2 khu vực' });
+  fireEvent.mouseEnter(moreButton.closest('.staff-sitter-areas'));
+  expect(within(codedRow).getByRole('tooltip')).toHaveTextContent(fullLabel);
+  fireEvent.click(moreButton);
+  expect(within(codedRow).getByText(fullLabel)).toBeVisible();
+  fireEvent.click(within(codedRow).getByRole('button', { name: 'Thu gọn' }));
+  expect(codedRow).not.toHaveTextContent('Khu vực Đống Đa');
+
+  const missingRow = screen.getByRole('row', { name: /Lê Bình/ });
+  expect(within(missingRow).getByText(/Chưa có mã/)).toBeVisible();
+  expect(missingRow).not.toHaveTextContent('222222');
+});
+
+test.each([
+  ['/admin/sitters/' + id, 'NV-2026-000042', 'Mã nhân viên: NV-2026-000042'],
+  ['/staff/sitters/' + id, null, 'Mã nhân viên: Chưa có mã']
+])('Sitter detail %s shows employeeCode or Chưa có mã and omits 24-char Mã hồ sơ', async (route, code, expectedHeading) => {
+  const api = fixture();
+  const detailData = (await api.get()).data;
+  api.get.mockResolvedValue({ data: { ...detailData, code } });
+  render(<MemoryRouter initialEntries={[route]}><Routes>
+    <Route path="/admin/sitters/:userId" element={<SitterManagementDetailPage api={api} />} />
+    <Route path="/staff/sitters/:userId" element={<SitterManagementDetailPage api={api} />} />
+  </Routes></MemoryRouter>);
+
+  expect(await screen.findByText(expectedHeading)).toBeVisible();
+  expect(screen.queryByText(/Mã hồ sơ:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(id)).not.toBeInTheDocument();
+});

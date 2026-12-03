@@ -5,7 +5,7 @@ import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/environment.js';
 import { provisionDeploymentStorage } from '../../src/services/deployment-storage.service.js';
 import { assertPayrollStorage } from '../../src/services/payroll/payroll-storage.service.js';
-import { assertFinanceSourceStorage } from '../../src/services/settlements/source-provisioning.js';
+import { assertFinanceSourceStorage, financeSourceIndexes, provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
 import { assertEmployeeSchedulingStorage } from '../../src/services/employee-scheduling/scheduling-storage.service.js';
 import { inspectBookingReadStorage, provisionBookingReadStorage } from '../../src/services/booking-read-storage.service.js';
 
@@ -88,4 +88,33 @@ test('fails deployment on conflicting finance indexes and preserves existing dat
   await expect(provisionDeploymentStorage(context)).rejects.toMatchObject({ code: 86 });
   expect(await payments.countDocuments()).toBe(1);
   expect((await payments.listIndexes().toArray()).find(index => index.name === 'verified_provider_event').unique).not.toBe(true);
+});
+
+
+test.each(['missing', 'wrong name', 'wrong keys', 'not unique', 'wrong partial filter'])
+('finance storage rejects a %s counter VietQR refund index without changing records', async variant => {
+  const connection = await mongoose.createConnection(replica.getUri(), {
+    dbName: 'synthetic_counter_refund_' + variant.replaceAll(' ', '_'), autoIndex: false, autoCreate: false
+  }).asPromise();
+  connections.push(connection);
+  await provisionFinanceSources(connection);
+  const refunds = connection.db.collection('refunds');
+  const existing = { _id: 'synthetic-prior-refund', sourceType: 'LEGACY', amountVnd: 1234 };
+  await refunds.insertOne(existing);
+  const [, keys, options] = financeSourceIndexes.find(([, , value]) => value.name === 'one_counter_vietqr_refund_per_transfer');
+  await refunds.dropIndex(options.name);
+  if (variant !== 'missing') await refunds.createIndex(variant === 'wrong keys' ? { counterReceiptId: 1 } : keys, {
+    ...options, ...(variant === 'wrong name' ? { name: 'incorrect_counter_refund' } : {}),
+    ...(variant === 'not unique' ? { unique: false } : {}),
+    ...(variant === 'wrong partial filter' ? { partialFilterExpression: { sourceType: 'OTHER' } } : {})
+  });
+  const before = await refunds.listIndexes().toArray();
+  await expect(assertFinanceSourceStorage(connection)).rejects.toMatchObject({ status: 503, code: 'FINANCE_SOURCE_STORAGE_NOT_READY' });
+  expect(await refunds.findOne({ _id: existing._id })).toEqual(existing);
+  expect(await refunds.listIndexes().toArray()).toEqual(before);
+  if (variant !== 'missing') await refunds.dropIndex(variant === 'wrong name' ? 'incorrect_counter_refund' : options.name);
+  await provisionFinanceSources(connection);
+  await expect(assertFinanceSourceStorage(connection)).resolves.toBeUndefined();
+  await provisionFinanceSources(connection);
+  expect(await refunds.findOne({ _id: existing._id })).toEqual(existing);
 });

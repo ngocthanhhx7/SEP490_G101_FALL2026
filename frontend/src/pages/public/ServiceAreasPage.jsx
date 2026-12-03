@@ -45,7 +45,6 @@ export function ServiceAreasPage({ loadAreas = loadPublicServiceAreas }) {
             {matches.map((area) => (
               <li className="pwc-area-card" key={area.id}>
                 <h3>{area.name}</h3>
-                {area.description && <p>{area.description}</p>}
               </li>
             ))}
           </ul> : <p role="status">Chưa tìm thấy khu vực khớp với từ khóa.</p>}

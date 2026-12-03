@@ -17,6 +17,8 @@ const apiFixture = () => ({ own: jest.fn().mockResolvedValue({ contracts: [contr
   listContracts: jest.fn().mockResolvedValue({ items: [], page: 1, pageSize: 20, counts: { active: 0, ended: 0, all: 0 } }),
   contract: jest.fn().mockResolvedValue({}), prepare: jest.fn().mockResolvedValue({}) });
 const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const openAdvanceTab = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Tạm ứng' }));
+const acceptAdvance = () => fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đồng ý với khoản tạm ứng/ }));
 
 test.each([
   ['APPROVE', 'Lý do duyệt'],
@@ -87,13 +89,15 @@ test('employee sees monthly gross and the monthly cycle, and retries unknown adv
   const api = apiFixture(); api.submit.mockRejectedValueOnce({ code: 'TIMEOUT' });
   render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
   await screen.findByText('Bán thời gian'); expect(screen.getByText('Gross/tháng')).toBeTruthy(); expect(screen.getByText('Hàng tháng')).toBeTruthy();
-  fill('Số tiền (VND)', '1000000'); fill('Tháng đối trừ thỏa thuận', '2026-11'); fill('Mã thỏa thuận đối trừ', 'agreed-installment'); fill('Lý do đề nghị', 'Synthetic reason');
+  await openAdvanceTab();
+  fill('Số tiền (VND)', '1000000'); fill('Tháng đối trừ thỏa thuận', '2026-11'); fill('Lý do đề nghị', 'Synthetic reason');
+  acceptAdvance();
   fireEvent.click(screen.getByText('Gửi đề nghị'));
   await screen.findByText(/TIMEOUT/);
   fireEvent.click(screen.getByText('Gửi đề nghị'));
   await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
   expect(api.submit.mock.calls[0]).toEqual(api.submit.mock.calls[1]);
-  expect(api.submit.mock.calls[0][0]).toEqual({ amountVnd: 1000000, settlementPeriod: '2026-11', settlementConsentReference: 'agreed-installment', reason: 'Synthetic reason' });
+  expect(api.submit.mock.calls[0][0]).toEqual({ amountVnd: 1000000, settlementPeriod: '2026-11', consentAccepted: true, reason: 'Synthetic reason' });
 });
 
 test('withdraw uses authoritative version and rejected request shows reason', async () => {
@@ -101,7 +105,7 @@ test('withdraw uses authoritative version and rejected request shows reason', as
     { id: 'pending', amountVnd: 1000000, status: 'SUBMITTED', version: 4, requestedAt: '2026-10-30', settlementPeriod: '2026-11', reason: 'Synthetic request' },
     { id: 'rejected', amountVnd: 500000, status: 'REJECTED', version: 1, requestedAt: '2026-10-29', settlementPeriod: '2026-11', reason: 'Synthetic request', decisionReason: 'Cần bổ sung hồ sơ' }
   ] });
-  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await screen.findByText('Lý do quyết định: Cần bổ sung hồ sơ');
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await openAdvanceTab(); await screen.findByText('Lý do quyết định: Cần bổ sung hồ sơ');
   fireEvent.click(screen.getByText('Rút đề nghị'));
   await waitFor(() => expect(api.advanceDecision).toHaveBeenCalledWith('pending', { action: 'WITHDRAW', expectedVersion: 4 }, expect.any(String)));
 });
@@ -186,7 +190,7 @@ test('employee history moves through server cursors and can return to the first 
   const api = apiFixture(); api.own.mockImplementation(async ({ advanceCursor }) => ({ contracts: [contract], statements: [],
     advances: [{ id: advanceCursor ? 'older' : 'newer', amountVnd: 100000, requestedAt: '2026-10-01', settlementPeriod: '2026-11',
       status: 'REJECTED', version: 1, reason: advanceCursor ? 'Older advance' : 'Newer advance' }], advanceNextCursor: advanceCursor ? null : 'cursor-one' }));
-  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await screen.findByText('Newer advance');
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>); await openAdvanceTab(); await screen.findByText('Newer advance');
   fireEvent.click(screen.getByLabelText('Trang tiếp tạm ứng')); await screen.findByText('Older advance');
   expect(api.own.mock.calls.some(([input]) => input.advanceCursor === 'cursor-one')).toBe(true);
   fireEvent.click(screen.getByLabelText('Trang trước tạm ứng')); await screen.findByText('Newer advance');
@@ -259,20 +263,58 @@ test('ST-BKG-37 and ST-BKG-38 show MSG66 toast on advance submit and clear Vietn
   api.submit.mockResolvedValueOnce({ id: 'adv-1' }).mockRejectedValueOnce({ code: 'ADVANCE_MONTH_ALREADY_USED', status: 409 });
   render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
   await screen.findByText('Bán thời gian');
+  await openAdvanceTab();
   fill('Số tiền (VND)', '500000');
   fill('Tháng đối trừ thỏa thuận', '2026-11');
-  fill('Mã thỏa thuận đối trừ', 'agreed-1');
   fill('Lý do đề nghị', 'Synthetic first advance');
+  acceptAdvance();
   fireEvent.click(screen.getByText('Gửi đề nghị'));
   expect(await screen.findByText('Đề nghị của bạn đã được gửi cho Admin.')).toBeVisible();
 
   fill('Số tiền (VND)', '300000');
   fill('Tháng đối trừ thỏa thuận', '2026-11');
-  fill('Mã thỏa thuận đối trừ', 'agreed-2');
   fill('Lý do đề nghị', 'Synthetic second advance');
+  acceptAdvance();
   fireEvent.click(screen.getByText('Gửi đề nghị'));
   expect(await screen.findByText('Tháng này bạn đã có một đề nghị tạm ứng. Mỗi tháng chỉ gửi được một đề nghị.')).toBeVisible();
   expect(screen.queryByText(/ADVANCE_MONTH_ALREADY_USED/)).toBeNull();
+});
+
+test('UC-20 tabs isolate visible panels and preserve the draft; changing amount or month clears consent', async () => {
+  const api = apiFixture();
+  render(<MemoryRouter><EmployeePayrollPage api={api} /></MemoryRouter>);
+  expect(await screen.findByRole('tab', { name: 'Phiếu lương' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel', { name: 'Phiếu lương' })).toBeVisible();
+  expect(screen.queryByRole('tabpanel', { name: 'Tạm ứng' })).toBeNull();
+  await openAdvanceTab();
+  expect(screen.getByRole('tabpanel', { name: 'Tạm ứng' })).toBeVisible();
+  const reference = screen.getByText('Hệ thống tự sinh khi gửi thành công');
+  expect(reference).toBeVisible();
+  expect(reference.tagName).toBe('DIV');
+  expect(reference).not.toHaveAttribute('tabindex');
+  expect(screen.queryByRole('textbox', { name: 'Mã thỏa thuận đối trừ' })).not.toBeInTheDocument();
+  fireEvent.click(reference);
+  expect(reference).not.toHaveFocus();
+  fill('Số tiền (VND)', '1000000'); fill('Tháng đối trừ thỏa thuận', '2026-12'); fill('Lý do đề nghị', 'Synthetic reason');
+  const send = screen.getByRole('button', { name: 'Gửi đề nghị' });
+  expect(send).toBeDisabled();
+  fireEvent.submit(send.closest('form'));
+  expect(api.submit).not.toHaveBeenCalled();
+  acceptAdvance();
+  expect(send).toBeEnabled();
+  fill('Số tiền (VND)', '1000001');
+  expect(screen.getByRole('checkbox', { name: /Tôi đồng ý với khoản tạm ứng/ })).not.toBeChecked();
+  acceptAdvance();
+  fill('Tháng đối trừ thỏa thuận', '2027-01');
+  expect(send).toBeDisabled();
+  fireEvent.click(screen.getByRole('tab', { name: 'Điều chỉnh' }));
+  expect(screen.getByRole('tabpanel', { name: 'Điều chỉnh' })).toBeVisible();
+  expect(screen.queryByRole('tabpanel', { name: 'Tạm ứng' })).toBeNull();
+  await openAdvanceTab();
+  expect(screen.getByLabelText('Số tiền (VND)')).toHaveValue(1000001);
+  fill('Số tiền (VND)', '1500001');
+  acceptAdvance();
+  expect(send).toBeDisabled();
 });
 
 test('ST-ONB-23 sitter payroll legacy response does not revive an earlier contract after the latest expires', async () => {
@@ -319,4 +361,41 @@ test('ST-ONB-23 shows UC-21 contract tabs, filters and refreshes counts in Admin
   fill('Phường/xã và căn cứ xác định vùng', 'Synthetic workplace');
   fireEvent.submit(form);
   await screen.findByRole('tab', { name: 'Tất cả (24)' });
+});
+
+test('Admin payroll contract directory and adjustments show employeeCode or Chưa có mã without ID suffix or raw employeeId', async () => {
+  const api = apiFixture();
+  const missingId = 'b'.repeat(24);
+  api.listContracts.mockResolvedValue({
+    asOf: '2026-12-03T00:00:00Z',
+    page: 1,
+    pageSize: 20,
+    counts: { active: 2, ended: 0, all: 2 },
+    items: [
+      { ...contract, id: 'c1', employeeId, employeeName: 'Nguyễn Minh', employeeCode: 'NV-2026-000008', effectiveOn: '2026-10-01', endsOn: null, status: 'ACTIVE' },
+      { ...contract, id: 'c2', employeeId: missingId, employeeName: 'Trần Chưa Mã', employeeCode: null, effectiveOn: '2026-10-01', endsOn: null, status: 'ACTIVE' }
+    ]
+  });
+  api.adjustments.mockResolvedValue({
+    items: [
+      { id: 'adj1', employeeId, employeeName: 'Nguyễn Minh', employeeCode: 'NV-2026-000008', statementId: 'st1', direction: 'SUPPLEMENT', amountVnd: 150000, status: 'SUBMITTED', version: 0, reason: 'Bù giờ thêm' },
+      { id: 'adj2', employeeId: missingId, employeeName: 'Trần Chưa Mã', employeeCode: null, statementId: 'st2', direction: 'RECOVERY', amountVnd: 50000, status: 'APPROVED', version: 1, reason: 'Đối soát lại' }
+    ]
+  });
+  render(<EmployeePayrollAdminPage api={api} />);
+
+  const contractsTable = await screen.findByRole('table', { name: 'Hợp đồng người chăm sóc' });
+  expect(contractsTable).toHaveTextContent('Nguyễn Minh');
+  expect(contractsTable).toHaveTextContent('NV-2026-000008');
+  expect(contractsTable).toHaveTextContent('Trần Chưa Mã');
+  expect(contractsTable).toHaveTextContent('Chưa có mã');
+  expect(contractsTable).not.toHaveTextContent('BBBBBB');
+
+  const adjustmentsTable = screen.getByRole('table', { name: 'Danh sách điều chỉnh' });
+  expect(adjustmentsTable).toHaveTextContent('Nguyễn Minh');
+  expect(adjustmentsTable).toHaveTextContent('NV-2026-000008');
+  expect(adjustmentsTable).toHaveTextContent('Trần Chưa Mã');
+  expect(adjustmentsTable).toHaveTextContent('Chưa có mã');
+  expect(adjustmentsTable).not.toHaveTextContent(employeeId);
+  expect(adjustmentsTable).not.toHaveTextContent(missingId);
 });

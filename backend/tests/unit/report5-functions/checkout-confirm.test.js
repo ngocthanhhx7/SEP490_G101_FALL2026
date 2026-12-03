@@ -1,6 +1,7 @@
 import { test, expect, jest } from '@jest/globals';
 import { Types } from 'mongoose';
 import { createBookingCheckoutService } from '../../../src/services/booking-proposals/booking-checkout.service.js';
+import { provisionedFinanceIndexes } from '../../fixtures/finance-source-indexes.js';
 
 // CHECKOUT-02: mỗi test khớp một UTCID trong CHECKOUT-02_confirm.
 // Chỉ tình huống SRS ghi bên cạnh test; không kiểm tra các nhánh kỹ thuật ngoài SRS.
@@ -50,24 +51,6 @@ function query(value) {
   return result;
 }
 
-const financeIndexes = {
-  cases: [{ name: 'booking_source_lookup', key: { bookingId: 1 } }],
-  refunds: [{ name: 'booking_source_lookup', key: { bookingId: 1 } }],
-  visits: [{ name: 'booking_source_lookup', key: { bookingId: 1 } }],
-  payments: [
-    { name: 'verified_provider_event', key: { provider: 1, providerEventId: 1 }, unique: true },
-    { name: 'one_verified_booking_receipt', key: { bookingId: 1 }, unique: true, partialFilterExpression: { state: 'VERIFIED' } },
-    { name: 'one_verified_bank_reference', key: { provider: 1, providerTransactionReference: 1 }, unique: true,
-      partialFilterExpression: { state: 'VERIFIED', providerTransactionReference: { $type: 'string' } } },
-    { name: 'booking_receipt_state', key: { bookingId: 1, state: 1 } }
-  ],
-  taxassessments: [{ name: 'one_confirmed_booking_assessment', key: { bookingId: 1 }, unique: true, partialFilterExpression: { state: 'CONFIRMED' } }],
-  paymentintents: [
-    { name: 'payment_intent_provider_reference', key: { providerReference: 1 }, unique: true },
-    { name: 'booking_payment_intent_state', key: { bookingId: 1, provider: 1, state: 1 } }
-  ]
-};
-
 function fixture({ count = 1, serviceOptions = {} } = {}) {
   const actor = { userId: IDS.owner, state: 'ACTIVE', roles: ['CUSTOMER'] };
   const session = { id: 'synthetic-transaction' };
@@ -98,7 +81,7 @@ function fixture({ count = 1, serviceOptions = {} } = {}) {
   const stores = { bookings: [booking], visits: [], paymentintents: [intent], cases: [] };
   function collection(name) {
     if (!collections[name]) collections[name] = {
-      listIndexes: jest.fn(() => query(financeIndexes[name] ?? [])),
+      listIndexes: jest.fn(() => query(provisionedFinanceIndexes(name))),
       distinct: jest.fn(async () => []),
       find: jest.fn(filter => query((stores[name] ?? []).filter(row => matches(row, filter)))),
       findOne: jest.fn(async filter => (stores[name] ?? []).find(row => matches(row, filter)) ?? null),

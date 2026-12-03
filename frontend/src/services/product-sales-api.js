@@ -96,6 +96,10 @@ export function createProductSalesApi(options) {
       const response = notPending(await request(`/product-cart/lines/${id(productId)}`, { method: 'DELETE' }));
       return checkCart(response.data);
     },
+    async removeCartLines(productIds) {
+      const response = notPending(await request('/product-cart/lines/remove', { method: 'POST', body: { productIds } }));
+      return checkCart(response.data);
+    },
     async addresses({ signal } = {}) {
       const [response, catalog] = await Promise.all([
         request('/pet-care/addresses', { signal }),

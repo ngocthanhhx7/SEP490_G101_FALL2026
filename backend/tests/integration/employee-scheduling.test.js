@@ -2724,3 +2724,25 @@ test('UC-29 preserves legacy windows and counts an overnight window on both cale
   }})).rejects.toMatchObject({ code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { daily: [{ weekday: 1, minutes: 510 }] } } });
   expect(await module.repository.availability.getMine({ actor: sitter })).toEqual(before);
 });
+
+test('UC-29 atomically saves hours and areas, replays the same command and rolls back rejected changes', async () => {
+  const sitter = await employee();
+  const before = await module.repository.availability.getMine({ actor: sitter });
+  const command = { zone: before.zone, effectiveFrom: '2026-10-30',
+    workingWindows: contractHoursFixture, areas: ['DISTRICT_THANH_XUAN'],
+    expectedVersion: before.expectedVersion, idempotencyKey: 'uc29-combined-save' };
+  const save = input => module.repository.availability.updateMine({ actor: sitter, command: input });
+  const saved = await save(command);
+  expect(saved).toMatchObject({ expectedVersion: before.expectedVersion + 1, areas: command.areas, workingWindows: command.workingWindows });
+  expect(await save(command)).toEqual(saved);
+  await expect(save({ ...command, areas: [] })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+  await expect(save({ ...command, expectedVersion: saved.expectedVersion, areas: ['DISTRICT_UNKNOWN'],
+    workingWindows: [], idempotencyKey: 'uc29-invalid-combined' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  const retained = await module.repository.availability.getMine({ actor: sitter });
+  expect(retained).toMatchObject(saved);
+  const row = await visit({ areaCode: 'DISTRICT_THANH_XUAN' });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: { sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED' } });
+  await expect(save({ ...command, expectedVersion: saved.expectedVersion, areas: [],
+    idempotencyKey: 'uc29-accepted-area-conflict' })).rejects.toMatchObject({ code: 'CONFIRMED_VISIT_CONFLICT' });
+  expect(await module.repository.availability.getMine({ actor: sitter })).toEqual(retained);
+});

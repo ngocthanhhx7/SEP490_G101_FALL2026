@@ -1491,7 +1491,14 @@ test('guest policy endpoint returns only the active public booking limits', asyn
   const module = publicServiceAreasModule({ config: { auth: { enabled: true } }, connection, clock: () => +at });
   publicApp.use(module.mount, module.router);
   const limits = '/api/v1/service-areas/booking-policy';
-  expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({ noticeHours: 2, maxSpanDays: 30 });
+  expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({
+    noticeHours: 2,
+    maxSpanDays: 30,
+    maxVisits: 60,
+    freeCancellationHours: 24,
+    cancellationFeePercent: 30,
+    paymentWindowMinutes: 15
+  });
 
   const settings = connection.model('SystemSettingVersion');
   const common = { key: 'BOOKING_SCHEDULE_LIMITS', changedBy: oid(), reason: 'Synthetic internal note', recordedAt: at };
@@ -1500,7 +1507,14 @@ test('guest policy endpoint returns only the active public booking limits', asyn
     { ...common, version: 2, bookingLimits: { noticeHours: 8, maxSpanDays: 12 }, effectiveAt: new Date(+at + 3600000) }
   ]);
   try {
-    expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({ noticeHours: 5, maxSpanDays: 21 });
+    expect((await request(publicApp).get(limits).expect(200)).body.data).toEqual({
+      noticeHours: 5,
+      maxSpanDays: 21,
+      maxVisits: 60,
+      freeCancellationHours: 24,
+      cancellationFeePercent: 30,
+      paymentWindowMinutes: 15
+    });
   } finally {
     await settings.collection.deleteMany({ _id: { $in: rows.map(row => row._id) } });
   }

@@ -6,7 +6,7 @@ import { employeeSchedulingModels } from '../../models/employee-scheduling.model
 import { payrollModels } from '../../models/payroll.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertWorkingHourCaps, createSitterAvailabilityService } from '../sitter-availability.service.js';
-import { createSitterWorkAreasService } from '../sitter-work-areas.service.js';
+import { createSitterWorkAreasService, normalizeSelection, MAX_SITTER_WORK_AREA_CODES } from '../sitter-work-areas.service.js';
 import { fail, digest } from '../../validators/pet-care.validator.js';
 import { assertEmployeeSchedulingStorage } from './scheduling-storage.service.js';
 import { schedulingDate, windowsCover, schedulingWeekStart, occupiedMinutes, workAreaKeys } from './schedule-policy.service.js';
@@ -57,8 +57,17 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
       .sort({ effectiveAt: 1, version: -1 }).maxTimeMS(5000).session(session ?? null).lean();
     if (!contract && required) fail('CONTRACT_REQUIRED', 'A verified signed current or upcoming contract is required', 409);
     return contract ? { employmentType: contract.employmentType, weeklyMinutes: weeklyMinutesOf(contract),
+      shopHoursAllowed: contract.employmentType === 'FULL_TIME' && Boolean(await hasGroomingSkill(sitterId, session)),
       effectiveAt: contract.effectiveAt.toISOString(),
       endsAt: contract.endsAt?.toISOString() ?? null, state: contract.effectiveAt > now ? 'UPCOMING' : 'ACTIVE' } : null;
+  }
+  async function hasGroomingSkill(sitterId, session) {
+    const capability = await col('aisitterprofiles').findOne({ userId: oid(sitterId), active: true },
+      { session, projection: { serviceIds: 1 } });
+    const serviceIds = (capability?.serviceIds ?? []).filter(value => Types.ObjectId.isValid(value)).map(value => oid(String(value)));
+    return serviceIds.length && await col('services').findOne({
+      _id: { $in: serviceIds }, 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES }
+    }, { session, projection: { _id: 1 } });
   }
   async function runGuard({ sitterId, authEpoch }, work) {
     await assertEmployeeSchedulingStorage(connection);
@@ -96,17 +105,27 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
           throw new AppError(409, 'CONTRACT_REQUIRED', 'A verified full-time contract is required to register shop hours',
             { reasonCode: 'FULL_TIME_REQUIRED' });
         }
-        const capability = await col('aisitterprofiles').findOne({ userId: oid(sitterId), active: true },
-          { session: transaction, projection: { serviceIds: 1 } });
-        const serviceIds = (capability?.serviceIds ?? []).filter(value => Types.ObjectId.isValid(value)).map(value => oid(String(value)));
-        const groomingSkill = serviceIds.length && await col('services').findOne({
-          _id: { $in: serviceIds }, 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES }
-        }, { session: transaction, projection: { _id: 1 } });
+        const groomingSkill = await hasGroomingSkill(sitterId, transaction);
         if (!groomingSkill) fail('SERVICE_CAPABILITY_REQUIRED', 'Verified shop grooming capability is required', 409);
       }
       assertWorkingHourCaps(patch.workingWindows, weeklyMinutesOf(contract));
       const current = await find(sitterId, transaction);
       if (current.effectiveFrom && patch.effectiveFrom < current.effectiveFrom) fail('VERSION_CONFLICT', 'Reload and resolve the future schedule before editing an earlier date', 409);
+      // Area changes apply immediately, even when the weekly revision starts later.
+      // Validate both changes under the same employee guard and commit them together.
+      if (patch.areas !== undefined) {
+        const unchanged = JSON.stringify([...(current.areas ?? [])].sort()) === JSON.stringify(patch.areas);
+        if (!unchanged) {
+          if (catalog) await catalog.lock(transaction);
+          const allAreas = await getCoverageAreas({ all: true, session: transaction });
+          const selected = normalizeSelection(patch.areas, allAreas, MAX_SITTER_WORK_AREA_CODES);
+          if (selected.some(code => !allAreas.some(row => row.code === code && (row.enabled !== false || current.areas.includes(code)))))
+            fail('WORK_AREA_CLOSED', 'Area closed for registration', 409);
+          const rows = await assignments(sitterId, new Date(clock()), transaction);
+          if (rows.some(row => row.workLocation !== 'SHOP' && !workAreaKeys(row.areaCode, allAreas).some(code => selected.includes(code))))
+            fail('CONFIRMED_VISIT_CONFLICT', 'Staff must review assigned work before removing its area', 409);
+        }
+      }
       const result = await models.EmployeeAvailability.findOneAndUpdate({ _id: sitterId, version: expectedVersion },
         { $set: patch, $inc: { version: 1 } }, { session: transaction, returnDocument: 'after' }).lean();
       if (result) await models.EmployeeAvailabilityRevision.create([{ sitterId, effectiveFrom: patch.effectiveFrom,
