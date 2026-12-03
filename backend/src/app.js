@@ -122,7 +122,7 @@ export function createApp({
   const sitterManagement = auth && typeof connection?.model === 'function'
     ? sitterManagementModule({ ...context, sessionService: auth.sessionService }) : null;
   const payroll = payrollRuntimeModule(context);
-  const checkout = bookingCheckoutRuntimeModule(context);
+  const checkout = bookingCheckoutRuntimeModule({ ...context, settlePaidBooking: financeSources?.settlePaidBooking });
   app.locals.bookingPaymentExpiry = checkout?.paymentExpiry ?? null;
   const employeeScheduling = employeeSchedulingRuntimeModule(context);
   const bookingChange = auth && checkout && employeeScheduling
@@ -164,7 +164,7 @@ export function createApp({
         counterBooking.checkout.expireBatch()
       ]);
       return { expired: (online.expired ?? 0) + counter.expired,
-        deferred: (online.deferred ?? 0) + counter.deferred };
+        deferred: (online.deferred ?? 0) + counter.deferred, settled: online.settled ?? 0 };
     } };
   }
   const settlement = suppliedModules.some(module => module.name === 'settlement-requests')

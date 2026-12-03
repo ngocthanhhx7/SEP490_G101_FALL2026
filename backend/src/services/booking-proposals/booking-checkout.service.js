@@ -80,12 +80,16 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     const endedAt = bookingEndedAt(booking);
     const unfinished = endedAt && await col('visits').countDocuments({ _id: { $in: booking.visitIds ?? [] },
       state: { $nin: ['COMPLETED', 'CANCELLED'] } }, { session });
+    const attempt = booking.state === 'AWAITING_PAYMENT'
+      ? await col('paymentintents').findOne({ bookingId: booking._id, provider: 'PAYOS' },
+        { session, sort: { createdAt: -1, _id: -1 }, projection: { state: 1 } }) : null;
     return { id: String(booking._id), state: booking.state, version: booking.version,
       ratingDeadlineAt: endedAt && !unfinished ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
       paymentState: booking.paymentState, paymentMode: booking.paymentMode, totalVnd: booking.paymentSnapshot.amountVnd,
       currency: 'VND', createdAt: booking.createdAt ?? null, completedAt: booking.completedAt ?? null,
       ratedSitterIds: [...new Set(existingRatings.map(row => row.sitterId))],
       paymentDeadlineAt: booking.paymentDeadlineAt, quoteId: String(booking.quoteId),
+      ...(['FAILED', 'CANCELLED'].includes(attempt?.state) ? { paymentAttemptState: attempt.state } : {}),
       scheduleProposals: proposals.map(row => ({ id: String(row._id), state: row.state, expiresAt: row.expiresAt })),
       careShifts: careShifts.map(row => ({ id: String(row._id), sitterId: row.sitterId ? String(row.sitterId) : null,
         state: row.state, version: row.version,
@@ -523,8 +527,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         try {
           const link = await provider.createPaymentLink({ orderCode: Number(intent.providerReference), amount: intent.amountVnd,
             description: 'PAWWORLD', expiredAt: Math.floor(intent.expiresAt.getTime() / 1000),
-            returnUrl: new URL(`/services?booking=${bookingId}&payment=returned`, webOrigin).href,
-            cancelUrl: new URL(`/services?booking=${bookingId}&payment=cancelled`, webOrigin).href });
+            returnUrl: new URL(`/account/bookings/${bookingId}?view=payment&payment=returned`, webOrigin).href,
+            cancelUrl: new URL(`/account/bookings/${bookingId}?view=payment&payment=cancelled`, webOrigin).href });
           providerResponded = true;
           const url = new URL(link.checkoutUrl);
           if (url.origin !== 'https://pay.payos.vn' || !url.pathname.startsWith('/web/') || link.orderCode !== Number(intent.providerReference) || link.amount !== intent.amountVnd || link.currency !== 'VND')

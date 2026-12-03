@@ -34,8 +34,9 @@ export function financeSourceRuntime({ config, connection, ports, env = {}, cloc
   const session = sessionService ?? createSessionService({ connection, clock,
     tokenSecret: config.auth.tokenSecret, csrfSecret: config.auth.csrfSecret });
   const payos = loadPayosConfig(env);
+  const paymentRepository = createMongoPaymentWebhookRepository({ connection, finance: service, getCounterCheckout });
   const webhook = payos ? createPayosPaymentWebhookService({ provider: createPayosProvider(payos),
-    repository: createMongoPaymentWebhookRepository({ connection, finance: service, getCounterCheckout }), clock: () => new Date(clock()) }) : null;
+    repository: paymentRepository, clock: () => new Date(clock()) }) : null;
   const bookingCancellation = createBookingCancellationService({ connection, clock });
   const controller = createFinanceSourceController({ service, webhook, bookingCancellation });
   const router = Router();
@@ -75,5 +76,5 @@ export function financeSourceRuntime({ config, connection, ports, env = {}, cloc
   router.post('/bookings/:id/tax-assessments', auth, requireRoles('ADMIN'), csrf, controller.assessment);
   router.get('/admin/booking-refunds', auth, requireRoles('ADMIN'), controller.adminBookingRefunds);
   if (webhook) router.post('/payments/payos/webhook', controller.payment);
-  return { router, service, complaints, bookingCancellation };
+  return { router, service, complaints, bookingCancellation, settlePaidBooking: paymentRepository.settlePaidBooking };
 }

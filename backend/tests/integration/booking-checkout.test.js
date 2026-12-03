@@ -722,8 +722,8 @@ test('provider link is created once from server amount and replayed without auth
   expect(await checkout.paymentLink(owner, booking.id, 'payment-link-stable')).toEqual(first);
   expect(provider.createPaymentLink).toHaveBeenCalledTimes(1);
   expect(provider.createPaymentLink.mock.calls[0][0]).toMatchObject({ amount: q.totalVnd, description: 'PAWWORLD',
-    returnUrl: `http://127.0.0.1:5188/services?booking=${booking.id}&payment=returned`,
-    cancelUrl: `http://127.0.0.1:5188/services?booking=${booking.id}&payment=cancelled` });
+    returnUrl: `http://127.0.0.1:5188/account/bookings/${booking.id}?view=payment&payment=returned`,
+    cancelUrl: `http://127.0.0.1:5188/account/bookings/${booking.id}?view=payment&payment=cancelled` });
   expect((await checkout.read(owner, booking.id)).paymentState).toBe('UNPAID');
   const finance = createBookingFinanceSourceService({ connection });
   const repository = createMongoPaymentWebhookRepository({ connection, finance });
@@ -796,25 +796,20 @@ test.each([false, true])('PWC-UT-002 late callback reconciles without reviving s
   expect(await connection.collection('payments').countDocuments({ bookingId, state: 'VERIFIED' })).toBe(0);
   expect(await connection.collection('payments').countDocuments({ bookingId, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
   const refunds = await connection.collection('refunds').find({ bookingId, sourceType: 'PAYOS_LATE_PAYMENT' }).toArray();
-  expect(refunds).toHaveLength(1);
-  expect(refunds[0]).toMatchObject({ amountVnd: receipt.amount, state: 'RECORDED', currency: 'VND',
+  expect(refunds).toHaveLength(workerRan ? 1 : 0);
+  if (workerRan) expect(refunds[0]).toMatchObject({ amountVnd: receipt.amount, state: 'RECORDED', currency: 'VND',
     providerTransactionReference: receipt.reference });
   const afterIntent = await connection.collection('paymentintents').findOne({ _id: intent._id });
   const afterVisits = await connection.collection('visits').find({ bookingId }).sort({ _id: 1 }).toArray();
-  if (workerRan) {
-    expect(afterIntent).toEqual(beforeIntent);
-    expect(afterVisits).toEqual(beforeVisits);
-  } else {
-    expect(afterIntent.state).toBe('EXPIRED');
-    expect(afterVisits.every(visit => visit.state === 'CANCELLED')).toBe(true);
-  }
-  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'PAYMENT_EXPIRED', paymentState: 'UNPAID' });
+  expect(afterIntent).toEqual(beforeIntent);
+  expect(afterVisits).toEqual(beforeVisits);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: workerRan ? 'PAYMENT_EXPIRED' : 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
   expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(0);
   if (replacement) expect(await checkout.read(owner, replacement.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
   else {
     const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: jest.fn() },
       clock: () => +intent.expiresAt + 180000 });
-    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 0 });
+    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
   }
 });
 
@@ -850,6 +845,7 @@ test('PWC-UT-003 a failed attempt keeps the booking unpaid and retries with a ne
   await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
   expect(await intents.findOne({ _id: intent._id })).toMatchObject({ state: 'FAILED' });
   expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+  expect(await checkout.read(owner, booked.id)).toHaveProperty('paymentAttemptState', 'FAILED');
   expect(await connection.collection('payments').countDocuments({ bookingId })).toBe(0);
 
   const retryService = createBookingCheckoutService({ connection, clock: () => +at, provider: {
@@ -873,8 +869,9 @@ test('expired and uncertain provider requests never create another link or reviv
   const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: value => value }, repository, clock: () => at });
   expect(await webhook.handleWebhook({ orderCode: Number(intent.providerReference), reference: 'synthetic-late-bank', amount: intent.amountVnd, currency: 'VND', code: '00' }))
     .toMatchObject({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
-  // The signed late receipt closes an unpaid booking without treating it as a successful prepayment.
-  expect((await checkout.read(owner, booking.id)).state).toBe('PAYMENT_EXPIRED');
+  // R3 GBR-18: late delivery alone cannot expire a still-held booking.
+  expect((await checkout.read(owner, booking.id)).state).toBe('AWAITING_PAYMENT');
+  expect(await connection.collection('refunds').countDocuments({ bookingId: intent.bookingId })).toBe(0);
   await expect(checkout.paymentLink(owner, booking.id, 'link-expired-001')).rejects.toMatchObject({ code: 'INVALID_STATE' });
 });
 
@@ -1094,6 +1091,61 @@ test('JOB-03 expires an unpaid booking only after payOS verifies its terminal un
     clock: () => intent.expiresAt.getTime() + 1000 }).runBatch();
   expect(result.expired).toBe(1);
   expect((await checkout.read(owner, booking.id)).state).toBe('PAYMENT_EXPIRED');
+});
+
+test.each([false, true])('JOB-03 records verified API-02 payment once and preserves visits (late IPN first: %s)', async lateFirst => {
+  const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'job03-paid-' + lateFirst);
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  await checkout.paymentLink(owner, booked.id, 'job03-paid-link-' + lateFirst);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const reference = 'job03-actual-bank-reference-' + lateFirst;
+  const lookup = { orderCode: Number(intent.providerReference), amount: intent.amountVnd,
+    amountPaid: intent.amountVnd, amountRemaining: 0, providerStatus: 'PAID', paymentLinkId: intent.paymentLinkId,
+    paidTransaction: { reference, amountVnd: intent.amountVnd } };
+  const repository = createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) });
+  const clock = () => +intent.expiresAt + 1000;
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository, clock: () => new Date(clock()) });
+  const receipt = { orderCode: lookup.orderCode, reference, amount: intent.amountVnd,
+    currency: 'VND', code: '00', paymentLinkId: intent.paymentLinkId };
+  if (lateFirst) {
+    expect(await webhook.handleWebhook(receipt)).toMatchObject({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+    expect((await checkout.read(owner, booked.id)).state).toBe('AWAITING_PAYMENT');
+  }
+  const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: async () => lookup },
+    settlePaidBooking: repository.settlePaidBooking, clock });
+  const concurrent = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: async () => lookup },
+    settlePaidBooking: repository.settlePaidBooking, clock });
+  const runs = await Promise.all([worker.runBatch(), concurrent.runBatch()]);
+  expect(runs.reduce((sum, row) => sum + row.settled, 0)).toBe(1);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+  await expect(webhook.handleWebhook(receipt)).resolves.toEqual({ status: 'DUPLICATE' });
+  expect(await connection.collection('payments').countDocuments({ bookingId })).toBe(1);
+  expect(await connection.collection('payments').findOne({ bookingId })).toMatchObject({
+    state: 'VERIFIED', providerTransactionReference: reference, receiptMoney: { amountVnd: intent.amountVnd, currency: 'VND' }
+  });
+  expect(await connection.collection('refunds').countDocuments({ bookingId })).toBe(0);
+  expect(await connection.collection('visits').countDocuments({ bookingId, state: 'SCHEDULED' })).toBe(1);
+  expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(1);
+  expect(await worker.runBatch()).toMatchObject({ settled: 0, expired: 0 });
+});
+
+test('JOB-03 defers a PAID lookup without an exact full-transfer reference and link binding', async () => {
+  const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'job03-ambiguous-paid');
+  await checkout.paymentLink(owner, booked.id, 'job03-ambiguous-link');
+  const bookingId = new mongoose.Types.ObjectId(booked.id);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId });
+  const lookup = { orderCode: Number(intent.providerReference), amount: intent.amountVnd,
+    amountPaid: intent.amountVnd, amountRemaining: 0, providerStatus: 'PAID', paymentLinkId: intent.paymentLinkId };
+  const settlePaidBooking = jest.fn();
+  for (const result of [lookup, { ...lookup, paymentLinkId: 'wrong-link', paidTransaction: { reference: 'bank', amountVnd: intent.amountVnd } },
+    { ...lookup, paidTransaction: { reference: 'bank', amountVnd: intent.amountVnd - 1 } }]) {
+    const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: async () => result },
+      settlePaidBooking, clock: () => +intent.expiresAt + 1000 });
+    expect(await worker.runBatch()).toMatchObject({ deferred: 1, expired: 0, settled: 0 });
+  }
+  expect(settlePaidBooking).not.toHaveBeenCalled();
+  expect((await checkout.read(owner, booked.id)).state).toBe('AWAITING_PAYMENT');
+  expect(await connection.collection('payments').countDocuments({ bookingId })).toBe(0);
 });
 
 test('JOB-03 expires checkout abandoned before requesting a payOS link without lookup', async () => {

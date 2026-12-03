@@ -13,11 +13,13 @@ rules.
 
 `payment-expiry.service.js` is only a compatibility re-export of the canonical
 `booking-payment-expiry.service.js`; it has no separate worker or financial path.
-JOB-03 follows the finalized checkout implementation: never-submitted intents
+JOB-03 runs every 60 seconds (R3 2026-12-03). Never-submitted intents
 can expire locally; attempted links require recorded terminal-unpaid evidence
-or a signed provider lookup for each attempt. Money received, partial payment,
-open links or unavailable evidence defer expiry to webhook/reconciliation;
-a lookup alone never marks a booking paid. No provider means no expiry worker.
+or a signed provider lookup for each attempt. For ordinary online PREPAY
+bookings still held, an authenticated exact full-payment lookup with one
+actual transfer reference can settle the booking through the transactional
+payment repository. Partial, ambiguous, open or unavailable evidence defers.
+No provider means no expiry worker.
 The transaction rechecks intent state and provider binding, existing receipts
 and visit states. Batches cap attempts and use a stable ID cursor so deferred
 bookings cannot starve later bookings. Expiry, visit release, one domain event
@@ -97,8 +99,10 @@ reconciled; all other attempted or legacy intents require a fresh authenticated
 payOS terminal-unpaid result. This covers a cancelled old link followed by a
 new pending intent that the Customer never opened. The service checks intent
 state, version, provider reference, money and submission markers again inside
-the guarded transaction, rejects verified or reconciliation-required payments,
-then expires the booking and releases visits. Missing or ambiguous evidence
+the guarded expiry transaction, rejects verified or reconciliation-required
+payments, then expires the booking and releases visits. The separate paid
+lookup transaction may resolve an exact matching late receipt without creating
+a duplicate receipt or reopening an expired booking. Missing or ambiguous evidence
 defers expiry rather than inferring payment failure from a payOS 404.
 
 `paymentLink` preserves `linkRequestedAt` when payOS reports a missing link. A `CREATING`
