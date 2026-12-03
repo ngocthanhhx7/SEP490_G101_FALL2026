@@ -83,6 +83,7 @@ export function createCounterProfileCorrection({ connection, clock = Date.now })
 
   async function available(scope, paid, session) {
     const refunds = await col('refunds').find({ ...scope,
+      sourceType: { $ne: 'PAYOS_LATE_PAYMENT' },
       $or: [{ state: { $in: activeRefunds } }, { state: { $exists: false }, status: { $in: activeRefunds } }] },
     { session, projection: { amountVnd: 1, visitId: 1, petId: 1, kind: 1, sourceRef: 1 } }).limit(1001).toArray();
     if (refunds.length > 1000 || refunds.some(row => !money(row.amountVnd))) uncertain();

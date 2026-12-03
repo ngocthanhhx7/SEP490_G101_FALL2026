@@ -174,7 +174,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
     ).sort({ startAt: 1, _id: 1 }).limit(61).toArray();
     const payments = await readVerifiedBookingReceipts(col('payments'), booking, { session, maxTimeMS: 5000 });
     const refunds = await col('refunds').find(
-      { bookingId: booking._id },
+      { bookingId: booking._id, sourceType: { $ne: 'PAYOS_LATE_PAYMENT' } },
       { session, maxTimeMS: 5000 }
     ).limit(1001).toArray();
     if (visits.length > MAX_BOOKING_VISITS || refunds.length > 1000 || payments.length > 1) {

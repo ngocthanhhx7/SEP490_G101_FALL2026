@@ -8,6 +8,8 @@ Bắt đầu từ SHA được xác minh. Đọc source và đo trên replica se
 
 R01. Mỗi collection/aggregate thay đổi phải có hợp đồng: mục đích, physical name/factory, runtime gates, source of truth, writer hợp lệ, reader, keys/unique scope, cardinality, ID/BSON types, embedded data, snapshot/current copy/derived values, lifecycle/retention và legacy support.
 
+Với alias hoặc kiểu ID cũ, ghi riêng kiểu BSON, định danh qua API, conversion thật ở từng reader và khóa theo state/channel. Chỉ rõ cardinality do DB hay service cưỡng chế. Kiểm kê tên vật lý cần đi cùng hợp đồng ngữ nghĩa này.
+
 R02. Nhúng khi dữ liệu thuộc aggregate, thường đọc/ghi cùng và có giới hạn rõ; tham chiếu khi có vòng đời độc lập hoặc cardinality/tăng trưởng đòi hỏi. Không lấy số 100 phần tử hay số collection làm quy luật cứng. Không ép toàn MongoDB thành 3NF. Nếu phát biểu dạng chuẩn, phải nêu quan hệ logic, mọi khóa ứng viên đã biết, FD có căn cứ và phần chưa chứng minh.
 
 R03. Mọi bản sao hiện hành cần source of truth, chủ thể được cập nhật, cơ chế đồng bộ và phép phát hiện lệch. Snapshot giao dịch cần thời điểm chốt, provenance/version, reader và quyền thay đổi. Không cập nhật tên/giá lịch sử theo master mới. Không mặc định trường tên snapshots là immutable; care instructions có thể là trạng thái có phiên bản.
@@ -61,6 +63,8 @@ Reviewer kiểm bằng chứng theo SHA hoặc digest, kiểm lại phép thử 
 Khi thay đổi persistence, chạy `node scripts/database/inventory-storage-profiles.js --verify` từ backend. Runner chỉ dựng MongoDB disposable. Nó so các tên đăng ký, composition, provision và trạng thái readiness với [ma trận profile](phase-3-storage-profiles.csv), trả mã khác 0 khi drift. Nếu thay đổi có chủ đích, cập nhật cùng lúc ma trận, hợp đồng owner/reader/writer/khóa/ID, lý do vòng đời và fixture đại diện. Ô trống là storage ngoài coverage materialization của profile, vẫn cần lý do trong hợp đồng. Công cụ này không duyệt thay đổi nghiệp vụ hay phát hiện mọi store tạo qua đường lazy runtime.
 
 Nếu đổi index/validator, kiểm cả metadata đúng và metadata drift. Dùng truy vấn thật, fixture tương thích, đối chứng khi bật/tắt profile và kết quả provision lặp. Với audit, ghi chỗ predicate hoặc shape còn bỏ qua dù đã CHECKED. Rà đường dẫn tài liệu, architecture checker và integration suite tương ứng trong cùng lượt review.
+
+Mỗi rule audit cần fixture lỗi mục tiêu, đối chứng hợp lệ và kỳ vọng kết quả của chính rule, kể cả khi có rule khác cùng đọc source. Kiểm audit giữ document và metadata. Khi index giảm latency đọc nhưng làm ghi, contention hay throughput xấu đi đáng kể, giữ index ngoài runtime cho tới khi có căn cứ trong ngân sách nghiệp vụ.
 
 ## Nghiệm thu
 

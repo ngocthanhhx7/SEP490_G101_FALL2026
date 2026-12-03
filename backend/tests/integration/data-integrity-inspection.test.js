@@ -5,6 +5,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import mongoose from 'mongoose';
 import { inspectDataIntegrity } from '../../src/services/data-integrity-inspection.service.js';
 import { CHECKOUT_POLICY_VERSION } from '../../src/services/booking-proposals/checkout-snapshot.service.js';
+import { rawOperationalCollectionOptions } from '../../src/models/raw-operational.storage.js';
 
 const time = hour => new Date(Date.UTC(2026, 11, 3, hour));
 const id = () => new mongoose.Types.ObjectId();
@@ -117,6 +118,78 @@ async function seedDrift() {
 }
 
 const byId = report => Object.fromEntries(report.checks.map(row => [row.id, row]));
+
+describe('Phase 3.1 audit rule controls', () => {
+  const ownerId = id(), bookingId = id(), intentId = id(), serviceId = id(), visitId = id();
+  const visit = { _id: visitId, bookingId, customerId: ownerId, serviceId, sitterId: ownerId,
+    state: 'COMPLETED', startAt: time(5), endAt: time(6) };
+  const receipt = { bookingId, intentId, provider: 'PAYOS', state: 'VERIFIED', storageContractVersion: 1,
+    providerEventId: 'synthetic-event', providerTransactionReference: 'synthetic-reference',
+    receivedAt: time(7), verifiedAt: time(7), receiptMoney: { amountVnd: 90000, currency: 'VND' }, version: 1 };
+  const order = { subtotal: 90000, shippingFee: 0, total: 90000 };
+
+  test.each([
+    ['visit_service_missing', 'visits', [
+      { ...visit, serviceId: null }, { ...visit, serviceId: undefined }
+    ], [{ ...visit, serviceId: id() }]],
+    ['visit_employee_missing', 'visits', [
+      { ...visit, sitterId: null }, { ...visit, sitterId: undefined }
+    ], [{ ...visit, sitterId: id() }]],
+    ['payment_booking_missing', 'payments', [
+      receipt, { provider: 'PAYOS', state: 'VERIFIED', bookingId: id() },
+      { ...receipt, providerEventId: 'reconcile-event', state: 'RECONCILIATION_REQUIRED', bookingId: null }
+    ], [{ ...receipt, bookingId: id(), providerEventId: 'orphan-event', providerTransactionReference: 'other-reference' }]],
+    ['care_media_owner_missing', 'caremediabindings', [
+      { visitId, ownerId }, { visitId: String(visitId), ownerId: String(ownerId) },
+      { visitId, ownerId: null }, { visitId }
+    ], [{ visitId: String(visitId), ownerId: String(id()) }]],
+    ['order_invalid_status', 'productorders', [
+      { ...order, status: 'PLACED' }, { ...order, channel: 'COUNTER', status: 'PAID' }
+    ], [{ ...order, channel: 'COUNTER', status: 'PLACED' }, { ...order, status: 'PAID' },
+      { ...order, status: null }, { ...order }]]
+  ])('%s distinguishes controls from its own findings and never changes storage', async (ruleId, source, controls, invalid) => {
+    const fixture = connection.getClient().db('synthetic_audit_' + ruleId);
+    await fixture.collection('users').insertOne({ _id: ownerId, state: 'DEACTIVATED' });
+    await fixture.collection('bookings').insertOne({ _id: bookingId, customerId: ownerId, visitIds: [visitId] });
+    await fixture.collection('services').insertOne({ _id: serviceId, active: false });
+    await fixture.collection('paymentintents').insertOne({ _id: intentId, bookingId });
+    await fixture.createCollection('payments', rawOperationalCollectionOptions('payments'));
+    await fixture.collection('payments').createIndex({ bookingId: 1 });
+    const sourceRows = fixture.collection(source);
+    await fixture.collection('visits').insertOne(visit);
+    // Preserve the difference between missing and BSON null for optional fields.
+    await sourceRows.insertMany(controls.map(row => ({ ...row, _id: id() })), { ignoreUndefined: true });
+    if (source === 'visits') {
+      await fixture.collection('bookings').updateOne({ _id: bookingId },
+        { $set: { visitIds: await sourceRows.distinct('_id') } });
+    }
+    const audit = async () => (await inspectDataIntegrity(fixture, { asOf: time(8), maxRows: 20 })).checks;
+    const findings = rows => rows.filter(row => row.status === 'CHECKED' && row.affected > 0).map(row => row.id);
+    const controlChecks = await audit();
+    expect(controlChecks.find(row => row.id === ruleId)).toMatchObject({ status: 'CHECKED', affected: 0 });
+    expect(findings(controlChecks)).toEqual([]);
+
+    const { insertedIds } = await sourceRows.insertMany(invalid.map(row => ({ ...row, _id: id() })));
+    if (source === 'visits') {
+      await fixture.collection('bookings').updateOne({ _id: bookingId }, { $push: { visitIds: { $each: Object.values(insertedIds) } } });
+    }
+    const snapshot = async () => {
+      const stores = await fixture.listCollections().toArray();
+      const data = {};
+      for (const { name, options } of stores) {
+        const collection = fixture.collection(name);
+        data[name] = { options, indexes: await collection.indexes(),
+          rows: await collection.find({}, { promoteValues: false }).sort({ _id: 1 }).toArray() };
+      }
+      return mongoose.mongo.BSON.serialize(data);
+    };
+    const before = await snapshot();
+    const checks = await audit();
+    expect(checks.find(row => row.id === ruleId)).toMatchObject({ status: 'CHECKED', affected: invalid.length });
+    expect(findings(checks)).toEqual([ruleId]);
+    await expect(snapshot()).resolves.toEqual(before);
+  });
+});
 
 describe('Phase 2 read-only data integrity diagnostics', () => {
   test('reports aggregate drift, excludes permitted legacy and historical shapes and preserves data', async () => {

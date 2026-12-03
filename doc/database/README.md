@@ -5,6 +5,7 @@
 - [Kiểm tra chất lượng dữ liệu](phase-2-data-integrity-audit.md) mô tả phép kiểm, fixture và giới hạn của báo cáo aggregate.
 - [Danh mục truy vấn và benchmark](phase-2-query-catalog.md) ghi query shape, plan, chi phí ghi và kết quả index thử nghiệm.
 - [Xác minh kiến trúc Phase 3](phase-3-architecture-assurance.md) ghi quyết định giữ hai index ngoài runtime, coverage audit/restore và các gate còn mở.
+- [Hợp đồng legacy và hồ sơ review Phase 3.1](phase-3-1-pr-readiness.md) ghi khóa, kiểu ID và cardinality theo đường đọc/ghi đã xác minh.
 
 [Quy tắc kỹ thuật database](database-engineering-rules.md) áp dụng cho thay đổi storage, truy vấn và nghiệp vụ tác động dữ liệu.
 
