@@ -415,7 +415,7 @@ describe('Service detail navigation restores the catalog position', () => {
   test.each(['card CTA', 'bookable card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
     const services = buildServices().map(service => service.code === 'vet-escort'
       ? { ...service, details: { ...service.details, locations: [] } } : service);
-    const initialPath = '/services?shown=12&sort=NAME';
+    const initialPath = '/services?shown=12&sort=NAME&species=CAT';
     const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 840 });
     try {
@@ -438,6 +438,8 @@ describe('Service detail navigation restores the catalog position', () => {
       await screen.findByRole('heading', { name: 'Cắt móng' });
       await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 840));
       expect(screen.getByTestId('where')).toHaveTextContent(initialPath);
+      expect(window.sessionStorage.getItem('pwc:svc:scroll:' + initialPath)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeVisible();
     } finally {
       if (originalScrollY) Object.defineProperty(window, 'scrollY', originalScrollY);
       else delete window.scrollY;
