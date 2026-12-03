@@ -2,17 +2,16 @@ import { checkPickupCashPayment, checkProductPayment, requireUnpaidProductOutcom
 import { productSalesModels } from '../../models/product.model.js';
 import { userModel } from '../../models/user.model.js';
 import {
-  DEFAULT_PRODUCT_PICKUP_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS, PRODUCT_ORDER_TAB_STATUSES, PRODUCT_PREPAID_PAYMENT_METHODS
+  DEFAULT_PRODUCT_PICKUP_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS, PRODUCT_ORDER_TAB_STATUSES
 } from '../../constants/product-fields.js';
 import { COUNTER_CHANNEL } from '../../constants/counter-sale-fields.js';
 import {
   parseManagementListQuery, parseHandToCarrier, parseNoBody, parseMarkReturning, parseConfirmReturned
 } from '../../validators/product-order-management.validator.js';
 import { parseObjectId, parseOrderListQuery } from '../../validators/product-order.validator.js';
-import { createDeliveryCompletion, createOrderTransition, deliveryCompletionChanges } from './product-order-transition.js';
+import { createDeliveryCompletion, createOrderTransition, deliveryCompletionChanges, productOrderRefundChanges } from './product-order-transition.js';
 import { toOrderView } from './product-order.service.js';
 import { readProductOrderTabCounts } from './product-order-tab-counts.js';
-import { productOrderRefundAmount } from './product-order-pricing.js';
 import { productSalesErrors, requireOnlineOrderCanceller, requireOrderHandler } from './product-sales-errors.js';
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -22,10 +21,6 @@ const HOUR_MS = 3_600_000;
 
 // A prepaid order is paid through payOS before anything leaves the shop (GBR-36). Cash orders are not asked.
 const isUnpaidPrepaid = (order) => order.paymentMethod === 'PREPAID' && !order.paid;
-// A paid prepaid order that is cancelled or returned is marked for a refund with the amount of GBR-37; accounting pays it
-// outside PWC. Nothing else is marked: an unpaid order has nothing to give back.
-export const refundChanges = (order, options) => PRODUCT_PREPAID_PAYMENT_METHODS.includes(order.paymentMethod) && order.paid
-  ? { refundMarked: true, refundAmountVnd: productOrderRefundAmount(order, options) } : {};
 // Oldest first where staff work through a queue; newest first elsewhere.
 const OLDEST_FIRST_TABS = new Set(['PREPARE', 'AWAITING_PICKUP']);
 
@@ -95,7 +90,7 @@ export function createProductOrderExpiryService({ connection, clock = Date.now, 
         if (!candidate.paid && await checkProductPayment(candidate, payments) !== 'UNPAID') { summary.kept += 1; continue; }
         const updated = await updateOrder(candidate._id, {
           expiryFilter: { ...filter, version: candidate.version },
-          changes: (order) => ({ status: 'CANCELLED', cancelledAt: cutoff, cancelledBy: 'SYSTEM', ...refundChanges(order) }),
+          changes: (order) => ({ status: 'CANCELLED', cancelledAt: cutoff, cancelledBy: 'SYSTEM', ...productOrderRefundChanges(order) }),
           stock: 'RELEASE',
           pickupExpired: true,
           effects: async (order, session) => {
@@ -327,7 +322,7 @@ export function createProductOrderManagementService({
           ...(input.note ? { returnNote: input.note } : {}),
           returnedAt: new Date(clock()),
           // A customer who refuses the goods without a reason gets the price of the goods back (GBR-37).
-          ...refundChanges(order, { goodsOnly: input.reason === 'CUSTOMER_REFUSED' })
+          ...productOrderRefundChanges(order, { goodsOnly: input.reason === 'CUSTOMER_REFUSED' })
         }),
         effects: async (order, session) => {
           for (const line of lines) {
@@ -377,11 +372,11 @@ export function createProductOrderManagementService({
       return transition(actor, orderId, {
         check: order => { if (order.version !== current.version) throw productSalesErrors.orderStateConflict(order.status); },
         allowed: (order) => ['PLACED', 'READY'].includes(order.status),
-        changes: (order) => ({ status: 'CANCELLED', cancelledAt: new Date(clock()), cancelledBy: 'STAFF', ...refundChanges(order) }),
+        changes: (order) => ({ status: 'CANCELLED', cancelledAt: new Date(clock()), cancelledBy: 'STAFF', ...productOrderRefundChanges(order) }),
         stock: 'RELEASE'
       });
     },
-    // Admin tab "Order refunds" on Refund Processing: online orders marked for accounting refund (cancelled/returned prepaid).
+    // Admin tab "Order refunds": online orders marked for an accounting refund.
     async listOrderRefunds(actor, query) {
       if (actor?.state !== 'ACTIVE' || !Array.isArray(actor.roles)) throw productSalesErrors.unauthenticated();
       if (!actor.roles.includes('ADMIN')) throw productSalesErrors.forbidden();

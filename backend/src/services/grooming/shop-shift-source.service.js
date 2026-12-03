@@ -61,7 +61,14 @@ export function createShopShiftSource({ connection, clock = Date.now }) {
       if (!windowsCover(revision?.workingWindows, start, end, 'SHOP')) return false;
       const next = (revisionsBySitter.get(id) ?? []).find(row => row.effectiveFrom <= lastDate);
       if (next !== revision && !windowsCover(next?.workingWindows, new Date(`${lastDate}T00:00:00+07:00`), end, 'SHOP')) return false;
-      const home = visitsBySitter.get(id) ?? [], reserved = requirement.ignoreReservations ? [] : shopBySitter.get(id) ?? [];
+      const home = visitsBySitter.get(id) ?? [];
+      const excludeApp = requirement.excludeAppointmentId ? String(requirement.excludeAppointmentId) : null;
+      const excludePet = requirement.excludePetId ? String(requirement.excludePetId) : null;
+      const reserved = requirement.ignoreReservations
+        ? []
+        : (shopBySitter.get(id) ?? []).filter(row =>
+          (!excludeApp || String(row.groomingAppointmentId) !== excludeApp)
+          && (!excludePet || String(row._id) !== excludePet));
       if ([...home, ...reserved, ...(blocksBySitter.get(id) ?? [])].some(row => row.startAt < end && row.endAt > start)) return false;
       // No authoritative shop coordinates/route source is configured yet. A
       // same-day home visit requires travel verification, not guessed zero travel.

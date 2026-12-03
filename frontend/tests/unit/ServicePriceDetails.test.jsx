@@ -38,3 +38,23 @@ test('missing pricing does not invent discounts or pickup fees', () => {
   expect(screen.getByText(/Chưa có bảng phí theo khoảng cách/)).toBeVisible();
   expect(screen.queryByText('1% / buổi')).not.toBeInTheDocument();
 });
+
+test('null facilityAddress shows unpublished address without inventing a place or changing approved prices', () => {
+  render(<ServicePriceDetails service={{ details: { locations: ['FACILITY'] },
+    pricingDetails: { approvedPricing: pricing, tierRates, facilityAddress: null, pickupConfigured: false,
+      pickupFees: { maxKm: 5, tiers: [{ fromKm: 0, toKm: 5, feeVnd: 40000 }] } } }} grooming generalBooking={false} />);
+  expect(screen.getByText('Cửa hàng: Địa chỉ chưa được công bố.')).toBeVisible();
+  expect(screen.queryByText(/FPT University Hà Nội/)).not.toBeInTheDocument();
+  expect(screen.getByText(/110\.000/)).toBeVisible();
+  expect(screen.getByText(/40\.000/)).toBeVisible();
+  expect(screen.getByText('3%')).toBeVisible();
+  expect(screen.getByText('5%')).toBeVisible();
+});
+
+test('configured facility address is displayed from the API', () => {
+  const address = 'Địa chỉ cửa hàng mẫu từ API';
+  render(<ServicePriceDetails service={{ details: { locations: ['FACILITY'] },
+    pricingDetails: { approvedPricing: pricing, facilityAddress: address } }} grooming generalBooking={false} />);
+  expect(screen.getByText(`Cửa hàng: ${address}.`)).toBeVisible();
+  expect(screen.queryByText(/Địa chỉ chưa được công bố/)).not.toBeInTheDocument();
+});

@@ -67,8 +67,10 @@ export function createMongoEarningSources({ connection }) {
     if (!(receipt.verifiedAt instanceof Date) || !receipt.intentId || !receipt.provider || !receipt.providerEventId
       || !assessment.confirmedBy || !(assessment.confirmedAt instanceof Date) || !assessment.evidenceReference) return null;
     const { legacy, current } = holdQueries(new Date());
+    // Incidents store visitId as text; older cases can reference the same visit as BSON ObjectId.
+    const visitReferences = [...booking.visitIds, ...booking.visitIds.map(String)];
     const holds = await collection('cases').find({ $or: [
-      { visitId: { $in: booking.visitIds }, ...legacy },
+      { visitId: { $in: visitReferences }, ...legacy },
       { bookingId: booking._id, ...current }
     ] }, { session }).project({ _id: 1 }).limit(101).toArray();
     const refunds = await collection('refunds').find({ bookingId: booking._id,

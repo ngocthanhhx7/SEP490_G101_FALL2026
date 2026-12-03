@@ -119,6 +119,11 @@ test('GBR-26 legacy earning source reads whole booking complaints and preserves 
   expect(await references()).toEqual(['case:' + recordId]);
   await store('cases').updateOne({ _id: recordId }, { $set: { appealUntil: new Date(Date.now() - 3600000) } });
   expect(await references()).toEqual([]);
+  const incident = await store('cases').insertOne({ bookingId: booking._id, visitId: String(visits[0]._id),
+    kind: 'INCIDENT', workflowIncidentVersion: 1, state: 'OPEN', financialHold: true });
+  await store('cases').insertOne({ bookingId: oid(), visitId: String(oid()), kind: 'INCIDENT', state: 'OPEN' });
+  expect(await references()).toEqual(['case:' + incident.insertedId]);
+  await store('cases').deleteOne({ _id: incident.insertedId });
   for (const kind of ['INCIDENT', 'COMPLAINT']) {
     const existing = await store('cases').insertOne({ kind, visitId: visits[0]._id, state: 'RESOLVED', appealUntil: new Date(0) });
     expect(await references()).toEqual(['case:' + existing.insertedId]);

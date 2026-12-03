@@ -64,6 +64,15 @@ Booking details resolve saved area codes through a bounded `_id` lookup in the e
 
 `booking-cancellation.service.js` handles customer preview and transactional cancellation of a whole booking or a single unstarted visit (`startAt > now`) under GBR-15, GBR-17 and GBR-19: late fees (30% of pre-discount visit price when `< 24h` and accepted by a pet sitter), multi-visit combo discount recalculation on remaining visits using the snapshotted `pricingPolicyVersion`, offer revocation, pending booking-change reconciliation, `finalizeExceptionalBooking`, `refunds` (`RECORDED`, `BOOKING_CANCELLATION`) with GBR-30 cap enforcement, in-app sitter notifications, and Admin read listing for booking cancellation refunds.
 
+Boarding cancellation reconciles the checkout customer visit against all its
+operational shifts, including shifts already cancelled. It allocates the rounded
+commercial fee by pre-discount shift shares, then applies the existing notice and
+assignment conditions to each selected shift. Combo eligibility counts the parent
+customer visit once and retains its count after a partial shift cancellation.
+Legacy shift snapshots and their existing paid net allocations remain the source
+for each shift's paid basis. A missing or inconsistent split requires reconciliation
+before preview or commit can produce refund amounts.
+
 GBR-09 allows up to 30 Vietnam calendar days between the first and last occupied
 day. For example, 01/12 to 31/12 is allowed, and 01/12 to 01/01 fails with
 `MSG20`. Both checkout and rescheduling use `booking-span-policy.js` with the

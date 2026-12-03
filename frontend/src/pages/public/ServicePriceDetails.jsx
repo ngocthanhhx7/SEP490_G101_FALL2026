@@ -84,7 +84,8 @@ export function ServicePriceDetails({ service, grooming, generalBooking }) {
     <TierRates rates={details?.tierRates} />
     {facility && <div className="pwc-detail-price-group">
       <h3>Địa điểm và đón, trả tận nhà</h3>
-      <p>Cửa hàng: {details?.facilityAddress || 'FPT University Hà Nội'}. Phí đón và trả tính theo khoảng cách đường đi từ cửa hàng tới địa chỉ đã chọn, gồm cả hai chiều và không áp dụng ưu đãi hạng.</p>
+      <p>Cửa hàng: {details?.facilityAddress?.trim() || 'Địa chỉ chưa được công bố'}.</p>
+      <p>Phí đón và trả tính theo khoảng cách đường đi từ cửa hàng tới địa chỉ đã chọn, gồm cả hai chiều và không áp dụng ưu đãi hạng.</p>
       {details?.pickupFees ? <PriceRows rows={details.pickupFees.tiers.map((row, index) => ({
         label: (index === 0 ? 'Từ ' : 'Trên ') + number(row.fromKm) + ' đến ' + number(row.toKm) + ' km',
         value: formatVnd(row.feeVnd)

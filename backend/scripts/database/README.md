@@ -1,5 +1,19 @@
 # MongoDB diagnostics
 
+`rehearse-archive-restore.js` requires absolute paths to the official
+`mongodump` and `mongorestore` binaries. It creates its own two disposable
+MongoDB 8.0.34 replica sets and ignores database environment variables. From
+`backend/`, run `node scripts/database/rehearse-archive-restore.js <mongodump> <mongorestore>`.
+The script compares BSON and storage metadata, checks two provisioning passes
+and deletes its temporary synthetic archive.
+
+`benchmark-pet-overlap.js` starts its own disposable MongoDB 8.0.34 replica set.
+Run `node scripts/database/benchmark-pet-overlap.js` from `backend/` to compare
+the pet overlap query with and without the nonunique `pet_schedule_overlap`
+index on the same synthetic visits. The output records query plans, warm read
+latency, index size and insertion timing for batches of 100 visits. It uses
+only the replica URI created by the script.
+
 `migrate-single-account-role.js` defaults to a bounded read-only plan saved at a
 new private `SINGLE_ACCOUNT_ROLE_MANIFEST` path. `--apply` requires matching
 `CONFIRMED_SINGLE_ROLE_DATABASE`, `CONFIRMED_SINGLE_ROLE_DIGEST`,
@@ -86,6 +100,12 @@ across collections, an index-usage measurement or a full nested/business audit.
 Missing references need domain investigation; they do not authorize deletion.
 Prefer a read-only database principal; never include raw output containing
 private documents or credentials in a public report.
+Use audit-layout.js --integrity for the bounded business-data inspection.
+It counts violations in a read-only MongoDB snapshot, with separate statuses for
+truncated, absent or unavailable data. The integration suite provisions a disposable
+replica set and exercises both defects and supported history. See the
+[Phase 2 integrity audit](../../../doc/database/phase-2-data-integrity-audit.md).
+
 
 `benchmark-mail-indexes.js` always starts its own disposable MongoDB 8.0.34 with
 synthetic data; it never accepts a remote URI. Run directly with Node. It compares

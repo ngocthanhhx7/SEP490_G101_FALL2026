@@ -33,6 +33,24 @@ import { readProductOrderRefundTotals } from './product-order-refund-totals.serv
 const DAY_MS = 86_400_000;
 const ELIGIBLE_ORDER_STATUSES = new Set(['DELIVERED', 'PICKED_UP']);
 const oid = value => new Types.ObjectId(value);
+const isMoney = value => Number.isSafeInteger(value) && value >= 0;
+
+function orderUnitDiscount(order, line) {
+  if (!line) return null;
+  const undiscounted = (order.tierDiscount ?? 0) === 0
+    && order.total === order.subtotal + order.shippingFee;
+  const discount = line.unitDiscount ?? (undiscounted ? 0 : null);
+  return isMoney(discount) && discount <= line.sellingPriceWhenOrdered ? discount : null;
+}
+
+function claimAmounts(claim, unitDiscountVnd) {
+  if (!isMoney(unitDiscountVnd) || !isMoney(claim.unitPriceVnd) || unitDiscountVnd > claim.unitPriceVnd
+    || !Number.isSafeInteger(claim.quantity) || claim.quantity < 1) return null;
+  const refundAmountVnd = (claim.unitPriceVnd - unitDiscountVnd) * claim.quantity;
+  const compensationAmountVnd = unitDiscountVnd * claim.quantity;
+  if (!isMoney(refundAmountVnd + compensationAmountVnd)) return null;
+  return { refundAmountVnd, compensationAmountVnd };
+}
 
 function formatVietnamDate(value) {
   const date = value instanceof Date ? value : new Date(value);
@@ -85,6 +103,7 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
   }
 
   function toCustomerClaimView(doc) {
+    const estimate = claimAmounts(doc, doc.unitDiscountVnd);
     return {
       id: String(doc._id),
       code: doc.code,
@@ -93,12 +112,13 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
       productId: String(doc.productId),
       productName: doc.productName,
       quantity: doc.quantity,
-      refundEstimateVnd: doc.unitPriceVnd * doc.quantity,
+      refundEstimateVnd: doc.refundAmountVnd ?? estimate?.refundAmountVnd ?? null,
       problemType: doc.problemType,
       description: doc.description ?? '',
       photoIds: doc.photoIds ?? [],
       status: doc.status,
       refundAmountVnd: doc.refundAmountVnd ?? null,
+      compensationAmountVnd: doc.compensationAmountVnd ?? null,
       exchangeSentAt: doc.exchangeSentAt ?? null,
       createdAt: doc.createdAt
     };
@@ -116,6 +136,7 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
       productCode: doc.productCode,
       orderedQuantity: doc.orderedQuantity,
       unitPriceVnd: doc.unitPriceVnd,
+      compensationEstimateVnd: doc.compensationAmountVnd ?? claimAmounts(doc, doc.unitDiscountVnd)?.compensationAmountVnd ?? null,
       inspectionResult: doc.inspectionResult ?? null,
       inspectedBy: doc.inspectedBy ? String(doc.inspectedBy) : null,
       inspectedByName: doc.inspectedByName ?? null,
@@ -304,6 +325,7 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
             const customer = await getUser().findById(customerId).select('displayName').session(session).lean();
             const number = await nextClaimNumber(session);
             const code = `${FAULTY_CLAIM_CODE_PREFIX}${String(number).padStart(4, '0')}`;
+            const unitDiscountVnd = orderUnitDiscount(order, line);
             const record = new FaultyProductClaim({
               code,
               number,
@@ -318,6 +340,7 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
               productName: line.productName,
               orderedQuantity: line.quantity,
               unitPriceVnd: line.sellingPriceWhenOrdered,
+              ...(unitDiscountVnd !== null ? { unitDiscountVnd } : {}),
               quantity: input.quantity,
               problemType: input.problemType,
               description: input.description,
@@ -449,17 +472,26 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
           : input.decision === 'REFUND'
             ? 'REFUND_APPROVED'
             : 'REJECTED';
-        // Refund amount is strictly read-only: order unit price * claimed quantity; accounting pays outside PWC.
-        const refundAmountVnd = input.decision === 'REFUND' ? current.unitPriceVnd * current.quantity : null;
-        if (refundAmountVnd !== null) {
+        let amounts;
+        if (input.decision === 'REFUND') {
           // Serialize decisions from faulty-item claims and order complaints against the same purchased order.
           const order = await ProductOrder.collection.findOneAndUpdate({ _id: current.orderId },
             { $inc: { version: 1 } }, { session, returnDocument: 'after' });
           if (!order) throw productSalesErrors.notFound();
+          const line = order.lines?.find(row => String(row.productId) === String(current.productId));
+          const unitDiscountVnd = orderUnitDiscount(order, line);
+          amounts = claimAmounts(current, unitDiscountVnd);
+          if (!amounts || String(order.customerId) !== String(current.customerId)
+            || order.channel === COUNTER_CHANNEL || !ELIGIBLE_ORDER_STATUSES.has(order.status)
+            || line.sellingPriceWhenOrdered !== current.unitPriceVnd || current.quantity > line.quantity
+            || (current.unitDiscountVnd ?? unitDiscountVnd) !== unitDiscountVnd) {
+            throw new AppError(422, 'REFUND_BASIS_UNAVAILABLE', 'The ordered line payment basis could not be verified');
+          }
           const { complaintVnd, faultyVnd } = await readProductOrderRefundTotals(connection, current.orderId, session);
           const priorOrderRefund = order.refundMarked === true ? order.refundAmountVnd : 0;
-          const remaining = (order.paid === true ? order.total : 0) - priorOrderRefund - complaintVnd - faultyVnd;
-          if (!Number.isSafeInteger(remaining) || !Number.isSafeInteger(refundAmountVnd) || refundAmountVnd <= 0 || refundAmountVnd > remaining)
+          const remaining = order.total - priorOrderRefund - complaintVnd - faultyVnd;
+          if (order.paid !== true || ![order.total, priorOrderRefund, complaintVnd, faultyVnd, remaining].every(isMoney)
+            || amounts.refundAmountVnd > remaining)
             throw new AppError(422, 'REFUND_CAP_EXCEEDED', 'Amount exceeds the remaining paid order total', { messageCode: 'MSG44' });
         }
         const setFields = {
@@ -470,12 +502,12 @@ export function createFaultyProductClaimService({ connection, phones, readImage 
           decidedByName: admin?.displayName ?? 'Admin',
           decidedAt: at,
           updatedAt: at,
-          ...(refundAmountVnd !== null ? { refundAmountVnd } : {})
+          ...amounts
         };
         const updateDoc = {
           $set: setFields,
           $inc: { version: 1 },
-          ...(refundAmountVnd === null ? { $unset: { refundAmountVnd: 1 } } : {})
+          ...(!amounts ? { $unset: { refundAmountVnd: 1, compensationAmountVnd: 1 } } : {})
         };
         const updated = await FaultyProductClaim.findOneAndUpdate(
           { _id: current._id, status: current.status, version: current.version ?? 0 },

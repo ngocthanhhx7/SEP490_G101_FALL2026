@@ -53,7 +53,7 @@ detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
 The "Dịch vụ khác" links use published catalog entries and mark the current service.
 UC-09 has two public pages: `/service-areas` lists published open area names in a compact multi-column grid without repeating boilerplate descriptions, while `/service-policies` displays the five R3 booking policy blocks using numbers from `GET /api/v1/service-areas/booking-policy`, reads the responsibility text from `GET /api/v1/public/public-policies` (slug `booking`), and links to `/services`.
-The separate `/policies` library continues to serve approved legal documents.
+The separate `/policies/purchase` page displays the five R3 purchase rules from current operational configuration. The `/policies` library continues to serve approved legal documents.
 The service policies page shows the standard error state without hidden fallback numbers when the public booking policy endpoint fails or returns incomplete limits.
 
 PublicSiteLayout handles cross-route Home anchors and focus. Responsive checks cover desktop and 320/390px widths; role dashboards keep their own layout.

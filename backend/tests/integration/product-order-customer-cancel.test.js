@@ -200,6 +200,57 @@ describe('ST-ORD-10 customer cancels order while PLACED', () => {
     expect((await models.ProductOrder.findById(order.id).lean()).status).toBe('PLACED');
   });
 
+  test.each([
+    ['customer', 'PLACED'],
+    ['admin', 'READY']
+  ])('%s cancellation records the cash collected for a %s pickup once', async (canceller, status) => {
+    const order = await placeOrder('a', { receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP', quantity: 2 });
+    const management = `/api/v1/admin/product-orders/${order.id}`;
+    if (status === 'READY') await api('saleStaff').post(`${management}/mark-ready`).send({}).expect(200);
+    await api('saleStaff').post(`${management}/record-payment`).send({}).expect(200);
+    await api('saleStaff').post(`${management}/cancel`).send({}).expect(403);
+
+    const cancelKey = idem();
+    const cancel = () => canceller === 'customer'
+      ? api('a').post(`/api/v1/product-orders/${order.id}/cancel`).set('Idempotency-Key', cancelKey).send({})
+      : api('admin').post(`${management}/cancel`).send({});
+    await cancel().expect(200);
+    await cancel().expect(canceller === 'customer' ? 200 : 409);
+
+    expect(await models.ProductOrder.findById(order.id).lean()).toMatchObject({
+      status: 'CANCELLED', paid: true, refundMarked: true, refundAmountVnd: order.total
+    });
+    expect(await models.Product.findOne({ code: 'SP-CAN-01' }).lean()).toMatchObject({ stockOnHand: 10, quantityHeld: 0 });
+    const refundList = (await api('admin').get('/api/v1/admin/product-orders/refunds').expect(200)).body.data;
+    expect(refundList.items).toEqual([expect.objectContaining({ id: order.id, refundAmountVnd: order.total })]);
+  });
+
+  test('cancels an unpaid pickup without recording a refund', async () => {
+    const order = await placeOrder('a', { receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP' });
+    await api('a').post(`/api/v1/product-orders/${order.id}/cancel`).set('Idempotency-Key', idem()).send({}).expect(200);
+    expect(await models.ProductOrder.findById(order.id).lean()).toMatchObject({ status: 'CANCELLED', paid: false, refundMarked: false });
+  });
+
+  test('rolls back the pickup refund record when cancellation fails and records it on retry', async () => {
+    const order = await placeOrder('a', { receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP' });
+    await api('saleStaff').post(`/api/v1/admin/product-orders/${order.id}/record-payment`).send({}).expect(200);
+    const before = await models.ProductOrder.findById(order.id).lean();
+    const eventId = `product-order:${order.id}:${before.version + 1}`;
+    const cancelKey = idem();
+    const cancel = () => api('a').post(`/api/v1/product-orders/${order.id}/cancel`).set('Idempotency-Key', cancelKey).send({});
+    await connection.db.command({ collMod: 'notifications', validator: { eventId: { $ne: eventId } } });
+    try {
+      await cancel().expect(500);
+      expect(await models.ProductOrder.findById(order.id).lean()).toEqual(before);
+      expect(await models.Product.findOne({ code: 'SP-CAN-01' }).lean()).toMatchObject({ stockOnHand: 10, quantityHeld: 3 });
+    } finally {
+      await connection.db.command({ collMod: 'notifications', validator: {} });
+    }
+    await cancel().expect(200);
+    expect(await models.ProductOrder.findById(order.id).lean()).toMatchObject({ status: 'CANCELLED', refundMarked: true, refundAmountVnd: order.total });
+    expect(await connection.db.collection('notifications').countDocuments({ eventId })).toBe(1);
+  });
+
   test('blocks cancelling orders already HANDED_TO_CARRIER or READY with 409 ORDER_NOT_CANCELLABLE (MSG156)', async () => {
     const delivery = await placeOrder('a', { receiveMethod: 'DELIVERY', paymentMethod: 'COD', quantity: 1 });
     await api('admin').post(`/api/v1/admin/product-orders/${delivery.id}/hand-to-carrier`)

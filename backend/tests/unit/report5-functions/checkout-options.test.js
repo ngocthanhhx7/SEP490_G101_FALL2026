@@ -25,6 +25,7 @@ function subject() {
   models.SystemSettingVersion.findOne = jest.fn(() => policyQuery);
   const collections = {
     visits: { aggregate, distinct },
+    groomingappointments: { findOne: async () => null },
     users: { find: () => ({ toArray: async () => [{ _id: '222222222222222222222222', displayName: 'Người chăm sóc mẫu' }] }) },
     sitterstatuses: { find: () => ({ toArray: async () => [{ userId: '222222222222222222222222' }] }) },
   };

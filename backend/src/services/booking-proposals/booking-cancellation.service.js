@@ -28,7 +28,8 @@ const ACTIVE_REFUND_STATES = new Set(['RECORDED', 'APPROVED', 'TRANSFER_PENDING'
 const HEX24 = /^[a-f0-9]{24}$/i;
 
 const oid = value => new Types.ObjectId(value);
-const safeMoney = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const validMoney = value => Number.isSafeInteger(value) && value >= 0;
+const safeMoney = value => validMoney(value) ? value : 0;
 const bpsAmount = (basis, bps) => {
   if (!Number.isSafeInteger(basis) || basis <= 0 || !Number.isSafeInteger(bps) || bps <= 0) return 0;
   return Number((BigInt(basis) * BigInt(bps) + 5000n) / 10000n);
@@ -68,6 +69,60 @@ export function allocateAmounts(totalVnd, weights) {
     left -= 1n;
   }
   return rows.map(row => Number(row.value));
+}
+
+function cancellationAllocations(booking, visits) {
+  const commercialVisits = new Map((booking.checkoutSnapshot?.customerVisits ?? [])
+    .filter(row => row.snapshots?.boarding === true).map(row => [String(row._id), row]));
+  const commercialIds = new Map();
+  const boardingGroups = new Map();
+  for (const visit of visits) {
+    const visitId = String(visit._id);
+    const commercialId = String(visit.customerVisitId ?? visit._id);
+    if (!visit.snapshots?.boarding && !commercialVisits.has(commercialId)) {
+      commercialIds.set(visitId, visitId);
+      continue;
+    }
+    commercialIds.set(visitId, commercialId);
+    const group = boardingGroups.get(commercialId) ?? [];
+    group.push(visit);
+    boardingGroups.set(commercialId, group);
+  }
+
+  const moneyByVisitId = new Map();
+  for (const [commercialId, group] of boardingGroups) {
+    const commercial = commercialVisits.get(commercialId);
+    // A legacy, unsplit visit already carries the complete commercial snapshot.
+    if (group.length === 1 && (group[0].customerVisitId ?? null) === null && !group[0].snapshots?.allocationVersion) continue;
+
+    const snapshot = commercial?.snapshots;
+    const minutes = group.map(visit => visit.snapshots?.careMinutes);
+    const amounts = group.map(visit => visit.snapshots?.employeeServiceNetVnd);
+    const base = snapshot?.baseVnd;
+    const surcharge = snapshot?.surchargeVnd;
+    const net = snapshot?.employeeServiceNetVnd;
+    const gross = validMoney(base) && validMoney(surcharge) ? base + surcharge : NaN;
+    const commercialMinutes = (commercial?.endAt - commercial?.startAt) / 60000;
+    if (!validMoney(gross) || !validMoney(net) || net > gross ||
+        !minutes.every(value => Number.isSafeInteger(value) && value > 0) ||
+        minutes.reduce((sum, value) => sum + value, 0) !== commercialMinutes ||
+        !amounts.every(validMoney) || amounts.reduce((sum, value) => sum + BigInt(value), 0n) !== BigInt(net)) {
+      fail('CANCELLATION_RECONCILIATION_REQUIRED', 'Boarding price allocation requires reconciliation', 409);
+    }
+
+    // Older shift rows repeat the commercial gross. Keep their persisted net amounts
+    // and allocate only the difference, including any snapshotted tier discount.
+    const discounts = allocateAmounts(gross - net, minutes);
+    const grossShares = amounts.map((amount, index) => amount + discounts[index]);
+    const baseShares = allocateAmounts(base, grossShares);
+    const feeShares = allocateAmounts(bpsAmount(gross, LATE_CANCEL_FEE_BPS), grossShares);
+    for (const [index, visit] of group.entries()) {
+      moneyByVisitId.set(String(visit._id), {
+        baseVnd: baseShares[index], grossVnd: grossShares[index], lateFeeVnd: feeShares[index]
+      });
+    }
+  }
+  return { commercialIds, moneyByVisitId };
 }
 
 export function createBookingCancellationService({ connection, clock = Date.now, provider }) {
@@ -119,7 +174,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
     ).sort({ startAt: 1, _id: 1 }).limit(61).toArray();
     const payments = await readVerifiedBookingReceipts(col('payments'), booking, { session, maxTimeMS: 5000 });
     const refunds = await col('refunds').find(
-      { bookingId: booking._id },
+      { bookingId: booking._id, sourceType: { $ne: 'PAYOS_LATE_PAYMENT' } },
       { session, maxTimeMS: 5000 }
     ).limit(1001).toArray();
     if (visits.length > MAX_BOOKING_VISITS || refunds.length > 1000 || payments.length > 1) {
@@ -203,13 +258,18 @@ export function createBookingCancellationService({ connection, clock = Date.now,
     const targetIds = new Set(targetVisits.map(row => String(row._id)));
     const activeBeforeVisits = visits.filter(row => row.state !== 'CANCELLED' && row.state !== 'SUPERSEDED');
     const remainingVisits = activeBeforeVisits.filter(row => !targetIds.has(String(row._id)));
+    const { commercialIds, moneyByVisitId } = cancellationAllocations(booking, visits);
+    const commercialId = row => commercialIds.get(String(row._id));
+    const commercialGroups = [...Map.groupBy(visits, commercialId).values()];
+    const cancelledByCustomer = row => row.state === 'CANCELLED' && String(row.cancelledBy) === String(booking.customerId);
+    const priorCancelledCount = commercialGroups.filter(group => group.every(cancelledByCustomer)).length;
+    const nextCancelledCount = commercialGroups.filter(group => group.every(row =>
+      cancelledByCustomer(row) || targetIds.has(String(row._id)))).length;
     const originalCount = safeMoney(booking.checkoutSnapshot?.quote?.visitCount)
       || safeMoney(booking.originalVisitCount)
-      || visits.length;
+      || commercialGroups.length;
     const isFullBookingCancel = remainingVisits.length === 0;
-    const cancelledByCustomer = visits.filter(row => row.state === 'CANCELLED'
-      && String(row.cancelledBy) === String(booking.customerId)).length;
-    const priorComboVisitCount = Math.max(0, originalCount - cancelledByCustomer);
+    const priorComboVisitCount = Math.max(0, originalCount - priorCancelledCount);
 
     const receipt = payments[0]?.receiptMoney;
     const isPaid = receipt?.currency === 'VND' && Number.isSafeInteger(receipt.amountVnd) && receipt.amountVnd > 0;
@@ -232,29 +292,32 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       ? Math.min(priorComboVisitCount * comboPerVisitBps, comboMaxBps)
       : 0;
     const nextComboBps = hasComboDiscount && remainingVisits.length > 0
-      ? Math.min(Math.max(0, priorComboVisitCount - targetVisits.length) * comboPerVisitBps, comboMaxBps)
+      ? Math.min(Math.max(0, originalCount - nextCancelledCount) * comboPerVisitBps, comboMaxBps)
       : 0;
 
     // Staff cancellations still count toward the rate, but already cancelled visits have no base left to adjust.
-    const remainingBaseVnd = remainingVisits.reduce((sum, row) => sum + safeMoney(row.snapshots?.baseVnd), 0);
+    const remainingBaseVnd = remainingVisits.reduce((sum, row) => sum +
+      (moneyByVisitId.get(String(row._id))?.baseVnd ?? safeMoney(row.snapshots?.baseVnd)), 0);
     const comboDiscountAdjustmentVnd = isPaid && remainingVisits.length > 0
       ? bpsAmount(remainingBaseVnd, Math.max(0, priorComboBps - nextComboBps))
       : 0;
 
     // GBR-15: 30% of pre-discount visit price ONLY when < 24h AND a pet sitter accepted (ASSIGNED).
     const perVisit = targetVisits.map(visit => {
-      const grossVnd = visitGrossVnd(visit);
+      const visitId = String(visit._id);
+      const allocated = moneyByVisitId.get(visitId);
+      const grossVnd = allocated?.grossVnd ?? visitGrossVnd(visit);
       const acceptedBySitter = visit.state === 'ASSIGNED' && Boolean(visit.sitterId);
       const timeUntilStartMs = visit.startAt.getTime() - at.getTime();
       const isLate = acceptedBySitter && timeUntilStartMs < LATE_CANCEL_WINDOW_MS;
-      const lateFeeVnd = isLate ? bpsAmount(grossVnd, LATE_CANCEL_FEE_BPS) : 0;
+      const lateFeeVnd = isLate ? (allocated?.lateFeeVnd ?? bpsAmount(grossVnd, LATE_CANCEL_FEE_BPS)) : 0;
 
       // Each visit keeps its net paid allocation from checkout.
       const paidBasisVnd = isPaid ? visitInitialNetVnd(visit) : 0;
 
       return {
         visit,
-        visitId: String(visit._id),
+        visitId,
         startAt: visit.startAt,
         endAt: visit.endAt,
         state: visit.state,

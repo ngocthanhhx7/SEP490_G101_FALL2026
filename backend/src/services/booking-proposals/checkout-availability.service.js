@@ -8,6 +8,7 @@ import { validatePricingSelection, assertSingleBookingPet } from '../../validato
 import { exact, fail } from '../../validators/pet-care.validator.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { readServicePresentation } from '../service-presentation.service.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 
 export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates, demoWindow = null }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
@@ -62,10 +63,9 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       const visit = { ...row, serviceId: selection.serviceId, endAt: new Date(row.startAt.getTime() + selection.durationMinutes * 60000),
         areaCode: address?.areaCode ?? 'DISTRICT_HAI_BA_TRUNG', snapshots: { pets, serviceAddress: facilityAddress,
           point: address?.point ?? (facilityCoordinates ? { type: 'Point', coordinates: facilityCoordinates } : undefined) } };
-      const conflict = await connection.db.collection('visits').findOne({
-        petIds: { $in: pets.flatMap(pet => [pet._id, String(pet._id)]) }, state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
-        startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
-      }, { projection: { _id: 1 }, maxTimeMS: 2000 });
+      const col = name => connection.db.collection(name);
+      const interval = { startAt: visit.startAt, endAt: visit.endAt, petIds: pets.map(pet => pet._id) };
+      const conflict = await findOverlappingPetVisit(col, interval) ?? await findOverlappingGroomingPet(col, interval);
       if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', { fieldErrors: { petName: pets[0].name } });
       if (row.location === 'FACILITY' && !facilityAddress) fail('FACILITY_ADDRESS_REQUIRED', 'Facility address unavailable', 409);
       const previousSitters = await listPreviousPetSitters(connection.db, actor.userId, selection.petIds);

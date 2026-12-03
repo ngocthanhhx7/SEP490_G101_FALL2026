@@ -48,3 +48,5 @@ Dispatch details render inside `dispatch-detail/` with dedicated responsive styl
 `VisitBoardCells.jsx` renders the recorded service, Vietnam time, pet names and location across the board tabs. The booking reference belongs under the customer. `visit-board.css` shows rows as cards when the table panel is narrow.
 
 On a paid counter booking or grooming appointment, the wrong-profile panel confirms the basket and reason, displays the recorded refunds, and lets Staff propose and Admin decide refunds for portions already started.
+
+`StaffGroomingResolutionPage.jsx`, `StaffGroomingDetailPanel.jsx` and `StaffGroomingCheckInForm.jsx` implement Staff Grooming Appointments (UC-59, R3 22.2.1): date navigation, 4 tabs (`Hôm nay`, `Đang làm`, `Sẵn sàng trả`, multi-day `Chưa trả`), 2-hour-lead pickup recording (`Đã đón`), per-pet check-in with private photo uploads, free-text condition, PricingPolicy surcharge selection with customer consent/refusal, eligible sitter assignment and pre-start sitter reassignment, free cancellation, and 30-minute post-slot no-show recording.
