@@ -64,7 +64,7 @@ beforeEach(async () => {
   command = 0;
   for (const name of ['bookingchangerequests', 'employeeschedulecommands', 'notifications', 'notificationevents', 'employeescheduleproposals',
     'employeevisitoffers', 'bookings', 'visits', 'pets', 'employmentcontracts', 'employeeavailabilities',
-    'employeeavailabilityrevisions', 'aisitterprofiles']) await col(name).deleteMany({});
+    'employeeavailabilityrevisions', 'aisitterprofiles', 'groomingappointments']) await col(name).deleteMany({});
 });
 
 afterAll(async () => {
@@ -360,6 +360,24 @@ describe('UC-84 customer requests', () => {
 });
 
 describe('UC-85 decisions and expiry', () => {
+  test('rechecks grooming under the pet guard at staff approval and honors a released pet', async () => {
+    const record = await booking([BASE + DAY]);
+    const newStart = BASE + 2 * DAY + 8 * HOUR;
+    const visit = record.visits[0];
+    const change = (await submit(record, single(visit, newStart)).expect(201)).body.data;
+    const shop = await col('groomingappointments').insertOne({
+      status: 'BOOKED',
+      slot: { startAt: new Date(newStart), endAt: new Date(newStart + HOUR) },
+      pets: [{ petId: String(record.petId), status: 'BOOKED', durationMinutes: 30 }]
+    });
+    const failed = await decision(change).expect(422);
+    expect(failed.body.error).toMatchObject({ code: 'MSG151', reasonCode: 'PET_OVERLAP' });
+    expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({ startAt: visit.startAt, version: 0 });
+    await col('groomingappointments').updateOne({ _id: shop.insertedId }, { $set: { 'pets.0.status': 'CANCELLED_NO_CHARGE' } });
+    await decision(change).expect(200);
+    expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({ startAt: new Date(newStart), version: 1 });
+  });
+
   test('approves a request sent at 25 hours when 20 hours remain, retaining a free sitter and prices', async () => {
     const record = await booking([BASE + 25 * HOUR], { assigned: true });
     await readySitter(record.serviceId, [{ weekday: 4, startLocalTime: '06:30', endLocalTime: '19:00' }]);

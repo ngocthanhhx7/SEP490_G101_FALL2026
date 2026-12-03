@@ -21,7 +21,8 @@ const counterRefundIndex = ['refunds', { counterReceiptId: 1, providerTransactio
     providerTransactionReference: { $type: 'string' } }
 }];
 // Shared with the read-only metadata inspector; provisioning remains explicit.
-export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes, counterRefundIndex];
+export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes, counterRefundIndex,
+  ['visits', { petIds: 1, endAt: 1 }, { name: 'pet_schedule_overlap' }]];
 
 export async function provisionFinanceSources(connection, { legacyTasks = false } = {}) {
   for (const model of Object.values(financeSourceModels(connection, { legacyTasks }))) {

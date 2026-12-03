@@ -246,7 +246,7 @@ function OrderDetail({ order, busy, run, api, paymentCancelled, onRefresh, onCle
       {order.returnReason && <><dt>Lý do hoàn về</dt><dd>{PRODUCT_RETURN_REASON_LABELS[order.returnReason] ?? order.returnReason}</dd></>}
       {order.returnNote && <><dt>Ghi chú</dt><dd>{order.returnNote}</dd></>}
       {order.refundMarked && <><dt>Hoàn tiền</dt><dd>{Number.isSafeInteger(order.refundAmountVnd)
-        ? `Cần hoàn ${formatVnd(order.refundAmountVnd)} cho khách (thanh toán trước qua payOS). Kế toán hoàn ngoài hệ thống.`
+        ? `Cần hoàn ${formatVnd(order.refundAmountVnd)} cho khách. Kế toán hoàn ngoài hệ thống.`
         : 'Cần hoàn lại tiền thanh toán trước cho khách'}</dd></>}
     </dl>
     <div style={{ borderTop: '1px solid var(--shop-border)', marginTop: '1rem', paddingTop: '.75rem' }}>

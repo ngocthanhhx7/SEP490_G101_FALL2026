@@ -16,6 +16,8 @@
 
 ## Mandatory package and AI boundaries (all agents)
 
+- Khi thay model/store, truy vấn, index, validator, migration hoặc nghiệp vụ ghi database, đọc [quy tắc kỹ thuật database](doc/database/database-engineering-rules.md).
+
 - Read `doc/source-code-management/package-architecture.md` and affected folder READMEs. These rules apply to every agent working in any checkout of this repository, including delegated agents. The optional local `paw-world-care-project` skill supplements these tracked rules; it does not replace them.
 - Routes wire middleware and controllers; controllers translate HTTP; services own domain decisions; validators check input; models define persistence. Route composition may construct dependencies, but must not query data or calculate business results. Lower layers must not import routes/controllers/middlewares.
 - Sitter recommendations use the approved fixed-weight policy for the invitation workflow. Owner-approved feature (2026-11-09): optional Gemini pet-record transcription may propose bounded care-profile text from consented images/PDFs; customers must inspect and explicitly apply/save it. It cannot diagnose, mark clinical verification, change eligibility or touch financial state. Deterministic pricing, fees, taxes, earnings, settlements and payments belong to backend services with approved versioned policies and integer VND. Matching cannot depend on pricing records or mutate financial state. Invitations/assignments must recheck authoritative eligibility and occupancy.

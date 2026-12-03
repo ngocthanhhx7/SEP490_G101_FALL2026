@@ -7,11 +7,12 @@ const hasDate = value => value instanceof Date
   ? Number.isFinite(value.getTime())
   : (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 
-// Safe non-negative integer check in MongoDB aggregation (matches Number.isSafeInteger(v) && v >= 0
-// without letting $mod evaluate on non-numeric or non-finite values).
+// Use the BSON number types the driver returns as JavaScript numbers. Decimal128
+// stays a BSON object, so legacy non-numeric/malformed money must still block.
+const bsonNumber = expr => ({ $in: [{ $type: expr }, ['int', 'long', 'double']] });
 const validMoneyExpr = expr => ({
   $cond: {
-    if: { $isNumber: expr },
+    if: bsonNumber(expr),
     then: {
       $cond: {
         if: { $and: [{ $gte: [expr, 0] }, { $lte: [expr, Number.MAX_SAFE_INTEGER] }] },
@@ -53,7 +54,7 @@ export function groomingUnpaidMongoFilter() {
               vars: { surcharge: { $ifNull: ['$$this.surchargeVnd', 0] } },
               in: {
                 $cond: {
-                  if: { $isNumber: '$$surcharge' },
+                  if: bsonNumber('$$surcharge'),
                   then: { $add: ['$$value', '$$surcharge'] },
                   else: null
                 }
@@ -149,12 +150,11 @@ export function isGroomingAppointmentUnpaid(row, options) {
 }
 
 export async function hasUnpaidGrooming(connection, customerId, session = null) {
-  const rows = await connection.db.collection('groomingappointments').find({
+  const appointment = await connection.db.collection('groomingappointments').findOne({
     customerId: new Types.ObjectId(String(customerId)),
-    handedBackAt: { $type: 'date' }
-  }, { session, projection: { status: 1, handedBackAt: 1, 'pricing.totalVnd': 1, 'payment.amountVnd': 1, 'prepaid.amountVnd': 1, createdChannel: 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1 }, maxTimeMS: 2000 }).limit(201).toArray();
-  if (rows.length > 200) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Shop payment history needs review', 503);
-  return rows.some(row => isGroomingAppointmentUnpaid(row, { requireHandedBack: false }));
+    ...groomingUnpaidMongoFilter()
+  }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
+  return appointment !== null;
 }
 
 export async function assertNoUnpaidGrooming(connection, customerId, session = null) {

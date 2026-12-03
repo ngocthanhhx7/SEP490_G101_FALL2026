@@ -518,4 +518,17 @@ describe('UC-67 branch 4.1 pick-up order PAY_AT_SHOP VietQR payment at the shop'
     expect(settled).toMatchObject({ status: 'READY', paid: true, paymentMethod: 'PAY_AT_SHOP', vietqrPaid: true });
     expect(await receive(pickup2, { reference: `LINK-${ref2}` })).toEqual({ status: 'DUPLICATE' });
   });
+
+  test('Admin cancellation records a refund for a verified VietQR pickup without changing the receipt', async () => {
+    const { pickup, path } = await readyPickupWithLink();
+    expect(await receive(pickup)).toEqual({ status: 'PAYMENT_VERIFIED' });
+    const settled = await orderDoc(pickup.id);
+
+    const cancelled = (await call('post', `${path}/cancel`, 'ADMIN').send({}).expect(200)).body.data;
+    expect(cancelled).toMatchObject({
+      status: 'CANCELLED', paymentMethod: 'PAY_AT_SHOP', refundMarked: true, refundAmountVnd: pickup.total
+    });
+    expect(await receive(pickup)).toEqual({ status: 'DUPLICATE' });
+    expect((await orderDoc(pickup.id)).payment.receipts).toEqual(settled.payment.receipts);
+  });
 });

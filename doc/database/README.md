@@ -1,5 +1,7 @@
 # Database contracts — Paw World Care
 
+[Quy tắc kỹ thuật database](database-engineering-rules.md) áp dụng cho thay đổi storage, truy vấn và nghiệp vụ tác động dữ liệu.
+
 Thư mục chứa thiết kế logical records, quan hệ, khóa/index đề xuất, snapshots và invariants. P01 chuẩn hóa Mongoose schema; module owner và P34 áp migration/tích hợp theo phân công. Thiết kế không là bằng chứng database hoặc transaction đã chạy.
 
 - [Acceptance tối ưu database/API — 08/11/2026](optimization-acceptance-2026-11-08.md): kết quả đã triển khai/kiểm chứng, runtime, backup/recovery và giới hạn provider/retention còn lại.

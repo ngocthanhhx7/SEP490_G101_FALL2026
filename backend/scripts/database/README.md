@@ -1,5 +1,12 @@
 # MongoDB diagnostics
 
+`benchmark-pet-overlap.js` starts its own disposable MongoDB 8.0.34 replica set.
+Run `node scripts/database/benchmark-pet-overlap.js` from `backend/` to compare
+the pet overlap query with and without the nonunique `pet_schedule_overlap`
+index on the same synthetic visits. The output records query plans, warm read
+latency, index size and insertion timing for batches of 100 visits. It uses
+only the replica URI created by the script.
+
 `migrate-single-account-role.js` defaults to a bounded read-only plan saved at a
 new private `SINGLE_ACCOUNT_ROLE_MANIFEST` path. `--apply` requires matching
 `CONFIRMED_SINGLE_ROLE_DATABASE`, `CONFIRMED_SINGLE_ROLE_DIGEST`,

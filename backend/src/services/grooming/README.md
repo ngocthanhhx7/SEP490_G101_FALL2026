@@ -15,7 +15,7 @@ frontend hides shop booking actions while disabled, retaining eligible home care
 | `shop-shift-source.service.js` | Explicit employee-registered SHOP windows, current verified FULL_TIME contract, service/species/weight/trait capability, leave, home/shop/block occupancy and ordinary day/week hours. Legacy windows mean HOME. Bounded roster reads fail explicitly on overflow. |
 | `grooming-reservation.service.js` | Distinct employee matching for simultaneous pets, each employee eligible for that pet's complete duration and selected services. Counts per hour alone are insufficient. |
 | `grooming-slots.service.js` | Preview hourly start times using the same matching; partial-duration availability cannot create an impossible booking. Final booking rechecks everything. |
-| `grooming-pet-occupancy.service.js` | Shared bounded appointment read for slot previews and booking confirmation. An overflow requires roster review. |
+| `grooming-pet-occupancy.service.js` | Bounded shop appointment read for listing slot previews. An overflow requires roster review. |
 | `grooming-pricing.service.js` | Current approved per-pet/per-service prices in the booking transaction, integer VND and floor tier discount. Common product checkout eligibility supplies approved tier version and holds. No AI pricing or invented surcharge/tax. |
 | `grooming-discount-hold.service.js` | Compatibility adapter to common checkout eligibility; no copied financial rule. |
 | `grooming-booking.service.js` | Transactional price/ownership recheck, pet guard, shared employee guards, customer cancellation (free until 2 hours before start) and embedded reservation/receipt. Owner-scoped reads hide staff identities, receipts, care evidence and payment internals. |
@@ -35,6 +35,10 @@ Existing employee/pet guards serialize competing home/shop work, window removal,
 capability reduction and contract changes. Source collection names are preserved;
 there is no live drop or destructive migration. See the
 [storage and rollout contract](../../../../doc/api/grooming-reservations.md).
+Confirmation and staff reassignment use the shared pet occupancy reader under
+`Pet.bookingGuard`. They check visits and each pet's own appointment interval
+through both online and counter entry points. Late reassignment uses its actual
+service window when it extends past the booked slot.
 
 Without authoritative shop coordinates/travel evidence, an employee with a home
 visit on the same local day is excluded from shop reservations. This is an explicit
