@@ -196,3 +196,17 @@
 .policy-article-content h2:focus-visible { outline: 2px solid #784ca4; outline-offset: .25rem; }
 .policy-reader-dialog .policy-article-content h2 { scroll-margin-top: 1rem; }
 .pwc-phone-app .policy-context-links a { min-height: 48px; }
+
+.purchase-policy-page .policy-article-content section {
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--pwc-border);
+  border-radius: var(--pwc-radius-panel);
+  background: var(--pwc-surface);
+}
+.purchase-policy-page .policy-article-content section + section { margin-top: 1rem; }
+.purchase-policy-page .policy-article-content ul { padding-inline-start: 1.35rem; }
+.purchase-policy-page .policy-article-content li + li { margin-top: .65rem; }
+.purchase-policy-page .policy-article-content p,
+.purchase-policy-page .policy-article-content ul { max-width: none; }
+.pwc-phone-app .pwc-public-root--policy .purchase-policy-page .policy-back-link { display: inline-flex; }
+.pwc-phone-app .pwc-public-root--policy .purchase-policy-page .policy-back-link + .policy-page-header { margin-top: 1rem; }

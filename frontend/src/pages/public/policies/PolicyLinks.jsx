@@ -7,7 +7,7 @@ import './public-policies.css';
 
 const policyLinksByContext = {
   registration: ['terms', 'privacy', 'contact-verification'],
-  productOrder: ['terms', 'privacy'],
+  productOrder: ['terms', 'privacy', 'purchase'],
   contact: ['privacy'],
   booking: ['booking', 'payments', 'cancellations-refunds', 'service-areas'],
   account: ['privacy', 'terms', 'contact-verification'],
@@ -17,6 +17,7 @@ const policyLinksByContext = {
 const labelOverrides = {
   terms: 'Điều khoản sử dụng tài khoản',
   privacy: 'Chính sách quyền riêng tư',
+  purchase: 'Chính sách mua hàng',
   'contact-verification': 'Chính sách OTP và liên hệ',
   booking: 'Chính sách đặt dịch vụ',
   payments: 'Thanh toán và đặt trước',
@@ -29,7 +30,7 @@ export function PolicyReadingLinks({ entries }) {
   const location = useLocation();
   const navigate = useNavigate();
   const params = new globalThis.URLSearchParams(location.search);
-  const selection = entries.find(entry => entry.slug === params.get('read-policy'));
+  const selection = entries.find(entry => !entry.standalone && entry.slug === params.get('read-policy'));
   const { live, retry } = usePublicPolicyState();
   useEffect(() => {
     if (selection && live) retry();
@@ -69,7 +70,10 @@ export function PolicyReadingLinks({ entries }) {
     <nav className="policy-context-links" aria-label="Chính sách liên quan">
       {entries.map(entry => <Link key={entry.slug}
         to={'/policies/' + entry.slug}
+        target={entry.standalone ? '_blank' : undefined}
+        rel={entry.standalone ? 'noopener noreferrer' : undefined}
         onClick={event => {
+          if (entry.standalone) return;
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           open(entry, event.currentTarget);
@@ -83,6 +87,6 @@ export function PolicyReadingLinks({ entries }) {
 
 export function PolicyContextLinks({ context = 'registration' }) {
   const slugs = policyLinksByContext[context] || policyLinksByContext.registration;
-  const entries = slugs.map(slug => ({ slug, label: labelOverrides[slug] }));
+  const entries = slugs.map(slug => ({ slug, label: labelOverrides[slug], standalone: slug === 'purchase' }));
   return <PolicyReadingLinks entries={entries} />;
 }

@@ -11,7 +11,7 @@ const DEFAULT_REFUSAL_LIMIT = 2;
 const maxTimeMS = 2000;
 const guest = Object.freeze({ tierCode: null, tierPolicyVersion: null, discountBps: 0, prepaidOnly: false });
 
-function parseRefusalLimit(value) {
+export function parseRefusalLimit(value) {
   if (value === undefined) return DEFAULT_REFUSAL_LIMIT;
   if (typeof value !== 'string' || !/^\d+$/u.test(value) || !Number.isSafeInteger(Number(value))) {
     throw new TypeError('PRODUCT_REFUSAL_LIMIT must be a non-negative safe integer');
