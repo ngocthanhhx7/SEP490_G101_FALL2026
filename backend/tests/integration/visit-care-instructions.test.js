@@ -581,6 +581,52 @@ test('GBR-23 under 2 hours keeps old version on current visit and applies new ve
   expect(dbV3.currentInstructionVersion).toBeUndefined();
 });
 
+test('UC-40 accepts exactly two hours, rejects medication tasks and unknown pet IDs without writes', async () => {
+  const startAt = new Date(nowMs + 2 * 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([{ startAt, endAt: new Date(+startAt + 3600000) }]);
+  const put = body => request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${visits[0]._id}/care-instructions`)
+    .set(authHeaders(customerSession)).send({ expectedVersion: 0, pets: [], tasks: [], ...body });
+  for (const label of ['Cho bé uống thuốc lúc 9h', 'Tiem thuoc cho be', 'Give medication after feeding']) {
+    const result = await put({ tasks: [{ label, required: true }] }).expect(422);
+    expect(result.body.error.code).toBe('MEDICATION_TASK_NOT_ALLOWED');
+  }
+  const wrongPet = await put({ pets: [{ petId: String(oid()), feeding: 'Ăn hạt' }] }).expect(422);
+  expect(wrongPet.body.error.code).toBe('CARE_PET_MISMATCH');
+  expect((await col('visits').findOne({ _id: visits[0]._id })).version).toBe(0);
+  const result = await put({ pets: [{ petId: String(petId), medicine: 'Đang dùng thuốc theo đơn thú y' }],
+    tasks: [{ label: 'Thay nước sạch', required: true }] }).expect(200);
+  expect(result.body.data.visits[0]).toMatchObject({ instructionVersion: 2, withinTwoHours: false });
+});
+
+test('UC-40 bulk updates exclude later visits belonging to another pet', async () => {
+  const firstStart = new Date(nowMs + 3 * 3600000), laterStart = new Date(nowMs + 24 * 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([
+    { startAt: firstStart, endAt: new Date(+firstStart + 3600000) },
+    { startAt: laterStart, endAt: new Date(+laterStart + 3600000), petId: oid() },
+    { startAt: new Date(+laterStart + 7200000), endAt: new Date(+laterStart + 10800000) }
+  ]);
+  const [first, other, same] = visits;
+  // The same pet may have another service on a later visit. Its own immutable
+  // service scope must remain intact when the customer copies care notes/tasks.
+  await col('visits').updateOne({ _id: same._id }, { $set: {
+    'snapshots.serviceName': 'Dắt chó đi dạo',
+    'snapshots.serviceScope': 'Dắt chó đi dạo theo lịch',
+    'snapshots.checklistItems.0.label': 'Dắt chó đi dạo theo lịch'
+  } });
+  const put = targetVersions => request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${first._id}/care-instructions`)
+    .set(authHeaders(customerSession)).send({ expectedVersion: 0, applyToLater: true, targetVersions,
+      pets: [{ petId: String(petId), feeding: 'Khẩu phần mới' }], tasks: [{ label: 'Thay nước sạch', required: true }] });
+  await put([{ visitId: String(other._id), version: 0 }, { visitId: String(same._id), version: 0 }]).expect(409);
+  const updated = await put([{ visitId: String(same._id), version: 0 }]).expect(200);
+  expect(updated.body.data.updatedVisitIds).toEqual([String(first._id), String(same._id)]);
+  expect((await col('visits').findOne({ _id: other._id })).version).toBe(0);
+  const savedSame = await col('visits').findOne({ _id: same._id });
+  expect(savedSame.careInstructions.tasks).toEqual(expect.arrayContaining([
+    expect.objectContaining({ itemId: 'service-scope', label: 'Dắt chó đi dạo theo lịch', locked: true, required: true }),
+    expect.objectContaining({ label: 'Thay nước sạch', required: true })
+  ]));
+});
+
 test('legacy visits without careInstructions continue working identically for check-in, checklist, check-out, and handover', async () => {
   const sitterOid = new mongoose.Types.ObjectId(sitterSession.user.id);
   const replacementOid = new mongoose.Types.ObjectId(replacementSession.user.id);

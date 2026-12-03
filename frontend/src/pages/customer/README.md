@@ -102,3 +102,9 @@ Submission and objection preserve body/key and freeze edits after uncertain repl
 For UC-58, the questions show per-pet completion, and the price panel lists all unfinished confirmation requirements. An empty or fully occupied roster is distinguished from loading or request failure. Slot and quote results are bound to the current request and revision; confirmation never uses availability or pricing from an outdated selection. A customer may reload an empty slot list after the shop roster changes. Phones retain all the same fields and controls in a single-column layout with compact cards, wrapping price labels and touch-sized options.
 
 `BookingChangeDialog` uses the Customer booking-change options on Booking Details. It offers one visit or the remaining eligible visits of the booking, shows near visits that keep their old time, and uses the same request body and key when retrying an uncertain submission. Boarding and visits below the lead-time threshold follow server eligibility. Transport is in `services/booking-change-api.js`.
+
+`BookingCareInstructionsPage` (UC-40) retains the desktop visit list and uses a
+compact visit picker on mobile. It shows the selected service, time and sitter,
+and lists eligible same-pet later visits before confirmation. The server
+validates the two-hour cutoff, versions and ownership; an uncertain save must
+be refreshed before another confirmation.

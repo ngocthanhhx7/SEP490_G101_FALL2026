@@ -151,6 +151,15 @@ function isWithinCutoff(visit, nowMs) {
   return Number.isFinite(startMs) && startMs - nowMs < CARE_INSTRUCTIONS_CUTOFF_MS;
 }
 
+function carePetIds(visit) {
+  return (visit.snapshots?.care?.pets ?? []).map(pet => String(pet.id)).sort();
+}
+
+function sameCarePets(left, right) {
+  const ids = carePetIds(left);
+  return ids.length > 0 && JSON.stringify(ids) === JSON.stringify(carePetIds(right));
+}
+
 // Published workflow tasks keep their immutable definition and their own results.
 export function additionalCareChecklist(visit) {
   return (visit.careInstructions?.tasks ?? []).filter(item => !LOCKED_DEFAULT_TASK_IDS.includes(item.itemId));
@@ -268,6 +277,10 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
         if (input.expectedVersion !== undefined && (selected.version ?? 0) !== input.expectedVersion) {
           fail(409, 'VERSION_CONFLICT', 'Visit changed before your update could be saved');
         }
+        const selectedPetIds = new Set(carePetIds(selected));
+        if (input.pets.some(pet => !selectedPetIds.has(pet.petId))) {
+          fail(422, 'CARE_PET_MISMATCH', 'Pet does not belong to the selected visit');
+        }
 
         const withinTwoHours = isWithinCutoff(selected, nowMs);
         const laterEligible = visits.filter(visit =>
@@ -275,6 +288,7 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
           && visit.startAt > selected.startAt
           && !isVisitLocked(visit, nowMs)
           && !isWithinCutoff(visit, nowMs)
+          && sameCarePets(selected, visit)
         );
 
         if (withinTwoHours && !laterEligible.length) {
