@@ -11,6 +11,18 @@ evidence. Never run at startup. See [sources](../../../doc/care-workflow-sources
 
 Production operator steps: [EC2 environment guide](../../../doc/deployment/ec2-environment-guide.md).
 
+`release-reviewed.sh --check FULL_SHA` validates a prepared release and private,
+root-owned evidence without starting containers or provisioning storage.
+`--activate FULL_SHA` repeats every check under the same `shared/deploy.lock`
+used by `activate-release.py`, then calls that existing activator. It adds
+artifact/runtime checks, fresh encrypted backup and isolated restore attestations,
+an exact additive index plan, environment preservation and origin TLS readiness.
+It never creates a backup, manufactures GitHub approval, edits `.env`, runs
+arbitrary hooks, or rolls back database records/indexes. The operator must first
+verify reviewed `main` and CI, prepare the encrypted backup, recover its key and
+rehearse provisioning twice in an isolated restore. See the
+[release wrapper contract](../../../doc/deployment/release-reviewed-wrapper.md).
+
 Reference catalog candidate: `ensure-indexes.js`, `provision-demo-catalog.js`
 and `provision-hanoi-demo.js` accept `--reference-catalog=target`. The same option
 is supported by the affected seed/demo CLIs. After the reviewed copy/shadow gate,
