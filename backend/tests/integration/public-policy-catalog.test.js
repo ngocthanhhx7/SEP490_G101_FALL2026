@@ -8,6 +8,7 @@ import { publicPolicyVersionModel } from '../../src/models/public-policy-version
 import { publicPolicyModule } from '../../src/routes/public-policy.routes.js';
 import { createPublicPolicyCatalog } from '../../src/services/public-policy-catalog.service.js';
 import { createRegistrationPolicyService } from '../../src/services/registration-policy.service.js';
+import { systemSettingVersionModel } from '../../src/models/system-setting-version.model.js';
 
 let replica, connection, Policy;
 const now = Date.parse('2026-10-29T00:00:00Z');
@@ -105,5 +106,30 @@ test('registration consents must use the unambiguous current versions, not histo
     await expect(consent('v119', 'v2')).rejects.toMatchObject({ code: 'POLICY_NOT_AVAILABLE' });
   } finally {
     await Policy.updateOne({ slug: 'privacy', versionId: 'v3' }, { $set: { status: 'APPROVED' } });
+  }
+});
+
+test('public purchase policy reads only current operational values without authentication or Admin metadata', async () => {
+  const settings = systemSettingVersionModel(connection);
+  const changedBy = new mongoose.Types.ObjectId();
+  await settings.collection.insertMany([
+    { key: 'FAULTY_PRODUCT_REPORT_DAYS', version: 1, valueDays: 9, effectiveAt: new Date(now - 1000), changedBy, reason: 'Synthetic current policy', recordedAt: new Date(now - 1000) },
+    { key: 'FAULTY_PRODUCT_REPORT_DAYS', version: 2, valueDays: 12, effectiveAt: new Date(now + 1000), changedBy, reason: 'Synthetic future policy', recordedAt: new Date(now - 1000) }
+  ]);
+  try {
+    const app = express();
+    const { mount, router } = publicPolicyModule({ connection, clock: () => now,
+      config: { paymentDeadlineHours: 2, pickupDeadlineHours: 48 }, env: { PRODUCT_REFUSAL_LIMIT: '3' } });
+    app.use(requestId);
+    app.use(mount, router);
+    app.use(errorHandler(() => {}));
+    const result = await request(app).get('/api/v1/public/purchase-policy').expect(200);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body.data).toEqual({
+      deliveryFeeVnd: 25000, paymentDeadlineHours: 2, pickupDeadlineHours: 48,
+      refusalLimit: 3, faultyProductReportDays: 9, ratingWindowDays: 30
+    });
+  } finally {
+    await settings.collection.deleteMany({ key: 'FAULTY_PRODUCT_REPORT_DAYS' });
   }
 });
