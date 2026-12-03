@@ -28,6 +28,8 @@ const visitStatus = {
   ARRIVED: 'Đã đến', IN_PROGRESS: 'Đang làm', COMPLETED: 'Đã xong', STAFF_CLOSED: 'Đã đóng', CANCELLED: 'Đã huỷ', SUPERSEDED: 'Đã thay thế'
 };
 const paymentStatus = { PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' };
+const progressSteps = ['Đã đặt', 'Đã nhận ca', 'Check-in', 'Đang chăm sóc', 'Hoàn tất'];
+const finishedVisitStates = new Set(['COMPLETED', 'STAFF_CLOSED', 'CLOSED', 'CANCELLED']);
 const refundSourceLabels = {
   BOOKING_CANCELLATION: 'Huỷ lịch đặt',
   PAYOS_LATE_PAYMENT: 'Thanh toán đến sau hạn',
@@ -50,6 +52,24 @@ function Row({ label, children }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
+function BookingCareProgress({ booking, visits }) {
+  if (booking.paymentState !== 'PAID' || ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED', 'CANCELLED'].includes(booking.state)) return null;
+  const currentVisits = visits.filter(visit => visit.state !== 'SUPERSEDED');
+  const active = currentVisits.find(visit => !finishedVisitStates.has(visit.state) && !visit.checkOutAt
+    && (visit.checkInAt || visit.state === 'IN_PROGRESS'));
+  const next = currentVisits.find(visit => !finishedVisitStates.has(visit.state));
+  const selected = active ?? next ?? currentVisits.at(-1);
+  if (!selected) return null;
+
+  const complete = !next;
+  const current = selected.state === 'IN_PROGRESS' ? 3
+    : ['ARRIVED', 'CHECKED_IN'].includes(selected.state) ? 2 : selected.state === 'ASSIGNED' ? 1 : 0;
+  return <section className="booking-details__progress" aria-label="Buổi đang theo dõi">
+    <h3>Buổi {currentVisits.indexOf(selected) + 1}/{currentVisits.length} · {date(selected.startAt)}</h3>
+    <CareProgressSteps steps={progressSteps} current={current} complete={complete} />
+  </section>;
+}
+
 export function BookingDetailsContent({ booking, visitActions }) {
   const { terms, visits, price, consentAt, servicePolicies, refunds = [] } = booking.details;
   const savedDiscounts = [price.discountVnd, price.tierDiscountVnd].filter(Number.isSafeInteger);
@@ -63,8 +83,6 @@ export function BookingDetailsContent({ booking, visitActions }) {
   const serviceNames = summary(terms.map(row => row.serviceName));
   const pets = unique(terms.flatMap(row => row.petNames ?? []));
   const title = serviceNames === '—' ? 'Lịch chăm sóc thú cưng' : serviceNames + (pets.length && !pets.every(pet => serviceNames.toLocaleLowerCase('vi').includes(pet.toLocaleLowerCase('vi'))) ? ' cho ' + pets.join(', ') : '');
-  const progress = booking.state === 'COMPLETED' || visits.length && visits.every(visit => visit.state === 'COMPLETED') ? 4
-    : visits.some(visit => ['IN_PROGRESS','COMPLETED'].includes(visit.state)) ? 3 : visits.some(visit => visit.state === 'ASSIGNED') ? 1 : 0;
   const days = unique(terms.map(row => row.startAt).filter(value => value && Number.isFinite(Date.parse(value))).sort().map(date));
   return <div className="booking-details">
     <header className="booking-details__header">
@@ -75,8 +93,7 @@ export function BookingDetailsContent({ booking, visitActions }) {
       </div>
       <span className="booking-details__status">{bookingStatus(booking.state)[0]}</span>
     </header>
-    {!['CLOSED', 'CANCELLED'].includes(booking.state) &&
-      <CareProgressSteps steps={['Đã đặt', 'Đã nhận ca', 'Check-in', 'Đang chăm sóc', 'Hoàn tất']} current={progress} complete={progress === 4} />}
+    <BookingCareProgress booking={booking} visits={visits} />
     <div className="booking-details__grid">
       <section className="booking-details__card booking-details__terms">
         <h3>Thông tin lịch đặt</h3>

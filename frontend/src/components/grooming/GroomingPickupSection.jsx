@@ -7,7 +7,9 @@ import { GroomingChip } from './GroomingChip.jsx';
 function pickupBlockMessage(block, quote) {
   if (block === 'map') return 'Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.';
   if (block === 'error') return 'Chưa tính được khoảng cách';
-  return quote ? `Địa chỉ đón vượt giới hạn ${quote.maxKm} km.` : 'Địa chỉ ngoài phạm vi đón.';
+  if (!Number.isFinite(quote?.distanceKm) || !Number.isFinite(quote.maxKm)) return 'Địa chỉ ngoài phạm vi đón.';
+  const km = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+  return `Địa chỉ này cách cửa hàng ${km(quote.distanceKm)} km, quá ${km(quote.maxKm)} km. Vui lòng mang thú cưng đến cửa hàng.`;
 }
 
 export function GroomingPickupSection({ addresses, api, value, block, onChange }) {

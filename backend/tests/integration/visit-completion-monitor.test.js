@@ -64,6 +64,22 @@ test('completed/cancelled/not-checked-in visits are ignored, even if old', async
   await seed({ state: 'ASSIGNED', checkInAt: null }); await seed({ checkOutAt: new Date(END) });
   expect((await service.runBatch()).notified).toBe(0);
 });
+
+test.each([false, true])('TN-UC82-05 closes pending withdrawal once at start or earlier check-in (%s)', async checkedIn => {
+  const startAt = new Date(END - 30 * MINUTE);
+  const visit = await seed({ state: 'ASSIGNED', checkInAt: null, startAt,
+    withdrawalRequest: { sitterId: sitter, assignedAt: null, reasonCode: 'PERSONAL_REASON', at: new Date(+startAt - MINUTE) } });
+  now = +startAt - 1;
+  await service.runBatch();
+  expect(await col('visits').findOne({ _id: visit._id })).toHaveProperty('withdrawalRequest');
+  if (checkedIn) await col('visits').updateOne({ _id: visit._id }, { $set: { state: 'IN_PROGRESS', checkInAt: new Date(now) } });
+  else now++;
+  await Promise.all([service.runBatch(), service.runBatch()]);
+  const stored = await col('visits').findOne({ _id: visit._id });
+  expect(stored).toMatchObject({ sitterId: sitter, withdrawalDecision: { decision: 'KEEP' } });
+  expect(stored).not.toHaveProperty('withdrawalRequest');
+  expect(await col('notifications').countDocuments({ recipientId: String(sitter), eventType: 'VisitWithdrawalRejected' })).toBe(1);
+});
 test('bounded batches progress past already notified rows without starving later overdue visits', async () => {
   now = END + 120 * MINUTE;
   for (let i = 0; i < 7; i++) await seed();

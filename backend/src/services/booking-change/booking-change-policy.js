@@ -38,17 +38,16 @@ export function chooseChange(input, visits, now) {
   const eligible = slots.filter(({ visit }) => hasOldVisitChangeLeadTime(visit, now));
   if (!eligible.length) throw new AppError(422, 'MSG54', MINIMUM_LEAD_MESSAGE);
   const slotOrder = [...new Set(eligible.map(({ slot }) => slot))].sort((a, b) => a - b);
-  if (slotOrder.length !== input.times.length) {
-    throw new AppError(422, 'VALIDATION_FAILED', 'Chọn giờ mới cho từng khung giờ có buổi cần đổi.');
+  if (input.times.length !== 1 && slotOrder.length !== input.times.length) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Chọn giờ mới cho buổi đầu đủ điều kiện đổi lịch.');
   }
-  const oldFirst = Date.parse(eligible[0].day + 'T00:00:00Z');
-  const newFirst = Date.parse(input.firstDay + 'T00:00:00Z');
+  const first = eligible[0];
+  // Older clients send one time per slot. Use the time intended for the anchor visit.
+  const anchorTime = input.times.length === 1 ? input.times[0] : input.times[slotOrder.indexOf(first.slot)];
+  const newFirst = Date.parse(input.firstDay + 'T' + anchorTime + ':00+07:00');
+  const shiftMs = newFirst - first.visit.startAt;
   return {
-    selected: eligible.map(({ visit, day, slot }) => {
-      const offset = Date.parse(day + 'T00:00:00Z') - oldFirst;
-      const newDay = new Date(newFirst + offset).toISOString().slice(0, 10);
-      return { visit, startAt: new Date(newDay + 'T' + input.times[slotOrder.indexOf(slot)] + ':00+07:00') };
-    }),
+    selected: eligible.map(({ visit }) => ({ visit, startAt: new Date(+visit.startAt + shiftMs) })),
     keptVisitIds: slots.filter(({ visit }) => !hasOldVisitChangeLeadTime(visit, now)).map(({ visit }) => String(visit._id))
   };
 }

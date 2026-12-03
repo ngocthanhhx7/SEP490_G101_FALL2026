@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { ProductCartProvider } from '../../src/contexts/ProductCartContext.jsx';
@@ -30,10 +30,15 @@ const placedOrder = { id: 'o1', code: 'DH-0001', receiveMethod: 'DELIVERY', paym
   lines: [], subtotal: 500000, shippingFee: 25000, total: 525000 };
 const payos = 'Thanh toán trước qua payOS';
 
-test('checkout links to the standalone purchase policy without replacing checkout choices', async () => {
+test('TN-UC62-07 checkout shows all three policy links without a policy checkbox', async () => {
   const api = show(cart);
   fireEvent.click(await screen.findByLabelText(/Nhận tại cửa hàng/));
-  const link = screen.getByRole('link', { name: 'Chính sách mua hàng' });
+  const policies = within(screen.getByRole('navigation', { name: 'Chính sách liên quan' }));
+  expect(policies.getAllByRole('link')).toHaveLength(3);
+  expect(policies.getByRole('link', { name: 'Điều khoản sử dụng', exact: true })).toHaveAttribute('href', '/policies/terms');
+  expect(policies.getByRole('link', { name: 'Chính sách bảo mật', exact: true })).toHaveAttribute('href', '/policies/privacy');
+  expect(policies.queryByRole('checkbox')).not.toBeInTheDocument();
+  const link = policies.getByRole('link', { name: 'Chính sách mua hàng' });
   expect(link).toBeVisible();
   expect(link).toHaveAttribute('href', '/policies/purchase');
   expect(link).toHaveAttribute('target', '_blank');

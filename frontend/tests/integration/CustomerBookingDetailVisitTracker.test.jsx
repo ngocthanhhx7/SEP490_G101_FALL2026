@@ -68,6 +68,37 @@ async function visitTable() {
   return within(await screen.findByRole('table', { name: 'Các buổi chăm sóc' }));
 }
 
+test.each([['AWAITING_PAYMENT', 'UNPAID'], ['PAYMENT_EXPIRED', 'UNPAID'], ['CANCELLED', 'PAID']])(
+  'TN-UC27-02 hides care progress for %s', async (state, paymentState) => {
+    show({ readBooking: () => ({ ...makeBooking(), state, paymentState }) });
+    await visitTable();
+    expect(screen.queryByRole('list', { name: 'Tiến độ chăm sóc' })).not.toBeInTheDocument();
+  }
+);
+
+test('TN-UC27-08 shows the visit number and date above the active visit steps', async () => {
+  show({ readBooking: () => makeBooking([{ ...first, state: 'ARRIVED' },
+    { ...next, state: 'IN_PROGRESS', checkInAt: next.startAt }]) });
+  const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
+  expect(screen.getByText(/Buổi 2\/2.*07\/11\/2026/)).toBeVisible();
+  expect(within(progress).getByText('Đang chăm sóc').closest('li')).toHaveAttribute('aria-current', 'step');
+});
+
+test('TN-UC27-08 shows the next visit after one is closed by Staff', async () => {
+  show({ readBooking: () => makeBooking([{ ...first, state: 'STAFF_CLOSED' }, { ...next, state: 'ASSIGNED' }]) });
+  const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
+  expect(screen.getByText(/Buổi 2\/2.*07\/11\/2026/)).toBeVisible();
+  expect(within(progress).getByText('Đã nhận ca').closest('li')).toHaveAttribute('aria-current', 'step');
+});
+
+test('TN-UC27-08 completes all steps when the last visit is cancelled and the others are finished', async () => {
+  show({ readBooking: () => makeBooking([{ ...first, state: 'STAFF_CLOSED' }, { ...next, state: 'CANCELLED' }]) });
+  const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
+  const steps = within(progress).getAllByRole('listitem');
+  expect(steps).toHaveLength(5);
+  for (const step of steps) expect(step).toHaveClass('is-complete');
+});
+
 test('UC-78 displays Thao tác without change options and links each row by its operational ID', async () => {
   show();
   const table = await visitTable();

@@ -105,7 +105,9 @@ export function useGroomingBooking({ api, serviceId }) {
         command.current = null; setNoShowBlocked(true); setNoShowHotline(contact);
       } else if (error.code === 'PICKUP_DISTANCE_UNAVAILABLE' || error.code === 'PICKUP_DISTANCE_EXCEEDED') {
         command.current = null;
-        onPickupBlocked(error.code === 'PICKUP_DISTANCE_UNAVAILABLE' ? 'error' : 'exceeded');
+        onPickupBlocked(error.code === 'PICKUP_DISTANCE_UNAVAILABLE' ? 'error' : 'exceeded', {
+          distanceKm: error.distanceKm, maxKm: error.maxKm
+        });
       } else if (error.code === 'PICKUP_QUOTE_CHANGED') {
         command.current = null;
         setNotice(error.serverMessage || 'Phí đón vừa thay đổi. Vui lòng chọn lại địa chỉ đón.');
