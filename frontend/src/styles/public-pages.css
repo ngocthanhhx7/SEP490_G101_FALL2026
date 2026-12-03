@@ -458,6 +458,56 @@
   align-items: center;
   margin-top: 0.75rem;
 }
+
+:is(.pwc-service-areas-page, .pwc-service-policies-page) .pwc-page-intro { padding-block: clamp(1.75rem, 3vw, 3rem) 1rem; }
+:is(.pwc-service-areas-page, .pwc-service-policies-page) .pwc-info-section { padding-block: .75rem 1.75rem; }
+:is(.pwc-service-areas-page, .pwc-service-policies-page) .pwc-section-heading { max-width: none; margin-bottom: 1rem; }
+:is(.pwc-service-areas-page, .pwc-service-policies-page) .pwc-section-heading h2 { font-size: clamp(1.65rem, 3vw, 2.5rem); }
+.pwc-service-areas-page .pwc-page-intro h1 { font-size: clamp(2.2rem, 5vw, 3.75rem); }
+.pwc-service-areas-page .pwc-page-intro .pwc-eyebrow { margin-top: 0; }
+.pwc-service-areas-page .pwc-area-search { margin-block: 0 .75rem; width: 100%; }
+.pwc-service-areas-page .pwc-area-search input { width: 100%; min-width: 0; }
+.pwc-service-areas-page .pwc-area-list { gap: .625rem .75rem; }
+.pwc-service-areas-page .pwc-area-card { min-width: 0; padding: .75rem 1rem; overflow-wrap: anywhere; }
+.pwc-service-policies-page .pwc-policy-list { gap: .75rem; }
+.pwc-service-policies-page .pwc-policy-list-card { min-width: 0; padding: clamp(1rem, 2vw, 1.5rem); overflow-wrap: anywhere; }
+.pwc-service-policies-page .pwc-policy-list-card > .pwc-eyebrow { margin-top: 0; }
+.pwc-service-policies-page .pwc-policy-list-card h3 { font-size: clamp(1.25rem, 2vw, 1.75rem); }
+.pwc-service-policies-page .pwc-policy-list-card > p:not(.pwc-eyebrow) { margin-top: .5rem; }
+.pwc-service-policies-page .pwc-policy-responsibility { display: grid; gap: .75rem; margin-top: .65rem; }
+.pwc-service-policies-page .pwc-policy-responsibility-section h4 {
+  margin: 0;
+  color: #2c0050;
+  font-family: var(--pwc-font-body, Nunito, sans-serif);
+  font-size: 1rem;
+  font-weight: 800;
+}
+.pwc-service-policies-page .pwc-policy-responsibility-section p { margin-top: .35rem; }
+.pwc-service-policies-page .pwc-policy-responsibility-section ul { margin: .35rem 0 0; padding-left: 1.25rem; }
+.pwc-service-policies-page .pwc-policy-services-cta { padding-block: .5rem 2.5rem; }
+.pwc-service-policies-page .pwc-policy-list-card .pwc-button {
+  margin-top: .75rem;
+  min-height: 44px;
+  text-decoration: none;
+}
+.pwc-service-policies-page .pwc-policy-list-card .pwc-button:focus-visible {
+  outline: 3px solid #786889;
+  outline-offset: 3px;
+}
+
+@media (max-width: 768px) {
+  :is(.pwc-service-areas-page, .pwc-service-policies-page) .pwc-page-intro { padding-block: 1.5rem 1rem; }
+  :is(.pwc-service-areas-page, .pwc-service-policies-page) .pwc-info-section { padding-block: .75rem 1.5rem; }
+  .pwc-service-areas-page .pwc-area-search { max-width: none; }
+  .pwc-service-areas-page .pwc-area-list { grid-template-columns: minmax(0, 1fr); }
+  .pwc-service-areas-page .pwc-area-card { padding: .75rem .875rem; }
+  .pwc-service-policies-page .pwc-policy-list-card { padding: 1rem; }
+  .pwc-service-policies-page .pwc-policy-list-card .pwc-button,
+  .pwc-service-policies-page .pwc-policy-services-cta .pwc-button { width: 100%; }
+  .pwc-service-policies-page .pwc-policy-list-card h3 { font-size: 1.25rem; }
+  .pwc-service-policies-page .pwc-policy-services-cta { padding-block: .25rem 1.75rem; }
+  .pwc-service-policies-page { padding-bottom: 1.5rem; }
+}
 .pwc-service-list-page .pwc-service-grid { padding-bottom: 1.5rem; }
 @media (max-width: 920px) {
   .pwc-public-header-inner { gap: 0.75rem; }

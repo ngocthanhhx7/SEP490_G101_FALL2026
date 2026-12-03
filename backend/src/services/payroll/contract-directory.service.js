@@ -21,7 +21,15 @@ export function createContractDirectory({ connection, Contract, phoneLookup }) {
     const searchPattern = search && new RegExp(escapeRegex(search), 'i');
     const [result] = await Contract.aggregate([
       { $match: match },
-      { $project: { employeeId: 1, employeeCode: 1, employmentType: 1, monthlyBaseVnd: 1, effectiveAt: 1, endsAt: 1, endsOn: 1, version: 1 } },
+      { $project: {
+        employeeId: 1, employmentType: 1, monthlyBaseVnd: 1, effectiveAt: 1, endsAt: 1, endsOn: 1, version: 1,
+        employeeCode: {
+          $let: {
+            vars: { trimmed: { $cond: [{ $eq: [{ $type: '$employeeCode' }, 'string'] }, { $trim: { input: '$employeeCode' } }, ''] } },
+            in: { $cond: [{ $ne: ['$$trimmed', ''] }, '$$trimmed', null] }
+          }
+        }
+      } },
       { $setWindowFields: {
         partitionBy: '$employeeId', sortBy: CONTRACT_TIMELINE_ORDER,
         output: {
@@ -33,7 +41,7 @@ export function createContractDirectory({ connection, Contract, phoneLookup }) {
         { $match: { roles: 'PET_SITTER', synthetic: { $ne: true } } }, { $project: { displayName: 1 } }
       ], as: 'employee' } },
       { $unwind: '$employee' },
-      { $set: { employeeCode: { $ifNull: ['$employeeCode', '$sitterCode', { $toUpper: { $substrBytes: [{ $toString: '$employeeId' }, 18, 6] } }] } } },
+      { $set: { employeeCode: { $ifNull: ['$employeeCode', '$sitterCode', null] } } },
       ...(employmentType ? [{ $match: { employmentType } }] : []),
       ...(searchPattern ? [{ $match: { $or: [
         { 'employee.displayName': searchPattern }, { employeeCode: searchPattern }, ...(contact ? [{ employeeId: contact.userId }] : [])
@@ -63,7 +71,7 @@ export function createContractDirectory({ connection, Contract, phoneLookup }) {
       const endsOn = contractDisplayEndDate(row, row.nextEffectiveAt);
       return {
         id: String(row._id), employeeId: String(row.employeeId), employeeName: row.employee.displayName ?? '—',
-        employeeCode: row.employeeCode, employmentType: row.employmentType, monthlyBaseVnd: row.monthlyBaseVnd,
+        employeeCode: row.employeeCode ?? null, employmentType: row.employmentType, monthlyBaseVnd: row.monthlyBaseVnd,
         effectiveOn: vietnamDate(row.effectiveAt), endsOn, status: row.status
       };
     });

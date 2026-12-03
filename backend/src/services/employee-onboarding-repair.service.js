@@ -4,6 +4,7 @@ import { payrollModels } from '../models/payroll.model.js';
 import { employeeSchedulingModels } from '../models/employee-scheduling.model.js';
 import { DEMO_WORK_AREAS } from '../constants/demo-work-areas.js';
 import { windowsCover } from './employee-scheduling/schedule-policy.service.js';
+import { resolveOrCreateEmployeeCode } from './payroll/employee-code.service.js';
 
 export const ONBOARDING_REPAIR = 'OWNER_FOUR_EMPLOYEES_2026_11_09';
 const effectiveAt = new Date('2026-11-08T17:00:00Z');
@@ -56,7 +57,8 @@ export function createEmployeeOnboardingRepair({ connection, clock = Date.now })
           // Preserve the erroneous future row; mark only that row superseded so it cannot reactivate later.
           await payroll.EmploymentContract.updateMany({ employeeId: uid, effectiveAt: { $gte: effectiveAt }, supersededAt: null },
             { $set: { supersededAt: now, supersededBy: actor._id, supersededReason: reason } }, { session });
-          const [contract] = await payroll.EmploymentContract.create([{ employeeId: uid, version: (latest?.version ?? 0) + 1,
+          const employeeCode = await resolveOrCreateEmployeeCode({ connection, employeeId: uid, clock, session });
+          const [contract] = await payroll.EmploymentContract.create([{ employeeId: uid, employeeCode, version: (latest?.version ?? 0) + 1,
             employmentType: 'FULL_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 10000000, payCycle: 'MONTHLY', weeklyMinutes: 2400,
             workScheduleMode: 'SELF_REGISTERED', minimumWeeklyMinutes: 2400,
             signedAt: latest?.signedAt && latest.signedAt <= effectiveAt ? latest.signedAt : effectiveAt, effectiveAt,

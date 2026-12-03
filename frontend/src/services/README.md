@@ -39,6 +39,8 @@ Its injected private-image transport uploads evidence with a separate stable key
 `service-basket-api.js` owns quote, checkout and Customer rating calls;
 pending or malformed acknowledgements retain the caller's operation key. Neither
 adapter persists private care in browser storage or supplies authoritative prices.
+`confirmBatch` submits independent booking bodies to `/checkout/booking-batches`
+with the same CSRF and idempotency protections and validates the group result.
 
 Same-origin transport, endpoint adapters and DTO normalization belong here. `public-catalog-api.js` owns public catalog/policy requests; reusable price/date formatting belongs in `../utils/catalog-format.js`. Services cannot import presentation packages or React state owners. Authenticated requests use the shared API client, session/CSRF boundaries and explicit pending states.
 

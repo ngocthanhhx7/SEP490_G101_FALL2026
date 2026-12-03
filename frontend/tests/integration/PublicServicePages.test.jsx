@@ -5,6 +5,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { PublicSiteLayout } from '../../src/layouts/PublicSiteLayout.jsx';
 import { ServiceAreasPage } from '../../src/pages/public/ServiceAreasPage.jsx';
+import { ServicePoliciesPage } from '../../src/pages/public/ServicePoliciesPage.jsx';
 import { ServiceDetailsPage } from '../../src/pages/public/ServiceDetailsPage.jsx';
 import { ServiceListPage } from '../../src/pages/public/ServiceListPage.jsx';
 
@@ -119,7 +120,36 @@ function renderAt(path) {
                     }
                   })
                 }
-                loadCatalog={() => Promise.resolve({ data: catalog })}
+              />
+            }
+          />
+          <Route
+            path="/service-policies"
+            element={
+              <ServicePoliciesPage
+                loadPolicy={async () => ({
+                  data: {
+                    noticeHours: 2,
+                    noticeMinutes: 120,
+                    maxSpanDays: 30,
+                    maxVisits: 60,
+                    freeCancellationHours: 24,
+                    cancellationFeePercent: 30,
+                    paymentWindowMinutes: 15
+                  }
+                })}
+                loadResponsibility={async () => ({
+                  data: {
+                    slug: 'booking',
+                    title: 'Chính sách trách nhiệm',
+                    sections: [
+                      {
+                        heading: 'Giới hạn dịch vụ',
+                        paragraphs: ['Không cho uống thuốc, không điều trị thú y và không ở lại qua đêm.']
+                      }
+                    ]
+                  }
+                })}
               />
             }
           />
@@ -198,15 +228,15 @@ test('catalog query links filter published results without inventing extra servi
   ).toHaveAttribute('href', '/contact');
 });
 
-test('service detail reads price and policy and opens the same booking flow from both actions', async () => {
+test('service detail reads price and opens the same booking flow from both actions without extra sections', async () => {
   renderAt('/services/dog-walk-1');
   expect(
     await screen.findByRole('heading', { name: 'Dắt chó đi dạo' })
   ).toBeVisible();
   expect(screen.getAllByText(/50\.000.*mỗi lượt/)).toHaveLength(2);
-  expect(
-    screen.getByText('Nội dung hiện hành do catalog cung cấp.')
-  ).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Chính sách dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Tiện ích của dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Đường dẫn' })).not.toBeInTheDocument();
   const actions = screen.getAllByRole('link', { name: 'Đặt dịch vụ này' });
   expect(actions).toHaveLength(2);
@@ -244,7 +274,7 @@ test('service detail keeps the safety clause and current base price when old pro
   const safety = await screen.findByRole('region', { name: 'Lưu ý an toàn và giới hạn chăm sóc' });
   expect(within(safety).getByText(/không thay thế chẩn đoán/)).toBeVisible();
   expect(screen.queryByText(/99\.000|Combo giảm 1%/)).not.toBeInTheDocument();
-  expect(screen.getByText('Giữ nguyên điều khoản công bố riêng.')).toBeVisible();
+  expect(screen.queryByText('Giữ nguyên điều khoản công bố riêng.')).not.toBeInTheDocument();
 });
 
 test('service details return a not-found state for an unpublished service', async () => {
@@ -257,22 +287,39 @@ test('service details return a not-found state for an unpublished service', asyn
   ).toHaveAttribute('href', '/services');
 });
 
-test('service areas page uses published areas and service policy data', async () => {
+test('UC-09 separates published service areas and policies with working navigation', async () => {
   renderAt('/service-areas');
   expect(
     await screen.findByRole('heading', { name: 'Khu vực kiểm thử' })
   ).toBeVisible();
-  expect(
-    screen.getByRole('heading', { name: 'Chính sách dịch vụ' })
-  ).toBeVisible();
-  expect(
-    screen.getByText('Nội dung hiện hành do catalog cung cấp.')
-  ).toBeVisible();
-  expect(screen.getByText('Nội dung hiện hành dành cho mèo.')).toBeVisible();
+  expect(screen.queryByText('Fixture tổng hợp.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Quy định đặt lịch' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Danh sách được lấy từ thông tin khu vực công khai.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem chính sách' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Bạn đã tìm được dịch vụ phù hợp?' })).not.toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Trang chính sách' })).getByRole('link', { name: 'Chính sách dịch vụ', exact: true }));
+  expect(await screen.findByRole('heading', { name: 'Chính sách dịch vụ', level: 1 })).toBeVisible();
+  expect(screen.queryByRole('searchbox', { name: 'Tìm khu vực' })).not.toBeInTheDocument();
+  const rules = screen.getByRole('region', { name: 'Quy định đặt lịch' });
+  expect(rules).toBeVisible();
+  expect(await within(rules).findByText(/Đặt trước ít nhất 2 giờ/)).toBeVisible();
+  expect(within(rules).getByText(/không ở lại qua đêm/)).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Chính sách theo từng dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Nội dung hiện hành dành cho mèo.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem dịch vụ' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Xem danh sách dịch vụ' })).toHaveAttribute('href', '/services');
+  expect(screen.queryByText('Trước khi đặt lịch')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Nội dung dưới đây lấy từ phiên bản chính sách/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Hiệu lực từ.*Phiên bản/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem vùng phục vụ' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Tất cả chính sách PawWorld' })).not.toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Trang chính sách' })).getByRole('link', { name: 'Vùng phục vụ', exact: true }));
+  expect(await screen.findByRole('heading', { name: 'Khu vực kiểm thử' })).toBeVisible();
 });
 
 test('service area page announces pending and forbidden states', async () => {
-  const loadPolicy = async () => ({ data: { noticeHours: 8, maxSpanDays: 7 } });
   const pending = render(
     <MemoryRouter initialEntries={['/service-areas']}>
       <Routes>
@@ -281,17 +328,13 @@ test('service area page announces pending and forbidden states', async () => {
           element={
             <ServiceAreasPage
               loadAreas={() => Promise.resolve({ data: null, pending: true })}
-              loadCatalog={() => Promise.resolve({ data: catalog })}
-              loadPolicy={loadPolicy}
             />
           }
         />
       </Routes>
     </MemoryRouter>
   );
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'đang được xác nhận'
-  );
+  expect(await screen.findByText(/đang được xác nhận/)).toBeVisible();
   pending.unmount();
 
   render(
@@ -306,8 +349,6 @@ test('service area page announces pending and forbidden states', async () => {
                   Object.assign(new Error('denied'), { status: 403 })
                 )
               }
-              loadCatalog={() => Promise.resolve({ data: catalog })}
-              loadPolicy={loadPolicy}
             />
           }
         />

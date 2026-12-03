@@ -20,7 +20,8 @@ function validCalendarDate(value) {
   return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === value;
 }
 export function availabilityInput(value) {
-  exact(value, ['zone', 'workingWindows', 'effectiveFrom', 'expectedVersion'], ['zone', 'workingWindows', 'effectiveFrom', 'expectedVersion']);
+  exact(value, ['zone', 'workingWindows', 'effectiveFrom', 'expectedVersion', 'areas'], ['zone', 'workingWindows', 'effectiveFrom', 'expectedVersion']);
+  if (value.areas !== undefined && (!Array.isArray(value.areas) || value.areas.length > 4000 || value.areas.some(code => typeof code !== 'string' || !code.trim()))) fail('VALIDATION_FAILED', 'Invalid work areas');
   if (typeof value.zone !== 'string' || !['Asia/Saigon', 'Asia/Ho_Chi_Minh'].includes(value.zone)) {
     fail('VALIDATION_FAILED', 'Supported Vietnam timezone required');
   }

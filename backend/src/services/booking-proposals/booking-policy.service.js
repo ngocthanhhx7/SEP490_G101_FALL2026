@@ -1,5 +1,14 @@
 import { Types } from 'mongoose';
-import { BOOKING_LIMIT_BOUNDS, BOOKING_POLICY_ACTION, BOOKING_POLICY_KEY, DEFAULT_BOOKING_LIMITS } from '../../constants/booking-policy.js';
+import {
+  BOOKING_LIMIT_BOUNDS,
+  BOOKING_POLICY_ACTION,
+  BOOKING_POLICY_KEY,
+  DEFAULT_BOOKING_LIMITS,
+  FREE_CANCELLATION_HOURS,
+  LATE_CANCELLATION_FEE_PERCENT,
+  MAX_BOOKING_VISITS,
+  PAYMENT_WINDOW_MINUTES
+} from '../../constants/booking-policy.js';
 import { createCatalogChange } from '../../models/catalog-change-provenance.model.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -32,8 +41,15 @@ export function createBookingPolicyService({ connection, clock = Date.now, demoW
     current,
     async publicLimits() {
       const { noticeHours, noticeMinutes, maxSpanDays } = await current();
-      return { noticeHours, maxSpanDays,
-        ...(demoWindow ? { noticeMinutes, paymentWindowMinutes: demoWindow.paymentWindowMinutes } : {}) };
+      return {
+        noticeHours,
+        maxSpanDays,
+        maxVisits: MAX_BOOKING_VISITS,
+        freeCancellationHours: FREE_CANCELLATION_HOURS,
+        cancellationFeePercent: LATE_CANCELLATION_FEE_PERCENT,
+        paymentWindowMinutes: demoWindow ? demoWindow.paymentWindowMinutes : PAYMENT_WINDOW_MINUTES,
+        ...(demoWindow ? { noticeMinutes } : {})
+      };
     },
     async overview() {
       return uow.run(async session => {

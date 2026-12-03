@@ -1,3 +1,4 @@
+import { MAX_BOOKING_VISITS } from '../../constants/booking-policy.js';
 import { AppError } from '../../utils/app-error.js';
 import { schedulingDate } from '../employee-scheduling/schedule-policy.service.js';
 import { exceedsBookingSpan } from '../booking-proposals/booking-span-policy.js';
@@ -87,8 +88,8 @@ export function resultingSchedule(visits, items) {
 
 export function scheduleViolation(visits) {
   if (!visits.length) return null;
-  if (visits.length > 60)
-    return { code: 'MSG150', reasonCode: 'TOO_MANY_VISITS', message: 'Một lịch đặt có tối đa 60 buổi.' };
+  if (visits.length > MAX_BOOKING_VISITS)
+    return { code: 'MSG150', reasonCode: 'TOO_MANY_VISITS', message: `Một lịch đặt có tối đa ${MAX_BOOKING_VISITS} buổi.` };
   const ordered = [...visits].sort((a, b) => a.startAt - b.startAt);
   const lastEnd = new Date(Math.max(...visits.map(visit => +visit.endAt)));
   if (exceedsBookingSpan(ordered[0].startAt, lastEnd))
@@ -105,7 +106,7 @@ export function scheduleViolation(visits) {
 const staffReasons = {
   PET_OVERLAP: 'thú cưng đã có lịch khác vào giờ đó',
   VISIT_BEFORE_PREVIOUS_END: 'một buổi bắt đầu trước khi buổi trước kết thúc',
-  TOO_MANY_VISITS: 'lịch đặt có hơn 60 buổi',
+  TOO_MANY_VISITS: `lịch đặt có hơn ${MAX_BOOKING_VISITS} buổi`,
   BOOKING_TOO_LONG: 'lịch đặt kéo dài quá 30 ngày',
   NEW_TIME_TOO_SOON: 'giờ mới không còn cách hiện tại ít nhất 2 giờ'
 };

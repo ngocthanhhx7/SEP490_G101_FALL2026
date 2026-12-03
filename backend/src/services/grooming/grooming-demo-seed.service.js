@@ -1,9 +1,11 @@
 import { userModel } from '../../models/user.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
+import { employmentDocumentModels } from '../../models/employment-document.model.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { serviceModel } from '../../models/service.model.js';
 import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
 import { provisionGroomingStorage } from './grooming-storage.service.js';
+import { resolveOrCreateEmployeeCode } from '../payroll/employee-code.service.js';
 
 // Demo-only shop pet sitters. The Hà Nội demo population has part-time sitters only, so without these the temporary
 // shop shift source (shop-shift-source.service.js) finds no slot. Accounts are fixture accounts (synthetic:false with a
@@ -23,7 +25,8 @@ export async function provisionGroomingDemo({ connection, clock = Date.now }) {
   const shop = await serviceModel(connection).find({ 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES } }).select('_id').lean();
   if (!shop.length) throw new Error('Provision the demo service catalog first');
   await provisionGroomingStorage(connection);
-  for (const model of [...Object.values(employeeSchedulingModels(connection)), ...Object.values(payrollModels(connection))]) await model.createCollection();
+  for (const model of [...Object.values(employeeSchedulingModels(connection)), ...Object.values(payrollModels(connection)),
+    ...Object.values(employmentDocumentModels(connection))]) await model.createCollection();
   const created = [];
   async function account(key, displayName, role, state) {
     const fixtureKey = `${GROOMING_DEMO_KEY}:${key}`;
@@ -40,7 +43,8 @@ export async function provisionGroomingDemo({ connection, clock = Date.now }) {
     await db.collection('aisitterprofiles').updateOne({ userId }, { $setOnInsert: { userId, serviceIds: shop.map(row => row._id), species: ['DOG', 'CAT'],
       areaCodes: [], allowedTraits: [], maxWeightKg: 40, maxPets: 2, active: true, windows: [], dayOffDates: [], starts: [], version: 0, changedBy: operator } }, { upsert: true });
     if (!await EmploymentContract.exists({ employeeId: userId, version: 1 })) {
-      await EmploymentContract.create({ employeeId: userId, version: 1, employmentType: 'FULL_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 10000000, payCycle: 'MONTHLY',
+      const employeeCode = await resolveOrCreateEmployeeCode({ connection, employeeId: userId, clock });
+      await EmploymentContract.create({ employeeId: userId, employeeCode, version: 1, employmentType: 'FULL_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 10000000, payCycle: 'MONTHLY',
         weeklyMinutes: 2400, signedAt: new Date(now.getTime() - DAY), effectiveAt: new Date(now.getTime() - DAY), endsAt: new Date(now.getTime() + 60 * DAY),
         contractReference: `DEMO-NOT-LEGAL:${GROOMING_DEMO_KEY}:${key}`, workplaceRegion: 1, workplaceReference: 'DEMO: cửa hàng Paw World', verifiedBy: operator, recordedAt: now });
     }

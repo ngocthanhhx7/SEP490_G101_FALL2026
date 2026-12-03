@@ -46,8 +46,9 @@ export function createCounterBookingApi({ getCsrfToken } = {}) {
     async paymentStatus(receiptId) {
       return (await request(root + '/receipts/' + encodeURIComponent(receiptId) + '/status', { method: 'POST', body: {} })).data;
     },
-    async cancelPayment(receiptId) {
-      return (await request(root + '/receipts/' + encodeURIComponent(receiptId) + '/cancel', { method: 'POST', body: {} })).data;
+    async cancelPayment(receiptId, { switchToCash = false } = {}) {
+      const body = switchToCash ? { switchToCash: true } : {};
+      return (await request(root + '/receipts/' + encodeURIComponent(receiptId) + '/cancel', { method: 'POST', body })).data;
     },
     async checkout(body, idempotencyKey) {
       return (await request(root, { method: 'POST', body, idempotencyKey })).data;

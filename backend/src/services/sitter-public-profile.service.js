@@ -8,6 +8,7 @@ import { validatePublicProfileCommand, validateSelfProfileCommand } from '../val
 import { hasRole } from '../utils/roles.js';
 import { AppError } from '../utils/app-error.js';
 import { createScopedCursor } from '../utils/scoped-cursor.js';
+import { findActiveEmployeeCodes } from './payroll/employee-code.service.js';
 
 const fail = (status, code) => { throw new AppError(status, code, code); };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -254,8 +255,17 @@ export function createSitterPublicProfileService({ connection, cursorSecret, clo
           { updatedAt: new Date(last.updatedAt), userId: { $gt: new Types.ObjectId(last.userId) } }];
       }
       const rows = await profiles.find(match).sort({ updatedAt: 1, userId: 1 }).limit(51).lean();
-      const names=await users.find({_id:{$in:rows.map(r=>r.userId)}}).select('displayName').lean();
-      const page = rows.slice(0, 50).map(row=>({...project(row),displayName:names.find(n=>String(n._id)===String(row.userId))?.displayName??null}));
+      const pageRows = rows.slice(0, 50);
+      const userIds = pageRows.map(r => r.userId);
+      const [names, activeCodes] = await Promise.all([
+        users.find({ _id: { $in: userIds } }).select('displayName').lean(),
+        findActiveEmployeeCodes({ connection, employeeIds: userIds, asOf: new Date(clock()) })
+      ]);
+      const page = pageRows.map(row => ({
+        ...project(row),
+        displayName: names.find(n => String(n._id) === String(row.userId))?.displayName ?? null,
+        code: activeCodes.get(String(row.userId)) ?? null
+      }));
       const counts=await profiles.aggregate([...(userId?[{$match:{userId:new Types.ObjectId(userId)}}]:[]),{$group:{_id:'$state',count:{$sum:1}}}]).option({maxTimeMS:5000});
       const summary={total:0,SUBMITTED:0,APPROVED:0,REJECTED:0};for(const r of counts){summary.total+=r.count;summary[r._id]=r.count;}
       return { summary, asOf:new Date(clock()), items: page, nextCursor: rows.length > 50 ? cursorCodec.encode({ userId: page.at(-1).userId,

@@ -11,12 +11,16 @@ export function GroomingQuestionsSection({ pets, options, picked, hotline, onAns
     {!rows.length && <p className="grooming-hint">Chọn thú cưng ở bước 1 để trả lời câu hỏi.</p>}
     {rows.map(pet => {
       const choice = picked[pet.id];
+      const answered = options.questions.filter(question => choice.answers[question.code]).length;
       return <div key={pet.id} className="grooming-questions">
         <h3>{pet.name}</h3>
+        {!isReferred(choice) && <p className="grooming-question-progress" role="status">
+          {answered === options.questions.length ? 'Đã trả lời đầy đủ câu hỏi.' : `Đã trả lời ${answered}/${options.questions.length} câu hỏi bắt buộc.`}
+        </p>}
         {options.questions.map(question => <fieldset key={question.code}>
-          <legend>{question.text}</legend>
+          <legend>{question.text}<span className="grooming-required" aria-hidden="true"> *</span></legend>
           <div className="grooming-chips">{question.answers.map(([value, label]) => <GroomingChip key={value} type="radio"
-            name={`${pet.id}-${question.code}`} checked={choice.answers[question.code] === value}
+            name={`${pet.id}-${question.code}`} checked={choice.answers[question.code] === value} required={!isReferred(choice)}
             onChange={() => onAnswer(pet.id, question.code, value)}>{label}</GroomingChip>)}</div>
         </fieldset>)}
         {isReferred(choice) && <p role="alert" className="grooming-inline grooming-inline-warn">{msg63(hotline)}</p>}

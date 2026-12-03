@@ -10,7 +10,9 @@ import { sitterApplicationModels } from '../models/sitter-application.model.js';
 import { sitterPublicProfileModels } from '../models/sitter-public-profile.model.js';
 import { employeeSchedulingModels } from '../models/employee-scheduling.model.js';
 import { payrollModels } from '../models/payroll.model.js';
+import { employmentDocumentModels } from '../models/employment-document.model.js';
 import { createContactCrypto } from './contact-crypto.service.js';
+import { resolveOrCreateEmployeeCode } from './payroll/employee-code.service.js';
 
 const fixtureId = key => new Types.ObjectId(createHash('sha256').update(HANOI_DEMO_KEY+':'+key).digest('hex').slice(0, 24));
 const point = coordinates => ({ type: 'Point', coordinates });
@@ -20,9 +22,10 @@ export const hanoiDemoSummary = () => ({ key: HANOI_DEMO_KEY, zones: hanoiDemoZo
   contacts: 0, bookings: 0, payments: 0, ratings: 0, outcomes: 0, trainingEligible: false,
   scheduleFrom: '2026-10-30', scheduleUntil: '2026-12-28', source: 'USER_AUTHORIZED_COURSEWORK_FIXTURE' });
 
-export async function provisionHanoiDemo({ connection, auth, referenceCatalog }) {
+export async function provisionHanoiDemo({ connection, auth, referenceCatalog, clock = Date.now }) {
   const models = { User: userModel(connection), ...petCareModels(connection, { referenceCatalog }), ...matchingModels(connection),
-    ...sitterApplicationModels(connection), ...sitterPublicProfileModels(connection), ...employeeSchedulingModels(connection), ...payrollModels(connection) };
+    ...sitterApplicationModels(connection), ...sitterPublicProfileModels(connection), ...employeeSchedulingModels(connection),
+    ...payrollModels(connection), ...employmentDocumentModels(connection) };
   const crypto = createContactCrypto({ lookupSecret: auth.contactLookupSecret, encryptionKey: auth.contactEncryptionKey });
   const services = await connection.collection('services').find({ code: { $in: ['home-care', 'dog-walking'] } }).toArray();
   if (services.length !== 2) throw new Error('DEMO_CATALOG_REQUIRED');
@@ -85,7 +88,8 @@ export async function provisionHanoiDemo({ connection, auth, referenceCatalog })
         windows: weekdays.map(weekday => ({ weekday: weekday%7, startMinute: startHour*60, endMinute: endHour*60 })),
         dayOffDates: [], starts, version: 0, changedBy: operator._id });
       // Sample contracts have explicit demo references and a fixed expiry, never real employment evidence.
-      await put('EmploymentContract', 'contract-'+key, { employeeId: sitter._id, version: 1, employmentType: 'PART_TIME', salaryBasis: 'GROSS',
+      const employeeCode = await resolveOrCreateEmployeeCode({ connection, employeeId: sitter._id, clock, session });
+      await put('EmploymentContract', 'contract-'+key, { employeeId: sitter._id, employeeCode, version: 1, employmentType: 'PART_TIME', salaryBasis: 'GROSS',
         monthlyBaseVnd: 3000000, payCycle: 'MONTHLY', weeklyMinutes: 1200, signedAt: origin, effectiveAt: origin,
         endsAt: new Date('2026-12-29T00:00:00+07:00'), contractReference: 'DEMO-NOT-LEGAL:'+HANOI_DEMO_KEY+':'+key,
         workplaceRegion: 1, workplaceReference: 'DEMO: '+zone.neighbourhood+', Hà Nội', verifiedBy: operator._id, recordedAt: origin });

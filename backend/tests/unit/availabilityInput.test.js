@@ -39,3 +39,9 @@ test('UTCID14 rejects invalid field values with deep validation', () => {
   const input = { zone: null, workingWindows: 'any', effectiveFrom: false, expectedVersion: -1 };
   invalid(input);
 });
+
+test('UC-29 permits optional area codes including an empty selection', () => {
+  expect(availabilityInput({ ...valid(), areas: ['DISTRICT_HAI_BA_TRUNG'] }).areas).toEqual(['DISTRICT_HAI_BA_TRUNG']);
+  expect(availabilityInput({ ...valid(), areas: [] }).areas).toEqual([]);
+  invalid({ ...valid(), areas: [null] });
+});

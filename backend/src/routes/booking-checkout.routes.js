@@ -48,6 +48,7 @@ export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clo
   const router = Router(), c = createBookingCheckoutController(service), cancel = createBookingCheckoutController(cancellation), csrf = requireCsrf(session);
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, requireSession(session, { clock }), requireRoles('CUSTOMER'));
   router.post('/bookings', csrf, c.confirm);
+  router.post('/booking-batches', csrf, c.confirmBatch);
   router.post('/availability', csrf, rateLimit({ windowMs: 300000, limit: 60, keyGenerator: req => req.auth.userId,
     standardHeaders: 'draft-8', legacyHeaders: false }), createBookingCheckoutController(availability).availability);
   router.get('/options', c.options);

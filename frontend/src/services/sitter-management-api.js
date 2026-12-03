@@ -5,12 +5,13 @@ const validDate = value => typeof value === 'string' && Number.isFinite(Date.par
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const text = value => typeof value === 'string';
 const cursor = value => value === null || (text(value) && value.length <= 2048);
-const row = value => value && ID.test(value.id) && text(value.displayName) && typeof value.demo === 'boolean'
+const nullableCount = value => value === null || count(value);
+const nullableText = value => value === null || text(value);
+const row = value => value && ID.test(value.id) && nullableText(value.code) && text(value.displayName) && typeof value.demo === 'boolean'
   && text(value.status) && text(value.accountState) && text(value.employmentType) && text(value.profileState)
   && Array.isArray(value.areas) && value.areas.every(text);
 
-const nullableCount = value => value === null || count(value);
-const staffRow = value => row(value) && value.accountState === 'ACTIVE' && value.status === 'ACTIVE' && text(value.code)
+const staffRow = value => row(value) && value.accountState === 'ACTIVE' && value.status === 'ACTIVE'
   && (value.rating === null || (Number.isFinite(value.rating) && value.rating >= 1 && value.rating <= 5))
   && nullableCount(value.withdrawals) && nullableCount(value.lateCheckIns) && value.shift === null && value.approvedLeave === null
   && Array.isArray(value.workingWindows) && value.workingWindows.every(window => window

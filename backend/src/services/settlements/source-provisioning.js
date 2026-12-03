@@ -15,8 +15,13 @@ const lookupIndexes = [
   ['payments', { bookingId: 1, state: 1 }, { name: 'booking_receipt_state' }],
   ['paymentintents', { bookingId: 1, provider: 1, state: 1 }, { name: 'booking_payment_intent_state' }]
 ];
+const counterRefundIndex = ['refunds', { counterReceiptId: 1, providerTransactionReference: 1 }, {
+  name: 'one_counter_vietqr_refund_per_transfer', unique: true,
+  partialFilterExpression: { sourceType: 'PAYOS_LATE_PAYMENT', counterReceiptId: { $type: 'string' },
+    providerTransactionReference: { $type: 'string' } }
+}];
 // Shared with the read-only metadata inspector; provisioning remains explicit.
-export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes];
+export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes, counterRefundIndex];
 
 export async function provisionFinanceSources(connection, { legacyTasks = false } = {}) {
   for (const model of Object.values(financeSourceModels(connection, { legacyTasks }))) {
@@ -32,7 +37,7 @@ export async function provisionFinanceSources(connection, { legacyTasks = false 
 
 export async function assertFinanceSourceStorage(connection, { legacyTasks = false } = {}) {
   try {
-    for (const [name, keys, options] of primaryIndexes) {
+    for (const [name, keys, options] of [...primaryIndexes, counterRefundIndex]) {
       const indexes = await connection.db.collection(name).listIndexes().toArray();
       const index = indexes.find(row => row.name === options.name);
       if (!index?.unique || JSON.stringify(index.key) !== JSON.stringify(keys)

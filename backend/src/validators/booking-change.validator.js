@@ -1,3 +1,4 @@
+import { MAX_BOOKING_VISITS } from '../constants/booking-policy.js';
 import { exact, fail, id, instant, number } from './pet-care.validator.js';
 
 export function bookingChangeInput(body) {
@@ -7,7 +8,7 @@ export function bookingChangeInput(body) {
   }
   exact(body, ['scope', 'firstDay', 'times'], ['scope', 'firstDay', 'times']);
   if (body.scope !== 'BOOKING' || typeof body.firstDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.firstDay) ||
-    !Array.isArray(body.times) || body.times.length < 1 || body.times.length > 60 ||
+    !Array.isArray(body.times) || body.times.length < 1 || body.times.length > MAX_BOOKING_VISITS ||
     body.times.some(time => typeof time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) {
     fail('VALIDATION_FAILED', 'Invalid whole-booking schedule');
   }

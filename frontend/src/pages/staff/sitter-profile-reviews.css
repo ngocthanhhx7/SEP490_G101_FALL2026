@@ -173,7 +173,7 @@
   color: var(--spr-badge-danger-ink);
 }
 
-.sitter-profile-reviews-page .ops-table td button {
+.sitter-profile-reviews-page .ops-table td button:not(.staff-sitter-areas__more) {
   min-height: var(--pwc-target);
   padding: 0.35rem 0.75rem;
   border: 0;
@@ -185,8 +185,8 @@
   cursor: pointer;
 }
 
-.sitter-profile-reviews-page .ops-table td button:hover,
-.sitter-profile-reviews-page .ops-table td button:focus-visible {
+.sitter-profile-reviews-page .ops-table td button:not(.staff-sitter-areas__more):hover,
+.sitter-profile-reviews-page .ops-table td button:not(.staff-sitter-areas__more):focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

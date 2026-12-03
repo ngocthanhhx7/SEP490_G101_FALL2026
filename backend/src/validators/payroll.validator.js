@@ -73,10 +73,11 @@ export function contractInput(value, { policy, checkPolicyBase = true } = {}) {
   return { ...value, monthlyAllowanceVnd, signedAt, effectiveAt, ...(endsAt ? { endsAt } : {}), contractReference: text(value.contractReference, 160), workplaceReference: text(value.workplaceReference, 160) };
 }
 export function advanceInput(value) {
-  exact(value, ['amountVnd', 'reason', 'settlementPeriod', 'settlementConsentReference'], ['amountVnd', 'reason', 'settlementPeriod', 'settlementConsentReference']);
+  exact(value, ['amountVnd', 'reason', 'settlementPeriod', 'consentAccepted'], ['amountVnd', 'reason', 'settlementPeriod', 'consentAccepted']);
   number(value.amountVnd, 1, Number.MAX_SAFE_INTEGER, true);
   if (typeof value.settlementPeriod !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.settlementPeriod)) fail('VALIDATION_FAILED', 'Settlement month required');
-  return { ...value, reason: text(value.reason), settlementConsentReference: text(value.settlementConsentReference, 160) };
+  if (value.consentAccepted !== true) fail('VALIDATION_FAILED', 'Explicit salary advance consent required');
+  return { amountVnd: value.amountVnd, reason: text(value.reason), settlementPeriod: value.settlementPeriod, consentAccepted: true };
 }
 function payrollDecisionInput(value, actionsRequiringReason) {
   exact(value, ['expectedVersion', 'action', 'reason', 'transferReference'], ['expectedVersion', 'action']);

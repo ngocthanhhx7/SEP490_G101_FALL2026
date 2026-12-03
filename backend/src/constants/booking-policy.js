@@ -6,5 +6,11 @@ export const BOOKING_LIMIT_BOUNDS = Object.freeze({
   maxSpanDays: Object.freeze({ min: 1, max: 30 })
 });
 
+// Shared operational policy constants consumed by booking, cancellation, payment and public API.
+export const MAX_BOOKING_VISITS = 60;
+export const FREE_CANCELLATION_HOURS = 24;
+export const LATE_CANCELLATION_FEE_PERCENT = 30;
+export const PAYMENT_WINDOW_MINUTES = 15;
+
 // Historical per-published-visit pricing stays compatible; online eligibility uses current service locations.
 export const PUBLISHED_VISIT_PRICING_SERVICE_CODES = Object.freeze(['home-care', 'dog-walking', 'vet-escort']);
