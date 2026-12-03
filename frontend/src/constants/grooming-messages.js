@@ -83,9 +83,9 @@ export const MSG142 = 'Đã ghi nhận khách không đến.';
 // MSG143: toast message after Staff checks in pets and assigns sitters (UC-59).
 export const MSG143 = 'Đã check-in và giao các bé cho người chăm sóc.';
 // MSG144: toast message after Pet Sitter marks a pet Ready (UC-91).
-export const MSG144 = 'Đã cập nhật bé sang Sẵn sàng.';
+export const msg144 = petName => `${petName || 'Thú cưng'} đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.`;
 // MSG145: toast message after Pet Sitter stops a pet for safety (UC-91).
-export const MSG145 = 'Đã dừng dịch vụ vì lý do an toàn và lưu vào hồ sơ thú cưng.';
+export const msg145 = petName => `${petName || 'Thú cưng'} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`;
 // MSG174: toast message after Staff marks home-pickup pets as picked up (UC-59, GBR-53).
 export const msg174 = petNames => `${petNames || 'Thú cưng'} đã được đón.`;
 // MSG159: in-line message when the appointment starts in less than 2 hours.

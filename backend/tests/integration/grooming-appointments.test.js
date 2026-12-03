@@ -1232,7 +1232,14 @@ describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassign
     // IT-FE22-UC91-03 & 04: sitterA marks Milo READY (MSG144); Bo is still CHECKED_IN -> NO pickup notification yet!
     const readyA = (await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/ready`, actorA)
       .send({ expectedVersion: 2 }).expect(200)).body.data;
-    expect(readyA).toMatchObject({ status: 'READY', allPetsFinished: false, customerNotified: false, messageCode: 'MSG144' });
+    expect(readyA).toMatchObject({
+      petName: 'Milo',
+      status: 'READY',
+      allPetsFinished: false,
+      customerNotified: false,
+      messageCode: 'MSG144',
+      message: 'Milo đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.'
+    });
     expect(await db.collection('notifications').countDocuments({
       recipientId: actors.CUSTOMER.userId, eventType: 'GroomingReadyForPickup'
     })).toBe(0);
@@ -1247,7 +1254,12 @@ describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassign
     const stoppedB = (await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/stop`, actorB)
       .send({ reason: 'Bơ hoảng sợ và cắn khi mở máy sấy, dừng để đảm bảo an toàn.', expectedVersion: 4 }).expect(200)).body.data;
     expect(stoppedB).toMatchObject({
-      status: 'STOPPED', allPetsFinished: true, customerNotified: true, messageCode: 'MSG145'
+      petName: 'Bơ',
+      status: 'STOPPED',
+      allPetsFinished: true,
+      customerNotified: true,
+      messageCode: 'MSG145',
+      message: 'Bơ đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.'
     });
 
     const boProfile = await db.collection('pets').findOne({ _id: pets.Bo._id });

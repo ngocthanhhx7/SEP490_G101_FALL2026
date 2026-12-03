@@ -89,7 +89,9 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
   // Mark Bơ ready -> MSG144.
   fireEvent.click(screen.getByRole('button', { name: 'Xong, sẵn sàng' }));
   await waitFor(() => expect(api.ready).toHaveBeenCalledWith(appId, petProgressId, 1));
-  expect(await screen.findByRole('status')).toHaveTextContent('Đã cập nhật bé sang Sẵn sàng.');
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Bơ đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.'
+  );
 
   // Open safety stop on Bơ, submit blank -> MSG01, then submit valid reason -> MSG145.
   const stopButtons = screen.getAllByRole('button', { name: 'Dừng vì nguy hiểm' });
@@ -105,7 +107,9 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
   await waitFor(() => expect(api.stop).toHaveBeenCalledWith(appId, petProgressId, {
     reason: 'Bé hoảng sợ mạnh khi sấy.', expectedVersion: 1
   }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Đã dừng dịch vụ vì lý do an toàn và lưu vào hồ sơ thú cưng.');
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Bơ đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.'
+  );
 
   // Save pet profile note -> blank triggers MSG01, non-empty triggers MSG51.
   const saveNoteButtons = screen.getAllByRole('button', { name: 'Lưu ghi chú' });

@@ -30,7 +30,7 @@ export async function hasUnpaidGrooming(connection, customerId, session = null) 
     session,
     projection: {
       status: 1, handedBackAt: 1, createdChannel: 1,
-      pricing: 1, 'pickup.feeVnd': 1, 'tier.discountBps': 1,
+      pricing: 1, 'pickup.feeVnd': 1, 'tier.discountBps': 1, 'tier.discountBlockedReason': 1,
       payment: 1, prepaid: 1,
       'pets.status': 1, 'pets.finalPriceVnd': 1, 'pets.surchargeVnd': 1, 'pets.surchargeConsent': 1
     },

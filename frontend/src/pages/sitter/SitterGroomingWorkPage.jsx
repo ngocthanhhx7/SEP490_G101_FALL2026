@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  GROOMING_WORK_PET_STATUS_LABELS, MSG01, MSG51, MSG144, MSG145
+  GROOMING_WORK_PET_STATUS_LABELS, MSG01, MSG51, msg144, msg145
 } from '../../constants/grooming-messages.js';
 import {
   formatCustomerDeclaration, formatPetSubtitle, formatVietnamDateLong, formatVietnamDateShort,
@@ -73,7 +73,7 @@ export function SitterGroomingWorkPage({ api }) {
     setBusyKey(key); setBanner(null);
     try {
       await api.ready(item.appointmentId, item.petId, item.version);
-      setBanner({ kind: 'success', text: MSG144 });
+      setBanner({ kind: 'success', text: msg144(item.petName) });
       loadWork();
     } catch (failure) {
       setBanner({ kind: 'error', text: errorCopy(failure) });
@@ -95,7 +95,7 @@ export function SitterGroomingWorkPage({ api }) {
       setStopOpen(null);
       setStopReasons(current => ({ ...current, [cardKey]: '' }));
       setStopErrors(current => ({ ...current, [cardKey]: '' }));
-      setBanner({ kind: 'success', text: MSG145 });
+      setBanner({ kind: 'success', text: msg145(item.petName) });
       loadWork();
     } catch (failure) {
       setBanner({ kind: 'error', text: errorCopy(failure) });

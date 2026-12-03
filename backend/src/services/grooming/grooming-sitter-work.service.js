@@ -307,15 +307,18 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
       }, { session });
       if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
       const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(doc, index, at, session);
+      const petName = pet.petSnapshot?.name ?? 'Thú cưng';
       return {
         appointmentId,
         petId,
+        petName,
         status: 'READY',
         readyAt: at.toISOString(),
         allPetsFinished: allFinished,
         customerNotified,
         version: (doc.version ?? 0) + 1,
-        messageCode: 'MSG144'
+        messageCode: 'MSG144',
+        message: `${petName} đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.`
       };
     });
   }
@@ -367,16 +370,19 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
       }
       // Never send a separate stop notification; only notify customer to pick up if every pet has now finished.
       const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(doc, index, at, session);
+      const petName = pet.petSnapshot?.name ?? 'Thú cưng';
       return {
         appointmentId,
         petId,
+        petName,
         status: 'STOPPED',
         stoppedAt: at.toISOString(),
         stopReason: input.reason,
         allPetsFinished: allFinished,
         customerNotified,
         version: (doc.version ?? 0) + 1,
-        messageCode: 'MSG145'
+        messageCode: 'MSG145',
+        message: `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
       };
     });
   }

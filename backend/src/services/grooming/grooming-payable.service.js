@@ -101,7 +101,7 @@ export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false
       surchargeVnd += extra;
     }
   }
-  const discountBps = row.tier?.discountBps ?? 0;
+  const discountBps = row.tier?.discountBlockedReason ? 0 : (row.tier?.discountBps ?? 0);
   if (!Number.isSafeInteger(discountBps) || discountBps < 0 || discountBps > 10000) return { ...INVALID_SUMMARY };
   const tierDiscountVnd = discountOf(serviceSubtotalVnd, discountBps);
 

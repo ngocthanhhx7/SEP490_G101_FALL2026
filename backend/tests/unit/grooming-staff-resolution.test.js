@@ -135,5 +135,23 @@ describe('R3 22.2.1 groomingStaffDisplayStatus and groomingUnpaidAmountVnd', () 
     };
     expect(calculateGroomingPayable(noReady)).toMatchObject({ valid: true, readyPetCount: 0, remainingDueVnd: 0 });
     expect(groomingUnpaidAmountVnd(noReady)).toBe(0);
+
+    // pet.finalPriceVnd is pre-discount; tier.discountBps applies once on READY service subtotal,
+    // and is suppressed when tier.discountBlockedReason is present (GBR-42 / GBR-11).
+    const blockedTier = {
+      status: 'CHECKED_IN',
+      handedBackAt: handBackAt,
+      tier: { code: 'GOLD', discountBps: 1000, discountBlockedReason: 'OVERDUE' },
+      pricing: { subtotalVnd: 200000, tierDiscountVnd: 0, pickupFeeVnd: 0, totalVnd: 200000 },
+      pets: [{ status: 'READY', finalPriceVnd: 200000, surchargeVnd: 30000, surchargeConsent: true }]
+    };
+    expect(calculateGroomingPayable(blockedTier)).toMatchObject({
+      valid: true,
+      serviceSubtotalVnd: 200000,
+      tierDiscountVnd: 0,
+      surchargeVnd: 30000,
+      grossTotalVnd: 230000,
+      remainingDueVnd: 230000
+    });
   });
 });
