@@ -113,6 +113,13 @@ export function parseVisitCareInstructionsInput(body) {
       seenTaskIds.add(itemId);
     }
     const label = cleanText(row.label, `tasks.${index}.label`, CARE_INSTRUCTIONS_LIMITS.taskLabelMax, true);
+    // LI-03: notes about medication are informational, not execution tasks.
+    // Reject explicit administration wording, including unaccented Vietnamese.
+    const normalizedLabel = label.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ');
+    if (!['service-scope', 'pet-condition'].includes(itemId) &&
+        /\b(?:(?:cho|bom|dut|tron|nho|boi|tiem|u[o]ng|dung|cap|phat)\b.{0,50}\bthuoc|thuoc\s+(?:uong|tiem|boi|nho)|(?:administer|give|inject|apply)\b.{0,50}\b(?:medicine|medication|insulin|pills?))\b/u.test(normalizedLabel)) {
+      throw new AppError(422, 'MEDICATION_TASK_NOT_ALLOWED', 'Medication is informational only');
+    }
     if (row.required !== undefined && typeof row.required !== 'boolean') {
       invalid(`tasks.${index}.required must be a boolean`);
     }

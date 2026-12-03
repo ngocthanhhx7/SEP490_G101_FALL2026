@@ -24,6 +24,7 @@ import {
   FAULTY_CLAIM_PROBLEM_TYPES,
   FAULTY_CLAIM_STATUSES
 } from '../constants/faulty-product-claim-fields.js';
+import { PRODUCT_RATING_LIMITS, PRODUCT_RATING_STATUSES } from '../constants/product-rating-fields.js';
 
 const cartLine = sub({
   productId: { type: oid, required: true },
@@ -332,6 +333,35 @@ export function productSalesModels(connection) {
         [{ orderId: 1, productId: 1, status: 1 }, {}],
         [{ status: 1, createdAt: -1, _id: -1 }, {}],
         [{ productId: 1, status: 1, exchangeSentAt: -1, _id: -1 }, {}]
+      ]
+    },
+    // Customer rating of one purchased product line on a delivered/picked-up online order (R3 GBR-54, UC-97, UC-98).
+    // Unique per order line (orderId + productId). Lifecycle: SHOWN -> HIDDEN -> SHOWN.
+    ProductRating: {
+      fields: {
+        orderId: { type: oid, required: true },
+        orderCode: { type: String, required: true, maxlength: 20 },
+        productId: { type: oid, required: true },
+        productCode: { type: String, required: true, maxlength: 20 },
+        productName: { type: String, required: true, maxlength: 200 },
+        customerId: { type: oid, required: true },
+        customerName: { type: String, required: true, maxlength: 100 },
+        rating: { ...integer(PRODUCT_RATING_LIMITS.minStars, PRODUCT_RATING_LIMITS.maxStars), required: true },
+        comment: { type: String, default: '', maxlength: PRODUCT_RATING_LIMITS.commentMax },
+        submittedAt: { type: Date, required: true },
+        status: { type: String, enum: PRODUCT_RATING_STATUSES, default: 'SHOWN', required: true },
+        hiddenReason: { type: String, maxlength: PRODUCT_RATING_LIMITS.hideReasonMax },
+        hiddenBy: { type: oid },
+        hiddenByName: { type: String, maxlength: 100 },
+        hiddenAt: { type: Date },
+        version: { ...integer(), default: 0 }
+      },
+      indexes: [
+        [{ orderId: 1, productId: 1 }, { unique: true }],
+        [{ productId: 1, status: 1, submittedAt: -1, _id: -1 }, {}],
+        [{ submittedAt: -1, _id: -1 }, {}],
+        [{ status: 1, rating: 1, submittedAt: -1, _id: -1 }, {}],
+        [{ customerId: 1, orderId: 1 }, {}]
       ]
     }
   });

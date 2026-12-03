@@ -99,6 +99,11 @@
   color: #2c164d;
   white-space: pre-wrap;
 }
+.assigned-care__medicine-note { display: block; margin-top: .35rem; color: #5e5170; }
+.assigned-care__tasks ul { display: grid; gap: .5rem; padding: 0; margin: .5rem 0 0; list-style: none; }
+.assigned-care__tasks li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .35rem .75rem; padding: .7rem; border: 1px solid #e4daf0; border-radius: .65rem; overflow-wrap: anywhere; }
+.assigned-care__tasks li span { min-width: 0; flex: 1 1 12rem; }
+.assigned-care__tasks li strong { font-size: .8rem; color: #5e5170; }
 @media (max-width: 640px) {
   .assigned-care {
     padding: 0.9rem;
@@ -110,4 +115,5 @@
   .assigned-care dd {
     margin-bottom: 0.65rem;
   }
+  .assigned-care__ack-row > button, .assigned-care__access > button, .assigned-care__full-profile > button { width: 100%; min-height: 44px; }
 }

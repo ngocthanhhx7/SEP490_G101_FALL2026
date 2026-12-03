@@ -39,6 +39,14 @@ test('sitter tabs use the existing work routes and do not show customer booking'
   expect(tabs.queryByRole('link', { name: 'Đơn chăm sóc' })).not.toBeInTheDocument();
 });
 
+test('UC-40 mobile deep link uses the care title, booking tab and booking-detail Back', async () => {
+  const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  show({ role: 'CUSTOMER', path: '/account/bookings/' + id + '/care-instructions' });
+  expect(await screen.findByText('Hướng dẫn chăm sóc')).toBeVisible();
+  expect(await screen.findByRole('link', { name: 'Đơn chăm sóc' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/account/bookings/' + id);
+});
+
 test('a product deep link and a notification resolve Back separately from the selected tab', async () => {
   const order = show({ role: 'CUSTOMER', path: '/customer/product-orders', search: '?page=3&order=aaaaaaaaaaaaaaaaaaaaaaaa' });
   expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/customer/product-orders?page=3');
