@@ -263,6 +263,19 @@ test('UC-51 ST-CAS-04 shows incident refund proposals with Sự cố source labe
   expect(screen.getByRole('link', { name: 'Xem sự cố' })).toHaveAttribute('href', `/cases/${incidentItem.id}`);
 });
 
+test('TN-UC33-04: accounting can identify the full refund for a no-service visit', async () => {
+  const api = { ...createApi(), bookingRefunds: jest.fn(async () => ({
+    data: { total: 1, items: [{ id: 'no-service-1', bookingId, sourceType: 'VISIT_NO_SERVICE',
+      state: 'RECORDED', amountVnd: 81_000, reason: 'Buổi chăm sóc không diễn ra.' }] }
+  })) };
+  show(api);
+  fireEvent.click(await screen.findByRole('tab', { name: /Hoàn tiền lịch đặt/ }));
+  expect(await screen.findByRole('heading', { name: 'Hoàn tiền buổi Không làm' })).toBeVisible();
+  expect(screen.getByText(/^81\.000\s*₫$/)).toBeVisible();
+  expect(screen.getByText('Buổi chăm sóc không diễn ra.')).toBeVisible();
+  expect(screen.queryByText(/Huỷ miễn phí|\bGBR-\d+/)).not.toBeInTheDocument();
+});
+
 test('accounting can identify a late payOS refund for a counter order with no visit booking', async () => {
   const api = { ...createApi(), bookingRefunds: jest.fn(async () => ({
     data: { total: 1, items: [{

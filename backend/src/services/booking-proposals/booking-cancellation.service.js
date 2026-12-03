@@ -597,7 +597,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       const { limit, bookingId } = adminBookingRefundsQuery(query);
       await assertFinanceSourceStorage(connection);
       const filter = {
-        sourceType: { $in: ['BOOKING_CANCELLATION', 'PAYOS_LATE_PAYMENT'] },
+        sourceType: { $in: ['BOOKING_CANCELLATION', 'PAYOS_LATE_PAYMENT', 'VISIT_NO_SERVICE'] },
         ...(bookingId ? { bookingId: oid(bookingId) } : {})
       };
       const rows = await col('refunds').find(filter, { maxTimeMS: 5000 })
