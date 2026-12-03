@@ -66,6 +66,33 @@ describe('close visit routes (UC-33, GBR-24)', () => {
     expect((await col('visits').findOne({ _id: new mongoose.Types.ObjectId(visitId) })).state).toBe('IN_PROGRESS');
   });
 
+  test.each([
+    [0, 81_000, 'VERIFIED'],
+    [65_000, 16_000, 'FINANCIAL_RECONCILIATION_REQUIRED']
+  ])('TN-UC33-04: concurrent confirmations with %i VND already refunded return %i VND once', async (previous, refundVnd, attention) => {
+    const visitId = await seedVisit();
+    const visitObjectId = new mongoose.Types.ObjectId(visitId);
+    const { bookingId } = await col('visits').findOne({ _id: visitObjectId });
+    await col('visits').updateOne({ _id: visitObjectId }, { $set: { 'snapshots.employeeServiceNetVnd': 81_000 } });
+    await col('bookings').updateOne({ _id: bookingId }, { $set: { paymentMode: 'PREPAY', paymentState: 'PAID' } });
+    await col('payments').insertOne({ bookingId, state: 'VERIFIED', verifiedAt: new Date(END),
+      receiptMoney: { currency: 'VND', amountVnd: 81_000 } });
+    if (previous) await col('refunds').insertOne({ bookingId, status: 'REFUNDED', currency: 'VND', amountVnd: previous });
+    await call('post', `/visits/${visitId}/closures`, 'staff', { key: `tn-close-paid-${visitId}`, body: { expectedVersion: 4, reason: 'Staff closed visit.' } }).expect(200);
+    const body = { expectedVersion: 5, outcome: 'NO_SERVICE', reason: 'No service performed.', evidenceReference: 'synthetic-evidence' };
+    const verify = key => call('post', `/visits/${visitId}/closure-verifications`, 'admin', { key, body });
+    const keys = [`tn-verify-${visitId}-tab-a`, `tn-verify-${visitId}-tab-b`];
+    const responses = await Promise.all(keys.map(verify));
+    expect(responses.map(row => row.status).sort()).toEqual([200, 409]);
+    const succeeded = responses.findIndex(row => row.status === 200);
+    await verify(keys[succeeded]).expect(200);
+    expect(await col('refunds').find({ bookingId, visitId: visitObjectId }).toArray()).toEqual([expect.objectContaining({
+      bookingId, visitId: visitObjectId, amountVnd: refundVnd, currency: 'VND', state: 'RECORDED', disposition: 'ACCOUNTING_REFUND'
+    })]);
+    expect(await col('visits').findOne({ _id: visitObjectId })).toMatchObject({ completionAttention: { code: attention } });
+    expect(await col('payrollservicecredits').countDocuments({ bookingId })).toBe(0);
+  });
+
   test('requests without a session are 401', async () => {
     const visitId = await seedVisit();
     await call('get', '/closable-visits', null).expect(401);

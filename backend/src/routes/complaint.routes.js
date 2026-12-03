@@ -20,7 +20,7 @@ export function createComplaintRouter({ service, sessionPort, sessionService, al
       ID.test(value) ? next() : next(new AppError(422, 'VALIDATION_FAILED', 'Resource ID is invalid')));
   }
   const csrf = requireCsrf(session, { allowedOrigins });
-  const read = requireRoles('CUSTOMER', 'PET_SITTER', 'STAFF');
+  const read = requireRoles('CUSTOMER', 'STAFF');
   const customer = requireRoles('CUSTOMER');
   const staff = requireRoles('STAFF');
   const admin = requireRoles('ADMIN');
@@ -35,7 +35,7 @@ export function createComplaintRouter({ service, sessionPort, sessionService, al
   router.get('/cases/:complaintId', read, controller.get);
   router.get('/:complaintId', read, controller.get);
   router.get('/:complaintId/refund-proposal', admin, controller.proposal);
-  router.get('/:complaintId/evidence/:mediaId/content', requireRoles('CUSTOMER', 'STAFF'), readEvidence);
+  router.get('/:complaintId/evidence/:mediaId/content', read, readEvidence);
   router.post('/:complaintId/review', staff, csrf, controller.review);
   router.post('/:complaintId/resolution', staff, csrf, controller.resolve);
   router.post('/:complaintId/objections', customer, csrf, controller.object);

@@ -148,6 +148,41 @@ test('JOB-05: a worker whose lease expired cannot write after another worker tak
   await repository.releaseLease(second);
 });
 
+test('TN-JOB05-01: net spend includes paid grooming and booking and grooming refunds once', async () => {
+  const owner = await customer();
+  const bookingId = oid(), shopId = oid(), counterId = oid(), onlineId = oid();
+  const asOf = new Date(at.getTime() + 25 * 86400000);
+  await db.collection('bookings').insertOne({ _id: bookingId, customerId: owner, paymentMode: 'PREPAY' });
+  await db.collection('payments').insertOne({ bookingId, state: 'VERIFIED', verifiedAt: during,
+    receiptMoney: { amountVnd: 1_500_000, currency: 'VND' } });
+  const cashPaidAt = new Date(during.getTime() + 60_000);
+  await db.collection('groomingappointments').insertMany([
+    { _id: onlineId, customerId: owner, createdChannel: 'ONLINE', status: 'COMPLETED',
+      pricing: { totalVnd: 800_000 }, payment: { amountVnd: 800_000, paidAt: during } },
+    { _id: shopId, customerId: owner, status: 'COMPLETED',
+      pricing: { totalVnd: 500_000 }, payment: { amountVnd: 500_000, paidAt: during, method: 'CASH' } },
+    { _id: counterId, customerId: owner, createdChannel: 'COUNTER', counterPaymentState: 'PAID', status: 'COMPLETED',
+      pricing: { totalVnd: 700_000 }, prepaid: { amountVnd: 400_000, paidAt: during },
+      payment: { amountVnd: 700_000, paidAt: cashPaidAt } },
+    { customerId: owner, status: 'AWAITING_PAYMENT', pricing: { totalVnd: 999_000 } }
+  ]);
+  await db.collection('refunds').insertMany([
+    { bookingId: String(bookingId), status: 'REFUNDED', currency: 'VND', amountVnd: 200_000, refundedAt: during },
+    { appointmentId: counterId, sourceType: 'GROOMING_CANCELLATION', state: 'RECORDED', currency: 'VND', amountVnd: 100_000, recordedAt: during },
+    { bookingId, sourceType: 'PAYOS_LATE_PAYMENT', state: 'RECORDED', currency: 'VND', amountVnd: 777_000, recordedAt: during },
+    { bookingId, state: 'REPLACED', currency: 'VND', amountVnd: 999_000, recordedAt: during },
+    { bookingId, state: 'RECORDED', currency: 'VND', amountVnd: 999_000, recordedAt: asOf }
+  ]);
+  await order(owner, { total: 1_600_000 });
+  await counterOrder(owner, { total: 300_000, receivedAt: during });
+  await counterOrder(null, { total: 900_000, receivedAt: during });
+  const job = service({ clock: () => +asOf });
+  const first = await job.run();
+  expect(first.status).toBe('COMPLETED');
+  expect(await heldRows(first.day, owner)).toMatchObject({ totalVnd: 5_100_000, tier: 'GOLD', held: false });
+  expect(await job.run()).toEqual(first);
+});
+
 test('unapproved policy cannot expose discounts or change tiers, and stale staged policy is refused', async () => {
   const customerId = await customer();
   const collection = db.collection('customer_tier_policies');

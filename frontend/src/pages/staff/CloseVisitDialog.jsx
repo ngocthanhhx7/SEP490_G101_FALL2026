@@ -42,12 +42,12 @@ export function CloseVisitDialog({ visitId, api, onClose, onClosed, canVerify = 
       </dl>
       <p className="visit-closure-dialog__notice"><CircleAlert size={17} aria-hidden="true" />
         <span>{data.verification ? 'Buổi đã được quản trị đối chiếu.' : review
-          ? 'Buổi đang chờ quản trị xác minh dịch vụ và giờ kết thúc thực tế. Trường hợp không thực hiện dịch vụ cần đối soát phí, hoàn tiền riêng.'
+          ? 'Buổi đang chờ quản trị xác minh. Khi xác nhận Không làm, hệ thống ghi khoản hoàn cho buổi đã trả để kế toán xử lý.'
           : 'Đóng buổi để chuyển sang chờ quản trị đối chiếu. Ảnh check-in không thay thế bằng chứng kết thúc; chưa tự ghi nhận công, miễn phí hoặc hoàn tiền.'}</span>
       </p>
       {verify && <fieldset disabled={locked}><legend>Bằng chứng thực hiện dịch vụ</legend>
         <label>Kết quả đối chiếu<select value={outcome} onChange={event => setOutcome(event.target.value)}>
-          <option value="SERVICE_PERFORMED">Đã thực hiện dịch vụ</option><option value="NO_SERVICE">Không thực hiện dịch vụ</option>
+          <option value="SERVICE_PERFORMED">Đã thực hiện dịch vụ</option><option value="NO_SERVICE">Không làm</option>
         </select></label>
         <label>Tham chiếu bằng chứng đã kiểm tra<input maxLength={160} value={evidence} onChange={event => setEvidence(event.target.value)} required /></label>
         {outcome === 'SERVICE_PERFORMED' && <>

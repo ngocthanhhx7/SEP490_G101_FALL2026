@@ -39,9 +39,8 @@ unacknowledged response. P34 owns the final route and provider wiring; P01's
 SITTER-FEEDBACK decision still gates the live rating window, visibility, and
 moderation policy.
 
-`SitterComplaintsPage` and `sitter-complaint-api.js` are read-only. The server
-must scope every list/detail result to the Sitter's assigned visit and omit
-Staff private notes; no Sitter complaint creation or Staff command is exposed.
+The Pet Sitter workspace does not link to complaint content. Complaint access
+belongs to the Customer who submitted it and Staff/Admin handling the case.
 
 `EmployeeInvitationsPage.jsx` opens `VisitWithdrawalDialog.jsx` from Ca đã nhận. The server supplies the urgency and version. All requests await Staff/Admin review while the visit remains assigned. The dialog keeps the same key when retrying an uncertain submission.
 

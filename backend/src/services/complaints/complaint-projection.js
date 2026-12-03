@@ -44,7 +44,6 @@ export function safeComplaint(record, actor, asOf, { customerPhone, billing } = 
   const appealUntil = instant(record.appealUntil);
   const proposal = record.proposal;
   const staff = hasRole(actor.roles, 'STAFF');
-  const sitter = hasRole(actor.roles, 'PET_SITTER');
   const result = record.customerResult ?? record.decision?.customerResult ?? record.decision?.summary
     ?? (proposal?.status === 'PENDING' ? null : record.resolution?.summary ?? null);
   const amountVnd = record.moneyDecision?.amountVnd ?? null;
@@ -52,19 +51,12 @@ export function safeComplaint(record, actor, asOf, { customerPhone, billing } = 
   const elapsed = openedAt ? +asOf - +openedAt : 0;
   const openDays = state === 'OPEN' && elapsed > APPEAL_WINDOW_MS ? Math.floor(elapsed / DAY_MS) : null;
   const response = result ? {
-    summary: result, amountVnd, recordedAt: iso(record.resultDeliveredAt ?? record.resolution?.recordedAt ?? record.decision?.recordedAt),
-    ...(sitter ? { actionsTaken: record.resolution?.actionsTaken ?? null } : {})
+    summary: result, amountVnd, recordedAt: iso(record.resultDeliveredAt ?? record.resolution?.recordedAt ?? record.decision?.recordedAt)
   } : null;
   const caseKind = record.kind === 'INCIDENT' ? 'INCIDENT' : 'COMPLAINT';
   const common = { id, kind: caseKind, visitId, version, description,
     evidenceRefs: imageRefs(record.evidenceRefs), createdAt: iso(record.createdAt ?? record.openedAt),
     updatedAt: iso(record.updatedAt), response };
-  if (sitter) {
-    return { ...common, state: finalAt ? 'CLOSED' : state === 'ESCALATED' ? 'UNDER_REVIEW' : record.state,
-      category: record.category ?? 'OTHER', summary: record.summary ?? description.slice(0, 500),
-      requestedOutcome: record.requestedOutcome ?? null,
-      context: { bookingId, serviceName: record.serviceName ?? null } };
-  }
   const objectionCount = record.objectionCount ?? 0;
   const billState = finalAt || record.orderId ? null : 'ON_HOLD';
   const order = record.orderSummary;

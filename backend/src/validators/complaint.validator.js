@@ -4,7 +4,6 @@ import { AppError } from '../utils/app-error.js';
 export const MEDIA_ID = /^[a-f0-9]{64}$/;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,128}$/;
 const CATEGORIES = ['SERVICE_QUALITY', 'PET_SAFETY', 'SITTER_CONDUCT', 'ACCESS', 'BILLING', 'OTHER'];
-const LEGACY_STATES = ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'CLOSED'];
 const STATES = ['OPEN', 'ESCALATED', 'RESOLVED'];
 
 export function invalid(field, message = 'Complaint request is invalid', messageCode) {
@@ -120,12 +119,12 @@ export function normalizeRefundDecision(input) {
   };
 }
 
-export function normalizeList(query, { sitter, proposals }) {
+export function normalizeList(query, { proposals }) {
   fields(query, proposals
     ? ['visitId', 'state', 'category', 'q', 'sort', 'limit', 'cursor', 'status']
     : ['visitId', 'state', 'category', 'q', 'sort', 'limit', 'cursor']);
   const visitId = query.visitId ? complaintId(query.visitId, 'visitId') : null;
-  const state = query.state ? oneOf(query.state, sitter ? LEGACY_STATES : STATES, 'state') : null;
+  const state = query.state ? oneOf(query.state, STATES, 'state') : null;
   const category = query.category ? oneOf(query.category, CATEGORIES, 'category') : null;
   const proposalStatus = proposals ? oneOf(query.status ?? 'PENDING', ['PENDING', 'DECIDED'], 'status') : null;
   const defaultSort = proposals ? (proposalStatus === 'PENDING' ? 'oldest' : 'newest') : 'newest';

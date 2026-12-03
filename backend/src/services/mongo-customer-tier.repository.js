@@ -3,6 +3,7 @@ import { AppError } from '../utils/app-error.js';
 import { Types } from 'mongoose';
 import { CUSTOMER_TIER_COLLECTIONS, CUSTOMER_TIER_LEASE_ID } from '../models/customer-tier.model.js';
 import { createUnitOfWork } from './unit-of-work.service.js';
+import { RECORDED_REFUND_STATES } from '../constants/booking-policy.js';
 
 const LEASE_MS = 120000;
 const MAX_SPEND_ROWS = 10000;
@@ -37,6 +38,19 @@ export function createMongoCustomerTierRepository(connection) {
       if (renewed.matchedCount !== 1) throw new Error('Customer tier lease lost');
       return work(session);
     });
+  }
+
+  async function withRefunds(rows, sourceKey, session) {
+    if (!rows.length) return rows;
+    const refunds = await boundedRows(col('refunds').find({
+      [sourceKey]: { $in: rows.flatMap(row => [row.sourceId, String(row.sourceId)]) },
+      sourceType: { $ne: 'PAYOS_LATE_PAYMENT' },
+      $or: [{ state: { $in: RECORDED_REFUND_STATES } }, { state: null, status: { $in: RECORDED_REFUND_STATES } }]
+    }, { session, maxTimeMS: QUERY_MS, limit: MAX_SPEND_ROWS + 1, projection: {
+      [sourceKey]: 1, amountVnd: 1, currency: 1, recordedAt: 1, approvedAt: 1, refundedAt: 1, paidAt: 1, createdAt: 1
+    } }));
+    const bySource = Map.groupBy(refunds, row => String(row[sourceKey]));
+    return rows.map(row => ({ ...row, refunds: bySource.get(String(row.sourceId)) ?? [] }));
   }
 
   return Object.freeze({
@@ -79,23 +93,40 @@ export function createMongoCustomerTierRepository(connection) {
     readTiers: (ids, session) => tiers.find({ _id: { $in: ids.map(id) } },
       { session, maxTimeMS: QUERY_MS, projection: { tier: 1 } }).toArray(),
 
-    readReceipts: (ids, { from, asOf }, session) => boundedRows(col('bookings').aggregate([
-      { $match: { customerId: { $in: ids }, paymentMode: 'PREPAY' } },
-      { $set: { receiptBookingId: { $ifNull: ['$counterPaymentBookingId', '$_id'] } } },
-      { $lookup: { from: 'payments', localField: 'receiptBookingId', foreignField: 'bookingId', as: 'receipt', pipeline: [
-        { $match: { state: 'VERIFIED', $or: [{ verifiedAt: { $gte: from, $lt: asOf } }, { verifiedAt: { $not: { $type: 'date' } } }] } },
-        { $project: { receiptMoney: 1, verifiedAt: 1, counterReceiptId: 1, bookingAllocations: 1 } }
-      ] } },
-      { $unwind: '$receipt' },
-      { $limit: MAX_SPEND_ROWS + 1 },
-      { $set: { allocation: { $first: { $filter: { input: '$receipt.bookingAllocations',
-        as: 'row', cond: { $eq: ['$$row.bookingId', '$_id'] } } } } } },
-      { $project: { _id: 0, customerId: 1, recordedAt: '$receipt.verifiedAt',
-        amountVnd: { $cond: [{ $eq: ['$receipt.receiptMoney.currency', 'VND'] },
-          { $cond: ['$counterPaymentBookingId',
-            { $cond: [{ $eq: ['$counterCheckoutId', '$receipt.counterReceiptId'] }, '$allocation.amountVnd', null] },
-            '$receipt.receiptMoney.amountVnd'] }, null] } } }
-    ], { session, maxTimeMS: QUERY_MS })),
+    async readReceipts(ids, { from, asOf }, session) {
+      const rows = await boundedRows(col('bookings').aggregate([
+        { $match: { customerId: { $in: ids }, paymentMode: 'PREPAY' } },
+        { $set: { receiptBookingId: { $ifNull: ['$counterPaymentBookingId', '$_id'] } } },
+        { $lookup: { from: 'payments', localField: 'receiptBookingId', foreignField: 'bookingId', as: 'receipt', pipeline: [
+          { $match: { state: 'VERIFIED', $or: [{ verifiedAt: { $gte: from, $lt: asOf } }, { verifiedAt: { $not: { $type: 'date' } } }] } },
+          { $project: { receiptMoney: 1, verifiedAt: 1, counterReceiptId: 1, bookingAllocations: 1 } }
+        ] } },
+        { $unwind: '$receipt' },
+        { $limit: MAX_SPEND_ROWS + 1 },
+        { $set: { allocation: { $first: { $filter: { input: '$receipt.bookingAllocations',
+          as: 'row', cond: { $eq: ['$$row.bookingId', '$_id'] } } } } } },
+        { $project: { _id: 0, sourceId: '$_id', customerId: 1, recordedAt: '$receipt.verifiedAt',
+          amountVnd: { $cond: [{ $eq: ['$receipt.receiptMoney.currency', 'VND'] },
+            { $cond: ['$counterPaymentBookingId',
+              { $cond: [{ $eq: ['$counterCheckoutId', '$receipt.counterReceiptId'] }, '$allocation.amountVnd', null] },
+              '$receipt.receiptMoney.amountVnd'] }, null] } } }
+      ], { session, maxTimeMS: QUERY_MS }));
+      return withRefunds(rows, 'bookingId', session);
+    },
+
+    async readGrooming(ids, { from, asOf }, session) {
+      const paymentInWindow = path => ({ [path]: { $gte: from, $lt: asOf } });
+      const rows = await boundedRows(col('groomingappointments').aggregate([
+        { $match: { customerId: { $in: ids }, $or: ['payment', 'prepaid'].flatMap(key => [
+          { [`${key}.amountVnd`]: { $gt: 0 }, ...paymentInWindow(`${key}.paidAt`) },
+          { [`${key}.amountVnd`]: { $gt: 0 }, [`${key}.paidAt`]: { $not: { $type: 'date' } } }
+        ]) } },
+        { $limit: MAX_SPEND_ROWS + 1 },
+        { $project: { _id: 0, sourceId: '$_id', customerId: 1, 'payment.amountVnd': 1, 'payment.paidAt': 1,
+          'prepaid.amountVnd': 1, 'prepaid.paidAt': 1 } }
+      ], { session, maxTimeMS: QUERY_MS }));
+      return withRefunds(rows, 'appointmentId', session);
+    },
 
     readOrders: (ids, session) => boundedRows(col('productorders').find({
       customerId: { $in: ids }, paid: true, status: { $nin: EXCLUDED_ORDER_STATES }
