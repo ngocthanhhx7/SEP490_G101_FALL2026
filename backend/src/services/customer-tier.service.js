@@ -72,17 +72,20 @@ function collectSpend(totals, rows, { from, asOf }) {
 }
 
 function groomingSpend(appointments, { from, asOf }) {
-  return appointments.flatMap(({ customerId, payment, prepaid, refunds }) => {
+  return appointments.flatMap(({ customerId, payment, prepaid, refunds, hasItemizedShopPayments }) => {
     const advanceVnd = prepaid?.amountVnd ?? 0;
     const collectedVnd = payment?.amountVnd ?? advanceVnd;
-    if (!validMoney(advanceVnd) || !validMoney(collectedVnd) || collectedVnd < advanceVnd) {
+    // Itemized shop payments already exclude tips from the cumulative summary.
+    const includedTipVnd = hasItemizedShopPayments ? 0 : (payment?.tipVnd ?? 0);
+    if (!validMoney(advanceVnd) || !validMoney(collectedVnd) || !validMoney(includedTipVnd)
+      || collectedVnd < advanceVnd || collectedVnd - advanceVnd < includedTipVnd) {
       throw new Error('Invalid customer tier grooming payment amount');
     }
     // Counter checkout is mirrored by the appointment's prepaid amount. The
     // shop payment is cumulative, so only its increase is another charge.
     const charges = [
       { amountVnd: advanceVnd, recordedAt: prepaid?.paidAt },
-      { amountVnd: collectedVnd - advanceVnd, recordedAt: payment?.paidAt }
+      { amountVnd: collectedVnd - advanceVnd - includedTipVnd, recordedAt: payment?.paidAt }
     ].filter(row => row.amountVnd > 0);
     if (charges.some(row => !validDate(row.recordedAt))) return [{ customerId, recordedAt: null }];
     const eligible = charges.filter(row => row.recordedAt >= from && row.recordedAt < asOf);

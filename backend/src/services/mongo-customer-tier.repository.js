@@ -122,8 +122,10 @@ export function createMongoCustomerTierRepository(connection) {
           { [`${key}.amountVnd`]: { $gt: 0 }, [`${key}.paidAt`]: { $not: { $type: 'date' } } }
         ]) } },
         { $limit: MAX_SPEND_ROWS + 1 },
-        { $project: { _id: 0, sourceId: '$_id', customerId: 1, 'payment.amountVnd': 1, 'payment.paidAt': 1,
-          'prepaid.amountVnd': 1, 'prepaid.paidAt': 1 } }
+        { $project: { _id: 0, sourceId: '$_id', customerId: 1,
+          'payment.amountVnd': 1, 'payment.paidAt': 1, 'payment.tipVnd': 1,
+          'prepaid.amountVnd': 1, 'prepaid.paidAt': 1,
+          hasItemizedShopPayments: { $cond: [{ $isArray: '$shopPayments' }, { $gt: [{ $size: '$shopPayments' }, 0] }, false] } } }
       ], { session, maxTimeMS: QUERY_MS }));
       return withRefunds(rows, 'appointmentId', session);
     },
