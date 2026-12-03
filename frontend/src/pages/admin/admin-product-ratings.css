@@ -5,6 +5,19 @@
 }
 .pwc-ar-filter-field { display: grid; gap: .35rem; min-width: 0; }
 .pwc-ar-filter-field > span { font-size: .85rem; font-weight: 800; color: var(--shop-muted); }
+.pwc-ar-filter-field select.pwc-shop-field {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.pwc-ar-filter-field select.pwc-shop-field:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+.pwc-ar-filter-field select.pwc-shop-field:disabled { cursor: not-allowed; }
 .pwc-ar-table-panel { padding: 0; overflow: hidden; }
 .pwc-ar-table { min-width: 66rem; font-size: .9rem; }
 .pwc-ar-table th { white-space: nowrap; padding-block: .85rem; }

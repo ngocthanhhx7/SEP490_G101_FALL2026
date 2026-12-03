@@ -221,6 +221,81 @@ describe('My Orders Rate Product dialog (UC-97)', () => {
 
     expect(await screen.findByText('Sản phẩm này không thể đánh giá nữa: bạn đã đánh giá hoặc đã quá hạn đánh giá.')).toBeVisible();
   });
+
+  test('supports native radio group keyboard navigation (single Tab stop, Space, ArrowRight, ArrowLeft)', async () => {
+    const api = {
+      listOrders: jest.fn().mockResolvedValue({ data: [deliveredOrder], meta: { page: { page: 1, limit: 20, total: 1 } } }),
+      submitProductRating: jest.fn().mockResolvedValue({ id: 'r1', productId: 'p1', rating: 2 }),
+      getCart: jest.fn().mockResolvedValue({ data: { lines: [], lineCount: 0, subtotal: 0, total: 0, deliveryFee: 25000, hasUnavailable: false } })
+    };
+    renderShop(api, '/customer/product-orders', { id: 'c1', roles: ['CUSTOMER'], displayName: 'Nguyễn Văn An' });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Đánh giá' }));
+    const dialog = await screen.findByRole('dialog');
+    const group = within(dialog).getByRole('radiogroup', { name: 'Mức hài lòng' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(5);
+
+    const names = new Set(radios.map((radio) => radio.getAttribute('name')));
+    expect(names.size).toBe(1);
+    expect([...names][0]).toBeTruthy();
+    radios.forEach((radio, index) => {
+      expect(radio.tagName).toBe('INPUT');
+      expect(radio).toHaveAttribute('type', 'radio');
+      expect(radio).toHaveAttribute('value', String(index + 1));
+      expect(radio).toBeRequired();
+      expect(radio).not.toHaveAttribute('tabindex');
+      expect(radio).toHaveAccessibleName(`${index + 1} sao`);
+      expect(radio).not.toBeChecked();
+    });
+
+    // Helper matching native browser Tab-stop semantics: a radio group with one shared name is a single Tab stop.
+    const form = dialog.querySelector('form');
+    const getNativeTabStops = () => {
+      const seenRadioGroups = new Set();
+      return [...form.querySelectorAll('input, textarea, select, button')].filter((el) => {
+        if (el.disabled || el.tabIndex < 0) return false;
+        if (el.tagName === 'INPUT' && el.type === 'radio' && el.name) {
+          if (seenRadioGroups.has(el.name)) return false;
+          const groupRadios = [...form.querySelectorAll(`input[type="radio"][name="${el.name}"]`)].filter((r) => !r.disabled);
+          const target = groupRadios.find((r) => r.checked) || groupRadios[0];
+          if (el !== target) return false;
+          seenRadioGroups.add(el.name);
+        }
+        return true;
+      });
+    };
+
+    // Before selection: Tab enters the radio group once at "1 sao", next Tab stop is the comment textarea.
+    const initialStops = getNativeTabStops();
+    expect(initialStops).toEqual([radios[0], within(dialog).getByLabelText(/Nhận xét/)]);
+
+    // Tab into the group -> Space selects "1 sao" and displays "1/5 sao".
+    initialStops[0].focus();
+    expect(radios[0]).toHaveFocus();
+    fireEvent.keyDown(radios[0], { key: ' ' });
+    expect(radios[0]).toBeChecked();
+    expect(within(dialog).getByText('1/5 sao')).toBeVisible();
+
+    // ArrowRight moves focus and selection to 2 sao then 3 sao; ArrowLeft moves back to 2 sao.
+    fireEvent.keyDown(radios[0], { key: 'ArrowRight' });
+    expect(radios[1]).toHaveFocus();
+    expect(radios[1]).toBeChecked();
+    expect(within(dialog).getByText('2/5 sao')).toBeVisible();
+
+    fireEvent.keyDown(radios[1], { key: 'ArrowRight' });
+    expect(radios[2]).toHaveFocus();
+    expect(radios[2]).toBeChecked();
+    expect(within(dialog).getByText('3/5 sao')).toBeVisible();
+
+    fireEvent.keyDown(radios[2], { key: 'ArrowLeft' });
+    expect(radios[1]).toHaveFocus();
+    expect(radios[1]).toBeChecked();
+    expect(within(dialog).getByText('2/5 sao')).toBeVisible();
+
+    // After selection: radio group still exposes only a single Tab stop (the checked radio) before textarea.
+    expect(getNativeTabStops()).toEqual([radios[1], within(dialog).getByLabelText(/Nhận xét/)]);
+  });
 });
 
 describe('Admin Product Ratings screen & route guard (UC-98)', () => {
@@ -269,9 +344,20 @@ describe('Admin Product Ratings screen & route guard (UC-98)', () => {
     expect(screen.getByText(/Chứa số điện thoại và quảng cáo/)).toBeVisible();
     expect(screen.getByText(/Quản Trị Viên/)).toBeVisible();
 
+    // Filter selects keep native <select>, accessible labels, and keyboard/change selection
+    const ratingSelect = screen.getByRole('combobox', { name: 'Số sao' });
+    const statusSelect = screen.getByRole('combobox', { name: 'Trạng thái' });
+    expect(ratingSelect.tagName).toBe('SELECT');
+    expect(statusSelect.tagName).toBe('SELECT');
+    ratingSelect.focus();
+    expect(ratingSelect).toHaveFocus();
+
     // Filter status -> empty -> MSG186 inside table
-    fireEvent.change(screen.getByLabelText('Số sao'), { target: { value: '1' } });
+    fireEvent.change(ratingSelect, { target: { value: '1' } });
+    expect(ratingSelect).toHaveValue('1');
     expect(await screen.findByText('Không có đánh giá nào khớp với bộ lọc.')).toBeVisible();
+    fireEvent.change(statusSelect, { target: { value: 'HIDDEN' } });
+    expect(statusSelect).toHaveValue('HIDDEN');
 
     // Clear filter back to rows
     fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));

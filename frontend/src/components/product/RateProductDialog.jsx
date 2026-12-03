@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Star } from 'lucide-react';
 import { Button, Dialog } from '../ui/index.js';
 import { ProductPhoto } from './ProductPhoto.jsx';
@@ -19,6 +19,7 @@ export function RateProductDialog({ open, order, line, api, onClose, onRated, on
   const [ratingError, setRatingError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const radioRefs = useRef([]);
 
   useEffect(() => {
     if (!open) return;
@@ -32,8 +33,32 @@ export function RateProductDialog({ open, order, line, api, onClose, onRated, on
   if (!open || !order || !line) return null;
 
   const formId = `rate-product-form-${order.id}-${line.productId}`;
+  const radioName = `rate-product-stars-${order.id}-${line.productId}`;
   const receivedLabel = formatOrderDate(order.deliveredAt);
   const deadlineLabel = formatOrderDate(line.ratingDeadlineAt);
+
+  function selectStars(value) {
+    setStars(value);
+    setRatingError('');
+  }
+
+  function handleStarKeyDown(event, index) {
+    if (submitting) return;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const nextIndex = (index + 1) % STAR_OPTIONS.length;
+      selectStars(STAR_OPTIONS[nextIndex][0]);
+      radioRefs.current[nextIndex]?.focus();
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const nextIndex = (index - 1 + STAR_OPTIONS.length) % STAR_OPTIONS.length;
+      selectStars(STAR_OPTIONS[nextIndex][0]);
+      radioRefs.current[nextIndex]?.focus();
+    } else if (event.key === ' ' || event.key === 'Spacebar') {
+      event.preventDefault();
+      selectStars(STAR_OPTIONS[index][0]);
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -95,21 +120,28 @@ export function RateProductDialog({ open, order, line, api, onClose, onRated, on
         <fieldset className="pwc-rate-fieldset">
           <legend className="pwc-shop-label">Mức hài lòng <span aria-hidden="true">*</span></legend>
           <div className="pwc-rate-star-picker" role="radiogroup" aria-label="Mức hài lòng" aria-required="true">
-            {STAR_OPTIONS.map(([value, label]) => {
+            {STAR_OPTIONS.map(([value, label], index) => {
               const active = value <= stars;
               return (
-                <button
+                <label
                   key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={stars === value}
-                  aria-label={label}
-                  className={`pwc-rate-star-btn${active ? ' is-selected' : ''}`}
-                  disabled={submitting}
-                  onClick={() => { setStars(value); setRatingError(''); }}
+                  className={`pwc-rate-star-option${active ? ' is-selected' : ''}${submitting ? ' is-disabled' : ''}`}
                 >
+                  <input
+                    ref={(node) => { radioRefs.current[index] = node; }}
+                    type="radio"
+                    name={radioName}
+                    value={String(value)}
+                    checked={stars === value}
+                    required
+                    disabled={submitting}
+                    className="pwc-rate-star-input"
+                    onChange={() => selectStars(value)}
+                    onKeyDown={(event) => handleStarKeyDown(event, index)}
+                  />
                   <Star size={26} aria-hidden="true" className={`pwc-rating-star ${active ? 'is-filled' : 'is-empty'}`} />
-                </button>
+                  <span className="pwc-visually-hidden">{label}</span>
+                </label>
               );
             })}
             {stars > 0 && <span className="pwc-rate-star-text">{stars}/5 sao</span>}
