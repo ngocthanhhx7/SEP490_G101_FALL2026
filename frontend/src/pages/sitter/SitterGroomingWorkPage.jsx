@@ -4,13 +4,21 @@ import {
 } from '../../constants/grooming-messages.js';
 import {
   formatCustomerDeclaration, formatPetSubtitle, formatVietnamDateLong, formatVietnamDateShort,
-  formatVietnamShortDateTime, formatVietnamTime, shiftVietnamDate, vietnamTodayDate
+  formatVietnamTime, shiftVietnamDate, vietnamTodayDate
 } from '../../utils/grooming-staff-format.js';
+import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNotesHistory.jsx';
 import './sitter-grooming-work.css';
+
+function newClientNoteId() {
+  return globalThis.crypto?.randomUUID?.() ?? `note-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
 
 function errorCopy(failure) {
   if (failure?.code === 'VERSION_CONFLICT') return 'Lịch hẹn đã thay đổi. Đang tải lại danh sách mới nhất.';
   if (failure?.code === 'FORBIDDEN') return 'Bé này không còn được giao cho bạn.';
+  if (failure?.code === 'GROOMING_NOTE_NOT_ALLOWED') return 'Không thể thêm ghi chú sau khi lịch đã trả thú hoặc đã đóng.';
+  if (failure?.code === 'GROOMING_NOTE_LIMIT_REACHED') return 'Mỗi thú cưng chỉ được thêm tối đa 5 ghi chú trong một lịch spa.';
+  if (failure?.code === 'IDEMPOTENCY_CONFLICT') return 'Khoá gửi lại ghi chú đã được dùng cho nội dung khác. Vui lòng thử lại.';
   if (failure?.code === 'GROOMING_INVALID_PET_STATE') return 'Trạng thái của bé đã thay đổi. Vui lòng kiểm tra lại.';
   if (failure?.status === 422) return MSG01;
   return 'Chưa cập nhật được công việc spa. Vui lòng thử lại.';
@@ -27,6 +35,7 @@ export function SitterGroomingWorkPage({ api }) {
   const [stopReasons, setStopReasons] = useState({});
   const [stopErrors, setStopErrors] = useState({});
   const [noteDrafts, setNoteDrafts] = useState({});
+  const [noteKeys, setNoteKeys] = useState({});
   const [noteErrors, setNoteErrors] = useState({});
 
   const loadWork = useCallback(() => {
@@ -111,10 +120,19 @@ export function SitterGroomingWorkPage({ api }) {
       return;
     }
     if (busyKey) return;
+    const clientNoteId = noteKeys[cardKey] || newClientNoteId();
+    if (!noteKeys[cardKey]) {
+      setNoteKeys(current => ({ ...current, [cardKey]: clientNoteId }));
+    }
     setBusyKey(`${cardKey}:note`); setBanner(null);
     try {
-      await api.addNote(item.appointmentId, item.petId, { note });
+      await api.addNote(item.appointmentId, item.petId, { note, clientNoteId });
       setNoteDrafts(current => ({ ...current, [cardKey]: '' }));
+      setNoteKeys(current => {
+        const next = { ...current };
+        delete next[cardKey];
+        return next;
+      });
       setNoteErrors(current => ({ ...current, [cardKey]: '' }));
       setBanner({ kind: 'success', text: MSG51 });
       loadWork();
@@ -329,41 +347,50 @@ export function SitterGroomingWorkPage({ api }) {
 
           <div className="grooming-work__notes-section">
             <h3>Ghi vào hồ sơ thú cưng</h3>
-            {item.groomingNotes?.length > 0 && (
-              <ul className="grooming-work__notes-list">
-                {item.groomingNotes.map((note, idx) => (
-                  <li key={`${note.createdAt ?? idx}-${idx}`}>
-                    {note.kind === 'SAFETY_STOP' && <span className="grooming-work__note-tag">Dừng an toàn</span>}
-                    <span>{note.text}</span>
-                    {note.createdAt && <small> · {formatVietnamShortDateTime(note.createdAt)}</small>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <label className="grooming-work__field">
-              <span className="grooming-work__sr-label">Nội dung ghi chú cho {item.petName}</span>
-              <textarea
-                rows={2}
-                maxLength={1000}
-                value={noteDrafts[cardKey] ?? ''}
-                disabled={Boolean(busyKey)}
-                placeholder="Ghi chú hành vi, độ nhạy cảm hoặc lưu ý cho lần check-in sau..."
-                onChange={event => {
-                  setNoteDrafts(current => ({ ...current, [cardKey]: event.target.value }));
-                  setNoteErrors(current => ({ ...current, [cardKey]: '' }));
-                }}
-              />
-            </label>
-            {noteErrors[cardKey] && <p role="alert" className="grooming-work__field-error">{noteErrors[cardKey]}</p>}
-            <div>
-              <button
-                type="button"
-                className="grooming-work__secondary-btn"
-                disabled={Boolean(busyKey)}
-                onClick={() => handleSaveNote(item)}>
-                Lưu ghi chú
-              </button>
-            </div>
+            <PetGroomingNotesHistory
+              appointmentId={item.appointmentId}
+              petId={item.petId}
+              initialNotes={item.groomingNotes}
+              totalCount={item.groomingNotesTotal}
+              loadNotesPage={api?.listNotes}
+              listClassName="grooming-work__notes-list"
+              badgeClassName="grooming-work__note-tag"
+              buttonClassName="grooming-work__secondary-btn"
+            />
+            {item.canAddNote !== false
+              ? <>
+                <label className="grooming-work__field">
+                  <span className="grooming-work__sr-label">Nội dung ghi chú cho {item.petName}</span>
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    value={noteDrafts[cardKey] ?? ''}
+                    disabled={Boolean(busyKey)}
+                    placeholder="Ghi chú hành vi, độ nhạy cảm hoặc lưu ý cho lần check-in sau..."
+                    onChange={event => {
+                      setNoteDrafts(current => ({ ...current, [cardKey]: event.target.value }));
+                      setNoteKeys(current => {
+                        if (!current[cardKey]) return current;
+                        const next = { ...current };
+                        delete next[cardKey];
+                        return next;
+                      });
+                      setNoteErrors(current => ({ ...current, [cardKey]: '' }));
+                    }}
+                  />
+                </label>
+                {noteErrors[cardKey] && <p role="alert" className="grooming-work__field-error">{noteErrors[cardKey]}</p>}
+                <div>
+                  <button
+                    type="button"
+                    className="grooming-work__secondary-btn"
+                    disabled={Boolean(busyKey)}
+                    onClick={() => handleSaveNote(item)}>
+                    {busyKey === `${cardKey}:note` ? 'Đang lưu…' : 'Lưu ghi chú'}
+                  </button>
+                </div>
+              </>
+              : <p className="grooming-work__subtitle">Lịch đã trả thú hoặc đã đóng, không thể thêm ghi chú mới.</p>}
           </div>
         </article>;
       })}

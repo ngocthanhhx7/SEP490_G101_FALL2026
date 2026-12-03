@@ -12,6 +12,7 @@ import { formatVietnamDateTime } from '../../utils/system-settings-format.js';
 import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import { StaffGroomingCheckInForm } from './StaffGroomingCheckInForm.jsx';
 import { StaffGroomingHandBackPanel } from './StaffGroomingHandBackPanel.jsx';
+import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNotesHistory.jsx';
 
 export function resolveDisplayStatus(doc) {
   if (doc?.displayStatus) return doc.displayStatus;
@@ -283,14 +284,17 @@ export function StaffGroomingDetailPanel({
                 <p className="staff-grooming__declaration">
                   <strong>Khách khai:</strong> {formatCustomerDeclaration(pet)}
                 </p>
-                {pet.groomingNotes?.length > 0 && <div className="staff-grooming__profile-notes">
-                  <strong>Ghi chú hồ sơ thú cưng từ lần trước:</strong>
-                  <ul>
-                    {pet.groomingNotes.map((note, idx) => (
-                      <li key={`${note.createdAt ?? idx}-${idx}`}>{note.text}</li>
-                    ))}
-                  </ul>
-                </div>}
+                <PetGroomingNotesHistory
+                  appointmentId={record.id}
+                  petId={pet.id}
+                  initialNotes={pet.groomingNotes}
+                  totalCount={pet.groomingNotesTotal}
+                  loadNotesPage={api?.listPetNotes}
+                  heading="Ghi chú hồ sơ thú cưng từ lần trước:"
+                  wrapperClassName="staff-grooming__profile-notes"
+                  badgeClassName="staff-grooming__note-badge"
+                  buttonClassName="staff-grooming__secondary-btn"
+                />
               </article>;
             })}
           </div>
@@ -364,14 +368,17 @@ export function StaffGroomingDetailPanel({
               <strong>Phụ phí:</strong> {pet.surchargeLabel ? `${pet.surchargeLabel} · ` : ''}{formatStaffVnd(pet.surchargeVnd)}
               {pet.surchargeConsent === true ? ' (Khách đã đồng ý)' : pet.surchargeConsent === false ? ' (Khách không đồng ý)' : ''}
             </p>}
-            {pet.groomingNotes?.length > 0 && <div className="staff-grooming__profile-notes">
-              <strong>Ghi chú hồ sơ thú cưng:</strong>
-              <ul>
-                {pet.groomingNotes.map((note, idx) => (
-                  <li key={`${note.createdAt ?? idx}-${idx}`}>{note.text}</li>
-                ))}
-              </ul>
-            </div>}
+            <PetGroomingNotesHistory
+              appointmentId={record.id}
+              petId={pet.id}
+              initialNotes={pet.groomingNotes}
+              totalCount={pet.groomingNotesTotal}
+              loadNotesPage={api?.listPetNotes}
+              heading="Ghi chú hồ sơ thú cưng:"
+              wrapperClassName="staff-grooming__profile-notes"
+              badgeClassName="staff-grooming__note-badge"
+              buttonClassName="staff-grooming__secondary-btn"
+            />
             <div className="staff-grooming__assign-area">
               <span className="staff-grooming__field-label">Giao cho</span>
               {pet.assignedSitterId && !assigningThisPet && <div className="staff-grooming__assigned-row">

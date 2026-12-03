@@ -1,20 +1,34 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
-import { GROOMING_FINISHED_PET_STATUSES } from '../../constants/grooming.js';
+import {
+  GROOMING_FINISHED_PET_STATUSES, GROOMING_NOTE_CLOSED_APPOINTMENT_STATUSES,
+  GROOMING_NOTE_WRITABLE_PET_STATUSES, GROOMING_PET_NOTE_MAX_PER_APPOINTMENT
+} from '../../constants/grooming.js';
 import { groomingLocalDate, groomingLocalTime, isGroomingDate } from '../../utils/grooming-slot-time.js';
 import {
-  groomingPetNoteInput, groomingSitterActionInput, groomingStopPetInput
+  groomingPetNoteInput, groomingPetNotesQueryInput, groomingSitterActionInput, groomingStopPetInput
 } from '../../validators/grooming-staff.validator.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
+import {
+  formatGroomingNote, loadRecentPetGroomingNotes, readPetGroomingNotesPage
+} from './grooming-pet-notes.service.js';
 
 const oid = value => new Types.ObjectId(String(value));
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const fail = (code, message, status = 409) => { throw new AppError(status, code, message); };
 const FINISHED_STATUSES = new Set(GROOMING_FINISHED_PET_STATUSES);
 const VISIBLE_PET_STATUSES = new Set(['CHECKED_IN', 'IN_PROGRESS', 'READY', 'STOPPED']);
+const WRITABLE_NOTE_PET_STATUSES = new Set(GROOMING_NOTE_WRITABLE_PET_STATUSES);
+const CLOSED_NOTE_APPOINTMENT_STATUSES = new Set(GROOMING_NOTE_CLOSED_APPOINTMENT_STATUSES);
+
+function isNoteWritable(doc, pet) {
+  return Boolean(doc) && !doc.handedBackAt
+    && !CLOSED_NOTE_APPOINTMENT_STATUSES.has(doc.status)
+    && WRITABLE_NOTE_PET_STATUSES.has(pet?.status);
+}
 
 function weekdayOf(localDate) {
   return new Date(`${localDate}T12:00:00Z`).getUTCDay() || 7;
@@ -155,38 +169,25 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
     const breedCodes = [...new Set(assignedPairs.map(({ pet }) => pet.petSnapshot?.breedCode).filter(Boolean))];
     const petRecordIds = [...new Set(assignedPairs.map(({ pet }) => pet.petId).filter(Boolean).map(String))].filter(validId);
 
-    const [customers, breeds, petRecords] = await Promise.all([
+    const [customers, breeds, notesByPet] = await Promise.all([
       customerIds.length
         ? col('users').find({ _id: { $in: customerIds.map(oid) } }, { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray()
         : [],
       breedCodes.length
         ? col('reference_catalog').find({ kind: 'BREED', code: { $in: breedCodes } }, { projection: { code: 1, name: 1 }, maxTimeMS: 2000 }).toArray()
         : [],
-      petRecordIds.length
-        ? col('pets').find({ _id: { $in: petRecordIds.map(oid) } }, { projection: { groomingNotes: 1 }, maxTimeMS: 2000 }).toArray()
-        : []
+      loadRecentPetGroomingNotes(col, petRecordIds)
     ]);
 
     const customerNames = new Map(customers.map(row => [String(row._id), row.displayName ?? 'Khách hàng']));
     const breedNames = new Map(breeds.map(row => [row.code, row.name]));
-    const notesByPet = new Map(petRecords.map(row => [
-      String(row._id),
-      (Array.isArray(row.groomingNotes) ? row.groomingNotes : [])
-        .map(note => ({
-          text: note.text,
-          kind: note.kind ?? 'NOTE',
-          appointmentCode: note.appointmentCode ?? null,
-          createdByName: note.createdByName ?? null,
-          createdAt: note.createdAt instanceof Date ? note.createdAt.toISOString() : (note.createdAt ?? null)
-        }))
-        .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
-    ]));
 
     const items = assignedPairs.map(({ doc, pet }) => {
       const effectiveStart = pet.assignmentWindow?.startAt ?? doc.slot.startAt;
       const effectiveStartHm = groomingLocalTime(effectiveStart);
       const breedCode = pet.petSnapshot?.breedCode ?? null;
       const petRecordId = pet.petId ? String(pet.petId) : null;
+      const noteInfo = petRecordId ? (notesByPet.get(petRecordId) ?? { items: [], total: 0 }) : { items: [], total: 0 };
       return {
         appointmentId: String(doc._id),
         appointmentCode: doc.code,
@@ -211,6 +212,7 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
           durationMinutes: service.durationMinutes
         })),
         status: pet.status,
+        canAddNote: isNoteWritable(doc, pet),
         answers: pet.answers ? {
           biteOrScratch: pet.answers.biteOrScratch ?? null,
           skinCondition: pet.answers.skinCondition ?? null
@@ -220,7 +222,8 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         readyAt: pet.readyAt ?? null,
         stoppedAt: pet.stoppedAt ?? null,
         stopReason: pet.stopReason ?? null,
-        groomingNotes: petRecordId ? (notesByPet.get(petRecordId) ?? []) : []
+        groomingNotes: noteInfo.items,
+        groomingNotesTotal: noteInfo.total
       };
     });
 
@@ -404,47 +407,181 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
     });
   }
 
-  async function addPetNote(actor, appointmentId, petId, body) {
-    const input = groomingPetNoteInput(body);
+  async function readAppointmentNoteState(petOid, appointmentOid, clientNoteId, session) {
+    const rows = await col('pets').aggregate([
+      { $match: { _id: petOid } },
+      {
+        $project: {
+          existingByKey: {
+            $first: {
+              $filter: {
+                input: { $ifNull: ['$groomingNotes', []] },
+                as: 'n',
+                cond: {
+                  $and: [
+                    { $eq: ['$$n.appointmentId', appointmentOid] },
+                    { $eq: ['$$n.kind', 'NOTE'] },
+                    { $eq: ['$$n.clientNoteId', clientNoteId] }
+                  ]
+                }
+              }
+            }
+          },
+          appointmentNoteCount: {
+            $size: {
+              $filter: {
+                input: { $ifNull: ['$groomingNotes', []] },
+                as: 'n',
+                cond: {
+                  $and: [
+                    { $eq: ['$$n.appointmentId', appointmentOid] },
+                    { $eq: ['$$n.kind', 'NOTE'] }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ], { session, maxTimeMS: 2000 }).toArray();
+    return rows[0] ?? null;
+  }
+
+  async function addPetNote(actor, appointmentId, petId, body, idempotencyKey) {
     return unit.run(async session => {
       const { sitterId, sitterOid, displayName } = await authorizeSitter(actor, session);
       const doc = await loadAppointment(appointmentId, session);
       const { pet } = findAssignedPet(doc, petId, sitterId);
-      if (['CANCELLED', 'NO_SHOW'].includes(doc.status) || pet.status === 'CANCELLED_NO_CHARGE') {
-        fail('GROOMING_INVALID_PET_STATE', 'Không thể thêm ghi chú cho lịch đã huỷ.', 409);
+      if (!isNoteWritable(doc, pet)) {
+        fail('GROOMING_NOTE_NOT_ALLOWED', 'Không thể thêm ghi chú khi lịch đã trả thú, đã đóng hoặc bé chưa ở trạng thái chăm sóc.', 409);
       }
+      const input = groomingPetNoteInput(body, idempotencyKey);
       if (!pet.petId) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+      const petOid = oid(pet.petId);
+      const state = await readAppointmentNoteState(petOid, doc._id, input.clientNoteId, session);
+      if (!state) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+      if (state.existingByKey) {
+        if (state.existingByKey.text !== input.note) {
+          fail('IDEMPOTENCY_CONFLICT', 'Khoá gửi lại ghi chú đã được dùng cho nội dung khác.', 409);
+        }
+        return {
+          appointmentId,
+          petId,
+          petRecordId: String(pet.petId),
+          note: formatGroomingNote(state.existingByKey),
+          duplicate: true,
+          messageCode: 'MSG51'
+        };
+      }
+      if ((state.appointmentNoteCount ?? 0) >= GROOMING_PET_NOTE_MAX_PER_APPOINTMENT) {
+        fail('GROOMING_NOTE_LIMIT_REACHED', 'Mỗi thú cưng chỉ được thêm tối đa 5 ghi chú trong một lịch spa.', 409);
+      }
+
       const at = now();
       const noteDoc = {
         text: input.note,
         kind: 'NOTE',
         appointmentId: doc._id,
         appointmentCode: doc.code,
+        clientNoteId: input.clientNoteId,
         createdBy: sitterOid,
         createdByName: displayName,
         createdAt: at
       };
       const updated = await col('pets').updateOne(
-        { _id: oid(pet.petId) },
+        {
+          _id: petOid,
+          $expr: {
+            $and: [
+              {
+                $eq: [
+                  {
+                    $size: {
+                      $filter: {
+                        input: { $ifNull: ['$groomingNotes', []] },
+                        as: 'n',
+                        cond: {
+                          $and: [
+                            { $eq: ['$$n.appointmentId', doc._id] },
+                            { $eq: ['$$n.kind', 'NOTE'] },
+                            { $eq: ['$$n.clientNoteId', input.clientNoteId] }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  0
+                ]
+              },
+              {
+                $lt: [
+                  {
+                    $size: {
+                      $filter: {
+                        input: { $ifNull: ['$groomingNotes', []] },
+                        as: 'n',
+                        cond: {
+                          $and: [
+                            { $eq: ['$$n.appointmentId', doc._id] },
+                            { $eq: ['$$n.kind', 'NOTE'] }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  GROOMING_PET_NOTE_MAX_PER_APPOINTMENT
+                ]
+              }
+            ]
+          }
+        },
         { $push: { groomingNotes: noteDoc } },
         { session }
       );
-      if (!updated.matchedCount) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+      if (!updated.matchedCount) {
+        const after = await readAppointmentNoteState(petOid, doc._id, input.clientNoteId, session);
+        if (!after) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+        if (after.existingByKey) {
+          if (after.existingByKey.text !== input.note) {
+            fail('IDEMPOTENCY_CONFLICT', 'Khoá gửi lại ghi chú đã được dùng cho nội dung khác.', 409);
+          }
+          return {
+            appointmentId,
+            petId,
+            petRecordId: String(pet.petId),
+            note: formatGroomingNote(after.existingByKey),
+            duplicate: true,
+            messageCode: 'MSG51'
+          };
+        }
+        fail('GROOMING_NOTE_LIMIT_REACHED', 'Mỗi thú cưng chỉ được thêm tối đa 5 ghi chú trong một lịch spa.', 409);
+      }
       return {
         appointmentId,
         petId,
         petRecordId: String(pet.petId),
-        note: {
-          text: noteDoc.text,
-          kind: noteDoc.kind,
-          appointmentCode: noteDoc.appointmentCode,
-          createdByName: noteDoc.createdByName,
-          createdAt: at.toISOString()
-        },
+        note: formatGroomingNote(noteDoc),
+        duplicate: false,
         messageCode: 'MSG51'
       };
     });
   }
 
-  return Object.freeze({ listWork, startPet, markReady, stopPet, addPetNote });
+  async function listPetNotes(actor, appointmentId, petId, query = {}) {
+    const { sitterId } = await authorizeSitter(actor);
+    const { page, limit } = groomingPetNotesQueryInput(query);
+    const doc = await loadAppointment(appointmentId);
+    const { pet } = findAssignedPet(doc, petId, sitterId);
+    if (!pet.petId) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+    const pageData = await readPetGroomingNotesPage(col, pet.petId, { page, limit });
+    if (!pageData) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+    return {
+      appointmentId,
+      petId,
+      petRecordId: String(pet.petId),
+      ...pageData
+    };
+  }
+
+  return Object.freeze({ listWork, startPet, markReady, stopPet, addPetNote, listPetNotes });
 }

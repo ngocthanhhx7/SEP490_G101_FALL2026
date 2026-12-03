@@ -16,7 +16,23 @@ function checkProduct(row) {
   if (!row || !text(row.id) || !text(row.code) || !text(row.name) || !CATEGORIES.includes(row.category)
     || !PET_TYPES.includes(row.petType) || !money(row.sellingPrice) || !money(row.available)
     || typeof row.inStock !== 'boolean' || !Array.isArray(row.photos)) invalid();
+  if (row.ratingCount !== undefined && !money(row.ratingCount)) invalid();
+  if (row.ratingAverage !== undefined && row.ratingAverage !== null
+    && (typeof row.ratingAverage !== 'number' || !Number.isFinite(row.ratingAverage)
+      || row.ratingAverage < 1 || row.ratingAverage > 5)) invalid();
   return row;
+}
+function checkPublicRating(row) {
+  if (!row || !text(row.id) || !text(row.reviewerName)
+    || !Number.isSafeInteger(row.rating) || row.rating < 1 || row.rating > 5
+    || typeof row.comment !== 'string' || !text(row.submittedAt)) invalid();
+  return row;
+}
+function checkRatingSummary(summary) {
+  if (!summary || !money(summary.count)
+    || (summary.average !== null && (typeof summary.average !== 'number' || !Number.isFinite(summary.average)
+      || summary.average < 1 || summary.average > 5))) invalid();
+  return summary;
 }
 function checkCart(cart) {
   if (!cart || !Array.isArray(cart.lines) || !money(cart.lineCount) || !money(cart.subtotal) || !money(cart.total)
@@ -71,6 +87,26 @@ export function createProductSalesApi(options) {
       checkProduct(response.data);
       if (typeof response.data.description !== 'string') invalid();
       return response;
+    },
+    async listProductRatings(productId, { page = 1, limit = 10 } = {}, { signal } = {}) {
+      const response = await request(`/products/${id(productId)}/ratings?page=${page}&limit=${limit}`, { signal });
+      if (!response.data || !Array.isArray(response.data.items)) invalid();
+      const summary = checkRatingSummary(response.data.summary);
+      const items = response.data.items.map(checkPublicRating);
+      return {
+        ...response,
+        data: { summary, items },
+        meta: { ...response.meta, page: readPagination(response.data) }
+      };
+    },
+    async submitProductRating(orderId, { productId, rating, comment = '' }) {
+      const response = notPending(await request(`/product-orders/${id(orderId)}/ratings`, {
+        method: 'POST',
+        body: { productId, rating, comment }
+      }));
+      const row = response.data;
+      if (!row || !text(row.id) || !text(row.productId) || !Number.isSafeInteger(row.rating)) invalid();
+      return row;
     },
     async getProductCustomerPrice(productId, { signal } = {}) {
       const response = await request(`/products/${id(productId)}/customer-price`, { signal });

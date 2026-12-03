@@ -1,12 +1,13 @@
 import { productSalesModels } from '../../models/product.model.js';
 import { parseProductQuery, parseObjectId } from '../../validators/product.validator.js';
 import { sellableQuantity } from './product-order-pricing.js';
+import { readProductRatingSummaries } from './product-rating.service.js';
 import { productSalesErrors } from './product-sales-errors.js';
 import { paginate } from '../pagination.service.js';
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function toProductSummary(doc) {
+export function toProductSummary(doc, ratingSummary = { average: null, count: 0 }) {
   const available = sellableQuantity(doc);
   return {
     id: String(doc._id),
@@ -18,13 +19,15 @@ export function toProductSummary(doc) {
     sellingPrice: doc.sellingPrice,
     photos: doc.photos ?? [],
     available,
-    inStock: available > 0
+    inStock: available > 0,
+    ratingAverage: ratingSummary?.average ?? null,
+    ratingCount: ratingSummary?.count ?? 0
   };
 }
 
 // Public read model: only Shown products are ever returned.
 export function createProductCatalogService({ connection }) {
-  const { Product } = productSalesModels(connection);
+  const { Product, ProductRating } = productSalesModels(connection);
   return Object.freeze({
     async list(query) {
       const { search, category, petType, limit, page } = parseProductQuery(query);
@@ -35,12 +38,17 @@ export function createProductCatalogService({ connection }) {
       // Code is globally unique; keep filtered shapes unchanged after skew benchmarks.
       const sort = search || category || petType ? { code: 1, _id: 1 } : { code: 1 };
       const result = await paginate(Product, { filter, sort, page, limit });
-      return { ...result, items: result.items.map(toProductSummary) };
+      const summaries = await readProductRatingSummaries(ProductRating, result.items.map((doc) => doc._id));
+      return {
+        ...result,
+        items: result.items.map((doc) => toProductSummary(doc, summaries.get(String(doc._id).toLowerCase())))
+      };
     },
     async read(productId) {
       const doc = await Product.findOne({ _id: parseObjectId(productId, 'productId'), visible: true, deletedAt: null }).lean();
       if (!doc) throw productSalesErrors.notFound();
-      return { ...toProductSummary(doc), description: doc.description ?? '' };
+      const summaries = await readProductRatingSummaries(ProductRating, [doc._id]);
+      return { ...toProductSummary(doc, summaries.get(String(doc._id).toLowerCase())), description: doc.description ?? '' };
     }
   });
 }

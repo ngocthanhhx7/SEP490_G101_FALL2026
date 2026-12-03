@@ -1,5 +1,7 @@
 import { AppError } from '../utils/app-error.js';
-import { GROOMING_CHECKIN_MAX_PHOTOS, GROOMING_MAX_PETS } from '../constants/grooming.js';
+import {
+  GROOMING_CHECKIN_MAX_PHOTOS, GROOMING_IDEMPOTENCY_KEY, GROOMING_MAX_PETS, GROOMING_PET_NOTE_PAGE_LIMIT
+} from '../constants/grooming.js';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 const PHOTO_ID = /^[0-9a-f]{64}$/i;
@@ -170,12 +172,51 @@ export function groomingStopPetInput(body) {
   };
 }
 
-export function groomingPetNoteInput(body) {
+function parseNoteKey(raw, field) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') invalid(`Invalid ${field}`, { field });
+  const trimmed = raw.trim();
+  if (!GROOMING_IDEMPOTENCY_KEY.test(trimmed)) {
+    invalid(`Invalid ${field}`, { field });
+  }
+  return trimmed;
+}
+
+export function groomingPetNoteInput(body, idempotencyHeader) {
   assertObject(body, 'Invalid pet note request body');
-  assertAllowedKeys(body, ['note'], 'Invalid pet note request body');
-  return {
-    note: parseRequiredText(body.note, 'note', 1000, 'Pet profile note is required')
-  };
+  assertAllowedKeys(body, ['note', 'clientNoteId'], 'Invalid pet note request body');
+  const note = parseRequiredText(body.note, 'note', 1000, 'Pet profile note is required');
+  const headerKey = parseNoteKey(idempotencyHeader, 'Idempotency-Key');
+  const bodyKey = parseNoteKey(body.clientNoteId, 'clientNoteId');
+  if (headerKey && bodyKey && headerKey !== bodyKey) {
+    invalid('Idempotency-Key and clientNoteId must match', { field: 'clientNoteId' });
+  }
+  const clientNoteId = headerKey ?? bodyKey;
+  if (!clientNoteId) {
+    invalid('Idempotency-Key or clientNoteId of 8 to 200 characters is required', { field: 'clientNoteId' });
+  }
+  return { note, clientNoteId };
+}
+
+export function groomingPetNotesQueryInput(query = {}) {
+  const value = query === undefined || query === null ? {} : query;
+  assertObject(value, 'Invalid pet notes query');
+  assertAllowedKeys(value, ['page', 'limit'], 'Unknown pet notes query parameter');
+  let page = 1;
+  if (value.page !== undefined && value.page !== '') {
+    if (!/^\d+$/.test(String(value.page))) invalid('Invalid page', { field: 'page' });
+    page = Number(value.page);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 10000) invalid('Invalid page', { field: 'page' });
+  }
+  let limit = GROOMING_PET_NOTE_PAGE_LIMIT;
+  if (value.limit !== undefined && value.limit !== '') {
+    if (!/^\d+$/.test(String(value.limit))) invalid('Invalid limit', { field: 'limit' });
+    limit = Number(value.limit);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > GROOMING_PET_NOTE_PAGE_LIMIT) {
+      invalid('Invalid limit', { field: 'limit' });
+    }
+  }
+  return { page, limit };
 }
 
 function parseOptionalMoney(value, field) {

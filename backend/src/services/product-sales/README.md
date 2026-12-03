@@ -128,3 +128,21 @@ are available only through the staff endpoints.
 Sale Staff record the inspection and mark an approved replacement as sent.
 Admin record the exchange, refund or rejection decision. Both roles can read
 claims and their photos.
+
+## Product ratings (GBR-54, UC-97, UC-98)
+
+`product-rating.service.js` manages customer product ratings for delivered
+(`DELIVERED`) and picked-up (`PICKED_UP`) online orders within 30 days of
+`deliveredAt`. Counter orders (`channel: 'COUNTER'`), other customers' orders,
+ineligible statuses, expired windows and repeat submissions are rejected; the
+database unique index `{ orderId: 1, productId: 1 }` rejects concurrent
+duplicates with `PRODUCT_RATING_ALREADY_SUBMITTED` (`MSG185`). Ratings cannot
+be edited or deleted.
+
+Public product catalog reads (`product-catalog.service.js`) and
+`GET /api/v1/products/:productId/ratings` count and display `SHOWN` ratings
+only, return shortened customer names (`shortenCustomerName`, e.g.
+`Nguyễn V. A.`) and never expose full names, customer IDs or order codes.
+Admin moderation (`GET /api/v1/admin/product-ratings`, `hide`, `show`) is
+Admin-only, requires a non-empty hide reason (`MSG01`, max 500 chars), records
+the moderating Admin and timestamp, and never notifies the customer.

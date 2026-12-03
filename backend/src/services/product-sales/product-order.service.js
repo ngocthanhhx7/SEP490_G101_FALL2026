@@ -16,6 +16,8 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createDeliveryCompletion, createOrderTransition } from './product-order-transition.js';
 import { priceProductOrder, ProductOrderAmountError, productOrderRefundAmount, sellableQuantity } from './product-order-pricing.js';
 import { checkProductPayment, requireUnpaidProductOutcome } from './product-order-payment.service.js';
+import { computeOrderLineRatingState } from './product-rating.service.js';
+import { PRODUCT_RATING_ELIGIBLE_ORDER_STATUSES } from '../../constants/product-rating-fields.js';
 import { productSalesErrors, requireCustomer } from './product-sales-errors.js';
 
 const HOUR_MS = 3_600_000;
@@ -77,7 +79,7 @@ export function createProductOrderService({
   connection, areaCatalog = createServiceAreaCatalog(connection), eligibility = createProductPricingEligibility({ connection }),
   clock = Date.now, paymentDeadlineHours = DEFAULT_PRODUCT_PAYMENT_DEADLINE_HOURS, payments = null
 }) {
-  const { Product, ProductCart, ProductOrder } = productSalesModels(connection);
+  const { Product, ProductCart, ProductOrder, ProductRating } = productSalesModels(connection);
   const { CustomerAddress } = petCareModels(connection);
   const unitOfWork = createUnitOfWork(connection);
   const notifications = createDomainNotifications({ connection, clock });
@@ -85,11 +87,55 @@ export function createProductOrderService({
   const completeDelivery = createDeliveryCompletion({ updateOrder, clock });
   const { nextCode: nextOrderCode } = createProductOrderCodeService({ connection });
 
+  async function hydrateCustomerOrders(docs) {
+    if (!docs.length) return [];
+    const eligibleOrderIds = docs
+      .filter((doc) => doc.channel !== COUNTER_CHANNEL && PRODUCT_RATING_ELIGIBLE_ORDER_STATUSES.includes(doc.status) && doc.deliveredAt)
+      .map((doc) => doc._id);
+    const productIds = [...new Set(docs.flatMap((doc) => (doc.lines ?? []).map((line) => String(line.productId))))];
+
+    const [ratings, products] = await Promise.all([
+      eligibleOrderIds.length && ProductRating && typeof ProductRating.find === 'function'
+        ? ProductRating.find({ orderId: { $in: eligibleOrderIds } }).select('orderId productId').lean()
+        : Promise.resolve([]),
+      productIds.length && Product && typeof Product.find === 'function'
+        ? Product.find({ _id: { $in: productIds } }).select('photos').lean()
+        : Promise.resolve([])
+    ]);
+
+    const ratedByOrder = new Map();
+    for (const row of ratings) {
+      const key = String(row.orderId).toLowerCase();
+      if (!ratedByOrder.has(key)) ratedByOrder.set(key, new Set());
+      ratedByOrder.get(key).add(String(row.productId).toLowerCase());
+    }
+    const photoByProduct = new Map(products.map((row) => [String(row._id).toLowerCase(), row.photos?.[0] ?? null]));
+    const nowMs = clock();
+
+    return docs.map((doc) => {
+      const view = toOrderView(doc);
+      const lineRatingState = computeOrderLineRatingState(doc, ratedByOrder.get(String(doc._id).toLowerCase()) ?? new Set(), nowMs);
+      return {
+        ...view,
+        lines: view.lines.map((line) => ({
+          ...line,
+          productPhoto: photoByProduct.get(line.productId.toLowerCase()) ?? null,
+          ...lineRatingState(line.productId)
+        }))
+      };
+    });
+  }
+
+  async function hydrateCustomerOrder(doc) {
+    const [view] = await hydrateCustomerOrders([doc]);
+    return view;
+  }
+
   async function replay(customerId, key, fingerprint) {
     const existing = await ProductOrder.findOne({ customerId, idempotencyKey: key, channel: { $ne: COUNTER_CHANNEL } }).lean();
     if (!existing) return null;
     if (existing.requestFingerprint !== fingerprint) throw productSalesErrors.idempotencyConflict();
-    return toOrderView(existing);
+    return hydrateCustomerOrder(existing);
   }
 
   async function loadDeliveryAddress(customerId, addressId, session = null) {
@@ -176,7 +222,7 @@ export function createProductOrderService({
           await ProductCart.updateOne({ customerId }, { $set: { lines: [] }, $inc: { version: 1 } }, { session });
           return created.toObject();
         });
-        return toOrderView(order);
+        return hydrateCustomerOrder(order);
       } catch (error) {
         if (error instanceof ProductOrderAmountError) throw productSalesErrors.amountOutOfRange();
         // A concurrent request with the same key committed first: return that order instead of failing.
@@ -192,14 +238,15 @@ export function createProductOrderService({
       const customerId = requireCustomer(actor);
       const { page, limit } = parseOrderListQuery(query);
       const result = await paginate(ProductOrder, { filter: { customerId, channel: { $ne: COUNTER_CHANNEL } }, sort: { createdAt: -1, _id: -1 }, page, limit });
-      return { ...result, items: result.items.map(toOrderView) };
+      return { ...result, items: await hydrateCustomerOrders(result.items) };
     },
     // Customers see only their own orders (GBR-02); another customer's id is indistinguishable from a missing one.
     async read(actor, orderId) {
       const customerId = requireCustomer(actor);
       const doc = await ProductOrder.findOne({ _id: parseObjectId(orderId, 'orderId'), customerId, channel: { $ne: COUNTER_CHANNEL } }).lean();
       if (!doc) throw productSalesErrors.notFound();
-      return toOrderView(doc);
+      const [view] = await hydrateCustomerOrders([doc]);
+      return view;
     },
     // Customer cancels own order while still PLACED (UC-63, GBR-36, GBR-37, MSG154-MSG156).
     // Releases quantityHeld only (stockOnHand unchanged), never writes a refusal record, marks full refund when prepaid & paid.
@@ -212,7 +259,7 @@ export function createProductOrderService({
       const current = await ProductOrder.findOne({ _id: id, channel: { $ne: COUNTER_CHANNEL } }).lean();
       if (!current) throw productSalesErrors.notFound();
       if (String(current.customerId) !== customerId) throw productSalesErrors.forbidden();
-      if (key && current.status === 'CANCELLED' && current.cancelIdempotencyKey === key) return toOrderView(current);
+      if (key && current.status === 'CANCELLED' && current.cancelIdempotencyKey === key) return hydrateCustomerOrder(current);
       if (current.status !== 'PLACED') throw productSalesErrors.orderNotCancellable(current.status);
       if (input.expectedVersion !== undefined && current.version !== input.expectedVersion) {
         throw productSalesErrors.versionConflict('order');
@@ -280,7 +327,7 @@ export function createProductOrderService({
         await notifications.productOrder({ order: updated, previous: order }, session);
         return updated;
       });
-      return toOrderView(cancelled);
+      return hydrateCustomerOrder(cancelled);
     },
     // Customer confirms receiving a delivery order (GBR-36): HANDED_TO_CARRIER -> DELIVERED.
     // Re-confirming an already Delivered order is idempotent and changes nothing.
@@ -292,14 +339,19 @@ export function createProductOrderService({
       if (!existing) throw productSalesErrors.notFound();
       if (String(existing.customerId) !== customerId) throw productSalesErrors.forbidden();
       if (existing.receiveMethod === 'DELIVERY' && existing.status === 'DELIVERED') {
-        return toOrderView(existing);
+        const [view] = await hydrateCustomerOrders([existing]);
+        return view;
       }
       try {
-        return toOrderView(await completeDelivery(id, { deliveredBy: 'CUSTOMER', filter: { customerId } }));
+        const [view] = await hydrateCustomerOrders([await completeDelivery(id, { deliveredBy: 'CUSTOMER', filter: { customerId } })]);
+        return view;
       } catch (error) {
         if (error?.code === 'ORDER_STATE_CONFLICT') {
           const latest = await ProductOrder.findOne({ _id: id, customerId, channel: { $ne: COUNTER_CHANNEL } }).lean();
-          if (latest?.receiveMethod === 'DELIVERY' && latest.status === 'DELIVERED') return toOrderView(latest);
+          if (latest?.receiveMethod === 'DELIVERY' && latest.status === 'DELIVERED') {
+            const [view] = await hydrateCustomerOrders([latest]);
+            return view;
+          }
         }
         throw error;
       }

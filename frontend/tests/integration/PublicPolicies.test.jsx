@@ -73,6 +73,7 @@ test('guest index omits unapproved draft content and explains publication gate',
 
 test.each([
   ['/policies/terms', 'Chính sách chưa được xuất bản'],
+  ['/policies/purchase', 'Chính sách chưa được xuất bản'],
   ['/policies/terms/draft-v1', 'Chính sách chưa được xuất bản'],
   ['/policies/privacy/draft-v1', 'Chính sách chưa được xuất bản']
 ])('known unpublished route %s hides its draft copy', (path) => {

@@ -35,6 +35,7 @@ export function PublicFooter({ policyReading = false }) {
         <h2>CHÍNH SÁCH</h2>
         <Link to="/service-areas" state={{ scrollToTop: true }}>Vùng phục vụ</Link>
         <Link to="/service-policies" state={{ scrollToTop: true }}>Chính sách dịch vụ</Link>
+        <Link to="/policies/purchase" state={{ scrollToTop: true }}>Chính sách mua hàng</Link>
         {!policyReading && <Link to="/policies" state={{ scrollToTop: true }}>Tất cả chính sách</Link>}
         <Link to="/policies/terms" state={{ scrollToTop: true }}>Điều khoản sử dụng</Link>
         <Link to="/policies/privacy" state={{ scrollToTop: true }}>Chính sách bảo mật</Link>

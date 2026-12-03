@@ -47,7 +47,17 @@ export const productSalesErrors = Object.freeze({
   receiptIdempotencyConflict: () => new AppError(409, 'IDEMPOTENCY_CONFLICT', 'The key was already used for a different goods receipt.'),
   // MSG104
   resellableQuantityInvalid: (productId) => new AppError(422, 'RESELLABLE_QUANTITY_INVALID',
-    'This cannot be more than the quantity returned.', { productId })
+    'This cannot be more than the quantity returned.', { productId }),
+  // Product Rating (R3 GBR-54, UC-97, UC-98, MSG185)
+  ratingCounterOrderNotAllowed: () => new AppError(409, 'PRODUCT_RATING_COUNTER_ORDER', 'Counter orders cannot be rated.'),
+  ratingOrderNotEligible: (status) => new AppError(409, 'PRODUCT_RATING_ORDER_NOT_ELIGIBLE',
+    'Only delivered or picked-up online orders can be rated.', { status }),
+  ratingWindowExpired: () => new AppError(409, 'PRODUCT_RATING_WINDOW_EXPIRED',
+    'This product can no longer be rated because the rating window has passed.', { messageCode: 'MSG185' }),
+  ratingAlreadySubmitted: () => new AppError(409, 'PRODUCT_RATING_ALREADY_SUBMITTED',
+    'This product in this order has already been rated.', { messageCode: 'MSG185' }),
+  ratingStateConflict: (status) => new AppError(409, 'PRODUCT_RATING_STATE_CONFLICT',
+    'This rating cannot be changed in its current state.', { status })
 });
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
@@ -76,3 +86,4 @@ export const requireProductManager = (actor) => requirePermission(actor, PRODUCT
 export const requireSupplierManager = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.MANAGE_SUPPLIERS);
 export const requireCounterSeller = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.SELL_AT_COUNTER);
 export const requireReceiptRecorder = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.RECORD_GOODS_RECEIPTS);
+export const requireRatingModerator = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.MODERATE_PRODUCT_RATINGS);

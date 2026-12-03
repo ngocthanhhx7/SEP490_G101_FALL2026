@@ -398,3 +398,56 @@ test('UC-59: Đã đón button respects 2-hour lead, shows MSG174, check-in vali
   expect(await screen.findByRole('button', { name: 'Đổi người' })).toBeVisible();
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
+
+test('PR690 [P2]: Staff detail shows latest 5 pet grooming notes and loads older history via Xem thêm ghi chú with zero R3 codes', async () => {
+  const recentFive = Array.from({ length: 5 }, (_, idx) => ({
+    text: `Ghi chú lịch sử #${25 - idx}`,
+    kind: 'NOTE',
+    createdAt: `2026-12-03T0${5 - idx}:00:00.000Z`
+  }));
+  const doc = {
+    id: appointmentId, code: 'GR-4501', status: 'CHECKED_IN', displayStatus: 'CHECKED_IN', version: 1,
+    startAt: '2026-12-03T02:00:00.000Z', localDate: '2026-12-03', startLocalTime: '09:00',
+    customerName: 'Nguyễn Minh Khoa', pricingTotalVnd: 220000, hasPickup: false, petCount: 1,
+    pets: [{
+      id: petId, name: 'Milo', species: 'DOG', breedName: 'Corgi', weightKg: 12,
+      status: 'CHECKED_IN', assignedSitterId: sitterId, assignedSitterName: 'Nguyễn Đức Anh',
+      groomingNotes: recentFive, groomingNotesTotal: 25
+    }]
+  };
+  const api = {
+    search: jest.fn().mockResolvedValue(doc),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
+    listPetNotes: jest.fn()
+      .mockResolvedValueOnce({
+        items: Array.from({ length: 20 }, (_, idx) => ({
+          text: `Ghi chú lịch sử #${25 - idx}`, kind: 'NOTE', createdAt: `2026-12-02T${String(23 - idx).padStart(2, '0')}:00:00.000Z`
+        })),
+        page: 1, limit: 20, total: 25, hasMore: true
+      })
+      .mockResolvedValueOnce({
+        items: Array.from({ length: 5 }, (_, idx) => ({
+          text: `Ghi chú lịch sử #${5 - idx}`, kind: 'NOTE', createdAt: `2026-12-01T0${5 - idx}:00:00.000Z`
+        })),
+        page: 2, limit: 20, total: 25, hasMore: false
+      })
+  };
+
+  const { container } = render(
+    <MemoryRouter initialEntries={['/staff/grooming?code=GR-4501']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('Ghi chú lịch sử #25')).toBeVisible();
+  expect(screen.queryByText('Ghi chú lịch sử #20')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm ghi chú' }));
+  await waitFor(() => expect(api.listPetNotes).toHaveBeenCalledWith(appointmentId, petId, { page: 1, limit: 20 }));
+  expect(await screen.findByText('Ghi chú lịch sử #6')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm ghi chú' }));
+  await waitFor(() => expect(api.listPetNotes).toHaveBeenCalledWith(appointmentId, petId, { page: 2, limit: 20 }));
+  expect(await screen.findByText('Ghi chú lịch sử #1')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Xem thêm ghi chú' })).toBeNull();
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});

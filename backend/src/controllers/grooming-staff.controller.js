@@ -31,6 +31,8 @@ export function createGroomingStaffController(service, handBack = null) {
       await service.cancelPet(req.auth, req.params.id, req.params.petId, req.body)),
     noShow: async (req, res) => send(req, res,
       await service.markNoShow(req.auth, req.params.id, req.body)),
+    petNotes: async (req, res) => send(req, res,
+      await service.listPetNotes(req.auth, req.params.id, req.params.petId, req.query)),
     handBackSummary: async (req, res) => send(req, res,
       await handBack.getSummary(req.auth, req.params.id)),
     recordCashPayment: async (req, res) => send(req, res,
