@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { GROOMING_PET_STATUS_LABELS, MSG01 } from '../../constants/grooming-messages.js';
 import { PRIVATE_IMAGE_MAX_BYTES } from '../../services/private-image-api.js';
 import {
-  formatCustomerDeclaration, formatPetSubtitle, formatStaffVnd, formatVietnamShortDateTime
+  formatCustomerDeclaration, formatPetSubtitle, formatStaffVnd
 } from '../../utils/grooming-staff-format.js';
+import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNotesHistory.jsx';
 
 function emptyDraft() {
   return {
@@ -272,18 +273,17 @@ export function StaffGroomingCheckInForm({
             <strong>Khách khai:</strong> {formatCustomerDeclaration(pet)}
           </p>
 
-          {pet.groomingNotes?.length > 0 && <div className="staff-grooming__profile-notes">
-            <strong>Ghi chú hồ sơ thú cưng từ lần trước:</strong>
-            <ul>
-              {pet.groomingNotes.map((note, idx) => (
-                <li key={`${note.createdAt ?? idx}-${idx}`}>
-                  {note.kind === 'SAFETY_STOP' && <span className="staff-grooming__note-badge">Dừng an toàn</span>}
-                  <span>{note.text}</span>
-                  {note.createdAt && <small> · {formatVietnamShortDateTime(note.createdAt)}</small>}
-                </li>
-              ))}
-            </ul>
-          </div>}
+          <PetGroomingNotesHistory
+            appointmentId={record.id}
+            petId={pet.id}
+            initialNotes={pet.groomingNotes}
+            totalCount={pet.groomingNotesTotal}
+            loadNotesPage={api?.listPetNotes}
+            heading="Ghi chú hồ sơ thú cưng từ lần trước:"
+            wrapperClassName="staff-grooming__profile-notes"
+            badgeClassName="staff-grooming__note-badge"
+            buttonClassName="staff-grooming__secondary-btn"
+          />
 
           <div className="staff-grooming__surcharge-box">
             <label className="staff-grooming__checkbox-label">

@@ -1213,10 +1213,14 @@ describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassign
     expect(current.pets.map(p => p.status)).toEqual(['IN_PROGRESS', 'CHECKED_IN']);
 
     // IT-FE22-UC91-07: sitterA saves a note to Milo's Pet Profile (MSG51) without changing current checkInCondition.
-    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA).send({ note: '   ' }).expect(422);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'uc91-07-blank-key')
+      .send({ note: '   ' }).expect(422);
     const savedNote = (await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'uc91-07-milo-note-01')
       .send({ note: 'Milo nhạy cảm quanh tai trái, nên sấy mức nhẹ ở lần sau.' }).expect(200)).body.data;
     expect(savedNote.messageCode).toBe('MSG51');
+    expect(savedNote.duplicate).toBe(false);
 
     // Note is stored on Pet.groomingNotes, hidden from default Pet queries / customer view, visible to Staff & assigned Sitter.
     const petDefault = await repository.models.Pet.findById(pets.Milo._id).lean();
@@ -1321,6 +1325,159 @@ describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassign
     expect(await db.collection('notifications').countDocuments({
       recipientId: actors.CUSTOMER.userId, eventType: 'GroomingReadyForPickup'
     })).toBe(1);
+  });
+
+  test('UC-91 PR690 [P2]: pet profile notes enforce open-appointment scope, 25x idempotent replay, max 5 per appointment, sitter authorization, 5-note hot slice and 20/page history', async () => {
+    const sitterA = await sitter();
+    const sitterB = await sitter();
+    const actorA = registerSitterActor(sitterA);
+    const actorB = registerSitterActor(sitterB);
+
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const initial = await APPOINTMENTS().findById(booked.id).lean();
+    const miloSubId = String(initial.pets[0]._id);
+
+    const photo = await seedCheckInPhoto();
+    await call('post', `/staff/appointments/${booked.id}/check-in`, 'STAFF').send({
+      expectedVersion: 0,
+      pets: [{ petId: miloSubId, photoIds: [photo], condition: 'Milo bình thường', sitterId: String(sitterA) }]
+    }).expect(200);
+
+    // Missing retry key is rejected with 422; unassigned sitterB is rejected with 403 for both write and read.
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .send({ note: 'Thiếu khoá chống lặp' }).expect(422);
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorB)
+      .set('Idempotency-Key', 'note-unassigned-001')
+      .send({ note: 'Không được giao bé' }).expect(403);
+    await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, actorB).expect(403);
+
+    // Customer cannot read paginated notes via either sitter or staff endpoint.
+    await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, 'CUSTOMER').expect(403);
+    await call('get', `/staff/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, 'CUSTOMER').expect(403);
+
+    // 25 repeated submissions with the SAME key and 1,000-char text create EXACTLY 1 note.
+    const maxLenText = 'A'.repeat(1000);
+    const first = (await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'note-replay-25x-key')
+      .send({ note: maxLenText }).expect(200)).body.data;
+    expect(first.duplicate).toBe(false);
+    expect(first.messageCode).toBe('MSG51');
+
+    const replays = await Promise.all(Array.from({ length: 24 }, () =>
+      call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+        .set('Idempotency-Key', 'note-replay-25x-key')
+        .send({ note: maxLenText })
+    ));
+    for (const res of replays) {
+      expect(res.status).toBe(200);
+      expect(res.body.data.duplicate).toBe(true);
+      expect(res.body.data.note.text).toBe(maxLenText);
+      expect(res.body.data.note.createdAt).toBe(first.note.createdAt);
+    }
+    let petDoc = await db.collection('pets').findOne({ _id: pets.Milo._id });
+    expect(petDoc.groomingNotes).toHaveLength(1);
+
+    // Reusing the same key with different text is rejected with 409 IDEMPOTENCY_CONFLICT.
+    const conflict = await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'note-replay-25x-key')
+      .send({ note: 'Nội dung khác dùng lại cùng khoá' }).expect(409);
+    expect(conflict.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+    // Add 4 more distinct keys (total 5 NOTE entries); a SAFETY_STOP does NOT count toward the 5-note cap.
+    for (let i = 2; i <= 5; i += 1) {
+      await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+        .send({ note: `Ghi chú lần ${i}`, clientNoteId: `note-distinct-key-0${i}` }).expect(200);
+    }
+    await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/stop`, actorA)
+      .send({ reason: 'Bé hoảng sợ khi mở máy sấy.', expectedVersion: 1 }).expect(200);
+
+    // 6th distinct NOTE key in the same appointment is blocked with 409 and clear Vietnamese copy (no R3 code).
+    const sixth = await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+      .set('Idempotency-Key', 'note-distinct-key-06')
+      .send({ note: 'Ghi chú thứ 6 vượt giới hạn' }).expect(409);
+    expect(sixth.body.error.code).toBe('GROOMING_NOTE_LIMIT_REACHED');
+    expect(sixth.body.error.message).toMatch(/tối đa 5 ghi chú/i);
+    expect(sixth.body.error.message).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+
+    petDoc = await db.collection('pets').findOne({ _id: pets.Milo._id });
+    expect(petDoc.groomingNotes.filter(n => n.kind === 'NOTE')).toHaveLength(5);
+    expect(petDoc.groomingNotes.filter(n => n.kind === 'SAFETY_STOP')).toHaveLength(1);
+
+    // Reproducing the exact review scenario: once the appointment is HANDED_BACK_PAID, NOT_PAID or CLOSED_NO_CHARGE,
+    // submitting notes is blocked with 409 and adds 0 elements.
+    const countBeforeClose = petDoc.groomingNotes.length;
+    for (const closedStatus of ['HANDED_BACK_PAID', 'NOT_PAID', 'CLOSED_NO_CHARGE']) {
+      await db.collection('groomingappointments').updateOne(
+        { _id: new mongoose.Types.ObjectId(booked.id) },
+        { $set: { status: closedStatus, handedBackAt: new Date(NOW), closedAt: new Date(NOW) } }
+      );
+      const closedAttempt = await call('post', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes`, actorA)
+        .set('Idempotency-Key', `note-after-${closedStatus.toLowerCase()}`)
+        .send({ note: maxLenText }).expect(409);
+      expect(closedAttempt.body.error.code).toBe('GROOMING_NOTE_NOT_ALLOWED');
+      expect(closedAttempt.body.error.message).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+    }
+    await db.collection('groomingappointments').updateOne(
+      { _id: new mongoose.Types.ObjectId(booked.id) },
+      { $set: { status: 'HANDED_BACK_PAID', handedBackAt: new Date(NOW), closedAt: new Date(NOW) } }
+    );
+    expect((await db.collection('pets').findOne({ _id: pets.Milo._id })).groomingNotes).toHaveLength(countBeforeClose);
+    await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=21`, actorA).expect(422);
+
+    // Hot slice & paginated history: seed 30 historical notes on Milo (oldest #01 .. newest #30).
+    const thirtyNotes = Array.from({ length: 30 }, (_, idx) => ({
+      text: `Lịch sử ghi chú #${String(idx + 1).padStart(2, '0')}`,
+      kind: 'NOTE',
+      appointmentId: new mongoose.Types.ObjectId(),
+      appointmentCode: `GR-70${String(idx + 1).padStart(2, '0')}`,
+      clientNoteId: `seed-hist-note-${String(idx + 1).padStart(2, '0')}`,
+      createdBy: sitterA,
+      createdByName: 'Sitter A',
+      createdAt: new Date(NOW - (30 - idx) * 60000)
+    }));
+    await db.collection('pets').updateOne({ _id: pets.Milo._id }, { $set: { groomingNotes: thirtyNotes } });
+
+    // listWork returns ONLY the 5 newest notes + groomingNotesTotal = 30 + canAddNote = false (HANDED_BACK_PAID).
+    const workData = (await call('get', `/sitter/work?date=${TODAY}`, actorA).expect(200)).body.data;
+    expect(workData.items).toHaveLength(1);
+    expect(workData.items[0].canAddNote).toBe(false);
+    expect(workData.items[0].groomingNotesTotal).toBe(30);
+    expect(workData.items[0].groomingNotes.map(n => n.text)).toEqual([
+      'Lịch sử ghi chú #30', 'Lịch sử ghi chú #29', 'Lịch sử ghi chú #28', 'Lịch sử ghi chú #27', 'Lịch sử ghi chú #26'
+    ]);
+
+    // Staff detail & list also return ONLY the 5 newest notes + groomingNotesTotal = 30.
+    const staffDetail = (await call('get', `/staff/appointments/${booked.id}`, 'STAFF').expect(200)).body.data;
+    expect(staffDetail.pets[0].groomingNotesTotal).toBe(30);
+    expect(staffDetail.pets[0].groomingNotes.map(n => n.text)).toEqual([
+      'Lịch sử ghi chú #30', 'Lịch sử ghi chú #29', 'Lịch sử ghi chú #28', 'Lịch sử ghi chú #27', 'Lịch sử ghi chú #26'
+    ]);
+
+    // Paginated history (20/page, newest first) for assigned sitter and Staff:
+    // page 1 -> #30..#11 (20 items, hasMore: true); page 2 -> #10..#01 (10 items, hasMore: false).
+    const sitterPage1 = (await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=1&limit=20`, actorA)
+      .expect(200)).body.data;
+    expect(sitterPage1.total).toBe(30);
+    expect(sitterPage1.hasMore).toBe(true);
+    expect(sitterPage1.items).toHaveLength(20);
+    expect(sitterPage1.items[0].text).toBe('Lịch sử ghi chú #30');
+    expect(sitterPage1.items[19].text).toBe('Lịch sử ghi chú #11');
+
+    const sitterPage2 = (await call('get', `/sitter/appointments/${booked.id}/pets/${miloSubId}/notes?page=2&limit=20`, actorA)
+      .expect(200)).body.data;
+    expect(sitterPage2.total).toBe(30);
+    expect(sitterPage2.hasMore).toBe(false);
+    expect(sitterPage2.items).toHaveLength(10);
+    expect(sitterPage2.items[0].text).toBe('Lịch sử ghi chú #10');
+    expect(sitterPage2.items[9].text).toBe('Lịch sử ghi chú #01');
+
+    const staffPage2 = (await call('get', `/staff/appointments/${booked.id}/pets/${miloSubId}/notes?page=2&limit=20`, 'STAFF')
+      .expect(200)).body.data;
+    expect(staffPage2.items.map(n => n.text)).toEqual(sitterPage2.items.map(n => n.text));
+
+    // All 30 notes remain intact in Pet.groomingNotes (no truncation/deletion) and hidden from default Pet queries.
+    expect((await db.collection('pets').findOne({ _id: pets.Milo._id })).groomingNotes).toHaveLength(30);
+    expect((await repository.models.Pet.findById(pets.Milo._id).lean()).groomingNotes).toBeUndefined();
   });
 });
 

@@ -72,11 +72,13 @@ export function groomingRuntimeModule({ config, connection, ports = null, env = 
   router.post('/staff/appointments/:id/picked-up', staff, csrf, staffController.pickedUp);
   router.post('/staff/appointments/:id/check-in', staff, csrf, staffController.checkIn);
   router.get('/staff/appointments/:id/pets/:petId/candidates', staff, staffController.candidates);
+  router.get('/staff/appointments/:id/pets/:petId/notes', staff, staffController.petNotes);
   router.post('/staff/appointments/:id/pets/:petId/assign', staff, csrf, staffController.assign);
   router.post('/staff/appointments/:id/pets/:petId/cancel', staff, csrf, staffController.cancel);
   router.post('/staff/appointments/:id/no-show', staff, csrf, staffController.noShow);
 
   router.get('/sitter/work', sitter, sitterController.listWork);
+  router.get('/sitter/appointments/:id/pets/:petId/notes', sitter, sitterController.listNotes);
   router.post('/sitter/appointments/:id/pets/:petId/start', sitter, csrf, sitterController.start);
   router.post('/sitter/appointments/:id/pets/:petId/ready', sitter, csrf, sitterController.ready);
   router.post('/sitter/appointments/:id/pets/:petId/stop', sitter, csrf, sitterController.stop);

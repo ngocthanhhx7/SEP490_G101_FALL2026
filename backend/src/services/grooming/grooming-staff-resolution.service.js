@@ -8,7 +8,7 @@ import {
   groomingLocalDate, groomingNoShowAvailableAt, groomingPickupAvailableAt, isGroomingDate
 } from '../../utils/grooming-slot-time.js';
 import {
-  groomingCheckInInput, groomingPickedUpInput
+  groomingCheckInInput, groomingPetNotesQueryInput, groomingPickedUpInput
 } from '../../validators/grooming-staff.validator.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -21,6 +21,7 @@ import {
   groomingUnpaidAmountVnd, groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid
 } from './grooming-unpaid.service.js';
 import { createGroomingSurchargeService } from './grooming-surcharge.service.js';
+import { loadRecentPetGroomingNotes, readPetGroomingNotesPage } from './grooming-pet-notes.service.js';
 
 const oid = value => new Types.ObjectId(String(value));
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
@@ -202,7 +203,8 @@ export function createGroomingStaffResolution({
           stoppedAt: pet.stoppedAt ?? null,
           stopReason: pet.stopReason ?? null,
           canReassign: doc.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN',
-          groomingNotes: petRecordId && ctx?.petNotes ? (ctx.petNotes.get(petRecordId) ?? []) : [],
+          groomingNotes: petRecordId && ctx?.petNotes ? (ctx.petNotes.get(petRecordId)?.items ?? []) : [],
+          groomingNotesTotal: petRecordId && ctx?.petNotes ? (ctx.petNotes.get(petRecordId)?.total ?? 0) : 0,
           ...(ctx?.surchargeOptions?.has(petSubId) ? { surchargeOptions: ctx.surchargeOptions.get(petSubId) } : {})
         };
       })
@@ -220,7 +222,7 @@ export function createGroomingStaffResolution({
     const petRecordIds = [...new Set(docs.flatMap(doc => (doc.pets ?? [])
       .map(pet => pet.petId)).filter(Boolean).map(String))].filter(validId);
 
-    const [people, phoneRows, breedRows, petRows] = await Promise.all([
+    const [people, phoneRows, breedRows, petNotes] = await Promise.all([
       userIds.length
         ? col('users').find({ _id: { $in: userIds } }, { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray()
         : [],
@@ -234,9 +236,7 @@ export function createGroomingStaffResolution({
       breedCodes.length
         ? col('reference_catalog').find({ kind: 'BREED', code: { $in: breedCodes } }, { projection: { code: 1, name: 1 }, maxTimeMS: 2000 }).toArray()
         : [],
-      petRecordIds.length
-        ? col('pets').find({ _id: { $in: petRecordIds.map(oid) } }, { projection: { groomingNotes: 1 }, maxTimeMS: 2000 }).toArray()
-        : []
+      loadRecentPetGroomingNotes(col, petRecordIds)
     ]);
     const userNames = new Map(people.map(user => [String(user._id), user.displayName ?? null]));
     const customerPhones = new Map();
@@ -247,18 +247,6 @@ export function createGroomingStaffResolution({
       try { customerPhones.set(key, contactCrypto.decrypt(row.canonicalCiphertext)); } catch { /* ignore undecryptable contact */ }
     }
     const breedNames = new Map(breedRows.map(breed => [breed.code, breed.name]));
-    const petNotes = new Map(petRows.map(row => [
-      String(row._id),
-      (Array.isArray(row.groomingNotes) ? row.groomingNotes : [])
-        .map(note => ({
-          text: note.text,
-          kind: note.kind ?? 'NOTE',
-          appointmentCode: note.appointmentCode ?? null,
-          createdByName: note.createdByName ?? null,
-          createdAt: note.createdAt instanceof Date ? note.createdAt.toISOString() : (note.createdAt ?? null)
-        }))
-        .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
-    ]));
     const surchargeOptions = new Map();
     if (includeSurchargeOptions) {
       for (const doc of docs) {
@@ -1109,5 +1097,21 @@ export function createGroomingStaffResolution({
     });
   }
 
-  return { list, read, findByCode, refunds, markPickedUp, checkIn, candidates, assign, readPhoto, cancelPet, markNoShow };
+  async function listPetNotes(actor, appointmentId, petId, query = {}) {
+    role(actor);
+    const { page, limit } = groomingPetNotesQueryInput(query);
+    const doc = await load(appointmentId);
+    const { pet } = findPet(doc, petId);
+    if (!pet.petId) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+    const pageData = await readPetGroomingNotesPage(col, pet.petId, { page, limit });
+    if (!pageData) fail('RESOURCE_NOT_FOUND', 'Pet profile not found', 404);
+    return {
+      appointmentId,
+      petId,
+      petRecordId: String(pet.petId),
+      ...pageData
+    };
+  }
+
+  return { list, read, findByCode, refunds, markPickedUp, checkIn, candidates, assign, readPhoto, cancelPet, markNoShow, listPetNotes };
 }

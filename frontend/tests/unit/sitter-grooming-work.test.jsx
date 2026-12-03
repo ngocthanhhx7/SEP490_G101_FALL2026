@@ -121,8 +121,103 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
   });
   fireEvent.click(saveNoteButtons[0]);
   await waitFor(() => expect(api.addNote).toHaveBeenCalledWith(appId, petWaitingId, {
-    note: 'Cần dùng khăn ấm lau mặt nhẹ nhàng.'
+    note: 'Cần dùng khăn ấm lau mặt nhẹ nhàng.',
+    clientNoteId: expect.any(String)
   }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Thay đổi của bạn đã được lưu.');
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('UC-91 PR690 [P2]: locks Save note while submitting, reuses clientNoteId on retry, paginates Xem thêm ghi chú and hides input on closed appointments with zero R3 codes', async () => {
+  let resolveSecond;
+  const recentFive = Array.from({ length: 5 }, (_, idx) => ({
+    text: `Ghi chú #${30 - idx}`,
+    kind: 'NOTE',
+    createdAt: `2026-12-03T0${5 - idx}:00:00.000Z`
+  }));
+  const page1Notes = Array.from({ length: 20 }, (_, idx) => ({
+    text: `Ghi chú #${30 - idx}`,
+    kind: 'NOTE',
+    createdAt: `2026-12-02T${String(23 - idx).padStart(2, '0')}:00:00.000Z`
+  }));
+  const page2Notes = Array.from({ length: 10 }, (_, idx) => ({
+    text: `Ghi chú #${10 - idx}`,
+    kind: 'NOTE',
+    createdAt: `2026-12-01T${String(20 - idx).padStart(2, '0')}:00:00.000Z`
+  }));
+  const api = {
+    listWork: jest.fn().mockResolvedValue({
+      date: '2026-12-03',
+      today: '2026-12-03',
+      shifts: [{ date: '2026-12-03', startLocalTime: '08:00', endLocalTime: '12:00', assignedPetCount: 2 }],
+      totalAssignedPets: 2,
+      items: [
+        {
+          appointmentId: appId, appointmentCode: 'GR-5001', version: 1, localDate: '2026-12-03',
+          startAt: '2026-12-03T02:00:00.000Z', startLocalTime: '09:00', checkInAt: '2026-12-03T02:05:00.000Z',
+          customerName: 'Trần Văn Minh', petId: petWaitingId, petName: 'Milo', species: 'DOG',
+          services: [{ name: 'Tắm và vệ sinh thú cưng', durationMinutes: 60 }],
+          status: 'IN_PROGRESS', canAddNote: true,
+          groomingNotes: recentFive, groomingNotesTotal: 30
+        },
+        {
+          appointmentId: appId, appointmentCode: 'GR-5002', version: 3, localDate: '2026-12-03',
+          startAt: '2026-12-03T02:00:00.000Z', startLocalTime: '09:00', checkInAt: '2026-12-03T02:05:00.000Z',
+          customerName: 'Lê Thị Hoa', petId: petProgressId, petName: 'Bơ', species: 'CAT',
+          services: [{ name: 'Cắt móng', durationMinutes: 15 }],
+          status: 'READY', canAddNote: false,
+          groomingNotes: [{ text: 'Ghi chú lịch đã đóng', kind: 'NOTE', createdAt: '2026-12-03T02:10:00.000Z' }],
+          groomingNotesTotal: 1
+        }
+      ]
+    }),
+    addNote: jest.fn()
+      .mockRejectedValueOnce(new Error('temporary network glitch'))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; })),
+    listNotes: jest.fn()
+      .mockResolvedValueOnce({ items: page1Notes, page: 1, limit: 20, total: 30, hasMore: true })
+      .mockResolvedValueOnce({ items: page2Notes, page: 2, limit: 20, total: 30, hasMore: false })
+  };
+
+  const { container } = render(
+    <MemoryRouter>
+      <SitterGroomingWorkPage api={api} />
+    </MemoryRouter>
+  );
+
+  // Initially renders only the 5 newest notes for Milo + Xem thêm ghi chú; closed appointment Bơ hides textarea.
+  expect(await screen.findByText('Ghi chú #30')).toBeVisible();
+  expect(screen.getByText('Ghi chú #26')).toBeVisible();
+  expect(screen.queryByText('Ghi chú #25')).toBeNull();
+  expect(screen.getByText(/Lịch đã trả thú hoặc đã đóng, không thể thêm ghi chú mới/)).toBeVisible();
+  expect(screen.queryByLabelText(/Nội dung ghi chú cho Bơ/)).toBeNull();
+
+  // Click Xem thêm ghi chú -> loads page 1 (20 notes), then page 2 (remaining 10 notes) and hides button.
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm ghi chú' }));
+  await waitFor(() => expect(api.listNotes).toHaveBeenCalledWith(appId, petWaitingId, { page: 1, limit: 20 }));
+  expect(await screen.findByText('Ghi chú #11')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm ghi chú' }));
+  await waitFor(() => expect(api.listNotes).toHaveBeenCalledWith(appId, petWaitingId, { page: 2, limit: 20 }));
+  expect(await screen.findByText('Ghi chú #1')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Xem thêm ghi chú' })).toBeNull();
+
+  // First Save fails -> retry keeps the EXACT same clientNoteId and locks button while in flight.
+  fireEvent.change(screen.getByLabelText(/Nội dung ghi chú cho Milo/), { target: { value: 'Bé thích sấy ấm.' } });
+  const saveBtn = screen.getByRole('button', { name: 'Lưu ghi chú' });
+  fireEvent.click(saveBtn);
+  await waitFor(() => expect(api.addNote).toHaveBeenCalledTimes(1));
+  const firstKey = api.addNote.mock.calls[0][2].clientNoteId;
+  expect(firstKey).toBeTruthy();
+
+  fireEvent.click(saveBtn);
+  await waitFor(() => expect(api.addNote).toHaveBeenCalledTimes(2));
+  expect(api.addNote.mock.calls[1][2].clientNoteId).toBe(firstKey);
+  expect(screen.getByRole('button', { name: 'Đang lưu…' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Đang lưu…' }));
+  expect(api.addNote).toHaveBeenCalledTimes(2);
+
+  resolveSecond({ messageCode: 'MSG51', duplicate: false });
   expect(await screen.findByRole('status')).toHaveTextContent('Thay đổi của bạn đã được lưu.');
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });

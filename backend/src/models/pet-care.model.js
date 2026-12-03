@@ -11,6 +11,7 @@ const groomingNote = sub({
   kind: { type: String, enum: ['NOTE', 'SAFETY_STOP'], required: true },
   appointmentId: { type: oid, required: true },
   appointmentCode: { type: String, maxlength: 40 },
+  clientNoteId: { type: String, maxlength: 200 },
   createdBy: { type: oid, required: true },
   createdByName: { type: String, maxlength: 120 },
   createdAt: { type: Date, required: true }

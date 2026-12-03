@@ -30,6 +30,8 @@ export function createGroomingStaffController(service) {
     cancel: async (req, res) => send(req, res,
       await service.cancelPet(req.auth, req.params.id, req.params.petId, req.body)),
     noShow: async (req, res) => send(req, res,
-      await service.markNoShow(req.auth, req.params.id, req.body))
+      await service.markNoShow(req.auth, req.params.id, req.body)),
+    petNotes: async (req, res) => send(req, res,
+      await service.listPetNotes(req.auth, req.params.id, req.params.petId, req.query))
   };
 }
