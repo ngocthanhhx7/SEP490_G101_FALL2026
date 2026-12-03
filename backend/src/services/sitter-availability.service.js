@@ -197,7 +197,7 @@ export function createSitterAvailabilityService({ availabilityRepository, assign
     const record = await availabilityRepository.findBySitterId({ sitterId });
     const registrationContract = getRegistrationContract ? await getRegistrationContract(sitterId) : null;
     const projection = publicOwnerProjection(record);
-    if (!projection && registrationContract?.state !== 'UPCOMING') return null;
+    if (!projection && !registrationContract) return null;
     return { ...(projection ?? { zone: SITTER_TIME_ZONE, workingWindows: [], areas: [], dayOffDates: [], state: 'ACTIVE', expectedVersion: 0, effectiveFrom: null }),
       ...(getRegistrationContract ? { registrationContract } : {}) };
   }
@@ -221,7 +221,10 @@ export function createSitterAvailabilityService({ availabilityRepository, assign
     const zone = normalizeSitterTimeZone(command.zone);
     const workingWindows = normalizeWorkingWindows(command.workingWindows);
     const effectiveFrom = dateParts(command.effectiveFrom) && command.effectiveFrom;
-    const patch = Object.freeze({ zone, workingWindows, effectiveFrom });
+    if (command.areas !== undefined && (!Array.isArray(command.areas) || command.areas.length > 4000 ||
+      command.areas.some(code => typeof code !== 'string' || !code.trim()))) throw invalid('Invalid work areas');
+    const patch = Object.freeze({ zone, workingWindows, effectiveFrom,
+      ...(command.areas !== undefined ? { areas: [...new Set(command.areas.map(code => code.trim().toUpperCase()))].sort() } : {}) });
     const fingerprint = payloadFingerprint({ expectedVersion: command.expectedVersion, ...patch });
 
     return withEligibilityGuard({ sitterId, actorRef: actor.userId, authEpoch: actor.authEpoch }, async transaction => {

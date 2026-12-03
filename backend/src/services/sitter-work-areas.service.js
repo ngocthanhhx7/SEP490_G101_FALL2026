@@ -54,7 +54,7 @@ function normalizeCatalog(rows) {
   });
 }
 
-function normalizeSelection(values, catalog, limit = MAX_SITTER_WORK_AREA_CODES) {
+export function normalizeSelection(values, catalog, limit = MAX_SITTER_WORK_AREA_CODES) {
   if (!Array.isArray(values) || values.length > limit) {
     throw failValidation(
       `Choose no more than ${MAX_SITTER_WORK_AREA_CODES} work areas`
