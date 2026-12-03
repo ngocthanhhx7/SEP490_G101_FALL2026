@@ -153,6 +153,7 @@ export function SignInPage() {
       <p className="sign-in-eyebrow">ĐĂNG NHẬP · PAW WORLD CARE</p>
       <h1 id="sign-in-title">Chào mừng<br />trở lại</h1>
       <p className="sign-in-description">Đăng nhập an toàn bằng mã OTP gửi tới liên hệ đã xác minh.</p>
+      {session.reason === 'SESSION_EXPIRED' && <p className="sign-in-error" role="alert">Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.</p>}
       {step === 'contact' ? <form onSubmit={requestCode} noValidate>
         <fieldset className="sign-in-channel"><legend>Nhận mã bằng</legend>
           <label><input type="radio" name="channel" value="email" checked={channel === CHANNELS.EMAIL} onChange={() => changeChannel(CHANNELS.EMAIL)} disabled={busy} /> Email</label>

@@ -1,17 +1,27 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
+import { SessionProvider, useSession } from '../../src/contexts/SessionContext.jsx';
 import { RequireSession } from '../../src/routes/RequireSession.jsx';
 import { PublicSiteLayout } from '../../src/layouts/PublicSiteLayout.jsx';
 import { SignInPage } from '../../src/pages/public/SignInPage.jsx';
-import { SESSION_INVALIDATED_EVENT } from '../../src/services/api-client.js';
+import { createApiClient, SESSION_INVALIDATED_EVENT } from '../../src/services/api-client.js';
+import { createApiSessionAdapter } from '../../src/services/session-adapter.js';
+
+const expiredMessage = 'Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.';
+
+beforeEach(() => window.sessionStorage.clear());
 
 function Location() {
   const location = useLocation();
   return <p data-testid="location">{location.pathname + location.search}</p>;
 }
-function show(roles, path, from) {
-  const adapter = { resolve: async () => roles ? { status: 'authenticated', user: { id: 'synthetic', roles } } : { status: 'guest' } };
+function Staff() {
+  const session = useSession();
+  return <><h1>Staff</h1><button onClick={session.logout}>Đăng xuất</button>
+    <button onClick={session.revalidate}>Kiểm tra lại phiên</button></>;
+}
+function show(roles, path, from, suppliedAdapter) {
+  const adapter = suppliedAdapter ?? { resolve: async () => roles ? { status: 'authenticated', user: { id: 'synthetic', roles } } : { status: 'guest' }, logout: async () => {} };
   return render(<MemoryRouter initialEntries={[{ pathname: path, state: { from } }]}>
     <SessionProvider adapter={adapter}>
       <Location /><Routes>
@@ -28,7 +38,7 @@ function show(roles, path, from) {
           <Route path="/admin/dashboard" element={<h1>Admin</h1>} />
         </Route>
         <Route element={<RequireSession roles={['STAFF']} />}>
-          <Route path="/staff" element={<h1>Staff</h1>} />
+          <Route path="/staff" element={<Staff />} />
           <Route path="/staff/dispatch" element={<h1>Dispatch</h1>} />
         </Route>
         <Route element={<RequireSession roles={['PET_SITTER']} />}>
@@ -51,6 +61,7 @@ test('guest must authenticate before purchase and Customer can purchase', async 
   const view = show(null, '/booking/service');
   expect(await screen.findByRole('heading', { name: /Chào mừng/ })).toBeVisible();
   expect(screen.getByTestId('location')).toHaveTextContent('/sign-in');
+  expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Purchase' })).not.toBeInTheDocument();
   view.unmount();
   show(['CUSTOMER'], '/booking/service');
@@ -75,12 +86,44 @@ test('Customer cannot open management by direct URL', async () => {
   expect(screen.queryByRole('heading', { name: 'Admin' })).not.toBeInTheDocument();
 });
 
-test('expired or revoked session removes the private outlet', async () => {
+test('TN-WBS-B-03 redirects to sign-in with MSG16 when the active session ends', async () => {
   show(['STAFF'], '/staff');
   expect(await screen.findByRole('heading', { name: 'Staff' })).toBeVisible();
   act(() => window.dispatchEvent(new window.Event(SESSION_INVALIDATED_EVENT)));
   expect(await screen.findByRole('heading', { name: /Chào mừng/ })).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(expiredMessage);
+  expect(screen.getByTestId('location')).toHaveTextContent('/sign-in');
   expect(screen.queryByRole('heading', { name: 'Staff' })).not.toBeInTheDocument();
+});
+
+test('TN-WBS-B-03 shows MSG16 after reloading a protected route whose /me now returns 401', async () => {
+  const view = show(['STAFF'], '/staff');
+  expect(await screen.findByRole('heading', { name: 'Staff' })).toBeVisible();
+  view.unmount();
+  const fetchImpl = jest.fn(async () => ({ status: 401, ok: false, json: async () => ({ error: { code: 'UNAUTHENTICATED' } }) }));
+  show(null, '/staff', undefined, createApiSessionAdapter({ request: createApiClient({ fetchImpl }) }));
+  expect(await screen.findByText(expiredMessage)).toBeVisible();
+  expect(fetchImpl).toHaveBeenCalledWith('/api/v1/me', expect.any(Object));
+  expect(screen.getByTestId('location')).toHaveTextContent('/sign-in');
+});
+
+test('TN-WBS-B-03 shows MSG16 when foreground revalidation resolves to guest', async () => {
+  const adapter = { resolve: jest.fn().mockResolvedValueOnce({ status: 'authenticated', user: { id: 'staff', roles: ['STAFF'] } })
+    .mockResolvedValueOnce({ status: 'guest' }) };
+  show(null, '/staff', undefined, adapter);
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại phiên' }));
+  expect(await screen.findByText(expiredMessage)).toBeVisible();
+});
+
+test('explicit logout redirects without MSG16, including after a reload', async () => {
+  const view = show(['STAFF'], '/staff');
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+  expect(await screen.findByRole('heading', { name: /Chào mừng/ })).toBeVisible();
+  expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
+  view.unmount();
+  show(null, '/staff');
+  expect(await screen.findByRole('heading', { name: /Chào mừng/ })).toBeVisible();
+  expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
 });
 
 test.each(['ADMIN', 'STAFF', 'PET_SITTER'])('mixed Customer/%s session cannot open a private route', async role => {
