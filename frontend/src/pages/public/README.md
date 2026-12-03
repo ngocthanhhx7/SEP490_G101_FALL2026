@@ -43,8 +43,10 @@ The catalog uses photo cards, price badges, server-owned scope lists and detail 
 `ServiceDetailsPage` renders the public service template. It uses the existing
 catalog response and the published customer-visible steps in `ServiceCareWorkflow`.
 Both booking entry points share `bookingActions`. The price section shows the
-active catalog unit price and sends the customer to booking for a personalized
-quote. The separate service-benefits and policy sections are omitted on desktop
+active catalog unit price and the selected service's approved read-only weight,
+trait, multi-visit, tier, grooming size and pickup details in `ServicePriceDetails`.
+Missing configurations remain explicitly unavailable; booking computes the personalized
+quote. Customer-visible execution steps supply the standard activities. The separate service-benefits and policy sections are omitted on desktop
 and mobile; safety notices, service scope and the published care workflow remain.
 Legacy pricing prose is not displayed. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The

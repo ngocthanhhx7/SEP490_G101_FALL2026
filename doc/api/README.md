@@ -24,6 +24,8 @@ Thư mục chứa hợp đồng REST, DTO/events, quyền và lỗi để review
 
 ## Đọc chính sách
 
+- UC-08: `GET /api/v1/services?workflowFor=<serviceId>` thêm `pricingDetails` chỉ cho dịch vụ đang được xem, gồm `approvedPricing` (rules, groupStrategy, maxSurchargeBps, comboPerVisitBps, comboMaxBps, groomingSizes), `tierRates`, `pickupFees`, `pickupConfigured` và `facilityAddress`. Không trả metadata phê duyệt hoặc thông tin khách hàng; cấu hình chưa duyệt hoặc không khả dụng trả null. Giá cuối cùng do luồng booking xác định. API danh sách không có tham số giữ nguyên DTO.
+
 - `GET /api/v1/public/public-policies` trả các phiên bản hiện hành có đủ dấu vết phê duyệt. Danh sách rỗng trả 200. Khi kho chính sách không khả dụng vì thiếu kết nối cấu hình, API trả 503.
 - `GET /api/v1/public/public-policies/:slug/:version` trả bản đã đến ngày hiệu lực và có dấu vết phê duyệt, kể cả bản đã lưu trữ. `archived` và `currentVersionId` mô tả quan hệ với bản hiện hành. Phiên bản nháp, chưa đến ngày hiệu lực hoặc không tồn tại trả 404 `POLICY_VERSION_NOT_FOUND`.
 - `GET /api/v1/checkout/bookings/:bookingId` giữ kiểm tra quyền chủ lịch. `details.servicePolicies` chứa phiên bản, tiêu đề, nội dung và số buổi theo bản chụp lúc chấp thuận. Lịch cũ thiếu bản chụp trả mảng rỗng.

@@ -238,7 +238,7 @@ test('service detail reads price and opens the same booking flow from both actio
   expect(screen.queryByRole('heading', { name: 'Tiện ích của dịch vụ' })).not.toBeInTheDocument();
   expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Đường dẫn' })).not.toBeInTheDocument();
-  const actions = screen.getAllByRole('link', { name: 'Đặt dịch vụ này' });
+  const actions = screen.getAllByRole('link', { name: 'Đặt dịch vụ' });
   expect(actions).toHaveLength(2);
   for (const action of actions) expect(action).toHaveAttribute('href', '/booking/dog-walk-1');
   expect(screen.queryByRole('link', { name: 'Chọn dịch vụ này' })).not.toBeInTheDocument();
