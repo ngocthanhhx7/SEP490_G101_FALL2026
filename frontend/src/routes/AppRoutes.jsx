@@ -112,6 +112,14 @@ import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
 import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
+import { AdminProductRatingsPage } from '../pages/admin/AdminProductRatingsPage.jsx';
+import { createProductRatingAdminApi } from '../services/product-rating-admin-api.js';
+
+function AdminProductRatingsRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createProductRatingAdminApi({ getCsrfToken }), [getCsrfToken]);
+  return <AdminProductRatingsPage key={user?.id} api={api} />;
+}
 
 function FaultyProductClaimsRoute() {
   const { getCsrfToken, user } = useSession();
@@ -408,6 +416,14 @@ const ADMIN_NAVIGATION = [
     keywords: ['hang loi', 'doi tra', 'bao san pham loi']
   },
   {
+    label: 'Đánh giá sản phẩm',
+    to: '/admin/product-ratings',
+    group: 'Bán hàng',
+    groupId: 'sales',
+    groupIcon: 'sales',
+    keywords: ['danh gia', 'rating', 'sao', 'nhan xet', 'san pham', 'an danh gia']
+  },
+  {
     label: 'Bán tại quầy',
     to: '/admin/counter-sale',
     group: 'Bán hàng',
@@ -628,6 +644,7 @@ export function AppRoutes({
           <Route path="admin/sitter-ranking" element={<SitterRankingPolicyPage />} />
           <Route path="admin/ai-models" element={<Navigate replace to="/admin/sitter-ranking" />} />
           <Route path="admin/products" element={<ProductManagementRoute />} />
+          <Route path="admin/product-ratings" element={<AdminProductRatingsRoute />} />
           <Route path="admin/suppliers" element={<SupplierManagementRoute />} />
           <Route path="admin/stock-adjustments" element={<StockAdjustmentRoute />} />
           <Route path="admin/service-areas" element={<ServiceAreasRoute />} />
