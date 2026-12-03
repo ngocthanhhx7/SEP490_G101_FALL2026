@@ -288,3 +288,29 @@ test('UC-29 keeps hour limits and accepted-work warning without the redundant fo
   expect(screen.getByText(/Thay đổi giờ làm hoặc khu vực phục vụ không được ảnh hưởng đến các buổi đã nhận/)).toBeVisible();
   expect(screen.queryByText('Khi thay đổi lịch')).not.toBeInTheDocument();
 });
+
+test('UC-29 province filter keeps native labelled selection and filters without changing registered areas', async () => {
+  const data = { ...currentAvailability, areas: ['DISTRICT_THANH_XUAN'] };
+  const api = buildApi({ data });
+  api.save = jest.fn();
+  api.load = jest.fn().mockResolvedValue({ data: { expectedVersion: 4, selectedCodes: data.areas, options: [
+    { code: 'PROVINCE_HN', level: 'PROVINCE', label: 'Ha Noi', enabled: true },
+    { code: 'PROVINCE_HCM', level: 'PROVINCE', label: 'Ho Chi Minh', enabled: true },
+    { code: 'DISTRICT_THANH_XUAN', level: 'DISTRICT', parentCode: 'PROVINCE_HN', label: 'Thanh Xuan', enabled: true },
+    { code: 'DISTRICT_1', level: 'DISTRICT', parentCode: 'PROVINCE_HCM', label: 'District 1', enabled: true }
+  ] } });
+  render(<SitterAvailabilityPage api={api} />);
+  const picker = await screen.findByRole('combobox', { name: /T.nh, th.nh ph./ });
+  expect(picker.tagName).toBe('SELECT');
+  expect(picker).toHaveValue('');
+  picker.focus();
+  expect(picker).toHaveFocus();
+  fireEvent.change(picker, { target: { value: 'PROVINCE_HCM' } });
+  expect(picker).toHaveValue('PROVINCE_HCM');
+  expect(picker).toHaveFocus();
+  expect(screen.getByRole('checkbox', { name: 'District 1' })).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: 'Thanh Xuan' })).not.toBeInTheDocument();
+  fireEvent.change(picker, { target: { value: '' } });
+  expect(screen.getByRole('checkbox', { name: 'Thanh Xuan' })).toBeChecked();
+  expect(api.saveAvailability).not.toHaveBeenCalled();
+});
