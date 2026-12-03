@@ -377,3 +377,88 @@ test('ST-ONB-23 lists all sitter contracts for Admin with status counts, filters
     await request(app).get(path).set('x-test-actor', 'admin').query({ page: 0 }).expect(422);
   } finally { at = savedAt; }
 });
+
+test('contract directory returns null instead of ID suffix when employeeCode is missing and search matches only employeeCode', async () => {
+  const missingId = new mongoose.Types.ObjectId('674f00000000000000cc5566');
+  await connection.collection('users').insertOne({
+    _id: missingId,
+    displayName: 'Contract Without Code',
+    state: 'ACTIVE',
+    roles: ['PET_SITTER']
+  });
+  await connection.collection('employmentcontracts').insertOne({
+    employeeId: missingId,
+    version: 1,
+    signedAt: new Date('2026-10-01T00:00:00Z'),
+    effectiveAt: new Date('2026-10-01T00:00:00Z'),
+    employmentType: 'PART_TIME',
+    monthlyBaseVnd: 3000000
+  });
+  const byUser = (await request(app).get('/api/v1/payroll/contracts')
+    .set('x-test-actor', 'admin').query({ userId: String(missingId), tab: 'ALL' }).expect(200)).body.data;
+  expect(byUser.items).toHaveLength(1);
+  expect(byUser.items[0].employeeCode).toBeNull();
+
+  const bySuffix = (await request(app).get('/api/v1/payroll/contracts')
+    .set('x-test-actor', 'admin').query({ search: 'CC5566', tab: 'ALL' }).expect(200)).body.data;
+  expect(bySuffix.items).toEqual([]);
+});
+
+test('admin adjustments list enriches employeeName and active contract employeeCode or null', async () => {
+  const codedEmployeeId = await onb23Employee('Adjusted Coded Sitter');
+  const savedAt = at;
+  try {
+    at = new Date('2026-11-15T09:00:00Z');
+    const createdContract = await service.recordContract(admin, {
+      ...contract(),
+      employeeId: codedEmployeeId,
+      signedAt: '2026-10-01T00:00:00Z',
+      effectiveAt: '2026-10-01T00:00:00Z'
+    }, 'adj-coded-contract');
+    const storedContract = await service.models.EmploymentContract.findById(createdContract.id).lean();
+    const statement = await service.models.PayrollStatement.create({
+      reference: 'PL-2026-10-ADJTEST',
+      employeeName: 'Adjusted Coded Sitter',
+      employeeCode: storedContract.employeeCode,
+      employeeId: codedEmployeeId,
+      contractId: storedContract._id,
+      periodStart: new Date('2026-10-01T00:00:00Z'),
+      periodEnd: new Date('2026-11-01T00:00:00Z'),
+      monthKey: '2026-10',
+      dueAt: new Date('2026-11-05T00:00:00Z'),
+      payCycle: 'MONTHLY',
+      status: 'PAID',
+      version: 1,
+      breakdown: { grossVnd: 3000000, payableVnd: 3000000 },
+      assessment: { scheduledMonthMinutes: 4800, paidPeriodMinutes: 4800 },
+      preparedBy: admin.userId,
+      preparedAt: at
+    });
+    const adj = await service.submitAdjustment(admin, {
+      statementId: String(statement._id),
+      expectedVersion: 1,
+      direction: 'SUPPLEMENT',
+      amountVnd: 100000,
+      reason: 'Synthetic code check',
+      assessmentReference: 'synthetic-adj-code-check'
+    }, 'adj-code-check-001');
+
+    const res = await request(app).get('/api/v1/payroll/adjustments').set('x-test-actor', 'admin').expect(200);
+    const row = res.body.data.items.find(item => item.id === adj.id);
+    expect(row).toMatchObject({
+      employeeName: 'Adjusted Coded Sitter',
+      employeeCode: storedContract.employeeCode
+    });
+
+    // When active contract ends, employeeCode becomes null
+    await service.models.EmploymentContract.updateOne({ _id: storedContract._id }, { $set: { endsAt: new Date('2026-11-01T00:00:00Z') } });
+    const afterEnd = await request(app).get('/api/v1/payroll/adjustments').set('x-test-actor', 'admin').expect(200);
+    const endedRow = afterEnd.body.data.items.find(item => item.id === adj.id);
+    expect(endedRow).toMatchObject({
+      employeeName: 'Adjusted Coded Sitter',
+      employeeCode: null
+    });
+  } finally {
+    at = savedAt;
+  }
+});

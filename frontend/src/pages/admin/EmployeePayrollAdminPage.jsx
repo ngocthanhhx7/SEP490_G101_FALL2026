@@ -377,7 +377,15 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
             {
               key: 'employee',
               label: 'Nhân viên',
-              render: (r) => r.employeeName ?? r.employeeId ?? 'Đối chiếu hồ sơ',
+              render: (r) => {
+                const employeeCode = typeof r.employeeCode === 'string' ? r.employeeCode.trim() : '';
+                return (
+                  <>
+                    {r.employeeName ?? 'Đối chiếu hồ sơ'}
+                    <small>{employeeCode || 'Chưa có mã'}</small>
+                  </>
+                );
+              },
             },
             { key: 'amount', label: 'Số tiền', render: (r) => money(r.amountVnd) },
             { key: 'monthKey', label: 'Tháng đề nghị' },
@@ -422,12 +430,15 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
             {
               key: 'employee',
               label: 'Nhân viên',
-              render: (r) => (
-                <>
-                  {r.employeeName ?? r.employeeId}
-                  <small>{r.employeeCode ?? ''}</small>
-                </>
-              ),
+              render: (r) => {
+                const employeeCode = typeof r.employeeCode === 'string' ? r.employeeCode.trim() : '';
+                return (
+                  <>
+                    {r.employeeName ?? 'Chưa có tên'}
+                    <small>{employeeCode || 'Chưa có mã'}</small>
+                  </>
+                );
+              },
             },
             {
               key: 'period',
@@ -470,7 +481,19 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
           rows={state.data?.adjustments ?? []}
           empty="Chưa có điều chỉnh."
           columns={[
-            { key: 'employeeId', label: 'Nhân viên' },
+            {
+              key: 'employee',
+              label: 'Nhân viên',
+              render: (r) => {
+                const employeeCode = typeof r.employeeCode === 'string' ? r.employeeCode.trim() : '';
+                return (
+                  <>
+                    {r.employeeName ?? 'Chưa có tên'}
+                    <small>{employeeCode || 'Chưa có mã'}</small>
+                  </>
+                );
+              },
+            },
             {
               key: 'direction',
               label: 'Hướng điều chỉnh',
@@ -527,7 +550,7 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
           <fieldset disabled={state.busy || !!uncertain}>
             {selected.kind === 'statements' ? (
               <PayrollStatement key={selectedRow.id + selectedRow.version} statement={selectedRow}>
-                <p>Nhân viên: {selectedRow.employeeName ?? selectedRow.employeeId}</p>
+                <p>Nhân viên: {selectedRow.employeeName ?? 'Chưa có tên'} · {(typeof selectedRow.employeeCode === 'string' && selectedRow.employeeCode.trim()) || 'Chưa có mã'}</p>
                 <DecisionForm row={selectedRow} kind="statement" state={modalState} api={api} />
                 <PayrollAdjustmentForm statement={selectedRow} state={modalState} api={api} />
               </PayrollStatement>

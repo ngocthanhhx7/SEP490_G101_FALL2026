@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, Search, RefreshCw, RotateCcw, Users, UserCheck, PauseCircle, FileWarning } from 'lucide-react';
 import { Button, Input, Select, Notice } from '../../components/ui/index.js';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
+import { StaffServiceAreas } from '../../components/common/StaffServiceAreas.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterLabel, managementDate } from '../../utils/sitter-management-format.js';
 import '../../styles/workspaces.css';
@@ -52,14 +53,18 @@ function AdminSitterManagementPage({ api }) {
       {list.status === 'success' && <><div className="sitter-table-caption"><h2>Người chăm sóc <span>{data.total}</span></h2></div>
         <div className="workspace-table-wrap" tabIndex={0} aria-label="Bảng người chăm sóc"><table className="workspace-table sitter-table"><thead><tr>
           <th scope="col">Người chăm sóc</th><th scope="col">Hoạt động</th><th scope="col">Hợp đồng hiệu lực</th><th scope="col">Khu vực / năng lực</th><th scope="col">Hồ sơ công khai</th><th scope="col">Thao tác</th>
-        </tr></thead><tbody>{data.items.length ? data.items.map(s => <tr key={s.id}><td><Link className="sitter-name" to={base + '/' + s.id}>{s.displayName}</Link>
-          <small>{s.demo ? 'Dữ liệu Demo' : 'Hồ sơ thực'} · {s.id.slice(-6).toUpperCase()}</small></td>
-          <td><SitterStatus value={s.status} />{s.accountState !== 'ACTIVE' && <small>Tài khoản: {sitterLabel(s.accountState)}</small>}</td>
-          <td>{s.upcomingContract ? <>{sitterLabel(s.upcomingContract.employmentType)}<small>Đã ký · Hiệu lực từ {managementDate(s.upcomingContract.effectiveAt)}</small></> : sitterLabel(s.employmentType)}</td><td>{s.areas.length ? s.areas.slice(0, 2).map(areaName).join(', ') : 'Chưa đăng ký'}
-            {s.areas.length > 2 && <small>+{s.areas.length - 2} khu vực</small>}<small>{s.capabilityActive ? 'Năng lực đã bật' : 'Năng lực chưa bật'}</small></td>
-          <td><SitterStatus value={s.profileState} /></td><td><RowActionMenu label={'Thao tác ' + s.displayName} actions={[
-            { label: 'Xem hồ sơ', icon: Eye, onClick: () => navigate(base + '/' + s.id) }
-          ]} /></td></tr>)
+        </tr></thead><tbody>{data.items.length ? data.items.map(s => {
+          const employeeCode = typeof s.code === 'string' ? s.code.trim() : '';
+          return <tr key={s.id}><td><Link className="sitter-name" to={base + '/' + s.id}>{s.displayName}</Link>
+            <small>{s.demo ? 'Dữ liệu Demo' : 'Hồ sơ thực'} · {employeeCode || 'Chưa có mã'}</small></td>
+            <td><SitterStatus value={s.status} />{s.accountState !== 'ACTIVE' && <small>Tài khoản: {sitterLabel(s.accountState)}</small>}</td>
+            <td>{s.upcomingContract ? <>{sitterLabel(s.upcomingContract.employmentType)}<small>Đã ký · Hiệu lực từ {managementDate(s.upcomingContract.effectiveAt)}</small></> : sitterLabel(s.employmentType)}</td>
+            <td><StaffServiceAreas areas={s.areas} areaName={areaName} />
+              <small>{s.capabilityActive ? 'Năng lực đã bật' : 'Năng lực chưa bật'}</small></td>
+            <td><SitterStatus value={s.profileState} /></td><td><RowActionMenu label={'Thao tác ' + s.displayName} actions={[
+              { label: 'Xem hồ sơ', icon: Eye, onClick: () => navigate(base + '/' + s.id) }
+            ]} /></td></tr>;
+        })
           : <tr><td colSpan={6} className="workspace-empty">Không có người chăm sóc phù hợp.</td></tr>}</tbody></table></div>
         <CursorPagination page={history.length + 1} label="người chăm sóc" hasNext onFirst={() => { setCursor(''); setHistory([]); }}
  onPrevious={() => { const h = [...history]; setCursor(h.pop() ?? ''); setHistory(h); }} onNext={() => { setHistory([...history, cursor]); setCursor(data.nextCursor); }}
@@ -203,19 +208,25 @@ function StaffSitterList({ api }) {
         {data.items.length ? <table className="workspace-table staff-sitter-table">
           <caption className="pwc-visually-hidden">Danh sách người chăm sóc đang hoạt động</caption>
           <thead><tr>{STAFF_COLUMNS.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-          <tbody>{data.items.map(sitter => <tr key={sitter.id}>
-            <td data-label="Người chăm sóc"><strong>{sitter.displayName}</strong><small>{sitter.code}</small></td>
-            <td data-label="Hợp đồng"><span className={'staff-sitter-contract staff-sitter-contract--' + sitter.employmentType}>
-              {sitter.upcomingContract ? 'Đã ký · Hiệu lực từ ' + managementDate(sitter.upcomingContract.effectiveAt) : sitter.employmentType === 'MISSING' ? 'Chưa có hợp đồng' : sitterLabel(sitter.employmentType)}
-            </span></td>
-            <td data-label="Khu vực phục vụ">{sitter.areas.map(areaName).join(', ') || 'Chưa đăng ký'}</td>
-            <td data-label="Giờ làm"><StaffHours sitter={sitter} /></td>
-            <td data-label="Ngày nghỉ"><StaffDaysOff dates={sitter.upcomingDaysOff} /></td>
-            <td data-label="Đánh giá">{sitter.rating === null ? 'Chưa có' : '★ ' + RATING_FORMAT.format(sitter.rating)}</td>
-            <td data-label="Rút buổi"><MetricCount value={sitter.withdrawals} /></td>
-            <td data-label="Đến muộn"><MetricCount value={sitter.lateCheckIns} /></td>
-            <td data-label="Xem"><Link to={'/staff/sitters/' + sitter.id} aria-label={'Xem hồ sơ ' + sitter.displayName}>Xem</Link></td>
-          </tr>)}</tbody>
+          <tbody>{data.items.map(sitter => {
+            const employeeCode = typeof sitter.code === 'string' ? sitter.code.trim() : '';
+            return <tr key={sitter.id}>
+              <td data-label="Người chăm sóc">
+                <strong>{sitter.displayName}</strong>
+                <small className={employeeCode ? undefined : 'staff-sitter-code--missing'}>{employeeCode || 'Chưa có mã'}</small>
+              </td>
+              <td data-label="Hợp đồng"><span className={'staff-sitter-contract staff-sitter-contract--' + sitter.employmentType}>
+                {sitter.upcomingContract ? 'Đã ký · Hiệu lực từ ' + managementDate(sitter.upcomingContract.effectiveAt) : sitter.employmentType === 'MISSING' ? 'Chưa có hợp đồng' : sitterLabel(sitter.employmentType)}
+              </span></td>
+              <td data-label="Khu vực phục vụ"><StaffServiceAreas areas={sitter.areas} areaName={areaName} /></td>
+              <td data-label="Giờ làm"><StaffHours sitter={sitter} /></td>
+              <td data-label="Ngày nghỉ"><StaffDaysOff dates={sitter.upcomingDaysOff} /></td>
+              <td data-label="Đánh giá">{sitter.rating === null ? 'Chưa có' : '★ ' + RATING_FORMAT.format(sitter.rating)}</td>
+              <td data-label="Rút buổi"><MetricCount value={sitter.withdrawals} /></td>
+              <td data-label="Đến muộn"><MetricCount value={sitter.lateCheckIns} /></td>
+              <td data-label="Xem"><Link to={'/staff/sitters/' + sitter.id} aria-label={'Xem hồ sơ ' + sitter.displayName}>Xem</Link></td>
+            </tr>;
+          })}</tbody>
         </table> : <p className="workspace-empty">Không có người chăm sóc phù hợp.</p>}
         <CursorPagination page={history.length + 1} label="người chăm sóc" hasNext={Boolean(data.nextCursor)}
           onFirst={firstPage} onPrevious={() => { setCursor(history.at(-1)); setHistory(history.slice(0, -1)); }}

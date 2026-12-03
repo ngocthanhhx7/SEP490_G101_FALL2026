@@ -56,3 +56,5 @@ The optional detailed presentation keeps the base amount, aggregate surcharges, 
 `CareProgressSteps` renders provided service/visit stages without inventing timestamps or financial state. Booking and sitter pages supply the current stage from saved operational state.
 
 CareWorkflowReport renders authorized server projections and private evidence. VisitWorkflowReview composes Staff blocked-task retry and incident links inside the existing Visit Board.
+
+`StaffServiceAreas.jsx` renders a compact service-areas cell for Admin/Staff tables: displays at most 2 areas in existing order followed by a `+n khu vực` control. Hovering or focusing on desktop opens a viewport-positioned tooltip with the full list; clicking toggles inline expansion in place (with `Thu gọn`), keeping narrow mobile viewports (390 px) readable without changing server data.
