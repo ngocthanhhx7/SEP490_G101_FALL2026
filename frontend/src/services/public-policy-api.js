@@ -56,3 +56,30 @@ export async function loadBookingResponsibilityPolicy({ signal, fetchImpl } = {}
   const policies = await loadPublicPolicies({ signal, fetchImpl });
   return { data: policies.find(policy => policy.slug === 'booking') ?? null };
 }
+
+export async function loadPublicPurchasePolicy({ signal, fetchImpl = (...args) => fetch(...args) } = {}) {
+  let response;
+  try {
+    response = await fetchImpl('/api/v1/public/purchase-policy', {
+      signal, headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', redirect: 'error'
+    });
+  } catch { throw new PublicPolicyApiError('NETWORK_ERROR'); }
+  const envelope = await response.json().catch(() => null);
+  const data = envelope?.data;
+  const positiveFields = ['paymentDeadlineHours', 'pickupDeadlineHours', 'faultyProductReportDays', 'ratingWindowDays'];
+  if (!response.ok || envelope?.meta?.schemaVersion !== 1 || !data
+    || !positiveFields.every(key => Number.isSafeInteger(data[key]) && data[key] > 0)
+    || data.faultyProductReportDays > 365
+    || !Number.isSafeInteger(data.deliveryFeeVnd) || data.deliveryFeeVnd < 0
+    || !Number.isSafeInteger(data.refusalLimit) || data.refusalLimit < 0) {
+    throw new PublicPolicyApiError('INVALID_RESPONSE', response.status);
+  }
+  return { data: {
+    deliveryFeeVnd: data.deliveryFeeVnd,
+    paymentDeadlineHours: data.paymentDeadlineHours,
+    pickupDeadlineHours: data.pickupDeadlineHours,
+    refusalLimit: data.refusalLimit,
+    faultyProductReportDays: data.faultyProductReportDays,
+    ratingWindowDays: data.ratingWindowDays
+  } };
+}
