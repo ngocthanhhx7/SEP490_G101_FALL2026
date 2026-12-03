@@ -10,7 +10,7 @@ frontend hides shop booking actions while disabled, retaining eligible home care
 
 | File | Responsibility |
 | --- | --- |
-| `grooming.service.js` | Customer authorization and API orchestration. |
+| `grooming.service.js` | Customer authorization, API orchestration and the `pickupMapEnabled` display flag in options. |
 | `grooming-shop-services.service.js` | Current FACILITY services in Vệ sinh/Làm đẹp with active version, published policy, price and approved pricing policy. |
 | `shop-shift-source.service.js` | Explicit employee-registered SHOP windows, current verified FULL_TIME contract, service/species/weight/trait capability, leave, home/shop/block occupancy and ordinary day/week hours. Legacy windows mean HOME. Bounded roster reads fail explicitly on overflow. |
 | `grooming-reservation.service.js` | Distinct employee matching for simultaneous pets, each employee eligible for that pet's complete duration and selected services. Counts per hour alone are insufficient. |

@@ -3,6 +3,8 @@ import { createSystemSettingsController } from '../controllers/system-settings.c
 import { createPickupSettingsController } from '../controllers/system-settings.controller.js';
 import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.service.js';
 import { Router } from 'express';
+import { createBookingPolicyService } from '../services/booking-proposals/booking-policy.service.js';
+import { createBookingPolicyController } from '../controllers/system-settings.controller.js';
 import {
   requireCsrf,
   requireRoles,
@@ -48,6 +50,9 @@ export function systemSettingsModule({
       requireRoles('ADMIN')
     ];
     const csrf = requireCsrf(sessionService);
+    const policy = createBookingPolicyController(createBookingPolicyService({ connection, clock }));
+    router.get('/booking-policy', ...admin, policy.overview);
+    router.put('/booking-policy', ...admin, csrf, policy.update);
     router.get(
       '/service-catalog',
       ...staff,

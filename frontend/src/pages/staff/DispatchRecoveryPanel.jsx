@@ -9,6 +9,7 @@ export function DispatchDiagnostics({ value }) {
 }
 
 export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selectedSitter, onProposed }) {
+  const [expanded, setExpanded] = useState(false);
   const [startAt, setStartAt] = useState(''), [areaCode, setAreaCode] = useState(row.areaCode);
   const [result, setResult] = useState(null), [sitterId, setSitterId] = useState('');
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
@@ -28,31 +29,41 @@ export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selec
     finally { if (generation.current === current) setLoading(false); }
   }
   if (row.boarding) return <p>Ca lưu trú cần xem lại toàn bộ kỳ lưu trú trước khi đổi lịch.</p>;
-  return <details><summary>Đề xuất lịch hoặc người thay thế</summary>
-    <p>Lịch và người được chỉ định chỉ thay đổi sau khi khách xác nhận. Có thể giữ giờ đã đặt để đề xuất người thay thế; người đó vẫn cần nhận lời mời.</p>
-    <form onSubmit={find}>
-      <Input label="Bắt đầu đề xuất" type="datetime-local" required value={startAt} disabled={disabled}
-        onChange={event => change(() => setStartAt(event.target.value))} />
-      {row.location === 'HOME' && <Select label="Khu vực tại địa chỉ đã đặt" value={areaCode} disabled={disabled}
-        onChange={event => change(() => setAreaCode(event.target.value))}>
-        <option value={row.areaCode}>{workAreas.find(area => area.code === row.areaCode)?.label ?? row.areaCode}</option>
-        {workAreas.filter(area => area.parentCode === row.areaCode).map(area => <option key={area.code} value={area.code}>{area.label}</option>)}
-      </Select>}
-      {row.location === 'HOME' && workAreas.some(area => area.parentCode === row.areaCode) && <p>Chọn đúng khu vực cụ thể theo địa chỉ khách đã đặt; không thay đổi vị trí ghim. Nhân viên đăng ký một khu vực không nhận việc trên toàn thành phố.</p>}
-      <Button type="submit" disabled={disabled || loading}>{loading ? 'Đang kiểm tra…' : 'Kiểm tra người phù hợp'}</Button>
-    </form>
-    {error && <p role="alert">{error}</p>}
-    <DispatchDiagnostics value={result?.diagnostics} />
-    {result && !result.items.length && <p>Chưa có nhân viên phù hợp. Kiểm tra khu vực, lịch và năng lực trước khi đề xuất lại.</p>}
-    {result?.items.length > 0 && <>
-      <Select label="Người chăm sóc cho lịch đề xuất" value={sitterId} disabled={disabled} onChange={event => setSitterId(event.target.value)}>
-        <option value="">Chọn người chăm sóc</option>{result.items.map(item => <option key={item.sitterId} value={item.sitterId}>{item.displayName}</option>)}
-      </Select>
-      <p>Đủ điều kiện tại thời điểm kiểm tra; hệ thống kiểm tra lại khi khách xác nhận và nhân viên nhận ca.</p>
-      <Button disabled={disabled || !sitterId} onClick={() => {
-        const body = { expectedVersion: row.version, startAt: result.startAt, areaCode: result.areaCode, sitterId };
-        command.execute(async key => { const response = await api.propose(row.id, body, key); onProposed(response.data); return response; });
-      }}>Gửi đề xuất cho khách</Button>
+  return <section className="dispatch-recovery ddw-panel" aria-label="Đề xuất lịch hoặc người thay thế">
+    <button
+      type="button"
+      className="ddw-btn-toggle"
+      aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)}
+    >
+      Đề xuất lịch hoặc người thay thế
+    </button>
+    {expanded && <>
+      <p>Lịch và người được chỉ định chỉ thay đổi sau khi khách xác nhận. Có thể giữ giờ đã đặt để đề xuất người thay thế; người đó vẫn cần nhận lời mời.</p>
+      <form onSubmit={find}>
+        <Input label="Bắt đầu đề xuất" type="datetime-local" required value={startAt} disabled={disabled}
+          onChange={event => change(() => setStartAt(event.target.value))} />
+        {row.location === 'HOME' && <Select className="ddw-select" label="Khu vực tại địa chỉ đã đặt" value={areaCode} disabled={disabled}
+          onChange={event => change(() => setAreaCode(event.target.value))}>
+          <option value={row.areaCode}>{workAreas.find(area => area.code === row.areaCode)?.label ?? row.areaCode}</option>
+          {workAreas.filter(area => area.parentCode === row.areaCode).map(area => <option key={area.code} value={area.code}>{area.label}</option>)}
+        </Select>}
+        {row.location === 'HOME' && workAreas.some(area => area.parentCode === row.areaCode) && <p>Chọn đúng khu vực cụ thể theo địa chỉ khách đã đặt; không thay đổi vị trí ghim. Nhân viên đăng ký một khu vực không nhận việc trên toàn thành phố.</p>}
+        <Button type="submit" disabled={disabled || loading}>{loading ? 'Đang kiểm tra…' : 'Kiểm tra người phù hợp'}</Button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <DispatchDiagnostics value={result?.diagnostics} />
+      {result && !result.items.length && <p>Chưa có nhân viên phù hợp. Kiểm tra khu vực, lịch và năng lực trước khi đề xuất lại.</p>}
+      {result?.items.length > 0 && <>
+        <Select className="ddw-select" label="Người chăm sóc cho lịch đề xuất" value={sitterId} disabled={disabled} onChange={event => setSitterId(event.target.value)}>
+          <option value="">Chọn người chăm sóc</option>{result.items.map(item => <option key={item.sitterId} value={item.sitterId}>{item.displayName}</option>)}
+        </Select>
+        <p>Đủ điều kiện tại thời điểm kiểm tra; hệ thống kiểm tra lại khi khách xác nhận và nhân viên nhận ca.</p>
+        <Button disabled={disabled || !sitterId} onClick={() => {
+          const body = { expectedVersion: row.version, startAt: result.startAt, areaCode: result.areaCode, sitterId };
+          command.execute(async key => { const response = await api.propose(row.id, body, key); onProposed(response.data); return response; });
+        }}>Gửi đề xuất cho khách</Button>
+      </>}
     </>}
-  </details>;
+  </section>;
 }

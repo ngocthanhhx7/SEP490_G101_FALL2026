@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { PublicPolicyProvider } from '../../src/contexts/PublicPolicyContext.jsx';
 import { RegistrationPage } from '../../src/pages/public/RegistrationPage.jsx';
@@ -10,25 +10,36 @@ const policies = ['terms', 'privacy'].map(slug => ({ slug, versionId: `synthetic
 const user = { id: 'synthetic-user', displayName: 'Nguyễn Văn A', roles: ['CUSTOMER'] };
 function applicationApi(overrides = {}) {
   return { uploadsAvailable: true, loadIntake: jest.fn(async () => ({ data: { contactValue: 'sitter@example.test', uploadsAvailable: true, application: null } })),
+    getMine: jest.fn(async () => ({ data: { application: null } })),
     uploadDocument: jest.fn(async () => ({ documentId: 'synthetic-doc-id', storageRef: 'synthetic-storage-ref' })),
     createIdempotencyKey: () => 'synthetic-application-key', submit: jest.fn(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'synthetic-secret-receipt-code' })), ...overrides };
 }
 function LocationProbe(){const location=useLocation();return <output data-testid="application-route">{location.pathname}</output>;}
 function view({ adapter = { resolve: async () => ({ status: 'authenticated', user }) }, api = applicationApi(), registrationApi, route = '/register?role=sitter', currentPolicies = policies } = {}) {
   render(<MemoryRouter initialEntries={[route]}><SessionProvider adapter={adapter}><PublicPolicyProvider policies={currentPolicies}>
-    <LocationProbe/><RegistrationPage applicationApi={api} registrationApi={registrationApi} />
+    <LocationProbe />
+    <Routes>
+      <Route path="/register" element={<RegistrationPage applicationApi={api} registrationApi={registrationApi} />} />
+      <Route path="/sitter/apply" element={<RegistrationPage initialSitter applicationApi={api} />} />
+      <Route path="/sitter/application-status" element={<h1>Hồ sơ ứng tuyển</h1>} />
+    </Routes>
   </PublicPolicyProvider></SessionProvider></MemoryRouter>);
   return api;
 }
 async function fillApplication() {
   const region = await screen.findByRole('region', { name: 'Kể chúng mình nghe về bạn' });
   const page = within(region);
-  fireEvent.change(page.getByLabelText(/^Họ và tên/), { target: { value: user.displayName } });
+  fireEvent.change(page.getByLabelText(/^Họ và tên đệm/), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(page.getByLabelText(/^Tên/), { target: { value: 'A' } });
   fireEvent.change(page.getByLabelText(/^Email/), { target: { value: 'sitter@example.test' } });
   fireEvent.change(page.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.click(page.getByRole('radio', { name: 'Bán thời gian (Part-time)' }));
   fireEvent.change(page.getByLabelText(/^Ngày sinh/), { target: { value: '1998-04-12' } });
+  fireEvent.change(page.getByLabelText(/^Giới tính theo giấy tờ/), { target: { value: 'Nữ' } });
+  fireEvent.change(page.getByLabelText(/^Nơi cư trú/), { target: { value: 'Cầu Giấy, Hà Nội' } });
   fireEvent.change(page.getByLabelText(/^Số CCCD/), { target: { value: 'TEST12345678' } });
+  fireEvent.change(page.getByLabelText(/^Ngày cấp giấy tờ/), { target: { value: '2020-04-12' } });
+  fireEvent.change(page.getByLabelText(/^Nơi cấp giấy tờ/), { target: { value: 'Cơ quan kiểm thử' } });
   fireEvent.click(await page.findByRole('checkbox', { name: 'Dắt chó đi dạo' }));
   fireEvent.change(page.getByLabelText(/^Khu vực mong muốn/), { target: { value: 'Khu vực thử nghiệm, Hà Nội' } });
   fireEvent.change(page.getByLabelText(/^Kinh nghiệm/), { target: { value: 'Có kinh nghiệm chăm sóc chó mèo tại nhà.' } });
@@ -69,6 +80,23 @@ test('Guest opens the application directly without registering an account or ver
   expect(api.loadIntake).toHaveBeenCalled();
 });
 
+test('unavailable SMS keeps the customer on registration and suggests email', async () => {
+  const adapter = { resolve: async () => ({ status: 'guest' }) };
+  const registrationApi = { requestOtp: jest.fn().mockRejectedValue({ code: 'SMS_UNAVAILABLE', status: 503 }) };
+  view({ adapter, registrationApi, route: '/register?role=customer' });
+  const contactChannel = await screen.findByRole('group', { name: 'Nhận mã qua' });
+  fireEvent.click(within(contactChannel).getByRole('button', { name: 'Số điện thoại' }));
+  fireEvent.change(screen.getByLabelText(/^Họ và tên đệm/), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByLabelText(/^Tên/), { target: { value: 'A' } });
+  fireEvent.change(screen.getByLabelText(/^Số điện thoại/), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByLabelText('Tôi đồng ý với các chính sách áp dụng của Paw World Care.'));
+  fireEvent.click(screen.getByRole('button', { name: /^Đăng ký/ }));
+  expect(await screen.findByText('SMS hiện không khả dụng. Bạn có thể đăng ký bằng email.')).toBeVisible();
+  expect(registrationApi.requestOtp).toHaveBeenCalledWith({ channel: 'PHONE', contact: '+84912345678' });
+  expect(within(screen.getByRole('group', { name: 'Nhận mã qua' })).getByRole('button', { name: 'Email' })).toBeEnabled();
+  expect(screen.queryByLabelText('Mã OTP gồm 6 chữ số')).not.toBeInTheDocument();
+});
+
 test('uses both submitted contacts, selected services and private upload references to submit once', async () => {
   const api = view();
   const page = await fillApplication();
@@ -77,6 +105,7 @@ test('uses both submitted contacts, selected services and private upload referen
   expect(await screen.findByRole('heading', { name: 'Đã tiếp nhận hồ sơ' })).toBeVisible();
   expect(api.submit).toHaveBeenCalledTimes(1);
   expect(api.submit).toHaveBeenCalledWith(expect.objectContaining({ employmentType: 'PART_TIME', email: 'sitter@example.test', phone: '0912345678',
+    gender: 'Nữ', residence: 'Cầu Giấy, Hà Nội', identityIssuedOn: '2020-04-12', identityIssuedBy: 'Cơ quan kiểm thử',
     requestedServices: ['Dắt chó đi dạo', 'Ghé thăm và chơi cùng bé'], documents: ['IDENTITY_FRONT','IDENTITY_BACK','PORTRAIT'].map(documentType=>({documentId:'synthetic-doc-id',storageRef:'synthetic-storage-ref',documentType})) }), { key: 'synthetic-application-key' });
   expect(screen.getByText('synthetic-secret-receipt-code')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Theo dõi hồ sơ →' })).toHaveAttribute('href', '/sitter/application-status');
@@ -114,11 +143,13 @@ test('employment preference is required and starts without a default choice', as
   expect(api.uploadDocument).not.toHaveBeenCalled();
 });
 
-test('existing pending applications recover their code and prevent duplicate application forms', async () => {
-  view({ api: applicationApi({ loadIntake: async () => ({ data: { contactValue: 'sitter@example.test', uploadsAvailable: true,
-    application: { state: 'UNDER_REVIEW', applicationCode: 'recovered-private-receipt-code' } } }) }) });
-  await waitFor(()=>expect(screen.getByTestId('application-route')).toHaveTextContent('/sitter/application-status'));
-  expect(screen.queryByText('recovered-private-receipt-code')).not.toBeInTheDocument();
+test.each(['PENDING', 'UNDER_REVIEW', 'INTERVIEW'])('opens the status page directly for a signed-in owner with a %s application', async state => {
+  const api = view({ route: '/sitter/apply', api: applicationApi({
+    getMine: jest.fn(async () => ({ data: { application: { id: 'owned', state } } }))
+  }) });
+  await waitFor(() => expect(screen.getByTestId('application-route')).toHaveTextContent('/sitter/application-status'));
+  expect(api.getMine).toHaveBeenCalled();
+  expect(api.loadIntake).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' })).not.toBeInTheDocument();
 });
 
@@ -184,14 +215,15 @@ test('oversize pixel count blocks upload and server field errors focus their fie
 });
 
 test('rejection uses server eligibility and refresh opens a new form without trusting the device date', async () => {
-  const rejected = { state: 'REJECTED', applicationCode: 'rejected-private-code',
-    rejectionReason: 'Cần bổ sung kinh nghiệm chăm sóc.', reapplyAt: '2020-01-01T00:00:00Z', canReapply: false };
-  const api = applicationApi({ loadIntake: jest.fn()
-    .mockResolvedValueOnce({ data: { contactValue: 'sitter@example.test', uploadsAvailable: true, application: rejected } })
-    .mockResolvedValueOnce({ data: { contactValue: 'sitter@example.test', uploadsAvailable: true, application: { ...rejected, canReapply: true } } }) });
+  const rejected = { id: 'owned-rejected', state: 'REJECTED',
+    reapplyAt: '2026-12-27T17:30:00Z', reapplyDate: '28/12/2026', canReapply: false };
+  const api = applicationApi({ getMine: jest.fn()
+    .mockResolvedValueOnce({ data: { application: rejected } })
+    .mockResolvedValueOnce({ data: { application: { ...rejected, canReapply: true } } }) });
   view({ api });
-  expect(await screen.findByText(rejected.rejectionReason)).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' })).not.toBeInTheDocument();
+  expect(await screen.findByText('Bạn có thể nộp lại từ 28/12/2026.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' })).toBeDisabled();
+  expect(api.loadIntake).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái hồ sơ' }));
   expect(await screen.findByRole('heading', { name: 'Kể chúng mình nghe về bạn' })).toBeVisible();
   expect(api.uploadDocument).not.toHaveBeenCalled();
@@ -199,8 +231,9 @@ test('rejection uses server eligibility and refresh opens a new form without tru
 });
 
 test('pending decision details are not displayed as a rejection reason', async () => {
-  view({ api: applicationApi({ loadIntake: async () => ({ data: { contactValue: 'sitter@example.test', uploadsAvailable: true,
-    application: { state: 'INTERVIEW', applicationCode: 'private-code', rejectionReason: 'Internal review note', canReapply: false } } }) }) });
+  view({ api: applicationApi({ getMine: async () => ({ data: {
+    application: { id: 'owned-interview', state: 'INTERVIEW', rejectionReason: 'Internal review note' }
+  } }) }) });
   await waitFor(()=>expect(screen.getByTestId('application-route')).toHaveTextContent('/sitter/application-status'));
   expect(screen.queryByText('Internal review note')).not.toBeInTheDocument();
 });

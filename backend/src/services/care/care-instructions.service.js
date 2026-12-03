@@ -118,7 +118,7 @@ function publicView({ visitId, record, history, actor, visit, now, includeHistor
   const source = record ?? { version: 0, instructions: {}, updatedAt: null, requiresAcknowledgement: false, acknowledgements: [] };
   const sitter = role(actor, 'PET_SITTER') && !operational(actor);
   const inAccessWindow = now >= instant(visit.startAt) - ACCESS_WINDOW_MS
-    && now < (visit.endAt ? instant(visit.endAt) : Number.POSITIVE_INFINITY);
+    && visit.state !== 'COMPLETED' && (visit.checkOutAt === null || visit.checkOutAt === undefined);
   const instructions = clone(source.instructions ?? {});
   if (sitter && !inAccessWindow) {
     for (const key of PRIVATE_KEYS) delete instructions[key];
@@ -179,7 +179,7 @@ export function createCareInstructionsService({ repository, clock = () => new Da
   async function authorizeRead(actor, visit, tx, visitId) {
     const id = actor.userId;
     if (operational(actor)) return { operational: true };
-    if (role(actor, 'CUSTOMER') && customerIdOf(visit) === id) return { customer: true };
+    if (role(actor, 'CUSTOMER') && !visit.counterProfileHidden && customerIdOf(visit) === id) return { customer: true };
     if (role(actor, 'PET_SITTER') && sitterIdOf(visit) === id) return { assigned: true };
     if (role(actor, 'PET_SITTER') && typeof tx.getOfferForSitter === 'function') {
       const offer = await tx.getOfferForSitter({ visitId, sitterId: id });
@@ -210,7 +210,7 @@ export function createCareInstructionsService({ repository, clock = () => new Da
     return inTransaction(actor, visitId, async tx => {
       if (!role(actor, 'CUSTOMER')) fail(403, 'FORBIDDEN', 'Only the Customer can update care instructions');
       const visit = await getVisit(tx, visitId);
-      if (customerIdOf(visit) !== actor.userId) fail(404, 'RESOURCE_NOT_FOUND', 'Visit not found');
+      if (visit.counterProfileHidden || customerIdOf(visit) !== actor.userId) fail(404, 'RESOURCE_NOT_FOUND', 'Visit not found');
       const now = nowValue(clock);
       if (instant(visit.startAt) - now < CARE_CUTOFF_MS) fail(409, 'DEADLINE_PASSED', 'Care instructions can only be changed at least two hours before the visit');
       if (['COMPLETED', 'CANCELLED', 'STAFF_CLOSED'].includes(visit.state)) fail(409, 'INVALID_STATE', 'Visit no longer accepts care instruction changes');
@@ -287,7 +287,7 @@ export function createCareInstructionsService({ repository, clock = () => new Da
       if (!role(actor, 'PET_SITTER') || sitterIdOf(visit) !== actor.userId) fail(404, 'RESOURCE_NOT_FOUND', 'Visit not found');
       const now = nowValue(clock);
       if (instant(visit.startAt) - now > ACCESS_WINDOW_MS) fail(403, 'ACCESS_WINDOW_CLOSED', 'Access notes are available from one hour before the visit');
-      if (visit.state === 'COMPLETED' || (visit.checkOutAt !== null && visit.checkOutAt !== undefined) || (visit.endAt && now >= instant(visit.endAt))) {
+      if (visit.state === 'COMPLETED' || (visit.checkOutAt !== null && visit.checkOutAt !== undefined)) {
         fail(403, 'ACCESS_REVOKED', 'Access notes are no longer available');
       }
       if (visit.handoverRequired === true && visit.handoverAccepted !== true) fail(403, 'HANDOVER_REQUIRED', 'Confirm the visit handover before viewing access notes');
@@ -301,7 +301,7 @@ export function createCareInstructionsService({ repository, clock = () => new Da
       if (!acknowledged) fail(403, 'CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED', 'Acknowledge the latest care instructions before viewing access notes');
       const notes = typeof tx.getAccessNotesSnapshot === 'function' ? await tx.getAccessNotesSnapshot({ visitId, sitterId: actor.userId }) : null;
       if (!notes) fail(404, 'RESOURCE_NOT_FOUND', 'Access notes not found');
-      return { visitId, privateAccessNotes: notes.privateAccessNotes ?? notes.accessNotes ?? null, expiresAt: visit.endAt ?? null };
+      return { visitId, privateAccessNotes: notes.privateAccessNotes ?? notes.accessNotes ?? null, expiresAt: null };
     });
   }
 

@@ -1,3 +1,4 @@
+import { bookingActions } from '../../src/utils/shop-grooming.js';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
@@ -7,6 +8,19 @@ import { ServiceListPage } from '../../src/pages/public/ServiceListPage.jsx';
 
 jest.mock('../../src/styles/public-pages.css', () => ({}), { virtual: true });
 
+const { HTMLDialogElement } = window;
+
+beforeEach(() => {
+  if (HTMLDialogElement?.prototype) {
+    HTMLDialogElement.prototype.showModal = jest.fn(function () {
+      this.setAttribute('open', '');
+    });
+    HTMLDialogElement.prototype.close = jest.fn(function () {
+      this.removeAttribute('open');
+    });
+  }
+});
+
 const guest = { resolve: async () => ({ status: 'guest' }) };
 // A guest session makes no booking requests; the pages only need a fetch to exist when they build their clients.
 globalThis.fetch = jest.fn(async () => { throw new Error('no network in this test'); });
@@ -14,7 +28,7 @@ const base = { species: ['DOG', 'CAT'], price: { amountVnd: 100000, currency: 'V
 const services = [
   { ...base, id: 'bath-1', name: 'Tắm và vệ sinh thú cưng', description: 'Tắm tại cửa hàng.', scope: 'Tại cửa hàng.', details: { category: 'Vệ sinh', locations: ['FACILITY'], durationMinutes: 60 } },
   { ...base, id: 'nail-2', name: 'Cắt móng', description: 'Cắt móng tại cửa hàng hoặc tại nhà.', scope: 'Cả hai.', details: { category: 'Vệ sinh', locations: ['FACILITY', 'HOME'], durationMinutes: 15 } },
-  { ...base, id: 'walk-3', name: 'Dắt chó đi dạo', description: 'Dắt chó.', scope: 'Tại nhà.', details: { category: 'Chăm sóc', locations: ['HOME'], durationMinutes: 60 } }
+  { ...base, id: 'walk-3', code: 'dog-walking', name: 'Dắt chó đi dạo', description: 'Dắt chó.', scope: 'Tại nhà.', details: { category: 'Chăm sóc', locations: ['HOME'], durationMinutes: 60 } }
 ];
 const loadCatalog = () => Promise.resolve({ data: { available: true, services } });
 
@@ -59,15 +73,13 @@ describe('Service Details', () => {
     expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
   });
 
-  test('a service at the shop and at home (Cắt móng) has two buttons with different destinations', async () => {
+  test('nail trimming exposes both published locations', async () => {
     renderAt('/services/nail-2');
     await screen.findByRole('heading', { name: 'Cắt móng' });
     const shop = screen.getAllByRole('link', { name: 'Đặt lịch tại cửa hàng' });
-    const home = screen.getAllByRole('link', { name: 'Đặt tại nhà' });
     expect(shop).toHaveLength(2);
-    expect(home).toHaveLength(2);
+    for (const action of screen.getAllByRole('link', { name: 'Đặt tại nhà' })) expect(action).toHaveAttribute('href', '/booking/nail-2');
     for (const action of shop) expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
-    for (const action of home) expect(action).toHaveAttribute('href', '/booking/nail-2');
     expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
   });
 
@@ -84,16 +96,65 @@ describe('Service Details', () => {
 describe('service cards', () => {
   const card = name => screen.getByRole('heading', { name }).closest('article');
 
-  test('Cắt móng shows two buttons, Tắm one, and other services keep the old card label', async () => {
+  test('each bookable card exposes the permitted destination', async () => {
     renderAt('/services');
     await screen.findByRole('heading', { name: 'Cắt móng' });
-    const nail = within(card('Cắt móng'));
-    expect(nail.getByRole('link', { name: 'Đặt lịch tại cửa hàng' })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
-    expect(nail.getByRole('link', { name: 'Đặt tại nhà' })).toHaveAttribute('href', '/booking/nail-2');
+
     const bath = within(card('Tắm và vệ sinh thú cưng'));
-    expect(bath.getAllByRole('link', { name: /Đặt/ })).toHaveLength(1);
-    expect(bath.getByRole('link', { name: 'Đặt lịch tại cửa hàng' })).toBeVisible();
-    expect(within(card('Dắt chó đi dạo')).getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/booking/walk-3');
+    expect(bath.getAllByRole('link', { name: 'Đặt lịch' })).toHaveLength(1);
+    expect(bath.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/grooming-booking?serviceId=bath-1');
+
+    const walk = within(card('Dắt chó đi dạo'));
+    expect(walk.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/walk-3');
+
+    const nail = within(card('Cắt móng'));
+    fireEvent.click(nail.getByRole('button', { name: 'Đặt lịch' }));
+    const methods = within(screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' }));
+    expect(methods.getByRole('link', { name: /^Tại cửa hàng/ })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
+    expect(methods.getByRole('link', { name: /^Tại nhà/ })).toHaveAttribute('href', '/booking/nail-2');
+  });
+
+  test('disabled shop booking hides shop action and falls back cleanly on single-shop vs dual services', async () => {
+    const unavailableService = {
+      ...base,
+      id: 'vet-escort-4',
+      name: 'Đưa thú cưng đến lịch hẹn thú y',
+      description: 'Đồng hành đưa bé đến phòng khám.',
+      scope: 'Chưa mở đặt lịch trực tuyến.',
+      details: { category: 'Vận chuyển', locations: [] }
+    };
+    const loadMixed = () => Promise.resolve({
+      data: {
+        available: true,
+        services: [
+          ...services.map(service => ({ ...service, groomingBookingEnabled: false })),
+          unavailableService
+        ]
+      }
+    });
+    render(
+      <MemoryRouter initialEntries={['/services']}>
+        <SessionProvider adapter={guest}>
+          <Routes>
+            <Route path="/services" element={<ServiceListPage loadCatalog={loadMixed} />} />
+            <Route path="/services/:serviceId" element={<ServiceDetailsPage loadCatalog={loadMixed} />} />
+          </Routes>
+        </SessionProvider>
+      </MemoryRouter>
+    );
+    await screen.findByRole('heading', { name: 'Cắt móng' });
+
+    const bath = within(card('Tắm và vệ sinh thú cưng'));
+    expect(bath.getByText('Đặt lịch tại cửa hàng chưa mở')).toBeVisible();
+    expect(bath.getByRole('link', { name: 'Xem chi tiết' })).toHaveAttribute('href', '/services/bath-1');
+    expect(bath.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
+
+    const nail = within(card('Cắt móng'));
+    expect(nail.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/nail-2');
+
+    const escort = within(card('Đưa thú cưng đến lịch hẹn thú y'));
+    expect(escort.getByText('Chưa mở đặt lịch trực tuyến')).toBeVisible();
+    expect(escort.getByRole('link', { name: 'Xem chi tiết' })).toHaveAttribute('href', '/services/vet-escort-4');
   });
 });
 
@@ -110,10 +171,17 @@ describe('the old booking page', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/booking/bath-1?booking=b1');
   });
 
-  test('a service offered at home stays on the home booking page', async () => {
+  test('configured HOME keeps the nail trimming booking URL', async () => {
     renderAt('/booking/nail-2');
     expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
     expect(screen.getByTestId('where')).toHaveTextContent('/booking/nail-2');
-    expect(screen.queryByRole('heading', { name: 'Trang đặt lịch cửa hàng' })).not.toBeInTheDocument();
   });
+});
+
+test('a service with both places offers both booking paths', () => {
+  const service = { id: 'nails', code: 'nail-trimming', details: { category: 'Làm đẹp', locations: ['HOME', 'FACILITY'] } };
+  expect(bookingActions(service)).toEqual([
+    { kind: 'SHOP', to: '/grooming-booking?serviceId=nails', label: 'Đặt lịch tại cửa hàng' },
+    { kind: 'HOME', to: '/booking/nails', label: 'Đặt tại nhà' }
+  ]);
 });

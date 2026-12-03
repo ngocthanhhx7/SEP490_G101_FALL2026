@@ -8,7 +8,7 @@ Included: public catalog, Customer cart, order placement with stock reservation,
 
 This release includes online order handling, Product/Supplier Management, Goods Receipt and Stock List. Admin and Sale Staff share permitted sales operations; catalog/supplier management remains Admin-only. Online payment and membership discounts require their separate release/approval gates; Counter Sale is integrated through its reviewed dependent PR.
 
-Delivery fee is a flat 25,000 VND for every served area. This is a **demo value** in `constants/product-fields.js`; the per-area fee configured by Admin (R3 D-060) is not built. Money is integer VND.
+Eligible deliveries use the demo tariff of 25,000 VND from `constants/product-fields.js`. Admin-configured tariffs by area are tracked separately under UC-23. Money is integer VND.
 
 ## Endpoints
 
@@ -18,7 +18,9 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | --- | --- | --- |
 | `GET /api/v1/products` | public | Shown products. Query: `search`, `category` (`FOOD`/`ACCESSORY`), `petType` (`DOG`/`CAT`), `limit` (1-50) |
 | `GET /api/v1/products/:productId` | public | One Shown product with `description`; Hidden or unknown ids return 404 |
-| `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, `total`, `deliveryFee` |
+| `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, goods-only `total`, and the demo `deliveryFee` tariff |
+| `GET /api/v1/pet-care/addresses` | Customer | Existing saved-address list. Checkout matches each `areaCode` to the current coverage catalog |
+| `GET /api/v1/pet-care/catalog` | Signed in | Existing catalog. Checkout uses `workAreas` for the Admin's active delivery areas |
 | `POST /api/v1/product-cart/lines` | Customer | `{ productId, quantity }` adds to the existing quantity |
 | `PATCH /api/v1/product-cart/lines/:productId` | Customer | `{ quantity }` sets the quantity |
 | `DELETE /api/v1/product-cart/lines/:productId` | Customer | Removes the line; removing an absent line succeeds |
@@ -26,11 +28,11 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | `GET /api/v1/product-orders` | Customer | The caller's orders, newest first (`limit` 1-50) |
 | `GET /api/v1/product-orders/:orderId` | Customer | One of the caller's orders; another Customer's id is a 404 |
 
-Delivery needs `addressId` of one of the caller's active addresses inside the served areas (`DEMO_WORK_AREAS`) and `paymentMethod: COD`. Pickup takes no address and `paymentMethod: PAY_AT_SHOP`. Any other pairing is a 422.
+Delivery needs the `addressId` of one of the caller's active addresses and accepts `COD` or `PREPAID`. The order service checks the Admin's current coverage before reserving stock. A closed or outside area returns `422 ADDRESS_OUT_OF_SERVICE_AREA` (MSG18). That response creates no order and holds no stock. A missing address returns `422 ADDRESS_REQUIRED` (MSG101). Pickup needs no address and accepts `PAY_AT_SHOP` or `PREPAID`.
 
-Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) cannot place new online orders while advance-payment ordering is unavailable, because both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
+Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) must order with `PREPAID`. Both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
 
-`deliveryFee` in the cart is informational for the checkout preview. The placed order carries the authoritative `subtotal`, `shippingFee` and `total`, and the price of each line at the time of ordering.
+Checkout applies the cart's `deliveryFee` tariff only to a delivery address in an active area. The delivery quote uses area membership independently of map pin confirmation. Pickup, a missing address and an unserved address have no fee in the preview. The placed order carries the authoritative `subtotal`, `shippingFee`, `total` and each line's price at the time of ordering.
 
 ## Order handling (Admin and Sale Staff)
 
@@ -62,7 +64,19 @@ JOB-04 cancels ready pickup orders at or after their stored deadline when the wo
 401 and other signed-in roles receive 403. The route returns
 `Cache-Control: private, no-store`.
 
-The `data` object is `{ counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK } }`.
+The `data` object retains `counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK, CLAIMS_TO_CHECK }`
+and adds `actionQueue` (up to 10 online orders or faulty-product claims), `lowStockItems`
+(up to 10 products), and `lowStockThreshold`. Each action has `id`, `kind`, `code`,
+`status`, `createdAt`, `updatedAt`, `pickupDeadlineAt`, and `isOverdue`; kinds are
+`ORDER_PREPARE`, `ORDER_PICKUP`, `ORDER_RETURN`, and `CLAIM_CHECK`. Only READY orders
+with `pickupDeadlineAt` strictly before the read time are overdue. READY orders
+come first by deadline, then returning orders and uninspected claims by their
+respective update/submission times, then placed orders. A missing pickup deadline
+sorts after dated READY orders. `updatedAt` for returning orders is a reference,
+not a dedicated timestamp of the transition into `BEING_RETURNED`.
+`lowStockItems` use the Stock List availability expression and include `id`, `code`,
+`name`, `stockOnHand`, `quantityHeld`, and `available`. Backend DTOs contain no UI
+labels or route URLs; the Sale Staff page maps them to the existing management views.
 The order counts use the same status aggregation as the Order Management list
 and are independent of search and pagination; `LOW_STOCK` uses the same
 available-stock expression and threshold as Stock List (UC-71), including out-of-stock

@@ -178,8 +178,11 @@ describe('UC-94 Sale Staff dashboard', () => {
     const { LOW_STOCK } = stock.body.data.counts;
     const dashboard = await api('saleStaff').get(DASHBOARD).expect(200)
       .expect('Cache-Control', 'private, no-store');
-    expect(dashboard.body.data).toEqual({ counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK, CLAIMS_TO_CHECK: 0 } });
+    expect(dashboard.body.data).toEqual(expect.objectContaining({ counts: { PREPARE, AWAITING_PICKUP, RETURNING, LOW_STOCK, CLAIMS_TO_CHECK: 0 } }));
     expect(dashboard.body.data.counts).toEqual({ PREPARE: 2, AWAITING_PICKUP: 1, RETURNING: 1, LOW_STOCK, CLAIMS_TO_CHECK: 0 });
+    expect(dashboard.body.data.actionQueue).toHaveLength(4);
+    expect(dashboard.body.data.actionQueue[0]).toEqual(expect.objectContaining({ kind: 'ORDER_PICKUP', status: 'READY', isOverdue: false }));
+    expect(dashboard.body.data.lowStockItems).toHaveLength(LOW_STOCK);
   });
 
   test('IT-FE23-UC94-04 / IT-FE25-UC71-18 keeps the UC-94 Low Stock count consistent with UC-71', async () => {
@@ -219,7 +222,8 @@ describe('UC-94 Sale Staff dashboard', () => {
     expect(collections).toHaveLength(1);
     const list = await api('saleStaff').get(MANAGE).expect(200);
     expect(list.body.data.counts).toEqual({ ...NO_ORDERS, IN_TRANSIT: 0 });
-    expect((await api('saleStaff').get(DASHBOARD).expect(200)).body.data).toEqual({ counts: NO_COUNTS });
+    expect((await api('saleStaff').get(DASHBOARD).expect(200)).body.data).toEqual(expect.objectContaining({ counts: NO_COUNTS,
+      actionQueue: [], lowStockItems: [] }));
   });
 
   test('returns the same zeros as Order Management before order or product collections are created', async () => {
@@ -236,7 +240,7 @@ describe('UC-94 Sale Staff dashboard', () => {
       const list = await request(app).get(MANAGE).set('x-test-actor', 'saleStaff').expect(200);
       expect(list.body.data.counts).toEqual({ ...NO_ORDERS, IN_TRANSIT: 0 });
       const dashboard = await request(app).get(DASHBOARD).set('x-test-actor', 'saleStaff').expect(200);
-      expect(dashboard.body.data).toEqual({ counts: NO_COUNTS });
+      expect(dashboard.body.data).toEqual(expect.objectContaining({ counts: NO_COUNTS, actionQueue: [], lowStockItems: [] }));
       expect(await fresh.db.listCollections(orderFilter).toArray()).toEqual([]);
       expect(await fresh.db.listCollections(productFilter).toArray()).toEqual([]);
     } finally {
@@ -274,7 +278,7 @@ describe('UC-94 Sale Staff dashboard', () => {
     const stock = (await api('saleStaff').get('/api/v1/admin/stock-levels').expect(200)).body.data;
     const app = salesApp({ connection, includeCommonDashboard: true, commonFirst });
     expect((await request(app).get(DASHBOARD).set('x-test-actor', 'saleStaff').expect(200)).body.data)
-      .toEqual({ counts: { ...NO_ORDERS, LOW_STOCK: stock.counts.LOW_STOCK, CLAIMS_TO_CHECK: 0 } });
+      .toEqual(expect.objectContaining({ counts: { ...NO_ORDERS, LOW_STOCK: stock.counts.LOW_STOCK, CLAIMS_TO_CHECK: 0 } }));
     await request(app).get('/api/v1/dashboards/staff').set('x-test-actor', 'saleStaff').expect(403);
     await request(app).get('/api/v1/dashboards/staff').set('x-test-actor', 'staff').expect(202);
   });
@@ -974,7 +978,7 @@ describe('customer confirm received & JOB-04 auto-delivery (GBR-36, JOB-04)', ()
     expect(await productOrderManagement.createProductOrderExpiryService({ connection, clock: () => autoMs }).runBatch())
       .toMatchObject({ delivered: 1, failed: 0 });
     expect(await models.ProductOrder.findById(order.id).lean()).toMatchObject({
-      status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM', deliveredAt: new Date(autoMs), version: 2
+      status: 'DELIVERED', paid: false, deliveredBy: 'SYSTEM', deliveredAt: new Date(autoMs), version: 2
     });
   });
 
@@ -1038,7 +1042,7 @@ describe('customer confirm received & JOB-04 auto-delivery (GBR-36, JOB-04)', ()
     expect(notes.some((n) => n.message === `Đơn ${order.code} đã giao thành công.`)).toBe(true);
   });
 
-  test('JOB-04 auto-delivers orders >= 7 days once, marks COD paid, skips 6d23h / BEING_RETURNED / missing handedToCarrierAt', async () => {
+  test('JOB-04 auto-delivers orders >= 7 days once, leaves COD awaiting carrier, skips 6d23h / BEING_RETURNED / missing handedToCarrierAt', async () => {
     const nowMs = Date.UTC(2026, 10, 26, 5, 0, 0);
     const dueOrder = await placeShipped('a', [['SP-0012', 1]]);
     const notYetOrder = await placeShipped('b', [['SP-0020', 1]]);
@@ -1054,12 +1058,16 @@ describe('customer confirm received & JOB-04 auto-delivery (GBR-36, JOB-04)', ()
     expect(summary).toMatchObject({ delivered: 1, failed: 0 });
     expect(await job.runBatch()).toMatchObject({ delivered: 0, failed: 0 });
     expect(await models.ProductOrder.findById(dueOrder.id).lean()).toMatchObject({
-      status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM', deliveredAt: new Date(nowMs), version: 2
+      status: 'DELIVERED', paid: false, deliveredBy: 'SYSTEM', deliveredAt: new Date(nowMs), version: 2
     });
     expect((await confirm('a', dueOrder).expect(200)).body.data).toMatchObject({
-      status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM'
+      status: 'DELIVERED', paid: false, deliveredBy: 'SYSTEM'
     });
     expect((await models.ProductOrder.findById(dueOrder.id).lean()).version).toBe(2);
+    const recorded = await act(dueOrder, 'mark-delivered').expect(200);
+    expect(recorded.body.data).toMatchObject({ status: 'DELIVERED', paid: true, deliveredBy: 'SYSTEM' });
+    expect(recorded.body.data.deliveredAt).toBe(new Date(nowMs).toISOString());
+    await act(dueOrder, 'mark-delivered').expect(409);
     expect(await models.ProductOrder.findById(notYetOrder.id).lean()).toMatchObject({ status: 'HANDED_TO_CARRIER', paid: false });
     expect(await models.ProductOrder.findById(returningOrder.id).lean()).toMatchObject({ status: 'BEING_RETURNED', paid: false });
     expect(await models.ProductOrder.findById(legacyOrder.id).lean()).toMatchObject({ status: 'HANDED_TO_CARRIER', paid: false });

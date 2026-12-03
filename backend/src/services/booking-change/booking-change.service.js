@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { AppError } from '../../utils/app-error.js';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { digest, id, instant } from '../../validators/pet-care.validator.js';
@@ -49,9 +50,9 @@ export function createBookingChangeService({ connection, repository, cursorSecre
       booking.checkoutSnapshot?.customerVisits?.some(visit => visit.snapshots?.boarding === true)) return 'BOARDING';
     if (booking.paymentMode === 'POSTPAY') return null;
     const amount = booking.paymentSnapshot?.amountVnd;
-    const paid = booking.paymentMode === 'PREPAY' && booking.paymentState === 'PAID' && Number.isSafeInteger(amount) &&
-      Boolean(await col('payments').findOne({ bookingId: booking._id, state: 'VERIFIED',
-        'receiptMoney.currency': 'VND', 'receiptMoney.amountVnd': amount }, { session, projection: { _id: 1 } }));
+    if (booking.paymentMode !== 'PREPAY' || booking.paymentState !== 'PAID' || !Number.isSafeInteger(amount)) return 'PAYMENT';
+    const receipts = await readVerifiedBookingReceipts(col('payments'), booking, { session });
+    const paid = receipts.length === 1 && receipts[0].receiptMoney?.currency === 'VND' && receipts[0].receiptMoney.amountVnd === amount;
     return paid ? null : 'PAYMENT';
   }
 

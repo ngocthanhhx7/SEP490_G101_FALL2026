@@ -31,28 +31,75 @@ test('loads the self profile with masked contacts and saves using the current ve
   let current = initialProfile;
   const apiRequest = jest.fn(async (_path, options = {}) => {
     if (options.method === 'PATCH') {
-      current = { ...current, displayName: options.body.displayName, version: 1 };
+      current = {
+        ...current,
+        familyAndMiddleName: options.body.familyAndMiddleName,
+        givenName: options.body.givenName,
+        displayName: `${options.body.familyAndMiddleName} ${options.body.givenName}`,
+        version: 1
+      };
       return { data: current, meta: { schemaVersion: 1 } };
     }
     return { data: current, meta: { schemaVersion: 1 } };
   });
   renderProfile(apiRequest);
 
-  expect(await screen.findByRole('heading', { name: 'Hồ sơ của tôi' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Thông tin cá nhân' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Quản lý liên hệ' })).toHaveAttribute('href', '/account/settings');
   expect(screen.getByText('l•••@example.test')).toBeVisible();
   expect(screen.queryByText('linh@example.test')).not.toBeInTheDocument();
-  const name = await screen.findByRole('textbox', { name: 'Họ và tên' });
-  await waitFor(() => expect(name).toHaveValue('Linh Customer'));
-  fireEvent.change(name, { target: { value: 'Lê An' } });
-  expect(name).toHaveValue('Lê An');
+  const family = await screen.findByRole('textbox', { name: 'Họ và tên đệm' });
+  const given = screen.getByRole('textbox', { name: 'Tên' });
+  await waitFor(() => expect(family).toHaveValue('Linh'));
+  expect(given).toHaveValue('Customer');
+  fireEvent.change(family, { target: { value: 'Lê' } });
+  fireEvent.change(given, { target: { value: 'An' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
 
   await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
-    method: 'PATCH', body: { displayName: 'Lê An', expectedVersion: 0 }
+    method: 'PATCH', body: { familyAndMiddleName: 'Lê', givenName: 'An', expectedVersion: 0 }
   }));
   expect(await screen.findByRole('heading', { name: 'Đã lưu thay đổi' })).toBeVisible();
-  expect(await screen.findByRole('textbox', { name: 'Họ và tên' })).toHaveValue('Lê An');
+  expect(await screen.findByRole('textbox', { name: 'Họ và tên đệm' })).toHaveValue('Lê');
+  expect(screen.getByRole('textbox', { name: 'Tên' })).toHaveValue('An');
+});
+
+test('formats birth date as DD/MM/YYYY and sends the API date as YYYY-MM-DD', async () => {
+  let current = { ...initialProfile, birthDate: '1998-04-12' };
+  const apiRequest = jest.fn(async (_path, options = {}) => {
+    if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
+    return { data: current, meta: { schemaVersion: 1 } };
+  });
+  renderProfile(apiRequest);
+
+  const birthDate = await screen.findByRole('textbox', { name: 'Ngày sinh' });
+  expect(birthDate).toHaveValue('12/04/1998');
+  fireEvent.change(birthDate, { target: { value: '01/02/2000' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
+    method: 'PATCH', body: { birthDate: '2000-02-01', expectedVersion: 0 }
+  }));
+});
+
+test('mobile profile shows the masked email and contact actions', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const media = new window.EventTarget();
+  media.matches = true;
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => media });
+  const view = renderProfile(async () => ({ data: {
+    ...initialProfile,
+    contacts: [{ channel: 'EMAIL', maskedValue: 'la•••an@example.test', verifiedAt: '2026-10-14T00:00:00.000Z' }]
+  }, meta: { schemaVersion: 1 } }));
+  try {
+    expect(await screen.findByText('la•••an@example.test')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Thay đổi' })).toHaveAttribute('href', '/account/settings');
+    expect(screen.queryByRole('link', { name: 'Xác minh OTP' })).not.toBeInTheDocument();
+  } finally {
+    view.unmount();
+    if (descriptor) Object.defineProperty(window, 'matchMedia', descriptor);
+    else Reflect.deleteProperty(window, 'matchMedia');
+  }
 });
 
 test('shows forbidden and server-pending states without fake profile data', async () => {
@@ -64,7 +111,7 @@ test('shows forbidden and server-pending states without fake profile data', asyn
   const pending = async () => ({ data: null, pending: true, meta: { schemaVersion: 1 } });
   renderProfile(pending);
   expect(await screen.findByRole('heading', { name: 'Đang chờ máy chủ xác nhận' })).toBeVisible();
-  expect(screen.queryByRole('textbox', { name: 'Họ và tên' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Họ và tên đệm' })).not.toBeInTheDocument();
 });
 
 test.each([true, false])('keeps the active name draft when compact layout changes from %s', async (compact) => {
@@ -72,7 +119,7 @@ test.each([true, false])('keeps the active name draft when compact layout change
   const media = new window.EventTarget();
   media.matches = compact;
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => media });
-  const label = compact ? 'Họ và tên đệm' : 'Họ và tên';
+  const label = 'Họ và tên đệm';
   const view = renderProfile(async () => ({ data: initialProfile, meta: { schemaVersion: 1 } }));
   try {
     fireEvent.change(await screen.findByRole('textbox', { name: label }), { target: { value: 'Tên đang chỉnh' } });
@@ -111,7 +158,7 @@ test.each([
   });
   renderProfile(api, { status: 'authenticated', user: { roles: [role] } });
   const family = await screen.findByRole('textbox', { name: 'Họ và tên đệm' });
-  expect(family).toHaveValue('');
+  expect(family).toHaveValue('Linh');
   fireEvent.change(family, { target: { value: 'Nguyễn' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Tên' }), { target: { value: 'An' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -121,4 +168,78 @@ test.each([
     familyAndMiddleName: 'Nguyễn', givenName: 'An', expectedVersion: 0
   } });
   await waitFor(() => expect(api.mock.calls.filter(([url, opts]) => url === path && !opts?.method)).toHaveLength(2));
+  expect(screen.queryByRole('heading', { name: 'Hạng thành viên' })).not.toBeInTheDocument();
+});
+
+const syntheticTiers = [
+  { code: 'MEMBER', minSpendVnd: 0, discountBps: 0 },
+  { code: 'SILVER', minSpendVnd: 1_500_000, discountBps: 400 },
+  { code: 'GOLD', minSpendVnd: 4_200_000, discountBps: 750 }
+];
+
+test('UC-11 displays the customer tier, discount, all three policy tiers and nightly note read-only', async () => {
+  const profileWithTier = {
+    ...initialProfile,
+    tier: {
+      code: 'SILVER',
+      discountBps: 400,
+      policyVersion: 2,
+      discountBlocked: false,
+      tiers: syntheticTiers
+    }
+  };
+  renderProfile(async () => ({ data: profileWithTier, meta: { schemaVersion: 1 } }));
+
+  const heading = await screen.findByRole('heading', { name: 'Hạng thành viên' });
+  const section = heading.closest('section');
+  expect(section).toBeTruthy();
+  expect(section).toHaveTextContent('Bạc · giảm 4%');
+  expect(section).toHaveTextContent('Thành viên');
+  expect(section).toHaveTextContent('0 đ');
+  expect(section).toHaveTextContent('Giảm 0%');
+  expect(section).toHaveTextContent('1.500.000 đ');
+  expect(section).toHaveTextContent('Giảm 4%');
+  expect(section).toHaveTextContent('Vàng');
+  expect(section).toHaveTextContent('4.200.000 đ');
+  expect(section).toHaveTextContent('Giảm 7,5%');
+  expect(section).toHaveTextContent('Hạng được cập nhật mỗi đêm theo số tiền bạn đã thanh toán trong 12 tháng gần nhất.');
+  expect(section).not.toHaveTextContent('Tạm thời chưa được giảm theo hạng');
+  expect(section.querySelectorAll('button')).toHaveLength(0);
+  expect(section).not.toHaveTextContent(/điểm|voucher/i);
+
+  const items = section.querySelectorAll('[data-tier-code]');
+  expect(items).toHaveLength(3);
+  expect(section.querySelector('[data-tier-code="SILVER"]')).toHaveAttribute('aria-current', 'true');
+  expect(section.querySelector('[data-tier-code="MEMBER"]')).not.toHaveAttribute('aria-current');
+  expect(section.querySelector('[data-tier-code="GOLD"]')).not.toHaveAttribute('aria-current');
+});
+
+test('GBR-42 keeps the current tier and discount while showing the temporary blocked notice', async () => {
+  const blockedProfile = {
+    ...initialProfile,
+    tier: {
+      code: 'SILVER',
+      discountBps: 400,
+      policyVersion: 2,
+      discountBlocked: true,
+      tiers: syntheticTiers
+    }
+  };
+  renderProfile(async () => ({ data: blockedProfile, meta: { schemaVersion: 1 } }));
+
+  const heading = await screen.findByRole('heading', { name: 'Hạng thành viên' });
+  const section = heading.closest('section');
+  expect(section).toHaveTextContent('Bạc · giảm 4%');
+  expect(section).toHaveTextContent('Tạm thời chưa được giảm theo hạng');
+  expect(section.querySelector('[data-tier-code="SILVER"]')).toHaveAttribute('aria-current', 'true');
+});
+
+test('shows the tier card with a fallback sentence when no approved tier policy is active', async () => {
+  renderProfile(async () => ({ data: { ...initialProfile, tier: null }, meta: { schemaVersion: 1 } }));
+
+  const heading = await screen.findByRole('heading', { name: 'Hạng thành viên' });
+  const section = heading.closest('section');
+  expect(section).toHaveTextContent('Chưa có thông tin hạng thành viên.');
+  expect(section.querySelectorAll('[data-tier-code]')).toHaveLength(0);
+  expect(section.querySelectorAll('button')).toHaveLength(0);
 });

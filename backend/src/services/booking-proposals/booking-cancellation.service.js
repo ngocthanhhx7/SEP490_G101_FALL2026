@@ -1,3 +1,4 @@
+import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
 import { hasRole } from '../../utils/roles.js';
 import { digest, fail, id } from '../../validators/pet-care.validator.js';
@@ -43,7 +44,7 @@ export function visitInitialNetVnd(visit) {
   return Math.max(0, gross - discount);
 }
 
-function allocateAmounts(totalVnd, weights) {
+export function allocateAmounts(totalVnd, weights) {
   if (totalVnd <= 0 || !weights.length) return weights.map(() => 0);
   const sum = weights.reduce((acc, w) => acc + BigInt(Math.max(0, w)), 0n);
   if (sum <= 0n) return weights.map(() => 0);
@@ -97,10 +98,12 @@ export function createBookingCancellationService({ connection, clock = Date.now,
 
   async function loadBookingContext(actor, bookingId, session) {
     const booking = await col('bookings').findOne(
-      { _id: oid(bookingId), customerId: oid(actor.userId) },
+      { _id: oid(bookingId), customerId: oid(actor.userId), counterProfileHidden: { $ne: true } },
       { session, maxTimeMS: 5000 }
     );
     if (!booking) fail('RESOURCE_NOT_FOUND', 'Booking unavailable', 404);
+    if (booking.counterPaymentBookingId && booking.state === 'AWAITING_PAYMENT')
+      fail('CANCELLATION_RECONCILIATION_REQUIRED', 'Counter basket payment is managed at the counter', 409);
     const visits = await col('visits').find(
       {
         bookingId: booking._id,
@@ -109,10 +112,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       },
       { session, maxTimeMS: 5000 }
     ).sort({ startAt: 1, _id: 1 }).limit(61).toArray();
-    const payments = await col('payments').find(
-      { bookingId: booking._id, state: 'VERIFIED' },
-      { session, maxTimeMS: 5000 }
-    ).limit(2).toArray();
+    const payments = await readVerifiedBookingReceipts(col('payments'), booking, { session, maxTimeMS: 5000 });
     const refunds = await col('refunds').find(
       { bookingId: booking._id },
       { session, maxTimeMS: 5000 }
@@ -202,7 +202,9 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       || safeMoney(booking.originalVisitCount)
       || visits.length;
     const isFullBookingCancel = remainingVisits.length === 0;
-    const firstCancellationOnFullOrder = activeBeforeVisits.length === originalCount;
+    const cancelledByCustomer = visits.filter(row => row.state === 'CANCELLED'
+      && String(row.cancelledBy) === String(booking.customerId)).length;
+    const priorComboVisitCount = Math.max(0, originalCount - cancelledByCustomer);
 
     const receipt = payments[0]?.receiptMoney;
     const isPaid = receipt?.currency === 'VND' && Number.isSafeInteger(receipt.amountVnd) && receipt.amountVnd > 0;
@@ -222,21 +224,16 @@ export function createBookingCancellationService({ connection, clock = Date.now,
     const { comboPerVisitBps, comboMaxBps } = await resolveComboRule(booking, visits, session);
     const hasComboDiscount = comboPerVisitBps > 0 && comboMaxBps > 0;
     const priorComboBps = hasComboDiscount
-      ? Math.min(activeBeforeVisits.length * comboPerVisitBps, comboMaxBps)
+      ? Math.min(priorComboVisitCount * comboPerVisitBps, comboMaxBps)
       : 0;
     const nextComboBps = hasComboDiscount && remainingVisits.length > 0
-      ? Math.min(remainingVisits.length * comboPerVisitBps, comboMaxBps)
+      ? Math.min(Math.max(0, priorComboVisitCount - targetVisits.length) * comboPerVisitBps, comboMaxBps)
       : 0;
 
-    // GBR-17 (Method 1): recalculate only multi-visit combo discount on remaining visits;
-    // tier discount (if any) stays unchanged.
+    // Staff cancellations still count toward the rate, but already cancelled visits have no base left to adjust.
     const remainingBaseVnd = remainingVisits.reduce((sum, row) => sum + safeMoney(row.snapshots?.baseVnd), 0);
-    const priorRemainingDiscountVnd = firstCancellationOnFullOrder && booking.checkoutSnapshot?.quote?.discountVnd !== undefined
-      ? remainingVisits.reduce((sum, row) => sum + safeMoney(row.snapshots?.discountVnd), 0)
-      : bpsAmount(remainingBaseVnd, priorComboBps);
-    const nextRemainingDiscountVnd = bpsAmount(remainingBaseVnd, nextComboBps);
     const comboDiscountAdjustmentVnd = isPaid && remainingVisits.length > 0
-      ? Math.max(0, priorRemainingDiscountVnd - nextRemainingDiscountVnd)
+      ? bpsAmount(remainingBaseVnd, Math.max(0, priorComboBps - nextComboBps))
       : 0;
 
     // GBR-15: 30% of pre-discount visit price ONLY when < 24h AND a pet sitter accepted (ASSIGNED).
@@ -247,12 +244,8 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       const isLate = acceptedBySitter && timeUntilStartMs < LATE_CANCEL_WINDOW_MS;
       const lateFeeVnd = isLate ? bpsAmount(grossVnd, LATE_CANCEL_FEE_BPS) : 0;
 
-      // Net paid basis of this visit before this cancellation's combo recalculation.
-      const paidBasisVnd = !isPaid
-        ? 0
-        : firstCancellationOnFullOrder
-          ? visitInitialNetVnd(visit)
-          : Math.max(0, grossVnd - bpsAmount(safeMoney(visit.snapshots?.baseVnd), priorComboBps));
+      // Each visit keeps its net paid allocation from checkout.
+      const paidBasisVnd = isPaid ? visitInitialNetVnd(visit) : 0;
 
       return {
         visit,
@@ -403,6 +396,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
                 cancellationReason: input.reason,
                 cancellationFeeVnd: calc.lateFeeVnd
               },
+              $unset: { withdrawalRequest: 1 },
               $inc: { version: 1 }
             },
             { session }
@@ -410,7 +404,11 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           if (updated.matchedCount !== 1) fail('VERSION_CONFLICT', 'Visit changed while cancelling', 409);
         }
 
-        // 2. Close open offers for cancelled visits.
+        // Capture open invitations before revoking them so those sitters can be notified too.
+        const pendingOffers = await col('employeevisitoffers').find(
+          { visitId: { $in: targetObjectIds }, state: 'PENDING' },
+          { session, projection: { visitId: 1, sitterId: 1 }, maxTimeMS: 3000 }
+        ).toArray();
         await col('employeevisitoffers').updateMany(
           { visitId: { $in: targetObjectIds }, state: 'PENDING' },
           { $set: { state: 'REVOKED', decidedAt: at }, $inc: { version: 1 } },
@@ -469,21 +467,27 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           }
         }
 
-        // 7. Notify pet sitters of cancelled visits (UC-39 Step 5).
+        await col('employeescheduleevents').insertMany(summary.items.map(item => ({
+          type: input.scope === 'BOOKING' ? 'BookingCancelled' : 'VisitCancelled',
+          actorId: String(actor.userId), visitId: item.visitId, at
+        })), { session });
+
+        // Notify the owner, sitters and care operations in the cancellation transaction.
         const notifiedSitters = new Map();
-        for (const item of summary.items) {
+        for (const item of [...summary.items, ...pendingOffers]) {
           if (!item.sitterId) continue;
-          const list = notifiedSitters.get(item.sitterId) ?? [];
-          list.push(item.visitId);
-          notifiedSitters.set(item.sitterId, list);
+          const sitterId = String(item.sitterId);
+          const visits = notifiedSitters.get(sitterId) ?? new Set();
+          visits.add(String(item.visitId));
+          notifiedSitters.set(sitterId, visits);
         }
-        if (notifiedSitters.size > 0) {
-          await notifications.bookingCancelled({
-            bookingId: String(context.booking._id),
-            eventId: `booking-cancel:${context.booking._id}:${savedBooking.version}`,
-            sitters: [...notifiedSitters.entries()].map(([sitterId, visitIds]) => ({ sitterId, visitIds }))
-          }, session);
-        }
+        await notifications.bookingCancelled({
+          bookingId: String(context.booking._id),
+          customerId: context.booking.customerId,
+          scope: input.scope,
+          eventId: `booking-cancel:${context.booking._id}:${savedBooking.version}`,
+          sitters: [...notifiedSitters.entries()].map(([sitterId, visitIds]) => ({ sitterId, visitIds: [...visitIds] }))
+        }, session);
 
         const result = {
           bookingId: String(context.booking._id),
@@ -525,7 +529,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       const { limit, bookingId } = adminBookingRefundsQuery(query);
       await assertFinanceSourceStorage(connection);
       const filter = {
-        sourceType: 'BOOKING_CANCELLATION',
+        sourceType: { $in: ['BOOKING_CANCELLATION', 'PAYOS_LATE_PAYMENT'] },
         ...(bookingId ? { bookingId: oid(bookingId) } : {})
       };
       const rows = await col('refunds').find(filter, { maxTimeMS: 5000 })
@@ -582,6 +586,10 @@ export function createBookingCancellationService({ connection, clock = Date.now,
             bookingId: row.bookingId ? String(row.bookingId) : null,
             visitId: row.visitId ? String(row.visitId) : null,
             sourceType: row.sourceType,
+            ...(row.sourceType === 'PAYOS_LATE_PAYMENT' && {
+              counterReceiptId: row.counterReceiptId ?? null,
+              providerTransactionReference: row.providerTransactionReference
+            }),
             state: row.state ?? row.status ?? 'RECORDED',
             amountVnd: safeMoney(row.amountVnd),
             lateFeeVnd: safeMoney(row.lateFeeVnd),

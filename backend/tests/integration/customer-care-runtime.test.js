@@ -7,6 +7,9 @@ import { loadConfig } from '../../src/config/environment.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { userModel } from '../../src/models/user.model.js';
 import { createMongoNotificationRepository } from '../../src/services/notifications/mongo-notification.repository.js';
+import { createCounterPickupService } from '../../src/services/counter-booking/counter-pickup.service.js';
+import { createCounterDirectoryService } from '../../src/services/counter-booking/counter-directory.service.js';
+import { createPetCareManagement } from '../../src/services/pet-care-management.service.js';
 import { createNotificationService } from '../../src/services/notifications/notification.service.js';
 
 let replica, connection, app, owner, other, staff, config, petId, addressId;
@@ -14,11 +17,47 @@ const base = { Host: '127.0.0.1', Origin: 'http://127.0.0.1' };
 const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
   OTP_HMAC_SECRET: 'c'.repeat(48), CONTACT_LOOKUP_SECRET: 'd'.repeat(48), CONTACT_ENCRYPTION_KEY: 'e'.repeat(32),
   BOOKING_CHECKOUT_ENABLED: 'true', EMPLOYEE_SCHEDULING_ENABLED: 'true' };
-const pet = { name: 'Synthetic dog', species: 'DOG', breedCode: 'test-dog', weightKg: 4.2, traits: [], careNeedsConfirmed: false,
+const pet = { name: 'Synthetic dog', species: 'DOG', breedCode: 'test-dog', weightKg: 4.2, traits: [], careNeedsConfirmed: true,
   ageMonths: 12, sex: 'UNKNOWN', careProfile: { allergies: { status: 'UNKNOWN' }, feeding: { status: 'KNOWN', value: 'Synthetic meal instructions' } } };
 const address = { label: 'Synthetic home', location: 'Synthetic street, Hanoi', areaCode: 'DISTRICT_HAI_BA_TRUNG',
-  coordinates: [105.85, 21.03], pointConfirmed: true, privateAccessNotes: 'Synthetic owner-only access note' };
+  coordinates: [105.85, 21.03], pointConfirmed: true, privateAccessNotes: 'Synthetic owner-only access note', contactPhone: '0912345678', contactName: 'Synthetic contact' };
 const headers = (session, key) => ({ ...base, Cookie: `pwc_session=${session.token}`, 'X-CSRF-Token': session.csrfToken, ...(key ? { 'Idempotency-Key': key } : {}) });
+
+test('address contacts persist in the existing address collection and remain owner-only', async () => {
+  const collectionsBefore = (await connection.db.listCollections({}, { nameOnly: true }).toArray()).map(row => row.name).sort();
+  const path = '/api/v1/pet-care/addresses';
+  const withoutPhone = { ...address };
+  delete withoutPhone.contactPhone;
+  await request(app).post(path).set(headers(owner, 'synthetic-contact-missing')).send(withoutPhone).expect(422);
+  const withoutName = { ...address };
+  delete withoutName.contactName;
+  await request(app).post(path).set(headers(owner, 'synthetic-contact-no-name')).send(withoutName).expect(422);
+  for (const invalid of [{ contactPhone: 'abc' }, { contactPhone: 912345678 }, { contactPhone: '0212345678' }, { contactPhone: '+840912345678' }, { contactName: '' }, { contactName: '   ' }, { contactName: 'x'.repeat(101) }]) {
+    await request(app).post(path).set(headers(owner, 'synthetic-contact-invalid')).send({ ...address, ...invalid }).expect(422);
+  }
+  const result = await request(app).post(path).set(headers(owner, 'synthetic-contact-create'))
+    .send({ ...address, contactName: ' Nguyễn An ', contactPhone: '0912345678' }).expect(201);
+  const createdId = result.body.data.id;
+  const stored = await connection.models.CustomerAddress.findById(createdId).select('+contactName +contactPhone').lean();
+  expect(stored).toMatchObject({ contactName: 'Nguyễn An', contactPhone: '0912345678' });
+  const managed = await request(app).get(path + '/manage').set(headers(owner)).expect(200);
+  expect(managed.body.data.find(row => row.id === createdId)).toMatchObject({ contactName: 'Nguyễn An', contactPhone: '0912345678' });
+  const safe = await request(app).get(path).set(headers(owner)).expect(200);
+  expect(safe.body.data.find(row => String(row._id) === createdId)).not.toHaveProperty('contactPhone');
+  expect(JSON.stringify(safe.body)).not.toContain('Nguyễn An');
+  const otherList = await request(app).get(path + '/manage').set(headers(other)).expect(200);
+  expect(otherList.body.data.some(row => row.id === createdId)).toBe(false);
+  await request(app).patch(path + '/' + createdId).set(headers(owner, 'synthetic-contact-update'))
+    .send({ ...address, contactName: 'Trần Bình', contactPhone: '+84987654321', expectedVersion: 0 }).expect(200);
+  expect(await connection.models.CustomerAddress.findById(createdId).select('+contactName +contactPhone').lean())
+    .toMatchObject({ contactName: 'Trần Bình', contactPhone: '+84987654321', version: 1 });
+  await request(app).patch(path + '/' + createdId).set(headers(owner, 'synthetic-contact-clear'))
+    .send({ ...address, contactName: '', contactPhone: '', expectedVersion: 1 }).expect(422);
+  expect(await connection.models.CustomerAddress.findById(createdId).select('+contactName +contactPhone').lean())
+    .toMatchObject({ contactName: 'Trần Bình', contactPhone: '+84987654321', version: 1 });
+  await connection.models.CustomerAddress.deleteOne({ _id: createdId });
+  expect((await connection.db.listCollections({}, { nameOnly: true }).toArray()).map(row => row.name).sort()).toEqual(collectionsBefore);
+});
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
   env.MONGO_URI = replica.getUri(); env.MONGO_DB = 'synthetic_customer_care'; config = loadConfig(env);
@@ -40,6 +79,7 @@ test('real session/CSRF runtime creates one shared pet across concurrent retries
   await request(app).get('/api/v1/pet-care/pets').expect(401);
   await request(app).get('/api/v1/pet-care/pets').set(headers(staff)).expect(403);
   await request(app).post('/api/v1/pet-care/pets').set({ ...base, Cookie: `pwc_session=${owner.token}` }).send(pet).expect(403);
+  await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-unconfirmed')).send({ ...pet, careNeedsConfirmed: false }).expect(422);
   const responses = await Promise.all([1, 2].map(() => request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-create-01')).send(pet)));
   expect(responses.map(row => ({ status: row.status, body: row.body })) ).toEqual([expect.objectContaining({ status: 201 }), expect.objectContaining({ status: 201 })]);
   expect(responses[0].body.data).toEqual(responses[1].body.data); petId = responses[0].body.data.id;
@@ -92,6 +132,57 @@ test('confirmed map address is shared with care setup, owner notes remain scoped
   for (let i = 0; i < 2; i++) await request(app).post(url).set(headers(owner, 'synthetic-address-archive')).send({ expectedVersion: 1 }).expect(200);
   expect((await request(app).get('/api/v1/pet-care/addresses').set(headers(owner)).expect(200)).body.data).toEqual([]);
 });
+test('counter-only address is retained for booking and excluded from both customer address lists', async () => {
+  const petCare = createPetCareManagement({
+    repository: { models: connection.models, connection }
+  });
+  const created = await petCare.createCounterAddress(owner.user.id, {
+    ...address, label: 'Counter visit location'
+  }, 'counter-only-address-001', staff.user.id);
+  const stored = await connection.models.CustomerAddress.findById(created.id).lean();
+  expect(stored).toMatchObject({ createdChannel: 'COUNTER', profileHidden: true,
+    pointConfirmedAt: expect.any(Date), areaCode: address.areaCode });
+  expect(String(stored.createdBy)).toBe(staff.user.id);
+  expect((await request(app).get('/api/v1/pet-care/addresses').set(headers(owner)).expect(200))
+    .body.data.some(row => String(row._id ?? row.id) === created.id)).toBe(false);
+  expect((await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200))
+    .body.data.some(row => row.id === created.id)).toBe(false);
+  expect((await petCare.listAddresses(owner.user.id, true, true)).some(row => row.id === created.id)).toBe(true);
+  const pickup = createCounterPickupService({
+    connection, facilityCoordinates: [105.85, 21.02], routeDistance: async () => 1000,
+    settings: { current: async () => ({ version: 1, maxKm: 3, tiers: [{ fromKm: 0, toKm: 3, feeVnd: 20000 }] }) }
+  });
+  await expect(pickup.quoteForCustomer(owner.user.id, created.id))
+    .rejects.toMatchObject({ code: 'ADDRESS_CONFIRMATION_REQUIRED' });
+  await expect(pickup.quote({ state: 'ACTIVE', roles: ['SALE_STAFF'] }, { customerId: owner.user.id, addressId: created.id }))
+    .resolves.toMatchObject({ feeVnd: 20000, snapshot: { addressId: created.id } });
+  await request(app).patch('/api/v1/pet-care/addresses/' + created.id).set(headers(owner, 'counter-hidden-update'))
+    .send({ ...address, expectedVersion: 0 }).expect(409);
+});
+
+test('replays a counter address creation even when the address is outside the first page', async () => {
+  const { CustomerAddress } = connection.models;
+  await CustomerAddress.insertMany(Array.from({ length: 100 }, (_, index) => ({
+    ownerId: other.user.id,
+    label: `Synthetic saved address ${index}`,
+    location: address.location,
+    areaCode: address.areaCode,
+    point: { type: 'Point', coordinates: address.coordinates },
+    pointConfirmedAt: new Date(),
+    version: 0
+  })));
+  const petCare = createPetCareManagement({ repository: { models: connection.models, connection } });
+  const directory = createCounterDirectoryService({
+    connection, petCare, customers: { listPets: async () => [] }
+  });
+  const actor = { userId: staff.user.id };
+  const body = { ...address, label: 'Synthetic counter address outside page' };
+  const created = await directory.addAddress(actor, other.user.id, body, 'counter-outside-page');
+  expect(created).toMatchObject({ label: body.label, areaCode: body.areaCode, pointConfirmedAt: expect.any(Date) });
+  expect(await directory.addAddress(actor, other.user.id, body, 'counter-outside-page')).toEqual(created);
+  expect(await CustomerAddress.countDocuments({ ownerId: other.user.id, profileHidden: true })).toBe(1);
+  expect(await petCare.listAddresses(other.user.id, true, true)).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: created.id })]));
+});
 
 test('booking history lists every state with owner-bound pagination, dashboard reads current sources', async () => {
   const customerId = new mongoose.Types.ObjectId(owner.user.id);
@@ -128,6 +219,37 @@ test('booking history does not report payment expiry without verified provider s
   const result = await request(app).get('/api/v1/bookings').set(headers(owner)).expect(200);
   expect(result.body.data.items.find(item => item.id === String(inserted.insertedId)).state).toBe('AWAITING_PAYMENT');
   expect((await connection.db.collection('bookings').findOne({ _id: inserted.insertedId })).state).toBe('AWAITING_PAYMENT');
+});
+
+test('duplicate addresses reject the same location and normalized phone regardless of contact name without writing', async () => {
+  const path = '/api/v1/pet-care/addresses';
+  const body = { ...address, location: 'Synthetic duplicate street', contactName: 'Nguyễn An' };
+  const first = await request(app).post(path).set(headers(owner, 'duplicate-address-first')).send(body).expect(201);
+  const count = await connection.models.CustomerAddress.countDocuments();
+  const commands = await connection.models.PetCareCommand.countDocuments();
+  const duplicate = await request(app).post(path).set(headers(owner, 'duplicate-address-again'))
+    .send({ ...body, label: 'Different label', location: '  SYNTHETIC   DUPLICATE STREET ', contactName: 'Trần Bình', contactPhone: '+84912345678' }).expect(409);
+  expect(duplicate.body.error).toMatchObject({ code: 'ADDRESS_ALREADY_SAVED', message: 'Địa chỉ này đã được lưu' });
+  expect(await connection.models.CustomerAddress.countDocuments()).toBe(count);
+  expect(await connection.models.PetCareCommand.countDocuments()).toBe(commands);
+  const replay = await request(app).post(path).set(headers(owner, 'duplicate-address-first')).send(body).expect(201);
+  expect(replay.body.data).toEqual(first.body.data);
+  for (const [index, changes] of [{ location: 'Another synthetic street' }, { contactPhone: '0987654321' }].entries()) {
+    await request(app).post(path).set(headers(owner, 'duplicate-address-distinct-' + index)).send({ ...body, ...changes }).expect(201);
+  }
+  await request(app).post(path).set(headers(other, 'duplicate-address-other-owner')).send(body).expect(201);
+  await connection.models.CustomerAddress.updateOne({ _id: first.body.data.id }, { $set: { state: 'ARCHIVED' } });
+  await request(app).post(path).set(headers(owner, 'duplicate-address-after-archive')).send(body).expect(201);
+});
+
+test('concurrent creates with different command keys cannot save the same address twice', async () => {
+  const body = { ...address, location: 'Synthetic concurrent duplicate street' };
+  const results = await Promise.all(['one', 'two'].map(key => request(app).post('/api/v1/pet-care/addresses')
+    .set(headers(owner, 'concurrent-duplicate-' + key)).send(body)));
+  expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+  expect(results.find(result => result.status === 409).body.error.code).toBe('ADDRESS_ALREADY_SAVED');
+  expect(await connection.models.CustomerAddress.countDocuments({ location: body.location })).toBe(1);
+  await request(app).post('/api/v1/pet-care/addresses').set(headers(owner)).send(body).expect(409);
 });
 
 test('missing notification storage is unavailable rather than an empty inbox', async () => {

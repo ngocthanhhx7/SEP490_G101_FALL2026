@@ -1,3 +1,4 @@
+import { PUBLISHED_VISIT_PRICING_SERVICE_CODES } from '../../constants/booking-policy.js';
 import { AppError } from '../../utils/app-error.js';
 import {
   id,
@@ -5,7 +6,7 @@ import {
   digest,
   exact
 } from '../../validators/pet-care.validator.js';
-import { validatePricingSelection } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
 import { calculateQuote } from './pricing-calculation.service.js';
 export function createPricingService({ repository, clock = Date.now }) {
   async function save(ownerId, kind, input, snapshot, ttl, session = null) {
@@ -23,23 +24,31 @@ export function createPricingService({ repository, clock = Date.now }) {
       expiresAt: decision.expiresAt.toISOString()
     };
   }
-  async function calculate(ownerId, body, deferOrderAdjustments = false, session = null) {
-    const input = validatePricingSelection(body),
+  async function calculate(ownerId, body, deferOrderAdjustments = false, session = null, { counter = false, onlineBooking = false } = {}) {
+    const input = validatePricingSelection(body, { maxPets: counter ? 10 : 1 }),
       context = await repository.context(ownerId, input, ...(session ? [{ session }] : []));
+    const fixedVisitDuration = !counter && onlineBooking;
+    if (fixedVisitDuration && !context.service.presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+      fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
+    const serviceMinutes = fixedVisitDuration ? (context.service.presentation?.durationMinutes ?? (context.policy.billingMode === 'PER_KM' ? 60 : null)) : null;
+    if (fixedVisitDuration && context.policy.billingMode !== 'PER_DAY' && input.durationMinutes !== serviceMinutes)
+      fail('BOOKING_DURATION_CHANGED', 'Dùng đúng thời lượng của dịch vụ cho mỗi buổi.', 422);
+    const policy = fixedVisitDuration && PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes(context.service.code) && context.policy.billingMode === 'PER_UNIT'
+      ? { ...context.policy, unitMinutes: serviceMinutes } : context.policy;
     const missing = [...new Set(context.pets.flatMap(p => p.traits.filter(code =>
       !context.policy.rules.some(rule => rule.when?.traitCode === code))))];
     if (missing.length) {
       const traits = await repository.models.PetTrait.find({ code: { $in: missing } })
         .select('code label -_id').limit(100).session(session).lean();
-      const names = missing.map(code => traits.find(t => t.code === code)?.label ?? code);
+      const names = missing.map(code => traits.find(trait => trait.code === code)?.label || 'Đặc điểm chưa có nhãn');
       throw new AppError(409, 'PRICING_REVIEW_REQUIRED', 'Special-care trait has no approved price rule', {
-        fieldErrors: { petTraits: `Đặc điểm chưa có quy tắc giá được duyệt: ${names.join(', ')}. PawWorld cần rà soát chính sách trước khi báo giá.`.slice(0, 1000) }
+        fieldErrors: { petTraits: `Đặc điểm chưa có quy tắc giá được duyệt: ${names.join(', ')}. Paw World cần rà soát chính sách trước khi báo giá.`.slice(0, 1000) }
       });
     }
     const result = calculateQuote({
       baseAmountVnd: context.price.amountVnd,
       priceVersion: context.price.version,
-      policy: context.policy,
+      policy,
       pets: context.pets,
       durationMinutes: input.durationMinutes,
       visitCount: input.visitCount,
@@ -74,12 +83,15 @@ export function createPricingService({ repository, clock = Date.now }) {
         'Báo giá dự kiến theo bảng giá đã duyệt; chưa tạo booking, chưa thu tiền. Cần xác nhận lại phiên bản và điều kiện khi đặt lịch.'
     };
   }
-  async function basket(ownerId, body, { session = null } = {}) {
+  async function basket(ownerId, body, { session = null, counter = false, onlineBooking = false } = {}) {
     exact(body, ['items'], ['items']);
     if (!Array.isArray(body.items) || !body.items.length || body.items.length > 20)
       fail('VALIDATION_FAILED', 'One to twenty service items required');
+    const maxPets = counter ? 10 : 1;
+    const selections = body.items.map(item => validatePricingSelection(item, { maxPets }));
+    if (!counter) assertSingleBookingPet(selections);
     const computed = [];
-    for (const item of body.items) computed.push(await calculate(ownerId, item, true, session));
+    for (const item of body.items) computed.push(await calculate(ownerId, item, true, session, { counter, onlineBooking }));
     const policies = computed.map(item => item.context.policy), policy = policies[0];
     const common = ['comboPerVisitBps', 'comboMaxBps'];
     if (policies.some(p => common.some(key => (p[key] ?? 0) !== (policy[key] ?? 0))))

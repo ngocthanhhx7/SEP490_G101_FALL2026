@@ -1,4 +1,6 @@
 import { startRuntime } from './runtime.js';
+import dns from 'node:dns';
+dns.setServers(['8.8.8.8', '8.8.4.4']);
 
 const logger = event => console.log(JSON.stringify(event));
 try {

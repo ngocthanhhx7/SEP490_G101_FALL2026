@@ -6,7 +6,7 @@ notes still use the time-windowed access in `AssignedCare.jsx`.
 
 The mounted employee invitation screen composes `AssignedCare.jsx` for active
 assignments. Private care lives only in memory and is discarded on close/reload;
-entry notes require server authorization and expire at shift end. Legacy P24/P26
+entry notes require server authorization and close at check-out. Legacy P24/P26
 modules described below still require their separate revision/handover wiring.
 
 `VisitExecution.jsx` composes the assigned-sitter execution read, private JPG/PNG
@@ -14,6 +14,9 @@ uploads, versioned check-in, checklist and check-out commands. Upload acknowledg
 and command keys are retained across uncertain retries. Skipped work requires a reason;
 completion still requires the backend's time, evidence, checklist and booking gates.
 The UI does not declare payroll, payment or model-training eligibility.
+
+The desktop and mobile dashboards link to earnings and the pay statement
+section of the shared payroll workspace.
 
 This folder owns Sitter-facing availability settings and related page modules. `SitterAvailabilityPage` edits recurring local working-hour intervals and renders safe request states. Work-area and day-off modules are separate components so each P18 work item can be reviewed independently.
 
@@ -40,7 +43,7 @@ moderation policy.
 must scope every list/detail result to the Sitter's assigned visit and omit
 Staff private notes; no Sitter complaint creation or Staff command is exposed.
 
-`EmployeeInvitationsPage.jsx` opens `VisitWithdrawalDialog.jsx` from Ca đã nhận. The server supplies the withdrawal mode and version. The dialog keeps the same key when retrying an uncertain submission.
+`EmployeeInvitationsPage.jsx` opens `VisitWithdrawalDialog.jsx` from Ca đã nhận. The server supplies the urgency and version. All requests await Staff/Admin review while the visit remains assigned. The dialog keeps the same key when retrying an uncertain submission.
 
 `SitterDayOriginForm` lets an approved employee select a map pin and same-day outward/return availability for automatic dispatch. Shared transport stays in employee-scheduling-api; unknown outcomes retain the original operation payload/key.
 
@@ -48,7 +51,7 @@ Staff private notes; no Sitter complaint creation or Staff command is exposed.
 
 The invitation workspace uses compact tables for pending offers, assignments and lazy-loaded invitation history. Only assignment details mount private care, evidence previews and execution controls. A server-synchronized clock disables early/expired evidence submission before upload. The shared photo preview supports selected files, authenticated bound images, zoom-dialog viewing, cancellation and blob cleanup.
 
-`VisitWorkflowExecution.jsx` renders immutable server tasks with a direct selector, per-Pet slot counts, private photo capture/preview/retry, server-persisted notes/values and explicit blocked escalation. VisitExecution keeps its existing arrival/departure commands and legacy checklist.
+`VisitWorkflowExecution.jsx` renders immutable server tasks with a desktop side-by-side step list (`260–300 px`) and a mobile step-picker drawer, multi-pet/`Cả buổi` filters, persistent per-task unsaved drafts across step/stage switches, task-type-driven inputs, per-Pet slot counts, private photo capture/preview/retry, safety-critical banners, and explicit blocked escalation. `VisitExecution.jsx` organizes the visit into three stages (`CHECK_IN`, `EXECUTION`, `CHECK_OUT`) with explicit missing-condition checklists, early-handover jump links, and check-in/check-out evidence isolation while keeping legacy checklists compatible. `SitterVisitPage.jsx` surfaces pet names and location prominently during arrival and collapses reference care instructions and directions behind a header toggle during active care unless unread instruction updates (`MSG80`) require attention.
 
 ## Web and PWA workspace
 

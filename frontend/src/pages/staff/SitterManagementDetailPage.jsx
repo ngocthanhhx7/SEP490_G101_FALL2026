@@ -8,6 +8,8 @@ import { sitterLabel, managementDate, weekdayLabel } from '../../utils/sitter-ma
 import { ManagementState, SitterStatus } from './SitterManagementPage.jsx';
 import { EmployeeContractForm } from '../../components/payroll/EmployeeContractForm.jsx';
 import { CONTRACT_END_AFTER_START_MESSAGE, formatContractStartDateConflict } from '../../utils/contract-error-feedback.js';
+import { formatVietnamDate } from '../../utils/calendar-date.js';
+import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './sitter-management.css';
 import { SitterCapabilityForm } from './SitterCapabilityForm.jsx';
 
@@ -33,6 +35,11 @@ function ContractDialog({ data, api, onClose, onSaved }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(null), [fieldErrors, setFieldErrors] = useState({});
   const [locked, setLocked] = useState(false);
   const operation = useRef(null), inFlight = useRef(false);
+  const loadOverview = useCallback(async ({ signal }) => {
+    if (!api?.overview) return { data: null };
+    try { return { data: await api.overview({ signal }) }; } catch { return { data: null }; }
+  }, [api]);
+  const overview = useApiResource(loadOverview);
   async function save(body) {
     if (inFlight.current) return false;
     inFlight.current = true; setBusy(true); setMessage(null); setFieldErrors({});
@@ -66,6 +73,7 @@ function ContractDialog({ data, api, onClose, onSaved }) {
     <p>Ghi nhận thông tin từ hợp đồng đã ký. Hợp đồng chỉ có hiệu lực trong khoảng thời gian đã xác minh.</p>
     {message && <Notice state="error" title="Chưa lưu hợp đồng">{message}</Notice>}
     <EmployeeContractForm employeeId={data.id} expectedVersion={data.contractVersion} preferredEmploymentType={data.application?.employmentType}
+      payPolicy={overview.data?.payPolicy}
       busy={busy} locked={locked} fieldErrors={fieldErrors}
       onClearFieldError={field => setFieldErrors(current => ({ ...current, [field]: undefined }))} onSave={save} />
   </Dialog>;
@@ -123,10 +131,10 @@ function ProfileContent({ data, api, payrollApi, refresh }) {
       <div><dt>Trạng thái năng lực</dt><dd>{data.capabilities.active ? 'Đã bật' : 'Chưa bật'}</dd></div><div><dt>Dịch vụ</dt><dd>{data.capabilities.services.map(s => s.name ?? sitterLabel(s.code ?? s.id)).join(', ') || 'Chưa thiết lập'}</dd></div>
       <div><dt>Loài</dt><dd>{data.capabilities.species.map(sitterLabel).join(', ')}</dd></div><div><dt>Số thú cưng tối đa / buổi</dt><dd>{data.capabilities.maxPets}</dd></div>
       <div><dt>Cân nặng tối đa / thú cưng</dt><dd>{data.capabilities.maxWeightKg} kg</dd></div><div><dt>Khu vực nhận việc</dt><dd>{areas(data.capabilities.areas)}</dd></div>
-      <div><dt>Đặc điểm được hỗ trợ</dt><dd>{data.capabilities.allowedTraits.join(', ') || 'Chưa thiết lập'}</dd></div></dl> : <p>Chưa có năng lực nhận việc.</p>}</section>
+      <div><dt>Đặc điểm được hỗ trợ</dt><dd>{data.capabilities.allowedTraits.map(code => petTraitLabel(code, data.traitCatalog)).join(', ') || 'Chưa thiết lập'}</dd></div></dl> : <p>Chưa có năng lực nhận việc.</p>}</section>
       <section><h2>Hợp đồng</h2><p>{data.upcomingContract ? 'Đã ký, chờ ngày hiệu lực' : <SitterStatus value={data.employmentType} />}</p>{data.contracts.map((c, i) => <dl key={i} className="sitter-profile-facts">
         <div><dt>Hình thức làm việc</dt><dd>{sitterLabel(c.employmentType)}</dd></div><div><dt>Thời lượng mỗi tuần</dt><dd>{c.weeklyMinutes / 60} giờ</dd></div>
-        <div><dt>Hiệu lực từ</dt><dd>{managementDate(c.effectiveAt)}</dd></div><div><dt>Kết thúc</dt><dd>{c.endsAt ? managementDate(c.endsAt) : 'Chưa có ngày kết thúc'}</dd></div><div><dt>Phiên bản</dt><dd>{c.version}</dd></div>
+        <div><dt>Hiệu lực từ</dt><dd>{managementDate(c.effectiveAt)}</dd></div><div><dt>Kết thúc</dt><dd>{formatVietnamDate(c.endsOn ?? c.endsAt) ?? 'Chưa có ngày kết thúc'}</dd></div><div><dt>Phiên bản</dt><dd>{c.version}</dd></div>
       </dl>)}{data.upcomingContract && <Notice state="pending" title="Hợp đồng đã ký, sắp có hiệu lực">
         {sitterLabel(data.upcomingContract.employmentType)} · Hiệu lực từ {managementDate(data.upcomingContract.effectiveAt)}.
         Có thể chuẩn bị khu vực, lịch làm và xác minh năng lực; chưa được nhận ca trước ngày hiệu lực.

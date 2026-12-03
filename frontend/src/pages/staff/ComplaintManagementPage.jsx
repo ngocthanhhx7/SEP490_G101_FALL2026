@@ -75,7 +75,7 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
   const bookingTime = complaintVisitTime(item.booking);
   const visitTime = complaintVisitTime(item.visit);
   const bookingLabel = [bookingCode ?? item.bookingId, item.booking?.serviceName, bookingTime].filter(Boolean).join(' · ');
-  const visitLabel = item.scope === 'VISIT'
+  const visitLabel = item.scope === 'ORDER' ? 'Chưa nhận được hàng' : item.scope === 'VISIT'
     ? [visitTime ? 'Buổi ' + visitTime : 'Buổi chăm sóc', item.visit?.sitterName].filter(Boolean).join(' · ')
     : 'Cả lịch đặt' + (bookingCode ? ' ' + bookingCode : '');
   const pending = item.proposal?.status === 'PENDING';
@@ -89,7 +89,11 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
     </header>
     <dl className="complaint-management__facts">
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
-      <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>
+      {item.scope === 'ORDER' ? <>
+        <div><dt>Đơn hàng</dt><dd>{item.order?.code ?? item.orderId}</dd></div>
+        <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ?? '—'}</dd></div>
+        <div><dt>Xác nhận giao</dt><dd>{complaintDeadline(item.order?.deliveredAt) ?? '—'} · {item.order?.deliveredBy === 'SYSTEM' ? 'Hệ thống' : 'Nhân viên bán hàng'}</dd></div>
+      </> : <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>}
       <div><dt>Khiếu nại về</dt><dd>{visitLabel}</dd></div>
       <div><dt>Gửi lúc</dt><dd>{complaintDeadline(item.createdAt) ?? '—'}</dd></div>
     </dl>

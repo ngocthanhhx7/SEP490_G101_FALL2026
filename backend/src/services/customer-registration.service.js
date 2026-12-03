@@ -1,20 +1,19 @@
 import { AppError } from '../utils/app-error.js';
+import { normalizePersonNamePart, resolveStructuredPersonName } from '../utils/person-name.js';
 import { identityModels } from '../models/identity.model.js';
 import { userModel as createUserModel } from '../models/user.model.js';
 
+function registrationInvalid() {
+  throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid');
+}
+
 export function normalizeCustomerDisplayName(value) {
-  if (typeof value !== 'string' || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)) {
-    throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid');
-  }
-  const normalized = value.normalize('NFC');
-  if (/[^\p{L} \t\r\n\u00a0]/u.test(normalized)) {
-    throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid');
-  }
-  const displayName = normalized.trim().replace(/[ \t\r\n\u00a0]+/gu, ' ');
-  if (displayName.length < 2 || displayName.length > 50) {
-    throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid');
-  }
-  return displayName;
+  return normalizePersonNamePart(value, {
+    min: 2,
+    max: 50,
+    lettersOnly: true,
+    onInvalid: registrationInvalid
+  });
 }
 
 function isContactUniqueConflict(error) {
@@ -30,8 +29,21 @@ export function createCustomerRegistrationHandler({ connection, User, models = i
     throw new TypeError('Customer registration dependencies are required');
   }
 
-  return async function registerVerifiedCustomer({ channel, canonicalValue, contactLookup, displayName, policyVersions, session: mongoSession, now = clock() } = {}) {
-    const normalizedName = normalizeCustomerDisplayName(displayName);
+  return async function registerVerifiedCustomer({
+    channel,
+    canonicalValue,
+    contactLookup,
+    displayName,
+    familyAndMiddleName,
+    givenName,
+    policyVersions,
+    session: mongoSession,
+    now = clock()
+  } = {}) {
+    const resolvedName = resolveStructuredPersonName(
+      { displayName, familyAndMiddleName, givenName },
+      { maxTotal: 50, minTotal: 2, lettersOnly: true, onInvalid: registrationInvalid }
+    );
     if (!['EMAIL', 'PHONE'].includes(channel) || typeof canonicalValue !== 'string' || !canonicalValue
       || typeof contactLookup !== 'string' || !contactLookup || !mongoSession) {
       throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid');
@@ -48,7 +60,10 @@ export function createCustomerRegistrationHandler({ connection, User, models = i
     let user;
     try {
       [user] = await userStore.create([{
-        displayName: normalizedName,
+        displayName: resolvedName.displayName,
+        ...(resolvedName.structured
+          ? { familyAndMiddleName: resolvedName.familyAndMiddleName, givenName: resolvedName.givenName }
+          : {}),
         roles: ['CUSTOMER'],
         state: 'ACTIVE',
         authEpoch: 0,

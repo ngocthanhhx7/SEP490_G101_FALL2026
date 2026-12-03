@@ -21,12 +21,13 @@ test.each([
   globalThis.fetch = jest.fn();
   useSession.mockReturnValue({ status: 'authenticated', user: { id: 'owner', roles: ['CUSTOMER'] }, getCsrfToken: () => 'csrf' });
   const booking = jest.fn(async () => ({
-    id: 'booking', state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', totalVnd: 120000,
+    id: 'booking', state: 'AWAITING_PAYMENT', paymentMode: 'PREPAY', paymentState: 'UNPAID', totalVnd: 120000,
     paymentDeadlineAt: '2099-01-02T00:00:08Z',
     visits: [{ id: 'visit', serviceName: service.name, startAt: visitStart, state: 'COMPLETED', petNames: ['Milo'],
       location: 'HOME', serviceAddress: 'Địa chỉ thử nghiệm' }]
   }));
-  createServiceBasketApi.mockReturnValue({ booking, pets: async () => ({ data: [{ id: 'pet', species: 'DOG' }] }) });
+  createServiceBasketApi.mockReturnValue({ booking, paymentLink: jest.fn(),
+    pets: async () => ({ data: [{ id: 'pet', species: 'DOG' }] }) });
   render(<MemoryRouter initialEntries={[path + '?booking=booking']}><Routes>
     <Route path={route} element={element} />
   </Routes></MemoryRouter>);
@@ -37,7 +38,8 @@ test.each([
   expect(row).toHaveTextContent(service.name + ' · ' + date(visitStart));
   expect(within(row).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toBeVisible();
   expect(within(confirmation).getByText('Hạn thanh toán: ' + date('2099-01-02T00:00:08Z'))).toBeVisible();
-  expect(within(confirmation).getByRole('button', { name: 'Tạo link thanh toán' })).toBeVisible();
+  expect(within(confirmation).getByRole('button', { name: 'Thanh toán qua payOS' })).toBeVisible();
+  expect(within(confirmation).getByRole('timer')).toBeVisible();
   expect(within(row).queryByText('Đã hoàn tất')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Gửi khiếu nại' })).toBeNull();
   expect(booking).toHaveBeenCalledTimes(1);

@@ -5,18 +5,17 @@ import {
 } from '../../components/common/OperationsWorkspace.jsx';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, Send } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
-import { Button, Dialog, Notice } from '../../components/ui/index.js';
-import { DispatchDiagnostics, DispatchRecoveryPanel } from './DispatchRecoveryPanel.jsx';
-import { DispatchSitterPicker } from './DispatchSitterPicker.jsx';
-import { DispatchRanking } from './DispatchRanking.jsx';
+import { Button, Notice, Toast } from '../../components/ui/index.js';
+import { DispatchDetailWorkspace } from './dispatch-detail/DispatchDetailWorkspace.jsx';
 import { StaffTravelMonitor } from './StaffTravelMonitor.jsx';
 import { VisitBoard } from './visit-board/VisitBoard.jsx';
 import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit-board/VisitBoardCells.jsx';
 import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeRequests.jsx';
 import { VISIT_WITHDRAWAL_REASON_LABELS } from '../../constants/visit-withdrawal-messages.js';
+import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
 import '../../styles/employee-scheduling.css';
 
 const time = (value) =>
@@ -67,11 +66,18 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     ? api.dispatchDetails(selected, { signal }) : Promise.resolve({ data: null }), [api, selected]);
   const selectedDetails = useApiResource(loadSelected);
   const [proposal, setProposal] = useState(null);
-  const command = useSchedulingCommand(() => {
+  const [toastMessage, setToastMessage] = useState(null);
+  const dismissToast = useCallback(() => setToastMessage(''), []);
+  const command = useSchedulingCommand(result => {
+    const offer = result?.data;
+    const invitation = offer?.invitations?.[0];
+    setToastMessage(offer?.state === 'PENDING' && offer?.sitterName && invitation?.deadline
+      ? VISIT_OFFER_MESSAGES.MSG91(offer.sitterName, invitation.deadline) : null);
     setAddingInvitation(false);
     queue.retry();
     if (selected) selectedDetails.retry();
   });
+  const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
   const rows = queue.data?.items ?? [],
     active = selectedDetails.data?.id === selected ? selectedDetails.data : rows.find((row) => row.id === selected),
     legacyRows = rows.filter((row) => !board.ids.has(row.id)),
@@ -119,9 +125,10 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
             : 'Đang chờ số liệu từ hệ thống.'
         }
       />
-      {!active && command.message && (command.message.startsWith('Đã giao buổi cho')
-        ? <Notice state="success" title="Giao buổi thành công">{command.message}</Notice>
-        : <p role="status">{command.message}</p>)}
+      {!active && <Toast message={toastMessage} onClose={dismissToast} />}
+      {!active && commandMessage && (commandMessage.startsWith('Đã giao buổi cho')
+        ? <Notice state="success" title="Giao buổi thành công">{commandMessage}</Notice>
+        : <p role="status">{commandMessage}</p>)}
       {selected && !active && selectedDetails.status === 'loading' && <p role="status">Đang tải chi tiết ca…</p>}
       {selected && !active && ['error', 'forbidden', 'pending'].includes(selectedDetails.status) && <p role="alert">
         Chưa tải được ca này. <button onClick={selectedDetails.retry}>Thử lại</button>{' '}
@@ -253,87 +260,25 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         )}
       </section>}
       {active && (
-        <Dialog
-          open
-          title="Chi tiết điều phối"
-          className="ops-dialog dispatch-detail-dialog"
-          dismissible={!command.busy && !command.pending}
+        <DispatchDetailWorkspace
+          key={active.id}
+          active={active}
+          api={api}
+          command={command}
+          commandMessage={commandMessage}
+          selectedSitter={selectedSitter}
+          validSelection={validSelection}
+          workAreas={queue.data?.workAreas}
+          selectedDetails={selectedDetails}
+          addingInvitation={addingInvitation}
+          proposal={proposal}
+          toastMessage={toastMessage}
+          reviewLabel={reviewLabel}
+          onToggleAddingInvitation={() => setAddingInvitation(value => !value)}
+          onProposed={setProposal}
+          onDismissToast={dismissToast}
           onClose={closeVisit}
-        >
-          <div className="dispatch-detail-layout"><aside className="dispatch-visit-summary"><h3>{active.serviceDisplayName || active.serviceName || 'Chưa rõ dịch vụ'}</h3>
-          <p>
-            {time(active.startAt)} – {time(active.endAt)} · {area(active.areaCode)}
-          </p>
-          <p>
-            {active.customerName ?? 'Khách hàng'} ·{' '}
-            {active.reviewCode ? reviewLabel(active.reviewCode) : 'Hệ thống đang điều phối'}
-          </p>
-          {active.diagnostics && <details><summary>Kết quả kiểm tra điều kiện</summary><DispatchDiagnostics value={active.diagnostics} /></details>}
-          </aside><div className="dispatch-detail-work">{active.pendingInvitation ? (
-            <div className="dispatch-invitation-header">
-              <div><p>{active.pendingInvitationCount ?? 1} lời mời đang chờ phản hồi</p>
-                <small>Hạn gần nhất {time(active.pendingInvitation.earliestDeadline ?? active.pendingInvitation.deadline)}</small>
-              </div>
-              {!active.requestedSitterId && active.reviewCode !== 'SHIFT_START_REACHED' && api.candidates && (
-                <Button variant="secondary" aria-expanded={addingInvitation} onClick={() => setAddingInvitation(value => !value)}>
-                  {addingInvitation ? 'Đóng danh sách chọn' : 'Gửi thêm lời mời'}
-                </Button>
-              )}
-            </div>
-          ) : active.reviewCode === 'SHIFT_START_REACHED' ? (
-            <p>Cần khách xác nhận lịch mới trước khi tìm lại.</p>
-          ) : active.dispatchState === 'NEEDS_STAFF' && api.candidates ? (
-            <DispatchSitterPicker key={`${active.id}:${active.version}`} row={active} api={api} command={command} selectedSitter={selectedSitter} onProposed={setProposal} />
-          ) : active.dispatchState === 'NEEDS_STAFF' ? (
-            <Button
-              disabled={
-                command.busy ||
-                command.pending ||
-                !validSelection ||
-                Boolean(
-                  selectedSitter && active.requestedSitterId && active.requestedSitterId !== selectedSitter,
-                )
-              }
-              onClick={() =>
-                command.execute((key) =>
-                  api.invite(active.id, active.version, key, selectedSitter || undefined),
-                )
-              }
-            >
-              <Send size={18} />
-              {selectedSitter ? 'Mời người đã chọn' : 'Thử tìm lại'}
-            </Button>
-          ) : (
-            <p>Hệ thống đang tìm người nhận ca</p>
-          )}
-          {addingInvitation && active.pendingInvitation && !active.requestedSitterId && active.reviewCode !== 'SHIFT_START_REACHED' && api.candidates && (
-            <DispatchSitterPicker key={`additional:${active.id}:${active.version}`} row={active} api={api} command={command}
-              selectedSitter={selectedSitter} onProposed={setProposal} additional />
-          )}
-          <DispatchRanking ranking={active.dispatchRanking} latestOffers={active.latestOffers}
-            loading={selectedDetails.status === 'loading'} failed={['error', 'forbidden', 'pending'].includes(selectedDetails.status)}
-            onRetry={selectedDetails.retry} />
-          {active.dispatchState === 'NEEDS_STAFF' && !active.pendingInvitation && api.candidates && (
-            <DispatchRecoveryPanel
-              key={`${active.id}:${active.version}`}
-              row={active}
-              workAreas={queue.data?.workAreas}
-              api={api}
-              command={command}
-              selectedSitter={selectedSitter}
-              onProposed={setProposal}
-            />
-          )}
-          {command.message && (command.message.startsWith('Đã giao buổi cho')
-            ? <Notice state="success" title="Giao buổi thành công">{command.message}</Notice>
-            : <p role="status">{command.message}</p>)}
-          {command.pending && (
-            <Button disabled={command.busy} onClick={command.retry}>
-              Kiểm tra lại yêu cầu
-            </Button>
-          )}
-          </div></div>
-        </Dialog>
+        />
       )}
       {visitTravelEnabled && api.travelVisits && <StaffTravelMonitor api={api} />}
     </section>

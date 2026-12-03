@@ -18,6 +18,11 @@ function subject() {
   const models = Object.fromEntries(names.map(modelName => [modelName, {
     modelName, collection: { name: modelName.toLowerCase() },
   }]));
+  const policyQuery = {
+    sort: () => policyQuery, session: () => policyQuery, maxTimeMS: () => policyQuery,
+    lean: async () => null
+  };
+  models.SystemSettingVersion.findOne = jest.fn(() => policyQuery);
   const collections = {
     visits: { aggregate, distinct },
     users: { find: () => ({ toArray: async () => [{ _id: '222222222222222222222222', displayName: 'Người chăm sóc mẫu' }] }) },
@@ -39,6 +44,7 @@ test("CHECKOUT-01-UTCID01 [N] Customer hợp lệ nhận lựa chọn từ port"
   const actual = await options(actor);
 
   expect(actual.sitters).toEqual(sitters);
+  expect(actual.bookingLimits).toEqual({ noticeHours: 2, maxSpanDays: 30 });
 });
 
 // SRS: GBR-01; UC-25 Preconditions.

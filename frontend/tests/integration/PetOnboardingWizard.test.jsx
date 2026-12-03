@@ -36,6 +36,7 @@ test('photo is asked after name/sex; review creates pet once and retries uncerta
   await screen.findByAltText('Xem trước ảnh Mây');
   expect(x.api.save).not.toHaveBeenCalled();expect(photoApi.save).not.toHaveBeenCalled();next();restToHealth();
   fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));next();
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
   fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
   await screen.findByText(/Hồ sơ đã được lưu; ảnh chưa có xác nhận/);
   expect(x.api.save).toHaveBeenCalledTimes(1);expect(x.onSaved).not.toHaveBeenCalled();
@@ -43,7 +44,7 @@ test('photo is asked after name/sex; review creates pet once and retries uncerta
   await waitFor(()=>expect(x.onSaved).toHaveBeenCalledWith({id,version:0},true));
   expect(x.api.save).toHaveBeenCalledTimes(1);expect(photoApi.get).toHaveBeenCalledTimes(1);
   expect(photoApi.save.mock.calls[1]).toEqual(photoApi.save.mock.calls[0]);
-  expect(x.api.save.mock.calls[0][2]).toMatchObject({name:'Mây',sex:'FEMALE',traits:['SHY'],careProfile:{health:{status:'NOT_PROVIDED'}}});
+  expect(x.api.save.mock.calls[0][2]).toMatchObject({name:'Mây',sex:'FEMALE',traits:['SHY'],careNeedsConfirmed:true,careProfile:{health:{status:'NOT_PROVIDED'}}});
   x.view.unmount();expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-photo');
 });
 test('manual health supports several vaccine/date rows, unknown date and review without guessing absence of risk',async()=>{
@@ -56,6 +57,7 @@ test('manual health supports several vaccine/date rows, unknown date and review 
   fireEvent.change(screen.getByLabelText(/Tên vaccine 2/),{target:{value:'Mũi trên sổ'}});
   fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'),{target:{value:'UNKNOWN'}});
   next();expect(screen.getByText('Vaccine và ngày tiêm').nextElementSibling).toHaveTextContent('Dại — 2026-10-01');expect(screen.getByText('Vaccine và ngày tiêm').nextElementSibling).toHaveTextContent('Mũi trên sổ — Chưa rõ ngày tiêm');
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
   fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
   await waitFor(()=>expect(x.onSaved).toHaveBeenCalled());
   expect(x.api.save.mock.calls[0][2].careProfile).toMatchObject({vaccination:{status:'KNOWN',value:'Dại — 2026-10-01\nMũi trên sổ — Chưa rõ ngày tiêm'},allergies:{status:'UNKNOWN'},health:{status:'NOT_PROVIDED'}});
@@ -65,6 +67,7 @@ test('a known photo failure can finish saved profile and defer its photo without
   const x=setup({photoApi:{get:jest.fn().mockResolvedValue({data:{version:2,present:true}}),save:jest.fn()}});
   identity();fireEvent.change(screen.getByLabelText('Ảnh thú cưng'),{target:{files:[new window.File(['x'],'pet.png',{type:'image/png'})]}});
   await screen.findByAltText('Xem trước ảnh Mây');next();restToHealth();fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));next();
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
   fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
   await screen.findByText(/Hồ sơ đã được lưu nhưng ảnh chưa hoàn tất/);
   fireEvent.click(screen.getByRole('button',{name:'Cập nhật ảnh sau'}));

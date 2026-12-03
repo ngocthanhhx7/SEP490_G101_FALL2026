@@ -5,6 +5,8 @@ import { customerDashboardApi } from '../../services/customer-dashboard-api.js';
 import { Button } from '../../components/ui/index.js';
 import { CalendarDays, ChevronRight, ClipboardList, Clock3, MapPin, PawPrint, UserRound } from 'lucide-react';
 import { CompactEmpty, CompactRow } from '../../components/common/CompactSurface.jsx';
+import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
+import { VISIT_LATE_NOTICE } from '../../constants/visit-late-notice.js';
 import './mobile-visit-agenda.css';
 
 const groups = [['upcoming','Sắp tới'], ['ongoing','Cần theo dõi'], ['history','Lịch sử']];
@@ -13,7 +15,6 @@ const timeFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Min
 const labels = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang chăm sóc',
   COMPLETED: 'Hoàn thành', STAFF_CLOSED: 'Đã đóng', CANCELLED: 'Đã hủy', SUPERSEDED: 'Đã thay thế' };
 const tones = { SCHEDULED: 'waiting', ASSIGNED: 'active', IN_PROGRESS: 'active', COMPLETED: 'done' };
-const locationLabels = new Map([['HOME', 'Tại nhà'], ['FACILITY', 'Tại trung tâm'], ['OUTDOOR', 'Ngoài trời']]);
 
 export function MobileVisitCard({ row, mobileBack, actionLabel = 'Xem buổi chăm sóc', headingAs: Heading = 'h2' }) {
   const start = new Date(row.startsAt);
@@ -22,7 +23,7 @@ export function MobileVisitCard({ row, mobileBack, actionLabel = 'Xem buổi ch�
   const day = dateFormat.format(start);
   const endDay = hasEnd ? dateFormat.format(end) : null;
   const replaced = row.state === 'SUPERSEDED';
-  const locationLabel = locationLabels.get(row.location);
+  const locationLabel = SERVICE_LOCATION_LABELS[row.location];
   const destination = row.bookingId && (replaced ? `/account/bookings/${row.bookingId}` : `/account/bookings/${row.bookingId}/visits/${row.id}`);
   return <li className="pwc-visit-card">
     <div className="pwc-visit-card__heading">
@@ -46,7 +47,9 @@ export function MobileVisitCard({ row, mobileBack, actionLabel = 'Xem buổi ch�
       {row.petNames?.length > 0 && <div className="pwc-visit-card__fact"><PawPrint size={17} aria-hidden="true" /><span><strong>Thú cưng:</strong> {row.petNames.join(', ')}</span></div>}
       {row.sitterName && <div className="pwc-visit-card__fact"><UserRound size={17} aria-hidden="true" /><span><strong>Người chăm sóc:</strong> {row.sitterName}</span></div>}
     </div>
-    {row.overdue && <p className="pwc-visit-card__note">Đã qua giờ bắt đầu. Lịch vẫn đang chờ cập nhật.</p>}
+    {(row.late === true || row.overdue) && <p className="pwc-visit-card__note">
+      {row.late === true ? VISIT_LATE_NOTICE : 'Đã qua giờ bắt đầu. Lịch vẫn đang chờ cập nhật.'}
+    </p>}
     {destination && <Link className={`pwc-compact-cta pwc-visit-card__action${replaced ? ' pwc-compact-cta--quiet' : ''}`}
       to={destination} state={{ mobileBack }}>
       <span>{replaced ? 'Xem lịch hẹn hiện tại' : actionLabel}</span><ChevronRight size={18} aria-hidden="true" />

@@ -6,8 +6,12 @@ const checkoutUnavailable = () => {
     'Counter checkout is not ready until pickup, grooming and visit payments are integrated atomically');
 };
 
-export function createCounterBookingController({ directory, pickup, checkout }) {
+export function createCounterBookingController({ directory, pickup, checkout, correction }) {
   return Object.freeze({
+    readCorrection: controllerAction(200, req => correction.read(req.auth, req.params.receiptId)),
+    correctProfile: controllerAction(200, req => correction.correct(req.auth, req.params.receiptId, req.body)),
+    proposeCorrectionRefund: controllerAction(200, req => correction.propose(req.auth, req.params.receiptId, req.body)),
+    decideCorrectionRefund: controllerAction(200, req => correction.decide(req.auth, req.params.receiptId, req.body)),
     catalog: controllerAction(200, () => directory.services()),
     lookup: controllerAction(200, req => directory.lookup(req.auth, req.body)),
     createCustomer: controllerAction(201, req => directory.createCustomer(req.auth, req.body)),

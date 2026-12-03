@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SitterDayOriginForm } from '../../src/pages/sitter/SitterDayOriginForm.jsx';
-jest.mock('../../src/components/common/VietmapView.jsx', () => ({ VietmapView: ({ onSelect, disabled }) => <button type="button" disabled={disabled} onClick={() => onSelect([105.86, 21.02])}>Chọn ghim thử</button> }));
+jest.mock('../../src/components/common/VietmapView.jsx', () => ({ VietmapView: ({ onSelect, disabled, coordinates }) => <><button type="button" disabled={disabled} onClick={() => onSelect([105.86, 21.02])}>Chọn ghim thử</button><output aria-label="Tâm bản đồ">{coordinates?.join(', ') ?? ''}</output></> }));
 test('self declaration sends chosen pin and Vietnam day bounds, preserving the same uncertain operation', async () => {
   const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 2, capabilityReady: true, items: [] } }), saveOrigin: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValueOnce({ data: { version: 3 } }) };
   render(<SitterDayOriginForm api={api} />);
@@ -17,5 +17,60 @@ test('self declaration sends chosen pin and Vietnam day bounds, preserving the s
 });
 test('employee without verified capability sees the next onboarding step', async () => {
   render(<SitterDayOriginForm api={{ getOrigins: jest.fn().mockResolvedValue({ data: { version: 0, capabilityReady: false, items: [] } }) }} />);
-  await screen.findByText(/Nhờ Staff xác minh năng lực/); expect(screen.queryByRole('button', { name: 'Lưu điểm xuất phát' })).not.toBeInTheDocument();
+  await screen.findByText(/Nhờ Admin xác minh năng lực/);
+  expect(screen.queryByRole('button', { name: 'Lưu điểm xuất phát' })).not.toBeInTheDocument();
+});
+test('search result moves the departure map and saves its coordinates', async () => {
+  const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 2, capabilityReady: true, items: [] } }),
+    searchAddress: jest.fn().mockResolvedValue({ data: { provider: 'VIETMAP', items: [{ label: 'Điểm thử', provider: 'VIETMAP', refId: 'place-1' }] } }),
+    resolveAddress: jest.fn().mockResolvedValue({ data: { coordinates: [105.9, 21.1] } }),
+    saveOrigin: jest.fn().mockResolvedValue({ data: { version: 3 } }) };
+  render(<SitterDayOriginForm api={api} />);
+  await screen.findByRole('button', { name: 'Lưu điểm xuất phát' });
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Điểm thử' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Điểm thử' }));
+  await waitFor(() => expect(screen.getByLabelText('Tâm bản đồ')).toHaveTextContent('105.9, 21.1'));
+  expect(api.searchAddress).toHaveBeenCalledWith('Điểm thử');
+  expect(api.resolveAddress).toHaveBeenCalledWith({ provider: 'VIETMAP', refId: 'place-1' });
+  fireEvent.change(screen.getByLabelText(/Ngày làm việc/), { target: { value: '2026-11-10' } });
+  fireEvent.submit(screen.getByRole('button', { name: 'Lưu điểm xuất phát' }).closest('form'));
+  await waitFor(() => expect(api.saveOrigin).toHaveBeenCalledWith(expect.objectContaining({ coordinates: [105.9, 21.1] }), expect.any(String)));
+});
+
+test('saved day origin returns to the map and a new search cannot save the old point', async () => {
+  let finishResolve;
+  const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 3, capabilityReady: true,
+    items: [{ localDate: '2026-12-10', coordinates: [105.8, 21], availableFrom: '2026-12-10T01:00:00Z', availableUntil: '2026-12-10T11:00:00Z' }] } }),
+    reverseAddress: jest.fn().mockResolvedValue({ data: { label: 'Phố Huế, Hà Nội' } }),
+    searchAddress: jest.fn().mockResolvedValue({ data: { provider: 'VIETMAP', items: [{ label: 'Điểm mới', provider: 'VIETMAP', refId: 'place-2' }] } }),
+    resolveAddress: jest.fn(() => new Promise(resolve => { finishResolve = resolve; })),
+    saveOrigin: jest.fn().mockResolvedValue({ data: { version: 4 } }) };
+  render(<SitterDayOriginForm api={api} />);
+  const save = await screen.findByRole('button', { name: 'Lưu điểm xuất phát' });
+  expect(await screen.findByText(/Điểm xuất phát: Phố Huế, Hà Nội/)).toBeInTheDocument();
+  expect(screen.queryByText(/21\.00000, 105\.80000/)).not.toBeInTheDocument();
+  expect(api.reverseAddress).toHaveBeenCalledWith([105.8, 21]);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem trên bản đồ' }));
+  expect(screen.getByLabelText('Tâm bản đồ')).toHaveTextContent('105.8, 21');
+  expect(screen.getByLabelText(/Có thể xuất phát từ/)).toHaveValue('08:00');
+  expect(screen.getByLabelText(/Cần về điểm xuất phát trước/)).toHaveValue('18:00');
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Điểm mới' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Điểm mới' }));
+  expect(save).toBeDisabled();
+  finishResolve({ data: { coordinates: [105.9, 21.1] } });
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(screen.getByLabelText('Tâm bản đồ')).toHaveTextContent('105.9, 21.1');
+  fireEvent.submit(save.closest('form'));
+  await waitFor(() => expect(api.saveOrigin).toHaveBeenCalledWith(expect.objectContaining({ localDate: '2026-12-10', coordinates: [105.9, 21.1] }), expect.any(String)));
+});
+
+test('saved origin does not present coordinates as an address when reverse lookup fails', async () => {
+  const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 1, capabilityReady: true,
+    items: [{ localDate: '2026-12-10', coordinates: [105.8, 21], availableFrom: '2026-12-10T01:00:00Z', availableUntil: '2026-12-10T11:00:00Z' }] } }),
+    reverseAddress: jest.fn().mockRejectedValue(new Error('Map provider unavailable')) };
+  render(<SitterDayOriginForm api={api} />);
+  expect(await screen.findByText(/Điểm xuất phát: Chưa xác định được tên địa điểm/)).toBeInTheDocument();
+  expect(screen.queryByText(/21\.00000|105\.80000/)).not.toBeInTheDocument();
 });

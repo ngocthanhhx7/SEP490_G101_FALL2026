@@ -97,6 +97,18 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
     expect(resent).toEqual({ ...first, challengeId: expect.any(String) });
   });
 
+  test.each(['EMAIL', 'PHONE'])('register rejects an existing %s contact before reserving or delivering OTP', async (channel) => {
+    const contact = channel === 'EMAIL' ? 'person@example.test' : '+84912345678';
+    await createActiveUser({ channel, contact });
+    const { otpService, contactDelivery } = fixture();
+
+    await expect(otpService.begin({ channel, contact, purpose: 'REGISTER' }))
+      .rejects.toMatchObject({ status: 409, code: 'CONTACT_ALREADY_LINKED' });
+    expect(contactDelivery.send).not.toHaveBeenCalled();
+    expect(await models.OtpChallenge.countDocuments()).toBe(0);
+    expect(await models.OtpThrottle.countDocuments()).toBe(0);
+  });
+
   test.each(['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN'])('locked %s gets a distinct denial only after valid OTP, without issuing a session', async role => {
     const { user } = await createActiveUser({ role });
     await User.updateOne({ _id: user._id }, { $set: { state: 'LOCKED' } });
@@ -137,7 +149,9 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
     expect(pending.verifiedAt).toBeUndefined();
     expect(pending.canonicalCiphertext).not.toBe(contact);
     expect(contactCrypto.decrypt(pending.canonicalCiphertext)).toBe(contact);
-    await expect(service.lookup(actor, { phone: contact })).resolves.toEqual({ customer });
+    await expect(service.lookup(actor, { phone: contact })).resolves.toEqual({
+      customer: { ...customer, displayName: 'C****** Customer' }
+    });
     const { otpService, sessionService } = fixture();
     const challenge = await otpService.begin({ channel, contact, purpose: 'LOGIN' });
     await expect(otpService.verify({ ...challenge, channel, contact, purpose: 'LOGIN', code: '999999' }))
@@ -185,7 +199,9 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
       canonicalCiphertext: pending.canonicalCiphertext, state: 'VERIFIED', verifiedAt: new Date(clockNow) }))
       .rejects.toMatchObject({ code: 11000 });
     expect(await models.Contact.countDocuments({ channel: 'PHONE' })).toBe(1);
-    await expect(service.lookup(actor, { phone: '0912345678' })).resolves.toEqual({ customer });
+    await expect(service.lookup(actor, { phone: '0912345678' })).resolves.toEqual({
+      customer: { ...customer, displayName: 'C****** Customer' }
+    });
   });
   test('stores only digests, sends six digits, and expires at five minutes', async () => {
     await createActiveUser();

@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { workflowProjection } from '../care/workflow-snapshot.service.js';
+import { projectVisitCareReport } from '../care/visit-care-report.service.js';
 import { DEMO_WORK_AREAS } from '../../constants/demo-work-areas.js';
 import { hasRole } from '../../utils/roles.js';
 import { fail, id } from '../../validators/pet-care.validator.js';
@@ -29,11 +29,13 @@ function savedTerms(visit, names, areaNames) {
     endAt: visit.endAt ?? null,
     petNames: (snapshot.pets ?? []).map(pet => pet.name).filter(Boolean),
     requestedSitterName: personName(names, visit.requestedSitterId),
-    careRequirements: (snapshot.care?.pets ?? []).flatMap(pet => CARE_FIELDS.flatMap(key => {
+    careRequirements: [
+      ...(snapshot.care?.customerInstructions ? [snapshot.care.customerInstructions] : []),
+      ...(snapshot.care?.pets ?? []).flatMap(pet => CARE_FIELDS.flatMap(key => {
       const entry = pet.careProfile?.[key];
       return entry?.status === 'KNOWN' && typeof entry.value === 'string'
         ? [`${pet.name}: ${entry.value}`] : [];
-    }))
+    })) ]
   };
 }
 
@@ -70,6 +72,7 @@ function savedPolicies(booking) {
 
 export function createBookingDetailsService({ connection, clock = Date.now }) {
   async function project(booking, { includeCustomerName = false } = {}) {
+    const asOf = clock();
     const original = booking.checkoutSnapshot?.customerVisits ?? [];
     const codes = [...new Set(original.map(visit => visit.areaCode).filter(code => typeof code === 'string'))];
     const areaRows = codes.length ? await connection.db.collection('serviceareas').find({ _id: { $in: codes } },
@@ -78,8 +81,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
     const visits = await connection.db.collection('visits').find({
       bookingId: booking._id, state: { $ne: 'SUPERSEDED' },
       ...(booking.visitIds?.length ? { _id: { $in: booking.visitIds } } : {})
-    }, { projection: { startAt: 1, endAt: 1, state: 1, sitterId: 1, customerVisitId: 1, bookingChangeRequestId: 1, checkInAt: 1, checkOutAt: 1, cancelledAt: 1, cancellationFeeVnd: 1, cancellationReason: 1, checklist: 1, 'snapshots.checklistItems': 1, 'snapshots.workflow': 1, 'snapshots.pets': 1, 'snapshots.pickup': 1, pickedUpAt: 1, returnedAt: 1, workflowResults: 1, location: 1, evidenceRefs: 1,
-      ...(includeCustomerName ? {} : { customerNote: 1 }) }, maxTimeMS: 2000 })
+    }, { projection: { startAt: 1, endAt: 1, state: 1, sitterId: 1, customerVisitId: 1, bookingChangeRequestId: 1, checkInAt: 1, checkOutAt: 1, cancelledAt: 1, cancellationFeeVnd: 1, cancellationReason: 1, checklist: 1, 'snapshots.checklistItems': 1, 'snapshots.workflow': 1, 'snapshots.pets': 1, 'snapshots.pickup': 1, pickedUpAt: 1, returnedAt: 1, workflowResults: 1, location: 1, evidenceRefs: 1, customerNote: 1 }, maxTimeMS: 2000 })
       .sort({ startAt: 1, _id: 1 }).limit(60).toArray();
     const refundRows = await connection.db.collection('refunds').find({
       bookingId: booking._id,
@@ -135,22 +137,19 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
           return actual.length === 1 ? { ...saved, startAt: actual[0].startAt, endAt: actual[0].endAt } : saved;
         }).sort((a, b) => new Date(a.startAt) - new Date(b.startAt)),
         visits: visits.map(visit => ({
-          id: String(visit._id), ...(visit.snapshots?.workflow ? { workflow: workflowProjection(visit, { customer: !includeCustomerName }) } : {}), startAt: visit.startAt ?? null, endAt: visit.endAt ?? null,
+          ...projectVisitCareReport(visit, {
+            asOf,
+            sitterName: personName(names, visit.sitterId),
+            customerView: !includeCustomerName,
+            includeCustomerNote: true
+          }),
           ...previousSlotFor(visit),
           ...(pendingOfferVisitIds.has(String(visit._id)) ? { hasPendingOffer: true } : {}),
-          checkInAt: visit.checkInAt ?? null, checkOutAt: visit.checkOutAt ?? null,
           ...(visit.location === 'FACILITY' && visit.snapshots?.pickup ? { pickup: {
             addressText: visit.snapshots.pickup.addressText, distanceMeters: visit.snapshots.pickup.distanceMeters,
             feeVnd: visit.snapshots.pickup.feeVnd, pickedUpAt: visit.pickedUpAt ?? null, returnedAt: visit.returnedAt ?? null,
             ...(includeCustomerName ? pickupHandoverActions(visit, clock()) : {})
           } } : {}),
-          ...(!includeCustomerName && visit.customerNote ? { customerNote: visit.customerNote } : {}),
-          checklist: (visit.checklist ?? []).slice(0, 100).map(item => ({ itemId: item.itemId,
-            label: visit.snapshots?.checklistItems?.find(row => row.itemId === item.itemId)?.label ?? item.itemId,
-            status: item.status, ...(item.reason ? { reason: item.reason } : {}) })),
-          evidence: (visit.evidenceRefs ?? []).filter(item => ['CHECK_IN','CHECK_OUT'].includes(item.kind) && /^[a-f0-9]{64}$/.test(item.mediaId)).slice(0,2)
-            .map(({kind,mediaId}) => ({kind,mediaId})),
-          state: visit.state, sitterName: personName(names, visit.sitterId),
           ...(visit.cancelledAt ? { cancelledAt: visit.cancelledAt } : {}),
           ...(Number.isSafeInteger(visit.cancellationFeeVnd) ? { cancellationFeeVnd: visit.cancellationFeeVnd } : {}),
           ...(visit.cancellationReason ? { cancellationReason: visit.cancellationReason } : {})
@@ -187,6 +186,8 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
         state: booking.state,
         paymentMode: booking.paymentMode,
         paymentState: booking.paymentState,
+        ...(booking.createdChannel === 'COUNTER' && booking.paymentState === 'PAID' && booking.counterCheckoutId
+          ? { counterCheckoutId: booking.counterCheckoutId } : {}),
         ...(booking.paymentMode === 'PREPAY' ? { paymentDeadlineAt: booking.paymentDeadlineAt } : {}),
         ...await project(booking, { includeCustomerName: true })
       };

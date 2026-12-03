@@ -1,5 +1,12 @@
 # Product sales pricing
 
+The Sale Staff dashboard reads bounded online-order and faulty-claim work queues
+beside the existing tab counts. READY pickup deadlines determine urgency; a
+returning order uses its last update only as a reference until a dedicated return
+transition timestamp exists. The low-stock preview reuses `STOCK_LOW_FILTER` and
+the shared availability expression, so it follows Stock List's temporary threshold.
+No dashboard read changes order, claim or stock state.
+
 `product-order-pricing.js` calculates totals in integer VND. It floors the
 discount for each unit before applying quantity. Shipping is added after the
 discount. Public catalog reads continue to expose the selling price.
@@ -15,6 +22,11 @@ for a public catalog item. Cart and counter previews share the pricing rules.
 Order creation recomputes pricing in the transaction and stores the tier,
 policy version and unit discounts. Later reads and cash collection use the
 stored totals.
+
+Online delivery validates the saved address against the current service-area
+catalog. The order transaction rechecks coverage before it holds stock. The
+cart exposes the flat demo tariff for checkout. Checkout matches saved addresses
+to the active catalog before applying the tariff.
 
 ## Prepaid orders (payOS)
 
@@ -58,10 +70,11 @@ keeping `paymentMethod: 'PAY_AT_SHOP'` and storing VietQR receipts in
 `HANDED_TO_CARRIER -> DELIVERED` helper used by Sale Staff (`markDelivered`,
 `deliveredBy: 'STAFF'`), Customer confirmation (`confirmReceived`,
 `deliveredBy: 'CUSTOMER'`) and JOB-04 (`autoDeliverShippedOrders`,
-`deliveredBy: 'SYSTEM'`, 7 days after `handedToCarrierAt`). Cash-on-delivery
-orders become `paid: true` with `deliveredAt` in the same transaction across all
-three paths. Legacy in-transit orders without `handedToCarrierAt` are skipped by
-JOB-04.
+`deliveredBy: 'SYSTEM'`, 7 days after `handedToCarrierAt`). Customer and Sale
+Staff confirmation record cash on delivery as paid. JOB-04 confirms delivery
+only. Sale Staff can then use `markDelivered` to record carrier collection
+without overwriting the existing delivery confirmation. JOB-04 skips legacy
+in-transit orders without `handedToCarrierAt`.
 
 ## Faulty product claims
 
@@ -90,7 +103,15 @@ history reads the same claim that records the exchange and its stock deduction.
 | Submission quantity check for one purchased line | `orderId: 1, productId: 1, status: 1` |
 
 New submissions serialize on the affected order and count existing claims for
-the purchased line inside the transaction. Pending, approved and fulfilled
+the purchased line inside the transaction. `product-order-refund-totals.service.js`
+reads approved faulty-product refunds and complaint decisions so both writers
+enforce the remaining paid-order refund cap under the same order guard.
+Every REFUND decision applies this cap, including the first faulty-item refund
+with no complaint. The basis is the collected order total after discounts (zero
+until `paid === true`), less marked order refunds, approved faulty-item refunds
+and complaint money decisions. A rejected decision rolls back the order guard
+and leaves the claim state/version unchanged.
+Pending, approved and fulfilled
 claims count against the purchased quantity. A rejected claim releases its
 quantity. Apply the additive claim index on `orderId, productId, status` as part
 of product storage provisioning. Customer and staff claim photos use the

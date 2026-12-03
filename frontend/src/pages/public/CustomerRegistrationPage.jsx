@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Eye, EyeOff, Mail, Phone } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { useRegistrationPolicies } from '../../contexts/PublicPolicyContext.jsx';
-import { customerRegistrationApi, normalizeDisplayName, normalizeRegistrationContact } from '../../services/customer-registration-api.js';
+import { customerRegistrationApi, normalizeRegistrationContact } from '../../services/customer-registration-api.js';
+import { validateStructuredName } from '../../utils/person-name.js';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 import './customer-registration.css';
 
@@ -18,6 +20,7 @@ function formatTimer(seconds) {
 
 function messageForError(error) {
   if (!error || typeof error.code !== 'string') return 'Không thể hoàn tất đăng ký. Vui lòng thử lại.';
+  if (error.code === 'SMS_UNAVAILABLE') return 'SMS hiện không khả dụng. Bạn có thể đăng ký bằng email.';
   if (error.code === 'PROVIDER_UNAVAILABLE') return 'Chưa thể gửi mã xác minh. Hãy thử lại sau.';
   const otpMessage = otpFeedback(error);
   if (otpMessage) return otpMessage;
@@ -29,6 +32,9 @@ function messageForError(error) {
   if (error.code === 'CONTACT_UNAVAILABLE') {
     return 'Thông tin liên hệ này không thể dùng để đăng ký. Hãy đăng nhập bằng OTP nếu bạn đã có tài khoản.';
   }
+  if (error.code === 'POLICY_NOT_AVAILABLE') {
+    return 'Chính sách đã thay đổi. Vui lòng tải lại trang, đọc và xác nhận lại điều khoản hiện hành.';
+  }
   if (error.code === 'FORBIDDEN') return 'Yêu cầu này không được phép. Hãy tải lại trang và thử lại.';
   if (error.code === 'NETWORK_ERROR' || error.code === 'TIMEOUT') {
     return 'Không nhận được xác nhận từ máy chủ. Đừng gửi lại liên tục; hãy kiểm tra phiên hoặc bắt đầu lại bằng OTP.';
@@ -39,31 +45,26 @@ function messageForError(error) {
   return apiErrorFeedback(error, 'Không thể hoàn tất đăng ký lúc này. Vui lòng thử lại sau.');
 }
 
-function validateName(value) {
-  const name = normalizeDisplayName(value);
-  if (!name) return 'Vui lòng nhập họ và tên.';
-  if (name.length > 100) return 'Họ và tên không được dài quá 100 ký tự.';
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'Họ và tên chứa ký tự không hợp lệ.';
-  return '';
-}
-
 export function CustomerRegistrationPage({ api = customerRegistrationApi, intent = 'CUSTOMER', onVerified, onPhaseChange }) {
   const { refresh } = useSession();
   const policies = useRegistrationPolicies();
-  const [displayName, setDisplayName] = useState('');
-  const channel = 'EMAIL';
+  const [familyAndMiddleName, setFamilyAndMiddleName] = useState('');
+  const [givenName, setGivenName] = useState('');
+  const [channel, setChannel] = useState('EMAIL');
   const [contact, setContact] = useState('');
   const [code, setCode] = useState('');
   const [agreement, setAgreement] = useState(false);
   const [agreementKey, setAgreementKey] = useState('');
   const [challenge, setChallenge] = useState(null);
+  const [contactVisible, setContactVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState(null);
   const [completed, setCompleted] = useState(null);
   const [phase, setPhase] = useState('details');
-  const nameRef = useRef(null);
+  const familyNameRef = useRef(null);
+  const givenNameRef = useRef(null);
   const contactRef = useRef(null);
   const codeRef = useRef(null);
   const agreementRef = useRef(null);
@@ -91,24 +92,36 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   function changeContact(next) {
     setContact(next);
     setChallenge(null);
+    setContactVisible(false);
     setCode('');
     clearNotice();
   }
 
   function focusInvalid(nextErrors) {
-    const first = nextErrors.displayName ? nameRef : nextErrors.contact ? contactRef : nextErrors.code
-      ? codeRef : nextErrors.agreement ? agreementRef : null;
+    const first = nextErrors.familyAndMiddleName
+      ? familyNameRef
+      : nextErrors.givenName
+        ? givenNameRef
+        : nextErrors.contact
+          ? contactRef
+          : nextErrors.code
+            ? codeRef
+            : nextErrors.agreement
+              ? agreementRef
+              : null;
     first?.current?.focus();
   }
 
   function validateContact() {
-    const nextErrors = {};
-    const nameError = validateName(displayName);
+    const nameResult = validateStructuredName(
+      { familyAndMiddleName, givenName },
+      { maxTotal: 50, lettersOnly: true }
+    );
+    const nextErrors = { ...nameResult.errors };
     const normalizedContact = normalizeRegistrationContact(channel, contact);
-    if (nameError) nextErrors.displayName = nameError;
     if (!normalizedContact) nextErrors.contact = channel === 'EMAIL'
       ? 'Nhập địa chỉ email hợp lệ.' : 'Nhập số điện thoại hợp lệ, ví dụ 0912345678.';
-    return { nextErrors, normalizedContact };
+    return { nextErrors, normalizedContact, nameResult };
   }
 
   async function requestOtp() {
@@ -137,6 +150,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       });
       setNow(startedAt);
       setPhase('otp');
+      setContactVisible(false);
       setCode('');
       setErrors({});
       setNotice({ state: 'pending', title: 'Đang chờ xác nhận gửi mã',
@@ -158,7 +172,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         message: 'Đăng ký sẽ mở khi Điều khoản dịch vụ và Chính sách quyền riêng tư có hiệu lực.' });
       return;
     }
-    const { nextErrors, normalizedContact } = validateContact();
+    const { nextErrors, normalizedContact, nameResult } = validateContact();
     if (!sameChallenge || !challenge) nextErrors.challenge = 'Hãy yêu cầu mã OTP trước khi đăng ký.';
     if (!/^\d{6}$/.test(code)) nextErrors.code = 'Nhập mã OTP gồm đúng 6 chữ số.';
     if (!agreement || agreementKey !== currentPolicies.key) nextErrors.agreement = 'Bạn cần xác nhận đồng ý để tiếp tục.';
@@ -180,15 +194,23 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         channel,
         contact: normalizedContact,
         code,
-        displayName: normalizeDisplayName(displayName),
+        familyAndMiddleName: nameResult.familyAndMiddleName,
+        givenName: nameResult.givenName,
+        displayName: nameResult.fullName,
         policyVersions: currentPolicies.versions,
       });
-      setCompleted(result.user?.displayName || normalizeDisplayName(displayName));
+      setCompleted(result.user?.displayName || nameResult.fullName);
       setChallenge(null);
       setCode('');
       setErrors({});
       refresh();
-      onVerified?.({ displayName: normalizeDisplayName(displayName), contact: normalizedContact, user: result.user });
+      onVerified?.({
+        familyAndMiddleName: nameResult.familyAndMiddleName,
+        givenName: nameResult.givenName,
+        displayName: nameResult.fullName,
+        contact: normalizedContact,
+        user: result.user
+      });
     } catch (error) {
       setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
         title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa hoàn tất đăng ký', message: messageForError(error) });
@@ -232,25 +254,52 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       <span className="registration-tape registration-tape--bottom" aria-hidden="true" />
       <header className="registration-header">
         <p className="registration-eyebrow">PawWorld · {intent === 'PET_SITTER' ? 'Ứng tuyển Pet Sitter' : 'Khách hàng'}</p>
-        <h2 id="registration-title">{phase === 'otp' ? 'Xác minh email của bạn' : 'Đăng ký tài khoản mới'}</h2>
+        <h2 id="registration-title">{phase === 'otp' ? `Xác minh ${contactLabel.toLowerCase()} của bạn` : 'Đăng ký tài khoản mới'}</h2>
         <p className="registration-intro">{phase === 'otp' ? 'Chỉ một bước nữa để bắt đầu đồng hành cùng PawWorld.' : 'Điền thông tin bên dưới để bắt đầu. Bạn sẽ đăng nhập bằng mã OTP.'}</p>
       </header>
 
       <form className="registration-form" noValidate onSubmit={phase === 'details' ? continueRegistration : submitRegistration}>
         <div className="registration-details-grid">
-        <div className="registration-field">
-          <label htmlFor="registration-name">Họ và tên của bạn</label>
-          <input ref={nameRef} id="registration-name" name="displayName" autoComplete="name" required
-            value={displayName} maxLength={100} placeholder="Nguyễn Văn A" disabled={busy} readOnly={Boolean(challenge)}
-            aria-invalid={Boolean(errors.displayName)} aria-describedby={errors.displayName ? 'registration-name-error' : undefined}
-            onChange={event => { setDisplayName(event.target.value); clearNotice(); }} />
-          {errors.displayName && <span id="registration-name-error" className="registration-field-error">{errors.displayName}</span>}
+        <div className="registration-name-row">
+          <div className="registration-field">
+            <label htmlFor="registration-family-name">Họ và tên đệm</label>
+            <input ref={familyNameRef} id="registration-family-name" name="familyAndMiddleName" autoComplete="family-name" required
+              value={familyAndMiddleName} maxLength={50} placeholder="Nguyễn Văn" disabled={busy} readOnly={Boolean(challenge)}
+              aria-invalid={Boolean(errors.familyAndMiddleName)} aria-describedby={errors.familyAndMiddleName ? 'registration-family-name-error' : undefined}
+              onChange={event => { setFamilyAndMiddleName(event.target.value); clearNotice(); }} />
+            {errors.familyAndMiddleName && <span id="registration-family-name-error" className="registration-field-error">{errors.familyAndMiddleName}</span>}
+          </div>
+          <div className="registration-field">
+            <label htmlFor="registration-given-name">Tên</label>
+            <input ref={givenNameRef} id="registration-given-name" name="givenName" autoComplete="given-name" required
+              value={givenName} maxLength={50} placeholder="An" disabled={busy} readOnly={Boolean(challenge)}
+              aria-invalid={Boolean(errors.givenName)} aria-describedby={errors.givenName ? 'registration-given-name-error' : undefined}
+              onChange={event => { setGivenName(event.target.value); clearNotice(); }} />
+            {errors.givenName && <span id="registration-given-name-error" className="registration-field-error">{errors.givenName}</span>}
+          </div>
         </div>
 
         <fieldset className="registration-contact-fieldset">
-          <legend>Email đăng ký</legend>
+          <legend>Thông tin liên hệ đăng ký</legend>
+          {phase === 'details' && <div className="registration-channel-picker" role="group" aria-label="Nhận mã qua">
+            <span>Nhận mã qua</span>
+            <div>
+              <button type="button" aria-pressed={channel === 'EMAIL'} disabled={busy} onClick={() => {
+                if (channel !== 'EMAIL') { setChannel('EMAIL'); changeContact(''); }
+              }}><Mail size={17} aria-hidden="true" />Email</button>
+              <button type="button" aria-pressed={channel === 'PHONE'} disabled={busy} onClick={() => {
+                if (channel !== 'PHONE') { setChannel('PHONE'); changeContact(''); }
+              }}><Phone size={17} aria-hidden="true" />Số điện thoại</button>
+            </div>
+          </div>}
           {phase === 'otp'
-            ? <input type="text" aria-label={contactLabel} value={challenge?.maskedContact ?? ''} readOnly />
+            ? <div className="registration-contact-readonly">
+              <input type="text" aria-label={contactLabel} value={contactVisible ? contact : challenge?.maskedContact ?? ''} readOnly />
+              <button type="button" className="registration-contact-visibility" aria-label={contactVisible ? `Ẩn ${contactLabel.toLowerCase()}` : `Hiện ${contactLabel.toLowerCase()}`}
+                aria-pressed={contactVisible} onClick={() => setContactVisible(value => !value)}>
+                {contactVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+              </button>
+            </div>
             : <input ref={contactRef} id="registration-contact" name="contact" type={contactType}
               autoComplete={channel === 'EMAIL' ? 'email' : 'tel'} inputMode={channel === 'PHONE' ? 'tel' : undefined}
               value={contact} disabled={busy} required placeholder={channel === 'EMAIL' ? 'hello@pawworld.com' : '+84 912 345 678'}
@@ -262,7 +311,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
             {channel === 'EMAIL' ? 'Mã sẽ được gửi đến email này.' : 'Nhập số Việt Nam hoặc số quốc tế có mã vùng.'}
           </span>}
           {challenge && <button className="registration-text-button" type="button" disabled={busy} onClick={() => {
-            setChallenge(null); setCode(''); setPhase('details'); clearNotice();
+            setChallenge(null); setContactVisible(false); setCode(''); setPhase('details'); clearNotice();
           }}>Thay đổi thông tin liên hệ</button>}
         </fieldset>
         </div>
@@ -277,7 +326,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
           <div className="registration-otp-row">
             <input ref={codeRef} id="registration-code" name="code" type="text" inputMode="numeric"
               autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} disabled={busy}
-              placeholder="•  •  •  •  •  •" aria-label="Mã OTP gồm 6 chữ số"
+              placeholder="000000" aria-label="Mã OTP gồm 6 chữ số"
               aria-invalid={Boolean(errors.code)} aria-describedby={errors.code ? 'registration-code-error' : 'registration-code-hint'}
               onChange={event => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearNotice(); }} />
             <button className="registration-send" type="button" aria-busy={busy}

@@ -1,5 +1,11 @@
 # Admin pages
 
+`PayrollContractDirectory.jsx` renders UC-21 in the contract section of
+`EmployeePayrollAdminPage.jsx` beside its form on wide screens and above it on
+narrow screens. It uses the Admin payroll
+API for status totals, search, employment type and pagination. An acknowledged
+contract save refreshes the current list.
+
 `StockAdjustmentPage.jsx` renders `/admin/stock-adjustments`: one product selected
 through the shared ProductSearch, authoritative stock outputs, decrease/increase,
 blank required quantity/reason, local preview and immutable paged records. Saves
@@ -32,8 +38,8 @@ confirmed removal return the updated product version; unknown acknowledgements
 require reload. Image bytes live in MongoDB and hidden photos use the Admin reader.
 
 `UserRolesDialog` adds versioned, reasoned role decisions from the User row menu
-and detail panel. It confirms before submission, reconciles uncertain responses
-through reload and refreshes list/detail after acknowledgement. Admins cannot
+and account detail dialog. It confirms before submission, reconciles uncertain responses
+through reload and refreshes the account list after acknowledgement. Admins cannot
 change their own roles. Pet Sitter access stays in application/status review.
 The dialog now selects one radio role, replacing membership rather than adding
 checkbox roles. Pet Sitter accounts show a read-only role and link to application
@@ -48,11 +54,20 @@ remain compatibility components. Catalog pagination currently runs over the
 existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
 
-P10 owns the account directory and its account detail panel in this folder. The user list uses server filters, signed cursor pagination and masked verified contacts; lock decisions require an explicit reason and display success only after the API acknowledges the new state.
+P10 owns the account directory and its account detail dialog. The user list uses
+server filters, signed cursor pagination, masked verified contacts, and lazy
+account photos with an initials fallback. Row avatars and “Xem chi tiết” open the
+same dialog. The dialog reads the existing profile fields from `GET /api/v1/users/:id`.
+“Hiện liên hệ” fetches one user's current contacts on demand from
+`GET /api/v1/users/:id/contacts`. Pending verification is labeled and replaced
+contacts are omitted. These responses and the account photo route
+`GET /api/v1/avatars/admin/users/:userId/content` require an Admin session and are
+private, no-store. Lock decisions require a reason and display success only after
+the API acknowledges the new state.
 
 The page requires an authenticated `ADMIN` session and the `/api/v1/users` API. Its header avatar opens on hover, keyboard focus or activation and links to the signed-in user's `/account` page and logout action. `SessionProvider` delegates logout and CSRF access to the injected session adapter. OTP login and adapter provisioning remain P06 integration work.
 
-P17 contributes three Admin pages in separate WBS branches: the service catalog editor (WBS-019), service price history (WBS-020), and system settings (WBS-021). Each page adds effective-dated records with actor audit; write success appears only after the API acknowledges the request. Staff can read published policy, price, and configuration information; Admin can change these versions.
+P17 contributes three Admin pages in separate WBS branches: the service catalog editor (WBS-019), service price history (WBS-020), and system settings (WBS-021). Each page adds effective-dated records with actor audit; write success appears only after the API acknowledges the request. Staff can read published policy, price, and configuration information; Admin can change these versions. `AdminSystemSettingsPage.jsx` organizes these settings into three tabs (`Cấu hình chung`, Admin-only `Phí đón thú` with inline auto-synced tiers, and `Lịch sử thay đổi`) using pure helpers in `utils/system-settings-format.js`.
 
 The integrated service workspace uses the P17 catalog/price APIs and is registered
 in AppRoutes. Legacy standalone editors remain for compatibility. Shared P04
@@ -75,9 +90,14 @@ saved checks, a passed interview with a call time, and contract verification.
 
 `ProductOrderManagementPage` is the `/admin/product-orders` screen for Admin and Sale Staff to process shop orders:
 tabs with counts (to prepare, awaiting pickup, in transit, returning, all), selectable through the `tab` query parameter,
+plus a direct `order` query parameter that fetches the exact order even when it is outside the current list page,
 search by order code, customer name or the customer's whole phone number (the phone is also shown in the order detail), and the next step for the selected order (tracking code and
 hand to carrier, mark ready, record payment, hand to customer, mark delivered, mark being returned with the carrier's reason, confirm a returned order with the reason and the resellable quantity of each line). The phone shows as `0912 345 678`. The backend decides what
 is allowed and moves the stock; the page shows its answer and reloads after a conflict.
+
+`FaultyProductClaimsPage` similarly resolves a direct `claim` query parameter
+through the existing detail endpoint. An inaccessible or missing record shows an
+explicit read error instead of selecting the first row.
 
 `ProductManagementPage` at `/admin/products` uses a full-width paged table, explicit edit/delete actions, MongoDB overview counts and a modal editor including persisted image upload/replacement/removal. New products start hidden. Deletion requires a complete reason, current version, no stock/holds and no historical orders; blocked deletion offers hiding instead. The backend retains deletion audit and code. Unknown write replies require reload. See [product management verification](../../../../doc/testing/product-management-lifecycle-2026-11-05.md).
 
@@ -96,7 +116,23 @@ Payroll and settlement workspaces use full-width tables, server-derived reports 
 
 AI Models includes a separate bounded source-readiness audit. It does not train from public research/demo data or automatically promote a model.
 
+`CounterBookingPage.jsx` owns the UC-96 service basket and customer lookup screen.
+Facility services default to customer drop-off. A pickup distance failure returns
+the basket to drop-off and refreshes the service quote before payment.
+`CounterAddressDialog.jsx` reuses the shared `AddressSearch` and `VietmapView` for
+new service and pickup addresses. It persists an address through the counter-only
+API and selects the returned ID for the current basket; the backend excludes it
+from Customer address-management lists. `services/counter-booking-api.js` owns
+the related transport.
+
 `CounterSalePage.jsx` ghép Tra sản phẩm, Đơn tại quầy và Đơn chưa xong; URL `?order=<id>` mở lại đơn trên máy khác. `counter-sale.css` dùng token sẵn có, không đổi theme. Sau tạo khoá dòng/khách; unpaid có thu tiền/huỷ, paid có hoàn tất, terminal có tạo đơn mới. UI chỉ hiện totals/audit tiền backend trả.
 `ServiceAreasPage` configures global home-care coverage with province/child paging, explicit selection/reason/confirmation and uncertain-result replay. It does not activate every child when a province is selected.
 
-`ServiceWorkflowBuilder.jsx` extends the existing Services contextual dialog with draft steps, keyboard ordering, phase/scope/applicability, named photo slots, structured fields, preview, validation/publication/retirement and paginated immutable history. Transport lives in service-workflow-api; uncertain writes retain the same operation.
+`ServiceWorkflowBuilder.jsx` renders a dedicated two-pane workflow editor inside `workflow-editor-dialog` (with `workflow-builder/` components: `WorkflowStepNavigator`, `WorkflowStepEditor`, `PhotoSlotEditor`, `WorkflowFieldEditor`, `WorkflowActionBar`, `WorkflowPreview`, `WorkflowVersionHistory`, `WorkflowConfirmModal`, and `service-workflow-builder.css`), preserving `useSchedulingCommand`, `expectedVersion`, `Idempotency-Key`, pending retry, keyboard ordering, photo/field IDs, confirmation modals for publication/retirement/step-deletion/unsaved-close, and mobile two-screen PWA editing while leaving other workspace dialogs and Pet Sitter execution styles unchanged. Transport lives in `service-workflow-api` and pure validation helpers live in `utils/service-workflow-validation.js`.
+
+`BookingPolicyPage` provides Admin control of the booking notice and maximum
+Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
+Admins find recorded opens of home access notes by visit. Transport is in
+`services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
+
+`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.

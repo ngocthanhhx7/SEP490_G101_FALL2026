@@ -55,9 +55,10 @@ export function normalizeCounterBookingService(service) {
   };
 }
 
-export function buildCounterBookingInput({ customer, petIds, lines, pickup, addressId, date, time, paymentMethod, answers }) {
+export function buildCounterBookingInput({ customer, draftId, petIds, lines, pickup, addressId, date, time, paymentMethod, answers }) {
   return {
     customerId: customer.id,
+    ...(draftId ? { draftId } : {}),
     petIds,
     date,
     slot: time,

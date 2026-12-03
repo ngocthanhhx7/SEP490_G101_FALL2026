@@ -1,7 +1,8 @@
+import { counterDraftId } from '../../validators/counter-booking.validator.js';
 import { AppError } from '../../utils/app-error.js';
 import { userModel } from '../../models/user.model.js';
 import { identityModels } from '../../models/identity.model.js';
-import { normalizeCustomerDisplayName } from '../customer-registration.service.js';
+import { resolveStructuredPersonName } from '../../utils/person-name.js';
 import { normalizeVietnamPhone } from '../sms-template.service.js';
 
 const conflict = () => new AppError(409, 'CONTACT_ALREADY_LINKED', 'Phone is already linked to an account');
@@ -22,6 +23,14 @@ function phoneValue(phone) {
   return canonical;
 }
 const customerView = user => ({ id: String(user._id), displayName: user.displayName });
+export function maskCounterCustomerName(name) {
+  const words = name.trim().split(/\s+/u);
+  return words.map((word, index) => {
+    if (index === words.length - 1) return word;
+    const letters = Array.from(word);
+    return letters[0] + '*'.repeat(Math.max(0, letters.length - 1));
+  }).join(' ');
+}
 
 export function createCounterCustomerService({ connection, contacts, contactCrypto, petCare,
   User = userModel(connection), Contact = identityModels(connection).Contact }) {
@@ -43,11 +52,14 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
       if (ownerIds.length !== 1) throw conflict();
       const user = await User.findOne({ _id: ownerIds[0], roles: 'CUSTOMER', state: 'ACTIVE' }).select('displayName').lean();
       if (!user) throw conflict();
-      return { customer: customerView(user) };
+      return { customer: { ...customerView(user), displayName: maskCounterCustomerName(user.displayName) } };
     },
-    async createCustomer(actor, { displayName, phone } = {}) {
+    async createCustomer(actor, { displayName, familyAndMiddleName, givenName, phone } = {}) {
       const createdBy = actorId(actor);
-      const name = normalizeCustomerDisplayName(displayName);
+      const name = resolveStructuredPersonName(
+        { displayName, familyAndMiddleName, givenName },
+        { maxTotal: 50, minTotal: 2, lettersOnly: true }
+      );
       const canonical = phoneValue(phone);
       const { lookupKey } = contactCrypto.lookup('PHONE', canonical);
       if ((await contacts.userIdsByPhone(canonical)).length) throw conflict();
@@ -57,8 +69,14 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
           const existing = await Contact.findOne({ channel: 'PHONE', lookupKey,
             state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).session(session).lean();
           if (existing) throw conflict();
-          const [user] = await User.create([{ displayName: name, roles: ['CUSTOMER'], state: 'ACTIVE',
-            authEpoch: 0, version: 0, synthetic: false, createdChannel: 'COUNTER', createdBy }], { session });
+          const [user] = await User.create([{
+            displayName: name.displayName,
+            ...(name.structured
+              ? { familyAndMiddleName: name.familyAndMiddleName, givenName: name.givenName }
+              : {}),
+            roles: ['CUSTOMER'], state: 'ACTIVE',
+            authEpoch: 0, version: 0, synthetic: false, createdChannel: 'COUNTER', createdBy
+          }], { session });
           await Contact.create([{ userId: user._id, channel: 'PHONE', lookupKey,
             canonicalCiphertext: contactCrypto.encrypt(canonical), state: 'UNVERIFIED' }], { session });
           return { customer: customerView(user) };
@@ -74,10 +92,12 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
       return petCare.listPets(customerId);
     },
     async createPet(actor, customerId, body, key) {
-      actorId(actor);
+      const createdBy = actorId(actor);
       await requireCustomer(customerId);
       if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) throw invalid();
-      return petCare.createPet(customerId, body, key);
+      const { draftId, ...values } = body ?? {};
+      if (draftId === undefined) return petCare.createPet(customerId, body, key);
+      return petCare.createPet(customerId, values, key, { draftId: counterDraftId(draftId), createdBy });
     }
   });
 }

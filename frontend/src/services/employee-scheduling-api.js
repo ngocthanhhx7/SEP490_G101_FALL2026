@@ -13,6 +13,7 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
     visitWorkflow: createServiceWorkflowApi(request).visit,
     reviewWorkflow: createServiceWorkflowApi(request).review,
     ...createVisitTravelApi(request),
+    dogWalk: createVisitTravelApi(request, { dogWalk: true }),
     ...createVisitClosureApi(request),
     ...createNeedsActionApi(request),
     async assignedVisitSummary(id, { signal } = {}) {
@@ -45,6 +46,9 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
     },
     getOrigins: ({ signal } = {}) => get('/day-origins', signal),
     saveOrigin: (body, key) => mutate('/day-origins', body, key, 'PUT'),
+    searchAddress: query => request('/maps/search', { method: 'POST', body: { query } }),
+    resolveAddress: body => request('/maps/places/resolve', { method: 'POST', body }),
+    reverseAddress: coordinates => request('/maps/reverse', { method: 'POST', body: { coordinates } }),
     getAvailability: ({ signal } = {}) => get('/availability', signal),
     listCalendar: ({ fromLocalDate, toLocalDate, signal }) => get(`/calendar?${new globalThis.URLSearchParams({ fromLocalDate, toLocalDate })}`, signal),
     saveAvailability: ({ idempotencyKey, ...body }) => mutate('/availability', body, idempotencyKey, 'PUT'),
@@ -83,6 +87,15 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
         throw new ApiError('INVALID_RESPONSE');
       return result;
     },
+    async handoverEarlierReport(id, reportVisitId, { signal } = {}) {
+      const result = await get(`/visits/${encodeURIComponent(id)}/handover/reports/${encodeURIComponent(reportVisitId)}`, signal);
+      if (result.pending) return result;
+      const row = result.data;
+      if (row?.id !== reportVisitId || !Array.isArray(row.checklist) || !Array.isArray(row.evidence)) {
+        throw new ApiError('INVALID_RESPONSE');
+      }
+      return result;
+    },
     async confirmHandover(id, body, key) {
       const result = await mutate(`/visits/${encodeURIComponent(id)}/handover-confirmations`, body, key);
       if (result.pending || result.status === 202) return result;
@@ -112,7 +125,7 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
     async dispatchDetails(id, { signal } = {}) {
       const result = await get(`/visits/${encodeURIComponent(id)}/dispatch`, signal);
       if (result.pending) return result;
-      if (result.data?.id !== id || !Number.isSafeInteger(result.data.version)) throw new ApiError('INVALID_RESPONSE');
+      if (result.data?.id !== id || !Number.isSafeInteger(result.data.version) || result.data.version < 0) throw new ApiError('INVALID_RESPONSE');
       return result;
     },
     async reassignment(id, { signal } = {}) {

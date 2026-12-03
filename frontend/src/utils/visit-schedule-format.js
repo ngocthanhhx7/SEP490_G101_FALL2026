@@ -1,3 +1,5 @@
+import { VISIT_AWAITING_PAYMENT } from '../constants/booking-messages.js';
+
 const VIETNAM_ZONE = 'Asia/Ho_Chi_Minh';
 
 const datePartsFormatter = new Intl.DateTimeFormat('en-CA', {
@@ -80,7 +82,7 @@ export function bookingDisplayCode(booking, fallbackId = '') {
   return typeof rawId === 'string' && rawId ? `#${rawId.slice(-8).toUpperCase()}` : '';
 }
 
-export function visitDisplayStatus(visit, { bookingCancelled = false } = {}) {
+export function visitDisplayStatus(visit, { bookingCancelled = false, awaitingPayment = false } = {}) {
   if (bookingCancelled || visit?.state === 'CANCELLED') {
     return { key: 'CANCELLED', label: 'Đã huỷ', tone: 'cancelled' };
   }
@@ -98,6 +100,7 @@ export function visitDisplayStatus(visit, { bookingCancelled = false } = {}) {
     case 'OFFERED':
       return { key: 'OFFERED', label: 'Đang mời người', tone: 'waiting' };
     case 'SCHEDULED':
+      if (awaitingPayment) return { key: 'AWAITING_PAYMENT', label: VISIT_AWAITING_PAYMENT, tone: 'waiting' };
       if (!visit.sitterName && visit.hasPendingOffer === true) {
         return { key: 'OFFERED', label: 'Đang mời người', tone: 'waiting' };
       }
@@ -127,7 +130,7 @@ export function visitMovedLabel(visit) {
   return `Đã đổi giờ từ ${previousTime}`;
 }
 
-export function groupVisitsByVietnamDay(visits, { now = Date.now(), bookingCancelled = false } = {}) {
+export function groupVisitsByVietnamDay(visits, { now = Date.now(), bookingCancelled = false, awaitingPayment = false } = {}) {
   const todayKey = vietnamDateKey(now);
   const sorted = [...(visits ?? [])].sort((left, right) => {
     const leftMs = validMs(left?.startAt) ?? Number.MAX_SAFE_INTEGER;
@@ -138,7 +141,7 @@ export function groupVisitsByVietnamDay(visits, { now = Date.now(), bookingCance
   const byDay = new Map();
   for (const visit of sorted) {
     const dateKey = vietnamDateKey(visit?.startAt) ?? 'unknown';
-    const status = visitDisplayStatus(visit, { bookingCancelled });
+    const status = visitDisplayStatus(visit, { bookingCancelled, awaitingPayment });
     const cancelled = status.key === 'CANCELLED';
     const card = {
       id: visit.id,

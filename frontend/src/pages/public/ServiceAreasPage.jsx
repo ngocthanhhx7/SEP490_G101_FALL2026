@@ -1,24 +1,82 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { DEFAULT_PUBLIC_BOOKING_POLICY } from '../../constants/public-booking-policy.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { CatalogEmpty, CatalogState } from './PublicCatalog.jsx';
 import {
+  loadPublicBookingPolicy,
   loadPublicCatalog,
   loadPublicServiceAreas
 } from '../../services/public-catalog-api.js';
 import { formatPolicyDate } from '../../utils/catalog-format.js';
+import { filterServiceAreas } from '../../utils/service-area-search.js';
+import { bookingNoticeMinutes, noticeLabel } from '../../utils/booking-presentation.js';
 
-const normalize = value => (value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+function BookingTimeLimits({ policy, maxVisits }) {
+  if (policy.status === 'loading') {
+    return <div className="pwc-state-card" role="status">Đang tải thời hạn đặt lịch…</div>;
+  }
+  if (policy.status !== 'success') {
+    return (
+      <>
+        <p role="alert">Chưa tải được thời hạn đặt lịch. Vui lòng thử lại.</p>
+        <button className="pwc-text-button" type="button" onClick={policy.retry}>Thử lại</button>
+      </>
+    );
+  }
+  const { maxSpanDays } = policy.data;
+  return <p>Đặt trước ít nhất {noticeLabel(bookingNoticeMinutes(policy.data))}. Một lịch đặt có tối đa {maxVisits} buổi và kéo dài tối đa {maxSpanDays} ngày tính từ buổi đầu đến buổi cuối.</p>;
+}
+
+function BookingPolicySummary({ policy }) {
+  const { maxVisits, freeCancellationHours, cancellationFeePercent, paymentWindowMinutes } = {
+    ...DEFAULT_PUBLIC_BOOKING_POLICY,
+    ...(policy.status === 'success' ? policy.data : {})
+  };
+  return (
+    <section className="pwc-info-section" aria-labelledby="pwc-booking-policy-title">
+      <div className="pwc-section-heading">
+        <h2 id="pwc-booking-policy-title">Quy định đặt lịch</h2>
+      </div>
+      <div className="pwc-policy-list">
+        <article className="pwc-policy-list-card">
+          <h3>Thời hạn đặt lịch</h3>
+          <BookingTimeLimits policy={policy} maxVisits={maxVisits} />
+        </article>
+        <article className="pwc-policy-list-card">
+          <h3>Chính sách huỷ</h3>
+          <p>Miễn phí khi huỷ từ {freeCancellationHours} giờ trở lên trước giờ bắt đầu buổi, hoặc khi chưa có pet sitter nhận buổi.</p>
+          <p>Nếu huỷ muộn hơn khi đã có pet sitter nhận, Paw World giữ {cancellationFeePercent}% giá buổi trước giảm giá.</p>
+          <p>Miễn phí khi nhân viên huỷ vì không có pet sitter hoặc pet sitter không đến. Nếu pet sitter không vào được nhà vì lý do từ phía khách, Paw World giữ {cancellationFeePercent}% giá buổi trước giảm giá.</p>
+        </article>
+        <article className="pwc-policy-list-card">
+          <h3>Thanh toán</h3>
+          <p>Thanh toán qua payOS khi đặt lịch, trong vòng {paymentWindowMinutes} phút. Khi quá hạn và payOS xác nhận chưa thanh toán, lịch không còn được giữ.</p>
+        </article>
+        <article className="pwc-policy-list-card">
+          <h3>Chính sách hoàn tiền</h3>
+          <p>Buổi bị huỷ được hoàn ngay sau khi trừ phí huỷ muộn nếu có. Khoản hoàn do Admin duyệt cho sự cố hoặc khiếu nại cũng được chi trả. Kế toán Paw World hoàn tiền bằng chuyển khoản ngoài PWC.</p>
+        </article>
+        <article className="pwc-policy-list-card">
+          <h3>Chính sách trách nhiệm</h3>
+          <p>Paw World thực hiện các việc chăm sóc đã xác nhận và thông báo sự cố cho khách. Dịch vụ không bao gồm dùng thuốc, điều trị thú y hoặc chăm sóc qua đêm.</p>
+          <p>Khách cung cấp đúng thông tin và lời dặn chăm sóc thú cưng, chuẩn bị đồ dùng cần thiết và bảo đảm pet sitter vào được nơi chăm sóc đúng giờ.</p>
+        </article>
+      </div>
+    </section>
+  );
+}
 
 export function ServiceAreasPage({
   loadAreas = loadPublicServiceAreas,
-  loadCatalog = loadPublicCatalog
+  loadCatalog = loadPublicCatalog,
+  loadPolicy = loadPublicBookingPolicy
 }) {
   const areas = useApiResource(loadAreas);
   const catalog = useApiResource(loadCatalog);
+  const policy = useApiResource(loadPolicy);
   const [search, setSearch] = useState('');
-  const query = normalize(search.trim());
-  const matches = areas.data?.areas?.filter(area => normalize([area.name, area.description].filter(Boolean).join(' ')).includes(query)) ?? [];
+  const matches = filterServiceAreas(areas.data?.areas ?? [], search);
 
   return (
     <div className="pwc-page pwc-service-areas-page">
@@ -68,6 +126,8 @@ export function ServiceAreasPage({
           />
         )}
       </section>
+
+      <BookingPolicySummary policy={policy} />
 
       <section
         className="pwc-info-section pwc-policy-list-section"

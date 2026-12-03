@@ -206,3 +206,12 @@ OSRM Hà Nội đã có runtime EC2; [kiểm tra ngày 30/10/2026](../testing/ai
 GET `/api/v1/ai/admin/status` requires an Admin session and reports the approved
 policy version and its five weights. Operational and customer ranking both
 use this policy.
+
+## Explainable candidate evaluation in dispatch preview
+
+When operational ranking is enabled, `GET /api/v1/employee-scheduling/visits/:id/candidates` evaluates eligible candidates in `MANUAL` and `REPLACEMENT` modes as well as automatic discovery (with a 3s timeout and deterministic fallback):
+
+- Top-level `evaluation`: reports `mode` (`AUTOMATIC` / `MANUAL` / `REPLACEMENT`), `visitVersion`, `slot`, `evaluatedAt`, `rankingStatus` (`SCORED`, `PARTIAL`, `UNAVAILABLE`, `FALLBACK`, `NOT_EVALUATED`), active `policyVersion`, `modelVersion` (`null` while runtime uses fixed policy weights), `weights`, `scoredCount`, `unavailableCount`, `fallbackReason`, and `unavailableReason`.
+- Per-item `eligibility`: authoritative backend mode, `eligible`, `reasons`, resolved action (`DIRECT_ASSIGN`, `INVITE`, `PROPOSE_REPLACEMENT`), `workingHoursCovered`, and `weeklyWorkMinutes`.
+- Per-item `ranking`: `status`, `score` (`null` when unavailable/fallback — never coerced to `0`), competition `rank`, `confidence` (`ESTABLISHED` / `LIMITED_HISTORY`), `publicRating` (`null` when `ratingCount === 0` — Bayesian prior `4.5` is never exposed as public rating), `ratingCount`, `policyVersion`, `modelVersion` (`null`), `evaluatedAt`, `unavailableReason`, 5-factor `breakdown` (`fit`, `travel`, `quality`, `reliability`, `workload`), and privacy-safe `inputs` (no coordinates, phone numbers, or access notes).
+- `GET /api/v1/employee-scheduling/dispatch` and `/visits/:id/dispatch` also include `dispatchReviewAt` from `visit.dispatchReview.at` without adding new collections or overwriting historical `dispatchRanking` snapshots.

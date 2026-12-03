@@ -87,6 +87,12 @@ export function createOtpService({ connection, User, models = identityModels(con
       if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup }))
         throw new AppError(409, 'REGISTRATION_REQUIRED', 'Register an account before signing in');
     }
+    if (purpose === 'REGISTER' && await models.Contact.exists({
+      channel, lookupKey: identity.contactLookup, state: { $in: ['VERIFIED', 'UNVERIFIED'] }
+    })) {
+      // Reject before reserving/sending OTP so a known contact is actionable on the registration form.
+      throw new AppError(409, 'CONTACT_ALREADY_LINKED', 'Contact is already registered');
+    }
     if (purpose === 'APPLICATION_STATUS' && !Types.ObjectId.isValid(applicationId)) {
       throw new AppError(422, 'VALIDATION_FAILED', 'Application scope is required');
     }
@@ -170,7 +176,20 @@ export function createOtpService({ connection, User, models = identityModels(con
     });
   }
 
-  async function verify({ challengeId, channel, contact, purpose, code, displayName, policyVersions, actor, applicationId, rememberDevice = false } = {}) {
+  async function verify({
+    challengeId,
+    channel,
+    contact,
+    purpose,
+    code,
+    displayName,
+    familyAndMiddleName,
+    givenName,
+    policyVersions,
+    actor,
+    applicationId,
+    rememberDevice = false
+  } = {}) {
     if (typeof challengeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)
       || !PURPOSES.has(purpose) || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
       throw new AppError(422, 'VALIDATION_FAILED', 'OTP verification request is invalid');
@@ -285,7 +304,17 @@ export function createOtpService({ connection, User, models = identityModels(con
       if (handler && typeof handler !== 'function') throw new TypeError('Invalid OTP verification handler');
       if (handler) {
         const result = await handler({
-          channel, canonicalValue, contactLookup, challengeId, displayName, policyVersions, actor, session: mongoSession, now
+          channel,
+          canonicalValue,
+          contactLookup,
+          challengeId,
+          displayName,
+          ...(familyAndMiddleName !== undefined ? { familyAndMiddleName } : {}),
+          ...(givenName !== undefined ? { givenName } : {}),
+          policyVersions,
+          actor,
+          session: mongoSession,
+          now
         });
         if (purpose === 'REGISTER') {
           if (!result?.session) throw new AppError(503, 'REGISTRATION_UNAVAILABLE', 'Customer registration is not configured');

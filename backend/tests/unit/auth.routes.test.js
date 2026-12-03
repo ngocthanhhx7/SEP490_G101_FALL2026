@@ -18,7 +18,7 @@ test('unregistered login challenge returns actionable 409 without challenge or s
   expect(response.headers['set-cookie']).toBeUndefined();
 });
 
-function appFixture({ authenticated = false } = {}) {
+function appFixture({ authenticated = false, smsRegistrationEnabled } = {}) {
   const otpService = {
     begin: jest.fn(async () => ({ status: 'PENDING', challengeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', expiresInSeconds: 300, resendAfterSeconds: 60 })),
     verify: jest.fn(async body => ['LOGIN', 'REGISTER'].includes(body.purpose) && body.displayName !== 'not configured'
@@ -48,7 +48,7 @@ function appFixture({ authenticated = false } = {}) {
   const config = loadConfig({ NODE_ENV: 'test', MONGO_URI: 'mongodb://127.0.0.1:27017', MONGO_DB: 'synthetic_test' });
   const server = createApp({ config, connection: { readyState: 0 }, lifecycle: { draining: false }, moduleFactories: [() => authModule({
     otpService, sessionService, accountSettingsService,
-    requireAuthenticated: requireSession(sessionService), requireCsrf, secureCookies: false
+    requireAuthenticated: requireSession(sessionService), requireCsrf, secureCookies: false, smsRegistrationEnabled
   })] });
   return { server, otpService, sessionService, accountSettingsService };
 }
@@ -63,10 +63,23 @@ describe('auth route module HTTP contract', () => {
     expect(otpService.begin).not.toHaveBeenCalled();
     expect(otpService.verify).not.toHaveBeenCalled();
   });
-  test('keeps SMS registration gated and validates the remember-device flag', async () => {
+  test('rejects PHONE registration when SMS is unavailable before starting a challenge', async () => {
     const { server, otpService } = appFixture();
-    await request(server).post('/api/v1/otp-challenges').send({ channel: 'PHONE', contact: '+84912345678', purpose: 'REGISTER' }).expect(503);
+    const registration = { channel: 'PHONE', contact: '+84912345678', purpose: 'REGISTER' };
+    const response = await request(server).post('/api/v1/otp-challenges').send(registration).expect(503);
+    expect(response.body.error.code).toBe('SMS_UNAVAILABLE');
+    expect(response.body.data).toBeUndefined();
     expect(otpService.begin).not.toHaveBeenCalled();
+
+    const email = { ...registration, channel: 'EMAIL', contact: 'person@example.test' };
+    await request(server).post('/api/v1/otp-challenges').send(email).expect(202);
+    expect(otpService.begin).toHaveBeenCalledWith(email);
+  });
+  test('forwards enabled SMS registration to OTP handling and validates the remember-device flag', async () => {
+    const { server, otpService } = appFixture({ smsRegistrationEnabled: true });
+    const registration = { channel: 'PHONE', contact: '+84912345678', purpose: 'REGISTER' };
+    await request(server).post('/api/v1/otp-challenges').send(registration).expect(202);
+    expect(otpService.begin).toHaveBeenCalledWith(registration);
     const body = { challengeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN', code: '123456' };
     await request(server).post('/api/v1/sessions').send({ ...body, rememberDevice: 'true' }).expect(422);
     await request(server).post('/api/v1/sessions').send({ ...body, rememberDevice: null }).expect(422);
@@ -143,6 +156,18 @@ describe('auth route module HTTP contract', () => {
     expect(response.headers['set-cookie'][0]).toMatch(/HttpOnly/i);
     expect(JSON.stringify(response.body)).not.toContain('opaque-session-secret-never-return-this');
     expect(JSON.stringify(response.body)).not.toMatch(/password|person@example\.test|123456/i);
+
+    otpService.verify.mockClear();
+    await request(server).post('/api/v1/otp-verifications')
+      .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An', displayName: 'Người Khác' }).expect(422);
+    await request(server).post('/api/v1/otp-verifications')
+      .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An' }).expect(200);
+    expect(otpService.verify).toHaveBeenCalledWith({
+      ...base,
+      familyAndMiddleName: 'Nguyễn Văn',
+      givenName: 'An',
+      displayName: 'Nguyễn Văn An',
+    });
   });
 
   test('protects contact changes and logout with same-origin CSRF checks', async () => {

@@ -28,3 +28,13 @@ Reusable pure formatting and data helpers belong here, including `catalog-format
 `shop-grooming.js` recognizes shop grooming services (location `FACILITY` and category Vệ sinh or Làm đẹp) and returns the booking buttons for a service. `grooming-booking.js` holds the pure helpers of the grooming booking page: date and appointment labels, the seven-day window, and which pets and answers go into slots, price and booking.
 
 `contract-error-feedback.js` formats contract date validation messages (MSG87 end-after-start text and prior-contract start-date conflict notice in Vietnam timezone) without calling APIs or deciding eligibility.
+
+`system-settings-format.js` owns pure formatting, pickup distance tier normalization/auto-sync/validation, faulty product claim window validation, unified history merging, and Vietnamese API error mapping for Admin System Settings without calling APIs.
+
+`navigation-search.js` owns pure diacritic-insensitive navigation filtering, keyword matching, active path resolution, and sequential group organization for collapsible workspace shells without importing React or services.
+
+`person-name.js` owns pure Option 2 name normalization, composition (`familyAndMiddleName` + `givenName`), legacy single-string display-name splitting for pre-fill, and client-side structured name validation matching backend rules.
+
+`service-workflow-validation.js` mirrors service workflow draft/publication constraints (step/photo-slot/field limits, phase ordering, safety/skip compatibility, and species/location branch coverage) and formats workflow applicability and Vietnam timestamps without calling APIs.
+
+Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.

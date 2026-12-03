@@ -1,5 +1,16 @@
 # Booking proposals
 
+For a dedicated demo deployment, `BOOKING_DEMO_ONE_MINUTE=true` overrides the
+effective notice and payOS payment deadline to one minute. The versioned Admin
+booking policy and existing bookings are unchanged. The public booking-policy
+endpoint and checkout options expose the effective minute values, while the
+ordinary API fields remain compatible. Remove the flag and restart to restore
+the approved notice and 15-minute payment window. A one-minute payOS deadline
+is very short: schedule the first visit several minutes ahead to allow the
+redirect and verified webhook to finish before the visit starts. This flag does
+not relax sitter availability, working hours, clinic, grooming or reschedule
+rules.
+
 `payment-expiry.service.js` is only a compatibility re-export of the canonical
 `booking-payment-expiry.service.js`; it has no separate worker or financial path.
 JOB-03 follows the finalized checkout implementation: never-submitted intents
@@ -53,12 +64,11 @@ Booking details resolve saved area codes through a bounded `_id` lookup in the e
 
 `booking-cancellation.service.js` handles customer preview and transactional cancellation of a whole booking or a single unstarted visit (`startAt > now`) under GBR-15, GBR-17 and GBR-19: late fees (30% of pre-discount visit price when `< 24h` and accepted by a pet sitter), multi-visit combo discount recalculation on remaining visits using the snapshotted `pricingPolicyVersion`, offer revocation, pending booking-change reconciliation, `finalizeExceptionalBooking`, `refunds` (`RECORDED`, `BOOKING_CANCELLATION`) with GBR-30 cap enforcement, in-app sitter notifications, and Admin read listing for booking cancellation refunds.
 
-GBR-09 checkout uses `booking-span-policy.js` to enforce a maximum 30-day
-Vietnam calendar day difference between the last occupied service day and the
-first service day (for example 01/12 to 31/12 is allowed; 01/12 to 01/01 fails
-with `MSG20`). The checkout service enforces this after constructing each visit
-with its actual service duration; rescheduling uses the corresponding full
-schedule policy.
+GBR-09 allows up to 30 Vietnam calendar days between the first and last occupied
+day. For example, 01/12 to 31/12 is allowed, and 01/12 to 01/01 fails with
+`MSG20`. Both checkout and rescheduling use `booking-span-policy.js` with the
+service duration of each visit. An exclusive end at midnight does not occupy
+the next day.
 The booking quote and checkout apply the approved, versioned customer-tier
 discount and retain an immutable snapshot with integer-VND allocation.
 
@@ -98,3 +108,10 @@ original deadline. After it, JOB-03 can close a stale unpublished claim
 on the same response, provided the intent and booking still
 match and no verified or unresolved receipt exists. A response can publish
 a URL only if the original claim still owns a pending intent before expiry.
+
+`booking-policy.service.js` owns the versioned schedule limits for new website
+checkout and availability. The checkout stores the applied policy version in its
+snapshot. Counter booking, changes to existing bookings and financial policy keep
+their own business rules.
+
+Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.

@@ -28,7 +28,7 @@ export function dashboardReadRuntimeModule({ config, connection, clock = Date.no
   repositories = {}, sessionService } = {}) {
   if (!config?.auth?.enabled) return null;
   const durableRepositories = createMongoDashboardRepositories({ connection,
-    cursorSecret: config.auth.tokenSecret, compensationProfile: storageProfile(env) });
+    cursorSecret: config.auth.tokenSecret, clock, compensationProfile: storageProfile(env) });
   // Explicit ports override the durable readers for isolated integration checks.
   const sourceRepositories = { ...durableRepositories, ...repositories };
   const session = sessionService ?? createSessionService({ connection,

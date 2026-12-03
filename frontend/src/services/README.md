@@ -62,6 +62,10 @@ read path remains unchanged.
 
 `product-sales-api.js` is the same-origin transport for `/products`, `/product-cart` and `/product-orders` and validates every DTO (integer VND, known enums). It sends no prices; the order request carries only receive/payment method and the owned address id. `product-order-management-api.js` serves Admin and Sale Staff at `/admin/product-orders`: list with tab counts, and the carrier, ready, payment and hand-over steps. It sends no stock or status values, only the tracking code. `product-management-api.js` is the Admin transport for `/admin/products` (paged list with the page in `meta.page`, read, create, edit by `version`); it sends no code and no stock. `supplier-management-api.js` is the Admin transport for `/admin/suppliers` (paged list with the tab counts in `meta.counts`, read with products, add, edit, stop, resume); it sends no status and no name key. `goods-receipt-api.js` is the Admin transport for `/admin/goods-receipts` (active suppliers, product search, the recent receipts, one receipt, save); it sends no code, day, recorder or rejected quantity, and saves with the `Idempotency-Key` the page gives it. Contract: [product sales API](../../../doc/api/product-sales-v1.md).
 
+`sale-staff-dashboard-api.js` validates all five counts plus bounded action and
+low-stock DTOs from the Sale Staff overview. It keeps labels and route links in
+the page instead of accepting them from the server.
+
 `sitter-ranking-policy-api.js` reads the approved ranking policy for Admin.
 
 `employment-document-api.js` owns application contract transport; `payroll-draft-api.js`
@@ -87,6 +91,8 @@ from `/dashboards/sale-staff` through the shared API client.
 
 `booking-details-api.js` reads Staff/Admin booking details. Customer detail retains the service basket checkout transport.
 
-`grooming-booking-api.js` is the transport for the shop grooming routes under `/api/v1/grooming` (options, slots, quotes, booking) and the customer's pets. It checks reply shapes, treats a `202` as an uncertain outcome, sends the booking `Idempotency-Key` and CSRF token, and keeps the server's error sentence and details on the thrown `ApiError` (`serverMessage`, `details`) for the page to show.
+`grooming-booking-api.js` is the transport for the shop grooming routes under `/api/v1/grooming` (options, slots, quotes, booking) and the customer's pets. It maps the customer's confirmed addresses from the management response to display labels and IDs, checks reply shapes, treats a `202` as an uncertain outcome, sends the booking `Idempotency-Key` and CSRF token, and keeps the server's error sentence and details on the thrown `ApiError` (`serverMessage`, `details`) for the page to show.
 
 `service-workflow-api.js` forwards template/task/review commands and verifies acknowledgements. `employee-scheduling-api.js` composes it for the existing Sitter and Staff workspaces. Incident adapters accept caller-held idempotency keys for uncertain report/resolve retry.
+
+`service-location-api` adapts the existing Admin catalog/location endpoints and validates mutation acknowledgements before reporting success.

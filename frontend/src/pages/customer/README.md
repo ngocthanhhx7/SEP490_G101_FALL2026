@@ -12,11 +12,14 @@ the grouped editor. `PetCareFields` shares care status controls with both flows;
 owner-declared note contract via `utils/pet-vaccinations.js`. No medical inference
 or migration is performed. Health import retains consent and explicit review.
 
-`CustomerDashboardPage` owns the Customer care overview, separate from operational
-dashboards: authoritative counters, visit list, upcoming shop grooming appointments
-(with customer cancellation via `useUpcomingGrooming`, `GroomingUpcomingRow` and
-`GroomingCancelDialog`), date filters and server cursors. `MobileCareHome` shares the
-same upcoming grooming list and cancellation flow on the mobile Customer home screen.
+`CustomerBookingsPage` is the single Customer service-order entry on desktop and
+mobile (`/account/bookings`): owner-scoped order history, upcoming-care summary,
+date/group filters, shop grooming appointments (with cancellation), pet names from
+saved checkout snapshots, and a payOS CTA only for server-eligible prepay bookings.
+The former desktop `/customer` care dashboard now redirects to this order page;
+`MobileCareHome` remains the separate mobile home tab with a next-visit preview.
+`CustomerDashboardPage` remains available as a reusable legacy presentation but
+is no longer a separate Customer navigation destination.
 `CustomerProfilePage` shares the versioned personal profile form across Customer,
 Pet Sitter, Admin, Staff and Sale Staff. The adapter selects the role-specific API. Verified contacts
 are masked and managed through the separate OTP settings flow. Account navigation/layout
@@ -36,10 +39,16 @@ belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
   location/area/pin resets confirmation. Owner management uses
   `/pet-care/addresses/manage`; the matching list stays minimal.
 - `CustomerBookingsPage` reads owner-scoped `/bookings` across all states with
-  cursor pagination; details open the existing checkout confirmation, and
+  cursor pagination and server-side group/date filters; details open the existing
+  checkout confirmation, and
   `visit-schedule/VisitSchedulePage.jsx` serves `/account/bookings/:bookingId/visits`
   (`UC-28`) using the same owner-scoped booking details read.
   `/account/notifications` uses durable notifications and read receipts.
+- `BookingPaymentAction` is shared by list cards (including mobile) and the detail
+  price panel. It reuses the checkout `paymentLink` command with an idempotency key,
+  validates the HTTPS payOS URL and blocks uncertain retries until read refresh.
+  Only the backend-verified booking state/webhook can confirm successful payment;
+  POSTPAY, already-paid and expired bookings have no prepay button.
 - `CustomerProfilePage` uses `/me/profile` and session/CSRF. The separate
   `CustomerUnpaidBookingsPage` displays unpaid projections/payment intents;
   browser return URLs cannot establish payment success.
@@ -67,7 +76,7 @@ New checkout care snapshots are accessible
 through the assigned employee care endpoints; legacy visits fail unavailable.
 See [checks and remaining gates](../../../../doc/testing/care-matching-outcomes-2026-10-30.md).
 
-`ShoppingCartPage`, `ProductCheckoutPage` and `MyProductOrdersPage` complete the product purchase flow at `/customer/cart`, `/customer/product-checkout` and `/customer/product-orders`. Checkout supports delivery (paid on delivery) and pickup (paid at the shop) only; the delivery fee preview comes from the cart response and the placed order shows the backend's amounts. The checkout keeps one idempotency key per unchanged order, so an uncertain retry cannot create a second order. Online payment, tier discounts and defect reports are not part of this release.
+`ShoppingCartPage`, `ProductCheckoutPage` and `MyProductOrdersPage` cover `/customer/cart`, `/customer/product-checkout` and `/customer/product-orders`. Checkout matches saved addresses to the active areas in the pet-care catalog and applies the cart tariff to eligible deliveries. It labels addresses outside active areas as Ngoài khu vực phục vụ and shows MSG18 below the address field. Placed orders display the backend's amounts. An unchanged order reuses its idempotency key after an uncertain response.
 
 Product-order history is reachable from the Customer account sidebar (Mua sắm) and avatar menu. It uses the account workspace at the existing `/customer/product-orders` URL; list/detail reads remain owner-scoped.
 
@@ -88,6 +97,6 @@ PetRecordImport presents untrusted Gemini suggestions with excerpts, editable fi
 
 Submission and objection preserve body/key and freeze edits after uncertain replies. Shared detail uses operational IDs and legacy customerVisitId for complaint actions.
 
-`GroomingBookingPage.jsx` is the Customer-only shop grooming booking page (route `/grooming-booking`, optional `?serviceId=` preselects a service for each pet that offers it). It shows three steps (pets and services, one set of questions per pet, hourly slot) and a final-price panel with the tier discount. The page loads options, the customer's pets, slots and quotes through `services/grooming-booking-api.js`; state, request ordering and the Idempotency-Key per request live in `hooks/useGroomingBooking.js`, and the sections in `components/grooming/`. A pet that bites or scratches is shown the call-the-shop message (MSG63) in place and leaves slots, price and booking. A full slot is greyed out, a taken slot shows MSG64 and reloads the slots, and a created appointment shows MSG65. The sentences for a changed price or a pet that already has an appointment come from the API reply. Shop services are recognized by the category names Vệ sinh and Làm đẹp (`utils/shop-grooming.js`).
+`GroomingBookingPage.jsx` is the Customer-only shop grooming booking page (route `/grooming-booking`, optional `?serviceId=` preselects a service for each pet that offers it). It shows three steps (pets and services, one set of questions per pet, hourly slot) and a final-price panel with the tier discount. The page loads options, the customer's pets, slots and quotes through `services/grooming-booking-api.js`; state, request ordering and the Idempotency-Key per request live in `hooks/useGroomingBooking.js`, and the sections in `components/grooming/`. A pet that bites or scratches is shown the call-the-shop message (MSG63) in place and leaves slots, price and booking. A full slot is greyed out, a taken slot shows MSG64 and reloads the slots, and a created appointment shows MSG65. The sentences for a changed price or a pet that already has an appointment come from the API reply. Shop services are recognized by the category names Vệ sinh and Làm đẹp (`utils/shop-grooming.js`). The pickup card defaults to customer drop-off and collection at the shop. When available, opting in shows confirmed addresses and the pickup quote. The form switches back to drop-off when the pickup distance cannot be quoted or is out of range. The price panel explains why confirmation is disabled.
 
 `BookingChangeDialog` uses the Customer booking-change options on Booking Details. It offers one visit or the remaining eligible visits of the booking, shows near visits that keep their old time, and uses the same request body and key when retrying an uncertain submission. Boarding and visits below the lead-time threshold follow server eligibility. Transport is in `services/booking-change-api.js`.

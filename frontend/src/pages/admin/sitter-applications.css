@@ -477,6 +477,10 @@
   justify-self: start;
 }
 
+.sitter-app-email-status > .pwc-button ~ * {
+  margin-top: 5px;
+}
+
 .sitter-app-review-form__actions {
   display: flex;
   flex-wrap: wrap;

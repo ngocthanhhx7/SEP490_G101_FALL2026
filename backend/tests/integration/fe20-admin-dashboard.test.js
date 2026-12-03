@@ -49,6 +49,29 @@ beforeEach(async () => {
 });
 
 describe('FE-20 UC-54 - View Admin Dashboard', () => {
+  test('numbered visit pages expose total and allow first/last navigation without changing scoped metrics', async () => {
+    const times = ['01:00', '02:00', '03:00', '04:00', '05:00'];
+    await connection.db.collection('visits').insertMany(times.map(time => ({
+      state: 'ASSIGNED', needsAction: true, startAt: new Date(`2026-11-24T${time}:00.000Z`)
+    })));
+    const get = query => request(api).get('/api/v1/dashboards/admin').query(query).set('x-test-role', 'ADMIN');
+    const first = (await get({ page: 1, limit: 2 }).expect(200)).body.data;
+    const second = (await get({ page: 2, limit: 2 }).expect(200)).body.data;
+    const last = (await get({ page: 3, limit: 2 }).expect(200)).body.data;
+    expect(first).toMatchObject({ page: 1, total: 5, metrics: expect.arrayContaining([{ key: 'pendingApplications', label: 'Hồ sơ chờ duyệt', value: 0 }, { key: 'needsAction', label: 'Cần xử lý', value: 5 }]) });
+    expect([first.items.length, second.items.length, last.items.length]).toEqual([2, 2, 1]);
+    expect(new Set([...first.items, ...second.items, ...last.items].map(row => row.id)).size).toBe(5);
+    expect(second.page).toBe(2);
+    expect(last.page).toBe(3);
+    expect(last.total).toBe(5);
+    const empty = (await get({ page: 4, limit: 2 }).expect(200)).body.data;
+    expect(empty).toMatchObject({ page: 4, total: 5, items: [] });
+    await get({ page: 0 }).expect(422);
+    await get({ page: -1 }).expect(422);
+    await get({ page: 10000 }).expect(422);
+    await get({ page: 2, cursor: 'abc' }).expect(422);
+  });
+
   test('IT-FE20-UC54-01 requires an Admin session and returns dashboard counts', async () => {
     await connection.db.collection('visits').insertOne({
       state: 'ASSIGNED',

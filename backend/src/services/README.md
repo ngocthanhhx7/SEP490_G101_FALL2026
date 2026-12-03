@@ -155,7 +155,7 @@ security middleware, and never registers or queries legacy compensation storage.
 
 Customer booking list reads a projected summary from the existing owner-scoped booking snapshot: service/pet names, saved schedule/count, created time and payment amount/state. It does not expose private access/care notes or calculate money. Detail adds snapshot pet names and assigned sitter display names through bounded identity lookups after ownership checks.
 
-`sitter-capability.service.js` owns Staff/Admin verification of existing employee capability with signed-contract checks, employee transaction guards, CAS and idempotent audited commands. It preserves employee-owned calendar/origin fields and adds no collection or index.
+`sitter-capability.service.js` owns Admin verification of existing employee capability with signed-contract checks, employee transaction guards, CAS and idempotent audited commands. It preserves employee-owned calendar/origin fields and adds no collection or index.
 
 `employee-onboarding-repair.service.js` is an operator-only, digest-guarded exact-four employee correction under the owner's 2026-11-09 attestation. It preserves superseded future contract rows, historical versions and existing leave/origins, and audits each correction in existing payroll/scheduling stores. It never runs on startup.
 
@@ -169,4 +169,27 @@ returns only its three order counts and maps source query failures to 503.
 
 `customer-tier.service.js` evaluates JOB-05 and exposes the internal tier read.
 `mongo-customer-tier.repository.js` reads spend snapshots and fences tier writes.
+`customer-tier-profile.service.js` reads the authenticated customer's tier from `customer_tiers`, the approved tier thresholds/rates from `customer_tier_policies` (returning `null` when absent or `DRAFT`), and the GBR-42 discount-blocked flag from GBR-36 prepayment-only status and GBR-11 unpaid shop grooming.
 The storage provisioner creates the tier collections and an unapproved DRAFT sample policy. Read/run and resumed writes require an explicitly approved policy with approval metadata and the same version. The worker remains disabled until owner policy approval and spend-source acceptance; no sample discount is applied automatically.
+
+# Counter booking UC-96
+
+`counter-booking/counter-directory.service.js` coordinates Customer lookup,
+counter-only addresses and the shared pet-care catalog. New counter addresses
+are stored in the existing `CustomerAddress` collection with
+`createdChannel: 'COUNTER'`, `profileHidden: true` and `createdBy`.
+Customer address listings and online booking, pickup and delivery exclude these
+records. Counter checkout and pickup use them through their internal context.
+Creation returns the stored command result so retries are independent of the
+address list page.
+The Customer's booking and grooming snapshots retain the selected address details.
+`counter-booking/counter-customer.service.js` masks existing Customer names in
+phone lookup responses; new counter registrations may show the entered name.
+`counter-booking/counter-checkout.service.js` releases linked booking and
+grooming reservations in one transaction after verified unpaid VietQR expiry.
+Automatic expiry is recorded as a system cancellation without a user actor.
+Staff-initiated cancellation retains its separate cancellation behavior.
+
+`system-setting-storage.service.js` inspects and performs dry-run-by-default
+additive enum expansion on `systemsettingversions`'s native provenance validator
+without altering runtime startup or dropping existing documents/indexes.

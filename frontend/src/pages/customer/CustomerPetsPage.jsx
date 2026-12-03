@@ -1,5 +1,5 @@
 import { PetRecordImport } from './PetRecordImport.jsx';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, Pencil, Plus, Archive, PawPrint, ShieldCheck } from 'lucide-react';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
@@ -9,6 +9,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
 import { customerPetBody, newCustomerPet, petCareStatus } from '../../utils/customer-pet-profile.js';
+import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import { CustomerPetForm } from './CustomerPetForm.jsx';
 import { PetOnboardingWizard } from './PetOnboardingWizard.jsx';
 import { PetProfileDetails } from './PetProfileDetails.jsx';
@@ -26,6 +27,11 @@ export function CustomerPetsPage({ api: suppliedApi }) {
   const [importBusy, setImportBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false), [stale, setStale] = useState(false), [reloadAfterDiscard, setReloadAfterDiscard] = useState(false);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [created, setCreated] = useState(null);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => { setSaved(''); setCreated(null); }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
   const attempt = useRef(null), locked = useRef(false), initial = useRef('');
   const catalog = resource.data, items = catalog?.items ?? [], pet = petId ? items.find(row => row.id === petId) : null;
   const breed = row => catalog?.breeds.find(b => b.code === row.breedCode)?.name ?? row.breedCode;
@@ -70,7 +76,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       <Link to={`/account/pets/${row.id}`} className="pet-cover-link" aria-label={`Ảnh và hồ sơ ${row.name}`}><ProfileAvatar petId={row.id} label={`Ảnh của ${row.name}`} fallback={speciesName(row.species)} className="pet-card-cover" /><span className="pet-species-badge">{speciesName(row.species)}</span></Link>
       <div className="pet-card-body"><div className="pet-card-title"><div><h2>{row.name}</h2><p>{breed(row)}{row.sex && row.sex !== 'UNKNOWN' ? ` · ${{MALE:'Đực',FEMALE:'Cái'}[row.sex]}` : ''}</p></div><div className="pet-card-measures"><strong>{row.weightKg} kg</strong><small>{row.ageMonths !== undefined ? `${row.ageMonths} tháng tuổi` : 'Chưa rõ tuổi'}</small></div></div>
       <dl className="pet-card-care">{[['vaccination','Tiêm phòng'],['health','Sức khỏe'],['feeding','Chế độ ăn']].map(([key,title]) => <div key={key}><dt>{title}</dt><dd title={petCareStatus(row.careProfile?.[key])}>{petCareStatus(row.careProfile?.[key])}</dd></div>)}</dl>
-      <p className="pet-card-note"><ShieldCheck size={16} /><span>{row.traits?.length ? row.traits.map(code => catalog.traits.find(trait => trait.code === code)?.label ?? code).join(' · ') : 'Xem hồ sơ để bổ sung đặc điểm và lưu ý chăm sóc.'}</span></p>
+      <p className="pet-card-note"><ShieldCheck size={16} /><span>{row.traits?.length ? row.traits.map(code => petTraitLabel(code, catalog.traits)).join(' · ') : 'Xem hồ sơ để bổ sung đặc điểm và lưu ý chăm sóc.'}</span></p>
       <p className={`pet-readiness ${row.careNeedsConfirmed ? 'is-ready' : ''}`}>{row.careNeedsConfirmed ? <CheckCircle2 size={15} /> : <ShieldCheck size={15} />}{row.careNeedsConfirmed ? 'Đã xác nhận nhu cầu chăm sóc' : 'Cần xác nhận nhu cầu chăm sóc'}</p>
       <div className="pet-card-actions"><Button onClick={() => edit(row)} disabled={busy || uncertain || photoBusy}><Pencil size={15} />Sửa hồ sơ</Button><Button variant="ghost" aria-label={`Xóa thú cưng ${row.name}`} onClick={() => {setArchive(row);setError('');}} disabled={busy || uncertain || photoBusy}><Archive size={17} /></Button></div></div>
     </li>)}<li className="pet-add-card"><span className="pet-add-symbol"><Plus size={28} /></span><h2>Bạn vừa đón bé mới?</h2><p>Tạo hồ sơ để lưu ảnh, thói quen và những lưu ý chăm sóc của bé.</p><Button variant="secondary" onClick={() => edit()} disabled={busy || uncertain}>Thêm thú cưng mới</Button></li></ul><p className="pet-privacy-note"><ShieldCheck size={16} />Thông tin chưa biết không được hiểu là không có dị ứng, thuốc hoặc rủi ro.</p></>}

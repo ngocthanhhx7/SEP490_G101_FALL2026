@@ -21,6 +21,11 @@ function createFixture({ expiresAt = new Date(NOW.getTime() + 15 * 60000) } = {}
     async recordWebhookOutcome({ eventId, receipt: stored, decision }) {
       if (state.commands.has(eventId)) return { status: 'DUPLICATE' };
       state.commands.add(eventId);
+      if (decision.type === 'MARK_FAILED') {
+        state.intent = { ...state.intent, state: 'FAILED', version: 1 };
+        state.events.push({ eventId, type: 'PaymentAttemptFailed' });
+        return { status: 'APPLIED' };
+      }
       state.payments.push({ ...stored, state: decision.type === 'MARK_PAID' ? 'VERIFIED' : 'RECONCILIATION_REQUIRED' });
       state.events.push({ eventId, type: decision.type === 'MARK_PAID' ? 'PaymentVerified' : 'PaymentReconciliationRequired' });
       if (decision.type === 'MARK_PAID') {
@@ -62,9 +67,9 @@ describe('FE-16 UC-49/UC-50 - Payment Processing', () => {
     const response = await request(fixture.app).post('/api/v1/payments/payos/webhook').send({
       data: { ...fixture.receipt, code: '01', reference: 'bank-fe16-failed' }
     }).expect(200);
-    expect(response.body.data).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'PROVIDER_PAYMENT_NOT_SUCCESSFUL' });
-    expect(fixture.state.intent).toMatchObject({ state: 'PENDING', bookingState: 'AWAITING_PAYMENT' });
-    expect(fixture.state.payments[0].state).toBe('RECONCILIATION_REQUIRED');
+    expect(response.body.data).toEqual({ status: 'PAYMENT_FAILED' });
+    expect(fixture.state.intent).toMatchObject({ state: 'FAILED', bookingState: 'AWAITING_PAYMENT' });
+    expect(fixture.state.payments).toHaveLength(0);
   });
 
   test.todo('IT-FE16-UC49-06 creates a new Payment Link after a failed payment and confirms on retry');

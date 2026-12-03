@@ -63,7 +63,9 @@ page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
   contributes to `all` only. `total` reflects the filtered result.
 - Rows include the current contract's `employeeCode` as `code`, or the
   previously displayed six-character ID suffix. `workingWindows` shows the
-  effective part-time revision. `rating` is the mean of published customer
+  effective self-registered weekly revision for both contract types. A missing
+  `workLocation` means home care, and `SHOP` means work at the shop. `rating`
+  is the mean of published customer
   ratings. `lateCheckIns` counts actual check-ins more than five minutes after
   the scheduled start, from `asOf - 30 days` through `asOf`.
 - `withdrawals` counts distinct visits per sitter with a `VisitWithdrawn` or
@@ -72,10 +74,16 @@ page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
   `withdrawalsAvailable` is true and sitters without matching events have a
   count of zero. An absent collection returns `withdrawalsAvailable: false`
   and `withdrawals: null`.
-- `approvedLeave: null` and `shift: null` indicate the missing approved-leave
-  and Admin shift sources. The separate reports endpoint retains its own period.
+- `approvedLeave: null` and `shift: null` are retained for older clients. The
+  separate reports endpoint retains its own period.
 
 ## Commands And Navigation
+
+Admin verifies work capability with `PUT /api/v1/sitter-management/:userId/capability`.
+The command requires a live Admin session, CSRF, an idempotency key and the expected
+capability version. Staff can read the verified capability and receive 403 on the
+command. The detail response includes catalog labels for saved trait codes.
+Entries marked `selectable: false` supply a label for display only.
 
 Admin suspension/reinstatement reuses
 `POST /api/v1/applications/:applicationId/sitter-status`: CSRF, reason,
@@ -96,3 +104,13 @@ payment or assignment is fabricated by this module.
 ### Staff directory query bounds
 
 Global metric ordering scans the snapshot through a Mongo cursor in batches of 100 and retains only the best `limit + 1` candidates after each batch. Contact and metric reads remain scoped to each batch. Exact filtered totals/tab counts and signed metric cursor semantics are preserved; the implementation does not enrich only the first page and misrepresent the global order. Queries have a 5-second server deadline; a scan exceeding the 8-second processing budget fails explicitly (`503 SITTER_LIST_TIMEOUT`) instead of returning a partial leaderboard. No new store, index, plaintext phone tokens or materialized metrics cache is introduced.
+
+
+## Hồ sơ Sitter tự quản lý (UC-73)
+
+Sitter đang hoạt động có thể cập nhật phần giới thiệu và kinh nghiệm từ trang
+hồ sơ của mình. Khi lưu thành công, nội dung mới được công bố cho khách ngay
+theo quyết định ngày 28/11/2026. Cập nhật lưu lịch sử và không gắn người duyệt
+Staff/Admin. Luồng nộp và duyệt hồ sơ công khai cũ vẫn phục vụ các hồ sơ đã
+được đưa vào luồng đó. Gửi lại cùng khóa và nội dung trả biên nhận ban đầu
+khi Sitter vẫn đủ quyền.

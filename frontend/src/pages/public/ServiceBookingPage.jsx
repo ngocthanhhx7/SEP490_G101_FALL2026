@@ -1,6 +1,5 @@
-import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CalendarCheck, Check, RefreshCw } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { hasRole } from '../../utils/role-access.js';
@@ -9,22 +8,33 @@ import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
-import { groomingPath, homeLocations, isShopOnly } from '../../utils/shop-grooming.js';
+import { canBookOnline, groomingPath, homeLocations, onlineLocations, isShopGrooming } from '../../utils/shop-grooming.js';
 import { Button, Dialog } from '../../components/ui/index.js';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
 import { vietnamDate, vietnamDateTime } from '../../utils/calendar-date.js';
-import { BookingConfirmation } from './BookingCheckout.jsx';
+import { BookingConfirmation, markBookingSavedToast } from './BookingCheckout.jsx';
 import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx';
-import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
+import { PickupSelectionField, pickupInput, pickupPrice, pickupReady } from '../../components/common/PickupSelectionField.jsx';
+import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
+import {
+  ADDRESS_NOT_SERVED, BOOKING_VISIT_LIMIT, BOOKING_VISIT_LIMIT_MESSAGE, BOOKING_VISITS_OVERLAP,
+  CARE_INSTRUCTIONS_CONSENT_REQUIRED, CARE_INSTRUCTIONS_PROFILE_CHANGED,
+  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW, STAFF_PROPOSES_REPLACEMENT
+} from '../../constants/booking-messages.js';
 import './service-booking.css';
 
-const homeNoticeMs = 2 * 60 * 60 * 1000;
+import { bookingNoticeVisitIndex, bookingNoticeMinutes, noticeLabel, noticeMessage, rememberBookingPaymentBack, spanMessage } from '../../utils/booking-presentation.js';
+
+const MSG01 = 'Trường này là bắt buộc.';
+const MSG19 = noticeMessage(2);
 const scheduleLabel = value => new Date(value + '+07:00').toLocaleString('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'
 });
-const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
+const profileNotes = pet => Object.entries(pet?.careProfile ?? {})
+  .filter(([, field]) => field?.status === 'KNOWN' && typeof field.value === 'string' && field.value.trim())
+  .map(([key, field]) => `${PET_CARE_LABELS[key] ?? key}: ${field.value.trim()}`);
 const locations = { HOME: 'Tại nhà', FACILITY: 'Tại cơ sở', OUTDOOR: 'Ngoài trời' };
 const uncertainResponse = error => ['NETWORK_ERROR', 'TIMEOUT', 'HTTP_ERROR', 'COMMAND_PENDING', 'INVALID_RESPONSE', 'ABORTED'].includes(error.code) || error.status >= 500;
 
@@ -36,17 +46,27 @@ function unavailableText(code) {
     ?? 'Không rảnh ở buổi này.';
 }
 
-function errorText(error) {
-  if (error.code === 'PRICING_REVIEW_REQUIRED' && typeof error.fieldErrors?.petTraits === 'string' && error.fieldErrors.petTraits.length <= 1000) return error.fieldErrors.petTraits;
+function errorText(error, petName = 'bé') {
+  if (error.noticeMinutes && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(error.code))
+    return noticeMessage(error.noticeHours ?? 2, error.noticeMinutes);
+  if (['PRICING_REVIEW_REQUIRED', 'SURCHARGE_REVIEW_REQUIRED'].includes(error.code)) {
+    const reason = error.fieldErrors?.petTraits;
+    return [PET_PRICE_REVIEW(petName), typeof reason === 'string' && reason.length <= 1000 ? reason : ''].filter(Boolean).join(' ');
+  }
   return ({ QUOTE_CHANGED: 'Hồ sơ, giá hoặc điều kiện đã thay đổi. Vui lòng lấy báo giá mới.',
-    PRICING_REVIEW_REQUIRED: 'Một đặc điểm chăm sóc của thú cưng chưa có quy tắc giá được duyệt. Vui lòng liên hệ PawWorld để rà soát giá trước khi đặt dịch vụ.',
-    PRICING_POLICY_UNAVAILABLE: 'Dịch vụ chưa có chính sách giá có hiệu lực. Vui lòng liên hệ PawWorld hoặc thử lại sau.',
-    HOME_BOOKING_NOTICE_REQUIRED: 'Đặt lịch chăm sóc tại nhà trước ít nhất 2 giờ.',
-    SLOT_INVALID: 'Lịch chăm sóc cần đặt trước ít nhất 2 giờ. Vui lòng kiểm tra lại thời gian.',
+    PRICING_POLICY_UNAVAILABLE: 'Dịch vụ chưa có chính sách giá có hiệu lực. Vui lòng liên hệ Paw World hoặc thử lại sau.',
+    BOOKING_NOTICE_REQUIRED: MSG19,
+    HOME_BOOKING_NOTICE_REQUIRED: MSG19,
+    SLOT_INVALID: 'Lịch chăm sóc chưa đáp ứng thời hạn đặt trước. Vui lòng kiểm tra lại thời gian.',
     PREFERRED_SITTER_HISTORY_REQUIRED: 'Bạn chỉ có thể chọn người chăm sóc đã từng chăm thú cưng này trước đó.',
-    RESOURCE_NOT_FOUND: 'Báo giá, địa chỉ hoặc dịch vụ không còn khả dụng.',
+    RESOURCE_NOT_FOUND: 'Không tìm thấy báo giá. Vui lòng lấy báo giá mới.',
+    CARE_INSTRUCTIONS_CONSENT_REQUIRED,
+    CARE_INSTRUCTIONS_PROFILE_CHANGED,
+    BOOKING_DURATION_CHANGED: 'Thời lượng mỗi buổi đã thay đổi. Vui lòng tải lại dịch vụ và lấy báo giá mới.',
+    CHECKOUT_QUOTE_EXPIRED: 'Báo giá đã hết hạn. Vui lòng lấy báo giá mới.',
+    CHECKOUT_ADDRESS_UNAVAILABLE: 'Địa chỉ đã chọn không còn khả dụng. Vui lòng chọn lại hoặc cập nhật địa chỉ.',
     QUOTE_ALREADY_USED: 'Báo giá này đã được dùng để đặt dịch vụ.',
-    SITTER_NOT_ELIGIBLE: 'Người chăm sóc này không còn khả dụng. Vui lòng chọn lại hoặc để PawWorld sắp xếp.',
+    SITTER_NOT_ELIGIBLE: 'Người chăm sóc này không còn khả dụng. Vui lòng chọn lại hoặc để Paw World sắp xếp.',
     SLOT_UNAVAILABLE: 'Người chăm sóc đã có lịch khác trong khung giờ này.',
     OUTSIDE_WORKING_HOURS: 'Lịch này nằm ngoài ca đăng ký của người chăm sóc.',
     WORK_AREA_MISMATCH: 'Địa chỉ nằm ngoài khu vực người chăm sóc đã đăng ký.',
@@ -54,35 +74,69 @@ function errorText(error) {
     MATCH_EXPIRED: 'Lựa chọn đã hết hạn. Vui lòng kiểm tra lại trước khi xác nhận.',
     MATCH_CHANGED: 'Hồ sơ hoặc lịch đã thay đổi. Vui lòng kiểm tra lại.',
     MATCH_ALREADY_USED: 'Yêu cầu này đã tạo đơn. Vui lòng kiểm tra đơn của bạn.',
-    VISIT_SCHEDULE_OVERLAP: 'Các buổi của cùng thú cưng bị trùng giờ.',
     MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
     ADDRESS_OUT_OF_SERVICE_AREA: ADDRESS_NOT_SERVED,
+    RESPONSIBILITY_POLICY_UNAVAILABLE: 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.',
+    RESPONSIBILITY_POLICY_CHANGED: 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.',
     VALIDATION_FAILED: 'Kiểm tra thời lượng, ngày giờ, địa chỉ và số buổi trước khi tiếp tục.' })[error.code]
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }
 
-export function BookingFlow({ service, api, onBooked }) {
-  const unit = service.price?.unitLabel ?? 'lượt', boarding = unit === 'ngày';
+export function BookingFlow({ service, api, onBooked, requireResponsibilityPolicy = false, fixedVisitDuration = false, requireCareConfirmation = false }) {
+  const serviceUnit = service.price?.unitLabel ?? 'lượt';
+  const unit = fixedVisitDuration && !['ngày', 'km'].includes(serviceUnit) ? 'lượt' : serviceUnit, boarding = unit === 'ngày';
+  const hasVisitUnits = ['tiếng', '30 phút', 'ngày', 'km'].includes(serviceUnit);
+  const visitUnitsLabel = serviceUnit === 'ngày' ? 'Số ngày mỗi lượt' : serviceUnit === 'km' ? 'Khoảng cách mỗi lượt (km)' : 'Số đơn vị mỗi lượt (' + serviceUnit + ')';
   const load = useCallback(async ({ signal }) => {
     const [pets, addresses, options] = await Promise.all([api.pets({ signal }), api.addresses({ signal }), api.checkoutOptions({ signal })]);
     if (pets.pending || addresses.pending || options.pending) return { pending: true, data: null };
     return { data: { pets: pets.data ?? [], addresses: addresses.data ?? [], options: options.data ?? {} } };
   }, [api]);
   const setup = useApiResource(load);
-  const pets = useMemo(() => (setup.data?.pets ?? []).filter(pet => service.species.includes(pet.species)), [setup.data, service.species]);
+  const pets = setup.data?.pets ?? [];
   const addresses = useMemo(() => setup.data?.addresses ?? [], [setup.data]);
-  const [petIds, setPetIds] = useState([]), [location, setLocation] = useState(() => homeLocations(service)[0] || 'HOME');
+  const places = fixedVisitDuration ? onlineLocations(service) : homeLocations(service);
+  const location = places.length === 1 ? places[0] : '';
+  const [petId, setPetId] = useState('');
+  const compatible = pet => service.species.includes(pet.species);
+  const selectedPet = pets.find(pet => (pet.id || pet._id) === petId && compatible(pet));
+  const petVersion = selectedPet?.version ?? 0;
+  const profile = selectedPet ? `${petId}:${petVersion}` : null;
+  const [confirmedCareProfile, setConfirmedCareProfile] = useState(null), [careError, setCareError] = useState('');
+  const careConfirmed = Boolean(profile && confirmedCareProfile === profile);
   const [addressId, setAddressId] = useState(''), [units, setUnits] = useState('1'), [count, setCount] = useState('1');
   const [starts, setStarts] = useState(['']), [activeVisit, setActiveVisit] = useState(0), [editingRepeat, setEditingRepeat] = useState(false);
+  // Each pickup belongs to a stable visit identity, not to a reusable array index.
+  const [pickupSlots, setPickupSlots] = useState([{ id: 0, value: null }]);
+  const nextPickupId = useRef(1);
+  const pickups = pickupSlots.map(slot => slot.value);
+  const [visitLocations, setVisitLocations] = useState([]), [careRequirements, setCareRequirements] = useState('');
   const [step, setStep] = useState(0), [quote, setQuote] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const automaticQuote = useRef(null);
   const [available, setAvailable] = useState(null), [selected, setSelected] = useState(''), [consent, setConsent] = useState(false);
   const [msg162Dialog, setMsg162Dialog] = useState(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [uncertain, setUncertain] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [petError, setPetError] = useState(''), [addressError, setAddressError] = useState(''), [locationError, setLocationError] = useState(''), [consentError, setConsentError] = useState(''), [scheduleError, setScheduleError] = useState(null), [uncertain, setUncertain] = useState(false);
   const [debtReported, setDebtReported] = useState(false);
+  const [bookingConflict, setBookingConflict] = useState('');
+  const bookingConflictAlert = useRef(null);
+  const countTooHigh = Number(count) > BOOKING_VISIT_LIMIT;
+  useEffect(() => {
+    if (bookingConflict) bookingConflictAlert.current?.focus();
+  }, [bookingConflict]);
   const generation = useRef(0), command = useRef(null), locked = useRef(false);
   const durationMinutes = unit === 'tiếng' ? Number(units) * 60 : unit === '30 phút' ? Number(units) * 30 : service.details?.durationMinutes ?? 60;
   const quoteAlive = quote && Date.parse(quote.expiresAt) > Date.now();
+  const visitLocation = index => visitLocations[index] ?? location;
+  const activeLocation = visitLocation(activeVisit);
+  const pickupFee = pickups.reduce((sum, item, index) => sum + (visitLocation(index) === 'FACILITY' ? pickupPrice(item) : 0), 0);
+  const pickupsValid = pickups.every((item, index) => visitLocation(index) !== 'FACILITY' || pickupReady(item));
   useEffect(() => () => { generation.current++; }, []);
+  const quoteSelection = useMemo(() => ({
+    serviceId: service.id, petIds: [petId], durationMinutes, visitCount: Number(count),
+    ...(boarding ? { dayCount: Number(units) } : {}),
+    ...(unit === 'km' ? { distanceMeters: Math.round(Number(units) * 1000) } : {})
+  }), [service.id, petId, durationMinutes, count, boarding, units, unit]);
 
   function invalidate() {
     generation.current++;
@@ -91,23 +145,83 @@ export function BookingFlow({ service, api, onBooked }) {
     setSelected('');
     setConsent(false);
     setMsg162Dialog(null);
+    setBookingConflict('');
     setError('');
+    setPetError('');
+    setAddressError('');
+    setLocationError('');
+    setConsentError('');
+    setConfirmedCareProfile(null);
+    setCareError('');
+    setScheduleError(null);
   }
 
-  function schedule(selectedStarts = starts) {
-    return selectedStarts.map(start => ({
+  function schedule(selectedStarts = starts, selectedPickups = pickups, selectedLocations = visitLocations) {
+    return selectedStarts.map((start, index) => ({
       itemIndex: 0,
       startAt: new Date(start + '+07:00').toISOString(),
-      location,
-      ...(location !== 'FACILITY' ? { addressId } : {})
+      location: selectedLocations[index] ?? location,
+      ...(selectedLocations[index] !== 'FACILITY' && (selectedLocations[index] ?? location) !== 'FACILITY' ? { addressId } : {}),
+      ...((selectedLocations[index] ?? location) === 'FACILITY' && pickupInput(selectedPickups[index]) ? { pickup: pickupInput(selectedPickups[index]) } : {}),
+      ...(careRequirements.trim() ? { careRequirements: careRequirements.trim() } : {})
     }));
   }
 
-  const prepayNotice = Number(count) > 1 || boarding && Number(units) > 1 ? 15 * 60000 : 0;
-  const leadMs = location === 'HOME' ? homeNoticeMs : prepayNotice;
+  const policyVersion = setup.data?.options.responsibilityPolicyVersionId;
+  const responsibilityPolicyMissing = policyVersion === null || (requireResponsibilityPolicy && !policyVersion);
+  const noticeHours = setup.data?.options.bookingLimits?.noticeHours ?? 2;
+  const noticeMinutes = bookingNoticeMinutes(setup.data?.options.bookingLimits);
+  const maxSpanDays = setup.data?.options.bookingLimits?.maxSpanDays ?? 30;
+  const bookingNoticeMs = noticeMinutes * 60000;
+  const paymentWindowMinutes = setup.data?.options.paymentWindowMinutes ?? 15;
+  const prepayNotice = paymentWindowMinutes * 60000;
+  const leadMs = Math.max(bookingNoticeMs, prepayNotice + 1);
   const minimum = vietnamDateTime(new Date(Math.ceil((Date.now() + Math.max(leadMs, 1)) / 60000) * 60000));
 
-  async function loadPreviousSitters(activeQuote, selectedStarts = starts) {
+  const validForPreview = step === 0 && !busy && !editingRepeat && selectedPet && pickupsValid
+    && Number.isSafeInteger(quoteSelection.visitCount) && quoteSelection.visitCount > 0 && !countTooHigh
+    && starts.length === quoteSelection.visitCount
+    && (!['tiếng', '30 phút', 'ngày', 'km'].includes(unit) || Number(units) > 0)
+    && starts.every((start, index) => start >= minimum && visitLocation(index) &&
+      (visitLocation(index) === 'FACILITY' ? setup.data?.options.facilityAddress
+        : addresses.some(address => (address.id || address._id) === addressId && address.served !== false)));
+  useEffect(() => {
+    if (!validForPreview) return;
+    const controller = new AbortController();
+    automaticQuote.current = controller;
+    const timer = window.setTimeout(async () => {
+      if (locked.current) return;
+      setPreview({ selection: quoteSelection, status: 'loading' });
+      try {
+        const value = await api.quote([quoteSelection], { signal: controller.signal });
+        if (!controller.signal.aborted) setPreview({ selection: quoteSelection, status: 'success', value });
+      } catch (failure) {
+        if (!controller.signal.aborted) setPreview({ selection: quoteSelection, status: 'error', failure });
+      }
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, quoteSelection, validForPreview, starts, addressId, visitLocations]);
+  const visiblePreview = validForPreview && preview?.selection === quoteSelection ? preview : null;
+
+  function returnToDraft(failure, visitIndex = 0) {
+    invalidate();
+    setStep(0);
+    setPreview(null);
+    setUncertain(false);
+    if (failure.code === 'CHECKOUT_ADDRESS_UNAVAILABLE') {
+      setActiveVisit(visitIndex);
+      setAddressId('');
+      setAddressError(errorText(failure));
+      setup.retry();
+    } else {
+      setError(errorText(failure));
+    }
+  }
+
+  async function loadPreviousSitters(activeQuote, selectedStarts = starts, selectedLocations = visitLocations) {
     const targetQuote = activeQuote ?? quote;
     if (!targetQuote || boarding) return;
     const ticket = ++generation.current;
@@ -116,9 +230,12 @@ export function BookingFlow({ service, api, onBooked }) {
     setError('');
     setAvailable(null);
     setSelected('');
+    const values = [];
     try {
-      const currentSchedule = schedule(selectedStarts);
-      const values = [];
+      const currentSchedule = schedule(selectedStarts, undefined, selectedLocations).map(visit => ({
+        itemIndex: visit.itemIndex, startAt: visit.startAt, location: visit.location,
+        ...(visit.addressId ? { addressId: visit.addressId } : {})
+      }));
       for (const visit of currentSchedule) {
         values.push(await api.availability({ quoteId: targetQuote.quoteId, visit }));
       }
@@ -145,7 +262,19 @@ export function BookingFlow({ service, api, onBooked }) {
       });
       setAvailable({ sitters: [...byId.values()], complete: values.every(value => value.complete !== false) });
     } catch (failure) {
-      if (ticket === generation.current) setError(errorText(failure));
+      if (ticket !== generation.current) return;
+      if ((failure.noticeMinutes || failure.noticeHours) && ['BOOKING_NOTICE_REQUIRED', 'HOME_BOOKING_NOTICE_REQUIRED'].includes(failure.code)) {
+        const visitIndex = values.length;
+        setActiveVisit(visitIndex);
+        setStep(0);
+        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours, failure.noticeMinutes ?? noticeMinutes) });
+        if (failure.noticeMinutes && failure.noticeMinutes !== noticeMinutes) setup.retry();
+      } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+        returnToDraft(failure, values.length);
+      } else {
+        setAvailable({ sitters: [] });
+        setError('Chưa tra được người chăm sóc từng chăm bé. Bạn có thể tiếp tục để Paw World sắp xếp.');
+      }
     } finally {
       locked.current = false;
       setBusy(false);
@@ -154,38 +283,62 @@ export function BookingFlow({ service, api, onBooked }) {
 
   async function price(event) {
     event.preventDefault();
-    if (locked.current || editingRepeat) return;
-    if (!petIds.length) { setError('Chọn ít nhất một thú cưng.'); return; }
-    const now = Date.now();
-    const invalid = starts.findIndex(start => !start || Date.parse(start + '+07:00') <= now + prepayNotice
-      || location === 'HOME' && Date.parse(start + '+07:00') < now + homeNoticeMs);
-    if (invalid !== -1) {
-      setActiveVisit(invalid);
-      const instruction = !starts[invalid] ? 'Chọn ngày và giờ bắt đầu.'
-        : location === 'HOME' ? 'Đặt lịch chăm sóc tại nhà trước ít nhất 2 giờ.'
-          : 'Chọn giờ trong tương lai, sau hạn thanh toán nếu đơn cần trả trước.';
-      setError(`Buổi ${invalid + 1}. ${instruction}`);
+    if (locked.current || editingRepeat || countTooHigh) return;
+    const missingLocation = starts.findIndex((_, index) => !visitLocation(index));
+    if (missingLocation !== -1) { setActiveVisit(missingLocation); setLocationError(MSG01); setError(''); return; }
+    setLocationError('');
+    if (!selectedPet) { setPetError(MSG01); setError(''); return; }
+    setPetError('');
+    const missingAddress = starts.findIndex((_, index) => visitLocation(index) !== 'FACILITY' && !addressId);
+    if (missingAddress !== -1) { setActiveVisit(missingAddress); setAddressError(MSG01); setError(''); return; }
+    setAddressError('');
+    if (!pickupsValid) { setError('Vui lòng chọn địa chỉ đón hợp lệ và chờ báo phí đón.'); return; }
+    if (!Number.isInteger(Number(count)) || Number(count) < 1 || starts.length !== Number(count)) {
+      setScheduleError({ index: activeVisit, message: 'Vui lòng nhập số buổi hợp lệ.' });
       return;
     }
+    const now = Date.now();
+    const invalid = starts.findIndex(start => !start || !Number.isFinite(Date.parse(start + '+07:00'))
+      || Date.parse(start + '+07:00') <= now + prepayNotice
+      || Date.parse(start + '+07:00') < now + bookingNoticeMs);
+    if (invalid !== -1) {
+      setActiveVisit(invalid);
+      if (!starts[invalid]) {
+        setScheduleError({ index: invalid, message: `Buổi ${invalid + 1}. Chọn ngày và giờ bắt đầu.` });
+        setError('');
+        return;
+      }
+      setScheduleError({ index: invalid, message: noticeMessage(noticeHours, noticeMinutes) });
+      setError('');
+      return;
+    }
+    setScheduleError(null);
     const ordered = starts.map((value, index) => ({ at: Date.parse(value + '+07:00'), index })).sort((a, b) => a.at - b.at);
-    const overlap = ordered.find((slot, i) => i > 0 && slot.at < ordered[i - 1].at + durationMinutes * 60000);
-    if (overlap) { setActiveVisit(overlap.index); setError(`Buổi ${overlap.index + 1} trùng giờ chăm sóc với một buổi khác. Hãy đổi giờ.`); return; }
+    const overlap = ordered.find((slot, i) => i > 0 && slot.at < ordered[i - 1].at + (boarding ? Number(units) * 1440 : durationMinutes) * 60000);
+    if (overlap) { setActiveVisit(overlap.index); setScheduleError({ index: overlap.index, message: BOOKING_VISITS_OVERLAP(overlap.index + 1) }); return; }
+    const first = ordered[0].at, last = ordered[ordered.length - 1].at + (boarding ? Number(units) * 1440 : durationMinutes) * 60000 - 1;
+    const vietnamDay = at => Math.floor((at + 7 * 3600000) / 86400000);
+    if (vietnamDay(last) - vietnamDay(first) > maxSpanDays) {
+      setScheduleError({ index: ordered[ordered.length - 1].index, message: spanMessage(maxSpanDays) });
+      setActiveVisit(ordered[ordered.length - 1].index);
+      return;
+    }
     const chronologicalStarts = ordered.map(slot => starts[slot.index]);
+    const chronologicalPickups = ordered.map(slot => pickupSlots[slot.index]);
+    const chronologicalLocations = ordered.map(slot => visitLocations[slot.index] ?? location);
     const ticket = ++generation.current;
     locked.current = true;
+    automaticQuote.current?.abort();
     setBusy(true);
+    setBookingConflict('');
     setError('');
     try {
-      const value = await api.quote([{
-        serviceId: service.id,
-        petIds,
-        durationMinutes,
-        visitCount: Number(count),
-        ...(boarding ? { dayCount: Number(units) } : {}),
-        ...(unit === 'km' ? { distanceMeters: Math.round(Number(units) * 1000) } : {})
-      }]);
+      const value = visiblePreview?.status === 'success' && Date.parse(visiblePreview.value.expiresAt) > Date.now()
+        ? visiblePreview.value : await api.quote([quoteSelection]);
       if (ticket === generation.current) {
         setStarts(chronologicalStarts);
+        setPickupSlots(chronologicalPickups);
+        setVisitLocations(chronologicalLocations);
         setActiveVisit(0);
         setQuote(value);
         setStep(1);
@@ -193,11 +346,11 @@ export function BookingFlow({ service, api, onBooked }) {
         setSelected('');
         locked.current = false;
         setBusy(false);
-        if (!boarding) void loadPreviousSitters(value, chronologicalStarts);
+        if (!boarding) void loadPreviousSitters(value, chronologicalStarts, chronologicalLocations);
         return;
       }
     } catch (failure) {
-      if (ticket === generation.current) setError(errorText(failure));
+      if (ticket === generation.current) setError(errorText(failure, selectedPet.name));
     }
     locked.current = false;
     setBusy(false);
@@ -211,13 +364,15 @@ export function BookingFlow({ service, api, onBooked }) {
   async function executeConfirm(acceptedVisits = []) {
     if (locked.current) return;
     if (!uncertain) {
-      if (!quoteAlive) { setError('Báo giá đã hết hạn. Vui lòng lấy báo giá mới.'); return; }
+      if (!quoteAlive) { returnToDraft({ code: 'CHECKOUT_QUOTE_EXPIRED' }); return; }
       const bookingMode = selected ? 'DIRECT' : 'SYSTEM';
       command.current = {
         key: 'checkout:' + globalThis.crypto.randomUUID(),
         body: {
           quoteId: quote.quoteId,
           acceptServicePolicies: consent,
+          ...(policyVersion && { responsibilityPolicyVersionId: policyVersion }),
+          ...(requireCareConfirmation && careConfirmed && { careInstructionsConsent: { petId, petVersion } }),
           visits: schedule().map((visit, index) => ({
             ...visit,
             bookingMode,
@@ -234,6 +389,50 @@ export function BookingFlow({ service, api, onBooked }) {
       const value = await api.confirm(command.current.body, command.current.key);
       onBooked(value);
     } catch (failure) {
+      if (['CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+        returnToDraft(failure);
+        return;
+      }
+      if (failure.code === 'CARE_INSTRUCTIONS_PROFILE_CHANGED') {
+        returnToDraft(failure);
+        setup.retry();
+        return;
+      }
+      if (failure.code === 'CARE_INSTRUCTIONS_CONSENT_REQUIRED') {
+        setUncertain(false);
+        setCareError(CARE_INSTRUCTIONS_CONSENT_REQUIRED);
+        return;
+      }
+      if (failure.code === 'VISIT_SCHEDULE_OVERLAP') {
+        const index = starts.findIndex((_, line) => failure.lineFields?.[line]?.startAt === failure.code);
+        invalidate();
+        setStep(0);
+        setUncertain(false);
+        if (index >= 0) {
+          setActiveVisit(index);
+          setScheduleError({ index, message: BOOKING_VISITS_OVERLAP(index + 1) });
+        } else {
+          setBookingConflict(PET_ALREADY_BOOKED(failure.fieldErrors?.petName ?? selectedPet?.name ?? 'Bé'));
+        }
+        return;
+      }
+      const visitIndex = bookingNoticeVisitIndex(failure, command.current.body.visits);
+      if (visitIndex >= 0) {
+        setActiveVisit(visitIndex);
+        setStep(0);
+        setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours, failure.noticeMinutes ?? noticeMinutes) });
+        setUncertain(false);
+        if (failure.noticeMinutes && failure.noticeMinutes !== noticeMinutes) setup.retry();
+        return;
+      }
+      if (failure.code === 'MSG20' && failure.maxSpanDays) {
+        setStep(0);
+        setScheduleError({ index: starts.length - 1, message: spanMessage(failure.maxSpanDays) });
+        setActiveVisit(starts.length - 1);
+        setUncertain(false);
+        if (failure.maxSpanDays !== maxSpanDays) setup.retry();
+        return;
+      }
       if (failure.status === 409 && failure.code === 'SITTER_AVAILABILITY_CONSENT_REQUIRED' && selectedSitter) {
         const visits = Object.entries(failure.lineFields ?? {}).flatMap(([key, fields]) => {
           const index = Number(key);
@@ -247,6 +446,13 @@ export function BookingFlow({ service, api, onBooked }) {
           return;
         }
       }
+      if (['RESPONSIBILITY_POLICY_CHANGED', 'RESPONSIBILITY_POLICY_UNAVAILABLE'].includes(failure.code)) {
+        setConsent(false);
+        setUncertain(false);
+        setConsentError(errorText(failure));
+        setup.retry();
+        return;
+      }
       if (failure.code === 'GROOMING_PAYMENT_OUTSTANDING') { setUncertain(false); setDebtReported(true); return; }
       const pending = uncertainResponse(failure);
       setUncertain(pending);
@@ -259,9 +465,12 @@ export function BookingFlow({ service, api, onBooked }) {
 
   async function confirm(event) {
     event.preventDefault();
-    if (locked.current) return;
+    if (locked.current || (!uncertain && responsibilityPolicyMissing)) return;
+    if (!uncertain && requireCareConfirmation && !careConfirmed) { setCareError(CARE_INSTRUCTIONS_CONSENT_REQUIRED); return; }
+    if (!uncertain && !consent) { setConsentError(MSG01); return; }
+    setConsentError('');
     if (!uncertain && !quoteAlive) {
-      setError('Báo giá đã hết hạn. Vui lòng lấy báo giá mới.');
+      returnToDraft({ code: 'CHECKOUT_QUOTE_EXPIRED' });
       return;
     }
     if (!uncertain && selectedSitter && selectedSitter.unavailableVisits.length > 0) {
@@ -276,7 +485,8 @@ export function BookingFlow({ service, api, onBooked }) {
 
   if (setup.status === 'loading') return <p role="status">Đang tải thông tin đặt lịch…</p>;
   if (setup.status !== 'success') return <div role="alert"><p>Chưa tải được thông tin đặt lịch.</p><button onClick={setup.retry}><RefreshCw size={16} />Tải lại</button></div>;
-  const needsAddress = location !== 'FACILITY';
+  const needsAddress = activeLocation !== 'FACILITY';
+  const selectedAddress = addresses.find(address => (address.id || address._id) === addressId);
   const previousSitters = available?.sitters ?? [];
   const groomingDebt = debtReported || Boolean(setup.data.options.groomingPaymentOutstanding);
   const outOfArea = addresses.filter(address => address.served === false && address.pointConfirmedAt);
@@ -286,18 +496,20 @@ export function BookingFlow({ service, api, onBooked }) {
     {groomingDebt && <p role="alert" className="booking-error">{GROOMING_DEBT_BLOCKS_BOOKING}</p>}
     <ol className="booking-steps" aria-label="Tiến trình đặt dịch vụ">{['Thú cưng và lịch', 'Người chăm sóc', 'Xác nhận'].map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}><span>{index < step ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
     {step === 0 && <form onSubmit={price}>
+      {bookingConflict && <p ref={bookingConflictAlert} tabIndex={-1} role="alert" className="booking-error">{bookingConflict}</p>}
       <h2>Thú cưng và lịch chăm sóc</h2>
+      <p>Dịch vụ: <strong>{service.name}</strong>{fixedVisitDuration && ` · ${durationMinutes} phút mỗi buổi`}</p>
       <div className="booking-compose">
         <fieldset className="booking-compose__schedule" disabled={busy}>
           <legend>Lịch chăm sóc</legend>
-          <p className="booking-schedule-hint">{location === 'HOME' ? 'Giờ Việt Nam · Đặt trước ít nhất 2 giờ.' : 'Giờ Việt Nam'}</p>
+          <p className="booking-schedule-hint">Giờ Việt Nam · Đặt trước ít nhất {noticeLabel(noticeMinutes)}.</p>
           {starts.length > 1 && <p className="booking-schedule-hint">Các buổi sẽ được đánh số theo thời gian từ sớm đến muộn khi xem báo giá.</p>}
-          {location === 'HOME' && !boarding && <>
+          {!boarding && <>
             <button type="button" className="booking-repeat-trigger" aria-haspopup="dialog" onClick={() => setEditingRepeat(true)}>
-              <RefreshCw size={16} aria-hidden="true" /> Tạo lịch lặp theo tuần hoặc tháng
+              <RefreshCw size={16} aria-hidden="true" /> Tạo lịch lặp theo tuần
             </button>
-            {editingRepeat && <RecurringSchedule replacing={starts.some(Boolean)} initial={starts[activeVisit]} minimum={minimum} onCancel={() => setEditingRepeat(false)}
-              onApply={values => { invalidate(); setStarts(values); setCount(values.length); setActiveVisit(0); setEditingRepeat(false); }} />}
+            {editingRepeat && <RecurringSchedule replacing={starts.some(Boolean)} initial={starts[activeVisit]} minimum={minimum} maxSpanDays={maxSpanDays} onCancel={() => setEditingRepeat(false)}
+              onApply={values => { invalidate(); setStarts(values); setCount(values.length); setPickupSlots(values.map(() => ({ id: nextPickupId.current++, value: null }))); setVisitLocations(values.map(() => activeLocation)); setActiveVisit(0); setEditingRepeat(false); }} />}
           </>}
           {starts.length > 1 && <label className="booking-visit-select">Buổi cần chỉnh
             <select value={activeVisit} onChange={event => { setActiveVisit(Number(event.target.value)); setError(''); }}>
@@ -310,68 +522,117 @@ export function BookingFlow({ service, api, onBooked }) {
             value={starts[activeVisit]} minimum={minimum} today={vietnamDate()} visits={starts} activeVisit={activeVisit}
             durationMinutes={boarding || !Number.isFinite(durationMinutes) ? undefined : durationMinutes}
             markedDays={new Set(starts.filter(Boolean).map(value => value.slice(0, 10)))}
+            error={scheduleError?.index === activeVisit ? scheduleError.message : ''} errorId="booking-schedule-error"
             onChange={value => { invalidate(); setStarts(current => current.map((start, index) => index === activeVisit ? value : start)); }}
           />
           {starts.length > 1 && <div className="booking-schedule-footer">
             <span>{starts.filter(Boolean).length}/{starts.length} buổi đã chọn giờ</span>
             <button type="button" className="booking-schedule-next" onClick={() => {
-              invalidate(); setStarts(starts.filter((_, index) => index !== activeVisit)); setCount(starts.length - 1);
+              invalidate(); setStarts(starts.filter((_, index) => index !== activeVisit)); setPickupSlots(current => current.filter((_, index) => index !== activeVisit));
+              setVisitLocations(starts.filter((_, index) => index !== activeVisit).map((_, index) => visitLocation(index >= activeVisit ? index + 1 : index))); setCount(starts.length - 1);
               setActiveVisit(Math.min(activeVisit, starts.length - 2));
             }}>Bỏ buổi này</button>
             {activeVisit < starts.length - 1 && <button type="button" className="booking-schedule-next"
               onClick={() => { setActiveVisit(activeVisit + 1); setError(''); }}>Chỉnh buổi tiếp theo</button>}
           </div>}
+          {countTooHigh && <p id="booking-visit-limit-error" role="alert" className="booking-error">{BOOKING_VISIT_LIMIT_MESSAGE}</p>}
         </fieldset>
         <div className="booking-compose__details">
           <fieldset disabled={busy}><legend>Thú cưng của bạn</legend>
-            {pets.map(pet => <label className="booking-check" key={pet.id || pet._id}><input type="checkbox" checked={petIds.includes(pet.id || pet._id)} onChange={event => { invalidate(); const id = pet.id || pet._id; setPetIds(current => event.target.checked ? [...current, id] : current.filter(value => value !== id)); }} />{pet.name} · {pet.weightKg} kg</label>)}
-            {!pets.length && <p>Chưa có hồ sơ {service.species.map(value => value === 'DOG' ? 'chó' : 'mèo').join(' / ')} phù hợp. <Link to="/account/pets" target="_blank">Thêm thú cưng</Link></p>}
-            {pets.some(pet => petIds.includes(pet.id || pet._id) && pet.traits?.includes('extended-play')) && <p role="status">Chơi cùng bé nằm trong thời lượng dịch vụ đã chọn; hệ thống không tự cộng thêm phút. Chọn thời lượng phù hợp trước khi lấy báo giá.</p>}
+            {pets.map(pet => {
+              const id = pet.id || pet._id;
+              const disabled = !compatible(pet);
+              return <label className="booking-check booking-pet-option" key={id}><input type="radio" name="booking-pet" value={id} checked={selectedPet === pet} disabled={disabled} aria-invalid={Boolean(petError)} aria-describedby={petError ? 'booking-pet-error' : undefined} onChange={() => {
+                invalidate(); setPetId(id);
+                setCareRequirements(requireCareConfirmation ? '' : profileNotes(pet).join('\n'));
+              }} /><span>{pet.name} · {pet.weightKg} kg{disabled && <small>Loài thú cưng không phù hợp với dịch vụ này</small>}</span></label>;
+            })}
+            {petError && <p id="booking-pet-error" role="alert" className="booking-error">{petError}</p>}
+            {!pets.some(compatible) && <p>Chưa có hồ sơ {service.species.map(value => value === 'DOG' ? 'chó' : 'mèo').join(' / ')} phù hợp. <Link to="/account/pets" target="_blank">Thêm thú cưng</Link></p>}
+            {selectedPet?.traits?.includes('extended-play') && <p role="status">Chơi cùng bé nằm trong thời lượng dịch vụ đã chọn; hệ thống không tự cộng thêm phút. Chọn thời lượng phù hợp trước khi lấy báo giá.</p>}
             <Link to="/account/pets" target="_blank">Cập nhật hồ sơ chăm sóc</Link>
             <button type="button" className="booking-refresh" onClick={setup.retry}><RefreshCw size={16} />Tải lại hồ sơ</button>
+            <label>{requireCareConfirmation ? 'Yêu cầu chăm sóc thêm (không bắt buộc)' : 'Hướng dẫn chăm sóc (điền sẵn từ hồ sơ bé, có thể bổ sung)'}
+              <textarea rows={4} maxLength={4000} value={careRequirements} onChange={event => { invalidate(); setCareRequirements(event.target.value); }}
+                placeholder="Thông tin cho người chăm sóc về ăn uống, sức khỏe, thói quen..." />
+            </label>
           </fieldset>
-          <fieldset className="booking-fields" disabled={busy || editingRepeat}>
-            {['tiếng', '30 phút', 'ngày', 'km'].includes(unit) && <label>{unit === 'ngày' ? 'Số ngày mỗi lượt' : unit === 'km' ? 'Khoảng cách mỗi lượt (km)' : 'Số đơn vị mỗi lượt (' + unit + ')'}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
-            <label>Số buổi<input type="number" min="1" max="60" required value={count} onChange={event => {
+          <fieldset className="booking-fields" disabled={busy || editingRepeat}
+            data-previous-unit-label={fixedVisitDuration && hasVisitUnits ? visitUnitsLabel : undefined}>
+            {(!fixedVisitDuration || ['ngày', 'km'].includes(unit)) && hasVisitUnits && <label>{visitUnitsLabel}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
+            <label>Số buổi<input type="number" min="1" required value={count} aria-invalid={countTooHigh} aria-describedby={countTooHigh ? 'booking-visit-limit-error' : undefined} onChange={event => {
               invalidate();
               const value = Number(event.target.value);
               setCount(event.target.value);
-              if (Number.isInteger(value) && value >= 1 && value <= 60) {
+              if (Number.isInteger(value) && value >= 1 && value <= BOOKING_VISIT_LIMIT) {
                 setStarts(current => Array.from({ length: value }, (_, index) => current[index] ?? ''));
+                setPickupSlots(current => Array.from({ length: value }, (_, index) => current[index] ?? { id: nextPickupId.current++, value: null }));
+                setVisitLocations(current => Array.from({ length: value }, (_, index) => current[index] ?? location));
                 setActiveVisit(current => Math.min(current, value - 1));
               }
             }} /></label>
-            <label>Địa điểm<select value={location} onChange={event => { invalidate(); setLocation(event.target.value); }}>{homeLocations(service).map(value => <option key={value} value={value}>{locations[value]}</option>)}</select></label>
-            {needsAddress ? <label>Địa chỉ đã xác nhận<select value={addressId} required onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select></label> : <p>{setup.data.options.facilityAddress ?? 'Địa chỉ cơ sở chưa được cấu hình.'}</p>}
+            {places.length > 1 && <label>Địa điểm {starts.length > 1 ? `buổi ${activeVisit + 1}` : ''}<select value={activeLocation} aria-invalid={Boolean(locationError)} onChange={event => {
+              invalidate(); setVisitLocations(current => starts.map((_, index) => index === activeVisit ? event.target.value : (current[index] ?? location)));
+            }}>
+              <option value="">Chọn địa điểm</option>
+              {places.map(value => <option key={value} value={value}>{locations[value]}</option>)}
+            </select>{locationError && <span role="alert" className="booking-error">{locationError}</span>}</label>}
+            {needsAddress ? <label>Địa chỉ đã xác nhận<select value={addressId} aria-label="Địa chỉ đã xác nhận" aria-invalid={Boolean(addressError)} aria-describedby={addressError ? 'booking-address-error' : undefined} onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.areaLabel && ` — ${address.areaLabel}`}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select>
+              {addressError && <span id="booking-address-error" role="alert" className="booking-error">{addressError}</span>}</label> : <p>{setup.data.options.facilityAddress ?? 'Địa chỉ cơ sở chưa được cấu hình.'}</p>}
+            {activeLocation === 'FACILITY' && api.pickupQuote && <PickupSelectionField key={pickupSlots[activeVisit].id}
+              addresses={addresses} api={api} allowSkip value={pickupSlots[activeVisit].value}
+              onChange={value => {
+                invalidate();
+                const visitId = pickupSlots[activeVisit].id;
+                setPickupSlots(current => current.map(slot => slot.id === visitId ? { ...slot, value } : slot));
+              }} />}
             {needsAddress && outOfArea.map(address => <p key={address.id || address._id} className="booking-error">{address.label}: {ADDRESS_NOT_SERVED}</p>)}
           </fieldset>
+          {(error || visiblePreview?.status === 'error') && <p role="alert" className="booking-error">
+            {error || errorText(visiblePreview.failure, selectedPet?.name)}
+          </p>}
           {needsAddress && <p><Link to="/account/addresses" target="_blank">Thêm hoặc sửa địa chỉ trên bản đồ</Link><button type="button" className="booking-refresh" onClick={setup.retry}><RefreshCw size={16} />Tải lại địa chỉ</button></p>}
         </div>
       </div>
-      <div className="booking-actions"><button className="pwc-button pwc-button-primary" disabled={busy || editingRepeat || !pets.length || addressBlocked || needsAddress && !addresses.length || !needsAddress && !setup.data.options.facilityAddress}>{busy ? 'Đang lấy báo giá…' : 'Xem báo giá'}<ArrowRight size={17} /></button></div>
+      <section className="booking-form-summary" aria-label="Tóm tắt và giá">
+        <h3>Tóm tắt và giá</h3>
+        <dl className="booking-review">
+          <div><dt>Dịch vụ</dt><dd>{service.name}</dd></div>
+          <div><dt>Thú cưng</dt><dd>{selectedPet?.name ?? 'Chưa chọn'}</dd></div>
+          <div><dt>Số buổi</dt><dd>{starts.length}</dd></div>
+          {selectedAddress && <div><dt>Địa chỉ</dt><dd>{selectedAddress.label}</dd></div>}
+        </dl>
+        {starts.some(Boolean) && <details><summary>Ngày giờ các buổi</summary><ul>
+          {starts.flatMap((value, index) => value ? <li key={index}>Buổi {index + 1}: {scheduleLabel(value)}{visitLocation(index) && ` · ${locations[visitLocation(index)]}`}</li> : [])}
+        </ul></details>}
+        {visiblePreview?.status === 'loading' && <p role="status">Đang cập nhật báo giá…</p>}
+        {visiblePreview?.status === 'success' && <QuotePriceSummary quote={{ ...visiblePreview.value, totalVnd: visiblePreview.value.totalVnd + pickupFee }}
+          services={[service]} pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />}
+      </section>
+      <div className="booking-actions"><button className="pwc-button pwc-button-primary" disabled={busy || editingRepeat || !pets.some(compatible) || addressBlocked || !pickupsValid || needsAddress && !addresses.length || !needsAddress && !setup.data.options.facilityAddress}>{busy ? 'Đang lấy báo giá…' : 'Xem báo giá'}<ArrowRight size={17} /></button></div>
     </form>}
     {step === 1 && <section><h2>Sắp xếp người chăm sóc</h2>
       <section className="booking-schedule-review" aria-label="Lịch đã chọn">
-        <span>{starts.length} buổi · {locations[location]} · Giờ Việt Nam</span>
+        <span>{starts.length} buổi · Giờ Việt Nam</span>
         <strong>{scheduleLabel(starts[0])}{starts.length > 1 ? ` · thêm ${starts.length - 1} buổi` : ''}</strong>
       </section>
       {boarding ? (
-        <p>PawWorld sẽ chia ca và sắp xếp người chăm sóc phù hợp cho lịch lưu trú của bạn.</p>
+        <p>Paw World sẽ chia ca và sắp xếp người chăm sóc phù hợp cho lịch lưu trú của bạn.</p>
       ) : busy && !available ? (
         <p role="status">Đang kiểm tra người chăm sóc từng chăm thú cưng của bạn…</p>
       ) : previousSitters.length > 0 ? (
         <fieldset className="booking-preferred-sitter" disabled={busy}>
           <legend>Người chăm sóc mong muốn</legend>
-          <p>Không bắt buộc. Chỉ liệt kê người chăm sóc đã từng chăm một trong các thú cưng bạn chọn.</p>
+          <p>Không bắt buộc. Chỉ liệt kê người chăm sóc đã từng chăm thú cưng bạn chọn.</p>
           <div className="booking-sitters">
             <label>
               <input type="radio" name="preferred-sitter" value="" checked={selected === ''} onChange={() => { setSelected(''); setError(''); }} />
-              <span><strong>PawWorld sắp xếp</strong></span>
+              <span><strong>Paw World sắp xếp</strong></span>
             </label>
             {previousSitters.map(sitter => (
               <label key={sitter.id}>
                 <input type="radio" name="preferred-sitter" value={sitter.id} checked={selected === sitter.id}
-                  disabled={sitter.unavailableVisits.some(v => !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE'].includes(v.reason))}
+                  disabled={sitter.unavailableVisits.some(v => !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'].includes(v.reason))}
                   onChange={() => { setSelected(sitter.id); setError(''); }} />
                 <span>
                   <strong>{sitter.displayName}</strong>
@@ -387,7 +648,7 @@ export function BookingFlow({ service, api, onBooked }) {
           </div>
         </fieldset>
       ) : (
-        <p>PawWorld sẽ tự sắp xếp người chăm sóc phù hợp cho lịch đặt này.</p>
+        <p>Paw World sẽ tự sắp xếp người chăm sóc phù hợp cho lịch đặt này.</p>
       )}
       <div className="booking-actions">
         <button type="button" disabled={busy} onClick={() => { setStep(0); setError(''); }}><ArrowLeft size={17} />Quay lại</button>
@@ -395,27 +656,43 @@ export function BookingFlow({ service, api, onBooked }) {
       </div>
     </section>}
     {step === 2 && <form onSubmit={confirm}><h2>Xác nhận đặt dịch vụ</h2><fieldset disabled={busy || uncertain}>
+      {requireCareConfirmation && <section className="booking-form-summary" aria-labelledby="booking-care-confirm-title">
+        <h3 id="booking-care-confirm-title">Hướng dẫn chăm sóc từ hồ sơ bé</h3>
+        {profileNotes(selectedPet).length > 0 ? <ul>{profileNotes(selectedPet).map(note => <li key={note}>{note}</li>)}</ul>
+          : <p>Hồ sơ bé chưa có hướng dẫn chăm sóc được điền.</p>}
+        {service.scope && <p className="booking-care-scope">{service.scope}</p>}
+        <label className="booking-check"><input type="checkbox" checked={careConfirmed} aria-invalid={Boolean(careError)}
+          aria-describedby={careError ? 'booking-care-confirm-error' : undefined} onChange={event => {
+            setConfirmedCareProfile(event.target.checked ? profile : null); setCareError('');
+          }} /><span>Tôi đã kiểm tra và xác nhận hướng dẫn chăm sóc của bé.</span></label>
+        {careError && <p id="booking-care-confirm-error" role="alert" className="booking-error">{careError}</p>}
+      </section>}
       <dl className="booking-review">
-        <div><dt>Thú cưng</dt><dd>{pets.filter(pet => petIds.includes(pet.id || pet._id)).map(pet => pet.name).join(', ')}</dd></div>
-        <div><dt>Người chăm sóc mong muốn</dt><dd>{selectedSitter ? selectedSitter.displayName : 'PawWorld sắp xếp'}</dd></div>
-        <div><dt>Địa điểm</dt><dd>{locations[location]} · {needsAddress ? addresses.find(address => (address.id || address._id) === addressId)?.label : setup.data.options.facilityAddress}</dd></div>
+        <div><dt>Thú cưng</dt><dd>{selectedPet?.name}</dd></div>
+        <div><dt>Người chăm sóc mong muốn</dt><dd>{selectedSitter ? selectedSitter.displayName : 'Paw World sắp xếp'}</dd></div>
+        <div><dt>Địa điểm</dt><dd>{starts.length} buổi (xem từng buổi bên dưới)</dd></div>
+        <div><dt>Hướng dẫn chăm sóc</dt><dd>{careRequirements || 'Theo hồ sơ chăm sóc của bé'}</dd></div>
       </dl>
-      <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)}</li>)}</ul>
-      <QuotePriceSummary quote={quote} services={[service]} className="booking-review" />
-      <p>{quote.paymentMode === 'PREPAY' ? 'Đơn nhiều buổi cần thanh toán đủ trong 15 phút trước khi gửi lời mời.' : 'Thanh toán sau khi hoàn tất dịch vụ.'}</p>
-      <p>Hệ thống tìm người chăm sóc sau khi đơn đủ điều kiện. Ca được xác nhận khi người chăm sóc nhận lời mời.</p>
-      {quote.items.map((item, index) => <details key={index}><summary>{item.servicePolicy?.title ?? 'Điều kiện dịch vụ'}</summary><p className="pwc-checkout-policy">{item.servicePolicy?.body}</p></details>)}
-      <label className="booking-check"><input type="checkbox" required checked={consent} onChange={event => setConsent(event.target.checked)} />Tôi xác nhận lịch, báo giá và điều kiện dịch vụ.</label>
-    </fieldset><PolicyContextLinks context="booking" /><div className="booking-actions"><button type="button" disabled={busy || uncertain} onClick={() => { setStep(1); setError(''); }}><ArrowLeft size={17} />Quay lại</button><button className="pwc-button pwc-button-primary" disabled={busy || !consent || groomingDebt}><CalendarCheck size={17} />{busy ? 'Đang xác nhận…' : uncertain ? 'Kiểm tra lại đơn' : 'Xác nhận đặt dịch vụ'}</button></div></form>}
-    {quote && step > 0 && <p className="booking-expiry">Báo giá đến {new Date(quote.expiresAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })} (giờ Việt Nam) · {money(quote.totalVnd)}</p>}
-    {error && <p role="alert" className="booking-error">{error}</p>}
+      <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)} · {locations[visitLocation(index)]} {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : selectedAddress?.label}</li>)}</ul>
+      <QuotePriceSummary quote={{ ...quote, totalVnd: quote.totalVnd + pickupFee }} services={[service]} pickupFeeVnd={pickupFee} className="booking-review booking-review--price" />
+      <p>Thanh toán đủ qua payOS trong {paymentWindowMinutes} phút sau khi xác nhận đặt lịch. Đơn được lưu ở trạng thái Chờ thanh toán trước.</p>
+      <p>Paw World bắt đầu tìm người chăm sóc sau khi đơn đã được thanh toán. Ca được xác nhận khi người chăm sóc nhận lời mời.</p>
+      <label className="booking-check"><input type="checkbox" checked={consent} disabled={responsibilityPolicyMissing} aria-invalid={Boolean(consentError)}
+        aria-describedby={responsibilityPolicyMissing ? 'booking-responsibility-policy-unavailable' : undefined} onChange={event => { setConsent(event.target.checked); setConsentError(''); }} />
+        <span>Tôi đã đọc và đồng ý với <Link to="/policies/booking" target="_blank" rel="noopener noreferrer">Chính sách trách nhiệm</Link>.</span></label>
+      {responsibilityPolicyMissing ? <p id="booking-responsibility-policy-unavailable" role="alert" className="booking-error">
+        {errorText({ code: 'RESPONSIBILITY_POLICY_UNAVAILABLE' })}
+      </p> : consentError && <p role="alert" className="booking-error">{consentError}</p>}
+    </fieldset><div className="booking-actions"><button type="button" disabled={busy || uncertain} onClick={() => { setStep(1); setError(''); }}><ArrowLeft size={17} />Quay lại</button><button className="pwc-button pwc-button-primary" disabled={busy || groomingDebt || (!uncertain && responsibilityPolicyMissing)}><CalendarCheck size={17} />{busy ? 'Đang xác nhận…' : uncertain ? 'Kiểm tra lại đơn' : 'Xác nhận đặt lịch'}</button></div></form>}
+    {quote && step > 0 && <p className="booking-expiry">Báo giá đến {new Date(quote.expiresAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })} (giờ Việt Nam)</p>}
+    {step > 0 && error && <p role="alert" className="booking-error">{error}</p>}
     <Dialog
       open={Boolean(msg162Dialog)}
       onClose={() => setMsg162Dialog(null)}
       title="Người chăm sóc mong muốn không rảnh"
       description={
         msg162Dialog
-          ? `${msg162Dialog.sitterName} không rảnh vào ${msg162Dialog.visits.map(v => `Buổi ${v.index + 1} (${scheduleLabel(v.start)})`).join(', ')}. Bạn có thể đổi ngày hoặc vẫn đặt lịch.`
+          ? `${msg162Dialog.sitterName} không rảnh vào ${msg162Dialog.visits.map(v => `Buổi ${v.index + 1} (${scheduleLabel(v.start)})`).join(', ')}. ${STAFF_PROPOSES_REPLACEMENT} Bạn có thể đổi ngày giờ hoặc vẫn đặt lịch.`
           : ''
       }
       footer={
@@ -429,7 +706,7 @@ export function BookingFlow({ service, api, onBooked }) {
               setError('');
             }}
           >
-            Đổi ngày
+            Đổi ngày giờ
           </Button>
           <Button
             variant="primary"
@@ -439,7 +716,7 @@ export function BookingFlow({ service, api, onBooked }) {
               void executeConfirm([...(msg162Dialog.accepted ?? []), ...msg162Dialog.visits.map(visit => visit.index)]);
             }}
           >
-            Vẫn đặt lịch
+            Vẫn đặt
           </Button>
         </>
       }
@@ -448,20 +725,39 @@ export function BookingFlow({ service, api, onBooked }) {
 }
 
 export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
-  const session = useSession(), { serviceId } = useParams(), [params, setParams] = useSearchParams();
+  const session = useSession(), { serviceId } = useParams(), [params] = useSearchParams();
+  const navigate = useNavigate();
   const catalog = useApiResource(loadCatalog), service = catalog.data?.services?.find(row => row.id === serviceId);
   const api = useMemo(() => createServiceBasketApi({ getCsrfToken: session.getCsrfToken }), [session.getCsrfToken]);
   if (catalog.status === 'loading') return <main className="pwc-page"><p role="status">Đang tải dịch vụ…</p></main>;
-  if (!service) return <main className="pwc-page"><h1>Dịch vụ chưa khả dụng</h1><Link data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
+  if (!service) return <main className="pwc-page"><h1>Dịch vụ chưa khả dụng</h1>
+    <p role="alert" className="booking-error">Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.</p>
+    <Link data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
-  if (isShopOnly(service) && !params.get('booking')) return service.groomingBookingEnabled === false
+  if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
     ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>
     : <Navigate to={groomingPath(service)} replace />;
+  if (!params.get('booking') && !canBookOnline(service))
+    return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
+      <p role="alert" className="booking-error">Đặt online áp dụng cho dịch vụ đang công bố địa điểm tại nhà hoặc ngoài trời. Dịch vụ tại cửa hàng dùng luồng đặt lịch riêng.</p>
+      <Link to="/services">Về danh mục</Link></main>;
+  const options = catalog.data.services.filter(canBookOnline);
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p>{formatCatalogPrice(service.price)}</p></div></header>
+    {!params.get('booking') && <nav className="booking-service-options" aria-label="Dịch vụ đặt lịch online">
+      {options.map(option => <Link key={option.id} to={'/booking/' + encodeURIComponent(option.id)} aria-current={option.id === service.id ? 'page' : undefined}>
+        {option.name}
+      </Link>)}
+    </nav>}
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
-      : <BookingFlow key={session.user.id + service.id} service={service} api={api} onBooked={booking => { setParams({ booking: booking.id }); globalThis.scrollTo?.({ top: 0, behavior: 'smooth' }); }} />
+      : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy fixedVisitDuration requireCareConfirmation onBooked={booking => {
+        markBookingSavedToast(booking.id);
+        const back = '/booking/' + encodeURIComponent(service.id);
+        rememberBookingPaymentBack(booking.id, back);
+        navigate('/account/bookings/' + encodeURIComponent(booking.id), { state: { mobileBack: back } });
+        globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
+      }} />
       : <section><h2>{session.status === 'loading' ? 'Đang kiểm tra phiên…' : 'Đăng nhập để đặt dịch vụ'}</h2><Link className="pwc-button pwc-button-primary" to="/sign-in">Đăng nhập</Link></section>}
   </main>;
 }

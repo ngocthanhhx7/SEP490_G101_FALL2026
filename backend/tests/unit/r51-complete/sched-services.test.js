@@ -301,6 +301,10 @@ describe('Employee Scheduling & Board Services', () => {
   // VISIT-CLOSE-01..04
   function buildClosureRepo(visitDoc) {
     const conn = makeFakeDbConnection();
+    const session = { inTransaction: () => true };
+    const deleteDogWalkLocation = jest.fn(async () => ({ deletedCount: 1 }));
+    const collection = conn.db.collection;
+    conn.db.collection = name => name === 'employeevisittravels' ? { deleteOne: deleteDogWalkLocation } : collection(name);
     const visitStore = { current: visitDoc };
     const cols = {
       visits: {
@@ -330,7 +334,7 @@ describe('Employee Scheduling & Board Services', () => {
       EmployeeScheduleEvent: { create: jest.fn(async d => d) }
     };
     return {
-      repository: { models, col: n => cols[n] ?? conn.db.collection(n), uow: { run: fn => fn({ inTransaction: () => true }) } }
+      session, deleteDogWalkLocation, repository: { models, col: n => cols[n] ?? conn.db.collection(n), uow: { run: fn => fn(session) } }
     };
   }
 
@@ -366,10 +370,11 @@ describe('Employee Scheduling & Board Services', () => {
   });
 
   test('VISIT-CLOSE-03-UTCID01 [N] close transitions overdue IN_PROGRESS visit to STAFF_CLOSED with PENDING reviewState', async () => {
-    const { repository } = buildClosureRepo(overdueVisit);
+    const { repository, session, deleteDogWalkLocation } = buildClosureRepo(overdueVisit);
     const svc = createVisitClosureService({ repository, clock: () => NOW_MS });
     const res = await svc.close(STAFF, VID, { expectedVersion: 1, reason: 'Sitter quên bấm hoàn thành' }, 'close-key-01');
     expect(res).toMatchObject({ visitId: VID, state: 'STAFF_CLOSED', version: 2, reviewState: 'PENDING' });
+    expect(deleteDogWalkLocation).toHaveBeenCalledWith({ _id: `dog-walk:${VID}` }, { session });
   });
 
   test('VISIT-CLOSE-04-UTCID01 [N] verify records ADMIN NO_SERVICE verification and rejects STAFF without ADMIN role', async () => {
@@ -452,6 +457,7 @@ describe('Employee Scheduling & Board Services', () => {
         findOneAndUpdate: async (_f, u) => ({ ...visit, ...(u.$set ?? {}), version: 3 })
       },
       users: {
+        find: () => cursorArr([]),
         findOne: async () => ({ _id: new Types.ObjectId(S1), displayName: 'Minh' }),
         findOneAndUpdate: async () => ({ _id: new Types.ObjectId(STAFF_ID), roles: ['STAFF'] }),
         updateOne: async () => ({})
@@ -505,6 +511,7 @@ describe('Employee Scheduling & Board Services', () => {
         findOneAndUpdate: async () => ({ ...visit, state: 'ASSIGNED', version: 3 })
       },
       users: {
+        find: () => cursorArr([]),
         findOneAndUpdate: async () => ({ _id: new Types.ObjectId(STAFF_ID), roles: ['STAFF'] }),
         updateOne: async () => ({})
       },
@@ -657,7 +664,7 @@ describe('Employee Scheduling & Board Services', () => {
       repository: {
         col: n => cols[n] ?? fallbackDisp,
         uow: { run: fn => fn({}) },
-        employeeGuard: jest.fn(async () => ({})),
+        employeeGuard: jest.fn(async () => ({ displayName: 'Sitter 1' })),
         eligible: jest.fn(async () => ({ arrivalTravelMinutes: 5, adjacentTravelMinutes: 5, weeklyWorkMinutes: 120, workingHoursCovered: true })),
         contractAt: jest.fn(async () => ({ employmentType: 'PART_TIME' })),
         areaKeys: async () => ['HN_CAU_GIAY'],
@@ -681,7 +688,7 @@ describe('Employee Scheduling & Board Services', () => {
     });
 
     const inv = await svc.invite(STAFF, VID, { expectedVersion: 1, sitterId: S1 }, 'inv-key-0001');
-    expect(inv).toMatchObject({ state: 'PENDING', visitId: VID, sitterId: S1, invitationCount: 1 });
+    expect(inv).toMatchObject({ state: 'PENDING', visitId: VID, sitterId: S1, sitterName: 'Sitter 1', invitationCount: 1 });
 
     // EMP-DISPATCH-05 details
     const det = await svc.details(STAFF, VID);

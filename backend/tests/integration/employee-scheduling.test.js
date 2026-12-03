@@ -36,6 +36,7 @@ import { createBookingCheckoutService } from '../../src/services/booking-proposa
 import { reasonsOfVisit } from '../../src/services/employee-scheduling/needs-action.service.js';
 import { finalizeExceptionalBooking } from '../../src/services/employee-scheduling/booking-terminal.service.js';
 import { readDirectedSitterPage } from '../../src/services/booking-proposals/directed-sitter-directory.service.js';
+import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
 
 const oid = () => new mongoose.Types.ObjectId(), clock = () => Date.parse('2026-10-30T03:00:00Z');
 const actor = role => ({ userId: String(oid()), state: 'ACTIVE', roles: [role], authEpoch: 0 });
@@ -102,10 +103,14 @@ test('reads only the exact invitation owned by the signed-in sitter', async () =
 
 test('customer confirmation to sitter acceptance, private evidence, checklist and customer progress persists over HTTP', async () => {
   const otherCustomer = actor('CUSTOMER');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(otherCustomer.userId), ...otherCustomer });
   const sitter = await employee(), row = await visit({ start: '2026-10-30T02:00:00Z', requestedSitterId: sitter.userId });
+  const walkService = oid();
+  await connection.collection('services').insertOne({ _id: walkService, code: 'dog-walking' });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { 'snapshots.checklistItemIds': ['pet-condition'] } });
+  const adminUser = actor('ADMIN'), saleStaff = actor('SALE_STAFF'), otherSitter = actor('PET_SITTER');
   const session = { authenticate: async req => {
-    const record = [sitter, customer, staff, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
+    const record = [sitter, customer, staff, adminUser, saleStaff, otherSitter, otherCustomer].find(value => value.userId === req.get('x-test-actor'));
     return record && { ...record, expiresAt: clock() + 60000 };
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#38a178' } }).png().toBuffer();
@@ -115,10 +120,11 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     requireAuthenticated: requireSession(session, { clock }), csrf: requireCsrf(session),
     media: { upload: async value => stored.set(value.storageRef, value), read: async value => stored.get(value.storageRef) } });
   const finance = financeSourceRuntime({ connection, config: { auth: { enabled: true, tokenSecret: 'synthetic-cursor-secret-at-least-32-chars' } },
-    env: { FINANCE_SOURCES_ENABLED: 'true' }, sessionService: session, clock });
+    env: { FINANCE_SOURCES_ENABLED: 'true', EMPLOYEE_SCHEDULING_ENABLED: 'true', VISIT_TRAVEL_ENABLED: 'true' },
+    sessionService: session, clock });
   const server = express(); server.use(express.json(), requestId); server.use(images.mount, images.router);
   server.use('/api/v1', finance.router); server.use(module.mount, module.router); server.use(errorHandler(() => {}));
-  const headers = (who, key) => ({ 'x-test-actor': who.userId, 'x-csrf-token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' });
+  const headers = (who, key = 'synthetic-dog-walk') => ({ 'x-test-actor': who.userId, 'x-csrf-token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' });
   const root = '/api/v1/employee-scheduling';
   const proposed = await request(server).post(`${root}/visits/${row._id}/schedule-proposals`).set(headers(staff, 'synthetic-propose-care'))
     .send({ expectedVersion: 0, startAt: '2026-10-30T03:15:00Z' }).expect(200);
@@ -144,6 +150,11 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   const upload = async key => (await request(server).post(images.mount).set(headers(sitter, key)).set('Content-Type', 'image/png').send(bytes).expect(201)).body.data.id;
   const mediaIn = await upload('synthetic-private-care-in');
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(customer,'synthetic-unbound-denied')).expect(404);
+  const walkEndpoint = `${root}/visits/${row._id}/dog-walk`;
+  const showWalk = who => request(server).get(walkEndpoint).set(headers(who));
+  const startWalk = () => request(server).post(walkEndpoint).set(headers(sitter)).send({ action: 'START', expectedVersion: 0 });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: { serviceId: walkService } });
+  await startWalk().expect(409);
   const input = { expectedVersion: current.version, mediaId: mediaIn };
   const checkedIn = await request(server).post(`${endpoint}/check-ins`).set(headers(sitter, 'synthetic-check-in-care')).send(input).expect(200);
   const repeated = await request(server).post(`${endpoint}/check-ins`).set(headers(sitter, 'synthetic-check-in-care')).send(input).expect(200);
@@ -152,6 +163,23 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     state: 'IN_PROGRESS', version: checkedIn.body.data.version, checkInAt: new Date(clock()),
     evidenceRefs: [{ mediaId: mediaIn }]
   });
+  expect((await request(server).get(endpoint + '/execution').set(headers(sitter)).expect(200)).body.data.walkLocationAvailable).toBe(true);
+  await showWalk(otherCustomer).expect(404);
+  await showWalk(staff).expect(403);
+  const started = (await startWalk().expect(200)).body.data;
+  expect(started).toMatchObject({ available: true, sharing: true, location: null });
+  const sample = { sessionId: started.sessionId, coordinates: [105.85, 21.01], accuracyMeters: 10,
+    observedAt: new Date(clock()).toISOString() };
+  const updateWalk = body => request(server).put(walkEndpoint + '/location').set(headers(sitter)).send(body);
+  await updateWalk({ ...sample, observedAt: new Date(clock() - 1).toISOString() }).expect(409);
+  await updateWalk(sample).expect(200);
+  await updateWalk(sample).expect(409);
+  const latest = { ...sample, coordinates: [105.86, 21.02], observedAt: new Date(clock() + 1).toISOString() };
+  await updateWalk(latest).expect(200);
+  const live = (await showWalk(customer).expect(200).expect('Cache-Control', 'private, no-store')).body.data;
+  expect(live).toMatchObject({ fresh: true, location: { coordinates: latest.coordinates } });
+  expect(live.sessionId).toBeUndefined();
+
   const checkout = createBookingCheckoutService({ connection, clock });
   expect((await checkout.read(customer, String(row.bookingId))).careShifts[0]).toMatchObject({ state: 'IN_PROGRESS', checkInAt: new Date(clock()), checkOutAt: null });
   const mediaOut = await upload('synthetic-private-care-out');
@@ -169,11 +197,22 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   current = (await request(server).get(`${endpoint}/execution`).set(headers(sitter, 'synthetic-read-care')).expect(200)).body.data;
   expect(current.checklist).toEqual([{ itemId: 'pet-condition', status: 'DONE' }]);
   expect(current.customerNote).toBe(customerNote);
+  await request(server).post(`${endpoint}/check-outs`).set(headers(sitter, 'synthetic-check-out-blank-note'))
+    .send({ expectedVersion: saved.body.data.version, mediaId: mediaOut, customerNote: '   ' })
+    .expect(422)
+    .expect(res => expect(res.body.error).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fieldErrors: { customerNote: 'Trường này là bắt buộc.' }
+    }));
+  expect((await connection.collection('visits').findOne({ _id: row._id })).state).toBe('IN_PROGRESS');
   await request(server).post(`${endpoint}/check-outs`).set(headers(sitter, 'synthetic-check-out-care')).send({ expectedVersion: saved.body.data.version, mediaId: mediaOut }).expect(200);
   expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
     state: 'COMPLETED', version: saved.body.data.version + 1, checkInAt: new Date(clock()), checkOutAt: new Date(clock()),
     evidenceRefs: [{ mediaId: mediaIn }, { mediaId: mediaOut }]
   });
+  expect((await showWalk(customer).expect(200)).body.data).toMatchObject({ available: false, location: null });
+  expect(await connection.collection('employeevisittravels').findOne({ _id: 'dog-walk:' + row._id })).toBeNull();
+  await updateWalk(latest).expect(409);
   expect((await checkout.read(customer, String(row.bookingId))).careShifts[0]).toMatchObject({ state: 'COMPLETED', checkOutAt: new Date(clock()) });
   const report = await checkout.read(customer, String(row.bookingId));
   expect(report.state).toBe('COMPLETED');
@@ -185,8 +224,83 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherCustomer,'synthetic-other-customer')).expect(404);
   expect(Date.parse(finalRead.checkInOpensAt)).toBe(Date.parse(finalRead.startAt)-1800000);
   await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(customer,'synthetic-customer-image')).expect(200).expect('Cache-Control','private, no-store');
-  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-no-staff-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(staff,'synthetic-staff-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(staff,'synthetic-staff-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(adminUser,'synthetic-admin-checkin-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(adminUser,'synthetic-admin-checkout-image')).expect(200).expect('Cache-Control','private, no-store');
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(saleStaff,'synthetic-sale-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(saleStaff,'synthetic-sale-checkout-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaIn+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkin-image')).expect(404);
+  await request(server).get(images.mount+'/'+mediaOut+'/content').set(headers(otherSitter,'synthetic-other-sitter-checkout-image')).expect(404);
   expect(await connection.collection('caremediabindings').countDocuments({ visitId: String(row._id) })).toBe(2);
+});
+
+test.each(['legacy', 'versioned'])('ST-BKG-43 saves a complete %s checklist once and replays the first command', async mode => {
+  const sitter = await employee({ configure: false, contract: false }), row = await visit({ start: '2026-10-30T02:50:00Z' });
+  const sitterId = new mongoose.Types.ObjectId(sitter.userId);
+  const tasks = ['feed', 'water'].map(itemId => ({ itemId, label: itemId, required: true }));
+  const definition = { title: 'Synthetic workflow', steps: [] };
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    sitterId, state: 'IN_PROGRESS', checkInAt: new Date(clock()),
+    'snapshots.checklistItemIds': tasks.map(task => task.itemId),
+    ...(mode === 'versioned' ? {
+      'snapshots.workflow': { definition, revision: 1, hash: workflowHash(definition) },
+      'careInstructions.tasks': tasks
+    } : {})
+  } });
+  const mediaId = String(oid()).padStart(64, '0');
+  await connection.collection('privateimages').insertOne({ _id: mediaId, ownerId: sitterId,
+    state: 'READY', contentDigest: 'a'.repeat(64), byteLength: 100 });
+  const finance = financeSourceRuntime({ connection, config: { auth: { enabled: true, tokenSecret: 'synthetic-cursor-secret-at-least-32-chars' } },
+    env: { FINANCE_SOURCES_ENABLED: 'true' }, sessionService, clock });
+  const server = express(); server.use(express.json(), requestId);
+  server.use('/api/v1', finance.router); server.use(errorHandler(() => {}));
+  const url = `/api/v1/visits/${row._id}`;
+  const headers = key => ({ 'x-test-actor': sitter.userId, 'x-csrf-token': 'synthetic-csrf',
+    'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' });
+  const save = (key, input) => request(server).patch(url + '/checklists').set(headers(key)).send(input);
+  const checkout = (key, input) => request(server).post(url + '/check-outs').set(headers(key)).send(input);
+  const read = async () => (await request(server).get(url + '/execution').set('x-test-actor', sitter.userId).expect(200)).body.data;
+  const partial = [{ itemId: 'feed', status: 'DONE' }];
+  const body = { expectedVersion: 0, items: [...partial, { itemId: 'water', status: 'SKIPPED', reason: 'Already has fresh water' }] };
+  await save('st3-bkg43-incomplete', { ...body, items: partial }).expect(422);
+  expect(await read()).toMatchObject({ version: 0, checklist: [], checklistSaved: false });
+  await checkout('st3-bkg43-before-save', { expectedVersion: 0, mediaId, customerNote: 'Synthetic note' }).expect(409)
+    .expect(response => expect(response.body.error.code).toBe('CHECKLIST_REQUIRED'));
+
+  // A checklist partially saved by the old version can still be finalized once.
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: { checklist: partial } });
+  expect(await read()).toMatchObject({ version: 0, checklist: partial, checklistSaved: false });
+
+  const keys = ['st3-bkg43-first-client', 'st3-bkg43-second-client'];
+  const results = await Promise.all(keys.map(key => save(key, body)));
+  expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+  const winner = results.findIndex(result => result.status === 200);
+  const first = results[winner].body.data;
+  expect(first).toMatchObject({ version: 1, state: 'IN_PROGRESS' });
+  await save('st3-bkg43-rewrite', { expectedVersion: 1,
+    items: [{ itemId: 'feed', status: 'SKIPPED', reason: 'Changed' }, body.items[1]], customerNote: 'Unexpected overwrite' })
+    .expect(409).expect(response => expect(response.body.error.code).toBe('CHECKLIST_ALREADY_SAVED'));
+  expect(await read()).toMatchObject({ version: 1, checklist: body.items, checklistSaved: true });
+
+  await checkout('st3-bkg43-no-note', { expectedVersion: 1, mediaId }).expect(422)
+    .expect(response => expect(response.body.error).toMatchObject({ code: 'VALIDATION_FAILED',
+      fieldErrors: { customerNote: 'Trường này là bắt buộc.' } }));
+  await save('st3-bkg43-note-first', { expectedVersion: 1, customerNote: ' First note ' }).expect(200);
+  await save('st3-bkg43-note-edit', { expectedVersion: 2, customerNote: ' Edited note ' }).expect(200);
+  expect((await save(keys[winner], body).expect(200)).body.data).toEqual(first);
+  expect(await read()).toMatchObject({ version: 3, checklist: body.items, checklistSaved: true, customerNote: 'Edited note' });
+  const checklistEvents = await connection.collection('financesourceevents').countDocuments({
+    type: 'VisitCHECKLIST', bookingId: String(row.bookingId)
+  });
+  expect(checklistEvents).toBe(1);
+  await checkout('st3-bkg43-no-photo', { expectedVersion: 3, customerNote: 'Synthetic note' }).expect(422);
+  await checkout('st3-bkg43-blank-note', { expectedVersion: 3, mediaId, customerNote: '  ' }).expect(422)
+    .expect(response => expect(response.body.error.fieldErrors.customerNote).toBe('Trường này là bắt buộc.'));
+  await checkout('st3-bkg43-finish', { expectedVersion: 3, mediaId, customerNote: ' Final note at checkout. ' }).expect(200);
+  expect(await read()).toMatchObject({ version: 4, state: 'COMPLETED', checklist: body.items,
+    customerNote: 'Final note at checkout.', evidence: [{ kind: 'CHECK_OUT', mediaId }] });
+  expect((await save(keys[winner], body).expect(200)).body.data).toEqual(first);
 });
 
 test('versioned visit notes are saved by the assigned sitter and visible only in the owning customer report', async () => {
@@ -218,9 +332,10 @@ test('versioned visit notes are saved by the assigned sitter and visible only in
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await expect(checkout.read(actor('CUSTOMER'), String(row.bookingId))).rejects.toMatchObject({ status: 404 });
   const staffDetails = await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId));
-  expect(staffDetails.details.visits[0]).not.toHaveProperty('customerNote');
+  expect(staffDetails.details.visits[0]).toMatchObject({ customerNote, workflow: { mode: 'VERSIONED' } });
   await save(sitter, 'synthetic-versioned-note-clear', { expectedVersion: saved.body.data.version, customerNote: '' }).expect(200);
   expect((await checkout.read(customer, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
+  expect((await createBookingDetailsService({ connection, clock }).readStaff(staff, String(row.bookingId))).details.visits[0]).not.toHaveProperty('customerNote');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
     startAt: new Date(clock() - 4 * 3600000), endAt: new Date(clock() - 2 * 3600000 - 1),
     checkInAt: new Date(clock() - 4 * 3600000)
@@ -240,7 +355,7 @@ test('execution read exposes timing and bound evidence while excluding private n
   const service = createBookingFinanceSourceService({ connection, clock: () => new Date(clock()) });
   const result = await service.readVisit(sitter, String(row._id));
   expect(result).toMatchObject({ visitId: String(row._id), state: 'ASSIGNED', version: 0, checklistItemIds: ['service-scope', 'pet-condition'] });
-  expect(Object.keys(result).sort()).toEqual(['visitId', 'state', 'version', 'startAt', 'endAt', 'checkInAt', 'checkOutAt', 'checklistItemIds', 'checklist', 'serverNow', 'checkInOpensAt', 'checkInClosesAt', 'checkOutClosesAt', 'checklistItems', 'evidence', 'serviceName', 'completionAttention', 'closureOutcome', 'workflow'].sort());
+  expect(Object.keys(result).sort()).toEqual(['visitId', 'state', 'version', 'startAt', 'endAt', 'checkInAt', 'checkOutAt', 'checklistItemIds', 'checklist', 'checklistSaved', 'serverNow', 'checkInOpensAt', 'checkInClosesAt', 'checkOutClosesAt', 'checklistItems', 'evidence', 'serviceName', 'completionAttention', 'closureOutcome', 'workflow'].sort());
   await expect(service.readVisit(other, String(row._id))).rejects.toMatchObject({ status: 404 });
   await expect(service.readVisit(customer, String(row._id))).rejects.toMatchObject({ status: 403 });
   const runtime = financeSourceRuntime({ connection, config: { auth: { enabled: true, tokenSecret: 'synthetic-cursor-secret-at-least-32-chars' } }, env: { FINANCE_SOURCES_ENABLED: 'true' }, clock,
@@ -259,6 +374,16 @@ test('execution read exposes timing and bound evidence while excluding private n
   await request(server).post(`/api/v1/visits/${row._id}/check-ins`).set('x-test-actor', sitter.userId).send({ expectedVersion: 0 }).expect(403);
 });
 
+// Older sitter schedules remain readable and eligible after the save-time cap is introduced.
+async function seedLegacyAvailability(sitter) {
+  const { EmployeeAvailability, EmployeeAvailabilityRevision } = module.repository.models;
+  const effectiveFrom = '2026-10-30';
+  await EmployeeAvailability.updateOne({ _id: sitter.userId }, { $set: { effectiveFrom, workingWindows: windows, version: 2 } });
+  await EmployeeAvailabilityRevision.create({ sitterId: sitter.userId, effectiveFrom, workingWindows: windows, version: 2 });
+}
+
+const contractHoursFixture = [1, 2, 3, 4, 5].map(weekday => ({ weekday, startLocalTime: '08:00', endLocalTime: '12:00' }));
+
 async function employee({ configure = true, contract = true } = {}) {
   const value = actor('PET_SITTER'), userId = new mongoose.Types.ObjectId(value.userId);
   await connection.collection('users').insertOne({ _id: userId, ...value });
@@ -273,8 +398,7 @@ async function employee({ configure = true, contract = true } = {}) {
     contractReference: `synthetic-contract-${userId}`, workplaceRegion: 1, workplaceReference: 'Synthetic Hanoi workplace', verifiedBy: staff.userId, recordedAt: new Date(clock()) });
   if (configure) {
     await module.repository.areas.replaceMine({ actor: value, areas: ['DISTRICT_HAI_BA_TRUNG'], expectedVersion: 0, idempotencyKey: 'setup-areas' });
-    await module.repository.availability.updateMine({ actor: value, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-      workingWindows: windows, expectedVersion: 1, idempotencyKey: 'setup-windows' } });
+    await seedLegacyAvailability(value);
   }
   return value;
 }
@@ -337,13 +461,16 @@ test('travel access is scoped, location is ordered, stop invalidates in-flight u
 test('care snapshot is assigned-only, excludes access notes, requires acknowledgement and revokes reassigned access', async () => {
   const sitter = await employee(), other = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' });
   const visitId = String(row._id), root = `/api/v1/employee-scheduling/visits/${visitId}`;
+  const trait = { code: 'inactive-snapshot-trait', label: 'Cần làm quen chậm', active: false };
+  await connection.collection('aitraits').insertOne({ ...trait, species: ['DOG'] });
   const care = { schemaVersion: 1, capturedAt: new Date(clock()), privateAccessNotes: 'Synthetic private entry',
-    pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, careProfile: { allergies: { status: 'UNKNOWN' } } }] };
+    pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, traits: [trait.code], careProfile: { allergies: { status: 'UNKNOWN' } } }] };
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId), 'snapshots.care': care } });
   const get = (actor, path = '/care') => request(app).get(root + path).set('x-test-actor', actor.userId);
   await get(other).expect(404); await get(customer).expect(403); await get(staff).expect(403);
   const result = await get(sitter).expect(200);
   expect(result.body.data).toMatchObject({ source: 'OWNER_DECLARED_AT_CHECKOUT', acknowledged: false, pets: care.pets });
+  expect(result.body.data.traitCatalog).toEqual([{ code: trait.code, label: trait.label }]);
   expect(JSON.stringify(result.body)).not.toContain('Synthetic private entry');
   await get(sitter, '/access-notes').expect(403);
   const acknowledge = () => request(app).post(root + '/care/acknowledgements').set('x-test-actor', sitter.userId).set('Host', 'localhost')
@@ -362,6 +489,60 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/access-notes`).set('x-test-actor', sitter.userId).expect(403);
   await connection.collection('visits').updateOne({ _id: early._id }, { $unset: { 'snapshots.care': 1 } });
   await request(app).get(`/api/v1/employee-scheduling/visits/${early._id}/care`).set('x-test-actor', sitter.userId).expect(503);
+  const auditPath = '/api/v1/employee-scheduling/access-note-audit';
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { bookingCode: 'PWC-AUDIT-01' } });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    'snapshots.serviceName': 'Chăm sóc tại nhà', 'snapshots.pets': [{ name: 'Bông', privateNote: 'Do not include pet detail' }]
+  } });
+  const admin = actor('ADMIN');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
+  try {
+    await request(app).get(auditPath).expect(401);
+    await request(app).get(auditPath).set('x-test-actor', staff.userId).expect(403);
+    await request(app).get(auditPath + '?cursor=invalid').set('x-test-actor', admin.userId).expect(422);
+    const audit = await request(app).get(auditPath).query({ visitId }).set('x-test-actor', admin.userId).expect(200);
+    expect(audit.headers['cache-control']).toBe('private, no-store');
+    expect(audit.body.data).toEqual({
+      items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
+        actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+        openedAt: new Date(clock()).toISOString(), booking: { id: String(row.bookingId), code: 'PWC-AUDIT-01' },
+        visit: { serviceName: 'Chăm sóc tại nhà', petNames: ['Bông'], startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString() } }],
+      nextCursor: null
+    });
+    expect(JSON.stringify(audit.body)).not.toMatch(/Synthetic private entry|Do not include pet detail/);
+    const events = connection.collection('employeescheduleevents');
+    expect(await events.countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(early._id) })).toBe(0);
+    const event = await events.findOne({ type: 'VisitAccessNotesViewed', visitId });
+    expect(event).not.toHaveProperty('detail');
+    expect((await events.listIndexes().toArray()).some(index => index.name === 'access_note_audit_page')).toBe(true);
+  } finally {
+    await connection.collection('users').deleteOne({ _id: new mongoose.Types.ObjectId(admin.userId) });
+  }
+
+});
+
+test('UC-37 keeps home access notes available after scheduled end until check-out', async () => {
+  const sitter = await employee(), row = await visit({ start: '2026-10-30T02:00:00Z', minutes: 30 });
+  try {
+    const path = `/api/v1/employee-scheduling/visits/${row._id}`;
+    await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'IN_PROGRESS' } });
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+      sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'IN_PROGRESS', checkInAt: new Date('2026-10-30T02:00:00Z'),
+      'snapshots.care': { schemaVersion: 1, capturedAt: new Date(clock()), privateAccessNotes: 'Synthetic entry note',
+        pets: [{ id: String(oid()), name: 'Synthetic dog', careProfile: {} }] }
+    } });
+    const care = (await request(app).get(path + '/care').set('x-test-actor', sitter.userId).expect(200)).body.data;
+    await request(app).post(path + '/care/acknowledgements').set('x-test-actor', sitter.userId)
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-csrf-token', 'synthetic-csrf')
+      .set('Idempotency-Key', 'uc37-after-scheduled-end').send({ version: care.version }).expect(200);
+    const access = () => request(app).get(path + '/access-notes').set('x-test-actor', sitter.userId);
+    expect(care.accessExpiresAt).toBeNull();
+    expect((await access().expect(200)).body.data).toMatchObject({ privateAccessNotes: 'Synthetic entry note', expiresAt: null });
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'COMPLETED', checkOutAt: new Date(clock()) } });
+    await access().expect(404);
+  } finally {
+    await module.repository.models.EmployeeAvailability.deleteOne({ _id: new mongoose.Types.ObjectId(sitter.userId) });
+  }
 });
 
 test('travel rejects poor accuracy/future times, hides completed/reassigned/cancelled work, and honors end cutoff', async () => {
@@ -408,7 +589,7 @@ test('two screens persist shared versions, replay commands, keep future schedule
 test('verified Admin contract unlocks both scheduling screens without creating bookings or duplicate contracts', async () => {
   const sitter = await employee({ configure: false, contract: false });
   const areas = { actor: sitter, areas: ['DISTRICT_HAI_BA_TRUNG'], expectedVersion: 0, idempotencyKey: 'recover-areas-key' };
-  const command = { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', workingWindows: windows,
+  const command = { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', workingWindows: contractHoursFixture,
     expectedVersion: 1, idempotencyKey: 'recover-hours-key' };
   await expect(module.repository.areas.replaceMine(areas)).rejects.toMatchObject({ code: 'CONTRACT_REQUIRED' });
   const input = { employeeId: sitter.userId, expectedVersion: 0, employmentType: 'PART_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 3000000,
@@ -633,7 +814,8 @@ test('paid boarding care shifts feed actual attendance and immutable employee cr
     let current = await connection.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(shift.id) });
     const input = { actor: sitter, visitId: shift.id, expectedVersion: current.version, idempotencyKey: `care-payroll-check-in-${index}`, mediaId: media[0] };
     const started = await finance.checkIn(input);
-    await finance.updateChecklist({ ...input, expectedVersion: started.version, idempotencyKey: `care-payroll-checklist-${index}`, items: [{ itemId: 'care', status: 'DONE' }] });
+    await finance.updateChecklist({ ...input, expectedVersion: started.version, idempotencyKey: `care-payroll-checklist-${index}`,
+      items: [{ itemId: 'care', status: 'DONE' }], customerNote: 'Đã hoàn thành các việc chăm sóc trong ca.' });
     at = new Date(shift.endAt); current = await connection.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(shift.id) });
     await finance.checkOut({ ...input, expectedVersion: current.version, idempotencyKey: `care-payroll-check-out-${index}`, mediaId: media[1] });
     if (!index) expect(await payroll.PayrollServiceCredit.countDocuments({ bookingId: row.bookingId })).toBe(0);
@@ -852,7 +1034,7 @@ test('ranked OUTDOOR assignment retains its policy snapshot and records one veri
   });
   const checklist = await finance.updateChecklist({
     ...input, expectedVersion: started.version, items: [{ itemId: 'pet-condition', status: 'DONE' }],
-    idempotencyKey: 'demo-replay-checklist'
+    idempotencyKey: 'demo-replay-checklist', customerNote: 'Thú cưng đã ăn uống bình thường.'
   });
   at = row.endAt.getTime();
   const completed = await finance.checkOut({
@@ -908,13 +1090,18 @@ test('new employee can be verified, manually invited and accept without any prev
   const row = await visit({ requestedSitterId: newcomer.userId });
   const before = await module.dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
   expect(before.items).toEqual([]); expect(before.blocked).toEqual([expect.objectContaining({ sitterId: newcomer.userId, reason: 'SERVICE_CAPABILITY_REQUIRED' })]);
-  const capabilities = createSitterCapabilityService({ connection, clock }), actor = { ...staff, expiresAt: clock() + 60000 };
+  const capabilities = createSitterCapabilityService({ connection, clock });
+  const admin = { ...actor('ADMIN'), expiresAt: clock() + 60000 };
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
   const body = { expectedVersion: 0, serviceIds: [String(serviceId)], species: ['DOG'], allowedTraits: [], maxPets: 2, maxWeightKg: 10, active: true, reason: 'Synthetic practical skill verification' };
   await expect(capabilities.save({ actor: { ...customer, expiresAt: clock() + 60000 }, userId: newcomer.userId, body, key: 'verify-no-customer' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  const result = await capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-skill' });
-  expect(await capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-skill' })).toEqual(result);
-  await expect(capabilities.save({ actor, userId: newcomer.userId, body: { ...body, maxPets: 3 }, key: 'verify-newcomer-skill' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
-  await expect(capabilities.save({ actor, userId: newcomer.userId, body, key: 'verify-newcomer-stale' })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+  for (const roles of [['STAFF'], ['ADMIN']]) {
+    await expect(capabilities.save({ actor: { ...staff, roles, expiresAt: admin.expiresAt }, userId: newcomer.userId, body, key: 'verify-no-staff' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  }
+  const result = await capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-skill' });
+  expect(await capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-skill' })).toEqual(result);
+  await expect(capabilities.save({ actor: admin, userId: newcomer.userId, body: { ...body, maxPets: 3 }, key: 'verify-newcomer-skill' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+  await expect(capabilities.save({ actor: admin, userId: newcomer.userId, body, key: 'verify-newcomer-stale' })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
   const profile = await connection.collection('aisitterprofiles').findOne({ userId });
   expect(profile.starts).toEqual([]); expect(profile.windows).toEqual([]);
   const manual = await module.dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
@@ -958,6 +1145,10 @@ const withdrawalPath = row => `${withdrawalRoot}/visits/${row._id}`;
 const readWithdrawal = (row, sitter) => request(app).get(`${withdrawalPath(row)}/withdrawal-options`).set('x-test-actor', sitter.userId);
 const sendWithdrawal = (row, sitter, body, key) => request(app).post(`${withdrawalPath(row)}/withdrawals`)
   .set({ 'x-test-actor': sitter.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' }).send(body);
+const decideWithdrawal = (row, reviewer, expectedVersion, decision = 'RELEASE', key = 'review-withdrawal:' + row._id) =>
+  request(app).post(`${withdrawalPath(row)}/withdrawal-decisions`)
+    .set({ 'x-test-actor': reviewer.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' })
+    .send({ expectedVersion, decision, reason: 'Reviewed synthetic request' });
 async function assignedForWithdrawal(sitter, start) {
   const row = await visit({ start });
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId) } });
@@ -973,14 +1164,29 @@ test.each([
   expect(response.body.data).toMatchObject({ visitId: String(row._id), mode, version: 0 });
 });
 
-test('UC-82 GBR-21 allows the sitter to withdraw directly at exactly 12 hours', async () => {
+test('UC-82 GBR-21 requires approval even at exactly 12 hours', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
   const result = await sendWithdrawal(row, sitter, {
     expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS'
   }, 'withdraw-at-twelve-hours').expect(200);
   expect(result.body.data).toMatchObject({ mode: 'EARLY', version: 1 });
   const stored = await connection.collection('visits').findOne({ _id: row._id });
-  expect(stored).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true });
+  expect(stored).toMatchObject({ state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId),
+    withdrawalRequest: { reasonCode: 'ILLNESS' } });
+  await decideWithdrawal(row, sitter, 1).expect(403);
+  const admin = actor('ADMIN'), sale = actor('SALE_STAFF');
+  await connection.collection('users').insertMany([admin, sale].map(user => ({ _id: new mongoose.Types.ObjectId(user.userId), ...user })));
+  await decideWithdrawal(row, sale, 1).expect(403);
+  await decideWithdrawal(row, admin, 1, 'REJECT').expect(200);
+  await decideWithdrawal(row, admin, 1, 'REJECT').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED', version: 2 });
+  const audit = await request(app).get(`${withdrawalRoot}/access-note-audit`)
+    .query({ visitId: String(row._id), kind: 'visitChanges' }).set('x-test-actor', admin.userId).expect(200);
+  expect(audit.body.data.items.map(item => item.type)).toEqual(['VisitWithdrawalRejected', 'VisitWithdrawalRequested']);
+  const notices = await connection.collection('notifications').find({ eventType: 'VisitWithdrawalRejected', 'metadata.visitId': String(row._id) }).toArray();
+  expect(notices.map(item => item.recipientId)).toEqual(expect.arrayContaining([sitter.userId, customer.userId, staff.userId, admin.userId]));
+  expect(notices.every(item => item.emailDelivery.state === 'PENDING' && !item.message.includes('Reviewed synthetic request'))).toBe(true);
+  expect(notices.some(item => item.recipientId === sale.userId)).toBe(false);
 });
 
 test('UC-82 GBR-21 MSG56 scopes requests, stores a late request once and preserves the assignment', async () => {
@@ -1033,16 +1239,31 @@ test('directed withdrawal waits for customer replacement consent and retains the
   const input = { expectedVersion: options.version, expectedMode: 'EARLY', reasonCode: 'FAMILY_EMERGENCY' };
   const send = key => sendWithdrawal(row, sitter, input, key);
   const responses = await Promise.all([send('withdraw-early-first'), send('withdraw-early-racing')]);
-  expect(responses.map(response => response.status).sort()).toEqual([200, 404]);
+  expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
   const index = responses.findIndex(response => response.status === 200);
   const first = responses[index].body.data;
   expect(first.mode).toBe('EARLY');
   expect((await send(index === 0 ? 'withdraw-early-first' : 'withdraw-early-racing').expect(200)).body.data).toEqual(first);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  const staffHeaders = { 'x-test-actor': staff.userId, Host: 'localhost', Origin: 'http://localhost' };
+  const review = await request(app).get(`${withdrawalPath(row)}/withdrawal-review`).set(staffHeaders).expect(200);
+  expect(review.body.data.requiresCustomerConfirmation).toBe(true);
+  const board = await request(app).get(`${withdrawalRoot}/visit-board?tab=all&visitId=${row._id}`).set(staffHeaders).expect(200);
+  expect(board.body.data.items[0]).toMatchObject({ id: String(row._id), withdrawalRequiresCustomerConfirmation: true });
+  await request(app).get(`${withdrawalPath(row)}/reassignment`).set(staffHeaders).expect(409);
+  const direct = await request(app).post(`${withdrawalPath(row)}/reassignments`)
+    .set({ ...staffHeaders, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': 'withdraw-direct-reassign-blocked' })
+    .send({ expectedVersion: first.version, sitterId: replacement.userId, reason: 'Thử giao lại trực tiếp' }).expect(409);
+  expect(direct.body.error.code).toBe('DIRECTED_WITHDRAWAL_CONSENT_REQUIRED');
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
+    state: 'ASSIGNED', version: first.version, sitterId: new mongoose.Types.ObjectId(sitter.userId)
+  });
+  await decideWithdrawal(row, staff, first.version).expect(200);
   const saved = await connection.collection('visits').findOne({ _id: row._id });
   expect(saved).toMatchObject({ state: 'SCHEDULED', sitterId: null, handoverRequired: true, handoverAccepted: false });
   expect(String(saved.requestedSitterId)).toBe(sitter.userId);
   const { EmployeeVisitOffer, EmployeeScheduleEvent } = module.repository.models;
-  expect(await EmployeeScheduleEvent.countDocuments({ visitId: String(row._id), sitterId: sitter.userId, type: 'VisitWithdrawn' })).toBe(1);
+  expect(await EmployeeScheduleEvent.countDocuments({ visitId: String(row._id), sitterId: sitter.userId, type: 'VisitWithdrawalApproved' })).toBe(1);
   expect(await EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
   const current = await connection.collection('visits').findOne({ _id: row._id });
   expect(current.dispatchReview.code).toBe('DIRECTED_SCHEDULE_REVIEW_REQUIRED');
@@ -1091,6 +1312,7 @@ test('UC-82 sends a requeued visit with no candidates to Staff', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T04:00:00Z');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { serviceId: oid() } });
   await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'OTHER' }, 'withdraw-no-candidates').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   const stored = await connection.collection('visits').findOne({ _id: row._id });
   expect(stored.dispatchReview.code).toBe('NO_ELIGIBLE_SITTER');
   expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
@@ -1114,10 +1336,12 @@ async function expectInNeedsAction(row, code) {
 // The file shares one database and automatic dispatch refuses an area with more than 100 registered employees.
 const retire = (...workers) => module.repository.models.EmployeeAvailability.deleteMany({ _id: { $in: workers.map(value => value.userId) } });
 
-test('GBR-21 an early withdrawal without the dispatch agent goes straight to Staff Needs action', async () => {
+test('GBR-21 an approved early withdrawal without the dispatch agent goes to Staff Needs action', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');
   const { post } = withdrawalAppWithoutAgent();
   await post(row, 'withdrawals', sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'withdraw-agent-off').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'ASSIGNED' });
+  await post(row, 'withdrawal-decisions', staff, { expectedVersion: 1, decision: 'RELEASE', reason: 'Synthetic release' }, 'release-early-agent-off').expect(200);
   await expectInNeedsAction(row, 'STAFF_REVIEW_REQUIRED');
   expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id })).toBe(0);
   await retire(sitter);
@@ -1142,6 +1366,7 @@ test('GBR-21 offers an early withdrawal again to the five best other pet sitters
   await connection.collection('aisitterprofiles').updateMany(
     { userId: { $in: sitters.map(value => new mongoose.Types.ObjectId(value.userId)) } }, { $set: { serviceIds: [dedicatedService] } });
   await sendWithdrawal(row, sitters[0], { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'withdraw-reoffer').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   const offers = await module.repository.models.EmployeeVisitOffer.find({ visitId: row._id, state: 'PENDING' }).lean();
   expect(offers.map(offer => offer.sitterId).sort()).toEqual(sitters.slice(1).map(value => value.userId).sort());
   const stored = await connection.collection('visits').findOne({ _id: row._id });
@@ -1155,6 +1380,7 @@ test('GBR-21 a released visit whose offer is refused for another reason reaches 
   await connection.collection('visits').updateOne({ _id: row._id }, { $unset: { dispatchReview: 1 } });
   await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { paymentMode: 'PREPAY', paymentState: 'PAID' } });
   await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'OTHER' }, 'withdraw-refused').expect(200);
+  await decideWithdrawal(row, staff, 1).expect(200);
   await expectInNeedsAction(row, 'PAYMENT_REQUIRED');
   // The worker keeps retrying; Staff are not told twice.
   await module.dispatch.requeueWithdrawal(String(row._id), 1);
@@ -1192,6 +1418,171 @@ async function sequentialFixture({ scores = [4, 3], preferred = false, consent =
   const rerun = () => dispatch.runBatch({ limit: 20 });
   return { row, workers, dispatch, offers, first, rerun };
 }
+
+const chooseBoardRow = async row => {
+  const { body } = await request(app).get(`${withdrawalRoot}/visit-board`)
+    .query({ search: String(row.bookingId).slice(-8) }).set('x-test-actor', staff.userId).expect(200);
+  return { item: body.data.items.find(item => item.id === String(row._id)), count: body.data.counts.needsAction };
+};
+const declineDispatchOffer = (dispatch, worker, offer) => dispatch.offers.decline(
+  worker, String(offer._id), offer.version, `bkg18-decline-${offer._id}`, { reasonCode: 'SCHEDULE_CONFLICT' }
+);
+
+test.each(['DECLINED', 'EXPIRED'])('ST-BKG-18 sends four first-round offers and escalates after all are %s', async ending => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({
+    scores: [100, 90, 80, 70], start: '2026-11-02T02:00:00Z'
+  });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial.map(offer => offer.sitterId)).toEqual(workers.map(worker => worker.userId));
+    expect(initial.every(offer => +offer.deadline - +offer.offeredAt === 120 * 60000)).toBe(true);
+    expect((await chooseBoardRow(row)).item).toBeUndefined();
+    if (ending === 'DECLINED') {
+      for (const [index, offer] of initial.entries()) await declineDispatchOffer(dispatch, workers[index], offer);
+    } else {
+      await module.repository.models.EmployeeVisitOffer.updateMany({ visitId: row._id }, { $set: { deadline: new Date(clock()) } });
+    }
+    await rerun();
+    expect(await offers(ending)).toHaveLength(4);
+    expect(await offers()).toHaveLength(4);
+    expect((await chooseBoardRow(row)).item.reasons).toEqual([expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' })]);
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test.each([[7, 0], [12, 5]])('ST-BKG-18 with %i candidates offers five first and %i after the round declines', async (count, nextSize) => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: Array.from({ length: count }, (_, index) => 100 - index) });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial.map(offer => offer.sitterId)).toEqual(workers.slice(0, 5).map(worker => worker.userId));
+    for (const [index, offer] of initial.entries()) await declineDispatchOffer(dispatch, workers[index], offer);
+    await rerun();
+    expect((await offers('PENDING')).map(offer => offer.sitterId)).toEqual(workers.slice(5, 5 + nextSize).map(worker => worker.userId));
+    expect(await offers()).toHaveLength(5 + nextSize);
+    if (!nextSize) expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 includes an exact fifth-place tie and skips a different score with the same display rounding', async () => {
+  const { workers, offers, rerun } = await sequentialFixture({ scores: [100, 90, 80, 75, 70.04, 70.04, 70.01] });
+  try {
+    await rerun();
+    expect((await offers('PENDING')).map(offer => offer.sitterId)).toEqual(workers.slice(0, 6).map(worker => worker.userId));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 sends a visit straight to Needs action when there are no eligible sitters', async () => {
+  const { row, offers, rerun } = await sequentialFixture({ scores: [] });
+  await rerun();
+  expect(await offers()).toHaveLength(0);
+  expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+});
+
+test.each([
+  ['2026-10-31T02:00:00Z', 30], ['2026-10-30T03:15:00Z', 15]
+])('ST-BKG-18 keeps three automatic offers and Needs action at %s until the first acceptance', async (start, minutes) => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: [90, 80, 70], start });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial).toHaveLength(3);
+    expect(initial.every(offer => +offer.deadline - +offer.offeredAt === minutes * 60000)).toBe(true);
+    expect((await chooseBoardRow(row)).item.reasons).toEqual([expect.objectContaining({ code: 'NO_SITTER_24H' })]);
+    await dispatch.offers.accept(workers[0], String(initial[0]._id), 0, 'bkg18-first-acceptance');
+    expect((await chooseBoardRow(row)).item).toBeUndefined();
+    expect(await offers('ACCEPTED')).toHaveLength(1);
+    expect(await offers('REVOKED')).toHaveLength(2);
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test.each(['decline', 'expiry'])('ST-BKG-18 hides a near-start visit during a Staff offer and restores it on %s', async ending => {
+  const { row, workers: [sitter], dispatch, offers } = await sequentialFixture({ scores: [90], start: '2026-10-31T02:00:00Z' });
+  try {
+    await connection.collection('users').updateOne({ _id: new mongoose.Types.ObjectId(sitter.userId) }, { $set: { displayName: 'Nguyễn Thị Lan' } });
+    if (ending === 'decline') await connection.collection('visits').updateOne({ _id: row._id }, { $unset: { dispatchReview: 1 } });
+    const initial = await chooseBoardRow(row);
+    expect(initial.item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_24H' }));
+    expect((await dispatch.details(staff, String(row._id))).dispatchState).toBe('NEEDS_STAFF');
+    const response = await dispatch.invite(staff, String(row._id), { expectedVersion: 0, sitterId: sitter.userId }, `bkg18-staff-offer-${ending}`);
+    const [offer] = await offers('PENDING');
+    expect(offer.staffInvitation).toBe(true);
+    const waiting = await dispatch.details(staff, String(row._id));
+    expect(waiting).toMatchObject({ dispatchState: 'AWAITING_RESPONSE', reviewCode: undefined });
+    expect(await chooseBoardRow(row)).toMatchObject({ item: undefined, count: initial.count - 1 });
+    if (ending === 'expiry') {
+      await module.repository.models.EmployeeVisitOffer.updateOne({ _id: offer._id }, { $unset: { staffInvitation: 1 } });
+      expect(await chooseBoardRow(row)).toMatchObject({ item: undefined, count: initial.count - 1 });
+    }
+    expect(response).toMatchObject({ sitterName: 'Nguyễn Thị Lan', invitations: [{ deadline: offer.deadline }] });
+    if (ending === 'decline') await declineDispatchOffer(dispatch, sitter, offer);
+    else await module.repository.models.EmployeeVisitOffer.updateOne({ _id: offer._id }, { $set: { deadline: new Date(clock()) } });
+    const restored = await chooseBoardRow(row);
+    expect(restored.item.reasons).toEqual(initial.item.reasons);
+    expect(restored.count).toBe(initial.count);
+  } finally {
+    await retire(sitter);
+  }
+});
+
+test('ST-BKG-18 withdrawal starts a new small round without forgetting earlier declines and expiries', async () => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({
+    scores: [100, 90, 80, 70, 60, 50], start: '2026-11-02T02:00:00Z'
+  });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    expect(initial).toHaveLength(5);
+    await declineDispatchOffer(dispatch, workers[1], initial[1]);
+    await module.repository.models.EmployeeVisitOffer.updateOne({ _id: initial[2]._id }, { $set: { deadline: new Date(clock()) } });
+    await dispatch.offers.accept(workers[0], String(initial[0]._id), 0, 'bkg18-before-withdrawal');
+    expect((await offers('EXPIRED')).map(offer => offer.sitterId)).toEqual([workers[2].userId]);
+    const { version } = await connection.collection('visits').findOne({ _id: row._id });
+    await sendWithdrawal(row, workers[0], { expectedVersion: version, expectedMode: 'EARLY', reasonCode: 'ILLNESS' }, 'bkg18-withdrawal').expect(200);
+    await decideWithdrawal(row, staff, version + 1).expect(200);
+    const reopened = await offers('PENDING');
+    expect(reopened.map(offer => offer.sitterId).sort()).toEqual(workers.slice(3).map(worker => worker.userId).sort());
+    for (const offer of reopened) await declineDispatchOffer(dispatch, workers.find(worker => worker.userId === offer.sitterId), offer);
+    await rerun();
+    expect(await offers('PENDING')).toHaveLength(0);
+    expect(await offers()).toHaveLength(8);
+    expect((await chooseBoardRow(row)).item.reasons).toContainEqual(expect.objectContaining({ code: 'NO_SITTER_TO_OFFER' }));
+  } finally {
+    await retire(...workers);
+  }
+});
+
+test('ST-BKG-18 manual picker shows lower weekly workload first and allows a declined sitter alongside pending offers', async () => {
+  const { row, workers, dispatch, offers, rerun } = await sequentialFixture({ scores: [100, 90, 80, 70, 60, 50, 40] });
+  try {
+    await rerun();
+    const initial = await offers('PENDING');
+    await declineDispatchOffer(dispatch, workers[0], initial[0]);
+    const people = [workers[0], ...workers.slice(5)];
+    for (const [index, minutes] of [120, 0, 60].entries()) {
+      if (!minutes) continue;
+      const existing = await visit({ start: '2026-10-30T06:00:00Z', minutes });
+      await connection.collection('visits').updateOne({ _id: existing._id }, {
+        $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(people[index].userId) }
+      });
+    }
+    const preview = await dispatch.previewCandidates(staff, String(row._id), { startAt: row.startAt.toISOString(), mode: 'MANUAL' });
+    expect(preview.items.map(item => item.sitterId)).toEqual([people[1].userId, people[2].userId, people[0].userId]);
+    const { version } = await connection.collection('visits').findOne({ _id: row._id });
+    await dispatch.invite(staff, String(row._id), { expectedVersion: version, sitterId: people[0].userId }, 'bkg18-reinvite-declined');
+    expect((await offers('PENDING')).filter(offer => offer.sitterId === people[0].userId)).toHaveLength(1);
+  } finally {
+    await retire(...workers);
+  }
+});
 
 test.each(['INELIGIBLE', 'DECLINED', 'EXPIRED'])('directed dispatch waits for customer consent after %s', async reason => {
   const { row, workers, dispatch, offers, first, rerun } = await sequentialFixture({ scores: [1, 9, 8], preferred: true });
@@ -1419,14 +1810,13 @@ test('invite rejects with 409 ACTION_CHANGED if availability hours change betwee
   const fullTime = await employee({ configure: false }), secondFullTime = await employee({ configure: false });
   for (const s of [fullTime, secondFullTime]) {
     await module.repository.areas.replaceMine({ actor: s, areas: ['DISTRICT_HOAN_KIEM'], expectedVersion: 0, idempotencyKey: `setup-hk-${s.userId}` });
-    await module.repository.availability.updateMine({ actor: s, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-      workingWindows: windows, expectedVersion: 1, idempotencyKey: `setup-hk-win-${s.userId}` } });
+    await seedLegacyAvailability(s);
   }
   await payroll.EmploymentContract.updateMany(
     { employeeId: { $in: [fullTime, secondFullTime].map(s => new mongoose.Types.ObjectId(s.userId)) } },
     { $set: { employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, weeklyMinutes: 2400 } }
   );
-  // Part 1: preview outside hours (19:00–20:00 VN = 12:00–13:00 UTC) -> INVITE, then hours expand to cover 08:00–21:00 VN
+  // Part 1: preview outside hours (19:00–20:00 VN = 12:00–13:00 UTC) -> INVITE, then hours change to cover 19:00–20:00 VN
   const outsideRow = await visit({ start: '2026-11-02T12:00:00Z', areaCode: 'DISTRICT_HOAN_KIEM' }), outsideId = String(outsideRow._id);
   const previewOutside = await module.dispatch.previewCandidates(staff, outsideId, { startAt: outsideRow.startAt.toISOString(), mode: 'MANUAL' });
   expect(previewOutside.items).toContainEqual(expect.objectContaining({ sitterId: fullTime.userId, canAssignDirectly: false }));
@@ -1436,7 +1826,7 @@ test('invite rejects with 409 ACTION_CHANGED if availability hours change betwee
   // Shift registered hours of secondFullTime to cover 19:00–20:00 VN (visit version remains 1!)
   await module.repository.availability.updateMine({ actor: secondFullTime, command: {
     zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', expectedVersion: 2, idempotencyKey: `expand-${secondFullTime.userId}`,
-    workingWindows: Array.from({ length: 7 }, (_, index) => ({ weekday: index + 1, startLocalTime: '08:00', endLocalTime: '21:00' }))
+    workingWindows: [{ weekday: 1, startLocalTime: '13:00', endLocalTime: '21:00' }]
   } });
   await expect(module.dispatch.invite(staff, outsideId, { sitterId: secondFullTime.userId, expectedVersion: 1, expectedAction: 'INVITE' }, `stale-invite-${outsideId}`))
     .rejects.toMatchObject({ code: 'ACTION_CHANGED', status: 409 });
@@ -1465,8 +1855,7 @@ test('directed REPLACEMENT preview separates designatedSitter canAssignDirectly 
   const designated = await employee({ configure: false }), replacement = await employee({ configure: false });
   for (const s of [designated, replacement]) {
     await module.repository.areas.replaceMine({ actor: s, areas: ['DISTRICT_CAU_GIAY'], expectedVersion: 0, idempotencyKey: `setup-cg-${s.userId}` });
-    await module.repository.availability.updateMine({ actor: s, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-      workingWindows: windows, expectedVersion: 1, idempotencyKey: `setup-cg-win-${s.userId}` } });
+    await seedLegacyAvailability(s);
   }
   await payroll.EmploymentContract.updateMany(
     { employeeId: { $in: [designated, replacement].map(s => new mongoose.Types.ObjectId(s.userId)) } },
@@ -1497,10 +1886,7 @@ test('directed REPLACEMENT preview separates designatedSitter canAssignDirectly 
 test('legacy invite payload without expectedAction never direct-assigns an in-hours FULL_TIME sitter', async () => {
   const fullTime = await employee({ configure: false });
   await module.repository.areas.replaceMine({ actor: fullTime, areas: ['DISTRICT_CAU_GIAY'], expectedVersion: 0, idempotencyKey: `legacy-area-${fullTime.userId}` });
-  await module.repository.availability.updateMine({ actor: fullTime, command: {
-    zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30',
-    workingWindows: windows, expectedVersion: 1, idempotencyKey: `legacy-win-${fullTime.userId}`
-  } });
+  await seedLegacyAvailability(fullTime);
   await payroll.EmploymentContract.updateOne({ employeeId: new mongoose.Types.ObjectId(fullTime.userId) },
     { $set: { employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, weeklyMinutes: 2400 } });
 
@@ -1550,11 +1936,36 @@ test('signed upcoming contract permits onboarding preparation but does not autho
  const saved=await module.repository.areas.replaceMine({actor:sitter,areas:['DISTRICT_HAI_BA_TRUNG'],expectedVersion:0,idempotencyKey:'future-contract-area'});expect(saved.expectedVersion).toBe(1);
  const availability=await module.repository.availability.getMine({actor:sitter});expect(availability.registrationContract.state).toBe('UPCOMING');
  await expect(module.repository.availability.updateMine({actor:sitter,command:{zone:'Asia/Ho_Chi_Minh',effectiveFrom:'2026-10-30',workingWindows:windows,expectedVersion:1,idempotencyKey:'before-contract-shifts'}})).rejects.toMatchObject({code:'CONTRACT_REQUIRED'});
- await module.repository.availability.updateMine({actor:sitter,command:{zone:'Asia/Ho_Chi_Minh',effectiveFrom:'2026-10-31',workingWindows:windows,expectedVersion:1,idempotencyKey:'future-contract-shifts'}});
+ await module.repository.availability.updateMine({actor:sitter,command:{zone:'Asia/Ho_Chi_Minh',effectiveFrom:'2026-10-31',workingWindows:contractHoursFixture,expectedVersion:1,idempotencyKey:'future-contract-shifts'}});
  await expect(module.repository.contractAt(sitter.userId,new Date(clock()),new Date(clock()))).rejects.toMatchObject({code:'CONTRACT_REQUIRED'});
  expect((await module.repository.contractAt(sitter.userId,effectiveAt,effectiveAt)).employmentType).toBe('PART_TIME');
  await connection.collection('employmentcontracts').updateOne({employeeId:new mongoose.Types.ObjectId(sitter.userId)},{$unset:{verifiedBy:''}});
  await expect(module.repository.areas.replaceMine({actor:sitter,areas:[],expectedVersion:2,idempotencyKey:'unverified-contract-areas'})).rejects.toMatchObject({code:'CONTRACT_REQUIRED'});
+});
+
+test('ST-ONB-23 uses the old contract through 23:30 and switches at midnight for scheduling and assignment', async () => {
+  const sitter = await employee(), boundary = new Date('2026-12-27T00:00:00+07:00');
+  const oldStart = new Date('2026-12-26T23:30:00+07:00');
+  const afterBoundary = new Date('2026-12-27T00:30:00+07:00');
+  await payroll.EmploymentContract.updateOne({ employeeId: sitter.userId }, { $set: { endsAt: boundary, endsOn: '2026-12-26' } });
+  await expect(module.repository.contractAt(sitter.userId, oldStart, boundary)).resolves.toMatchObject({ version: 1 });
+  await expect(module.repository.contractAt(sitter.userId, boundary, boundary)).rejects.toMatchObject({ code: 'CONTRACT_REQUIRED' });
+
+  await payrollService.recordContract(actor('ADMIN'), { employeeId: sitter.userId, expectedVersion: 1,
+    employmentType: 'FULL_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 10000000, payCycle: 'MONTHLY', weeklyMinutes: 2400,
+    signedAt: '2026-10-30T00:00:00+07:00', effectiveAt: boundary.toISOString(), contractReference: 'synthetic-onb23-boundary',
+    workplaceRegion: 1, workplaceReference: 'Synthetic Hanoi workplace' }, 'onb23-midnight-contract');
+  await module.repository.availability.updateMine({ actor: sitter, command: {
+    zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', expectedVersion: 2, idempotencyKey: 'onb23-midnight-shifts',
+    workingWindows: [{ weekday: 6, startLocalTime: '23:30', endLocalTime: '00:30' }]
+  } });
+  const before = await visit({ start: oldStart.toISOString(), minutes: 30 });
+  const after = await visit({ start: boundary.toISOString(), minutes: 30 });
+  await expect(module.repository.contractAt(sitter.userId, before.startAt, before.endAt)).resolves.toMatchObject({ version: 1, employmentType: 'PART_TIME' });
+  await expect(module.repository.contractAt(sitter.userId, after.startAt, after.endAt)).resolves.toMatchObject({ version: 2, employmentType: 'FULL_TIME' });
+  await expect(module.repository.eligible(sitter.userId, before)).resolves.toMatchObject({ eligible: true, workingHoursCovered: true });
+  await expect(module.repository.eligible(sitter.userId, after)).resolves.toMatchObject({ eligible: true, workingHoursCovered: true });
+  await expect(module.repository.eligible(sitter.userId, { ...before, endAt: afterBoundary })).rejects.toMatchObject({ code: 'CONTRACT_REQUIRED' });
 });
 
 test('UC-41 GBR-24 confirms an urgent assignment once and returns the MSG81 check-in time', async () => {
@@ -2017,4 +2428,299 @@ test('nobody can be rated when every visit of the booking was cancelled', async 
   reviewNow = closedAt.getTime() + 60000;
   const refused = await rateVisit(String(row._id), 'all-cancelled-rating').expect(409);
   expect(refused.body.error.code).toBe('VISIT_NOT_ELIGIBLE');
+});
+
+test('UC-79 persists a Pet Sitter day-off request, restricts Staff review and reoffers approved visits', async () => {
+  const sitter = await employee();
+  const row = await visit({ start: '2026-11-04T03:00:00Z' });
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = agent => ({ 'x-test-actor': agent.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  await connection.collection('visits').updateOne({ _id: row._id }, {
+    $set: { sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED', assignedAt: new Date(clock()) },
+    $inc: { version: 1 }
+  });
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+  const loaded = await request(app).get(base + '/me').set(headers(sitter)).expect(200);
+  const expectedVersion = loaded.body.data.expectedVersion;
+  const selectedDates = { startDate: '2026-11-04', endDate: '2026-11-04' };
+  const preview = await request(app).get(base + '/affected-visits').query(selectedDates).set(headers(sitter)).expect(200);
+  expect(preview.body.data).toMatchObject({ visits: [expect.objectContaining({ id: String(row._id) })], withdrawalRequired: false });
+  expect(JSON.stringify(preview.body.data)).not.toContain('Synthetic private facility');
+  await request(app).post(base).set(headers(customer)).set('Idempotency-Key', 'uc79-customer-key')
+    .send({ ...selectedDates, reason: 'Nghỉ việc riêng', expectedVersion }).expect(403);
+  await request(app).get(base).set(headers(sitter)).expect(403);
+  await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-missing-reason-key')
+    .send({ ...selectedDates, expectedVersion }).expect(422);
+  const body = { ...selectedDates, reason: 'Nghỉ việc gia đình', expectedVersion };
+  const first = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-day-off-key-01')
+    .send(body).expect(200);
+  expect(first.body.data).toMatchObject({ request: { state: 'PENDING', reason: body.reason },
+    availabilityChanged: false, hasConfirmedVisitConflicts: true });
+  const replay = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-day-off-key-01')
+    .send(body).expect(200);
+  expect(replay.body.data.request.id).toBe(first.body.data.request.id);
+  const keyConflict = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-day-off-key-01')
+    .send({ ...body, reason: 'Lý do khác' }).expect(409);
+  expect(keyConflict.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+  expect(await connection.collection('notifications').countDocuments({ eventType: 'DayOffRequested',
+    recipientId: staff.userId })).toBeGreaterThan(0);
+  expect((await module.repository.availability.getMine({ actor: sitter })).dayOffDates ?? []).not.toContain('2026-11-04');
+
+  const staffList = await request(app).get(base).set(headers(staff)).expect(200);
+  expect(staffList.body.data.counts.PENDING).toBeGreaterThan(0);
+  expect(staffList.body.data.items.some(item => item.id === first.body.data.request.id)).toBe(true);
+  const id = first.body.data.request.id;
+  const detail = await request(app).get(base + '/' + id).set(headers(staff)).expect(200);
+  expect(detail.body.data.visits).toEqual(expect.arrayContaining([expect.objectContaining({ id: String(row._id) })]));
+  const namedSitter = await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) });
+  expect(detail.body.data.sitterName).toBe(namedSitter?.displayName ?? 'Pet Sitter');
+  await request(app).post(base + '/' + id + '/reject').set(headers(staff)).send({ staffNote: '' }).expect(422);
+  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({});
+  expect({ status: approved.status, error: approved.body.error }).toEqual({ status: 200, error: undefined });
+  expect(approved.body.data).toMatchObject({ state: 'APPROVED', requeuedVisitCount: 1 });
+  const current = await connection.collection('visits').findOne({ _id: row._id });
+  expect(current.sitterId).toBeNull();
+  expect(current.handoverRequired).toBe(true);
+  const availability = await module.repository.availability.getMine({ actor: sitter });
+  expect(availability.dayOffDates).toContain('2026-11-04');
+  const history = await request(app).get(base + '/me').set(headers(sitter)).expect(200);
+  expect(history.body.data.requests[0]).toMatchObject({ state: 'APPROVED', reason: body.reason });
+  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(409);
+  const sitterNotices = await connection.collection('notifications').find({
+    recipientId: sitter.userId, eventType: 'DayOffApproved' }).toArray();
+  expect(sitterNotices.length).toBeGreaterThan(0);
+});
+
+test('UC-79 leaves released visits for Staff review when automatic dispatch is disabled', async () => {
+  const sitter = await employee(), replacement = await employee();
+  const row = await visit({ start: '2026-11-06T03:00:00Z' });
+  await connection.collection('visits').updateOne({ _id: row._id }, {
+    $set: { sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED', assignedAt: new Date(clock()) }
+  });
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+  const runtime = employeeSchedulingRuntimeModule({
+    connection, config: { auth: { enabled: true } }, clock, sessionService,
+    env: { EMPLOYEE_SCHEDULING_ENABLED: 'true', EMPLOYEE_DISPATCH_AGENT_ENABLED: 'false' }
+  });
+  const server = express();
+  server.use(express.json(), requestId);
+  server.use(runtime.mount, runtime.router);
+  server.use(errorHandler(() => {}));
+  const base = runtime.mount + '/day-off-requests';
+  const headers = actor => ({ 'x-test-actor': actor.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  try {
+    const { expectedVersion } = (await request(server).get(base + '/me').set(headers(sitter)).expect(200)).body.data;
+    const pending = await request(server).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-manual-dispatch')
+      .send({ startDate: '2026-11-06', endDate: '2026-11-06', reason: 'Nghỉ việc gia đình', expectedVersion }).expect(200);
+    await request(server).post(base + '/' + pending.body.data.request.id + '/approve').set(headers(staff)).send({}).expect(200);
+    expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id })).toBe(0);
+    expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
+      state: 'SCHEDULED', sitterId: null, handoverRequired: true, dispatchReview: { code: 'STAFF_REVIEW_REQUIRED' }
+    });
+    expect(await connection.collection('notifications').countDocuments({ eventType: 'DispatchReviewRequired',
+      recipientId: staff.userId, 'metadata.visitId': String(row._id) })).toBe(1);
+  } finally {
+    await retire(sitter, replacement);
+  }
+});
+
+test('UC-79 rejects requests with visits inside 12 hours, then preserves visits when Staff reject a different request', async () => {
+  const sitter = await employee();
+  const row = await visit({ start: '2026-10-30T11:00:00Z' });
+  await connection.collection('visits').updateOne({ _id: row._id },
+    { $set: { sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED' } });
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = who => ({ 'x-test-actor': who.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  const loaded = await request(app).get(base + '/me').set(headers(sitter)).expect(200);
+  const expectedVersion = loaded.body.data.expectedVersion;
+  const preview = await request(app).get(base + '/affected-visits').set(headers(sitter))
+    .query({ startDate: '2026-10-30', endDate: '2026-10-30' }).expect(200);
+  expect(preview.body.data.withdrawalRequired).toBe(true);
+  const rejected = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-12-hour-rejection')
+    .send({ startDate: '2026-10-30', endDate: '2026-10-30', reason: 'Nghỉ khẩn', expectedVersion }).expect(409);
+  expect(rejected.body.error.code).toBe('WITHDRAWAL_REQUIRED');
+  const pending = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-staff-reject')
+    .send({ startDate: '2026-11-10', endDate: '2026-11-10', reason: 'Nghỉ cuối tuần', expectedVersion }).expect(200);
+  const id = pending.body.data.request.id;
+  const result = await request(app).post(base + '/' + id + '/reject').set(headers(staff))
+    .send({ staffNote: 'Cần bổ sung người trực ca này' }).expect(200);
+  expect(result.body.data).toMatchObject({ state: 'REJECTED', staffNote: 'Cần bổ sung người trực ca này' });
+  expect((await connection.collection('visits').findOne({ _id: row._id })).sitterId).toEqual(new mongoose.Types.ObjectId(sitter.userId));
+  const calendar = await module.repository.availability.getMine({ actor: sitter });
+  expect(calendar.dayOffDates ?? []).not.toContain('2026-11-10');
+  const mine = await request(app).get(base + '/me').set(headers(sitter)).expect(200);
+  expect(mine.body.data.requests.find(item => item.id === id)).toMatchObject({ state: 'REJECTED', staffNote: 'Cần bổ sung người trực ca này' });
+});
+
+test('UC-79 previews all spa pets, Staff sees affected appointments and approves without changing paid or unpaid spa', async () => {
+  const sitter = await employee(), other = await employee();
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = who => ({ 'x-test-actor': who.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  const appointment = new mongoose.Types.ObjectId(), patient = new mongoose.Types.ObjectId();
+  const extra = new mongoose.Types.ObjectId(), originalDate = '2026-11-11';
+  await connection.collection('groomingappointments').insertOne({
+    _id: appointment, customerId: new mongoose.Types.ObjectId(customer.userId), code: 'GR-999999',
+    status: 'BOOKED', version: 0, createdChannel: 'COUNTER', counterPaymentState: 'PAID',
+    prepaid: { amountVnd: 180000 }, pricing: { totalVnd: 180000 },
+    slot: { startAt: new Date('2026-11-11T03:00:00Z'), endAt: new Date('2026-11-11T04:00:00Z') },
+    pets: [
+      { _id: patient, reservedSitterId: new mongoose.Types.ObjectId(sitter.userId), status: 'BOOKED',
+        finalPriceVnd: 100000, durationMinutes: 60, services: [{ serviceId }],
+        petSnapshot: { name: 'Gấu', species: 'DOG', traits: [], weightKg: 4 } },
+      { _id: extra, reservedSitterId: new mongoose.Types.ObjectId(other.userId), status: 'BOOKED',
+        finalPriceVnd: 80000, durationMinutes: 60, services: [{ serviceId }],
+        petSnapshot: { name: 'Mèo', species: 'CAT', traits: [], weightKg: 4 } }
+    ] });
+  const chosen = { startDate: originalDate, endDate: originalDate };
+  const preview = await request(app).get(base + '/affected-visits').query(chosen).set(headers(sitter)).expect(200);
+  expect(preview.body.data.withdrawalRequired).toBe(false);
+  expect(preview.body.data.grooming).toEqual([
+    expect.objectContaining({ id: String(appointment), code: 'GR-999999', pets: [
+      expect.objectContaining({ name: 'Gấu' })] })
+  ]);
+  expect(JSON.stringify(preview.body.data)).not.toMatch(/amountVnd|customerId|prepaid/);
+  const expectedVersion = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.expectedVersion;
+  const sent = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-spa-paid-at-counter')
+    .send({ ...chosen, reason: 'Nghỉ cá nhân', expectedVersion }).expect(200);
+  expect(sent.body.data).toMatchObject({ request: { state: 'PENDING' }, grooming: { count: 1 } });
+  const id = sent.body.data.request.id;
+  const staffPreview = await request(app).get(base + '/' + id).set(headers(staff)).expect(200);
+  expect(staffPreview.body.data.grooming[0].affectedPets).toEqual([
+    expect.objectContaining({ name: 'Gấu' })]);
+  expect(staffPreview.body.data.withdrawalRequired).toBe(false);
+  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(200);
+  expect(approved.body.data.state).toBe('APPROVED');
+  const after = await connection.collection('groomingappointments').findOne({ _id: appointment });
+  expect(after.status).toBe('BOOKED');
+  expect(after.version).toBe(0);
+  expect(after.pets[0].reservedSitterId).toEqual(new mongoose.Types.ObjectId(sitter.userId));
+  expect(after.pets[1].reservedSitterId).toEqual(new mongoose.Types.ObjectId(other.userId));
+  expect(after.prepaid.amountVnd).toBe(180000);
+  expect(await connection.collection('refunds').countDocuments({ appointmentId: appointment })).toBe(0);
+  const afterApproval = await request(app).get(base + '/' + id).set(headers(staff)).expect(200);
+  expect(afterApproval.body.data.grooming[0].affectedPets[0].name).toBe('Gấu');
+});
+
+test('UC-79 blocks spa <12h at submission, allows exact 12h, and blocks checked-in spa at both submission and approval', async () => {
+  const sitter = await employee();
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = who => ({ 'x-test-actor': who.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  const appointment = new mongoose.Types.ObjectId(), start = new Date(clock() + 719 * 60000);
+  await connection.collection('groomingappointments').insertOne({ _id: appointment, code: 'GR-999998',
+    status: 'BOOKED', version: 0, slot: { startAt: start, endAt: new Date(+start + 3600000) },
+    pets: [{ _id: new mongoose.Types.ObjectId(), reservedSitterId: new mongoose.Types.ObjectId(sitter.userId),
+      status: 'BOOKED', durationMinutes: 60, petSnapshot: { name: 'Bông', species: 'DOG' } }] });
+  const dates = { startDate: '2026-10-30', endDate: '2026-10-30' };
+  const expectedVersion = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.expectedVersion;
+  const preview = await request(app).get(base + '/affected-visits').set(headers(sitter)).query(dates).expect(200);
+  expect(preview.body.data.withdrawalRequired).toBe(true);
+  const blocked = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-spa-719')
+    .send({ ...dates, reason: 'Nghỉ khẩn cấp', expectedVersion }).expect(409);
+  expect(blocked.body.error.code).toBe('WITHDRAWAL_REQUIRED');
+  const exactly = new Date(clock() + 720 * 60000);
+  await connection.collection('groomingappointments').updateOne({ _id: appointment }, {
+    $set: { 'slot.startAt': exactly, 'slot.endAt': new Date(+exactly + 3600000) } });
+  const pending = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-spa-exactly-720')
+    .send({ ...dates, reason: 'Nghỉ đã đăng ký', expectedVersion }).expect(200);
+  expect(pending.body.data.request.state).toBe('PENDING');
+  await connection.collection('groomingappointments').updateOne({ _id: appointment }, {
+    $set: { status: 'CHECKED_IN', 'pets.0.status': 'CHECKED_IN' } });
+  const detail = await request(app).get(base + '/' + pending.body.data.request.id).set(headers(staff)).expect(200);
+  expect(detail.body.data.withdrawalRequired).toBe(true);
+  const refused = await request(app).post(base + '/' + pending.body.data.request.id + '/approve')
+    .set(headers(staff)).send({}).expect(409);
+  expect(refused.body.error.code).toBe('WITHDRAWAL_REQUIRED');
+  expect((await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.requests[0].state).toBe('PENDING');
+  const anotherSitter = await employee(), another = new mongoose.Types.ObjectId();
+  await connection.collection('groomingappointments').insertOne({ _id: another, code: 'GR-999997',
+    status: 'CHECKED_IN', slot: { startAt: new Date('2026-11-13T03:00:00Z'),
+      endAt: new Date('2026-11-13T04:00:00Z') },
+    pets: [{ reservedSitterId: new mongoose.Types.ObjectId(anotherSitter.userId), status: 'CHECKED_IN',
+      petSnapshot: { name: 'Tôm', species: 'DOG' } }] });
+  const anotherVersion = (await request(app).get(base + '/me').set(headers(anotherSitter)).expect(200)).body.data.expectedVersion;
+  const invalid = await request(app).post(base).set(headers(anotherSitter)).set('Idempotency-Key', 'uc79-spa-already-checked')
+    .send({ startDate: '2026-11-13', endDate: '2026-11-13',
+      reason: 'Nghỉ phép', expectedVersion: anotherVersion }).expect(409);
+  expect(invalid.body.error.code).toBe('WITHDRAWAL_REQUIRED');
+});
+
+test('UC-79 Staff approval rejects a newly added near-term spa, then can approve after Staff resolves it', async () => {
+  const sitter = await employee();
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = who => ({ 'x-test-actor': who.userId, 'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost', Origin: 'http://localhost' });
+  const dates = { startDate: '2026-10-30', endDate: '2026-10-30' };
+  const expectedVersion = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.expectedVersion;
+  const pending = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-staff-race-spa')
+    .send({ ...dates, reason: 'Nghỉ phép đã đăng ký', expectedVersion }).expect(200);
+  const id = pending.body.data.request.id;
+  const appointment = new mongoose.Types.ObjectId(), start = new Date(clock() + 3600000);
+  await connection.collection('groomingappointments').insertOne({ _id: appointment, code: 'GR-999996',
+    status: 'BOOKED', slot: { startAt: start, endAt: new Date(+start + 3600000) },
+    pets: [{ reservedSitterId: new mongoose.Types.ObjectId(sitter.userId), status: 'BOOKED',
+      petSnapshot: { name: 'Bi', species: 'CAT' } }] });
+  const staffPreview = await request(app).get(base + '/' + id).set(headers(staff)).expect(200);
+  expect(staffPreview.body.data.grooming[0].code).toBe('GR-999996');
+  expect(staffPreview.body.data.withdrawalRequired).toBe(true);
+  const conflict = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(409);
+  expect(conflict.body.error.code).toBe('WITHDRAWAL_REQUIRED');
+  expect((await module.repository.availability.getMine({ actor: sitter })).dayOffDates ?? []).not.toContain('2026-10-30');
+  await connection.collection('groomingappointments').updateOne({ _id: appointment }, {
+    $set: { status: 'CANCELLED', 'pets.0.status': 'CANCELLED_NO_CHARGE' } });
+  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(200);
+  expect(approved.body.data.state).toBe('APPROVED');
+});
+
+test.each([
+  ['FULL_TIME', 2400, [8, 8, 8, 8, 8]],
+  ['PART_TIME', 1200, [8, 8, 4]],
+  ['PART_TIME', 1320, [8, 8, 6]]
+])('UC-29 enforces daily and contract caps for %s (%i minutes)', async (employmentType, weeklyMinutes, days) => {
+  const sitter = await employee({ configure: false });
+  await payroll.EmploymentContract.updateOne({ employeeId: sitter.userId }, { $set: { employmentType, weeklyMinutes } });
+  const planned = days.map((hours, index) => ({ weekday: index + 1, startLocalTime: '08:00',
+    endLocalTime: `${String(8 + hours).padStart(2, '0')}:00` }));
+  if (employmentType === 'FULL_TIME') {
+    const groomingId = oid();
+    await connection.collection('services').insertOne({ _id: groomingId, code: `synthetic-spa-${groomingId}`,
+      presentation: { locations: ['FACILITY'], category: 'Vệ sinh' } });
+    await connection.collection('aisitterprofiles').updateOne({ userId: new mongoose.Types.ObjectId(sitter.userId) },
+      { $addToSet: { serviceIds: groomingId } });
+    planned[1].workLocation = 'SHOP';
+  }
+  const save = (workingWindows, expectedVersion, idempotencyKey) => module.repository.availability.updateMine({
+    actor: sitter, command: { zone: 'Asia/Ho_Chi_Minh', effectiveFrom: '2026-10-30', workingWindows, expectedVersion, idempotencyKey }
+  });
+  await expect(save(planned, 0, 'hours-caps-exact')).resolves.toMatchObject({ expectedVersion: 1, workingWindows: planned });
+  await expect(module.repository.availability.getMine({ actor: sitter }))
+    .resolves.toMatchObject({ registrationContract: { employmentType, weeklyMinutes } });
+  const longDay = [{ weekday: 1, startLocalTime: '08:00', endLocalTime: '16:30' }];
+  await expect(save(longDay, 1, 'hours-caps-day')).rejects.toMatchObject({
+    code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { daily: [{ weekday: 1, minutes: 510 }] } }
+  });
+  const longWeek = [...planned, { weekday: days.length + 1, startLocalTime: '08:00', endLocalTime: '09:00' }];
+  await expect(save(longWeek, 1, 'hours-caps-week')).rejects.toMatchObject({
+    code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { weekly: { minutes: weeklyMinutes + 60, limitMinutes: weeklyMinutes } } }
+  });
+  await expect(save([...planned, { weekday: 1, startLocalTime: '09:00', endLocalTime: '10:00' }], 1, 'hours-caps-overlap'))
+    .rejects.toMatchObject({ code: 'AVAILABILITY_WINDOW_OVERLAP' });
+  expect(await module.repository.availability.getMine({ actor: sitter })).toMatchObject({ expectedVersion: 1, workingWindows: planned });
+});
+
+test('UC-29 preserves legacy windows and counts an overnight window on both calendar days', async () => {
+  const sitter = await employee();
+  const before = await module.repository.availability.getMine({ actor: sitter });
+  const workingWindows = [
+    { weekday: 7, startLocalTime: '22:00', endLocalTime: '02:00' },
+    { weekday: 1, startLocalTime: '08:00', endLocalTime: '14:30' }
+  ];
+  await expect(module.repository.availability.updateMine({ actor: sitter, command: {
+    zone: before.zone, effectiveFrom: '2026-10-30', workingWindows, expectedVersion: before.expectedVersion, idempotencyKey: 'hours-overnight-limit'
+  }})).rejects.toMatchObject({ code: 'WORKING_HOURS_LIMIT_EXCEEDED', details: { fields: { daily: [{ weekday: 1, minutes: 510 }] } } });
+  expect(await module.repository.availability.getMine({ actor: sitter })).toEqual(before);
 });

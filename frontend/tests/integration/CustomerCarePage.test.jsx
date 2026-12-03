@@ -1,5 +1,5 @@
 import { beforeAll } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { CustomerCarePage } from '../../src/pages/customer/CustomerCarePage.jsx';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
@@ -10,7 +10,8 @@ const session = { resolve: async () => ({ status: 'authenticated', user: { id: '
 const catalog = { items: [], breeds: [{ code: 'dog-test', species: 'DOG', name: 'Synthetic dog' }, { code: 'cat-test', species: 'CAT', name: 'Synthetic cat' }], traits: [], workAreas: [{ code: 'HN-TEST', label: 'Synthetic Hanoi area' }] };
 const setup = (kind = 'pets', failure) => {
   const api = { load: jest.fn(async () => ({ data: catalog })), save: jest.fn().mockImplementationOnce(failure ? async () => { throw failure; } : async () => ({ data: { id: 'b'.repeat(24), version: 0 } })).mockResolvedValue({ data: { id: 'b'.repeat(24), version: 0 } }),
-    searchAddress: jest.fn(async () => ({ data: { provider: 'VIETMAP', items: [{ label: 'Synthetic address', coordinates: [105.85, 21.03] }] } })), resolveAddress: jest.fn() };
+    searchAddress: jest.fn(async () => ({ data: { provider: 'VIETMAP', items: [{ label: 'Synthetic address', coordinates: [105.85, 21.03], commune: 'Xã Mẫu', areaCode: 'HN-TEST' }] } })), resolveAddress: jest.fn(),
+    reverseAddress: jest.fn(async coordinates => ({ data: { label: 'Synthetic map address', coordinates, commune: 'Xã Mẫu', areaCode: 'HN-TEST' } })) };
   render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind={kind} api={api} /></SessionProvider></MemoryRouter>);
   return api;
 };
@@ -35,6 +36,7 @@ test('collects breed, weight, explicit unknown health and care information; retr
   fireEvent.click(screen.getByRole('button', { name: /Mình sẽ tự điền/ }));
   fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'), { target: { value: 'UNKNOWN' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mình đã xem lại thông tin của bé/ }));
   fireEvent.submit(screen.getByRole('form', { name: 'Hồ sơ thú cưng từng bước' }));
   await screen.findByText(/Chưa nhận được xác nhận tạo hồ sơ/);
   expect(screen.queryByRole('button', { name: 'Lưu hồ sơ của bé' })).not.toBeInTheDocument();
@@ -42,24 +44,330 @@ test('collects breed, weight, explicit unknown health and care information; retr
   await screen.findByRole('heading', { name: /Đã lưu thú cưng/ });
   expect(api.save).toHaveBeenCalledTimes(2);
   expect(api.save.mock.calls[0]).toEqual(api.save.mock.calls[1]);
-  expect(api.save.mock.calls[0][2]).toMatchObject({ weightKg: 4.2, breedCode: 'dog-test', careNeedsConfirmed: false, careProfile: { allergies: { status: 'UNKNOWN' } } });
+  expect(api.save.mock.calls[0][2]).toMatchObject({ weightKg: 4.2, breedCode: 'dog-test', careNeedsConfirmed: true, careProfile: { allergies: { status: 'UNKNOWN' } } });
 });
 
 test('address search and map selection reset confirmation and save one shared confirmed address', async () => {
   const api = setup('addresses');
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  expect(within(screen.getByRole('dialog', { name: 'Thêm địa chỉ' })).getByRole('textbox', { name: /^Tên người liên hệ/ })).toBeVisible();
+  expect(screen.queryByLabelText('Kinh độ')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Vĩ độ')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Synthetic' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Synthetic address' }));
   expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic address');
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveAttribute('readonly');
+  expect(screen.getByLabelText('Khu vực phục vụ')).toHaveValue('Xã Mẫu');
+  expect(screen.getByLabelText('Khu vực phục vụ')).toHaveAttribute('readonly');
+  expect(screen.getByLabelText('Số điện thoại', { exact: false })).toBeRequired();
   const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
   fireEvent.click(confirmation); expect(confirmation).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' })); expect(confirmation).not.toBeChecked();
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
   fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Synthetic home' } });
-  fireEvent.change(screen.getByLabelText(/Khu vực phục vụ/), { target: { value: 'HN-TEST' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByLabelText('Số điện thoại', { exact: false }), { target: { value: ' 0912345678 ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  expect(screen.getByRole('heading', { name: 'Vui lòng tích xác nhận địa chỉ, khu vực và vị trí ghim chính xác trước khi lưu.' })).toBeVisible();
+  expect(api.save).not.toHaveBeenCalled();
   fireEvent.click(confirmation);
   fireEvent.submit(screen.getByRole('button', { name: 'Lưu địa chỉ' }).closest('form'));
-  await waitFor(() => expect(api.save).toHaveBeenCalledWith('addresses', undefined, expect.objectContaining({ coordinates: [105.85, 21.03], pointConfirmed: true, areaCode: 'HN-TEST' }), expect.any(String)));
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('addresses', undefined, expect.objectContaining({ coordinates: [105.85, 21.03], pointConfirmed: true, areaCode: 'HN-TEST', contactName: 'Nguyễn An', contactPhone: '0912345678' }), expect.any(String)));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thêm địa chỉ' })).not.toBeInTheDocument());
+});
+
+test('the add-address popup closes without saving using its close button', async () => {
+  const api = setup('addresses');
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  const popup = screen.getByRole('dialog', { name: 'Thêm địa chỉ' });
+  fireEvent.click(within(popup).getByRole('button', { name: 'Đóng' }));
+  expect(screen.queryByRole('dialog', { name: 'Thêm địa chỉ' })).not.toBeInTheDocument();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+test('the saved address message remains for five seconds then disappears', async () => {
+  setup('addresses');
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  jest.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' })); });
+    expect(screen.getByRole('heading', { name: 'Đã lưu địa chỉ.' })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(4999); });
+    expect(screen.getByRole('heading', { name: 'Đã lưu địa chỉ.' })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.queryByRole('heading', { name: 'Đã lưu địa chỉ.' })).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
+});
+
+test('the archived address message disappears after five seconds', async () => {
+  const row = { id: 'b'.repeat(24), label: 'Nhà', location: 'Synthetic address', version: 0 };
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: [row] } })),
+    archive: jest.fn(async () => ({ data: { id: row.id, version: 1 } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xóa địa chỉ', exact: true }));
+  jest.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' })); });
+    const name = 'Đã xóa địa chỉ khỏi danh sách. Lịch sử đặt dịch vụ được giữ nguyên.';
+    expect(screen.getByRole('heading', { name })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(4999); });
+    expect(screen.getByRole('heading', { name })).toBeVisible();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
+});
+
+test('the address popup retains an uncertain save and retries the same command', async () => {
+  const api = setup('addresses', { code: 'NETWORK_ERROR' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  const popup = screen.getByRole('dialog', { name: 'Thêm địa chỉ' });
+  const retry = await within(popup).findByRole('button', { name: 'Kiểm tra lại cùng yêu cầu' });
+  expect(within(popup).queryByRole('button', { name: 'Đóng' })).not.toBeInTheDocument();
+  expect(within(popup).getByRole('button', { name: 'Hủy' })).toBeDisabled();
+  fireEvent(popup, new window.Event('cancel', { bubbles: true, cancelable: true }));
+  expect(popup).toHaveAttribute('open');
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thêm địa chỉ' })).not.toBeInTheDocument());
+  expect(api.save).toHaveBeenCalledTimes(2);
+  expect(api.save.mock.calls[1]).toEqual(api.save.mock.calls[0]);
+});
+
+test('a duplicate address keeps the popup open and shows the exact backend validation message', async () => {
+  const api = setup('addresses', { code: 'ADDRESS_ALREADY_SAVED', status: 409 });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  const popup = screen.getByRole('dialog', { name: 'Thêm địa chỉ' });
+  expect(await within(popup).findByRole('heading', { name: 'Địa chỉ này đã được lưu' })).toBeVisible();
+  expect(within(popup).getByRole('textbox', { name: /^Tên người liên hệ/ })).toHaveValue('Nguyễn An');
+  expect(within(popup).getByRole('button', { name: 'Lưu địa chỉ' })).toBeEnabled();
+  expect(api.save).toHaveBeenCalledTimes(1);
+});
+
+test.each([true, false])('edits address contact details, including legacy records: %s', async legacy => {
+  const row = { id: 'b'.repeat(24), label: 'Nhà', location: 'Synthetic address', areaCode: 'HN-TEST',
+    coordinates: [105.85, 21.03], version: 2,
+    ...(!legacy && { contactName: 'Nguyễn An', contactPhone: '0912345678' }) };
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: [row] } })),
+    save: jest.fn(async () => ({ data: { id: row.id, version: 3 } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Nhà', exact: true })).toBeVisible();
+  expect(screen.getByText('Địa chỉ: Synthetic address')).toBeVisible();
+  expect(screen.getByText(`Người liên hệ: ${legacy ? 'Chưa cung cấp' : 'Nguyễn An'}`)).toBeVisible();
+  expect(screen.getByText(`Số điện thoại: ${legacy ? 'Chưa cung cấp' : '0912345678'}`)).toBeVisible();
+  expect(screen.getByText('Ghi chú: Không có')).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+  const editPopup = screen.getByRole('dialog', { name: 'Cập nhật địa chỉ' });
+  expect(within(editPopup).getByRole('textbox', { name: /^Tên người liên hệ/ })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: /^Tên người liên hệ/ })).toHaveValue(legacy ? '' : 'Nguyễn An');
+  const phone = screen.getByLabelText('Số điện thoại', { exact: false });
+  expect(phone).toHaveValue(legacy ? '' : '0912345678');
+  expect(screen.queryByText('Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.')).not.toBeInTheDocument();
+  fireEvent.change(phone, { target: { value: 'abc' } });
+  expect(phone).toBeInvalid();
+  expect(screen.queryByText('Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  expect(api.save).not.toHaveBeenCalled();
+  expect(screen.getByText('Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.')).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Trần Bình' } });
+  fireEvent.change(phone, { target: { value: '+84987654321' } });
+  expect(screen.queryByText('Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('addresses', row.id,
+    expect.objectContaining({ contactName: 'Trần Bình', contactPhone: '+84987654321', expectedVersion: 2 }), expect.any(String)));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Cập nhật địa chỉ' })).not.toBeInTheDocument());
+});
+
+test('required field errors appear only after Save and reset when reopening the form', async () => {
+  const api = setup('addresses');
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  expect(screen.queryByText('Vui lòng nhập số điện thoại.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  expect(screen.getByText('Vui lòng nhập số điện thoại.')).toBeVisible();
+  expect(screen.getByText('Vui lòng nhập tên gợi nhớ.')).toBeVisible();
+  expect(screen.getByRole('textbox', { name: /^Tên người liên hệ/ })).toBeRequired();
+  expect(screen.getByText('Vui lòng nhập tên người liên hệ.')).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: '   ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  expect(screen.getByText('Vui lòng nhập tên người liên hệ.')).toBeVisible();
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm địa chỉ' }));
+  expect(screen.queryByText('Vui lòng nhập số điện thoại.')).not.toBeInTheDocument();
+});
+
+test.each(['0212345678', '+840912345678', '+85912345678', '0912 345678'])('rejects invalid mobile %s only after Save', async phone => {
+  const api = setup('addresses');
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  const input = screen.getByRole('textbox', { name: /^Số điện thoại/ });
+  fireEvent.change(input, { target: { value: phone } });
+  const message = 'Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.';
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  expect(screen.getByText(message)).toBeVisible();
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '+84912345678' } });
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+});
+
+test('map lookup clears stale address data and blocks saving on lookup failure', async () => {
+  const api = setup('addresses');
+  api.reverseAddress.mockRejectedValue(new Error('Synthetic lookup failure'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  expect(await screen.findByText(/Chưa xác định được địa chỉ từ vị trí ghim/)).toBeVisible();
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('');
+  expect(screen.getByLabelText('Khu vực phục vụ')).toHaveValue('');
+  expect(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ })).toBeDisabled();
+  fireEvent.submit(screen.getByRole('button', { name: 'Lưu địa chỉ' }).closest('form'));
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+test('a resolved commune with legacy city coverage clears the submitted area error', async () => {
+  const api = setup('addresses');
+  api.reverseAddress.mockResolvedValue({ data: { label: 'Synthetic address', coordinates: [105.85, 21.03],
+    commune: 'Xã Mẫu', areaCode: 'CITY_HANOI' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText('Khu vực phục vụ')).toHaveValue('Xã Mẫu'));
+  expect(screen.getByLabelText('Khu vực phục vụ')).not.toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByLabelText('Số điện thoại', { exact: false }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('addresses', undefined,
+    expect.objectContaining({ areaCode: 'CITY_HANOI' }), expect.any(String)));
+});
+
+test.each(['success', 'failure'])('a delayed Place %s cannot overwrite a newer map pin or its confirmation', async outcome => {
+  const api = setup('addresses');
+  let finish, fail;
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [
+    { label: 'Old suggestion', provider: 'VIETMAP', refId: 'geocode:old' }
+  ] } });
+  api.resolveAddress.mockImplementation(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Old address' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Old suggestion' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
+  fireEvent.click(confirmation);
+  await act(async () => {
+    if (outcome === 'failure') fail(new Error('Old request failed'));
+    else finish({ data: { label: 'Old address', coordinates: [105, 20], commune: 'Old commune', areaCode: 'OLD' } });
+  });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address');
+  expect(screen.getByLabelText('Khu vực phục vụ')).toHaveValue('Xã Mẫu');
+  expect(confirmation).toBeChecked();
+  expect(screen.queryByText('Chưa xác định được vị trí địa chỉ đã chọn.')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('addresses', undefined, expect.objectContaining({
+    location: 'Synthetic map address', coordinates: [105.85, 21.03], areaCode: 'HN-TEST', pointConfirmed: true
+  }), expect.any(String)));
+});
+
+test('a new Place intent invalidates a pending reverse before the Place response arrives', async () => {
+  const api = setup('addresses');
+  let finishReverse, finishPlace;
+  api.reverseAddress.mockImplementation(() => new Promise(resolve => { finishReverse = resolve; }));
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [
+    { label: 'New suggestion', provider: 'VIETMAP', refId: 'geocode:new' }
+  ] } });
+  api.resolveAddress.mockImplementation(() => new Promise(resolve => { finishPlace = resolve; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'New address' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New suggestion' }));
+  await act(async () => { finishReverse({ data: { label: 'Stale reverse', coordinates: [105.85, 21.03], commune: 'Stale commune', areaCode: 'OLD' } }); });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).not.toHaveValue('Stale reverse');
+  await act(async () => { finishPlace({ data: { label: 'New selected address', coordinates: [106, 21], commune: 'New commune', areaCode: 'HN-TEST' } }); });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('New selected address');
+});
+
+test('does not save the previously confirmed address while a new Place is pending', async () => {
+  const api = setup('addresses');
+  let finishPlace;
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [{ label: 'New Place', provider: 'VIETMAP', refId: 'new' }] } });
+  api.resolveAddress.mockImplementation(() => new Promise(resolve => { finishPlace = resolve; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
+  fireEvent.click(confirmation);
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'New' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New Place' }));
+  expect(confirmation).not.toBeChecked();
+  expect(confirmation).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Lưu địa chỉ' })).toBeDisabled();
+  expect(api.save).not.toHaveBeenCalled();
+  await act(async () => { finishPlace({ data: { label: 'New address', coordinates: [106, 21], commune: 'Xã mới', areaCode: 'HN-TEST' } }); });
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('New address');
+  expect(confirmation).not.toBeChecked();
+  expect(confirmation).toBeEnabled();
+});
+
+test('keeps the old address unconfirmed when a new Place fails to resolve', async () => {
+  const api = setup('addresses');
+  let failPlace;
+  api.searchAddress.mockResolvedValue({ data: { provider: 'VIETMAP', items: [{ label: 'Unresolvable Place', provider: 'VIETMAP', refId: 'bad' }] } });
+  api.resolveAddress.mockImplementation(() => new Promise((_resolve, reject) => { failPlace = reject; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  const confirmation = screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ });
+  fireEvent.click(confirmation);
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Bad' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Unresolvable Place' }));
+  await act(async () => { failPlace(new Error('Synthetic resolve failure')); });
+  expect(screen.getByText('Chưa xác định được vị trí địa chỉ đã chọn.')).toBeVisible();
+  expect(confirmation).not.toBeChecked();
+  expect(confirmation).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Lưu địa chỉ' })).toBeDisabled();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+test('a stale reverse lookup cannot replace a newer selected address', async () => {
+  const api = setup('addresses');
+  let finish;
+  api.reverseAddress.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Synthetic' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Synthetic address' }));
+  finish({ data: { label: 'Old location', coordinates: [105, 20], commune: 'Old commune', areaCode: 'OLD' } });
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic address'));
+  expect(screen.getByLabelText('Khu vực phục vụ')).toHaveValue('Xã Mẫu');
 });
 
 test('unavailable care source does not become an empty list and prevents creation', async () => {
@@ -92,9 +400,35 @@ test('a malformed successful create acknowledgement keeps the original command t
   const api=setup('pets',{code:'INVALID_RESPONSE',status:200});await waitFor(()=>expect(screen.getByRole('button',{name:'Thêm thú cưng'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'Thêm thú cưng'}));
   fillWizardToHealth();fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));fireEvent.click(screen.getByRole('button',{name:'Tiếp theo'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
   fireEvent.submit(screen.getByRole('form',{name:'Hồ sơ thú cưng từng bước'}));await screen.findByText(/Chưa nhận được xác nhận tạo hồ sơ/);
   fireEvent.click(screen.getByRole('button',{name:'Thử lại cùng yêu cầu'}));await screen.findByRole('heading',{name:/Đã lưu thú cưng/});
   expect(api.save.mock.calls[1]).toEqual(api.save.mock.calls[0]);
+});
+
+test('does not create a pet until the owner confirms the reviewed information',async()=>{
+  const api=setup();await waitFor(()=>expect(screen.getByRole('button',{name:'Thêm thú cưng'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'Thêm thú cưng'}));
+  fillWizardToHealth();fireEvent.click(screen.getByRole('button',{name:/Bổ sung sau nhé/}));fireEvent.click(screen.getByRole('button',{name:'Tiếp theo'}));
+  fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
+  expect(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/})).toBeInvalid();
+  expect(screen.getByRole('alert')).toHaveTextContent('Vui lòng xác nhận đã kiểm tra thông tin và nhu cầu chăm sóc trước khi lưu hồ sơ.');
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('pet editing shows a Vietnamese warning until care information is confirmed',async()=>{
+  const pet={id:'b'.repeat(24),name:'Mây',species:'DOG',breedCode:'dog-test',weightKg:5,version:0,careNeedsConfirmed:true};
+  const api={load:jest.fn().mockResolvedValue({data:{...catalog,items:[pet]}}),save:jest.fn()};
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage api={api}/></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sửa hồ sơ'}));
+  fireEvent.change(screen.getByLabelText('Tên thú cưng',{exact:false}),{target:{value:'Mây mới'}});
+  fireEvent.click(screen.getByRole('button',{name:'Lưu thú cưng'}));
+  expect(screen.getByRole('alert')).toHaveTextContent('Vui lòng xác nhận đã kiểm tra thông tin và nhu cầu chăm sóc trước khi lưu hồ sơ.');
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox',{name:/Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/}));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 

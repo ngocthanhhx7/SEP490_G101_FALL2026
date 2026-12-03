@@ -123,7 +123,7 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
   });
 
   // SHOP-ELIG-01..04
-  function buildEligHarness({ refusals = 0, overdue = null, userActive = true, verifiedContact = true } = {}) {
+  function buildEligHarness({ grooming = [], refusals = 0, overdue = null, userActive = true, verifiedContact = true } = {}) {
     const models = {
       Product: {}, ProductOrder: {}, ProductCart: {}, ProductStockReceipt: {}, Supplier: {},
       ProductCustomerRefusal: { collection: { countDocuments: async () => refusals } },
@@ -133,6 +133,7 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
     };
     const conn = wrapConn(models, {
       collection: (name) => ({
+        find: () => chain(grooming),
         findOne: async () => {
           if (name === 'customer_tiers') return { tier: 'SILVER' };
           if (name === 'customer_tier_policies') return {
@@ -163,6 +164,14 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
     expect(await overdueElig.read(CID, { includeReason: true })).toMatchObject({
       discountBps: 0,
       discountBlockedReason: 'OVERDUE'
+    });
+  });
+
+  test('PWC-UT-014 preserves the tier but blocks discounts while grooming money is due', async () => {
+    const eligibility = buildEligHarness({ grooming: [{ pricing: { totalVnd: 100000 }, payment: { amountVnd: 40000 } }] });
+    await expect(eligibility.readDiscountHold(CID)).resolves.toBe('OVERDUE');
+    await expect(eligibility.read(CID, { includeReason: true })).resolves.toMatchObject({
+      tierCode: 'SILVER', discountBps: 0, discountBlockedReason: 'OVERDUE'
     });
   });
 
@@ -418,8 +427,9 @@ describe('Visit Tracker, Booking Cancellation & Visit Handover', () => {
         insertOne: async doc => { insertedRefunds.push(doc); return {}; }
       },
       employeevisitoffers: { updateMany: async () => ({}) },
+      employeescheduleevents: { insertMany: async () => ({}) },
       bookingchangerequests: { find: () => ({ limit: () => ({ toArray: async () => [] }) }) },
-      users: { find: () => ({ toArray: async () => [{ _id: new Types.ObjectId(CID), displayName: 'Khách An' }] }) },
+      users: { find: () => ({ toArray: async () => [{ _id: new Types.ObjectId(CID), displayName: 'Khách An', roles: ['CUSTOMER'] }] }) },
       notificationoutboxes: { insertOne: async () => ({}), updateOne: async () => ({}) }
     };
     const models = {

@@ -44,7 +44,13 @@ function appointmentSchema() {
     surchargeVnd: money, surchargeConsent: Boolean,
     checkInPhotos: [new Schema({ storageRef: { type: String, maxlength: 300 } }, embedded)],
     checkInCondition: { type: String, maxlength: 2000 }, confirmedDifficulty: { type: String, maxlength: 40 },
-    assignedSitterId: oid, startedAt: Date, readyAt: Date, stoppedAt: Date, stopReason: { type: String, maxlength: 1000 },
+    assignedSitterId: oid, dayOffOriginalSitterId: oid, dayOffReassignedAt: Date, dayOffReassignedBy: oid,
+    // The effective interval of a late staff reassignment. The original booked
+    // slot is immutable; occupancy must use this interval once it exists.
+    assignmentWindow: new Schema({
+      startAt: { type: Date, required: true }, endAt: { type: Date, required: true }
+    }, embedded),
+    startedAt: Date, readyAt: Date, stoppedAt: Date, stopReason: { type: String, maxlength: 1000 },
     handedBack: Boolean,
     cancellation: new Schema({ at: Date, byStaffId: oid, reason: { type: String, maxlength: 1000 } }, embedded)
   }, { strict: 'throw' });
@@ -67,6 +73,7 @@ function appointmentSchema() {
     createdChannel: { type: String, enum: ['COUNTER'] },
     createdBy: oid,
     counterCheckoutId: { type: String, maxlength: 80 },
+    counterProfileHidden: { type: Boolean, select: false },
     counterPaymentState: { type: String, enum: ['AWAITING_PAYMENT', 'PAID', 'CANCELLED'] },
     counterPaymentDeadlineAt: Date,
     prepaid: new Schema({
@@ -84,8 +91,11 @@ function appointmentSchema() {
       addressText: { type: String, required: true, maxlength: 500 },
       distanceMeters: { type: Number, min: 0, required: true },
       tier: { type: new Schema({ fromKm: { type: Number, min: 0, required: true }, toKm: { type: Number, min: 0, required: true } }, embedded), required: true },
-      feeVnd: { ...money, required: true }, policyVersion: { ...count, min: 1, required: true }
+      feeVnd: { ...money, required: true }, policyVersion: { ...count, min: 1, required: true },
+      dispatchedAt: Date, pickedUpAt: Date
     }, embedded),
+    pickupTransportDecision: new Schema({ at: Date, byStaffId: oid,
+      state: { type: String, enum: ['DEPARTED', 'NOT_DEPARTED'] } }, embedded),
     shop: { type: new Schema({ address: { type: String, required: true, maxlength: 500 } }, embedded), required: true },
     bookedAt: { type: Date, required: true },
     requestReceipt: { type: new Schema({ key: { type: String, required: true }, fingerprint: { type: String, required: true },
@@ -96,7 +106,7 @@ function appointmentSchema() {
     cancellation: new Schema({
       at: { type: Date, required: true },
       byRole: { type: String, enum: GROOMING_CANCELLATION_ROLES, required: true },
-      byUserId: { type: oid, required: true },
+      byUserId: { type: oid, required() { return this.byRole !== 'SYSTEM'; } },
       reason: { type: String, maxlength: 1000 }
     }, embedded),
     payment: new Schema({
@@ -113,6 +123,7 @@ function appointmentSchema() {
   schema.index({ code: 1 }, { unique: true });
   schema.index({ 'requestReceipt.key': 1 }, { unique: true });
   schema.index({ 'pets.reservedSitterId': 1, status: 1, 'slot.endAt': 1 });
+  schema.index({ 'pets.reservedSitterId': 1, status: 1, 'pets.assignmentWindow.endAt': 1 });
   schema.index({ customerId: 1, 'slot.startAt': -1 });
   schema.index({ counterPaymentState: 1, counterPaymentDeadlineAt: 1 });
   schema.index({ 'slot.localDate': 1, status: 1, 'slot.startAt': 1 });

@@ -6,6 +6,7 @@ import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
+import { canBookOnline, onlineLocations } from '../../utils/shop-grooming.js';
 import { BookingCheckoutForm, BookingConfirmation } from './BookingCheckout.jsx';
 
 const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
@@ -27,7 +28,7 @@ function CustomerBasket({ services, session, compact }) {
       const items = rows.map(row => {
         const service = services.find(s => s.id === row.serviceId), unit = service.price.unitLabel;
         return { serviceId: row.serviceId, petIds: [row.petId], visitCount: Number(row.visits),
-          durationMinutes: unit === 'tiếng' ? Number(row.units) * 60 : unit === '30 phút' ? Number(row.units) * 30 : service.details?.durationMinutes || 60,
+          durationMinutes: service.details?.durationMinutes || 60,
           ...(unit === 'ngày' ? { dayCount: Number(row.units) } : {}),
           ...(unit === 'km' ? { distanceMeters: Math.round(Number(row.units) * 1000) } : {}) };
       });
@@ -38,6 +39,7 @@ function CustomerBasket({ services, session, compact }) {
   if (pets.status === 'loading') return <p role="status">Đang tải hồ sơ thú cưng…</p>;
   if (pets.status === 'empty') return <p><Link to="/account/pets">Thêm hồ sơ thú cưng</Link></p>;
   if (pets.status !== 'success') return <div><p role="alert">Chưa tải được hồ sơ thú cưng.</p><button type="button" onClick={pets.retry}>Thử lại</button></div>;
+  if (!services.length) return <BookingConfirmation api={api} />;
   return <><BookingConfirmation api={api} /><form onSubmit={submit} className="pwc-service-basket" hidden={compact && checkout}>
     {rows.map((row, index) => {
       const service = services.find(s => s.id === row.serviceId), unit = service?.price.unitLabel;
@@ -49,7 +51,7 @@ function CustomerBasket({ services, session, compact }) {
           <option value="">Chọn bé</option>{pets.data.filter(p => service?.species.includes(p.species)).map(p => <option key={p.id || p._id} value={p.id || p._id}>{p.name}</option>)}
         </select></label>
         <label>Số lượt<input type="number" min="1" max="60" step="1" required value={row.visits} onChange={e => edit(row.key, { visits: e.target.value })} /></label>
-        {['tiếng', '30 phút', 'ngày', 'km'].includes(unit) && <label>{unit === 'km' ? 'Km / lượt' : unit === 'ngày' ? 'Ngày / lượt' : 'Đơn vị / lượt (' + unit + ')'}
+        {['ngày', 'km'].includes(unit) && <label>{unit === 'km' ? 'Km / lượt' : unit === 'ngày' ? 'Ngày / lượt' : 'Đơn vị / lượt (' + unit + ')'}
           <input type="number" required min={unit === 'km' ? '0.001' : '1'} max={unit === 'km' ? '1000' : unit === 'ngày' ? '60' : unit === 'tiếng' ? '24' : '48'} step={unit === 'km' ? '0.001' : '1'} value={row.units} onChange={e => edit(row.key, { units: e.target.value })} />
         </label>}
         <button type="button" aria-label={'Xóa dịch vụ ' + (index + 1)} title="Xóa dịch vụ" onClick={() => { requestId.current++; setRows(old => old.filter(r => r.key !== row.key)); setResult(null); setStatus('idle'); }}><Trash2 size={18} /></button>
@@ -76,7 +78,7 @@ function CustomerBasket({ services, session, compact }) {
         [`Giảm giá hạng ${({ MEMBER: 'Member', SILVER: 'Silver', GOLD: 'Gold' })[result.tier?.code] ?? ''}`, -(result.tierDiscountVnd ?? 0)],
         ['Tổng thanh toán', result.totalVnd]
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
-      <p>Thanh toán toàn bộ qua payOS trong 15 phút sau khi đặt lịch. Báo giá có hiệu lực đến {new Date(result.expiresAt).toLocaleTimeString('vi-VN')}.</p>
+      <p>Thanh toán toàn bộ qua payOS theo hạn hiển thị sau khi đặt lịch. Báo giá có hiệu lực đến {new Date(result.expiresAt).toLocaleTimeString('vi-VN')}.</p>
       {compact && result.items?.length > 0 && <Button type="button" onClick={() => setCheckout(true)}>Chọn lịch cho các buổi</Button>}
     </div>}
   </form>{result?.items?.length > 0 && <div hidden={compact && !checkout}>
@@ -86,11 +88,15 @@ function CustomerBasket({ services, session, compact }) {
     setParams(current => { const next = new globalThis.URLSearchParams(current); next.set('booking', booking.id); return next; }); setResult(null); setRows([]); setCheckout(false);
   }} /></div>}</>;
 }
-export function ServiceBasket({ services }) {
+export function ServiceBasket({ services: catalogServices }) {
+  const services = catalogServices.filter(canBookOnline).map(service => ({
+    ...service, details: { ...service.details, locations: onlineLocations(service) }
+  }));
   const session = useSession();
   const compact = usePhoneApp();
   const [open, setOpen] = useState(false);
-  if (!services.length) return null;
+  const [params] = useSearchParams();
+  if (!services.length && !params.has('booking')) return null;
   return <section className="pwc-service-basket-section" aria-labelledby="basket-title"><h2 id="basket-title">Dịch vụ bạn chọn</h2>
     {session.status === 'authenticated' && session.user?.roles?.includes('CUSTOMER')
       ? compact ? <>

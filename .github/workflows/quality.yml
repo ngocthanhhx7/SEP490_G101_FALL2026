@@ -6,8 +6,44 @@ on:
     branches: [develop, main]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  application:
+  backend-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npm run check:architecture && npm run lint && npm audit --omit=dev
+        working-directory: backend
+  backend:
+    name: backend (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npm test -- --shard=${{ matrix.shard }}/2
+        working-directory: backend
+  frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -16,23 +52,35 @@ jobs:
         with:
           node-version: 24.22.1
           cache: npm
-          cache-dependency-path: |
-            backend/package-lock.json
-            frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - run: npm run lint && npm test && npm run build
+        working-directory: frontend
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: npm ci --ignore-scripts
-        working-directory: backend
-      - run: npm ci --ignore-scripts
-        working-directory: frontend
-      - run: npm run check:architecture
-        working-directory: backend
-      - run: npm run lint && npm test
-        working-directory: backend
-      - run: npm audit --omit=dev
-        working-directory: backend
-      - run: npm run lint && npm test && npm run build
-        working-directory: frontend
       - run: python -m unittest discover -s backend/tests/python -p 'test_*.py'
       - run: python -m unittest discover -s backend/tests/deployment -p 'test_*.py'
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [backend-quality, backend, frontend, python]
+    if: ${{ always() }}
+    steps:
+      - name: Require every check to succeed
+        env:
+          BACKEND_QUALITY: ${{ needs.backend-quality.result }}
+          BACKEND_TESTS: ${{ needs.backend.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          PYTHON: ${{ needs.python.result }}
+        run: |
+          test "$BACKEND_QUALITY" = success
+          test "$BACKEND_TESTS" = success
+          test "$FRONTEND" = success
+          test "$PYTHON" = success

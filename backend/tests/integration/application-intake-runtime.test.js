@@ -54,7 +54,8 @@ async function upload(owner, key = 'synthetic-image-key-0001', status = 201) {
 }
 function application(owner, documentId) {
   return { displayName: 'Ứng viên kiểm thử', contactChannel: 'EMAIL', contactValue: owner.email,
-    dateOfBirth: '1998-04-12', identityNumber: 'TEST12345678', experience: 'Kinh nghiệm chăm sóc chó mèo tại nhà.',
+    dateOfBirth: '1998-04-12', gender: 'Nữ', residence: 'Cầu Giấy, Hà Nội', identityNumber: 'TEST12345678',
+    identityIssuedOn: '2020-04-12', identityIssuedBy: 'Cơ quan kiểm thử', experience: 'Kinh nghiệm chăm sóc chó mèo tại nhà.',
     policyVersions, requestedServices: ['Dắt chó đi dạo'], workAreas: ['Khu vực kiểm thử, Hà Nội'],
     documents: (documentSets.get(documentId) ?? [documentId, 'b'.repeat(64), 'c'.repeat(64)]).map((id,index)=>({documentId:id,storageRef:id,documentType:['IDENTITY_FRONT','IDENTITY_BACK','PORTRAIT'][index]})) };
 }
@@ -105,7 +106,7 @@ test('registration → private upload → application → scoped OTP status → 
   body.employmentType = 'FULL_TIME';
   const created = await submit(owner, body).expect(201);
   expect(created.body.data.state).toBe('PENDING');
-  expect(JSON.stringify(created.body)).not.toMatch(/TEST12345678|1998-04-12|private-images/);
+  expect(JSON.stringify(created.body)).not.toMatch(/TEST12345678|1998-04-12|Cầu Giấy|Cơ quan kiểm thử|private-images/);
   await submit(owner, body).expect(200);
   const { SitterApplication } = sitterApplicationModels(connection);
   expect(await SitterApplication.countDocuments()).toBe(1);
@@ -113,7 +114,7 @@ test('registration → private upload → application → scoped OTP status → 
   expect(stored.applicantParticularsCiphertext).toBeUndefined();
   const privateStored=await SitterApplication.findById(stored._id).select('+applicantParticularsCiphertext').lean();
   expect(privateStored.applicantParticularsCiphertext).toBeTruthy();
-  expect(JSON.stringify(privateStored)).not.toMatch(/TEST12345678|1998-04-12/);
+  expect(JSON.stringify(privateStored)).not.toMatch(/TEST12345678|1998-04-12|Cầu Giấy|Cơ quan kiểm thử/);
   // Original authenticated replay can restore only a matching omitted snapshot.
   await SitterApplication.updateOne({_id:stored._id},{$unset:{applicantParticularsCiphertext:''}});
   await submit(owner,{...body,dateOfBirth:'1997-04-12'}).expect(409);
@@ -153,7 +154,8 @@ test('registration → private upload → application → scoped OTP status → 
   const contractRoot=`/api/v1/applications/${created.body.data.id}/employment-contract`, signedOn=new Date(clockNow+7*3600000).toISOString().slice(0,10);
   const defaults=await request(app).get(contractRoot).set(adminHeaders).expect(200);
   expect(defaults.headers['cache-control']).toContain('no-store');
-  expect(defaults.body.data.prefill.terms).toMatchObject({identityNumber:body.identityNumber,dateOfBirth:body.dateOfBirth,employeeEmail:owner.email});
+  expect(defaults.body.data.prefill.terms).toMatchObject({identityNumber:body.identityNumber,dateOfBirth:body.dateOfBirth,
+    gender:body.gender,residence:body.residence,identityIssuedOn:body.identityIssuedOn,identityIssuedBy:body.identityIssuedBy,employeeEmail:owner.email});
   await owner.agent.get(contractRoot).expect(403);
   await request(app).get(contractRoot).expect(401);
 
@@ -365,6 +367,7 @@ test('owner intake exposes rejection and server cooldown boundary, excludes inte
 test('signed-in applicants read directly, edit pending information once and cannot cross ownership or race a reviewer',async()=>{
   const owner=await register('owner-self@example.test'),other=await register('other-self@example.test');
   const doc=await upload(owner),body=application(owner,doc);body.employmentType='PART_TIME';
+  delete body.displayName; body.familyAndMiddleName='Nguyễn Văn'; body.givenName='An';
   const created=await submit(owner,body).expect(201),id=created.body.data.id;
   const mine=await owner.agent.get('/api/v1/applications/me').expect(200);
   expect(mine.headers['cache-control']).toContain('no-store');expect(mine.body.data.application).toMatchObject({id,state:'PENDING',canEdit:true,dateOfBirth:body.dateOfBirth,identityNumber:body.identityNumber});
@@ -377,7 +380,9 @@ test('signed-in applicants read directly, edit pending information once and cann
   expect(JSON.stringify((await owner.agent.get('/api/v1/applications/me')).body)).not.toContain('Synthetic internal note');
 
   await request(app).get('/api/v1/applications/me').expect(401);
-  const update={applicationId:id,expectedVersion:0,displayName:'Ứng viên đã cập nhật',dateOfBirth:body.dateOfBirth,identityNumber:body.identityNumber,employmentType:'FULL_TIME',experience:'Kinh nghiệm đã được cập nhật đầy đủ.',requestedServices:['Chăm sóc tổng hợp'],workAreas:['Khu vực tổng hợp'],documents:body.documents};
+  const update={applicationId:id,expectedVersion:0,displayName:'Ứng viên đã cập nhật',dateOfBirth:body.dateOfBirth,gender:body.gender,
+    residence:'Ba Đình, Hà Nội',identityNumber:body.identityNumber,identityIssuedOn:body.identityIssuedOn,identityIssuedBy:body.identityIssuedBy,
+    employmentType:'FULL_TIME',experience:'Kinh nghiệm đã được cập nhật đầy đủ.',requestedServices:['Chăm sóc tổng hợp'],workAreas:['Khu vực tổng hợp'],documents:body.documents};
   const save=(account,value,key='synthetic-owned-update')=>account.agent.post('/api/v1/applications/me/updates').set({...base,'X-CSRF-Token':account.csrf,'Idempotency-Key':key}).send(value);
   await save(other,update).expect(404);
   await owner.agent.post('/api/v1/applications/me/updates').set(base).send(update).expect(403);
@@ -387,7 +392,7 @@ test('signed-in applicants read directly, edit pending information once and cann
   await save(owner,update).expect(200).expect(r=>expect(r.body.data.replayed).toBe(true));
   await save(owner,{...update,displayName:'Different'},'synthetic-owned-update').expect(409);
   await save(owner,update,'stale-owner-update').expect(409);
-  const fresh=await owner.agent.get('/api/v1/applications/me').expect(200);expect(fresh.body.data.application).toMatchObject({displayName:update.displayName,version:1,employmentType:'FULL_TIME'});
+  const fresh=await owner.agent.get('/api/v1/applications/me').expect(200);expect(fresh.body.data.application).toMatchObject({displayName:update.displayName,familyAndMiddleName:null,givenName:null,version:1,employmentType:'FULL_TIME'});
   // Use an actual Admin session fixture from the test runtime, as in the full onboarding test.
   const admin=await userModel(connection).create({displayName:'Synthetic reviewing admin',roles:['ADMIN'],state:'ACTIVE',synthetic:false,authEpoch:0,version:0});
   const sessions=createSessionService({connection,tokenSecret:env.SESSION_TOKEN_SECRET,csrfSecret:env.SESSION_CSRF_SECRET,clock:()=>clockNow});

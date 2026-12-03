@@ -1,6 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { usePayrollWorkspace } from '../../hooks/usePayrollWorkspace.js';
 import { PayrollStatement, PayrollAdjustment, PayrollField, PayrollLoadState, PayrollPager, money, date, payrollStatus } from '../../components/payroll/PayrollDetails.jsx';
+
+import { formatVietnamDate } from '../../utils/calendar-date.js';
+import { SITTER_PAY_SLIPS_ID } from '../../constants/sitter-payroll.js';
 
 const MSG66_ADVANCE_SENT = 'Đề nghị của bạn đã được gửi cho Admin.';
 
@@ -11,10 +15,24 @@ export function EmployeePayrollPage({ api }) {
   const adjustmentCursor = adjustmentPages.at(-1);
   const load = useCallback(options => api.own({ ...options, advanceCursor, statementCursor, adjustmentCursor }), [api, advanceCursor, statementCursor, adjustmentCursor]);
   const state = usePayrollWorkspace(load);
+  const { hash } = useLocation();
+  const statementHeading = useRef(null);
+  const hasPayroll = Boolean(state.data);
+  useEffect(() => {
+    if (!hasPayroll || hash !== '#' + SITTER_PAY_SLIPS_ID) return;
+    statementHeading.current?.focus({ preventScroll: true });
+    statementHeading.current?.scrollIntoView?.({ block: 'start' });
+  }, [hasPayroll, hash]);
   const contracts = state.data?.contracts || [];
-  const today = new Date();
-  const contract = Object.hasOwn(state.data || {}, 'activeContractId') ? contracts.find(c => c.id === state.data.activeContractId)
-    : contracts.find(c => new Date(c.effectiveAt) <= today && (!c.endsAt || new Date(c.endsAt) > today));
+  let contract;
+  if (Object.hasOwn(state.data || {}, 'activeContractId')) {
+    contract = contracts.find(c => c.id === state.data.activeContractId);
+  } else {
+    const asOf = new Date();
+    const effective = contracts.find(c => new Date(c.effectiveAt) <= asOf);
+    if (effective && (!effective.endsAt || new Date(effective.endsAt) > asOf)) contract = effective;
+  }
+  const contractEndDate = formatVietnamDate(contract?.endsOn ?? contract?.endsAt);
   const submit = async event => {
     event.preventDefault(); const form = event.currentTarget, data = new window.FormData(form);
     const body = { amountVnd: Number(data.get('amountVnd')), reason: data.get('reason'), settlementPeriod: data.get('settlementPeriod'), settlementConsentReference: data.get('settlementConsentReference') };
@@ -32,11 +50,12 @@ export function EmployeePayrollPage({ api }) {
     </div>}
     <PayrollLoadState state={loadState} />
     {state.data && <>
-      <nav className="sitter-availability__jump" aria-label="Lương và tạm ứng"><a href="#sitter-pay-slips">Phiếu lương</a><a href="#sitter-pay-advance">Tạm ứng</a><a href="#sitter-pay-adjustments">Điều chỉnh</a></nav>
+      <nav className="sitter-availability__jump" aria-label="Lương và tạm ứng"><a href={'#' + SITTER_PAY_SLIPS_ID}>Phiếu lương</a><a href="#sitter-pay-advance">Tạm ứng</a><a href="#sitter-pay-adjustments">Điều chỉnh</a></nav>
       <section><h2>Hợp đồng hiện tại</h2>{contract ? <div className="payroll-summary">
         <div><strong>{contract.employmentType === 'FULL_TIME' ? 'Toàn thời gian' : 'Bán thời gian'}</strong>{contract.workScheduleMode==='SELF_REGISTERED'?'Tối thiểu ':''}{contract.weeklyMinutes / 60} giờ/tuần</div>
         <div><strong>{money(contract.monthlyBaseVnd)}</strong>Gross/tháng</div>
         <div><strong>{contract.payCycle === 'WEEKLY' ? 'Hàng tuần' : 'Hàng tháng'}</strong>Kỳ trả theo hợp đồng</div>
+        {contractEndDate && <div><strong>{contractEndDate}</strong>Ngày kết thúc</div>}
       </div> : <p>Chưa có hợp đồng đang hiệu lực được Admin xác minh.</p>}</section>
       <section><h2 id="sitter-pay-advance" tabIndex={-1}>Đề nghị tạm ứng</h2>{contract && <><p>Hạn mức: {money(Math.floor(contract.monthlyBaseVnd / 2))}/tháng.</p>
         <form className="payroll-form" onSubmit={submit}>
@@ -57,7 +76,7 @@ export function EmployeePayrollPage({ api }) {
           }}>Rút đề nghị</button>}
         </article>)}
         <PayrollPager label="tạm ứng" pages={advancePages} setPages={setAdvancePages} nextCursor={state.data.advanceNextCursor} busy={state.busy} />
-      </section><section><h2 id="sitter-pay-slips" tabIndex={-1}>Phiếu lương</h2>{!state.data.statements.length && <p>Chưa có phiếu lương.</p>}
+      </section><section><h2 id={SITTER_PAY_SLIPS_ID} ref={statementHeading} tabIndex={-1}>Phiếu lương</h2>{!state.data.statements.length && <p>Chưa có phiếu lương.</p>}
         {state.data.statements.map(row => <PayrollStatement key={row.id} statement={row} />)}
         <PayrollPager label="phiếu lương" pages={statementPages} setPages={setStatementPages} nextCursor={state.data.statementNextCursor} busy={state.busy} />
       </section>

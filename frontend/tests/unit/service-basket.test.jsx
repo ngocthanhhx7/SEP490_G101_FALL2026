@@ -7,7 +7,7 @@ jest.mock('../../src/contexts/SessionContext.jsx', () => ({ useSession: jest.fn(
 jest.mock('../../src/services/service-basket-api.js', () => ({ createServiceBasketApi: jest.fn() }));
 afterEach(cleanup);
 const serviceId = 'a'.repeat(24), petId = 'b'.repeat(24);
-const services = [{ id: serviceId, name: 'Tắm thú cưng', species: ['DOG'], price: { unitLabel: 'lần' }, details: { durationMinutes: 60 } }];
+const services = [{ id: serviceId, name: 'Tắm thú cưng', species: ['DOG'], price: { unitLabel: 'lần' }, details: { durationMinutes: 60, locations: ['HOME'] } }];
 const result = { items: [], baseVnd: 300000, surchargeVnd: 0, discountVnd: 9000, orderFeeVnd: 0, totalVnd: 291000, paymentMode: 'PREPAY', expiresAt: '2026-11-01T10:00:00Z' };
 function setup() {
   useSession.mockReturnValue({ status: 'authenticated', user: { id: 'owner', roles: ['CUSTOMER'] }, getCsrfToken: () => 'synthetic-csrf' });
@@ -26,7 +26,7 @@ test('guest sees sign-in and does not query private pets', () => {
 });
 test('customer sends service visits and owned pet to backend, then clears stale quote on edit', async () => {
   const api = setup(); renderBasket(); await fillBasket(); fireEvent.click(screen.getByText('Xem báo giá'));
-  await screen.findByText(/Thanh toán toàn bộ qua payOS trong 15 phút/);
+  await screen.findByText(/Thanh toán toàn bộ qua payOS theo hạn hiển thị sau khi đặt lịch/);
   expect(api.quote).toHaveBeenCalledWith([{ serviceId, petIds: [petId], visitCount: 3, durationMinutes: 60 }]);
   fireEvent.change(screen.getByLabelText('Số lượt'), { target: { value: '4' } });
   expect(screen.queryByText('Tổng dự kiến')).toBeNull();

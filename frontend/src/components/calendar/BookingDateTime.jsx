@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { timelineMinute } from './CalendarTimeline.jsx';
 import { WeekCalendar } from './WeekCalendar.jsx';
 
-export function BookingDateTime({ label, value, onChange, today, minimum, name, disabled, readOnly, compact = false, visits, activeVisit = 0, durationMinutes, markedDays }) {
+export function BookingDateTime({ label, value, onChange, today, minimum, name, disabled, readOnly, compact = false, visits, activeVisit = 0, durationMinutes, markedDays, error = '', errorId }) {
   const [visible, setVisible] = useState(!compact);
   const [draftDay, setDraftDay] = useState('');
   const [savedDay = '', time = ''] = value.split('T');
@@ -18,7 +18,7 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
   }
   const directField = <label className="pwc-booking-daytime__manual">{label}
     <input type="datetime-local" name={name} required={compact} readOnly={readOnly} disabled={disabled}
-      value={value} min={compact && !readOnly ? minimum : undefined}
+      value={value} aria-invalid={Boolean(error)} aria-describedby={error && errorId ? errorId : undefined}
       onChange={changeNative} />
   </label>;
   return <div className="pwc-booking-daytime">
@@ -26,7 +26,11 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
       disabled={disabled} onClick={() => setVisible(open => !open)}>{visible ? 'Ẩn lịch tuần' : 'Mở lịch tuần'}</button>}
     {visible && !readOnly && <>
       <WeekCalendar value={day} today={today} min={minimum.slice(0, 10)} markedDays={markedDays} monthOverview={!compact}
-        onChange={setDraftDay}
+        onChange={selectedDay => {
+          setDraftDay(selectedDay);
+          // A highlighted day must agree with the value submitted by the form.
+          if (time) onChange(`${selectedDay}T${time}` >= minimum ? `${selectedDay}T${time}` : '');
+        }}
         legend={<div className="pwc-booking-legend" aria-label="Chú thích lịch">
           <span data-kind="open">Có thể chọn giờ</span><span data-kind="disabled">Không thể chọn</span>
           <span data-kind="selected">Buổi đang chỉnh</span>
@@ -56,7 +60,8 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
         ? `Đã chọn ${time}${endLabel} ngày ${savedDay.slice(8)}/${savedDay.slice(5, 7)}`
         : 'Chọn một ô giờ trên lịch.'}</p>
       {day && <label className="pwc-booking-daytime__manual">Chọn giờ khác trong ngày {day.slice(8)}/{day.slice(5, 7)}
-        <input type="time" value={savedDay === day ? time : ''} disabled={disabled} min={day === minimum.slice(0, 10) ? minimum.slice(11) : undefined}
+        <input type="time" value={savedDay === day ? time : ''} disabled={disabled}
+          aria-invalid={Boolean(error)} aria-describedby={error && errorId ? errorId : undefined}
           onChange={event => {
             const hour = event.target.value;
             setDraftDay(day);
@@ -68,5 +73,6 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
       <summary>Nhập ngày giờ trực tiếp</summary>
       {directField}
     </details>}
+    {error && <p id={errorId} className="booking-error pwc-booking-daytime__error" role="alert">{error}</p>}
   </div>;
 }

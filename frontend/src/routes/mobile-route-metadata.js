@@ -11,7 +11,7 @@ const metadata = [
   ["M07","/account/addresses","Địa chỉ","account","detail",["CUSTOMER"]],
   ["M08","/account/pets","Thú cưng","pets","root",["CUSTOMER"]],
   ["M09","/account/pets/:petId","Hồ sơ thú cưng","pets","detail",["CUSTOMER"]],
-  ["M10","/account/bookings","Lịch hẹn","bookings","root",["CUSTOMER"]],
+  ["M10","/account/bookings","Đơn chăm sóc","bookings","root",["CUSTOMER"]],
   ["M11","/customer/product-orders","Đơn mua hàng","account","detail",["CUSTOMER"]],
   ["M12","/account/bookings/:bookingId","Chi tiết đơn","bookings","detail",["CUSTOMER"]],
   ["M12B","/account/bookings/:bookingId/visits","Lịch các buổi","bookings","detail",["CUSTOMER"]],

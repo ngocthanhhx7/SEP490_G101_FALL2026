@@ -22,20 +22,23 @@ selected private images locally through `ApplicationImagePreview`. Blob URLs are
 released when files change or the preview unmounts; selecting/viewing a file does
 not upload it. Images are limited to JPG/PNG, 5 MB and 4 megapixel. Submission
 errors identify the affected field/file and preserve input for correction.
+The form also collects gender, residence, identity number, issue date and issuer from the applicant's document. The owned pending application editor can correct these values before review; the contract editor receives them as private editable hints. Historical applications can leave missing hints for Admin to fill.
 
 `BookingCheckout.jsx` imports shared component-specific `booking-checkout.css`
 so the same controls render in catalog and recommendation flows. Customer
 completion ratings remain separate from public profile moderation.
 
-HomePage implements Figma 280:7416 using local exported images/icons and FC DK Cool Crayon, Nunito and the Figma navigation/wordmark fonts. The header and footer use their dedicated supplied frames; the old embedded shopping header is not used.
+PhoneHomePage reuses the responsive HomePage sections inside the mobile shell, with the same catalog and public footer. HomePage implements Figma 280:7416 using local exported images/icons and FC DK Cool Crayon, Nunito and the Figma navigation/wordmark fonts. The header and footer use their dedicated supplied frames; the old embedded shopping header is not used.
 
-ServiceListPage reads the `q` query parameter so header search and footer service links share the same Vietnamese search behavior. Only published catalog entries carry real prices and service-detail actions. The empty/error states remain explicit; illustrative care cards do not create unpublished offers.
+ServiceListPage reads `q`, `species`, `category`, `location`, `sort`, `page` and `shown` query parameters so header search, footer service links, filters and Back navigation preserve state. Desktop renders a 3-column (2-column at narrower widths) card grid with a 232px sidebar, breadcrumb, category chips, top search, result count, sorting control and numbered pagination; Mobile PWA renders a compact header flow with direct search, category chips, horizontal cards, load-more, filter bottom sheet and booking method selector (`service-catalog/`). Only published catalog entries carry real prices and service-detail actions. The empty/error/skeleton states remain explicit; illustrative care cards do not create unpublished offers.
 
-ServiceListPage and ProductListPage use CatalogLayout with the shared sidebar controls in `styles/catalog-layout.css`: labeled search with keyword clearing, species/category dropdowns and filter reset. Service location and sorting also live in the sidebar. Result totals appear only in the shared bottom pagination. Product filters retain URL state and debounced search; service sorting and filtering reset pagination.
+`ServiceAreasPage` filters published area names locally by the entered characters. Search is case-insensitive but accent-sensitive (`á` differs from `a`, `đ` differs from `d`); multiple whitespace-separated terms can appear in any order. Shared area descriptions and misspelling guesses do not affect matches.
 
-The catalog uses photo cards, price badges, server-owned scope lists and detail links. service-visuals.js gives each of the 13 demo service codes its own local photograph, shared by list cards and detail pages; name/species fallbacks remain for other published services. Photo sources and licenses are recorded in public/assets/services/credits.json and credits.html. Editable prices come from the API. Header label: Dịch vụ. frontend/index.html explicitly selects the PawWorld paw SVG favicon.
+ProductListPage continues using `CatalogLayout` with the shared sidebar controls in `styles/catalog-layout.css` without regression.
 
-`PublicServiceCards` and `service-cards.css` own the shared published-service cards on Home and the catalogue: fixed-ratio photographs, category/species, duration/location, description, server price and detail action. Home uses the full image URL without assuming a Figma asset directory and selects home care, walking and bathing when published. The catalogue also supports resetting filters and sorting by base price or Vietnamese name. Descriptions are shown once; complete scope remains on the detail page.
+The catalog uses photo cards, price badges, server-owned scope lists and detail links. `utils/service-visuals.js` (with a compatibility re-export at `pages/public/service-visuals.js`) gives each of the 13 demo service codes and vet-escort its own local photograph, shared by list cards, Home and detail pages; name/species fallbacks remain for other published services. Photo sources and licenses are recorded in `public/assets/services/credits.json` and `credits.html`. Editable prices come from the API. Header label: Dịch vụ. `frontend/index.html` explicitly selects the PawWorld paw SVG favicon.
+
+`PublicServiceCards` and `service-cards.css` retain the Home page three-card service preview (`HomePage.jsx`), while `/services` (`ServiceListPage.jsx`) uses `DesktopServiceCard` and `MobileServiceCard` with unified `BookingCTA` and `BookingMethodSelector` without affecting Home or Products. Descriptions on Desktop catalog cards clamp cleanly while complete scope remains on the detail page.
 
 `ServiceDetailsPage` renders the public service template. It uses the existing
 catalog response and the published customer-visible steps in `ServiceCareWorkflow`.
@@ -46,6 +49,11 @@ prose cannot compete with the current catalog or quote. Custom policy copy,
 effective date and version remain visible. `service-detail.css` is scoped to the
 detail template. Service details begin with the hero across breakpoints. The
 mobile app shell owns the Back control and safe-area navigation.
+The "Dịch vụ khác" links use published catalog entries and mark the current service.
+The service areas page publishes notice hours and maximum span only after the
+public booking policy responds with valid limits. The time-limits card has a
+loading state and its own retry. Other booking policy values use their R3 defaults
+when unavailable.
 
 PublicSiteLayout handles cross-route Home anchors and focus. Responsive checks cover desktop and 320/390px widths; role dashboards keep their own layout.
 
@@ -57,10 +65,11 @@ SignInPage adapts Figma 2:5284 to the existing OTP flow. Email and SMS use the s
 
 RegistrationPage owns role choice and progression within the shared public header/footer. CustomerRegistrationPage validates account details/consent and sends email OTP directly. SitterApplicationPage opens after loading a guest intake capability, without account registration or email OTP first. The form collects both email and phone, uses the dedicated applicant-document upload adapter, policy consent and server receipts. Switching roles keeps the public layout. The application-status route also uses PublicSiteLayout. See [registration flow](../../../../doc/testing/registration-sitter-flow.md).
 
-Application receipts show the owner's rejection reason and Vietnam-local retry
-instant. The refresh action reads the server's canReapply flag before opening a
-new form; the device clock cannot bypass the waiting screen. Public OTP status
-provides a reapplication link when its server projection permits it.
+The signed-in apply entry opens the status page for the owner's open
+application. During cooldown, the form shows MSG38 with the server-formatted
+Vietnam date. Refresh checks the server's canReapply flag before restoring the
+form. Public OTP status provides a reapplication link when its server projection
+permits it.
 
 `ProductListPage.jsx` and `ProductDetailsPage.jsx` are the public shop at `/products` and `/products/:productId`. Filters live in the URL (`q`, `category`, `pet`); only Shown products are returned by the API. A guest pressing "Thêm vào giỏ hàng" is sent to sign-in and returns to the product page. Out-of-stock products lock the button (MSG98). Pressing + when the quantity already equals what can be sold shows MSG58 and the number does not go up (D-219; `QuantityStepper` `onLimit`); the cart still locks + at that quantity. A quantity above what can be sold when adding re-reads the product and shows MSG58 with the current number. Product Details shows the photos through `ProductGallery` (D-249): the large photo with a thumbnail row below it when the product has two or more photos, the single photo alone, or the brand placeholder when it has none. Product List and the cart keep showing the first photo.
 

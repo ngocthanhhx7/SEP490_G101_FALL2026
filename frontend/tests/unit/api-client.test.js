@@ -21,6 +21,14 @@ test('preserves a safe current available quantity on stock adjustment conflicts'
   }
 });
 
+test('keeps a bounded minute booking notice in an error response', async () => {
+  const fetchImpl = async () => response(422, { error: { code: 'BOOKING_NOTICE_REQUIRED',
+    noticeHours: 2, noticeMinutes: 1 } });
+  await expect(createApiClient({ fetchImpl })('/checkout/bookings'))
+    .rejects.toMatchObject({ noticeHours: 2, noticeMinutes: 1 });
+  expect(new ApiError('BOOKING_NOTICE_REQUIRED', 422, { noticeMinutes: 0 }).noticeMinutes).toBeUndefined();
+});
+
 test('retains correlation ID, retry interval and OTP feedback fields without exposing backend message', async () => {
   const correlationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const retryAfterAt = '2026-11-24T03:30:00.000Z';

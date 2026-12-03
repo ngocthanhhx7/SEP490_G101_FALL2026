@@ -24,6 +24,7 @@
 }
 .pwc-phone-app:not([data-tabs]) .pwc-phone-content { padding-bottom: var(--pwc-safe-bottom); }
 .pwc-phone-app .pwc-public-footer, .pwc-phone-app .pwc-role-shell__footer { display: none; }
+.pwc-phone-app[data-route="M31"] .pwc-public-footer { display: block; }
 .pwc-phone-app .pwc-public-header {
   position: sticky;
   top: 0;

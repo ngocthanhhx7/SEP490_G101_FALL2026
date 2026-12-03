@@ -107,9 +107,23 @@ test('optional health and vaccine details do not block a profile save', async ()
   fireEvent.click(screen.getAllByRole('button', { name: 'Chỉnh sửa hồ sơ' })[0]);
   expect(screen.getByRole('combobox', { name: 'Thông tin vaccine do bạn cung cấp · trạng thái' }))
     .toHaveValue('NOT_PROVIDED');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tên thú cưng' }), { target: { value: 'Mây nhỏ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await screen.findByRole('heading', { name: 'Hồ sơ đã được cập nhật' });
-  expect(api.updatePet).toHaveBeenCalledWith(PET_ID, { name: 'Mây', species: 'DOG', careFields: {} }, { expectedVersion: 7 });
+  expect(api.updatePet).toHaveBeenCalledWith(PET_ID, { name: 'Mây nhỏ', species: 'DOG', careFields: {} }, { expectedVersion: 7 });
+});
+
+test('reports an error instead of sending an empty profile update', async () => {
+  const api = {
+    getPet: jest.fn().mockResolvedValue({ data: petView(), status: 200, pending: false }),
+    updatePet: jest.fn(),
+  };
+  renderPetPage(api);
+  await screen.findByRole('heading', { name: 'Mây' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Chỉnh sửa hồ sơ' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await screen.findByRole('heading', { name: 'Chưa có thay đổi' })).toBeInTheDocument();
+  expect(api.updatePet).not.toHaveBeenCalled();
 });
 
 test('allows an explicit unknown status and sets old species-only fields to not applicable on species change', async () => {

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Button, Notice } from '../../components/ui/index.js';
+import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { OperationsBadge } from '../../components/common/OperationsWorkspace.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { formatWithdrawalDate as date, formatWithdrawalTime as time } from '../../constants/visit-withdrawal-messages.js';
@@ -60,10 +60,16 @@ export function StaffReassignPage({ api, visitId }) {
   // While the page reloads after a refusal, the last list stays in place so the message and the form do not jump.
   const data = resource.data ?? (resource.status === 'loading' ? kept : null);
   const [selected, setSelected] = useState(''), [reason, setReason] = useState(''), [blank, setBlank] = useState(false);
+  const [filters, setFilters] = useState({ search: '', employmentType: '' });
   const [notice, setNotice] = useState(null), [listNotice, setListNotice] = useState(''), [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false), operation = useRef(null);
   useEffect(() => { setSelected(value => data?.items.some(item => item.sitterId === value) ? value : ''); }, [data]);
   const name = id => [...(data?.items ?? []), ...(data?.blocked ?? [])].find(item => item.sitterId === id)?.displayName ?? 'Người chăm sóc';
+  const candidates = useMemo(() => {
+    const search = filters.search.trim().toLocaleLowerCase('vi');
+    return (data?.items ?? []).filter(item => (!search || item.displayName?.toLocaleLowerCase('vi').includes(search))
+      && (!filters.employmentType || item.employmentType === filters.employmentType));
+  }, [data?.items, filters]);
 
   async function submit(event) {
     event.preventDefault();
@@ -82,8 +88,8 @@ export function StaffReassignPage({ api, visitId }) {
     } catch (error) {
       const uncertain = !error.status || error.status >= 500 || ['NETWORK_ERROR', 'TIMEOUT', 'HTTP_ERROR', 'INVALID_RESPONSE'].includes(error.code);
       if (!uncertain) operation.current = null;
-      if (error.code === 'REASSIGN_VISIT_CHANGED') {
-        setNotice(error.sitterName ? productMessage('MSG25', { name: error.sitterName }) : 'Buổi này vừa thay đổi. Trang đã cập nhật thông tin mới nhất.');
+      if (['REASSIGN_VISIT_CHANGED', 'DIRECTED_WITHDRAWAL_CONSENT_REQUIRED'].includes(error.code)) {
+        if (error.code === 'REASSIGN_VISIT_CHANGED') setNotice(error.sitterName ? productMessage('MSG25', { name: error.sitterName }) : 'Buổi này vừa thay đổi. Trang đã cập nhật thông tin mới nhất.');
         setSelected(''); resource.retry();
       } else if (error.code === 'REASSIGN_SITTER_NOT_ELIGIBLE') {
         setListNotice(productMessage('MSG45', { name: error.sitterName ?? name(selected), reason: reasonText(error.reasonCode) })); setSelected(''); resource.retry();
@@ -94,6 +100,7 @@ export function StaffReassignPage({ api, visitId }) {
     } finally { setBusy(false); }
   }
 
+  const consentRequired = resource.code === 'DIRECTED_WITHDRAWAL_CONSENT_REQUIRED';
   const gone = resource.status === 'error' && [404, 409].includes(resource.httpStatus);
   return <section className="ops-workspace staff-reassign">
     <Link className="staff-reassign__back" to={backTo}>← Quay lại Điều phối ca</Link>
@@ -103,7 +110,7 @@ export function StaffReassignPage({ api, visitId }) {
     </header>
     {notice && <Notice state="error" title="Buổi đã thay đổi">{notice}</Notice>}
     {resource.status === 'loading' && !data && <p role="status">Đang tải buổi cần đổi người…</p>}
-    {gone && <Notice state="empty" title="Buổi này không còn đổi người được."><Link to={backTo}>Về Điều phối ca</Link></Notice>}
+    {gone && <Notice state="empty" title={consentRequired ? 'Duyệt yêu cầu rút buổi rồi đề xuất người thay để khách xác nhận.' : 'Buổi này không còn đổi người được.'}><Link to={backTo}>Về Điều phối ca</Link></Notice>}
     {resource.status === 'error' && !gone && <Notice state="error" title="Chưa tải được buổi." action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>}>
       {resource.httpStatus === 429 ? 'Đã kiểm tra nhiều lần. Chờ một phút rồi tải lại.' : null}</Notice>}
     {resource.status === 'forbidden' && <Notice state="forbidden" title="Chỉ nhân viên hoặc quản trị mới đổi được người chăm sóc." />}
@@ -111,9 +118,16 @@ export function StaffReassignPage({ api, visitId }) {
       <VisitCard data={data} api={api} />
       <section className="staff-reassign__card dispatch-picker" aria-labelledby="staff-reassign-pick">
         <h2 id="staff-reassign-pick">Chọn người thay</h2>
-        {data.items.length > 0 && <DispatchCandidateOptions items={data.items} selected={selected} disabled={busy} onSelect={id => { setSelected(id); setListNotice(''); }} name="reassign-sitter"
+        {data.items.length > 0 && <div className="staff-reassign__filters">
+          <Input label="Tìm người chăm sóc" value={filters.search} disabled={busy} onChange={event => { setFilters({ ...filters, search: event.target.value }); setSelected(''); }} />
+          <Select label="Hình thức làm việc" value={filters.employmentType} disabled={busy} onChange={event => { setFilters({ ...filters, employmentType: event.target.value }); setSelected(''); }}>
+            <option value="">Tất cả</option><option value="FULL_TIME">Toàn thời gian</option><option value="PART_TIME">Bán thời gian</option>
+          </Select>
+        </div>}
+        {candidates.length > 0 && <DispatchCandidateOptions items={candidates} selected={selected} disabled={busy} onSelect={id => { setSelected(id); setListNotice(''); }} name="reassign-sitter"
           meta={item => <><span className="staff-reassign__meta">{item.employmentType && `${sitterLabel(item.employmentType)} · `}Tuần này đã làm {formatDuration((item.weeklyMinutes ?? 0) * 60000)}</span>
           <span className="staff-reassign__meta"><OperationsBadge tone="success">Nhận được</OperationsBadge></span></>} />}
+        {data.items.length > 0 && candidates.length === 0 && <Notice state="empty" title="Không có người chăm sóc phù hợp bộ lọc." />}
         {data.items.length === 0 && <Notice state="warning" title="Chưa có người chăm sóc nào nhận được buổi này.">Có thể huỷ buổi không tính phí ở Điều phối ca.</Notice>}
         {data.blocked.length > 0 && <DispatchBlockedSection blocked={data.blocked} selected={selected} prefix="/staff" radios />}
         {listNotice && <p role="alert" className="staff-reassign__error">{listNotice}</p>}

@@ -47,6 +47,7 @@ function makeReceipt({ data, eventId, orderCode, receivedAt }) {
     provider: PROVIDER,
     providerOrderCode: orderCode,
     providerTransactionReference: transactionReference,
+    ...(typeof data.paymentLinkId === 'string' && data.paymentLinkId.trim() && { providerPaymentLinkId: data.paymentLinkId.trim() }),
     amountVnd: Number.isSafeInteger(data.amount) ? data.amount : null,
     currency: typeof data.currency === 'string' ? data.currency : null,
     providerCode: typeof data.code === 'string' ? data.code : null,
@@ -76,8 +77,11 @@ function classifyReceipt({ data, orderCode, receipt, intent, receivedAt }) {
   if (canonicalOrderCode(intent.providerReference) !== orderCode) return reconcile('REFERENCE_MISMATCH', intent);
   if (!Number.isSafeInteger(data.amount) || data.amount <= 0) return reconcile('INVALID_AMOUNT', intent);
   if (data.currency !== EXPECTED_CURRENCY) return reconcile('CURRENCY_MISMATCH', intent);
-  if (data.code !== SUCCESS_CODE) return reconcile('PROVIDER_PAYMENT_NOT_SUCCESSFUL', intent);
-  if (!receipt.providerTransactionReference) return reconcile('TRANSACTION_REFERENCE_MISSING', intent);
+  const successful = data.code === SUCCESS_CODE;
+  const regularBooking = !isOrderIntent(intent) && intent.kind !== 'COUNTER_BOOKING';
+  if (!successful && (!regularBooking || !/^\d{2}$/u.test(receipt.providerCode ?? '')))
+    return reconcile('PROVIDER_PAYMENT_NOT_SUCCESSFUL', intent);
+  if (successful && !receipt.providerTransactionReference) return reconcile('TRANSACTION_REFERENCE_MISSING', intent);
   if (intent.state !== 'PENDING') {
     return reconcile(intent.state === 'EXPIRED' ? 'INTENT_EXPIRED' : 'INTENT_NOT_PENDING', intent);
   }
@@ -92,13 +96,20 @@ function classifyReceipt({ data, orderCode, receipt, intent, receivedAt }) {
   if (!Number.isSafeInteger(intent.amountVnd) || intent.amountVnd <= 0) {
     return reconcile('INTENT_AMOUNT_UNAVAILABLE', intent);
   }
+  const expiresAt = asDate(intent.expiresAt);
+  // A verified late transfer must be refunded for the amount actually received,
+  // even when it differs from the amount the customer was asked to pay.
+  if (successful && !isOrderIntent(intent) && intent.currency === EXPECTED_CURRENCY && expiresAt && receivedAt >= expiresAt) {
+    return reconcile('INTENT_EXPIRED', intent);
+  }
   if (data.amount !== intent.amountVnd) return reconcile('AMOUNT_MISMATCH', intent);
   if (intent.currency !== EXPECTED_CURRENCY) return reconcile('INTENT_CURRENCY_UNAVAILABLE', intent);
 
-  const expiresAt = asDate(intent.expiresAt);
   if (!isOrderIntent(intent)) {
     if (!expiresAt) return reconcile('INTENT_EXPIRY_UNAVAILABLE', intent);
-    if (receivedAt.getTime() >= expiresAt.getTime()) return reconcile('INTENT_EXPIRED', intent);
+    // Owner decision: a callback received at/after expiry requires reconciliation,
+    // even when the signed provider transaction time is before the deadline.
+    if (receivedAt >= expiresAt) return reconcile('INTENT_EXPIRED', intent);
   }
   if (intent.id === undefined || intent.id === null || String(intent.id).length === 0) {
     return reconcile('INTENT_ID_UNAVAILABLE', intent);
@@ -109,7 +120,7 @@ function classifyReceipt({ data, orderCode, receipt, intent, receivedAt }) {
 
   return {
     ...kindOf(intent),
-    type: 'MARK_PAID',
+    type: successful ? 'MARK_PAID' : 'MARK_FAILED',
     intentId: String(intent.id),
     expectedIntentVersion: intent.version,
     expectedIntentState: 'PENDING',
@@ -123,7 +134,7 @@ function makeOutboxEvent({ receipt, decision }) {
   return {
     eventId: receipt.eventId,
     logicalOperationId: receipt.eventId,
-    type: verified ? 'PaymentVerified' : 'PaymentReconciliationRequired',
+    type: verified ? 'PaymentVerified' : decision.type === 'MARK_FAILED' ? 'PaymentAttemptFailed' : 'PaymentReconciliationRequired',
     aggregateId: decision.intentId ?? null,
     // The repository uses this precondition for its atomic write and assigns the committed
     // aggregate version when it serializes the final outbox envelope.
@@ -136,7 +147,7 @@ function makeOutboxEvent({ receipt, decision }) {
       providerOrderCode: receipt.providerOrderCode,
       amountVnd: receipt.amountVnd,
       currency: receipt.currency,
-      ...(verified ? {} : { reason: decision.reason })
+      ...(decision.type === 'RECONCILE' ? { reason: decision.reason } : {})
     }
   };
 }
@@ -151,6 +162,7 @@ function formatRepositoryResult(result, decision) {
     };
   }
   if (result.status === 'APPLIED' && decision.type === 'MARK_PAID') return { status: 'PAYMENT_VERIFIED' };
+  if (result.status === 'APPLIED' && decision.type === 'MARK_FAILED') return { status: 'PAYMENT_FAILED' };
   throw new TypeError('Webhook repository returned an unsupported outcome');
 }
 

@@ -30,3 +30,9 @@ basket, and selected form editors use native dialogs for focus containment.
 screen parent or a validated source URL. Compact screens use document scrolling with
 safe-area spacing from the shell and an in-flow sticky tab bar. `AppRoutes.jsx`
 continues to own permissions and URL compatibility.
+
+Trên thanh web hẹp, nút điều hướng đứng đầu, logo ở cạnh nút và các hành động
+tài khoản nằm bên phải. Workspace dùng cùng mốc chiều cao an toàn cho thanh trên,
+drawer và nền phủ. Màn PWA có thanh quay lại/tiêu đề theo metadata riêng.
+
+When `collapsibleNavigation` and `searchableNavigation` are enabled (Admin shell), `RoleDashboardLayout` renders a standalone overview destination (`Tổng quan`), accordion group sections (one expanded at a time, auto-expanding the active route's group), explicit group icons, a desktop collapse toggle to an Icon Rail (`68px`) persisted locally, and a live feature search bar (`utils/navigation-search.js`) supporting keyboard navigation and diacritic-insensitive matching.

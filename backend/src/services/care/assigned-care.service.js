@@ -1,12 +1,15 @@
 import { handoverPending } from './visit-handover-policy.service.js';
 import { extractVisitCareInstructions } from './visit-care-instructions.service.js';
+import { ACCESS_NOTE_VIEWED } from '../../constants/access-note-audit.js';
 import { Types } from 'mongoose';
 import { id, fail, exact, digest } from '../../validators/pet-care.validator.js';
 import { schedulingKey } from '../../validators/employee-scheduling.validator.js';
+import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 
 const oid = value => new Types.ObjectId(value);
-export function createAssignedCareService({ repository, clock = Date.now }) {
+export function createAssignedCareService({ connection, repository, clock = Date.now }) {
   const { col, uow, models } = repository;
+  const reference = createReferenceCatalogFacade({ connection });
   async function load(actor, visitId, session) {
     id(visitId); id(actor?.userId);
     if (actor.state !== 'ACTIVE' || actor.synthetic || !actor.roles?.includes('PET_SITTER')) fail('FORBIDDEN', 'Assigned employee required', 403);
@@ -25,6 +28,8 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
     async get(actor, visitId) {
       return uow.run(async session => {
         const { visit, booking } = await load(actor, visitId, session), care = visit.snapshots.care;
+        const traitCodes = [...new Set((care.pets ?? []).flatMap(pet => pet.traits ?? []))];
+        const traitCatalog = await reference.findTraitLabels({ codes: traitCodes, session });
         const instructions = extractVisitCareInstructions(visit, booking.checkoutSnapshot?.consentAt ?? null);
         const version = fingerprint(visit);
         const digestAcked = visit.careAcknowledgement?.sitterId === actor.userId && visit.careAcknowledgement.version === version;
@@ -32,6 +37,7 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
         return { visitId, version, source: visit.careInstructions ? 'CUSTOMER_CONFIRMED_VERSION' : 'OWNER_DECLARED_AT_CHECKOUT',
           capturedAt: care.capturedAt,
           pets: care.pets,
+          traitCatalog,
           acknowledged: digestAcked && !pendingAck,
           careInstructions: {
             version: instructions.version,
@@ -40,9 +46,10 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
             updatedAfterAssigned: instructions.updatedAfterAssigned,
             requiresAcknowledgement: pendingAck,
             pets: instructions.pets,
-            tasks: instructions.tasks
+            tasks: instructions.tasks,
+            customerInstructions: care.customerInstructions ?? ''
           },
-          accessOpensAt: new Date(visit.startAt.getTime() - 3600000), accessExpiresAt: visit.endAt };
+          accessOpensAt: new Date(visit.startAt.getTime() - 3600000), accessExpiresAt: null };
       });
     },
     async acknowledge(actor, visitId, body, key) {
@@ -88,10 +95,17 @@ export function createAssignedCareService({ repository, clock = Date.now }) {
     async accessNotes(actor, visitId) {
       return uow.run(async session => {
         const { visit } = await load(actor, visitId, session);
-        if (clock() < visit.startAt.getTime() - 3600000 || clock() >= visit.endAt.getTime()) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
+        const at = new Date(clock());
+        if (at.getTime() < visit.startAt.getTime() - 3600000) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
         if (instructionPendingAck(visit) || visit.careAcknowledgement?.sitterId !== actor.userId || visit.careAcknowledgement.version !== fingerprint(visit))
           fail('CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED', 'Acknowledge current care snapshot', 403);
-        return { visitId, privateAccessNotes: visit.snapshots.care.privateAccessNotes ?? '', expiresAt: visit.endAt };
+        const privateAccessNotes = visit.snapshots.care.privateAccessNotes ?? '';
+        if (typeof privateAccessNotes === 'string' && privateAccessNotes.trim()) {
+          await models.EmployeeScheduleEvent.create([{
+            type: ACCESS_NOTE_VIEWED, actorId: actor.userId, visitId: String(visit._id), at
+          }], { session });
+        }
+        return { visitId, privateAccessNotes, expiresAt: null };
       });
     }
   };

@@ -59,6 +59,17 @@ test('profile tabs show contracts, time windows, ratings without invented histor
   fireEvent.click(screen.getByRole('button', { name: '7 ngày' }));
   await waitFor(() => expect(api.activity).toHaveBeenLastCalledWith(id, expect.objectContaining({ days: 7, cursor: '' }), expect.anything()));
 });
+test.each([['2026-12-26', '26/12/2026'], [undefined, '27/12/2026']])(
+  'ST-ONB-23 displays the correct sitter contract end day with endsOn %s', async (endsOn, expected) => {
+    const api = fixture();
+    const { data } = await api.get();
+    Object.assign(data.contracts[0], { endsOn, endsAt: '2026-12-26T17:00:00.000Z' });
+    mount(api, true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Năng lực và hợp đồng' }));
+    expect(screen.getByText('Kết thúc').nextElementSibling).toHaveTextContent(expected);
+  }
+);
+
 test('uncertain status response freezes reason and retries the identical version and operation key', async () => {
   const api = fixture(); api.changeStatus.mockRejectedValueOnce({ code: 'TIMEOUT' }); mount(api, true);
   fireEvent.click(await screen.findByRole('button', { name: 'Tạm ngưng' }));
@@ -174,7 +185,7 @@ test('selected sitter reaches invitation command and cannot replace customer dir
 });
 
 
-test('Staff can verify actual newcomer capability without manufacturing ratings or origins', async () => {
+test('Admin can verify actual newcomer capability without manufacturing ratings or origins', async () => {
   const api = fixture(), data = (await api.get()).data;
   data.permissions.manageCapability = true; data.capabilities = null;
   data.serviceCatalog = [{ id: 'd'.repeat(24), code: 'nail-trimming', name: 'Cắt móng' }];
@@ -183,11 +194,39 @@ test('Staff can verify actual newcomer capability without manufacturing ratings 
   mount(api, true); await screen.findByText('Kinh nghiệm mẫu');
   fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
   fireEvent.click(screen.getByLabelText('Cắt móng')); fireEvent.click(screen.getByLabelText('Chó'));
+  fireEvent.click(screen.getByLabelText('Cần làm quen chậm'));
   fireEvent.change(screen.getByLabelText(/Căn cứ xác minh \/ lý do/), { target: { value: 'Đã kiểm tra kỹ năng thực tế' } });
   fireEvent.submit(screen.getByRole('button', { name: 'Lưu xác minh năng lực' }).closest('form'));
-  await waitFor(() => expect(api.saveCapability).toHaveBeenCalledWith(id, expect.objectContaining({ expectedVersion: 0, species: ['DOG'], serviceIds: ['d'.repeat(24)], reason: 'Đã kiểm tra kỹ năng thực tế' }), expect.any(String)));
+  await waitFor(() => expect(api.saveCapability).toHaveBeenCalledWith(id, expect.objectContaining({ expectedVersion: 0, species: ['DOG'], serviceIds: ['d'.repeat(24)], allowedTraits: ['slow-introduction'], reason: 'Đã kiểm tra kỹ năng thực tế' }), expect.any(String)));
   expect(api.saveCapability.mock.calls[0][1]).not.toHaveProperty('starts');
   expect(api.saveCapability.mock.calls[0][1]).not.toHaveProperty('rating');
+});
+
+test('Staff sees why capability verification cannot be saved yet', async () => {
+  const api = fixture(), data = (await api.get()).data;
+  data.permissions.manageCapability = true; data.capabilities = null;
+  data.serviceCatalog = [{ id: 'd'.repeat(24), code: 'nail-trimming', name: 'Cắt móng' }];
+  api.get.mockResolvedValue({ data }); api.saveCapability = jest.fn();
+  mount(api, true); await screen.findByText('Kinh nghiệm mẫu');
+  fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
+  fireEvent.change(screen.getByLabelText(/Căn cứ xác minh \/ lý do/), { target: { value: 'Đã kiểm tra trực tiếp' } });
+  const save = screen.getByRole('button', { name: 'Lưu xác minh năng lực' });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  expect(screen.getByText('Chọn ít nhất một dịch vụ đã xác minh.')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Cắt móng'));
+  fireEvent.click(save);
+  expect(screen.getByText('Chọn ít nhất một loài thú cưng có thể chăm sóc.')).toBeInTheDocument();
+  expect(api.saveCapability).not.toHaveBeenCalled();
+});
+
+test('Staff sees when the capability service catalog is empty', async () => {
+  const api = fixture(), data = (await api.get()).data;
+  data.permissions.manageCapability = true; data.capabilities = null; data.serviceCatalog = [];
+  api.get.mockResolvedValue({ data }); api.saveCapability = jest.fn();
+  mount(api, true); await screen.findByText('Kinh nghiệm mẫu');
+  fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
+  expect(screen.getByText('Chưa có dịch vụ để xác minh. Cần thêm dịch vụ vào danh mục trước.')).toBeInTheDocument();
 });
 
 function mountStaff(api) {
@@ -225,20 +264,23 @@ test('UC-74 Staff tabs and filters combine in the list request and clear the cur
 test('UC-74 shows real hours, upcoming days off, unavailable sources, late-count thresholds and MSG132', async () => {
   const api = fixture();
   const another = { ...staffRow, id: 'c'.repeat(24), displayName: 'Trần Bình', code: 'NV-TEST-002', employmentType: 'FULL_TIME',
-    rating: null, lateCheckIns: 1, workingWindows: [], upcomingDaysOff: [] };
+    rating: null, lateCheckIns: 1, workingWindows: [
+      staffRow.workingWindows[0], { weekday: 2, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'SHOP' }
+    ], upcomingDaysOff: [] };
   const missing = { ...staffRow, id: 'd'.repeat(24), displayName: 'Phạm C', code: 'DDDDDD', workingWindows: [], upcomingDaysOff: [], lateCheckIns: 0 };
   api.list.mockImplementation(async ({ search }) => ({ data: { ...staffData,
     items: search ? [] : [staffRow, another, missing], total: search ? 0 : 3 } }));
   mountStaff(api);
   const row = await screen.findByRole('row', { name: /NV-TEST-001/ });
-  expect(within(row).getByText(/08:00–12:00/)).toBeVisible();
+  expect(within(row).getByText('1 khung tại nhà khách')).toBeVisible();
   expect(within(row).getByText('28/11, 02/12')).toBeVisible();
   expect(within(row).getAllByText('Chưa có dữ liệu')).toHaveLength(1);
   expect(within(row).getByText('★ 4,5')).toBeVisible();
   expect(within(row).getByText('2')).toHaveClass('staff-sitter-count--alert');
   expect(within(row).getByRole('link', { name: /Xem/ })).toHaveAttribute('href', '/staff/sitters/' + id);
   const fullTime = screen.getByRole('row', { name: /NV-TEST-002/ });
-  expect(within(fullTime).getByText('Chưa có lịch ca')).toBeVisible();
+  expect(within(fullTime).getByText('1 khung tại nhà khách')).toBeVisible();
+  expect(within(fullTime).getByText('1 khung tại cửa hàng')).toBeVisible();
   expect(within(fullTime).getByText('Không có')).toBeVisible();
   expect(within(fullTime).getByText('Chưa có')).toBeVisible();
   expect(within(fullTime).getByText('1')).not.toHaveClass('staff-sitter-count--alert');
@@ -272,7 +314,7 @@ test('UC-74 enables withdrawal sorting and highlights only counts of two or more
     expect(metric.classList.contains('staff-sitter-count--alert')).toBe(count === 2);
   }
   expect(screen.getByText(
-    'Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ. Ca của người toàn thời gian do Admin nhập trong lịch ca.'
+    'Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ.'
   )).toBeVisible();
 });
 

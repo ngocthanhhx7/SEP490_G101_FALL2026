@@ -15,7 +15,8 @@ import { createVisitTravelController } from '../controllers/visit-travel.control
 import { createVisitHandoverService } from '../services/care/visit-handover.service.js';
 import { createVisitHandoverController } from '../controllers/visit-handover.controller.js';
 import { createAssignedCareService } from '../services/care/assigned-care.service.js';
-import { createAssignedCareController } from '../controllers/assigned-care.controller.js';
+import { createAssignedCareController, createAccessNoteAuditController } from '../controllers/assigned-care.controller.js';
+import { createAccessNoteAuditService } from '../services/care/access-note-audit.service.js';
 import { createOperationalRanker } from '../services/sitter-matching/operational-ranker.service.js';
 import { createVisitClosureService } from '../services/employee-scheduling/visit-closure.service.js';
 import { createVisitClosureController } from '../controllers/visit-closure.controller.js';
@@ -29,6 +30,10 @@ import { createWithdrawalReviewService } from '../services/employee-scheduling/w
 import { createWithdrawalReviewController } from '../controllers/withdrawal-review.controller.js';
 import { createVisitRemindersService } from '../services/employee-scheduling/visit-reminders.service.js';
 import { createLateCheckInAlerts } from '../services/employee-scheduling/late-check-in-alert.service.js';
+import { createDayOffRequestRepository } from '../services/employee-scheduling/day-off-request.repository.js';
+import { createDayOffRequestService } from '../services/day-off-request.service.js';
+import { createDayOffReviewService } from '../services/employee-scheduling/day-off-review.service.js';
+import { createDayOffRequestController } from '../controllers/day-off-request.controller.js';
 
 export function employeeSchedulingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, coverageAreas }) {
   if (env.EMPLOYEE_SCHEDULING_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_SCHEDULING_ENABLED)) throw new TypeError('Invalid EMPLOYEE_SCHEDULING_ENABLED');
@@ -49,6 +54,20 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); res.vary('Cookie'); next(); }, requireSession(session, { clock }));
   router.get('/availability', sitter, c.availability);
   router.put('/availability', sitter, csrf, c.saveAvailability);
+  const dayOffRepository = createDayOffRequestRepository({ repository, clock });
+  const dayOffService = createDayOffRequestService({
+    repository: dayOffRepository.servicePort, clock: () => new Date(clock())
+  });
+  const dayOffReview = createDayOffReviewService({ repository: dayOffRepository,
+    connection, requeue: dispatch.requeueVisit, clock });
+  const daysOff = createDayOffRequestController({ service: dayOffService, repository: dayOffRepository, review: dayOffReview });
+  router.get('/day-off-requests/me', sitter, daysOff.load);
+  router.get('/day-off-requests/affected-visits', sitter, daysOff.preview);
+  router.post('/day-off-requests', sitter, csrf, daysOff.create);
+  router.get('/day-off-requests', staff, daysOff.list);
+  router.get('/day-off-requests/:id', staff, daysOff.detail);
+  router.post('/day-off-requests/:id/approve', staff, csrf, daysOff.approve);
+  router.post('/day-off-requests/:id/reject', staff, csrf, daysOff.reject);
   router.get('/day-origins', sitter, c.origins);
   router.put('/day-origins', sitter, csrf, c.saveOrigin);
   router.get('/calendar', sitter, c.calendar);
@@ -59,12 +78,15 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/assignments', sitter, c.assignments);
   router.get('/visits/:id/withdrawal-options', sitter, c.withdrawalOptions);
   router.post('/visits/:id/withdrawals', sitter, csrf, c.withdraw);
-  const care = createAssignedCareController(createAssignedCareService({ repository, clock }));
+  const care = createAssignedCareController(createAssignedCareService({ connection, repository, clock }));
   router.get('/visits/:id/care', sitter, care.get);
   router.post('/visits/:id/care/acknowledgements', sitter, csrf, care.acknowledge);
   router.get('/visits/:id/access-notes', sitter, care.accessNotes);
+  const audit = createAccessNoteAuditController(createAccessNoteAuditService({ repository }));
+  router.get('/access-note-audit', requireRoles('ADMIN'), audit.list);
   const handover = createVisitHandoverController(createVisitHandoverService({ repository, clock }));
   router.get('/visits/:id/handover', sitter, handover.get);
+  router.get('/visits/:id/handover/reports/:reportVisitId', sitter, handover.earlierReport);
   router.post('/visits/:id/handover-confirmations', sitter, csrf, handover.confirm);
   router.post('/offers/:id/acceptances', sitter, csrf, c.accept);
   router.post('/offers/:id/declines', sitter, csrf, c.decline);
@@ -107,6 +129,10 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
     router.post('/visits/:id/travel', sitter, csrf, writes, t.command);
     router.put('/visits/:id/travel/location', sitter, csrf, writes, t.locate);
     router.post('/visits/:id/travel/eta', csrf, eta, t.eta);
+    const walk = createVisitTravelController({ service: createVisitTravelService({ repository, clock, dogWalk: true }) });
+    router.get('/visits/:id/dog-walk', requireRoles('CUSTOMER', 'PET_SITTER'), reads, walk.get);
+    router.post('/visits/:id/dog-walk', sitter, csrf, writes, walk.command);
+    router.put('/visits/:id/dog-walk/location', sitter, csrf, writes, walk.locate);
   }
   return { name: 'employee-scheduling', mount: '/api/v1/employee-scheduling', router, repository, dispatch, carePlans, proposals,
     visitReminders: createVisitRemindersService({ connection, clock }),

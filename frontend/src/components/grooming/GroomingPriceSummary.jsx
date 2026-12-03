@@ -4,7 +4,7 @@ import { appointmentLabel } from '../../utils/grooming-booking.js';
 import { formatVnd } from '../../utils/product-format.js';
 
 // "Giá cuối": the price of each service by pet size, of each pet, the tier discount and the total, the chosen time and the shop.
-export function GroomingPriceSummary({ quote, priceReady, date, slot, address, notice, canConfirm, busy, onConfirm, onRetry, pickupFeeVnd = null }) {
+export function GroomingPriceSummary({ quote, priceReady, date, slot, address, notice, canConfirm, disabledReason, busy, onConfirm, onRetry, pickupFeeVnd = null }) {
   const data = priceReady ? quote.data : null;
   const tierName = data ? GROOMING_TIERS[data.tier.code] ?? '' : '';
   const held = data && data.tier.discountVnd === 0 && data.tier.code && ['OVERDUE', 'PREPAID_ONLY'].includes(data.tier.blockedReason);
@@ -28,6 +28,10 @@ export function GroomingPriceSummary({ quote, priceReady, date, slot, address, n
     {slot && <div className="grooming-when"><strong>{appointmentLabel(date, slot.time)}</strong>{address && <span>{address}</span>}</div>}
     <p className="grooming-note"><Info size={16} aria-hidden="true" />{NO_DEPOSIT}</p>
     {notice && <p role="alert" className="grooming-inline">{notice}</p>}
-    <button type="button" className="pwc-button pwc-button-primary" disabled={!canConfirm} onClick={onConfirm}>{busy ? 'Đang đặt lịch…' : 'Xác nhận đặt lịch'}</button>
+    <button type="button" className="pwc-button pwc-button-primary" disabled={!canConfirm}
+      aria-describedby={disabledReason ? 'grooming-confirm-reason' : undefined} onClick={onConfirm}>
+      {busy ? 'Đang đặt lịch…' : 'Xác nhận đặt lịch'}
+    </button>
+    <div role="status">{disabledReason && <p id="grooming-confirm-reason" className="grooming-hint">{disabledReason}</p>}</div>
   </aside>;
 }

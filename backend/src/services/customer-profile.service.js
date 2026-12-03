@@ -19,12 +19,12 @@ function maskContact(channel, value) {
   if (channel === 'EMAIL') {
     const [local, ...domainParts] = value.split('@');
     const domain = domainParts.join('@');
-    return `${local.slice(0, 1)}•••@${domain}`;
+    return `${local.slice(0, 2)}•••${local.slice(-2)}@${domain}`;
   }
   return `••••••••${value.slice(-4)}`;
 }
 
-function profileView(user, contacts) {
+function profileView(user, contacts, tier) {
   return Object.freeze({
     id: user._id.toString(),
     displayName: user.displayName,
@@ -33,6 +33,7 @@ function profileView(user, contacts) {
     birthDate: user.birthDate ?? null,
     gender: user.gender ?? null,
     ...(user.emergencyContact !== undefined ? { emergencyContact: user.emergencyContact } : {}),
+    ...(tier !== undefined ? { tier } : {}),
     contacts: Object.freeze(contacts.map(contact => Object.freeze({
       channel: contact.channel,
       maskedValue: maskContact(contact.channel, contact.value),
@@ -112,7 +113,7 @@ function fieldsFor(input, now) {
   return values;
 }
 
-export function createCustomerProfileService({ User, Contact, contactCrypto, role = 'CUSTOMER', clock = Date.now }) {
+export function createCustomerProfileService({ User, Contact, contactCrypto, role = 'CUSTOMER', clock = Date.now, readCustomerTier = null }) {
   if (!ACCOUNT_ROLES.includes(role)) throw new TypeError('Unsupported personal profile role');
   if (typeof User?.findOne !== 'function' || typeof User?.updateOne !== 'function'
     || typeof Contact?.find !== 'function' || typeof contactCrypto?.decrypt !== 'function') {
@@ -135,7 +136,10 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
       }
       return { channel: contact.channel, value, verifiedAt: contact.verifiedAt };
     });
-    return profileView(user, contacts);
+    const tier = role === 'CUSTOMER' && typeof readCustomerTier === 'function'
+      ? await readCustomerTier(userId)
+      : undefined;
+    return profileView(user, contacts, tier);
   }
 
   return Object.freeze({
@@ -158,6 +162,10 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
         throw new AppError(409, 'PROFILE_VERSION_CONFLICT', 'Customer profile has changed');
       }
       if (Object.entries(values).some(([key, value]) => value !== (current[key] ?? null))) {
+        if (Object.hasOwn(input, 'displayName') && values.displayName !== current.displayName) {
+          values.familyAndMiddleName = null;
+          values.givenName = null;
+        }
         const result = await User.updateOne({
           ...ownership, version: input.expectedVersion
         }, { $set: values, $inc: { version: 1 } }, { runValidators: true });

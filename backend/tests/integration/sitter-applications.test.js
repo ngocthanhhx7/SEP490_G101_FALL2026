@@ -37,7 +37,8 @@ let config;
 function applicationBody(overrides = {}) {
   return {
     displayName: 'Nguyễn Văn A', contactChannel: 'EMAIL', contactValue: 'sitter@example.test',
-    dateOfBirth: '1990-04-12', identityNumber: '012345678901',
+    dateOfBirth: '1990-04-12', gender: 'Nam', residence: 'Cầu Giấy, Hà Nội', identityNumber: '012345678901',
+    identityIssuedOn: '2020-04-12', identityIssuedBy: 'Cơ quan kiểm thử',
     experience: 'Có ba năm chăm sóc chó mèo tại nhà.',
     requestedServices: ['Cho mèo ăn', 'Dắt chó đi dạo'], workAreas: ['Quận 1', 'Quận 3'],
     documents: [{ documentId: 'identity-document', documentType: 'IDENTITY_FRONT', storageRef: IDENTITY_REF },
@@ -184,12 +185,15 @@ describe('P16 public sitter application submission', () => {
     expect(await models.AuthSession.countDocuments({})).toBe(0);
 
     const stored = await sitterApplicationModels(connection).SitterApplication.findById(response.body.data.id)
-      .select('+contactCiphertext +contactLookupKey +identityLookupKey +activePendingIdentityKey').lean();
+      .select('+contactCiphertext +contactLookupKey +identityLookupKey +activePendingIdentityKey +applicantParticularsCiphertext').lean();
     expect(stored.contactCiphertext).not.toContain('sitter@example.test');
     expect(contactCrypto.decrypt(stored.contactCiphertext)).toBe('sitter@example.test');
     expect(stored.identityLookupKey).not.toContain('012345678901');
     expect(stored).not.toHaveProperty('identityNumber');
     expect(stored).not.toHaveProperty('dateOfBirth');
+    expect(stored).not.toHaveProperty('residence');
+    expect(JSON.stringify(stored)).not.toContain('Cầu Giấy, Hà Nội');
+    expect(contactCrypto.decrypt(stored.applicantParticularsCiphertext)).toContain('Cầu Giấy, Hà Nội');
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({ action: 'APPLICATION_SUBMITTED' })).toBe(1);
   });
 
@@ -197,6 +201,14 @@ describe('P16 public sitter application submission', () => {
     await submit(app(), applicationBody({ dateOfBirth: '2012-10-15' })).expect(422);
     await submit(app(), applicationBody({ workAreas: [] }), 'submit-key-0002').expect(422);
     await submit(app(), { ...applicationBody(), accountRole: 'ADMIN' }, 'submit-key-0003').expect(422);
+    await submit(app(), applicationBody({ gender: 'Không rõ' }), 'submit-key-0004').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.gender).toBeTruthy());
+    await submit(app(), applicationBody({ residence: '' }), 'submit-key-0005').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.residence).toBeTruthy());
+    await submit(app(), applicationBody({ identityIssuedOn: '2030-01-01' }), 'submit-key-0006').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.identityIssuedOn).toBeTruthy());
+    await submit(app(), applicationBody({ identityIssuedBy: '' }), 'submit-key-0007').expect(422)
+      .expect(res => expect(res.body.error.fieldErrors.identityIssuedBy).toBeTruthy());
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(0);
     expect(await User.countDocuments({})).toBe(0);
   });
@@ -212,6 +224,7 @@ describe('P16 public sitter application submission', () => {
     const replay = await submit(application, applicationBody(), 'submit-key-replay-1').expect(200);
     expect(replay.body.data).toMatchObject({ id: first.body.data.id, replayed: true });
     await submit(application, applicationBody({ displayName: 'Nguyễn Văn B' }), 'submit-key-replay-1').expect(409);
+    await submit(application, applicationBody({ residence: 'Ba Đình, Hà Nội' }), 'submit-key-replay-1').expect(409);
     expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(1);
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({ action: 'APPLICATION_SUBMITTED' })).toBe(1);
   });
@@ -283,6 +296,42 @@ describe('P16 public sitter application submission', () => {
     const newApplication = await submit(application, applicationBody(), 'submit-key-after-wait').expect(201);
     expect(newApplication.body.data.id).not.toBe(submitted.body.data.id);
   });
+
+  test('ST-ONB-08 blocks guest email or phone conflicts with a generic response', async () => {
+    const application = app();
+    const existingUser = await User.create({
+      _id: CUSTOMER_ID, displayName: 'Existing Account', roles: ['CUSTOMER'],
+      state: 'ACTIVE', authEpoch: 0, version: 0, synthetic: false
+    });
+    const emailLookup = contactCrypto.lookup('EMAIL', 'taken@example.test');
+    const phoneLookup = contactCrypto.lookup('PHONE', '+84912345678');
+    await Contact.create([
+      {
+        userId: existingUser._id, channel: 'EMAIL', state: 'VERIFIED', verifiedAt: new Date(clockNow),
+        lookupKey: emailLookup.lookupKey, canonicalCiphertext: contactCrypto.encrypt(emailLookup.canonicalValue)
+      },
+      {
+        userId: existingUser._id, channel: 'PHONE', state: 'VERIFIED', verifiedAt: new Date(clockNow),
+        lookupKey: phoneLookup.lookupKey, canonicalCiphertext: contactCrypto.encrypt(phoneLookup.canonicalValue)
+      }
+    ]);
+
+    const emailConflict = await submit(application, applicationBody({
+      email: 'taken@example.test', phone: '0987654321'
+    }), 'submit-key-taken-email').expect(409);
+    const genericConflict = {
+      code: 'APPLICATION_SUBMISSION_UNAVAILABLE',
+      message: 'An application cannot be submitted at this time'
+    };
+    expect(emailConflict.body.error).toEqual(genericConflict);
+
+    const phoneConflict = await submit(application, applicationBody({
+      email: 'fresh@example.test', phone: '0912345678'
+    }), 'submit-key-taken-phone').expect(409);
+    expect(phoneConflict.body.error).toEqual(genericConflict);
+
+    expect(await sitterApplicationModels(connection).SitterApplication.countDocuments({})).toBe(0);
+  });
 });
 
 describe('P16 Admin application review and private documents', () => {
@@ -337,6 +386,23 @@ describe('P16 Admin application review and private documents', () => {
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
       resourceId: submitted.body.data.id, action: 'APPLICATION_DECIDED', reasonDigest: { $exists: true }
     })).toBe(1);
+  });
+
+  test('approves a Guest without claiming another account’s verified secondary phone', async () => {
+    const instance = app();
+    const submitted = await submit(instance, applicationBody({ email: 'sitter@example.test', phone: '0912345678' })).expect(201);
+    const admin = await login('ADMIN');
+    const phone = contactCrypto.lookup('PHONE', '+84912345678');
+    await Contact.create({ userId: ADMIN_ID, channel: 'PHONE', state: 'VERIFIED', verifiedAt: new Date(clockNow),
+      lookupKey: phone.lookupKey, canonicalCiphertext: contactCrypto.encrypt(phone.canonicalValue) });
+    await advanceToInterview(instance, admin, submitted.body.data.id);
+    await signedContract(instance, admin, submitted.body.data.id);
+    const result = await request(instance).post(`/api/v1/applications/${submitted.body.data.id}/decisions`)
+      .set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
+      .set('Idempotency-Key', 'decision-secondary-phone').send({ action: 'APPROVE', reason: 'Hồ sơ đạt yêu cầu.', expectedVersion: 2 }).expect(200);
+    expect(result.body.data).toMatchObject({ state: 'APPROVED', onboarding: 'CONTACT_VERIFICATION_PENDING' });
+    expect(String((await Contact.findOne({ lookupKey: phone.lookupKey })).userId)).toBe(ADMIN_ID);
+    expect(result.body.data.userId).not.toBe(ADMIN_ID);
   });
 
   test('suspends and reinstates an approved Sitter without locking the account or revoking its session', async () => {
@@ -399,7 +465,7 @@ describe('P16 Admin application review and private documents', () => {
     expect(saved.state === 'APPROVED' || saved.state === 'REJECTED').toBe(true);
   });
 
-  test('requires Admin for private documents, audits access, returns no-store short-lived capabilities and enforces a view limit', async () => {
+  test('requires Admin for private documents, audits every access, and allows more than 20 views', async () => {
     const mediaSpy = jest.spyOn(mediaPort, 'readDocument');
     const application = app();
     const submitted = await submit(application, applicationBody()).expect(201);
@@ -420,9 +486,11 @@ describe('P16 Admin application review and private documents', () => {
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
       resourceId: submitted.body.data.id, action: 'APPLICATION_DOCUMENT_REQUESTED'
     })).toBe(1);
-    for (let index = 1; index < 20; index += 1) await request(application).get(path).set('Cookie', admin.cookie).expect(200);
-    await request(application).get(path).set('Cookie', admin.cookie).expect(429);
-    expect(mediaSpy).toHaveBeenCalledTimes(20);
+    for (let index = 1; index < 21; index += 1) await request(application).get(path).set('Cookie', admin.cookie).expect(200);
+    expect(mediaSpy).toHaveBeenCalledTimes(21);
+    expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
+      resourceId: submitted.body.data.id, action: 'APPLICATION_DOCUMENT_REQUESTED'
+    })).toBe(21);
   });
 });
 
@@ -790,4 +858,34 @@ test('application area filters include the persisted commune registry alongside 
     expect(response.body.data.applications.map(row => row.id)).toEqual([submitted.id]);
     expect(response.body.data.serviceAreas).toContainEqual({ id: code, name: 'Phường thử nghiệm' });
   } finally { await connection.db.collection('serviceareas').deleteMany({}); }
+});
+
+test('stores split familyAndMiddleName and givenName on application submit and copies them on approval', async () => {
+  const instance = app();
+  const body = applicationBody({
+    contactValue: 'split-sitter@example.test',
+    familyAndMiddleName: '  Trần   Minh ',
+    givenName: ' Quân ',
+  });
+  delete body.displayName;
+  const submitted = await submit(instance, body, 'submit-split-key-01').expect(201);
+  const id = submitted.body.data.id;
+  const admin = await login('ADMIN');
+  const detail = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(detail.body.data).toMatchObject({
+    displayName: 'Trần Minh Quân',
+    familyAndMiddleName: 'Trần Minh',
+    givenName: 'Quân',
+  });
+  await advanceToInterview(instance, admin, id);
+  await signedContract(instance, admin, id);
+  const decided = await request(instance).post(`/api/v1/applications/${id}/decisions`)
+    .set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
+    .set('Idempotency-Key', 'split-sitter-approve').send({ expectedVersion: 2, action: 'APPROVE', reason: 'Approved split name check' }).expect(200);
+  const provisioned = await User.findById(decided.body.data.userId).select('displayName +familyAndMiddleName +givenName').lean();
+  expect(provisioned).toMatchObject({
+    displayName: 'Trần Minh Quân',
+    familyAndMiddleName: 'Trần Minh',
+    givenName: 'Quân',
+  });
 });

@@ -5,9 +5,15 @@ import mongoose from 'mongoose';
 import express from 'express';
 import request from 'supertest';
 import { productSalesRuntimeModules } from '../../src/routes/product-sales.routes.js';
+import { createProductOrderController } from '../../src/controllers/product-order.controller.js';
+import { createProductOrderService } from '../../src/services/product-sales/product-order.service.js';
 import { provisionProductCatalog } from '../../src/services/product-sales/product-catalog-provisioning.service.js';
 import { productSalesModels } from '../../src/models/product.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
+import { serviceAreaModels } from '../../src/models/service-area.model.js';
+import { AREA_POLICY_ID, createServiceAreaCatalog } from '../../src/services/service-area-catalog.service.js';
+import { createServiceAreaManagement } from '../../src/services/service-area-management.service.js';
+import { createPetCareManagement } from '../../src/services/pet-care-management.service.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { provisionStorefrontCatalog, backfillStorefrontPhotos } from '../../src/services/product-sales/storefront-catalog-provisioning.service.js';
@@ -401,6 +407,61 @@ describe('placing an order', () => {
     expect(await models.ProductOrder.countDocuments()).toBe(1);
     expect((await product('SP-0012')).quantityHeld).toBe(2);
   });
+  test('returns the winning receipt when coverage closes during an identical delivery retry', async () => {
+    const { ServiceArea } = serviceAreaModels(connection);
+    const areaCode = 'DISTRICT_THANH_XUAN', productCode = 'SP-0012', key = idem();
+    const users = connection.db.collection('users');
+    const { insertedId: adminId } = await users.insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
+    const admin = { ...actors.admin, userId: String(adminId) };
+    await ServiceArea.create([{ _id: AREA_POLICY_ID, level: 'CONTROL' },
+      { _id: areaCode, level: 'DISTRICT', label: 'Thanh Xuân', enabled: true }]);
+
+    const enteredPreflight = Promise.withResolvers();
+    const resumePreflight = Promise.withResolvers();
+    const areaCatalog = createServiceAreaCatalog(connection);
+    const controller = createProductOrderController(createProductOrderService({
+      connection,
+      areaCatalog: {
+        async assertOpen(code, session) {
+          enteredPreflight.resolve();
+          await resumePreflight.promise;
+          return areaCatalog.assertOpen(code, session);
+        }
+      }
+    }));
+    const retryApp = express();
+    retryApp.use(express.json(), requestId, (req, _res, next) => { req.auth = actors.a; next(); });
+    retryApp.post('/api/v1/product-orders', controller.place);
+    retryApp.use(errorHandler(() => {}));
+
+    let pending;
+    try {
+      expect((await addToCart('a', productCode, 2)).status).toBe(201);
+      pending = request(retryApp).post('/api/v1/product-orders').set('Idempotency-Key', key)
+        .send({ receiveMethod: 'DELIVERY', paymentMethod: 'COD', addressId: String(addressA._id) })
+        .then(response => response);
+      await Promise.race([enteredPreflight.promise, pending.then(response => {
+        throw new Error(`Request completed before it reached preflight (HTTP ${response.status})`);
+      })]);
+      const winner = await placeDelivery('a', addressA._id, key).expect(201);
+      await createServiceAreaManagement({ connection }).change(admin, {
+        codes: [areaCode], enabled: false, expectedVersion: 0, reason: 'Synthetic closure during checkout'
+      }, idem());
+      resumePreflight.resolve();
+
+      const replayed = await pending;
+      expect(replayed.status).toBe(201);
+      expect(replayed.body.data).toEqual(winner.body.data);
+      expect(await models.ProductOrder.countDocuments()).toBe(1);
+      expect(await product(productCode)).toMatchObject({ stockOnHand: 15, quantityHeld: 2 });
+    } finally {
+      resumePreflight.resolve();
+      await pending?.catch(() => {});
+      await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
+      await users.deleteOne({ _id: adminId });
+    }
+  });
+
   test('IT-FE23-UC62-01 creates an order and holds the ordered quantities', async () => {
     await addToCart('a', 'SP-0012', 2); await addToCart('a', 'SP-0031', 1);
     const placed = await placeDelivery('a', addressA._id);
@@ -455,6 +516,63 @@ describe('placing an order', () => {
     const placed = await placeDelivery('a', addressA._id).expect(201);
     expect(placed.body.data).toMatchObject({ shippingFee: 25000, total: 275000,
       deliveryAddress: { areaCode: 'DISTRICT_THANH_XUAN' } });
+  });
+
+  test('ST-ORD-09 rejects a saved delivery address after Admin closes its area and allows pickup and reopened delivery', async () => {
+    const { ServiceArea } = serviceAreaModels(connection);
+    const { CustomerAddress } = petCareModels(connection);
+    const areaCode = 'DISTRICT_BA_DINH', productCode = 'SP-0012';
+    const customerId = new mongoose.Types.ObjectId(actors.a.userId);
+    await connection.db.collection('users').insertOne({ _id: customerId, displayName: 'Synthetic delivery customer',
+      state: 'ACTIVE', roles: ['CUSTOMER'], authEpoch: 0, version: 0 });
+    const { insertedId: adminId } = await connection.db.collection('users').insertOne({ state: 'ACTIVE', roles: ['ADMIN'] });
+    const admin = { ...actors.admin, userId: String(adminId) };
+    const areaManagement = createServiceAreaManagement({ connection });
+    const areaCatalog = createServiceAreaCatalog(connection);
+    const addresses = createPetCareManagement({ repository: { connection, models: petCareModels(connection) },
+      coverageAreas: () => areaCatalog.list() });
+    await ServiceArea.create([{ _id: AREA_POLICY_ID, level: 'CONTROL' },
+      { _id: areaCode, level: 'DISTRICT', label: 'Ba Đình', enabled: true }]);
+    try {
+      const address = await addresses.createAddress(actors.a.userId, {
+        label: 'Nhà tại Ba Đình', location: 'Địa chỉ tổng hợp, Ba Đình', areaCode,
+        contactName: 'Synthetic delivery contact', contactPhone: '0912345678',
+        coordinates: [105.82, 21.04], pointConfirmed: true
+      }, idem());
+      const saved = async () => (await addresses.listAddresses(actors.a.userId)).find(row => String(row._id) === address.id);
+      expect(await saved()).toMatchObject({ areaCode, served: true });
+      const changeArea = (enabled, expectedVersion) => areaManagement.change(admin, {
+        codes: [areaCode], enabled, expectedVersion, reason: 'Synthetic coverage change'
+      }, idem());
+      await changeArea(false, 0);
+      expect(await saved()).toMatchObject({ areaCode, served: false });
+
+      await addToCart('a', productCode, 1).then(response => expect(response.status).toBe(201));
+      const stock = await product(productCode);
+      const before = await models.ProductOrder.countDocuments();
+      const blocked = await api('a').post('/api/v1/product-orders').set('Idempotency-Key', idem())
+        .send({ receiveMethod: 'DELIVERY', paymentMethod: 'PREPAID', addressId: address.id });
+      expect(blocked.status).toBe(422);
+      expect(blocked.body.error.code).toBe('ADDRESS_OUT_OF_SERVICE_AREA');
+      expect(await models.ProductOrder.countDocuments()).toBe(before);
+      expect(await product(productCode)).toMatchObject({ stockOnHand: stock.stockOnHand, quantityHeld: stock.quantityHeld });
+      expect((await api('a').get('/api/v1/product-cart').expect(200)).body.data.lines[0].available)
+        .toBe(stock.stockOnHand - stock.quantityHeld);
+
+      const pickup = await placePickup('a').expect(201);
+      expect(pickup.body.data).toMatchObject({ receiveMethod: 'PICKUP', shippingFee: 0, deliveryAddress: null });
+
+      await changeArea(true, 1);
+      expect(await saved()).toMatchObject({ areaCode, served: true });
+      await addToCart('a', productCode, 1).then(response => expect(response.status).toBe(201));
+      const delivery = await placeDelivery('a', address.id).expect(201);
+      expect(delivery.body.data).toMatchObject({ shippingFee: 25000, deliveryAddress: { areaCode } });
+    } finally {
+      await ServiceArea.deleteMany({ _id: { $in: [AREA_POLICY_ID, areaCode] } });
+      await CustomerAddress.deleteOne({ ownerId: actors.a.userId, areaCode });
+      await connection.db.collection('users').deleteOne({ _id: adminId });
+      await connection.db.collection('users').deleteOne({ _id: customerId });
+    }
   });
 
   test('creates no order and holds nothing when one line no longer fits', async () => {

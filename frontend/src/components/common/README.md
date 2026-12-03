@@ -17,7 +17,7 @@ AvatarMenu.jsx renders the authenticated user's account trigger and role-aware a
 
 The menu opens on mouse/pen hover and keyboard focus. Its click trigger pins or unpins the menu; touch uses the same click toggle. Leaving the trigger and panel closes an unpinned menu. Escape, outside pointer input, and route changes close it; Escape returns focus to the trigger. The trigger and panel share a pointer boundary, including a transparent bridge so the panel has no hover gap.
 
-The consumer passes the user, the current shell role, and the session's onLogout callback. Until P08 supplies that callback, logout remains visibly disabled and marked pending. A notifications destination is optional; no fake notification count or route is supplied. The menu links to the existing /account route and deliberately has no change-password action.
+The consumer passes the user, the current shell role, and the session's onLogout callback. Until P08 supplies that callback, logout remains visibly disabled and marked pending. A notifications destination is optional; no fake notification count or route is supplied. The menu links to `/account`, `/account/settings` (`Liên hệ & bảo mật`), and `/account/notifications` as applicable and deliberately has no change-password action.
 
 This component is presentation and navigation only. Server-side authorization remains authoritative.
 

@@ -341,7 +341,8 @@ test('AC06 checkout refuses missing tasks and generic checklist cannot bypass ve
     visitId: String(visitId),
     expectedVersion: 5,
     idempotencyKey: 'full-check-out',
-    mediaId
+    mediaId,
+    customerNote: 'Synthetic care note'
   });
   expect(final).toMatchObject({ state: 'COMPLETED', version: 6 });
   expect(await col('payrollservicecredits').countDocuments()).toBe(1);
@@ -600,7 +601,7 @@ test('visit upload has independent stage budgets and consumes one reservation th
   await fixture({ twoPets: true });
   await col('visits').updateOne({ _id: visitId }, { $unset: { careAcknowledgement: 1 } });
   const clock = () => +at;
-  const care = createAssignedCareService({ repository: createEmployeeScheduleRepository({ connection, clock }), clock });
+  const care = createAssignedCareService({ connection, repository: createEmployeeScheduleRepository({ connection, clock }), clock });
   const body = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
   let unavailable = true;
   const service = createPrivateImageService({

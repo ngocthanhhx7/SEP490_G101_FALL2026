@@ -1,6 +1,7 @@
 # Persistence models
 
 SitterApplication retains the existing collection and primary contact fields.
+Its private encrypted applicant particulars contain document gender, residence, identity number, issue date and issuer for contract draft hints. These values are not added as plaintext model fields or exposed in the Admin application list/detail.
 Guest intake adds encrypted phone/lookup fields and a sparse unique multikey
 `activePendingContactKeys` index for both pending contacts. Approval/rejection
 releases these pending keys; no account contact is marked VERIFIED until OTP.
@@ -136,3 +137,29 @@ Two partial indexes support sole endpoint ownership and worker claims.
 See [Web Push storage plan](../../../doc/database/pwa-web-push.md).
 
 `product.model.js` also registers `FaultyProductClaim` in `faultyproductclaims` (`KN-0001` via `ProductCounter` `FAULTY_CLAIM_CODE`): customer faulty/wrong-product claims with private image IDs, Sale Staff inspection notes, Admin exchange/refund/reject decisions, and single-use `EXCHANGE_SENT` audit fields. `SystemSettingVersion` (`system-setting-version.model.js`) adds optional `valueDays` for `FAULTY_PRODUCT_REPORT_DAYS`.
+
+Visit withdrawal requests, reviews and customer cancellations use the existing
+`employeescheduleevents` audit history. Each cancelled visit has a row for lookup
+by visit ID, while the finance event remains the authoritative booking-cancellation
+record. `visit_change_audit_page` indexes only the audit event types and supports
+newest-first keyset pages. The original access-note audit and its index remain usable.
+
+The existing `notifications` document owns a visit event's email delivery state.
+The worker resolves a current verified email from `contacts`, sends after commit
+and stores only the delivery outcome. `visit_email_due` indexes only rows with
+pending work or a send lease. Terminal states remove the due time. A stale lease
+is marked unknown without re-sending an email whose acceptance is unclear.
+
+`SystemSettingVersion` (`systemsettingversions`) keeps all versioned setting keys
+(`SERVICE_CATALOG_VISIBLE`, `PICKUP_FEES`, `FAULTY_PRODUCT_REPORT_DAYS`,
+`BOOKING_SCHEDULE_LIMITS`) in one polymorphic collection with no additional
+collections or indexes. Point-in-time reads sort by `effectiveAt: -1` alone to
+use the existing `{ key: 1, effectiveAt: 1 }` unique index without an in-memory
+sort. Legacy databases whose native validator only allows
+`SERVICE_CATALOG_VISIBILITY_CHANGED` require an explicit additive enum upgrade
+via `upgrade-system-setting-validator.js`; see
+[system settings storage](../../../doc/database/system-settings-storage.md).
+
+`SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.
+
+Embedded `Service.presentation` permits Admin-entered locations without a provisioningRunId; serviceversions owns the Admin provenance. Legacy provisioning tooling retains its required run identifier. See [the location entry contract](../../../doc/architecture/service-location-admin-entry.md).

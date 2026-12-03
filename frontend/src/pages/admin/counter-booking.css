@@ -68,12 +68,24 @@
     min-height: 70px;
   }
   .pwc-role-shell--counter-booking .pwc-role-shell__brand { width: auto; }
-  .pwc-role-shell--counter-booking .pwc-role-shell__body { grid-template-columns: minmax(0, 1fr); }
   .pwc-role-shell--counter-booking .pwc-role-shell__sidebar {
     padding-top: 22px;
     top: 70px;
   }
   .pwc-role-shell--counter-booking .pwc-role-shell__main { padding: 22px 15px; }
+}
+@media (max-width: 48rem) {
+  .pwc-role-shell--counter-booking .pwc-role-shell__body { grid-template-columns: minmax(0, 1fr); }
+  .pwc-role-shell--counter-booking .pwc-role-shell__header {
+    position: sticky;
+    z-index: var(--pwc-z-sticky);
+    min-height: var(--pwc-compact-header-height);
+    padding: calc(7px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 7px max(8px, env(safe-area-inset-left));
+    border-bottom: 1px solid #e0e3e8;
+  }
+  .pwc-role-shell--counter-booking .pwc-role-shell__sidebar { top: var(--pwc-compact-header-height); }
+  .pwc-role-shell--counter-booking .pwc-role-shell__header-actions { gap: var(--pwc-space-1); }
+  .pwc-role-shell--counter-booking .pwc-role-shell__brand .pwc-brand-care { display: inline; }
 }
 .counter-booking-page {
   --cb-purple: #63338d;
@@ -187,6 +199,10 @@
 }
 .cb-new-customer { display: grid; gap: 10px; padding-top: 12px; }
 .cb-new-customer p { font-size: 13px; color: #6d4c7d; margin: 0; }
+.cb-new-customer-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cb-new-customer-field { display: grid; gap: 6px; min-width: 0; }
+.cb-new-customer-field label { font-weight: 800; font-size: 13px; }
+.cb-new-customer > button { justify-self: start; }
 .cb-divider { height: 1px; background: var(--cb-line); margin: 13px 0 12px; }
 .cb-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .cb-section-heading h3 { margin: 0; }
@@ -232,8 +248,8 @@
   place-items: center;
   background: #fff;
 }
-.cb-pet-option.is-selected .cb-checkbox-icon,
-.cb-pickup-toggle.is-selected .cb-checkbox-icon { background: var(--cb-purple); border-color: var(--cb-purple); color: #fff; }
+.cb-pet-option.is-selected .cb-checkbox-icon { background: var(--cb-purple); border-color: var(--cb-purple); color: #fff; }
+
 .cb-pet-option strong, .cb-pet-option small { display: block; }
 .cb-pet-option strong { font-weight: 800; font-size: 13px; margin-bottom: 4px; }
 .cb-pet-option small { color: #625b75; font-size: 12px; line-height: 1.25; }
@@ -342,7 +358,10 @@
 .cb-cart-line-detail input[type="number"] { width: 70px; }
 .cb-visit-datetime-inputs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cb-cart-empty { border: 1px dashed #d6cddc; text-align: center; padding: 25px 10px; color: #726a7e; border-radius: 12px; font-size: 13px; }
-.cb-pickup { margin-top: 14px; }
+.cb-pickup { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
+.cb-pickup legend { padding: 0 0 8px; font-size: 14px; font-weight: 800; }
+.cb-pickup-modes { display: grid; gap: 8px; }
+.cb-pickup .cb-pickup-notice { margin: 10px 0 0; }
 .cb-pickup-toggle {
   border: 1px solid #ded3e9;
   border-radius: 12px;
@@ -353,12 +372,10 @@
   cursor: pointer;
 }
 .cb-pickup-toggle.is-selected { border: 2px solid var(--cb-purple); background: var(--cb-lavender); padding: 11px 13px; }
-.cb-pickup-toggle strong, .cb-pickup-toggle small { display: block; }
-.cb-pickup-toggle strong { font-weight: 800; font-size: 13px; }
-.cb-pickup-toggle small { font-size: 11px; color: #655b72; margin-top: 5px; }
-.cb-pickup-address { display: flex; align-items: center; margin-top: 13px; position: relative; }
-.cb-pickup-address select { width: 100%; appearance: none; background: #fff; border: 1px solid #e6e2ea; border-radius: 11px; height: 41px; padding: 0 36px 0 13px; color: var(--cb-dark); font-size: 12px; }
-.cb-pickup-address svg { position: absolute; right: 12px; pointer-events: none; }
+.cb-pickup-toggle { font-size: 13px; font-weight: 800; }
+.cb-pickup-toggle:has(input:focus-visible) { outline: 2px solid var(--cb-purple); outline-offset: 2px; }
+.cb-pickup-toggle:has(input:disabled) { opacity: .65; cursor: not-allowed; }
+.cb-pickup-address { display: flex; align-items: center; margin-top: 13px; }
 .cb-pickup-distance { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12px; font-weight: 700; }
 .cb-pickup-distance span { color: #6a5285; }
 .cb-checkout-summary { border-top: 1px solid var(--cb-line); margin-top: 14px; padding-top: 14px; display: grid; gap: 15px; font-size: 12px; }
@@ -372,6 +389,7 @@
 .cb-payment-method label { display: flex; align-items: center; gap: 8px; border: 1px solid #e9e5ec; border-radius: 12px; padding: 12px 13px; font-size: 13px; font-weight: 800; cursor: pointer; }
 .cb-payment-method label.is-selected { background: var(--cb-lavender); border: 2px solid var(--cb-purple); padding: 11px 12px; }
 .cb-radio-icon { display: inline-flex; width: 20px; height: 20px; border: 2px solid #d5cfdc; border-radius: 50%; flex-shrink: 0; align-items: center; justify-content: center; }
+.cb-pickup-toggle.is-selected .cb-radio-icon,
 .cb-payment-method label.is-selected .cb-radio-icon { border: 6px solid var(--cb-purple); background: #fff; }
 .cb-checkout-button { width: 100%; border: 0; background: #ffd232; color: #36233f; border-radius: 40px; min-height: 45px; padding: 11px 15px; font-weight: 900; font-size: 13px; box-shadow: 0 3px 8px #af83001a; }
 .cb-checkout-button:hover:not(:disabled) { background: #ffca19; }
@@ -380,11 +398,20 @@
 .cb-feedback { padding: 10px 12px; border-radius: 9px; font-size: 12px; margin: 12px 0; line-height: 1.5; }
 .cb-feedback-error { color: #a23b47; background: #fff2f3; border: 1px solid #f5d5d9; }
 .cb-checkout-feedback { color: #4c3173; background: #f2e8fa; }
+.cb-vietqr-panel { display: grid; justify-items: center; gap: 6px; margin: 12px 0; padding: 10px; border: 1px solid var(--cb-line); border-radius: 12px; font-size: 13px; }
+.cb-vietqr-panel > strong { font-size: 17px; color: var(--cb-purple); }
+.cb-vietqr-panel [role="timer"] { font-variant-numeric: tabular-nums; font-weight: 800; }
+.cb-vietqr-panel > img { width: min(100%, 224px); height: auto; background: #fff; }
+.cb-vietqr-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
 .cb-vietqr-link { display: block; padding: 9px 12px; text-align: center; border: 1px solid var(--cb-purple); border-radius: 9px; color: var(--cb-purple); font-weight: 800; font-size: 12px; margin-top: 8px; }
 .cb-quote-note { font-size: 11px; color: #85738b; margin: 9px 0 0; }
 .cb-feedback button { background: transparent; border: 0; color: inherit; font-weight: 800; text-decoration: underline; margin-left: 10px; }
 .counter-booking-dialog-backdrop { position: fixed; inset: 0; z-index: 3000; background: rgb(24 15 39 / 45%); display: grid; place-items: center; padding: 20px; }
 .counter-booking-dialog { width: min(440px, 100%); background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 24px 65px #10091d44; }
+.pwc-dialog.cb-address-dialog { --pwc-dialog-width: 620px; width: min(620px, calc(100% - 2rem)); }
+.cb-address-dialog .pwc-vietmap { min-height: 240px; }
+.cb-address-dialog .cb-address-confirm { display: flex; align-items: center; flex-direction: row; }
+.cb-address-dialog .cb-address-confirm input { width: auto; min-height: 0; }
 .cb-dialog-title { display: flex; align-items: center; justify-content: space-between; }
 .cb-dialog-title h2 { font-size: 20px; margin: 0 0 14px; }
 .cb-icon-button { border: 0; background: transparent; color: var(--cb-dark); }

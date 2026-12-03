@@ -18,3 +18,4 @@
 .pwc-avatar-editor--personal .pwc-avatar-editor__actions { justify-content: center; margin-top: 0; }
 .pwc-avatar-editor--personal .pwc-avatar-editor__pick { min-height: 44px; color: #673b91; }
 .pwc-avatar-editor--personal .pwc-avatar-editor__formats { margin: .2rem 0 0; color: #625b6a; font-size: .8125rem; }
+@media(max-width:600px) { .pwc-avatar-editor--personal { margin-top: 15px; } }

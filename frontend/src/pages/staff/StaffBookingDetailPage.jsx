@@ -6,7 +6,9 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { readStaffBooking, recordVisitPickup } from '../../services/booking-details-api.js';
+import { createPrivateImageApi } from '../../services/private-image-api.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
+import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeRequests.jsx';
 
 export function StaffBookingDetailPage() {
@@ -17,6 +19,7 @@ export function StaffBookingDetailPage() {
 function StaffBookingDetail({ bookingId }) {
   const { getCsrfToken } = useSession();
   const request = useMemo(() => createApiClient({ getCsrfToken }), [getCsrfToken]);
+  const images = useMemo(() => createPrivateImageApi({ getCsrfToken }), [getCsrfToken]);
   const load = useCallback(({ signal }) => readStaffBooking(request, bookingId, { signal }), [request, bookingId]);
   const resource = useApiResource(load);
   const [pendingPickup, setPendingPickup] = useState(null);
@@ -44,15 +47,18 @@ function StaffBookingDetail({ bookingId }) {
     <h1>Chi tiết lịch đặt</h1>
     <StaffBookingChangeRequests bookingId={bookingId} enabled={resource.status === 'success'} onDecision={resource.retry} />
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải lịch đặt" />}
+    {resource.data?.counterCheckoutId && <CounterProfileCorrection key={resource.data.counterCheckoutId}
+      receiptId={resource.data.counterCheckoutId} onCorrected={resource.retry} />}
     {pickupFeedback && <Notice state={pickupFeedback.state} title={pickupFeedback.text} />}
-    {resource.status === 'success' && <BookingDetailsContent booking={resource.data} visitActions={
-      resource.data.details.visits.some(visit => visit.pickup) ? {
+    {resource.status === 'success' && <BookingDetailsContent booking={resource.data} visitActions={{
+      readEvidence: images.read,
+      ...(resource.data.details.visits.some(visit => visit.pickup) ? {
         columnLabel: 'Đưa đón', forVisit: visit => visit.pickup ? <>
           {visit.pickup.canPickUp && <Button disabled={Boolean(pendingPickup)} onClick={() => recordPickup(visit, 'pick-up')}>Đã đón</Button>}
           {visit.pickup.canReturn && <Button disabled={Boolean(pendingPickup)} onClick={() => recordPickup(visit, 'return')}>Đã trả</Button>}
         </> : '—'
-      } : undefined
-    } />}
+      } : {})
+    }} />}
     {!['loading', 'success'].includes(resource.status) && <Notice state={resource.status} title="Chưa tải được lịch đặt">
       <p>{apiErrorFeedback({ status: resource.httpStatus, code: resource.code })}</p>
       <Button onClick={resource.retry}>Thử lại</Button>

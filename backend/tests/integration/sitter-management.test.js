@@ -8,6 +8,7 @@ import { loadConfig } from '../../src/config/environment.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
 import { userModel } from '../../src/models/user.model.js';
+import { vietnamDate } from '../../src/utils/vietnam-date.js';
 
 let replica, connection, app, admin, staff, customer, employee;
 const col = name => connection.db.collection(name);
@@ -15,7 +16,7 @@ const headers = s => ({ Host: '127.0.0.1', Origin: 'http://127.0.0.1', Cookie: `
 const root = '/api/v1/sitter-management';
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
-  const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
+  const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', RATE_LIMIT_MAX: '1000', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
     OTP_HMAC_SECRET: 'c'.repeat(48), CONTACT_LOOKUP_SECRET: 'd'.repeat(48), CONTACT_ENCRYPTION_KEY: 'e'.repeat(32), MONGO_URI: replica.getUri(), MONGO_DB: 'sitter_management_test' };
   const config = loadConfig(env);
   connection = await mongoose.createConnection(replica.getUri(), { dbName: env.MONGO_DB }).asPromise();
@@ -97,6 +98,51 @@ test('detail exposes operational fields while keeping documents, money and priva
   await request(app).get(root + '/' + customer.user.id).set(headers(admin)).expect(404);
   await request(app).get(root + '/bad-id').set(headers(admin)).expect(404);
 });
+test('ST-ONB-23 exposes the display end date independently of the contract expiry instant', async () => {
+  const employeeId = new mongoose.Types.ObjectId(employee.user.id);
+  const endsAt = new Date(Date.now() + 86400000);
+  const endsOn = '2026-12-26';
+  await col('employmentcontracts').updateOne({ employeeId }, { $set: { endsAt, endsOn } });
+  try {
+    for (const actor of [admin, staff]) {
+      const response = await request(app).get(root + '/' + employee.user.id).set(headers(actor)).expect(200);
+      expect(response.body.data.contracts[0]).toMatchObject({ endsAt: endsAt.toISOString(), endsOn });
+    }
+  } finally {
+    await col('employmentcontracts').updateOne({ employeeId }, { $unset: { endsAt: '', endsOn: '' } });
+  }
+});
+
+test.each([['missing', false], ['later', true]])(
+  'ST-ONB-23 sitter detail shows the successor cutoff when the stored end is %s', async (_label, hasEnd) => {
+    const employeeId = new mongoose.Types.ObjectId(employee.user.id);
+    const time = Date.now();
+    const startsOn = vietnamDate(new Date(time + 3 * 86400000));
+    const effectiveAt = new Date(startsOn + 'T00:00:00+07:00');
+    const endsAt = hasEnd ? new Date(time + 7 * 86400000) : undefined;
+    const contracts = col('employmentcontracts');
+    const original = await contracts.findOne({ employeeId, version: 1 });
+    const { insertedId } = await contracts.insertOne({
+      employeeId, version: 2, signedAt: new Date(time - 1000), effectiveAt, employmentType: 'FULL_TIME'
+    });
+    try {
+      if (endsAt) await contracts.updateOne({ _id: original._id }, { $set: { endsAt } });
+      for (const actor of [admin, staff]) {
+        const response = await request(app).get(root + '/' + employee.user.id).set(headers(actor)).expect(200);
+        expect(response.body.data.contracts[0]).toMatchObject({
+          version: 1, endsAt: endsAt?.toISOString() ?? null, endsOn: vietnamDate(new Date(+effectiveAt - 86400000))
+        });
+      }
+      const stored = await contracts.findOne({ _id: original._id });
+      expect(stored.endsOn).toBeUndefined();
+      expect(stored.endsAt).toEqual(endsAt);
+    } finally {
+      await contracts.deleteOne({ _id: insertedId });
+      if (endsAt) await contracts.updateOne({ _id: original._id }, { $unset: { endsAt: '' } });
+    }
+  }
+);
+
 test('activity paginates ties without customer information or duplicate visits', async () => {
   const path = root + '/' + employee.user.id + '/activity';
   const first = (await request(app).get(path).set(headers(staff)).expect(200)).body.data;
@@ -153,7 +199,7 @@ test('published customer ratings alone contribute; moderated queue can target th
 });
 
 
-test('Staff/Admin capability command is session/CSRF protected and exposes readiness without private origins', async () => {
+test('only Admin can verify capability while Staff can read it without private origins', async () => {
   await provisionEmployeeScheduling(connection);
   const target = employee.user.id, url = root + '/' + target + '/capability';
   await col('employmentcontracts').updateMany({ employeeId: new mongoose.Types.ObjectId(target) }, { $unset: { endsAt: '' } });
@@ -162,18 +208,39 @@ test('Staff/Admin capability command is session/CSRF protected and exposes readi
   const body = { expectedVersion: 0, serviceIds: [String(serviceId)], species: ['DOG'], allowedTraits: [], maxPets: 2, maxWeightKg: 12, active: true, reason: 'Synthetic skill assessed' };
   await request(app).put(url).send(body).expect(401);
   await request(app).put(url).set(headers(customer)).send(body).expect(403);
-  await request(app).put(url).set({ ...headers(staff), 'X-CSRF-Token': 'invalid' }).send(body).expect(403);
+  await request(app).put(url).set({ ...headers(admin), 'X-CSRF-Token': 'invalid' }).send(body).expect(403);
   const send = (actor, payload, key) => request(app).put(url).set(headers(actor)).set('Idempotency-Key', key).send(payload);
   const before = await col('aisitterprofiles').findOne({ userId: new mongoose.Types.ObjectId(target) });
-  await send(staff, body, 'staff-capability-command').expect(200);
-  await send(staff, body, 'staff-capability-command').expect(200);
+  await send(staff, body, 'staff-capability-command').expect(403);
+  expect(await col('aisitterprofiles').findOne({ userId: new mongoose.Types.ObjectId(target) })).toEqual(before);
+  await send(admin, body, 'admin-capability-command').expect(200);
+  await send(admin, body, 'admin-capability-command').expect(200);
   await send(admin, body, 'admin-stale-command').expect(409);
   await send(admin, { ...body, expectedVersion: 1, starts: [] }, 'no-override-origins').expect(422);
   const after = await col('aisitterprofiles').findOne({ userId: new mongoose.Types.ObjectId(target) });
   expect(after.starts).toEqual(before.starts); expect(after.version).toBe(1);
   const detail = (await request(app).get(root + '/' + target).set(headers(staff)).expect(200)).body.data;
-  expect(detail.permissions.manageCapability).toBe(true); expect(detail.capabilities.version).toBe(1);
+  expect(detail.permissions.manageCapability).toBe(false); expect(detail.capabilities.version).toBe(1);
+  const adminDetail = (await request(app).get(root + '/' + target).set(headers(admin)).expect(200)).body.data;
+  expect(adminDetail.permissions.manageCapability).toBe(true);
   expect(JSON.stringify(detail)).not.toContain('private-location');
+});
+
+test('sitter detail supplies labels for previously verified traits that are no longer selectable', async () => {
+  const userId = new mongoose.Types.ObjectId(employee.user.id);
+  const profiles = col('aisitterprofiles'), traits = col('aitraits');
+  const before = await profiles.findOne({ userId });
+  const code = 'inactive-synthetic-skill';
+  await traits.insertOne({ code, label: 'Đặc điểm cũ', species: ['DOG'], active: false });
+  try {
+    await profiles.updateOne({ userId }, { $set: { allowedTraits: [code] } });
+    const detail = (await request(app).get(root + '/' + userId).set(headers(staff)).expect(200)).body.data;
+    expect(detail.capabilities.allowedTraits).toEqual([code]);
+    expect(detail.traitCatalog).toContainEqual({ code, label: 'Đặc điểm cũ', selectable: false });
+  } finally {
+    await profiles.updateOne({ userId }, { $set: { allowedTraits: before.allowedTraits } });
+    await traits.deleteOne({ code });
+  }
 });
 
 describe('UC-74 Staff sitter list', () => {
@@ -279,6 +346,24 @@ describe('UC-74 Staff sitter list', () => {
     expect(rating.at(-1).rating).toBeNull();
     expect(rating[0]).toMatchObject({ lateCheckIns: 0, workingWindows: [], shift: null });
     await request(app).get(root).query({ sort: 'rating' }).set(headers(staff)).expect(422);
+  });
+
+  test('UC-74 returns the effective SHOP revision for full-time sitters, and empty hours when none were saved', async () => {
+    const saved = { weekday: 3, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'SHOP' };
+    const id = String(ids[1]);
+    const revisions = col('employeeavailabilityrevisions');
+    await revisions.insertMany([
+      { sitterId: id, effectiveFrom: '2000-01-01', version: 1, workingWindows: [saved] },
+      { sitterId: id, effectiveFrom: '2099-01-01', version: 2, workingWindows: [] }
+    ]);
+    try {
+      const result = (await read({ employmentType: 'FULL_TIME' }, staff).expect(200)).body.data;
+      expect(result.items).toEqual([expect.objectContaining({ id, workingWindows: [saved] })]);
+      const noHours = (await read({ search: String(ids[3]).slice(-6) }, staff).expect(200)).body.data;
+      expect(noHours.items).toEqual([expect.objectContaining({ id: String(ids[3]), employmentType: 'PART_TIME', workingWindows: [] })]);
+    } finally {
+      await revisions.deleteMany({ sitterId: id });
+    }
   });
 
   test('UC-41 GBR-29 excludes an urgent replacement and counts an equally late first assignment', async () => {

@@ -4,6 +4,7 @@ import { createEmploymentDocumentController } from '../controllers/employment-do
 import { createSitterApplicationController } from '../controllers/sitter-application.controller.js';
 import { Router } from 'express';
 import {
+  optionalSessionWithCsrf,
   requireCsrf,
   requireRoles,
   requireSession
@@ -19,6 +20,7 @@ import { createApplicationMailService } from '../services/applications/applicati
 import { loadApplicantDocumentConfig } from '../config/r2.js';
 import { createRegistrationPolicyService } from '../services/registration-policy.service.js';
 import { applicationIntakeMiddleware } from '../middlewares/application-intake.js';
+import { employeePayrollPolicyResolver } from '../constants/employee-payroll-policy.js';
 
 function requireSameOrigin(req, _res, next) {
   const origin = req.get('origin');
@@ -63,7 +65,7 @@ export function sitterApplicationModule({
     lookupSecret: config.auth.contactLookupSecret,
     encryptionKey: config.auth.contactEncryptionKey
   });
-  const employmentDocuments = createEmploymentDocumentService({ connection, crypto: contactCrypto, lookupSecret: config.auth.contactLookupSecret, clock });
+  const employmentDocuments = createEmploymentDocumentService({ connection, crypto: contactCrypto, lookupSecret: config.auth.contactLookupSecret, clock, policy: employeePayrollPolicyResolver });
   const intake = authenticatedSubmission || guestSubmission ? createApplicationIntakeService({ connection, contactCrypto,
     media: ports.applicantDocuments, secret: config.auth.contactLookupSecret, uploadsAvailable, clock }) : null;
   const applicationMail = createApplicationMailService({ connection, contactCrypto, delivery: ports.notificationDelivery, clock });
@@ -72,7 +74,6 @@ export function sitterApplicationModule({
     Applicant: models.SitterApplication,
     User: userModel(connection),
     Audit: models.SitterApplicationAudit,
-    DownloadQuota: models.SitterApplicationDownloadQuota,
     SitterStatus: models.SitterStatus,
     contactCrypto,
     privateMedia: intake ?? ports.privateMedia,
@@ -111,7 +112,7 @@ export function sitterApplicationModule({
   router.post(
     '/',
     requireSameOrigin,
-    ...(guestSubmission ? [guest.require] : []),
+    ...(guestSubmission ? [guest.require, guest.submitRateLimit, optionalSessionWithCsrf(sessionService, { clock })] : []),
     ...(authenticatedSubmission ? [requireSession(sessionService, { clock }), csrf] : []),
     createSitterApplicationController({ service }).createRoot
   );

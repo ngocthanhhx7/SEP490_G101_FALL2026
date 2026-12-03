@@ -2,7 +2,8 @@ import { hasOnlyKeys } from '../validators/auth.validator.js';
 import {
   CHALLENGE_KEYS,
   VERIFICATION_KEYS,
-  REGISTRATION_VERIFICATION_KEYS
+  REGISTRATION_BASE_KEYS,
+  REGISTRATION_ALLOWED_KEYS
 } from '../constants/auth-fields.js';
 
 import { metadata } from '../utils/app-error.js';
@@ -10,13 +11,14 @@ function respond(res, req, status, data) {
   res.status(status).json({ data, meta: metadata(req) });
 }
 import { AppError } from '../utils/app-error.js';
-import { normalizeCustomerDisplayName } from '../services/customer-registration.service.js';
+import { resolveStructuredPersonName } from '../utils/person-name.js';
 
 export function createAuthController({
   sessionService,
   accountSettingsService,
   otpService,
-  secureCookies
+  secureCookies,
+  smsRegistrationEnabled = false
 } = {}) {
   return {
     getMe: async (req, res) => {
@@ -40,15 +42,8 @@ export function createAuthController({
       if (!hasOnlyKeys(req.body, CHALLENGE_KEYS)) {
         throw new AppError(422, 'VALIDATION_FAILED', 'OTP request is invalid');
       }
-      if (
-        req.body.channel === 'PHONE' &&
-        req.body.purpose === 'REGISTER'
-      ) {
-        throw new AppError(
-          503,
-          'SMS_UNAVAILABLE',
-          'SMS verification is not currently available'
-        );
+      if (req.body.channel === 'PHONE' && req.body.purpose === 'REGISTER' && !smsRegistrationEnabled) {
+        throw new AppError(503, 'SMS_UNAVAILABLE', 'SMS verification is not currently available');
       }
       const challenge = await otpService.begin(req.body);
       return respond(res, req, 202, {
@@ -59,20 +54,35 @@ export function createAuthController({
       });
     },
     createOtpVerifications: async (req, res) => {
-      if (
-        !hasOnlyKeys(req.body, REGISTRATION_VERIFICATION_KEYS) ||
-        req.body.purpose !== 'REGISTER'
-      ) {
+      const body = req.body;
+      const validShape =
+        Boolean(body) &&
+        typeof body === 'object' &&
+        !Array.isArray(body) &&
+        Object.keys(body).every((key) => REGISTRATION_ALLOWED_KEYS.has(key)) &&
+        [...REGISTRATION_BASE_KEYS].every((key) => Object.hasOwn(body, key)) &&
+        body.purpose === 'REGISTER';
+      const hasFamily = Object.hasOwn(body ?? {}, 'familyAndMiddleName');
+      const hasGiven = Object.hasOwn(body ?? {}, 'givenName');
+      const hasDisplay = Object.hasOwn(body ?? {}, 'displayName');
+      const validNameShape = (hasFamily && hasGiven) || (!hasFamily && !hasGiven && hasDisplay);
+      if (!validShape || !validNameShape) {
         throw new AppError(422, 'VALIDATION_FAILED', 'OTP verification request is invalid');
       }
-      if (req.body.channel === 'PHONE')
-        throw new AppError(
-          503,
-          'SMS_UNAVAILABLE',
-          'SMS verification is not currently available'
-        );
-      const displayName = normalizeCustomerDisplayName(req.body.displayName);
-      const result = await otpService.verify({ ...req.body, displayName });
+      const name = resolveStructuredPersonName(body, {
+        maxTotal: 50,
+        minTotal: 2,
+        lettersOnly: true
+      });
+      const verificationPayload = name.structured
+        ? {
+            ...body,
+            displayName: name.displayName,
+            familyAndMiddleName: name.familyAndMiddleName,
+            givenName: name.givenName
+          }
+        : { ...body, displayName: name.displayName };
+      const result = await otpService.verify(verificationPayload);
       if (
         result.status !== 'VERIFIED' ||
         result.authenticated !== true ||

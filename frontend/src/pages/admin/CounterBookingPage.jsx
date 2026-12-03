@@ -1,39 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { Button, Notice } from '../../components/ui/index.js';
+import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
+import { CounterVietQr } from './CounterVietQr.jsx';
+import { CounterAddressDialog } from './CounterAddressDialog.jsx';
 import {
   buildCounterBookingInput, counterBookingCurrency, counterBookingDateLabel,
   counterBookingFormatDdMmYyyy, counterBookingLocalDate, counterBookingParseDdMmYyyy,
   counterBookingTierLabel, COUNTER_BOOKING_LOCATION_LABELS,
   isCounterBookingReady, normalizeCounterBookingService
 } from '../../utils/counter-booking.js';
+import { petKindLabel } from '../../utils/grooming-booking.js';
+import { validateStructuredName } from '../../utils/person-name.js';
 import './counter-booking.css';
 
 const asText = value => typeof value === 'string' ? value.trim() : '';
-const petDescription = pet => [pet.species === 'DOG' ? 'Chó' : pet.species === 'CAT' ? 'Mèo' : pet.species,
-  pet.breedName ?? pet.breed ?? pet.breedCode, Number.isFinite(pet.weightKg) ? pet.weightKg + ' kg' : ''].filter(Boolean).join(' · ');
 const errorMessage = error => {
   if (error?.status === 404 || error?.status === 503) return 'Chức năng đặt dịch vụ tại quầy chưa được kích hoạt trên máy chủ.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
   return 'Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.';
 };
+const distanceUnavailable = { reason: 'Chưa tính được khoảng cách', retryAddress: true };
+const distanceExceeded = { reason: 'Địa chỉ ngoài phạm vi đón.', retryAddress: false };
+
+function pickupFailureForError(error) {
+  if (error?.code === 'PICKUP_DISTANCE_UNAVAILABLE') return distanceUnavailable;
+  if (error?.code === 'PICKUP_DISTANCE_EXCEEDED') return distanceExceeded;
+  return null;
+}
+
+const unpaidQrStatuses = ['FAILED', 'CANCELLED', 'EXPIRED'];
 const petSelectionKey = (serviceId, ids) => serviceId + ':' + [...ids].sort().join(',');
 
-function PetDialog({ onCancel, onSave, busy, api }) {
+function PetDialog({ onCancel, onSave, busy, breeds, catalogError }) {
   const [name, setName] = useState('');
   const [species, setSpecies] = useState('DOG');
   const [breedCode, setBreedCode] = useState('');
-  const [breeds, setBreeds] = useState([]);
-  const [catalogError, setCatalogError] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [careNeedsConfirmed, setCareNeedsConfirmed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    if (!api.petCatalog) return undefined;
-    api.petCatalog().then(data => {
-      if (active) setBreeds(data?.breeds ?? []);
-    }).catch(() => { if (active) setCatalogError('Chưa tải được danh mục giống. Vui lòng thử lại sau.'); });
-    return () => { active = false; };
-  }, [api]);
   const availableBreeds = breeds.filter(breed => breed.species === species);
   return <div className="counter-booking-dialog-backdrop" onMouseDown={onCancel}>
     <section className="counter-booking-dialog" role="dialog" aria-modal="true" aria-labelledby="cb-pet-modal-title"
@@ -86,8 +90,9 @@ function VietnameseDateInput({ value, min, max, disabled, required, ariaLabel, o
   </span>;
 }
 
-function CartLine({ line, addresses, onRemove, onUpdate, disabled }) {
+function CartLine({ line, addresses, addressError, onRemove, onUpdate, onNewAddress, disabled }) {
   const hasMoreSettings = !line.spa || line.location !== 'FACILITY';
+  const addressErrorId = addressError ? `counter-address-error-${line.key}` : undefined;
   function updateVisitStart(index, nextDate, nextTime) {
     const combined = nextDate && nextTime ? `${nextDate}T${nextTime}` : nextDate ? `${nextDate}T09:00` : '';
     onUpdate(line.key, {
@@ -120,9 +125,13 @@ function CartLine({ line, addresses, onRemove, onUpdate, disabled }) {
       {line.unitLabel === 'ngày' && <label>Số ngày<input type="number" min="1" max="60" value={line.dayCount ?? 1}
         disabled={disabled} onChange={event => onUpdate(line.key, { dayCount: Number(event.target.value) })} /></label>}
       {line.location !== 'FACILITY' && <label>Địa chỉ<select value={line.addressId || ''} disabled={disabled}
-        onChange={event => onUpdate(line.key, { addressId: event.target.value })}>
+        aria-invalid={addressError || undefined} aria-describedby={addressErrorId}
+        onChange={event => event.target.value === '__new__' ? onNewAddress({ type: 'line', key: line.key })
+          : onUpdate(line.key, { addressId: event.target.value })}>
         <option value="">Chọn địa chỉ</option>{addresses.map(address => <option value={address.id} key={address.id}>{address.label || address.address || address.fullAddress}</option>)}
-      </select></label>}
+        <option value="__new__">+ Nhập địa chỉ mới</option>
+      </select>{addressError && <span id={addressErrorId} className="cb-feedback cb-feedback-error" role="alert">
+        {PRODUCT_MESSAGES.MSG18}</span>}</label>}
     </div>}
     <button className="cb-cart-remove" type="button" disabled={disabled} aria-label={'Bỏ ' + line.name + ' khỏi giỏ'}
       onClick={() => onRemove(line.key)}><X size={16} /></button>
@@ -133,18 +142,23 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [phone, setPhone] = useState(initialPhone);
   const [customer, setCustomer] = useState(null);
   const [customerMissing, setCustomerMissing] = useState(false);
-  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerFamilyName, setNewCustomerFamilyName] = useState('');
+  const [newCustomerGivenName, setNewCustomerGivenName] = useState('');
   const [customerLoading, setCustomerLoading] = useState(false);
   const [customerError, setCustomerError] = useState('');
   const [petDialogOpen, setPetDialogOpen] = useState(false);
+  const [addressTarget, setAddressTarget] = useState(null);
   const [petSaving, setPetSaving] = useState(false);
   const [petError, setPetError] = useState('');
+  const [breeds, setBreeds] = useState(null);
+  const [breedCatalogError, setBreedCatalogError] = useState('');
   const [chosenPets, setChosenPets] = useState([]);
   const [services, setServices] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
+  const [draftId, setDraftId] = useState(() => globalThis.crypto.randomUUID());
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState('09:00');
   const [slots, setSlots] = useState([]);
@@ -152,17 +166,35 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [pickup, setPickup] = useState(false);
   const [pickupAddressId, setPickupAddressId] = useState('');
   const [pickupQuote, setPickupQuote] = useState(null);
-  const [pickupError, setPickupError] = useState('');
-  const [quote, setQuote] = useState(null);
+  const [pickupFailure, setPickupFailure] = useState(null);
+  const [preview, setPreview] = useState(null);
   const [quoteError, setQuoteError] = useState('');
+  const [rejectedAddressId, setRejectedAddressId] = useState('');
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('COUNTER_CASH');
   const [busy, setBusy] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
-  const [vietQrUrl, setVietQrUrl] = useState('');
+  const [vietQrPayment, setVietQrPayment] = useState(null);
   const [pendingReceipt, setPendingReceipt] = useState(null);
   const [groomingAnswers, setGroomingAnswers] = useState({});
   const requestKey = useRef(null);
 
+  const hasCustomer = Boolean(customer);
+  useEffect(() => {
+    if (!hasCustomer || breeds || !api.petCatalog) return undefined;
+    let active = true;
+    setBreedCatalogError('');
+    api.petCatalog().then(data => {
+      if (active) setBreeds(data?.breeds ?? []);
+    }).catch(() => {
+      if (active) setBreedCatalogError('Chưa tải được danh mục giống. Vui lòng thử lại sau.');
+    });
+    return () => { active = false; };
+  }, [api, hasCustomer, breeds, petDialogOpen]);
+
+  const petDescription = pet => petKindLabel({ ...pet,
+    breedName: asText(pet.breedName) || breeds?.find(breed => breed.code === pet.breedCode && breed.species === pet.species)?.name
+  });
   const pets = customer?.pets ?? [], addresses = customer?.addresses ?? [];
   const selectedPets = pets.filter(pet => chosenPets.includes(pet.id));
   const hasFacility = cart.some(line => line.location === 'FACILITY');
@@ -186,11 +218,12 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     (Array.from({ length: line.visitCount }, (_, i) => line.starts?.[i]).every(Boolean) &&
       (line.location === 'FACILITY' || Boolean(line.addressId))));
   const currentInput = useMemo(() => customer && buildCounterBookingInput({
-    customer, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
+    customer, draftId, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
     date, time: time || '00:00', paymentMethod,
     answers: spaPets.filter(row => groomingAnswers[row.petId]?.biteOrScratch && groomingAnswers[row.petId]?.skinCondition)
       .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] }))
-  }), [customer, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
+  }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
+  const quote = preview?.input === currentInput ? preview?.quote : null;
   const ready = isCounterBookingReady({ customer, petIds: chosenPets, lines: cart, date, time: spaPets.length ? time : '00:00',
     quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt;
 
@@ -218,38 +251,61 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     }).catch(() => { if (active) setSlotVerified(false); });
     return () => { active = false; };
   }, [api, date, customer?.id, spaKey]);
+  const rejectPickup = useCallback(failure => {
+    setPickup(false); setPickupQuote(null); setPickupFailure(failure);
+    requestKey.current = null;
+  }, []);
   useEffect(() => {
+    if (!pickupEnabled || !pickupAddressId || !customer?.id) return undefined;
     let active = true;
-    setPickupQuote(null); setPickupError('');
-    if (!pickupEnabled || !pickupAddressId || !customer?.id) return () => { active = false; };
     api.pickupQuote({ customerId: customer.id, addressId: pickupAddressId }).then(result => {
       if (!active) return;
-      setPickupQuote(result);
-      if (result.allowed === false) setPickupError(Number.isFinite(result.distanceKm) && Number.isFinite(result.maxKm)
-        ? `Địa chỉ này cách cửa hàng ${result.distanceKm} km, quá ${result.maxKm} km. Không đón được; vui lòng mang thú cưng đến cửa hàng.`
-        : 'Hiện chưa tính được khoảng cách nên chưa đón được. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.');
-    }).catch(() => {
-      if (active) setPickupError('Hiện chưa tính được khoảng cách nên chưa đón được. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.');
+      if (result?.allowed === true) setPickupQuote(result);
+      else if (result?.allowed === false && Number.isFinite(result.maxKm))
+        rejectPickup({ ...distanceExceeded, reason: `Địa chỉ đón vượt giới hạn ${result.maxKm} km.` });
+      else rejectPickup(distanceUnavailable);
+    }).catch(error => {
+      if (active) rejectPickup(pickupFailureForError(error) ?? distanceUnavailable);
     });
     return () => { active = false; };
-  }, [api, customer?.id, pickupEnabled, pickupAddressId]);
+  }, [api, customer?.id, pickupEnabled, pickupAddressId, rejectPickup]);
   useEffect(() => {
     let active = true;
-    setQuote(null); setQuoteError('');
+    setPreview(null); setQuoteError(''); setRejectedAddressId('');
     if (!currentInput || !cart.length || !chosenPets.length || (spaPets.length && (!time || !slotVerified)) || !answersReady || !scheduleReady || (pickupEnabled && !pickupQuote?.allowed))
       return () => { active = false; };
-    api.preview(currentInput).then(result => { if (active) setQuote(result); })
-      .catch(error => { if (active) setQuoteError(errorMessage(error)); });
+    api.preview(currentInput).then(result => {
+      if (active) setPreview({ input: currentInput, quote: result });
+    })
+      .catch(error => {
+        if (!active) return;
+        const failure = pickupEnabled && pickupFailureForError(error);
+        if (failure) rejectPickup(failure);
+        else if (error.status === 422 && error.code === 'ADDRESS_OUT_OF_SERVICE_AREA' && error.fields?.addressId)
+          setRejectedAddressId(error.fields.addressId);
+        else setQuoteError(errorMessage(error));
+      });
     return () => { active = false; };
-  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady]);
+  }, [api, currentInput, cart.length, chosenPets.length, pickupEnabled, pickupQuote?.allowed, slotVerified, time, spaPets.length, answersReady, scheduleReady, previewAttempt, rejectPickup]);
+
+  function selectPickupMode(enabled, addressId = '') {
+    setPickup(enabled); setPickupAddressId(addressId); setPickupQuote(null); setPickupFailure(null);
+    requestKey.current = null;
+  }
+
+  function selectPickupAddress(addressId) {
+    setPickupAddressId(addressId); setPickupQuote(null);
+    requestKey.current = null;
+  }
 
   async function lookupCustomer(event) {
     event.preventDefault(); setCustomerError(''); setCustomerMissing(false);
+    setNewCustomerFamilyName(''); setNewCustomerGivenName('');
     if (!/^0\d{9}$/.test(phone.replace(/\s/g, ''))) {
       setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
     }
-    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setPickup(false); setGroomingAnswers({});
-    setPickupAddressId(''); setPickupQuote(null); setVietQrUrl('');
+    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setGroomingAnswers({});
+    setVietQrPayment(null);
     try {
       const result = await api.lookup(phone.replace(/\s/g, ''));
       const found = result?.customer ?? result;
@@ -259,21 +315,44 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     finally { setCustomerLoading(false); }
   }
   async function createCustomer(event) {
-    event.preventDefault(); setCustomerLoading(true); setCustomerError('');
+    event.preventDefault(); setCustomerError('');
+    const nameCheck = validateStructuredName(
+      { familyAndMiddleName: newCustomerFamilyName, givenName: newCustomerGivenName },
+      { maxTotal: 50, lettersOnly: true }
+    );
+    if (!nameCheck.valid) {
+      setCustomerError(nameCheck.errors.familyAndMiddleName || nameCheck.errors.givenName);
+      return;
+    }
+    setCustomerLoading(true);
     try {
-      const value = await api.createCustomer({ phone: phone.replace(/\s/g, ''), displayName: newCustomerName.trim() });
-      setCustomer({ ...value, pets: value.pets ?? [], addresses: value.addresses ?? [] }); setCustomerMissing(false);
+      const value = await api.createCustomer({
+        phone: phone.replace(/\s/g, ''),
+        familyAndMiddleName: nameCheck.familyAndMiddleName,
+        givenName: nameCheck.givenName,
+        displayName: nameCheck.fullName
+      });
+      setCustomer({ ...value, pets: value.pets ?? [], addresses: value.addresses ?? [] });
+      setCustomerMissing(false);
+      setNewCustomerFamilyName(''); setNewCustomerGivenName('');
     } catch (error) { setCustomerError(errorMessage(error)); }
     finally { setCustomerLoading(false); }
   }
   async function savePet(input) {
     setPetError(''); setPetSaving(true);
     try {
-      const value = await api.createPet(customer.id, input);
+      const value = await api.createPet(customer.id, { ...input, draftId });
       setCustomer(previous => ({ ...previous, pets: [...previous.pets, value] }));
       setChosenPets(previous => [...previous, value.id]); setPetDialogOpen(false);
     } catch (error) { setPetError(errorMessage(error)); }
     finally { setPetSaving(false); }
+  }
+  function savedAddress(value) {
+    setCustomer(previous => ({ ...previous, addresses: [...previous.addresses, value] }));
+    if (addressTarget?.type === 'pickup') selectPickupAddress(value.id);
+    else if (addressTarget?.type === 'line') updateLine(addressTarget.key, { addressId: value.id });
+    requestKey.current = null;
+    setAddressTarget(null);
   }
   function addService(service) {
     if (!chosenPets.length || cart.length >= 20 || !service.locations.length) return;
@@ -292,20 +371,23 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
   async function checkout() {
     if (!ready) return;
-    setBusy(true); setCheckoutMessage(''); setVietQrUrl('');
+    setBusy(true); setCheckoutMessage(''); setVietQrPayment(null);
     requestKey.current ??= globalThis.crypto.randomUUID();
     try {
       const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
-      } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && result.status === 'PENDING') {
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
+      } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
-        if (/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '')) setVietQrUrl(result.checkoutUrl);
+        setVietQrPayment(result);
         setCheckoutMessage('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.');
       } else setCheckoutMessage('Yêu cầu đang được xử lý. Kiểm tra trạng thái trước khi thao tác tiếp.');
-    } catch (error) { setCheckoutMessage(errorMessage(error)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      const failure = pickupEnabled && pickupFailureForError(error);
+      if (failure) rejectPickup(failure);
+      else setCheckoutMessage(errorMessage(error));
+    } finally { setBusy(false); }
   }
 
   async function checkPayment() {
@@ -315,18 +397,21 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.paymentStatus(pendingReceipt);
       if (result.status === 'PAID') {
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
-        setCart([]); setPickup(false); setPickupQuote(null); requestKey.current = null;
-        setPendingReceipt(null); setVietQrUrl('');
-      } else if (result.status === 'EXPIRED') {
-        setCheckoutMessage('Mã VietQR đã hết hạn. Giỏ dịch vụ được giữ nguyên; vui lòng làm mới báo giá.');
-        setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
-        setQuote(await api.preview(currentInput));
+        setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
+        setPendingReceipt(null); setVietQrPayment(null);
+      } else if (unpaidQrStatuses.includes(result.status)) {
+        setCheckoutMessage(PRODUCT_MESSAGES.MSG32);
+        setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
+        setPreview(null); setPreviewAttempt(attempt => attempt + 1);
       } else if (result.status === 'RECONCILIATION_REQUIRED') {
-        setVietQrUrl('');
+        setVietQrPayment(null);
         setCheckoutMessage('Thanh toán cần đối soát. Không thu tiền lần nữa; vui lòng liên hệ quản trị.');
-      } else {
-        setVietQrUrl(/^https:\/\/pay\.payos\.vn\/web\//u.test(result.checkoutUrl ?? '') ? result.checkoutUrl : '');
+      } else if (['PENDING', 'PROCESSING'].includes(result.status)) {
+        setVietQrPayment({ ...result, receiptId: pendingReceipt });
         setCheckoutMessage('Chưa nhận xác nhận thanh toán từ payOS.');
+      } else {
+        setVietQrPayment(null);
+        setCheckoutMessage('Chưa kiểm tra được trạng thái thanh toán. Vui lòng thử lại.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
     finally { setBusy(false); }
@@ -338,9 +423,10 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       const result = await api.cancelPayment(pendingReceipt);
       if (result.status === 'CANCELLED' || result.status === 'EXPIRED') {
         setCheckoutMessage('Đã huỷ mã VietQR và nhả chỗ. Giỏ dịch vụ được giữ nguyên.');
-        setPendingReceipt(null); setVietQrUrl(''); requestKey.current = null;
-        setQuote(null);
+        setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
+        setPreview(null); setPreviewAttempt(attempt => attempt + 1);
       } else {
+        setVietQrPayment(null);
         setCheckoutMessage('Chưa thể huỷ vì giao dịch đang được xác minh. Vui lòng kiểm tra thanh toán.');
       }
     } catch (error) { setCheckoutMessage(errorMessage(error)); }
@@ -371,11 +457,20 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           {customer.displayName ?? customer.fullName} · hạng {counterBookingTierLabel(customer.tier?.code ?? customer.tierCode)}
         </div>}
         {customerMissing && <form className="cb-new-customer" onSubmit={createCustomer}>
-          <p role="status">Chưa có khách hàng dùng số này. Nhập họ tên để tạo hồ sơ khách.</p>
-          <label htmlFor="cb-new-customer-name">Họ tên</label>
-          <div><input id="cb-new-customer-name" required minLength={2} value={newCustomerName}
-            onChange={event => setNewCustomerName(event.target.value)} placeholder="Nhập họ tên" />
-            <button type="submit" disabled={customerLoading || !newCustomerName.trim()}>Tạo hồ sơ khách</button></div>
+          <p role="status">Chưa có khách hàng dùng số này. Nhập họ và tên đệm cùng tên để tạo hồ sơ khách.</p>
+          <div className="cb-new-customer-names">
+            <div className="cb-new-customer-field">
+              <label htmlFor="cb-new-customer-family-name">Họ và tên đệm</label>
+              <input id="cb-new-customer-family-name" required maxLength={50} value={newCustomerFamilyName}
+                onChange={event => setNewCustomerFamilyName(event.target.value)} placeholder="Nguyễn Văn" />
+            </div>
+            <div className="cb-new-customer-field">
+              <label htmlFor="cb-new-customer-given-name">Tên</label>
+              <input id="cb-new-customer-given-name" required maxLength={50} value={newCustomerGivenName}
+                onChange={event => setNewCustomerGivenName(event.target.value)} placeholder="An" />
+            </div>
+          </div>
+          <button type="submit" disabled={customerLoading || !newCustomerFamilyName.trim() || !newCustomerGivenName.trim()}>Tạo hồ sơ khách</button>
         </form>}
         {customerError && <p className="cb-feedback cb-feedback-error" role="alert">{customerError}</p>}
         <div className="cb-divider" />
@@ -448,31 +543,48 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         <div className="cb-cart-heading"><h2 id="cb-cart-heading">Giỏ dịch vụ</h2><span className="cb-count-chip">{cart.length} dịch vụ</span></div>
         <div className="cb-cart-lines">
           {basketLines.map(line => <CartLine key={line.key} line={line} addresses={addresses}
+            addressError={Boolean(rejectedAddressId && rejectedAddressId === line.addressId)}
             onRemove={key => { setCart(old => old.filter(item => item.key !== key)); requestKey.current = null; }}
-            onUpdate={updateLine} disabled={busy} />)}
+            onUpdate={updateLine} onNewAddress={setAddressTarget} disabled={busy} />)}
           {!cart.length && <p className="cb-cart-empty">Chọn thú cưng và thêm dịch vụ để bắt đầu.</p>}
         </div>
-        {hasFacility && <div className="cb-pickup">
-          <label className={'cb-pickup-toggle' + (pickupEnabled ? ' is-selected' : '')}>
-            <input type="checkbox" checked={pickupEnabled} onChange={event => { setPickup(event.target.checked); requestKey.current = null; }} />
-            <span className="cb-checkbox-icon"><Check size={15} /></span>
-            <span><strong>Đón và trả tận nhà</strong><small>Cửa hàng đến nhà đón và đưa thú cưng về</small></span></label>
+        {hasFacility && <fieldset className="cb-pickup" disabled={busy || Boolean(pendingReceipt)}>
+          <legend>Cách đưa bé đến cửa hàng</legend>
+          <div className="cb-pickup-modes">
+            <label className={'cb-pickup-toggle' + (pickupEnabled ? '' : ' is-selected')}>
+              <input type="radio" name="counter-booking-pickup" checked={!pickupEnabled} onChange={() => selectPickupMode(false)} />
+              <span className="cb-radio-icon" aria-hidden="true" />Khách tự mang bé đến cửa hàng
+            </label>
+            <label className={'cb-pickup-toggle' + (pickupEnabled ? ' is-selected' : '')}>
+              <input type="radio" name="counter-booking-pickup" checked={pickupEnabled} disabled={Boolean(pickupFailure)}
+                aria-describedby={pickupFailure ? 'cb-pickup-reason' : undefined} onChange={() => selectPickupMode(true)} />
+              <span className="cb-radio-icon" aria-hidden="true" />Cửa hàng đón và trả tận nhà, phí theo quãng đường
+            </label>
+          </div>
+          {pickupFailure && <Notice className="cb-pickup-notice" state="warning"
+            title={<span id="cb-pickup-reason">{pickupFailure.reason}</span>}
+            action={<Button variant="secondary" onClick={() => selectPickupMode(true, pickupFailure.retryAddress ? pickupAddressId : '')}>
+              {pickupFailure.retryAddress ? 'Thử lại' : 'Chọn lại địa chỉ'}
+            </Button>} />}
           {pickupEnabled && <><label className="cb-pickup-address"><span className="cb-visually-hidden">Địa chỉ đón</span>
-            <select value={pickupAddressId} onChange={event => { setPickupAddressId(event.target.value); requestKey.current = null; }}>
+            <select className="pwc-control pwc-pickup-address-select" value={pickupAddressId} onChange={event => {
+              if (event.target.value === '__new__') setAddressTarget({ type: 'pickup' });
+              else selectPickupAddress(event.target.value);
+            }}>
               <option value="">Chọn địa chỉ đón</option>
               {addresses.map(address => <option key={address.id} value={address.id}>
                 {address.label ?? address.fullAddress ?? address.address}</option>)}
-            </select><ChevronDown size={15} aria-hidden="true" /></label>
+              <option value="__new__">+ Nhập địa chỉ mới</option>
+            </select></label>
             {pickupQuote?.allowed && <div className="cb-pickup-distance"><span>Khoảng cách</span><b>
               {Number(pickupQuote.distanceKm).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km</b></div>}
-            {pickupError && <p className="cb-feedback cb-feedback-error" role="alert">{pickupError}</p>}
           </>}
-        </div>}
+        </fieldset>}
         <div className="cb-checkout-summary">
           <div><span>Tạm tính</span><b>{counterBookingCurrency(subtotal)}</b></div>
           <div><span>Giảm giá hạng {counterBookingTierLabel(customer?.tier?.code ?? customer?.tierCode)}</span>
             <b>{discount === null ? '—' : '− ' + counterBookingCurrency(discount)}</b></div>
-          {pickupEnabled && <div><span>Phí đón (cả hai chiều)</span><b>{counterBookingCurrency(pickupFee)}</b></div>}
+          {pickupEnabled && pickupQuote?.allowed && <div><span>Phí đón (cả hai chiều)</span><b>{counterBookingCurrency(pickupFee)}</b></div>}
           <div className="cb-total"><span>Tổng tiền</span><strong>{counterBookingCurrency(total)}</strong></div>
         </div>
         {quoteError && <p role="alert" className="cb-feedback cb-feedback-error">{quoteError}</p>}
@@ -488,15 +600,18 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </button>
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
         {checkoutMessage && <p className="cb-feedback cb-checkout-feedback" role="status">{checkoutMessage}</p>}
-        {vietQrUrl && <a className="cb-vietqr-link" href={vietQrUrl} target="_blank" rel="noopener noreferrer">
-          Mở trang thanh toán VietQR
-        </a>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</button>}
-        {pendingReceipt && <button type="button" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</button>}
+        {vietQrPayment?.status === 'PENDING' && <CounterVietQr key={vietQrPayment.receiptId} payment={vietQrPayment} />}
+        {pendingReceipt && <div className="cb-vietqr-actions">
+          <Button disabled={busy} onClick={checkPayment}>Kiểm tra thanh toán VietQR</Button>
+          <Button variant="secondary" disabled={busy} onClick={cancelPayment}>Huỷ VietQR</Button>
+        </div>}
         {!quote && cart.length > 0 && <p className="cb-quote-note">Chỉ có thể thu tiền sau khi máy chủ xác nhận giá và lịch.</p>}
       </aside>
     </div>
-    {petDialogOpen && <PetDialog api={api} onCancel={() => setPetDialogOpen(false)} onSave={savePet} busy={petSaving} />}
+    {petDialogOpen && <PetDialog breeds={breeds ?? []} catalogError={breedCatalogError}
+      onCancel={() => setPetDialogOpen(false)} onSave={savePet} busy={petSaving} />}
     {petError && <p className="cb-feedback cb-feedback-error" role="alert">{petError}</p>}
+    {addressTarget && customer && <CounterAddressDialog api={api} customerId={customer.id}
+      onSaved={savedAddress} onClose={() => setAddressTarget(null)} />}
   </section>;
 }

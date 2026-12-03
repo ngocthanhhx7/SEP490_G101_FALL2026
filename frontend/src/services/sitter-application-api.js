@@ -37,9 +37,11 @@ export function createSitterApplicationApi({ fetchImpl = fetchFromCurrentRuntime
     const timer = setTimeout(() => { timedOut = true; abort(); }, timeoutMs);
     try {
       if (!intakeToken) throw new ApiError('INTAKE_VERIFICATION_REQUIRED', 403);
+      const csrfToken = getCsrfToken();
       const response = await fetchImpl('/api/v1/applications', {
         method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-Application-Token': intakeToken },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': key,
+          'X-Application-Token': intakeToken, ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) },
         credentials: 'same-origin', cache: 'no-store', redirect: 'error',
         signal: controller.signal, body: JSON.stringify(body)
       });
@@ -49,7 +51,10 @@ export function createSitterApplicationApi({ fetchImpl = fetchFromCurrentRuntime
       if (!response.ok) throw new ApiError(envelope?.error?.code || 'HTTP_ERROR', response.status, {
         fieldErrors: envelope?.error?.fieldErrors,
         conflictField: envelope?.error?.conflictField,
-        reapplyAt: envelope?.error?.reapplyAt
+        reapplyAt: envelope?.error?.reapplyAt,
+        reapplyDate: envelope?.error?.reapplyDate,
+        retryAfterAt: envelope?.error?.retryAfterAt,
+        retryAfterSeconds: envelope?.error?.retryAfterSeconds
       });
       if (envelope?.meta?.schemaVersion !== 1 || !envelope?.data || typeof envelope.data.id !== 'string'
         || !/^[A-Za-z0-9_-]{22,128}$/.test(envelope.data.applicationCode ?? '')

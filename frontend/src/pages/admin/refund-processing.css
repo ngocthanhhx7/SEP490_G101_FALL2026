@@ -95,6 +95,7 @@
 .refund-processing__facts div { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2.2fr); gap: .35rem 1rem; }
 .refund-processing__facts dt { font-weight: 800; }
 .refund-processing__facts dd { margin: 0; }
+.refund-processing__facts code { overflow-wrap: anywhere; }
 .refund-processing__statement {
   display: grid;
   gap: .35rem;

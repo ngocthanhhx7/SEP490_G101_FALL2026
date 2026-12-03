@@ -42,6 +42,13 @@ export function createComplaintApi({ request, fetchImpl, getCsrfToken, onUnautho
     return send(path, { method: 'POST', body, idempotencyKey: key(input.idempotencyKey ? () => input.idempotencyKey : createIdempotencyKey) });
   };
   const api = {
+    async submitOrder(input = {}) {
+      const orderId = id(input.orderId, 'orderId');
+      const description = text(input.description, 'description', false, 1000);
+      const result = await command('/complaints/orders/' + orderId, { ...input, description }, ['description', 'evidenceRefs']);
+      if (result?.pending) return result;
+      return complaintView(result, result?.data?.complaint?.id);
+    },
     async submit(input = {}) {
       if (input.scope !== undefined) {
         if (!['VISIT', 'BOOKING'].includes(input.scope)) throw new ApiError('INVALID_SCOPE', 422);

@@ -26,7 +26,7 @@ export function ApplicationDocumentDialog({ api, applicationId, document, onClos
     {view.status === 'success' && <img className="application-document-image" src={view.url} alt={title}
       onError={() => setView({ status: 'error' })} />}
     {view.status === 'error' && <Notice state="error" title="Chưa mở được tài liệu">
-      <p>{view.code === 'RATE_LIMITED' ? 'Bạn đã đạt giới hạn xem tài liệu. Vui lòng thử lại sau.'
+      <p>{view.code === 'RATE_LIMITED' ? 'Có quá nhiều yêu cầu đến hệ thống. Vui lòng thử lại sau.'
         : view.code === 'FORBIDDEN' || view.code === 'UNAUTHENTICATED' ? 'Phiên đăng nhập hoặc quyền xem đã thay đổi. Vui lòng đăng nhập lại.'
           : 'Kho giấy tờ chưa trả về ảnh hợp lệ. Tài liệu vẫn được giữ riêng tư; vui lòng thử lại.'}</p>
       <Button variant="secondary" onClick={() => setAttempt(value => value + 1)}>Thử mở lại</Button>

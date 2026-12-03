@@ -39,6 +39,19 @@ test('UC-38 shows the visit, the current sitter, who can take it and why the oth
   expect(screen.getByText(/Khách và cả hai người chăm sóc được báo/)).toBeVisible();
 });
 
+test('UC-38 filters eligible sitters by name and employment type', async () => {
+  setup(apiOf({ reassignment: jest.fn().mockResolvedValue(detail({ items: [
+    { sitterId: ok, displayName: 'Lê Thị Mai', employmentType: 'FULL_TIME', weeklyMinutes: 130 },
+    { sitterId: 'f'.repeat(24), displayName: 'Nguyễn Văn Nam', employmentType: 'PART_TIME', weeklyMinutes: 60 },
+  ] })) }));
+  expect(await screen.findByRole('radio', { name: /Lê Thị Mai/ })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Tìm người chăm sóc'), { target: { value: 'Nam' } });
+  expect(screen.queryByRole('radio', { name: /Lê Thị Mai/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: /Nguyễn Văn Nam/ })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Hình thức làm việc'), { target: { value: 'FULL_TIME' } });
+  expect(screen.getByRole('heading', { name: 'Không có người chăm sóc phù hợp bộ lọc.' })).toBeVisible();
+});
+
 test('UC-38 MSG01: an empty reason is refused under the box and nothing is sent', async () => {
   const api = apiOf(); setup(api); await pick();
   fireEvent.click(screen.getByRole('button', { name: 'Đổi người chăm sóc' }));

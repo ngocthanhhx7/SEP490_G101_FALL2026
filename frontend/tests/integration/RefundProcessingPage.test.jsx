@@ -262,3 +262,19 @@ test('UC-51 ST-CAS-04 shows incident refund proposals with Sự cố source labe
   expect(screen.getAllByText(/Sự cố/).length).toBeGreaterThan(0);
   expect(screen.getByRole('link', { name: 'Xem sự cố' })).toHaveAttribute('href', `/cases/${incidentItem.id}`);
 });
+
+test('accounting can identify a late payOS refund for a counter order with no visit booking', async () => {
+  const api = { ...createApi(), bookingRefunds: jest.fn(async () => ({
+    data: { total: 1, items: [{
+      id: 'late-1', bookingId: null, counterReceiptId: 'synthetic-counter-1', sourceType: 'PAYOS_LATE_PAYMENT',
+      providerTransactionReference: 'synthetic-bank-1', state: 'RECORDED', amountVnd: 140000,
+      reason: 'Thanh toán payOS đến sau hạn.', customer: { displayName: 'Khách kiểm thử' }
+    }] }
+  })) };
+  show(api);
+  fireEvent.click(await screen.findByRole('tab', { name: /Hoàn tiền lịch đặt/ }));
+  expect(await screen.findByRole('heading', { name: 'Hoàn tiền payOS đến sau hạn' })).toBeVisible();
+  expect(screen.getByText('synthetic-bank-1')).toBeVisible();
+  expect(screen.getByText(/^140\.000\s*₫$/)).toBeVisible();
+  expect(screen.getByText(/hoàn đủ khoản đã nhận/)).toBeVisible();
+});

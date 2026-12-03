@@ -33,7 +33,6 @@ import { createCustomerPhoneDirectory } from '../services/product-sales/customer
 import { createContactCrypto } from '../services/contact-crypto.service.js';
 import { createSessionService } from '../services/session.service.js';
 import { requireSession, requireRoles, requireCsrf } from '../middlewares/session.js';
-import { DEMO_WORK_AREAS } from '../constants/demo-work-areas.js';
 import { PRODUCT_PERMISSIONS } from '../constants/product-permissions.js';
 import { createCounterSaleController } from '../controllers/counter-sale.controller.js';
 import { createCounterSaleService } from '../services/product-sales/counter-sale.service.js';
@@ -93,7 +92,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
     })
     : null;
   const orders = createProductOrderController(createProductOrderService({
-    connection, serviceAreas: DEMO_WORK_AREAS, eligibility, clock,
+    connection, eligibility, clock,
     paymentDeadlineHours: config.paymentDeadlineHours, payments: orderSettler
   }));
   const orderPayments = createProductOrderPaymentService({
@@ -155,7 +154,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   managementRouter.post('/:orderId/cancel', requireRoles(...PRODUCT_PERMISSIONS.CANCEL_ONLINE_ORDERS), csrf, management.cancel);
 
   const saleStaffDashboardRouter = Router();
-  const saleStaffDashboard = createSaleStaffDashboardController(createSaleStaffDashboardService({ connection }));
+  const saleStaffDashboard = createSaleStaffDashboardController(createSaleStaffDashboardService({ connection, clock }));
   saleStaffDashboardRouter.get('/', noStore, requireSession(session, { clock }),
     requireRoles(...PRODUCT_PERMISSIONS.VIEW_SALE_STAFF_DASHBOARD), saleStaffDashboard);
 

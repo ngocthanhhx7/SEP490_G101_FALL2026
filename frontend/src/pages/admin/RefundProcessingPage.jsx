@@ -232,7 +232,10 @@ function ProposalDetail({ item, api, getCsrfToken, onDecided, focus }) {
     <dl className="refund-processing__facts">
       <div><dt>Nguồn</dt><dd>{sourceLabel}</dd></div>
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
-      <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>
+      {item.scope === 'ORDER' ? <>
+        <div><dt>Đơn hàng</dt><dd>{item.order?.code ?? item.orderId}</dd></div>
+        <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ?? '—'}</dd></div>
+      </> : <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>}
       <div><dt>Khách đã trả</dt><dd>{billingReady ? bookingMoney(billing.basisAmountVnd) : 'Chưa có thanh toán được xác nhận'}</dd></div>
       <div><dt>Đã hoàn</dt><dd>{billingReady ? bookingMoney(billing.approvedTotalVnd ?? 0) : '—'}</dd></div>
       <div><dt>Còn lại</dt><dd>{Number.isSafeInteger(remaining) ? bookingMoney(remaining) : '—'}</dd></div>
@@ -266,23 +269,28 @@ function ProposalDetail({ item, api, getCsrfToken, onDecided, focus }) {
 
 function BookingRefundDetail({ item }) {
   const hasBookingRoute = typeof item.bookingId === 'string' && /^[a-f0-9]{24}$/i.test(item.bookingId);
+  const latePayment = item.sourceType === 'PAYOS_LATE_PAYMENT';
   return <>
     <header className="refund-processing__detail-header">
-      <h2>{item.booking?.serviceName || 'Hoàn tiền huỷ lịch đặt'}</h2>
+      <h2>{latePayment ? 'Hoàn tiền payOS đến sau hạn' : item.booking?.serviceName || 'Hoàn tiền huỷ lịch đặt'}</h2>
       <StatusBadge status={item.state || 'RECORDED'} />
     </header>
     <dl className="refund-processing__facts">
       <div><dt>Khách hàng</dt><dd>{item.customer?.displayName || '—'}</dd></div>
-      <div><dt>Mã lịch đặt</dt><dd><code>{item.bookingId || '—'}</code></dd></div>
-      <div><dt>Buổi chăm sóc</dt><dd>{item.visit?.startAt ? complaintDeadline(item.visit.startAt) : '—'}</dd></div>
+      {item.bookingId && <div><dt>Mã lịch đặt</dt><dd><code>{item.bookingId}</code></dd></div>}
+      {latePayment ? <>
+        {item.counterReceiptId && <div><dt>Mã giỏ tại quầy</dt><dd><code>{item.counterReceiptId}</code></dd></div>}
+        <div><dt>Mã giao dịch payOS</dt><dd><code>{item.providerTransactionReference || '—'}</code></dd></div>
+      </> : <div><dt>Buổi chăm sóc</dt><dd>{item.visit?.startAt ? complaintDeadline(item.visit.startAt) : '—'}</dd></div>}
       <div><dt>Số tiền hoàn</dt><dd><strong>{bookingMoney(item.amountVnd)}</strong></dd></div>
       {item.lateFeeVnd > 0 && <div><dt>Phí huỷ muộn (30%)</dt><dd>{bookingMoney(item.lateFeeVnd)}</dd></div>}
       {item.comboDiscountAdjustmentVnd > 0 && <div><dt>Điều chỉnh giảm giá combo</dt><dd>− {bookingMoney(item.comboDiscountAdjustmentVnd)}</dd></div>}
       <div><dt>Ghi nhận lúc</dt><dd>{item.recordedAt ? complaintDeadline(item.recordedAt) : '—'}</dd></div>
-      <div><dt>Lý do huỷ</dt><dd>{item.reason || 'Không ghi nhận lý do'}</dd></div>
+      <div><dt>{latePayment ? 'Lý do hoàn tiền' : 'Lý do huỷ'}</dt><dd>{item.reason || 'Không ghi nhận lý do'}</dd></div>
     </dl>
     <p className="refund-processing__note">
-      Khoản hoàn tiền từ huỷ lịch đặt đã được ghi nhận tự động theo GBR-15/GBR-17 để kế toán Paw World chi trả ngoài hệ thống.
+      {latePayment ? 'Kế toán Paw World hoàn đủ khoản đã nhận bằng chuyển khoản ngoài hệ thống.'
+        : 'Khoản hoàn tiền từ huỷ lịch đặt đã được ghi nhận tự động theo GBR-15/GBR-17 để kế toán Paw World chi trả ngoài hệ thống.'}
     </p>
     <div className="refund-processing__links">
       {hasBookingRoute && <Link to={'/staff/bookings/' + item.bookingId}>Xem lịch đặt</Link>}
@@ -466,14 +474,15 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
               </span>
               <span className="refund-processing__muted">
                 {[
-                  item.booking?.serviceName || item.bookingId,
-                  item.lateFeeVnd > 0 ? 'Phí huỷ muộn ' + bookingMoney(item.lateFeeVnd) : 'Huỷ miễn phí',
+                  item.booking?.serviceName || item.bookingId || item.counterReceiptId,
+                  item.sourceType === 'PAYOS_LATE_PAYMENT' ? 'Thanh toán đến sau hạn'
+                    : item.lateFeeVnd > 0 ? 'Phí huỷ muộn ' + bookingMoney(item.lateFeeVnd) : 'Huỷ miễn phí',
                   item.recordedAt ? complaintDeadline(item.recordedAt) : null
                 ].filter(Boolean).join(' · ')}
               </span>
             </button>
           </li>)}</ul>
-          : <p className="refund-processing__empty">Chưa có khoản hoàn tiền nào từ huỷ lịch đặt.</p>)}
+          : <p className="refund-processing__empty">Chưa có khoản hoàn tiền lịch đặt nào.</p>)}
       </section>
       {activeBookingRefund && <section className="refund-processing__detail" aria-label="Chi tiết hoàn tiền lịch đặt">
         <BookingRefundDetail item={activeBookingRefund} />

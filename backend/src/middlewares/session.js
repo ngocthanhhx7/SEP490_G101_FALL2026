@@ -91,3 +91,22 @@ export function requireCsrf(sessionPort, { allowedOrigins } = {}) {
     next();
   };
 }
+
+export function optionalSessionWithCsrf(sessionPort, { clock = Date.now } = {}) {
+  const authenticate = requireSession(sessionPort, { clock });
+  const verifyCsrf = requireCsrf(sessionPort);
+  const proceed = () => {};
+
+  return async (req, res, next) => {
+    delete req.auth;
+    if (!req.get('x-csrf-token')) return next();
+    try {
+      await authenticate(req, res, proceed);
+      await verifyCsrf(req, res, proceed);
+    } catch (error) {
+      delete req.auth;
+      if (!(error instanceof AppError) || !['UNAUTHENTICATED', 'CSRF_REJECTED'].includes(error.code)) throw error;
+    }
+    next();
+  };
+}

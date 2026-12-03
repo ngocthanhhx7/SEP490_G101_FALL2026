@@ -12,6 +12,7 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
     Pet: {
       fields: {
         bookingGuard: concurrencyGuardField(),
+        counterCart: { type: sub({ draftId: String, createdBy: String, receiptId: String }), select: false },
         ownerId: { type: oid, required: true, index: true },
         name: { type: String, required: true, maxlength: 100 },
         species: { type: String, enum: ['DOG', 'CAT'], required: true },
@@ -34,6 +35,7 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
     CustomerAddress: {
       fields: {
         bookingGuard: concurrencyGuardField(),
+        counterCart: { type: sub({ draftId: String, createdBy: String, receiptId: String }), select: false },
         ownerId: { type: oid, required: true, index: true },
         label: { type: String, required: true, maxlength: 100 },
         location: {
@@ -45,7 +47,12 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
         point: { type: geo, required: true, select: false },
         areaCode: { type: String, required: true, index: true },
         pointConfirmedAt: { type: Date, required: true },
+        createdChannel: { type: String, enum: ['COUNTER'] },
+        profileHidden: { type: Boolean, default: false },
+        createdBy: { type: oid },
         privateAccessNotes: { type: String, maxlength: 1000, select: false, default: '' },
+        contactName: { type: String, maxlength: 100, select: false, default: '' },
+        contactPhone: { type: String, maxlength: 20, select: false, default: '' },
         state: {
           type: String,
           enum: ['ACTIVE', 'ARCHIVED'],

@@ -3,69 +3,565 @@
   display: grid;
   gap: 1rem;
 }
+
 .care-workflow label {
   display: grid;
   gap: 0.4rem;
   min-width: 0;
+  font-weight: 700;
+  color: #2f1f48;
 }
+
 .care-workflow input:not([type='checkbox']),
 .care-workflow select,
 .care-workflow textarea {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: 0.65rem;
-  border: 1px solid var(--color-border, #ddd);
-  border-radius: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1.5px solid #c9b8df;
+  border-radius: 0.65rem;
+  background: #ffffff;
+  color: #19112b;
   font: inherit;
+  font-weight: 400;
 }
-.care-workflow-card {
+
+.care-workflow select,
+.care-workflow-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+  padding-inline-end: 0.75rem;
+  cursor: pointer;
+}
+
+.care-workflow select::-ms-expand,
+.care-workflow-select::-ms-expand {
+  display: none;
+}
+
+.care-workflow-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.care-workflow-rail {
+  position: sticky;
+  top: 1rem;
   min-width: 0;
   padding: 1rem;
-  border: 1px solid var(--color-border, #ddd);
-  border-radius: 0.8rem;
+  border: 1px solid #e4daf0;
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgb(51 28 92 / 5%);
+}
+
+.care-workflow-rail-inner {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.9rem;
+}
+
+.care-workflow-rail-header {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.care-workflow-rail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.care-workflow-rail-title h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #19112b;
+}
+
+.care-workflow-version {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #5e5170;
+}
+
+.care-workflow-counts {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #4c376a;
+}
+
+.care-workflow progress {
+  width: 100%;
+  height: 0.5rem;
+  border-radius: 999px;
+  accent-color: #583188;
+}
+
+.care-workflow-pet-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.care-workflow-pet-chip {
+  min-height: 36px;
+  padding: 0.35rem 0.75rem;
+  border: 1.5px solid #d5c8e6;
+  border-radius: 999px;
+  background: #faf7ff;
+  color: #3f2a6b;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.care-workflow-pet-chip[aria-pressed='true'] {
+  border-color: #583188;
+  background: #583188;
+  color: #ffffff;
+}
+
+.care-workflow-task-list {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.care-workflow-phase-group {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.care-workflow-phase-heading {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  color: #5e5170;
+}
+
+.care-workflow .care-workflow-task-link {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-items: start;
+  justify-content: stretch;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.65rem 0.75rem;
+  border: 1.5px solid #e6dcf2;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  color: #19112b;
+  text-align: left;
+  cursor: pointer;
+}
+
+.care-workflow .care-workflow-task-link:hover {
+  border-color: #b79ce8;
+  background: #faf7ff;
+}
+
+.care-workflow-task-link[aria-pressed='true'] {
+  border-color: #583188;
+  background: #f3ebfc;
+}
+
+.care-workflow-task-number {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 50%;
+  background: #ede5f6;
+  color: #47257a;
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.care-workflow-task-link[data-status='COMPLETED'] .care-workflow-task-number {
+  background: #dff5e8;
+  color: #16653d;
+}
+
+.care-workflow-task-link[aria-pressed='true'] .care-workflow-task-number {
+  background: #583188;
+  color: #ffffff;
+}
+
+.care-workflow-task-copy {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.care-workflow-grid {
+
+.care-workflow-task-copy strong {
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.care-workflow-task-copy small {
+  color: #5f526e;
+  font-size: 0.8125rem;
+}
+
+.care-workflow-main {
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.85rem;
+}
+
+.care-workflow-phase-notice {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: #f5effd;
+  border: 1px solid #dcd0ec;
+  color: #3f2a6b;
+  font-weight: 600;
+}
+
+.care-workflow-card {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid #e4daf0;
+  border-radius: 1rem;
+  background: #ffffff;
+  box-shadow: 0 6px 20px rgb(51 28 92 / 5%);
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.care-workflow-card__top {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.care-workflow-card__eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #5a4678;
+}
+
+.care-workflow-card__top h4 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #19112b;
+  line-height: 1.3;
+}
+
+.care-workflow-pill,
+.care-workflow-save-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.care-workflow-pill.is-required {
+  background: #efe6fa;
+  color: #49216a;
+}
+
+.care-workflow-pill.is-optional {
+  background: #f3f1f7;
+  color: #554866;
+}
+
+.care-workflow-pill.is-status[data-status='COMPLETED'] {
+  background: #dff5e8;
+  color: #16653d;
+}
+
+.care-workflow-pill.is-status[data-status='BLOCKED'],
+.care-workflow-pill.is-status[data-status='NEEDS_REVIEW'] {
+  background: #fff0f1;
+  color: #a52232;
+}
+
+.care-workflow-save-pill[data-save-state='dirty'] {
+  background: #fdf0c6;
+  color: #705100;
+}
+
+.care-workflow-save-pill[data-save-state='pending'] {
+  background: #fff0f1;
+  color: #a52232;
+}
+
+.care-workflow-save-pill[data-save-state='sending'] {
+  background: #ece3f8;
+  color: #47257a;
+}
+
+.care-workflow-save-pill[data-save-state='saved'] {
+  background: #dff5e8;
+  color: #16653d;
+}
+
+.care-workflow-instructions {
+  margin: 0;
+  color: #36294b;
+}
+
+.care-workflow-safety {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: start;
+  padding: 0.85rem 1rem;
+  border: 1.5px solid #edd282;
+  border-radius: 0.75rem;
+  background: #fff9e6;
+  color: #5d4200;
+}
+
+.care-workflow-safety svg {
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+}
+
+.care-workflow-safety strong {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.care-workflow-safety p {
+  margin: 0;
+}
+
+.care-workflow-blocker {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  background: #faf6ff;
+  border: 1px solid #dacbeb;
+}
+
+.care-workflow-blocker p {
+  margin: 0;
+}
+
+.care-workflow-fieldset {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.care-workflow-legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.care-workflow-fields {
+  display: grid;
   gap: 0.75rem;
 }
+
+.care-workflow-photos {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border: 1px solid #e6dcf2;
+  border-radius: 0.8rem;
+  background: #faf8fd;
+}
+
+.care-workflow-photos h5 {
+  margin: 0;
+  font-size: 0.98rem;
+  color: #2c164d;
+}
+
+.care-workflow-slot-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.care-workflow-slot-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.6rem;
+  background: #ffffff;
+  border: 1px solid #e5dcf0;
+}
+
+.care-workflow-slot-list li[data-satisfied='true'] {
+  border-color: #9dd4b5;
+  background: #f2fbf6;
+}
+
+.care-workflow-slot-count {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #49216a;
+}
+
+.care-workflow-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #5e5170;
+}
+
 .care-workflow-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #efe8f6;
 }
-.care-workflow-actions label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+
+.care-workflow-actions > button {
+  min-height: 48px;
 }
-.care-workflow fieldset {
-  min-width: 0;
-  max-width: 100%;
+
+.care-workflow .care-workflow-btn-primary:enabled {
+  background: #583188;
+  border-color: #583188;
+  color: #ffffff;
+}
+
+.care-workflow .care-workflow-btn-primary:enabled:hover {
+  background: #47257a;
+  border-color: #47257a;
+}
+
+.care-workflow-skip__box {
   display: grid;
-  gap: 0.75rem;
-  border: 1px solid var(--color-border, #ddd);
-  border-radius: 0.6rem;
+  gap: 0.65rem;
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+  background: #faf7ff;
+  border: 1px solid #e1d5ef;
 }
-.care-workflow progress {
-  width: 100%;
-  accent-color: var(--color-primary, #127c70);
+
+.care-workflow-safety-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed #e1d5ef;
 }
+
+.care-workflow-safety-actions > button,
+.care-workflow-incident-link {
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.care-workflow-error,
+.care-workflow-alert {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.65rem;
+  background: #fff0f1;
+  border: 1px solid #f0b6bc;
+  color: #a52232;
+  font-weight: 700;
+}
+
+.care-workflow-terminal {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.care-workflow-terminal p {
+  margin: 0;
+}
+
+.care-workflow-mobile-bar {
+  display: none;
+}
+
+.care-workflow-mobile-drawer {
+  display: none;
+}
+
 .care-workflow :focus-visible {
-  outline: 3px solid var(--color-primary, #127c70);
+  outline: 3px solid var(--pwc-focus, #3f2a6b);
   outline-offset: 3px;
 }
+
+@media (max-width: 899px) {
+  .care-workflow-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .care-workflow-rail {
+    display: none;
+  }
+  .care-workflow-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+  .care-workflow-mobile-picker-btn {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    min-height: 48px;
+  }
+  .care-workflow-mobile-drawer {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.9rem;
+    border: 1.5px solid #c9b4e3;
+    border-radius: 0.9rem;
+    background: #ffffff;
+    box-shadow: 0 10px 28px rgb(31 20 56 / 10%);
+  }
+  .care-workflow-mobile-drawer__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+}
+
 @media (max-width: 480px) {
   .care-workflow-card {
-    padding: 0.65rem;
+    padding: 0.9rem;
   }
-  .care-workflow-actions > button {
-    flex: 1 1 100%;
+  .care-workflow-actions {
+    flex-direction: column-reverse;
+  }
+  .care-workflow-actions > button,
+  .care-workflow-safety-actions > button,
+  .care-workflow-incident-link {
+    width: 100%;
     white-space: normal;
   }
 }

@@ -117,6 +117,12 @@
   cursor: not-allowed;
 }
 
+.pwc-avatar-menu__links .pwc-avatar-menu__logout {
+  margin-top: var(--pwc-space-1);
+  border-top: 1px solid #edf0f3;
+  border-radius: 0 0 var(--pwc-radius-control) var(--pwc-radius-control);
+}
+
 .pwc-avatar-menu__note {
   margin: var(--pwc-space-2) 0 0;
   color: var(--pwc-ink-muted);

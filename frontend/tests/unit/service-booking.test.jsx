@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BookingFlow } from '../../src/pages/public/ServiceBookingPage.jsx';
 
@@ -24,6 +24,111 @@ beforeEach(() => {
   window.HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
 });
 
+test('UC25 preloads UC40 care notes and persists amended instructions with the chosen visit', async () => {
+  const api = fixture();
+  api.pets.mockResolvedValue({ data: [{ id: 'pet', name: 'Milo', species: 'DOG', weightKg: 4,
+    careProfile: { feeding: { status: 'KNOWN', value: 'Cho ăn lúc 9 giờ' } } }] });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  const guidance = screen.getByLabelText(/Hướng dẫn chăm sóc \(điền sẵn từ hồ sơ bé/);
+  expect(guidance).toHaveValue('Thức ăn, lượng và giờ cho ăn: Cho ăn lúc 9 giờ');
+  fireEvent.change(guidance, { target: { value: 'Cho ăn đúng 9 giờ; gọi chủ nếu bỏ ăn.' } });
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  await reviewAndConfirm();
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[0][0].visits[0].careRequirements).toBe('Cho ăn đúng 9 giờ; gọi chủ nếu bỏ ăn.');
+});
+
+test('UC25 serializes mixed facility pickup and home visits with their own dates, locations and pickup fee', async () => {
+  const api = fixture();
+  const mixed = { ...service, name: 'Chăm sóc tại nhà hoặc cơ sở', details: { ...service.details, locations: ['HOME', 'FACILITY'] } };
+  api.addresses.mockResolvedValue({ data: [{ id: 'address', label: 'Nhà đã xác nhận', served: true,
+    pointConfirmedAt: '2026-11-01T00:00:00Z' }] });
+  api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'PWC cơ sở', sitters: [] } });
+  api.pickupQuote = jest.fn().mockResolvedValue({ allowed: true, policyVersion: 5, distanceKm: 3.5, feeVnd: 25000 });
+  render(<MemoryRouter><BookingFlow service={mixed} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: '2' } });
+  expect(screen.getByLabelText('Địa điểm buổi 1')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('Địa điểm buổi 1'), { target: { value: 'FACILITY' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đón'), { target: { value: 'address' } });
+  await waitFor(() => expect(screen.getByText('3,5 km')).toBeVisible());
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh buổi tiếp theo' }));
+  fireEvent.change(screen.getByLabelText('Địa điểm buổi 2'), { target: { value: 'HOME' } });
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 2 (giờ Việt Nam)'), { target: { value: '2098-11-04T09:00' } });
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getByText('Phí đón và trả tận nhà (theo khoảng cách)')).toBeVisible();
+  expect(screen.getByText('Tổng thanh toán').parentElement).toHaveTextContent('145.000');
+  expect(screen.getByText(/^Báo giá đến/)).not.toHaveTextContent(/₫/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.submit(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }).closest('form'));
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  const sent = api.confirm.mock.calls[0][0].visits;
+  expect(sent.map(({ startAt, location }) => ({ startAt, location }))).toEqual([
+    { startAt: '2098-11-03T02:00:00.000Z', location: 'FACILITY' },
+    { startAt: '2098-11-04T02:00:00.000Z', location: 'HOME' }
+  ]);
+  expect(sent[0].pickup).toEqual({ addressId: 'address', policyVersion: 5, expectedFeeVnd: 25000 });
+  expect(sent[1].addressId).toBe('address');
+  expect(sent[1].pickup).toBeUndefined();
+});
+
+test.each([
+  ['first', 2, 0],
+  ['middle', 3, 1]
+])('UC25 ignores a deferred pickup quote after removing the %s visit', async (_position, count, removedIndex) => {
+  const api = fixture();
+  const facility = { ...service, details: { ...service.details, locations: ['FACILITY'] } };
+  api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'PWC cơ sở', sitters: [] } });
+  api.addresses.mockResolvedValue({ data: [{
+    id: 'address', label: 'Địa chỉ A', served: true, pointConfirmedAt: '2026-11-01T00:00:00Z'
+  }] });
+  let resolveQuote;
+  api.pickupQuote = jest.fn(() => new Promise(resolve => { resolveQuote = resolve; }));
+  render(<MemoryRouter><BookingFlow service={facility} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: String(count) } });
+  for (let index = 0; index < count; index++) {
+    fireEvent.change(screen.getByLabelText('Buổi cần chỉnh'), { target: { value: String(index) } });
+    fireEvent.change(screen.getByLabelText(`Buổi ${index + 1} (giờ Việt Nam)`), {
+      target: { value: `2098-11-0${index + 3}T09:00` }
+    });
+  }
+  fireEvent.change(screen.getByLabelText('Buổi cần chỉnh'), { target: { value: String(removedIndex) } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đón'), { target: { value: 'address' } });
+  expect(api.pickupQuote).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ buổi này' }));
+  expect(api.pickupQuote.mock.calls[0][1].signal.aborted).toBe(true);
+  // Simulate a transport that still fulfills even after its AbortSignal was aborted.
+  await act(async () => {
+    resolveQuote({ allowed: true, policyVersion: 5, distanceKm: 3.5, feeVnd: 25000 });
+  });
+  expect(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ })).not.toBeChecked();
+  expect(screen.queryByText('3,5 km')).not.toBeInTheDocument();
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getByText('Tổng thanh toán').parentElement).toHaveTextContent('120.000');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.submit(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }).closest('form'));
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  const visits = api.confirm.mock.calls[0][0].visits;
+  expect(visits).toHaveLength(count - 1);
+  expect(visits.every(visit => visit.location === 'FACILITY' && !Object.hasOwn(visit, 'pickup'))).toBe(true);
+  expect(visits.map(visit => visit.startAt)).toEqual(Array.from({ length: count }, (_, index) =>
+    `2098-11-0${index + 3}T02:00:00.000Z`).filter((_, index) => index !== removedIndex));
+});
+
 async function chooseSchedule(api, onBooked = jest.fn(), selectedService = service) {
   render(<MemoryRouter><BookingFlow service={selectedService} api={api} onBooked={onBooked} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
@@ -35,8 +140,8 @@ async function chooseSchedule(api, onBooked = jest.fn(), selectedService = servi
 
 async function reviewAndConfirm() {
   fireEvent.click(screen.getByText('Xem lại đơn'));
-  fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ.'));
-  fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ', { selector: 'button' }).closest('form'));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.submit(screen.getByText('Xác nhận đặt lịch', { selector: 'button' }).closest('form'));
 }
 
 test.each([
@@ -63,9 +168,12 @@ test.each([
   const localLabel = value => new Date(value + '+07:00').toLocaleString('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'
   });
-  expect(labels).toEqual([`Buổi 1: ${localLabel(earlier)}`, `Buổi 2: ${localLabel(later)}`]);
-  fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ.'));
-  fireEvent.submit(screen.getByText('Xác nhận đặt dịch vụ', { selector: 'button' }).closest('form'));
+  expect(labels).toEqual([
+    expect.stringContaining(`Buổi 1: ${localLabel(earlier)}`),
+    expect.stringContaining(`Buổi 2: ${localLabel(later)}`)
+  ]);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.submit(screen.getByText('Xác nhận đặt lịch', { selector: 'button' }).closest('form'));
   await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
   expect(api.confirm.mock.calls[0][0].visits.map(row => row.startAt)).toEqual(expected);
 });
@@ -77,10 +185,10 @@ test('pending setup stays recoverable instead of rendering incomplete customer d
   expect(screen.queryByText('Xem báo giá')).not.toBeInTheDocument();
 });
 
-test('a reversed schedule keeps unavailable-sitter consent on the correct chronological visit', async () => {
+test.each(['DAY_OFF', 'WORK_AREA_MISMATCH'])('a reversed schedule keeps %s consent on the correct chronological visit', async reason => {
   const api = fixture();
   api.availability.mockImplementation(async ({ visit }) => ({ sitters: [{ id: 'sitter', displayName: 'Sitter từng chăm',
-    eligible: !visit.startAt.startsWith('2098-11-05'), unavailableReason: 'DAY_OFF' }], complete: true }));
+    eligible: !visit.startAt.startsWith('2098-11-05'), unavailableReason: reason }], complete: true }));
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
@@ -93,7 +201,8 @@ test('a reversed schedule keeps unavailable-sitter consent on the correct chrono
   await reviewAndConfirm();
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('không rảnh vào Buổi 2');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Vẫn đặt lịch' }));
+  expect(dialog).toHaveTextContent('Nhân viên sẽ đề xuất người chăm sóc khác cho các buổi này.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Vẫn đặt' }));
   await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
   const confirmed = api.confirm.mock.calls[0][0].visits;
   expect(confirmed[0]).toMatchObject({ startAt: '2098-11-03T02:00:00.000Z', requestedSitterId: 'sitter' });
@@ -116,14 +225,14 @@ test('sorting reversed visits does not allow overlapping care times', async () =
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
-test('quote policy review failure explains why no booking was created and keeps the pet selection', async () => {
-  const api = fixture(); api.quote.mockRejectedValue({ code: 'PRICING_REVIEW_REQUIRED', status: 409 });
+test.each(['PRICING_REVIEW_REQUIRED', 'SURCHARGE_REVIEW_REQUIRED'])('MSG177 names the pet when quote returns %s', async code => {
+  const api = fixture(); api.quote.mockRejectedValue({ code, status: 409 });
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
   fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
   fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
-  expect(await screen.findByRole('alert')).toHaveTextContent('chưa có quy tắc giá được duyệt');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Chúng tôi chưa thể báo giá online cho Milo. Vui lòng liên hệ Paw World để được báo giá trước khi đặt lịch.');
   expect(screen.getByLabelText('Milo · 4 kg')).toBeChecked();
   expect(api.confirm).not.toHaveBeenCalled();
 });
@@ -132,7 +241,7 @@ test('system booking creates the selected service schedule without a preferred s
   const api = fixture(), booked = jest.fn();
   api.availability.mockResolvedValue({ sitters: [], complete: true, nextPage: null });
   await chooseSchedule(api, booked);
-  await screen.findByText(/PawWorld sẽ tự sắp xếp người chăm sóc phù hợp/);
+  await screen.findByText(/Paw World sẽ tự sắp xếp người chăm sóc phù hợp/);
   expect(screen.queryByText('Người chăm sóc mong muốn')).not.toBeInTheDocument();
   expect(screen.queryByText(/Chỉ định pet sitter/i)).not.toBeInTheDocument();
   expect(screen.queryByText('Xem gợi ý cho lịch này')).not.toBeInTheDocument();
@@ -183,7 +292,7 @@ test('ST-BKG-21 / GBR-12: unavailable preferred sitter triggers MSG162 allowing 
   expect(dialog).toHaveTextContent('sitter_01 không rảnh vào Buổi 1');
   expect(api.confirm).not.toHaveBeenCalled();
 
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Vẫn đặt lịch' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Vẫn đặt' }));
   await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
   expect(api.confirm.mock.calls[0][0].visits).toEqual([
     expect.objectContaining({ bookingMode: 'DIRECT', requestedSitterId: 'sitter1', acceptUnavailableSitter: true }),
@@ -197,6 +306,7 @@ test('pricing review names the missing care traits without clearing the owned pe
   const api = fixture(); api.quote.mockRejectedValue({ code: 'PRICING_REVIEW_REQUIRED', status: 409, fieldErrors: { petTraits: 'Đặc điểm chưa có quy tắc giá được duyệt: Cần làm quen chậm, Cần hỗ trợ lồng vận chuyển.' } });
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
   fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
   fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Cần làm quen chậm, Cần hỗ trợ lồng vận chuyển');
@@ -252,18 +362,17 @@ test('chooses separate times across weeks and returns to the right visit when a 
   ]);
 });
 
-test('monthly draft skips missing dates, accepts a visit removal and confirms the final list', async () => {
+test('weekly recurrence within 30 days supports removing one visit before confirming', async () => {
   const api = fixture();
   api.availability.mockResolvedValue({ sitters: [], complete: true });
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
   fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
-  fireEvent.click(screen.getByText('Tạo lịch lặp theo tuần hoặc tháng'));
-  fireEvent.click(screen.getByRole('radio', { name: 'Hằng tháng' }));
+  fireEvent.click(screen.getByText('Tạo lịch lặp theo tuần'));
   fireEvent.change(screen.getByLabelText('Ngày bắt đầu'), { target: { value: '2098-01-31' } });
   fireEvent.change(screen.getByLabelText('Giờ chăm sóc'), { target: { value: '10:15' } });
   fireEvent.change(screen.getByLabelText('Số buổi lặp'), { target: { value: '3' } });
-  expect(screen.getByText(/Bỏ qua tháng/)).toHaveTextContent('02/2098');
+  expect(screen.queryByRole('radio', { name: /Hằng tháng/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Dùng lịch này'));
   fireEvent.change(screen.getByLabelText('Buổi cần chỉnh'), { target: { value: '1' } });
   fireEvent.click(screen.getByText('Bỏ buổi này'));
@@ -272,7 +381,7 @@ test('monthly draft skips missing dates, accepts a visit removal and confirms th
   expect(api.quote.mock.calls[0][0][0].visitCount).toBe(2);
   await reviewAndConfirm();
   await waitFor(() => expect(api.confirm).toHaveBeenCalled());
-  expect(api.confirm.mock.calls[0][0].visits.map(row => row.startAt)).toEqual(['2098-01-31T03:15:00.000Z', '2098-05-31T03:15:00.000Z']);
+  expect(api.confirm.mock.calls[0][0].visits.map(row => row.startAt)).toEqual(['2098-01-31T03:15:00.000Z', '2098-02-14T03:15:00.000Z']);
 });
 
 test('ST-BKG-12 shows MSG20 message when confirm rejects a booking longer than 30 days', async () => {
@@ -329,8 +438,8 @@ test('ST-BKG-14: unpaid grooming is shown above the form and the booking cannot 
   await chooseSchedule(api);
   expect(screen.getByRole('alert')).toHaveTextContent(debtText);
   fireEvent.click(screen.getByText('Xem lại đơn'));
-  fireEvent.click(screen.getByLabelText('Tôi xác nhận lịch, báo giá và điều kiện dịch vụ.'));
-  expect(screen.getByRole('button', { name: 'Xác nhận đặt dịch vụ' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  expect(screen.getByRole('button', { name: 'Xác nhận đặt lịch' })).toBeDisabled();
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
@@ -340,6 +449,337 @@ test('ST-BKG-14: a grooming debt found at confirmation shows the same message an
   await reviewAndConfirm();
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(debtText);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Xác nhận đặt dịch vụ' })).toBeDisabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Xác nhận đặt lịch' })).toBeDisabled());
   expect(screen.getAllByRole('alert')).toHaveLength(1);
 });
+
+test('ST-BKG-11 shows MSG19 under the date/time field when home booking is less than 2 hours ahead and maps server error', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-28T03:00:00Z'));
+  try {
+    const api = fixture();
+    api.confirm.mockRejectedValueOnce({ code: 'HOME_BOOKING_NOTICE_REQUIRED', status: 422 });
+    render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+    fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+    fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+    const startInput = screen.getByLabelText('Buổi 1 (giờ Việt Nam)');
+    expect(startInput).not.toHaveAttribute('min');
+    fireEvent.change(startInput, { target: { value: '2026-11-28T11:00' } });
+    const timeInput = screen.getByLabelText(/Chọn giờ khác trong ngày/);
+    expect(timeInput).not.toHaveAttribute('min');
+    fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+    const fieldContainer = startInput.closest('.pwc-booking-daytime');
+    expect(within(fieldContainer).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+    expect(api.quote).not.toHaveBeenCalled();
+
+    fireEvent.change(startInput, { target: { value: '2026-11-28T12:30' } });
+    fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+    await screen.findByText('Sắp xếp người chăm sóc');
+    await reviewAndConfirm();
+    const resumedInput = await screen.findByLabelText('Buổi 1 (giờ Việt Nam)');
+    expect(within(resumedInput.closest('.pwc-booking-daytime')).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('MSG19 from the server stays on the rejected visit when switching visits', async () => {
+  const api = fixture();
+  api.confirm.mockRejectedValueOnce({ code: 'HOME_BOOKING_NOTICE_REQUIRED', status: 422,
+    lineFields: { 1: { startAt: 'HOME_BOOKING_NOTICE_REQUIRED' } } });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh buổi tiếp theo' }));
+  fireEvent.change(screen.getByLabelText('Buổi 2 (giờ Việt Nam)'), { target: { value: '2098-11-04T09:00' } });
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  await reviewAndConfirm();
+
+  const rejected = await screen.findByLabelText('Buổi 2 (giờ Việt Nam)');
+  const message = 'Vui lòng đặt lịch trước ít nhất 2 giờ.';
+  expect(within(rejected.closest('.pwc-booking-daytime')).getByText(message)).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: /Buổi cần chỉnh/i }), { target: { value: '0' } });
+  expect(screen.getByLabelText('Buổi 1 (giờ Việt Nam)')).toHaveAttribute('aria-invalid', 'false');
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+});
+
+test('A1 / GBR-09: non-HOME services show 2h hint, block under 2 hours with MSG19 under date/time, allow >= 2 hours, and map BOOKING_NOTICE_REQUIRED', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'] });
+  jest.setSystemTime(new Date('2026-11-28T03:00:00Z'));
+  try {
+    const api = fixture();
+    api.confirm.mockRejectedValueOnce({ code: 'BOOKING_NOTICE_REQUIRED', status: 422,
+      lineFields: { 0: { startAt: 'BOOKING_NOTICE_REQUIRED' } } });
+    const outdoorService = {
+      id: 'dog-walking', name: 'Dắt chó đi dạo', code: 'dog-walking', species: ['DOG'],
+      price: { unitLabel: 'lượt' }, details: { locations: ['OUTDOOR'], durationMinutes: 30 }
+    };
+    const { unmount } = render(<MemoryRouter><BookingFlow service={outdoorService} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+    fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+    expect(screen.getByText('Giờ Việt Nam · Đặt trước ít nhất 2 giờ.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+    const startInput = screen.getByLabelText('Buổi 1 (giờ Việt Nam)');
+    fireEvent.change(startInput, { target: { value: '2026-11-28T11:00' } });
+    fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+    const fieldContainer = startInput.closest('.pwc-booking-daytime');
+    expect(within(fieldContainer).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+    expect(api.quote).not.toHaveBeenCalled();
+
+    fireEvent.change(startInput, { target: { value: '2026-11-28T12:00' } });
+    fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+    await screen.findByText('Sắp xếp người chăm sóc');
+    expect(api.quote).toHaveBeenCalledTimes(1);
+    await reviewAndConfirm();
+    const resumedInput = await screen.findByLabelText('Buổi 1 (giờ Việt Nam)');
+    expect(within(resumedInput.closest('.pwc-booking-daytime')).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+    unmount();
+
+    const facilityApi = fixture();
+    facilityApi.checkoutOptions.mockResolvedValue({ data: { facilityAddress: '123 Cửa hàng', sitters: [] } });
+    const facilityService = {
+      id: 'health-check', name: 'Kiểm tra sức khỏe cơ bản', code: 'basic-health-check', species: ['DOG'],
+      price: { unitLabel: 'lượt' }, details: { locations: ['FACILITY'], durationMinutes: 30 }
+    };
+    render(<MemoryRouter><BookingFlow service={facilityService} api={facilityApi} onBooked={jest.fn()} /></MemoryRouter>);
+    fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+    expect(screen.getByText('Giờ Việt Nam · Đặt trước ít nhất 2 giờ.')).toBeVisible();
+    const facilityStart = screen.getByLabelText('Buổi 1 (giờ Việt Nam)');
+    fireEvent.change(facilityStart, { target: { value: '2026-11-28T11:59' } });
+    fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+    expect(within(facilityStart.closest('.pwc-booking-daytime')).getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+    expect(facilityApi.quote).not.toHaveBeenCalled();
+
+    fireEvent.change(facilityStart, { target: { value: '2026-11-28T12:00' } });
+    fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+    await screen.findByText('Sắp xếp người chăm sóc');
+    expect(facilityApi.quote).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('A2 / GBR-20 / ST-BKG-41: selects only one pet with radio buttons and shows MSG01 under pet fieldset when missing', async () => {
+  const api = fixture();
+  api.pets.mockResolvedValue({
+    data: [
+      { id: 'milo', name: 'Milo', species: 'DOG', weightKg: 4 },
+      { id: 'mimi', name: 'Mimi', species: 'DOG', weightKg: 3 }
+    ]
+  });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  const milo = await screen.findByRole('radio', { name: 'Milo · 4 kg' });
+  const mimi = screen.getByRole('radio', { name: 'Mimi · 3 kg' });
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+
+  const petFieldset = milo.closest('fieldset');
+  expect(within(petFieldset).getByRole('alert')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(api.quote).not.toHaveBeenCalled();
+
+  fireEvent.click(milo);
+  expect(milo).toBeChecked();
+  expect(mimi).not.toBeChecked();
+  expect(within(petFieldset).queryByText('Trường này là bắt buộc.')).not.toBeInTheDocument();
+
+  fireEvent.click(mimi);
+  expect(mimi).toBeChecked();
+  expect(milo).not.toBeChecked();
+
+  fireEvent.submit(screen.getByText('Xem báo giá').closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  expect(api.quote).toHaveBeenCalledWith([{ serviceId: 'service', petIds: ['mimi'], durationMinutes: 60, visitCount: 1 }]);
+});
+
+test('shows incompatible pets, service areas and only asks for place when there is a choice', async () => {
+  const api = fixture();
+  api.pets.mockResolvedValue({ data: [
+    { id: 'pet', name: 'Milo', species: 'DOG', weightKg: 4 },
+    { id: 'cat', name: 'Miu', species: 'CAT', weightKg: 3 }
+  ] });
+  api.addresses.mockResolvedValue({ data: [{ id: 'address', label: 'Nhà', served: true, areaLabel: 'Phường Bạch Mai' }] });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  expect(await screen.findByRole('radio', { name: /Miu.*không phù hợp/i })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: 'Milo · 4 kg' })).toBeEnabled();
+  expect(screen.getByRole('option', { name: 'Nhà — Phường Bạch Mai' })).toBeVisible();
+  expect(screen.queryByLabelText(/Địa điểm/)).not.toBeInTheDocument();
+});
+
+test('MSG150 is shown beneath the schedule for the visit count and in the repeat preview', async () => {
+  const api = fixture();
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  const count = screen.getByLabelText('Số buổi');
+  expect(count.closest('fieldset')).toHaveClass('booking-fields');
+  expect(count).not.toHaveAttribute('max');
+  const message = 'Một lịch đặt có tối đa 60 buổi. Vui lòng rút ngắn lịch.';
+  fireEvent.change(count, { target: { value: '61' } });
+  expect(count).toHaveAttribute('aria-invalid', 'true');
+  expect(within(screen.getByRole('group', { name: 'Lịch chăm sóc' })).getByRole('alert')).toHaveTextContent(message);
+  fireEvent.submit(screen.getByRole('button', { name: 'Xem báo giá' }).closest('form'));
+  expect(api.quote).not.toHaveBeenCalled();
+  fireEvent.change(count, { target: { value: '1' } });
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo lịch lặp theo tuần' }));
+  const dialog = screen.getByRole('dialog');
+  const repeatCount = within(dialog).getByLabelText('Số buổi lặp');
+  fireEvent.change(repeatCount, { target: { value: '0' } });
+  expect(within(dialog).getByText('Chọn từ 1 đến 60 buổi.')).toBeVisible();
+  fireEvent.change(repeatCount, { target: { value: '61' } });
+  expect(within(dialog).getByText(message)).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: 'Dùng lịch này' })).toBeDisabled();
+});
+
+test('MSG68 returns to the top of the form and names the pet with a saved conflict', async () => {
+  const api = fixture();
+  api.confirm.mockRejectedValueOnce({ code: 'VISIT_SCHEDULE_OVERLAP', status: 409, fieldErrors: { petName: 'Milo' } });
+  await chooseSchedule(api);
+  await reviewAndConfirm();
+  const alert = await screen.findByRole('alert');
+  const form = screen.getByRole('button', { name: 'Xem báo giá' }).closest('form');
+  expect(alert).toHaveTextContent('Milo đã có lịch đặt vào thời gian này.');
+  expect(form.firstElementChild).toBe(alert);
+  expect(screen.getByLabelText('Milo · 4 kg')).toBeChecked();
+});
+
+test.each(['exceeded', 'error'])('facility checkout can continue without pickup after pickup status %s', async status => {
+  const api = fixture();
+  const facility = { ...service, details: { ...service.details, locations: ['FACILITY'] } };
+  api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'PWC cơ sở', sitters: [] } });
+  api.addresses.mockResolvedValue({ data: [{ id: 'address', label: 'Nhà', served: true,
+    pointConfirmedAt: '2026-11-01T00:00:00Z' }] });
+  api.pickupQuote = status === 'error' ? jest.fn().mockRejectedValue(new Error('NoRoute'))
+    : jest.fn().mockResolvedValue({ allowed: false, distanceKm: 12, maxKm: 10 });
+  render(<MemoryRouter><BookingFlow service={facility} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  expect(screen.getByText('PWC cơ sở')).toBeVisible();
+  const checkbox = screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ });
+  fireEvent.click(checkbox);
+  fireEvent.change(screen.getByLabelText('Địa chỉ đón'), { target: { value: 'address' } });
+  const skip = await screen.findByRole('button', { name: 'Tiếp tục không đón/trả' });
+  expect(screen.getByRole('button', { name: 'Xem báo giá' })).toBeDisabled();
+  fireEvent.click(skip);
+  expect(checkbox).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.submit(screen.getByRole('button', { name: 'Xem báo giá' }).closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  await reviewAndConfirm();
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[0][0].visits[0]).toMatchObject({ location: 'FACILITY' });
+  expect(api.confirm.mock.calls[0][0].visits[0]).not.toHaveProperty('pickup');
+});
+
+test('UC25 disables policy consent and booking confirmation while the public policy is unpublished', async () => {
+  const api = fixture();
+  api.checkoutOptions.mockResolvedValue({ data: { responsibilityPolicyVersionId: null } });
+  await chooseSchedule(api);
+  fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Xác nhận đặt lịch' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Chính sách trách nhiệm chưa được xuất bản.');
+  expect(api.confirm).not.toHaveBeenCalled();
+});
+
+test('updates visit totals inline when a complete schedule changes before review', async () => {
+  const api = fixture();
+  api.quote.mockImplementation(async ([selection]) => {
+    const visitCount = selection.visitCount;
+    const subtotalVnd = visitCount * 120000;
+    return { ...quote, baseVnd: subtotalVnd, totalVnd: subtotalVnd, items: [{ serviceId: service.id, visitCount, subtotalVnd }] };
+  });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  const summary = screen.getByRole('region', { name: 'Tóm tắt và giá' });
+  expect(await within(summary).findByText('Tổng thanh toán')).toBeVisible();
+  expect(within(summary).getAllByText('120.000 ₫').length).toBeGreaterThan(0);
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: '2' } });
+  expect(within(summary).queryByText('Tổng thanh toán')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh buổi tiếp theo' }));
+  fireEvent.change(screen.getByLabelText('Buổi 2 (giờ Việt Nam)'), { target: { value: '2098-11-04T09:00' } });
+  expect((await within(summary).findByText('Tổng thanh toán')).parentElement).toHaveTextContent('240.000 ₫');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  expect(api.quote).toHaveBeenCalledTimes(2);
+});
+test.each([
+  ['CHECKOUT_QUOTE_EXPIRED', 'Báo giá đã hết hạn'],
+  ['CHECKOUT_ADDRESS_UNAVAILABLE', 'Địa chỉ đã chọn không còn khả dụng']
+])('availability error %s returns to the right part of the retained draft', async (code, message) => {
+  const api = fixture();
+  api.availability.mockRejectedValueOnce({ code });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  expect(await screen.findByText(new RegExp(message))).toBeVisible();
+  expect(screen.getByLabelText('Milo · 4 kg')).toBeChecked();
+  expect(screen.getByLabelText('Buổi 1 (giờ Việt Nam)')).toHaveValue('2098-11-03T09:00');
+  expect(screen.getByLabelText('Địa chỉ đã xác nhận')).toHaveValue(code === 'CHECKOUT_ADDRESS_UNAVAILABLE' ? '' : 'address');
+});
+test('a temporary sitter lookup failure still allows system booking', async () => {
+  const api = fixture();
+  api.availability.mockRejectedValueOnce({ code: 'SCHEDULING_UNAVAILABLE', status: 503 });
+  await chooseSchedule(api);
+  expect(await screen.findByText(/Chưa tra được người chăm sóc/)).toBeVisible();
+  await reviewAndConfirm();
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[0][0].visits[0].bookingMode).toBe('SYSTEM');
+});
+
+test('R25-17 uses the published dog-walking duration with no quantity control in online checkout', async () => {
+  const api = fixture();
+  const walk = { ...service, code: 'dog-walking', name: 'Dắt chó đi dạo', price: { unitLabel: '30 phút' },
+    details: { locations: ['OUTDOOR'], durationMinutes: 30 } };
+  render(<MemoryRouter><BookingFlow service={walk} api={api} onBooked={jest.fn()} fixedVisitDuration /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  const serviceSummary = screen.getByText(/30 phút mỗi buổi/, { selector: 'p' });
+  expect(serviceSummary).toHaveTextContent('Dịch vụ: Dắt chó đi dạo · 30 phút mỗi buổi');
+  expect(serviceSummary.closest('fieldset')).toBeNull();
+  expect(screen.queryByLabelText(/Số đơn vị mỗi lượt/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.submit(screen.getByRole('button', { name: 'Xem báo giá' }).closest('form'));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  expect(api.quote).toHaveBeenCalledWith([{ serviceId: service.id, petIds: ['pet'], durationMinutes: 30, visitCount: 1 }]);
+});
+
+test('confirms the shown pet profile version before saving, with an empty optional request', async () => {
+  const api = fixture();
+  api.pets.mockResolvedValue({ data: [{ id: 'pet', name: 'Milo', species: 'DOG', weightKg: 4, version: 7,
+    careProfile: { feeding: { status: 'KNOWN', value: 'Ăn lúc 9 giờ' } } }] });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} requireCareConfirmation /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  expect(screen.getByLabelText('Yêu cầu chăm sóc thêm (không bắt buộc)')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  await reviewAndConfirm();
+  expect(screen.getByRole('alert')).toHaveTextContent('Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.');
+  expect(screen.getByText(/Ăn lúc 9 giờ/)).toBeVisible();
+  expect(api.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận hướng dẫn/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[0][0].careInstructionsConsent).toEqual({ petId: 'pet', petVersion: 7 });
+  expect(api.confirm.mock.calls[0][0].visits[0]).not.toHaveProperty('careRequirements');
+});
+
+
+test.each([['km', 'Khoảng cách mỗi lượt (km)', '2.5'], ['ngày', 'Số ngày mỗi lượt', '3']])(
+  'online fixed duration preserves the %s billing quantity control', async (unitLabel, label, quantity) => {
+    const api = fixture();
+    const entry = {...service, code:'custom-service', price:{unitLabel},details:{locations:['HOME'],durationMinutes:45}};
+    render(<MemoryRouter><BookingFlow service={entry} api={api} onBooked={jest.fn()} fixedVisitDuration /></MemoryRouter>);
+    fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+    const field=screen.getByLabelText(label);
+    fireEvent.change(field,{target:{value:quantity}});
+    expect(field).toHaveValue(Number(quantity));
+    expect(screen.getByText(/45 phút mỗi buổi/,{selector:'p'})).toBeVisible();
+  });
