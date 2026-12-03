@@ -12,8 +12,8 @@ export function BookingCTA({
 }) {
   const actions = bookingActions(service, 'Đặt lịch');
 
-  if (actions.length === 0) {
-    return (
+  return (
+    <div className="pwc-svc-card__actions">
       <Link
         className="pwc-svc-cta pwc-svc-cta--secondary"
         to={serviceDetailPath(service.id)}
@@ -23,31 +23,27 @@ export function BookingCTA({
       >
         Xem chi tiết
       </Link>
-    );
-  }
-
-  if (actions.length === 1) {
-    return (
-      <Link
-        className="pwc-svc-cta pwc-svc-cta--primary"
-        to={actions[0].to}
-        aria-describedby={titleId}
-      >
-        Đặt lịch
-      </Link>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      className="pwc-svc-cta pwc-svc-cta--primary"
-      aria-haspopup="dialog"
-      aria-expanded={isMethodOpen}
-      aria-describedby={titleId}
-      onClick={(event) => onOpenMethods?.(service, actions, event.currentTarget)}
-    >
-      Đặt lịch
-    </button>
+      {actions.length === 1 && (
+        <Link
+          className="pwc-svc-cta pwc-svc-cta--primary"
+          to={actions[0].to}
+          aria-describedby={titleId}
+        >
+          Đặt dịch vụ
+        </Link>
+      )}
+      {actions.length > 1 && (
+        <button
+          type="button"
+          className="pwc-svc-cta pwc-svc-cta--primary"
+          aria-haspopup="dialog"
+          aria-expanded={isMethodOpen}
+          aria-describedby={titleId}
+          onClick={(event) => onOpenMethods?.(service, actions, event.currentTarget)}
+        >
+          Đặt dịch vụ
+        </button>
+      )}
+    </div>
   );
 }
