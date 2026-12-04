@@ -3,6 +3,9 @@ const zone = 'Asia/Ho_Chi_Minh';
 export const CLOSURE_REASON_LABEL = 'Chưa check-out sau 2 giờ';
 export const CLOSURE_REASON_MAX_LENGTH = 1000;
 export const CLOSURE_SUCCESS_MESSAGE = 'Đã đóng buổi.';
+export function closureSuccessMessage(result) {
+  return result.outcome ? 'Đã lưu buổi.' : CLOSURE_SUCCESS_MESSAGE;
+}
 export const CLOSURE_ERROR_MESSAGES = {
   VALIDATION_FAILED: 'Nhập lý do đóng buổi (tối đa 1.000 ký tự).',
   INVALID_STATE: 'Buổi không còn ở trạng thái chưa check-out. Tải lại danh sách.',

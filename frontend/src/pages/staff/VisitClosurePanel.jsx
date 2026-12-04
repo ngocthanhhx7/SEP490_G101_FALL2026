@@ -3,7 +3,7 @@ import { OperationsBadge, OperationsTable } from '../../components/common/Operat
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { Button } from '../../components/ui/index.js';
 import { CloseVisitDialog } from './CloseVisitDialog.jsx';
-import { CLOSURE_REASON_LABEL, CLOSURE_SUCCESS_MESSAGE, formatBookingRef, formatClosureSlot, formatOverdue } from '../../utils/visit-closure-format.js';
+import { CLOSURE_REASON_LABEL, closureSuccessMessage, formatBookingRef, formatClosureSlot, formatOverdue } from '../../utils/visit-closure-format.js';
 import './visit-closure.css';
 
 // Needs-action rows for "not checked out 2 hours after the end" (GBR-24). Hidden when the API is not wired.
@@ -28,6 +28,6 @@ export function VisitClosurePanel({ api, onChanged, initialVisitId, canVerify = 
     ]} />}
     {list.data?.hasMore && <p className="ops-muted">Đang hiển thị 50 buổi cũ nhất.</p>}
     {selected && <CloseVisitDialog key={selected} visitId={selected} api={api} canVerify={canVerify} onClose={() => setSelected(null)}
-      onClosed={() => { setSelected(null); setNotice(CLOSURE_SUCCESS_MESSAGE); list.retry(); onChanged?.(); }} />}
+      onClosed={result => { setSelected(null); setNotice(closureSuccessMessage(result)); list.retry(); onChanged?.(); }} />}
   </div>;
 }

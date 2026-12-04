@@ -5,12 +5,16 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { groomingRuntimeModule } from '../../src/routes/grooming.routes.js';
+import { counterBookingRuntimeModule } from '../../src/routes/counter-booking.routes.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { provisionInitialCatalog } from '../../src/services/initial-catalog-provisioning.service.js';
 import { provisionServiceDetails } from '../../src/services/service-details-provisioning.service.js';
 import { provisionDemoCatalog } from '../../src/services/demo-catalog-provisioning.service.js';
 import { provisionCustomerTierStorage } from '../../src/services/customer-tier-storage.service.js';
+import { createCustomerTierService } from '../../src/services/customer-tier.service.js';
+import { createMongoCustomerTierRepository } from '../../src/services/mongo-customer-tier.repository.js';
+import { CUSTOMER_TIER_COLLECTIONS } from '../../src/models/customer-tier.model.js';
 import { provisionGroomingStorage } from '../../src/services/grooming/grooming-storage.service.js';
 import { createPricingRepository } from '../../src/services/pricing/pricing.repository.js';
 import { groomingModels } from '../../src/models/grooming-appointment.model.js';
@@ -27,6 +31,7 @@ import { groomingOccupancy } from '../../src/services/employee-scheduling/groomi
 import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
 import { createPayosPaymentWebhookService } from '../../src/services/providers/payos/payment-webhook.service.js';
 import { createMongoPaymentWebhookRepository } from '../../src/services/providers/payos/mongo-payment-webhook.repository.js';
+import { createBookingCheckoutService } from '../../src/services/booking-proposals/booking-checkout.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const ADDRESS = 'Cửa hàng Paw World, 25 Láng Hạ, Đống Đa';
@@ -97,7 +102,7 @@ let activePayosWebhook = null;
 const payosLinkRequests = [];
 
 // A new app for every test starts the rate limiters from zero, so the many bookings of one customer never reach the limit.
-async function startApp({ hotline } = {}) {
+async function startApp({ hotline, counterBooking = false } = {}) {
   await stopApp();
   const session = {
     authenticate: async req => {
@@ -152,7 +157,15 @@ async function startApp({ hotline } = {}) {
     }),
     clock: () => new Date(currentNow)
   });
-  registerModules(app, [groomingModule]);
+  const modules = [groomingModule];
+  if (counterBooking) {
+    const clock = () => currentNow;
+    modules.push(counterBookingRuntimeModule({ connection, clock, sessionService: session,
+      config: { auth: { enabled: true } }, env: { COUNTER_BOOKING_ENABLED: 'true', FINANCE_SOURCES_ENABLED: 'true' },
+      grooming: groomingModule, bookingCheckout: createBookingCheckoutService({ connection, clock }),
+      services: { directory: {}, pickup: {} } }));
+  }
+  registerModules(app, modules);
   app.use(errorHandler(() => {}));
   server = createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -982,6 +995,96 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     };
   }
 
+  async function groomingTierSpend(daysLater) {
+    const job = createCustomerTierService({ repository: createMongoCustomerTierRepository(connection),
+      clock: () => NOW + daysLater * DAY });
+    const result = await job.run();
+    expect(result.status).toBe('COMPLETED');
+    const row = await db.collection(CUSTOMER_TIER_COLLECTIONS.results).findOne({ runId: result.day,
+      customerId: new mongoose.Types.ObjectId(actors.CUSTOMER.userId) });
+    expect(row?.incomplete).toBe(false);
+    return row.totalVnd;
+  }
+
+  test.each([['CASH', 1], ['VIETQR', 2]])('TN-JOB05-01 counts the UC-60 service and excludes tip after real %s collection', async (method, jobDay) => {
+    const ctx = await seedCheckedInAppointment({ petRows: [row(pets.Bo, ['pet-bathing', 'hair-trimming'])] });
+    const petId = String(ctx.doc.pets[0]._id);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${petId}/start`, ctx.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${petId}/ready`, ctx.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+    const summary = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(summary.payable.remainingDueVnd).toBe(300_000);
+
+    const tip = { tipVnd: 50_000, tipSitterId: String(ctx.sitters[0]) };
+    if (method === 'CASH') {
+      await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+        .send({ expectedVersion: 3, amountVnd: 300_000, cashGivenVnd: 350_000, ...tip }).expect(200);
+    } else {
+      const qr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+        .set('Idempotency-Key', 'uc60-job05-vietqr-tip').send({ expectedVersion: 3, ...tip }).expect(200)).body.data;
+      expect(qr).toMatchObject({ amountVnd: 350_000, billAmountVnd: 300_000, tipVnd: 50_000 });
+      const settled = await activePayosWebhook.handleWebhook({ data: { orderCode: Number(qr.orderCode),
+        amount: 350_000, currency: 'VND', code: '00', reference: 'TX-UC60-JOB05-TIP',
+        paymentLinkId: `plink-${qr.orderCode}`, transactionDateTime: `${TODAY} 10:05:00` } });
+      expect(settled.status).toBe('PAYMENT_VERIFIED');
+    }
+
+    const stored = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    const receipt = { method, amountVnd: 300_000, tipVnd: 50_000, paidAt: expect.any(Date) };
+    expect(stored.payment).toMatchObject(receipt);
+    expect(stored.shopPayments).toMatchObject([receipt]);
+    expect(stored.tips).toMatchObject([{ method, amountVnd: 50_000 }]);
+    expect(await groomingTierSpend(jobDay)).toBe(300_000);
+  });
+
+  test('TN-JOB05-01 counts actual UC-96 counter prepayment and an agreed UC-60 surcharge once', async () => {
+    await startApp({ counterBooking: true });
+    const sitterId = await sitter();
+    const sitterActor = registerSitterActor(sitterId);
+    const postCounter = path => request(base).post(`/api/v1/counter-bookings${path}`)
+      .set('x-test-role', 'ADMIN').set('Origin', base).set('X-CSRF-Token', 'synthetic-csrf');
+    const ownerPetId = String(pets.Bo._id);
+    const preview = (await postCounter('/previews').send({
+      customerId: actors.CUSTOMER.userId, date: TODAY, slot: '10:00', paymentMethod: 'COUNTER_CASH',
+      lines: [{ serviceId: sid('hair-trimming'), location: 'FACILITY', petIds: [ownerPetId] }],
+      pickup: { enabled: false }, answers: [{ petId: ownerPetId, biteOrScratch: 'NO', skinCondition: 'NO' }]
+    }).expect(200)).body.data;
+    expect(preview.totalVnd).toBe(200_000);
+    const checkout = (await postCounter('').set('Idempotency-Key', 'uc96-job05-spa-prepayment')
+      .send({ previewId: preview.previewId }).expect(201)).body.data;
+    expect(checkout).toMatchObject({ status: 'PAID', paid: true, totalVnd: 200_000, groomingAmountVnd: 200_000 });
+    const filter = { _id: new mongoose.Types.ObjectId(checkout.appointmentId) };
+    const prepaid = await db.collection('groomingappointments').findOne(filter);
+    expect(prepaid).toMatchObject({ createdChannel: 'COUNTER', counterCheckoutId: checkout.receiptId,
+      prepaid: { amountVnd: 200_000, method: 'COUNTER_CASH' }, payment: { amountVnd: 200_000 } });
+    expect(prepaid.shopPayments ?? []).toHaveLength(0);
+
+    currentNow = +at(TODAY, '10:00');
+    const petId = String(prepaid.pets[0]._id), appointment = `/appointments/${checkout.appointmentId}`;
+    const checkIn = (await call('post', `/staff${appointment}/check-in`, 'STAFF').send({ expectedVersion: prepaid.version,
+      pets: [{ petId, photoIds: [await seedUc60Photo()], condition: 'Bé sợ người lạ khi vào cửa hàng.',
+        sitterId: String(sitterId), surchargeRuleCode: 'stranger-fear', surchargeConsent: true }] }).expect(200)).body.data;
+    const started = (await call('post', `/sitter${appointment}/pets/${petId}/start`, sitterActor)
+      .send({ expectedVersion: checkIn.version }).expect(200)).body.data;
+    await call('post', `/sitter${appointment}/pets/${petId}/ready`, sitterActor)
+      .send({ expectedVersion: started.version }).expect(200);
+    const summary = (await call('get', `/staff${appointment}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(summary.payable).toMatchObject({ serviceSubtotalVnd: 200_000, surchargeVnd: 50_000,
+      prepaidAppliedVnd: 200_000, paidVnd: 0, remainingDueVnd: 50_000 });
+
+    const cash = (await call('post', `/staff${appointment}/payments/cash`, 'STAFF').send({ expectedVersion: summary.version,
+      amountVnd: 50_000, cashGivenVnd: 70_000, tipVnd: 20_000, tipSitterId: String(sitterId) }).expect(200)).body.data;
+    const handedBack = (await call('post', `/staff${appointment}/pets/${petId}/hand-back`, 'STAFF')
+      .send({ handedBack: true, expectedVersion: cash.version }).expect(200)).body.data;
+    await call('post', `/staff${appointment}/hand-back-complete`, 'STAFF')
+      .send({ expectedVersion: handedBack.version }).expect(200);
+
+    const settled = await db.collection('groomingappointments').findOne(filter);
+    expect(settled).toMatchObject({ status: 'HANDED_BACK_PAID', prepaid: { amountVnd: 200_000 },
+      payment: { amountVnd: 250_000, tipVnd: 20_000 },
+      shopPayments: [{ method: 'CASH', amountVnd: 50_000, tipVnd: 20_000 }] });
+    expect(await groomingTierSpend(5)).toBe(250_000);
+  });
+
   test('IT-FE22-UC60-01/02/03/06/07/11: gates hand-back until all pets finish, computes cash + change + sitter tip (not payroll/not debt), excludes stopped pets, and requires every pet handed back before closing', async () => {
     const ctx = await seedCheckedInAppointment({
       petRows: [row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
@@ -1235,7 +1338,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     expect(isGroomingAppointmentUnpaid({ ...storedAfter, handedBackAt: new Date(currentNow) })).toBe(false);
   });
 
-  test('UC-60 PR696 [P1]: cancelled QR (tip change or cash payment), repeated callbacks (3x concurrent), and second transaction on PAID intent record exactly one reconciliation payment + outside-PWC refund without mutating appointment payment state', async () => {
+  test('UC-60 PR696 [P1] / TN-JOB05-01: late or duplicate VietQR stays in reconciliation and does not change customer spend', async () => {
     // --- A) Tip change cancels old QR -> 3 concurrent callbacks for old QR with same reference -> 1 reconciliation payment + 1 refund; new QR still pays cleanly ---
     const ctx1 = await seedCheckedInAppointment({
       petRows: [row(pets.Milo, ['pet-bathing'])],
@@ -1385,7 +1488,9 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     await call('post', `/staff/appointments/${ctx2.id}/hand-back-complete`, 'STAFF')
       .send({ expectedVersion: 5 }).expect(200);
 
-    const lateAfterCash = await activePayosWebhook.handleWebhook({
+    const spendBeforeLateVietQr = await groomingTierSpend(3);
+    expect(spendBeforeLateVietQr).toBe(bill1 + bill2);
+    const latePayload = {
       data: {
         orderCode: Number(qrBeforeCash.orderCode),
         amount: bill2,
@@ -1395,8 +1500,10 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
         paymentLinkId: `plink-${qrBeforeCash.orderCode}`,
         transactionDateTime: '2026-12-03 10:25:00'
       }
-    });
+    };
+    const lateAfterCash = await activePayosWebhook.handleWebhook(latePayload);
     expect(lateAfterCash).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_CANCELLED_CASH_PAID' });
+    expect(await activePayosWebhook.handleWebhook(latePayload)).toEqual({ status: 'DUPLICATE' });
     const doc2 = await db.collection('groomingappointments').findOne({ _id: ctx2.doc._id });
     expect(doc2.status).toBe('HANDED_BACK_PAID');
     expect(doc2.shopPayments).toHaveLength(1);
@@ -1404,6 +1511,9 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     expect((await db.collection('paymentintents').findOne({ providerReference: qrBeforeCash.orderCode })).state).toBe('CANCELLED');
     expect(await db.collection('payments').countDocuments({ groomingAppointmentId: ctx2.doc._id, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
     expect(await db.collection('refunds').countDocuments({ appointmentId: ctx2.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' })).toBe(1);
+    expect(await db.collection('refunds').findOne({ appointmentId: ctx2.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' }))
+      .toMatchObject({ state: 'RECORDED', amountVnd: bill2, currency: 'VND' });
+    expect(await groomingTierSpend(4)).toBe(spendBeforeLateVietQr);
   });
 
   test('UC-60 PR696 [P1]: concurrent Staff cash payment and PayOS webhook serialize cleanly without double collection', async () => {

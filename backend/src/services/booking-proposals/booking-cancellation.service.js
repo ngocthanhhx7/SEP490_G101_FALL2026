@@ -17,14 +17,14 @@ import { createDomainNotifications } from '../notifications/domain-notifications
 import {
   FREE_CANCELLATION_HOURS,
   LATE_CANCELLATION_FEE_PERCENT,
-  MAX_BOOKING_VISITS
+  MAX_BOOKING_VISITS,
+  RECORDED_REFUND_STATES
 } from '../../constants/booking-policy.js';
 
 export const LATE_CANCEL_WINDOW_MS = FREE_CANCELLATION_HOURS * 60 * 60 * 1000;
 export const LATE_CANCEL_FEE_BPS = LATE_CANCELLATION_FEE_PERCENT * 100;
 const CANCELLABLE_VISIT_STATES = new Set(['SCHEDULED', 'OFFERED', 'ASSIGNED']);
 const NON_CANCELLABLE_BOOKING_STATES = new Set(['CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED', 'OVERDUE']);
-const ACTIVE_REFUND_STATES = new Set(['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID']);
 const HEX24 = /^[a-f0-9]{24}$/i;
 
 const oid = value => new Types.ObjectId(value);
@@ -174,7 +174,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
     ).sort({ startAt: 1, _id: 1 }).limit(61).toArray();
     const payments = await readVerifiedBookingReceipts(col('payments'), booking, { session, maxTimeMS: 5000 });
     const refunds = await col('refunds').find(
-      { bookingId: booking._id, sourceType: { $ne: 'PAYOS_LATE_PAYMENT' } },
+      { bookingId: { $in: [booking._id, String(booking._id)] }, sourceType: { $ne: 'PAYOS_LATE_PAYMENT' } },
       { session, maxTimeMS: 5000 }
     ).limit(1001).toArray();
     if (visits.length > MAX_BOOKING_VISITS || refunds.length > 1000 || payments.length > 1) {
@@ -282,7 +282,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
     }
     const priorRefundedVnd = refunds.reduce((sum, row) => {
       const status = row.state ?? row.status;
-      return ACTIVE_REFUND_STATES.has(status) ? sum + safeMoney(row.amountVnd) : sum;
+      return RECORDED_REFUND_STATES.includes(status) ? sum + safeMoney(row.amountVnd) : sum;
     }, 0);
     const capRemainingVnd = Math.max(0, paidTotalVnd - priorRefundedVnd);
 
@@ -597,7 +597,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       const { limit, bookingId } = adminBookingRefundsQuery(query);
       await assertFinanceSourceStorage(connection);
       const filter = {
-        sourceType: { $in: ['BOOKING_CANCELLATION', 'PAYOS_LATE_PAYMENT'] },
+        sourceType: { $in: ['BOOKING_CANCELLATION', 'PAYOS_LATE_PAYMENT', 'VISIT_NO_SERVICE'] },
         ...(bookingId ? { bookingId: oid(bookingId) } : {})
       };
       const rows = await col('refunds').find(filter, { maxTimeMS: 5000 })

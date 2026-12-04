@@ -179,6 +179,19 @@ test('Admin must enter actual end and evidence; Vietnam time converts explicitly
   expect(api.verifyClosure.mock.calls[0]).toEqual(api.verifyClosure.mock.calls[1]);
 });
 
+test('TN-UC33-04: Admin sees a saved-visit confirmation after marking no service', async () => {
+  const api = fixture();
+  api.closureDetails.mockResolvedValue(details({ state: 'STAFF_CLOSED', version: 5, verification: null }));
+  api.verifyClosure = jest.fn().mockResolvedValue({ data: { visitId: 'visit-1', state: 'STAFF_CLOSED', version: 6, outcome: 'NO_SERVICE' } });
+  render(<VisitClosurePanel api={api} canVerify />);
+  const modal = await openDialog();
+  fireEvent.change(await modal.findByLabelText('Kết quả đối chiếu'), { target: { value: 'NO_SERVICE' } });
+  fireEvent.change(modal.getByLabelText('Tham chiếu bằng chứng đã kiểm tra'), { target: { value: 'synthetic-call-002' } });
+  fireEvent.change(modal.getByLabelText(/Lý do/), { target: { value: 'Khách xác nhận buổi không thực hiện' } });
+  fireEvent.click(modal.getByRole('button', { name: 'Xác minh bằng chứng' }));
+  expect(await screen.findByText('Đã lưu buổi.')).toBeVisible();
+});
+
 test('Staff can inspect pending closure but cannot see the Admin verification form', async () => {
   const id = '6720a1b2c3d4e5f6a7b8c9d0', api = fixture({ items: [] });
   api.closureDetails.mockResolvedValue(details({ id, state: 'STAFF_CLOSED', version: 5 }));

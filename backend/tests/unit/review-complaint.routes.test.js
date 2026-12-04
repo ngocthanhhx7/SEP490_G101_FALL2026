@@ -57,14 +57,15 @@ describe('P30 export-only review and complaint routers', () => {
     expect(response.status).toBe(403); expect(service.decide).not.toHaveBeenCalled();
   });
 
-  test('Sitter can read complaint list/detail but cannot create a complaint', async () => {
+  test('TN-WBS-B-04: Sitter has no access to complaint content', async () => {
     const { app, service } = setup('PET_SITTER');
-    const list = await request(app).get('/api/v1/complaints');
-    const detail = await request(app).get(`/api/v1/complaints/${caseId}`);
+    for (const path of ['', `/${caseId}`, `/cases/${caseId}`, '/refund-proposals', `/${caseId}/refund-proposal`]) {
+      await request(app).get(`/api/v1/complaints${path}`).expect(403);
+    }
     const create = await csrf(request(app).post(`/api/v1/complaints/visits/${visitId}`)).send({ summary: 'x', description: 'y' });
-    expect(list.status).toBe(200); expect(detail.status).toBe(200); expect(create.status).toBe(403);
-    expect(service.list).toHaveBeenCalledWith(expect.objectContaining({ actor: expect.objectContaining({ roles: ['PET_SITTER'] }) }));
-    expect(service.get).toHaveBeenCalledWith(expect.objectContaining({ actor: expect.objectContaining({ roles: ['PET_SITTER'] }), complaintId: caseId }));
+    expect(create.status).toBe(403);
+    expect(service.list).not.toHaveBeenCalled();
+    expect(service.get).not.toHaveBeenCalled();
     expect(service.submit).not.toHaveBeenCalled();
   });
 });

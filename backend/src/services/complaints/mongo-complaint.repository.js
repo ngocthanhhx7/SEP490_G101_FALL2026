@@ -37,10 +37,7 @@ function matchList(actor, filter) {
   const match = { kind: filter.proposals ? { $in: ['COMPLAINT', 'INCIDENT'] } : 'COMPLAINT' };
   if (!hasRole(actor.roles, 'STAFF') && !oid(actor.userId)) fail(403, 'FORBIDDEN');
   if (!hasRole(actor.roles, 'STAFF') && hasRole(actor.roles, 'CUSTOMER')) match.customerId = { $in: [oid(actor.userId), actor.userId] };
-  else if (hasRole(actor.roles, 'PET_SITTER')) {
-    match.sitterId = oid(actor.userId);
-    match.visitId = { $type: 'objectId' };
-  } else if (!hasRole(actor.roles, 'STAFF')) fail(403, 'FORBIDDEN');
+  else if (!hasRole(actor.roles, 'STAFF')) fail(403, 'FORBIDDEN');
   if (filter.visitId) {
     if (!oid(filter.visitId)) fail(422, 'VALIDATION_FAILED');
     match.visitId = oid(filter.visitId);
@@ -83,12 +80,12 @@ function listFields(filter) {
   };
 }
 
-function pageStages({ filter, cursor, context, codec, limit, stateField }) {
+function pageStages({ filter, cursor, context, codec, limit }) {
   const dir = filter.sort === 'oldest' ? 1 : -1;
   const cmp = dir === 1 ? '$gt' : '$lt';
   const stages = [];
   if (filter.proposals) stages.push({ $match: { proposalBucket: filter.proposalStatus ?? 'PENDING' } });
-  if (filter.state) stages.push({ $match: { [stateField]: filter.state } });
+  if (filter.state) stages.push({ $match: { displayState: filter.state } });
   if (cursor) {
     const position = codec.decode(cursor, context);
     if (!Number.isSafeInteger(position.at) || typeof position.id !== 'string' || position.id.length > 128) fail(422, 'VALIDATION_FAILED');
@@ -304,20 +301,9 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
     return unitOfWork.run(execute);
   }
 
-  async function listComplaints({ actor, filter, limit, cursor, asOf }) {
-    const staff = hasRole(actor.roles, 'STAFF'), sitter = hasRole(actor.roles, 'PET_SITTER');
+  async function listComplaints({ actor, filter, limit, cursor }) {
+    const staff = hasRole(actor.roles, 'STAFF');
     const stages = [{ $match: matchList(actor, filter) }, { $set: listFields(filter) }];
-    if (sitter) {
-      stages.push(join('visits', 'visitId', 'visitRows', { sitterId: 1 }),
-        { $match: { 'visitRows.sitterId': oid(actor.userId) } },
-        { $set: { sitterState: { $switch: { branches: [
-          { case: { $and: [{ $eq: ['$state', 'RESOLVED'] }, { $or: [
-            { $and: [{ $eq: [{ $type: '$finalAt' }, 'date'] }, { $lte: ['$finalAt', asOf] }] },
-            { $and: [{ $eq: [{ $type: '$appealUntil' }, 'date'] }, { $lte: ['$appealUntil', asOf] }, { $eq: ['$objectionCount', 0] }] }
-          ] }] }, then: 'CLOSED' },
-          { case: { $eq: ['$state', 'ESCALATED'] }, then: 'UNDER_REVIEW' }
-        ], default: '$state' } } } });
-    }
     stages.push(join('bookings', 'bookingOid', 'bookingRows', { state: 1, version: 1, bookingCode: 1, code: 1, customerId: 1, counterProfileHidden: 1 }),
       { $set: { joinedBooking: { $first: '$bookingRows' } } });
     stages.push(join('productorders', 'orderId', 'orderRows', {
@@ -346,7 +332,7 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
         { 'joinedBooking.bookingCode': needle }, { 'joinedOrder.code': needle }, { displayBookingId: needle }, { customerName: needle }] } });
     }
     const context = { actorId: actor.userId, role: actor.roles[0], filter, limit };
-    const page = pageStages({ filter, cursor, context, codec, limit, stateField: sitter ? 'sitterState' : 'displayState' });
+    const page = pageStages({ filter, cursor, context, codec, limit });
     const facet = { items: [...page, join('visits', 'visitOid', 'detailVisits', {
       state: 1, version: 1, startAt: 1, endAt: 1, 'snapshots.serviceName': 1, sitterId: 1
     })] };

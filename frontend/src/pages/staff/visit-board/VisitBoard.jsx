@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/index.js';
 import { useVisitBoardPages } from '../../../hooks/useVisitBoardPages.js';
 import { CloseVisitDialog } from '../CloseVisitDialog.jsx';
-import { CLOSURE_SUCCESS_MESSAGE } from '../../../utils/visit-closure-format.js';
+import { closureSuccessMessage } from '../../../utils/visit-closure-format.js';
 import { REASON_LABELS } from '../../../utils/visit-board-format.js';
 import { AllVisitsTable } from './AllVisitsTable.jsx';
 import { NeedsActionTable } from './NeedsActionTable.jsx';
@@ -72,8 +72,8 @@ export function VisitBoard({ initialFilters, onReassign, api, tab, onTab, todayT
     onState?.({ ids: new Set(needsRows.map(row => row.id)), filtering: hasBoard && tab === 'needs' && filtering });
   }, [needsRows, hasBoard, tab, filtering, onState]);
 
-  function afterClosed() {
-    setClosing(null); setNotice(CLOSURE_SUCCESS_MESSAGE);
+  function afterClosed(result) {
+    setClosing(null); setNotice(closureSuccessMessage(result));
     needs.retry(); onChanged?.();
   }
   function onAction(row, action) {
