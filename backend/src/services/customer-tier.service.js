@@ -71,24 +71,27 @@ function collectSpend(totals, rows, { from, asOf }) {
   }
 }
 
+function legacyGroomingCharge(payment, advanceVnd) {
+  const collectedVnd = payment?.amountVnd ?? advanceVnd;
+  const tipVnd = payment?.tipVnd ?? 0;
+  if (!validMoney(collectedVnd) || !validMoney(tipVnd) || collectedVnd - advanceVnd < tipVnd)
+    throw new Error('Invalid customer tier grooming payment amount');
+  return { amountVnd: collectedVnd - advanceVnd - tipVnd, recordedAt: payment?.paidAt };
+}
+
 function groomingSpend(appointments, { from, asOf }) {
-  return appointments.flatMap(({ customerId, payment, prepaid, refunds, hasItemizedShopPayments }) => {
+  return appointments.flatMap(({ customerId, payment, prepaid, refunds, shopPayments }) => {
     const advanceVnd = prepaid?.amountVnd ?? 0;
-    const collectedVnd = payment?.amountVnd ?? advanceVnd;
-    // Itemized shop payments already exclude tips from the cumulative summary.
-    const includedTipVnd = hasItemizedShopPayments ? 0 : (payment?.tipVnd ?? 0);
-    if (!validMoney(advanceVnd) || !validMoney(collectedVnd) || !validMoney(includedTipVnd)
-      || collectedVnd < advanceVnd || collectedVnd - advanceVnd < includedTipVnd) {
-      throw new Error('Invalid customer tier grooming payment amount');
-    }
-    // Counter checkout is mirrored by the appointment's prepaid amount. The
-    // shop payment is cumulative, so only its increase is another charge.
-    const charges = [
-      { amountVnd: advanceVnd, recordedAt: prepaid?.paidAt },
-      { amountVnd: collectedVnd - advanceVnd - includedTipVnd, recordedAt: payment?.paidAt }
-    ].filter(row => row.amountVnd > 0);
-    if (charges.some(row => !validDate(row.recordedAt))) return [{ customerId, recordedAt: null }];
-    const eligible = charges.filter(row => row.recordedAt >= from && row.recordedAt < asOf);
+    if (!validMoney(advanceVnd)) throw new Error('Invalid customer tier grooming payment amount');
+    // UC-60 dates each receipt and records service amounts separately from tips.
+    const shopCharges = Array.isArray(shopPayments) && shopPayments.length
+      ? shopPayments.map(({ amountVnd, paidAt }) => ({ amountVnd, recordedAt: paidAt }))
+      : [legacyGroomingCharge(payment, advanceVnd)];
+    const charges = [{ amountVnd: advanceVnd, recordedAt: prepaid?.paidAt }, ...shopCharges];
+    if (charges.some(row => !validMoney(row.amountVnd))) throw new Error('Invalid customer tier grooming payment amount');
+    const positiveCharges = charges.filter(row => row.amountVnd > 0);
+    if (positiveCharges.some(row => !validDate(row.recordedAt))) return [{ customerId, recordedAt: null }];
+    const eligible = positiveCharges.filter(row => row.recordedAt >= from && row.recordedAt < asOf);
     if (!eligible.length) return [];
     const amountVnd = eligible.reduce((sum, row) => sum + row.amountVnd, 0);
     return [{ customerId, recordedAt: eligible[0].recordedAt, amountVnd, refunds }];

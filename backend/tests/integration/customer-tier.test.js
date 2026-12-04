@@ -202,6 +202,29 @@ test('TN-JOB05-01: service spend excludes a 50,000 VND grooming tip', async () =
   }
 });
 
+test('TN-JOB05-01: each shop payment uses its own date across both window boundaries', async () => {
+  const [split, futureSummary, counter] = await Promise.all([customer(), customer(), customer()]);
+  const asOf = new Date(dayAt(29));
+  const { from } = customerTierWindow(asOf);
+  const before = new Date(+from - 1);
+  const shopPayment = (amountVnd, paidAt, tipVnd = 0) => ({ amountVnd, paidAt, tipVnd, method: 'CASH' });
+  await db.collection('groomingappointments').insertMany([
+    { customerId: split, status: 'HANDED_BACK_PAID',
+      shopPayments: [shopPayment(3_000_000, before), shopPayment(100_000, from, 50_000)],
+      payment: { amountVnd: 3_100_000, tipVnd: 50_000, paidAt: from } },
+    { customerId: futureSummary, status: 'HANDED_BACK_PAID',
+      shopPayments: [shopPayment(100_000, from), shopPayment(300_000, asOf)],
+      payment: { amountVnd: 400_000, paidAt: asOf } },
+    { customerId: counter, createdChannel: 'COUNTER', status: 'HANDED_BACK_PAID',
+      prepaid: { amountVnd: 200_000, paidAt: from }, shopPayments: [shopPayment(100_000, during, 50_000)],
+      payment: { amountVnd: 300_000, tipVnd: 50_000, paidAt: during } }
+  ]);
+  const result = await service({ clock: () => +asOf }).run();
+  for (const [owner, totalVnd] of [[split, 100_000], [futureSummary, 100_000], [counter, 300_000]]) {
+    expect(await heldRows(result.day, owner)).toMatchObject({ totalVnd, tier: 'MEMBER', incomplete: false });
+  }
+});
+
 test('TN-JOB05-01: fully refunded late VietQR transfers leave booking and counter-basket spend unchanged', async () => {
   const [online, counter] = await Promise.all([customer(), customer()]);
   const onlineBookingId = oid(), counterBookingId = oid(), groomingAppointmentId = oid();

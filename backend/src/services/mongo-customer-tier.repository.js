@@ -116,16 +116,17 @@ export function createMongoCustomerTierRepository(connection) {
 
     async readGrooming(ids, { from, asOf }, session) {
       const paymentInWindow = path => ({ [path]: { $gte: from, $lt: asOf } });
+      const shopPayment = { shopPayments: { $elemMatch: { amountVnd: { $gt: 0 },
+        $or: [paymentInWindow('paidAt'), { paidAt: { $not: { $type: 'date' } } }] } } };
       const rows = await boundedRows(col('groomingappointments').aggregate([
-        { $match: { customerId: { $in: ids }, $or: ['payment', 'prepaid'].flatMap(key => [
+        { $match: { customerId: { $in: ids }, $or: [shopPayment, ...['payment', 'prepaid'].flatMap(key => [
           { [`${key}.amountVnd`]: { $gt: 0 }, ...paymentInWindow(`${key}.paidAt`) },
           { [`${key}.amountVnd`]: { $gt: 0 }, [`${key}.paidAt`]: { $not: { $type: 'date' } } }
-        ]) } },
+        ])] } },
         { $limit: MAX_SPEND_ROWS + 1 },
         { $project: { _id: 0, sourceId: '$_id', customerId: 1,
           'payment.amountVnd': 1, 'payment.paidAt': 1, 'payment.tipVnd': 1,
-          'prepaid.amountVnd': 1, 'prepaid.paidAt': 1,
-          hasItemizedShopPayments: { $cond: [{ $isArray: '$shopPayments' }, { $gt: [{ $size: '$shopPayments' }, 0] }, false] } } }
+          'prepaid.amountVnd': 1, 'prepaid.paidAt': 1, 'shopPayments.amountVnd': 1, 'shopPayments.paidAt': 1 } }
       ], { session, maxTimeMS: QUERY_MS }));
       return withRefunds(rows, 'appointmentId', session);
     },
