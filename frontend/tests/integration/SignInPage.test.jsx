@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeAll } from '@jest/globals';
+import { beforeAll, beforeEach } from '@jest/globals';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { SignInPage } from '../../src/pages/public/SignInPage.jsx';
@@ -8,6 +8,8 @@ beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 });
+
+beforeEach(() => window.sessionStorage.clear());
 
 function renderPage(adapter) {
   return render(<MemoryRouter initialEntries={['/sign-in']}>
