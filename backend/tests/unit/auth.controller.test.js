@@ -864,12 +864,12 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
     return { controller, otpService, response, req };
   }
 
-  async function expectValidationError(controller, otpService, response, req) {
+  async function expectValidationError(controller, otpService, response, req, code = 'VALIDATION_FAILED') {
     await expect(
       controller.createMeContactChanges(req, response)
     ).rejects.toMatchObject({
       status: 422,
-      code: 'VALIDATION_FAILED'
+      code
     });
     expect(otpService.begin).not.toHaveBeenCalled();
     expect(response.status).not.toHaveBeenCalled();
@@ -913,13 +913,13 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
     await expectValidationError(controller, otpService, response, req);
   });
 
-  test('TC06 rejects an empty contact', async () => {
+  test('TC06 rejects an empty contact with MSG01', async () => {
     const { controller, otpService, response, req } = setup({
       channel: 'EMAIL',
       contact: ''
     });
 
-    await expectValidationError(controller, otpService, response, req);
+    await expectValidationError(controller, otpService, response, req, 'MSG01');
   });
 
   test('TC07 rejects a null request body safely', async () => {

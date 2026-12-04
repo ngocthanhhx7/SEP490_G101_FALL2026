@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, CheckCircle, PackageCheck, Truck, Wallet } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useProductCart } from '../../hooks/useProductCart.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
-import { Notice, Button, Pagination } from '../../components/ui/index.js';
+import { Notice, Button, Pagination, Toast } from '../../components/ui/index.js';
 import { ProductGallery } from '../../components/product/ProductGallery.jsx';
 import { ProductRatingSummary, StarRatingDisplay } from '../../components/product/ProductRatingStars.jsx';
 import { QuantityStepper } from '../../components/product/QuantityStepper.jsx';
 import { PRODUCT_CATEGORY_LABELS, PRODUCT_PET_LABELS, PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
-import { formatOrderDate, formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
+import { formatOrderDate, formatVnd, isUncertainOutcome, productErrorText, productMessage } from '../../utils/product-format.js';
 import { hasRole } from '../../utils/role-access.js';
 import '../../components/product/product-shop.css';
+import './product-detail.css';
 
 export function ProductDetailsPage() {
   const { productId } = useParams();
-  const { api, cart, addLine } = useProductCart();
+  const { api, cart, addLine, enabled } = useProductCart();
   const session = useSession();
   const navigate = useNavigate();
   const load = useCallback(({ signal }) => api.getProduct(productId, { signal }), [api, productId]);
@@ -31,8 +32,14 @@ export function ProductDetailsPage() {
   const [quantity, setQuantity] = useState(1);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const addLock = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
+  const dismissFeedback = useCallback(() => setFeedback(null), []);
   const [ratingsPage, setRatingsPage] = useState(1);
-  useEffect(() => { setFresh(null); setQuantity(1); setFeedback(null); setRatingsPage(1); }, [productId]);
+  const ratingsSection = useRef(null);
+  const ratingsHeading = useRef(null);
+  const pendingRatingsScroll = useRef(null);
+  useEffect(() => { setFresh(null); setQuantity(1); setFeedback(null); setRatingsPage(1); setUncertain(false); }, [productId]);
   const loadRatings = useCallback(({ signal }) => {
     if (typeof api.listProductRatings !== 'function') {
       return Promise.resolve({ data: { summary: null, items: [] }, meta: {} });
@@ -40,6 +47,27 @@ export function ProductDetailsPage() {
     return api.listProductRatings(productId, { page: ratingsPage, limit: 10 }, { signal });
   }, [api, productId, ratingsPage]);
   const ratingsResource = useApiResource(loadRatings);
+  // The list temporarily disappears while loading. Keep its scroll anchor on
+  // this product's rating section, including after a shorter page replaces it.
+  useLayoutEffect(() => {
+    const pending = pendingRatingsScroll.current;
+    if (!pending || pending.productId !== productId) return;
+    if (ratingsResource.status === 'loading') pending.started = true;
+    else if (!pending.started && ratingsResource.meta?.page?.page !== pending.page) return;
+    ratingsHeading.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    if (ratingsResource.status !== 'loading') pendingRatingsScroll.current = null;
+  }, [productId, ratingsResource.status, ratingsResource.meta]);
+
+  function changeRatingsPage(next) {
+    if (next === ratingsPage) return;
+    pendingRatingsScroll.current = {
+      productId, page: next, started: false,
+      height: ratingsSection.current?.getBoundingClientRect().height
+    };
+    ratingsHeading.current?.focus({ preventScroll: true });
+    ratingsHeading.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    setRatingsPage(next);
+  }
   const product = fresh ?? resource.data;
   const ratingSummary = ratingsResource.data?.summary ?? {
     average: product?.ratingAverage ?? null,
@@ -56,11 +84,17 @@ export function ProductDetailsPage() {
   // A warning about the old number no longer applies once the customer changes it.
   function changeQuantity(next) {
     setQuantity(next);
-    setFeedback((current) => (current && !current.ok ? null : current));
+    setFeedback((current) => (current && !current.ok && !uncertain ? null : current));
   }
 
   async function add() {
     if (session.status !== 'authenticated') { navigate('/sign-in', { state: { from: `/products/${productId}` } }); return; }
+    if (!enabled || addLock.current || uncertain) return;
+    if (quantity > remaining) {
+      setFeedback({ ok: false, text: productMessage('MSG58', { n: product.available }) });
+      return;
+    }
+    addLock.current = true;
     setBusy(true); setFeedback(null);
     try {
       await addLine(product.id, quantity);
@@ -73,8 +107,10 @@ export function ProductDetailsPage() {
           priceResource.retry();
           setQuantity((value) => Math.max(1, Math.min(value, available))); } catch { /* keep the previous numbers */ }
       }
-      setFeedback({ ok: false, text: productErrorText(error, { available }) });
-    } finally { setBusy(false); }
+      const unknown = !error.status || isUncertainOutcome(error);
+      setUncertain(unknown);
+      setFeedback({ ok: false, text: productErrorText(error, { available: available ?? product.available }) });
+    } finally { addLock.current = false; setBusy(false); }
   }
 
   const back = <Link className="pwc-shop-back" data-page-back to="/products"><ArrowLeft aria-hidden="true" size={18} />Quay lại Sản phẩm</Link>;
@@ -88,37 +124,49 @@ export function ProductDetailsPage() {
     </Notice></section>;
   }
 
-  return <section className="pwc-shop" aria-labelledby="product-title">
+  return <section className="pwc-shop pwc-product-detail-page" aria-labelledby="product-title">
     {back}
     <div className="pwc-shop-split pwc-shop-split--detail">
       <div className="pwc-shop-panel"><ProductGallery key={product.id} product={product} /></div>
       <div className="pwc-shop-panel">
         <p className="pwc-shop-eyebrow">{PRODUCT_CATEGORY_LABELS[product.category]} · {PRODUCT_PET_LABELS[product.petType]}</p>
         <h1 id="product-title">{product.name}</h1>
-        <ProductRatingSummary average={ratingSummary.average} count={ratingSummary.count} showEmpty />
-        <div><span className={`pwc-shop-badge ${product.inStock ? 'is-in' : 'is-out'}`}>{product.inStock ? 'Còn hàng' : 'Hết hàng'}</span></div>
+        <div className="pwc-product-detail-stats">
+          <a href="#product-ratings-title" className="pwc-product-detail-rating-link"><ProductRatingSummary average={ratingSummary.average} count={ratingSummary.count} showEmpty /></a>
+          {Number.isSafeInteger(product.soldQuantity) && <span className="pwc-product-detail-sold">Đã bán: {product.soldQuantity.toLocaleString('vi-VN')}</span>}
+        </div>
+        <div className="pwc-product-detail-stock"><span className={`pwc-shop-badge ${product.inStock ? 'is-in' : 'is-out'}`}>{product.inStock ? 'Còn hàng' : 'Hết hàng'}</span>
+          <span>Khả dụng: <strong>{product.available.toLocaleString('vi-VN')}</strong> sản phẩm</span></div>
         <div className="pwc-shop-detail-price">
           <span>{hasDiscount ? 'Giá của bạn' : 'Giá bán'}</span><br />
           <strong className="pwc-shop-price pwc-shop-price--large">{formatVnd(hasDiscount ? price.discountedUnitPrice : product.sellingPrice)}</strong>
           {hasDiscount && <> <del>{formatVnd(product.sellingPrice)}</del>{' '}
             <span className="pwc-shop-badge">Giảm {price.discountBps / 100}% hạng {PRODUCT_TIER_LABELS[price.tierCode]}</span></>}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', margin: '1rem 0' }}>
-          <span id="quantity-label" style={{ fontWeight: 800 }}>Số lượng</span>
+        <div className="pwc-product-detail-quantity">
+          <span id="quantity-label">Số lượng</span>
           <QuantityStepper value={quantity} max={stepperMax} disabled={!product.inStock || busy} label="Số lượng"
             onChange={changeQuantity} onLimit={() => setFeedback({ ok: false, text: productMessage('MSG58', { n: product.available }) })} />
         </div>
+        {inCart > 0 && <p className="pwc-shop-hint">Trong giỏ: {inCart} · Có thể thêm: {remaining}</p>}
         {!product.inStock && <p className="pwc-shop-alert pwc-shop-alert--error" role="status">{productMessage('MSG98')}</p>}
-        {feedback && <p className={`pwc-shop-alert pwc-shop-alert--${feedback.ok ? 'ok' : 'error'}`} role={feedback.ok ? 'status' : 'alert'}>
-          {feedback.text} {feedback.ok && <Link to="/customer/cart">Xem giỏ hàng</Link>}</p>}
-        <button type="button" className="pwc-shop-primary-button" disabled={!product.inStock || busy} onClick={add}>
+        {feedback && !feedback.ok && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">
+          {feedback.text} {uncertain && <>· <Link to="/customer/cart">Kiểm tra giỏ hàng</Link> hoặc tải lại trước khi thử thêm.</>}</p>}
+        <button type="button" className="pwc-shop-primary-button" disabled={!product.inStock || busy || uncertain || (session.status === 'authenticated' && !enabled) || ['loading', 'pending', 'error'].includes(session.status)} onClick={add}>
           {busy ? 'Đang thêm…' : 'Thêm vào giỏ hàng'}</button>
-        <p className="pwc-shop-lead" style={{ marginTop: '.75rem' }}>Bạn chỉ đặt được số lượng còn lại trong kho.</p>
-        <div className="pwc-shop-detail-facts"><p><strong>Nhận hàng theo cách của bạn</strong><br />Nhận tại cửa hàng hoặc giao đến địa chỉ trong khu vực phục vụ.</p>
-          <p><strong>Thanh toán khi nhận</strong><br />Trả tại quầy hoặc thanh toán COD khi được giao hàng.</p></div>
+        <p className="pwc-shop-lead">Bạn chỉ đặt được số lượng còn lại trong kho.</p>
       </div>
     </div>
-    <div className="pwc-shop-panel" style={{ marginTop: '1.5rem' }}>
+    <section className="pwc-shop-panel pwc-product-detail-section" aria-labelledby="product-purchase-policy">
+      <h2 id="product-purchase-policy">Chính sách mua hàng</h2>
+      <div className="pwc-product-detail-policy-grid">
+        <p><Truck aria-hidden="true" /><span><strong>Giao và nhận hàng</strong>Giao đến vùng phục vụ hoặc nhận tại cửa hàng.</span></p>
+        <p><Wallet aria-hidden="true" /><span><strong>Thanh toán</strong>Phương thức theo điều kiện mua hàng của bạn.</span></p>
+        <p><PackageCheck aria-hidden="true" /><span><strong>Sản phẩm lỗi</strong>Đổi hoặc hoàn tiền theo kết quả kiểm tra và chính sách hiện hành.</span></p>
+      </div>
+      <Button as={Link} variant="secondary" className="pwc-product-detail-policy-link" to="/policies/purchase">Xem chính sách mua hàng đầy đủ</Button>
+    </section>
+    <div className="pwc-shop-panel pwc-product-detail-section">
       <h2>Mô tả sản phẩm</h2>
       <p className="pwc-photo-credits"><a href="/assets/products/credits.html">Ảnh minh họa sản phẩm và nguồn ảnh</a></p>
       <p>{product.description || 'Chưa có mô tả cho sản phẩm này.'}</p>
@@ -128,8 +176,14 @@ export function ProductDetailsPage() {
         <dt>Dành cho</dt><dd>{PRODUCT_PET_LABELS[product.petType]}</dd>
       </dl>
     </div>
-    <section className="pwc-shop-panel" style={{ marginTop: '1.5rem' }} aria-labelledby="product-ratings-title">
-      <h2 id="product-ratings-title">Đánh giá của khách hàng</h2>
+    <section ref={ratingsSection} className="pwc-shop-panel pwc-product-detail-section" aria-labelledby="product-ratings-title"
+      style={ratingsResource.status === 'loading' && pendingRatingsScroll.current && pendingRatingsScroll.current.productId === productId
+        ? { minHeight: pendingRatingsScroll.current.height } : undefined}>
+      <h2 ref={ratingsHeading} id="product-ratings-title" tabIndex={-1}>Đánh giá của khách hàng</h2>
+      {ratingsResource.status === 'success' && ratingSummary.count > 0 && <div className="pwc-product-detail-rating-overview">
+        <strong>{ratingSummary.average.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}/5</strong>
+        <span> · Tổng cộng {ratingSummary.count} lượt đánh giá</span>
+      </div>}
       {ratingsResource.status === 'loading' && <Notice state="loading" title="Đang tải đánh giá…" />}
       {ratingsResource.status === 'error' && (
         <Notice state="error" title="Chưa tải được đánh giá" action={<Button variant="secondary" onClick={ratingsResource.retry}>Thử lại</Button>} />
@@ -156,10 +210,14 @@ export function ProductDetailsPage() {
           <Pagination
             {...ratingsResource.meta.page}
             itemLabel="đánh giá"
-            onPageChange={setRatingsPage}
+            onPageChange={changeRatingsPage}
           />
         )}
       </>}
     </section>
+    {enabled && feedback?.ok && <div className="pwc-product-detail-toast"><Toast onClose={dismissFeedback} message={
+      <span className="pwc-product-detail-toast-content"><CheckCircle aria-hidden="true" size={22} />
+        <span><strong>{feedback.text}</strong><small>{product.name}</small><Button as={Link} variant="secondary" className="pwc-product-detail-toast-cart" to="/customer/cart">Xem giỏ hàng</Button></span>
+      </span>} /></div>}
   </section>;
 }

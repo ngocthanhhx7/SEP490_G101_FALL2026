@@ -453,6 +453,40 @@ test('PR690 [P2]: Staff detail shows latest 5 pet grooming notes and loads older
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
+test('PR696 [P1]: Staff detail renders late VietQR refund row and clear Vietnamese notice with zero R3 codes', async () => {
+  const doc = {
+    id: appointmentId, code: 'GR-4601', status: 'HANDED_BACK_PAID', displayStatus: 'HANDED_BACK_PAID', version: 4,
+    startAt: '2026-12-03T02:00:00.000Z', localDate: '2026-12-03', startLocalTime: '09:00',
+    customerName: 'Trần Minh Quân', pricingTotalVnd: 164000, hasPickup: false, petCount: 1,
+    pets: [{ id: petId, name: 'Milo', status: 'READY', assignedSitterId: sitterId }]
+  };
+  const api = {
+    search: jest.fn().mockResolvedValue(doc),
+    refunds: jest.fn().mockResolvedValue({
+      items: [{
+        id: 'grooming-vietqr-refund:demo',
+        kind: 'VIETQR_OVERPAYMENT',
+        sourceType: 'PAYOS_LATE_PAYMENT',
+        amountVnd: 164000,
+        state: 'RECORDED',
+        providerTransactionReference: 'TX-OLD-4601'
+      }]
+    })
+  };
+  const { container } = render(
+    <MemoryRouter initialEntries={['/staff/grooming?code=GR-4601']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  const table = await screen.findByRole('table', { name: 'Các khoản hoàn của lịch grooming này' });
+  expect(table).toHaveTextContent('Hoàn tiền VietQR mã cũ');
+  expect(await screen.findByText(/Có tiền VietQR về cho mã cũ/)).toHaveTextContent(
+    'Có tiền VietQR về cho mã cũ: đã ghi hoàn 164.000 đ (mã giao dịch TX-OLD-4601).'
+  );
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
 test('check-in uploads only the remaining photos and reports the selection limit', async () => {
   const uploadPhoto = jest.fn(async file => ({ id: file.name }));
   const { container } = render(<StaffGroomingCheckInForm
