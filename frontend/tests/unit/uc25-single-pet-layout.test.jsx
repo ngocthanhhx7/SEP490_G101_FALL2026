@@ -145,7 +145,17 @@ test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (
   show(api, mobile, onBooked);
   await choosePet('Milo · Chó · 8 kg');
   await choosePet('Miu · Chó · 4 kg');
-  const careField = screen.getByLabelText('Yêu cầu chăm sóc bổ sung (không bắt buộc)');
+  const panel = petButton().closest('.booking-compose__details');
+  const fields = [petButton(), screen.getByRole('link', { name: 'Cập nhật hồ sơ chăm sóc' }),
+    screen.getByLabelText('Số buổi'), screen.getByLabelText('Địa chỉ đã xác nhận'),
+    screen.getByRole('link', { name: 'Thêm hoặc sửa địa chỉ trên bản đồ' })];
+  fields.forEach(field => expect(panel).toContainElement(field));
+  fields.slice(1).forEach((field, index) => expect(fields[index].compareDocumentPosition(field) & document.defaultView.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+  const disclosure = screen.getByText('Yêu cầu chăm sóc bổ sung (không bắt buộc)').closest('details');
+  expect(panel).not.toContainElement(disclosure);
+  expect(disclosure).not.toHaveAttribute('open');
+  fireEvent.click(disclosure.querySelector('summary'));
+  const careField = screen.getByLabelText('Nội dung yêu cầu chăm sóc bổ sung');
   expect(careField.closest('label')).toHaveClass('booking-care-requirements');
   expect(careField).toBeVisible();
   fireEvent.change(careField, { target: { value: 'Cho bé uống nước' } });

@@ -878,7 +878,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
             <div className="booking-detail-actions">
               <Link className="booking-detail-link" to="/account/pets" target="_blank" rel="noopener noreferrer">{singlePetLayout && <Pencil size={16} aria-hidden="true" />}Cập nhật hồ sơ chăm sóc</Link>
             </div>
-            {(!requireCareConfirmation || singlePetLayout) && <label className="booking-care-requirements">{requireCareConfirmation ? 'Yêu cầu chăm sóc bổ sung (không bắt buộc)' : 'Hướng dẫn chăm sóc (điền sẵn từ hồ sơ bé, có thể bổ sung)'}
+            {!singlePetLayout && !requireCareConfirmation && <label className="booking-care-requirements">Hướng dẫn chăm sóc (điền sẵn từ hồ sơ bé, có thể bổ sung)
               <textarea rows={4} maxLength={4000} value={careRequirements} onChange={event => { invalidate(); setCareRequirements(event.target.value); }}
                 placeholder="Thông tin cho người chăm sóc về ăn uống, sức khỏe, thói quen..." />
             </label>}
@@ -926,6 +926,13 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
           </div>}
         </div>
       </div>
+      {singlePetLayout && <details className="booking-care-disclosure">
+        <summary>Yêu cầu chăm sóc bổ sung (không bắt buộc){careRequirements.trim() && <span className="booking-care-disclosure__filled">Đã nhập</span>}</summary>
+        <label className="booking-care-requirements">Nội dung yêu cầu chăm sóc bổ sung
+          <textarea rows={3} maxLength={4000} value={careRequirements} disabled={busy} onChange={event => { invalidate(); setCareRequirements(event.target.value); }}
+            placeholder="Thông tin cho người chăm sóc về ăn uống, sức khỏe, thói quen..." />
+        </label>
+      </details>}
       <section className="booking-form-summary" aria-label="Tóm tắt và giá">
         <h3>Tóm tắt và giá</h3>
         {singlePetLayout ? <div className="booking-summary-grid">
