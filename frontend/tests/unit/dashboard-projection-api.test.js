@@ -38,3 +38,14 @@ test.each([
   const api = createProjectionApi({ path: '/me/earnings', kind: 'earnings', request: async () => ({ data: { ...data, items: [row] } }) });
   await expect(api.read()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
+
+test('sitter directory accepts bounded recent ratings and rejects invalid detail', async () => {
+  const review = { rating: 4, createdAt: data.asOf, comment: 'Review' };
+  const row = { id: 'a'.repeat(24), displayName: 'Sitter', bio: 'Bio', areas: [], rating: 4, reviewCount: 1, recentRatings: [review] };
+  const read = item => createProjectionApi({ path: '/sitters', kind: 'sitter-list', request: async () => ({
+    data: { ...data, kind: 'sitter-list', items: [item] }
+  }) }).read();
+  expect((await read(row)).data.items[0].recentRatings).toEqual([review]);
+  await expect(read({ ...row, recentRatings: [{ ...review, rating: 6 }] })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  await expect(read({ ...row, recentRatings: [review, review] })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});

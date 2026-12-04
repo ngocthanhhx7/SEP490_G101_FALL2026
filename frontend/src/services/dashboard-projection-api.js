@@ -10,7 +10,11 @@ function validRow(row, kind) {
   if (['sitter-profile', 'sitter-list'].includes(kind)) return typeof row.displayName === 'string'
     && typeof row.bio === 'string' && Array.isArray(row.areas) && row.areas.every(area => typeof area === 'string')
     && ((row.reviewsAvailable === false && row.reviewCount === null && row.rating === null)
-      || (amount(row.reviewCount) && (row.reviewCount === 0 ? row.rating === null : Number.isFinite(row.rating) && row.rating >= 1 && row.rating <= 5)));
+      || (amount(row.reviewCount) && (row.reviewCount === 0 ? row.rating === null : Number.isFinite(row.rating) && row.rating >= 1 && row.rating <= 5)))
+    && (row.recentRatings === undefined || (kind === 'sitter-list' && row.reviewCount > 0
+      && Array.isArray(row.recentRatings) && row.recentRatings.length <= Math.min(10, row.reviewCount)
+      && row.recentRatings.every(review => Number.isInteger(review?.rating) && review.rating >= 1 && review.rating <= 5
+        && validDate(review.createdAt) && typeof review.comment === 'string' && review.comment.length <= 2000)));
   if (kind === 'earnings') return identifier(row.visitId) && validDate(row.completedAt)
     && ['accrued', 'pending', 'available', 'held', 'reserved', 'paid'].every(key => amount(row[key]))
     && typeof row.explanation === 'string' && typeof row.ledgerReference === 'string';
