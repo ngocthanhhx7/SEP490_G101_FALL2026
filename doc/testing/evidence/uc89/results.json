@@ -1,0 +1,236 @@
+[
+  {
+    "name": "admin-session",
+    "status": 200,
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "name": "route-menu",
+    "pass": true
+  },
+  {
+    "name": "source-totals",
+    "totals": {
+      "newBookings": 26,
+      "visits": {
+        "total": 26,
+        "done": 6,
+        "cancelled": 5,
+        "notStarted": 10,
+        "inProgress": 5,
+        "other": 0
+      },
+      "appointments": {
+        "total": 5,
+        "done": 2,
+        "cancelled": 1,
+        "noShow": 1,
+        "other": 1
+      },
+      "receivedVnd": 5250000,
+      "tipVnd": 20000,
+      "refundsVnd": 135000,
+      "reconciliationCount": 0,
+      "failedCount": 4
+    },
+    "counts": {
+      "bookings": 26,
+      "visits": 26,
+      "payments": 27,
+      "refunds": 2
+    }
+  },
+  {
+    "name": "tab-bookings",
+    "total": 26,
+    "pass": true
+  },
+  {
+    "name": "tab-visits",
+    "total": 26,
+    "pass": true
+  },
+  {
+    "name": "tab-payments",
+    "total": 27,
+    "pass": true
+  },
+  {
+    "name": "tab-refunds",
+    "total": 2,
+    "pass": true
+  },
+  {
+    "name": "preset-2026-12-04-2026-12-04",
+    "dates": [
+      "2026-12-04",
+      "2026-12-04"
+    ],
+    "totals": {
+      "newBookings": 5,
+      "visits": {
+        "total": 6,
+        "done": 6,
+        "cancelled": 0,
+        "notStarted": 0,
+        "inProgress": 0,
+        "other": 0
+      },
+      "appointments": {
+        "total": 1,
+        "done": 1,
+        "cancelled": 0,
+        "noShow": 0,
+        "other": 0
+      },
+      "receivedVnd": 1000000,
+      "tipVnd": 0,
+      "refundsVnd": 0,
+      "reconciliationCount": 0,
+      "failedCount": 1
+    },
+    "pass": true
+  },
+  {
+    "name": "preset-2026-12-01-2026-12-31",
+    "dates": [
+      "2026-12-01",
+      "2026-12-31"
+    ],
+    "totals": {
+      "newBookings": 18,
+      "visits": {
+        "total": 21,
+        "done": 6,
+        "cancelled": 5,
+        "notStarted": 10,
+        "inProgress": 0,
+        "other": 0
+      },
+      "appointments": {
+        "total": 4,
+        "done": 1,
+        "cancelled": 1,
+        "noShow": 1,
+        "other": 1
+      },
+      "receivedVnd": 3370000,
+      "tipVnd": 20000,
+      "refundsVnd": 135000,
+      "reconciliationCount": 0,
+      "failedCount": 4
+    },
+    "pass": true
+  },
+  {
+    "name": "preset-2026-11-01-2026-11-30",
+    "dates": [
+      "2026-11-01",
+      "2026-11-30"
+    ],
+    "totals": {
+      "newBookings": 8,
+      "visits": {
+        "total": 5,
+        "done": 0,
+        "cancelled": 0,
+        "notStarted": 0,
+        "inProgress": 5,
+        "other": 0
+      },
+      "appointments": {
+        "total": 1,
+        "done": 1,
+        "cancelled": 0,
+        "noShow": 0,
+        "other": 0
+      },
+      "receivedVnd": 1880000,
+      "tipVnd": 0,
+      "refundsVnd": 0,
+      "reconciliationCount": 0,
+      "failedCount": 0
+    },
+    "pass": true
+  },
+  {
+    "name": "preset-2026-11-28-2026-12-04",
+    "dates": [
+      "2026-11-28",
+      "2026-12-04"
+    ],
+    "totals": {
+      "newBookings": 26,
+      "visits": {
+        "total": 26,
+        "done": 6,
+        "cancelled": 5,
+        "notStarted": 10,
+        "inProgress": 5,
+        "other": 0
+      },
+      "appointments": {
+        "total": 5,
+        "done": 2,
+        "cancelled": 1,
+        "noShow": 1,
+        "other": 1
+      },
+      "receivedVnd": 5250000,
+      "tipVnd": 20000,
+      "refundsVnd": 135000,
+      "reconciliationCount": 0,
+      "failedCount": 4
+    },
+    "pass": true
+  },
+  {
+    "name": "custom-empty",
+    "pass": true
+  },
+  {
+    "name": "desktop-1280",
+    "width": 1280,
+    "scroll": 1265,
+    "main": 956.7999877929688,
+    "table": 923,
+    "tableScroll": 923,
+    "cards": 5
+  },
+  {
+    "name": "desktop-1440",
+    "width": 1440,
+    "scroll": 1425,
+    "main": 1116.800048828125,
+    "table": 1083,
+    "tableScroll": 1083,
+    "cards": 5
+  },
+  {
+    "name": "desktop-1920",
+    "width": 1920,
+    "scroll": 1905,
+    "main": 1596.800048828125,
+    "table": 1563,
+    "tableScroll": 1563,
+    "cards": 5
+  },
+  {
+    "name": "keyboard-focus",
+    "text": "7 ngày qua",
+    "visible": true,
+    "outline": "solid",
+    "shadow": "none"
+  },
+  {
+    "name": "network-load-error",
+    "pass": true,
+    "noFakeTotals": true
+  },
+  {
+    "name": "retry-success",
+    "pass": true
+  }
+]
