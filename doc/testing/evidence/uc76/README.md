@@ -29,6 +29,6 @@ Hai vòng đời phiếu tháng 11 đã hoàn tất trên UI: PREPARED v0 -> APP
 
 Workspace select tại 390 và 1440 CSS px: computed appearance none, focus true, outline solid, document không tràn ngang. Đây là kiểm tra layout/select sau đăng nhập, không phải nghiệm thu đầy đủ luồng nghiệp vụ mobile. Chưa hoàn tất riêng kiểm tra dialog mobile bằng phiên thật; kiểm tra dialog trước đó dùng fixture.
 
-Phân quyền Admin và Guest đã xác nhận bằng API thực trên browser. Backend integration trước đó kiểm tra quyền role khác; chưa hoàn tất browser đăng nhập Staff/Pet Sitter riêng. Không đánh dấu mục này đạt E2E.
+Phân quyền Admin và Guest đã xác nhận bằng API thực trên browser. Ngày 04/12/2026 đã nghiệm thu thêm Staff trên cùng môi trường source 6721d638: đăng nhập UI thật, /api/v1/me trả 200 với roles=[STAFF], [trang Staff](14-staff-dashboard.png) (không đánh giá dữ liệu dashboard ngoài UC-76), [mở /admin/payroll bị chặn](15-staff-denied.png), không render form và bảng lương; 6 API GET overview/employees/statements/advances/adjustments/contracts trả 403 FORBIDDEN, không có data ([kết quả](permissions-staff.json)). Lệnh local: node uc76-e2e-staff.cjs. Không inject phiên. Backend integration đã kiểm tra quyền Pet Sitter; chưa nghiệm thu phiên browser Pet Sitter riêng. Không đánh dấu POST hoặc role Pet Sitter đã nghiệm thu browser.
 
 Chỉ chứa dữ liệu tổng hợp và kết quả kiểm thử. Không chứa OTP, token, dữ liệu khách hàng thật, .env hoặc build output.
