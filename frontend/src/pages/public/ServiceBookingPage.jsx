@@ -878,7 +878,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
             <div className="booking-detail-actions">
               <Link className="booking-detail-link" to="/account/pets" target="_blank" rel="noopener noreferrer">{singlePetLayout && <Pencil size={16} aria-hidden="true" />}Cập nhật hồ sơ chăm sóc</Link>
             </div>
-            {(!requireCareConfirmation || singlePetLayout) && <label>{requireCareConfirmation ? 'Yêu cầu chăm sóc bổ sung (không bắt buộc)' : 'Hướng dẫn chăm sóc (điền sẵn từ hồ sơ bé, có thể bổ sung)'}
+            {(!requireCareConfirmation || singlePetLayout) && <label className="booking-care-requirements">{requireCareConfirmation ? 'Yêu cầu chăm sóc bổ sung (không bắt buộc)' : 'Hướng dẫn chăm sóc (điền sẵn từ hồ sơ bé, có thể bổ sung)'}
               <textarea rows={4} maxLength={4000} value={careRequirements} onChange={event => { invalidate(); setCareRequirements(event.target.value); }}
                 placeholder="Thông tin cho người chăm sóc về ăn uống, sức khỏe, thói quen..." />
             </label>}
