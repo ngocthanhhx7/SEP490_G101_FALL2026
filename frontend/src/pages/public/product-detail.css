@@ -1,0 +1,78 @@
+/* UC-56 scoped styles; shared catalog and cart remain unchanged. */
+.pwc-shop.pwc-product-detail-page { max-width: 70rem; padding-top: 1.25rem; overflow-wrap: anywhere; }
+.pwc-product-detail-page .pwc-shop-back { margin-bottom: .75rem; }
+.pwc-product-detail-page .pwc-shop-split--detail { gap: 1rem; }
+.pwc-product-detail-page .pwc-shop-panel { min-width: 0; padding: 1rem; border-radius: 1rem; }
+.pwc-product-detail-page .pwc-shop-panel h2 { font-size: 1.125rem; margin-bottom: .65rem; }
+.pwc-shop.pwc-product-detail-page h1 { font-family: var(--pwc-font-body, 'Nunito', sans-serif); font-weight: 800; font-size: clamp(1.4rem, 2.4vw, 2rem); line-height: 1.25; margin: .25rem 0 .35rem; }
+.pwc-product-detail-page .pwc-gallery { gap: .5rem; max-width: 24rem; margin-inline: auto; }
+.pwc-product-detail-page .pwc-shop-photo--hero { width: 100%; max-width: 24rem; aspect-ratio: 1; margin-inline: auto; background: #f5f2f8; border-radius: .75rem; }
+.pwc-product-detail-page .pwc-shop-photo--hero img { object-fit: contain; }
+.pwc-product-detail-page .pwc-shop-detail-price { background: #f0e5fa; padding: .7rem .9rem; margin: .65rem 0; border-radius: .75rem; }
+.pwc-product-detail-page .pwc-shop-price--large { color: #60328b; font-size: clamp(1.4rem, 2.5vw, 1.8rem); }
+.pwc-product-detail-stats, .pwc-product-detail-stock, .pwc-product-detail-quantity {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .7rem;
+}
+.pwc-product-detail-stats { margin: 0 0 .3rem; }
+.pwc-product-detail-rating-link { color: #60328b; display: inline-flex; align-items: center; min-height: 44px; }
+.pwc-product-detail-rating-link .pwc-rating-summary { margin: 0; flex-wrap: wrap; }
+.pwc-product-detail-sold { border-left: 1px solid #ddd2e7; padding-left: .75rem; color: #57505c; font-size: .9rem; }
+.pwc-product-detail-stock { font-size: .9rem; }
+.pwc-product-detail-quantity { margin: .65rem 0 .45rem; }
+.pwc-product-detail-quantity #quantity-label { font-weight: 800; }
+.pwc-product-detail-page .pwc-shop-stepper { padding: .125rem; gap: .125rem; }
+.pwc-product-detail-page .pwc-shop-stepper button { min-width: 44px; min-height: 44px; }
+.pwc-product-detail-page .pwc-shop-primary-button { min-height: 44px; border-radius: .7rem; }
+.pwc-product-detail-page .pwc-shop-lead { font-size: .875rem; margin: .5rem 0 0; }
+.pwc-product-detail-page .pwc-shop-hint { margin-bottom: .45rem; }
+.pwc-product-detail-section { margin-top: 1rem; }
+.pwc-product-detail-policy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.pwc-product-detail-policy-grid p { display: flex; align-items: flex-start; gap: .5rem; margin: 0; padding: .65rem .75rem; background: #f7f3fb; border-radius: .65rem; font-size: .875rem; line-height: 1.45; }
+.pwc-product-detail-policy-grid svg { flex: none; color: #60328b; width: 22px; height: 22px; }
+.pwc-product-detail-policy-grid strong { display: block; margin-bottom: .15rem; }
+.pwc-product-detail-page .pwc-product-detail-policy-link,
+.pwc-product-detail-toast-content .pwc-product-detail-toast-cart {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; box-sizing: border-box;
+  margin-top: .5rem; padding: .45rem .85rem;
+  border: 2px solid #60328b; border-radius: .65rem;
+  background-color: #f8f4ff; color: #60328b;
+  text-decoration: none; font-size: .88rem; font-weight: 700;
+  transition: none;
+}
+.pwc-product-detail-page .pwc-product-detail-policy-link.pwc-button--secondary:hover,
+.pwc-product-detail-toast-content .pwc-product-detail-toast-cart.pwc-button--secondary:hover {
+  background-color: #60328b; color: #fff; border-color: #60328b; text-decoration: none;
+}
+.pwc-product-detail-page .pwc-product-detail-policy-link:focus-visible,
+.pwc-product-detail-toast-content .pwc-product-detail-toast-cart:focus-visible {
+  outline: 3px solid var(--pwc-ink); outline-offset: 3px;
+}
+.pwc-product-detail-rating-overview { background: #fff8e5; padding: .65rem .8rem; border-radius: .65rem; margin-bottom: .75rem; }
+.pwc-product-detail-rating-overview .pwc-rating-summary { margin: 0; font-size: 1.15rem; }
+.pwc-product-detail-page .pwc-product-ratings-list { gap: .75rem; }
+.pwc-product-detail-page .pwc-product-rating-item { padding-bottom: .75rem; }
+.pwc-product-detail-page .pwc-product-rating-item:last-child { padding-bottom: 0; }
+.pwc-product-detail-page .pwc-product-rating-comment { font-size: .925rem; }
+.pwc-product-detail-page #product-ratings-title { scroll-margin-top: 6rem; }
+.pwc-product-detail-toast-content { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .6rem; }
+.pwc-product-detail-toast-content svg { color: #247048; }
+.pwc-product-detail-toast-content strong, .pwc-product-detail-toast-content small { display: block; }
+.pwc-product-detail-toast .pwc-toast__close { width: 44px; height: 44px; }
+@media (min-width: 62rem) {
+  .pwc-product-detail-page .pwc-shop-split--detail { grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+  .pwc-shop.pwc-product-detail-page { padding-top: .75rem; }
+  .pwc-product-detail-page .pwc-shop-split--detail { gap: .65rem; }
+  .pwc-product-detail-page .pwc-shop-panel { padding: .8rem; border-radius: .85rem; }
+  .pwc-shop.pwc-product-detail-page h1 { font-size: 1.35rem; line-height: 1.3; }
+  .pwc-product-detail-page .pwc-gallery, .pwc-product-detail-page .pwc-shop-photo--hero { max-width: 17rem; }
+  .pwc-product-detail-page .pwc-gallery-thumbs { gap: .25rem; }
+  .pwc-product-detail-page .pwc-gallery-thumb { min-height: 44px; }
+  .pwc-product-detail-page .pwc-shop-price--large { font-size: 1.6rem; }
+  .pwc-product-detail-section { margin-top: .75rem; }
+  .pwc-product-detail-policy-grid { grid-template-columns: minmax(0, 1fr); }
+  .pwc-product-detail-page .pwc-shop-facts { gap: .4rem .8rem; grid-template-columns: max-content minmax(0, 1fr); }
+  .pwc-product-detail-toast .pwc-toast-region { left: max(.75rem, env(safe-area-inset-left)); right: max(.75rem, env(safe-area-inset-right)); width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}

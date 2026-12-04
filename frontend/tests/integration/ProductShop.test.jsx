@@ -204,6 +204,22 @@ describe('Product List', () => {
 });
 
 describe('Product Details', () => {
+  test('UC56 displays authoritative stock and sold quantity, and links to the existing purchase policy', async () => {
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 35, soldQuantity: 128 }) }) });
+    show(api, '/products/p1', null);
+    expect(await screen.findByText('Đã bán: 128')).toBeVisible();
+    expect(screen.getByText('35')).toBeVisible();
+    const policyLink = screen.getByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' });
+    expect(policyLink).toHaveAttribute('href', '/policies/purchase');
+    expect(policyLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-policy-link');
+    expect(screen.getByRole('heading', { name: 'Chính sách mua hàng' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
+  });
+  test('UC56 does not invent a sold count from legacy details without that field', async () => {
+    show(fakeApi(), '/products/p1', null);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    expect(screen.queryByText(/Đã bán:/)).not.toBeInTheDocument();
+  });
   test('locks the add button with the out-of-stock message', async () => {
     show(fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 0, inStock: false }) }) }), '/products/p1');
     expect(await screen.findByText('Sản phẩm này đã hết hàng.')).toBeVisible();
@@ -238,7 +254,9 @@ describe('Product Details', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }));
     expect(await screen.findByText(/Đã thêm sản phẩm vào giỏ hàng/)).toBeVisible();
     expect(api.addToCart).toHaveBeenCalledWith('p1', 2);
-    expect(screen.getByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/customer/cart');
+    const cartLink = screen.getByRole('link', { name: 'Xem giỏ hàng' });
+    expect(cartLink).toHaveAttribute('href', '/customer/cart');
+    expect(cartLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-toast-cart');
   });
 
   test.each([2, 100])('AC-13 pressing + at %i sellable units shows MSG58 (D-219)', async (available) => {
