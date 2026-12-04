@@ -1,6 +1,6 @@
 import { beforeAll } from '@jest/globals';
 jest.mock('../../src/components/payroll/AutomaticPayrollForm.jsx', () => ({ AutomaticPayrollForm: () => <div>Automatic payroll source form</div> }));
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { EmployeePayrollPage } from '../../src/pages/sitter/EmployeePayrollPage.jsx';
 import { EmployeePayrollAdminPage } from '../../src/pages/admin/EmployeePayrollAdminPage.jsx';
@@ -39,6 +39,7 @@ test.each([
   fireEvent.click(save);
   expect(api.advanceDecision).not.toHaveBeenCalled();
   fill(label, 'Synthetic decision reason');
+  fireEvent.click(screen.getByRole('checkbox',{name:/xác nhận quyết định này/}));
   fireEvent.click(save);
   await waitFor(() => expect(api.advanceDecision).toHaveBeenCalledWith('pending-advance', {
     action, expectedVersion: 2, reason: 'Synthetic decision reason'
@@ -79,6 +80,7 @@ test('a commission hold explains how to prepare salary again without claiming pa
   render(<EmployeePayrollAdminPage api={api} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiếu / xử lý' }));
   fill('Mã giao dịch ngân hàng đã thực hiện', 'synthetic-bank-reference');
+  fireEvent.click(screen.getByRole('checkbox',{name:/xác nhận đã chuyển tiền ngoài PWC/}));
   fireEvent.submit(screen.getByRole('button', { name: 'Ghi nhận đã chi trả' }).closest('form'));
   for (const message of await screen.findAllByText(/Hoa hồng của booking đang được tạm giữ/))
     expect(message).toHaveTextContent('lương cơ bản và phụ cấp không bị khấu trừ');
@@ -232,6 +234,7 @@ test('approved recovery requires agreement and resolution evidence with no payme
   fireEvent.click(await screen.findByRole('button',{name:'Xem điều chỉnh'})); await screen.findByText('Ghi nhận đối soát');
   expect(screen.queryByText('Ghi nhận chi bổ sung', { selector: 'button' })).toBeNull();
   fill('Mã thỏa thuận xử lý chênh lệch', 'agreed-resolution'); fill('Mã chứng từ hoàn tất đối soát', 'evidence-reference');
+  fireEvent.click(screen.getByRole('checkbox',{name:/xác nhận đã thỏa thuận và hoàn tất đối soát/}));
   fireEvent.submit(screen.getByText('Ghi nhận đối soát').closest('form'));
   await waitFor(() => expect(api.adjustmentDecision).toHaveBeenCalledWith('recovery', { action: 'RECONCILE', expectedVersion: 1,
     agreementReference: 'agreed-resolution', resolutionReference: 'evidence-reference' }, expect.any(String)));
@@ -249,6 +252,7 @@ test('Admin payment dialog preserves unknown payment payload and key and prevent
   render(<EmployeePayrollAdminPage api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Xem / xử lý'}));
   fill('Mã giao dịch ngân hàng đã thực hiện','synthetic-transfer');
+  fireEvent.click(screen.getByRole('checkbox',{name:/xác nhận đã chuyển tiền ngoài PWC/}));
   fireEvent.click(screen.getByRole('button',{name:'Ghi nhận đã chi trả'}));
   await screen.findByText(/Giữ nguyên nội dung/);
   expect(screen.getByLabelText('Mã giao dịch ngân hàng đã thực hiện')).toBeDisabled();
@@ -256,6 +260,54 @@ test('Admin payment dialog preserves unknown payment payload and key and prevent
   fireEvent.click(screen.getByRole('button',{name:'Kiểm tra lại cùng yêu cầu'}));
   await waitFor(()=>expect(api.advanceDecision).toHaveBeenCalledTimes(2));
   expect(api.advanceDecision.mock.calls[0]).toEqual(api.advanceDecision.mock.calls[1]);
+});
+
+test('UC76 employee and month filters reset signed pagination before loading all matching statements', async()=>{
+  const api=apiFixture();
+  api.employees=jest.fn().mockResolvedValue({items:[{id:employeeId,displayName:'Synthetic sitter',employeeCode:'NV-SYNTHETIC'}]});
+  api.statements.mockResolvedValue({items:[],nextCursor:'cursor-one'});
+  render(<EmployeePayrollAdminPage api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Phiếu lương',exact:true}));
+  const section=screen.getByRole('heading',{name:'Phiếu lương',exact:true}).closest('section');
+  const panel=within(section);
+  await panel.findByRole('option',{name:/Synthetic sitter/});
+  fireEvent.click(await panel.findByLabelText('Trang tiếp phiếu lương'));
+  await waitFor(()=>expect(api.statements).toHaveBeenLastCalledWith(expect.objectContaining({cursor:'cursor-one'})));
+  fireEvent.change(panel.getByLabelText('Nhân viên cần lọc'),{target:{value:employeeId}});
+  await waitFor(()=>expect(api.statements).toHaveBeenLastCalledWith(expect.objectContaining({cursor:null,employeeId})));
+  await waitFor(()=>expect(panel.getByLabelText('Tháng lương')).toBeEnabled());
+  fireEvent.change(panel.getByLabelText('Tháng lương'),{target:{value:'2026-11'}});
+  await waitFor(()=>expect(api.statements).toHaveBeenLastCalledWith(expect.objectContaining({cursor:null,employeeId,month:'2026-11'})));
+  await waitFor(()=>expect(panel.getByLabelText('Trạng thái cần lọc')).toBeEnabled());
+  fireEvent.change(panel.getByLabelText('Trạng thái cần lọc'),{target:{value:'APPROVED'}});
+  await waitFor(()=>expect(api.statements).toHaveBeenLastCalledWith(expect.objectContaining({cursor:null,employeeId,month:'2026-11',status:'APPROVED'})));
+});
+
+test('UC76 advanced assessment selects a due advance by agreement and retains the exact uncertain request', async()=>{
+  const api=apiFixture(),advanceId='b'.repeat(24);
+  api.employees=jest.fn().mockResolvedValue({items:[{id:employeeId,displayName:'Synthetic sitter'}]});
+  api.advanceBalances=jest.fn().mockResolvedValue({items:[{id:advanceId,agreementReference:'TU-SYNTHETIC',remainingVnd:500000,amountVnd:1000000,allocatedVnd:500000,monthKey:'2026-11'}]});
+  api.prepare.mockRejectedValueOnce({code:'TIMEOUT'}).mockResolvedValueOnce({id:'c'.repeat(24),status:'PREPARED',version:0});
+  render(<EmployeePayrollAdminPage api={api}/>);
+  const details=screen.getByText(/Đối soát nâng cao: lập phiếu/).closest('details');details.open=true;
+  const panel=within(details);
+  await panel.findByRole('option',{name:/Synthetic sitter/});
+  const set=(label,value)=>fireEvent.change(panel.getByLabelText(label),{target:{value}});
+  set('Nhân viên đối soát',employeeId);set('Từ ngày','2026-11-01');set('Đến trước ngày','2026-12-01');set('Hạn trả','2026-12-05');
+  await panel.findByText(/Khoản ứng đến hạn còn phải đối trừ: 1/);
+  expect(api.advanceBalances).toHaveBeenLastCalledWith(expect.objectContaining({employeeId,month:'2026-11'}));
+  for(const [label,value] of [['Tổng phút công chuẩn tháng','4800'],['Phút công được trả kỳ này','4800'],['Mục tiêu phút chăm sóc tháng đã duyệt','60'],['Làm thêm / ban đêm (VND)','0'],['Bảo hiểm NLĐ đã xác minh (VND)','0'],['Thuế TNCN đã xác minh (VND)','0'],['Khấu trừ hợp lệ khác (VND)','0'],['Mã hồ sơ công / thuế / bảo hiểm đã xác minh','SYNTHETIC'],['Căn cứ khấu trừ / thỏa thuận','SYNTHETIC']])set(label,value);
+  fireEvent.click(panel.getByRole('button',{name:'Thêm khoản đối trừ tạm ứng'}));
+  set('Khoản tạm ứng đã chi',advanceId);set('Số tiền đối trừ kỳ này (VND)','250000');
+  expect(panel.getByLabelText('Mã thỏa thuận trả khoản ứng')).toHaveValue('TU-SYNTHETIC');
+  fireEvent.click(panel.getByRole('checkbox',{name:/đối chiếu bảng công, KPI và khoản ứng/}));
+  fireEvent.submit(panel.getByRole('button',{name:'Lập phiếu lương',exact:true}).closest('form'));
+  await panel.findByRole('button',{name:'Kiểm tra lại cùng yêu cầu đối soát'});
+  expect(panel.getByLabelText('Nhân viên đối soát')).toBeDisabled();
+  fireEvent.submit(panel.getByRole('button',{name:'Kiểm tra lại cùng yêu cầu đối soát'}).closest('form'));
+  await waitFor(()=>expect(api.prepare).toHaveBeenCalledTimes(2));
+  expect(api.prepare.mock.calls[0]).toEqual(api.prepare.mock.calls[1]);
+  expect(api.prepare.mock.calls[0][0].advanceRepayments).toEqual([{advanceId,amountVnd:250000,agreementReference:'TU-SYNTHETIC'}]);
 });
 
 test('ST-BKG-37 and ST-BKG-38 show MSG66 toast on advance submit and clear Vietnamese error for second advance in same month', async () => {

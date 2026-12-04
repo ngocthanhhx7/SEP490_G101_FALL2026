@@ -8,11 +8,13 @@ export const date = value => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/
 export const payrollStatus = value => ({ SUBMITTED: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', WITHDRAWN: 'Đã rút', PAID: 'Đã ghi nhận chi trả', PREPARED: 'Chờ duyệt bảng lương', VOIDED: 'Đã hủy phiếu', RECONCILED: 'Đã đối soát theo thỏa thuận' })[value] || value;
 const lines = [['baseVnd', 'Lương cơ bản'], ['allowanceVnd', 'Phụ cấp cố định'], ['commissionVnd', 'Hoa hồng'], ['bonusVnd', 'Thưởng KPI'], ['overtimeVnd', 'Làm thêm / ban đêm'], ['grossVnd', 'Tổng gross'], ['employeeInsuranceVnd', 'Bảo hiểm người lao động'], ['incomeTaxVnd', 'Thuế TNCN'], ['otherLawfulDeductionsVnd', 'Khoản khấu trừ hợp lệ'], ['paidAdvanceVnd', 'Đối trừ tạm ứng'], ['payableVnd', 'Thực nhận kỳ này']];
 
-export function PayrollBreakdown({ breakdown, payableLabel }) {
+export const storedPayrollAmount = value => Number.isSafeInteger(value) && value >= 0 ? money(value) : 'Chưa có dữ liệu';
+
+export function PayrollBreakdown({ breakdown, payableLabel, strict = false }) {
   return <dl className="payroll-breakdown">
     {lines.map(([key, label]) => <div key={key}>
       <dt>{key === 'payableVnd' ? payableLabel ?? label : label}</dt>
-      <dd>{money(breakdown[key] ?? 0)}</dd>
+      <dd>{strict ? storedPayrollAmount(breakdown?.[key]) : money(breakdown[key] ?? 0)}</dd>
     </div>)}
   </dl>;
 }

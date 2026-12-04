@@ -7,7 +7,7 @@ Admin alone can submit, decide, record payment or record agreed reconciliation.
 | Endpoint | Input / result |
 | --- | --- |
 | `POST /adjustments` | `statementId`, original `expectedVersion`, `direction`, positive integer `amountVnd`, `reason`, `assessmentReference` |
-| `GET /adjustments` | Admin list; signed `cursor`, `limit` (20 default, 50 maximum); `items`, `nextCursor` |
+| `GET /adjustments` | Admin list; signed `cursor`, `limit` (20 default, 50 maximum); optional `employeeId`, `month` (request month in Vietnam), `status`; `items`, `nextCursor` |
 | `POST /adjustments/:id/decisions` | Adjustment `expectedVersion`, `action` and required evidence fields below |
 | `GET /me` | Employee-owned `adjustments`, `adjustmentNextCursor`; optional signed `adjustmentCursor` |
 
@@ -37,3 +37,25 @@ before recording external resolution.
 Regression coverage: `backend/tests/integration/employee-payroll.test.js` and
 `frontend/tests/unit/employee-payroll.test.jsx` exercise immutable originals, ownership, CSRF,
 version conflicts, missing evidence, duplicate references, concurrent retry, rejection and UI commands.
+
+## UC-76 statement preparation and lists
+
+`POST /statements/preview` accepts optional `kpiTargetMinutes`,
+`kpiReviewed`, `seriousViolationConfirmed`, `advancesReviewed` along with
+the existing attendance/statutory assessment. The Admin-only response includes
+`reviewRequired`, `kpiReview` and `advanceReview.items`; the latter carries
+paid amount, amount allocated to non-voided statements, remaining amount,
+settlement month and generated consent reference (null for legacy evidence).
+Closing-month drafts with unresolved review cannot be prepared. A second preview
+after confirmed review recalculates using the existing deterministic calculator.
+The exact source hash is verified again in the prepare transaction. Legacy or
+agreed partial installments use the advanced assessment workflow.
+
+`GET /advances/balances?employeeId=...&month=YYYY-MM` is Admin-only and returns
+the bounded same balance projection for advanced assessment. No bank details or
+legacy agreement evidence are exposed. It does not reserve or deduct money.
+
+`GET /statements` and `GET /advances` accept optional `employeeId`, `month`
+and resource-specific `status`. Month is the statement month or advance request
+month respectively. Filters are server-side and part of the existing signed
+cursor context; changing filters requires starting at the first page.

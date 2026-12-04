@@ -34,3 +34,7 @@ remain read-only. The backend validates the saved terms before a draft is create
 Legacy invalid unsigned terms show a warning and require a new revision before
 issue, print or sign. Signed historical content remains unchanged. The API also
 validates gender independently of the browser and returns a localized field error.
+UC-76 automatic source drafts expose the server review state, KPI assessment and
+paid advance balance rows, then re-preview after Admin confirms the evidence.
+`AdminPayStatement` displays the immutable statement and prints only the selected
+record. Unknown amounts are not rendered as zero in Admin statement snapshots.

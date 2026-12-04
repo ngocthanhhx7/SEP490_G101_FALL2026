@@ -55,6 +55,30 @@ test('automatic payroll chooses employees by name, derives preview and preserves
   const writes=request.mock.calls.filter(([path])=>path.endsWith('/from-sources'));expect(writes[0]).toEqual(writes[1]);
 });
 
+test('UC76 blocks saving incomplete review and re-previews confirmed KPI and advances before save',async()=>{
+  const base={sourceHash:'a'.repeat(64),breakdown:{baseVnd:10000000,payableVnd:10000000},scheduledMonthMinutes:10400,plannedPeriodMinutes:10400,paidPeriodMinutes:10400,serviceCredits:1,contract:{},warnings:[],calendar:[],
+    kpiReview:{required:true,completedMinutes:60,onTimeBps:10000,reportBps:10000,targetMinutes:0},
+    advanceReview:{required:true,items:[{id:'d'.repeat(24),agreementReference:'TU-202611-000001',settlementPeriod:'2026-11',amountVnd:1000000,allocatedVnd:0,remainingVnd:1000000}]},reviewRequired:true};
+  const request=jest.fn(async(path,options)=>{
+    if(path==='/payroll/employees')return {data:{items:[{id:application.id,displayName:'Synthetic employee',automaticReady:true}]}};
+    if(path.endsWith('/preview'))return {data:options.body.advancesReviewed?{...base,sourceHash:'b'.repeat(64),reviewRequired:false,kpiReview:{...base.kpiReview,required:false,targetMinutes:60},advanceReview:{...base.advanceReview,required:false},breakdown:{...base.breakdown,bonusVnd:1000000,paidAdvanceVnd:1000000}}:base};
+    return {data:{id:'b'.repeat(24),status:'PREPARED'}};
+  });
+  render(<AutomaticPayrollForm request={request}/>);
+  await screen.findByRole('option',{name:/Synthetic employee/});
+  fireEvent.submit(screen.getByRole('button',{name:'Tạo bản nháp và xem cách tính'}).closest('form'));
+  const save=await screen.findByRole('button',{name:'Lập phiếu chờ duyệt từ bản này'});
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Mục tiêu phút chăm sóc tháng đã duyệt'),{target:{value:'60'}});
+  fireEvent.change(screen.getByLabelText('Kết luận vi phạm nghiêm trọng trong tháng'),{target:{value:'no'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:/đồng ý đưa toàn bộ khoản đến hạn/}));
+  fireEvent.click(screen.getByRole('button',{name:'Cập nhật bản nháp sau đối chiếu'}));
+  await waitFor(()=>expect(save).toBeEnabled());
+  fireEvent.click(save);
+  await screen.findByText('Đã lập phiếu chờ duyệt từ nguồn đã kiểm tra.');
+  expect(request.mock.calls.find(([path])=>path.endsWith('/from-sources'))[1].body).toMatchObject({sourceHash:'b'.repeat(64),input:{kpiReviewed:true,kpiTargetMinutes:60,seriousViolationConfirmed:false,advancesReviewed:true}});
+});
+
 test.each([['FULL_TIME',2400,'40'],['PART_TIME',1200,'20']])('minimum contract %s prints hours without a fixed daily calendar', (employmentType,minimumWeeklyMinutes,hours)=>{
   const {container}=render(<EmploymentContractPrint document={{reference:'HDLD-SYNTHETIC',employeeCode:'NV-SYNTHETIC',termsHash:'c'.repeat(64),state:'ISSUED',terms:{...terms,weekdays:undefined,dailyMinutes:undefined,employmentType,workScheduleMode:'SELF_REGISTERED',minimumWeeklyMinutes}}}/>);
   expect(container.textContent).toContain(hours+' giờ/tuần');
