@@ -64,6 +64,27 @@ Root `/api/v1/checkout`, CUSTOMER only, opt-in `BOOKING_CHECKOUT_ENABLED=true`.
 | GET `/bookings/:id` | Owning customer's persisted booking, customer visit presentation and pending schedule proposals |
 | POST `/bookings/:id/payment-link` | Server-owned amount/order reference; provider URL or explicit provider/reconciliation error |
 
+For UC-87 (GBR-24/48), the owner booking read includes `ratingDeadlineAt`,
+`ratedSitterIds` and `ratingSitterVisits`: bounded eligible visit references
+with `id`, `sitterId`, `sitterName`, `version`, `customerVisitId`, dates and
+service label. These are separate from operational `careShifts`. An Admin-verified
+Work done closure counts; unresolved closure blocks readiness and verified No
+service is not a rateable visit. The client groups references by sitter and
+distinct booked visit. The review write still rechecks ownership, terminal
+booking, seven-day deadline, immutable completion credit, version and uniqueness;
+the projection does not grant permission to write.
+
+The existing owner-scoped visit tracker returns approved assigned sitter
+`profile.recentRatings` (at most ten, newest first, each containing only
+`rating`, `createdAt`, `comment`). Unpublished or non-role-scoped review
+comments and reviewer identity are not exposed. As a UC-87/UC-72 UX extension,
+GET `/api/v1/sitters` optionally includes `recentRatings` in individual rows
+only when the authenticated Customer owns a booking with a current eligible
+assigned visit for that sitter. The same three-field, ten-row contract applies;
+absence means no detail permission/source, while an empty array means no eligible
+recent reviews. Other viewers retain aggregate-only data. No arbitrary sitter
+detail endpoint or cursor change is added.
+
 Quotes cannot be reused. Checkout revalidates owned pets, current price/service/policy versions,
 consent, address and overlap before saving one immutable customer/payment snapshot. Service
 amounts after combo are allocated exactly across visits using largest remainders. The employee

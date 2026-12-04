@@ -33,7 +33,7 @@ import { createBookingDetailsService } from './booking-details.service.js';
 import { createProductPricingEligibility } from '../product-sales/product-pricing-eligibility.service.js';
 import { assertNoUnpaidGrooming, hasUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 import { assertBookingSpan } from './booking-span-policy.js';
-import { bookingEndedAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
+import { bookingEndedAt, isRatingTerminalVisit, ratingCompletionAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
 import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
 import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
@@ -71,17 +71,25 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       { session, projection: { _id: 1, startAt: 1, endAt: 1, state: 1, version: 1, checkInAt: 1, checkOutAt: 1, sitterId: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(200).toArray();
     const proposals = await col('employeescheduleproposals').find({ bookingId: String(booking._id), customerId: String(booking.customerId) }, { session,
       projection: { _id: 1, state: 1, expiresAt: 1 } }).sort({ _id: -1 }).limit(20).toArray();
-    const sitterIds = [...new Set(careShifts.filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
+    const endedAt = bookingEndedAt(booking);
+    const ratingVisits = endedAt ? await col('visits').find({ bookingId: booking._id, _id: { $in: booking.visitIds ?? [] } },
+      { session, projection: { _id: 1, sitterId: 1, state: 1, version: 1, completedAt: 1, closureVerification: 1,
+        customerVisitId: 1, startAt: 1, endAt: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(61).toArray() : [];
+    const ratingReady = Boolean(endedAt && ratingVisits.length && ratingVisits.length <= 60 &&
+      ratingVisits.length === booking.visitIds?.length && ratingVisits.every(isRatingTerminalVisit));
+    const ratingCandidates = ratingReady ? ratingVisits.filter(row => row.sitterId && ratingCompletionAt(row)) : [];
+    const sitterIds = [...new Set([...careShifts, ...ratingCandidates].filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
     const sitterUsers = sitterIds.length ? await col('users').find({ _id: { $in: sitterIds.map(oid) } }, { session, projection: { displayName: 1 } }).limit(200).toArray() : [];
     const existingRatings = sitterIds.length ? await col('reviews').find({ direction: 'CUSTOMER_TO_SITTER',
       customerId: String(booking.customerId), sitterId: { $in: sitterIds },
       $or: [{ bookingId: String(booking._id) }, { visitId: { $in: (booking.visitIds ?? []).map(String) } }] },
     { session, projection: { sitterId: 1 } }).limit(200).toArray() : [];
-    const endedAt = bookingEndedAt(booking);
-    const unfinished = endedAt && await col('visits').countDocuments({ _id: { $in: booking.visitIds ?? [] },
-      state: { $nin: ['COMPLETED', 'CANCELLED'] } }, { session });
     return { id: String(booking._id), state: booking.state, version: booking.version,
-      ratingDeadlineAt: endedAt && !unfinished ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
+      ratingDeadlineAt: ratingReady ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
+      ratingSitterVisits: ratingCandidates.map(row => ({ id: String(row._id), sitterId: String(row.sitterId),
+        sitterName: sitterUsers.find(user => String(user._id) === String(row.sitterId))?.displayName ?? null,
+        version: row.version, customerVisitId: row.customerVisitId ? String(row.customerVisitId) : String(row._id),
+        startAt: row.startAt, endAt: row.endAt, serviceName: row.snapshots?.serviceName })),
       paymentState: booking.paymentState, paymentMode: booking.paymentMode, totalVnd: booking.paymentSnapshot.amountVnd,
       currency: 'VND', createdAt: booking.createdAt ?? null, completedAt: booking.completedAt ?? null,
       ratedSitterIds: [...new Set(existingRatings.map(row => row.sitterId))],

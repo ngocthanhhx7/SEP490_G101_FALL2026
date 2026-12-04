@@ -1,0 +1,22 @@
+.pwc-directory-rating-summary, .pwc-directory-review-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+.pwc-directory-rating-summary p { margin: 0; }
+.pwc-directory-stars { position: relative; display: inline-block; color: #b9b5b0; white-space: nowrap; letter-spacing: .06em; }
+.pwc-directory-stars > span + span { position: absolute; inset: 0 auto 0 0; overflow: hidden; color: #a66500; }
+.pwc-directory-review-toggle { min-height: 44px; }
+.pwc-directory-review-panel { margin-top: 1rem; border-top: 1px solid var(--pwc-border); padding-top: 1rem; }
+.pwc-directory-review-panel h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.pwc-directory-review-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.pwc-directory-review-panel li { border: 1px solid var(--pwc-border); border-radius: .75rem; padding: .75rem; min-width: 0; }
+.pwc-directory-review-panel li p { margin: .4rem 0 0; }
+.pwc-directory-review-heading time, .pwc-directory-review-meta { font-size: .875rem; }
+.pwc-directory-review-comment { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  .pwc-directory-rating-summary { align-items: stretch; flex-direction: column; }
+  .pwc-directory-review-toggle { width: 100%; }
+}
