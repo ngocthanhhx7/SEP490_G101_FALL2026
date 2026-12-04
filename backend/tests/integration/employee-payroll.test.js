@@ -36,6 +36,7 @@ test('only Admin can verify a real signed contract; owner sees no private contra
   const saved = await service.recordContract(admin, contract(), 'contract-test-001'); expect(saved.version).toBe(1);
   expect(await service.recordContract(admin, contract(), 'contract-test-001')).toEqual(saved);
   expect((await service.own(sitter)).contracts[0]).not.toHaveProperty('contractReference');
+  expect((await service.own(sitter)).currentMonth).toBe('2026-10');
   expect((await service.own(other)).contracts).toEqual([]);
 });
 test('parallel submissions create one pending advance; rejection reason required; rejection restores allowance', async () => {
@@ -162,7 +163,11 @@ test('payroll supplement requires Admin assessment, approval, unique transfer an
   const results = await Promise.all([service.decideAdjustment(admin, saved.id, payment, 'adjust-pay-001'), service.decideAdjustment(admin, saved.id, payment, 'adjust-pay-001')]);
   expect(results[0]).toEqual(results[1]); expect(results[0].status).toBe('PAID');
   expect(await service.models.PayrollStatement.findById(original._id).lean()).toEqual(original);
-  expect((await service.own(sitter)).adjustments).toHaveLength(1);
+  const own = await service.own(sitter, { limit: 1 });
+  expect(own.adjustments).toHaveLength(1);
+  expect(own.adjustments[0]).toMatchObject({ statementReference: original.reference,
+    statementPeriodStart: original.periodStart, statementPeriodEnd: original.periodEnd });
+  expect(own.adjustments[0]).not.toHaveProperty('assessmentReference');
   expect((await service.own(other)).adjustments).toEqual([]);
   expect(await service.models.PayrollEvent.countDocuments({ resourceId: saved.id, type: 'ADJUSTMENT_RECORD_PAYMENT' })).toBe(1);
 });
