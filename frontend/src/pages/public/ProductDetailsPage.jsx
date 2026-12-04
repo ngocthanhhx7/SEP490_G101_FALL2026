@@ -164,7 +164,7 @@ export function ProductDetailsPage() {
         <p><Wallet aria-hidden="true" /><span><strong>Thanh toán</strong>Phương thức theo điều kiện mua hàng của bạn.</span></p>
         <p><PackageCheck aria-hidden="true" /><span><strong>Sản phẩm lỗi</strong>Đổi hoặc hoàn tiền theo kết quả kiểm tra và chính sách hiện hành.</span></p>
       </div>
-      <Link className="pwc-product-detail-policy-link" to="/policies/purchase">Xem chính sách mua hàng đầy đủ</Link>
+      <Button as={Link} variant="secondary" className="pwc-product-detail-policy-link" to="/policies/purchase">Xem chính sách mua hàng đầy đủ</Button>
     </section>
     <div className="pwc-shop-panel pwc-product-detail-section">
       <h2>Mô tả sản phẩm</h2>
@@ -217,7 +217,7 @@ export function ProductDetailsPage() {
     </section>
     {enabled && feedback?.ok && <div className="pwc-product-detail-toast"><Toast onClose={dismissFeedback} message={
       <span className="pwc-product-detail-toast-content"><CheckCircle aria-hidden="true" size={22} />
-        <span><strong>{feedback.text}</strong><small>{product.name}</small><Link to="/customer/cart">Xem giỏ hàng</Link></span>
+        <span><strong>{feedback.text}</strong><small>{product.name}</small><Button as={Link} variant="secondary" className="pwc-product-detail-toast-cart" to="/customer/cart">Xem giỏ hàng</Button></span>
       </span>} /></div>}
   </section>;
 }
