@@ -5,6 +5,7 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { groomingRuntimeModule } from '../../src/routes/grooming.routes.js';
+import { counterBookingRuntimeModule } from '../../src/routes/counter-booking.routes.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { provisionInitialCatalog } from '../../src/services/initial-catalog-provisioning.service.js';
@@ -30,6 +31,7 @@ import { groomingOccupancy } from '../../src/services/employee-scheduling/groomi
 import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
 import { createPayosPaymentWebhookService } from '../../src/services/providers/payos/payment-webhook.service.js';
 import { createMongoPaymentWebhookRepository } from '../../src/services/providers/payos/mongo-payment-webhook.repository.js';
+import { createBookingCheckoutService } from '../../src/services/booking-proposals/booking-checkout.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const ADDRESS = 'Cửa hàng Paw World, 25 Láng Hạ, Đống Đa';
@@ -100,7 +102,7 @@ let activePayosWebhook = null;
 const payosLinkRequests = [];
 
 // A new app for every test starts the rate limiters from zero, so the many bookings of one customer never reach the limit.
-async function startApp({ hotline } = {}) {
+async function startApp({ hotline, counterBooking = false } = {}) {
   await stopApp();
   const session = {
     authenticate: async req => {
@@ -155,7 +157,15 @@ async function startApp({ hotline } = {}) {
     }),
     clock: () => new Date(currentNow)
   });
-  registerModules(app, [groomingModule]);
+  const modules = [groomingModule];
+  if (counterBooking) {
+    const clock = () => currentNow;
+    modules.push(counterBookingRuntimeModule({ connection, clock, sessionService: session,
+      config: { auth: { enabled: true } }, env: { COUNTER_BOOKING_ENABLED: 'true', FINANCE_SOURCES_ENABLED: 'true' },
+      grooming: groomingModule, bookingCheckout: createBookingCheckoutService({ connection, clock }),
+      services: { directory: {}, pickup: {} } }));
+  }
+  registerModules(app, modules);
   app.use(errorHandler(() => {}));
   server = createServer(app); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -1024,6 +1034,55 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     expect(stored.shopPayments).toMatchObject([receipt]);
     expect(stored.tips).toMatchObject([{ method, amountVnd: 50_000 }]);
     expect(await groomingTierSpend(jobDay)).toBe(300_000);
+  });
+
+  test('TN-JOB05-01 counts actual UC-96 counter prepayment and an agreed UC-60 surcharge once', async () => {
+    await startApp({ counterBooking: true });
+    const sitterId = await sitter();
+    const sitterActor = registerSitterActor(sitterId);
+    const postCounter = path => request(base).post(`/api/v1/counter-bookings${path}`)
+      .set('x-test-role', 'ADMIN').set('Origin', base).set('X-CSRF-Token', 'synthetic-csrf');
+    const ownerPetId = String(pets.Bo._id);
+    const preview = (await postCounter('/previews').send({
+      customerId: actors.CUSTOMER.userId, date: TODAY, slot: '10:00', paymentMethod: 'COUNTER_CASH',
+      lines: [{ serviceId: sid('hair-trimming'), location: 'FACILITY', petIds: [ownerPetId] }],
+      pickup: { enabled: false }, answers: [{ petId: ownerPetId, biteOrScratch: 'NO', skinCondition: 'NO' }]
+    }).expect(200)).body.data;
+    expect(preview.totalVnd).toBe(200_000);
+    const checkout = (await postCounter('').set('Idempotency-Key', 'uc96-job05-spa-prepayment')
+      .send({ previewId: preview.previewId }).expect(201)).body.data;
+    expect(checkout).toMatchObject({ status: 'PAID', paid: true, totalVnd: 200_000, groomingAmountVnd: 200_000 });
+    const filter = { _id: new mongoose.Types.ObjectId(checkout.appointmentId) };
+    const prepaid = await db.collection('groomingappointments').findOne(filter);
+    expect(prepaid).toMatchObject({ createdChannel: 'COUNTER', counterCheckoutId: checkout.receiptId,
+      prepaid: { amountVnd: 200_000, method: 'COUNTER_CASH' }, payment: { amountVnd: 200_000 } });
+    expect(prepaid.shopPayments ?? []).toHaveLength(0);
+
+    currentNow = +at(TODAY, '10:00');
+    const petId = String(prepaid.pets[0]._id), appointment = `/appointments/${checkout.appointmentId}`;
+    const checkIn = (await call('post', `/staff${appointment}/check-in`, 'STAFF').send({ expectedVersion: prepaid.version,
+      pets: [{ petId, photoIds: [await seedUc60Photo()], condition: 'Bé sợ người lạ khi vào cửa hàng.',
+        sitterId: String(sitterId), surchargeRuleCode: 'stranger-fear', surchargeConsent: true }] }).expect(200)).body.data;
+    const started = (await call('post', `/sitter${appointment}/pets/${petId}/start`, sitterActor)
+      .send({ expectedVersion: checkIn.version }).expect(200)).body.data;
+    await call('post', `/sitter${appointment}/pets/${petId}/ready`, sitterActor)
+      .send({ expectedVersion: started.version }).expect(200);
+    const summary = (await call('get', `/staff${appointment}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(summary.payable).toMatchObject({ serviceSubtotalVnd: 200_000, surchargeVnd: 50_000,
+      prepaidAppliedVnd: 200_000, paidVnd: 0, remainingDueVnd: 50_000 });
+
+    const cash = (await call('post', `/staff${appointment}/payments/cash`, 'STAFF').send({ expectedVersion: summary.version,
+      amountVnd: 50_000, cashGivenVnd: 70_000, tipVnd: 20_000, tipSitterId: String(sitterId) }).expect(200)).body.data;
+    const handedBack = (await call('post', `/staff${appointment}/pets/${petId}/hand-back`, 'STAFF')
+      .send({ handedBack: true, expectedVersion: cash.version }).expect(200)).body.data;
+    await call('post', `/staff${appointment}/hand-back-complete`, 'STAFF')
+      .send({ expectedVersion: handedBack.version }).expect(200);
+
+    const settled = await db.collection('groomingappointments').findOne(filter);
+    expect(settled).toMatchObject({ status: 'HANDED_BACK_PAID', prepaid: { amountVnd: 200_000 },
+      payment: { amountVnd: 250_000, tipVnd: 20_000 },
+      shopPayments: [{ method: 'CASH', amountVnd: 50_000, tipVnd: 20_000 }] });
+    expect(await groomingTierSpend(5)).toBe(250_000);
   });
 
   test('IT-FE22-UC60-01/02/03/06/07/11: gates hand-back until all pets finish, computes cash + change + sitter tip (not payroll/not debt), excludes stopped pets, and requires every pet handed back before closing', async () => {
