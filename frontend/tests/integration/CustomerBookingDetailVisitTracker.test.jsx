@@ -123,7 +123,9 @@ test('UC-78 keeps the row actions in tracking, change, complaint order', async (
   const change = await actions.findByRole('button', { name: /^Đổi giờ buổi/ });
   const tracker = actions.getByRole('link', { name: 'Theo dõi buổi' });
   const complaint = actions.getByRole('link', { name: 'Gửi khiếu nại' });
-  expect([...actionsCell.querySelectorAll('a, button')]).toEqual([tracker, change, complaint]);
+  const profile = actions.getByRole('link', { name: 'Xem hồ sơ người chăm sóc' });
+  expect([...actionsCell.querySelectorAll('a, button')]).toEqual([tracker, change, complaint, profile]);
+  expect(profile).toHaveAttribute('href', visitPath);
   expect(complaint).toHaveAttribute('href', detailPath + '/complaints/new?visit=' + visitId);
 });
 
@@ -135,6 +137,7 @@ test.each([
   show({ readBooking: () => makeBooking([visit, next]) });
   const table = await visitTable();
   expect(within(table.getByRole('row', { name: /03\/11/ })).queryByRole('link', { name: 'Theo dõi buổi' })).toBeNull();
+  expect(within(table.getByRole('row', { name: /03\/11/ })).queryByRole('link', { name: 'Xem hồ sơ người chăm sóc' })).toBeNull();
   expect(within(table.getByRole('row', { name: /07\/11/ })).getByRole('link', { name: 'Theo dõi buổi' })).toBeVisible();
 });
 

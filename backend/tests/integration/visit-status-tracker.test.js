@@ -77,7 +77,7 @@ test('owner can read only the assigned active sitter approved bio and areas; re-
   await col('sitterpublicprofiles').insertOne({ userId: sitter, state: 'APPROVED', bio: 'Approved bio', areas: ['Hà Nội'], reason: 'INTERNAL_NOTE' });
   try {
     const res = await read(active).expect(200);
-    expect(res.body.data.sitter.profile).toEqual({ bio: 'Approved bio', areas: ['Hà Nội'] });
+    expect(res.body.data.sitter.profile).toEqual({ bio: 'Approved bio', areas: ['Hà Nội'], recentRatings: [] });
     expect(res.body.data.actions.profile).toBe(true);
     expect(res.text).not.toContain('INTERNAL_NOTE');
     await col('sitterpublicprofiles').updateOne({ userId: sitter }, { $set: { state: 'SUBMITTED' } });
@@ -85,6 +85,31 @@ test('owner can read only the assigned active sitter approved bio and areas; re-
     expect(pending.body.data.actions.profile).toBe(false);
     expect(pending.text).not.toContain('Approved bio');
   } finally {
+    await col('sitterpublicprofiles').deleteOne({ userId: sitter });
+  }
+});
+
+test('UC87 assigned customer sees recent rating comments without reviewer identity; outsiders cannot read them', async () => {
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE' } });
+  await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
+  await col('sitterpublicprofiles').insertOne({ userId: sitter, state: 'APPROVED', bio: 'Approved bio', areas: ['Hà Nội'], experience: 'Synthetic experience' });
+  const base = { sitterId: String(sitter), direction: 'CUSTOMER_TO_SITTER', state: 'PUBLISHED', visibility: 'ROLE_SCOPED',
+    customerId: 'PRIVATE_REVIEWER_ID', verifiedSource: { secret: 'PRIVATE_PROOF' }, createdAt: at('08:00') };
+  const ids = [oid(), oid(), oid()];
+  try {
+    await col('reviews').insertMany([
+      { ...base, _id: ids[0], visitId: String(oid()), rating: 4, comment: 'Synthetic recent feedback' },
+      { ...base, _id: ids[1], visitId: String(oid()), rating: 1, state: 'DRAFT', comment: 'DRAFT_PRIVATE' },
+      { ...base, _id: ids[2], visitId: String(oid()), rating: 2, visibility: 'HIDDEN', comment: 'HIDDEN_PRIVATE' }
+    ]);
+    const res = await read(complete).expect(200);
+    expect(res.body.data.sitter.profile.recentRatings).toEqual([{ rating: 4, createdAt: at('08:00').toISOString(), comment: 'Synthetic recent feedback' }]);
+    for (const secret of ['PRIVATE_REVIEWER_ID', 'PRIVATE_PROOF', 'DRAFT_PRIVATE', 'HIDDEN_PRIVATE']) expect(res.text).not.toContain(secret);
+    await read(complete, 'outsider').expect(404);
+    await read(complete, 'staff').expect(404);
+    expect((await read(cancelled).expect(200)).body.data.sitter?.profile).toBeUndefined();
+  } finally {
+    await col('reviews').deleteMany({ _id: { $in: ids } });
     await col('sitterpublicprofiles').deleteOne({ userId: sitter });
   }
 });
