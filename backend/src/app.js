@@ -169,7 +169,7 @@ export function createApp({
         counterBooking.checkout.expireBatch()
       ]);
       return { expired: (online.expired ?? 0) + counter.expired,
-        deferred: (online.deferred ?? 0) + counter.deferred };
+        deferred: (online.deferred ?? 0) + counter.deferred, settled: online.settled ?? 0 };
     } };
   }
   const settlement = suppliedModules.some(module => module.name === 'settlement-requests')

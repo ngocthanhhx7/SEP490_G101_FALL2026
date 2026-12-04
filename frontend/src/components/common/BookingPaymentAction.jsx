@@ -35,6 +35,7 @@ export function BookingPaymentAction({ booking, api, onRefresh, openCheckout, la
 
   async function pay() {
     if (locked.current || uncertain) return;
+    if (!canPayBooking(booking)) { setError(PAYMENT_ERRORS.INVALID_STATE); return; }
     if (!key.current) {
       const uuid = globalThis.crypto?.randomUUID?.();
       if (!uuid) { setError('Trình duyệt chưa hỗ trợ tạo yêu cầu thanh toán an toàn.'); return; }
@@ -45,6 +46,7 @@ export function BookingPaymentAction({ booking, api, onRefresh, openCheckout, la
     setError('');
     try {
       const result = await api.paymentLink(booking.id, key.current);
+      if (!canPayBooking(booking)) { setError(PAYMENT_ERRORS.INVALID_STATE); return; }
       const url = new URL(result.checkoutUrl);
       if (url.origin !== 'https://pay.payos.vn' || !url.pathname.startsWith('/web/')) throw new Error('INVALID_PAYMENT_URL');
       setLink(url.href);
@@ -60,6 +62,7 @@ export function BookingPaymentAction({ booking, api, onRefresh, openCheckout, la
 
   return <div className="booking-payment-action">
     {link ? <a className="pwc-button pwc-button--primary booking-payment-action__button" href={link}
+      onClick={event => { if (!canPayBooking(booking)) { event.preventDefault(); setError(PAYMENT_ERRORS.INVALID_STATE); onRefresh?.(); } }}
       rel="noopener noreferrer"><CreditCard size={18} aria-hidden="true" />Mở trang thanh toán payOS</a>
       : <Button type="button" className="booking-payment-action__button" disabled={busy || uncertain}
         onClick={pay}><CreditCard size={18} aria-hidden="true" />{busy ? 'Đang tạo liên kết…' : label}</Button>}

@@ -3,7 +3,7 @@ import { startBookingPaymentExpiryWorker } from '../../src/jobs/booking-payment-
 
 afterEach(() => jest.useRealTimers());
 
-test('JOB-03 starts once, skips overlapping 30-second ticks, and awaits work during shutdown', async () => {
+test('JOB-03 starts once, skips overlapping one-minute ticks, and awaits work during shutdown', async () => {
   jest.useFakeTimers();
   let finish;
   const service = { runBatch: jest.fn(() => new Promise(resolve => { finish = resolve; })) };
@@ -28,7 +28,9 @@ test('JOB-03 handles a synchronous service failure and retries at the next tick'
   const logger = jest.fn(), worker = startBookingPaymentExpiryWorker({ service, logger });
   await jest.advanceTimersByTimeAsync(0);
   expect(logger).toHaveBeenCalledWith({ event: 'booking_payment_expiry_check_failed' });
-  await jest.advanceTimersByTimeAsync(30000);
+  await jest.advanceTimersByTimeAsync(59999);
+  expect(service.runBatch).toHaveBeenCalledTimes(1);
+  await jest.advanceTimersByTimeAsync(1);
   await worker.stop();
   expect(service.runBatch).toHaveBeenCalledTimes(2);
 });

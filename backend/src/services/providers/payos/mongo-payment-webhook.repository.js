@@ -4,7 +4,6 @@ import { createUnitOfWork } from '../../unit-of-work.service.js';
 import { financeSourceModels } from '../../../models/finance-source.model.js';
 import { assertFinanceSourceStorage } from '../../settlements/source-provisioning.js';
 import { createDomainNotifications } from '../../notifications/domain-notifications.service.js';
-import { expireUnpaidBooking } from '../../booking-proposals/booking-payment-expiry.service.js';
 import { createProductOrderReceipts } from '../../product-sales/product-order-receipt.service.js';
 
 // Called only after the provider signature verifier. Browser redirects cannot
@@ -42,16 +41,11 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
       const alreadyRecorded = await col('payments').findOne({ provider: 'PAYOS', providerTransactionReference: reference },
         { session, projection: { _id: 1 } });
       if (alreadyRecorded) return { status: 'DUPLICATE' };
-      if (intent.state === 'PENDING') {
-        if (counterBooking) {
-          if (!await counter?.expireLatePayment?.(intent, at, session)) return null;
-        } else {
-          if (booking.state !== 'AWAITING_PAYMENT' || booking.paymentState !== 'UNPAID' || !(booking.paymentDeadlineAt <= at)) return null;
-          const pending = await col('paymentintents').find({ bookingId: booking._id, provider: 'PAYOS', state: 'PENDING' },
-            { session, projection: { _id: 1 } }).limit(20).toArray();
-          if (pending.length >= 20 || !await expireUnpaidBooking({ connection, current: booking,
-            pendingIntentIds: pending.map(row => row._id), at, session })) return null;
-        }
+      const waitingOnline = !counterBooking && intent.state === 'PENDING'
+        && booking.state === 'AWAITING_PAYMENT' && booking.paymentState === 'UNPAID' && booking.paymentDeadlineAt <= at;
+      if (!counterBooking && !waitingOnline && !(intent.state === 'EXPIRED' && booking.state === 'PAYMENT_EXPIRED')) return null;
+      if (intent.state === 'PENDING' && counterBooking) {
+        if (!await counter?.expireLatePayment?.(intent, at, session)) return null;
       }
       const paymentId = new Types.ObjectId();
       const bookingId = booking?._id ?? null;
@@ -60,9 +54,10 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
       await col('payments').insertOne({ _id: paymentId, bookingId, intentId, provider: 'PAYOS', providerEventId: eventId,
         providerTransactionReference: reference, state: 'RECONCILIATION_REQUIRED', reconcileReason: reason,
         ...(counterBooking && { counterReceiptId: intent.counterReceiptId }),
-        lateRefundId: transactionKey, receiptMoney: { amountVnd: receipt.amountVnd, currency: 'VND' },
+        ...(!waitingOnline && { lateRefundId: transactionKey }), receiptMoney: { amountVnd: receipt.amountVnd, currency: 'VND' },
         receivedAt: at, verifiedAt: at, version: 0, storageContractVersion: 1 }, { session });
-      await col('refunds').insertOne({ _id: transactionKey, bookingId, paymentId, customerId: booking?.customerId ?? intent.customerId,
+      if (waitingOnline) await finance.touch(booking, session);
+      else await col('refunds').insertOne({ _id: transactionKey, bookingId, paymentId, customerId: booking?.customerId ?? intent.customerId,
         ...(counterBooking && { counterReceiptId: intent.counterReceiptId, groomingAppointmentId: intent.groomingAppointmentId ?? null }),
         sourceType: 'PAYOS_LATE_PAYMENT', sourceRef: { type: 'PAYMENT_INTENT', id: String(intentId) },
         state: 'RECORDED', currency: 'VND', amountVnd: receipt.amountVnd,
