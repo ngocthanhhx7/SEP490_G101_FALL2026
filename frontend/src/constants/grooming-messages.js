@@ -88,6 +88,16 @@ export const msg144 = petName => `${petName || 'Thú cưng'} đã sẵn sàng. K
 export const msg145 = petName => `${petName || 'Thú cưng'} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`;
 // MSG174: toast message after Staff marks home-pickup pets as picked up (UC-59, GBR-53).
 export const msg174 = petNames => `${petNames || 'Thú cưng'} đã được đón.`;
+// MSG32: error copy when VietQR payment creation or payOS transaction fails (UC-60).
+export const MSG32 = 'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.';
+// MSG139: toast message after Staff records cash or VietQR payment and tip (UC-60).
+export const MSG139 = 'Đã ghi nhận thanh toán.';
+// MSG140: toast message after Staff hands back all pets and closes the appointment (UC-60).
+export const MSG140 = 'Đã trả thú và đóng lịch hẹn.';
+// MSG161: warning/confirmation copy when closing an appointment as Not paid (UC-60, GBR-11).
+export const MSG161 = 'Khách tạm không đặt được lịch chăm sóc hoặc lịch spa mới cho đến khi thanh toán đủ số tiền còn nợ.';
+// MSG175: toast message after Staff confirms home delivery return (UC-60 step 6.1).
+export const msg175 = petNames => `${petNames || 'Thú cưng'} đã được trả về nhà.`;
 // MSG159: in-line message when the appointment starts in less than 2 hours.
 export const msg159 = hotline => (hotline
   ? `Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng theo số ${hotline}.`

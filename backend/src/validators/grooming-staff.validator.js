@@ -218,3 +218,114 @@ export function groomingPetNotesQueryInput(query = {}) {
   }
   return { page, limit };
 }
+
+function parseOptionalMoney(value, field) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    invalid(`Invalid ${field}`, { field });
+  }
+  return value;
+}
+
+function parseTipFields(body) {
+  const tipVnd = parseOptionalMoney(body.tipVnd, 'tipVnd') ?? 0;
+  let tipSitterId = null;
+  if (body.tipSitterId !== undefined && body.tipSitterId !== null && body.tipSitterId !== '') {
+    if (typeof body.tipSitterId !== 'string' || !OBJECT_ID.test(body.tipSitterId)) {
+      invalid('Invalid tip sitter ID', { field: 'tipSitterId' });
+    }
+    tipSitterId = body.tipSitterId;
+  }
+  if (tipVnd > 0 && !tipSitterId) {
+    invalid('Pet sitter is required when recording a tip', { messageCode: 'MSG01', field: 'tipSitterId' });
+  }
+  return { tipVnd, tipSitterId };
+}
+
+export function groomingCashPaymentInput(body) {
+  assertObject(body, 'Invalid cash payment request body');
+  assertAllowedKeys(body, ['expectedVersion', 'amountVnd', 'cashGivenVnd', 'tipVnd', 'tipSitterId'], 'Invalid cash payment request body');
+  const expectedVersion = parseOptionalVersion(body.expectedVersion);
+  const amountVnd = parseOptionalMoney(body.amountVnd, 'amountVnd');
+  const cashGivenVnd = parseOptionalMoney(body.cashGivenVnd, 'cashGivenVnd');
+  if (cashGivenVnd === undefined) {
+    invalid('Cash received amount is required', { messageCode: 'MSG01', field: 'cashGivenVnd' });
+  }
+  const { tipVnd, tipSitterId } = parseTipFields(body);
+  return { expectedVersion, amountVnd, cashGivenVnd, tipVnd, tipSitterId };
+}
+
+export function groomingVietQrPaymentInput(body) {
+  const value = body === undefined || body === null ? {} : body;
+  assertObject(value, 'Invalid VietQR payment request body');
+  assertAllowedKeys(value, ['expectedVersion', 'amountVnd', 'tipVnd', 'tipSitterId'], 'Invalid VietQR payment request body');
+  const expectedVersion = parseOptionalVersion(value.expectedVersion);
+  const amountVnd = parseOptionalMoney(value.amountVnd, 'amountVnd');
+  const { tipVnd, tipSitterId } = parseTipFields(value);
+  return { expectedVersion, amountVnd, tipVnd, tipSitterId };
+}
+
+export function groomingPetHandBackInput(body) {
+  const value = body === undefined || body === null ? {} : body;
+  assertObject(value, 'Invalid pet hand-back request body');
+  assertAllowedKeys(value, ['handedBack', 'expectedVersion'], 'Invalid pet hand-back request body');
+  if (value.handedBack !== undefined && typeof value.handedBack !== 'boolean') {
+    invalid('handedBack must be a boolean', { field: 'handedBack' });
+  }
+  return {
+    handedBack: value.handedBack === undefined ? true : value.handedBack,
+    expectedVersion: parseOptionalVersion(value.expectedVersion)
+  };
+}
+
+export function groomingCompleteHandBackInput(body) {
+  const value = body === undefined || body === null ? {} : body;
+  assertObject(value, 'Invalid hand-back completion request body');
+  assertAllowedKeys(value, ['expectedVersion', 'handedBackPetIds'], 'Invalid hand-back completion request body');
+  let handedBackPetIds = null;
+  if (value.handedBackPetIds !== undefined) {
+    if (!Array.isArray(value.handedBackPetIds) || value.handedBackPetIds.length > 10) {
+      invalid('Invalid handedBackPetIds list', { field: 'handedBackPetIds' });
+    }
+    handedBackPetIds = value.handedBackPetIds.map(id => {
+      if (typeof id !== 'string' || !OBJECT_ID.test(id)) {
+        invalid('Invalid pet ID in handedBackPetIds', { field: 'handedBackPetIds' });
+      }
+      return id;
+    });
+  }
+  return {
+    expectedVersion: parseOptionalVersion(value.expectedVersion),
+    handedBackPetIds
+  };
+}
+
+export function groomingHandBackUnpaidInput(body) {
+  assertObject(body, 'Invalid unpaid hand-back request body');
+  assertAllowedKeys(body, ['reason', 'expectedVersion', 'handedBackPetIds'], 'Invalid unpaid hand-back request body');
+  const reason = parseRequiredText(body.reason, 'reason', 1000, 'Unpaid reason is required');
+  let handedBackPetIds = null;
+  if (body.handedBackPetIds !== undefined) {
+    if (!Array.isArray(body.handedBackPetIds) || body.handedBackPetIds.length > 10) {
+      invalid('Invalid handedBackPetIds list', { field: 'handedBackPetIds' });
+    }
+    handedBackPetIds = body.handedBackPetIds.map(id => {
+      if (typeof id !== 'string' || !OBJECT_ID.test(id)) {
+        invalid('Invalid pet ID in handedBackPetIds', { field: 'handedBackPetIds' });
+      }
+      return id;
+    });
+  }
+  return {
+    reason,
+    expectedVersion: parseOptionalVersion(body.expectedVersion),
+    handedBackPetIds
+  };
+}
+
+export function groomingDeliveredInput(body) {
+  const value = body === undefined || body === null ? {} : body;
+  assertObject(value, 'Invalid delivery confirmation request body');
+  assertAllowedKeys(value, ['expectedVersion'], 'Invalid delivery confirmation request body');
+  return { expectedVersion: parseOptionalVersion(value.expectedVersion) };
+}

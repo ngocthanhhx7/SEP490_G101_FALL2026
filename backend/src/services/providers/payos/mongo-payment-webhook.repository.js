@@ -9,7 +9,7 @@ import { createProductOrderReceipts } from '../../product-sales/product-order-re
 
 // Called only after the provider signature verifier. Browser redirects cannot
 // reach this repository, and a verified signature still must match server intent.
-export function createMongoPaymentWebhookRepository({ connection, finance, getCounterCheckout }) {
+export function createMongoPaymentWebhookRepository({ connection, finance, getCounterCheckout, getGroomingHandBack }) {
   const unitOfWork = createUnitOfWork(connection);
   const notifications = createDomainNotifications({ connection });
   const orders = createProductOrderReceipts({ connection });
@@ -81,7 +81,7 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
       const intent = await col('paymentintents').findOne({ provider: 'PAYOS', providerReference });
       // A reference that is no booking's may be a prepaid product order's payment link.
       if (!intent) return orders.findIntent(providerReference);
-      if (intent.kind === 'COUNTER_BOOKING') return { kind: intent.kind, id: String(intent._id),
+      if (intent.kind === 'COUNTER_BOOKING' || intent.kind === 'GROOMING_PAYMENT') return { kind: intent.kind, id: String(intent._id),
         version: intent.version, state: intent.state, providerReference, amountVnd: intent.amountVnd,
         currency: intent.currency, expiresAt: intent.expiresAt, bookingState: 'AWAITING_PAYMENT' };
       const booking = await col('bookings').findOne({ _id: intent.bookingId });
@@ -91,8 +91,12 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     },
     async recordWebhookOutcome({ eventId, receipt, decision }) {
       await assertFinanceSourceStorage(connection);
+      if (decision.kind === 'GROOMING_PAYMENT') {
+        const groomingHandBack = getGroomingHandBack?.();
+        if (groomingHandBack) return groomingHandBack.recordVietQrWebhook({ eventId, receipt, decision });
+      }
       const counter = decision.kind === 'COUNTER_BOOKING' ? getCounterCheckout?.() : null;
-      if (decision.type === 'RECONCILE' && decision.kind !== 'PRODUCT_ORDER' && decision.reason === 'INTENT_EXPIRED') {
+      if (decision.type === 'RECONCILE' && decision.kind !== 'PRODUCT_ORDER' && decision.kind !== 'GROOMING_PAYMENT' && decision.reason === 'INTENT_EXPIRED') {
         const late = await recordLatePayment({ eventId, receipt, decision, counter });
         if (late) return late;
       }
