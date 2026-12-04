@@ -1,0 +1,40 @@
+{
+  "reference": "PL-2026-10-6B1287ACC4B9EC39DFC42755",
+  "employeeName": "Demo PET_SITTER",
+  "employeeCode": "NV-2026-000001",
+  "id": "6b1287acc4b9ec39dfc42755",
+  "employeeId": "6b1287aac4b9ec39dfc426b6",
+  "periodStart": "2026-09-30T17:00:00.000Z",
+  "periodEnd": "2026-10-31T17:00:00.000Z",
+  "dueAt": "2026-11-05T17:00:00.000Z",
+  "status": "VOIDED",
+  "version": 2,
+  "payCycle": "MONTHLY",
+  "breakdown": {
+    "currency": "VND",
+    "baseVnd": 10000000,
+    "allowanceVnd": 500000,
+    "commissionVnd": 100000,
+    "bonusVnd": 1000000,
+    "overtimeVnd": 100000,
+    "grossVnd": 11700000,
+    "employeeInsuranceVnd": 1050000,
+    "incomeTaxVnd": 0,
+    "otherLawfulDeductionsVnd": 0,
+    "netBeforeAdvanceVnd": 10650000,
+    "paidAdvanceVnd": 1000000,
+    "payableVnd": 9650000,
+    "policyVersion": "PWC-EMPLOYEE-PAYROLL-2026-11-05-v3",
+    "contractVersion": 1,
+    "rounding": "HALF_UP_VND_PER_COMPONENT",
+    "advanceAllocations": [
+      {
+        "advanceId": "6b1287abc4b9ec39dfc42746",
+        "amountVnd": 1000000
+      }
+    ]
+  },
+  "heldCommissionCredits": 0,
+  "paidAt": null,
+  "voidReason": "UC76 E2E synthetic no payment"
+}
