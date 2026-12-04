@@ -397,7 +397,7 @@ describe('Employee Scheduling & Board Services', () => {
     const candidate = { _id: new Types.ObjectId(VID), sitterId: new Types.ObjectId(S1), endAt: new Date(NOW_MS - 3 * 3600000), version: 1 };
     const cols = {
       visits: {
-        find: () => cursorArr(phaseCall++ === 0 ? [candidate] : []),
+        find: query => cursorArr(!query['withdrawalRequest.sitterId'] && phaseCall++ === 0 ? [candidate] : []),
         findOne: async () => ({ ...candidate, bookingId: new Types.ObjectId(BID) }),
         findOneAndUpdate: async () => candidate
       },

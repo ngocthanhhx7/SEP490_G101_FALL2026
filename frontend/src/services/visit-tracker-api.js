@@ -77,6 +77,10 @@ export function createVisitTrackerApi(request = createApiClient()) {
       !validEvidence(data.evidence) ||
       (data.customerNote !== undefined && data.customerNote !== null && typeof data.customerNote !== 'string') ||
       !validCareSummary(data.careSummary) ||
+      (data.sitter?.profile?.recentRatings !== undefined &&
+        (!Array.isArray(data.sitter.profile.recentRatings) || data.sitter.profile.recentRatings.length > 10 ||
+          !data.sitter.profile.recentRatings.every(row => Number.isInteger(row?.rating) && row.rating >= 1 && row.rating <= 5 &&
+            validDate(row.createdAt) && typeof row.comment === 'string'))) ||
       (data.actions?.travel !== undefined && typeof data.actions.travel !== 'boolean') ||
       typeof data.actions?.careReport !== 'boolean'
     ) {

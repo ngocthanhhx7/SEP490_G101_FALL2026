@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { visitServiceDisplayName } from '../employee-scheduling/dispatch-visit-presentation.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
+import { vietnamDate } from '../../utils/vietnam-date.js';
 import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { isVisitReportReady, visitReportCheckoutAt } from '../care/visit-care-report.service.js';
@@ -15,6 +16,19 @@ const notFound = () => { throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Không t
 const milestoneKeys = ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'FINISHED', 'REPORT_READY'];
 const currentDate = (value, asOf) => value instanceof Date && Number.isFinite(+value) && value <= asOf ? value : null;
 const timeLimit = { maxTimeMS: 2000 };
+const INCIDENT_GRACE_MS = 2 * 3600000;
+
+function isTrackerIncidentWindowOpen(visit, asOf) {
+  const start = new Date(visit.startAt ?? NaN);
+  if (!Number.isFinite(+start) || visit.state === 'CANCELLED') return false;
+  const startOfDay = new Date(`${vietnamDate(start)}T00:00:00+07:00`);
+  if (asOf < startOfDay) return false;
+  const staffClosed = ['STAFF_CLOSED', 'CLOSED'].includes(visit.state);
+  const endedAt = visitReportCheckoutAt(staffClosed
+    ? (visit.closure?.at ?? visit.closedAt ?? visit.staffClosedAt)
+    : visit.checkOutAt, asOf);
+  return endedAt ? asOf - endedAt <= INCIDENT_GRACE_MS : !(staffClosed || visit.state === 'COMPLETED');
+}
 
 function trackerServiceLabel(visit) {
   const serviceDisplayName = visitServiceDisplayName({ ...visit.snapshots, location: visit.location });
@@ -147,7 +161,16 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
     if (showProfile && sitter.state === 'ACTIVE' && sitter.roles?.includes('PET_SITTER') && sitter.synthetic !== true
       && await col('sitterstatuses').findOne({ userId: id, status: 'ACTIVE' }, { session, ...timeLimit, projection: { _id: 1 } })) {
       profile = await col('sitterpublicprofiles').findOne({ userId: id, state: 'APPROVED' },
-        { session, ...timeLimit, projection: { _id: 0, bio: 1, areas: 1 } });
+        { session, ...timeLimit, projection: { _id: 0, bio: 1, areas: 1, experience: 1 } });
+      if (profile?.bio) {
+        const recent = await col('reviews').find({
+          sitterId: { $in: [id, String(id)] }, state: 'PUBLISHED', direction: 'CUSTOMER_TO_SITTER',
+          visibility: 'ROLE_SCOPED', rating: { $in: [1, 2, 3, 4, 5] }, createdAt: { $type: 'date', $lte: new Date(clock()) }
+        }, { session, ...timeLimit, projection: { _id: 0, rating: 1, createdAt: 1, comment: 1 } })
+          .sort({ createdAt: -1, _id: -1 }).limit(10).toArray();
+        profile.recentRatings = recent.map(row => ({ rating: row.rating, createdAt: row.createdAt,
+          comment: typeof row.comment === 'string' ? row.comment : '' }));
+      }
     }
     return { name: sitter.displayName, rating: result?.rating ?? null, reviewCount: result?.reviewCount ?? 0,
       ...(profile?.bio && { profile }) };
@@ -167,6 +190,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
         }, { session, ...timeLimit, projection: {
           state: 1, sequence: 1, serviceId: 1, sitterId: 1, startAt: 1, endAt: 1, assignedAt: 1, checkInAt: 1, checkOutAt: 1,
           location: 1, checklist: 1, evidenceRefs: 1, customerNote: 1, workflowResults: 1, 'snapshots.workflow': 1,
+          closedAt: 1, staffClosedAt: 1, 'closure.at': 1,
           'snapshots.serviceName': 1, 'snapshots.serviceScope': 1, 'snapshots.serviceAddress': 1, 'snapshots.careMinutes': 1, 'snapshots.pets': 1
         } });
         const ids = booking.visitIds?.length ? booking.visitIds.map(String) : (await col('visits').find({
@@ -186,10 +210,11 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
         const walkEligible = inCare && service?.code === 'dog-walking';
         const activeBooking = TRAVEL_BOOKING_STATES.includes(booking.state);
         const walkAvailable = Boolean(travelEnabled && walkEligible && activeBooking && isDogWalkWindowOpen(visit, +asOf));
-        const canReportIncident = incidentEnabled && visit.state !== 'CANCELLED' && !['CANCELLED', 'EXPIRED'].includes(booking.state)
+        const canReportIncident = incidentEnabled && !['CANCELLED', 'EXPIRED', 'PAYMENT_EXPIRED'].includes(booking.state)
+          && isTrackerIncidentWindowOpen(visit, asOf)
           && Boolean(booking.visitIds?.some(id => id instanceof Types.ObjectId && id.equals(visit._id)));
         const pets = await visitPets(visit, customerId, session);
-        const sitter = await visitSitter(visit.sitterId, session, ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED'].includes(visit.state));
+        const sitter = await visitSitter(visit.sitterId, session, ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'].includes(visit.state));
         const checkInVisible = Boolean(currentDate(visit.checkInAt, asOf));
         const checkOutVisible = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(visitReportCheckoutAt(visit.checkOutAt, asOf)));
         const allowedEvidenceKinds = ['IN_PROGRESS', 'COMPLETED'].includes(visit.state)

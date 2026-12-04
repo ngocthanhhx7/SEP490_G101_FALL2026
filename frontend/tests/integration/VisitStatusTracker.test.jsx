@@ -69,13 +69,17 @@ function show(getTracker, getPhoto, getWalk) {
 const reads = () => globalThis.fetch.mock.calls.filter(([url]) => url === tracker).length;
 
 test('the customer can expand the assigned sitter published introduction inside the visit', async () => {
-  show(() => ({ ...active, sitter: { ...active.sitter, profile: { bio: 'Giới thiệu đã duyệt', areas: ['Hà Nội'] } },
+  show(() => ({ ...active, sitter: { ...active.sitter, profile: { bio: 'Giới thiệu đã duyệt', areas: ['Hà Nội'],
+    experience: 'Có kinh nghiệm chăm sóc chó', recentRatings: [{ rating: 4, createdAt: time('07:00'), comment: 'Chăm sóc rất chu đáo' }] } },
     actions: { ...active.actions, profile: true } }));
   const toggle = await screen.findByText('Xem hồ sơ người chăm sóc');
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(await screen.findByText('Giới thiệu đã duyệt')).toBeVisible();
   expect(screen.getByText('Hà Nội')).toBeVisible();
+  const ratings = screen.getByRole('region', { name: 'Đánh giá gần đây' });
+  expect(within(ratings).getByText('Chăm sóc rất chu đáo')).toBeVisible();
+  expect(within(ratings).getByLabelText('4 sao')).toBeVisible();
 });
 
 test('opening the profile on a completed visit rechecks publication', async () => {

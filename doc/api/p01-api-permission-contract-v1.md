@@ -68,6 +68,8 @@ Tất cả dưới prefix /api/v1; dấu * chỉ diễn tả family trong tài l
 | GET/POST /private-media; GET /private-media/{id}/read-capabilities | Resource-authorized actor | Upload binding owner/resource/type, scan/limits, short-lived capability; MEDIA-RETENTION/provider gate; no public sensitive URL |
 | Financial routes (cancel/change/payment/refund/earnings/settlement/payroll) | P51 actors | [P51 API contract](p51-financial-api-v1.md) canonical route baseline; UPPER_SNAKE_CASE states and common envelope from P01, no duplicated implementation |
 
+`POST /me/contact-changes` kiểm `contact` sau khi cắt khoảng trắng ở hai đầu. Giá trị trống trả HTTP 422 với `MSG01`. Email dài hơn 100 ký tự trả HTTP 422 với `MSG02`. Cả hai lỗi được trả trước khi kiểm định dạng và tạo OTP.
+
 ### Customer registration (`purpose=REGISTER`)
 
 `POST /otp-challenges` accepts `{ channel, contact, purpose: "REGISTER" }` and returns HTTP 202 with `{ challengeId, expiresInSeconds, resendAfterSeconds }`. HTTP 202 means the challenge request was accepted; delivery is usable only when the configured provider accepts it. Do not infer inbox/SMS delivery from this response.

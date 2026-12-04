@@ -60,6 +60,14 @@ describe('UC-04 POST /api/v1/me/contact-changes (HTTP route, MSG04, MSG05, GBR-0
     expect(await models.OtpChallenge.countDocuments({})).toBe(0);
   };
 
+  test.each(['EMAIL', 'PHONE'])('TN-UC04-05 returns MSG01 for blank %s without creating or delivering an OTP', async channel => {
+    for (const contact of ['', ' \t ', ' '.repeat(101)]) {
+      const response = await request(app).post('/api/v1/me/contact-changes').send({ channel, contact }).expect(422);
+      expect(response.body.error.code).toBe('MSG01');
+    }
+    await nothingStarted();
+  });
+
   test('the current contact of the signed-in account returns 409 CONTACT_UNCHANGED and creates no challenge', async () => {
     const response = await request(app).post('/api/v1/me/contact-changes').send({ channel: 'EMAIL', contact: ' Person@Example.Test ' }).expect(409);
     expect(response.body.error).toMatchObject({ code: 'CONTACT_UNCHANGED' });
@@ -79,5 +87,15 @@ describe('UC-04 POST /api/v1/me/contact-changes (HTTP route, MSG04, MSG05, GBR-0
     expect(response.body.data).toMatchObject({ challengeId: expect.any(String), expiresInSeconds: 300, resendAfterSeconds: 60 });
     expect(contactDelivery.send).toHaveBeenCalledTimes(1);
     expect(await models.OtpChallenge.countDocuments({})).toBe(1);
+  });
+
+  test('TN-UC04-07 accepts 100 characters and rejects 101 before sending a code', async () => {
+    const email = length => 'a'.repeat(50) + '@' + 'b'.repeat(length - 56) + '.test';
+    const send = length => request(app).post('/api/v1/me/contact-changes').send({ channel: 'EMAIL', contact: email(length) });
+    const rejected = await send(101).expect(422);
+    expect(rejected.body.error).toMatchObject({ code: 'MSG02' });
+    await nothingStarted();
+    await send(100).expect(202);
+    expect(contactDelivery.send).toHaveBeenCalledTimes(1);
   });
 });

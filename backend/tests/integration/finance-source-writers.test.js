@@ -144,6 +144,23 @@ test('prepayment, ownership, time window, incomplete checklist and reused eviden
   expect(await models.CompletedBookingOrdinal.countDocuments()).toBe(0);
 });
 
+test('TN-UC82-05 check-in closes an undecided withdrawal without releasing the assigned sitter', async () => {
+  await payAndAssign();
+  const visit = await col('visits').findOne({ _id: visits[0]._id });
+  await col('visits').updateOne({ _id: visit._id }, { $set: {
+    withdrawalRequest: { sitterId: visit.sitterId, assignedAt: visit.assignedAt ?? null, at, reasonCode: 'PERSONAL_REASON' }
+  } });
+  at = new Date(+visit.startAt - 1);
+  const checkIn = command(0, visit.version, 'withdrawal-check-in', { mediaId: images[0][0] });
+  const result = await service.checkIn(checkIn);
+  expect(await service.checkIn(checkIn)).toEqual(result);
+  const saved = await col('visits').findOne({ _id: visit._id });
+  expect(saved).toMatchObject({ state: 'IN_PROGRESS', sitterId: visit.sitterId, withdrawalDecision: { decision: 'KEEP' } });
+  expect(saved).not.toHaveProperty('withdrawalRequest');
+  const notices = await col('notifications').find({ recipientId: String(visit.sitterId), eventType: 'VisitWithdrawalRejected' }).toArray();
+  expect(notices).toEqual([expect.objectContaining({ message: expect.stringContaining('đã bị từ chối') })]);
+});
+
 test('transaction rollback preserves checkout when completion ordinal storage is unavailable', async () => {
   await payAndAssign(); await finish(0);
   await service.checkIn(command(1, 0, 'check-in-one', { mediaId: images[1][0] }));

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { jest, test, expect } from '@jest/globals';
 import { MemoryRouter } from 'react-router-dom';
 import { StaffGroomingResolutionPage } from '../../src/pages/staff/StaffGroomingResolutionPage.jsx';
+import { StaffGroomingCheckInForm } from '../../src/pages/staff/StaffGroomingCheckInForm.jsx';
 
 const appointmentId = 'aaaaaaaaaaaaaaaaaaaaaaaa', petId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const sitterId = 'cccccccccccccccccccccccc';
@@ -450,4 +451,54 @@ test('PR690 [P2]: Staff detail shows latest 5 pet grooming notes and loads older
   expect(await screen.findByText('Ghi chú lịch sử #1')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Xem thêm ghi chú' })).toBeNull();
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('PR696 [P1]: Staff detail renders late VietQR refund row and clear Vietnamese notice with zero R3 codes', async () => {
+  const doc = {
+    id: appointmentId, code: 'GR-4601', status: 'HANDED_BACK_PAID', displayStatus: 'HANDED_BACK_PAID', version: 4,
+    startAt: '2026-12-03T02:00:00.000Z', localDate: '2026-12-03', startLocalTime: '09:00',
+    customerName: 'Trần Minh Quân', pricingTotalVnd: 164000, hasPickup: false, petCount: 1,
+    pets: [{ id: petId, name: 'Milo', status: 'READY', assignedSitterId: sitterId }]
+  };
+  const api = {
+    search: jest.fn().mockResolvedValue(doc),
+    refunds: jest.fn().mockResolvedValue({
+      items: [{
+        id: 'grooming-vietqr-refund:demo',
+        kind: 'VIETQR_OVERPAYMENT',
+        sourceType: 'PAYOS_LATE_PAYMENT',
+        amountVnd: 164000,
+        state: 'RECORDED',
+        providerTransactionReference: 'TX-OLD-4601'
+      }]
+    })
+  };
+  const { container } = render(
+    <MemoryRouter initialEntries={['/staff/grooming?code=GR-4601']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  const table = await screen.findByRole('table', { name: 'Các khoản hoàn của lịch grooming này' });
+  expect(table).toHaveTextContent('Hoàn tiền VietQR mã cũ');
+  expect(await screen.findByText(/Có tiền VietQR về cho mã cũ/)).toHaveTextContent(
+    'Có tiền VietQR về cho mã cũ: đã ghi hoàn 164.000 đ (mã giao dịch TX-OLD-4601).'
+  );
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('check-in uploads only the remaining photos and reports the selection limit', async () => {
+  const uploadPhoto = jest.fn(async file => ({ id: file.name }));
+  const { container } = render(<StaffGroomingCheckInForm
+    record={{ id: appointmentId, pets: [{ id: petId, name: 'Milo', status: 'BOOKED' }] }}
+    api={{ uploadPhoto }} refundsReady />);
+  const input = container.querySelector('input[type="file"]');
+  const photos = Array.from({ length: 11 }, (_, index) => new globalThis.File(['img'], `photo-${index}.png`, { type: 'image/png' }));
+  fireEvent.change(input, { target: { files: photos.slice(0, 9) } });
+  await screen.findByRole('button', { name: 'Xoá ảnh photo-8.png' });
+  fireEvent.change(input, { target: { files: photos.slice(9) } });
+  expect(await screen.findByText(/Các ảnh còn lại chưa được tải lên/)).toBeVisible();
+  expect(uploadPhoto).toHaveBeenCalledTimes(10);
+  expect(screen.getByRole('button', { name: 'Xoá ảnh photo-9.png' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Xoá ảnh photo-10.png' })).not.toBeInTheDocument();
 });

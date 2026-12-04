@@ -11,6 +11,7 @@ import {
 import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
+import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
 import {
   formatGroomingNote, loadRecentPetGroomingNotes, readPetGroomingNotesPage
 } from './grooming-pet-notes.service.js';
@@ -364,13 +365,29 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         createdByName: displayName,
         createdAt: at
       };
+      let savedToPetProfile = false;
       if (pet.petId) {
-        await col('pets').updateOne(
+        const profileUpdate = await col('pets').updateOne(
           { _id: oid(pet.petId) },
           { $push: { groomingNotes: noteDoc } },
           { session }
         );
+        savedToPetProfile = profileUpdate.matchedCount === 1;
       }
+      // UC-60 step 3.1 & GBR-53: if a prepaid counter pet is stopped for safety, immediately record an
+      // outside-PWC accounting refund for this pet while retaining any pickup fee (already checked in).
+      const refundResult = await recordCounterGroomingRefunds({
+        db: connection.db,
+        doc,
+        petIndices: [index],
+        refundPickupFee: false,
+        sourceType: 'GROOMING_SAFETY_STOP',
+        idPrefix: 'grooming-safety-stop',
+        reason: input.reason,
+        decidedBy: actor.userId,
+        at,
+        session
+      });
       // Never send a separate stop notification; only notify customer to pick up if every pet has now finished.
       const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(doc, index, at, session);
       const petName = pet.petSnapshot?.name ?? 'Thú cưng';
@@ -383,9 +400,13 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         stopReason: input.reason,
         allPetsFinished: allFinished,
         customerNotified,
+        refundRecordedVnd: refundResult.refundRecordedVnd,
+        ...(refundResult.refundIds.length ? { refundIds: refundResult.refundIds, transferMethod: 'OUTSIDE_PWC' } : {}),
         version: (doc.version ?? 0) + 1,
         messageCode: 'MSG145',
-        message: `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
+        message: savedToPetProfile
+          ? `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
+          : `${petName} đã được dừng. Lý do đã được ghi trong lịch hẹn.`
       };
     });
   }

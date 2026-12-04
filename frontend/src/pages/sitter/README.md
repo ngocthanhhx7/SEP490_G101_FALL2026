@@ -17,6 +17,12 @@ The UI does not declare payroll, payment or model-training eligibility.
 
 The desktop and mobile dashboards link to earnings and the pay statement
 section of the shared payroll workspace.
+UC-75 uses a compact statement list with one expanded statement and at most one
+print portal. Only saved amounts are shown; missing legacy fields remain unknown,
+and unpaid or voided statements are not labelled as received salary. Advance
+field hints use the server's Vietnam request month and preserve server authority
+over cap, consent, quota, role and state. The three tabs and owner-only history
+remain available even when a verified contract ends.
 
 This folder owns Sitter-facing availability settings and related page modules. `SitterAvailabilityPage` edits recurring local working-hour intervals and renders safe request states. Work-area and day-off modules are separate components so each P18 work item can be reviewed independently.
 

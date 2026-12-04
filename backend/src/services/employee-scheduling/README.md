@@ -104,6 +104,9 @@ the worker also finalizes compatible legacy orders still awaiting the former man
 returns the visit to dispatch and sets the existing handover guard. Late withdrawal
 preserves the assignment and appears in the Staff queue. The service records one event
 per committed command. Handover confirmation is tracked separately.
+At the scheduled start, the completion monitor rejects any pending request and
+keeps the current assignee. An earlier check-in does the same in the check-in
+transaction. The sitter receives MSG57 with the reason and the visit start time.
 Advisory ranking cannot change eligibility, prices or assignment state.
 
 `schedule-proposal.service.js` uses the existing customer confirmation domain service.

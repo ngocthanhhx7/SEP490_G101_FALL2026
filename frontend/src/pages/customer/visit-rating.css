@@ -1,0 +1,42 @@
+.pwc-rating-dialog { --pwc-dialog-width: 30rem; }
+.pwc-uc87-panel:has(.pwc-uc87-sitters) { margin: 1.25rem 0; padding: 1rem; border: 1px solid #e0d5ed; border-radius: 1rem; background: #fff; }
+.pwc-uc87-panel-header { display: grid; gap: .35rem; margin-bottom: .75rem; }
+.pwc-uc87-panel-header h3, .pwc-uc87-panel-header p { margin: 0; }
+.pwc-uc87-panel-header h3 { font-size: 1.125rem; font-family: var(--pwc-font-body); }
+.pwc-uc87-panel-header p { font-size: .875rem; color: #5d5269; }
+.pwc-uc87-panel-header .pwc-uc87-deadline { font-weight: 600; color: #60328b; }
+.pwc-uc87-panel .pwc-uc87-sitters { padding: 0; margin: 0; list-style: none; display: grid; gap: .65rem; }
+.pwc-uc87-panel .pwc-uc87-sitters li { display: flex; align-items: center; gap: .75rem; padding: .75rem; margin: 0; border-radius: .75rem; background: #f8f4fc; min-width: 0; }
+.pwc-uc87-avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; background: #eee5f8; color: #60328b; }
+.pwc-uc87-sitter-info { display: grid; gap: .2rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pwc-uc87-sitter-info span { font-size: .85rem; color: #5d5269; }
+.pwc-booking-confirmation .pwc-uc87-sitters button, .pwc-uc87-sitters button { margin: 0; min-height: 44px; background: #60328b; color: #fff; border-color: #60328b; font-weight: 600; }
+.pwc-booking-confirmation .pwc-uc87-sitters button:hover:not(:disabled), .pwc-uc87-sitters button:hover:not(:disabled) { background: #47236c; }
+.pwc-visit-rating.pwc-uc87-rating { display: grid; justify-items: stretch; gap: .85rem; border: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
+.pwc-uc87-summary { display: grid; gap: .3rem; background: #f8f4fc; border: 1px solid #e3d8ef; padding: .85rem; border-radius: .75rem; }
+.pwc-uc87-summary h4, .pwc-uc87-summary p, .pwc-uc87-rating-label, .pwc-uc87-note { margin: 0; }
+.pwc-uc87-summary p, .pwc-uc87-note { font-size: .875rem; }
+.pwc-uc87-stars { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pwc-uc87-stars legend { font-weight: 600; }
+.pwc-uc87-star-row { display: flex; justify-content: center; gap: .25rem; }
+.pwc-uc87-star-row label { position: relative; display: grid; place-items: center; min-width: 44px; min-height: 44px; border-radius: .5rem; cursor: pointer; color: #806f92; }
+.pwc-uc87-star-row input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pwc-uc87-star-row label:focus-within { outline: 2px solid #60328b; outline-offset: 2px; }
+.pwc-uc87-star-row label:hover { background: #f4eafc; }
+.pwc-uc87-star-row svg.is-selected { fill: #ffc24a; stroke: #a66a09; }
+.pwc-uc87-stars:disabled label, .pwc-uc87-stars:disabled input { cursor: default; }
+.pwc-uc87-rating-label { text-align: center; font-size: .9rem; }
+.pwc-uc87-rating textarea { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; padding: .65rem; font: inherit; border: 1px solid #a89ab9; border-radius: .5rem; }
+.pwc-uc87-note { color: #5d5269; line-height: 1.5; }
+.pwc-booking-confirmation .pwc-uc87-rating button[type=submit], .pwc-uc87-rating button[type=submit] { margin: 0; min-height: 44px; background: #60328b; color: #fff; border-color: #60328b; font-weight: 600; }
+.pwc-booking-confirmation .pwc-uc87-rating button[type=submit]:hover:not(:disabled), .pwc-uc87-rating button[type=submit]:hover:not(:disabled) { background: #47236c; }
+.pwc-booking-confirmation .pwc-uc87-rating button[type=submit]:disabled, .pwc-uc87-rating button[type=submit]:disabled { opacity: .65; cursor: not-allowed; }
+.pwc-uc87-rating button:focus-visible, .pwc-uc87-rating textarea:focus-visible { outline: 2px solid #60328b; outline-offset: 3px; }
+@media (max-width: 480px) {
+  .pwc-uc87-panel:has(.pwc-uc87-sitters) { padding: .75rem; }
+  .pwc-uc87-panel .pwc-uc87-sitters li { flex-wrap: wrap; }
+  .pwc-uc87-sitters button { flex: 0 0 100%; }
+  .pwc-rating-dialog { width: calc(100% - 1rem); padding: .85rem; }
+  .pwc-uc87-star-row { gap: 0; }
+  .pwc-uc87-star-row label { flex: 1; max-width: 48px; }
+}

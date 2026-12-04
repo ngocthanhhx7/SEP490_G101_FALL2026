@@ -25,6 +25,7 @@ const labelOverrides = {
   'service-areas': 'Khu vực phục vụ',
   'sitter-onboarding': 'Ứng tuyển Pet Sitter',
 };
+const productOrderLabels = { terms: 'Điều khoản sử dụng', privacy: 'Chính sách bảo mật' };
 
 export function PolicyReadingLinks({ entries }) {
   const location = useLocation();
@@ -87,6 +88,7 @@ export function PolicyReadingLinks({ entries }) {
 
 export function PolicyContextLinks({ context = 'registration' }) {
   const slugs = policyLinksByContext[context] || policyLinksByContext.registration;
-  const entries = slugs.map(slug => ({ slug, label: labelOverrides[slug], standalone: slug === 'purchase' }));
+  const labels = context === 'productOrder' ? { ...labelOverrides, ...productOrderLabels } : labelOverrides;
+  const entries = slugs.map(slug => ({ slug, label: labels[slug], standalone: slug === 'purchase' }));
   return <PolicyReadingLinks entries={entries} />;
 }

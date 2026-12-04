@@ -1,5 +1,6 @@
 import { createSchedulingNotifications } from '../notifications/scheduling-notifications.service.js';
 import { VISIT_ENDING_SOON_MS, VISIT_CHECK_OUT_REMINDER_MS, VISIT_COMPLETION_REVIEW_MS } from '../../constants/visit-completion.js';
+import { automaticWithdrawalDecision, publishAutomaticWithdrawalRejection } from './visit-withdrawal.service.js';
 
 const phases = [
   { key: 'review', type: 'VisitCompletionReviewRequired', range: now => ({ $lte: new Date(now - VISIT_COMPLETION_REVIEW_MS) }) },
@@ -14,9 +15,34 @@ export function createVisitCompletionMonitor({ repository, clock = Date.now }) {
   const notifications = createSchedulingNotifications({ col, clock });
   const query = (phase, now) => ({ state: 'IN_PROGRESS', sitterId: { $type: 'objectId' }, checkInAt: { $type: 'date' }, checkOutAt: null,
     endAt: phase.range(now), $expr: { $ne: [{ $ifNull: [`$completionNotices.${phase.key}.scheduledEndAt`, null] }, '$endAt'] } });
+  const dueWithdrawal = at => ({
+    state: { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'] },
+    sitterId: { $type: 'objectId' }, 'withdrawalRequest.sitterId': { $exists: true },
+    $or: [{ startAt: { $lte: at } }, { checkInAt: { $type: 'date', $lte: at } }],
+    $expr: { $and: [
+      { $eq: ['$sitterId', '$withdrawalRequest.sitterId'] },
+      { $eq: [{ $ifNull: ['$assignedAt', null] }, { $ifNull: ['$withdrawalRequest.assignedAt', null] }] }
+    ] }
+  });
+
+  async function rejectDueWithdrawals(limit) {
+    const visits = col('visits');
+    const candidates = await visits.find(dueWithdrawal(new Date(clock())), { projection: { _id: 1 }, maxTimeMS: 5000 })
+      .sort({ startAt: 1, _id: 1 }).limit(limit).toArray();
+    for (const candidate of candidates) {
+      await uow.run(async session => {
+        const at = new Date(clock());
+        const visit = await visits.findOneAndUpdate({ _id: candidate._id, ...dueWithdrawal(at) }, {
+          $set: { withdrawalDecision: automaticWithdrawalDecision(at) }, $unset: { withdrawalRequest: '' }, $inc: { version: 1 }
+        }, { session, returnDocument: 'after' });
+        if (visit) await publishAutomaticWithdrawalRejection({ connection: models.EmployeeVisitOffer.db, visit, at, session });
+      });
+    }
+  }
   return {
     async runBatch({ limit = 100 } = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Completion monitor batch limit invalid');
+      await rejectDueWithdrawals(limit);
       const result = { notified: 0, reviewed: 0 };
       for (const phase of phases) {
         const now = +new Date(clock());
