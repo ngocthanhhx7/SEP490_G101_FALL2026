@@ -70,7 +70,7 @@ describe('Service Details', () => {
       expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=bath-1');
     }
     expect(screen.queryByRole('link', { name: 'Đặt tại nhà' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ', exact: true })).not.toBeInTheDocument();
   });
 
   test('nail trimming exposes both published locations', async () => {
@@ -80,13 +80,13 @@ describe('Service Details', () => {
     expect(shop).toHaveLength(2);
     for (const action of screen.getAllByRole('link', { name: 'Đặt tại nhà' })) expect(action).toHaveAttribute('href', '/booking/nail-2');
     for (const action of shop) expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
-    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ', exact: true })).not.toBeInTheDocument();
   });
 
-  test('a service that is not shop grooming keeps the label "Đặt dịch vụ này" and its destination', async () => {
+  test('a service that is not shop grooming uses the R3 label "Đặt dịch vụ" and keeps its destination', async () => {
     renderAt('/services/walk-3');
     await screen.findByRole('heading', { name: 'Dắt chó đi dạo' });
-    for (const action of screen.getAllByRole('link', { name: 'Đặt dịch vụ này' })) {
+    for (const action of screen.getAllByRole('link', { name: 'Đặt dịch vụ' })) {
       expect(action).toHaveAttribute('href', '/booking/walk-3');
     }
     expect(screen.queryByRole('link', { name: 'Đặt lịch tại cửa hàng' })).not.toBeInTheDocument();

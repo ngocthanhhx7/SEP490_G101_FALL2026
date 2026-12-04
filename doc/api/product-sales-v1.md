@@ -17,7 +17,7 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | Method and path | Access | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/products` | public | Shown products. Query: `search`, `category` (`FOOD`/`ACCESSORY`), `petType` (`DOG`/`CAT`), `limit` (1-50) |
-| `GET /api/v1/products/:productId` | public | One Shown product with `description`; Hidden or unknown ids return 404 |
+| `GET /api/v1/products/:productId` | public | One Shown product with full `description` and `soldQuantity`; Hidden or unknown ids return 404 |
 | `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, goods-only `total`, and the demo `deliveryFee` tariff |
 | `GET /api/v1/pet-care/addresses` | Customer | Existing saved-address list. Checkout matches each `areaCode` to the current coverage catalog |
 | `GET /api/v1/pet-care/catalog` | Signed in | Existing catalog. Checkout uses `workAreas` for the Admin's active delivery areas |
@@ -30,6 +30,12 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | `GET /api/v1/product-orders/:orderId` | Customer | One of the caller's orders; another Customer's id is a 404 |
 
 Delivery needs the `addressId` of one of the caller's active addresses and accepts `COD` or `PREPAID`. The order service checks the Admin's current coverage before reserving stock. A closed or outside area returns `422 ADDRESS_OUT_OF_SERVICE_AREA` (MSG18). That response creates no order and holds no stock. A missing address returns `422 ADDRESS_REQUIRED` (MSG101). Pickup needs no address and accepts `PAY_AT_SHOP` or `PREPAID`.
+
+UC-56's supplemental `soldQuantity` is a nonnegative count of units in current
+DELIVERED/PICKED_UP online orders (including legacy online channel) and paid
+COMPLETED counter orders. It is a gross fulfilled-unit statistic, not net
+revenue: partial faulty-product refunds do not subtract units. Cancelled,
+returning, returned and unfinished orders are excluded. The list DTO is unchanged.
 
 Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) must order with `PREPAID`. Both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
 

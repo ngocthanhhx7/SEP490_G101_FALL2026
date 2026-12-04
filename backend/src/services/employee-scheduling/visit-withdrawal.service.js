@@ -16,6 +16,19 @@ export function hasPendingWithdrawal(visit) {
     (request.assignedAt?.getTime() ?? null) === (visit.assignedAt?.getTime() ?? null);
 }
 
+export function automaticWithdrawalDecision(at) {
+  return { decision: 'KEEP', reason: 'Buổi đã bắt đầu hoặc đã check-in.', at, byUserId: null };
+}
+
+export async function publishAutomaticWithdrawalRejection({ connection, visit, at, session }) {
+  const { EmployeeScheduleEvent } = employeeSchedulingModels(connection);
+  const notifications = createSchedulingNotifications({ col: name => connection.db.collection(name), clock: () => +at });
+  const event = { type: 'VisitWithdrawalRejected', actorId: 'SYSTEM', sitterId: String(visit.sitterId),
+    visitId: String(visit._id), at, detail: { version: visit.version, automatic: true } };
+  await EmployeeScheduleEvent.create([event], { session });
+  await notifications.publish(event, session);
+}
+
 export function withdrawalRequiresCustomerConfirmation(visit) {
   return Boolean(visit.requestedSitterId) && hasPendingWithdrawal(visit);
 }
@@ -186,7 +199,8 @@ export function createVisitWithdrawalService({ repository, clock, runCommand }) 
     if (actor.state !== 'ACTIVE' || actor.synthetic) fail('FORBIDDEN', 'Active pet sitter required', 403);
     const visit = await visits.findOne({ _id: oid(visitId), sitterId: oid(actor.userId) }, { session });
     if (!visit) fail('RESOURCE_NOT_FOUND', 'Assigned visit unavailable', 404);
-    if (visit.state !== 'ASSIGNED' || visit.checkInAt) fail('INVALID_STATE', 'Visit must be accepted and not checked in', 409);
+    if (visit.state !== 'ASSIGNED' || visit.checkInAt || visit.startAt <= new Date(clock()))
+      fail('INVALID_STATE', 'Visit must be accepted and not started', 409);
     if (hasPendingWithdrawal(visit)) fail('WITHDRAWAL_ALREADY_REQUESTED', 'A withdrawal request already exists', 409);
     return visit;
   }

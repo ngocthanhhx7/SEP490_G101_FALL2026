@@ -16,9 +16,10 @@ rules.
 JOB-03 runs every 60 seconds (R3 2026-12-03). Never-submitted intents
 can expire locally; attempted links require recorded terminal-unpaid evidence
 or a signed provider lookup for each attempt. For ordinary online PREPAY
-bookings still held, an authenticated exact full-payment lookup with one
-actual transfer reference can settle the booking through the transactional
-payment repository. A terminal non-paid link with a positive amount received
+bookings still held after the deadline, automatic settlement from API-02
+PAID evidence is disabled (PR #706). Even exact full-payment evidence defers
+for reconciliation pending the financial policy owner's explicit decision
+on actual transfer time versus IPN delivery time. A terminal non-paid link with a positive amount received
 can expire only after the sum of its distinct verified late webhook receipts
 matches that amount exactly. The same transaction records one refund obligation
 per transfer for its actual VND amount and releases the booking. Missing,
@@ -105,10 +106,10 @@ new pending intent that the Customer never opened. The service checks intent
 state, version, provider reference, money and submission markers again inside
 the guarded expiry transaction. Verified payments and unresolved receipts block
 expiry except for the exact terminal late-receipt reconciliation described above.
-The separate paid
-lookup transaction may resolve an exact matching late receipt without creating
-a duplicate receipt or reopening an expired booking. Missing or ambiguous evidence
-defers expiry rather than inferring payment failure from a payOS 404.
+No automatic paid lookup writer is registered or exposed. Late IPNs remain
+reconciliation receipts until an approved decision applies; an already expired
+booking is never reopened. PAID, missing or ambiguous evidence defers expiry
+rather than inferring payment failure from a payOS 404.
 
 `paymentLink` preserves `linkRequestedAt` when payOS reports a missing link. A `CREATING`
 intent is still in flight and returns `COMMAND_PENDING` on a concurrent retry:

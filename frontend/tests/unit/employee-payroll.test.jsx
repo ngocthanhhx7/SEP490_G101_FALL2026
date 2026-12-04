@@ -10,7 +10,7 @@ afterEach(cleanup);
 const employeeId = 'a'.repeat(24);
 const contract = { id: 'contract', employmentType: 'PART_TIME', monthlyBaseVnd: 3000000, weeklyMinutes: 1200,
   payCycle: 'MONTHLY', salaryBasis: 'GROSS', effectiveAt: '2020-01-01', version: 1 };
-const apiFixture = () => ({ own: jest.fn().mockResolvedValue({ contracts: [contract], advances: [], statements: [] }),
+const apiFixture = () => ({ own: jest.fn().mockResolvedValue({ currentMonth: '2026-10', contracts: [contract], advances: [], statements: [] }),
   submit: jest.fn().mockResolvedValue({}), advanceDecision: jest.fn().mockResolvedValue({}),
   advances: jest.fn().mockResolvedValue({ items: [] }), statements: jest.fn().mockResolvedValue({ items: [] }),
   adjustments: jest.fn().mockResolvedValue({ items: [] }), submitAdjustment: jest.fn().mockResolvedValue({}), adjustmentDecision: jest.fn().mockResolvedValue({}),

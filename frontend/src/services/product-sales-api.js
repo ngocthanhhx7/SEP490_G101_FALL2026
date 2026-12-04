@@ -85,7 +85,8 @@ export function createProductSalesApi(options) {
     async getProduct(productId, { signal } = {}) {
       const response = await request(`/products/${id(productId)}`, { signal });
       checkProduct(response.data);
-      if (typeof response.data.description !== 'string') invalid();
+        if (typeof response.data.description !== 'string'
+          || (response.data.soldQuantity !== undefined && !money(response.data.soldQuantity))) invalid();
       return response;
     },
     async listProductRatings(productId, { page = 1, limit = 10 } = {}, { signal } = {}) {

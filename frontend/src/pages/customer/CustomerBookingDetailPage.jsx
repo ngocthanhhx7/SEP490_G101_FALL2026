@@ -198,6 +198,9 @@ function CustomerBookingDetail({ bookingId }) {
           aria-label={'Đổi giờ buổi ' + bookingChangeVisitLabel(visit)}
           onClick={() => openBookingChange(visit.id)}>Đổi giờ</Button>}
         <ComplaintVisitActions visits={visitsByRow.get(row.id) ?? []} bookingId={bookingId} bookingCancelled={bookingCancelled} />
+        {canTrack && row.sitterName && ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'].includes(row.state) &&
+          <Link className="pwc-button pwc-button--secondary" to={visitTrackerPath(bookingId, row.id)}
+            state={{ openSitterProfile: true }}>Xem hồ sơ người chăm sóc</Link>}
       </div>;
     }
   };

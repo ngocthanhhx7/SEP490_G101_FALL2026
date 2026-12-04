@@ -6,6 +6,8 @@ import {
 } from '../../utils/grooming-staff-format.js';
 import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNotesHistory.jsx';
 
+const MAX_CHECK_IN_PHOTOS = 10;
+
 function emptyDraft() {
   return {
     photos: [],
@@ -41,6 +43,7 @@ export function StaffGroomingCheckInForm({
   const [submitting, setSubmitting] = useState(false);
   const fileInputs = useRef({});
   const previewUrls = useRef([]);
+  const uploadingPets = useRef(new Set());
 
   useEffect(() => () => {
     for (const url of previewUrls.current) {
@@ -112,11 +115,17 @@ export function StaffGroomingCheckInForm({
 
   async function handleFiles(petId, fileList) {
     const files = Array.from(fileList ?? []);
-    if (!files.length || typeof api?.uploadPhoto !== 'function') return;
+    if (!files.length || typeof api?.uploadPhoto !== 'function' || uploadingPets.current.has(petId)) return;
+    const remaining = MAX_CHECK_IN_PHOTOS - (drafts[petId]?.photos.length ?? 0);
+    uploadingPets.current.add(petId);
     updateDraft(petId, prev => ({ ...prev, uploading: true, uploadError: '' }));
     const added = [];
     let lastError = '';
     for (const file of files) {
+      if (added.length >= remaining) {
+        lastError = 'Tối đa 10 ảnh cho mỗi thú cưng. Các ảnh còn lại chưa được tải lên.';
+        break;
+      }
       if (file.size > PRIVATE_IMAGE_MAX_BYTES || !['image/png', 'image/jpeg'].includes(file.type)) {
         lastError = 'Chỉ nhận ảnh PNG hoặc JPEG tối đa 5 MB.';
         continue;
@@ -135,8 +144,9 @@ export function StaffGroomingCheckInForm({
       ...prev,
       uploading: false,
       uploadError: lastError,
-      photos: [...prev.photos, ...added].slice(0, 10)
+      photos: [...prev.photos, ...added]
     }));
+    uploadingPets.current.delete(petId);
   }
 
   function removePhoto(petId, photoId) {
@@ -377,7 +387,7 @@ export function StaffGroomingCheckInForm({
                   type="button"
                   className="staff-grooming__photo-add"
                   aria-label={`Thêm ảnh cho ${pet.name}`}
-                  disabled={busy || submitting || draft.uploading || draft.photos.length >= 10}
+                  disabled={busy || submitting || draft.uploading || draft.photos.length >= MAX_CHECK_IN_PHOTOS}
                   onClick={() => fileInputs.current[pet.id]?.click()}>
                   {draft.uploading ? '…' : '+'}
                 </button>

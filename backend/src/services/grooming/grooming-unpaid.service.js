@@ -38,9 +38,9 @@ const truthyExpr = expr => ({
   ]
 });
 
-// Sums a money field across an array of pet subdocuments, returning null if any entry is malformed
+// Sums a money field across an array of subdocuments, returning null if any entry is malformed
 // (matching calculateGroomingPayable's fail-closed validation).
-const sumPetMoneyExpr = (inputExpr, fieldExpr, { defaultMissingToZero = false } = {}) => ({
+const sumMoneyArrayExpr = (inputExpr, fieldExpr, { defaultMissingToZero = false } = {}) => ({
   $reduce: {
     input: inputExpr,
     initialValue: 0,
@@ -69,12 +69,20 @@ const sumPetMoneyExpr = (inputExpr, fieldExpr, { defaultMissingToZero = false } 
 
 // MongoDB filter equivalent to isGroomingAppointmentUnpaid(row) / calculateGroomingPayable(row)
 // so unpaid lists and counts filter in MongoDB BEFORE limit().
+// Formula: remainingDueVnd = max(0, grossTotalVnd - prepaidAppliedVnd - paidVnd) > 0,
+// where paidVnd is ONLY shop-collected money (never includes prepaidAppliedVnd) and tip is NEVER debt.
 export function groomingUnpaidMongoFilter() {
   const petsArr = { $cond: [{ $isArray: '$pets' }, '$pets', []] };
   const isCounterPrepaid = {
     $and: [{ $eq: ['$createdChannel', 'COUNTER'] }, truthyExpr('$prepaid')]
   };
   const paymentMissing = { $eq: [{ $type: '$payment.amountVnd' }, 'missing'] };
+  const hasShopPayments = {
+    $and: [{ $isArray: '$shopPayments' }, { $gt: [{ $size: '$shopPayments' }, 0] }]
+  };
+  const hasTips = {
+    $and: [{ $isArray: '$tips' }, { $gt: [{ $size: '$tips' }, 0] }]
+  };
   const hasPetLevelProgress = {
     $gt: [
       {
@@ -90,34 +98,66 @@ export function groomingUnpaidMongoFilter() {
     ]
   };
 
+  // Shop-collected money ONLY (excludes prepaidAppliedVnd).
+  const shopPaidExpr = {
+    $cond: {
+      if: hasShopPayments,
+      then: sumMoneyArrayExpr('$shopPayments', '$$this.amountVnd'),
+      else: {
+        $cond: {
+          if: '$$isCounterPrepaid',
+          then: {
+            $cond: {
+              if: '$$paymentMissing',
+              then: 0,
+              else: { $max: [0, { $subtract: ['$payment.amountVnd', '$$prepaidAmount'] }] }
+            }
+          },
+          else: { $cond: { if: '$$paymentMissing', then: 0, else: '$payment.amountVnd' } }
+        }
+      }
+    }
+  };
+
+  // Validate tip fields fail-closed, but NEVER add tip into grossTotal or debt.
+  const tipExpr = {
+    $cond: {
+      if: hasTips,
+      then: sumMoneyArrayExpr('$tips', '$$this.amountVnd'),
+      else: { $ifNull: ['$payment.tipVnd', 0] }
+    }
+  };
+
   // Branch A: legacy handed-back fixtures where pets have not transitioned past BOOKED.
   const legacyUnpaidExpr = {
     $let: {
       vars: {
         total: '$pricing.totalVnd',
-        agreedSurcharges: sumPetMoneyExpr(
+        agreedSurcharges: sumMoneyArrayExpr(
           { $filter: { input: petsArr, as: 'pet', cond: { $eq: ['$$pet.surchargeConsent', true] } } },
           '$$this.surchargeVnd',
           { defaultMissingToZero: true }
-        ),
-        paid: {
-          $cond: {
-            if: '$$isCounterPrepaid',
-            then: { $cond: { if: '$$paymentMissing', then: '$$prepaidAmount', else: '$payment.amountVnd' } },
-            else: { $cond: { if: '$$paymentMissing', then: 0, else: '$payment.amountVnd' } }
-          }
-        }
+        )
       },
       in: {
         $cond: {
           if: { $and: [validMoneyExpr('$$total'), validMoneyExpr('$$agreedSurcharges')] },
           then: {
             $let: {
-              vars: { grossTotal: { $add: ['$$total', '$$agreedSurcharges', '$$tip'] } },
+              vars: {
+                grossTotal: { $add: ['$$total', '$$agreedSurcharges'] },
+                prepaidApplied: {
+                  $cond: {
+                    if: '$$isCounterPrepaid',
+                    then: { $min: ['$$prepaidAmount', '$$total'] },
+                    else: 0
+                  }
+                }
+              },
               in: {
                 $cond: {
                   if: validMoneyExpr('$$grossTotal'),
-                  then: { $lt: ['$$paid', '$$grossTotal'] },
+                  then: { $lt: [{ $add: ['$$prepaidApplied', '$$shopPaid'] }, '$$grossTotal'] },
                   else: true
                 }
               }
@@ -130,7 +170,7 @@ export function groomingUnpaidMongoFilter() {
   };
 
   // Branch B: R3 pet-level payable calculation (READY pets only, agreed surcharges, single tier discount
-  // suppressed when tier.discountBlockedReason is set, pickup fee, tip, counter prepaid cap).
+  // suppressed when tier.discountBlockedReason is set, pickup fee, counter prepaid cap; tip excluded from debt).
   const petLevelUnpaidExpr = {
     $let: {
       vars: {
@@ -143,8 +183,8 @@ export function groomingUnpaidMongoFilter() {
           else: {
             $let: {
               vars: {
-                serviceSubtotal: sumPetMoneyExpr('$$readyPets', '$$this.finalPriceVnd'),
-                surcharge: sumPetMoneyExpr(
+                serviceSubtotal: sumMoneyArrayExpr('$$readyPets', '$$this.finalPriceVnd'),
+                surcharge: sumMoneyArrayExpr(
                   { $filter: { input: '$$readyPets', as: 'pet', cond: { $eq: ['$$pet.surchargeConsent', true] } } },
                   '$$this.surchargeVnd',
                   { defaultMissingToZero: true }
@@ -171,7 +211,6 @@ export function groomingUnpaidMongoFilter() {
                   then: {
                     $let: {
                       vars: {
-                        // Exact integer truncation matching Number(BigInt(subtotal) * BigInt(bps) / 10000n).
                         tierDiscount: {
                           $toLong: {
                             $trunc: {
@@ -191,48 +230,25 @@ export function groomingUnpaidMongoFilter() {
                           in: {
                             $let: {
                               vars: {
-                                grossTotal: { $add: ['$$baseCharge', '$$surcharge', '$$tip'] },
+                                grossTotal: { $add: ['$$baseCharge', '$$surcharge'] },
                                 prepaidApplied: {
                                   $cond: {
                                     if: '$$isCounterPrepaid',
                                     then: { $min: ['$$prepaidAmount', '$$baseCharge'] },
                                     else: 0
                                   }
-                                },
-                                additionalPaid: {
-                                  $cond: {
-                                    if: '$$isCounterPrepaid',
-                                    then: {
-                                      $max: [
-                                        0,
-                                        {
-                                          $subtract: [
-                                            { $cond: { if: '$$paymentMissing', then: '$$prepaidAmount', else: '$payment.amountVnd' } },
-                                            '$$prepaidAmount'
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    else: { $cond: { if: '$$paymentMissing', then: 0, else: '$payment.amountVnd' } }
-                                  }
                                 }
                               },
                               in: {
-                                $let: {
-                                  vars: { paid: { $add: ['$$prepaidApplied', '$$additionalPaid'] } },
-                                  in: {
-                                    $cond: {
-                                      if: {
-                                        $and: [
-                                          validMoneyExpr('$$baseCharge'),
-                                          validMoneyExpr('$$grossTotal'),
-                                          validMoneyExpr('$$paid')
-                                        ]
-                                      },
-                                      then: { $lt: ['$$paid', '$$grossTotal'] },
-                                      else: true
-                                    }
-                                  }
+                                $cond: {
+                                  if: {
+                                    $and: [
+                                      validMoneyExpr('$$baseCharge'),
+                                      validMoneyExpr('$$grossTotal')
+                                    ]
+                                  },
+                                  then: { $lt: [{ $add: ['$$prepaidApplied', '$$shopPaid'] }, '$$grossTotal'] },
+                                  else: true
                                 }
                               }
                             }
@@ -257,7 +273,7 @@ export function groomingUnpaidMongoFilter() {
     $expr: {
       $let: {
         vars: {
-          tip: { $ifNull: ['$payment.tipVnd', 0] },
+          tip: tipExpr,
           isCounterPrepaid,
           prepaidAmount: { $cond: { if: isCounterPrepaid, then: '$prepaid.amountVnd', else: 0 } },
           paymentMissing
@@ -272,10 +288,21 @@ export function groomingUnpaidMongoFilter() {
               ]
             },
             then: {
-              $cond: {
-                if: hasPetLevelProgress,
-                then: petLevelUnpaidExpr,
-                else: legacyUnpaidExpr
+              $let: {
+                vars: { shopPaid: shopPaidExpr },
+                in: {
+                  $cond: {
+                    if: validMoneyExpr('$$shopPaid'),
+                    then: {
+                      $cond: {
+                        if: hasPetLevelProgress,
+                        then: petLevelUnpaidExpr,
+                        else: legacyUnpaidExpr
+                      }
+                    },
+                    else: true
+                  }
+                }
               }
             },
             else: true
@@ -296,7 +323,7 @@ export function groomingUnpaidAmountVnd(row, { requireHandedBack = true } = {}) 
 }
 
 // A handed-back shop appointment remains due until the recorded amount covers
-// the agreed total. The status alone is not proof of payment.
+// the agreed total (excluding tip). The status alone is not proof of payment.
 export function isGroomingAppointmentUnpaid(row, options) {
   const remaining = groomingUnpaidAmountVnd(row, options);
   return remaining === null || remaining > 0;

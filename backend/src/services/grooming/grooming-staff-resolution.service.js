@@ -1,8 +1,9 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import {
-  GROOMING_APPOINTMENT_STATUSES, GROOMING_FINISHED_PET_STATUSES, GROOMING_NO_SHOW_GRACE_MINUTES,
-  GROOMING_PICKUP_LEAD_MINUTES, GROOMING_RELEASED_PET_STATUS, GROOMING_STAFF_TABS
+  GROOMING_APPOINTMENT_STATUSES, GROOMING_DISPLAY_REFUND_SOURCE_TYPES, GROOMING_FINISHED_PET_STATUSES,
+  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PICKUP_LEAD_MINUTES, GROOMING_REFUND_SOURCE_TYPES,
+  GROOMING_RELEASED_PET_STATUS, GROOMING_STAFF_TABS
 } from '../../constants/grooming.js';
 import {
   groomingLocalDate, groomingNoShowAvailableAt, groomingPickupAvailableAt, isGroomingDate
@@ -18,11 +19,14 @@ import { createEmployeeScheduleRepository } from '../employee-scheduling/employe
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { calculateGroomingPayable } from './grooming-payable.service.js';
+import { groomingPetRefundPrices } from './grooming-refund.service.js';
 import {
   groomingUnpaidAmountVnd, groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid
 } from './grooming-unpaid.service.js';
 import { createGroomingSurchargeService } from './grooming-surcharge.service.js';
 import { loadRecentPetGroomingNotes, readPetGroomingNotesPage } from './grooming-pet-notes.service.js';
+
+export { groomingPetRefundPrices };
 
 const oid = value => new Types.ObjectId(String(value));
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
@@ -34,7 +38,6 @@ const extractPhotoId = ref => {
 };
 const fail = (code, message, status = 409) => { throw new AppError(status, code, message); };
 const money = value => Number.isSafeInteger(value) && value >= 0;
-const GROOMING_REFUND_SOURCE_TYPES = Object.freeze(['GROOMING_CANCELLATION', 'GROOMING_NO_SHOW']);
 const FINISHED_PET_STATUSES = new Set(GROOMING_FINISHED_PET_STATUSES);
 
 // Maps persisted appointment + pet fields to the 9 R3 22.2.1 display states without adding model fields.
@@ -43,7 +46,7 @@ export function groomingStaffDisplayStatus(doc) {
   if (doc.status === 'NO_SHOW') return 'NO_SHOW';
   if (doc.status === 'CANCELLED') return 'CANCELLED';
   if (doc.status === 'CLOSED_NO_CHARGE') return 'CLOSED_NO_CHARGE';
-  if (isGroomingAppointmentUnpaid(doc)) return 'NOT_PAID';
+  if (doc.status === 'NOT_PAID' || isGroomingAppointmentUnpaid(doc)) return 'NOT_PAID';
   if (doc.status === 'HANDED_BACK_PAID') return 'HANDED_BACK_PAID';
   if (doc.status === 'CHECKED_IN') {
     const pets = Array.isArray(doc.pets) ? doc.pets : [];
@@ -54,31 +57,6 @@ export function groomingStaffDisplayStatus(doc) {
     return 'CHECKED_IN';
   }
   return doc.checkIn?.at ? 'CHECKED_IN' : 'NOT_ARRIVED';
-}
-
-// UC-58 records each pet's undiscounted price; the membership discount belongs
-// to the entire appointment. Apportion once using largest remainders (integer VND).
-export function groomingPetRefundPrices(doc) {
-  const prices = doc.pets.map(pet => pet.finalPriceVnd);
-  const subtotal = prices.reduce((sum, price) => sum + price, 0);
-  const discount = doc.pricing?.tierDiscountVnd ?? 0;
-  const pickupFee = doc.pricing?.pickupFeeVnd ?? doc.pickup?.feeVnd ?? 0;
-  if (prices.some(price => !money(price)) || !money(subtotal) || !money(discount) ||
-    !money(pickupFee) || discount > subtotal ||
-    doc.pricing?.totalVnd !== subtotal - discount + pickupFee)
-    fail('GROOMING_PRICE_REVIEW_REQUIRED', 'Grooming prices and tier discount cannot be reconciled');
-  if (!subtotal) return { prices: prices.map(() => 0), pickupFee };
-  const shares = prices.map((price, index) => ({
-    index, base: Number(BigInt(discount) * BigInt(price) / BigInt(subtotal)),
-    remainder: BigInt(discount) * BigInt(price) % BigInt(subtotal)
-  }));
-  let remaining = discount - shares.reduce((sum, share) => sum + share.base, 0);
-  for (const share of [...shares].sort((a, b) => a.remainder === b.remainder
-    ? a.index - b.index : a.remainder > b.remainder ? -1 : 1)) {
-    if (!remaining) break;
-    share.base++; remaining--;
-  }
-  return { prices: prices.map((price, index) => price - shares[index].base), pickupFee };
 }
 
 export function createGroomingStaffResolution({
@@ -125,25 +103,40 @@ export function createGroomingStaffResolution({
     const customerKey = doc.customerId ? String(doc.customerId) : null;
     const remainingDueVnd = groomingUnpaidAmountVnd(doc);
     const payable = calculateGroomingPayable(doc);
+    const allPetsFinished = Array.isArray(doc.pets) && doc.pets.length > 0
+      && doc.pets.every(pet => FINISHED_PET_STATUSES.has(pet.status))
+      && doc.pets.some(pet => pet.status === 'READY' || pet.status === 'STOPPED');
+    const displayStatus = groomingStaffDisplayStatus(doc);
+    const canOpenHandBack = displayStatus === 'READY_FOR_HANDBACK'
+      || displayStatus === 'NOT_PAID'
+      || displayStatus === 'HANDED_BACK_PAID'
+      || displayStatus === 'CLOSED_NO_CHARGE'
+      || (doc.status === 'CHECKED_IN' && allPetsFinished);
     return {
       id: String(doc._id), code: doc.code, status: doc.status,
-      displayStatus: groomingStaffDisplayStatus(doc),
+      displayStatus,
       petCount: Array.isArray(doc.pets) ? doc.pets.length : 0,
       startAt: doc.slot.startAt, localDate: doc.slot.localDate, startLocalTime: doc.slot.startLocalTime,
       bookedAt: doc.bookedAt ?? null,
       handedBackAt: doc.handedBackAt ?? null,
+      closedAt: doc.closedAt ?? null,
+      unpaidReason: doc.unpaidReason ?? null,
+      outstandingAmountVnd: Number.isSafeInteger(doc.outstandingAmountVnd) ? doc.outstandingAmountVnd : null,
       pricingTotalVnd: Number.isSafeInteger(doc.pricing?.totalVnd) ? doc.pricing.totalVnd : null,
       remainingDueVnd,
       payable: payable.valid ? payable : null,
+      canOpenHandBack,
       version: doc.version ?? 0, hasPickup: Boolean(doc.pickup),
       pickup: doc.pickup ? {
         addressText: doc.pickup.addressText ?? null,
         distanceMeters: Number.isFinite(doc.pickup.distanceMeters) ? doc.pickup.distanceMeters : null,
         feeVnd: Number.isSafeInteger(doc.pickup.feeVnd) ? doc.pickup.feeVnd : null,
         dispatchedAt: doc.pickup.dispatchedAt ?? null,
-        pickedUpAt: doc.pickup.pickedUpAt ?? null
+        pickedUpAt: doc.pickup.pickedUpAt ?? null,
+        deliveredAt: doc.pickup.deliveredAt ?? null
       } : null,
       pickedUpAt: doc.pickup?.pickedUpAt ?? null,
+      deliveredAt: doc.pickup?.deliveredAt ?? null,
       dispatchedAt: doc.pickup?.dispatchedAt ?? null,
       pickupEligibleAt: pickupEligibleAt ? pickupEligibleAt.toISOString() : null,
       canShowPickupAction,
@@ -203,6 +196,8 @@ export function createGroomingStaffResolution({
           readyAt: pet.readyAt ?? null,
           stoppedAt: pet.stoppedAt ?? null,
           stopReason: pet.stopReason ?? null,
+          handedBack: Boolean(pet.handedBack),
+          handedBackAt: pet.handedBackAt ?? null,
           canReassign: doc.status === 'CHECKED_IN' && pet.status === 'CHECKED_IN',
           groomingNotes: petRecordId && ctx?.petNotes ? (ctx.petNotes.get(petRecordId)?.items ?? []) : [],
           groomingNotesTotal: petRecordId && ctx?.petNotes ? (ctx.petNotes.get(petRecordId)?.total ?? 0) : 0,
@@ -391,12 +386,15 @@ export function createGroomingStaffResolution({
     role(actor);
     const appointment = await load(appointmentId, null);
     const rows = await col('refunds').find({
-      appointmentId: appointment._id, sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES }
-    }, { projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, recordedAt: 1, sourceType: 1 } })
-      .sort({ recordedAt: -1, _id: -1 }).limit(100).toArray();
+      appointmentId: appointment._id, sourceType: { $in: GROOMING_DISPLAY_REFUND_SOURCE_TYPES }
+    }, {
+      projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, recordedAt: 1, sourceType: 1, providerTransactionReference: 1, reason: 1 }
+    }).sort({ recordedAt: -1, _id: -1 }).limit(100).toArray();
     return { items: rows.map(row => ({
       id: row._id, kind: row.kind, amountVnd: row.amountVnd, state: row.state, recordedAt: row.recordedAt,
-      ...(row.sourceType ? { sourceType: row.sourceType } : {})
+      ...(row.sourceType ? { sourceType: row.sourceType } : {}),
+      ...(row.providerTransactionReference ? { providerTransactionReference: row.providerTransactionReference } : {}),
+      ...(row.reason ? { reason: row.reason } : {})
     })), transferMethod: 'OUTSIDE_PWC' };
   }
 

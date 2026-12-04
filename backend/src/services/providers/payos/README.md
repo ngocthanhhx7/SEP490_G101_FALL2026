@@ -22,13 +22,14 @@ Booking callbacks received at or after the intent deadline require reconciliatio
 even if signed `transactionDateTime` predates the deadline. Both classification
 and the MongoDB transaction enforce receipt time, following the stored
 [financial decision](../../../../../doc/requirements/p51-financial-contract-v1.md).
-Under R3 2026-12-03 GBR-18 / JOB-03, an ordinary online PREPAY booking still
-held after its deadline may be confirmed from an independently authenticated
-API-02 lookup. The lookup must identify the exact link, order, full VND amount
-and one actual transfer reference; the transaction rechecks the held visits,
-intent versions and receipts and resolves a matching late receipt in place.
-An ambiguous or unavailable lookup defers. The late callback itself remains
-reconciliation evidence, not authority to confirm or release a held booking.
+PR #706 disables automatic settlement of an ordinary online PREPAY booking
+still held after its deadline, including when authenticated API-02 reports
+PAID with an exact link, order, amount and transfer reference. There is no
+settlement writer or runtime opt-in. A late IPN is reconciliation evidence:
+its delivery time does not prove the actual transfer time. Until an explicit
+financial policy decision distinguishes transfers before/after the deadline,
+the worker defers, without confirming, releasing visits or issuing a refund
+on PAID evidence alone. Verified in-window webhook processing is unchanged.
 If JOB-03 already expired the booking and released visits, a late receipt
 never reopens it and records the refund obligation instead. For a still-held
 online booking, the PR #706 reviewer requested a terminal path for non-settleable
@@ -46,8 +47,9 @@ specifies status lookup before expiry, single payment recording, and full
 refund of late payment after expiry; it does not specify every split/excess
 transfer reconciliation algorithm. The prior P51 contract requires late
 callback reconciliation and prohibits reopening expired bookings. The exact
-API-02 settlement/terminal receipt interpretation remains subject to explicit
-financial policy owner approval before release; the review request is not an
-approval of the whole PR. Counter-booking and product-order paths stay separate.
+API-02 automatic settlement is disabled pending explicit financial policy
+owner approval; the terminal receipt fix is retained as reviewed. Neither
+the review request nor passing CI is approval of a new financial policy.
+Counter-booking, grooming and product-order paths stay separate.
 
 The request fields and API paths follow payOS's [API reference](https://payos.vn/docs/api/), official [Node SDK and sample index](https://payos.vn/docs/sample/), and [Node sample](https://github.com/payOSHQ/payos-demo-nodejs). Signature verification follows payOS's [signature guide](https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/): HMAC-SHA256 over data keys sorted alphabetically, with null-like values normalized as documented. Unit tests use synthetic credentials and provider responses; no live payOS account or sandbox credentials are available for this worktree.

@@ -40,7 +40,8 @@ export const demoTraits = [
 ];
 
 export function demoPricingPolicy(item) {
-  const rules = demoTraits.map(([code, label, exclusiveGroup, bps]) => ({ code, label, exclusiveGroup, bps, flatVnd: 0, scope: 'PET',
+  const isHomeCare = ['home-care', 'home-visit'].includes(item.code);
+  const rules = demoTraits.filter(([code]) => !isHomeCare || code !== 'prescribed-medication').map(([code, label, exclusiveGroup, bps]) => ({ code, label, exclusiveGroup, bps, flatVnd: 0, scope: 'PET',
     explanation: `Nhóm ${exclusiveGroup}: chỉ áp dụng mức cao nhất trong nhóm.`, when: { traitCode: code } }));
   rules.push({ ...leashHandlingPriceRule, when: { ...leashHandlingPriceRule.when } });
   rules.push(...careTraitPriceRules.map(rule => ({ ...rule, when: { ...rule.when } })));

@@ -54,7 +54,7 @@ function appointmentSchema() {
       startAt: { type: Date, required: true }, endAt: { type: Date, required: true }
     }, embedded),
     startedAt: Date, readyAt: Date, stoppedAt: Date, stopReason: { type: String, maxlength: 1000 },
-    handedBack: Boolean,
+    handedBack: Boolean, handedBackAt: Date,
     cancellation: new Schema({ at: Date, byStaffId: oid, reason: { type: String, maxlength: 1000 } }, embedded)
   }, { strict: 'throw' });
   const slot = new Schema({
@@ -95,7 +95,7 @@ function appointmentSchema() {
       distanceMeters: { type: Number, min: 0, required: true },
       tier: { type: new Schema({ fromKm: { type: Number, min: 0, required: true }, toKm: { type: Number, min: 0, required: true } }, embedded), required: true },
       feeVnd: { ...money, required: true }, policyVersion: { ...count, min: 1, required: true },
-      dispatchedAt: Date, pickedUpAt: Date
+      dispatchedAt: Date, pickedUpAt: Date, deliveredAt: Date, deliveredBy: oid
     }, embedded),
     pickupTransportDecision: new Schema({ at: Date, byStaffId: oid,
       state: { type: String, enum: ['DEPARTED', 'NOT_DEPARTED'] } }, embedded),
@@ -114,8 +114,37 @@ function appointmentSchema() {
     }, embedded),
     payment: new Schema({
       method: { type: String, enum: ['CASH', 'VIETQR'] }, paidAt: Date, amountVnd: money, tipVnd: money, cashGivenVnd: money,
-      payosOrderCode: { type: String, maxlength: 80 }, receivedBy: oid
+      changeVnd: money, payosOrderCode: { type: String, maxlength: 80 }, receivedBy: oid
     }, embedded),
+    shopPayments: {
+      type: [new Schema({
+        paymentId: { type: String, required: true, maxlength: 120 },
+        method: { type: String, enum: ['CASH', 'VIETQR'], required: true },
+        amountVnd: { ...money, required: true },
+        tipVnd: money,
+        cashGivenVnd: money,
+        changeVnd: money,
+        paidAt: { type: Date, required: true },
+        receivedBy: oid,
+        payosOrderCode: { type: String, maxlength: 80 },
+        providerTransactionReference: { type: String, maxlength: 160 }
+      }, embedded)],
+      default: undefined
+    },
+    tips: {
+      type: [new Schema({
+        tipId: { type: String, required: true, maxlength: 120 },
+        sitterId: { type: oid, required: true },
+        amountVnd: { ...money, required: true },
+        method: { type: String, enum: ['CASH', 'VIETQR'], required: true },
+        paidAt: { type: Date, required: true },
+        receivedBy: oid,
+        paymentId: { type: String, maxlength: 120 }
+      }, embedded)],
+      default: undefined
+    },
+    unpaidReason: { type: String, maxlength: 1000 },
+    outstandingAmountVnd: money,
     closedAt: Date, handedBackAt: Date
   }, options);
   schema.pre('validate', function () {
@@ -134,6 +163,7 @@ function appointmentSchema() {
   schema.index({ 'slot.localDate': 1, status: 1, 'slot.startAt': 1 });
   schema.index({ status: 1, 'slot.startAt': 1 });
   schema.index({ 'pets.petId': 1, 'slot.startAt': 1 });
+  schema.index({ 'tips.sitterId': 1, 'tips.paidAt': -1 });
   return schema;
 }
 

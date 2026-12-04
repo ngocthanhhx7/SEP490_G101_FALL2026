@@ -522,3 +522,11 @@
     gap: 0.2rem;
   }
 }
+.visit-tracker-recent-ratings { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid #e0d5ed; min-width: 0; }
+.visit-tracker-recent-ratings h3 { margin: 0 0 .65rem; font: 700 1rem/1.4 var(--pwc-font-body, sans-serif); }
+.visit-tracker-recent-ratings ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .65rem; }
+.visit-tracker-recent-ratings li { min-width: 0; padding: .7rem; border: 1px solid #e0d5ed; border-radius: .65rem; background: #faf7fd; overflow-wrap: anywhere; }
+.visit-tracker-recent-ratings li > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .35rem; }
+.visit-tracker-recent-ratings li strong { color: #946000; letter-spacing: .07em; }
+.visit-tracker-recent-ratings time { font-size: .8rem; color: #5d5269; }
+.visit-tracker-recent-ratings li p { margin: .4rem 0 0; white-space: pre-wrap; }

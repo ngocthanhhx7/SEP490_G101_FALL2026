@@ -13,6 +13,7 @@ import { createSessionService } from '../services/session.service.js';
 import { createServiceCatalogService } from '../services/service-catalog.service.js';
 import { createServiceLocationManagement } from '../services/counter-booking/service-location-management.service.js';
 import { controllerAction } from '../controllers/controller-action.js';
+import { createPublicServicePricing } from '../services/pricing/public-service-pricing.service.js';
 
 export function serviceCatalogModule({
   config,
@@ -38,6 +39,9 @@ export function serviceCatalogModule({
     PolicyVersion: servicePolicyVersionModel(connection),
     priceProvider,
     catalogSettings,
+    publicServicePricing: createPublicServicePricing({ connection, clock,
+      routingConfigured: Boolean(config.ai?.routingUrl && env.BOOKING_FACILITY_COORDINATES),
+      facilityAddress: env.BOOKING_FACILITY_ADDRESS || null }),
     groomingBookingEnabled: env.GROOMING_BOOKING_ENABLED === 'true' && config.auth?.enabled === true,
     clock
   });

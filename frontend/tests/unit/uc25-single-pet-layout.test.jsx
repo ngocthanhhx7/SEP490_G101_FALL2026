@@ -1,0 +1,148 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { BookingFlow } from '../../src/pages/public/ServiceBookingPage.jsx';
+import { BookingPetDropdown } from '../../src/pages/public/BookingPetDropdown.jsx';
+
+const pets = [
+  { id: 'milo', name: 'Milo', species: 'DOG', weightKg: 8, version: 2, careProfile: { feeding: { status: 'KNOWN', value: 'Ăn hạt' } } },
+  { id: 'miu', name: 'Miu', species: 'DOG', weightKg: 4, version: 3 },
+  { id: 'bong', name: 'Bông', species: 'CAT', weightKg: 3, version: 1 }
+];
+const service = { id: 'vet', name: 'Đưa thú cưng đến lịch hẹn thú y', code: 'vet-escort', species: ['DOG'],
+  price: { unitLabel: 'lượt' }, details: { locations: ['HOME'], durationMinutes: 60 } };
+const amount = 150000;
+function fixture() {
+  return {
+    pets: jest.fn(async () => ({ data: pets })),
+    addresses: jest.fn(async () => ({ data: [{ id: 'address', label: 'Nhà demo', served: true, areaLabel: 'Khu vực Cầu Giấy' }] })),
+    checkoutOptions: jest.fn(async () => ({ data: { responsibilityPolicyVersionId: 'policy-v1', bookingLimits: { noticeHours: 2, maxSpanDays: 30 }, paymentWindowMinutes: 15 } })),
+    quote: jest.fn(async ([selection]) => {
+      const baseVnd = amount * selection.visitCount, surchargeVnd = 15000 * selection.visitCount;
+      const discountVnd = 1500 * selection.visitCount, gross = baseVnd + surchargeVnd;
+      return { quoteId: 'quote-' + selection.petIds[0], baseVnd, surchargeVnd, discountVnd, comboBps: 100,
+        totalVnd: gross - discountVnd, tierDiscountVnd: 0, tier: { code: 'MEMBER', discountBps: 0 },
+        expiresAt: '2099-01-01T00:00:00Z', items: [{ serviceId: service.id, visitCount: selection.visitCount, subtotalVnd: gross,
+          lines: [{ code: 'BASE', amountVnd: baseVnd }, { code: 'DOG_MEDIUM', label: 'Phụ phí cân nặng', amountVnd: surchargeVnd, bps: 1000 }] }] };
+    }),
+    availability: jest.fn(async () => ({ sitters: [], complete: true })),
+    confirm: jest.fn(async () => ({ id: 'booking', state: 'AWAITING_PAYMENT' })),
+    confirmBatch: jest.fn()
+  };
+}
+function show(api, mobile = false, onBooked = jest.fn()) {
+  return render(<MemoryRouter><BookingFlow api={api} service={service} onBooked={onBooked}
+    requireResponsibilityPolicy fixedVisitDuration requireCareConfirmation singlePetLayout mobile={mobile} /></MemoryRouter>);
+}
+const petButton = () => screen.getByRole('button', { name: /^Thú cưng/ });
+async function choosePet(name) {
+  fireEvent.click(await screen.findByRole('button', { name: /^Thú cưng/ }));
+  fireEvent.click(screen.getByRole('option', { name }));
+}
+function addVisit(date, time) {
+  const direct = screen.getByText('Nhập ngày giờ trực tiếp').closest('details');
+  if (!direct.open) fireEvent.click(direct.querySelector('summary'));
+  fireEvent.change(screen.getByLabelText('Ngày', { exact: true }), { target: { value: date } });
+  fireEvent.change(screen.getByLabelText('Giờ bắt đầu'), { target: { value: time } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm buổi' }));
+}
+
+test('single pet listbox supports keyboard, unavailable pets and one selected value', () => {
+  const select = jest.fn();
+  render(<BookingPetDropdown pets={pets} species={['DOG']} value="milo" onChange={select} />);
+  const button = petButton();
+  expect(button).toHaveTextContent('Milo · Chó · 8 kg');
+  expect(button.querySelector('svg')).toBeNull();
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  button.focus();
+  fireEvent.keyDown(button, { key: 'ArrowDown' });
+  expect(button.querySelector('svg')).toBeNull();
+  expect(button).toHaveAttribute('aria-expanded', 'true');
+  const list = screen.getByRole('listbox');
+  const first = within(list).getByRole('option', { name: 'Milo · Chó · 8 kg' });
+  const second = within(list).getByRole('option', { name: 'Miu · Chó · 4 kg' });
+  const unavailable = within(list).getByRole('option', { name: /Bông · Mèo · 3 kg/ });
+  expect(first).toHaveAttribute('aria-selected', 'true');
+  expect(first).toHaveFocus();
+  expect(unavailable).toBeDisabled();
+  expect(unavailable).toHaveTextContent('Không dùng được cho dịch vụ này');
+  fireEvent.keyDown(first, { key: 'End' });
+  expect(second).toHaveFocus();
+  fireEvent.click(second);
+  expect(select).toHaveBeenCalledWith(pets[1]);
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+  fireEvent.click(button);
+  fireEvent.keyDown(screen.getByRole('option', { name: 'Milo · Chó · 8 kg' }), { key: 'Escape' });
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
+test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (mobile=%s)', async mobile => {
+  const api = fixture(), onBooked = jest.fn();
+  show(api, mobile, onBooked);
+  await choosePet('Milo · Chó · 8 kg');
+  await choosePet('Miu · Chó · 4 kg');
+  expect(petButton()).toHaveTextContent('Miu · Chó · 4 kg');
+  expect(petButton().querySelector('svg')).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Milo|Miu/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  addVisit('03/11/2098', '09:15');
+  const summary = within(screen.getByRole('region', { name: 'Tóm tắt và giá' }));
+  expect(summary.getByText('Miu · Chó · 4 kg')).toBeVisible();
+  expect(summary.getByText('03/11/2098 09:15 · Tại nhà')).toBeVisible();
+  expect((await summary.findByText('Tổng thanh toán')).parentElement).toHaveTextContent('163.500');
+  expect(summary.getByText('Phụ phí cân nặng').parentElement).toHaveTextContent('15.000');
+  expect(api.quote).toHaveBeenCalledWith([{ serviceId: 'vet', petIds: ['miu'], durationMinutes: 60, visitCount: 1 }], expect.anything());
+  expect(screen.queryByText('Xem báo giá và tiếp tục đến bước 2: Người chăm sóc.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Xem báo giá' })).not.toHaveAttribute('aria-describedby');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Xem lại đơn' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lại đơn' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
+  expect(screen.getByText('Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.')).toBeVisible();
+  expect(api.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận hướng dẫn/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
+  await waitFor(() => expect(onBooked).toHaveBeenCalledWith({ id: 'booking', state: 'AWAITING_PAYMENT' }));
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(api.confirm.mock.calls[0][0]).toMatchObject({
+    quoteId: 'quote-miu', acceptServicePolicies: true, responsibilityPolicyVersionId: 'policy-v1',
+    careInstructionsConsent: { petId: 'miu', petVersion: 3 },
+    visits: [{ startAt: '2098-11-03T02:15:00.000Z', location: 'HOME', addressId: 'address', bookingMode: 'SYSTEM' }]
+  });
+  expect(api.confirmBatch).not.toHaveBeenCalled();
+});
+
+test('direct entry and calendar block edits enforce overlap, span, count and removal', async () => {
+  const api = fixture(), { container } = show(api);
+  await choosePet('Milo · Chó · 8 kg');
+  addVisit('01/01/2000', '09:00');
+  expect(screen.getByText('Vui lòng đặt lịch trước ít nhất 2 giờ.')).toBeVisible();
+  addVisit('03/11/2098', '09:00');
+  addVisit('03/11/2098', '09:30');
+  expect(screen.getByText(/trùng giờ chăm sóc/)).toBeVisible();
+  expect(screen.getByLabelText('Số buổi')).toHaveValue(1);
+  addVisit('04/12/2098', '09:00');
+  expect(screen.getByText('Một lịch đặt kéo dài tối đa 30 ngày.')).toBeVisible();
+  const slot = (date, index) => container.querySelector(`button[data-date="${date}"][data-index="${index}"]`);
+  expect(slot('2098-11-03', 19)).toBeDisabled();
+  fireEvent.click(slot('2098-11-03', 20));
+  expect(screen.getByLabelText('Số buổi')).toHaveValue(2);
+  const events = container.querySelectorAll('button.pwc-calendar-timeline__event');
+  expect(events).toHaveLength(2);
+  fireEvent.click(events[0]);
+  fireEvent.click(slot('2098-11-03', 24));
+  expect(screen.getByLabelText('Số buổi')).toHaveValue(2);
+  expect(within(screen.getByRole('region', { name: 'Tóm tắt và giá' })).getByText('03/11/2098 12:00 · Tại nhà')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ buổi này' }));
+  expect(screen.getByLabelText('Số buổi')).toHaveValue(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ buổi này' }));
+  expect(container.querySelectorAll('button.pwc-calendar-timeline__event')).toHaveLength(0);
+  expect(screen.getByLabelText('Số buổi')).toHaveValue(1);
+  fireEvent.change(screen.getByLabelText('Số buổi'), { target: { value: '61' } });
+  expect(screen.getByText('Một lịch đặt có tối đa 60 buổi. Vui lòng rút ngắn lịch.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xem báo giá' })).toBeDisabled();
+});

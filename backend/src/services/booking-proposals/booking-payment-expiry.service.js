@@ -86,21 +86,6 @@ export const samePaymentAttempt = (before, row) => before && before.version === 
   before.linkRequestedAt?.getTime() === row.linkRequestedAt?.getTime() &&
   before.checkoutUrl === row.checkoutUrl && before.paymentLinkId === row.paymentLinkId;
 
-// API-02 must prove the full original VND intent, including a real transfer
-// reference and the correct payment link. An aggregate PAID label alone is
-// deliberately insufficient, as it cannot be deduplicated with an IPN.
-export const paidLookupMatches = (intent, remote) => intent.state === 'PENDING' && intent.currency === 'VND'
-  && !neverSubmitted(intent) && remote?.providerStatus === 'PAID'
-  && remote.orderCode === Number(intent.providerReference) && Number.isSafeInteger(remote.orderCode)
-  && Number.isSafeInteger(intent.amountVnd) && intent.amountVnd > 0
-  && remote.amount === intent.amountVnd && remote.amountPaid === intent.amountVnd && remote.amountRemaining === 0
-  && typeof remote.paymentLinkId === 'string' && remote.paymentLinkId.length > 0
-  && (!intent.paymentLinkId || remote.paymentLinkId === intent.paymentLinkId)
-  && remote.paidTransaction?.amountVnd === intent.amountVnd
-  && typeof remote.paidTransaction?.reference === 'string'
-  && remote.paidTransaction.reference.trim() === remote.paidTransaction.reference
-  && remote.paidTransaction.reference.length > 0 && remote.paidTransaction.reference.length <= 256;
-
 export async function expireUnpaidBooking({ connection, current, pendingIntentIds, at, session }) {
   const col = name => connection.db.collection(name);
   const visitIds = current.visitIds ?? [];
@@ -133,7 +118,7 @@ export async function expireUnpaidBooking({ connection, current, pendingIntentId
 // JOB-03: a clock deadline alone never authorizes payment expiry. Either no
 // payOS request was ever started, or authenticated provider evidence confirms
 // terminal unpaid attempts. Both paths are guarded by the booking transaction.
-export function createBookingPaymentExpiryService({ connection, provider, settlePaidBooking, clock = Date.now }) {
+export function createBookingPaymentExpiryService({ connection, provider, clock = Date.now }) {
   if (typeof provider?.getPaymentLink !== 'function') throw new TypeError('Verified payOS lookup required');
   const transaction = createUnitOfWork(connection);
   const col = name => connection.db.collection(name);
@@ -157,7 +142,7 @@ export function createBookingPaymentExpiryService({ connection, provider, settle
       bookings = await page(null);
     }
     if (bookings.length) scanAfterId = bookings[bookings.length - 1]._id;
-    let expired = 0, deferred = 0, settled = 0;
+    let expired = 0, deferred = 0;
     for (const booking of bookings) {
       const intents = await col('paymentintents').find({ bookingId: booking._id, provider: 'PAYOS' },
         { maxTimeMS: 2000 }).limit(20).toArray();
@@ -165,7 +150,7 @@ export function createBookingPaymentExpiryService({ connection, provider, settle
         deferred++; continue;
       }
       const pending = intents.filter(intent => intent.state === 'PENDING');
-      let verified = true, paid = null;
+      let verified = true;
       const terminalMoney = new Map();
       for (const intent of intents) {
         if (!['PENDING', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(intent.state)) { verified = false; break; }
@@ -174,10 +159,10 @@ export function createBookingPaymentExpiryService({ connection, provider, settle
         // newest PENDING intent may be purely local even after a replacement.
         try {
           const remote = await provider.getPaymentLink(Number(intent.providerReference));
-          if (paidLookupMatches(intent, remote)) {
-            if (paid) verified = false;
-            else paid = { intent, remote };
-          } else if (terminalReceived(intent, remote)) {
+          // PR #706: a PAID lookup after the deadline is not approval to
+          // settle a still-held booking. Leave it for reconciliation until
+          // the financial policy owner approves the decision. No opt-in.
+          if (terminalReceived(intent, remote)) {
             terminalMoney.set(String(intent._id), remote.amountPaid);
           } else if (!safeRemote(intent, remote)) verified = false;
         } catch (error) {
@@ -190,16 +175,6 @@ export function createBookingPaymentExpiryService({ connection, provider, settle
       }
       if (!verified) {
         deferred++; continue;
-      }
-      if (paid) {
-        // The settlement writer rechecks all observed attempts and the booking
-        // in a transaction. A concurrent IPN/expiry cannot create a second receipt.
-        try {
-          if (!terminalMoney.size && typeof settlePaidBooking === 'function'
-            && await settlePaidBooking({ booking, intents, ...paid, at: asOf })) settled++;
-          else deferred++;
-        } catch { deferred++; }
-        continue;
       }
       try {
         const changed = await transaction.run(async session => {
@@ -224,7 +199,7 @@ export function createBookingPaymentExpiryService({ connection, provider, settle
         else deferred++;
       } catch { deferred++; }
     }
-    return { checked: bookings.length, expired, deferred, settled };
+    return { checked: bookings.length, expired, deferred, settled: 0 };
   }
   return Object.freeze({ runBatch });
 }

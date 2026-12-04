@@ -109,6 +109,17 @@
 
 .pwc-detail-rate span { color: var(--pwc-ink-muted); font-size: .875rem; font-weight: 750; }
 .pwc-detail-rate strong { font-size: clamp(1.5rem, 3.2vw, 2.25rem); line-height: 1.22; font-variant-numeric: tabular-nums; }
+.pwc-detail-price-group { margin-top: 1.5rem; border-top: 1px solid var(--detail-line); padding-top: 1rem; }
+.pwc-detail-price-group h3 { margin: 1rem 0 .6rem; }
+.pwc-detail-price-group h4 { margin: .85rem 0 .4rem; }
+.pwc-service-details-page .pwc-detail-price-rows { display: grid; gap: .4rem; margin: .5rem 0 1rem; }
+.pwc-service-details-page .pwc-detail-price-rows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .5rem 1rem; padding: .7rem .85rem; border: 1px solid var(--detail-line); border-radius: .65rem; }
+.pwc-service-details-page .pwc-detail-price-rows dd { margin: 0; font-weight: 800; text-align: right; }
+.pwc-detail-price-rows small { display: block; font-weight: 400; color: var(--pwc-ink-muted); }
+@media (max-width: 768px) {
+  .pwc-service-details-page .pwc-detail-price-rows > div { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .pwc-service-details-page .pwc-detail-price-rows dd { text-align: left; }
+}
 .pwc-detail-rate .pwc-detail-price-button { justify-self: start; margin-top: .5rem; cursor: pointer; }
 .pwc-detail-quick-actions {
   display: flex;
@@ -226,15 +237,15 @@
 .pwc-service-details-page details ul { margin-block: 0 .7rem; padding-left: 1.2rem; }
 .pwc-service-details-page details a { display: inline-flex; align-items: center; min-height: var(--pwc-target); }
 
-.pwc-detail-pricing dl {
+.pwc-detail-pricing > dl {
   margin: 0;
   background: var(--pwc-surface);
   border: 1px solid var(--detail-line);
   border-radius: var(--pwc-radius-panel);
 }
 
-.pwc-detail-pricing dl > div { display: grid; grid-template-columns: minmax(8rem, .75fr) minmax(0, 2fr); gap: .4rem 1rem; padding: .9rem 1.15rem; }
-.pwc-detail-pricing dl > div + div { border-top: 1px solid var(--detail-line); }
+.pwc-detail-pricing > dl > div { display: grid; grid-template-columns: minmax(8rem, .75fr) minmax(0, 2fr); gap: .4rem 1rem; padding: .9rem 1.15rem; }
+.pwc-detail-pricing > dl > div + div { border-top: 1px solid var(--detail-line); }
 .pwc-detail-pricing dt { font-weight: 850; }
 .pwc-detail-pricing dd { margin: 0; line-height: 1.5; }
 .pwc-detail-pricing dl > div:first-child dd { font-weight: 850; font-variant-numeric: tabular-nums; }

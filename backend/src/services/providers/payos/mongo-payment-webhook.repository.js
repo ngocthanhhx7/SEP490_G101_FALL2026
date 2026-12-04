@@ -4,86 +4,22 @@ import { createUnitOfWork } from '../../unit-of-work.service.js';
 import { financeSourceModels } from '../../../models/finance-source.model.js';
 import { assertFinanceSourceStorage } from '../../settlements/source-provisioning.js';
 import { createDomainNotifications } from '../../notifications/domain-notifications.service.js';
-import { paidLookupMatches, samePaymentAttempt } from '../../booking-proposals/booking-payment-expiry.service.js';
 import { createProductOrderReceipts } from '../../product-sales/product-order-receipt.service.js';
 
 // Called only after the provider signature verifier. Browser redirects cannot
 // reach this repository, and a verified signature still must match server intent.
-export function createMongoPaymentWebhookRepository({ connection, finance, getCounterCheckout }) {
+export function createMongoPaymentWebhookRepository({ connection, finance, getCounterCheckout, getGroomingHandBack }) {
   const unitOfWork = createUnitOfWork(connection);
   const notifications = createDomainNotifications({ connection });
   const orders = createProductOrderReceipts({ connection });
   const { FinanceSourceCommand: commands, FinanceSourceEvent: events } = financeSourceModels(connection);
   const col = name => connection.db.collection(name);
   const id = value => Types.ObjectId.isValid(value) ? new Types.ObjectId(value) : null;
-  const lookupEventId = (orderCode, reference) => createHash('sha256')
-    .update(JSON.stringify(['PAYOS_API_02', orderCode, reference])).digest('hex');
   async function retry(work) {
     for (let attempt = 0; ; attempt++) {
       try { return await unitOfWork.run(work); }
       catch (error) { if (error.code !== 11000 || attempt >= 3) throw error; }
     }
-  }
-  // JOB-03's authenticated API-02 result is a separate evidence path from
-  // webhook delivery time. It may confirm only a still-held online booking.
-  // No synthetic bank reference, no price recalculation and no reopening.
-  async function settlePaidBooking({ booking: observed, intents, intent: observedIntent, remote, at }) {
-    if (!finance || !paidLookupMatches(observedIntent, remote) || !Number.isFinite(+at)) return false;
-    await assertFinanceSourceStorage(connection);
-    const reference = remote.paidTransaction.reference;
-    const eventId = lookupEventId(observedIntent.providerReference, reference);
-    const key = 'payos:' + eventId;
-    return retry(async session => {
-      const booking = await col('bookings').findOne({ _id: observed._id, version: observed.version,
-        state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentMode: 'PREPAY',
-        createdChannel: { $ne: 'COUNTER' }, paymentDeadlineAt: { $lte: at } }, { session });
-      if (!booking || booking.checkoutSnapshot?.policyVersion !== 'PWC-CHECKOUT-2026-10-30-v1'
-        || booking.paymentSnapshot?.currency !== 'VND' || booking.paymentSnapshot.amountVnd !== remote.amount
-        || !(booking.paymentDeadlineAt instanceof Date) || +booking.paymentDeadlineAt !== +observedIntent.expiresAt) return false;
-      const fresh = await col('paymentintents').find({ bookingId: booking._id, provider: 'PAYOS' }, { session }).limit(20).toArray();
-      if (fresh.length !== intents.length || fresh.some(row => !samePaymentAttempt(intents.find(before => String(before._id) === String(row._id)), row))) return false;
-      const intent = fresh.find(row => String(row._id) === String(observedIntent._id));
-      if (!intent || intent.kind || !paidLookupMatches(intent, remote)) return false;
-      const visits = await col('visits').find({ bookingId: booking._id, _id: { $in: booking.visitIds ?? [] } },
-        { session, projection: { state: 1 } }).limit(61).toArray();
-      if (!visits.length || visits.length !== booking.visitIds.length || visits.some(row => row.state !== 'SCHEDULED')) return false;
-      const receipts = await col('payments').find({ $or: [
-        { bookingId: booking._id, state: { $in: ['VERIFIED', 'RECONCILIATION_REQUIRED'] } },
-        { provider: 'PAYOS', providerTransactionReference: reference }
-      ] }, { session }).limit(2).toArray();
-      const prior = receipts[0];
-      // A previously verified late IPN stays in reconciliation until a
-      // matching API-02 result resolves it; unrelated or refunded receipts
-      // block automatic settlement. Promote the same row, never add another.
-      if (receipts.length && (receipts.length !== 1 || prior.state !== 'RECONCILIATION_REQUIRED'
-        || prior.reconcileReason !== 'INTENT_EXPIRED' || prior.lateRefundId
-        || String(prior.bookingId) !== String(booking._id) || String(prior.intentId) !== String(intent._id)
-        || prior.provider !== 'PAYOS' || prior.providerTransactionReference !== reference
-        || prior.receiptMoney?.amountVnd !== intent.amountVnd || prior.receiptMoney?.currency !== 'VND')) return false;
-      if (await col('refunds').findOne({ bookingId: booking._id, sourceType: 'PAYOS_LATE_PAYMENT' }, { session })) return false;
-      if (await commands.exists({ _id: key }).session(session)) return false;
-      const paymentId = prior?._id ?? new Types.ObjectId();
-      if (prior) {
-        const changed = await col('payments').updateOne({ _id: paymentId, state: 'RECONCILIATION_REQUIRED', version: prior.version },
-          { $set: { state: 'VERIFIED', verifiedAt: at }, $unset: { reconcileReason: '' }, $inc: { version: 1 } }, { session });
-        if (!changed.matchedCount) throw new Error('Reconciliation receipt changed');
-      } else {
-        await col('payments').insertOne({ _id: paymentId, bookingId: booking._id, intentId: intent._id, provider: 'PAYOS',
-          providerEventId: eventId, providerTransactionReference: reference, state: 'VERIFIED',
-          receiptMoney: { amountVnd: intent.amountVnd, currency: 'VND' }, receivedAt: at, verifiedAt: at,
-          version: 0, storageContractVersion: 1 }, { session });
-      }
-      const changed = await col('paymentintents').updateOne({ _id: intent._id, version: intent.version, state: 'PENDING' },
-        { $set: { state: 'PAID', paidAt: at, paymentLinkId: remote.paymentLinkId }, $inc: { version: 1 } }, { session });
-      if (!changed.matchedCount) throw new Error('Payment intent transition lost its guard');
-      const updated = await finance.touch(booking, session, { state: 'DISPATCH_PENDING', paymentState: 'PAID' });
-      await finance.enqueue(updated, session);
-      await events.create([{ _id: key, type: 'PaymentVerified', bookingId: String(booking._id),
-        resourceId: String(paymentId), actorId: null, at }], { session });
-      await notifications.payment({ eventId: key, booking, reconciliation: false }, session);
-      await commands.create([{ _id: key, fingerprint: eventId, result: { status: 'APPLIED' }, createdAt: at }], { session });
-      return true;
-    });
   }
   async function recordLatePayment({ eventId, receipt, decision, counter }) {
     const at = new Date(receipt.receivedAt), intentId = id(decision.intentId);
@@ -136,12 +72,11 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     });
   }
   return Object.freeze({
-    settlePaidBooking,
     async findPaymentIntentByProviderReference(providerReference) {
       const intent = await col('paymentintents').findOne({ provider: 'PAYOS', providerReference });
       // A reference that is no booking's may be a prepaid product order's payment link.
       if (!intent) return orders.findIntent(providerReference);
-      if (intent.kind === 'COUNTER_BOOKING') return { kind: intent.kind, id: String(intent._id),
+      if (intent.kind === 'COUNTER_BOOKING' || intent.kind === 'GROOMING_PAYMENT') return { kind: intent.kind, id: String(intent._id),
         version: intent.version, state: intent.state, providerReference, amountVnd: intent.amountVnd,
         currency: intent.currency, expiresAt: intent.expiresAt, bookingState: 'AWAITING_PAYMENT' };
       const booking = await col('bookings').findOne({ _id: intent.bookingId });
@@ -151,8 +86,12 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
     },
     async recordWebhookOutcome({ eventId, receipt, decision }) {
       await assertFinanceSourceStorage(connection);
+      if (decision.kind === 'GROOMING_PAYMENT') {
+        const groomingHandBack = getGroomingHandBack?.();
+        if (groomingHandBack) return groomingHandBack.recordVietQrWebhook({ eventId, receipt, decision });
+      }
       const counter = decision.kind === 'COUNTER_BOOKING' ? getCounterCheckout?.() : null;
-      if (decision.type === 'RECONCILE' && decision.kind !== 'PRODUCT_ORDER' && decision.reason === 'INTENT_EXPIRED') {
+      if (decision.type === 'RECONCILE' && decision.kind !== 'PRODUCT_ORDER' && decision.kind !== 'GROOMING_PAYMENT' && decision.reason === 'INTENT_EXPIRED') {
         const late = await recordLatePayment({ eventId, receipt, decision, counter });
         if (late) return late;
       }
@@ -185,15 +124,6 @@ export function createMongoPaymentWebhookRepository({ connection, finance, getCo
         const intent = intentId ? await col('paymentintents').findOne({ _id: intentId, provider: 'PAYOS' }, { session }) : null;
         const booking = intent ? await col('bookings').findOne({ _id: intent.bookingId }, { session }) : null;
         const at = new Date(receipt.receivedAt);
-        // A signed IPN arriving after API-02 settled the exact bank transfer is
-        // a replay, not a second payment. Mismatched envelopes still reconcile.
-        if (previous?.state === 'VERIFIED' && intent && booking && receipt.providerCode === '00'
-          && String(previous.intentId) === String(intent._id) && String(previous.bookingId) === String(booking._id)
-          && intent.providerReference === receipt.providerOrderCode && previous.receiptMoney?.amountVnd === receipt.amountVnd
-          && previous.receiptMoney?.currency === receipt.currency
-          && (!intent.paymentLinkId || intent.paymentLinkId === receipt.providerPaymentLinkId)
-          && await commands.exists({ _id: 'payos:' + lookupEventId(intent.providerReference, receipt.providerTransactionReference) }).session(session))
-          return { status: 'DUPLICATE' };
         const failedAttempt = decision.type === 'MARK_FAILED';
         let reason = decision.type === 'RECONCILE' ? decision.reason : null;
         if (!reason && booking?.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1' &&

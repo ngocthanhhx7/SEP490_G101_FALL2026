@@ -220,12 +220,21 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         { limit: input.limit, cursor: input.statementCursor }, 'periodEnd', 'own-statements', publicStatement);
       const adjustments = await page(models.PayrollAdjustment, { employeeId: actor.userId }, actor,
         { limit: input.limit, cursor: input.adjustmentCursor }, 'requestedAt', 'own-adjustments', publicPayrollAdjustment);
+      // Resolve only the bounded page's owned statement references, independently of statement pagination.
+      const adjustmentStatements = adjustments.items.length ? await models.PayrollStatement.find({
+        employeeId: actor.userId, _id: { $in: adjustments.items.map(row => row.statementId) }
+      }).select('reference periodStart periodEnd').maxTimeMS(5000).lean() : [];
+      const statementById = new Map(adjustmentStatements.map(row => [String(row._id), row]));
       return { contracts: contracts.map(c => ({ id: String(c._id), version: c.version, employmentType: c.employmentType, salaryBasis: c.salaryBasis,
         monthlyBaseVnd: c.monthlyBaseVnd, payCycle: c.payCycle, weeklyMinutes: c.weeklyMinutes, workScheduleMode: c.workScheduleMode, minimumWeeklyMinutes: c.minimumWeeklyMinutes, signedAt: c.signedAt, effectiveAt: c.effectiveAt, endsAt: c.endsAt ?? null,
         endsOn: contractDisplayEndDate(c, nextStarts.get(String(c._id))) })),
-        activeContractId: active ? String(active._id) : null, advances: advances.items, statements: statements.items,
+        currentMonth: payrollMonth(asOf), activeContractId: active ? String(active._id) : null, advances: advances.items, statements: statements.items,
         advanceNextCursor: advances.nextCursor, statementNextCursor: statements.nextCursor,
-        adjustments: adjustments.items, adjustmentNextCursor: adjustments.nextCursor };
+        adjustments: adjustments.items.map(row => {
+          const statement = statementById.get(row.statementId);
+          return { ...row, statementReference: statement?.reference ?? null,
+            statementPeriodStart: statement?.periodStart ?? null, statementPeriodEnd: statement?.periodEnd ?? null };
+        }), adjustmentNextCursor: adjustments.nextCursor };
     },
     async submitAdvance(actor, body, key) {
       role(actor, 'PET_SITTER'); const input = advanceInput(body);

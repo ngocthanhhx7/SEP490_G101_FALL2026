@@ -142,6 +142,36 @@ describe('seed', () => {
 });
 
 describe('catalog', () => {
+  test('UC56 counts completed units of only the requested product without changing stock or exposing order data', async () => {
+    const p = await product('SP-0012'), other = await product('SP-0014');
+    const before = await product('SP-0012');
+    const detail = () => api().get('/api/v1/products/' + p._id).expect(200);
+    expect((await detail()).body.data.soldQuantity).toBe(0);
+    let n = 0;
+    for (const [channel, status, quantity, paid] of [
+      ['ONLINE', 'DELIVERED', 3, true], ['ONLINE', 'PICKED_UP', 2, true],
+      ['COUNTER', 'COMPLETED', 4, true], ['ONLINE', 'PLACED', 20, true],
+      ['ONLINE', 'HANDED_TO_CARRIER', 20, true], ['ONLINE', 'RETURNED', 20, true],
+      ['ONLINE', 'CANCELLED', 20, true], ['COUNTER', 'PAID', 20, true],
+      ['COUNTER', 'COMPLETED', 20, false]
+    ]) {
+      const lines = [{ productId: p._id, productCode: p.code, productName: p.name, quantity, sellingPriceWhenOrdered: p.sellingPrice, unitDiscount: 0 },
+        { productId: other._id, productCode: other.code, productName: other.name, quantity: 7, sellingPriceWhenOrdered: other.sellingPrice, unitDiscount: 0 }];
+      const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.sellingPriceWhenOrdered, 0);
+      const counter = channel === 'COUNTER';
+      await models.ProductOrder.create({ code: 'DH-UC56-' + (++n), channel, status, paid,
+        customerId: actors.a.userId, ...(counter ? { counterCreatedBy: actors.admin.userId } : {}),
+        receiveMethod: counter ? 'COUNTER' : 'PICKUP', paymentMethod: counter ? 'COUNTER_CASH' : 'PAY_AT_SHOP',
+        lines, subtotal, shippingFee: 0, total: subtotal, idempotencyKey: idem(), requestFingerprint: idem() });
+    }
+    const result = (await detail()).body.data;
+    expect(result.soldQuantity).toBe(9);
+    expect(result.available).toBe(before.stockOnHand - before.quantityHeld);
+    expect(result).not.toHaveProperty('lines');
+    expect(result).not.toHaveProperty('customerId');
+    expect(await product('SP-0012')).toEqual(before);
+    expect((await api().get('/api/v1/products').expect(200)).body.data.items[0]).not.toHaveProperty('soldQuantity');
+  });
   test('persists missing sample photos once, protects Admin edits and serves database changes', async () => {
     await models.Product.deleteMany({});
     await provisionStorefrontCatalog({ connection });
@@ -161,7 +191,7 @@ describe('catalog', () => {
     expect((await product('SP-0014')).photos).toEqual([]);
     expect((await product('SP-0037')).photos).toEqual([]);
     const updated = await product('SP-0016');
-    expect(updated).toMatchObject({ photos: ['/assets/products/cat-wet-food.webp'], detailsVersion: 1 });
+    expect(updated).toMatchObject({ photos: ['/assets/products/demo-pwc/cat-wet-food.svg'], detailsVersion: 1 });
     await models.Product.updateOne({ _id: updated._id }, { $set: { name: 'Tên được sửa trong database', sellingPrice: 31000 } });
     const response = await api().get(`/api/v1/products/${updated._id}`).expect(200);
     expect(response.body.data).toMatchObject({ name: 'Tên được sửa trong database', sellingPrice: 31000, photos: updated.photos });

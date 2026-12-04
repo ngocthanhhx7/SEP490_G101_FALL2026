@@ -143,7 +143,6 @@ export function createAuthController({
         !hasOnlyKeys(req.body, new Set(['channel', 'contact'])) ||
         !['EMAIL', 'PHONE'].includes(req.body.channel) ||
         typeof req.body.contact !== 'string' ||
-        !req.body.contact.trim() ||
         typeof req.auth?.userId !== 'string' ||
         !req.auth.userId.trim() ||
         typeof req.auth?.sessionId !== 'string' ||
@@ -151,8 +150,14 @@ export function createAuthController({
       ) {
         throw new AppError(422, 'VALIDATION_FAILED', 'Contact change request is invalid');
       }
+      const contact = req.body.contact.trim();
+      if (!contact) throw new AppError(422, 'MSG01', 'Trường này là bắt buộc.');
+      if (req.body.channel === 'EMAIL' && contact.length > 100) {
+        throw new AppError(422, 'MSG02', 'Nhập email hợp lệ.');
+      }
       const challenge = await otpService.begin({
-        ...req.body,
+        channel: req.body.channel,
+        contact,
         purpose: 'CONTACT_CHANGE',
         actor: req.auth
       });

@@ -73,7 +73,11 @@ the ordinary quote/checkout API with a MATCH reference. Specialized clinic,
 distance and boarding plans retain Staff review. `BookingSitterRatings.jsx` shows one
 rating button per pet sitter who finished a visit while the server returns a
 `ratingDeadlineAt` for the booking, and opens `VerifiedVisitRating.jsx` in a dialog.
-That form uses the verified completed-visit command and preserves uncertain retry payloads.
+The owner checkout read supplies `ratingSitterVisits` separately from operational
+care shifts, including Admin-verified Work done visits (GBR-24/48). The dialog
+shows service, booking dates, sitter and distinct booked-visit count, requires
+an explicit 1–5 star choice, accepts optional comments and shows MSG138 as a toast
+after a confirmed save. That form preserves uncertain retry payloads.
 
 `SitterRecommendationsPage` displays an advisory shortlist from shared owned
 pets/confirmed addresses; it never sets prices or sends offers.

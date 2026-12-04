@@ -1,9 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { pendingSessionAdapter } from '../services/session-adapter.js';
 import { SESSION_INVALIDATED_EVENT } from '../services/api-client.js';
+import { isSingleRole } from '../utils/role-access.js';
 
 const SessionContext = createContext(null);
-import { isSingleRole } from '../utils/role-access.js';
+const SESSION_HINT_KEY = 'pwc:authenticated-in-tab';
+
+function hasSessionHint() {
+  try { return window.sessionStorage.getItem(SESSION_HINT_KEY) === '1'; }
+  catch { return false; }
+}
+
+function saveSessionHint(active) {
+  // This tab-scoped hint only controls sign-in copy. It carries no identity or credentials.
+  try {
+    if (active) window.sessionStorage.setItem(SESSION_HINT_KEY, '1');
+    else window.sessionStorage.removeItem(SESSION_HINT_KEY);
+  } catch { /* Session handling is still available when browser storage is disabled. */ }
+}
 
 function validateSession(result) {
   if (!['guest', 'authenticated', 'pending'].includes(result?.status)) throw new Error('Invalid session result');
@@ -23,7 +37,19 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
   const [revalidation, setRevalidation] = useState('idle');
   const recheck = useRef(null);
   const blocked = useRef(false);
+  const wasAuthenticated = useRef(false);
   adapterRef.current = adapter;
+  const rememberAuthentication = useCallback(() => {
+    wasAuthenticated.current = true;
+    saveSessionHint(true);
+  }, []);
+  const setGuest = useCallback(({ interrupted }) => {
+    const knownSession = wasAuthenticated.current || hasSessionHint();
+    wasAuthenticated.current = false;
+    saveSessionHint(false);
+    setSession(previous => interrupted && (knownSession || previous.reason === 'SESSION_EXPIRED')
+      ? { status: 'guest', reason: 'SESSION_EXPIRED' } : { status: 'guest' });
+  }, []);
   useEffect(() => {
     const current = ++generation.current;
     const controller = new AbortController();
@@ -36,21 +62,27 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
     Promise.resolve().then(() => adapter.resolve({ signal: controller.signal }))
       .then((result) => {
         if (controller.signal.aborted || generation.current !== current) return;
-        setSession(validateSession(result));
+        const next = validateSession(result);
+        if (next.status === 'guest') setGuest({ interrupted: true });
+        else {
+          if (next.status === 'authenticated') rememberAuthentication();
+          setSession(next);
+        }
       }).catch(() => {
         if (!controller.signal.aborted && generation.current === current) setSession({ status: 'error' });
       });
     return () => controller.abort();
-  }, [adapter, revision]);
-  const invalidate = useCallback(() => {
+  }, [adapter, revision, rememberAuthentication, setGuest]);
+  const clearSession = useCallback((interrupted) => {
     ++generation.current;
     resolution.current?.abort();
     recheck.current?.abort();
     recheck.current = null;
     blocked.current = false;
     setRevalidation('idle');
-    setSession({ status: 'guest' });
-  }, []);
+    setGuest({ interrupted });
+  }, [setGuest]);
+  const invalidate = useCallback(() => clearSession(true), [clearSession]);
   useEffect(() => {
     const handleInvalidated = () => invalidate();
     window.addEventListener(SESSION_INVALIDATED_EVENT, handleInvalidated);
@@ -77,9 +109,13 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
       if (controller.signal.aborted || generation.current !== current) return;
       if (result.status === 'pending') throw new Error('Session verification pending');
       blocked.current = false;
+      if (result.status === 'guest') {
+        setGuest({ interrupted: true });
+        setRevalidation('idle');
+        return;
+      }
       setSession(previous => {
-        const sameUser = result.status === 'authenticated'
-          && previous.user?.id === result.user.id
+        const sameUser = previous.user?.id === result.user.id
           && (previous.user.roles ?? [previous.user.role])[0] === (result.user.roles ?? [result.user.role])[0]
           && previous.user.displayName === result.user.displayName;
         return sameUser ? previous : result;
@@ -90,7 +126,7 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
     } finally {
       if (recheck.current === controller) recheck.current = null;
     }
-  }, [session.status]);
+  }, [session.status, setGuest]);
   useEffect(() => {
     if (!foreground || session.status !== 'authenticated') return;
     const visible = () => { if (!document.hidden) revalidate(); };
@@ -127,9 +163,12 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
     resolution.current?.abort();
     const result = validateSession(await action(input));
     if (generation.current !== current) return { status: 'guest' };
-    if (result.status === 'authenticated') setSession(result);
+    if (result.status === 'authenticated') {
+      rememberAuthentication();
+      setSession(result);
+    }
     return result;
-  }, []);
+  }, [rememberAuthentication]);
   const logout = useCallback(async () => {
     const logoutAction = adapterRef.current.logout;
     if (typeof logoutAction !== 'function') {
@@ -143,12 +182,12 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
     recheck.current = null;
     try {
       await logoutAction();
-      invalidate();
+      clearSession(false);
     } catch (error) {
       if (generation.current === current && blocked.current) void revalidate();
       throw error;
     }
-  }, [invalidate, revalidate]);
+  }, [clearSession, revalidate]);
   const value = useMemo(() => ({ ...session, invalidate, refresh, revalidation, revalidate, updateDisplayName, getCsrfToken,
     requestLoginOtp, login, logout }),
   [session, invalidate, refresh, revalidation, revalidate, updateDisplayName, getCsrfToken, requestLoginOtp, login, logout]);

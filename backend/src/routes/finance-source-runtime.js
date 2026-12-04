@@ -23,7 +23,7 @@ import { createPrivateImageService } from '../services/private-image.service.js'
 import { createContactCrypto } from '../services/contact-crypto.service.js';
 import { createCustomerPhoneDirectory } from '../services/product-sales/customer-phone-directory.service.js';
 
-export function financeSourceRuntime({ config, connection, ports, env = {}, clock = Date.now, sessionService, getCounterCheckout }) {
+export function financeSourceRuntime({ config, connection, ports, env = {}, clock = Date.now, sessionService, getCounterCheckout, getGroomingHandBack }) {
   if (env.FINANCE_SOURCES_ENABLED !== undefined && !['true', 'false'].includes(env.FINANCE_SOURCES_ENABLED)) {
     throw new TypeError('FINANCE_SOURCES_ENABLED must be true or false');
   }
@@ -34,9 +34,8 @@ export function financeSourceRuntime({ config, connection, ports, env = {}, cloc
   const session = sessionService ?? createSessionService({ connection, clock,
     tokenSecret: config.auth.tokenSecret, csrfSecret: config.auth.csrfSecret });
   const payos = loadPayosConfig(env);
-  const paymentRepository = createMongoPaymentWebhookRepository({ connection, finance: service, getCounterCheckout });
   const webhook = payos ? createPayosPaymentWebhookService({ provider: createPayosProvider(payos),
-    repository: paymentRepository, clock: () => new Date(clock()) }) : null;
+    repository: createMongoPaymentWebhookRepository({ connection, finance: service, getCounterCheckout, getGroomingHandBack }), clock: () => new Date(clock()) }) : null;
   const bookingCancellation = createBookingCancellationService({ connection, clock });
   const controller = createFinanceSourceController({ service, webhook, bookingCancellation });
   const router = Router();
@@ -76,5 +75,5 @@ export function financeSourceRuntime({ config, connection, ports, env = {}, cloc
   router.post('/bookings/:id/tax-assessments', auth, requireRoles('ADMIN'), csrf, controller.assessment);
   router.get('/admin/booking-refunds', auth, requireRoles('ADMIN'), controller.adminBookingRefunds);
   if (webhook) router.post('/payments/payos/webhook', controller.payment);
-  return { router, service, complaints, bookingCancellation, settlePaidBooking: paymentRepository.settlePaidBooking };
+  return { router, service, complaints, bookingCancellation };
 }
