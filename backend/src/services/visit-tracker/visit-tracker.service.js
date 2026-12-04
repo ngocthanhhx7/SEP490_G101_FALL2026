@@ -161,7 +161,16 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
     if (showProfile && sitter.state === 'ACTIVE' && sitter.roles?.includes('PET_SITTER') && sitter.synthetic !== true
       && await col('sitterstatuses').findOne({ userId: id, status: 'ACTIVE' }, { session, ...timeLimit, projection: { _id: 1 } })) {
       profile = await col('sitterpublicprofiles').findOne({ userId: id, state: 'APPROVED' },
-        { session, ...timeLimit, projection: { _id: 0, bio: 1, areas: 1 } });
+        { session, ...timeLimit, projection: { _id: 0, bio: 1, areas: 1, experience: 1 } });
+      if (profile?.bio) {
+        const recent = await col('reviews').find({
+          sitterId: { $in: [id, String(id)] }, state: 'PUBLISHED', direction: 'CUSTOMER_TO_SITTER',
+          visibility: 'ROLE_SCOPED', rating: { $in: [1, 2, 3, 4, 5] }, createdAt: { $type: 'date', $lte: new Date(clock()) }
+        }, { session, ...timeLimit, projection: { _id: 0, rating: 1, createdAt: 1, comment: 1 } })
+          .sort({ createdAt: -1, _id: -1 }).limit(10).toArray();
+        profile.recentRatings = recent.map(row => ({ rating: row.rating, createdAt: row.createdAt,
+          comment: typeof row.comment === 'string' ? row.comment : '' }));
+      }
     }
     return { name: sitter.displayName, rating: result?.rating ?? null, reviewCount: result?.reviewCount ?? 0,
       ...(profile?.bio && { profile }) };
@@ -205,7 +214,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
           && isTrackerIncidentWindowOpen(visit, asOf)
           && Boolean(booking.visitIds?.some(id => id instanceof Types.ObjectId && id.equals(visit._id)));
         const pets = await visitPets(visit, customerId, session);
-        const sitter = await visitSitter(visit.sitterId, session, ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED'].includes(visit.state));
+        const sitter = await visitSitter(visit.sitterId, session, ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'].includes(visit.state));
         const checkInVisible = Boolean(currentDate(visit.checkInAt, asOf));
         const checkOutVisible = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(visitReportCheckoutAt(visit.checkOutAt, asOf)));
         const allowedEvidenceKinds = ['IN_PROGRESS', 'COMPLETED'].includes(visit.state)

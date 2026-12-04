@@ -7,3 +7,10 @@ customer, with their pet and private image references. The existing private imag
 route authorizes each read. No image bytes, address access notes or location
 history are returned. The route is mounted by the customer read runtime with
 booking checkout.
+
+UC-87/GBR-48 and UC-72: an owner may read up to ten recent published
+role-scoped customer-to-sitter reviews in an approved assigned sitter profile,
+including Staff-closed visits. The projection contains stars, date and comment
+only, never reviewer identity or private verification metadata. The directory
+offers the same bounded anonymous ratings to Customers with a current assigned
+visit in their own booking; it does not broaden profile access.

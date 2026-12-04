@@ -191,6 +191,9 @@ function CustomerBookingDetail({ bookingId }) {
       const visit = !rowCancelled ? changeable.find(item => item.id === row.id || item.customerVisitId === row.id) : null;
       return <div className="booking-visit-actions">
         {canTrack && <Link className="booking-visit-track-link" to={visitTrackerPath(bookingId, row.id)}>Theo dõi buổi</Link>}
+        {canTrack && row.sitterName && ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'].includes(row.state) &&
+          <Link className="pwc-button pwc-button--secondary" to={visitTrackerPath(bookingId, row.id)}
+            state={{ openSitterProfile: true }}>Xem hồ sơ người chăm sóc</Link>}
         {visit && <Button variant="ghost" className="booking-change-visit-action"
           aria-label={'Đổi giờ buổi ' + bookingChangeVisitLabel(visit)}
           onClick={() => openBookingChange(visit.id)}>Đổi giờ</Button>}

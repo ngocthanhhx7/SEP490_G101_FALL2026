@@ -35,6 +35,7 @@ import { createBookingDetailsService } from '../../src/services/booking-proposal
 import { createBookingCheckoutService } from '../../src/services/booking-proposals/booking-checkout.service.js';
 import { reasonsOfVisit } from '../../src/services/employee-scheduling/needs-action.service.js';
 import { finalizeExceptionalBooking } from '../../src/services/employee-scheduling/booking-terminal.service.js';
+import { createVisitClosureService } from '../../src/services/employee-scheduling/visit-closure.service.js';
 import { readDirectedSitterPage } from '../../src/services/booking-proposals/directed-sitter-directory.service.js';
 import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
 
@@ -2425,6 +2426,57 @@ test('a booking closed after a cancelled visit is rated for seven days from its 
   await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(sitter.userId), state: 'APPROVED' });
   const directory = await readDirectedSitterPage(connection.db, serviceId);
   expect(directory.sitters.find(row => row.id === sitter.userId)).toMatchObject({ rating: 4, reviewCount: 1 });
+});
+
+test('UC87 accepts Admin Work done, excludes No service and pending closure, and guards concurrent reviews', async () => {
+  const visits = () => connection.collection('visits');
+  const normal = await employee(), workDone = await employee(), noService = await employee();
+  const admin = actor('ADMIN');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
+  const first = await visit({ start: '2026-11-10T02:00:00Z' });
+  const second = { ...first, _id: oid(), sequence: 1, startAt: new Date('2026-11-11T02:00:00Z'), endAt: new Date('2026-11-11T03:00:00Z') };
+  const third = { ...first, _id: oid(), sequence: 2, startAt: new Date('2026-11-12T02:00:00Z'), endAt: new Date('2026-11-12T03:00:00Z') };
+  await connection.collection('visits').insertMany([second, third]);
+  await connection.collection('bookings').updateOne({ _id: first.bookingId },
+    { $set: { visitIds: [first._id, second._id, third._id], originalVisitCount: 3, careVisitCount: 3 } });
+  await visits().updateOne({ _id: first._id }, { $set: { state: 'COMPLETED', version: 3,
+    sitterId: new mongoose.Types.ObjectId(normal.userId), checkInAt: first.startAt, checkOutAt: first.endAt, completedAt: first.endAt } });
+  for (const [row, sitter] of [[second, workDone], [third, noService]]) {
+    await visits().updateOne({ _id: row._id }, { $set: { state: 'IN_PROGRESS', version: 3,
+      sitterId: new mongoose.Types.ObjectId(sitter.userId), checkInAt: row.startAt } });
+  }
+  const closedAt = new Date('2026-11-12T06:00:00Z');
+  const closure = createVisitClosureService({ repository: module.repository, clock: () => +closedAt });
+  await closure.close(staff, String(second._id), { expectedVersion: 3, reason: 'Synthetic missed checkout' }, 'uc87-close-work-done');
+  await closure.close(staff, String(third._id), { expectedVersion: 3, reason: 'Synthetic missed checkout' }, 'uc87-close-no-service');
+  const checkout = createBookingCheckoutService({ connection, clock });
+  reviewNow = +closedAt;
+  expect(await checkout.read(customer, String(first.bookingId))).toMatchObject({ ratingDeadlineAt: null, ratingSitterVisits: [] });
+  await rateVisit(String(first._id), 'uc87-pending-normal').expect(409);
+  await rateVisit(String(second._id), 'uc87-pending-closed').expect(409);
+  await closure.verify(admin, String(second._id), { expectedVersion: 4, reason: 'Synthetic verified service', outcome: 'SERVICE_PERFORMED',
+    actualEndedAt: second.endAt.toISOString(), reportsComplete: false, evidenceReference: 'uc87-synthetic-work-proof' }, 'uc87-verify-work-done');
+  await closure.verify(admin, String(third._id), { expectedVersion: 4, reason: 'Synthetic no service', outcome: 'NO_SERVICE',
+    evidenceReference: 'uc87-synthetic-no-work' }, 'uc87-verify-no-service');
+  const loaded = await checkout.read(customer, String(first.bookingId));
+  expect(loaded.ratingDeadlineAt).toEqual(new Date(+closedAt + 7 * 86400000));
+  expect(loaded.ratingSitterVisits.map(row => row.sitterId).sort()).toEqual([normal.userId, workDone.userId].sort());
+  expect(loaded.ratingSitterVisits).toContainEqual(expect.objectContaining({ id: String(second._id), version: 5, sitterId: workDone.userId }));
+  expect(JSON.stringify(loaded.ratingSitterVisits)).not.toContain('uc87-synthetic-work-proof');
+  await rateVisit(String(third._id), 'uc87-refuse-no-service').expect(409);
+  const [a, b] = await Promise.all([rateVisit(String(second._id), 'uc87-work-rate-a'), rateVisit(String(second._id), 'uc87-work-rate-b')]);
+  expect([a.status, b.status].sort()).toEqual([201, 409]);
+  expect((a.status === 201 ? a : b).body.data.review.state).toBe('PUBLISHED');
+  await rateVisit(String(first._id), 'uc87-normal-rate').expect(201);
+  expect(await connection.collection('reviews').countDocuments({ bookingId: String(first.bookingId) })).toBe(2);
+  const stored = await visits().findOne({ _id: second._id });
+  expect(stored.state).toBe('STAFF_CLOSED');
+  expect(stored.completedAt).toBeUndefined();
+  expect(stored.checkOutAt).toBeUndefined();
+  expect((await checkout.read(customer, String(first.bookingId))).ratedSitterIds.sort()).toEqual([normal.userId, workDone.userId].sort());
+  await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(workDone.userId), state: 'APPROVED' });
+  const directory = await readDirectedSitterPage(connection.db, serviceId);
+  expect(directory.sitters.find(row => row.id === workDone.userId)).toMatchObject({ rating: 4, reviewCount: 1 });
 });
 
 test('nobody can be rated when every visit of the booking was cancelled', async () => {

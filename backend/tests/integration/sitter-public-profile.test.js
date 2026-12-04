@@ -105,6 +105,52 @@ test('directory cursor binds identity/search and profile reads stay self-only', 
     .resolves.toMatchObject({ pending: true });
 });
 
+test('UC87 directory reveals recent anonymous ratings only to the assigned booking owner', async () => {
+  await submit(); await approve(1);
+  const customer = actor(await users.create({ displayName: 'Synthetic owner', state: 'ACTIVE', roles: ['CUSTOMER'] }));
+  const outsider = actor(await users.create({ displayName: 'Synthetic outsider', state: 'ACTIVE', roles: ['CUSTOMER'] }));
+  const oid = value => new mongoose.Types.ObjectId(value);
+  const bookingId = oid(), visitId = oid(), wrongVisitId = oid();
+  const bookings = connection.db.collection('bookings'), visits = connection.db.collection('visits');
+  const reviews = connection.db.collection('reviews');
+  const base = { sitterId: oid(sitter.userId), direction: 'CUSTOMER_TO_SITTER', state: 'PUBLISHED',
+    visibility: 'ROLE_SCOPED', rating: 4, customerId: 'PRIVATE_REVIEWER', evidenceReference: 'PRIVATE_PROOF' };
+  try {
+    await bookings.insertOne({ _id: bookingId, customerId: oid(customer.userId), visitIds: [visitId] });
+    await visits.insertMany([
+      { _id: visitId, bookingId, customerId: oid(customer.userId), sitterId: oid(sitter.userId), state: 'COMPLETED' },
+      { _id: wrongVisitId, bookingId, customerId: oid(outsider.userId), sitterId: oid(sitter.userId), state: 'COMPLETED' }
+    ]);
+    const now = Date.now();
+    await reviews.insertMany([
+      ...Array.from({ length: 11 }, (_, i) => ({ ...base, createdAt: new Date(now - 1000 - i * 1000), comment: 'Feedback ' + i })),
+      { ...base, state: 'SUBMITTED', createdAt: new Date(now - 1), comment: 'DRAFT_PRIVATE' },
+      { ...base, visibility: 'PRIVATE', createdAt: new Date(now - 1), comment: 'HIDDEN_PRIVATE' },
+      { ...base, createdAt: new Date(now + 86400000), comment: 'FUTURE_PRIVATE' }
+    ]);
+    const reader = createSitterListService({ repository: directory });
+    const result = await reader.read({ actor: customer });
+    const row = result.data.items[0];
+    expect(row.recentRatings).toHaveLength(10);
+    expect(row.recentRatings[0]).toEqual({ rating: 4, createdAt: new Date(now - 1000).toISOString(), comment: 'Feedback 0' });
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE_REVIEWER|PRIVATE_PROOF|DRAFT_PRIVATE|HIDDEN_PRIVATE|FUTURE_PRIVATE|Feedback 10/);
+    for (const viewer of [outsider, staff]) {
+      const item = (await reader.read({ actor: viewer })).data.items[0];
+      expect(item.reviewCount).toBe(13);
+      expect(item).not.toHaveProperty('recentRatings');
+    }
+    await visits.updateOne({ _id: visitId }, { $set: { state: 'CANCELLED' } });
+    expect((await reader.read({ actor: customer })).data.items[0]).not.toHaveProperty('recentRatings');
+    await visits.updateOne({ _id: visitId }, { $set: { state: 'COMPLETED', sitterId: oid() } });
+    expect((await reader.read({ actor: customer })).data.items[0]).not.toHaveProperty('recentRatings');
+    await visits.updateOne({ _id: visitId }, { $set: { sitterId: oid(sitter.userId) } });
+    await bookings.updateOne({ _id: bookingId }, { $set: { counterProfileHidden: true } });
+    expect((await reader.read({ actor: customer })).data.items[0]).not.toHaveProperty('recentRatings');
+  } finally {
+    await visits.deleteMany({ bookingId }); await bookings.deleteOne({ _id: bookingId });
+  }
+});
+
 test('missing moderation collection keeps approved profiles readable with unknown ratings', async () => {
   await submit(); await approve(1);
   await connection.db.collection('reviews').drop();

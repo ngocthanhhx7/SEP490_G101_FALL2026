@@ -24,6 +24,11 @@ change. Suggested paths: `/customer/dashboard`, `/sitter/dashboard`, `/staff/das
 The sitter list does not claim availability or auto-create a booking. Payroll is Admin
 only and all financial commands remain in P41. Visuals are PROVISIONAL without Figma.
 
+UC-87: the sitter directory renders a scoped rating disclosure component. Only
+rows containing the server-authorized recentRatings field can expand anonymous
+stars, date and comment; the shared projection preserves search and pagination.
+Expansion resets with a new snapshot or account, and no reviews are persisted.
+
 `SaleStaffDashboardPage` is the Sale Staff overview (UC-94). Five compact task
 counts retain their existing tab links. A bounded action queue opens individual
 online orders and faulty-product claims through their detail query parameters;

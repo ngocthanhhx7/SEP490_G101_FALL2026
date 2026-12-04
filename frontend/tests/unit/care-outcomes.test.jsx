@@ -49,9 +49,9 @@ test.each([false, true])('assigned care resolves pet trait labels when instructi
 test('rating preserves the same payload and key after an uncertain response', async () => {
   const api = { rateVisit: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { review: { id: 'review' } } }) };
   render(<VerifiedVisitRating api={api} visit={{ id: 'visit', version: 4, serviceName: 'Chăm sóc' }} />);
-  fireEvent.change(screen.getByLabelText('Mức hài lòng'), { target: { value: '4' } });
+  fireEvent.click(screen.getByRole('radio', { name: '4 sao' }));
   fireEvent.submit(screen.getByText('Gửi đánh giá').closest('form'));
-  await screen.findByText('Kiểm tra lại đánh giá'); expect(screen.getByLabelText('Mức hài lòng')).toBeDisabled();
+  await screen.findByText('Kiểm tra lại đánh giá'); expect(screen.getByRole('radio', { name: '4 sao' })).toBeDisabled();
   fireEvent.submit(screen.getByText('Kiểm tra lại đánh giá').closest('form'));
   await screen.findByText('Cảm ơn bạn. Đánh giá của bạn đã được lưu.');
   expect(api.rateVisit.mock.calls[0]).toEqual(api.rateVisit.mock.calls[1]);
