@@ -1,0 +1,25 @@
+{
+  "mode": "mobile",
+  "bookingCountBefore": 1,
+  "bookingCountAfterRejection": 1,
+  "bookingCountAfterConfirmation": 2,
+  "assertionNote": "Previous browser run asserted that rejection did not persist a booking and that explicit skip then persisted exactly one booking. Readback verified absent pickupFee is equivalent to no pickup, not a numeric zero property.",
+  "bookingId": "6b13066e5cc8ef6e47c6f588",
+  "saved": {
+    "state": "AWAITING_PAYMENT",
+    "paymentState": "UNPAID",
+    "amount": 148500,
+    "shifts": [
+      {
+        "id": "6b13066e5cc8ef6e47c6f58a",
+        "state": "SCHEDULED",
+        "location": "FACILITY",
+        "requestedSitterId": null,
+        "consent": false,
+        "pickup": null,
+        "queue": [],
+        "offers": 0
+      }
+    ]
+  }
+}

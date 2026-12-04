@@ -1,0 +1,32 @@
+{
+  "fresh": {
+    "panel": "Thú cưng *\nMilo Demo · Chó · 4 kg\n\nMỗi lịch đặt cho một thú cưng. Muốn đặt cho bé khác, bạn tạo thêm một lịch.\n\nCập nhật hồ sơ chăm sóc\nSố buổi\n\nCửa hàng thử nghiệm UC25\n\nĐón và trả tận nhà\n\nCửa hàng đến nhà đón và đưa thú cưng về\n\nĐịa chỉ đón\nChọn địa chỉ đón\nNhà demo\nKhoảng cách\n4,0 km\nPhí đón (cả hai chiều)\n30.000 đ\nThêm hoặc sửa địa chỉ trên bản đồ",
+    "summary": "Tóm tắt và giá\nLỊCH ĐẶT\nDịch vụ\nMassage thư giãn\nThú cưng\nMilo Demo · Chó · 4 kg\nĐịa chỉ\nCửa hàng thử nghiệm UC25\nSố buổi\n1 buổi · 30 phút mỗi buổi\nBuổi 1\n10/12/2026 10:15 · Tại cửa hàng\nCHI TIẾT GIÁ\n\nGiá hoặc điều kiện đã thay đổi. Tổng trước đó: 168.500 ₫. Tổng mới: 178.500 ₫. Vui lòng kiểm tra và xác nhận lại lịch đặt.\n\nGiá cơ bản\n150.000 ₫\nPhụ phí thú cưng\n+ 0 ₫\nGiá một buổi × 1 buổi\n150.000 ₫\nGiảm nhiều buổi (1%)\n− 1.500 ₫\nƯu đãi hạng Member (0%)\n− 0 ₫\nPhí đón và trả tận nhà\n30.000 ₫\nTổng thanh toán\n178.500 ₫\n\nĐã giảm 1.500 ₫. Giá được xác nhận khi đặt lịch."
+  },
+  "url": "/account/bookings/6b13063f5cc8ef6e47c6f581",
+  "before": 0,
+  "after": 1,
+  "saved": {
+    "state": "AWAITING_PAYMENT",
+    "paymentState": "UNPAID",
+    "amount": 178500,
+    "serviceTotal": 148500,
+    "pickupFee": 30000,
+    "shifts": [
+      {
+        "id": "6b13063f5cc8ef6e47c6f583",
+        "state": "SCHEDULED",
+        "location": "FACILITY",
+        "requestedSitterId": null,
+        "consent": false,
+        "pickup": {
+          "feeVnd": 30000,
+          "distanceMeters": 4000,
+          "policyVersion": 1
+        },
+        "queue": [],
+        "offers": 0
+      }
+    ]
+  }
+}

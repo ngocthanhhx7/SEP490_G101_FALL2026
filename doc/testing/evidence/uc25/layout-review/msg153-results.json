@@ -1,0 +1,60 @@
+[
+  {
+    "mode": "desktop",
+    "old": "118.800 ₫",
+    "newer": {
+      "total": "138.600 ₫",
+      "alert": "Giá hoặc điều kiện đã thay đổi. Tổng trước đó: 118.800 ₫. Tổng mới: 138.600 ₫. Vui lòng kiểm tra và xác nhận lại lịch đặt."
+    },
+    "bookingCountBefore": 2,
+    "bookingCountAfterRejection": 2,
+    "bookingCountAfterConfirmation": 3,
+    "bookingId": "6b1306bb5cc8ef6e47c6f590",
+    "saved": {
+      "state": "AWAITING_PAYMENT",
+      "paymentState": "UNPAID",
+      "amount": 138600,
+      "shifts": [
+        {
+          "id": "6b1306bb5cc8ef6e47c6f592",
+          "state": "SCHEDULED",
+          "location": "HOME",
+          "requestedSitterId": null,
+          "consent": false,
+          "pickup": null,
+          "queue": [],
+          "offers": 0
+        }
+      ]
+    }
+  },
+  {
+    "mode": "mobile",
+    "old": "138.600 ₫",
+    "newer": {
+      "total": "158.400 ₫",
+      "alert": "Giá hoặc điều kiện đã thay đổi. Tổng trước đó: 138.600 ₫. Tổng mới: 158.400 ₫. Vui lòng kiểm tra và xác nhận lại lịch đặt."
+    },
+    "bookingCountBefore": 3,
+    "bookingCountAfterRejection": 3,
+    "bookingCountAfterConfirmation": 4,
+    "bookingId": "6b1306bf5cc8ef6e47c6f598",
+    "saved": {
+      "state": "AWAITING_PAYMENT",
+      "paymentState": "UNPAID",
+      "amount": 158400,
+      "shifts": [
+        {
+          "id": "6b1306bf5cc8ef6e47c6f59a",
+          "state": "SCHEDULED",
+          "location": "HOME",
+          "requestedSitterId": null,
+          "consent": false,
+          "pickup": null,
+          "queue": [],
+          "offers": 0
+        }
+      ]
+    }
+  }
+]

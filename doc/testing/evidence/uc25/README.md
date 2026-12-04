@@ -21,3 +21,9 @@
 Kiểm thử tự động trên source: backend 339/339 (15 suites), frontend 143/143 (9 suites); architecture, lint backend/frontend, build frontend và git diff --check đều đạt. Hồi quy counter/grooming có chạy. FACILITY, phí pickup thay đổi/quá xa/không xác định khoảng cách, MSG153 và MSG162 có kiểm thử tự động; không phải các kịch bản browser E2E đã nghiệm thu. Không mở link payOS thật, không xác nhận giao dịch tài chính.
 
 R3 ngày 03/12/2026, UC25 trang 136–137 và Screen 7.1.1 trang 245–247 cho phép địa điểm theo cấu hình, gồm FACILITY phù hợp. Trích UC25 bước 4 (trang 136): “at home, at the shop or outdoor”; “pick-up and return at home for a visit at the shop if wanted”. Bước 4.1 (trang 137): “The visit at the shop is booked without pick-up (GBR-53).” Screen 7.1.1 (trang 246): “A service with no place set cannot be booked”. Phạm vi đề xuất thay đổi so với quyết định HOME/OUTDOOR ngày 01/12 đã được ghi rõ trong [README backend](../../../../backend/src/services/booking-proposals/README.md), [README frontend](../../../../frontend/src/utils/README.md) và [hợp đồng checkout API](../../../api/employee-scheduling-checkout.md), chờ reviewer xác nhận. Grooming cửa hàng vẫn đi UC58; không đổi UC96.
+
+## Bổ sung nghiệm thu review PR #719 — 05/12/2026 (giờ Việt Nam)
+
+Source mới: [103759ff](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/103759ff548f4152f1d65b36f758cf857f22f623).
+Xem [ảnh và kết quả browser mới](layout-review/README.md). Bộ ảnh cũ ở trên
+vẫn là kết quả của source 3bb875bf, không được gán lại cho bản mới.

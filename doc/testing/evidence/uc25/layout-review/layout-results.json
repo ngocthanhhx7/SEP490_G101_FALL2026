@@ -1,0 +1,46 @@
+{
+  "fixture": "isolated synthetic Customer, MongoMemoryReplSet",
+  "sourceCommit": "103759ff548f4152f1d65b36f758cf857f22f623",
+  "results": [
+    {
+      "mode": "desktop",
+      "viewport": 1440,
+      "scrollWidth": 1425,
+      "careOutside": true,
+      "careCollapsed": true,
+      "ordered": true,
+      "panelX": 981,
+      "calendarX": 132,
+      "panelY": 464,
+      "calendarY": 464,
+      "pet": "Milo Demo · Chó · 4 kg",
+      "summary": "Tóm tắt và giá\nLỊCH ĐẶT\nDịch vụ\nChăm sóc tại gia\nThú cưng\nMilo Demo · Chó · 4 kg\nĐịa chỉ\nNhà demo\nSố buổi\n1 buổi · 60 phút mỗi buổi\nBuổi 1\n08/12/2026 10:15 · Tại nhà\nCHI TIẾT GIÁ\nGiá cơ bản\n120.000 ₫\nPhụ phí thú cưng\n+ 0 ₫\nGiá một buổi × 1 buổi\n120.000 ₫\nGiảm nhiều buổi (1%)\n− 1.200 ₫\nƯu đãi hạng Member (0%)\n− 0 ₫\nTổng thanh toán\n118.800 ₫\n\nĐã giảm 1.200 ₫. Giá được xác nhận khi đặt lịch.",
+      "selected": {
+        "text": "Milo Demo · Chó · 4 kg",
+        "check": true,
+        "count": 2,
+        "disabled": 0
+      }
+    },
+    {
+      "mode": "mobile",
+      "viewport": 390,
+      "scrollWidth": 390,
+      "careOutside": true,
+      "careCollapsed": true,
+      "ordered": true,
+      "panelX": 32,
+      "calendarX": 32,
+      "panelY": 452,
+      "calendarY": 946,
+      "pet": "Milo Demo · Chó · 4 kg",
+      "summary": "Tóm tắt và giá\nLỊCH ĐẶT\nDịch vụ\nChăm sóc tại gia\nThú cưng\nMilo Demo · Chó · 4 kg\nĐịa chỉ\nNhà demo\nSố buổi\n1 buổi · 60 phút mỗi buổi\nBuổi 1\n08/12/2026 10:15 · Tại nhà\nCHI TIẾT GIÁ\nGiá cơ bản\n120.000 ₫\nPhụ phí thú cưng\n+ 0 ₫\nGiá một buổi × 1 buổi\n120.000 ₫\nGiảm nhiều buổi (1%)\n− 1.200 ₫\nƯu đãi hạng Member (0%)\n− 0 ₫\nTổng thanh toán\n118.800 ₫\n\nĐã giảm 1.200 ₫. Giá được xác nhận khi đặt lịch.",
+      "selected": {
+        "text": "Milo Demo · Chó · 4 kg",
+        "check": true,
+        "count": 2,
+        "disabled": 0
+      }
+    }
+  ]
+}

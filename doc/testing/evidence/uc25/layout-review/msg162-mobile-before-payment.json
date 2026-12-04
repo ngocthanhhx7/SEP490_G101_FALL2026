@@ -1,0 +1,31 @@
+{
+  "mode": "mobile",
+  "bookingId": "6b1307a35cc8ef6e47c6f5a3",
+  "dialog": "Người chăm sóc mong muốn không rảnh\nĐóng\n\nSitter Demo UC25 không thể nhận Buổi 1 (15/12/2026 10:15): Chưa được xác nhận năng lực cho dịch vụ này.. Nhân viên sẽ đề xuất người chăm sóc khác cho các buổi này. Bạn có thể đổi ngày giờ hoặc vẫn đặt lịch.\n\nĐổi ngày giờ\nVẫn đặt",
+  "bookingCountBefore": 5,
+  "bookingCountAfterDialog": 5,
+  "bookingCountAfterChangeDates": 5,
+  "bookingCountAfterConsent": 6,
+  "saved": {
+    "state": "AWAITING_PAYMENT",
+    "paymentState": "UNPAID",
+    "amount": 158400,
+    "shifts": [
+      {
+        "id": "6b1307a35cc8ef6e47c6f5a5",
+        "state": "SCHEDULED",
+        "location": "HOME",
+        "requestedSitterId": "6b12f8ea5cc8ef6e47c6f4e5",
+        "consent": true,
+        "review": {
+          "code": "DIRECTED_SCHEDULE_REVIEW_REQUIRED",
+          "reason": "SERVICE_CAPABILITY_REQUIRED",
+          "at": "2026-12-04T18:34:11.706Z"
+        },
+        "pickup": null,
+        "queue": [],
+        "offers": 0
+      }
+    ]
+  }
+}
