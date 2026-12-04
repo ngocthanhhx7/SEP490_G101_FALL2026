@@ -1129,6 +1129,68 @@ test.each([false, true])('JOB-03 records verified API-02 payment once and preser
   expect(await worker.runBatch()).toMatchObject({ settled: 0, expired: 0 });
 });
 
+test.each([
+  ['partial', false], ['partial', true], ['excess', false], ['split', false], ['split', true]
+])('JOB-03 refunds terminal late receipts exactly once (%s, worker first: %s)', async (kind, workerFirst) => {
+  const suffix = kind + '-' + workerFirst;
+  const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'job03-refund-' + suffix);
+  const bookingKey = new mongoose.Types.ObjectId(booked.id);
+  await checkout.paymentLink(owner, booked.id, 'job03-refund-link-' + suffix);
+  const intent = await connection.collection('paymentintents').findOne({ bookingId: bookingKey });
+  const amounts = kind === 'partial' ? [10000] : kind === 'excess' ? [intent.amountVnd + 1000] : [3000, 7000];
+  const receiptTotal = amounts.reduce((sum, amount) => sum + amount, 0);
+  const clock = () => +intent.expiresAt + 86400000;
+  const repository = createMongoPaymentWebhookRepository({ connection, finance: createBookingFinanceSourceService({ connection }) });
+  const webhook = createPayosPaymentWebhookService({ provider: { verifyWebhook: data => data }, repository, clock: () => new Date(clock()) });
+  const lookup = { orderCode: Number(intent.providerReference), amount: intent.amountVnd, amountPaid: receiptTotal,
+    providerStatus: 'CANCELLED', paymentLinkId: intent.paymentLinkId };
+  const worker = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: async () => lookup },
+    settlePaidBooking: repository.settlePaidBooking, clock });
+  if (workerFirst) {
+    expect(await worker.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
+    expect(await connection.collection('refunds').countDocuments({ bookingId: bookingKey })).toBe(0);
+  }
+  const receipts = amounts.map((amount, index) => ({ orderCode: lookup.orderCode, reference: 'job03-refund-bank-' + suffix + '-' + index,
+    amount, currency: 'VND', code: '00', paymentLinkId: intent.paymentLinkId }));
+  for (const receipt of receipts) {
+    expect(await webhook.handleWebhook(receipt)).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
+    expect(await webhook.handleWebhook(receipt)).toEqual({ status: 'DUPLICATE' });
+  }
+  // A mismatched amount or link cannot authorize expiry or a refund.
+  for (const inconsistent of [{ ...lookup, amountPaid: receiptTotal + 1 }, { ...lookup, paymentLinkId: 'wrong-link' }]) {
+    const rejected = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: async () => inconsistent }, clock });
+    expect(await rejected.runBatch()).toMatchObject({ expired: 0, deferred: 1 });
+    expect(await connection.collection('refunds').countDocuments({ bookingId: bookingKey })).toBe(0);
+  }
+  const concurrent = createBookingPaymentExpiryService({ connection, provider: { getPaymentLink: async () => lookup }, clock });
+  const outcomes = await Promise.all([worker.runBatch(), concurrent.runBatch()]);
+  expect(outcomes.reduce((sum, outcome) => sum + outcome.expired, 0)).toBe(1);
+  expect(await worker.runBatch()).toMatchObject({ expired: 0, settled: 0 });
+  for (const receipt of receipts) expect(await webhook.handleWebhook(receipt)).toEqual({ status: 'DUPLICATE' });
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'PAYMENT_EXPIRED', paymentState: 'UNPAID' });
+  expect(await connection.collection('visits').countDocuments({ bookingId: bookingKey, state: 'CANCELLED' })).toBe(1);
+  expect(await connection.collection('paymentintents').findOne({ _id: intent._id })).toMatchObject({ state: 'EXPIRED' });
+  const payments = await connection.collection('payments').find({ bookingId: bookingKey }).toArray();
+  const refunds = await connection.collection('refunds').find({ bookingId: bookingKey }).toArray();
+  expect(payments).toHaveLength(amounts.length);
+  expect(refunds).toHaveLength(amounts.length);
+  expect(refunds.reduce((sum, row) => sum + row.amountVnd, 0)).toBe(receiptTotal);
+  for (const payment of payments) expect(refunds).toContainEqual(expect.objectContaining({
+    _id: payment.lateRefundId, paymentId: payment._id, state: 'RECORDED', sourceType: 'PAYOS_LATE_PAYMENT',
+    amountVnd: payment.receiptMoney.amountVnd, providerTransactionReference: payment.providerTransactionReference
+  }));
+  expect(await connection.collection('financesourceevents').countDocuments({ bookingId: booked.id, type: 'PaymentVerified' })).toBe(0);
+  // A distinct transfer delivered after the committed expiry follows the
+  // existing late-IPN refund path; neither replay can reopen the booking.
+  const later = { ...receipts[0], reference: 'job03-refund-later-' + suffix, amount: 2000 };
+  expect(await webhook.handleWebhook(later)).toMatchObject({ status: 'RECONCILIATION_REQUIRED' });
+  expect(await webhook.handleWebhook(later)).toEqual({ status: 'DUPLICATE' });
+  const finalRefunds = await connection.collection('refunds').find({ bookingId: bookingKey }).toArray();
+  expect(finalRefunds).toHaveLength(amounts.length + 1);
+  expect(finalRefunds.reduce((sum, row) => sum + row.amountVnd, 0)).toBe(receiptTotal + 2000);
+  expect(await checkout.read(owner, booked.id)).toMatchObject({ state: 'PAYMENT_EXPIRED', paymentState: 'UNPAID' });
+});
+
 test('JOB-03 defers a PAID lookup without an exact full-transfer reference and link binding', async () => {
   const booked = await checkout.confirm(owner, input(await quote('home-care', 1)), 'job03-ambiguous-paid');
   await checkout.paymentLink(owner, booked.id, 'job03-ambiguous-link');

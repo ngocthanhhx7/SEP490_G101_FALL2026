@@ -30,9 +30,24 @@ intent versions and receipts and resolves a matching late receipt in place.
 An ambiguous or unavailable lookup defers. The late callback itself remains
 reconciliation evidence, not authority to confirm or release a held booking.
 If JOB-03 already expired the booking and released visits, a late receipt
-never reopens it and records the refund obligation instead. This changes the
-previous online-booking lookup-only-reconciliation behavior; review the R3
-alignment with the financial policy owner before release. Counter-booking
-and product-order payment paths remain separate.
+never reopens it and records the refund obligation instead. For a still-held
+online booking, the PR #706 reviewer requested a terminal path for non-settleable
+late receipts (including the CANCELLED / 10,000 VND reproduction). A signed
+terminal non-paid API-02 result must bind to the original order/link, and the
+sum of distinct verified late webhook amounts must match amountPaid for every
+affected intent. Expiry and one RECORDED refund per actual transfer are atomic;
+the existing transfer identity prevents replay and no bank transfer is initiated.
+An unmatched total, missing receipt, or ambiguous PAID result remains pending
+reconciliation, not a successful payment or automatic refund.
+
+Policy basis: R3 revision 03/12/2026, UC-49 (pp. 151–152), GBR-18, JOB-03
+(p. 381), API-02 (p. 385), and the PR #706 requested-changes review. The R3
+specifies status lookup before expiry, single payment recording, and full
+refund of late payment after expiry; it does not specify every split/excess
+transfer reconciliation algorithm. The prior P51 contract requires late
+callback reconciliation and prohibits reopening expired bookings. The exact
+API-02 settlement/terminal receipt interpretation remains subject to explicit
+financial policy owner approval before release; the review request is not an
+approval of the whole PR. Counter-booking and product-order paths stay separate.
 
 The request fields and API paths follow payOS's [API reference](https://payos.vn/docs/api/), official [Node SDK and sample index](https://payos.vn/docs/sample/), and [Node sample](https://github.com/payOSHQ/payos-demo-nodejs). Signature verification follows payOS's [signature guide](https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/): HMAC-SHA256 over data keys sorted alphabetically, with null-like values normalized as documented. Unit tests use synthetic credentials and provider responses; no live payOS account or sandbox credentials are available for this worktree.
