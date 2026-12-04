@@ -148,24 +148,26 @@ test.each([
   ['STAFF', '/me/staff-personal-profile'],
   ['SALE_STAFF', '/me/sale-staff-personal-profile'],
   ['PET_SITTER', '/me/sitter-personal-profile']
-])('%s saves structured personal data and reads it back from its profile API', async (role, path) => {
+])('%s reads the name and can save other personal data', async (role, path) => {
   let current = initialProfile;
   const api = jest.fn(async (_path, options = {}) => {
     if (options.method === 'PATCH') {
-      current = { ...current, ...options.body, displayName: 'Nguyễn An', version: 1 };
+      current = { ...current, ...options.body, version: 1 };
     }
     return { data: current, meta: { schemaVersion: 1 } };
   });
   renderProfile(api, { status: 'authenticated', user: { roles: [role] } });
   const family = await screen.findByRole('textbox', { name: 'Họ và tên đệm' });
   expect(family).toHaveValue('Linh');
-  fireEvent.change(family, { target: { value: 'Nguyễn' } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Tên' }), { target: { value: 'An' } });
+  expect(family).toHaveAttribute('readonly');
+  expect(screen.getByRole('textbox', { name: 'Tên' })).toHaveAttribute('readonly');
+  expect(screen.getByText('Liên hệ Quản trị viên để sửa họ tên.')).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ngày sinh' }), { target: { value: '29/02/2000' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(await screen.findByRole('heading', { name: 'Đã lưu thay đổi' })).toBeVisible();
-  expect(await screen.findByRole('textbox', { name: 'Tên' })).toHaveValue('An');
+  expect(await screen.findByRole('textbox', { name: 'Tên' })).toHaveValue('Customer');
   expect(api).toHaveBeenCalledWith(path, { method: 'PATCH', body: {
-    familyAndMiddleName: 'Nguyễn', givenName: 'An', expectedVersion: 0
+    birthDate: '2000-02-29', expectedVersion: 0
   } });
   await waitFor(() => expect(api.mock.calls.filter(([url, opts]) => url === path && !opts?.method)).toHaveLength(2));
   expect(screen.queryByRole('heading', { name: 'Hạng thành viên' })).not.toBeInTheDocument();

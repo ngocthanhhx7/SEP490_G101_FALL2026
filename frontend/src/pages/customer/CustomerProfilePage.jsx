@@ -56,6 +56,7 @@ export function CustomerProfilePage({ apiRequest }) {
   const session = useSession();
   const phone = usePhoneApp();
   const role = primaryRole(session.user) ?? 'CUSTOMER';
+  const nameEditable = role === 'CUSTOMER';
   const operational = !['CUSTOMER', 'PET_SITTER'].includes(role);
   const compact = phone && !operational;
   const api = useMemo(() => apiRequest ?? createApiClient({
@@ -165,10 +166,13 @@ export function CustomerProfilePage({ apiRequest }) {
           {!profile.data.givenName && profile.data.displayName && (
             <p className="customer-profile-hint">Tên hiển thị hiện tại: <strong>{profile.data.displayName}</strong></p>
           )}
-          <Input label="Họ và tên đệm" value={family} onChange={event => editPersonal('familyAndMiddleName', event.target.value)}
+          <Input label="Họ và tên đệm" value={family} readOnly={!nameEditable}
+            onChange={nameEditable ? event => editPersonal('familyAndMiddleName', event.target.value) : undefined}
             autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
-          <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
+          <Input label="Tên" value={given} readOnly={!nameEditable}
+            onChange={nameEditable ? event => editPersonal('givenName', event.target.value) : undefined}
             autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
+          {!nameEditable && <p className="pwc-hint">Liên hệ Quản trị viên để sửa họ tên.</p>}
           <Input label="Ngày sinh" type="text" inputMode="numeric" placeholder="DD/MM/YYYY" value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : formatBirthDate(profile.data.birthDate)}
             onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
           <label className="pwc-field">Giới tính

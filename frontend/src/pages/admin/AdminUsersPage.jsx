@@ -18,6 +18,7 @@ import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
 import { adminAccountAvatarContentPath } from '../../services/avatar-api.js';
 import { Eye, LockKeyhole, UnlockKeyhole, UserCog } from 'lucide-react';
+import { AdminAccountNameForm } from './AdminAccountNameForm.jsx';
 import { UserRolesDialog } from './UserRolesDialog.jsx';
 
 const ROLE_LABELS = {
@@ -256,8 +257,14 @@ function AccountDetail({
   onClose,
   onDecision,
   onRoles,
+  onNameSaved,
   actionsDisabled = false
 }) {
+  const [nameSaved, setNameSaved] = useState(false);
+  function reloadAccount() {
+    resource.retry();
+    onNameSaved();
+  }
   return (
     <Dialog open onClose={onClose} title="Chi tiết tài khoản" className="admin-account-detail-dialog">
       {resource.status === 'loading' || (resource.status === 'success' && !user) ? (
@@ -299,8 +306,11 @@ function AccountDetail({
           </div>
           <div className="admin-detail-block">
             <h3>Thông tin cá nhân</h3>
+            <AdminAccountNameForm user={user} request={request} disabled={actionsDisabled}
+              onEdit={() => setNameSaved(false)} onReload={reloadAccount}
+              onSaved={() => { setNameSaved(true); reloadAccount(); }} />
+            {nameSaved && <p role="status" className="pwc-hint">Đã lưu thay đổi.</p>}
             <dl className="admin-dates">
-              <div><dt>Họ và tên</dt><dd>{user.fullName || user.displayName}</dd></div>
               <div><dt>Ngày sinh</dt><dd>{user.birthDate?.split('-').reverse().join('/') || 'Chưa cập nhật'}</dd></div>
               <div><dt>Giới tính</dt><dd>{GENDER_LABELS[user.gender] ?? 'Chưa cập nhật'}</dd></div>
               <div><dt>Vai trò</dt><dd><RoleList roles={user.roles} /></dd></div>
@@ -908,7 +918,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
       </div>
 
       {selectedId && <AccountDetail key={selectedId} resource={detail} user={selectedUser} request={request}
-        onClose={closeDetail} onDecision={openDecision}
+        onClose={closeDetail} onDecision={openDecision} onNameSaved={list.retry}
         onRoles={selectedUser?.id !== currentAdmin?.id ? user => { setRoleResult(''); setRoleUser(user); } : undefined}
         actionsDisabled={actionsDisabled} />}
       {roleUser && <UserRolesDialog key={roleUser.id + ':' + roleUser.version} user={roleUser} request={request}

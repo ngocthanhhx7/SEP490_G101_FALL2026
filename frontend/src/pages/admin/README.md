@@ -61,6 +61,9 @@ open contextual dialogs. `/admin/service-prices` redirects here. Legacy editors
 remain compatibility components. Catalog pagination currently runs over the
 existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
+`AdminAccountNameForm` edits personnel names in the account detail dialog and
+uses the server version the Admin saw. The dialog reloads details and the
+directory after a confirmed save.
 
 P10 owns the account directory and its account detail dialog. The user list uses
 server filters, signed cursor pagination, masked verified contacts, and lazy
