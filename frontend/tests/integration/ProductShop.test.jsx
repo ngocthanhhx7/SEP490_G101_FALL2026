@@ -78,7 +78,9 @@ describe('Product List', () => {
     await waitFor(() => expect(api.getCart).toHaveBeenCalled());
     fireEvent.click(add);
     await waitFor(() => expect(api.addToCart).toHaveBeenCalledWith('p1', 1));
-    expect(await screen.findByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/customer/cart');
+    const cartLink = await screen.findByRole('link', { name: 'Xem giỏ hàng' });
+    expect(cartLink).toHaveAttribute('href', '/customer/cart');
+    expect(cartLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-list-toast__cart');
     expect(screen.getByRole('status')).toHaveTextContent('Đã thêm sản phẩm vào giỏ hàng.');
     api.addToCart.mockRejectedValueOnce(Object.assign(new Error('lost reply'), { code: 'NETWORK_ERROR', status: 0 }));
     fireEvent.click(add);
@@ -86,6 +88,22 @@ describe('Product List', () => {
     expect(await screen.findByText(/Kiểm tra giỏ hàng hoặc tải lại/)).toBeVisible();
     expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
     expect(api.addToCart).toHaveBeenCalledTimes(2);
+  });
+  test('UC55 cart toast CTA navigates to the cart without submitting another add', async () => {
+    const addedCart = cartOf([line({ quantity: 1, lineTotal: 250000 })]);
+    const api = fakeApi({ addToCart: jest.fn(async () => {
+      api.getCart.mockResolvedValue({ data: addedCart });
+      return addedCart;
+    }) });
+    show(api, '/products');
+    const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    const cartLink = await screen.findByRole('link', { name: 'Xem giỏ hàng' });
+    expect(cartLink).toHaveAttribute('href', '/customer/cart');
+    fireEvent.click(cartLink);
+    expect(await screen.findByRole('heading', { level: 1, name: /Giỏ hàng của bạn/i })).toBeVisible();
+    expect(api.addToCart).toHaveBeenCalledTimes(1);
   });
   test('UC55 MSG99 appears only after confirmed add, and can be dismissed', async () => {
     let resolve;

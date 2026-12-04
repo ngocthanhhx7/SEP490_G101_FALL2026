@@ -34,7 +34,7 @@ ServiceListPage reads `q`, `species`, `category`, `location`, `sort`, `page` and
 
 `ServiceAreasPage` filters published area names locally by the entered characters. Search is case-insensitive but accent-sensitive (`á` differs from `a`, `đ` differs from `d`); multiple whitespace-separated terms can appear in any order. Shared area descriptions and misspelling guesses do not affect matches.
 
-ProductListPage continues using `CatalogLayout` with the shared sidebar controls in `styles/catalog-layout.css` without regression.
+ProductListPage continues using `CatalogLayout` with the shared sidebar controls in `styles/catalog-layout.css` without regression. Its MSG99 toast uses a secondary Button rendered as a router Link to the existing cart, with a 44px touch target and visible keyboard focus; the shared toast and other pages remain unchanged.
 
 The catalog uses photo cards, price badges, server-owned scope lists and detail links. `utils/service-visuals.js` (with a compatibility re-export at `pages/public/service-visuals.js`) gives each of the 13 demo service codes and vet-escort its own local photograph, shared by list cards, Home and detail pages; name/species fallbacks remain for other published services. Photo sources and licenses are recorded in `public/assets/services/credits.json` and `credits.html`. Editable prices come from the API. Header label: Dịch vụ. `frontend/index.html` explicitly selects the PawWorld paw SVG favicon.
 

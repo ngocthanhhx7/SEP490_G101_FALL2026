@@ -84,7 +84,7 @@ export function ProductListPage() {
       <Toast key={added.id} onClose={dismissAdded} message={<span className="pwc-product-list-toast__content">
         <CheckCircle size={22} aria-hidden="true" />
         <span><strong>{productMessage('MSG99')}</strong><span className="pwc-product-list-toast__name">{added.name}</span>
-          <Link to="/customer/cart">Xem giỏ hàng</Link></span>
+          <Button as={Link} to="/customer/cart" variant="secondary" className="pwc-product-list-toast__cart">Xem giỏ hàng</Button></span>
       </span>} />
     </div>}
   </section>;

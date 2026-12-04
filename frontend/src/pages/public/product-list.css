@@ -91,7 +91,27 @@
 .pwc-product-list-toast__content > svg { color: #247048; }
 .pwc-product-list-toast__content strong, .pwc-product-list-toast__name { display: block; }
 .pwc-product-list-toast__name { color: #57505c; font-size: .82rem; font-weight: 500; margin: .2rem 0; }
-.pwc-product-list-toast__content a { display: inline-flex; align-items: center; min-height: 44px; color: #60328b; }
+.pwc-product-list-toast__content .pwc-product-list-toast__cart {
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: .35rem;
+  padding: .45rem .85rem;
+  border: 2px solid #60328b;
+  background-color: #f8f4ff;
+  color: #60328b;
+  text-decoration: none;
+  font-size: .88rem;
+  transition: none;
+}
+.pwc-product-list-toast__content .pwc-product-list-toast__cart.pwc-button--secondary:hover {
+  background-color: #60328b;
+  color: #fff;
+  border-color: #60328b;
+}
+.pwc-product-list-toast__cart:focus-visible {
+  outline: 3px solid var(--pwc-ink);
+  outline-offset: 3px;
+}
 .pwc-product-list-toast .pwc-toast__close { width: 44px; height: 44px; }
 @media (max-width: 768px) {
   .pwc-shop.pwc-product-list-page { width: calc(100% - 1.5rem); padding-inline: 0; }
