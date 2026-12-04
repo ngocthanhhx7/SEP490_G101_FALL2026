@@ -38,7 +38,7 @@ test.each(['STAFF', 'ADMIN'])('UC-27 / GBR-02 / GBR-20: %s sees read-only detail
   expect(table.getAllByRole('row')).toHaveLength(3);
   expect(table.getByRole('cell', { name: '03/11' })).toBeVisible();
   expect(table.getByRole('cell', { name: '12/11' })).toBeVisible();
-  expect(screen.getByText('Báo cáo')).toBeVisible();
+  expect(table.getByRole('columnheader', { name: 'Báo cáo' })).toBeVisible();
   expect(screen.getByText(/Đã thanh toán trước/)).toBeVisible();
   expect(screen.queryByText(/48 giờ|Hoá đơn/)).toBeNull();
   expect(screen.queryByRole('link', { name: /^(Xem|Xem cả .*buổi)$/ })).toBeNull();

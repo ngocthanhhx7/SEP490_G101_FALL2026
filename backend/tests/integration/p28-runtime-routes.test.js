@@ -21,6 +21,7 @@ function build(roles) {
 test('runtime registry mounts every P28 read path and keeps unavailable sources pending', async () => {
   const routes = [
     ['/api/v1/dashboards/admin', ['ADMIN']],
+    ['/api/v1/admin/operational-reports', ['ADMIN']],
     ['/api/v1/dashboards/customer', ['CUSTOMER']],
     ['/api/v1/dashboards/sitter', ['PET_SITTER']],
     ['/api/v1/dashboards/staff', ['STAFF']],
@@ -41,4 +42,7 @@ test('runtime registry keeps role and authentication gates before repository acc
   await request(build(null)).get('/api/v1/me/earnings').expect(401);
   await request(build(['CUSTOMER'])).get('/api/v1/me/earnings').expect(403);
   await request(build(['STAFF'])).get('/api/v1/payroll').expect(403);
+  await request(build(null)).get('/api/v1/admin/operational-reports').expect(401);
+  await request(build(['STAFF'])).get('/api/v1/admin/operational-reports').expect(403);
+  await request(build(['ADMIN'])).get('/api/v1/admin/operational-reports?limit=51').expect(422);
 });

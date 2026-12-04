@@ -12,10 +12,16 @@ const clean = (value, max = 200) => typeof value === 'string' && value.trim() ? 
 const needsMoney = tab => ['payments', 'refunds'].includes(tab);
 
 export function createOperationalReportService({ connection, cursorSecret, clock = Date.now }) {
-  const codec = createScopedCursor({ secret: cursorSecret, namespace: 'admin-operational-reports-v1', clock, maxTokenLength: 1024 });
+  const codec = typeof cursorSecret === 'string' && Buffer.byteLength(cursorSecret) >= 32
+    ? createScopedCursor({ secret: cursorSecret, namespace: 'admin-operational-reports-v1', clock, maxTokenLength: 1024 })
+    : null;
   return { async read({ actor, query } = {}) {
     authorize(actor, ['ADMIN']);
     const { from, to, start, end, tab, limit, cursor } = reportFilters(query, clock);
+    // Incomplete runtime composition must not prevent unrelated readers from
+    // mounting, nor expose unsigned cursors or fabricate report totals.
+    if (!codec || !connection?.db || typeof connection.transaction !== 'function')
+      return { pending: true, kind: 'operational-reports' };
     const context = { userId: actor.userId, from, to, tab, limit };
     const position = cursor ? codec.decode(cursor, context) : null;
     if (position && (!Number.isFinite(Date.parse(position.at)) || typeof position.id !== 'string' || position.id.length > 200))
