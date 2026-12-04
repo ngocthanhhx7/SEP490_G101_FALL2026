@@ -28,6 +28,14 @@ Order creation recomputes pricing in the transaction and stores the tier,
 policy version and unit discounts. Later reads and cash collection use the
 stored totals.
 
+UC-56 detail reads additionally aggregate completed quantities from existing
+ProductOrder lines, matching the product ObjectId before and after unwind.
+The existing `lines.productId` multikey index supports the initial lookup.
+This is a read-only gross fulfilled-unit statistic (DELIVERED/PICKED_UP online
+or paid COMPLETED counter); no order, stock, payment, rating or schema mutation,
+no new index/collection. Partial faulty-item refunds do not reduce this count.
+Only the aggregate integer is public; individual orders remain private.
+
 Online delivery validates the saved address against the current service-area
 catalog. The order transaction rechecks coverage before it holds stock. The
 cart exposes the flat demo tariff for checkout. Checkout matches saved addresses

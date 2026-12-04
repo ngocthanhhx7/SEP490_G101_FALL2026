@@ -4,6 +4,7 @@ import { sellableQuantity } from './product-order-pricing.js';
 import { readProductRatingSummaries } from './product-rating.service.js';
 import { productSalesErrors } from './product-sales-errors.js';
 import { paginate } from '../pagination.service.js';
+import { COUNTER_CHANNEL } from '../../constants/counter-sale-fields.js';
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -27,7 +28,7 @@ export function toProductSummary(doc, ratingSummary = { average: null, count: 0 
 
 // Public read model: only Shown products are ever returned.
 export function createProductCatalogService({ connection }) {
-  const { Product, ProductRating } = productSalesModels(connection);
+  const { Product, ProductRating, ProductOrder } = productSalesModels(connection);
   return Object.freeze({
     async list(query) {
       const { search, category, petType, limit, page } = parseProductQuery(query);
@@ -47,8 +48,22 @@ export function createProductCatalogService({ connection }) {
     async read(productId) {
       const doc = await Product.findOne({ _id: parseObjectId(productId, 'productId'), visible: true, deletedAt: null }).lean();
       if (!doc) throw productSalesErrors.notFound();
-      const summaries = await readProductRatingSummaries(ProductRating, [doc._id]);
-      return { ...toProductSummary(doc, summaries.get(String(doc._id).toLowerCase())), description: doc.description ?? '' };
+      // Read-only gross completed units, not revenue/net returns. Use the existing
+      // lines.productId index; never expose individual order/customer details.
+      const [summaries, sold] = await Promise.all([
+        readProductRatingSummaries(ProductRating, [doc._id]),
+        ProductOrder.aggregate([
+          { $match: { 'lines.productId': doc._id, $or: [
+            { channel: { $ne: COUNTER_CHANNEL }, status: { $in: ['DELIVERED', 'PICKED_UP'] } },
+            { channel: COUNTER_CHANNEL, status: 'COMPLETED', paid: true }
+          ] } },
+          { $unwind: '$lines' },
+          { $match: { 'lines.productId': doc._id } },
+          { $group: { _id: null, quantity: { $sum: '$lines.quantity' } } }
+        ])
+      ]);
+      return { ...toProductSummary(doc, summaries.get(String(doc._id).toLowerCase())),
+        description: doc.description ?? '', soldQuantity: sold[0]?.quantity ?? 0 };
     }
   });
 }

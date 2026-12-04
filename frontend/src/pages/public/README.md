@@ -80,6 +80,12 @@ when Products is selected. Shared storefront styling lives in `styles/storefront
 Inherited product images and their source hashes are in `public/assets/products/credits.json`;
 no old checkout fees, ratings or sales figures are copied.
 
+UC-56 uses its own compact detail layout in `product-detail.css`: capped square
+hero and gallery, readable body-font product title, narrower desktop image
+column, stacked mobile sections and touch-sized actions. Purchase policy links
+reuse UC-09; rating and stock information remains visible without changing
+the shared storefront styles.
+
 Service and product lists share `CatalogLayout`: a desktop sidebar and a compact filter dialog. Service filters use published categories/species/locations and base-price sorting; product filters use the API-supported category/pet type and preserve URL pagination/search. Home benefits cover both care and shopping without nutrition or provider promises.
 
 application-status/ApplicantWorkspacePage owns the authenticated application workspace and pending editor; registration routes existing active applicants here. Receipt-code verification is optional collapsed guest fallback, not a second challenge for signed-in owners.

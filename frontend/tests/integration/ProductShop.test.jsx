@@ -128,6 +128,20 @@ describe('Product List', () => {
 });
 
 describe('Product Details', () => {
+  test('UC56 displays authoritative stock and sold quantity, and links to the existing purchase policy', async () => {
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 35, soldQuantity: 128 }) }) });
+    show(api, '/products/p1', null);
+    expect(await screen.findByText('Đã bán: 128')).toBeVisible();
+    expect(screen.getByText('35')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' })).toHaveAttribute('href', '/policies/purchase');
+    expect(screen.getByRole('heading', { name: 'Chính sách mua hàng' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
+  });
+  test('UC56 does not invent a sold count from legacy details without that field', async () => {
+    show(fakeApi(), '/products/p1', null);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    expect(screen.queryByText(/Đã bán:/)).not.toBeInTheDocument();
+  });
   test('locks the add button with the out-of-stock message', async () => {
     show(fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 0, inStock: false }) }) }), '/products/p1');
     expect(await screen.findByText('Sản phẩm này đã hết hàng.')).toBeVisible();
