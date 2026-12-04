@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { payrollModels } from '../../models/payroll.model.js';
 import { sitterApplicationModels } from '../../models/sitter-application.model.js';
 import { userModel } from '../../models/user.model.js';
-import { contractInput, advanceInput, advanceDecisionInput, statementDecisionInput, payrollAssessmentInput, payrollPageInput } from '../../validators/payroll.validator.js';
+import { contractInput, advanceInput, advanceDecisionInput, statementDecisionInput, payrollAssessmentInput, payrollPageInput, payrollAdminMatch, payrollAdvanceBalancesInput } from '../../validators/payroll.validator.js';
+import { dueAdvanceBalances } from './payroll-advance-balances.js';
 import { AppError } from '../../utils/app-error.js';
 import { fail, id } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -143,6 +144,12 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       return listContracts(query, now());
     },
     payrollEmployees: actor => draftService.employees(actor),
+    async advanceBalances(actor, query) {
+      role(actor, 'ADMIN');
+      const input = payrollAdvanceBalancesInput(query);
+      await assertPayrollStorage(connection);
+      return { items: await dueAdvanceBalances(models, input.employeeId, input.month) };
+    },
     previewStatement: (actor, body) => draftService.preview(actor, body),
     async prepareAutomaticStatement(actor, body, key) {
       role(actor, 'ADMIN');
@@ -152,6 +159,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       if (replay) { if (replay.sourceRequestHash !== hash(body)) fail('IDEMPOTENCY_KEY_REUSED', 'Operation key reused', 409); return replay.result; }
       const preview = await draftService.preview(actor, body.input);
       if (preview.sourceHash !== body.sourceHash) fail('PAYROLL_SOURCE_CHANGED', 'Sources changed; preview again', 409);
+      if (preview.reviewRequired) fail('PAYROLL_RECONCILIATION_REQUIRED', 'Complete KPI and advance review before preparing', 409);
       return this.prepareStatement(actor, preview.assessment, key, { input: body.input, sourceHash: body.sourceHash });
     },
     async recordContract(actor, body, key) {
@@ -325,7 +333,11 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       if (input.periodEnd > monthEnd) fail('VALIDATION_FAILED', 'Split cross-month work into separate assessments');
       return command(actor, 'STATEMENT', key, { ...input, ...(sourceDraft ? { sourceDraft } : {}) }, async session => {
         await employeeGuard(input.employeeId, session);
-        if (sourceDraft && (await draftService.preview(actor, sourceDraft.input, session)).sourceHash !== sourceDraft.sourceHash) fail('PAYROLL_SOURCE_CHANGED', 'Sources changed; preview again', 409);
+        if (sourceDraft) {
+          const verified = await draftService.preview(actor, sourceDraft.input, session);
+          if (verified.sourceHash !== sourceDraft.sourceHash) fail('PAYROLL_SOURCE_CHANGED', 'Sources changed; preview again', 409);
+          if (verified.reviewRequired) fail('PAYROLL_RECONCILIATION_REQUIRED', 'Complete KPI and advance review before preparing', 409);
+        }
         const contract = await currentContract(input.employeeId, session, input.periodStart);
         if (contract.payCycle !== 'MONTHLY') fail('PAYROLL_CONTRACT_CYCLE_REVIEW_REQUIRED', 'Verify a signed monthly-pay contract before preparing payroll', 409);
         if (contract.endsAt && contract.endsAt < input.periodEnd) fail('CONTRACT_REQUIRED', 'Split period at contract end', 409);
@@ -352,13 +364,14 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
             reportBps: monthlyCredits.length ? Math.floor(monthlyCredits.filter(c => c.reportsComplete).length * 10000 / monthlyCredits.length) : 0,
             seriousViolationConfirmed: input.seriousViolationConfirmed } };
         const repayments = [];
+        const advanceBalances = input.advanceRepayments.length
+          ? new Map((await dueAdvanceBalances(models, input.employeeId, monthKey, session)).map(row => [row.id, row]))
+          : new Map();
         for (const installment of input.advanceRepayments) {
-          const advance = await models.SalaryAdvance.findOne({ _id: installment.advanceId, employeeId: input.employeeId, status: 'PAID', settlementPeriod: { $lte: monthKey } }).session(session).lean();
+          const advance = advanceBalances.get(installment.advanceId.toLowerCase());
           if (!advance) fail('RESOURCE_NOT_FOUND', 'Paid advance unavailable for agreed settlement', 404);
-          const related = await models.PayrollStatement.find({ employeeId: input.employeeId, advanceIds: advance._id, status: { $ne: 'VOIDED' } }).session(session).lean();
-          const already = related.reduce((sum, s) => sum + (s.breakdown.advanceAllocations ?? []).filter(a => a.advanceId === installment.advanceId).reduce((n, a) => n + a.amountVnd, 0), 0);
-          if (already + installment.amountVnd > advance.amountVnd) fail('ADVANCE_RECONCILIATION_REQUIRED', 'Advance repayment exceeds amount paid', 409);
-          repayments.push({ advanceId: installment.advanceId, amountVnd: installment.amountVnd });
+          if (installment.amountVnd > advance.remainingVnd) fail('ADVANCE_RECONCILIATION_REQUIRED', 'Advance repayment exceeds amount paid', 409);
+          repayments.push({ advanceId: advance.id, amountVnd: installment.amountVnd });
         }
         const breakdown = { ...calculateEmployeePayroll({ ...baseInput, paidAdvanceVnd: repayments.reduce((sum, a) => sum + a.amountVnd, 0) }), advanceAllocations: repayments };
         if (existing.reduce((sum, s) => sum + s.breakdown.baseVnd, 0) + breakdown.baseVnd > contract.monthlyBaseVnd)
@@ -400,14 +413,16 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       });
     },
     async listStatements(actor, query) {
-      role(actor, 'ADMIN'); const input = payrollPageInput(query);
+      role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'statements');
       await assertPayrollStorage(connection);
-      return page(models.PayrollStatement, {}, actor, input, 'periodEnd', 'admin-statements', publicStatement);
+      return page(models.PayrollStatement, payrollAdminMatch(input, 'statements'), actor, input, 'periodEnd', 'admin-statements', publicStatement);
     },
     async listAdvances(actor, query) {
-      role(actor, 'ADMIN'); const input = payrollPageInput(query);
+      role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'advances');
       await assertPayrollStorage(connection);
-      return page(models.SalaryAdvance, input.view === 'HISTORY' ? {} : { status: { $in: ['SUBMITTED', 'APPROVED'] } }, actor,
+      const match = payrollAdminMatch(input, 'advances');
+      if (input.view !== 'HISTORY') match.status = input.status ? { $in: ['SUBMITTED', 'APPROVED'].filter(status => status === input.status) } : { $in: ['SUBMITTED', 'APPROVED'] };
+      return page(models.SalaryAdvance, match, actor,
         input, 'requestedAt', 'admin-advances', row => ({ ...publicAdvance(row), employeeId: String(row.employeeId) }), advanceConsentSelect);
     }
   };

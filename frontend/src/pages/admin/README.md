@@ -30,6 +30,14 @@ attestation and reason. This preserves the old breakdown, releases source claims
 server-side and lets Admin prepare salary again while disputed booking commission
 remains held. Paid statements use the existing separate reconciliation workflow.
 
+UC-76 exposes grouped payroll sections, private employee/month/status filters
+with reset cursors, and responsive row cards for statement/advance/adjustment
+tables. The advanced assessment selects employees and outstanding paid advances
+by reference, retaining the original payload on an uncertain acknowledgement.
+The Admin statement detail uses stored amounts, Vietnam inclusive display dates
+and a single selected print portal; payment recording explicitly acknowledges
+an external transfer. UC-21's contract form remains a separate section.
+
 Product Management includes a separate `ProductImageManager` after saving the
 product, placed inside the form between "Mô tả" and the "Hiện trên trang Sản phẩm"
 switch (D-249; its buttons are `type="button"` and never submit the form).
