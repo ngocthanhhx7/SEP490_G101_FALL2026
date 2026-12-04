@@ -3,7 +3,7 @@ import { timelineMinute } from './CalendarTimeline.jsx';
 import { WeekCalendar } from './WeekCalendar.jsx';
 import { formatBookingDateTime, parseBookingDateTime } from '../../utils/calendar-date.js';
 
-export function BookingDateTime({ label, value, onChange, today, minimum, name, disabled, readOnly, compact = false, visits, activeVisit = 0, durationMinutes, markedDays, error = '', errorId }) {
+export function BookingDateTime({ label, value, onChange, today, minimum, name, disabled, readOnly, compact = false, visits, activeVisit = 0, durationMinutes, markedDays, error = '', errorId, onPickVisit, onEditVisit, canPickVisit, directEntry }) {
   const [visible, setVisible] = useState(!compact);
   const [draftDay, setDraftDay] = useState('');
   const [manualDraft, setManualDraft] = useState(null);
@@ -47,7 +47,7 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
           setManualTouched(false);
           setDraftDay(selectedDay);
           // A highlighted day must agree with the value submitted by the form.
-          if (time) onChange(`${selectedDay}T${time}` >= minimum ? `${selectedDay}T${time}` : '');
+          if (time && !onPickVisit) onChange(`${selectedDay}T${time}` >= minimum ? `${selectedDay}T${time}` : '');
         }}
         legend={<div className="pwc-booking-legend" aria-label="Chú thích lịch">
           <span data-kind="open">Có thể chọn giờ</span><span data-kind="disabled">Không thể chọn</span>
@@ -56,8 +56,8 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
         </div>}
         timeline={{
           label: 'Chọn giờ trên lịch', initiallyAt: time, selectedAt: value,
-          canPick: (date, hour) => !disabled && `${date}T${hour}` >= minimum,
-          onPick: (date, hour) => { setManualDraft(null); setManualTouched(false); onChange(`${date}T${hour}`); setDraftDay(''); },
+          canPick: (date, hour) => !disabled && `${date}T${hour}` >= minimum && (!canPickVisit || canPickVisit(`${date}T${hour}`)),
+          onPick: (date, hour) => { setManualDraft(null); setManualTouched(false); (onPickVisit ?? onChange)(`${date}T${hour}`); setDraftDay(''); },
           eventsFor: date => (visits ?? [value]).flatMap((visit, index) => {
             if (!visit) return [];
             const hour = visit.slice(11);
@@ -71,7 +71,8 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
             const until = [Math.floor(finish / 60), finish % 60].map(n => String(n).padStart(2, '0')).join(':');
             const range = duration ? hour + '–' + until + (startMinute + duration >= 1440 ? ' (+1 ngày)' : '') : hour;
             return [{ key: index, start: Math.max(0, start), end: Math.min(1440, end),
-              label: range, detail: `Buổi ${index + 1}`, kind: index === activeVisit ? 'selected' : undefined }];
+              label: range, detail: `Buổi ${index + 1}`, kind: index === activeVisit ? 'selected' : undefined,
+              ...(onEditVisit && !disabled ? { onOpen: () => onEditVisit(index) } : {}) }];
           })
         }} />
       <p className="pwc-calendar-time-caption">{savedDay && time
@@ -85,13 +86,14 @@ export function BookingDateTime({ label, value, onChange, today, minimum, name, 
             setManualDraft(null);
             setManualTouched(false);
             setDraftDay(day);
-            onChange(hour ? `${day}T${hour}` : '');
+            if (onPickVisit && day !== savedDay && hour) onPickVisit(`${day}T${hour}`);
+            else onChange(hour ? `${day}T${hour}` : '');
           }} />
       </label>}
     </>}
     {compact || readOnly ? directField : <details className="pwc-booking-daytime__direct">
       <summary>Nhập ngày giờ trực tiếp</summary>
-      {directField}
+      {directEntry ?? directField}
     </details>}
     {error && <p id={errorId} className="booking-error pwc-booking-daytime__error" role="alert">{error}</p>}
   </div>;

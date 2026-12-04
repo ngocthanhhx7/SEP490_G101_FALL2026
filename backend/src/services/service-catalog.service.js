@@ -202,6 +202,7 @@ export function createServiceCatalogService({
   PolicyVersion,
   priceProvider,
   catalogSettings,
+  publicServicePricing,
   groomingBookingEnabled,
   clock = Date.now
 }) {
@@ -544,6 +545,10 @@ export function createServiceCatalogService({
     }
     const selected = services.find(service => service.id === workflowFor);
     if (selected) {
+      if (publicServicePricing) {
+        selected.pricingDetails = await publicServicePricing(selected, at,
+          { ...selected.price, version: selected.price.priceVersion });
+      }
       const parent = await Service.findById(selected.id).select('workflowPublished').maxTimeMS(2000).lean();
       const published = parent?.workflowPublished;
       if (Array.isArray(published?.definition?.steps) && workflowHash(published.definition) === published.hash) {

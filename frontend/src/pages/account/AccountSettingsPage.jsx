@@ -39,9 +39,11 @@ function errorMessage(error) {
 }
 
 const CHANNEL_NAMES = { EMAIL: 'email', PHONE: 'số điện thoại' };
+const MAX_CONTACT_CHANGE_EMAIL_LENGTH = 100;
 
 // MSG04 and MSG05: shown in red under the input before any code is sent.
 function contactFieldError(error, channel) {
+  if (error?.code === 'MSG02' && channel === 'EMAIL') return 'Nhập email hợp lệ.';
   const name = CHANNEL_NAMES[channel];
   if (error?.code === 'CONTACT_UNCHANGED') return `Đây đã là ${name} hiện tại của bạn.`;
   if (error?.code === 'CONTACT_UNAVAILABLE') return `${name[0].toLocaleUpperCase('vi-VN')}${name.slice(1)} này đã được tài khoản khác sử dụng.`;
@@ -140,7 +142,7 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
     event.preventDefault();
     if (!activeChannel) return;
     const contact = normalizeRegistrationContact(activeChannel, contactInput);
-    if (!contact) {
+    if (!contact || activeChannel === 'EMAIL' && contact.length > MAX_CONTACT_CHANGE_EMAIL_LENGTH) {
       setFieldError(activeChannel === 'EMAIL' ? 'Nhập email hợp lệ.' : 'Nhập số điện thoại hợp lệ, ví dụ +84912345678.');
       return;
     }

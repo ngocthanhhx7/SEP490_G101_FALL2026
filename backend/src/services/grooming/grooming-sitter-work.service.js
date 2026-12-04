@@ -365,12 +365,14 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         createdByName: displayName,
         createdAt: at
       };
+      let savedToPetProfile = false;
       if (pet.petId) {
-        await col('pets').updateOne(
+        const profileUpdate = await col('pets').updateOne(
           { _id: oid(pet.petId) },
           { $push: { groomingNotes: noteDoc } },
           { session }
         );
+        savedToPetProfile = profileUpdate.matchedCount === 1;
       }
       // UC-60 step 3.1 & GBR-53: if a prepaid counter pet is stopped for safety, immediately record an
       // outside-PWC accounting refund for this pet while retaining any pickup fee (already checked in).
@@ -402,7 +404,9 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         ...(refundResult.refundIds.length ? { refundIds: refundResult.refundIds, transferMethod: 'OUTSIDE_PWC' } : {}),
         version: (doc.version ?? 0) + 1,
         messageCode: 'MSG145',
-        message: `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
+        message: savedToPetProfile
+          ? `${petName} đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.`
+          : `${petName} đã được dừng. Lý do đã được ghi trong lịch hẹn.`
       };
     });
   }

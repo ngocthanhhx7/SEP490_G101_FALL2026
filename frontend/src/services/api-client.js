@@ -14,6 +14,8 @@ export class ApiError extends Error {
     this.noticeHours = Number.isSafeInteger(details.noticeHours) && details.noticeHours >= 2 && details.noticeHours <= 24 ? details.noticeHours : undefined;
     this.noticeMinutes = Number.isSafeInteger(details.noticeMinutes) && details.noticeMinutes >= 1 && details.noticeMinutes <= 1440 ? details.noticeMinutes : undefined;
     this.maxSpanDays = Number.isSafeInteger(details.maxSpanDays) && details.maxSpanDays >= 1 && details.maxSpanDays <= 30 ? details.maxSpanDays : undefined;
+    this.distanceKm = Number.isFinite(details.distanceKm) && details.distanceKm >= 0 ? details.distanceKm : undefined;
+    this.maxKm = Number.isFinite(details.maxKm) && details.maxKm >= 0 ? details.maxKm : undefined;
     this.available = Number.isSafeInteger(details.available) && details.available >= 0 ? details.available : undefined;
     this.productId = /^[a-f\d]{24}$/i.test(details.productId ?? '') ? details.productId : undefined;
     this.time = typeof details.time === 'string' && Number.isFinite(Date.parse(details.time)) ? details.time : undefined;
@@ -94,7 +96,7 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
           missingTasks: envelope?.error?.missingTasks, fieldErrors: envelope?.error?.fieldErrors, fields: envelope?.error?.fields, lineFields: envelope?.error?.lineFields, decisionIds: envelope?.error?.decisionIds,
           reasonCode: envelope?.error?.reasonCode, state: envelope?.error?.state, sitterName: envelope?.error?.sitterName,
           noticeHours: envelope?.error?.noticeHours, noticeMinutes: envelope?.error?.noticeMinutes,
-          maxSpanDays: envelope?.error?.maxSpanDays,
+          maxSpanDays: envelope?.error?.maxSpanDays, distanceKm: envelope?.error?.distanceKm, maxKm: envelope?.error?.maxKm,
           available: envelope?.error?.available, productId: envelope?.error?.productId,
           time: envelope?.error?.time, pet: envelope?.error?.pet,
           retryAfterSeconds: envelope?.error?.retryAfterSeconds ?? Number(response.headers?.get('Retry-After')),

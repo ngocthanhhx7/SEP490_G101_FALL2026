@@ -1,5 +1,5 @@
 import { readVerifiedBookingReceipts } from './verified-booking-receipts.js';
-import { hasPendingWithdrawal } from '../employee-scheduling/visit-withdrawal.service.js';
+import { automaticWithdrawalDecision, hasPendingWithdrawal, publishAutomaticWithdrawalRejection } from '../employee-scheduling/visit-withdrawal.service.js';
 import { createHash } from 'node:crypto';
 import { visitServiceDisplayName } from '../employee-scheduling/dispatch-visit-presentation.js';
 import { clearDogWalkLocation, isDogWalkService, isDogWalkWindowOpen } from '../employee-scheduling/dog-walk-location.service.js';
@@ -285,11 +285,15 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             };
           }
         }
+        const rejectWithdrawal = operation === 'CHECK_IN' && hasPendingWithdrawal(visit);
+        if (rejectWithdrawal) fields.withdrawalDecision = automaticWithdrawalDecision(at);
         const update = { $set: fields, $inc: { version: 1 } };
+        if (rejectWithdrawal) update.$unset = { withdrawalRequest: '' };
         if (operation !== 'CHECKLIST') update.$push = { evidenceRefs: { kind: operation, mediaId } };
         const saved = await col('visits').findOneAndUpdate({ _id: visit._id, version: expectedVersion, sitterId: visit.sitterId },
           update, { session, returnDocument: 'after' });
         if (!saved) fail(409, 'VERSION_CONFLICT');
+        if (rejectWithdrawal) await publishAutomaticWithdrawalRejection({ connection, visit: saved, at, session });
         const updatedBooking = await touch(booking, session, { state: 'IN_PROGRESS' });
         if (operation === 'CHECK_OUT') {
           await clearDogWalkLocation(connection, visitId, session);

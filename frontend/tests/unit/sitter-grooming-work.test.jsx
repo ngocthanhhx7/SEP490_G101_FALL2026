@@ -66,7 +66,10 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
     listWork: jest.fn().mockResolvedValue(initialWork),
     start: jest.fn().mockResolvedValue({ status: 'IN_PROGRESS', version: 2 }),
     ready: jest.fn().mockResolvedValue({ status: 'READY', version: 2, messageCode: 'MSG144' }),
-    stop: jest.fn().mockResolvedValue({ status: 'STOPPED', version: 2, messageCode: 'MSG145' }),
+    stop: jest.fn().mockResolvedValue({
+      status: 'STOPPED', version: 2, messageCode: 'MSG145',
+      message: 'Bơ đã được dừng. Lý do đã được ghi trong lịch hẹn.'
+    }),
     addNote: jest.fn().mockResolvedValue({ messageCode: 'MSG51' })
   };
 
@@ -108,7 +111,7 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
     reason: 'Bé hoảng sợ mạnh khi sấy.', expectedVersion: 1
   }));
   expect(await screen.findByRole('status')).toHaveTextContent(
-    'Bơ đã được dừng. Lý do đã được ghi vào hồ sơ thú cưng.'
+    'Bơ đã được dừng. Lý do đã được ghi trong lịch hẹn.'
   );
 
   // Save pet profile note -> blank triggers MSG01, non-empty triggers MSG51.

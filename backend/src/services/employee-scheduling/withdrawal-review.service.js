@@ -18,7 +18,8 @@ export function createWithdrawalReviewService({ repository, clock = Date.now, re
   async function read(visitId, session) {
     const row = await col('visits').findOne({ _id: oid(id(visitId)) }, { session, maxTimeMS: 5000 });
     if (!row) fail('RESOURCE_NOT_FOUND', 'Visit unavailable', 404);
-    if (row.state !== 'ASSIGNED' || row.checkInAt || !hasPendingWithdrawal(row)) fail('INVALID_STATE', 'Withdrawal no longer pending', 409);
+    if (row.state !== 'ASSIGNED' || row.checkInAt || row.startAt <= new Date(clock()) || !hasPendingWithdrawal(row))
+      fail('INVALID_STATE', 'Withdrawal no longer pending', 409);
     return row;
   }
   return {
@@ -54,6 +55,7 @@ export function createWithdrawalReviewService({ repository, clock = Date.now, re
             await col('users').updateOne({ _id: row.sitterId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
             await col('sitterstatuses').updateOne({ userId: row.sitterId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
             const at = new Date(clock()), release = input.decision === 'RELEASE';
+            if (row.startAt <= at) fail('INVALID_STATE', 'Withdrawal no longer pending', 409);
             const handover = release ? flagVisitHandover(row.sitterId, at, { reasonText: input.reason, reasonCode: row.withdrawalRequest.reasonCode }) : null;
             // Without automatic dispatch nobody re-offers the visit, so Staff must see it at once.
             const needsStaffReview = release && !requeue;

@@ -2,7 +2,7 @@ collection,employee-minimal,employee-legacy,employee-target,legacy-partner-targe
 account_contact_audit_events,,,,,
 aibreeds,,RCP,,,
 aidecisions,,RCP,RCP,RCP,RCP
-aipricingpolicies,,RCP,RCP,RCP,RCP
+aipricingpolicies,RCP,RCP,RCP,RCP,RCP
 airankingpolicies,,RCP,RCP,RCP,RCP
 airankmodels,,RCP,RCP,RCP,RCP
 airoutingmatrixes,,RCP,RCP,RCP,RCP

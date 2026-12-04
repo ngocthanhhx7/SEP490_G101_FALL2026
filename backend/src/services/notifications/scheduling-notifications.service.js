@@ -57,6 +57,7 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     const booking = await col('bookings').findOne({ _id: visit.bookingId }, { session });
     const recipients = [];
     const reassignedWithdrawal = event.type === 'VisitWithdrawalApproved' && event.detail?.reassigned === true;
+    const automaticRejection = event.type === 'VisitWithdrawalRejected' && event.detail?.automatic === true;
     if (['VisitPetPickedUp', 'VisitPetReturned'].includes(event.type) && booking?.customerId)
       recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
     if (!reassignedWithdrawal && ['VisitEndingSoon', 'VisitCheckOutReminder', 'VisitCompletionReviewRequired', 'VisitClosureVerified', 'VisitWithdrawalRequested', 'VisitWithdrawalApproved', 'VisitWithdrawalRejected', 'VisitWithdrawn'].includes(event.type))
@@ -96,15 +97,18 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       : `Hãy xác nhận bàn giao trước ${dayTime.format(new Date(+visit.startAt - HANDOVER_WINDOW_MS))}.`)
       : event.type === 'VisitCheckInLate' ? await lateCheckInMessage(visit, booking, session)
         : defaultMessage;
-    const sendEmail = withdrawalEvents.has(event.type)
+    const sendEmail = !automaticRejection && withdrawalEvents.has(event.type)
       || (['VisitReassigned', 'VisitHandoverRequired'].includes(event.type) && event.detail?.withdrawalApproved === true);
     const seen = new Set();
     const createdAt = new Date(clock());
     for (const recipient of recipients) {
+      if (automaticRejection && recipient.role !== 'PET_SITTER') continue;
       if (!recipient.id || (booking?.counterProfileHidden && recipient.role === 'CUSTOMER')) continue;
       const firstForAccount = !seen.has(recipient.id);
       seen.add(recipient.id);
-      const noticeMessage = event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
+      const noticeMessage = automaticRejection
+        ? `Yêu cầu rút buổi lúc ${vietnamTimeDate(visit.startAt)} đã bị từ chối. Bạn vẫn phụ trách buổi này.`
+        : event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
         ? 'Yêu cầu rút đã được duyệt và điều phối đã giao buổi cho người chăm sóc thay thế.'
         : event.type === 'VisitWithdrawalRequested' && recipient.role === 'PET_SITTER'
           ? 'Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ nhân viên hoặc quản trị duyệt.'
