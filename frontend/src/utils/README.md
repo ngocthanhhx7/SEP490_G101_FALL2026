@@ -37,4 +37,10 @@ Reusable pure formatting and data helpers belong here, including `catalog-format
 
 `service-workflow-validation.js` mirrors service workflow draft/publication constraints (step/photo-slot/field limits, phase ordering, safety/skip compatibility, and species/location branch coverage) and formats workflow applicability and Vietnam timestamps without calling APIs.
 
-Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.
+UC-25 (PR #719, R3 2026-12-03, pp. 136 and 246): online entry points use
+Admin-published HOME/OUTDOOR locations and FACILITY for non-grooming services,
+instead of the HOME/OUTDOOR-only scope recorded on 2026-12-01. A service with
+no supported location cannot enter general online booking. FACILITY grooming
+(Vệ sinh/Làm đẹp) retains UC-58; this does not change UC-96 counter booking.
+The backend remains authoritative for published location, duration, pickup
+eligibility and approved prices. The scope revision is subject to PR review.

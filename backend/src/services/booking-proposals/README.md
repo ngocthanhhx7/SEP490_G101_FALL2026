@@ -123,7 +123,24 @@ checkout and availability. The checkout stores the applied policy version in its
 snapshot. Counter booking, changes to existing bookings and financial policy keep
 their own business rules.
 
-Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.
+UC-25 scope in PR #719 (R3 revision 2026-12-03): general online booking follows
+the current Admin-selected locations of active, published services, instead of
+a service-code whitelist. The 2026-12-01 decision limited this to HOME/OUTDOOR;
+the proposed revision also admits FACILITY for non-grooming services. R3 UC-25
+normal flow step 4 (p. 136) specifies “at home, at the shop or outdoor” and
+optional pick-up and return for a shop visit (GBR-52/53). Screen 7.1.1 (p. 246)
+requires configured per-visit locations and rejects services with none. The
+scope revision remains subject to independent PR review.
+
+Shop grooming in the Vệ sinh/Làm đẹp categories keeps its dedicated UC-58
+flow. FACILITY describes a visit location, not the UC-96 counter channel.
+For UC-25, the server resolves the facility address and rechecks any optional
+pickup quote against the approved policy and road distance before persisting.
+An unavailable or changed pickup can be removed or requoted; it must not
+silently change the confirmed amount. See the [checkout API contract](../../../../doc/api/employee-scheduling-checkout.md).
+Published duration is rechecked; approved PER_DAY/PER_KM quantities and
+prices remain unchanged. Existing published-visit pricing for home-care,
+dog-walking and vet-escort remains compatible. No collection or index is introduced.
 
 Website multi-pet selection is a convenience for independent one-pet bookings
 (GBR-20), not multi-pet pricing. `POST /checkout/booking-batches` accepts 2–10
