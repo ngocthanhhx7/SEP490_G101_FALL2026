@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { jest, test, expect } from '@jest/globals';
 import { StaffGroomingHandBackPanel } from '../../src/pages/staff/StaffGroomingHandBackPanel.jsx';
@@ -274,5 +276,44 @@ test('UC-60 PR696 [P1]: shows clear Vietnamese notice when late VietQR payment f
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Có tiền VietQR về cho mã cũ: đã ghi hoàn 164.000 đ (mã giao dịch TX-OLD-164K).'
   );
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('UC-60 PR696 [P3]: tip recipient select stays a real labelled select without native/custom arrows and preserves focus', async () => {
+  const secondSitterId = '222222222222222222222222';
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(buildSummary({
+      eligibleTipSitters: [
+        { id: sitterId, name: 'Lan Hương' },
+        { id: secondSitterId, name: 'Minh Khôi' }
+      ]
+    }))
+  };
+
+  const { container } = render(
+    <StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+  );
+
+  fireEvent.change(await screen.findByLabelText(/Tip cho người chăm sóc/), { target: { value: '20000' } });
+  const select = screen.getByLabelText('Người chăm sóc nhận tip');
+  expect(select.tagName).toBe('SELECT');
+  expect(select.closest('.staff-grooming__pay-fields')).not.toBeNull();
+  select.focus();
+  expect(document.activeElement).toBe(select);
+  fireEvent.change(select, { target: { value: secondSitterId } });
+  expect(select).toHaveValue(secondSitterId);
+
+  const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/staff/staff-grooming-resolution.css'), 'utf8');
+  const selectRule = css.match(/\.staff-grooming__pay-fields\s+select\s*\{([^}]*)\}/);
+  expect(selectRule).not.toBeNull();
+  const declarations = selectRule[1];
+  expect(declarations).toMatch(/\bappearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-webkit-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-moz-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/\bbackground-image\s*:\s*none\b/);
+  expect(declarations).not.toMatch(/url\s*\(|linear-gradient|conic-gradient|data:image/i);
+  expect(css).toMatch(/\.staff-grooming__pay-fields\s+select::-ms-expand\s*\{[^}]*display\s*:\s*none/i);
+  expect(css).toMatch(/\.staff-grooming__pay-fields\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
+  expect(css).not.toMatch(/\.staff-grooming__pay-fields[^}]*select\s*::(?:before|after)/i);
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });

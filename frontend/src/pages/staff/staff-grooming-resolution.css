@@ -1193,6 +1193,30 @@
   font: inherit;
 }
 
+.staff-grooming__pay-fields select {
+  min-height: 44px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: #ffffff;
+  background-image: none;
+  color: var(--pwc-ink, #261b47);
+  cursor: pointer;
+}
+
+.staff-grooming__pay-fields select::-ms-expand {
+  display: none;
+}
+
+.staff-grooming__pay-fields select:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+
+.staff-grooming__pay-fields select:disabled {
+  cursor: not-allowed;
+}
+
 .staff-grooming__cash-summary {
   display: flex;
   flex-wrap: wrap;
