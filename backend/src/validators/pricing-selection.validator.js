@@ -19,3 +19,8 @@ export function assertSingleBookingPet(selections) {
   if (uniquePets.size !== 1)
     fail('VALIDATION_FAILED', 'Exactly one owned pet is required per booking');
 }
+
+export function assertSingleBookingService(selections) {
+  if (new Set(selections.map(selection => String(selection.serviceId).toLowerCase())).size !== 1)
+    fail('VALIDATION_FAILED', 'Exactly one service is required per online booking');
+}

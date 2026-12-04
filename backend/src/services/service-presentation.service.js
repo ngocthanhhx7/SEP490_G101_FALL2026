@@ -1,6 +1,14 @@
 import { Types } from 'mongoose';
 import { serviceModel } from '../models/service.model.js';
 import { servicePresentationFields } from '../models/service-presentation.model.js';
+import { GROOMING_CATEGORIES } from '../constants/grooming.js';
+
+// UC-25 accepts configured visit locations, not shop grooming appointments.
+export function onlineVisitLocations(presentation) {
+  return (presentation?.locations ?? []).filter(location =>
+    ['HOME', 'OUTDOOR'].includes(location) ||
+    (location === 'FACILITY' && !GROOMING_CATEGORIES.includes(presentation.category)));
+}
 
 const fields = Object.keys(servicePresentationFields());
 export function presentationValue(row) {

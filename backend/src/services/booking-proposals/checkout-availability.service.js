@@ -4,10 +4,10 @@ import { listPreviousPetSitters } from '../customer-care-history.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { exact, fail } from '../../validators/pet-care.validator.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
-import { readServicePresentation } from '../service-presentation.service.js';
+import { readServicePresentation, onlineVisitLocations } from '../service-presentation.service.js';
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 
 export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates, demoWindow = null }) {
@@ -44,9 +44,10 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if (!Array.isArray(rawItems) || !rawItems.length || !rawItems[row.itemIndex]) fail('VALIDATION_FAILED', 'Quoted item required');
       const selections = rawItems.map(item => validatePricingSelection(item));
       assertSingleBookingPet(selections);
+      assertSingleBookingService(selections);
       const selection = selections[row.itemIndex], quoted = quote.snapshot.result?.items?.[row.itemIndex];
       const presentation = await readServicePresentation(connection, selection.serviceId);
-      if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
+      if (!onlineVisitLocations(presentation).includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
       const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).lean();
       if (pets.length !== selection.petIds.length || pets.some(pet => !quoted?.petVersions?.some(p => p.id === String(pet._id) && p.version === pet.version)))
         fail('QUOTE_CHANGED', 'Pet profile changed', 409);

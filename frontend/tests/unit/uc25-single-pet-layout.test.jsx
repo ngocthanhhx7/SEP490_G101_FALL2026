@@ -29,8 +29,8 @@ function fixture() {
     confirmBatch: jest.fn()
   };
 }
-function show(api, mobile = false, onBooked = jest.fn()) {
-  return render(<MemoryRouter><BookingFlow api={api} service={service} onBooked={onBooked}
+function show(api, mobile = false, onBooked = jest.fn(), bookingService = service) {
+  return render(<MemoryRouter><BookingFlow api={api} service={bookingService} onBooked={onBooked}
     requireResponsibilityPolicy fixedVisitDuration requireCareConfirmation singlePetLayout mobile={mobile} /></MemoryRouter>);
 }
 const petButton = () => screen.getByRole('button', { name: /^Thú cưng/ });
@@ -45,6 +45,68 @@ function addVisit(date, time) {
   fireEvent.change(screen.getByLabelText('Giờ bắt đầu'), { target: { value: time } });
   fireEvent.click(screen.getByRole('button', { name: 'Thêm buổi' }));
 }
+
+async function reviewBooking() {
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  await screen.findByText('Sắp xếp người chăm sóc');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Xem lại đơn' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lại đơn' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận hướng dẫn/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
+}
+
+test.each([false, true])('UC25 MSG153 requires explicit confirmation of the refreshed total (mobile=%s)', async mobile => {
+  const api = fixture(), onBooked = jest.fn(), originalQuote = api.quote.getMockImplementation();
+  let changed = false;
+  api.quote.mockImplementation(async (...args) => {
+    const q = await originalQuote(...args);
+    return changed ? { ...q, quoteId: 'new-price', baseVnd: q.baseVnd + 20000, totalVnd: q.totalVnd + 20000 } : q;
+  });
+  api.confirm.mockImplementationOnce(async () => {
+    changed = true;
+    throw { code: 'QUOTE_CHANGED', status: 409 };
+  });
+  show(api, mobile, onBooked);
+  await choosePet('Milo · Chó · 8 kg');
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  addVisit('03/11/2098', '09:15');
+  await reviewBooking();
+  expect(await screen.findByText(/Tổng trước đó:.*163\.500.*Tổng mới:.*183\.500/)).toBeVisible();
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(onBooked).not.toHaveBeenCalled();
+  await reviewBooking();
+  await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[1][0]).toMatchObject({ quoteId: 'new-price', acceptServicePolicies: true });
+  expect(api.confirm.mock.calls[1][1]).not.toBe(api.confirm.mock.calls[0][1]);
+});
+
+test.each([false, true])('UC25 facility pickup fee is rechecked without silently saving a changed amount (mobile=%s)', async mobile => {
+  const api = fixture(), onBooked = jest.fn();
+  api.addresses.mockResolvedValue({ data: [{ id: 'address', label: 'Nhà demo', served: true, pointConfirmedAt: '2026-12-01' }] });
+  api.checkoutOptions.mockResolvedValue({ data: { responsibilityPolicyVersionId: 'policy-v1', facilityAddress: 'Cửa hàng demo', bookingLimits: { noticeHours: 2, maxSpanDays: 30 } } });
+  api.pickupQuote = jest.fn().mockResolvedValueOnce({ allowed: true, distanceKm: 3, feeVnd: 20000, policyVersion: 1 })
+    .mockResolvedValueOnce({ allowed: true, distanceKm: 3, feeVnd: 30000, policyVersion: 2 });
+  api.confirm.mockRejectedValueOnce({ status: 409, code: 'PICKUP_QUOTE_CHANGED', lineFields: { 0: { pickup: 'PICKUP_QUOTE_CHANGED' } } });
+  show(api, mobile, onBooked, { ...service, details: { ...service.details, locations: ['FACILITY'] } });
+  await choosePet('Milo · Chó · 8 kg');
+  addVisit('03/11/2098', '09:15');
+  expect(screen.getByRole('link', { name: /Thêm hoặc sửa địa chỉ/ })).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Đón và trả tận nhà/ }));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đón'), { target: { value: 'address' } });
+  await screen.findByText('Phí đón (cả hai chiều)');
+  await reviewBooking();
+  await screen.findByText(/Phí đón trả vừa thay đổi/);
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(onBooked).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Địa chỉ đón')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('Địa chỉ đón'), { target: { value: 'address' } });
+  expect(await screen.findByText(/Tổng trước đó:.*183\.500.*Tổng mới:.*193\.500/)).toBeVisible();
+  await reviewBooking();
+  await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
+  expect(api.confirm.mock.calls[1][0].visits[0]).toMatchObject({ location: 'FACILITY',
+    pickup: { addressId: 'address', policyVersion: 2, expectedFeeVnd: 30000 } });
+});
 
 test('single pet listbox supports keyboard, unavailable pets and one selected value', () => {
   const select = jest.fn();
@@ -83,6 +145,7 @@ test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (
   show(api, mobile, onBooked);
   await choosePet('Milo · Chó · 8 kg');
   await choosePet('Miu · Chó · 4 kg');
+  fireEvent.change(screen.getByLabelText('Yêu cầu chăm sóc bổ sung (không bắt buộc)'), { target: { value: 'Cho bé uống nước' } });
   expect(petButton()).toHaveTextContent('Miu · Chó · 4 kg');
   expect(petButton().querySelector('svg')).toBeNull();
   expect(screen.queryByRole('checkbox', { name: /Milo|Miu/ })).not.toBeInTheDocument();
@@ -111,7 +174,7 @@ test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (
   expect(api.confirm.mock.calls[0][0]).toMatchObject({
     quoteId: 'quote-miu', acceptServicePolicies: true, responsibilityPolicyVersionId: 'policy-v1',
     careInstructionsConsent: { petId: 'miu', petVersion: 3 },
-    visits: [{ startAt: '2098-11-03T02:15:00.000Z', location: 'HOME', addressId: 'address', bookingMode: 'SYSTEM' }]
+    visits: [{ startAt: '2098-11-03T02:15:00.000Z', location: 'HOME', addressId: 'address', bookingMode: 'SYSTEM', careRequirements: 'Cho bé uống nước' }]
   });
   expect(api.confirmBatch).not.toHaveBeenCalled();
 });

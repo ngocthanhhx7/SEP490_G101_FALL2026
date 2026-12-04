@@ -8,7 +8,7 @@ import { randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { bookingCheckoutInput, bookingCheckoutBatchInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
@@ -19,7 +19,7 @@ import { serviceModel } from '../../models/service.model.js';
 import { serviceVersionModel } from '../../models/service-version.model.js';
 import { servicePolicyVersionModel } from '../../models/service-policy-version.model.js';
 import { servicePriceVersionModel } from '../../models/service-price-version.model.js';
-import { readServicePresentation } from '../service-presentation.service.js';
+import { readServicePresentation, onlineVisitLocations } from '../service-presentation.service.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 import { pricingModels } from '../../models/pricing.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -190,6 +190,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
+        if (onlineCheckout && !counter) assertSingleBookingService(selections);
         let responsibilityConsent;
         if (responsibility && !counter) {
           const policy = await responsibility.current('booking', session, at);
@@ -231,7 +232,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (version?.state !== 'ACTIVE' || version.version !== quoted.serviceVersion || price?.version !== quoted.priceVersion ||
             pricing?.version !== quoted.policyVersion || policy?.state !== 'PUBLISHED' || policy.version !== quoted.servicePolicyVersion)
             fail('QUOTE_CHANGED', 'Service, price or policy changed; quote again', 409);
-          if (onlineCheckout && !counter && !presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+          if (onlineCheckout && !counter && !onlineVisitLocations(presentation).length)
             fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
           const durationMinutes = presentation?.durationMinutes ?? (pricing.billingMode === 'PER_KM' ? 60 : null);
           if (onlineCheckout && !counter &&
@@ -260,8 +261,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               const caredBefore = await hasPreviousPetSitter(connection.db, actor.userId, row.requestedSitterId, selection.petIds, session);
               if (!caredBefore) fail('PREFERRED_SITTER_HISTORY_REQUIRED', 'Preferred pet sitter must have previously cared for one of the chosen pets', 409);
             }
-            if (onlineCheckout && !counter && !['HOME', 'OUTDOOR'].includes(row.location))
-              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm tại nhà hoặc ngoài trời đã được công bố.', 422);
+            if (onlineCheckout && !counter && !onlineVisitLocations(presentation).includes(row.location))
+              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm đã được công bố cho dịch vụ đặt lịch online.', 422);
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
             if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||
@@ -303,8 +304,20 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             const boarding = pricing.billingMode === 'PER_DAY';
             const endAt = new Date(row.startAt.getTime() + (boarding ? selection.dayCount * 1440 : selection.durationMinutes) * 60000);
             const matchReference = await assertMatchSelection({ DecisionSnapshot, actor, row, selection, pets, address: selectedAddress, endAt, at, session });
-            if (row.pickup && !pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
-            const pickupSnapshot = row.pickup ? await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) }) : null;
+            let pickupSnapshot = null;
+            if (row.pickup) {
+              try {
+                if (!pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
+                pickupSnapshot = await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) });
+              } catch (error) {
+                if (onlineCheckout && !counter && ['PICKUP_QUOTE_CHANGED', 'PICKUP_DISTANCE_EXCEEDED',
+                  'PICKUP_DISTANCE_UNAVAILABLE', 'ADDRESS_CONFIRMATION_REQUIRED'].includes(error.code))
+                  throw new AppError(error.status, error.code, error.message, {
+                    ...error.details, lineFields: { [input.visits.indexOf(row)]: { pickup: error.code } }
+                  });
+                throw error;
+              }
+            }
             visitInputs.push(row);
             visits.push({ _id: new Types.ObjectId(), bookingId, customerId: oid(actor.userId), serviceId: oid(selection.serviceId),
               petIds: pets.map(p => p._id), sitterId: null, state: 'SCHEDULED', version: 0, sequence: visits.length,
@@ -353,10 +366,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (!selectionGuard) fail('SCHEDULING_UNAVAILABLE', 'Employee eligibility must be checked before directed checkout', 503);
           try { await selectionGuard(actor, visit, session); }
           catch (error) {
-            if (error.status !== 409 || !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'].includes(error.code)) throw error;
+            const reviewable = ['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'];
+            if (onlineCheckout && !counter) reviewable.push('TRAVEL_TIME_CONFLICT', 'TRAVEL_REVIEW_REQUIRED', 'CONTRACT_REQUIRED',
+              'CONTRACT_HOURS_EXCEEDED', 'SERVICE_CAPABILITY_REQUIRED', 'PET_CAPABILITY_MISMATCH');
+            if (error.status !== 409 || !reviewable.includes(error.code)) throw error;
             if (visitInputs[index].acceptUnavailableSitter === true) {
               visit.sitterAvailabilityConsentAt = at;
-              if (error.code === 'WORK_AREA_MISMATCH') visit.dispatchReview = {
+              if (error.code === 'WORK_AREA_MISMATCH' || (onlineCheckout && !counter)) visit.dispatchReview = {
                 code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', reason: error.code, at
               };
             } else unavailableVisits[inputIndex.get(visitInputs[index])] = { acceptUnavailableSitter: error.code };

@@ -753,7 +753,8 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const pending = await models.EmployeeVisitOffer.find({ visitId: visit._id, state: 'PENDING', deadline: { $gt: asOf } }).session(session).lean();
         const preferred = directedSitter(visit);
         if (preferred && (String(visit.withdrawalDispatch?.sitterId) === preferred
-          || visit.dispatchReview?.reason === 'WORK_AREA_MISMATCH'))
+          || visit.dispatchReview?.reason === 'WORK_AREA_MISMATCH'
+          || (visit.sitterAvailabilityConsentAt && visit.dispatchReview?.code === 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' && visit.dispatchReview?.reason)))
           fail('DIRECTED_SCHEDULE_REVIEW_REQUIRED', 'Customer must confirm a replacement employee', 409);
         if (input.sitterId && input.sitterId === String(visit.withdrawalDispatch?.sitterId))
           fail('SITTER_WITHDREW', 'Employee withdrew from this visit', 409);
@@ -911,7 +912,9 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     return col('visits').aggregate([
       { $match: { state: 'SCHEDULED', ...(visitId ? { _id: oid(visitId) } : actionable ? { startAt: { [overdue ? '$lte' : '$gt']: new Date(clock()) },
         ...(overdue ? { 'dispatchReview.code': { $ne: 'SHIFT_START_REACHED' } }
-          : { 'dispatchReview.reason': { $ne: 'WORK_AREA_MISMATCH' } }) }
+          : { 'dispatchReview.reason': { $ne: 'WORK_AREA_MISMATCH' },
+            $nor: [{ sitterAvailabilityConsentAt: { $exists: true }, 'dispatchReview.code': 'DIRECTED_SCHEDULE_REVIEW_REQUIRED',
+              'dispatchReview.reason': { $exists: true } }] }) }
         : { $or: [{ startAt: { $gt: new Date(clock()) } }, { dispatchReview: { $exists: true } }] }) } },
       { $sort: { startAt: 1, _id: 1 } },
       { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: 'booking' } }, { $unwind: '$booking' },
