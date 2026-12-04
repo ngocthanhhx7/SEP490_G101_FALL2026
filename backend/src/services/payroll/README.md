@@ -10,6 +10,11 @@ also derive the display day from the next signed version when it shortens a
 legacy contract. Earlier stored end dates are preserved. This read needs no
 history migration.
 
+UC-75 own payroll returns the Vietnam request month and bounded owned original
+statement references/periods for the adjustment page. The lookup uses existing
+statement IDs, an employee ownership predicate and an allowlisted projection.
+No stored amount, index, policy, cursor scope or mutation changes.
+
 `commission-source.service.js` excludes unresolved case/refund booking credits
 from commission, carries unclaimed released credits to a later period and checks
 statement sources again at approval/payment. Complaint and completion writers

@@ -29,3 +29,12 @@ test('sitter-list: empty source and cursor retained without fake items', async (
   expect(result.data.items).toEqual([]);
   expect(result.data.nextCursor).toBe('signed_next');
 });
+
+test('sitter-list: review detail projection allowlists fields and rejects malformed ratings', async () => {
+  const review = { rating: 4, createdAt: '2026-10-15T02:00:00Z', comment: 'Review', customerId: 'PRIVATE' };
+  const rated = { ...row, reviewCount: 1, rating: 4, recentRatings: [review] };
+  const result = await setup({ items: [rated] }).service.read({ actor });
+  expect(result.data.items[0].recentRatings).toEqual([{ rating: 4, createdAt: '2026-10-15T02:00:00.000Z', comment: 'Review' }]);
+  await expect(setup({ items: [{ ...rated, recentRatings: [{ ...review, rating: 6 }] }] }).service.read({ actor }))
+    .rejects.toMatchObject({ code: 'INVALID_PROJECTION' });
+});

@@ -41,7 +41,11 @@ Profile/directory readers join APPROVED profiles with active users and status,
 then aggregate only PUBLISHED CUSTOMER_TO_SITTER ratings. An absent `reviews`
 moderation collection gives unknown ratings (`reviewsAvailable: false`, null
 rating/count) while approved eligible profiles remain visible. Signed directory/review cursors bind scope.
-No application text, review comment, customer identity or private document appears.
+No application text, customer identity or private document appears. UC-87 directory
+rows optionally contain up to ten recent role-scoped published reviews (stars,
+date, comment only), after checking an active Customer owns a booking with a
+current eligible assigned visit for that sitter. Legacy bookings without current
+visit IDs do not grant this directory disclosure. Other rows remain aggregate-only.
 
 Dashboard routes now wire an HTTP controller; the service imports role rules from
 utils rather than middleware. Shared composition retains current pricing, matching,
@@ -88,5 +92,7 @@ is exposed. No P28 endpoint performs a mutation, payout, settlement or replay.
 
 Sitter profile/list consume approved profiles and moderated aggregate ratings from
 P16/P30. Profile is self-only. The directory is Customer/Staff/Admin only until P01
-approves public discovery. No private documents, contacts, home access or customer
-review text are returned. P42 owns the separate directed booking proposal flow.
+approves public discovery. No private documents, contacts or home access are
+returned. Only assigned Customers receive the bounded anonymous review details
+described above; sitter self-profile and other directory readers remain unchanged.
+P42 owns the separate directed booking proposal flow.

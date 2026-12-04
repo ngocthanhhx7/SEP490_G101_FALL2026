@@ -26,6 +26,20 @@
   font-family: var(--pwc-font-body);
 }
 
+/* UC-76: retain semantic native selects without browser-drawn arrows.
+   Covers the draft, list filters, advanced reconciliation and decision dialog. */
+.payroll-workspace.payroll-admin-page select,
+.pwc-dialog.payroll-admin-dialog select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+.payroll-workspace.payroll-admin-page select:focus-visible,
+.pwc-dialog.payroll-admin-dialog select:focus-visible {
+  outline: 3px solid var(--pa-link);
+  outline-offset: 2px;
+}
+
 .payroll-admin-page > header {
   border-bottom-color: var(--pa-divider);
 }

@@ -11,6 +11,13 @@ Admin alone can submit, decide, record payment or record agreed reconciliation.
 | `POST /adjustments/:id/decisions` | Adjustment `expectedVersion`, `action` and required evidence fields below |
 | `GET /me` | Employee-owned `adjustments`, `adjustmentNextCursor`; optional signed `adjustmentCursor` |
 
+UC-75: `GET /me` also returns `currentMonth` (YYYY-MM in Vietnam time from the
+same server clock as the contract read). Each owned adjustment includes nullable
+`statementReference`, `statementPeriodStart` and `statementPeriodEnd`, resolved
+from only the bounded page of original statements belonging to that employee,
+independent of the statement cursor. Missing legacy references remain null;
+neither the original statement nor any financial data is modified.
+
 `direction` is SUPPLEMENT or RECOVERY. The original must be APPROVED/PAID for a supplement,
 PAID for a recovery. The statement version is retained as source provenance. The amount and
 assessment never change after submission. Reusing the same statement/assessment reference is

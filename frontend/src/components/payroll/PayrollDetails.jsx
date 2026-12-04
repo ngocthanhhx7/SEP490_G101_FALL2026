@@ -42,9 +42,9 @@ export function PayrollStatement({ statement, children, printable = true }) {
 export function PayrollField({ label, ...props }) {
   return <label className="payroll-field"><span>{label}</span><input required {...props} /></label>;
 }
-export function PayrollAdjustment({ row, children }) {
+export function PayrollAdjustment({ row, children, statementLabel }) {
   return <article className="payroll-statement"><header><h2>{row.direction === 'SUPPLEMENT' ? 'Chi bổ sung' : 'Chênh lệch cần đối soát'}: {money(row.amountVnd)}</h2><span>{payrollStatus(row.status)}</span></header>
-    <p>Phiếu gốc: {row.statementId}</p><p>{row.reason}</p>
+    <p>Phiếu gốc: {statementLabel ?? row.statementId}</p><p>{row.reason}</p>
     {row.decisionReason && <p>Lý do quyết định: {row.decisionReason}</p>}
     {children}
   </article>;
