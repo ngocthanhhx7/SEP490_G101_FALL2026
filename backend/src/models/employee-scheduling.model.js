@@ -41,10 +41,12 @@ export function employeeSchedulingModels(connection) {
     sitterId: { type: String, required: true }, requestedBy: { type: String, required: true },
     startDate: { type: String, required: true }, endDate: { type: String, required: true },
     reason: { type: String, required: true, maxlength: 1000 },
-    state: { type: String, required: true, enum: ['PENDING', 'APPROVED', 'REJECTED'] },
+    state: { type: String, required: true, enum: ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN'] },
     sentAt: { type: Date, required: true }, decidedAt: Date, decidedBy: String,
     staffNote: { type: String, maxlength: 1000 }, version: { type: Number, default: 0 },
     affectedVisitCount: Number, affectedGroomingCount: Number,
+    visitImpact: { type: [new Schema({ visitId: { type: String, required: true },
+      startAt: Date, endAt: Date, serviceName: String, version: Number }, { _id: false, strict: 'throw' })], default: undefined },
     groomingImpact: [new Schema({ appointmentId: { type: String, required: true },
       petIds: { type: [String], required: true } }, { _id: false, strict: 'throw' })]
   }, options);
