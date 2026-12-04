@@ -90,3 +90,8 @@ Sitter profile/list consume approved profiles and moderated aggregate ratings fr
 P16/P30. Profile is self-only. The directory is Customer/Staff/Admin only until P01
 approves public discovery. No private documents, contacts, home access or customer
 review text are returned. P42 owns the separate directed booking proposal flow.
+
+UC-89 uses a separate Admin-only operational report reader, not workspace
+analytics. See [report API](../../../../doc/api/operational-reports.md).
+The read uses a MongoDB snapshot and date-bounded source projections;
+financial totals are calculated from recorded receipts/refunds, not prices.

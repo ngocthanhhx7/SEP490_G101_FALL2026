@@ -64,6 +64,7 @@ import { useSession } from '../contexts/SessionContext.jsx';
 import { ApplicantWorkspacePage } from '../pages/public/application-status/ApplicantWorkspacePage.jsx';
 import { applicationStatusApi } from '../services/application-status-api.js';
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage.jsx';
+import { OperationalReportsPage } from '../pages/admin/OperationalReportsPage.jsx';
 import { MobileCareHome } from '../pages/customer/MobileCareHome.jsx';
 import { SitterListPage } from '../pages/customer/SitterListPage.jsx';
 import { SitterManagementPage } from '../pages/staff/SitterManagementPage.jsx';
@@ -504,6 +505,14 @@ const ADMIN_NAVIGATION = [
     keywords: ['refund', 'tra tien', 'doi soat']
   },
   {
+    label: 'Báo cáo',
+    to: '/admin/reports',
+    group: 'Tài chính',
+    groupId: 'finance',
+    groupIcon: 'finance',
+    keywords: ['bao cao', 'thong ke', 'operational reports', 'thanh toan']
+  },
+  {
     label: 'Cấu hình hệ thống',
     to: '/admin/system-settings',
     group: 'Hệ thống',
@@ -643,6 +652,7 @@ export function AppRoutes({
           <Route path="admin/audit-log" element={<AdminOperationsRoute audit />} />
           <Route path="admin/users" element={<AdminUsersPage embedded />} />
           <Route path="admin/dashboard" element={<AdminDashboardPage />} />
+          <Route path="admin/reports" element={<OperationalReportsPage />} />
           <Route path="admin/complaints" element={<ComplaintManagementPage />} />
           <Route path="admin/settlement-history" element={<Navigate replace to="/admin/payroll" />} />
           <Route path="admin/sitters" element={<SitterManagementRoute />} />

@@ -140,4 +140,9 @@ Admins find recorded opens of home access notes by visit. Transport is in
 
 `ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
 
+`OperationalReportsPage` implements UC-89 at `/admin/reports` for Admin desktop.
+It uses the four report tabs, inclusive Vietnam dates, source totals, and
+signed cursor navigation. No charts, mutations, product-order revenue or
+separate mobile layout are introduced.
+
 `AdminProductRatingsPage.jsx` at `/admin/product-ratings` (Admin-only, menu group "Bán hàng", item "Đánh giá sản phẩm") implements R3 UC-98: filters by product name/code, star rating (1–5), and status (All/Shown/Hidden); renders a read-only newest-first paged table (20 per page) with full customer names and hidden metadata (reason, hiding Admin, hidden time), showing MSG186 inside the table when empty; lets Admin hide a shown rating with a mandatory reason (MSG01, max 500 chars) or restore a hidden rating, displaying MSG187 without notifying the customer. Transport lives in `services/product-rating-admin-api.js`.
