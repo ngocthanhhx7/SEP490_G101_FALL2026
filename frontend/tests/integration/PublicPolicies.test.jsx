@@ -157,6 +157,17 @@ test('purchase policy failure does not invent policy values and can retry', asyn
   }
 });
 
+test.each([undefined, {}, { purchasePolicyProductId: 'https://example.invalid' },
+  { purchasePolicyProductId: '../account' }, { purchasePolicyProductId: '/products/aaaaaaaaaaaaaaaaaaaaaaaa' }])(
+  'purchase policy direct/invalid source retains All policies (%j)', state => {
+    render(<MemoryRouter initialEntries={[{ pathname: '/policies/purchase', state }]}>
+      <Routes>{publicPolicyRouteElements}</Routes>
+    </MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
+    expect(screen.queryByRole('link', { name: 'Quay lại chi tiết sản phẩm' })).not.toBeInTheDocument();
+  }
+);
+
 test.each(['/policies/missing', '/policies/missing/v1'])(
   'unknown policy route %s returns an in-app not-found state',
   async (path) => {

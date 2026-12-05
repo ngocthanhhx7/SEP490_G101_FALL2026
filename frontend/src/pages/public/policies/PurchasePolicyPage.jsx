@@ -1,8 +1,9 @@
 import { ArrowLeft } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useApiResource } from '../../../hooks/useApiResource.js';
 import { loadPublicPurchasePolicy } from '../../../services/public-policy-api.js';
 import { formatVnd } from '../../../utils/product-format.js';
+import { purchasePolicyProductBack } from '../../../utils/purchase-policy-navigation.js';
 import './public-policies.css';
 
 const sections = [
@@ -47,9 +48,13 @@ function PurchaseRules({ policy }) {
 
 export function PurchasePolicyPage({ loadPolicy = loadPublicPurchasePolicy }) {
   const policy = useApiResource(loadPolicy);
+  const { pathname, state } = useLocation();
+  const productBack = purchasePolicyProductBack(pathname, state);
   return <article className="public-policies purchase-policy-page" aria-labelledby="purchase-policy-title">
-    <Link className="policy-action policy-back-link" to="/policies" state={{ scrollToTop: true }}>
-      <ArrowLeft size={17} aria-hidden="true" /> Tất cả chính sách
+    <Link className="policy-action policy-back-link" to={productBack ?? '/policies'}
+      replace={Boolean(productBack)} state={{ scrollToTop: true }}
+      aria-label={productBack ? 'Quay lại chi tiết sản phẩm' : undefined}>
+      <ArrowLeft size={17} aria-hidden="true" /> {productBack ? 'Quay lại' : 'Tất cả chính sách'}
     </Link>
     <header className="policy-page-header">
       <h1 id="purchase-policy-title">Chính sách mua hàng</h1>

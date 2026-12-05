@@ -164,7 +164,8 @@ export function ProductDetailsPage() {
         <p><Wallet aria-hidden="true" /><span><strong>Thanh toán</strong>Phương thức theo điều kiện mua hàng của bạn.</span></p>
         <p><PackageCheck aria-hidden="true" /><span><strong>Sản phẩm lỗi</strong>Đổi hoặc hoàn tiền theo kết quả kiểm tra và chính sách hiện hành.</span></p>
       </div>
-      <Button as={Link} variant="secondary" className="pwc-product-detail-policy-link" to="/policies/purchase">Xem chính sách mua hàng đầy đủ</Button>
+      <Button as={Link} variant="secondary" className="pwc-product-detail-policy-link" to="/policies/purchase"
+        state={{ purchasePolicyProductId: productId, scrollToTop: true }}>Xem chính sách mua hàng đầy đủ</Button>
     </section>
     <div className="pwc-shop-panel pwc-product-detail-section">
       <h2>Mô tả sản phẩm</h2>
