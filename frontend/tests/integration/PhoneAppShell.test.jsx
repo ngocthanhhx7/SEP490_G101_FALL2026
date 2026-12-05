@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { MobileAppShell } from '../../src/layouts/MobileAppShell.jsx';
 import { mobileRoute } from '../../src/routes/mobile-route-metadata.js';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
@@ -72,6 +72,34 @@ test('UC-40 mobile deep link uses the care title, booking tab and booking-detail
   expect(await screen.findByRole('link', { name: 'Đơn chăm sóc' })).toHaveAttribute('aria-current', 'page');
   expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/account/bookings/' + id);
 });
+
+test.each([undefined, { mobileBack: '/account' }, { mobileBack: '/account/bookings?group=history' }])(
+  'UC-28 Back returns to the same booking details even with a different source (%j)', async state => {
+    const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const parent = '/account/bookings/' + id;
+    const path = parent + '/visits';
+    const session = { resolve: async () => ({ status: 'authenticated',
+      user: { id: 'fixture', roles: ['CUSTOMER'], displayName: 'Tài khoản thử' } }) };
+    function BookingShell() {
+      const { pathname } = useLocation();
+      return <MobileAppShell route={mobileRoute(pathname, 'CUSTOMER')} lookupRoute={mobileRoute}>
+        <main>{pathname}</main>
+      </MobileAppShell>;
+    }
+    render(<MemoryRouter initialEntries={[{ pathname: path, state }]}>
+      <SessionProvider adapter={session}><BookingShell /></SessionProvider>
+    </MemoryRouter>);
+    expect(await screen.findByText('Lịch các buổi')).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'Đơn chăm sóc' })).toHaveAttribute('aria-current', 'page');
+    const back = screen.getByRole('link', { name: 'Quay lại' });
+    expect(back).toHaveAttribute('href', parent);
+    fireEvent.click(back);
+    expect(await screen.findByText('Chi tiết đơn')).toBeVisible();
+    expect(screen.getByRole('main')).toHaveTextContent(parent);
+    expect(screen.getByRole('main')).not.toHaveTextContent('/visits');
+    expect(screen.getByRole('link', { name: 'Đơn chăm sóc' })).toHaveAttribute('aria-current', 'page');
+  }
+);
 
 test('a product deep link and a notification resolve Back separately from the selected tab', async () => {
   const order = show({ role: 'CUSTOMER', path: '/customer/product-orders', search: '?page=3&order=aaaaaaaaaaaaaaaaaaaaaaaa' });
