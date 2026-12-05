@@ -27,3 +27,7 @@ R3 ngày 03/12/2026, UC25 trang 136–137 và Screen 7.1.1 trang 245–247 cho p
 Source mới: [103759ff](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/103759ff548f4152f1d65b36f758cf857f22f623).
 Xem [ảnh và kết quả browser mới](layout-review/README.md). Bộ ảnh cũ ở trên
 vẫn là kết quả của source 3bb875bf, không được gán lại cho bản mới.
+
+## Nghiệm thu quy chuẩn dropdown — 05/12/2026
+
+Source [a10fb0b1](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/a10fb0b18a60d8fc1ba6aa0a4e0b0f86f840273a): bỏ chevron đóng/mở và ẩn mũi tên select native. Xem [ảnh và kết quả đo CSS trên browser desktop/mobile](dropdown-review/README.md). Evidence nghiệp vụ trước đó vẫn ghi đúng source cũ.
