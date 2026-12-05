@@ -15,20 +15,60 @@ test('AC-33 accepts the discriminated adjustment event without receipt-only fiel
   }
 });
 
-test('transports stock filters, paging, history cursor and AbortSignal; keeps server status without inferring a threshold', async () => {
-  const fetchImpl = jest.fn().mockResolvedValue(response(data));
+test('transports stock filters, sort, global history, cursor and AbortSignal; keeps server status', async () => {
+  const fetchImpl = jest.fn().mockResolvedValue(response({
+    ...data,
+    counts: { ALL: 1, LOW_STOCK: 1, IN_STOCK: 0, LOW_ONLY: 1, OUT_OF_STOCK: 0 },
+    lowStockThreshold: 5
+  }));
   const api = createStockListApi({ fetchImpl });
   const signal = new AbortController().signal;
-  const result = await api.listStock({ tab: 'LOW_STOCK', search: 'Hạt & cá', page: 2, limit: 20 }, { signal });
-  expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/admin/stock-levels?tab=LOW_STOCK&search=H%E1%BA%A1t+%26+c%C3%A1&page=2&limit=20');
+  const result = await api.listStock({
+    tab: 'LOW_ONLY',
+    search: 'Hạt & cá',
+    category: 'FOOD',
+    visible: 'false',
+    sort: 'available_asc',
+    page: 2,
+    limit: 10
+  }, { signal });
+  expect(fetchImpl.mock.calls[0][0]).toBe(
+    '/api/v1/admin/stock-levels?tab=LOW_ONLY&search=H%E1%BA%A1t+%26+c%C3%A1&category=FOOD&visible=false&sort=available_asc&page=2&limit=10'
+  );
   expect(fetchImpl.mock.calls[0][1].signal.aborted).toBe(false);
   expect(result.data).toEqual([product]);
-  expect(result.meta).toMatchObject({ page: { page: 1, limit: 20, total: 1 }, counts: data.counts });
+  expect(result.meta).toMatchObject({
+    page: { page: 1, limit: 20, total: 1 },
+    counts: { ALL: 1, LOW_STOCK: 1, IN_STOCK: 0, LOW_ONLY: 1, OUT_OF_STOCK: 0 },
+    lowStockThreshold: 5
+  });
   await api.listStock(); expect(fetchImpl.mock.calls[1][0]).toBe('/api/v1/admin/stock-levels');
   fetchImpl.mockResolvedValue(response(history));
   expect(await api.readHistory('p1', { limit: 20, cursor: 'abc_-', signal })).toEqual(history);
   expect(fetchImpl.mock.calls[2][0]).toBe('/api/v1/admin/stock-levels/p1/history?limit=20&cursor=abc_-');
   await api.readHistory('p1'); expect(fetchImpl.mock.calls[3][0]).toBe('/api/v1/admin/stock-levels/p1/history');
+
+  const globalItem = {
+    id: 'a1',
+    kind: 'STOCK_ADJUSTMENT',
+    adjustmentType: 'INCREASE',
+    referenceCode: 'DC-0001',
+    occurredAt: '2026-12-02T03:00:00.000Z',
+    productCode: 'SP-0012',
+    productName: 'Thức ăn hạt',
+    reason: 'DAMAGED',
+    recorderName: 'Doan Dat Admin',
+    quantityChange: 123,
+    stockOnHandBefore: null,
+    stockOnHandAfter: null,
+    quantityHeldSnapshot: null,
+    note: '',
+    referenceVoucherCode: ''
+  };
+  fetchImpl.mockResolvedValue(response({ items: [globalItem], page: 1, limit: 20, total: 1 }));
+  const globalRes = await api.listHistory({ search: 'DC-0001', kind: 'ADJUSTMENT_INCREASE', from: '2026-12-01', to: '2026-12-02', page: 1, limit: 20 });
+  expect(fetchImpl.mock.calls[4][0]).toBe('/api/v1/admin/stock-levels/history?search=DC-0001&kind=ADJUSTMENT_INCREASE&from=2026-12-01&to=2026-12-02&limit=20');
+  expect(globalRes.data).toEqual([globalItem]);
 });
 
 test('propagates cancellation to an in-flight fetch', async () => {

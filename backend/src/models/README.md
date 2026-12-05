@@ -9,8 +9,10 @@ The deployment index command provisions the additive index before rollout;
 runtime does not backfill historical applications or replace native validators.
 
 `product.model.js` also registers `StockAdjustment` in `stockadjustments`: immutable
-DC number/code, product and recorder snapshots, type, quantity, reason, timestamps
-and private idempotency key/fingerprint. Unique indexes guard code, number and
+DC number/code, product and recorder snapshots, type, quantity, reason, optional
+before/after/held stock snapshots, note, reference voucher code, timestamps
+and private idempotency key/fingerprint. Legacy records without snapshot/note/reference
+fields remain compatible and readable. Unique indexes guard code, number and
 recorder/key; creation/id and product/creation/id indexes support lists/history.
 Its separate `ProductCounter` key is `STOCK_ADJUSTMENT`. Provision these indexes
 through the existing deployment index command; runtime startup does not migrate data.

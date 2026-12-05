@@ -6,8 +6,8 @@
 .pwc-sa-form, .pwc-sa-recorded { min-width: 0; }
 .pwc-sa-field { min-width: 0; }
 .pwc-sa .pwc-shop-label { margin-top: 0; font-size: .95rem; }
-.pwc-sa-product { display: flex; align-items: center; justify-content: space-between; gap: .5rem; text-align: left; cursor: pointer; }
-.pwc-sa-product svg { flex-shrink: 0; }
+.pwc-sa-select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; cursor: pointer; }
+.pwc-sa-submit { width: 100%; margin-top: 1rem; }
 .pwc-sa-stock { display: flex; justify-content: space-between; gap: .75rem; padding: .85rem 1rem; margin: 1rem 0; border-radius: .9rem; background: var(--shop-bg); }
 .pwc-sa-stock dt { color: var(--shop-muted); font-size: .8rem; }
 .pwc-sa-stock dd { margin: .25rem 0 0; font-weight: 800; font-size: 1.1rem; }

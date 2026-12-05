@@ -133,7 +133,7 @@ test.each(CARDS)('UC-94 opens %s in the matching Order Management tab', async (l
 test('UC-94 opens Sản phẩm sắp hết hàng in the Stock List Low Stock tab', async () => {
   open(DASHBOARD);
   fireEvent.click(await screen.findByRole('link', { name: /Sản phẩm sắp hết hàng/ }));
-  expect(await screen.findByRole('button', { name: 'Sắp hết hàng (' + COUNTS.LOW_STOCK + ')' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByRole('button', { name: 'Cần bổ sung (' + COUNTS.LOW_STOCK + ')' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByLabelText('Đường dẫn hiện tại')).toHaveTextContent(STOCK + '?tab=LOW_STOCK');
 });
 
