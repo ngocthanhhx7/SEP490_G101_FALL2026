@@ -146,6 +146,9 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
     get: async actor => loadProfile(actorId(actor, role)),
     update: async (actor, input) => {
       const userId = actorId(actor, role);
+      if (role !== 'CUSTOMER' && input && ['displayName', 'familyAndMiddleName', 'givenName'].some(key => Object.hasOwn(input, key))) {
+        throw new AppError(403, 'FORBIDDEN', 'Only customers can change their own full name');
+      }
       if (!input || typeof input !== 'object' || Array.isArray(input)
         || Object.keys(input).some(key => !allowedKeys.has(key))
         || !Object.hasOwn(input, 'expectedVersion')

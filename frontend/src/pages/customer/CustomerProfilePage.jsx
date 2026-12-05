@@ -56,6 +56,7 @@ export function CustomerProfilePage({ apiRequest }) {
   const session = useSession();
   const phone = usePhoneApp();
   const role = primaryRole(session.user) ?? 'CUSTOMER';
+  const nameEditable = role === 'CUSTOMER';
   const operational = !['CUSTOMER', 'PET_SITTER'].includes(role);
   const compact = phone && !operational;
   const api = useMemo(() => apiRequest ?? createApiClient({
@@ -162,13 +163,16 @@ export function CustomerProfilePage({ apiRequest }) {
         {operational && <p className="customer-profile-hint">Vai trò: <strong>{roleLabel(role)}</strong></p>}
         <AvatarEditor personal fallback={profile.data.displayName?.trim().split(/\s+/).slice(-2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('vi') || 'PW'} onSaved={profile.retry} onBusyChange={setAvatarBusy} />
         <form className="customer-profile-form" data-structured="true" onSubmit={submit}>
-          {!profile.data.givenName && profile.data.displayName && (
-            <p className="customer-profile-hint">Tên hiển thị hiện tại: <strong>{profile.data.displayName}</strong></p>
-          )}
-          <Input label="Họ và tên đệm" value={family} onChange={event => editPersonal('familyAndMiddleName', event.target.value)}
-            autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
-          <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
-            autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
+          {nameEditable ? <>
+            {!profile.data.givenName && profile.data.displayName && (
+              <p className="customer-profile-hint">Tên hiển thị hiện tại: <strong>{profile.data.displayName}</strong></p>
+            )}
+            <Input label="Họ và tên đệm" value={family} onChange={event => editPersonal('familyAndMiddleName', event.target.value)}
+              autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
+            <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
+              autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
+          </> : <Input label="Họ tên" value={profile.data.displayName ?? ''} readOnly
+            hint="Liên hệ Quản trị viên để sửa họ tên." />}
           <Input label="Ngày sinh" type="text" inputMode="numeric" placeholder="DD/MM/YYYY" value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : formatBirthDate(profile.data.birthDate)}
             onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
           <label className="pwc-field">Giới tính

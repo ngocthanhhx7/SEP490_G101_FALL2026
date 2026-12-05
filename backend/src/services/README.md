@@ -110,6 +110,10 @@ the photo; Admin has a separate authenticated reader for hidden products.
 `user-admin.service.js` owns role decisions, transactionally rechecks the acting
 Admin, prevents self role changes and preserves Pet Sitter review boundaries.
 Changes increment authEpoch/version, revoke sessions and audit old/new roles.
+The same service handles `POST /api/v1/users/:id/name-corrections`. An Admin
+with CSRF protection can submit `fullName` and `expectedVersion` for Pet Sitter,
+Staff or Sale Staff. Saving checks the target's current role and version in the
+transaction and replaces the displayed name without revoking the target's session.
 
 Services own domain decisions, data access orchestration and provider interactions. They import models/config/validators/utils/constants; never routes/controllers/middleware. Pricing is deterministic in `pricing/`; AI only recommends sitters in `sitter-matching/`. Shared owned-pet/service context has no pricing prerequisite. Private provider/default ports fail closed if unconfigured.
 
