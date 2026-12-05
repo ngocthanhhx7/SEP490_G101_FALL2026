@@ -153,6 +153,7 @@
 }
 
 .pwc-sales-dashboard__table th {
+  position: relative;
   color: #5c5264;
   font-size: 0.875rem;
 }
