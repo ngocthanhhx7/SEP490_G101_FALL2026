@@ -174,7 +174,7 @@ function CustomerBookingDetail({ bookingId }) {
           Hướng dẫn chăm sóc
         </Link>
       )}
-      <Link to="/contact" state={{ helpFrom: location.pathname }}>Hỗ trợ lịch hẹn</Link>
+      <Link className="booking-details__action-link" to="/contact" state={{ helpFrom: location.pathname }}>Hỗ trợ lịch hẹn</Link>
     </section>,
     beforeList: <>
       {changeOptions.status === 'loading' && <p role="status">Đang kiểm tra điều kiện đổi giờ…</p>}

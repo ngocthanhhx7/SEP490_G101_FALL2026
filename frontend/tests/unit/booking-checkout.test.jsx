@@ -408,3 +408,108 @@ test('a changed booking span refreshes options and shows the limit reported by c
   await waitFor(() => expect(api.checkoutOptions).toHaveBeenCalledTimes(2));
   expect(api.confirm).toHaveBeenCalledTimes(1);
 });
+
+test('UC-27 bottom controls hide self-pointing detail link on Booking Details, label reload button, format care shift times without seconds and hide paid banner on CANCELLED', async () => {
+  const api = apiFixture();
+  const paidCancelled = {
+    id: 'booking-cancelled-paid',
+    state: 'CANCELLED',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    totalVnd: 167580,
+    visits: [{
+      id: 'v1',
+      serviceName: 'Dắt chó đi dạo',
+      petNames: ['Gạo'],
+      startAt: '2026-12-02T03:00:00.000Z',
+      location: 'OUTDOOR',
+      serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội'
+    }],
+    careShifts: [{
+      id: 's1',
+      serviceName: 'Dắt chó đi dạo',
+      sitterName: 'Lê Hoàng An',
+      state: 'COMPLETED',
+      checkInAt: '2026-12-02T03:01:00.000Z',
+      checkOutAt: '2026-12-02T03:30:00.000Z'
+    }],
+    details: {
+      consentAt: '2026-12-01T05:00:00.000Z',
+      terms: [{ serviceName: 'Dắt chó đi dạo', petNames: ['Gạo'], serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội', careRequirements: [] }],
+      visits: [{ id: 'v1', startAt: '2026-12-02T03:00:00.000Z', endAt: '2026-12-02T03:30:00.000Z', state: 'CANCELLED', sitterName: 'Lê Hoàng An', location: 'OUTDOOR' }],
+      price: { visitCount: 1, visitPricesVnd: [90000], discountVnd: 0, totalVnd: 90000 },
+      refunds: []
+    }
+  };
+  api.booking.mockResolvedValue(paidCancelled);
+
+  const DummyDetails = () => <div data-testid="dummy-details">Chi tiết</div>;
+  const { unmount } = render(
+    <MemoryRouter initialEntries={['/account/bookings/booking-cancelled-paid']}>
+      <BookingConfirmation api={api} bookingId="booking-cancelled-paid" Details={DummyDetails} />
+    </MemoryRouter>
+  );
+
+  await screen.findByTestId('dummy-details');
+  expect(screen.queryByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
+
+  const refreshButton = screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' });
+  expect(refreshButton).toHaveTextContent('Cập nhật trạng thái');
+
+  const mapsLink = screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' });
+  expect(mapsLink).toHaveClass('booking-details__action-link');
+
+  expect(screen.getByText('Bắt đầu: 02/12/2026 10:01')).toBeVisible();
+  expect(screen.getByText('Hoàn tất: 02/12/2026 10:30')).toBeVisible();
+  expect(screen.queryByText(/10:01:00|10:30:00/)).toBeNull();
+  unmount();
+
+  api.booking.mockResolvedValue({ ...paidCancelled, id: 'booking-paid-active', state: 'DISPATCH_PENDING' });
+  render(
+    <MemoryRouter initialEntries={['/services?booking=booking-paid-active']}>
+      <BookingConfirmation api={api} bookingId="booking-paid-active" />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveAttribute('href', '/account/bookings/booking-paid-active');
+});
+
+test('does not show or mark paid toast when first opening a CANCELLED PAID booking, while keeping it for active paid bookings', async () => {
+  window.sessionStorage.clear();
+  const api = apiFixture();
+  api.booking.mockResolvedValueOnce({
+    id: 'booking-cancelled-toast',
+    state: 'CANCELLED',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    totalVnd: 167580,
+    visits: []
+  });
+  const { unmount } = render(
+    <MemoryRouter initialEntries={['/account/bookings/booking-cancelled-toast']}>
+      <BookingConfirmation api={api} bookingId="booking-cancelled-toast" />
+    </MemoryRouter>
+  );
+  await screen.findByText('Đã hủy');
+  await act(async () => {});
+  expect(screen.queryByText('Đã nhận thanh toán. Cảm ơn bạn!')).toBeNull();
+  expect(window.sessionStorage.getItem('pwc:booking-paid-toast:booking-cancelled-toast')).toBeNull();
+  unmount();
+
+  api.booking.mockResolvedValueOnce({
+    id: 'booking-active-toast',
+    state: 'DISPATCH_PENDING',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    totalVnd: 167580,
+    visits: []
+  });
+  render(
+    <MemoryRouter initialEntries={['/account/bookings/booking-active-toast']}>
+      <BookingConfirmation api={api} bookingId="booking-active-toast" />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('Đã nhận thanh toán. Cảm ơn bạn!')).toBeVisible();
+  expect(window.sessionStorage.getItem('pwc:booking-paid-toast:booking-active-toast')).toBe('1');
+});

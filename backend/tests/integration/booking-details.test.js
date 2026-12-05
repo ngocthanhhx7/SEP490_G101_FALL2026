@@ -317,3 +317,60 @@ test('UC-27 exposes reportReady only for checked-out visits with a saved care re
     }
   }
 });
+
+test('UC-27 exposes each visit location for customer and staff reads and returns null for legacy visits without location', async () => {
+  const locBookingId = oid();
+  const outdoorId = oid();
+  const homeId = oid();
+  const facilityId = oid();
+  const legacyId = oid();
+  const baseSnapshot = {
+    serviceName: 'Dắt chó đi dạo',
+    serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội',
+    careMinutes: 30,
+    baseVnd: 80000,
+    surchargeVnd: 10000,
+    pets: [{ name: 'Milo' }],
+    care: { pets: [] }
+  };
+  const slot = hour => ({
+    startAt: new Date(`2026-11-18T0${hour}:00:00Z`),
+    endAt: new Date(`2026-11-18T0${hour}:30:00Z`)
+  });
+  const customerVisits = [
+    { _id: outdoorId, bookingId: locBookingId, addressId, areaCode: 'DISTRICT_DONG_DA', location: 'OUTDOOR', ...slot(1), state: 'SCHEDULED', snapshots: baseSnapshot },
+    { _id: homeId, bookingId: locBookingId, addressId, areaCode: 'DISTRICT_DONG_DA', location: 'HOME', ...slot(2), state: 'SCHEDULED', snapshots: baseSnapshot },
+    { _id: facilityId, bookingId: locBookingId, areaCode: 'DISTRICT_HAI_BA_TRUNG', location: 'FACILITY', ...slot(3), state: 'SCHEDULED', snapshots: baseSnapshot },
+    { _id: legacyId, bookingId: locBookingId, addressId, areaCode: 'DISTRICT_DONG_DA', ...slot(4), state: 'SCHEDULED', snapshots: baseSnapshot }
+  ];
+  await connection.db.collection('bookings').insertOne({
+    _id: locBookingId,
+    customerId: owner,
+    state: 'DISPATCH_PENDING',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    paymentSnapshot: { amountVnd: 360000, currency: 'VND' },
+    visitIds: [outdoorId, homeId, facilityId, legacyId],
+    originalVisitCount: 4,
+    checkoutSnapshot: {
+      consentAt: originalTime,
+      customerVisits,
+      quote: { visitCount: 4, discountVnd: 0, totalVnd: 360000 }
+    }
+  });
+  await connection.db.collection('visits').insertMany(customerVisits.map(v => ({
+    ...v,
+    customerVisitId: String(v._id),
+    sitterId: null
+  })));
+
+  const instance = app();
+  for (const [scope, actor] of [['checkout', 'owner'], ['staff', 'staff'], ['staff', 'admin']]) {
+    const response = await request(instance).get(`/api/v1/${scope}/bookings/${locBookingId}`).set('x-test-actor', actor).expect(200);
+    const byId = new Map(response.body.data.details.visits.map(v => [v.id, v]));
+    expect(byId.get(String(outdoorId)).location).toBe('OUTDOOR');
+    expect(byId.get(String(homeId)).location).toBe('HOME');
+    expect(byId.get(String(facilityId)).location).toBe('FACILITY');
+    expect(byId.get(String(legacyId)).location).toBeNull();
+  }
+});

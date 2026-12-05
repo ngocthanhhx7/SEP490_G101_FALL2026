@@ -28,3 +28,8 @@
 .pwc-booking-countdown strong { font-size: 1.65rem; font-variant-numeric: tabular-nums; }
 .pwc-booking-countdown p { width: 100%; margin: 0; }
 .pwc-booking-paid { color: #145638; font-weight: 650; }
+.pwc-booking-confirmation__action-row { margin: 0.25rem 0; }
+.pwc-booking-confirmation .booking-details__action-link { display: inline-flex; align-items: center; min-height: var(--pwc-target, 44px); color: #583188; font-size: 0.9375rem; font-weight: 700; text-decoration: none; border-radius: 6px; }
+.pwc-booking-confirmation .booking-details__action-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pwc-booking-confirmation .booking-details__action-link:focus-visible { outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b); outline-offset: var(--pwc-focus-offset, 3px); text-decoration: underline; text-underline-offset: 3px; }
+.pwc-booking-confirmation .pwc-booking-refresh:focus-visible { outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b); outline-offset: var(--pwc-focus-offset, 3px); }

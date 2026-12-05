@@ -358,9 +358,15 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       const firstReportCell = firstCells[4];
       const viewButton = within(firstReportCell).getByRole('button', { name: 'Xem' });
 
-      for (const rowIndex of [2, 3, 4, 5, 6]) {
+      for (const [rowIndex, expectedText] of [
+        [2, 'Chưa có báo cáo'],
+        [3, 'Chưa có báo cáo'],
+        [4, 'Chưa có báo cáo'],
+        [5, 'Không áp dụng'],
+        [6, 'Chưa có báo cáo']
+      ]) {
         const cell = within(rows[rowIndex]).getAllByRole('cell')[4];
-        expect(cell).toHaveTextContent('—');
+        expect(cell).toHaveTextContent(expectedText);
         expect(within(cell).queryByRole('button')).toBeNull();
       }
 
@@ -375,4 +381,24 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       }
     }
   );
+
+  test('UC-27 styles Hỗ trợ lịch hẹn and Chỉ đường bằng Google Maps as action links and hides self-pointing detail link on CustomerBookingDetailPage', async () => {
+    const payload = bookingPayload({
+      state: 'DISPATCH_PENDING',
+      visits: [
+        { id: visitActiveId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED', sitterName: null, location: 'OUTDOOR' }
+      ]
+    });
+    payload.paymentMode = 'PREPAY';
+    payload.paymentState = 'PAID';
+    payload.visits = [{ id: visitActiveId, serviceAddress: '12 Cầu Giấy, Hà Nội' }];
+    mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
+
+    const table = await screen.findByRole('table', { name: 'Các buổi chăm sóc' });
+    expect(within(table).getByText('Ngoài trời')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Hỗ trợ lịch hẹn' })).toHaveClass('booking-details__action-link');
+    expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');
+    expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toHaveTextContent('Cập nhật trạng thái');
+  });
 });

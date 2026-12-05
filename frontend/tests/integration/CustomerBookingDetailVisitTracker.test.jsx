@@ -88,7 +88,8 @@ test('TN-UC27-08 shows the next visit after one is closed by Staff', async () =>
   show({ readBooking: () => makeBooking([{ ...first, state: 'STAFF_CLOSED' }, { ...next, state: 'ASSIGNED' }]) });
   const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
   expect(screen.getByText(/Buổi 2\/2.*07\/11\/2026/)).toBeVisible();
-  expect(within(progress).getByText('Đã nhận ca').closest('li')).toHaveAttribute('aria-current', 'step');
+  expect(within(progress).getByText('Đã nhận ca').closest('li')).toHaveClass('is-complete');
+  expect(within(progress).getByText('Check-in').closest('li')).toHaveAttribute('aria-current', 'step');
 });
 
 test('TN-UC27-08 completes all steps when the last visit is cancelled and the others are finished', async () => {
