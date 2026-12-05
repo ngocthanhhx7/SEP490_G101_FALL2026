@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { safeComplaint } from '../../../backend/src/services/complaints/complaint-projection.js';
@@ -93,15 +95,44 @@ test('UC-53 validates required fields and resolves without money when billing is
   expect(screen.queryByRole('link', { name: 'Xem báo cáo chăm sóc' })).toBeNull();
   expect(screen.getByLabelText('Số tiền đề xuất hoàn')).toBeDisabled();
   expect(screen.getByText(/Lịch đặt chưa có thanh toán được xác nhận/)).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Giải quyết' }));
+  const resolveButton = screen.getByRole('button', { name: 'Giải quyết' });
+  expect(resolveButton).toBeEnabled();
+  fireEvent.click(resolveButton);
   expect(screen.getAllByText('Trường này là bắt buộc.')).toHaveLength(2);
+  expect(screen.getByLabelText(/Ghi chú xử lý/)).toHaveFocus();
   expect(api.resolve).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText(/Ghi chú xử lý/), { target: { value: 'Đã gọi khách.' } });
+  fireEvent.click(resolveButton);
+  expect(screen.getAllByText('Trường này là bắt buộc.')).toHaveLength(1);
+  expect(screen.getByLabelText(/Kết quả gửi khách/)).toHaveFocus();
+  expect(api.resolve).not.toHaveBeenCalled();
+
   await enterRequired();
-  fireEvent.click(screen.getByRole('button', { name: 'Giải quyết' }));
+  fireEvent.click(resolveButton);
   expect(await screen.findByText('Đã gửi kết quả cho khách hàng.')).toBeVisible();
   expect(api.resolve).toHaveBeenCalledWith(expect.objectContaining({ complaintId: item.id,
     expectedVersion: 2, handlingNotes: 'Đã gọi khách.', customerResult: 'Đã xác minh.' }));
   expect(api.resolve.mock.calls[0][0]).not.toHaveProperty('proposal');
+});
+
+test('UC-53 keeps complaint and booking codes intact on one line and locks submit only while request is in flight', async () => {
+  let finishResolve;
+  const api = fixture();
+  api.resolve.mockImplementation(() => new Promise(resolve => { finishResolve = resolve; }));
+  show(api);
+
+  const rowButton = await screen.findByRole('button', { name: /KN-123456789ABC/ });
+  expect(rowButton.querySelector('.complaint-management__code')).toHaveTextContent('KN-123456789ABC');
+  expect(within(rowButton).getByText('BK-0042')).toHaveClass('complaint-management__code');
+
+  await enterRequired();
+  const resolveButton = screen.getByRole('button', { name: 'Giải quyết' });
+  expect(resolveButton).toBeEnabled();
+  fireEvent.click(resolveButton);
+  expect(screen.getByRole('button', { name: 'Đang xử lý…' })).toBeDisabled();
+  finishResolve({ data: { messageCode: 'MSG131', state: 'RESOLVED' } });
+  expect(await screen.findByText('Đã gửi kết quả cho khách hàng.')).toBeVisible();
 });
 
 test('UC-53 ST-CAS-10 checks paid/refunded/remaining cap, allows optional evidence, and sends MSG147 without a final result', async () => {
@@ -170,4 +201,39 @@ test.each(['/staff/complaints', '/admin/complaints'])('UC-53 blocks Sale Staff o
   </SessionProvider></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
   expect(globalThis.fetch).not.toHaveBeenCalled();
+});
+
+test('UC-53 formats list and detail dates as dd/MM/yyyy HH:mm in Vietnam time without commas and styles sort select without native arrow', async () => {
+  const api = fixture();
+  show(api);
+  const sortSelect = await screen.findByLabelText('Sắp xếp');
+  expect(sortSelect.tagName).toBe('SELECT');
+  expect(sortSelect.closest('.complaint-management__filters')).not.toBeNull();
+  sortSelect.focus();
+  expect(document.activeElement).toBe(sortSelect);
+  fireEvent.change(sortSelect, { target: { value: 'oldest' } });
+  expect(sortSelect).toHaveValue('oldest');
+
+  const panel = screen.getByRole('tabpanel');
+  expect(await within(panel).findByText(/Buổi 11\/11\/2026 16:08/)).toBeVisible();
+  expect(within(panel).getByText(/Gửi 12\/11\/2026 09:05/)).toBeVisible();
+  const detail = screen.getByRole('region', { name: 'Chi tiết khiếu nại' });
+  expect(await within(detail).findByText('Buổi 11/11/2026 16:08 – 16:38 · Lê Văn Minh')).toBeVisible();
+  expect(within(detail).getByText('12/11/2026 09:05')).toBeVisible();
+  expect(panel.textContent).not.toMatch(/\d{2}:\d{2},\s*\d{2}\/\d{2}\/\d{4}/);
+  expect(panel.textContent).not.toMatch(/\d{2}\/\d{2}\/\d{4},\s*\d{2}:\d{2}/);
+
+  const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/staff/complaint-management.css'), 'utf8');
+  const selectRule = css.match(/\.complaint-management__filters\s+select\s*\{([^}]*)\}/);
+  expect(selectRule).not.toBeNull();
+  const declarations = selectRule[1];
+  expect(declarations).toMatch(/\bmin-height\s*:\s*44px\b/);
+  expect(declarations).toMatch(/\bappearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-webkit-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-moz-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/\bbackground-image\s*:\s*none\b/);
+  expect(declarations).not.toMatch(/url\s*\(|linear-gradient|conic-gradient|data:image/i);
+  expect(css).toMatch(/\.complaint-management__filters\s+select::-ms-expand\s*\{[^}]*display\s*:\s*none/i);
+  expect(css).toMatch(/\.complaint-management__filters\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
+  expect(css).not.toMatch(/\.complaint-management__filters[^}]*select\s*::(?:before|after)/i);
 });

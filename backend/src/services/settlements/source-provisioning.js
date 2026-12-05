@@ -1,4 +1,4 @@
-import { financeSourceModels } from '../../models/finance-source.model.js';
+import { complaintCounterModel, financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { rawOperationalCollectionOptions } from '../../models/raw-operational.storage.js';
 
@@ -8,7 +8,9 @@ const primaryIndexes = [
   ['payments', { provider: 1, providerTransactionReference: 1 }, { name: 'one_verified_bank_reference', unique: true,
     partialFilterExpression: { state: 'VERIFIED', providerTransactionReference: { $type: 'string' } } }],
   ['taxassessments', { bookingId: 1 }, { name: 'one_confirmed_booking_assessment', unique: true, partialFilterExpression: { state: 'CONFIRMED' } }],
-  ['paymentintents', { providerReference: 1 }, { name: 'payment_intent_provider_reference', unique: true }]
+  ['paymentintents', { providerReference: 1 }, { name: 'payment_intent_provider_reference', unique: true }],
+  ['cases', { kind: 1, code: 1 }, { name: 'unique_complaint_code', unique: true,
+    partialFilterExpression: { kind: 'COMPLAINT', code: { $type: 'string' } } }]
 ];
 const lookupIndexes = [
   ...['cases', 'refunds', 'visits'].map(name => [name, { bookingId: 1 }, { name: 'booking_source_lookup' }]),
@@ -25,7 +27,7 @@ export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes, counte
   ['visits', { petIds: 1, endAt: 1 }, { name: 'pet_schedule_overlap' }]];
 
 export async function provisionFinanceSources(connection, { legacyTasks = false } = {}) {
-  for (const model of Object.values(financeSourceModels(connection, { legacyTasks }))) {
+  for (const model of [...Object.values(financeSourceModels(connection, { legacyTasks })), complaintCounterModel(connection)]) {
     await model.createCollection(); await model.createIndexes();
   }
   for (const name of ['bookings', 'visits', 'payments', 'taxassessments', 'paymentintents', 'cases', 'refunds']) {
@@ -54,6 +56,8 @@ export async function assertFinanceSourceStorage(connection, { legacyTasks = fal
       if (model.modelName === 'CareMediaBinding'
         && !indexes.some(row => matchesUniqueIndex(row, { visitId: 1, kind: 1 }))) throw new Error('Missing media binding index');
     }
+    const counterIndexes = await connection.db.collection('complaintcounters').listIndexes().toArray();
+    if (!counterIndexes.some(row => row.name === '_id_' && row.key._id === 1)) throw new Error('Missing complaint counter collection');
   } catch { throw new AppError(503, 'FINANCE_SOURCE_STORAGE_NOT_READY', 'Finance source storage is not provisioned'); }
 }
 

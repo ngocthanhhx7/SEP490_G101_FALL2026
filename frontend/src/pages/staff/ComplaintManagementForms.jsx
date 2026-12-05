@@ -1,12 +1,20 @@
 import { useRef, useState } from 'react';
 import { Button } from '../../components/ui/index.js';
+import { MSG01 } from '../../constants/common-messages.js';
 import { PRIVATE_IMAGE_MAX_BYTES } from '../../services/private-image-api.js';
 import { bookingMoney } from '../../utils/booking-presentation.js';
 import { complaintError, retryKey, uncertainComplaint } from '../../utils/complaint-presentation.js';
 
-const required = 'Trường này là bắt buộc.';
 const missingBilling = 'Lịch đặt chưa có thanh toán được xác nhận nên chưa thể đề xuất hoàn tiền.';
 const imageTypes = ['image/png', 'image/jpeg'];
+
+function RequiredMark() {
+  return <>
+    {' '}
+    <span className="complaint-management__required" aria-hidden="true">*</span>
+    <span className="pwc-visually-hidden"> (bắt buộc)</span>
+  </>;
+}
 
 function amountError(raw, value, cap, finalDecision) {
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || (!finalDecision && value === 0)) {
@@ -31,10 +39,22 @@ export function ComplaintManagementForm({ api, imageApi, item, finalDecision = f
   const [uncertain, setUncertain] = useState(false);
   const [billingBlocked, setBillingBlocked] = useState(false);
   const pending = useRef(null), locked = useRef(false);
+  const notesRef = useRef(null), resultRef = useRef(null), amountRef = useRef(null), reasonRef = useRef(null);
   const billing = item.billing, cap = billing?.remainingVnd;
   const canUseMoney = !billingBlocked && billing?.status === 'AVAILABLE' && Number.isSafeInteger(cap) && cap >= 0;
   const hasAmount = canUseMoney && Boolean(amount.trim());
   const reasonRequired = hasAmount && !finalDecision;
+
+  function clearFieldError(field) {
+    setErrors(previous => (previous[field] ? { ...previous, [field]: null } : previous));
+  }
+
+  function focusFirstError(fieldErrors) {
+    if (fieldErrors.handlingNotes) notesRef.current?.focus();
+    else if (fieldErrors.customerResult) resultRef.current?.focus();
+    else if (fieldErrors.amountVnd) amountRef.current?.focus();
+    else if (fieldErrors.reason) reasonRef.current?.focus();
+  }
 
   function chooseFiles(event) {
     const selected = [...event.target.files];
@@ -56,17 +76,20 @@ export function ComplaintManagementForm({ api, imageApi, item, finalDecision = f
     if (locked.current) return;
     const value = Number(amount.trim());
     const fieldErrors = {};
-    if (!finalDecision && !notes.trim()) fieldErrors.handlingNotes = required;
-    if (!result.trim()) fieldErrors.customerResult = required;
+    if (!finalDecision && !notes.trim()) fieldErrors.handlingNotes = MSG01;
+    if (!result.trim()) fieldErrors.customerResult = MSG01;
     if (hasAmount) {
       const error = amountError(amount.trim(), value, cap, finalDecision);
       if (error) fieldErrors.amountVnd = error;
     }
     if (reasonRequired && !fieldErrors.amountVnd) {
-      if (!reason.trim()) fieldErrors.reason = required;
+      if (!reason.trim()) fieldErrors.reason = MSG01;
     }
     setErrors(fieldErrors);
-    if (Object.keys(fieldErrors).length && !pending.current?.payload) return;
+    if (Object.keys(fieldErrors).length && !pending.current?.payload) {
+      focusFirstError(fieldErrors);
+      return;
+    }
     locked.current = true;
     setBusy(true);
     let attempted = false;
@@ -134,25 +157,25 @@ export function ComplaintManagementForm({ api, imageApi, item, finalDecision = f
   const frozen = busy || uncertain;
   return <form className="complaint-management__form" onSubmit={submit} noValidate aria-busy={busy || undefined}>
     {!finalDecision && <div>
-      <label htmlFor="complaint-notes">Ghi chú xử lý *</label>
-      <textarea id="complaint-notes" rows={3} maxLength={8000} value={notes} required disabled={frozen}
+      <label htmlFor="complaint-notes">Ghi chú xử lý<RequiredMark /></label>
+      <textarea ref={notesRef} id="complaint-notes" rows={3} maxLength={8000} value={notes} required disabled={frozen}
         aria-invalid={Boolean(errors.handlingNotes)} aria-describedby={errors.handlingNotes ? 'complaint-notes-error' : undefined}
-        onChange={event => setNotes(event.target.value)} />
+        onChange={event => { setNotes(event.target.value); clearFieldError('handlingNotes'); }} />
       <FieldError id="complaint-notes-error" message={errors.handlingNotes} />
     </div>}
     <div>
-      <label htmlFor="complaint-result">{finalDecision ? 'Kết quả cuối gửi khách' : 'Kết quả gửi khách'} *</label>
-      <textarea id="complaint-result" rows={3} maxLength={4000} value={result} required disabled={frozen}
+      <label htmlFor="complaint-result">{finalDecision ? 'Kết quả cuối gửi khách' : 'Kết quả gửi khách'}<RequiredMark /></label>
+      <textarea ref={resultRef} id="complaint-result" rows={3} maxLength={4000} value={result} required disabled={frozen}
         aria-invalid={Boolean(errors.customerResult)} aria-describedby={errors.customerResult ? 'complaint-result-error' : undefined}
-        onChange={event => setResult(event.target.value)} />
+        onChange={event => { setResult(event.target.value); clearFieldError('customerResult'); }} />
       <FieldError id="complaint-result-error" message={errors.customerResult} />
     </div>
     <div>
       <label htmlFor="complaint-amount">{finalDecision ? 'Điều chỉnh số tiền' : 'Số tiền đề xuất hoàn'}</label>
-      <input id="complaint-amount" inputMode="numeric" value={amount} maxLength={16}
+      <input ref={amountRef} id="complaint-amount" inputMode="numeric" value={amount} maxLength={16}
         disabled={!canUseMoney || frozen} aria-invalid={Boolean(errors.amountVnd)}
         aria-describedby={errors.amountVnd ? 'complaint-amount-error' : 'complaint-amount-help'}
-        onChange={event => setAmount(event.target.value)} />
+        onChange={event => { setAmount(event.target.value); clearFieldError('amountVnd'); }} />
       <p id="complaint-amount-help" className="complaint-management__muted">{canUseMoney
         ? 'Khách đã trả ' + bookingMoney(billing.basisAmountVnd)
           + '. Đã hoàn ' + bookingMoney(billing.approvedTotalVnd ?? 0)
@@ -162,10 +185,10 @@ export function ComplaintManagementForm({ api, imageApi, item, finalDecision = f
     </div>
     {!finalDecision && <div>
       <label htmlFor="complaint-reason">Lý do và bằng chứng</label>
-      <textarea id="complaint-reason" rows={3} maxLength={4000} value={reason} disabled={!reasonRequired || frozen}
+      <textarea ref={reasonRef} id="complaint-reason" rows={3} maxLength={4000} value={reason} disabled={!reasonRequired || frozen}
         aria-required={reasonRequired} aria-invalid={Boolean(errors.reason)}
         aria-describedby={errors.reason ? 'complaint-reason-error' : 'complaint-reason-help'}
-        onChange={event => setReason(event.target.value)} />
+        onChange={event => { setReason(event.target.value); clearFieldError('reason'); }} />
       <p id="complaint-reason-help" className="complaint-management__muted">Bắt buộc nhập lý do khi có số tiền; tệp bằng chứng không bắt buộc.</p>
       <FieldError id="complaint-reason-error" message={errors.reason} />
       <label className="complaint-management__add-file"><span aria-hidden="true">+</span> Thêm tệp
