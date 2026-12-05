@@ -95,7 +95,8 @@ function GroomingBooking({ api, serviceId, onAnother }) {
     {GROOMING_DEBT_BLOCKS_BOOKING}
   </p>}<div className="grooming-layout">
     <fieldset className="grooming-steps" disabled={flow.busy || flow.pending || bookingBlocked} aria-label="Thông tin lịch hẹn">
-      <GroomingPetsSection pets={flow.pets} options={options} picked={flow.picked} onTogglePet={flow.togglePet} onToggleService={flow.toggleService} />
+      <GroomingPetsSection pets={flow.pets} options={options} picked={flow.picked} onTogglePet={flow.togglePet}
+        onToggleService={flow.toggleService} disabled={flow.busy || flow.pending || bookingBlocked} />
       <GroomingQuestionsSection pets={flow.pets} options={options} picked={flow.picked} hotline={options.shop.hotline} onAnswer={flow.answer} />
       <GroomingSlotsSection options={options} date={flow.date} time={flow.time} slots={flow.slots} hasPets={hasPets}
         onDate={flow.chooseDate} onTime={flow.chooseTime} onRetry={flow.reloadSlots} />
