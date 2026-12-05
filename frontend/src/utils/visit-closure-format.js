@@ -27,9 +27,30 @@ export const formatClosureTime = value => {
   return `${hour}:${minute}`;
 };
 export const formatClosureDay = value => {
-  const { day, month } = parts(value, { day: '2-digit', month: '2-digit' });
-  return `${day}/${month}`;
+  const { day, month, year } = parts(value, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return `${day}/${month}/${year}`;
 };
+export const formatClosureDateTime = value => `${formatClosureDay(value)} ${formatClosureTime(value)}`;
+export function formatClosureLocalDate(value) {
+  if (typeof value !== 'string') return value ? formatClosureDay(value) : '';
+  const trimmed = value.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+  return Number.isFinite(Date.parse(trimmed)) ? formatClosureDay(trimmed) : trimmed;
+}
+export function parseVietnamDateTimeInput(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const [, dd, mm, yyyy, hh, min] = match;
+  const day = Number(dd), month = Number(mm), year = Number(yyyy), hour = Number(hh), minute = Number(min);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return null;
+  const timestamp = Date.parse(`${yyyy}-${mm}-${dd}T${hh}:${min}:00+07:00`);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
 export const formatClosureSlot = (startAt, endAt) =>
   `${formatClosureDay(startAt)} · ${formatClosureTime(startAt)} – ${formatClosureTime(endAt)}`;
 

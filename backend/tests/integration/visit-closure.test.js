@@ -20,13 +20,14 @@ const staff = person('STAFF'), admin = person('ADMIN'), customerUser = person('C
 const key = value => `synthetic-closure-${String(value).replace(/[^A-Za-z0-9]+/g, "-")}`;
 let counter = 0;
 
-async function seedVisit({ photo = true, state = 'IN_PROGRESS', checkedOut = false, endAt = END, checkIn = true, code = true } = {}) {
+async function seedVisit({ photo = true, state = 'IN_PROGRESS', checkedOut = false, endAt = END, checkIn = true, code = true, checklist, checklistItems } = {}) {
   const visitId = oid(), bookingId = oid(), mediaId = (++counter).toString(16).padStart(64, 'a');
   await col('bookings').insertOne({ _id: bookingId, customerId: customerUser._id, version: 0, state: 'IN_PROGRESS', ...(code ? { bookingCode: 'BK-0033' } : {}), visitIds: [visitId] });
   await col('visits').insertOne({ _id: visitId, bookingId, customerId: customerUser._id, sitterId: sitterUser._id, state, version: 4,
     areaCode: 'DISTRICT_CAU_GIAY', startAt: new Date(endAt - 30 * 60000), endAt: new Date(endAt),
     ...(checkIn ? { checkInAt: new Date(endAt - 28 * 60000) } : {}), ...(checkedOut ? { checkOutAt: new Date(endAt) } : {}),
-    evidenceRefs: photo ? [{ kind: 'CHECK_IN', mediaId }] : [], snapshots: { serviceName: 'Dắt chó đi dạo', employeeServiceNetVnd: 100000 } });
+    ...(checklist ? { checklist } : {}),
+    evidenceRefs: photo ? [{ kind: 'CHECK_IN', mediaId }] : [], snapshots: { serviceName: 'Dắt chó đi dạo', employeeServiceNetVnd: 100000, ...(checklistItems ? { checklistItems } : {}) } });
   if (photo) await col('privateimages').insertOne({ _id: mediaId, state: 'READY', careKind: 'CHECK_IN', ownerId: sitterUser._id, careVisitId: String(visitId) });
   return String(visitId);
 }
@@ -232,11 +233,55 @@ describe('Admin factual verification and payroll integration', () => {
   });
   test.each([
     { actualEndedAt: new Date(END - HOUR).toISOString() }, { actualEndedAt: new Date(END + 4 * HOUR).toISOString() },
-    { evidenceReference: ' ' }, { reportsComplete: undefined }
+    { evidenceReference: ' ' }, { reason: ' ' }, { reportsComplete: 'yes' }
   ])('rejects invalid actual facts without releasing a credit: %j', async extra => {
     const visitId = await closed();
     await expect(service.verify(actorOf(admin), visitId, body(extra), key(`verify-invalid-${visitId}`))).rejects.toMatchObject({ status: 422 });
     expect((await col('visits').findOne({ _id: new mongoose.Types.ObjectId(visitId) })).version).toBe(5);
+  });
+  test('Admin Work done without evidenceReference, reportsComplete and reason records PayrollServiceCredit with reportsComplete=false', async () => {
+    const visitId = await closed();
+    const actualEndedAt = new Date(END + 5 * 60000).toISOString();
+    const res = await service.verify(actorOf(admin), visitId, {
+      expectedVersion: 5, outcome: 'SERVICE_PERFORMED', actualEndedAt
+    }, key(`verify-minimal-done-${visitId}`));
+    expect(res).toMatchObject({ visitId, state: 'STAFF_CLOSED', version: 6, reviewState: 'VERIFIED', outcome: 'SERVICE_PERFORMED' });
+    const saved = await col('visits').findOne({ _id: new mongoose.Types.ObjectId(visitId) });
+    expect(saved.closureVerification).toMatchObject({ byUserId: String(admin._id), outcome: 'SERVICE_PERFORMED', reportsComplete: false });
+    expect(saved.closureVerification.at).toBeInstanceOf(Date);
+    expect(saved.closureVerification.evidenceReference).toBeUndefined();
+    const credits = await col('payrollservicecredits').find({ visitId: saved._id }).toArray();
+    expect(credits).toHaveLength(1);
+    expect(credits[0]).toMatchObject({ serviceNetVnd: 100000, careMinutes: 33, reportsComplete: false, sourceVersion: 6 });
+  });
+  test('Admin Work done with actualEndedAt before checkInAt is rejected with 422 and creates no credit', async () => {
+    const visitId = await closed();
+    const beforeCheckIn = new Date(END - 29 * 60000).toISOString();
+    await expect(service.verify(actorOf(admin), visitId, {
+      expectedVersion: 5, outcome: 'SERVICE_PERFORMED', actualEndedAt: beforeCheckIn
+    }, key(`verify-before-checkin-${visitId}`))).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED' });
+    expect(await col('payrollservicecredits').countDocuments({ visitId: new mongoose.Types.ObjectId(visitId) })).toBe(0);
+  });
+  test('Admin Not done without reason records exactly one refund carrying Staff closure reason even on replay', async () => {
+    const visitId = await seedVisit({ photo: true });
+    const visitObjectId = new mongoose.Types.ObjectId(visitId);
+    const { bookingId } = await col('visits').findOne({ _id: visitObjectId });
+    await col('bookings').updateOne({ _id: bookingId }, { $set: { paymentMode: 'PREPAY', paymentState: 'PAID' } });
+    await col('payments').insertOne({ bookingId, state: 'VERIFIED', verifiedAt: new Date(END),
+      receiptMoney: { currency: 'VND', amountVnd: 100000 } });
+    const staffReason = 'Đã gọi khách xác nhận buổi không thực hiện.';
+    await service.close(actorOf(staff), visitId, { expectedVersion: 4, reason: staffReason }, key(`close-for-nosvc-${visitId}`));
+    const opKey = key(`verify-minimal-nosvc-${visitId}`);
+    const first = await service.verify(actorOf(admin), visitId, { expectedVersion: 5, outcome: 'NO_SERVICE' }, opKey);
+    const replay = await service.verify(actorOf(admin), visitId, { expectedVersion: 5, outcome: 'NO_SERVICE' }, opKey);
+    expect(replay).toEqual(first);
+    const saved = await col('visits').findOne({ _id: visitObjectId });
+    expect(saved.closureVerification).toMatchObject({ byUserId: String(admin._id), outcome: 'NO_SERVICE' });
+    expect(saved.closureVerification.at).toBeInstanceOf(Date);
+    const refunds = await col('refunds').find({ bookingId, visitId: visitObjectId }).toArray();
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]).toMatchObject({ amountVnd: 100000, reason: staffReason, state: 'RECORDED', disposition: 'ACCOUNTING_REFUND' });
+    expect(await col('payrollservicecredits').countDocuments({ visitId: visitObjectId })).toBe(0);
   });
   test('conflicting concurrent conclusions commit exactly one outcome', async () => {
     const visitId = await closed();
@@ -292,6 +337,33 @@ describe('needs-action list for visits not checked out', () => {
     const ids = (await service.needsAction(actorOf(admin))).items.map(item => item.id);
     expect(ids).toContain(exact);
     expect(ids).not.toContain(later);
+  });
+
+  test('details returns checkInPhotoMediaId and saved checklist when present, and empty values when absent', async () => {
+    const visitWithEvidence = await seedVisit({
+      photo: true,
+      checklistItems: [
+        { itemId: 'walk', label: 'Dắt đi dạo đúng thời lượng' },
+        { itemId: 'water', label: 'Thay nước sạch' }
+      ],
+      checklist: [
+        { itemId: 'walk', status: 'DONE' },
+        { itemId: 'water', status: 'SKIPPED', reason: 'Khách đã chuẩn bị sẵn bát nước đầy' }
+      ]
+    });
+    const detail = await service.details(actorOf(staff), visitWithEvidence);
+    expect(detail.hasCheckInPhoto).toBe(true);
+    expect(detail.checkInPhotoMediaId).toMatch(/^[a-f0-9]{64}$/);
+    expect(detail.checklist).toEqual([
+      { itemId: 'walk', label: 'Dắt đi dạo đúng thời lượng', status: 'DONE' },
+      { itemId: 'water', label: 'Thay nước sạch', status: 'SKIPPED', reason: 'Khách đã chuẩn bị sẵn bát nước đầy' }
+    ]);
+
+    const visitEmpty = await seedVisit({ photo: false });
+    const emptyDetail = await service.details(actorOf(admin), visitEmpty);
+    expect(emptyDetail.hasCheckInPhoto).toBe(false);
+    expect(emptyDetail.checkInPhotoMediaId).toBeNull();
+    expect(emptyDetail.checklist).toEqual([]);
   });
 
   test('a closed visit stays visible as pending verification instead of disappearing', async () => {
