@@ -122,7 +122,9 @@ one pet for each booking, with another booking required for a different pet.
 The accessible pet dropdown shows incompatible pets disabled with an explanation.
 Its trigger uses the text actions Chọn, Thay đổi and Đóng instead of arrows;
 the accessible label/value, keyboard handling and selected-option check remain
-unchanged. Native selects in the same panel also keep their arrows hidden.
+unchanged. The options overlay is anchored to the trigger and does not move
+the help text, address or other booking fields when opened or closed.
+Native selects in the same panel also keep their arrows hidden.
 The step-one pet/address panel follows the compact reference layout (pet,
 care-profile link, visit count, confirmed address, address-management link).
 Optional care requirements remain editable in a separate disclosure outside the
