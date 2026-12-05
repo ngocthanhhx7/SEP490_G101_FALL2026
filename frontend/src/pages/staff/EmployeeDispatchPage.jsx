@@ -183,7 +183,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
           onClose={closeVisit}
         />
       )}
-      {visitTravelEnabled && api.travelVisits && <StaffTravelMonitor api={api} />}
+      {visitTravelEnabled && api.travelVisits && <StaffTravelMonitor api={api} workAreas={queue.data?.workAreas} />}
     </section>
   );
 }

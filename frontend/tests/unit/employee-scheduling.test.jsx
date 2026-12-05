@@ -99,6 +99,33 @@ test('Staff travel monitor hides the whole card when empty and hides pagination 
   expect(screen.getByRole('heading', { name: 'Ca đang đến điểm chăm sóc' })).toBeVisible();
   expect(screen.queryByRole('navigation', { name: 'Phân trang ca di chuyển' })).not.toBeInTheDocument();
 });
+
+test('Staff travel monitor maps known areaCode to Vietnamese area name and keeps unknown code as-is', async () => {
+  const workAreas = [{ code: 'DISTRICT_DONG_DA', label: 'Khu vực Đống Đa' }];
+  const api = {
+    travelVisits: jest.fn().mockResolvedValue({
+      data: {
+        items: [
+          { id: 'visit-known', sitterId: 'emp-1', sitterName: 'Lê Hoàng An', serviceName: 'Dắt chó đi dạo', areaCode: 'DISTRICT_DONG_DA', startAt: '2026-12-05T09:00:00Z', endAt: '2026-12-05T09:30:00Z' },
+          { id: 'visit-unknown', sitterId: 'emp-2', sitterName: 'Phạm Thu Hà', serviceName: 'Chăm sóc tại nhà', areaCode: 'UNKNOWN_AREA_99', startAt: '2026-12-05T09:10:00Z', endAt: '2026-12-05T09:40:00Z' }
+        ],
+        nextCursor: null
+      }
+    })
+  };
+  const { unmount } = render(<StaffTravelMonitor api={api} workAreas={workAreas} />);
+  expect(await screen.findByText('Khu vực Đống Đa')).toBeVisible();
+  expect(screen.queryByText('DISTRICT_DONG_DA')).not.toBeInTheDocument();
+  expect(screen.getByText('UNKNOWN_AREA_99')).toBeVisible();
+  unmount();
+
+  const request = jest.fn()
+    .mockResolvedValueOnce({ data: { items: [], visitTravelEnabled: true, workAreas } })
+    .mockResolvedValueOnce({ data: { items: [{ id: 'visit-page', sitterName: 'Lê Hoàng An', serviceName: 'Dắt chó đi dạo', areaCode: 'DISTRICT_DONG_DA', startAt: '2026-12-05T09:00:00Z', endAt: '2026-12-05T09:30:00Z' }] } });
+  render(<EmployeeDispatchPage api={createEmployeeSchedulingApi(withoutClosures(request))} />);
+  expect(await screen.findByText('Khu vực Đống Đa')).toBeVisible();
+  expect(screen.queryByText('DISTRICT_DONG_DA')).not.toBeInTheDocument();
+});
 const fixture = () => ({
   offers: jest.fn().mockResolvedValue({ data: { items: [{ id: 'offer', version: 2, canRespond: true, serviceName: 'Chăm sóc tại gia',
     startAt: '2026-11-03T02:00:00Z', endAt: '2026-11-03T03:00:00Z', deadline: '2026-11-01T02:15:00Z', areaCode: 'CITY_HANOI', state: 'PENDING', pets: [{ name: 'Milo' }] }] } }),

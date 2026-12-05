@@ -7,7 +7,7 @@ import { OperationsTable } from '../../components/common/OperationsWorkspace.jsx
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
 import { formatClosureDateTime } from '../../utils/visit-closure-format.js';
 
-export function StaffTravelMonitor({ api }) {
+export function StaffTravelMonitor({ api, workAreas = [] }) {
   const [pages, setPages] = useState([]),
     cursor = pages.at(-1);
   const load = useCallback(({ signal }) => api.travelVisits({ cursor, signal }), [api, cursor]);
@@ -41,7 +41,11 @@ export function StaffTravelMonitor({ api }) {
           empty="Chưa có ca trong thời gian di chuyển."
           columns={[
             { key: 'serviceName', label: 'Dịch vụ' },
-            { key: 'areaCode', label: 'Khu vực' },
+            {
+              key: 'areaCode',
+              label: 'Khu vực',
+              render: (row) => workAreas.find((area) => area.code === row.areaCode)?.label ?? row.areaCode,
+            },
             {
               key: 'startAt',
               label: 'Giờ bắt đầu',
