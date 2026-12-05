@@ -19,6 +19,8 @@ import { createStaffDashboardService } from '../services/dashboards/staff-dashbo
 import { createMongoDashboardRepositories } from '../services/dashboards/mongo-payroll.repository.js';
 import { createWorkspaceAnalytics } from '../services/dashboards/workspace-analytics.service.js';
 import { createWorkspaceAnalyticsController } from '../controllers/workspace-analytics.controller.js';
+import { createDashboardReadRouter } from './dashboard-read-router.js';
+import { createOperationalReportService } from '../services/dashboards/operational-report.service.js';
 import { requireSession } from '../middlewares/session.js';
 import { storageProfile } from '../config/storage-profile.js';
 
@@ -49,6 +51,10 @@ export function dashboardReadRuntimeModule({ config, connection, clock = Date.no
     res.set('Cache-Control', 'private, no-store'); res.vary('Cookie'); next();
   }, createWorkspaceAnalyticsController(createWorkspaceAnalytics({ connection, clock })));
   router.use(createAdminDashboardRouter(childOptions('admin-dashboard')));
+  router.use(createDashboardReadRouter({
+    path: '/admin/operational-reports', roles: ['ADMIN'], sessionPort: session,
+    service: createOperationalReportService({ connection, cursorSecret: config.auth.tokenSecret, clock })
+  }));
   router.use(createCustomerDashboardRouter(childOptions('customer-dashboard')));
   router.use(createEarningsRouter(childOptions('earnings')));
   router.use(createPayrollRouter(childOptions('payroll')));

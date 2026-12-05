@@ -96,3 +96,12 @@ approves public discovery. No private documents, contacts or home access are
 returned. Only assigned Customers receive the bounded anonymous review details
 described above; sitter self-profile and other directory readers remain unchanged.
 P42 owns the separate directed booking proposal flow.
+
+UC-89 uses a separate Admin-only operational report reader, not workspace
+analytics. See [report API](../../../../doc/api/operational-reports.md).
+The read uses a MongoDB snapshot and date-bounded source projections;
+financial totals are calculated from recorded receipts/refunds, not prices.
+UC-60 shop collections are projected per shopPayments entry and its own paidAt;
+the report adds that entry's tip once, without reusing the appointment summary,
+separate tips array or prepaid counter amount. Legacy aggregate-only records
+retain the documented legacy fallback.
