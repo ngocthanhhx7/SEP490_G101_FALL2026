@@ -65,7 +65,6 @@ function PetDialog({ onCancel, onSave, busy, breeds, catalogError }) {
         onChange={event => setCareNeedsConfirmed(event.target.checked)} /> Đã xác nhận nhu cầu chăm sóc</label>
       {catalogError && <p role="alert">{catalogError}</p>}
       <div className="cb-dialog-actions">
-        <Button variant="secondary" disabled={busy} onClick={onCancel}>Hủy</Button>
         <Button type="submit" disabled={busy || !asText(name) || !breedCode || !careNeedsConfirmed
           || Number(weightKg) <= 0 || Number(weightKg) > 150}>
           {busy ? 'Đang lưu…' : 'Lưu thú cưng'}</Button></div>

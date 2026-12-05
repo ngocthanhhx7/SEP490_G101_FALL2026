@@ -504,14 +504,6 @@
   color: var(--cb-dark);
 }
 .cb-dialog-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: .5rem; }
-.cb-pet-dialog .cb-dialog-actions .pwc-button--secondary {
-  border: 1.5px solid var(--cb-purple);
-  background: var(--pwc-surface, #fff);
-  color: var(--cb-purple);
-}
-.cb-pet-dialog .cb-dialog-actions .pwc-button--secondary:hover:not(:disabled) {
-  background: var(--cb-lavender);
-}
 .cb-dialog-actions button:not(.pwc-button) {
   min-height: var(--pwc-target, 44px);
   border: 1px solid #d9cfdf;

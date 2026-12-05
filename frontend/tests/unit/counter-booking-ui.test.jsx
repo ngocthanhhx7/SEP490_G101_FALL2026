@@ -189,8 +189,17 @@ test('Add Pet modal uses shared Dialog, focuses inside on open, closes on Escape
   expect(dialog.contains(document.activeElement)).toBe(true);
   expect(within(dialog).getByRole('combobox', { name: 'Loài' }).tagName).toBe('SELECT');
   expect(within(dialog).getByRole('combobox', { name: 'Giống' }).tagName).toBe('SELECT');
+  expect(within(dialog).getByRole('button', { name: 'Đóng' })).toBeVisible();
+  expect(within(dialog).queryByRole('button', { name: /Hủy|Huỷ/ })).not.toBeInTheDocument();
+  expect(within(dialog).getAllByRole('button').map(button => button.textContent.trim())).toEqual(['Đóng', 'Lưu thú cưng']);
 
   fireEvent(dialog, new window.Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog', { name: 'Thêm thú cưng' })).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+
+  fireEvent.click(trigger);
+  const reopened = await screen.findByRole('dialog', { name: 'Thêm thú cưng' });
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Đóng' }));
   expect(screen.queryByRole('dialog', { name: 'Thêm thú cưng' })).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
 });
