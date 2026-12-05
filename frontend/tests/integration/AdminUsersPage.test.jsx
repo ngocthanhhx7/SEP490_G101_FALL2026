@@ -40,8 +40,11 @@ test.each(['PET_SITTER', 'STAFF', 'SALE_STAFF'])('Admin saves a corrected %s nam
   expect(api.mock.calls.filter(([path]) => path.endsWith('/name-corrections'))).toHaveLength(0);
   fireEvent.change(field, { target: { value: 'Án' } });
   fireEvent.click(save);
-  expect(await dialog.findByText('Đã lưu thay đổi.')).toBeVisible();
-  expect(dialog.getByRole('textbox', { name: 'Họ tên' })).toHaveValue('Án');
+  const dismissToast = await dialog.findByRole('button', { name: 'Đóng thông báo' });
+  expect(dismissToast.closest('.pwc-toast')).toHaveTextContent('Đã lưu thay đổi.');
+  expect(await dialog.findByDisplayValue('Án')).toBeVisible();
+  fireEvent.click(dismissToast);
+  expect(dialog.queryByText('Đã lưu thay đổi.')).not.toBeInTheDocument();
   await screen.findByRole('button', { name: 'Xem chi tiết Án' });
   fireEvent.change(dialog.getByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Á'.repeat(50) } });
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu họ tên' }));

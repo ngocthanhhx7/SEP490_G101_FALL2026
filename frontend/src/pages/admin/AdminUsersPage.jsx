@@ -8,7 +8,8 @@ import {
   Dialog,
   Input,
   Notice,
-  Select
+  Select,
+  Toast
 } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -261,6 +262,7 @@ function AccountDetail({
   actionsDisabled = false
 }) {
   const [nameSaved, setNameSaved] = useState(false);
+  const dismissNameSaved = useCallback(() => setNameSaved(false), []);
   function reloadAccount() {
     resource.retry();
     onNameSaved();
@@ -307,9 +309,8 @@ function AccountDetail({
           <div className="admin-detail-block">
             <h3>Thông tin cá nhân</h3>
             <AdminAccountNameForm user={user} request={request} disabled={actionsDisabled}
-              onEdit={() => setNameSaved(false)} onReload={reloadAccount}
+              onEdit={dismissNameSaved} onReload={reloadAccount}
               onSaved={() => { setNameSaved(true); reloadAccount(); }} />
-            {nameSaved && <p role="status" className="pwc-hint">Đã lưu thay đổi.</p>}
             <dl className="admin-dates">
               <div><dt>Ngày sinh</dt><dd>{user.birthDate?.split('-').reverse().join('/') || 'Chưa cập nhật'}</dd></div>
               <div><dt>Giới tính</dt><dd>{GENDER_LABELS[user.gender] ?? 'Chưa cập nhật'}</dd></div>
@@ -359,6 +360,7 @@ function AccountDetail({
           )}
         </>
       )}
+      <Toast message={nameSaved ? 'Đã lưu thay đổi.' : ''} onClose={dismissNameSaved} />
     </Dialog>
   );
 }

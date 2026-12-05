@@ -52,7 +52,10 @@ test.each(['ADMIN', 'STAFF', 'SALE_STAFF', 'PET_SITTER'])('opens personal profil
     renderApp('/account', adapter({ status: 'authenticated', user: { id: 'synthetic', displayName: 'Synthetic', roles: [role] } }));
     fireEvent.click(await screen.findByRole('link', { name: 'Chỉnh sửa hồ sơ' }));
     expect(await screen.findByRole('heading', { name: 'Thông tin cá nhân', level: 1 })).toBeVisible();
-    expect(await screen.findByRole('textbox', { name: 'Họ và tên đệm' })).toBeVisible();
+    const name = await screen.findByRole('textbox', { name: 'Họ tên' });
+    expect(name).toBeVisible();
+    expect(name).toHaveValue('Synthetic');
+    expect(name).toHaveAttribute('readonly');
   } finally {
     globalThis.fetch = previousFetch;
   }
