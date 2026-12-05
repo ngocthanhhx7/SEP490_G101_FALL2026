@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronDown, Plus, Search, X } from 'lucide-react';
-import { Button, Notice } from '../../components/ui/index.js';
+import { Calendar, Check, Plus, Search, X } from 'lucide-react';
+import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
 import { CounterVietQr } from './CounterVietQr.jsx';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
@@ -12,6 +12,7 @@ import {
 } from '../../utils/counter-booking.js';
 import { petKindLabel } from '../../utils/grooming-booking.js';
 import { validateStructuredName } from '../../utils/person-name.js';
+import '../../components/product/product-shop.css';
 import './counter-booking.css';
 
 const asText = value => typeof value === 'string' ? value.trim() : '';
@@ -41,33 +42,35 @@ function PetDialog({ onCancel, onSave, busy, breeds, catalogError }) {
   const [breedCode, setBreedCode] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [careNeedsConfirmed, setCareNeedsConfirmed] = useState(false);
+  const nameInputRef = useRef(null);
   const availableBreeds = breeds.filter(breed => breed.species === species);
-  return <div className="counter-booking-dialog-backdrop" onMouseDown={onCancel}>
-    <section className="counter-booking-dialog" role="dialog" aria-modal="true" aria-labelledby="cb-pet-modal-title"
-      onMouseDown={event => event.stopPropagation()}>
-      <div className="cb-dialog-title"><h2 id="cb-pet-modal-title">Thêm thú cưng</h2>
-        <button type="button" className="cb-icon-button" aria-label="Đóng" onClick={onCancel}><X size={19} /></button></div>
-      <form onSubmit={event => { event.preventDefault(); onSave({ name: name.trim(), species, breedCode, weightKg: Number(weightKg),
-        traits: [], careNeedsConfirmed }); }}>
-        <label>Tên thú cưng<input required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>
-        <label>Loài<select value={species} onChange={event => { setSpecies(event.target.value); setBreedCode(''); }}>
-          <option value="DOG">Chó</option><option value="CAT">Mèo</option></select></label>
-        <label>Giống<select required value={breedCode} onChange={event => setBreedCode(event.target.value)}>
-          <option value="">Chọn giống</option>
-          {availableBreeds.map(breed => <option key={breed.code} value={breed.code}>{breed.name}</option>)}
-        </select></label>
-        <label>Cân nặng (kg)<input required type="number" min="0.1" max="200" step="0.1" value={weightKg}
-          onChange={event => setWeightKg(event.target.value)} /></label>
-        <label><input type="checkbox" checked={careNeedsConfirmed}
-          onChange={event => setCareNeedsConfirmed(event.target.checked)} /> Đã xác nhận nhu cầu chăm sóc</label>
-        {catalogError && <p role="alert">{catalogError}</p>}
-        <div className="cb-dialog-actions"><button type="button" onClick={onCancel}>Hủy</button>
-          <button type="submit" className="cb-button-primary" disabled={busy || !asText(name) || !breedCode || !careNeedsConfirmed
-            || Number(weightKg) <= 0 || Number(weightKg) > 150}>
-            {busy ? 'Đang lưu…' : 'Lưu thú cưng'}</button></div>
-      </form>
-    </section>
-  </div>;
+  useEffect(() => {
+    nameInputRef.current?.focus();
+  }, []);
+  return <Dialog open onClose={() => onCancel()} dismissible={!busy} title="Thêm thú cưng"
+    className="counter-booking-dialog cb-pet-dialog">
+    <form onSubmit={event => { event.preventDefault(); onSave({ name: name.trim(), species, breedCode, weightKg: Number(weightKg),
+      traits: [], careNeedsConfirmed }); }}>
+      <label>Tên thú cưng<input ref={nameInputRef} autoFocus required maxLength={80} value={name}
+        onChange={event => setName(event.target.value)} /></label>
+      <label>Loài<select value={species} onChange={event => { setSpecies(event.target.value); setBreedCode(''); }}>
+        <option value="DOG">Chó</option><option value="CAT">Mèo</option></select></label>
+      <label>Giống<select required value={breedCode} onChange={event => setBreedCode(event.target.value)}>
+        <option value="">Chọn giống</option>
+        {availableBreeds.map(breed => <option key={breed.code} value={breed.code}>{breed.name}</option>)}
+      </select></label>
+      <label>Cân nặng (kg)<input required type="number" min="0.1" max="200" step="0.1" value={weightKg}
+        onChange={event => setWeightKg(event.target.value)} /></label>
+      <label className="cb-pet-confirm"><input type="checkbox" checked={careNeedsConfirmed}
+        onChange={event => setCareNeedsConfirmed(event.target.checked)} /> Đã xác nhận nhu cầu chăm sóc</label>
+      {catalogError && <p role="alert">{catalogError}</p>}
+      <div className="cb-dialog-actions">
+        <Button variant="secondary" disabled={busy} onClick={onCancel}>Hủy</Button>
+        <Button type="submit" disabled={busy || !asText(name) || !breedCode || !careNeedsConfirmed
+          || Number(weightKg) <= 0 || Number(weightKg) > 150}>
+          {busy ? 'Đang lưu…' : 'Lưu thú cưng'}</Button></div>
+    </form>
+  </Dialog>;
 }
 
 function VietnameseDateInput({ value, min, max, disabled, required, ariaLabel, onChange }) {
@@ -108,7 +111,7 @@ function CartLine({ line, addresses, addressError, onRemove, onUpdate, onNewAddr
     <div className="cb-cart-line-controls"><label className="cb-select-wrap"><span className="cb-visually-hidden">Nơi làm {line.name}</span>
       <select value={line.location} disabled={disabled} onChange={event => onUpdate(line.key, { location: event.target.value })}>
         {line.locations.map(location => <option value={location} key={location}>{COUNTER_BOOKING_LOCATION_LABELS[location]}</option>)}
-      </select><ChevronDown size={13} aria-hidden="true" /></label>
+      </select></label>
       <small>{line.spa && line.location === 'FACILITY' ? 'Theo khung giờ cửa hàng' : line.visitCount + ' buổi'}</small></div>
     {hasMoreSettings && <div className="cb-cart-line-detail">
       <label>Các buổi<input type="number" min="1" max="60" value={line.visitCount} disabled={disabled}
@@ -183,6 +186,15 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [pendingReceipt, setPendingReceipt] = useState(null);
   const [groomingAnswers, setGroomingAnswers] = useState({});
   const requestKey = useRef(null);
+  const addPetButtonRef = useRef(null);
+  const wasPetDialogOpen = useRef(false);
+
+  useEffect(() => {
+    if (wasPetDialogOpen.current && !petDialogOpen) {
+      addPetButtonRef.current?.focus();
+    }
+    wasPetDialogOpen.current = petDialogOpen;
+  }, [petDialogOpen]);
 
   const hasCustomer = Boolean(customer);
   useEffect(() => {
@@ -467,19 +479,19 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const discount = quote?.tierDiscountVnd ?? quote?.tierDiscount ?? null;
   const pickupFee = quote?.pickupFeeVnd ?? (pickupEnabled ? pickupQuote?.feeVnd : 0);
   const total = quote?.totalVnd;
-  return <section className="counter-booking-page" aria-labelledby="counter-booking-title">
+  return <section className="pwc-shop counter-booking-page" aria-labelledby="counter-booking-title">
     <header className="cb-page-heading">
       <h1 id="counter-booking-title">Đặt dịch vụ tại quầy</h1>
-      <p>Tìm khách theo số điện thoại, đặt dịch vụ tại nhà hoặc tại cửa hàng và thu tiền.</p>
+      <p className="pwc-shop-lead">Tìm khách theo số điện thoại, đặt dịch vụ tại nhà hoặc tại cửa hàng và thu tiền.</p>
     </header>
     <div className="cb-main-grid">
       <section className="cb-panel cb-customer-panel" aria-labelledby="cb-customer-heading">
         <h2 id="cb-customer-heading">Khách hàng</h2>
         <form className="cb-customer-search" onSubmit={lookupCustomer}>
           <label htmlFor="cb-phone">Số điện thoại</label>
-          <div><input id="cb-phone" type="tel" autoComplete="tel" inputMode="tel" placeholder="Nhập số điện thoại"
+          <div><input id="cb-phone" className="pwc-shop-field" type="tel" autoComplete="tel" inputMode="tel" placeholder="Nhập số điện thoại"
             value={phone} onChange={event => setPhone(event.target.value)} required />
-            <button type="submit" disabled={customerLoading}>{customerLoading ? 'Đang tìm…' : 'Tìm khách'}</button></div>
+            <button type="submit" className="pwc-shop-outline-button" disabled={customerLoading}>{customerLoading ? 'Đang tìm…' : 'Tìm khách'}</button></div>
         </form>
         {customer && <div className="cb-customer-found" role="status"><Check size={18} />
           {customer.displayName ?? customer.fullName} · hạng {counterBookingTierLabel(customer.tier?.code ?? customer.tierCode)}
@@ -489,22 +501,22 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           <div className="cb-new-customer-names">
             <div className="cb-new-customer-field">
               <label htmlFor="cb-new-customer-family-name">Họ và tên đệm</label>
-              <input id="cb-new-customer-family-name" required maxLength={50} value={newCustomerFamilyName}
+              <input id="cb-new-customer-family-name" className="pwc-shop-field" required maxLength={50} value={newCustomerFamilyName}
                 onChange={event => setNewCustomerFamilyName(event.target.value)} placeholder="Nguyễn Văn" />
             </div>
             <div className="cb-new-customer-field">
               <label htmlFor="cb-new-customer-given-name">Tên</label>
-              <input id="cb-new-customer-given-name" required maxLength={50} value={newCustomerGivenName}
+              <input id="cb-new-customer-given-name" className="pwc-shop-field" required maxLength={50} value={newCustomerGivenName}
                 onChange={event => setNewCustomerGivenName(event.target.value)} placeholder="An" />
             </div>
           </div>
-          <button type="submit" disabled={customerLoading || !newCustomerFamilyName.trim() || !newCustomerGivenName.trim()}>Tạo hồ sơ khách</button>
+          <button type="submit" className="pwc-shop-outline-button" disabled={customerLoading || !newCustomerFamilyName.trim() || !newCustomerGivenName.trim()}>Tạo hồ sơ khách</button>
         </form>}
         {customerError && <p className="cb-feedback cb-feedback-error" role="alert">{customerError}</p>}
         <div className="cb-divider" />
         <div className="cb-section-heading"><h3>Thú cưng</h3>
-          <button type="button" className="cb-text-action" disabled={!customer} onClick={() => setPetDialogOpen(true)}>
-            <Plus size={14} /> Thêm thú cưng</button></div>
+          <button ref={addPetButtonRef} type="button" className="cb-text-action" disabled={!customer} onClick={() => setPetDialogOpen(true)}>
+            <Plus size={14} aria-hidden="true" /> Thêm thú cưng</button></div>
         <div className="cb-pet-list">
           {pets.map(pet => <label key={pet.id} className={'cb-pet-option' + (chosenPets.includes(pet.id) ? ' is-selected' : '')}>
             <input type="checkbox" checked={chosenPets.includes(pet.id)}
@@ -517,7 +529,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </div>
         <div className="cb-divider" />
         <div className="cb-section-heading"><h3>Tìm dịch vụ</h3></div>
-        <label className="cb-service-search"><Search size={19} aria-hidden="true" />
+        <label className="pwc-shop-search cb-service-search"><Search size={19} aria-hidden="true" />
           <span className="cb-visually-hidden">Nhập tên dịch vụ</span>
           <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Nhập tên dịch vụ" /></label>
         <div className="cb-service-table">
@@ -622,9 +634,9 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
               <input type="radio" name="counter-booking-payment" value={value} checked={paymentMethod === value}
                 disabled={busy || Boolean(pendingReceipt) || (Boolean(cashFallback) && value === 'COUNTER_VIETQR')}
                 onChange={() => { setPaymentMethod(value); requestKey.current = null; }} />
-              <span className="cb-radio-icon" />{label}</label>)}
+              {label}</label>)}
         </fieldset>
-        <button type="button" className="cb-checkout-button" disabled={!ready} onClick={checkout}>
+        <button type="button" className="pwc-shop-primary-button cb-checkout-button" disabled={!ready} onClick={checkout}>
           {busy ? 'Đang xử lý…' : paymentMethod === 'COUNTER_CASH' ? 'Đã nhận đủ tiền mặt · Đặt lịch' : 'Tạo mã VietQR'}
         </button>
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
