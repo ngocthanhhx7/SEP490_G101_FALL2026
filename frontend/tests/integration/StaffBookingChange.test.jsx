@@ -78,7 +78,8 @@ test('UC-85 approves the selected request, shows MSG126 and reads the updated bo
   const dialog = await openRequest();
   expect(dialog.getByText('Chờ duyệt')).toBeVisible();
   expect(dialog.getByText('Rảnh giờ mới')).toBeVisible();
-  expect(dialog.getByText(/Hết hạn lúc 11:00, 07\/11\/2026/)).toBeVisible();
+  expect(dialog.getByText(/gửi lúc 04\/11\/2026 07:12/)).toBeVisible();
+  expect(dialog.getByText(/Hết hạn lúc 07\/11\/2026 11:00/)).toBeVisible();
   fireEvent.click(dialog.getByRole('button', { name: 'Duyệt' }));
   expect(await screen.findByText(/Đã lưu giờ mới/)).toBeVisible();
   expect(await screen.findByText('18:00 – 18:30')).toBeVisible();
@@ -139,8 +140,26 @@ test.each(['STAFF', 'ADMIN'])('UC-85 opens the request in Cần xử lý as %s',
   show({ role, dispatch: true });
   const row = await screen.findByRole('row', { name: /BK-0042.*Yêu cầu đổi giờ chờ duyệt/ });
   expect(row).toBeVisible();
+  expect(within(row).getByText('07/11/2026 11:00')).toBeVisible();
   const dialog = await openRequest();
   fireEvent.click(dialog.getByRole('button', { name: 'Duyệt' }));
   expect(await screen.findByText(/Đã lưu giờ mới/)).toBeVisible();
   expect(screen.queryByRole('row', { name: /Yêu cầu đổi giờ chờ duyệt/ })).toBeNull();
+});
+
+test('Visit Board approval deadline renders dd/MM/yyyy HH:mm without comma (08/12/2026 05:42)', async () => {
+  const customDeadlineRequest = { ...request, bookingCode: 'LD-2612-574', expiresAt: '2026-12-07T22:42:00.000Z' };
+  globalThis.fetch = jest.fn(async path => {
+    if (path === '/api/v1/employee-scheduling/dispatch') return response({ items: [] });
+    if (path.startsWith(base + '?')) return response({ items: [customDeadlineRequest], nextCursor: null });
+    return response({ code: 'RESOURCE_NOT_FOUND' }, 404);
+  });
+  const adapter = { resolve: async () => ({ status: 'authenticated', user: { id: 'staff', roles: ['STAFF'] } }),
+    getCsrfToken: () => 'synthetic-csrf' };
+  render(<MemoryRouter initialEntries={['/staff/dispatch']}>
+    <SessionProvider adapter={adapter}><AppRoutes /></SessionProvider>
+  </MemoryRouter>);
+  const row = await screen.findByRole('row', { name: /LD-2612-574.*Yêu cầu đổi giờ chờ duyệt/ });
+  expect(within(row).getByText('08/12/2026 05:42')).toBeVisible();
+  expect(row.textContent).not.toContain('05:42, 08/12/2026');
 });
