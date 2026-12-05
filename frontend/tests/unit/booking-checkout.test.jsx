@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { beforeAll } from '@jest/globals';
 import { render, screen, fireEvent, waitFor, cleanup, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -409,8 +410,9 @@ test('a changed booking span refreshes options and shows the limit reported by c
   expect(api.confirm).toHaveBeenCalledTimes(1);
 });
 
-test('UC-27 bottom controls hide self-pointing detail link on Booking Details, label reload button, format care shift times without seconds and hide paid banner on CANCELLED', async () => {
+test('UC-27 Booking Details omits refresh button, bottom maps link, bottom careShifts and VisitTravel while keeping them on non-Details fallback and UC-49', async () => {
   const api = apiFixture();
+  api.travel = jest.fn().mockResolvedValue({ data: { available: true, status: 'ON_THE_WAY' } });
   const paidCancelled = {
     id: 'booking-cancelled-paid',
     state: 'CANCELLED',
@@ -425,14 +427,24 @@ test('UC-27 bottom controls hide self-pointing detail link on Booking Details, l
       location: 'OUTDOOR',
       serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội'
     }],
-    careShifts: [{
-      id: 's1',
-      serviceName: 'Dắt chó đi dạo',
-      sitterName: 'Lê Hoàng An',
-      state: 'COMPLETED',
-      checkInAt: '2026-12-02T03:01:00.000Z',
-      checkOutAt: '2026-12-02T03:30:00.000Z'
-    }],
+    careShifts: [
+      {
+        id: 's1',
+        serviceName: 'Dắt chó đi dạo',
+        sitterName: 'Lê Hoàng An',
+        state: 'COMPLETED',
+        checkInAt: '2026-12-02T03:01:00.000Z',
+        checkOutAt: '2026-12-02T03:30:00.000Z'
+      },
+      {
+        id: 's2',
+        serviceName: 'Dắt chó đi dạo',
+        sitterName: 'Lê Hoàng An',
+        state: 'ASSIGNED',
+        startAt: '2026-12-03T03:00:00.000Z',
+        endAt: '2026-12-03T03:30:00.000Z'
+      }
+    ],
     details: {
       consentAt: '2026-12-01T05:00:00.000Z',
       terms: [{ serviceName: 'Dắt chó đi dạo', petNames: ['Gạo'], serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội', careRequirements: [] }],
@@ -453,17 +465,29 @@ test('UC-27 bottom controls hide self-pointing detail link on Booking Details, l
   await screen.findByTestId('dummy-details');
   expect(screen.queryByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
-
-  const refreshButton = screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' });
-  expect(refreshButton).toHaveTextContent('Cập nhật trạng thái');
-
-  const mapsLink = screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' });
-  expect(mapsLink).toHaveClass('booking-details__action-link');
-
-  expect(screen.getByText('Bắt đầu: 02/12/2026 10:01')).toBeVisible();
-  expect(screen.getByText('Hoàn tất: 02/12/2026 10:30')).toBeVisible();
-  expect(screen.queryByText(/10:01:00|10:30:00/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Cập nhật trạng thái/ })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toBeNull();
+  expect(screen.queryByText('Đã hoàn tất ca')).toBeNull();
+  expect(screen.queryByText('Người chăm sóc đã nhận ca')).toBeNull();
+  expect(screen.queryByText(/Bắt đầu: 02\/12\/2026/)).toBeNull();
+  expect(screen.queryByText(/Hoàn tất: 02\/12\/2026/)).toBeNull();
+  expect(api.travel).not.toHaveBeenCalled();
   unmount();
+
+  api.booking.mockResolvedValue({
+    ...paidCancelled,
+    id: 'booking-uc49-pay',
+    state: 'AWAITING_PAYMENT',
+    paymentState: 'UNPAID',
+    paymentDeadlineAt: '2099-01-01T00:00:00.000Z'
+  });
+  const { unmount: unmountPayment } = render(
+    <MemoryRouter initialEntries={['/account/bookings/booking-uc49-pay?view=payment']}>
+      <BookingConfirmation api={api} bookingId="booking-uc49-pay" Details={DummyDetails} paymentView />
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('button', { name: 'Cập nhật trạng thái đơn' })).toBeVisible();
+  unmountPayment();
 
   api.booking.mockResolvedValue({ ...paidCancelled, id: 'booking-paid-active', state: 'DISPATCH_PENDING' });
   render(
@@ -473,7 +497,239 @@ test('UC-27 bottom controls hide self-pointing detail link on Booking Details, l
   );
   expect(await screen.findByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveAttribute('href', '/account/bookings/booking-paid-active');
+  expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toHaveTextContent('Cập nhật trạng thái');
+  expect(screen.getByText('Bắt đầu: 02/12/2026 10:01')).toBeVisible();
+  expect(screen.getByText('Hoàn tất: 02/12/2026 10:30')).toBeVisible();
+  expect(screen.queryByText(/10:01:00|10:30:00/)).toBeNull();
 });
+
+test('UC-27 Booking Details auto-refreshes every 30s while visible, pauses when hidden, refreshes immediately on return, prevents overlapping fetches and cleans up on unmount', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'nextTick', 'queueMicrotask'] });
+  const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  let visibility = 'visible';
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+  try {
+    const api = apiFixture();
+    let resolveSlow = null;
+    const baseBooking = {
+      id: 'booking-live',
+      state: 'DISPATCH_PENDING',
+      paymentMode: 'PREPAY',
+      paymentState: 'PAID',
+      totalVnd: 167580,
+      visits: [],
+      careShifts: [],
+      details: {
+        consentAt: '2026-12-01T05:00:00.000Z',
+        terms: [{ serviceName: 'Dắt chó đi dạo', petNames: ['Bơ'], serviceAddress: '28 Thái Hà', careRequirements: [] }],
+        visits: [{ id: 'v1', startAt: '2026-12-10T03:00:00.000Z', endAt: '2026-12-10T03:30:00.000Z', state: 'SCHEDULED', sitterName: null }],
+        price: { visitCount: 1, visitPricesVnd: [90000], discountVnd: 0, totalVnd: 90000 },
+        refunds: []
+      }
+    };
+    api.booking
+      .mockResolvedValueOnce(baseBooking)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSlow = resolve; }))
+      .mockResolvedValue({
+        ...baseBooking,
+        state: 'ASSIGNED',
+        details: {
+          ...baseBooking.details,
+          visits: [{ ...baseBooking.details.visits[0], state: 'ASSIGNED', sitterName: 'Lê Hoàng An' }]
+        }
+      });
+
+    const DummyDetails = ({ booking }) => <div data-testid="live-status">{booking.details.visits[0].sitterName ?? 'Chưa phân công'}</div>;
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/account/bookings/booking-live']}>
+        <BookingConfirmation api={api} bookingId="booking-live" Details={DummyDetails} />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('live-status')).toHaveTextContent('Chưa phân công');
+    expect(api.booking).toHaveBeenCalledTimes(1);
+
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(api.booking).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Đang tải đơn…')).toBeNull();
+    expect(screen.getByTestId('live-status')).toHaveTextContent('Chưa phân công');
+
+    // No overlapping request while call #2 is still pending.
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(api.booking).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      document.dispatchEvent(new window.Event('visibilitychange'));
+    });
+    expect(api.booking).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveSlow(baseBooking);
+      await Promise.resolve();
+    });
+
+    // Tab hidden stops polling.
+    visibility = 'hidden';
+    await act(async () => {
+      document.dispatchEvent(new window.Event('visibilitychange'));
+      jest.advanceTimersByTime(90000);
+    });
+    expect(api.booking).toHaveBeenCalledTimes(2);
+
+    // Returning to visible tab refreshes immediately and updates silently.
+    visibility = 'visible';
+    await act(async () => {
+      document.dispatchEvent(new window.Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(api.booking).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('live-status')).toHaveTextContent('Lê Hoàng An');
+    expect(screen.queryByText('Đang tải đơn…')).toBeNull();
+
+    // Unmount cleans up timers and visibility listener.
+    unmount();
+    await act(async () => {
+      jest.advanceTimersByTime(60000);
+      document.dispatchEvent(new window.Event('visibilitychange'));
+    });
+    expect(api.booking).toHaveBeenCalledTimes(3);
+  } finally {
+    if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+    else delete document.visibilityState;
+    jest.useRealTimers();
+  }
+});
+
+test('UC-27 silent refresh keeps existing data on screen, never shows loading screen, and preserves open dialogs and user input', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'nextTick', 'queueMicrotask'] });
+  const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  try {
+    const api = apiFixture();
+    let resolveNext = null;
+    const initial = {
+      id: 'booking-dialog',
+      state: 'DISPATCH_PENDING',
+      paymentMode: 'PREPAY',
+      paymentState: 'PAID',
+      totalVnd: 90000,
+      visits: [],
+      careShifts: [],
+      details: {
+        consentAt: '2026-12-01T05:00:00.000Z',
+        terms: [{ serviceName: 'Dắt chó đi dạo', petNames: ['Bơ'], serviceAddress: '28 Thái Hà', careRequirements: [] }],
+        visits: [{ id: 'v1', startAt: '2026-12-10T03:00:00.000Z', endAt: '2026-12-10T03:30:00.000Z', state: 'SCHEDULED', sitterName: null }],
+        price: { visitCount: 1, visitPricesVnd: [90000], discountVnd: 0, totalVnd: 90000 },
+        refunds: []
+      }
+    };
+    api.booking
+      .mockResolvedValueOnce(initial)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveNext = resolve; }))
+      .mockRejectedValueOnce(new Error('network blip'));
+
+    function StatefulDetails({ booking }) {
+      const [open, setOpen] = useState(false);
+      const [note, setNote] = useState('');
+      return <div>
+        <span data-testid="sitter-cell">{booking.details.visits[0].sitterName ?? 'Chưa phân công'}</span>
+        <button type="button" onClick={() => setOpen(true)}>Mở hộp thoại</button>
+        {open && <div role="dialog" aria-label="Hộp thoại đang mở">
+          <input aria-label="Ghi chú thử" value={note} onChange={event => setNote(event.target.value)} />
+        </div>}
+      </div>;
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/account/bookings/booking-dialog']}>
+        <BookingConfirmation api={api} bookingId="booking-dialog" Details={StatefulDetails} />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('sitter-cell')).toHaveTextContent('Chưa phân công');
+    fireEvent.click(screen.getByRole('button', { name: 'Mở hộp thoại' }));
+    const input = screen.getByLabelText('Ghi chú thử');
+    fireEvent.change(input, { target: { value: 'Đang nhập dở' } });
+
+    await act(async () => { jest.advanceTimersByTime(30000); });
+    expect(screen.queryByText('Đang tải đơn…')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Hộp thoại đang mở' })).toBeVisible();
+    expect(screen.getByLabelText('Ghi chú thử')).toHaveValue('Đang nhập dở');
+
+    await act(async () => {
+      resolveNext({
+        ...initial,
+        state: 'ASSIGNED',
+        details: {
+          ...initial.details,
+          visits: [{ ...initial.details.visits[0], state: 'ASSIGNED', sitterName: 'Lê Hoàng An' }]
+        }
+      });
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('sitter-cell')).toHaveTextContent('Lê Hoàng An');
+    expect(screen.getByRole('dialog', { name: 'Hộp thoại đang mở' })).toBeVisible();
+    expect(screen.getByLabelText('Ghi chú thử')).toHaveValue('Đang nhập dở');
+
+    // Transient silent refresh failure keeps current data visible.
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('sitter-cell')).toHaveTextContent('Lê Hoàng An');
+    expect(screen.queryByText('Chưa tải được đơn.')).toBeNull();
+  } finally {
+    if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+    else delete document.visibilityState;
+    jest.useRealTimers();
+  }
+});
+
+test.each(['CANCELLED', 'PAYMENT_EXPIRED', 'CLOSED', 'COMPLETED'])(
+  'UC-27 Booking Details does not auto-refresh terminal booking state %s',
+  async terminalState => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'nextTick', 'queueMicrotask'] });
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    try {
+      const api = apiFixture();
+      api.booking.mockResolvedValue({
+        id: `booking-${terminalState}`,
+        state: terminalState,
+        paymentMode: 'PREPAY',
+        paymentState: terminalState === 'PAYMENT_EXPIRED' ? 'UNPAID' : 'PAID',
+        totalVnd: 90000,
+        visits: [],
+        careShifts: [],
+        details: {
+          consentAt: '2026-12-01T05:00:00.000Z',
+          terms: [{ serviceName: 'Dắt chó đi dạo', petNames: ['Bơ'], careRequirements: [] }],
+          visits: [],
+          price: { visitCount: 1, visitPricesVnd: [90000], discountVnd: 0, totalVnd: 90000 },
+          refunds: []
+        }
+      });
+      const DummyDetails = () => <div data-testid="terminal-details">{terminalState}</div>;
+      render(
+        <MemoryRouter initialEntries={[`/account/bookings/booking-${terminalState}`]}>
+          <BookingConfirmation api={api} bookingId={`booking-${terminalState}`} Details={DummyDetails} />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByTestId('terminal-details')).toHaveTextContent(terminalState);
+      expect(api.booking).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        jest.advanceTimersByTime(90000);
+        document.dispatchEvent(new window.Event('visibilitychange'));
+      });
+      expect(api.booking).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+      else delete document.visibilityState;
+      jest.useRealTimers();
+    }
+  }
+);
 
 test('does not show or mark paid toast when first opening a CANCELLED PAID booking, while keeping it for active paid bookings', async () => {
   window.sessionStorage.clear();

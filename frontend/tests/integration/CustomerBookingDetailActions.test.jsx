@@ -1,8 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { CustomerBookingDetailPage } from '../../src/pages/customer/CustomerBookingDetailPage.jsx';
 import { StaffBookingDetailPage } from '../../src/pages/staff/StaffBookingDetailPage.jsx';
+
+const customerBookingsCss = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/pages/customer/customer-bookings.css'),
+  'utf8'
+);
 
 const bookingId = '6b047c55e0b45d5aa4513c01';
 const visitActiveId = '6b047c55e0b45d5aa4513d01';
@@ -382,7 +390,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     }
   );
 
-  test('UC-27 styles Hỗ trợ lịch hẹn and Chỉ đường bằng Google Maps as action links and hides self-pointing detail link on CustomerBookingDetailPage', async () => {
+  test('UC-27 places Google Maps link inside Địa chỉ row, removes bottom refresh button and groups Thay đổi lịch hẹn actions with separated outline-danger cancel button', async () => {
     const payload = bookingPayload({
       state: 'DISPATCH_PENDING',
       visits: [
@@ -392,13 +400,132 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     payload.paymentMode = 'PREPAY';
     payload.paymentState = 'PAID';
     payload.visits = [{ id: visitActiveId, serviceAddress: '12 Cầu Giấy, Hà Nội' }];
-    mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
+    mountCustomer({
+      [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload),
+      [`/bookings/${bookingId}/change-options`]: () => jsonReply({
+        bookingId,
+        canChangeBooking: true,
+        serverNow: '2026-11-24T02:00:00.000Z',
+        slotNumbers: [1, 2],
+        visits: [{
+          id: visitActiveId,
+          customerVisitId: visitActiveId,
+          startAt: '2026-11-26T02:00:00.000Z',
+          endAt: '2026-11-26T03:00:00.000Z',
+          canSelect: true,
+          keepsOldTime: false
+        }]
+      }),
+      [`/complaints/eligibility/bookings/${bookingId}`]: () => jsonReply({
+        booking: { id: bookingId, state: 'DISPATCH_PENDING' },
+        wholeBooking: { eligible: false, aboveVisitTable: false },
+        visits: []
+      })
+    });
 
     const table = await screen.findByRole('table', { name: 'Các buổi chăm sóc' });
     expect(within(table).getByText('Ngoài trời')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Hỗ trợ lịch hẹn' })).toHaveClass('booking-details__action-link');
-    expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');
+
+    // Only one Maps link on the page, located inside Thông tin lịch đặt Địa chỉ row.
+    const allMapsLinks = screen.getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
+    expect(allMapsLinks).toHaveLength(1);
+    const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
+    const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
+    expect(within(addressCell).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');
+
     expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toHaveTextContent('Cập nhật trạng thái');
+    expect(screen.queryByRole('button', { name: /Cập nhật trạng thái/ })).toBeNull();
+
+    // Action button grouping: Đổi giờ + Hướng dẫn chăm sóc in primary group, Huỷ lịch đặt separated below.
+    const actionsSection = screen.getByRole('heading', { name: 'Thay đổi lịch hẹn' }).closest('section');
+    const changeButton = await within(actionsSection).findByRole('button', { name: 'Đổi giờ cho cả lịch đặt' });
+    const careLink = within(actionsSection).getByRole('link', { name: 'Hướng dẫn chăm sóc' });
+    const cancelButton = within(actionsSection).getByRole('button', { name: 'Huỷ lịch đặt' });
+    const primaryGroup = actionsSection.querySelector('.customer-booking-detail__primary-actions');
+    const dangerGroup = actionsSection.querySelector('.customer-booking-detail__danger-actions');
+    expect(primaryGroup).not.toBeNull();
+    expect(dangerGroup).not.toBeNull();
+    expect(primaryGroup.contains(changeButton)).toBe(true);
+    expect(primaryGroup.contains(careLink)).toBe(true);
+    expect(primaryGroup.contains(cancelButton)).toBe(false);
+    expect(dangerGroup.contains(cancelButton)).toBe(true);
+    expect(primaryGroup.compareDocumentPosition(dangerGroup) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    expect(customerBookingsCss).toMatch(/\.customer-booking-detail__primary-actions\s*\{[^}]*gap:\s*12px/i);
+    expect(customerBookingsCss).toMatch(/\.customer-booking-detail__danger-actions\s*\{[^}]*margin-top:\s*(?:16px|1rem|var\(--pwc-space-4\))/i);
+    expect(customerBookingsCss).toMatch(/customer-booking-detail__cancel-button[\s\S]*--pwc-error/i);
+  });
+
+  test('UC-27 silent auto-refresh on CustomerBookingDetailPage does not flash loading, close open dialogs or wipe typed input', async () => {
+    window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    try {
+      const payload = bookingPayload({
+        state: 'DISPATCH_PENDING',
+        visits: [
+          { id: visitActiveId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED', sitterName: null, location: 'OUTDOOR' }
+        ]
+      });
+      payload.paymentMode = 'PREPAY';
+      payload.paymentState = 'PAID';
+      let bookingCalls = 0;
+      let changeOptionCalls = 0;
+      mountCustomer({
+        [`/checkout/bookings/${bookingId}`]: () => {
+          bookingCalls += 1;
+          return jsonReply(payload);
+        },
+        [`/bookings/${bookingId}/change-options`]: () => {
+          changeOptionCalls += 1;
+          return jsonReply({
+            bookingId,
+            canChangeBooking: true,
+            serverNow: '2026-11-24T02:00:00.000Z',
+            slotNumbers: [1, 2],
+            visits: [{
+              id: visitActiveId,
+              customerVisitId: visitActiveId,
+              startAt: '2026-11-26T02:00:00.000Z',
+              endAt: '2026-11-26T03:00:00.000Z',
+              canSelect: true,
+              keepsOldTime: false
+            }]
+          });
+        },
+        [`/complaints/eligibility/bookings/${bookingId}`]: () => jsonReply({
+          booking: { id: bookingId, state: 'DISPATCH_PENDING' },
+          wholeBooking: { eligible: false, aboveVisitTable: false },
+          visits: []
+        })
+      });
+
+      const changeButton = await screen.findByRole('button', { name: 'Đổi giờ cho cả lịch đặt' });
+      expect(bookingCalls).toBe(1);
+      expect(changeOptionCalls).toBe(1);
+      fireEvent.click(changeButton);
+
+      const dialog = within(await screen.findByRole('dialog', { name: 'Gửi yêu cầu đổi giờ' }));
+      const timeInput = dialog.getByLabelText(/Giờ mới/);
+      fireEvent.change(timeInput, { target: { value: '18:30' } });
+      expect(timeInput).toHaveValue('18:30');
+
+      await act(async () => {
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        await Promise.resolve();
+      });
+
+      expect(bookingCalls).toBe(2);
+      expect(changeOptionCalls).toBe(1);
+      expect(screen.queryByText('Đang tải đơn…')).toBeNull();
+      expect(screen.queryByText('Đang kiểm tra điều kiện đổi giờ…')).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Gửi yêu cầu đổi giờ' })).toBeVisible();
+      expect(dialog.getByLabelText(/Giờ mới/)).toHaveValue('18:30');
+    } finally {
+      if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+      else delete document.visibilityState;
+    }
   });
 });
