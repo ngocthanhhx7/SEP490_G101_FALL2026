@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bookingStatus, bookingDate, bookingNoticeVisitIndex, bookingNoticeMinutes, noticeLabel, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarCheck, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
-import { vietnamDate, vietnamDateTime } from '../../utils/calendar-date.js';
+import { formatVietnamDateTime, vietnamDate, vietnamDateTime } from '../../utils/calendar-date.js';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
 import { BookingSitterRatings } from '../customer/BookingSitterRatings.jsx';
 import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx';
@@ -289,6 +289,7 @@ function markPaidToastShown(bookingId) {
 }
 
 function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout, paymentView }) {
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const paymentQuery = params.get('payment');
   const [paymentReturn, setPaymentReturn] = useState(() => (
@@ -371,6 +372,8 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
   const activeToast = paidToast || (booking.state === 'AWAITING_PAYMENT' ? savedToast : '');
   const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} openCheckout={openCheckout} label="Thanh toán qua payOS" />;
+  const detailPath = `/account/bookings/${encodeURIComponent(booking.id)}`;
+  const onBookingDetailsPage = Boolean(showDetails) || location.pathname === detailPath;
   return <section className={'pwc-booking-confirmation' + (showPaymentPage ? ' pwc-booking-confirmation--payment' : '')}>
     {!showDetails && <h2>Thanh toán lịch đặt</h2>}
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">
@@ -380,7 +383,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     {waitingWebhook && <p className="pwc-booking-pending-payment" role="status">Đang chờ xác nhận thanh toán từ payOS. Nếu bạn vừa thanh toán, hãy bấm cập nhật trạng thái đơn sau ít giây.</p>}
     {paymentExpired && <p className="pwc-booking-alert" role="alert">{expiredBookingToast(booking)}</p>}
     {cancelledAtProvider && <p className="pwc-booking-alert" role="alert">{MSG32_PAYMENT_CANCELLED}</p>}
-    {booking.paymentState === 'PAID' && <p className="pwc-booking-paid" role="status">Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.</p>}
+    {booking.paymentState === 'PAID' && booking.state !== 'CANCELLED' && <p className="pwc-booking-paid" role="status">Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.</p>}
     {booking.state === 'AWAITING_PAYMENT' && <div className="pwc-booking-countdown" aria-label="Thời gian thanh toán còn lại">
       <span>Thời gian thanh toán còn lại</span><strong role="timer">{remainingLabel}</strong>
       {remainingMs === 0 && <p>Đã hết thời gian giữ lịch. Đang đợi hệ thống xác minh trạng thái thanh toán với payOS.</p>}
@@ -400,17 +403,17 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       {visitActions?.forVisit?.(row)}</li>)}</ul></>}
     <BookingSitterRatings key={booking.id} api={api} booking={booking} />
     {showDetails && [...new Set(booking.visits.map(row => row.serviceAddress).filter(Boolean))].map(address =>
-      googleMapsDirections(address) && <p key={address}><a href={googleMapsDirections(address)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>)}
+      googleMapsDirections(address) && <p key={address} className="pwc-booking-confirmation__action-row"><a className="booking-details__action-link" href={googleMapsDirections(address)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>)}
     {(booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
-      {row.checkInAt && <p>Bắt đầu: {new Date(row.checkInAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
-      {row.checkOutAt && <p>Hoàn tất: {new Date(row.checkOutAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
+      {row.checkInAt && <p>Bắt đầu: {formatVietnamDateTime(row.checkInAt) ?? ''}</p>}
+      {row.checkOutAt && <p>Hoàn tất: {formatVietnamDateTime(row.checkOutAt) ?? ''}</p>}
       {row.state === 'ASSIGNED' && <VisitTravel api={api} visitId={row.id} startAt={row.startAt} endAt={row.endAt} />}</div>)}
 
     {(booking.scheduleProposals || []).filter(row => row.state === 'PENDING_CUSTOMER_CONFIRMATION' && new Date(row.expiresAt) > new Date()).map(row =>
       <p key={row.id}><Link to={`/account/schedule-proposals/${row.id}`}>Xem đề xuất lịch chăm sóc</Link></p>)}
     {!showDetails && paymentAction}
-    <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={resource.retry}><RefreshCw size={18} /></button>
-    {booking.paymentState === 'PAID' && <Link to={`/account/bookings/${encodeURIComponent(booking.id)}`}>Chi tiết lịch đặt</Link>}
+    <button type="button" className="pwc-booking-refresh" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" aria-busy={resource.status === 'loading'} disabled={resource.status === 'loading'} onClick={resource.retry}><RefreshCw size={18} aria-hidden="true" /><span>Cập nhật trạng thái</span></button>
+    {booking.paymentState === 'PAID' && !onBookingDetailsPage && <Link to={detailPath}>Chi tiết lịch đặt</Link>}
     </>}
   </section>;
 }

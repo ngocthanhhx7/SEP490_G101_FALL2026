@@ -4,6 +4,9 @@ const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numer
 const displayDay = new Intl.DateTimeFormat('en-GB', {
   timeZone: zone, day: '2-digit', month: '2-digit', year: 'numeric'
 });
+const displayDateTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: zone, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
 
 export function vietnamDate(now = new Date()) {
   const parts = Object.fromEntries(localDay.formatToParts(now).map(({ type, value }) => [type, value]));
@@ -15,6 +18,14 @@ export function formatVietnamDate(value) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return null;
   return displayDay.format(new Date(timestamp));
+}
+
+export function formatVietnamDateTime(value) {
+  if (!value) return null;
+  const timestamp = value instanceof Date ? value.getTime() : Date.parse(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const parts = Object.fromEntries(displayDateTime.formatToParts(new Date(timestamp)).map(({ type, value: part }) => [type, part]));
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 export function vietnamDateTime(now = new Date()) {

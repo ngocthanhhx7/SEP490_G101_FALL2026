@@ -122,6 +122,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
       ) : Promise.resolve([])
     ]);
     const names = new Map(users.map(user => [String(user._id), user.displayName]));
+    const originalLocations = new Map(original.map(visit => [String(visit._id), visit.location ?? null]));
     const changesById = new Map(approvedChanges.map(change => [String(change._id), change]));
     const pendingOfferVisitIds = new Set(pendingOffers.map(String));
     const bookingCode = booking.bookingCode ?? booking.code ?? null;
@@ -156,6 +157,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
             customerView: !includeCustomerName,
             includeCustomerNote: true
           }),
+          location: visit.location ?? originalLocations.get(String(visit.customerVisitId ?? visit._id)) ?? null,
           ...previousSlotFor(visit),
           ...(pendingOfferVisitIds.has(String(visit._id)) ? { hasPendingOffer: true } : {}),
           ...(visit.location === 'FACILITY' && visit.snapshots?.pickup ? { pickup: {
