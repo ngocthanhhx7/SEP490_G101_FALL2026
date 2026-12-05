@@ -194,6 +194,9 @@
 .pwc-faulty-hint { margin: 0; font-size: .85rem; color: var(--pwc-ink-muted, var(--shop-muted)); }
 .pwc-faulty-error { margin: 0; font-size: .875rem; font-weight: 700; color: var(--pwc-error, var(--shop-danger)); }
 .pwc-faulty-textarea { min-height: 4.75rem; resize: vertical; }
+.pwc-faulty-form select { min-height: 44px; appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; cursor: pointer; }
+.pwc-faulty-form select::-ms-expand { display: none; }
+.pwc-faulty-form select:focus-visible { outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b); outline-offset: 2px; }
 .pwc-faulty-form .pwc-shop-field[aria-invalid='true'] { border-color: var(--pwc-error, var(--shop-danger)); }
 .pwc-faulty-quantity-row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 .pwc-faulty-quantity-input { width: 8rem; max-width: 100%; }

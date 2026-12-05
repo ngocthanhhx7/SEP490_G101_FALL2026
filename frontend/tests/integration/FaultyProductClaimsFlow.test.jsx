@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { jest } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -219,6 +221,49 @@ test('ReportFaultyProductDialog has one Close button, shows max quantity per pro
   fireEvent.click(submitBtn);
   expect(await screen.findByText('Số lượng còn có thể báo lỗi là 1.')).toBeInTheDocument();
   expect(qtyInput).toHaveFocus();
+});
+
+test('ReportFaultyProductDialog keeps real select controls without native arrow and preserves focus and keyboard use', async () => {
+  const claimApi = {
+    getEligibility: jest.fn().mockResolvedValue({ eligible: true, deadlineDate: '2026-12-02', reportDays: 7, policyVersion: 2 }),
+    submitClaim: jest.fn()
+  };
+  const order = {
+    id: ORDER_ID,
+    code: 'DH-0001',
+    lines: [
+      { productId: PRODUCT_ID, productName: 'Hạt khô cao cấp', quantity: 2 },
+      { productId: '66a222222222222222222299', productName: 'Pate cá hồi', quantity: 5 }
+    ]
+  };
+  render(<ReportFaultyProductDialog open order={order} claimApi={claimApi} imageApi={{ upload: jest.fn() }} onClose={jest.fn()} onSubmitted={jest.fn()} />);
+
+  const productSelect = await screen.findByLabelText(/Sản phẩm/);
+  const problemSelect = screen.getByLabelText(/Vấn đề/);
+  for (const select of [productSelect, problemSelect]) {
+    expect(select.tagName).toBe('SELECT');
+    expect(select.closest('.pwc-faulty-form')).not.toBeNull();
+    select.focus();
+    expect(document.activeElement).toBe(select);
+  }
+  fireEvent.change(productSelect, { target: { value: '66a222222222222222222299' } });
+  expect(productSelect).toHaveValue('66a222222222222222222299');
+  fireEvent.change(problemSelect, { target: { value: 'WRONG_PRODUCT' } });
+  expect(problemSelect).toHaveValue('WRONG_PRODUCT');
+
+  const css = readFileSync(join(globalThis.process.cwd(), 'src/components/product/product-shop.css'), 'utf8');
+  const selectRule = css.match(/\.pwc-faulty-form\s+select\s*\{([^}]*)\}/);
+  expect(selectRule).not.toBeNull();
+  const declarations = selectRule[1];
+  expect(declarations).toMatch(/\bmin-height\s*:\s*44px\b/);
+  expect(declarations).toMatch(/\bappearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-webkit-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-moz-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/\bbackground-image\s*:\s*none\b/);
+  expect(declarations).not.toMatch(/url\s*\(|linear-gradient|conic-gradient|data:image/i);
+  expect(css).toMatch(/\.pwc-faulty-form\s+select::-ms-expand\s*\{[^}]*display\s*:\s*none/i);
+  expect(css).toMatch(/\.pwc-faulty-form\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
+  expect(css).not.toMatch(/\.pwc-faulty-form[^}]*select\s*::(?:before|after)/i);
 });
 
 test('FaultyProductClaimsPage enforces MSG107 for Sale Staff, MSG108/MSG109, and handles insufficient stock fallback to refund', async () => {

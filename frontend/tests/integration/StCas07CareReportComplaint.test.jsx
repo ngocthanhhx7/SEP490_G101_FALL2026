@@ -55,7 +55,7 @@ test('ST-CAS-07 Care Report shows Send complaint and deadline for customer withi
     fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
     const link = screen.getByRole('link', { name: 'Gửi khiếu nại' });
     expect(link).toHaveAttribute('href', `${base}/complaints/new?visit=${visitId}`);
-    expect(screen.getByText(new RegExp(`10:00, 04/12/2026.*${item.expectedCutoff}`))).toBeVisible();
+    expect(screen.getByText(new RegExp(`04/12/2026 10:00.*${item.expectedCutoff}`))).toBeVisible();
     unmount();
   }
 });
@@ -77,7 +77,7 @@ test('ST-CAS-07 Care Report keeps Send complaint when open complaint exists with
   );
   fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
   expect(screen.getByRole('link', { name: 'Gửi khiếu nại' })).toBeVisible();
-  expect(screen.getByText(/10:00, 04\/12\/2026/)).toBeVisible();
+  expect(screen.getByText(/04\/12\/2026 10:00/)).toBeVisible();
 
   rerender(
     <MemoryRouter>
@@ -184,6 +184,6 @@ test('ST-CAS-07 submitting a visit complaint shows it immediately as Open in My 
   expect(await screen.findByText(/Khiếu nại của bạn đã được gửi/)).toBeVisible();
   const card = await screen.findByRole('article', { name: 'KN-STCAS0700001' });
   expect(within(card).getByText('Đang mở')).toBeVisible();
-  expect(within(card).getByText('Buổi 27/11/2026, 09:00')).toBeVisible();
+  expect(within(card).getByText('Buổi 27/11/2026 09:00')).toBeVisible();
   await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
 });

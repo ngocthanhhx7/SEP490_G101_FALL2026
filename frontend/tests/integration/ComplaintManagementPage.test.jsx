@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { safeComplaint } from '../../../backend/src/services/complaints/complaint-projection.js';
@@ -199,4 +201,39 @@ test.each(['/staff/complaints', '/admin/complaints'])('UC-53 blocks Sale Staff o
   </SessionProvider></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
   expect(globalThis.fetch).not.toHaveBeenCalled();
+});
+
+test('UC-53 formats list and detail dates as dd/MM/yyyy HH:mm in Vietnam time without commas and styles sort select without native arrow', async () => {
+  const api = fixture();
+  show(api);
+  const sortSelect = await screen.findByLabelText('Sắp xếp');
+  expect(sortSelect.tagName).toBe('SELECT');
+  expect(sortSelect.closest('.complaint-management__filters')).not.toBeNull();
+  sortSelect.focus();
+  expect(document.activeElement).toBe(sortSelect);
+  fireEvent.change(sortSelect, { target: { value: 'oldest' } });
+  expect(sortSelect).toHaveValue('oldest');
+
+  const panel = screen.getByRole('tabpanel');
+  expect(await within(panel).findByText(/Buổi 11\/11\/2026 16:08/)).toBeVisible();
+  expect(within(panel).getByText(/Gửi 12\/11\/2026 09:05/)).toBeVisible();
+  const detail = screen.getByRole('region', { name: 'Chi tiết khiếu nại' });
+  expect(await within(detail).findByText('Buổi 11/11/2026 16:08 – 16:38 · Lê Văn Minh')).toBeVisible();
+  expect(within(detail).getByText('12/11/2026 09:05')).toBeVisible();
+  expect(panel.textContent).not.toMatch(/\d{2}:\d{2},\s*\d{2}\/\d{2}\/\d{4}/);
+  expect(panel.textContent).not.toMatch(/\d{2}\/\d{2}\/\d{4},\s*\d{2}:\d{2}/);
+
+  const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/staff/complaint-management.css'), 'utf8');
+  const selectRule = css.match(/\.complaint-management__filters\s+select\s*\{([^}]*)\}/);
+  expect(selectRule).not.toBeNull();
+  const declarations = selectRule[1];
+  expect(declarations).toMatch(/\bmin-height\s*:\s*44px\b/);
+  expect(declarations).toMatch(/\bappearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-webkit-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/-moz-appearance\s*:\s*none\b/);
+  expect(declarations).toMatch(/\bbackground-image\s*:\s*none\b/);
+  expect(declarations).not.toMatch(/url\s*\(|linear-gradient|conic-gradient|data:image/i);
+  expect(css).toMatch(/\.complaint-management__filters\s+select::-ms-expand\s*\{[^}]*display\s*:\s*none/i);
+  expect(css).toMatch(/\.complaint-management__filters\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
+  expect(css).not.toMatch(/\.complaint-management__filters[^}]*select\s*::(?:before|after)/i);
 });
