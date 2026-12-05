@@ -27,7 +27,7 @@ const reasons = {
   NEW_TIME_TOO_SOON: 'giờ mới không còn cách hiện tại ít nhất 2 giờ'
 };
 
-export const staffChangeMoment = value => time.format(new Date(value)) + ', ' + day.format(new Date(value));
+export const staffChangeMoment = value => day.format(new Date(value)) + ' ' + time.format(new Date(value));
 export const staffChangeScope = value => value === 'BOOKING' ? 'Cả lịch đặt' : 'Một buổi';
 
 export function staffChangeRange(start, end) {

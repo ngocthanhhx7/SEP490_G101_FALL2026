@@ -7,7 +7,7 @@ export const isShopGrooming = service => service?.details?.locations?.includes('
 
 // Places the general booking flow still offers: the shop is left to the grooming page for shop grooming services.
 export const homeLocations = service => (service?.details?.locations ?? []).filter(value => value !== 'FACILITY' || !isShopGrooming(service));
-export const onlineLocations = service => (service?.details?.locations ?? []).filter(value => ['HOME', 'OUTDOOR'].includes(value));
+export const onlineLocations = service => homeLocations(service).filter(value => ['HOME', 'OUTDOOR', 'FACILITY'].includes(value));
 
 export const canBookOnline = service => onlineLocations(service).length > 0;
 export const isShopOnly = service => isShopGrooming(service) && homeLocations(service).length === 0;

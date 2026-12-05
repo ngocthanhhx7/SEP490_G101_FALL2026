@@ -1,0 +1,103 @@
+{
+  "sourceCommit": "93b5d14913713462d8f049190dee3959e9466f7f",
+  "assets": [
+    "index-CRPjuRQE.css",
+    "index-BDF4RQ4-.js"
+  ],
+  "cases": [
+    {
+      "width": 390,
+      "before": {
+        "path": "/account/bookings/6b1387505f1cbc82298e0f94/visits",
+        "header": "Lịch các buổi",
+        "back": "/account/bookings/6b1387505f1cbc82298e0f94",
+        "tab": "Đơn chăm sóc",
+        "viewport": 390,
+        "scroll": 390,
+        "cards": 2,
+        "assets": [
+          "index-BDF4RQ4-.js",
+          "index-CRPjuRQE.css",
+          "manifest.webmanifest",
+          "Nunito-Bold.ttf",
+          "Nunito-Regular.ttf",
+          "Nunito-ExtraBold.ttf",
+          "public-policies",
+          "me",
+          "icon-192.png",
+          "header-Vector.svg",
+          "header-Container1.svg",
+          "footer-IcBaselineFacebook.svg",
+          "footer-Tiktok.svg",
+          "footer-Group1.svg",
+          "footer-Vector.svg",
+          "footer-Vector1.svg",
+          "footer-Vector2.svg",
+          "product-cart",
+          "notifications?unreadOnly=false&limit=5",
+          "public-policies",
+          "6b1387505f1cbc82298e0f94",
+          "Nunito-Medium.ttf",
+          "Nunito-SemiBold.ttf"
+        ]
+      },
+      "after": {
+        "path": "/account/bookings/6b1387505f1cbc82298e0f94",
+        "header": "Chi tiết đơn",
+        "tab": "Đơn chăm sóc"
+      }
+    },
+    {
+      "width": 320,
+      "before": {
+        "path": "/account/bookings/6b1387505f1cbc82298e0f94/visits",
+        "header": "Lịch các buổi",
+        "back": "/account/bookings/6b1387505f1cbc82298e0f94",
+        "tab": "Đơn chăm sóc",
+        "viewport": 320,
+        "scroll": 320,
+        "cards": 2,
+        "assets": [
+          "index-BDF4RQ4-.js",
+          "index-CRPjuRQE.css",
+          "manifest.webmanifest",
+          "Nunito-Bold.ttf",
+          "Nunito-Regular.ttf",
+          "Nunito-ExtraBold.ttf",
+          "public-policies",
+          "me",
+          "icon-192.png",
+          "header-Vector.svg",
+          "header-Container1.svg",
+          "footer-IcBaselineFacebook.svg",
+          "footer-Group1.svg",
+          "footer-Tiktok.svg",
+          "footer-Vector.svg",
+          "footer-Vector1.svg",
+          "footer-Vector2.svg",
+          "product-cart",
+          "notifications?unreadOnly=false&limit=5",
+          "public-policies",
+          "6b1387505f1cbc82298e0f94",
+          "Nunito-Medium.ttf",
+          "Nunito-SemiBold.ttf"
+        ]
+      },
+      "after": {
+        "path": "/account/bookings/6b1387505f1cbc82298e0f94",
+        "header": "Chi tiết đơn",
+        "tab": "Đơn chăm sóc"
+      }
+    }
+  ],
+  "identity": {
+    "status": 200,
+    "roles": [
+      "CUSTOMER"
+    ]
+  },
+  "desktop": {
+    "desktopBack": "/account/bookings/6b1387505f1cbc82298e0f94",
+    "compactHeader": false
+  }
+}

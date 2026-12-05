@@ -6,6 +6,9 @@ import { AppError } from '../utils/app-error.js';
 
 export function createUserAdminController({ service } = {}) {
   return {
+    correctName: async (req, res) => respond(res, req, 200, await service.correctName({
+      userId: req.params.id, body: req.body, actor: req.auth
+    })),
     changeRoles: async (req, res) => respond(res, req, 200, await service.changeRoles({
       userId: req.params.id, body: req.body, actor: req.auth
     })),

@@ -47,8 +47,18 @@ belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
 - `BookingPaymentAction` is shared by list cards (including mobile) and the detail
   price panel. It reuses the checkout `paymentLink` command with an idempotency key,
   validates the HTTPS payOS URL and blocks uncertain retries until read refresh.
-  Only the backend-verified booking state/webhook can confirm successful payment;
+  Only the backend-verified booking state can confirm successful payment;
   POSTPAY, already-paid and expired bookings have no prepay button.
+  UC-49 uses a responsive payment summary with saved visit prices, separate
+  multi-visit and tier discounts, original total and original payment deadline.
+  PayOS return/cancel redirects reopen the owner-scoped booking with
+  `view=payment`; the browser never confirms payment. Missing snapshot fields
+  remain unknown rather than being recalculated from current policies.
+  The payment summary uses available content width for its column layout.
+  On narrow layouts the bill and payment action precede the schedule;
+  schedules above three visits use a native disclosure with all saved visit
+  dates and amounts still available. The payment notice is inline rather
+  than covering the mobile screen.
 - `CustomerProfilePage` uses `/me/profile` and session/CSRF. The separate
   `CustomerUnpaidBookingsPage` displays unpaid projections/payment intents;
   browser return URLs cannot establish payment success.
@@ -63,7 +73,11 @@ the ordinary quote/checkout API with a MATCH reference. Specialized clinic,
 distance and boarding plans retain Staff review. `BookingSitterRatings.jsx` shows one
 rating button per pet sitter who finished a visit while the server returns a
 `ratingDeadlineAt` for the booking, and opens `VerifiedVisitRating.jsx` in a dialog.
-That form uses the verified completed-visit command and preserves uncertain retry payloads.
+The owner checkout read supplies `ratingSitterVisits` separately from operational
+care shifts, including Admin-verified Work done visits (GBR-24/48). The dialog
+shows service, booking dates, sitter and distinct booked-visit count, requires
+an explicit 1–5 star choice, accepts optional comments and shows MSG138 as a toast
+after a confirmed save. That form preserves uncertain retry payloads.
 
 `SitterRecommendationsPage` displays an advisory shortlist from shared owned
 pets/confirmed addresses; it never sets prices or sends offers.

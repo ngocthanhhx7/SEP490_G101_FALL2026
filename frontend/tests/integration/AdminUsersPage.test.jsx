@@ -17,6 +17,51 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
 });
 
+test.each(['PET_SITTER', 'STAFF', 'SALE_STAFF'])('Admin saves a corrected %s name from details', async role => {
+  let record = { ...userRecord, fullName: userRecord.displayName, roles: [role] };
+  const api = jest.fn(async (path, options = {}) => {
+    if (path.endsWith('/name-corrections')) {
+      const { fullName, expectedVersion } = options.body;
+      record = { ...record, displayName: fullName, fullName, version: expectedVersion + 1 };
+      return { status: 200, data: { userId: record.id, fullName, version: record.version } };
+    }
+    return { status: 200, data: path.startsWith('/users?') ? { users: [record], nextCursor: null } : record };
+  });
+  renderPage(api);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem chi tiết Lê Minh An' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  const field = await dialog.findByRole('textbox', { name: 'Họ tên' });
+  const save = dialog.getByRole('button', { name: 'Lưu họ tên' });
+  for (const invalid of [' ', 'Á', 'Á'.repeat(51), 'An 2', 'An!']) {
+    fireEvent.change(field, { target: { value: invalid } });
+    fireEvent.click(save);
+    expect(field).toHaveAccessibleDescription('Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.');
+  }
+  expect(api.mock.calls.filter(([path]) => path.endsWith('/name-corrections'))).toHaveLength(0);
+  fireEvent.change(field, { target: { value: 'Án' } });
+  fireEvent.click(save);
+  const dismissToast = await dialog.findByRole('button', { name: 'Đóng thông báo' });
+  expect(dismissToast.closest('.pwc-toast')).toHaveTextContent('Đã lưu thay đổi.');
+  expect(await dialog.findByDisplayValue('Án')).toBeVisible();
+  fireEvent.click(dismissToast);
+  expect(dialog.queryByText('Đã lưu thay đổi.')).not.toBeInTheDocument();
+  await screen.findByRole('button', { name: 'Xem chi tiết Án' });
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Á'.repeat(50) } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu họ tên' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith(`/users/${userRecord.id}/name-corrections`, {
+    method: 'POST', body: { fullName: 'Á'.repeat(50), expectedVersion: 1 }
+  }));
+});
+
+test.each(['CUSTOMER', 'ADMIN'])('Admin sees a read-only %s name', async role => {
+  const record = { ...userRecord, roles: [role] };
+  renderPage(async path => ({ status: 200, data: path.startsWith('/users?') ? { users: [record], nextCursor: null } : record }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem chi tiết Lê Minh An' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  expect(await dialog.findByRole('textbox', { name: 'Họ tên' })).toHaveAttribute('readonly');
+  expect(dialog.queryByRole('button', { name: 'Lưu họ tên' })).not.toBeInTheDocument();
+});
+
 test('changes roles from details only after confirmation and refreshes acknowledged roles', async () => {
   let roles = ['CUSTOMER'], version = 0;
   const api = jest.fn(async (path, options = {}) => {

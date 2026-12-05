@@ -303,13 +303,23 @@ function PublishedProfile({ load }) {
           <strong>Khu vực giới thiệu:</strong> {result.data.areas.join(', ')}
         </p>
       )}
+      {result.data.experience && <p><strong>Kinh nghiệm:</strong> {result.data.experience}</p>}
+      <section className="visit-tracker-recent-ratings" aria-label="Đánh giá gần đây">
+        <h3>Đánh giá gần đây</h3>
+        {result.data.recentRatings?.length ? <ul>{result.data.recentRatings.map((row, index) =>
+          <li key={row.createdAt + ':' + index}>
+            <div><strong aria-label={row.rating + ' sao'}>{'★'.repeat(row.rating)}{'☆'.repeat(5 - row.rating)}</strong>
+              <time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</time></div>
+            {row.comment && <p>{row.comment}</p>}
+          </li>)}</ul> : <p>Chưa có nhận xét gần đây để hiển thị.</p>}
+      </section>
     </>
   );
 }
 
 function Tracker({ bookingId, visitId }) {
   const location = useLocation();
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(location.state?.openSitterProfile === true);
   const [activeTab, setActiveTab] = useState('progress');
   const tabRefs = useRef([]);
   const read = useMemo(() => createVisitTrackerApi(), []);

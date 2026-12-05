@@ -30,6 +30,14 @@ attestation and reason. This preserves the old breakdown, releases source claims
 server-side and lets Admin prepare salary again while disputed booking commission
 remains held. Paid statements use the existing separate reconciliation workflow.
 
+UC-76 exposes grouped payroll sections, private employee/month/status filters
+with reset cursors, and responsive row cards for statement/advance/adjustment
+tables. The advanced assessment selects employees and outstanding paid advances
+by reference, retaining the original payload on an uncertain acknowledgement.
+The Admin statement detail uses stored amounts, Vietnam inclusive display dates
+and a single selected print portal; payment recording explicitly acknowledges
+an external transfer. UC-21's contract form remains a separate section.
+
 Product Management includes a separate `ProductImageManager` after saving the
 product, placed inside the form between "Mô tả" and the "Hiện trên trang Sản phẩm"
 switch (D-249; its buttons are `type="button"` and never submit the form).
@@ -53,6 +61,9 @@ open contextual dialogs. `/admin/service-prices` redirects here. Legacy editors
 remain compatibility components. Catalog pagination currently runs over the
 existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
+`AdminAccountNameForm` edits personnel names in the account detail dialog and
+uses the server version the Admin saw. The dialog reloads details and the
+directory after a confirmed save.
 
 P10 owns the account directory and its account detail dialog. The user list uses
 server filters, signed cursor pagination, masked verified contacts, and lazy
@@ -139,5 +150,10 @@ Admins find recorded opens of home access notes by visit. Transport is in
 `services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
 
 `ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
+
+`OperationalReportsPage` implements UC-89 at `/admin/reports` for Admin desktop.
+It uses the four report tabs, inclusive Vietnam dates, source totals, and
+signed cursor navigation. No charts, mutations, product-order revenue or
+separate mobile layout are introduced.
 
 `AdminProductRatingsPage.jsx` at `/admin/product-ratings` (Admin-only, menu group "Bán hàng", item "Đánh giá sản phẩm") implements R3 UC-98: filters by product name/code, star rating (1–5), and status (All/Shown/Hidden); renders a read-only newest-first paged table (20 per page) with full customer names and hidden metadata (reason, hiding Admin, hidden time), showing MSG186 inside the table when empty; lets Admin hide a shown rating with a mandatory reason (MSG01, max 500 chars) or restore a hidden rating, displaying MSG187 without notifying the customer. Transport lives in `services/product-rating-admin-api.js`.

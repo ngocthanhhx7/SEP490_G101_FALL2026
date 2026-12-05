@@ -35,6 +35,7 @@ import { createBookingDetailsService } from '../../src/services/booking-proposal
 import { createBookingCheckoutService } from '../../src/services/booking-proposals/booking-checkout.service.js';
 import { reasonsOfVisit } from '../../src/services/employee-scheduling/needs-action.service.js';
 import { finalizeExceptionalBooking } from '../../src/services/employee-scheduling/booking-terminal.service.js';
+import { createVisitClosureService } from '../../src/services/employee-scheduling/visit-closure.service.js';
 import { readDirectedSitterPage } from '../../src/services/booking-proposals/directed-sitter-directory.service.js';
 import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
 
@@ -2427,6 +2428,57 @@ test('a booking closed after a cancelled visit is rated for seven days from its 
   expect(directory.sitters.find(row => row.id === sitter.userId)).toMatchObject({ rating: 4, reviewCount: 1 });
 });
 
+test('UC87 accepts Admin Work done, excludes No service and pending closure, and guards concurrent reviews', async () => {
+  const visits = () => connection.collection('visits');
+  const normal = await employee(), workDone = await employee(), noService = await employee();
+  const admin = actor('ADMIN');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(admin.userId), ...admin });
+  const first = await visit({ start: '2026-11-10T02:00:00Z' });
+  const second = { ...first, _id: oid(), sequence: 1, startAt: new Date('2026-11-11T02:00:00Z'), endAt: new Date('2026-11-11T03:00:00Z') };
+  const third = { ...first, _id: oid(), sequence: 2, startAt: new Date('2026-11-12T02:00:00Z'), endAt: new Date('2026-11-12T03:00:00Z') };
+  await connection.collection('visits').insertMany([second, third]);
+  await connection.collection('bookings').updateOne({ _id: first.bookingId },
+    { $set: { visitIds: [first._id, second._id, third._id], originalVisitCount: 3, careVisitCount: 3 } });
+  await visits().updateOne({ _id: first._id }, { $set: { state: 'COMPLETED', version: 3,
+    sitterId: new mongoose.Types.ObjectId(normal.userId), checkInAt: first.startAt, checkOutAt: first.endAt, completedAt: first.endAt } });
+  for (const [row, sitter] of [[second, workDone], [third, noService]]) {
+    await visits().updateOne({ _id: row._id }, { $set: { state: 'IN_PROGRESS', version: 3,
+      sitterId: new mongoose.Types.ObjectId(sitter.userId), checkInAt: row.startAt } });
+  }
+  const closedAt = new Date('2026-11-12T06:00:00Z');
+  const closure = createVisitClosureService({ repository: module.repository, clock: () => +closedAt });
+  await closure.close(staff, String(second._id), { expectedVersion: 3, reason: 'Synthetic missed checkout' }, 'uc87-close-work-done');
+  await closure.close(staff, String(third._id), { expectedVersion: 3, reason: 'Synthetic missed checkout' }, 'uc87-close-no-service');
+  const checkout = createBookingCheckoutService({ connection, clock });
+  reviewNow = +closedAt;
+  expect(await checkout.read(customer, String(first.bookingId))).toMatchObject({ ratingDeadlineAt: null, ratingSitterVisits: [] });
+  await rateVisit(String(first._id), 'uc87-pending-normal').expect(409);
+  await rateVisit(String(second._id), 'uc87-pending-closed').expect(409);
+  await closure.verify(admin, String(second._id), { expectedVersion: 4, reason: 'Synthetic verified service', outcome: 'SERVICE_PERFORMED',
+    actualEndedAt: second.endAt.toISOString(), reportsComplete: false, evidenceReference: 'uc87-synthetic-work-proof' }, 'uc87-verify-work-done');
+  await closure.verify(admin, String(third._id), { expectedVersion: 4, reason: 'Synthetic no service', outcome: 'NO_SERVICE',
+    evidenceReference: 'uc87-synthetic-no-work' }, 'uc87-verify-no-service');
+  const loaded = await checkout.read(customer, String(first.bookingId));
+  expect(loaded.ratingDeadlineAt).toEqual(new Date(+closedAt + 7 * 86400000));
+  expect(loaded.ratingSitterVisits.map(row => row.sitterId).sort()).toEqual([normal.userId, workDone.userId].sort());
+  expect(loaded.ratingSitterVisits).toContainEqual(expect.objectContaining({ id: String(second._id), version: 5, sitterId: workDone.userId }));
+  expect(JSON.stringify(loaded.ratingSitterVisits)).not.toContain('uc87-synthetic-work-proof');
+  await rateVisit(String(third._id), 'uc87-refuse-no-service').expect(409);
+  const [a, b] = await Promise.all([rateVisit(String(second._id), 'uc87-work-rate-a'), rateVisit(String(second._id), 'uc87-work-rate-b')]);
+  expect([a.status, b.status].sort()).toEqual([201, 409]);
+  expect((a.status === 201 ? a : b).body.data.review.state).toBe('PUBLISHED');
+  await rateVisit(String(first._id), 'uc87-normal-rate').expect(201);
+  expect(await connection.collection('reviews').countDocuments({ bookingId: String(first.bookingId) })).toBe(2);
+  const stored = await visits().findOne({ _id: second._id });
+  expect(stored.state).toBe('STAFF_CLOSED');
+  expect(stored.completedAt).toBeUndefined();
+  expect(stored.checkOutAt).toBeUndefined();
+  expect((await checkout.read(customer, String(first.bookingId))).ratedSitterIds.sort()).toEqual([normal.userId, workDone.userId].sort());
+  await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(workDone.userId), state: 'APPROVED' });
+  const directory = await readDirectedSitterPage(connection.db, serviceId);
+  expect(directory.sitters.find(row => row.id === workDone.userId)).toMatchObject({ rating: 4, reviewCount: 1 });
+});
+
 test('nobody can be rated when every visit of the booking was cancelled', async () => {
   const sitter = await employee(), row = await visit({ start: '2026-11-04T02:00:00Z' });
   const closedAt = new Date('2026-11-03T02:00:00Z');
@@ -2440,6 +2492,11 @@ test('nobody can be rated when every visit of the booking was cancelled', async 
   const refused = await rateVisit(String(row._id), 'all-cancelled-rating').expect(409);
   expect(refused.body.error.code).toBe('VISIT_NOT_ELIGIBLE');
 });
+
+function dayOffDecision(detail, staffNote = '') {
+  return { expectedVersion: detail.version, expectedAvailabilityVersion: detail.availabilityVersion,
+    expectedImpactVersion: detail.impactVersion, staffNote };
+}
 
 test('UC-79 persists a Pet Sitter day-off request, restricts Staff review and reoffers approved visits', async () => {
   const sitter = await employee();
@@ -2487,7 +2544,15 @@ test('UC-79 persists a Pet Sitter day-off request, restricts Staff review and re
   const namedSitter = await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) });
   expect(detail.body.data.sitterName).toBe(namedSitter?.displayName ?? 'Pet Sitter');
   await request(app).post(base + '/' + id + '/reject').set(headers(staff)).send({ staffNote: '' }).expect(422);
-  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({});
+  const decision = dayOffDecision(detail.body.data);
+  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-review-stale-request')
+    .send({ ...decision, expectedVersion: decision.expectedVersion + 1 }).expect(409);
+  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-review-stale-availability')
+    .send({ ...decision, expectedAvailabilityVersion: decision.expectedAvailabilityVersion + 1 }).expect(409);
+  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-review-stale-impact')
+    .send({ ...decision, expectedImpactVersion: '0'.repeat(64) }).expect(409);
+  expect((await connection.collection('visits').findOne({ _id: row._id })).state).toBe('ASSIGNED');
+  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-review-approve').send(decision);
   expect({ status: approved.status, error: approved.body.error }).toEqual({ status: 200, error: undefined });
   expect(approved.body.data).toMatchObject({ state: 'APPROVED', requeuedVisitCount: 1 });
   const current = await connection.collection('visits').findOne({ _id: row._id });
@@ -2497,7 +2562,32 @@ test('UC-79 persists a Pet Sitter day-off request, restricts Staff review and re
   expect(availability.dayOffDates).toContain('2026-11-04');
   const history = await request(app).get(base + '/me').set(headers(sitter)).expect(200);
   expect(history.body.data.requests[0]).toMatchObject({ state: 'APPROVED', reason: body.reason });
-  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(409);
+  const approvalReplay = await request(app).post(base + '/' + id + '/approve').set(headers(staff))
+    .set('Idempotency-Key', 'uc79-review-approve').send(decision).expect(200);
+  expect(approvalReplay.body.data).toEqual(approved.body.data);
+  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-review-approve')
+    .send({ ...decision, staffNote: 'Different payload' }).expect(409);
+  await request(app).post(base + '/' + id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-review-new-action')
+    .send(decision).expect(409);
+  const historyDetail = (await request(app).get(base + '/' + id).set(headers(staff)).expect(200)).body.data;
+  expect(historyDetail.visits).toEqual([expect.objectContaining({ id: String(row._id), handoverStatus: 'AWAITING_REPLACEMENT' })]);
+  const replacement = await employee();
+  await connection.collection('visits').updateOne({ _id: row._id }, {
+    $set: { sitterId: new mongoose.Types.ObjectId(replacement.userId), state: 'ASSIGNED', handoverAccepted: false }
+  });
+  const assignedDetail = (await request(app).get(base + '/' + id).set(headers(staff)).expect(200)).body.data;
+  expect(assignedDetail.visits[0]).toMatchObject({ handoverStatus: 'AWAITING_HANDOVER', replacementSitterName: expect.any(String) });
+  await connection.collection('visits').updateOne({ _id: row._id }, {
+    $set: { handoverAccepted: true, handoverAcceptedBy: new mongoose.Types.ObjectId(replacement.userId), handoverAcceptedAt: new Date(clock()) }
+  });
+  const confirmedDetail = (await request(app).get(base + '/' + id).set(headers(staff)).expect(200)).body.data;
+  expect(confirmedDetail.visits[0]).toMatchObject({ handoverStatus: 'CONFIRMED', handoverAcceptedAt: expect.any(String) });
+  expect(confirmedDetail.visits[0].startAt).toBe(historyDetail.visits[0].startAt);
+  // Simulate an approval created before visitImpact was introduced.
+  await module.repository.models.EmployeeDayOffRequest.updateOne({ _id: id }, { $unset: { visitImpact: 1 } });
+  const legacyDetail = (await request(app).get(base + '/' + id).set(headers(staff)).expect(200)).body.data;
+  expect(legacyDetail.legacyVisitHistory).toBe(true);
+  expect(legacyDetail.visits).toEqual([expect.objectContaining({ id: String(row._id), handoverStatus: 'CONFIRMED' })]);
   const sitterNotices = await connection.collection('notifications').find({
     recipientId: sitter.userId, eventType: 'DayOffApproved' }).toArray();
   expect(sitterNotices.length).toBeGreaterThan(0);
@@ -2525,7 +2615,9 @@ test('UC-79 leaves released visits for Staff review when automatic dispatch is d
     const { expectedVersion } = (await request(server).get(base + '/me').set(headers(sitter)).expect(200)).body.data;
     const pending = await request(server).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-manual-dispatch')
       .send({ startDate: '2026-11-06', endDate: '2026-11-06', reason: 'Nghỉ việc gia đình', expectedVersion }).expect(200);
-    await request(server).post(base + '/' + pending.body.data.request.id + '/approve').set(headers(staff)).send({}).expect(200);
+    const detail = (await request(server).get(base + '/' + pending.body.data.request.id).set(headers(staff)).expect(200)).body.data;
+    await request(server).post(base + '/' + pending.body.data.request.id + '/approve').set(headers(staff))
+      .set('Idempotency-Key', 'uc79-manual-approval').send(dayOffDecision(detail)).expect(200);
     expect(await module.repository.models.EmployeeVisitOffer.countDocuments({ visitId: row._id })).toBe(0);
     expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({
       state: 'SCHEDULED', sitterId: null, handoverRequired: true, dispatchReview: { code: 'STAFF_REVIEW_REQUIRED' }
@@ -2556,8 +2648,9 @@ test('UC-79 rejects requests with visits inside 12 hours, then preserves visits 
   const pending = await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-staff-reject')
     .send({ startDate: '2026-11-10', endDate: '2026-11-10', reason: 'Nghỉ cuối tuần', expectedVersion }).expect(200);
   const id = pending.body.data.request.id;
+  const detail = (await request(app).get(base + '/' + id).set(headers(staff)).expect(200)).body.data;
   const result = await request(app).post(base + '/' + id + '/reject').set(headers(staff))
-    .send({ staffNote: 'Cần bổ sung người trực ca này' }).expect(200);
+    .set('Idempotency-Key', 'uc79-review-reject').send(dayOffDecision(detail, 'Cần bổ sung người trực ca này')).expect(200);
   expect(result.body.data).toMatchObject({ state: 'REJECTED', staffNote: 'Cần bổ sung người trực ca này' });
   expect((await connection.collection('visits').findOne({ _id: row._id })).sitterId).toEqual(new mongoose.Types.ObjectId(sitter.userId));
   const calendar = await module.repository.availability.getMine({ actor: sitter });
@@ -2603,7 +2696,8 @@ test('UC-79 previews all spa pets, Staff sees affected appointments and approves
   expect(staffPreview.body.data.grooming[0].affectedPets).toEqual([
     expect.objectContaining({ name: 'Gấu' })]);
   expect(staffPreview.body.data.withdrawalRequired).toBe(false);
-  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(200);
+  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff))
+    .set('Idempotency-Key', 'uc79-review-spa-paid').send(dayOffDecision(staffPreview.body.data)).expect(200);
   expect(approved.body.data.state).toBe('APPROVED');
   const after = await connection.collection('groomingappointments').findOne({ _id: appointment });
   expect(after.status).toBe('BOOKED');
@@ -2644,7 +2738,7 @@ test('UC-79 blocks spa <12h at submission, allows exact 12h, and blocks checked-
   const detail = await request(app).get(base + '/' + pending.body.data.request.id).set(headers(staff)).expect(200);
   expect(detail.body.data.withdrawalRequired).toBe(true);
   const refused = await request(app).post(base + '/' + pending.body.data.request.id + '/approve')
-    .set(headers(staff)).send({}).expect(409);
+    .set(headers(staff)).set('Idempotency-Key', 'uc79-review-spa-checked').send(dayOffDecision(detail.body.data)).expect(409);
   expect(refused.body.error.code).toBe('WITHDRAWAL_REQUIRED');
   expect((await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.requests[0].state).toBe('PENDING');
   const anotherSitter = await employee(), another = new mongoose.Types.ObjectId();
@@ -2678,13 +2772,81 @@ test('UC-79 Staff approval rejects a newly added near-term spa, then can approve
   const staffPreview = await request(app).get(base + '/' + id).set(headers(staff)).expect(200);
   expect(staffPreview.body.data.grooming[0].code).toBe('GR-999996');
   expect(staffPreview.body.data.withdrawalRequired).toBe(true);
-  const conflict = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(409);
+  const conflict = await request(app).post(base + '/' + id + '/approve').set(headers(staff))
+    .set('Idempotency-Key', 'uc79-review-spa-race').send(dayOffDecision(staffPreview.body.data)).expect(409);
   expect(conflict.body.error.code).toBe('WITHDRAWAL_REQUIRED');
   expect((await module.repository.availability.getMine({ actor: sitter })).dayOffDates ?? []).not.toContain('2026-10-30');
   await connection.collection('groomingappointments').updateOne({ _id: appointment }, {
     $set: { status: 'CANCELLED', 'pets.0.status': 'CANCELLED_NO_CHARGE' } });
-  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff)).send({}).expect(200);
+  const updated = (await request(app).get(base + '/' + id).set(headers(staff)).expect(200)).body.data;
+  const approved = await request(app).post(base + '/' + id + '/approve').set(headers(staff))
+    .set('Idempotency-Key', 'uc79-review-spa-race-resolved').send(dayOffDecision(updated)).expect(200);
   expect(approved.body.data.state).toBe('APPROVED');
+});
+
+test('UC-79 only the owner can withdraw a pending request; same key replays and no schedule or visit changes', async () => {
+  const sitter = await employee(), other = await employee();
+  const row = await visit({ start: '2026-11-15T03:00:00Z' });
+  const sitterOid = new mongoose.Types.ObjectId(sitter.userId);
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: { sitterId: sitterOid, state: 'ASSIGNED' } });
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = actor => ({ 'x-test-actor': actor.userId, 'x-csrf-token': 'synthetic-csrf', Host: 'localhost', Origin: 'http://localhost' });
+  const expectedVersion = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.expectedVersion;
+  const pending = (await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-withdraw-create')
+    .send({ startDate: '2026-11-15', endDate: '2026-11-15', reason: 'Việc cá nhân', expectedVersion }).expect(200)).body.data.request;
+  const url = base + '/' + pending.id + '/withdraw';
+  const send = (actor, key, version) => request(app).post(url).set(headers(actor)).set('Idempotency-Key', key).send({ expectedVersion: version });
+  await send(staff, 'uc79-withdraw-staff', 0).expect(403);
+  await send(other, 'uc79-withdraw-other', 0).expect(404);
+  await send(sitter, 'uc79-withdraw-stale', 1).expect(409);
+  const first = await send(sitter, 'uc79-withdraw-owner', 0).expect(200);
+  expect(first.body.data).toMatchObject({ state: 'WITHDRAWN', version: 1 });
+  const replay = await send(sitter, 'uc79-withdraw-owner', 0).expect(200);
+  expect(replay.body.data).toEqual(first.body.data);
+  await send(sitter, 'uc79-withdraw-owner', 1).expect(409);
+  await send(sitter, 'uc79-withdraw-new-key', 0).expect(409);
+  expect((await connection.collection('visits').findOne({ _id: row._id })).sitterId).toEqual(sitterOid);
+  const mine = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data;
+  expect(mine.expectedVersion).toBe(expectedVersion);
+  expect(mine.requests.find(item => item.id === pending.id).state).toBe('WITHDRAWN');
+  const detail = (await request(app).get(base + '/' + pending.id).set(headers(staff)).expect(200)).body.data;
+  await request(app).post(base + '/' + pending.id + '/approve').set(headers(staff))
+    .set('Idempotency-Key', 'uc79-withdraw-approve').send(dayOffDecision(detail)).expect(409);
+});
+
+test('UC-79 concurrent approval and owner withdrawal commit only one decision', async () => {
+  const sitter = await employee();
+  const row = await visit({ start: '2026-11-16T03:00:00Z' });
+  const sitterOid = new mongoose.Types.ObjectId(sitter.userId);
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: { sitterId: sitterOid, state: 'ASSIGNED' } });
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+  const base = '/api/v1/employee-scheduling/day-off-requests';
+  const headers = actor => ({ 'x-test-actor': actor.userId, 'x-csrf-token': 'synthetic-csrf', Host: 'localhost', Origin: 'http://localhost' });
+  const expectedVersion = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data.expectedVersion;
+  const pending = (await request(app).post(base).set(headers(sitter)).set('Idempotency-Key', 'uc79-race-create')
+    .send({ startDate: '2026-11-16', endDate: '2026-11-16', reason: 'Việc cá nhân', expectedVersion }).expect(200)).body.data.request;
+  const detail = (await request(app).get(base + '/' + pending.id).set(headers(staff)).expect(200)).body.data;
+  const [approval, withdrawal] = await Promise.all([
+    request(app).post(base + '/' + pending.id + '/approve').set(headers(staff)).set('Idempotency-Key', 'uc79-race-approve').send(dayOffDecision(detail)),
+    request(app).post(base + '/' + pending.id + '/withdraw').set(headers(sitter)).set('Idempotency-Key', 'uc79-race-withdraw').send({ expectedVersion: detail.version })
+  ]);
+  expect([approval.status, withdrawal.status].sort()).toEqual([200, 409]);
+  const mine = (await request(app).get(base + '/me').set(headers(sitter)).expect(200)).body.data;
+  const saved = mine.requests.find(item => item.id === pending.id);
+  const current = await connection.collection('visits').findOne({ _id: row._id });
+  const availability = await module.repository.availability.getMine({ actor: sitter });
+  expect(saved.version).toBe(1);
+  if (approval.status === 200) {
+    expect(saved.state).toBe('APPROVED');
+    expect(current.sitterId).toBeNull();
+    expect(availability.dayOffDates).toContain('2026-11-16');
+    expect(mine.expectedVersion).toBe(expectedVersion + 1);
+  } else {
+    expect(saved.state).toBe('WITHDRAWN');
+    expect(current.sitterId).toEqual(sitterOid);
+    expect(availability.dayOffDates ?? []).not.toContain('2026-11-16');
+    expect(mine.expectedVersion).toBe(expectedVersion);
+  }
 });
 
 test.each([

@@ -26,6 +26,20 @@
   font-family: var(--pwc-font-body);
 }
 
+/* UC-76: retain semantic native selects without browser-drawn arrows.
+   Covers the draft, list filters, advanced reconciliation and decision dialog. */
+.payroll-workspace.payroll-admin-page select,
+.pwc-dialog.payroll-admin-dialog select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+.payroll-workspace.payroll-admin-page select:focus-visible,
+.pwc-dialog.payroll-admin-dialog select:focus-visible {
+  outline: 3px solid var(--pa-link);
+  outline-offset: 2px;
+}
+
 .payroll-admin-page > header {
   border-bottom-color: var(--pa-divider);
 }
@@ -373,4 +387,43 @@
     align-items: flex-start;
     gap: var(--pwc-space-3);
   }
+}
+
+/* UC-76 only: retain semantic desktop tables and use labelled row cards on phones. */
+.payroll-admin-page [hidden] { display: none !important; }
+.payroll-admin-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+.payroll-admin-page .payroll-admin-tabs button { min-height: 44px; border: 1px solid var(--pa-input-border); border-radius: .6rem; font-weight: 700; color: var(--pa-link); }
+.payroll-admin-page .payroll-admin-tabs button[aria-pressed=true] { color: white; background: var(--pa-link); border-color: var(--pa-link); }
+.payroll-admin-page .payroll-list-filters { grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items: end; min-width: 0; }
+.payroll-admin-page .payroll-list-filters button { min-height: 44px; }
+.payroll-advanced-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.payroll-admin-page .payroll-source-review { margin: .8rem 0; padding: .75rem; border: 1px solid var(--pa-input-border); border-radius: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.payroll-source-review h4 { margin: 0 0 .75rem; }
+.payroll-records td small { display: block; font-weight: normal; color: var(--pwc-ink-muted); white-space: normal; }
+.payroll-admin-page .payroll-breakdown > div, .payroll-admin-dialog .payroll-breakdown > div { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.payroll-admin-page .payroll-breakdown dd, .payroll-admin-dialog .payroll-breakdown dd { white-space: normal; overflow-wrap: anywhere; }
+.payroll-admin-dialog .payroll-statement__dates span { white-space: normal; }
+.payroll-admin-dialog .payroll-form { min-width: 0; }
+@media (max-width: 760px) {
+  .payroll-admin-page { min-width: 0; }
+  .payroll-admin-page .ops-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .payroll-admin-page .ops-metrics > div { min-width: 0; padding: .8rem; }
+  .payroll-admin-page .ops-metrics dd { overflow-wrap: anywhere; font-size: 1.1rem; }
+  .payroll-workspace.payroll-admin-page .ops-builder, .payroll-workspace.payroll-admin-page .ops-section { padding: .8rem; min-width: 0; }
+  .payroll-admin-page .payroll-admin-tabs button { flex: 1 1 5.3rem; padding: .5rem .35rem; }
+  .payroll-admin-page .payroll-records .ops-table-scroll { border: 0; overflow: visible; }
+  .payroll-admin-page .payroll-records .ops-table { display: block; width: 100%; min-width: 0; border: 0; }
+  .payroll-admin-page .payroll-records .ops-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .payroll-admin-page .payroll-records .ops-table tbody { display: grid; gap: .75rem; }
+  .payroll-admin-page .payroll-records .ops-table tr { display: block; border: 1px solid var(--pa-card-border); border-radius: .7rem; padding: .4rem .65rem; min-width: 0; }
+  .payroll-admin-page .payroll-records .ops-table td { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: .3rem .6rem; padding: .45rem 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .payroll-admin-page .payroll-records .ops-table td::before { content: attr(data-column); font-weight: 600; color: var(--pwc-ink-muted); }
+  .payroll-admin-page .payroll-records .ops-table td small { grid-column: 2; }
+  .payroll-admin-page .payroll-records .ops-table td:last-child, .payroll-admin-page .payroll-records .ops-table td.ops-empty { display: block; }
+  .payroll-admin-page .payroll-records .ops-table td:last-child::before { display: none; }
+  .payroll-workspace.payroll-admin-page .payroll-records .ops-table td button { width: 100%; border: 1px solid var(--pa-input-border); border-radius: .6rem; min-height: 44px; white-space: normal; }
+  .payroll-admin-page .payroll-records .ops-badge { white-space: normal; }
+  .pwc-dialog.payroll-admin-dialog { width: min(calc(100% - 1.25rem), 38rem); max-width: calc(100% - 1.25rem); padding: .85rem; box-sizing: border-box; }
+  .payroll-admin-dialog .payroll-form, .payroll-admin-page .payroll-form { grid-template-columns: minmax(0,1fr); }
+  .payroll-admin-dialog button:not(.pwc-dialog-header button), .payroll-admin-page .automatic-payroll button { width: 100%; min-height: 44px; white-space: normal; }
 }

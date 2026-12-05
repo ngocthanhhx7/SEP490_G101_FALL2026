@@ -72,9 +72,31 @@
   padding: 0.55rem 0.95rem;
   border: 1px solid var(--vb-input-border);
   border-radius: var(--pwc-radius-control);
-  background: var(--pwc-surface);
+  background-color: var(--pwc-surface);
   color: var(--vb-ink-strong);
   font: 600 0.9rem/1.3 var(--pwc-font-body);
+}
+
+.visit-board__filters select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: var(--pwc-surface);
+  background-image: none;
+  cursor: pointer;
+}
+
+.visit-board__filters select::-ms-expand {
+  display: none;
+}
+
+.visit-board__filters select:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+
+.visit-board__filters select:disabled {
+  cursor: not-allowed;
 }
 
 .visit-board__filters input[type="search"] {
@@ -161,6 +183,18 @@
   color: var(--vb-link);
   font-weight: 800;
   text-decoration: none;
+}
+
+.visit-board__customer {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.ops-workspace .visit-board__booking-ref,
+.visit-board .visit-board__booking-ref {
+  display: inline-block;
+  margin-top: 0;
+  white-space: nowrap;
 }
 
 .visit-board__booking-link {

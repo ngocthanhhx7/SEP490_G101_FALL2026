@@ -68,8 +68,9 @@ describe('R3 22.2.1 groomingStaffDisplayStatus and groomingUnpaidAmountVnd', () 
     })).toBe(0);
   });
 
-  test('calculateGroomingPayable and groomingUnpaidAmountVnd handle online surcharges, tier discounts, stopped/cancelled exclusions, counter prepayments and tips', () => {
+  test('calculateGroomingPayable and groomingUnpaidAmountVnd follow R3 formula (shop-only paidVnd, tip is not debt, counter prepayments, stopped/cancelled exclusions)', () => {
     // Online booking: Pet A READY (110k + 20k surcharge), Pet B STOPPED (200k + 30k surcharge), GOLD 5%, pickup 30k, tip 10k.
+    // grossTotalVnd = 110k - 5.5k + 30k + 20k = 154.5k (tip is NOT part of grossTotalVnd or debt!).
     const online = {
       status: 'CHECKED_IN',
       handedBackAt: handBackAt,
@@ -88,17 +89,30 @@ describe('R3 22.2.1 groomingStaffDisplayStatus and groomingUnpaidAmountVnd', () 
       tierDiscountVnd: 5500,
       pickupFeeVnd: 30000,
       tipVnd: 10000,
-      grossTotalVnd: 164500,
+      grossTotalVnd: 154500,
       prepaidAppliedVnd: 0,
       paidVnd: 0,
-      remainingDueVnd: 164500
+      remainingDueVnd: 154500
     });
-    // Online unpaid due (without tip) includes agreed surcharge of READY pet and excludes STOPPED pet!
+    // Online unpaid due includes agreed surcharge of READY pet, excludes STOPPED pet and tip!
     expect(groomingUnpaidAmountVnd(online)).toBe(154500);
-    // Partial payment on online appointment with surcharge leaves exact remaining balance.
-    expect(groomingUnpaidAmountVnd({ ...online, payment: { amountVnd: 100000 } })).toBe(54500);
+    // Partial shop payment leaves exact remaining balance; tip never creates debt.
+    expect(groomingUnpaidAmountVnd({
+      ...online,
+      shopPayments: [{ paymentId: 'p1', method: 'CASH', amountVnd: 100000 }],
+      tips: [{ tipId: 't1', amountVnd: 25000 }]
+    })).toBe(54500);
+    expect(groomingUnpaidAmountVnd({
+      ...online,
+      shopPayments: [
+        { paymentId: 'p1', method: 'CASH', amountVnd: 100000 },
+        { paymentId: 'p2', method: 'VIETQR', amountVnd: 54500 }
+      ],
+      tips: [{ tipId: 't1', amountVnd: 25000 }]
+    })).toBe(0);
 
     // Counter prepaid: 2 pets prepaid (200k + 30k pickup = 230k). Pet A READY (+40k surcharge), Pet B CANCELLED_NO_CHARGE (refunded outside PWC).
+    // paidVnd is ONLY shop-collected money (0 before collecting surcharge), prepaidAppliedVnd = 130k, remainingDueVnd = 170k - 130k - 0 = 40k.
     const counter = {
       status: 'CHECKED_IN',
       handedBackAt: handBackAt,
@@ -119,12 +133,25 @@ describe('R3 22.2.1 groomingStaffDisplayStatus and groomingUnpaidAmountVnd', () 
       surchargeVnd: 40000,
       pickupFeeVnd: 30000,
       tipVnd: 15000,
+      grossTotalVnd: 170000,
       prepaidAppliedVnd: 130000,
-      paidVnd: 130000,
-      remainingDueVnd: 55000
+      paidVnd: 0,
+      remainingDueVnd: 40000
     });
-    // Without tip, unpaid due for counter prepaid is strictly the agreed surcharge (40,000 VND).
+    // Unpaid due for counter prepaid is strictly the agreed surcharge (40,000 VND), never tip.
     expect(groomingUnpaidAmountVnd(counter)).toBe(40000);
+    expect(calculateGroomingPayable({
+      ...counter,
+      shopPayments: [{ paymentId: 'p-surcharge', method: 'CASH', amountVnd: 40000 }],
+      tips: [{ tipId: 't-sitter', amountVnd: 15000 }]
+    })).toMatchObject({
+      valid: true,
+      grossTotalVnd: 170000,
+      prepaidAppliedVnd: 130000,
+      paidVnd: 40000,
+      tipVnd: 15000,
+      remainingDueVnd: 0
+    });
 
     // No READY pets (all STOPPED / CANCELLED_NO_CHARGE) -> 0 payable.
     const noReady = {

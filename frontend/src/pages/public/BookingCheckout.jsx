@@ -14,6 +14,7 @@ import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constant
 import { Button, Dialog } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
+import { BookingPaymentSummary } from './BookingPaymentSummary.jsx';
 import './booking-checkout.css';
 
 const MSG19 = 'Vui lòng kiểm tra lại thời gian đặt lịch.';
@@ -253,10 +254,10 @@ export function BookingCheckoutForm({ quote, services, api, onConfirmed, recomme
 
 }
 
-export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details, visitActions, openCheckout }) {
+export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details, visitActions, openCheckout, paymentView = false }) {
   const [params] = useSearchParams(), bookingId = suppliedBookingId ?? params.get('booking');
   const load = useCallback(({ signal }) => api.booking(bookingId, { signal }).then(data => ({ data })), [api, bookingId]);
-  return bookingId ? <BookingConfirmationDetail key={bookingId} bookingId={bookingId} api={api} load={load} Details={Details} visitActions={visitActions} openCheckout={openCheckout} /> : null;
+  return bookingId ? <BookingConfirmationDetail key={bookingId} bookingId={bookingId} api={api} load={load} Details={Details} visitActions={visitActions} openCheckout={openCheckout} paymentView={paymentView} /> : null;
 }
 const paymentWindowFor = booking => booking?.createdAt && booking?.paymentDeadlineAt &&
   Date.parse(booking.paymentDeadlineAt) - Date.parse(booking.createdAt) === 60000 ? 1 : 15;
@@ -287,7 +288,7 @@ function markPaidToastShown(bookingId) {
   catch { /* ignore storage restrictions */ }
 }
 
-function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout }) {
+function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout, paymentView }) {
   const [params, setParams] = useSearchParams();
   const paymentQuery = params.get('payment');
   const [paymentReturn, setPaymentReturn] = useState(() => (
@@ -359,15 +360,18 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const booking = resource.data, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
   const remainingSeconds = Math.ceil(remainingMs / 1000);
   const remainingLabel = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
-  const cancelledAtProvider = paymentReturn === 'cancelled' && booking.paymentState !== 'PAID';
-  const waitingWebhook = paymentReturn === 'returned' && booking.paymentState !== 'PAID' && booking.state !== 'PAYMENT_EXPIRED';
+  const cancelledAtProvider = booking.state === 'AWAITING_PAYMENT' && booking.paymentState !== 'PAID'
+    && (paymentReturn === 'cancelled' || ['FAILED', 'CANCELLED'].includes(booking.paymentAttemptState));
+  const waitingWebhook = paymentReturn === 'returned' && booking.paymentState !== 'PAID' && booking.state === 'AWAITING_PAYMENT' && !cancelledAtProvider;
   const paymentExpired = booking.state === 'PAYMENT_EXPIRED';
   const showDetails = Details && booking.details;
+  const showPaymentPage = Boolean(booking.details && booking.paymentMode === 'PREPAY'
+    && (paymentView || paymentReturn || !Details) && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state));
   const paymentDeadline = booking.paymentDeadlineAt && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state)
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
-  const activeToast = paidToast || savedToast;
+  const activeToast = paidToast || (booking.state === 'AWAITING_PAYMENT' ? savedToast : '');
   const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} openCheckout={openCheckout} label="Thanh toán qua payOS" />;
-  return <section className="pwc-booking-confirmation">
+  return <section className={'pwc-booking-confirmation' + (showPaymentPage ? ' pwc-booking-confirmation--payment' : '')}>
     {!showDetails && <h2>Thanh toán lịch đặt</h2>}
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">
       <span>{activeToast}</span>
@@ -380,8 +384,10 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     {booking.state === 'AWAITING_PAYMENT' && <div className="pwc-booking-countdown" aria-label="Thời gian thanh toán còn lại">
       <span>Thời gian thanh toán còn lại</span><strong role="timer">{remainingLabel}</strong>
       {remainingMs === 0 && <p>Đã hết thời gian giữ lịch. Đang đợi hệ thống xác minh trạng thái thanh toán với payOS.</p>}
+      {showPaymentPage && remainingMs > 0 && <p>Đơn chỉ được xác nhận sau khi payOS xác nhận thanh toán. Nếu hết hạn và payOS xác nhận chưa trả tiền, lịch sẽ không còn được giữ.</p>}
     </div>}
-    {showDetails ? <>
+    {showPaymentPage ? <BookingPaymentSummary booking={booking} paymentDeadline={paymentDeadline}
+      paymentAction={paymentAction} onRefresh={resource.retry} waiting={waitingWebhook} /> : <>{showDetails ? <>
       <Details booking={booking} visitActions={{ ...visitActions, paymentAction }} />
       {booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
       {paymentDeadline && booking.paymentMode === 'PREPAY' && <p>Hạn trả trước: {paymentDeadline}</p>}
@@ -392,7 +398,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     <h3>Lịch chăm sóc đã đặt</h3>{visitActions?.beforeList}<ul>{booking.visits.map((row, index) => <li key={row.id}><p>Buổi {index + 1}{row.petNames?.length ? ` · ${row.petNames.join(', ')}` : ''}</p><strong>{row.serviceName}</strong> · {new Date(row.startAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}<br />{locations[row.location]}: {row.serviceAddress}
       {googleMapsDirections(row.serviceAddress) && <p><a href={googleMapsDirections(row.serviceAddress)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>}
       {visitActions?.forVisit?.(row)}</li>)}</ul></>}
-    <BookingSitterRatings api={api} booking={booking} />
+    <BookingSitterRatings key={booking.id} api={api} booking={booking} />
     {showDetails && [...new Set(booking.visits.map(row => row.serviceAddress).filter(Boolean))].map(address =>
       googleMapsDirections(address) && <p key={address}><a href={googleMapsDirections(address)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>)}
     {(booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
@@ -405,5 +411,6 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     {!showDetails && paymentAction}
     <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={resource.retry}><RefreshCw size={18} /></button>
     {booking.paymentState === 'PAID' && <Link to={`/account/bookings/${encodeURIComponent(booking.id)}`}>Chi tiết lịch đặt</Link>}
+    </>}
   </section>;
 }

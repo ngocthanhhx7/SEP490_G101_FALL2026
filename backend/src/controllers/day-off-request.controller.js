@@ -15,8 +15,10 @@ export function createDayOffRequestController({ service, repository, review }) {
     list: async (req, res) => send(req, res, await review.list(req.auth, req.query.state ?? 'PENDING')),
     detail: async (req, res) => send(req, res, await review.detail(req.auth, req.params.id)),
     approve: async (req, res) => send(req, res, await review.decide(req.auth, req.params.id, 'APPROVED',
-      req.body?.staffNote ?? '')),
+      req.body ?? {}, req.get('idempotency-key'))),
     reject: async (req, res) => send(req, res, await review.decide(req.auth, req.params.id, 'REJECTED',
-      req.body?.staffNote))
+      req.body ?? {}, req.get('idempotency-key'))),
+    withdraw: async (req, res) => send(req, res, await review.decide(req.auth, req.params.id, 'WITHDRAWN',
+      req.body ?? {}, req.get('idempotency-key')))
   };
 }

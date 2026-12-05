@@ -1,0 +1,40 @@
+{
+  "role": {
+    "status": 200,
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  "evidence": [
+    {
+      "path": "/me",
+      "authenticated": 200,
+      "anonymous": 401
+    },
+    {
+      "path": "/payroll/overview",
+      "authenticated": 200,
+      "anonymous": 401
+    },
+    {
+      "path": "/payroll/employees",
+      "authenticated": 200,
+      "anonymous": 401
+    },
+    {
+      "path": "/payroll/statements",
+      "authenticated": 200,
+      "anonymous": 401
+    },
+    {
+      "path": "/payroll/advances",
+      "authenticated": 200,
+      "anonymous": 401
+    },
+    {
+      "path": "/payroll/adjustments",
+      "authenticated": 200,
+      "anonymous": 401
+    }
+  ]
+}

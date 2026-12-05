@@ -1,8 +1,9 @@
 import { AppError } from '../utils/app-error.js';
 import { exact, id, number, instant, fail } from './pet-care.validator.js';
 const text = (value, max = 1000) => { if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) fail('VALIDATION_FAILED', 'Text required'); return value.trim(); };
-export function payrollPageInput(value = {}, own = false) {
-  exact(value, own ? ['advanceCursor', 'statementCursor', 'adjustmentCursor', 'limit'] : ['cursor', 'limit', 'view'], []);
+export function payrollPageInput(value = {}, own = false, filterKind = null) {
+  const filters = filterKind ? ['employeeId', 'month', 'status'] : [];
+  exact(value, own ? ['advanceCursor', 'statementCursor', 'adjustmentCursor', 'limit'] : ['cursor', 'limit', 'view', ...filters], []);
   const result = { ...value, limit: value.limit === undefined ? 20 : Number(value.limit) };
   if (value.limit !== undefined && !/^[1-9]\d?$/.test(String(value.limit))) fail('VALIDATION_FAILED', 'Invalid page size');
   number(result.limit, 1, 50, true);
@@ -10,7 +11,35 @@ export function payrollPageInput(value = {}, own = false) {
     if (value[key] !== undefined && (typeof value[key] !== 'string' || value[key].length > 512 || !/^[A-Za-z0-9_-]+$/.test(value[key]))) fail('VALIDATION_FAILED', 'Invalid payroll cursor');
   }
   if (!own && value.view !== undefined && !['PENDING', 'HISTORY'].includes(value.view)) fail('VALIDATION_FAILED', 'Invalid payroll view');
+  if (filterKind) {
+    if (value.employeeId !== undefined) id(value.employeeId);
+    if (value.month !== undefined && (typeof value.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.month)))
+      fail('VALIDATION_FAILED', 'Invalid payroll month');
+    const statuses = filterKind === 'statements' ? ['PREPARED','APPROVED','PAID','VOIDED'] :
+      filterKind === 'advances' ? ['SUBMITTED','APPROVED','REJECTED','WITHDRAWN','PAID'] : ['SUBMITTED','APPROVED','REJECTED','PAID','RECONCILED'];
+    if (value.status !== undefined && !statuses.includes(value.status)) fail('VALIDATION_FAILED', 'Invalid payroll status');
+  }
   return result;
+}
+
+export function payrollAdminMatch(input, kind) {
+  const match = {};
+  if (input.employeeId) match.employeeId = input.employeeId;
+  if (input.month) {
+    if (kind === 'adjustments') {
+      const [year, month] = input.month.split('-').map(Number);
+      match.requestedAt = { $gte: new Date(Date.UTC(year, month - 1, 1) - 7 * 3600000), $lt: new Date(Date.UTC(year, month, 1) - 7 * 3600000) };
+    } else match.monthKey = input.month;
+  }
+  if (input.status) match.status = input.status;
+  return match;
+}
+
+export function payrollAdvanceBalancesInput(value) {
+  exact(value, ['employeeId','month'], ['employeeId','month']);
+  id(value.employeeId);
+  if (typeof value.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.month)) fail('VALIDATION_FAILED', 'Invalid payroll month');
+  return value;
 }
 export function payrollContractListInput(value = {}) {
   exact(value, ['tab', 'search', 'employmentType', 'page', 'userId'], []);
@@ -110,7 +139,7 @@ export function payrollAssessmentInput(value) {
   number(value.kpiTargetMinutes, 0, value.scheduledMonthMinutes, true);
   for (const key of ['overtimeVnd', 'employeeInsuranceVnd', 'incomeTaxVnd', 'otherLawfulDeductionsVnd']) number(value[key], 0, Number.MAX_SAFE_INTEGER, true);
   for (const key of ['seriousViolationConfirmed', 'includeMonthlyBonus']) if (typeof value[key] !== 'boolean') fail('VALIDATION_FAILED', 'Explicit assessment flags required');
-  if (!Array.isArray(value.advanceRepayments) || value.advanceRepayments.length > 12 || new Set(value.advanceRepayments.map(row => row?.advanceId)).size !== value.advanceRepayments.length)
+  if (!Array.isArray(value.advanceRepayments) || value.advanceRepayments.length > 12 || new Set(value.advanceRepayments.map(row => typeof row?.advanceId === 'string' ? row.advanceId.toLowerCase() : row?.advanceId)).size !== value.advanceRepayments.length)
     fail('VALIDATION_FAILED', 'Unique agreed advance installments required');
   for (const row of value.advanceRepayments) { exact(row, ['advanceId', 'amountVnd', 'agreementReference'], ['advanceId', 'amountVnd', 'agreementReference']); id(row.advanceId); number(row.amountVnd, 1, Number.MAX_SAFE_INTEGER, true); text(row.agreementReference, 160); }
   return { ...value, periodStart, periodEnd, dueAt, assessmentReference: text(value.assessmentReference, 160), deductionConsentReference: text(value.deductionConsentReference, 160) };

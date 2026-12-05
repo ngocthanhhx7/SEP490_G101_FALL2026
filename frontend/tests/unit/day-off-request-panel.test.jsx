@@ -15,11 +15,12 @@ function successResult(overrides = {}) {
   };
 }
 
-function renderPanel({ load, submitDayOffRequest, previewAffectedVisits, ...props } = {}) {
+function renderPanel({ load, submitDayOffRequest, previewAffectedVisits, withdraw, ...props } = {}) {
   const api = {
     load: load ?? jest.fn().mockResolvedValue({ data: { expectedVersion: 4, requests: [] } }),
     submitDayOffRequest: submitDayOffRequest ?? jest.fn().mockResolvedValue(successResult()),
-    ...(previewAffectedVisits ? { previewAffectedVisits } : {})
+    ...(previewAffectedVisits ? { previewAffectedVisits } : {}),
+    ...(withdraw ? { withdraw } : {})
   };
   const view = render(<MemoryRouter><DayOffRequestPanel api={api} now={SERVICE_NOW}
     idempotencyKeyFactory={() => 'synthetic-request-key'} {...props} /></MemoryRouter>);
@@ -207,4 +208,19 @@ test('UC-79 disables sending and renders MSG69 when spa is checked in / starts i
   expect(await screen.findByText(/MSG69: Có buổi chăm sóc hoặc lịch spa/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeDisabled();
   expect(api.submitDayOffRequest).not.toHaveBeenCalled();
+});
+
+test('UC-79 withdraws only a pending request and keeps the same key on an uncertain result', async () => {
+  const pending = { ...successResult().request, version: 0 };
+  const load = jest.fn().mockResolvedValueOnce({ data: { expectedVersion: 4, requests: [pending] } })
+    .mockResolvedValue({ data: { expectedVersion: 4, requests: [{ ...pending, state: 'WITHDRAWN', version: 1 }] } });
+  const withdraw = jest.fn().mockResolvedValueOnce({ pending: true })
+    .mockResolvedValueOnce({ id: pending.id, state: 'WITHDRAWN', version: 1 });
+  renderPanel({ load, withdraw });
+  fireEvent.click(await screen.findByRole('button', { name: 'Rút đơn' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại rút đơn' }));
+  expect(await screen.findByText('Đã rút đơn')).toBeVisible();
+  expect(withdraw.mock.calls[1]).toEqual(withdraw.mock.calls[0]);
+  expect(withdraw.mock.calls[0]).toEqual([pending.id, 0, expect.any(String)]);
+  expect(screen.queryByRole('button', { name: 'Rút đơn' })).toBeNull();
 });

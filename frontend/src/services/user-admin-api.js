@@ -1,6 +1,15 @@
 import { ApiError } from './api-client.js';
 import { isSingleRole } from '../utils/role-access.js';
 
+export async function correctUserName(request, user, fullName) {
+  const response = await request(`/users/${encodeURIComponent(user.id)}/name-corrections`, {
+    method: 'POST', body: { fullName, expectedVersion: user.version }
+  });
+  const saved = response.data;
+  if (response.pending || response.status === 202 || saved?.userId !== user.id || saved.fullName !== fullName ||
+    ![user.version, user.version + 1].includes(saved.version)) throw new ApiError('NAME_CORRECTION_UNCONFIRMED');
+}
+
 export async function changeUserRoles(request, user, roles, reason) {
   if (!isSingleRole(roles)) throw new ApiError('VALIDATION_FAILED', 422);
   const response = await request(`/users/${encodeURIComponent(user.id)}/role-decisions`, {

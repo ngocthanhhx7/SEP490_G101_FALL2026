@@ -58,11 +58,77 @@ Root `/api/v1/checkout`, CUSTOMER only, opt-in `BOOKING_CHECKOUT_ENABLED=true`.
 
 | Method/path | Input and result |
 | --- | --- |
-| GET `/options` | Published employee options, configured facility address and `recommendationAllowed` (no owned COMPLETED care visit) |
-| POST `/availability` | Owned current `quoteId`, one `visit`; optional `directory: true, page` returns all service-registered employees ordered by published Customer rating, 20 per page, with `eligible`, safe `unavailableReason`, `rating`, `reviewCount`, `nextPage` and `complete` |
+| GET `/options` | Previous sitters, configured facility address, booking limits, responsibility policy version, payment window and `recommendationAllowed: false` |
+| POST `/availability` | Owned current `quoteId`, one `visit`; UC-25 checks the selected pet's previous sitters and returns current eligibility and safe unavailable reasons |
+| POST `/pickup-quotes` | UC-25: owned confirmed `addressId`; returns `allowed`, `distanceMeters`, `distanceKm`, `maxKm`, `policyVersion` and, when allowed, `feeVnd` and tier; unknown distance returns an explicit error |
 | POST `/bookings` | Owned `quoteId`, `acceptServicePolicies=true`, `visits` with `itemIndex`, `startAt`, `location`, optional owned `addressId` and `requestedSitterId` |
 | GET `/bookings/:id` | Owning customer's persisted booking, customer visit presentation and pending schedule proposals |
 | POST `/bookings/:id/payment-link` | Server-owned amount/order reference; provider URL or explicit provider/reconciliation error |
+
+### UC-25 website checkout (R3 2026-12-03)
+
+The online quote, availability and checkout require one pet and one service
+per booking, with up to 60 visits. The published locations determine which
+of HOME, OUTDOOR and FACILITY can be used for each visit; no default HOME is
+inferred. HOME/OUTDOOR require an owned confirmed address in an open service
+area. FACILITY uses the configured server-side facility address and rejects
+a visit-level `addressId`. The proposed FACILITY scope in PR #719 is supported
+by R3 UC-25 normal flow step 4 (p. 136) and Screen 7.1.1 (p. 246), subject
+to review of the earlier 2026-12-01 HOME/OUTDOOR decision. Shop grooming
+(Vệ sinh/Làm đẹp) remains UC-58, and UC-96 counter rules are unchanged.
+
+Legacy availability requests may still include `directory: true, page`;
+they do not expand the result beyond the selected pet's previous sitters.
+The response includes `sitters`, `nextPage: null`, `complete: true` and
+a status; a previous sitter is not an eligible invitee merely because
+they appear in this response.
+
+Only FACILITY visits may carry optional
+`pickup: {addressId, policyVersion, expectedFeeVnd}`. The server recalculates
+the road distance and approved round-trip fee; it does not trust the client
+amount. The pickup preview can return `allowed: false` when the address is
+too far. R3 UC-25 alternative step 4.1 (p. 137) allows a shop visit without
+pickup when it is too far (MSG172) or the distance cannot be determined
+(MSG173). Checkout rejects stale pickup quotes (409 `PICKUP_QUOTE_CHANGED`),
+excessive distance (422 `PICKUP_DISTANCE_EXCEEDED`), or unavailable distance
+(503 `PICKUP_DISTANCE_UNAVAILABLE`) before saving, with a visit-indexed
+`lineFields[index].pickup` reason. The client may requote or remove pickup
+and explicitly confirm again. Unstructured transport errors still require
+idempotent reconciliation.
+
+The checkout body includes versioned `careInstructionsConsent: {petId,
+petVersion}` (UC-40) and responsibility policy consent; optional
+`visits[].careRequirements` is separate from the pet-profile instructions.
+A stale quote returns 409 `QUOTE_CHANGED` (MSG153); the customer must review a
+fresh total and reconfirm before anything is saved. For a previous sitter
+who cannot take a visit, 409 `SITTER_AVAILABILITY_CONSENT_REQUIRED` (MSG162)
+identifies affected request indexes. Explicit
+`visits[].acceptUnavailableSitter: true` on reviewable visits records the
+consent, not eligibility. Those visits need Staff review after verified
+payment; no automatic offer or direct replacement bypasses customer consent.
+Non-reviewable errors remain blocking. New UC-25 bookings are PREPAY;
+invitations cannot begin before verified full payment.
+
+For UC-87 (GBR-24/48), the owner booking read includes `ratingDeadlineAt`,
+`ratedSitterIds` and `ratingSitterVisits`: bounded eligible visit references
+with `id`, `sitterId`, `sitterName`, `version`, `customerVisitId`, dates and
+service label. These are separate from operational `careShifts`. An Admin-verified
+Work done closure counts; unresolved closure blocks readiness and verified No
+service is not a rateable visit. The client groups references by sitter and
+distinct booked visit. The review write still rechecks ownership, terminal
+booking, seven-day deadline, immutable completion credit, version and uniqueness;
+the projection does not grant permission to write.
+
+The existing owner-scoped visit tracker returns approved assigned sitter
+`profile.recentRatings` (at most ten, newest first, each containing only
+`rating`, `createdAt`, `comment`). Unpublished or non-role-scoped review
+comments and reviewer identity are not exposed. As a UC-87/UC-72 UX extension,
+GET `/api/v1/sitters` optionally includes `recentRatings` in individual rows
+only when the authenticated Customer owns a booking with a current eligible
+assigned visit for that sitter. The same three-field, ten-row contract applies;
+absence means no detail permission/source, while an empty array means no eligible
+recent reviews. Other viewers retain aggregate-only data. No arbitrary sitter
+detail endpoint or cursor change is added.
 
 Quotes cannot be reused. Checkout revalidates owned pets, current price/service/policy versions,
 consent, address and overlap before saving one immutable customer/payment snapshot. Service

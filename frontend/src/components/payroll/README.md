@@ -9,6 +9,10 @@ statements; printing never changes payment or signature state. Unknown writes
 retain original body/key; no private terms are persisted in browser storage.
 The automatic preview and saved statement share the R3 breakdown row order and
 display the amounts returned by payroll.
+SitterPayStatement is the employee-only UC-75 disclosure and print component.
+It uses the same row order, marks missing amounts explicitly, and distinguishes
+unpaid/paid/voided totals. The parent workspace owns the single print selection;
+Admin's existing PayrollStatement and command forms retain their behavior.
 
 Template v2 shows only the approved minimum 40/20 weekly hours and self-registration terms; no weekday/daily-hour inputs. Rendering preserves historical v1 document wording. Minimum-only automatic salary supports full months without invented calendars; exceptions need verified advanced reconciliation.
 
@@ -34,3 +38,7 @@ remain read-only. The backend validates the saved terms before a draft is create
 Legacy invalid unsigned terms show a warning and require a new revision before
 issue, print or sign. Signed historical content remains unchanged. The API also
 validates gender independently of the browser and returns a localized field error.
+UC-76 automatic source drafts expose the server review state, KPI assessment and
+paid advance balance rows, then re-preview after Admin confirms the evidence.
+`AdminPayStatement` displays the immutable statement and prints only the selected
+record. Unknown amounts are not rendered as zero in Admin statement snapshots.

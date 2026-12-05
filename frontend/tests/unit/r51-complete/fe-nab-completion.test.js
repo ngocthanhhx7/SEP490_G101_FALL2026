@@ -59,11 +59,11 @@ describe('Frontend N/A/B Matrix Completion (2-3 UTCIDs per Function)', () => {
   test('FE-CLOSE-FMT-02-UTCID02 [B] formats 23:59 Vietnam midnight boundary from UTC 16:59Z', () => {
     expect(formatClosureTime('2026-11-26T16:59:00.000Z')).toBe('23:59');
   });
-  test('FE-CLOSE-FMT-03-UTCID02 [B] formats year-end boundary 31/12 in Vietnam timezone', () => {
-    expect(formatClosureDay('2026-12-31T10:00:00.000Z')).toBe('31/12');
+  test('FE-CLOSE-FMT-03-UTCID02 [B] formats year-end boundary 31/12/2026 in Vietnam timezone', () => {
+    expect(formatClosureDay('2026-12-31T10:00:00.000Z')).toBe('31/12/2026');
   });
   test('FE-CLOSE-FMT-04-UTCID02 [B] formats cross-noon slot range accurately', () => {
-    expect(formatClosureSlot('2026-11-26T04:30:00.000Z', '2026-11-26T06:15:00.000Z')).toBe('26/11 · 11:30 – 13:15');
+    expect(formatClosureSlot('2026-11-26T04:30:00.000Z', '2026-11-26T06:15:00.000Z')).toBe('26/11/2026 · 11:30 – 13:15');
   });
   test('FE-VSCHED-FMT-01-UTCID02 [A] returns null for NaN, Infinity, empty string, and invalid Date', () => {
     expect(vietnamDateKey(Number.NaN)).toBeNull();

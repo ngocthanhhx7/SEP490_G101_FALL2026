@@ -8,7 +8,7 @@ import { randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { bookingCheckoutInput, bookingCheckoutBatchInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
@@ -19,7 +19,7 @@ import { serviceModel } from '../../models/service.model.js';
 import { serviceVersionModel } from '../../models/service-version.model.js';
 import { servicePolicyVersionModel } from '../../models/service-policy-version.model.js';
 import { servicePriceVersionModel } from '../../models/service-price-version.model.js';
-import { readServicePresentation } from '../service-presentation.service.js';
+import { readServicePresentation, onlineVisitLocations } from '../service-presentation.service.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 import { pricingModels } from '../../models/pricing.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -33,7 +33,7 @@ import { createBookingDetailsService } from './booking-details.service.js';
 import { createProductPricingEligibility } from '../product-sales/product-pricing-eligibility.service.js';
 import { assertNoUnpaidGrooming, hasUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 import { assertBookingSpan } from './booking-span-policy.js';
-import { bookingEndedAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
+import { bookingEndedAt, isRatingTerminalVisit, ratingCompletionAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
 import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
 import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
@@ -71,21 +71,33 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       { session, projection: { _id: 1, startAt: 1, endAt: 1, state: 1, version: 1, checkInAt: 1, checkOutAt: 1, sitterId: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(200).toArray();
     const proposals = await col('employeescheduleproposals').find({ bookingId: String(booking._id), customerId: String(booking.customerId) }, { session,
       projection: { _id: 1, state: 1, expiresAt: 1 } }).sort({ _id: -1 }).limit(20).toArray();
-    const sitterIds = [...new Set(careShifts.filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
+    const endedAt = bookingEndedAt(booking);
+    const ratingVisits = endedAt ? await col('visits').find({ bookingId: booking._id, _id: { $in: booking.visitIds ?? [] } },
+      { session, projection: { _id: 1, sitterId: 1, state: 1, version: 1, completedAt: 1, closureVerification: 1,
+        customerVisitId: 1, startAt: 1, endAt: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(61).toArray() : [];
+    const ratingReady = Boolean(endedAt && ratingVisits.length && ratingVisits.length <= 60 &&
+      ratingVisits.length === booking.visitIds?.length && ratingVisits.every(isRatingTerminalVisit));
+    const ratingCandidates = ratingReady ? ratingVisits.filter(row => row.sitterId && ratingCompletionAt(row)) : [];
+    const sitterIds = [...new Set([...careShifts, ...ratingCandidates].filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
     const sitterUsers = sitterIds.length ? await col('users').find({ _id: { $in: sitterIds.map(oid) } }, { session, projection: { displayName: 1 } }).limit(200).toArray() : [];
     const existingRatings = sitterIds.length ? await col('reviews').find({ direction: 'CUSTOMER_TO_SITTER',
       customerId: String(booking.customerId), sitterId: { $in: sitterIds },
       $or: [{ bookingId: String(booking._id) }, { visitId: { $in: (booking.visitIds ?? []).map(String) } }] },
     { session, projection: { sitterId: 1 } }).limit(200).toArray() : [];
-    const endedAt = bookingEndedAt(booking);
-    const unfinished = endedAt && await col('visits').countDocuments({ _id: { $in: booking.visitIds ?? [] },
-      state: { $nin: ['COMPLETED', 'CANCELLED'] } }, { session });
+    const attempt = booking.state === 'AWAITING_PAYMENT'
+      ? await col('paymentintents').findOne({ bookingId: booking._id, provider: 'PAYOS' },
+        { session, sort: { createdAt: -1, _id: -1 }, projection: { state: 1 } }) : null;
     return { id: String(booking._id), state: booking.state, version: booking.version,
-      ratingDeadlineAt: endedAt && !unfinished ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
+      ratingDeadlineAt: ratingReady ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
+      ratingSitterVisits: ratingCandidates.map(row => ({ id: String(row._id), sitterId: String(row.sitterId),
+        sitterName: sitterUsers.find(user => String(user._id) === String(row.sitterId))?.displayName ?? null,
+        version: row.version, customerVisitId: row.customerVisitId ? String(row.customerVisitId) : String(row._id),
+        startAt: row.startAt, endAt: row.endAt, serviceName: row.snapshots?.serviceName })),
       paymentState: booking.paymentState, paymentMode: booking.paymentMode, totalVnd: booking.paymentSnapshot.amountVnd,
       currency: 'VND', createdAt: booking.createdAt ?? null, completedAt: booking.completedAt ?? null,
       ratedSitterIds: [...new Set(existingRatings.map(row => row.sitterId))],
       paymentDeadlineAt: booking.paymentDeadlineAt, quoteId: String(booking.quoteId),
+      ...(['FAILED', 'CANCELLED'].includes(attempt?.state) ? { paymentAttemptState: attempt.state } : {}),
       scheduleProposals: proposals.map(row => ({ id: String(row._id), state: row.state, expiresAt: row.expiresAt })),
       careShifts: careShifts.map(row => ({ id: String(row._id), sitterId: row.sitterId ? String(row.sitterId) : null,
         state: row.state, version: row.version,
@@ -182,6 +194,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
+        if (onlineCheckout && !counter) assertSingleBookingService(selections);
         let responsibilityConsent;
         if (responsibility && !counter) {
           const policy = await responsibility.current('booking', session, at);
@@ -223,7 +236,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (version?.state !== 'ACTIVE' || version.version !== quoted.serviceVersion || price?.version !== quoted.priceVersion ||
             pricing?.version !== quoted.policyVersion || policy?.state !== 'PUBLISHED' || policy.version !== quoted.servicePolicyVersion)
             fail('QUOTE_CHANGED', 'Service, price or policy changed; quote again', 409);
-          if (onlineCheckout && !counter && !presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+          if (onlineCheckout && !counter && !onlineVisitLocations(presentation).length)
             fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
           const durationMinutes = presentation?.durationMinutes ?? (pricing.billingMode === 'PER_KM' ? 60 : null);
           if (onlineCheckout && !counter &&
@@ -252,8 +265,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               const caredBefore = await hasPreviousPetSitter(connection.db, actor.userId, row.requestedSitterId, selection.petIds, session);
               if (!caredBefore) fail('PREFERRED_SITTER_HISTORY_REQUIRED', 'Preferred pet sitter must have previously cared for one of the chosen pets', 409);
             }
-            if (onlineCheckout && !counter && !['HOME', 'OUTDOOR'].includes(row.location))
-              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm tại nhà hoặc ngoài trời đã được công bố.', 422);
+            if (onlineCheckout && !counter && !onlineVisitLocations(presentation).includes(row.location))
+              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm đã được công bố cho dịch vụ đặt lịch online.', 422);
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
             if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||
@@ -295,8 +308,20 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             const boarding = pricing.billingMode === 'PER_DAY';
             const endAt = new Date(row.startAt.getTime() + (boarding ? selection.dayCount * 1440 : selection.durationMinutes) * 60000);
             const matchReference = await assertMatchSelection({ DecisionSnapshot, actor, row, selection, pets, address: selectedAddress, endAt, at, session });
-            if (row.pickup && !pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
-            const pickupSnapshot = row.pickup ? await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) }) : null;
+            let pickupSnapshot = null;
+            if (row.pickup) {
+              try {
+                if (!pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
+                pickupSnapshot = await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) });
+              } catch (error) {
+                if (onlineCheckout && !counter && ['PICKUP_QUOTE_CHANGED', 'PICKUP_DISTANCE_EXCEEDED',
+                  'PICKUP_DISTANCE_UNAVAILABLE', 'ADDRESS_CONFIRMATION_REQUIRED'].includes(error.code))
+                  throw new AppError(error.status, error.code, error.message, {
+                    ...error.details, lineFields: { [input.visits.indexOf(row)]: { pickup: error.code } }
+                  });
+                throw error;
+              }
+            }
             visitInputs.push(row);
             visits.push({ _id: new Types.ObjectId(), bookingId, customerId: oid(actor.userId), serviceId: oid(selection.serviceId),
               petIds: pets.map(p => p._id), sitterId: null, state: 'SCHEDULED', version: 0, sequence: visits.length,
@@ -345,10 +370,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (!selectionGuard) fail('SCHEDULING_UNAVAILABLE', 'Employee eligibility must be checked before directed checkout', 503);
           try { await selectionGuard(actor, visit, session); }
           catch (error) {
-            if (error.status !== 409 || !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'].includes(error.code)) throw error;
+            const reviewable = ['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'];
+            if (onlineCheckout && !counter) reviewable.push('TRAVEL_TIME_CONFLICT', 'TRAVEL_REVIEW_REQUIRED', 'CONTRACT_REQUIRED',
+              'CONTRACT_HOURS_EXCEEDED', 'SERVICE_CAPABILITY_REQUIRED', 'PET_CAPABILITY_MISMATCH');
+            if (error.status !== 409 || !reviewable.includes(error.code)) throw error;
             if (visitInputs[index].acceptUnavailableSitter === true) {
               visit.sitterAvailabilityConsentAt = at;
-              if (error.code === 'WORK_AREA_MISMATCH') visit.dispatchReview = {
+              if (error.code === 'WORK_AREA_MISMATCH' || (onlineCheckout && !counter)) visit.dispatchReview = {
                 code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', reason: error.code, at
               };
             } else unavailableVisits[inputIndex.get(visitInputs[index])] = { acceptUnavailableSitter: error.code };
@@ -523,8 +551,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         try {
           const link = await provider.createPaymentLink({ orderCode: Number(intent.providerReference), amount: intent.amountVnd,
             description: 'PAWWORLD', expiredAt: Math.floor(intent.expiresAt.getTime() / 1000),
-            returnUrl: new URL(`/services?booking=${bookingId}&payment=returned`, webOrigin).href,
-            cancelUrl: new URL(`/services?booking=${bookingId}&payment=cancelled`, webOrigin).href });
+            returnUrl: new URL(`/account/bookings/${bookingId}?view=payment&payment=returned`, webOrigin).href,
+            cancelUrl: new URL(`/account/bookings/${bookingId}?view=payment&payment=cancelled`, webOrigin).href });
           providerResponded = true;
           const url = new URL(link.checkoutUrl);
           if (url.origin !== 'https://pay.payos.vn' || !url.pathname.startsWith('/web/') || link.orderCode !== Number(intent.providerReference) || link.amount !== intent.amountVnd || link.currency !== 'VND')

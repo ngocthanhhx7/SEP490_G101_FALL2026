@@ -148,6 +148,122 @@ test('JOB-05: a worker whose lease expired cannot write after another worker tak
   await repository.releaseLease(second);
 });
 
+test('TN-JOB05-01: net spend includes paid grooming and booking and grooming refunds once', async () => {
+  const owner = await customer();
+  const bookingId = oid(), shopId = oid(), counterId = oid(), onlineId = oid();
+  const asOf = new Date(at.getTime() + 25 * 86400000);
+  await db.collection('bookings').insertOne({ _id: bookingId, customerId: owner, paymentMode: 'PREPAY' });
+  await db.collection('payments').insertOne({ bookingId, state: 'VERIFIED', verifiedAt: during,
+    receiptMoney: { amountVnd: 1_500_000, currency: 'VND' } });
+  const cashPaidAt = new Date(during.getTime() + 60_000);
+  await db.collection('groomingappointments').insertMany([
+    { _id: onlineId, customerId: owner, createdChannel: 'ONLINE', status: 'COMPLETED',
+      pricing: { totalVnd: 800_000 }, payment: { amountVnd: 800_000, paidAt: during } },
+    { _id: shopId, customerId: owner, status: 'COMPLETED',
+      pricing: { totalVnd: 500_000 }, payment: { amountVnd: 500_000, paidAt: during, method: 'CASH' } },
+    { _id: counterId, customerId: owner, createdChannel: 'COUNTER', counterPaymentState: 'PAID', status: 'COMPLETED',
+      pricing: { totalVnd: 700_000 }, prepaid: { amountVnd: 400_000, paidAt: during },
+      payment: { amountVnd: 700_000, paidAt: cashPaidAt } },
+    { customerId: owner, status: 'AWAITING_PAYMENT', pricing: { totalVnd: 999_000 } }
+  ]);
+  await db.collection('refunds').insertMany([
+    { bookingId: String(bookingId), status: 'REFUNDED', currency: 'VND', amountVnd: 200_000, refundedAt: during },
+    { appointmentId: counterId, sourceType: 'GROOMING_CANCELLATION', state: 'RECORDED', currency: 'VND', amountVnd: 100_000, recordedAt: during },
+    { bookingId, sourceType: 'PAYOS_LATE_PAYMENT', state: 'RECORDED', currency: 'VND', amountVnd: 777_000, recordedAt: during },
+    { bookingId, state: 'REPLACED', currency: 'VND', amountVnd: 999_000, recordedAt: during },
+    { bookingId, state: 'RECORDED', currency: 'VND', amountVnd: 999_000, recordedAt: asOf }
+  ]);
+  await order(owner, { total: 1_600_000 });
+  await counterOrder(owner, { total: 300_000, receivedAt: during });
+  await counterOrder(null, { total: 900_000, receivedAt: during });
+  const job = service({ clock: () => +asOf });
+  const first = await job.run();
+  expect(first.status).toBe('COMPLETED');
+  expect(await heldRows(first.day, owner)).toMatchObject({ totalVnd: 5_100_000, tier: 'GOLD', held: false });
+  expect(await job.run()).toEqual(first);
+});
+
+test('TN-JOB05-01: service spend excludes a 50,000 VND grooming tip', async () => {
+  const [shop, counter, itemized] = await Promise.all([customer(), customer(), customer()]);
+  await db.collection('groomingappointments').insertMany([
+    { customerId: shop, status: 'COMPLETED', pricing: { totalVnd: 300_000 },
+      payment: { amountVnd: 350_000, tipVnd: 50_000, paidAt: during, method: 'CASH' } },
+    { customerId: counter, status: 'COMPLETED', createdChannel: 'COUNTER', pricing: { totalVnd: 300_000 },
+      prepaid: { amountVnd: 200_000, paidAt: during },
+      payment: { amountVnd: 350_000, tipVnd: 50_000, paidAt: new Date(+during + 60_000), method: 'CASH' } },
+    { customerId: itemized, status: 'HANDED_BACK_PAID', pricing: { totalVnd: 300_000 },
+      shopPayments: [{ paymentId: 'synthetic-shop-cash', amountVnd: 300_000, tipVnd: 50_000, paidAt: during, method: 'CASH' }],
+      payment: { amountVnd: 300_000, tipVnd: 50_000, paidAt: during, method: 'CASH' } }
+  ]);
+  const job = service({ clock: () => dayAt(26) });
+  const result = await job.run();
+  for (const owner of [shop, counter, itemized]) {
+    expect(await heldRows(result.day, owner)).toMatchObject({ totalVnd: 300_000, incomplete: false });
+  }
+});
+
+test('TN-JOB05-01: each shop payment uses its own date across both window boundaries', async () => {
+  const [split, futureSummary, counter] = await Promise.all([customer(), customer(), customer()]);
+  const asOf = new Date(dayAt(29));
+  const { from } = customerTierWindow(asOf);
+  const before = new Date(+from - 1);
+  const shopPayment = (amountVnd, paidAt, tipVnd = 0) => ({ amountVnd, paidAt, tipVnd, method: 'CASH' });
+  await db.collection('groomingappointments').insertMany([
+    { customerId: split, status: 'HANDED_BACK_PAID',
+      shopPayments: [shopPayment(3_000_000, before), shopPayment(100_000, from, 50_000)],
+      payment: { amountVnd: 3_100_000, tipVnd: 50_000, paidAt: from } },
+    { customerId: futureSummary, status: 'HANDED_BACK_PAID',
+      shopPayments: [shopPayment(100_000, from), shopPayment(300_000, asOf)],
+      payment: { amountVnd: 400_000, paidAt: asOf } },
+    { customerId: counter, createdChannel: 'COUNTER', status: 'HANDED_BACK_PAID',
+      prepaid: { amountVnd: 200_000, paidAt: from }, shopPayments: [shopPayment(100_000, during, 50_000)],
+      payment: { amountVnd: 300_000, tipVnd: 50_000, paidAt: during } }
+  ]);
+  const result = await service({ clock: () => +asOf }).run();
+  for (const [owner, totalVnd] of [[split, 100_000], [futureSummary, 100_000], [counter, 300_000]]) {
+    expect(await heldRows(result.day, owner)).toMatchObject({ totalVnd, tier: 'MEMBER', incomplete: false });
+  }
+});
+
+test('TN-JOB05-01: fully refunded late VietQR transfers leave booking and counter-basket spend unchanged', async () => {
+  const [online, counter] = await Promise.all([customer(), customer()]);
+  const onlineBookingId = oid(), counterBookingId = oid(), groomingAppointmentId = oid();
+  const counterReceiptId = 'synthetic-tier-counter-receipt';
+  await db.collection('bookings').insertMany([
+    { _id: onlineBookingId, customerId: online, paymentMode: 'PREPAY', state: 'COMPLETED' },
+    { _id: counterBookingId, customerId: counter, paymentMode: 'PREPAY', state: 'COMPLETED', counterCheckoutId: counterReceiptId }
+  ]);
+  await db.collection('groomingappointments').insertOne({ _id: groomingAppointmentId, customerId: counter,
+    createdChannel: 'COUNTER', counterCheckoutId: counterReceiptId, counterPaymentState: 'PAID',
+    prepaid: { amountVnd: 300_000, paidAt: during }, payment: { amountVnd: 300_000, paidAt: during } });
+  await db.collection('payments').insertMany([
+    { bookingId: onlineBookingId, state: 'VERIFIED', verifiedAt: during,
+      receiptMoney: { amountVnd: 300_000, currency: 'VND' } },
+    { bookingId: counterBookingId, state: 'VERIFIED', verifiedAt: during, counterReceiptId,
+      counterTotalVnd: 600_000, groomingAmountVnd: 300_000, groomingAppointmentId,
+      receiptMoney: { amountVnd: 300_000, currency: 'VND' } }
+  ]);
+  const before = await service({ clock: () => dayAt(27) }).run();
+  expect(await heldRows(before.day, online)).toMatchObject({ totalVnd: 300_000 });
+  expect(await heldRows(before.day, counter)).toMatchObject({ totalVnd: 600_000 });
+
+  const receivedAt = new Date(dayAt(27) + 60_000);
+  for (const [bookingId, customerId, amountVnd, counterFields] of [
+    [onlineBookingId, online, 300_000, {}],
+    [counterBookingId, counter, 600_000, { counterReceiptId, groomingAppointmentId }]
+  ]) {
+    const paymentId = oid(), refundId = `synthetic-late-refund:${bookingId}`;
+    await db.collection('payments').insertOne({ _id: paymentId, bookingId, provider: 'PAYOS',
+      state: 'RECONCILIATION_REQUIRED', reconcileReason: 'INTENT_EXPIRED', lateRefundId: refundId,
+      receiptMoney: { amountVnd, currency: 'VND' }, receivedAt, verifiedAt: receivedAt, ...counterFields });
+    await db.collection('refunds').insertOne({ _id: refundId, bookingId, customerId, paymentId, ...counterFields,
+      sourceType: 'PAYOS_LATE_PAYMENT', state: 'RECORDED', currency: 'VND', amountVnd, recordedAt: receivedAt });
+  }
+  const after = await service({ clock: () => dayAt(28) }).run();
+  expect(await heldRows(after.day, online)).toMatchObject({ totalVnd: 300_000, incomplete: false });
+  expect(await heldRows(after.day, counter)).toMatchObject({ totalVnd: 600_000, incomplete: false });
+});
+
 test('unapproved policy cannot expose discounts or change tiers, and stale staged policy is refused', async () => {
   const customerId = await customer();
   const collection = db.collection('customer_tier_policies');

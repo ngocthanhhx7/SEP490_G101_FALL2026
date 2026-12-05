@@ -3,6 +3,7 @@ export function createPayrollController(service) {
   return {
     overview: controllerAction(200, req=>service.overview(req.auth)),
     employees: controllerAction(200, req => service.payrollEmployees(req.auth)),
+    advanceBalances: controllerAction(200, req => service.advanceBalances(req.auth, req.query)),
     preview: controllerAction(200, req => service.previewStatement(req.auth, req.body)),
     automatic: controllerAction(201, req => service.prepareAutomaticStatement(req.auth, req.body, req.get('Idempotency-Key'))),
     submitAdjustment: controllerAction(201, req => service.submitAdjustment(req.auth, req.body, req.get('Idempotency-Key'))),

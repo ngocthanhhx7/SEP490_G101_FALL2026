@@ -49,7 +49,8 @@ export function BookingPetDropdown({ pets, species, value, onChange, disabled, e
       aria-controls={expanded ? id + '-options' : undefined} aria-invalid={Boolean(error)}
       aria-describedby={[id + '-help', error && 'booking-pet-error'].filter(Boolean).join(' ')}
       disabled={disabled || !pets.length} onClick={() => setOpen(current => !current)}>
-      <span id={id + '-value'}>{selected ? bookingPetLabel(selected) : 'Chọn thú cưng'}</span>
+      <span id={id + '-value'} className="booking-pet-dropdown__value">{selected ? bookingPetLabel(selected) : 'Chọn thú cưng'}</span>
+      <span className="booking-pet-dropdown__action" aria-hidden="true">{expanded ? 'Đóng' : selected ? 'Thay đổi' : 'Chọn'}</span>
     </button>
     {expanded && <div className="booking-pet-dropdown__menu" role="listbox" ref={menu} id={id + '-options'} aria-labelledby={id + '-label'}>
       {pets.map(pet => {

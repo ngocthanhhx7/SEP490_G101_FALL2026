@@ -34,7 +34,7 @@ ServiceListPage reads `q`, `species`, `category`, `location`, `sort`, `page` and
 
 `ServiceAreasPage` filters published area names locally by the entered characters. Search is case-insensitive but accent-sensitive (`á` differs from `a`, `đ` differs from `d`); multiple whitespace-separated terms can appear in any order. Shared area descriptions and misspelling guesses do not affect matches.
 
-ProductListPage continues using `CatalogLayout` with the shared sidebar controls in `styles/catalog-layout.css` without regression.
+ProductListPage continues using `CatalogLayout` with the shared sidebar controls in `styles/catalog-layout.css` without regression. Its MSG99 toast uses a secondary Button rendered as a router Link to the existing cart, with a 44px touch target and visible keyboard focus; the shared toast and other pages remain unchanged.
 
 The catalog uses photo cards, price badges, server-owned scope lists and detail links. `utils/service-visuals.js` (with a compatibility re-export at `pages/public/service-visuals.js`) gives each of the 13 demo service codes and vet-escort its own local photograph, shared by list cards, Home and detail pages; name/species fallbacks remain for other published services. Photo sources and licenses are recorded in `public/assets/services/credits.json` and `credits.html`. Editable prices come from the API. Header label: Dịch vụ. `frontend/index.html` explicitly selects the PawWorld paw SVG favicon.
 
@@ -80,6 +80,12 @@ when Products is selected. Shared storefront styling lives in `styles/storefront
 Inherited product images and their source hashes are in `public/assets/products/credits.json`;
 no old checkout fees, ratings or sales figures are copied.
 
+UC-56 uses its own compact detail layout in `product-detail.css`: capped square
+hero and gallery, readable body-font product title, narrower desktop image
+column, stacked mobile sections and touch-sized actions. Purchase policy links
+reuse UC-09; rating and stock information remains visible without changing
+the shared storefront styles.
+
 Service and product lists share `CatalogLayout`: a desktop sidebar and a compact filter dialog. Service filters use published categories/species/locations and base-price sorting; product filters use the API-supported category/pet type and preserve URL pagination/search. Home benefits cover both care and shopping without nutrition or provider promises.
 
 application-status/ApplicantWorkspacePage owns the authenticated application workspace and pending editor; registration routes existing active applicants here. Receipt-code verification is optional collapsed guest fallback, not a second challenge for signed-in owners.
@@ -114,6 +120,13 @@ customer to the address management link. Valid drafts continue to sitter review.
 The customer UC-25 route uses the single-pet layout (R3 03/12/2026, GBR-20):
 one pet for each booking, with another booking required for a different pet.
 The accessible pet dropdown shows incompatible pets disabled with an explanation.
+Its trigger uses the text actions Chọn, Thay đổi and Đóng instead of arrows;
+the accessible label/value, keyboard handling and selected-option check remain
+unchanged. Native selects in the same panel also keep their arrows hidden.
+The step-one pet/address panel follows the compact reference layout (pet,
+care-profile link, visit count, confirmed address, address-management link).
+Optional care requirements remain editable in a separate disclosure outside the
+panel; they are preserved in the existing draft and checkout payload.
 The draft summary presents the schedule and current server quote side by side,
 including base price, applied surcharge lines, per-visit price, both discounts
 and the total; phones stack these sections. No pricing rules are evaluated in

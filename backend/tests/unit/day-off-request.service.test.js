@@ -146,24 +146,23 @@ describe('day-off request service', () => {
     expect(repository.requests).toHaveLength(0);
   });
 
-  test('reports the exact count when the bounded read returns exactly 101 conflicts', async () => {
+  test('refuses a request with 101 affected visits rather than storing an unreviewable request', async () => {
     const repository = new DayOffRepositoryDouble({
       visitConflicts: { items: Array.from({ length: 101 }, (_, index) => ({ id: `visit-${index}` })), hasMore: false },
     });
     const { service } = createService(repository);
-    const result = await request(service);
-    expect(result.conflicts).toEqual({ count: 101, hasMore: false });
+    await expect(request(service)).rejects.toMatchObject({ status: 409, code: 'STAFF_REVIEW_REQUIRED' });
+    expect(repository.requests).toHaveLength(0);
     expect(repository.lastConflictQuery.limit).toBe(101);
   });
 
-  test('bounds confirmed-visit conflict reads and marks a lower-bound count', async () => {
+  test('rejects a truncated affected visit set without storing a request', async () => {
     const repository = new DayOffRepositoryDouble({
       visitConflicts: { items: Array.from({ length: 101 }, (_, index) => ({ id: `visit-${index}`, customerAddress: 'private' })), hasMore: true },
     });
     const { service } = createService(repository);
-    const result = await request(service);
-    expect(result.conflicts).toEqual({ count: 101, hasMore: true });
-    expect(JSON.stringify(result)).not.toMatch(/visit-|customerAddress|private/);
+    await expect(request(service)).rejects.toMatchObject({ status: 409, code: 'STAFF_REVIEW_REQUIRED' });
+    expect(repository.requests).toHaveLength(0);
     expect(repository.lastConflictQuery.limit).toBe(101);
   });
 

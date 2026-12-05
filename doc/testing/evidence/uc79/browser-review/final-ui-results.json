@@ -1,0 +1,104 @@
+{
+  "baseCommit": "b5e900c456dbdf13ec09d24e130dddd427c75bcc",
+  "assets": [
+    "index-BkVxg-bV.js",
+    "index-DO8poWNY.css"
+  ],
+  "checks": [
+    {
+      "case": "mobile account entry, title, Back, keyboard",
+      "width": {
+        "viewport": 390,
+        "scroll": 390
+      },
+      "before": "startDate",
+      "active": "<button class=\"day-off-request__open-calendar\" type=\"button\" aria-label=\"Mở lịch chọn ngày bắt đầu\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" str",
+      "focusVisible": true
+    },
+    {
+      "case": "required reason, create and withdraw on final build",
+      "requestId": "6b138a49361451115c896155",
+      "state": "WITHDRAWN",
+      "unchanged": true
+    },
+    {
+      "case": "staff and admin review on final build",
+      "roles": [
+        "STAFF",
+        "ADMIN"
+      ]
+    },
+    {
+      "case": "near-term",
+      "fixture": true,
+      "previewBlocked": true,
+      "staffApprovalDisabled": true,
+      "requestState": "PENDING",
+      "startAt": "2026-12-05T05:54:03.544Z",
+      "checkedIn": false
+    },
+    {
+      "case": "checked-in",
+      "fixture": true,
+      "previewBlocked": true,
+      "staffApprovalDisabled": true,
+      "requestState": "PENDING",
+      "startAt": "2026-12-13T03:54:03.544Z",
+      "checkedIn": true
+    },
+    {
+      "case": "ownership list isolation",
+      "fixture": true,
+      "staffSeesOther": true,
+      "sitterDoesNotSeeOther": true,
+      "crossOwnerMutation": "covered by integration test; not submitted from browser"
+    },
+    {
+      "case": "expired contract blocks submission",
+      "fixture": true,
+      "rejected": true,
+      "unchanged": true
+    }
+  ],
+  "final": {
+    "version": 2,
+    "dayOffDates": [
+      "2026-12-10"
+    ],
+    "visits": [
+      {
+        "id": "6b1386fe361451115c896137",
+        "state": "ASSIGNED",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "handoverRequired": false,
+        "handoverAccepted": false,
+        "version": 1
+      },
+      {
+        "id": "6b1386fe361451115c896139",
+        "state": "ASSIGNED",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "handoverRequired": false,
+        "handoverAccepted": false,
+        "version": 1
+      },
+      {
+        "id": "6b1386fe361451115c89613b",
+        "state": "SCHEDULED",
+        "sitterId": null,
+        "handoverRequired": true,
+        "handoverAccepted": false,
+        "version": 2
+      },
+      {
+        "id": "6b1386fe361451115c89613d",
+        "state": "ASSIGNED",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "handoverRequired": false,
+        "handoverAccepted": false,
+        "version": 1
+      }
+    ]
+  },
+  "sourceCommit": "25d20aa20eafca8ab0ef3fd4da82f8af1d90e4e1"
+}

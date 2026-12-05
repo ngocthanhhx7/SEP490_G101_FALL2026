@@ -36,4 +36,15 @@ cart uses sellable stock and the counter panel applies its own sales limit.
 
 `ProductCard` adapts Figma 2:3052: database image/name/description/price, dashed footer and explicit cart button. Guest clicks preserve the product on login; confirmed writes update the shared cart, unknown replies require checking/reloading. Styling stays in product-shop.css without competing legacy card overrides.
 
+UC-55 uses the same card and confirmed cart mutation, with an optional success
+callback to the catalogue page's shared Toast. Errors remain on the relevant card.
+The catalogue-only responsive grid and square image frames live in
+`pages/public/product-list.css`; no product is assigned a replacement photo in React.
+
+UC-55 can opt in to a two-line description preview that expands on activation
+when the text actually overflows. The expanded text is the existing public
+catalogue summary (up to 240 characters); UC-56 still owns the full detail.
+Short descriptions are not controls, and Home keeps its existing card.
+Photo credits remain available from Product Details.
+
 `CounterProductTable.jsx` tra/paging/thêm sản phẩm hiện, khoá Hết hàng. `CounterOrderPanel.jsx` hiển thị khách, dòng, totals server và bước tiền mặt, dùng QuantityStepper hiện có. `CounterOpenOrders.jsx` mở lại hàng đợi oldest-first từ backend, có paging. Component nhận API/callback, không tính tiền/tồn hoặc quyết định chuyển trạng thái.

@@ -17,6 +17,12 @@ The UI does not declare payroll, payment or model-training eligibility.
 
 The desktop and mobile dashboards link to earnings and the pay statement
 section of the shared payroll workspace.
+UC-75 uses a compact statement list with one expanded statement and at most one
+print portal. Only saved amounts are shown; missing legacy fields remain unknown,
+and unpaid or voided statements are not labelled as received salary. Advance
+field hints use the server's Vietnam request month and preserve server authority
+over cap, consent, quota, role and state. The three tabs and owner-only history
+remain available even when a verified contract ends.
 
 This folder owns Sitter-facing availability settings and related page modules. `SitterAvailabilityPage` edits recurring local working-hour intervals and renders safe request states. Work-area and day-off modules are separate components so each P18 work item can be reviewed independently.
 
@@ -39,9 +45,8 @@ unacknowledged response. P34 owns the final route and provider wiring; P01's
 SITTER-FEEDBACK decision still gates the live rating window, visibility, and
 moderation policy.
 
-`SitterComplaintsPage` and `sitter-complaint-api.js` are read-only. The server
-must scope every list/detail result to the Sitter's assigned visit and omit
-Staff private notes; no Sitter complaint creation or Staff command is exposed.
+The Pet Sitter workspace does not link to complaint content. Complaint access
+belongs to the Customer who submitted it and Staff/Admin handling the case.
 
 `EmployeeInvitationsPage.jsx` opens `VisitWithdrawalDialog.jsx` from Ca đã nhận. The server supplies the urgency and version. All requests await Staff/Admin review while the visit remains assigned. The dialog keeps the same key when retrying an uncertain submission.
 

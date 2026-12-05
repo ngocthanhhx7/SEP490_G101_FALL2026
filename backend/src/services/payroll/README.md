@@ -10,6 +10,11 @@ also derive the display day from the next signed version when it shortens a
 legacy contract. Earlier stored end dates are preserved. This read needs no
 history migration.
 
+UC-75 own payroll returns the Vietnam request month and bounded owned original
+statement references/periods for the adjustment page. The lookup uses existing
+statement IDs, an employee ownership predicate and an allowlisted projection.
+No stored amount, index, policy, cursor scope or mutation changes.
+
 `commission-source.service.js` excludes unresolved case/refund booking credits
 from commission, carries unclaimed released credits to a later period and checks
 statement sources again at approval/payment. Complaint and completion writers
@@ -38,6 +43,23 @@ approval/payment/adjustment state machines. Care hours are not attendance.
 See [legal scope and acceptance](../../../../doc/testing/employment-contract-payroll-2026-11-05.md).
 
 Minimum-hours v2 documents have no fixed weekdays. Full-month automatic salary uses the agreed monthly base/allowance regardless of availability; partial months or unpaid exceptions require verified advanced attendance. The 52/12 normalized ratio cancels for full-month pay and never prices unpaid time. Legacy signed fixed calendars remain readable and unchanged.
+
+UC-76 month-closing automatic drafts expose a review state. When completed work
+exists, Admin supplies the approved KPI target and explicit serious-violation
+assessment. When outstanding paid advances are due, Admin confirms the verified
+agreements before the outstanding amounts enter the draft. Legacy evidence or
+installment exceptions use the existing advanced assessment path. The original
+calculator, employee guard, source claims, unique transfer claims and command
+replay remain authoritative. Both preflight and transaction re-preview reject
+an incomplete review or changed source hash. No bank/provider is invoked.
+`payroll-advance-balances.js` derives balances from paid advances and allocation
+snapshots on non-voided statements (including reservations), with bounded reads
+and explicit failure on inconsistent legacy allocations. No new balance field,
+collection or index is stored.
+
+Admin payroll list filters (employee ID, month, status) are applied before signed
+cursor pagination. Default query scope remains unchanged; adjustments use their
+request month, advances the request month, statements the payroll month.
 
 `employment-prefill.service.js` supplies allowlisted applicant particulars and the current Admin profile/verified contacts for editable draft hints. Company legal identity/authority is never inferred from an Admin name. Hints are available only through the private Admin contract read; a saved draft always wins and immutable signed terms are unchanged. Missing historical originals stay missing with an explicit warning.
 For new applications, the encrypted applicant snapshot also supplies gender, residence, identity issue date and issuer alongside date of birth and identity number. Older applications without these values show a warning and require Admin to check the paper document and fill the missing contract fields.

@@ -60,6 +60,14 @@ describe('UC-04 POST /api/v1/me/contact-changes (HTTP route, MSG04, MSG05, GBR-0
     expect(await models.OtpChallenge.countDocuments({})).toBe(0);
   };
 
+  test.each(['EMAIL', 'PHONE'])('TN-UC04-05 returns MSG01 for blank %s without creating or delivering an OTP', async channel => {
+    for (const contact of ['', ' \t ', ' '.repeat(101)]) {
+      const response = await request(app).post('/api/v1/me/contact-changes').send({ channel, contact }).expect(422);
+      expect(response.body.error.code).toBe('MSG01');
+    }
+    await nothingStarted();
+  });
+
   test('the current contact of the signed-in account returns 409 CONTACT_UNCHANGED and creates no challenge', async () => {
     const response = await request(app).post('/api/v1/me/contact-changes').send({ channel: 'EMAIL', contact: ' Person@Example.Test ' }).expect(409);
     expect(response.body.error).toMatchObject({ code: 'CONTACT_UNCHANGED' });

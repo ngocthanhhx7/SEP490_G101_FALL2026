@@ -36,16 +36,56 @@ const INVALID_SUMMARY = Object.freeze({
   remainingDueVnd: null
 });
 
+function readShopPaidVnd(row, { isCounterPrepaid, prepaidAmountVnd, rawPaymentAmount }) {
+  if (Array.isArray(row.shopPayments) && row.shopPayments.length > 0) {
+    let total = 0;
+    for (const entry of row.shopPayments) {
+      if (!entry || !isSafeMoney(entry.amountVnd)) return null;
+      total += entry.amountVnd;
+    }
+    return isSafeMoney(total) ? total : null;
+  }
+  if (isCounterPrepaid) {
+    const additional = rawPaymentAmount === undefined ? 0 : Math.max(0, rawPaymentAmount - prepaidAmountVnd);
+    return isSafeMoney(additional) ? additional : null;
+  }
+  const direct = rawPaymentAmount ?? 0;
+  return isSafeMoney(direct) ? direct : null;
+}
+
+function readRecordedTipsVnd(row, explicitTipVnd) {
+  if (explicitTipVnd !== undefined) return isSafeMoney(explicitTipVnd) ? explicitTipVnd : null;
+  if (Array.isArray(row.tips) && row.tips.length > 0) {
+    let total = 0;
+    for (const entry of row.tips) {
+      if (!entry || !isSafeMoney(entry.amountVnd)) return null;
+      total += entry.amountVnd;
+    }
+    return isSafeMoney(total) ? total : null;
+  }
+  const direct = row.payment?.tipVnd ?? 0;
+  return isSafeMoney(direct) ? direct : null;
+}
+
 // Single authoritative R3 payable calculator for shop grooming appointments (UC-60, GBR-11, GBR-40, GBR-42, GBR-51):
-//   payable = sum(READY pet.finalPriceVnd) - tierDiscount(on READY service subtotal)
-//           + sum(READY agreed pet.surchargeVnd) + pickupFee + tip - prepaidApplied - additionalPaid.
-// Stopped and cancelled pets are excluded. If no pet is READY, payable is 0.
+//   serviceSubtotalVnd = sum(READY pet.finalPriceVnd)          // pre-discount per-pet booked price
+//   tierDiscountVnd    = floor(serviceSubtotalVnd * discountBps / 10000)   // 0 when discountBlockedReason is set
+//   surchargeVnd       = sum(READY pet.surchargeVnd where surchargeConsent === true)
+//   baseChargeVnd      = serviceSubtotalVnd - tierDiscountVnd + pickupFeeVnd
+//   grossTotalVnd      = baseChargeVnd + surchargeVnd          // NEVER includes tip (tip is NOT debt!)
+//   prepaidAppliedVnd  = isCounterPrepaid ? min(prepaid.amountVnd, baseChargeVnd) : 0
+//   paidVnd            = money collected at the shop ONLY (excludes prepaidAppliedVnd)
+//   remainingDueVnd    = max(0, grossTotalVnd - prepaidAppliedVnd - paidVnd)
+//
+// Stopped and cancelled pets are excluded. If no pet is READY, remainingDueVnd is 0 (UC-60 step 1.1).
+// Tip is tracked separately in tipVnd and NEVER increases grossTotalVnd or remainingDueVnd.
 // For legacy handed-back fixtures where all pets remained at BOOKED status, falls back to pricing.totalVnd + agreed surcharges.
 export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false } = {}) {
   if (!row || NON_PAYABLE_STATUSES.has(row.status)) return { ...ZERO_SUMMARY };
   const pets = Array.isArray(row.pets) ? row.pets : [];
-  const effectiveTipVnd = tipVnd !== undefined ? tipVnd : (row.payment?.tipVnd ?? 0);
-  if (!isSafeMoney(effectiveTipVnd)) return { ...INVALID_SUMMARY };
+
+  const recordedTipVnd = readRecordedTipsVnd(row, tipVnd);
+  if (recordedTipVnd === null) return { ...INVALID_SUMMARY };
 
   const isCounterPrepaid = row.createdChannel === 'COUNTER' && Boolean(row.prepaid);
   const prepaidAmountVnd = isCounterPrepaid ? row.prepaid.amountVnd : 0;
@@ -53,6 +93,9 @@ export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false
 
   const rawPaymentAmount = row.payment?.amountVnd;
   if (rawPaymentAmount !== undefined && !isSafeMoney(rawPaymentAmount)) return { ...INVALID_SUMMARY };
+
+  const shopPaidVnd = readShopPaidVnd(row, { isCounterPrepaid, prepaidAmountVnd, rawPaymentAmount });
+  if (shopPaidVnd === null) return { ...INVALID_SUMMARY };
 
   // Legacy fixture / minimal projection compatibility: handed-back documents with omitted pets or
   // pets that never transitioned into check-in / work statuses.
@@ -66,11 +109,10 @@ export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false
       .filter(pet => pet.surchargeConsent === true)
       .reduce((sum, pet) => sum + (pet.surchargeVnd ?? 0), 0);
     if (!isSafeMoney(agreedSurcharges)) return { ...INVALID_SUMMARY };
-    const paidVnd = isCounterPrepaid
-      ? (rawPaymentAmount === undefined ? prepaidAmountVnd : rawPaymentAmount)
-      : (rawPaymentAmount ?? 0);
-    const grossTotalVnd = total + agreedSurcharges + effectiveTipVnd;
+    const grossTotalVnd = total + agreedSurcharges;
     if (!isSafeMoney(grossTotalVnd)) return { ...INVALID_SUMMARY };
+    const prepaidAppliedVnd = isCounterPrepaid ? Math.min(prepaidAmountVnd, total) : 0;
+    const remainingDueVnd = Math.max(0, grossTotalVnd - prepaidAppliedVnd - shopPaidVnd);
     return {
       valid: true,
       readyPetCount: pets.length,
@@ -79,16 +121,16 @@ export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false
       tierDiscountVnd: isSafeMoney(row.pricing?.tierDiscountVnd) ? row.pricing.tierDiscountVnd : 0,
       pickupFeeVnd: isSafeMoney(row.pricing?.pickupFeeVnd ?? row.pickup?.feeVnd ?? 0)
         ? (row.pricing?.pickupFeeVnd ?? row.pickup?.feeVnd ?? 0) : 0,
-      tipVnd: effectiveTipVnd,
+      tipVnd: recordedTipVnd,
       grossTotalVnd,
-      prepaidAppliedVnd: isCounterPrepaid ? Math.min(prepaidAmountVnd, total) : 0,
-      paidVnd,
-      remainingDueVnd: Math.max(0, grossTotalVnd - paidVnd)
+      prepaidAppliedVnd,
+      paidVnd: shopPaidVnd,
+      remainingDueVnd
     };
   }
 
   const readyPets = pets.filter(pet => pet.status === 'READY');
-  if (!readyPets.length) return { ...ZERO_SUMMARY };
+  if (!readyPets.length) return { ...ZERO_SUMMARY, tipVnd: recordedTipVnd };
 
   let serviceSubtotalVnd = 0;
   let surchargeVnd = 0;
@@ -109,15 +151,11 @@ export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false
   if (!isSafeMoney(pickupFeeVnd)) return { ...INVALID_SUMMARY };
 
   const baseChargeVnd = serviceSubtotalVnd - tierDiscountVnd + pickupFeeVnd;
-  const grossTotalVnd = baseChargeVnd + surchargeVnd + effectiveTipVnd;
+  const grossTotalVnd = baseChargeVnd + surchargeVnd;
   if (!isSafeMoney(baseChargeVnd) || !isSafeMoney(grossTotalVnd)) return { ...INVALID_SUMMARY };
 
   const prepaidAppliedVnd = isCounterPrepaid ? Math.min(prepaidAmountVnd, baseChargeVnd) : 0;
-  const additionalPaidVnd = isCounterPrepaid
-    ? Math.max(0, (rawPaymentAmount ?? prepaidAmountVnd) - prepaidAmountVnd)
-    : (rawPaymentAmount ?? 0);
-  const paidVnd = prepaidAppliedVnd + additionalPaidVnd;
-  if (!isSafeMoney(paidVnd)) return { ...INVALID_SUMMARY };
+  const remainingDueVnd = Math.max(0, grossTotalVnd - prepaidAppliedVnd - shopPaidVnd);
 
   return {
     valid: true,
@@ -126,10 +164,10 @@ export function calculateGroomingPayable(row, { tipVnd, assumeHandedBack = false
     surchargeVnd,
     tierDiscountVnd,
     pickupFeeVnd,
-    tipVnd: effectiveTipVnd,
+    tipVnd: recordedTipVnd,
     grossTotalVnd,
     prepaidAppliedVnd,
-    paidVnd,
-    remainingDueVnd: Math.max(0, grossTotalVnd - paidVnd)
+    paidVnd: shopPaidVnd,
+    remainingDueVnd
   };
 }

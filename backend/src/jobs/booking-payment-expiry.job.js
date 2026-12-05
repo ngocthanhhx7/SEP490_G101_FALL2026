@@ -1,4 +1,4 @@
-export function startBookingPaymentExpiryWorker({ service, logger = () => {}, intervalMs = 30000 }) {
+export function startBookingPaymentExpiryWorker({ service, logger = () => {}, intervalMs = 60000 }) {
   if (typeof service?.runBatch !== 'function' || !Number.isSafeInteger(intervalMs) || intervalMs < 1000)
     throw new TypeError('Booking expiry service and bounded interval required');
   let pending, stopping = false;

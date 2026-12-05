@@ -110,6 +110,10 @@ the photo; Admin has a separate authenticated reader for hidden products.
 `user-admin.service.js` owns role decisions, transactionally rechecks the acting
 Admin, prevents self role changes and preserves Pet Sitter review boundaries.
 Changes increment authEpoch/version, revoke sessions and audit old/new roles.
+The same service handles `POST /api/v1/users/:id/name-corrections`. An Admin
+with CSRF protection can submit `fullName` and `expectedVersion` for Pet Sitter,
+Staff or Sale Staff. Saving checks the target's current role and version in the
+transaction and replaces the displayed name without revoking the target's session.
 
 Services own domain decisions, data access orchestration and provider interactions. They import models/config/validators/utils/constants; never routes/controllers/middleware. Pricing is deterministic in `pricing/`; AI only recommends sitters in `sitter-matching/`. Shared owned-pet/service context has no pricing prerequisite. Private provider/default ports fail closed if unconfigured.
 
@@ -176,6 +180,14 @@ returns only its three order counts and maps source query failures to 503.
 
 `customer-tier.service.js` evaluates JOB-05 and exposes the internal tier read.
 `mongo-customer-tier.repository.js` reads spend snapshots and fences tier writes.
+The 12-month total reads verified booking allocations, recorded grooming
+payments, and identified product sales. Booking and grooming refunds reduce
+their own sources. The grooming appointment records the prepaid counter
+allocation and any later cumulative collection, so only the increase counts at
+the later payment date.
+Legacy grooming payment totals include the recorded tip. JOB-05 removes that
+tip. When the shop records itemized payments, the cumulative service total
+already excludes tips and is used as recorded.
 `customer-tier-profile.service.js` reads the authenticated customer's tier from `customer_tiers`, the approved tier thresholds/rates from `customer_tier_policies` (returning `null` when absent or `DRAFT`), and the GBR-42 discount-blocked flag from GBR-36 prepayment-only status and GBR-11 unpaid shop grooming.
 The storage provisioner creates the tier collections and an unapproved DRAFT sample policy. Read/run and resumed writes require an explicitly approved policy with approval metadata and the same version. The worker remains disabled until owner policy approval and spend-source acceptance; no sample discount is applied automatically.
 

@@ -23,7 +23,7 @@ describe('bookingActions: one button per way to book, never two with the same de
 
   test('offers general online booking for the approved services', () => {
     expect(bookingActions(homeCare)).toEqual([{ kind: 'HOME', to: '/booking/home-4', label: 'Đặt dịch vụ này' }]);
-    expect(bookingActions(facilityOtherGroup)).toEqual([]);
+    expect(bookingActions(facilityOtherGroup)).toEqual([{ kind: 'HOME', to: '/booking/train-5', label: 'Đặt dịch vụ này' }]);
   });
   test.each([{ id: 'old-6' }, { id: 'x-7', details: { category: 'Vệ sinh' } }])('PWC-UT-015 blocks booking %p without a configured location', service => {
     expect(bookingActions(service)).toEqual([]);
@@ -58,6 +58,6 @@ describe('shop grooming recognition (by the category name Vệ sinh or Làm đ�
   });
 });
 
-test('Admin HOME/OUTDOOR locations enable a custom published code without opening facility-only services', () => {
+test('Admin published visit locations enable a custom service without opening shop grooming in UC25', () => {
   expect(bookingActions({ id: 'custom', code: 'new-service', details: { locations: ['FACILITY', 'OUTDOOR'] } })).toEqual([{ kind: 'HOME', to: '/booking/custom', label: 'Đặt dịch vụ này' }]);
 });

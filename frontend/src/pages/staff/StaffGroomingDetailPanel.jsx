@@ -11,6 +11,7 @@ import {
 import { formatVietnamDateTime } from '../../utils/system-settings-format.js';
 import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import { StaffGroomingCheckInForm } from './StaffGroomingCheckInForm.jsx';
+import { StaffGroomingHandBackPanel } from './StaffGroomingHandBackPanel.jsx';
 import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNotesHistory.jsx';
 
 export function resolveDisplayStatus(doc) {
@@ -156,7 +157,7 @@ export function StaffGroomingDetailPanel({
   canMarkNoShowApi, canMarkPickedUpApi, canCheckInApi,
   onChoose, onSelectCancelPet, onSitterChange, onCalledChange, onReasonChange,
   onPickupStateChange, onSaveAction, onCloseAction, onMarkNoShow, onMarkPickedUp,
-  onCheckInSuccess, onCheckInError, onRetryRefunds, onCounterCorrected
+  onCheckInSuccess, onCheckInError, onHandBackUpdated, onHandBackError, onRetryRefunds, onCounterCorrected
 }) {
   const displayStatus = resolveDisplayStatus(record);
   const statusLabel = GROOMING_STAFF_STATUS_LABELS[displayStatus] ?? 'Chưa xác định';
@@ -168,6 +169,10 @@ export function StaffGroomingDetailPanel({
   const showPickupBtn = canShowPickup(record) && canMarkPickedUpApi;
   const allowPickup = showPickupBtn && canMarkPickedUpNow(record);
   const showCheckInForm = displayStatus === 'NOT_ARRIVED' && canCheckInApi && Boolean(record.canCheckIn);
+  const showHandBackPanel = !['NOT_ARRIVED', 'CHECKED_IN'].includes(displayStatus)
+    && typeof api?.handBackSummary === 'function'
+    && (Boolean(record.canOpenHandBack)
+      || ['READY_FOR_HANDBACK', 'NOT_PAID', 'HANDED_BACK_PAID', 'CLOSED_NO_CHARGE'].includes(displayStatus));
   const eligibleHm = noShowEligibleTime(record);
   const pickupHm = pickupEligibleTime(record);
   const slotDateLabel = record.localDate ? formatVietnamDateShort(record.localDate) : '';
@@ -445,6 +450,14 @@ export function StaffGroomingDetailPanel({
         <h3>{summaryCopy.title}</h3>
         <p>{summaryCopy.body}</p>
       </div>}
+      {showHandBackPanel && <StaffGroomingHandBackPanel
+        key={`${record.id}:${record.version}`}
+        record={record}
+        api={api}
+        busy={busy}
+        onUpdated={onHandBackUpdated}
+        onError={onHandBackError}
+      />}
       <div className="staff-grooming__section">
         <h3>Thú cưng trong lịch</h3>
         <ul className="staff-grooming__pet-summary-list">
@@ -546,18 +559,33 @@ export function StaffGroomingDetailPanel({
       {activeRefunds.status === 'error' && <p role="alert">Không tải được khoản hoàn của {record.code}. Vui lòng thử lại trước khi thao tác.
         {' '}<button type="button" className="staff-grooming__secondary-btn" onClick={onRetryRefunds}>Tải lại khoản hoàn</button>
       </p>}
-      {activeRefunds.status === 'success' && activeRefunds.items.length > 0 && <table
-        className="staff-grooming-resolution__refunds" aria-labelledby="staff-grooming-refunds">
-        <thead><tr><th scope="col">Khoản hoàn</th><th scope="col">Số tiền (VNĐ)</th><th scope="col">Trạng thái</th></tr></thead>
-        <tbody>{activeRefunds.items.map(item => <tr key={item.id}>
-          <td>{item.kind === 'PICKUP' ? 'Phí đón thú' : 'Dịch vụ grooming cho thú'}</td>
-          <td>{item.amountVnd.toLocaleString('vi-VN')}</td>
-          <td>{GROOMING_REFUND_STATUS_LABELS[item.state] ?? 'Chưa xác định'}</td>
-        </tr>)}</tbody>
-        <tfoot><tr><th scope="row">Tổng của lịch này</th>
-          <td>{bookingMoney(activeRefunds.items.reduce((total, item) => total + item.amountVnd, 0))}</td><td />
-        </tr></tfoot>
-      </table>}
+      {activeRefunds.status === 'success' && activeRefunds.items.length > 0 && <>
+        {!showHandBackPanel && activeRefunds.items
+          .filter(item => item.sourceType === 'PAYOS_LATE_PAYMENT' || item.kind === 'VIETQR_OVERPAYMENT')
+          .map(item => (
+            <p key={`notice-${item.id}`} className="staff-grooming__unpaid-warning" role="status">
+              Có tiền VietQR về cho mã cũ: đã ghi hoàn <strong>{formatStaffVnd(item.amountVnd)}</strong>
+              {item.providerTransactionReference ? ` (mã giao dịch ${item.providerTransactionReference})` : ''}.
+            </p>
+          ))}
+        <table className="staff-grooming-resolution__refunds" aria-labelledby="staff-grooming-refunds">
+          <thead><tr><th scope="col">Khoản hoàn</th><th scope="col">Số tiền (VNĐ)</th><th scope="col">Trạng thái</th></tr></thead>
+          <tbody>{activeRefunds.items.map(item => <tr key={item.id}>
+            <td>
+              {item.kind === 'PICKUP'
+                ? 'Phí đón thú'
+                : (item.kind === 'VIETQR_OVERPAYMENT' || item.sourceType === 'PAYOS_LATE_PAYMENT')
+                  ? 'Hoàn tiền VietQR mã cũ'
+                  : 'Dịch vụ grooming cho thú'}
+            </td>
+            <td>{item.amountVnd.toLocaleString('vi-VN')}</td>
+            <td>{GROOMING_REFUND_STATUS_LABELS[item.state] ?? 'Chưa xác định'}</td>
+          </tr>)}</tbody>
+          <tfoot><tr><th scope="row">Tổng của lịch này</th>
+            <td>{bookingMoney(activeRefunds.items.reduce((total, item) => total + item.amountVnd, 0))}</td><td />
+          </tr></tfoot>
+        </table>
+      </>}
       {activeRefunds.status === 'success' && !activeRefunds.items.length && (
         <p className="staff-grooming-resolution__hint">Chưa có khoản hoàn được ghi nhận.</p>
       )}

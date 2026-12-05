@@ -222,6 +222,8 @@
 .admin-detail-person p { margin-block-start: 0.25rem; color: var(--admin-muted); font-size: 0.73rem; }
 .admin-detail-block { display: grid; gap: 0.55rem; padding-block: 0.85rem; border-top: 1px solid #f0edf3; }
 .admin-detail-block h3 { font-size: 0.9rem; }
+.admin-account-name-form { display: grid; gap: 0.55rem; justify-items: start; }
+.admin-account-name-form .pwc-field { width: 100%; }
 .admin-detail-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .pwc-dialog.admin-account-detail-dialog { --pwc-dialog-width: 34rem; }
 .admin-contact-list small { display: block; }

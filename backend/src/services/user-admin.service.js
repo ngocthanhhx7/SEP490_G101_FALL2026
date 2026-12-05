@@ -3,10 +3,12 @@ import { Types } from 'mongoose';
 import { AppError } from '../utils/app-error.js';
 import { ACCOUNT_ROLES } from '../constants/account-roles.js';
 import { isSingleRole } from '../utils/roles.js';
+import { normalizePersonNamePart } from '../utils/person-name.js';
 
 const ROLES = new Set(ACCOUNT_ROLES);
 const STATES = new Set(['ACTIVE', 'LOCKED', 'SUSPENDED']);
 const ACTIONS = new Set(['LOCK', 'UNLOCK']);
+const NAME_CORRECTION_ROLES = new Set(['PET_SITTER', 'STAFF', 'SALE_STAFF']);
 const MAX_LIMIT = 50;
 
 function invalid(message = 'Account query is invalid') {
@@ -198,6 +200,50 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
     return { contacts: contacts.get(user._id.toString()) };
   }
 
+  async function correctName({ userId, body, actor }) {
+    if (!actor?.userId || actor.state !== 'ACTIVE' || !isSingleRole(actor.roles) || actor.roles[0] !== 'ADMIN') {
+      throw new AppError(403, 'FORBIDDEN', 'Action is not permitted');
+    }
+    if (!Types.ObjectId.isValid(userId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some(key => key !== 'fullName' && key !== 'expectedVersion') ||
+      !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) invalid('Name correction is invalid');
+    const { expectedVersion } = body;
+    const invalidName = () => { throw new AppError(422, 'MSG12', 'Full name must have 2 to 50 letters and spaces'); };
+    if (typeof body.fullName !== 'string' || /[^\p{L} ]/u.test(body.fullName.normalize('NFC'))) invalidName();
+    const fullName = normalizePersonNamePart(body.fullName, { min: 1, max: 100, onInvalid: invalidName });
+    const length = [...fullName].length;
+    if (length < 2 || length > 50) invalidName();
+
+    return connection.transaction(async session => {
+      const target = { _id: new Types.ObjectId(userId), synthetic: { $ne: true } };
+      const user = await User.findOne(target).select('roles version displayName +familyAndMiddleName +givenName').session(session).lean();
+      if (!user) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
+      if (!isSingleRole(user.roles) || !NAME_CORRECTION_ROLES.has(user.roles[0])) {
+        throw new AppError(403, 'FORBIDDEN', 'Full name is read-only for this account');
+      }
+      if (user.version !== expectedVersion) {
+        throw new AppError(409, 'VERSION_CONFLICT', 'Account changed before the name was saved');
+      }
+      const currentName = [user.familyAndMiddleName, user.givenName].filter(Boolean).join(' ') || user.displayName;
+      if (fullName === currentName && fullName === user.displayName) {
+        return { userId: user._id.toString(), fullName, version: user.version };
+      }
+      // Serialize the correction with any concurrent revocation of the acting Admin's permission.
+      const admin = await User.updateOne({ _id: actor.userId, roles: ['ADMIN'], state: 'ACTIVE', synthetic: { $ne: true } },
+        { $inc: { version: 1 } }, { session });
+      if (admin.matchedCount !== 1) throw new AppError(403, 'FORBIDDEN', 'Administrator permission changed');
+      const updated = await User.updateOne({ ...target, roles: user.roles, version: expectedVersion }, {
+        $set: { displayName: fullName, familyAndMiddleName: null, givenName: null },
+        $inc: { version: 1 }
+      }, { session, runValidators: true });
+      if (updated.matchedCount !== 1) {
+        throw new AppError(409, 'VERSION_CONFLICT', 'Account changed before the name was saved');
+      }
+      return { userId: user._id.toString(), fullName, version: expectedVersion + 1 };
+    }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+  }
+
   async function decide({ userId, body, actor }) {
     if (!body || typeof body !== 'object' || Array.isArray(body)
       || Object.keys(body).length !== 3 || !Object.hasOwn(body, 'action')
@@ -306,5 +352,5 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
     }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
   }
 
-  return Object.freeze({ list, getById, getContacts, decide, changeRoles });
+  return Object.freeze({ list, getById, getContacts, correctName, decide, changeRoles });
 }

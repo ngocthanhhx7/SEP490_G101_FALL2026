@@ -218,6 +218,8 @@ test('requires fresh availability when the chosen services change', async () => 
 });
 
 
+const pickupUnavailable = 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
+
 test('explains the first missing confirmation requirement and lets the customer continue without pickup', async () => {
   const addressId = 'f'.repeat(24);
   const api = fixture({
@@ -246,14 +248,16 @@ test('explains the first missing confirmation requirement and lets the customer 
   await waitFor(() => reason('Chưa tính được phí đón và trả.'));
   const address = screen.getByRole('combobox', { name: /Địa chỉ đón/ });
   fireEvent.change(address, { target: { value: addressId } });
-  const alert = await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' });
+  const alert = await screen.findByRole('status', { name: pickupUnavailable });
   expect(alert).toHaveClass('pwc-notice--warning');
   expect(self).toBeChecked();
   expect(pickup).toBeDisabled();
-  expect(pickup).toHaveAccessibleDescription('Chưa tính được khoảng cách');
+  expect(pickup).toHaveAccessibleDescription(pickupUnavailable);
   expect(confirmButton()).toBeEnabled();
-  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  expect(address).toHaveValue(addressId);
+  expect(address.compareDocumentPosition(alert) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(within(alert).getByRole('button', { name: 'Thử lại' }));
+  expect(api.pickupQuote).toHaveBeenNthCalledWith(2, { addressId }, expect.objectContaining({ signal: expect.anything() }));
   expect(await within(summary()).findByText('Phí đón (cả hai chiều)')).toBeVisible();
   expect(pickup).toBeChecked();
   expect(confirmButton()).toBeEnabled();
@@ -281,7 +285,9 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   await fillMilo(api);
   const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
   expect(pickup).toBeDisabled();
-  expect(pickup).toHaveAccessibleDescription('Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.');
+  expect(pickup).toHaveAccessibleDescription(pickupUnavailable);
+  const alert = screen.getByRole('status', { name: pickupUnavailable });
+  expect(within(alert).queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   await waitFor(() => expect(confirmButton()).toBeEnabled());
@@ -292,11 +298,29 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   expect(api.book.mock.calls[0][0]).not.toHaveProperty('pickup');
 });
 
+test.each([[4, 30000], [10, 50000]])('TN-UC58-06 accepts pickup at %s km', async (distanceKm, feeVnd) => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
+    pickupQuote: jest.fn(async () => ({ allowed: true, distanceKm, feeVnd, maxKm: 10, policyVersion: 1 }))
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  fireEvent.click(pickup);
+  fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
+  expect(await within(summary()).findByText('Phí đón (cả hai chiều)')).toBeVisible();
+  expect(pickup).toBeChecked();
+  expect(confirmButton()).toBeEnabled();
+  fireEvent.click(confirmButton());
+  await screen.findByRole('heading', { name: 'Lịch hẹn GR-0001' });
+  expect(api.book.mock.calls[0][0].pickup).toEqual({ addressId, expectedFeeVnd: feeVnd, policyVersion: 1 });
+});
+
 test('TN-UC58-06 gives the measured distance and pickup limit before falling back to shop drop-off', async () => {
   const addressId = 'f'.repeat(24);
   const api = fixture({
     addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
-    pickupQuote: jest.fn(async () => ({ allowed: false, distanceKm: 12, maxKm: 10 }))
+    pickupQuote: jest.fn(async () => ({ allowed: false, distanceKm: 11, maxKm: 10 }))
   });
   await fillMilo(api);
   const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
@@ -304,7 +328,7 @@ test('TN-UC58-06 gives the measured distance and pickup limit before falling bac
   fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
 
   await waitFor(() => expect(pickup).toBeDisabled());
-  expect(pickup).toHaveAccessibleDescription(/Địa chỉ này cách cửa hàng 12 km, quá 10 km/);
+  expect(pickup).toHaveAccessibleDescription(/Địa chỉ này cách cửa hàng 11 km, quá 10 km/);
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   expect(confirmButton()).toBeEnabled();
@@ -340,7 +364,10 @@ test('an unavailable distance at confirmation falls back to shop drop-off', asyn
   await waitFor(() => expect(confirmButton()).toBeEnabled());
   fireEvent.click(confirmButton());
 
-  await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' });
+  const alert = await screen.findByRole('status', { name: pickupUnavailable });
+  const address = screen.getByRole('combobox', { name: /Địa chỉ đón/ });
+  expect(address).toHaveValue(addressId);
+  expect(address.compareDocumentPosition(alert) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(pickup).toBeDisabled();
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(confirmButton()).toBeEnabled();

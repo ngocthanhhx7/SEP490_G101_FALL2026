@@ -2,11 +2,14 @@
 
 `mongo-customer-review.repository.js` now supplies the Customer direction when
 finance sources and employee scheduling are enabled. It requires an ended booking, a
-current completed visit and an immutable employee service credit before writing a
+current completed visit (including Admin-verified Staff closure with
+`SERVICE_PERFORMED`) and an immutable employee service credit before writing a
 PUBLISHED review and one sourced `aivisitoutcomes` record in a transaction. A booking
 that completed also needs its completion event; a booking closed after a cancelled
-visit is proven by its `closedAt`. A Staff-closed visit in the booking still blocks
-rating. Current ownership, actor state, source versions, future timestamps and retry
+visit or a verified Staff closure is proven by its `closedAt`. An unverified Staff
+closure blocks rating; verified `NO_SERVICE` closes the visit without making its
+sitter eligible. Work done uses the verified actual end and matching credit, not a
+fabricated checkout. Current ownership, actor state, source versions, future timestamps and retry
 conflicts are checked. The rating counts in the pet sitter's average as soon as it is
 saved (GBR-48); the comment stays role scoped. Reviews saved as SUBMITTED before this
 rule are left unchanged. Existing imported outcomes require reconciliation rather than
