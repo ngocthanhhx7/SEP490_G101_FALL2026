@@ -23,6 +23,7 @@ export function boardingCarePlan(booking, shiftMinutes) {
         location: visit.location, areaCode: visit.areaCode, requestedSitterId: visit.requestedSitterId,
         bookingMode: visit.bookingMode,
         ...(visit.dispatchReview ? { dispatchReview: visit.dispatchReview } : {}),
+        ...(visit.sitterAvailabilityConsentAt ? { sitterAvailabilityConsentAt: visit.sitterAvailabilityConsentAt } : {}),
         ...(visit.careInstructions ? { careInstructions: visit.careInstructions } : {}),
         ...(visit.recommendationRef ? { recommendationRef: visit.recommendationRef } : {}),
         ...(visit.addressId ? { addressId: visit.addressId } : {}), startAt: start, endAt: end, snapshots: { ...visit.snapshots,

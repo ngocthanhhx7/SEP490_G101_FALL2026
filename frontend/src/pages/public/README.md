@@ -120,6 +120,13 @@ customer to the address management link. Valid drafts continue to sitter review.
 The customer UC-25 route uses the single-pet layout (R3 03/12/2026, GBR-20):
 one pet for each booking, with another booking required for a different pet.
 The accessible pet dropdown shows incompatible pets disabled with an explanation.
+Its trigger uses the text actions Chọn, Thay đổi and Đóng instead of arrows;
+the accessible label/value, keyboard handling and selected-option check remain
+unchanged. Native selects in the same panel also keep their arrows hidden.
+The step-one pet/address panel follows the compact reference layout (pet,
+care-profile link, visit count, confirmed address, address-management link).
+Optional care requirements remain editable in a separate disclosure outside the
+panel; they are preserved in the existing draft and checkout payload.
 The draft summary presents the schedule and current server quote side by side,
 including base price, applied surcharge lines, per-visit price, both discounts
 and the total; phones stack these sections. No pricing rules are evaluated in
