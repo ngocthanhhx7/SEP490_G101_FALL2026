@@ -1,0 +1,459 @@
+{
+  "sourceCommit": "a5b003ab39253d99e739d3e97e038655f8535d25",
+  "identity": {
+    "status": 200,
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  "fixture": "isolated MongoDB; actual UC60 cash writer; synthetic counter and VietQR receipt shapes; no provider",
+  "results": [
+    {
+      "case": "01-dec02",
+      "from": "2026-12-02",
+      "to": "2026-12-02",
+      "totals": {
+        "newBookings": 0,
+        "visits": {
+          "total": 0,
+          "done": 0,
+          "cancelled": 0,
+          "notStarted": 0,
+          "inProgress": 0,
+          "other": 0
+        },
+        "appointments": {
+          "total": 5,
+          "done": 0,
+          "cancelled": 0,
+          "noShow": 0,
+          "other": 5
+        },
+        "receivedVnd": 500000,
+        "tipVnd": 0,
+        "refundsVnd": 0,
+        "reconciliationCount": 0,
+        "failedCount": 0
+      },
+      "counts": {
+        "bookings": 0,
+        "visits": 0,
+        "payments": 2,
+        "refunds": 0
+      },
+      "items": [
+        {
+          "reference": "GR-UC60-MULTI",
+          "at": "2026-12-02T02:00:00.000Z",
+          "amountVnd": 300000,
+          "tipVnd": 0,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "basket-uc96",
+          "at": "2026-12-02T02:00:00.000Z",
+          "amountVnd": 200000,
+          "tipVnd": 0,
+          "method": "COUNTER_CASH",
+          "state": "PAID",
+          "reconciliation": false
+        }
+      ],
+      "dom": {
+        "dates": [
+          "2026-12-02",
+          "2026-12-02"
+        ],
+        "summary": [
+          "0",
+          "0",
+          "5",
+          "500.000 đ",
+          "0 đ"
+        ],
+        "rows": [
+          [
+            "09:00 2/12/26",
+            "GR-UC60-MULTI",
+            "Demo CUSTOMER",
+            "300.000 đ",
+            "0 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 2/12/26",
+            "basket-uc96",
+            "Demo CUSTOMER",
+            "200.000 đ",
+            "0 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ]
+        ],
+        "width": 1440,
+        "scrollWidth": 1425
+      }
+    },
+    {
+      "case": "02-dec04",
+      "from": "2026-12-04",
+      "to": "2026-12-04",
+      "totals": {
+        "newBookings": 0,
+        "visits": {
+          "total": 0,
+          "done": 0,
+          "cancelled": 0,
+          "notStarted": 0,
+          "inProgress": 0,
+          "other": 0
+        },
+        "appointments": {
+          "total": 0,
+          "done": 0,
+          "cancelled": 0,
+          "noShow": 0,
+          "other": 0
+        },
+        "receivedVnd": 940000,
+        "tipVnd": 170000,
+        "refundsVnd": 10000,
+        "reconciliationCount": 1,
+        "failedCount": 0
+      },
+      "counts": {
+        "bookings": 0,
+        "visits": 0,
+        "payments": 6,
+        "refunds": 1
+      },
+      "items": [
+        {
+          "reference": "GR-UC60-QR",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 350000,
+          "tipVnd": 50000,
+          "method": "VIETQR",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-PREPAID",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 70000,
+          "tipVnd": 20000,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-LARGE-TIP",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 60000,
+          "tipVnd": 50000,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-TIP",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 350000,
+          "tipVnd": 50000,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-MULTI",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 100000,
+          "tipVnd": 0,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-QR",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 10000,
+          "tipVnd": 0,
+          "method": "PAYOS",
+          "state": "PAID",
+          "reconciliation": true
+        }
+      ],
+      "dom": {
+        "dates": [
+          "2026-12-04",
+          "2026-12-04"
+        ],
+        "summary": [
+          "0",
+          "0",
+          "0",
+          "940.000 đ",
+          "10.000 đ"
+        ],
+        "rows": [
+          [
+            "09:00 4/12/26",
+            "GR-UC60-QR",
+            "Demo CUSTOMER",
+            "350.000 đ",
+            "50.000 đ",
+            "VietQR tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-PREPAID",
+            "Demo CUSTOMER",
+            "70.000 đ",
+            "20.000 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-LARGE-TIP",
+            "Demo CUSTOMER",
+            "60.000 đ",
+            "50.000 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-TIP",
+            "Demo CUSTOMER",
+            "350.000 đ",
+            "50.000 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-MULTI",
+            "Demo CUSTOMER",
+            "100.000 đ",
+            "0 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-QR",
+            "Demo CUSTOMER",
+            "10.000 đ",
+            "0 đ",
+            "payOS (VietQR)",
+            "Đã trả\nĐã thu, cần đối soát"
+          ]
+        ],
+        "width": 1440,
+        "scrollWidth": 1425
+      }
+    },
+    {
+      "case": "03-dec02-to-dec04",
+      "from": "2026-12-02",
+      "to": "2026-12-04",
+      "totals": {
+        "newBookings": 0,
+        "visits": {
+          "total": 0,
+          "done": 0,
+          "cancelled": 0,
+          "notStarted": 0,
+          "inProgress": 0,
+          "other": 0
+        },
+        "appointments": {
+          "total": 5,
+          "done": 0,
+          "cancelled": 0,
+          "noShow": 0,
+          "other": 5
+        },
+        "receivedVnd": 1440000,
+        "tipVnd": 170000,
+        "refundsVnd": 10000,
+        "reconciliationCount": 1,
+        "failedCount": 0
+      },
+      "counts": {
+        "bookings": 0,
+        "visits": 0,
+        "payments": 8,
+        "refunds": 1
+      },
+      "items": [
+        {
+          "reference": "GR-UC60-QR",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 350000,
+          "tipVnd": 50000,
+          "method": "VIETQR",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-PREPAID",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 70000,
+          "tipVnd": 20000,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-LARGE-TIP",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 60000,
+          "tipVnd": 50000,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-TIP",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 350000,
+          "tipVnd": 50000,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-MULTI",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 100000,
+          "tipVnd": 0,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "GR-UC60-QR",
+          "at": "2026-12-04T02:00:00.000Z",
+          "amountVnd": 10000,
+          "tipVnd": 0,
+          "method": "PAYOS",
+          "state": "PAID",
+          "reconciliation": true
+        },
+        {
+          "reference": "GR-UC60-MULTI",
+          "at": "2026-12-02T02:00:00.000Z",
+          "amountVnd": 300000,
+          "tipVnd": 0,
+          "method": "CASH",
+          "state": "PAID",
+          "reconciliation": false
+        },
+        {
+          "reference": "basket-uc96",
+          "at": "2026-12-02T02:00:00.000Z",
+          "amountVnd": 200000,
+          "tipVnd": 0,
+          "method": "COUNTER_CASH",
+          "state": "PAID",
+          "reconciliation": false
+        }
+      ],
+      "dom": {
+        "dates": [
+          "2026-12-02",
+          "2026-12-04"
+        ],
+        "summary": [
+          "0",
+          "0",
+          "5",
+          "1.440.000 đ",
+          "10.000 đ"
+        ],
+        "rows": [
+          [
+            "09:00 4/12/26",
+            "GR-UC60-QR",
+            "Demo CUSTOMER",
+            "350.000 đ",
+            "50.000 đ",
+            "VietQR tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-PREPAID",
+            "Demo CUSTOMER",
+            "70.000 đ",
+            "20.000 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-LARGE-TIP",
+            "Demo CUSTOMER",
+            "60.000 đ",
+            "50.000 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-TIP",
+            "Demo CUSTOMER",
+            "350.000 đ",
+            "50.000 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-MULTI",
+            "Demo CUSTOMER",
+            "100.000 đ",
+            "0 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 4/12/26",
+            "GR-UC60-QR",
+            "Demo CUSTOMER",
+            "10.000 đ",
+            "0 đ",
+            "payOS (VietQR)",
+            "Đã trả\nĐã thu, cần đối soát"
+          ],
+          [
+            "09:00 2/12/26",
+            "GR-UC60-MULTI",
+            "Demo CUSTOMER",
+            "300.000 đ",
+            "0 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ],
+          [
+            "09:00 2/12/26",
+            "basket-uc96",
+            "Demo CUSTOMER",
+            "200.000 đ",
+            "0 đ",
+            "Tiền mặt tại quầy",
+            "Đã trả"
+          ]
+        ],
+        "width": 1440,
+        "scrollWidth": 1425
+      }
+    }
+  ]
+}

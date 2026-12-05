@@ -25,3 +25,10 @@ Tổng hợp: 26 lịch đặt, 26 buổi, 5 lịch cửa hàng; thu 5.250.000 �
 Phân quyền ngoài Admin: integration backend/frontend kiểm tra Staff, Sale Staff, Pet Sitter, Customer. Browser role ngoài Admin chưa nghiệm thu bằng phiên đăng nhập thật tại thời điểm lưu bộ ảnh này.
 
 Evidence được bổ sung trong cùng PR theo yêu cầu review. Commit evidence chỉ thêm tài liệu và ảnh, không thay đổi source/runtime, dependency hoặc cấu hình CI. CI phải chạy lại trên head mới; không suy diễn kết quả của head cũ thành kết quả của head mới. Không chứa dữ liệu thật, OTP, token hoặc thông tin liên hệ cá nhân.
+
+## Nghiệm thu hai P2 của review — 05/12/2026
+
+Bản sửa `a5b003ab39253d99e739d3e97e038655f8535d25` đã được nghiệm thu
+trên Chrome bằng phiên Admin đăng nhập thủ công và MongoDB replica set cô lập.
+Xem [kết quả đối chiếu từng khoản thu và ảnh browser mới](uc60-receipts-review/README.md).
+Bộ ảnh ngày 04/12 ở trên vẫn thuộc source cũ, không phải evidence của bản sửa.
