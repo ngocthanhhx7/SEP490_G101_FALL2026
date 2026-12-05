@@ -19,6 +19,7 @@ const sitterGroups = [
   ]],
   ['Thiết lập công việc', [
     ['Giờ nhận việc', '/sitter/availability', Clock3, 'Lịch hằng tuần và điểm xuất phát'],
+    ['Xin nghỉ', '/sitter/day-off', FileText, 'Gửi và theo dõi yêu cầu ngày nghỉ'],
     ['Khu vực làm việc', '/sitter/work-areas', MapPin],
     ['Sự cố', '/incidents', ShieldAlert]
   ]],

@@ -64,6 +64,7 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/day-off-requests/me', sitter, daysOff.load);
   router.get('/day-off-requests/affected-visits', sitter, daysOff.preview);
   router.post('/day-off-requests', sitter, csrf, daysOff.create);
+  router.post('/day-off-requests/:id/withdraw', sitter, csrf, daysOff.withdraw);
   router.get('/day-off-requests', staff, daysOff.list);
   router.get('/day-off-requests/:id', staff, daysOff.detail);
   router.post('/day-off-requests/:id/approve', staff, csrf, daysOff.approve);

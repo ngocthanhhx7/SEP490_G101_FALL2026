@@ -1,6 +1,6 @@
 # UC-79 Request Day Off — integration handoff
 
-Source of truth: **PWC Report 3 SRS v1.2**, pages 252–254 (UC-79), GBR-12/14/21, JOB-02 and grooming GBR-40/45/51/53/30; BA confirmation on 2026-11-30.
+Source of truth: **PWC Report 3 SRS (2026-12-03)**, pages 263–265 (UC-79), GBR-12/14/21, JOB-02 and grooming GBR-40/45/51/53/30; **Report 4 (2026-12-02)**, page 208; BA confirmation on 2026-11-30.
 
 ## Runtime and storage
 
@@ -10,10 +10,12 @@ Source of truth: **PWC Report 3 SRS v1.2**, pages 252–254 (UC-79), GBR-12/14/2
   - `GET /affected-visits?startDate=...&endDate=...`: accepted visits **and each reserved grooming pet**, 12-hour / check-in warning, no customer contact, address or price.
   - `POST /`: sitter submits a required reason and date range with availability version and an idempotency key; creates PENDING.
   - `GET /`, `GET /:id`: Staff/Admin review, counts, affected visits and grooming.
-  - `POST /:id/approve`, `POST /:id/reject`: Staff/Admin decision, rejecting requires note.
+  - `POST /:id/approve`, `POST /:id/reject`: Staff/Admin decision with a new `Idempotency-Key`, CSRF, `expectedVersion`, `expectedAvailabilityVersion` and `staffNote` (required on rejection). Approval additionally requires the `expectedImpactVersion` from the current Staff detail.
+  - `POST /:id/withdraw`: owner Pet Sitter only, while PENDING, with CSRF, `expectedVersion` and a new `Idempotency-Key`. Returns WITHDRAWN. The same key and payload replay the recorded result; a different payload or stale version conflicts.
 - `EmployeeDayOffRequest` is registered with scheduling models. Provision indexes with the existing employee scheduling deployment provisioning; do not manually create a loose collection lacking indexes.
 - The pre-existing `day-off-request.service.js` contains the validation, duplicate-replay and 12-hour guard **for both visits and grooming**; the MongoDB adapter uses scheduling's sitter guard and transaction, with audit records and notifications.
 - A pending request **does not** update `EmployeeAvailability.dayOffDates`, confirmed visits, or shop appointments.
+- Submission and approval require an active verified contract. Requests affecting more than 100 visits or appointments per bounded read are not silently truncated; Staff review is required.
 
 ## Approval and Staff review
 
@@ -22,6 +24,10 @@ Source of truth: **PWC Report 3 SRS v1.2**, pages 252–254 (UC-79), GBR-12/14/2
 - For future spa appointments over 12 hours away, Staff **approves leave immediately**. There is NO automatic grooming reassignment or cancellation, NO refund performed in leave approval, and paid counter bookings do not block approval. A snapshot of the affected appointment/pet identifiers is retained on the approved request, so Staff can follow the work through later manual reassignment/cancellation.
 - With automatic dispatch enabled, JOB-02 retries and escalates released visits under GBR-14. With automatic dispatch disabled, released visits go to Staff's Needs action queue and no automatic invitation is sent.
 - All decisions produce app notifications for the Pet Sitter; request creation and approvals notify Staff. A rejection leaves the schedule unchanged.
+- Owner withdrawal also leaves the schedule and assignments unchanged and notifies Staff. Work within 12 hours or already checked in must be resolved by Staff; no withdrawal of an approved/rejected request.
+- The approval transaction persists the released visit IDs, original time range, service and version in optional `visitImpact`. Staff detail joins those IDs to current visits to show replacement name, assignment status, handover confirmation and current time. Confirmation is based on the existing handover fields, not merely a new sitter ID. For old approvals without a snapshot, recover IDs from the exact `VisitWithdrawn` audit events and identify the original timing as potentially incomplete. No migration or invented handover history.
+- Version checks, the decision, availability exclusions, released visits, notifications and command receipt share the transaction. Retry replays the committed decision; the post-commit dispatch worker remains responsible for retrying dispatch. The UI reloads detail after conflicts.
+- Absence without an approved request does not remove an assignment. Existing JOB-07/JOB-02 handle late check-in and Needs action under GBR-14/29, with UC-38/39 for Staff handling; UC-79 introduces no new disciplinary or financial penalty.
 - Separate Staff/Admin grooming workflow: `/staff/grooming`, also linked from the day-off review; lookup exact `GR-xxxx` appointment code. Staff can manually choose a qualified, available employee **at check-in**, or explicitly mark that they called the customer and cancel only the unserviceable pet without fee. Remaining pets retain their appointment. Customer receives in-app notice at cancellation.
 
 ## BA-confirmed accounting and pickup policy

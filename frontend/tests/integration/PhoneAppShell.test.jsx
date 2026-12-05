@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { MobileAppShell } from '../../src/layouts/MobileAppShell.jsx';
 import { mobileRoute } from '../../src/routes/mobile-route-metadata.js';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
+import { MobileAccountHub } from '../../src/pages/account/MobileAccountHub.jsx';
 
 function show({ enabled = true, role, path = '/', search = '', state } = {}) {
   const session = { resolve: async () => role
@@ -37,6 +38,31 @@ test('sitter tabs use the existing work routes and do not show customer booking'
   expect(await tabs.findByRole('link', { name: 'Lời mời' })).toHaveAttribute('href', '/sitter/invitations');
   expect(tabs.getByRole('link', { name: 'Ca làm' })).toHaveAttribute('href', '/sitter/schedule');
   expect(tabs.queryByRole('link', { name: 'Đơn chăm sóc' })).not.toBeInTheDocument();
+});
+
+test('UC-79 mobile route uses the day-off title and returns to the account hub', async () => {
+  show({ role: 'PET_SITTER', path: '/sitter/day-off' });
+  expect(await screen.findByText('Ngày nghỉ của tôi')).toBeVisible();
+  expect(screen.queryByText('Không tìm thấy trang')).not.toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'Tài khoản' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/account');
+});
+
+test('UC-79 is accessible from the Pet Sitter account hub only', () => {
+  const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({
+    matches: false, addEventListener: () => {}, removeEventListener: () => {}
+  }) });
+  try {
+    const view = render(<MemoryRouter><MobileAccountHub role="PET_SITTER" user={{ displayName: 'Demo' }} logout={() => {}} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: /Xin nghỉ/ })).toHaveAttribute('href', '/sitter/day-off');
+    view.rerender(<MemoryRouter><MobileAccountHub role="CUSTOMER" user={{ displayName: 'Demo' }} logout={() => {}} /></MemoryRouter>);
+    expect(screen.queryByRole('link', { name: /Xin nghỉ/ })).not.toBeInTheDocument();
+    view.unmount();
+  } finally {
+    if (previous) Object.defineProperty(window, 'matchMedia', previous);
+    else delete window.matchMedia;
+  }
 });
 
 test('UC-40 mobile deep link uses the care title, booking tab and booking-detail Back', async () => {

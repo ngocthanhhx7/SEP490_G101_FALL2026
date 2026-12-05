@@ -31,7 +31,7 @@ export function dayOffBounds(startDate, endDate) {
 }
 
 export function createDayOffRequestRepository({ repository, clock = Date.now }) {
-  const { models, col, uow, employeeGuard, runGuard } = repository;
+  const { models, col, uow, employeeGuard, runGuard, registrationContract } = repository;
   const { EmployeeDayOffRequest: requests, EmployeeScheduleCommand: commands,
     EmployeeScheduleEvent: events, EmployeeAvailability: availability } = models;
   const now = () => new Date(clock());
@@ -83,6 +83,8 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
             return row ? { payloadHash: row.fingerprint, result: row.result } : null;
           },
           async getAvailabilityForSitter(sitterId) {
+            const contract = await registrationContract(sitterId, session);
+            if (contract.state !== 'ACTIVE') throw new AppError(409, 'CONTRACT_REQUIRED', 'Active verified contract required');
             const row = await availability.findById(sitterId).session(session).lean();
             return row && { sitterId: row._id, version: row.version, dayOffDates: row.dayOffDates ?? [] };
           },
@@ -159,12 +161,10 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
     serverNow: current };
   }
   async function impacted(sitterId, startDate, endDate, session) {
-    const [visits, grooming] = await Promise.all([
-      confirmedVisits(sitterId, startDate, endDate, session, 100),
-      groomingOnDates(sitterId, startDate, endDate, session, 100)
-    ]);
+    const visits = await confirmedVisits(sitterId, startDate, endDate, session, 100);
+    const grooming = await groomingOnDates(sitterId, startDate, endDate, session, 100);
     return { visits, grooming };
   }
   return { servicePort, mine, preview, impacted, requestView, requests, availability,
-    models, col, uow, employeeGuard, now, oid };
+    models, col, uow, employeeGuard, registrationContract, now, oid };
 }

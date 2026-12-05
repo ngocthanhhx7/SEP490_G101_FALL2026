@@ -15,3 +15,9 @@
 .day-off-review__actions input:not([type="checkbox"]), .day-off-review__actions select { padding: .6rem; border: 1px solid var(--pwc-border); border-radius: .5rem; }
 .day-off-review__actions input[type="checkbox"] { margin-right: .5rem; }
 .day-off-review__actions > div { display: flex; flex-wrap: wrap; gap: .75rem; }
+.day-off-review__impact { display: grid; gap: .75rem; padding: 0; list-style: none; }
+.day-off-review__impact > li { display: grid; gap: .35rem; padding: .9rem; border: 1px solid var(--pwc-border); border-radius: .5rem; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  .day-off-review, .day-off-review__detail { padding: .75rem; min-width: 0; }
+  .day-off-review__heading { flex-wrap: wrap; }
+}

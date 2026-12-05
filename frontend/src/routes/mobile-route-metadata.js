@@ -58,6 +58,7 @@ const metadata = [
   ["N02","/sitter/visits/:visitId","Buổi chăm sóc","schedule","task",["PET_SITTER"]],
   ["N03","/sitter/visits/:visitId/handover","Xác nhận bàn giao","schedule","task",["PET_SITTER"]],
   ["N04","/sitter/grooming-work","Công việc spa","schedule","detail",["PET_SITTER"]],
+  ["N05","/sitter/day-off","Ngày nghỉ của tôi","account","detail",["PET_SITTER"]],
 ];
 
 export const mobileRoutes = metadata.map(([id, path, title, tab, kind, roles]) =>

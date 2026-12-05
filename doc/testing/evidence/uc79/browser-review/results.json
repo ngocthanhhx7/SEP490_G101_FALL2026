@@ -1,0 +1,721 @@
+{
+  "sourceCommit": "b5e900c456dbdf13ec09d24e130dddd427c75bcc",
+  "roles": {
+    "ADMIN": 200,
+    "PET_SITTER": 200,
+    "STAFF": 200
+  },
+  "cases": [
+    {
+      "case": "role boundaries",
+      "sitterList": 403,
+      "staffMine": 403
+    },
+    {
+      "case": "withdraw submit",
+      "width": 1440,
+      "requestId": "6b1388bc361451115c896144",
+      "state": "PENDING",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "case": "owner withdrawal",
+      "state": "WITHDRAWN",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "case": "reject submit",
+      "width": 390,
+      "requestId": "6b1388be361451115c896147",
+      "state": "PENDING",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "case": "staff rejection",
+      "state": "REJECTED",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "noteRequired": true
+    },
+    {
+      "case": "stale submit",
+      "width": 1440,
+      "requestId": "6b1388c2361451115c89614a",
+      "state": "PENDING",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "case": "approve submit",
+      "width": 390,
+      "requestId": "6b1388c4361451115c89614c",
+      "state": "PENDING",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "case": "admin approval",
+      "state": "APPROVED",
+      "before": {
+        "version": 1,
+        "dayOffDates": [],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 2,
+        "dayOffDates": [
+          "2026-12-10"
+        ],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "detail": {
+        "id": "6b1388c4361451115c89614c",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "startDate": "2026-12-10",
+        "endDate": "2026-12-10",
+        "reason": "UC79 demo approve",
+        "state": "APPROVED",
+        "sentAt": "2026-12-05T03:45:08.738Z",
+        "decidedBy": "6b1386f9361451115c8960a1",
+        "decidedAt": "2026-12-05T03:46:10.988Z",
+        "staffNote": "",
+        "version": 1,
+        "affectedVisitCount": 1,
+        "affectedGroomingCount": 0,
+        "sitterName": "Sitter Demo UC79",
+        "availabilityVersion": 2,
+        "impactVersion": "643d5437104296e21d906ecb15b2c96ad278f20cfc4af53b12bb6069bd853726",
+        "legacyVisitHistory": false,
+        "visits": [
+          {
+            "id": "6b1386fe361451115c89613b",
+            "startAt": "2026-12-10T03:00:00.000Z",
+            "endAt": "2026-12-10T04:00:00.000Z",
+            "serviceName": "Synthetic home care",
+            "currentStartAt": "2026-12-10T03:00:00.000Z",
+            "currentEndAt": "2026-12-10T04:00:00.000Z",
+            "state": "SCHEDULED",
+            "checkedIn": false,
+            "replacementSitterName": null,
+            "handoverStatus": "AWAITING_REPLACEMENT",
+            "handoverAcceptedAt": null
+          }
+        ],
+        "grooming": [],
+        "withdrawalRequired": false,
+        "serverNow": "2026-12-05T03:46:11.983Z"
+      }
+    },
+    {
+      "case": "stale availability decision",
+      "beforeVersion": 1,
+      "afterVersion": 2,
+      "state": "PENDING",
+      "unchanged": true
+    },
+    {
+      "case": "keyboard tab observation",
+      "before": "startDate",
+      "active": "<button class=\"day-off-request__open-calendar\" type=\"button\" aria-label=\"Mở lịch chọn ngày bắt đầu\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" str",
+      "focusVisible": true
+    },
+    {
+      "case": "lost response then retry same decision",
+      "state": "REJECTED",
+      "unchanged": true,
+      "adapter": "CDP failed one response after real server success",
+      "intercepted": 1,
+      "requestId": "6b138945361451115c896152",
+      "detail": {
+        "id": "6b138945361451115c896152",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "startDate": "2026-12-08",
+        "endDate": "2026-12-08",
+        "reason": "UC79 demo retry",
+        "state": "REJECTED",
+        "sentAt": "2026-12-05T03:47:17.939Z",
+        "decidedBy": "6b1386f9361451115c89609f",
+        "decidedAt": "2026-12-05T03:47:18.914Z",
+        "staffNote": "Synthetic lost response rejection",
+        "version": 1,
+        "affectedVisitCount": 1,
+        "affectedGroomingCount": 0,
+        "sitterName": "Sitter Demo UC79",
+        "availabilityVersion": 2,
+        "impactVersion": "7ee5414ed62887530c2869b99fe933ce8794818be9d13104af8153683691d441",
+        "legacyVisitHistory": false,
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "startAt": "2026-12-08T03:00:00.000Z",
+            "endAt": "2026-12-08T04:00:00.000Z",
+            "serviceName": "Synthetic home care",
+            "currentStartAt": "2026-12-08T03:00:00.000Z",
+            "currentEndAt": "2026-12-08T04:00:00.000Z",
+            "state": "ASSIGNED",
+            "checkedIn": false,
+            "replacementSitterName": null,
+            "handoverStatus": null,
+            "handoverAcceptedAt": null
+          }
+        ],
+        "grooming": [],
+        "withdrawalRequired": false,
+        "serverNow": "2026-12-05T03:47:19.675Z"
+      }
+    }
+  ],
+  "final": {
+    "version": 2,
+    "dayOffDates": [
+      "2026-12-10"
+    ],
+    "visits": [
+      {
+        "id": "6b1386fe361451115c896137",
+        "state": "ASSIGNED",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "handoverRequired": false,
+        "handoverAccepted": false,
+        "version": 1
+      },
+      {
+        "id": "6b1386fe361451115c896139",
+        "state": "ASSIGNED",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "handoverRequired": false,
+        "handoverAccepted": false,
+        "version": 1
+      },
+      {
+        "id": "6b1386fe361451115c89613b",
+        "state": "SCHEDULED",
+        "sitterId": null,
+        "handoverRequired": true,
+        "handoverAccepted": false,
+        "version": 2
+      },
+      {
+        "id": "6b1386fe361451115c89613d",
+        "state": "ASSIGNED",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "handoverRequired": false,
+        "handoverAccepted": false,
+        "version": 1
+      }
+    ]
+  }
+}

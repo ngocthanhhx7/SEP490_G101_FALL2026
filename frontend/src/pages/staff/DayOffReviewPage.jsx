@@ -3,8 +3,13 @@ import { Link } from 'react-router-dom';
 import { formatDayOffDate } from '../../utils/day-off-date.js';
 import './day-off-review.css';
 
-const TABS = [['PENDING', 'Chờ duyệt'], ['APPROVED', 'Đã duyệt'], ['REJECTED', 'Từ chối']];
+const TABS = [['PENDING', 'Chờ duyệt'], ['APPROVED', 'Đã duyệt'], ['REJECTED', 'Từ chối'], ['WITHDRAWN', 'Đã rút']];
 const localDateTime = value => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—';
+const handoverLabels = { AWAITING_REPLACEMENT: 'Đang tìm người thay thế', AWAITING_HANDOVER: 'Chờ xác nhận bàn giao',
+  CONFIRMED: 'Đã xác nhận bàn giao', CANCELLED: 'Ca đã hủy', ORIGINAL_SITTER: 'Vẫn là người chăm sóc ban đầu',
+  UNKNOWN: 'Chưa xác minh được bàn giao' };
+const stateLabels = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang chăm sóc',
+  COMPLETED: 'Đã hoàn thành', FINISHED: 'Đã hoàn thành', CANCELLED: 'Đã hủy', PAYMENT_EXPIRED: 'Hết hạn thanh toán' };
 
 export function DayOffReviewPage({ api }) {
   const [tab, setTab] = useState('PENDING');
@@ -14,6 +19,8 @@ export function DayOffReviewPage({ api }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
+  const command = useRef(null);
   const detailGeneration = useRef(0);
   const selectedRequestId = useRef(null);
   const reload = useCallback(() => setRevision(n => n + 1), []);
@@ -22,6 +29,8 @@ export function DayOffReviewPage({ api }) {
     selectedRequestId.current = null;
     setDetail(null);
     setError('');
+    command.current = null;
+    setUncertain(false);
   }, []);
 
   useEffect(() => () => { detailGeneration.current++; selectedRequestId.current = null; }, []);
@@ -37,10 +46,12 @@ export function DayOffReviewPage({ api }) {
   }, [api, tab, revision]);
 
   async function openDetail(id) {
+    if (busy || uncertain) return;
     const generation = ++detailGeneration.current;
     selectedRequestId.current = id;
     setError('');
     setNote('');
+    command.current = null;
     setDetail({ status: 'loading', id });
     try {
       const data = await api.staffDetail(id);
@@ -57,20 +68,45 @@ export function DayOffReviewPage({ api }) {
       detail.data.id !== detail.id) return;
     if (action === 'reject' && !note.trim()) { setError('Cần nhập ghi chú khi từ chối.'); return; }
     const requestId = detail.id, generation = detailGeneration.current;
+    const versions = { expectedVersion: detail.data.version, expectedAvailabilityVersion: detail.data.availabilityVersion,
+      ...(action === 'approve' ? { expectedImpactVersion: detail.data.impactVersion } : {}) };
+    if (!command.current) {
+      try {
+        command.current = { action, note: note.trim(), key: globalThis.crypto.randomUUID(), versions };
+      } catch {
+        setError('Không thể tạo mã an toàn cho quyết định. Vui lòng tải lại trang.');
+        return;
+      }
+    }
+    const operation = command.current;
+    if (operation.action !== action) return;
     setBusy(true); setError('');
     try {
-      await api.decide(requestId, action, note.trim(), globalThis.crypto.randomUUID());
+      const result = await api.decide(requestId, operation.action, operation.note, operation.key, operation.versions);
+      if (result?.pending || result?.state !== (action === 'approve' ? 'APPROVED' : 'REJECTED')) {
+        setUncertain(true);
+        setError('Chưa xác nhận được kết quả. Kiểm tra lại cùng thao tác để tránh duyệt trùng.');
+        return;
+      }
       if (generation === detailGeneration.current && selectedRequestId.current === requestId) {
         closeDetail();
         setNote('');
       }
       reload();
     } catch (failure) {
-      if (generation === detailGeneration.current && selectedRequestId.current === requestId)
+      if (generation === detailGeneration.current && selectedRequestId.current === requestId) {
+        if (!failure?.status || failure.status >= 500 || ['NETWORK_ERROR', 'TIMEOUT'].includes(failure.code)) {
+          setUncertain(true);
+          setError('Chưa xác nhận được kết quả. Kiểm tra lại cùng thao tác để tránh duyệt trùng.');
+          return;
+        }
+        command.current = null;
+        setUncertain(false);
         setError(failure?.code === 'WITHDRAWAL_REQUIRED'
         ? 'MSG69: Có buổi chăm sóc hoặc lịch spa dưới 12 giờ / đã check-in. Staff phải xử lý lịch đó trước khi duyệt.'
         : failure?.status === 409 ? 'Dữ liệu đơn hoặc lịch đã thay đổi. Tải lại và kiểm tra trước khi quyết định.'
           : 'Không thể lưu quyết định. Vui lòng thử lại.');
+      }
     } finally { setBusy(false); }
   }
 
@@ -81,7 +117,7 @@ export function DayOffReviewPage({ api }) {
     </header>
     <nav className="day-off-review__tabs" aria-label="Trạng thái đơn nghỉ">
       {TABS.map(([value, label]) => <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
-        onClick={() => { closeDetail(); setTab(value); }}>{label} ({list.counts?.[value] ?? 0})</button>)}
+        disabled={busy || uncertain} onClick={() => { closeDetail(); setTab(value); }}>{label} ({list.counts?.[value] ?? 0})</button>)}
     </nav>
     {list.status === 'loading' && <p role="status">Đang tải danh sách đơn nghỉ…</p>}
     {list.status === 'error' && <p role="alert">Không tải được danh sách đơn. <button onClick={reload}>Thử lại</button></p>}
@@ -94,7 +130,7 @@ export function DayOffReviewPage({ api }) {
           <td>{formatDayOffDate(item.startDate)} – {formatDayOffDate(item.endDate)}</td><td>{item.reason}</td>
           <td>{item.affectedVisitCount}</td><td>{item.affectedGroomingCount}</td>
           <td>{localDateTime(item.sentAt)}</td><td>{item.state}</td>
-          <td><button type="button" onClick={() => openDetail(item.id)}>Xem đơn</button></td>
+          <td><button type="button" disabled={busy || uncertain} onClick={() => openDetail(item.id)}>Xem đơn</button></td>
         </tr>)}</tbody>
       </table>}
       {list.limited && <p>Đang hiển thị tối đa 100 đơn. Sử dụng danh sách có phân trang khi dữ liệu tăng.</p>}
@@ -110,18 +146,30 @@ export function DayOffReviewPage({ api }) {
     {detail?.status === 'success' && <section className="day-off-review__detail">
       <div className="day-off-review__heading">
         <h2>Đơn nghỉ {formatDayOffDate(detail.data.startDate)} – {formatDayOffDate(detail.data.endDate)}</h2>
-        <button type="button" onClick={closeDetail}>Đóng</button>
+        <button type="button" disabled={busy || uncertain} onClick={closeDetail}>Đóng</button>
       </div>
       <p><strong>Pet Sitter:</strong> {detail.data.sitterName ?? list.items.find(item => item.id === detail.id)?.sitterName ?? 'Pet Sitter'}</p>
       <p><strong>Lý do:</strong> {detail.data.reason}</p>
       <p><strong>Thời gian gửi:</strong> {localDateTime(detail.data.sentAt)}</p>
       <h3>Visit đã nhận bị ảnh hưởng</h3>
-      {detail.data.visits.length ? <ul>{detail.data.visits.map(visit => <li key={visit.id}>
-        {visit.serviceName} – {localDateTime(visit.startAt)}
-      </li>)}</ul> : <p>Không có visit đã nhận.</p>}
+      {detail.data.legacyVisitHistory && <p role="status">Đơn cũ: lịch sử được truy từ nhật ký; thời gian gốc có thể không còn đầy đủ.</p>}
+      {detail.data.visits.length ? <ul className="day-off-review__impact">{detail.data.visits.map(visit => <li key={visit.id}>
+        <strong>{visit.serviceName}</strong>
+        <span>{localDateTime(visit.startAt)} – {localDateTime(visit.endAt)}</span>
+        {visit.currentStartAt && visit.startAt !== visit.currentStartAt && <span>Giờ hiện tại: {localDateTime(visit.currentStartAt)} – {localDateTime(visit.currentEndAt)}</span>}
+        <span>Trạng thái ca: {stateLabels[visit.state] ?? visit.state ?? 'Chưa xác minh'}</span>
+        {visit.handoverStatus && <>
+          <span>Người nhận bàn giao: {visit.replacementSitterName || 'Chưa có'}</span>
+          <span>Bàn giao: {handoverLabels[visit.handoverStatus] ?? 'Chưa xác minh'}</span>
+          {visit.handoverAcceptedAt && <span>Xác nhận lúc: {localDateTime(visit.handoverAcceptedAt)}</span>}
+        </>}
+      </li>)}</ul> : <p>{detail.data.legacyVisitHistory ? 'Không tìm thấy ca trong nhật ký cũ.' : 'Không có visit đã nhận.'}</p>}
       <h3>Lịch grooming tại shop</h3>
       {detail.data.grooming.length ? <ul>{detail.data.grooming.map(item => <li key={item.id}>
-        {item.code} – {localDateTime(item.startAt)}: {item.affectedPets.map(pet => pet.name).join(', ')}
+        {item.code} – {localDateTime(item.startAt)}
+        <ul>{item.affectedPets.map((pet, index) => <li key={pet.id ?? index}>{pet.name} · {pet.status}
+          {detail.data.state === 'APPROVED' && <> · Người thay thế: {pet.replacementSitterName || 'Chưa xác nhận'}</>}
+        </li>)}</ul>
         {item.checkedIn && ' (đã check-in)'}
         {' '}<Link to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Staff xử lý spa</Link>
       </li>)}</ul> : <p>Không có lịch grooming bị ảnh hưởng.</p>}
@@ -132,12 +180,15 @@ export function DayOffReviewPage({ api }) {
         <p>Visit sẽ được gửi lại qua JOB-02; chỉ những trường hợp thỏa GBR-14 đi vào Needs action.</p>
         {detail.data.withdrawalRequired && <p role="alert">MSG69: Một buổi chăm sóc hoặc lịch spa trong ngày nghỉ bắt đầu dưới 12 giờ hoặc đã check-in. Phải xử lý lịch đó trước khi duyệt.</p>}
         <label>Ghi chú Staff (bắt buộc khi từ chối)
-          <textarea value={note} maxLength={1000} rows={3} disabled={busy}
+          <textarea value={note} maxLength={1000} rows={3} disabled={busy || uncertain}
             onChange={event => setNote(event.target.value)} />
         </label>
         <div>
-          <button type="button" disabled={busy || detail.data.withdrawalRequired} onClick={() => decide('approve')}>Duyệt đơn</button>
-          <button type="button" disabled={busy} onClick={() => decide('reject')}>Từ chối</button>
+          {uncertain ? <button type="button" disabled={busy} onClick={() => decide(command.current.action)}>Kiểm tra lại cùng thao tác</button> : <>
+            <button type="button" disabled={busy || detail.data.withdrawalRequired} onClick={() => decide('approve')}>Duyệt đơn</button>
+            <button type="button" disabled={busy} onClick={() => decide('reject')}>Từ chối</button>
+            <button type="button" disabled={busy} onClick={() => openDetail(detail.id)}>Tải lại chi tiết</button>
+          </>}
         </div>
       </div>}
       {error && <p role="alert">{error}</p>}
