@@ -184,3 +184,32 @@
 .pwc-rate-counter { text-align: right; margin-top: .3rem; font-size: .85rem; }
 .pwc-rate-field-error { color: var(--shop-danger); font-size: .9rem; margin: .35rem 0 0; font-weight: 700; }
 .pwc-rate-notes ul { margin: 0; padding-left: 1.15rem; display: grid; gap: .25rem; font-size: .9rem; }
+
+/* Faulty product report dialog (UC-92) and order not-received dialog (UC-52) */
+.pwc-faulty-dialog { width: min(35rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); }
+.pwc-faulty-form { display: grid; gap: .75rem; }
+.pwc-faulty-field { display: grid; gap: .3rem; min-width: 0; }
+.pwc-faulty-label { font-weight: 800; font-size: .95rem; color: var(--pwc-ink, var(--shop-ink)); }
+.pwc-faulty-required { color: var(--pwc-error, var(--shop-danger)); font-weight: 800; }
+.pwc-faulty-hint { margin: 0; font-size: .85rem; color: var(--pwc-ink-muted, var(--shop-muted)); }
+.pwc-faulty-error { margin: 0; font-size: .875rem; font-weight: 700; color: var(--pwc-error, var(--shop-danger)); }
+.pwc-faulty-textarea { min-height: 4.75rem; resize: vertical; }
+.pwc-faulty-form .pwc-shop-field[aria-invalid='true'] { border-color: var(--pwc-error, var(--shop-danger)); }
+.pwc-faulty-quantity-row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.pwc-faulty-quantity-input { width: 8rem; max-width: 100%; }
+.pwc-faulty-limit { font-size: .9rem; font-weight: 700; color: var(--pwc-ink-muted, var(--shop-muted)); white-space: nowrap; }
+.pwc-faulty-photo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.pwc-faulty-upload-trigger { position: relative; display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; padding: .45rem .95rem; border: 1.5px solid var(--shop-green); border-radius: .75rem; background: #fff; color: var(--shop-green); font-weight: 800; cursor: pointer; }
+.pwc-faulty-upload-trigger:hover:not(.is-disabled) { background: var(--shop-green-soft); }
+.pwc-faulty-upload-trigger.is-disabled { opacity: .6; cursor: not-allowed; }
+.pwc-faulty-upload-trigger:focus-within { outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b); outline-offset: 2px; }
+.pwc-faulty-upload-trigger input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pwc-faulty-upload-trigger input:disabled { cursor: not-allowed; }
+.pwc-faulty-photo-count { font-size: .9rem; font-weight: 700; color: var(--pwc-ink-muted, var(--shop-muted)); }
+.pwc-faulty-photo-list { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; margin: 0; padding: 0; }
+.pwc-faulty-photo-tile { position: relative; display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .4rem; border: 1px solid var(--shop-border); border-radius: .6rem; background: var(--shop-bg); }
+.pwc-faulty-photo-thumb { width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: .4rem; display: block; }
+.pwc-faulty-photo-fallback { max-width: 8rem; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pwc-faulty-photo-remove { display: inline-grid; place-items: center; min-width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--pwc-ink, var(--shop-ink)); cursor: pointer; }
+.pwc-faulty-photo-remove:hover:not(:disabled) { background: #fdecea; color: var(--shop-danger); }
+.pwc-faulty-photo-remove:focus-visible { outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b); outline-offset: 2px; }

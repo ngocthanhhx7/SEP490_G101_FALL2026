@@ -90,7 +90,12 @@
 .refund-processing__list > .pwc-notice, .refund-processing__empty, .refund-processing__paging { padding: 1rem; }
 .refund-processing__detail { display: grid; gap: 1rem; padding: clamp(1rem, 2.2vw, 1.75rem); }
 .refund-processing__detail :is(h2, h3) { margin: 0; }
-.refund-processing__detail-header h2 { font: 900 1.35rem/1.2 var(--pwc-font-body); }
+.refund-processing__detail-header h2 {
+  font: 900 1.35rem/1.2 var(--pwc-font-body);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
 .refund-processing__facts { margin: 0; display: grid; gap: .75rem; }
 .refund-processing__facts div { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2.2fr); gap: .35rem 1rem; }
 .refund-processing__facts dt { font-weight: 800; }

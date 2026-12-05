@@ -93,15 +93,44 @@ test('UC-53 validates required fields and resolves without money when billing is
   expect(screen.queryByRole('link', { name: 'Xem báo cáo chăm sóc' })).toBeNull();
   expect(screen.getByLabelText('Số tiền đề xuất hoàn')).toBeDisabled();
   expect(screen.getByText(/Lịch đặt chưa có thanh toán được xác nhận/)).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Giải quyết' }));
+  const resolveButton = screen.getByRole('button', { name: 'Giải quyết' });
+  expect(resolveButton).toBeEnabled();
+  fireEvent.click(resolveButton);
   expect(screen.getAllByText('Trường này là bắt buộc.')).toHaveLength(2);
+  expect(screen.getByLabelText(/Ghi chú xử lý/)).toHaveFocus();
   expect(api.resolve).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText(/Ghi chú xử lý/), { target: { value: 'Đã gọi khách.' } });
+  fireEvent.click(resolveButton);
+  expect(screen.getAllByText('Trường này là bắt buộc.')).toHaveLength(1);
+  expect(screen.getByLabelText(/Kết quả gửi khách/)).toHaveFocus();
+  expect(api.resolve).not.toHaveBeenCalled();
+
   await enterRequired();
-  fireEvent.click(screen.getByRole('button', { name: 'Giải quyết' }));
+  fireEvent.click(resolveButton);
   expect(await screen.findByText('Đã gửi kết quả cho khách hàng.')).toBeVisible();
   expect(api.resolve).toHaveBeenCalledWith(expect.objectContaining({ complaintId: item.id,
     expectedVersion: 2, handlingNotes: 'Đã gọi khách.', customerResult: 'Đã xác minh.' }));
   expect(api.resolve.mock.calls[0][0]).not.toHaveProperty('proposal');
+});
+
+test('UC-53 keeps complaint and booking codes intact on one line and locks submit only while request is in flight', async () => {
+  let finishResolve;
+  const api = fixture();
+  api.resolve.mockImplementation(() => new Promise(resolve => { finishResolve = resolve; }));
+  show(api);
+
+  const rowButton = await screen.findByRole('button', { name: /KN-123456789ABC/ });
+  expect(rowButton.querySelector('.complaint-management__code')).toHaveTextContent('KN-123456789ABC');
+  expect(within(rowButton).getByText('BK-0042')).toHaveClass('complaint-management__code');
+
+  await enterRequired();
+  const resolveButton = screen.getByRole('button', { name: 'Giải quyết' });
+  expect(resolveButton).toBeEnabled();
+  fireEvent.click(resolveButton);
+  expect(screen.getByRole('button', { name: 'Đang xử lý…' })).toBeDisabled();
+  finishResolve({ data: { messageCode: 'MSG131', state: 'RESOLVED' } });
+  expect(await screen.findByText('Đã gửi kết quả cho khách hàng.')).toBeVisible();
 });
 
 test('UC-53 ST-CAS-10 checks paid/refunded/remaining cap, allows optional evidence, and sends MSG147 without a final result', async () => {

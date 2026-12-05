@@ -117,11 +117,39 @@
 .complaint-management__list,
 .complaint-management__detail {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   border: 1px solid var(--cm-border);
   border-radius: var(--pwc-radius-panel);
   background: var(--pwc-surface);
   box-shadow: var(--cm-shadow);
+}
+
+.complaint-management__code {
+  display: inline-block;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+
+.complaint-management__row-heading {
+  min-width: 0;
+  flex: 1 1 11rem;
+  overflow-wrap: break-word;
+}
+
+.complaint-management__customer-name {
+  overflow-wrap: anywhere;
+}
+
+.complaint-management__row-meta {
+  min-width: 0;
+  overflow-wrap: break-word;
+  line-height: 1.45;
+}
+
+.complaint-management__meta-part {
+  overflow-wrap: break-word;
 }
 
 .complaint-management__list {
@@ -180,6 +208,8 @@
   border-radius: 999px;
   padding: 0.25rem 0.65rem;
   font: 800 0.8125rem/1.25 var(--pwc-font-body);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .complaint-management__status--old {
@@ -309,6 +339,11 @@
 .complaint-management__form label {
   color: var(--cm-ink-strong);
   font-size: 0.9375rem;
+  font-weight: 800;
+}
+
+.complaint-management__required {
+  color: var(--pwc-error);
   font-weight: 800;
 }
 

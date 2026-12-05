@@ -296,7 +296,7 @@ test('UC-52 whole booking and visit have independent holds, scoped by owner', as
     description: 'Synthetic booking complaint', idempotencyKey: 'booking-complaint' };
   const opened = await complaints.submit(input);
   expect(opened).toMatchObject({ messageCode: 'MSG128', complaint: {
-    scope: 'BOOKING', visitId: null, state: 'OPEN', code: expect.stringMatching(/^KN-[0-9A-F]{12}$/)
+    scope: 'BOOKING', visitId: null, state: 'OPEN', code: expect.stringMatching(/^KN-\d{4}-\d{3,}$/)
   } });
   await expect(complaints.submit(input)).resolves.toEqual(opened);
   await expect(complaints.submit({ ...input, idempotencyKey: 'duplicate-booking-complaint' }))

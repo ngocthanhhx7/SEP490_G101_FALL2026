@@ -20,6 +20,7 @@ bookings,,CP,CP,CP,CP
 caremediabindings,,RCP,RCP,RCP,RCP
 cases,,CP,CP,CP,CP
 catalogprovisioningruns,,,,,
+complaintcounters,,RCP,RCP,RCP,RCP
 completedbookingordinals,,,,RCP,
 contacts,,RCP,RCP,RCP,RCP
 customer_tier_policies,,CP,CP,CP,CP

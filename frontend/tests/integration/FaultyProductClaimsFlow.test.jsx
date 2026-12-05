@@ -113,6 +113,114 @@ test('ReportFaultyProductDialog blocks expired order with MSG61 and submits vali
   expect(onSubmitted).toHaveBeenCalledWith({ id: CLAIM_ID, code: 'KN-0001' });
 });
 
+test('ReportFaultyProductDialog has one Close button, shows max quantity per product, consistent required marks, photo preview/removal, and validation errors with focus', async () => {
+  globalThis.URL.createObjectURL = jest.fn(file => `blob:${file.name}`);
+  globalThis.URL.revokeObjectURL = jest.fn();
+  const SECOND_PRODUCT_ID = '66a222222222222222222223';
+  const order = {
+    id: ORDER_ID,
+    code: 'DH-0002',
+    status: 'DELIVERED',
+    lines: [
+      { productId: PRODUCT_ID, productName: 'Hạt khô cao cấp', quantity: 2, unitPrice: 120000 },
+      { productId: SECOND_PRODUCT_ID, productName: 'Pate cá hồi', quantity: 5, unitPrice: 35000 }
+    ]
+  };
+  const claimApi = {
+    getEligibility: jest.fn().mockResolvedValue({ eligible: true, deadlineDate: '30/12/2026' }),
+    submitClaim: jest.fn()
+  };
+  const imageApi = { upload: jest.fn().mockResolvedValue({ id: PHOTO_ID, state: 'READY' }) };
+  const onClose = jest.fn();
+
+  render(
+    <ReportFaultyProductDialog open order={order} claimApi={claimApi} imageApi={imageApi} onClose={onClose} />
+  );
+  const submitBtn = await screen.findByRole('button', { name: 'Gửi báo lỗi' });
+
+  // Only one Close button (top header), and Escape triggers onClose.
+  expect(screen.getAllByRole('button', { name: 'Đóng' })).toHaveLength(1);
+  const dialog = screen.getByRole('dialog');
+  fireEvent(dialog, new window.Event('cancel', { cancelable: true }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+
+  // Consistent required markers + screen reader text for all 4 required fields.
+  expect(dialog.querySelectorAll('.pwc-faulty-required')).toHaveLength(4);
+  expect(screen.getAllByText('(bắt buộc)')).toHaveLength(4);
+
+  // Quantity limit displays next to input and updates when switching product.
+  const qtyInput = screen.getByLabelText(/Số lượng/);
+  expect(screen.getByText('Tối đa 2')).toBeInTheDocument();
+  expect(qtyInput).toHaveAttribute('min', '1');
+  expect(qtyInput).toHaveAttribute('max', '2');
+
+  fireEvent.change(screen.getByLabelText(/Sản phẩm/), { target: { value: SECOND_PRODUCT_ID } });
+  expect(screen.getByText('Tối đa 5')).toBeInTheDocument();
+  expect(qtyInput).toHaveAttribute('max', '5');
+
+  fireEvent.change(screen.getByLabelText(/Sản phẩm/), { target: { value: PRODUCT_ID } });
+  expect(screen.getByText('Tối đa 2')).toBeInTheDocument();
+
+  // Submitting with empty quantity shows MSG01 and focuses quantity input.
+  fireEvent.change(qtyInput, { target: { value: '' } });
+  fireEvent.click(submitBtn);
+  expect(screen.getByText('Trường này là bắt buộc.')).toBeInTheDocument();
+  expect(qtyInput).toHaveFocus();
+  expect(claimApi.submitClaim).not.toHaveBeenCalled();
+
+  // Entering out-of-range quantity (> ordered) shows range error below input and focuses it.
+  fireEvent.change(qtyInput, { target: { value: '3' } });
+  fireEvent.click(submitBtn);
+  expect(screen.getByText('Số lượng phải từ 1 đến 2.')).toBeInTheDocument();
+  expect(qtyInput).toHaveFocus();
+
+  // Valid quantity but no photo shows photo error and focuses photo input.
+  fireEvent.change(qtyInput, { target: { value: '2' } });
+  fireEvent.click(submitBtn);
+  expect(screen.getByText('Vui lòng tải lên ít nhất một ảnh.')).toBeInTheDocument();
+  const fileInput = screen.getByLabelText(/Ảnh sản phẩm/);
+  expect(fileInput).toHaveFocus();
+
+  // Wrong image format shows error below photo area.
+  const badFile = new globalThis.File(['not-an-image'], 'receipt.pdf', { type: 'application/pdf' });
+  fireEvent.change(fileInput, { target: { files: [badFile] } });
+  expect(screen.getByText('Chọn ảnh JPG hoặc PNG không quá 5 MB.')).toBeInTheDocument();
+  expect(screen.getByText('Đã chọn 0 ảnh')).toBeInTheDocument();
+
+  // Selecting valid images displays thumbnails, count, and per-photo remove buttons.
+  const img1 = new globalThis.File([new Uint8Array([0xff, 0xd8, 0xff])], 'box-1.jpg', { type: 'image/jpeg' });
+  const img2 = new globalThis.File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'box-2.png', { type: 'image/png' });
+  fireEvent.change(fileInput, { target: { files: [img1, img2] } });
+  expect(screen.getByText('Đã chọn 2 ảnh')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'box-1.jpg' })).toHaveAttribute('src', 'blob:box-1.jpg');
+  expect(screen.getByRole('img', { name: 'box-2.png' })).toHaveAttribute('src', 'blob:box-2.png');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ ảnh box-1.jpg' }));
+  expect(screen.getByText('Đã chọn 1 ảnh')).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: 'box-1.jpg' })).not.toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'box-2.png' })).toBeInTheDocument();
+
+  // Backend upload error (e.g. > 4 MP) displays directly below photo area.
+  imageApi.upload.mockRejectedValueOnce({
+    code: 'IMAGE_DIMENSIONS_EXCEEDED',
+    status: 422,
+    fieldErrors: { documents: 'Ảnh vượt 4 megapixel. Hãy giảm kích thước ảnh.' }
+  });
+  fireEvent.click(submitBtn);
+  expect(await screen.findByText('Ảnh vượt 4 megapixel. Hãy giảm kích thước ảnh.')).toBeInTheDocument();
+  expect(fileInput).toHaveFocus();
+
+  // Backend 422 fieldErrors (e.g. remaining quantity exceeded) display under quantity input and focus it.
+  claimApi.submitClaim.mockRejectedValueOnce({
+    code: 'VALIDATION_FAILED',
+    status: 422,
+    fieldErrors: { quantity: 'Số lượng còn có thể báo lỗi là 1.' }
+  });
+  fireEvent.click(submitBtn);
+  expect(await screen.findByText('Số lượng còn có thể báo lỗi là 1.')).toBeInTheDocument();
+  expect(qtyInput).toHaveFocus();
+});
+
 test('FaultyProductClaimsPage enforces MSG107 for Sale Staff, MSG108/MSG109, and handles insufficient stock fallback to refund', async () => {
   const baseClaim = {
     id: CLAIM_ID,

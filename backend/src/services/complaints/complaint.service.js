@@ -9,6 +9,7 @@ import {
   APPEAL_WINDOW_MS, COMPLAINT_SCHEMA_VERSION, COMPLAINT_WINDOW_MS, complaintFinalAt, complaintState,
   instant, visitCompletion
 } from './complaint-lifecycle.js';
+import { complaintCodeMonth } from './complaint-code.service.js';
 import { bookingSummary, complaintCode, safeComplaint, visitSummary } from './complaint-projection.js';
 import { legacyCommandFingerprint, legacySubmitFingerprint } from './complaint-legacy-replay.js';
 
@@ -196,6 +197,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     const operation = target.scope === 'BOOKING' ? 'COMPLAINT_SUBMIT_BOOKING' : 'COMPLAINT_SUBMIT';
     const identity = { actorRef: actor.userId, resourceRef: target.visitId ?? target.bookingId, operation, key };
     const legacyFingerprint = legacySubmitFingerprint(input, expected);
+    let allocated = null;
     return run(async tx => {
       const asOf = now();
       const visit = target.visitId ? await tx.getVisit(target.visitId) : null;
@@ -218,8 +220,13 @@ export function createComplaintService({ repository, billing, readImage, clock =
       await tx.assertEvidence(payload.evidenceRefs, actor.userId);
       const id = randomUUID();
       await tx.changeHold(booking, id, actor.userId);
+      const yymm = complaintCodeMonth(asOf);
+      if (!allocated || allocated.yymm !== yymm) {
+        const code = typeof tx.nextComplaintCode === 'function' ? await tx.nextComplaintCode(asOf) : complaintCode(id);
+        allocated = { yymm, code };
+      }
       const record = await tx.createComplaint({
-        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: complaintCode(id),
+        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: allocated.code,
         ...payload, bookingId: booking.id, customerId: actor.userId, sitterId: visit?.sitterId ?? null,
         state: 'OPEN', billState: 'ON_HOLD', version: 0, objectionCount: 0,
         createdAt: asOf, updatedAt: asOf, openedAt: asOf
@@ -240,6 +247,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     const payload = normalizeSubmission(input);
     const fingerprint = hash(payload);
     const identity = { actorRef: actor.userId, resourceRef: orderRef, operation: 'COMPLAINT_SUBMIT_ORDER', key: commandKey(idempotencyKey) };
+    let allocated = null;
     return run(async tx => {
       const asOf = now();
       const order = await tx.getOrder(orderRef);
@@ -253,8 +261,13 @@ export function createComplaintService({ repository, billing, readImage, clock =
       enforceEligibility(deadline(instant(order.deliveredAt), asOf, isOpen(records, null, asOf), null, 'ORDER_DELIVERED'));
       await tx.assertEvidence(payload.evidenceRefs, actor.userId);
       const id = randomUUID();
+      const yymm = complaintCodeMonth(asOf);
+      if (!allocated || allocated.yymm !== yymm) {
+        const code = typeof tx.nextComplaintCode === 'function' ? await tx.nextComplaintCode(asOf) : complaintCode(id);
+        allocated = { yymm, code };
+      }
       const record = await tx.createComplaint({
-        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: complaintCode(id),
+        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: allocated.code,
         ...payload, scope: 'ORDER', orderId: orderRef, customerId: actor.userId, state: 'OPEN', version: 0,
         objectionCount: 0, createdAt: asOf, updatedAt: asOf, openedAt: asOf
       });
