@@ -72,13 +72,6 @@ export function createReviewRouter({
     createReviewController({ service }).createRoot
   );
 
-  router.post(
-    '/sitter/visits/:visitId',
-    requireRoles('PET_SITTER'),
-    csrf,
-    createReviewController({ service }).createSitterVisitsByVisitId
-  );
-
   router.get(
     '/:reviewId',
     requireRoles('CUSTOMER', 'STAFF'),

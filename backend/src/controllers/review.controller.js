@@ -75,33 +75,6 @@ export function createReviewController({ service } = {}) {
       });
       return send(res, req, result, result?.pending ? 202 : 201);
     },
-    createSitterVisitsByVisitId: async (req, res) => {
-      if (
-        typeof service.rateCustomer !== 'function' &&
-        typeof service.rateSitter !== 'function'
-      ) {
-        throw new AppError(
-          503,
-          'REVIEW_UNAVAILABLE',
-          'Sitter rating is unavailable'
-        );
-      }
-      const input = body(req, [
-        'expectedVersion',
-        'rating',
-        'comment',
-        'feedback',
-        'tags'
-      ]);
-      const rate = service.rateCustomer ?? service.rateSitter;
-      const result = await rate({
-        ...input,
-        actor: req.auth,
-        visitId: req.params.visitId,
-        idempotencyKey: req.get('Idempotency-Key')
-      });
-      return send(res, req, result, result?.pending ? 202 : 201);
-    },
     getByReviewId: async (req, res) => {
       if (typeof service.get !== 'function')
         throw new AppError(

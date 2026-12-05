@@ -38,12 +38,8 @@ server for access notes only in the allowed window. Replacement handover is a
 server command; the page never grants access from a local flag. Route and live
 Visit/Assignment wiring remain `INTEGRATION_PENDING` under P34/P01.
 
-`SitterVisitReviewPage` submits a `SITTER_TO_CUSTOMER` rating through the
-injected `sitter-review-api.js` adapter. It shows server pending, forbidden,
-validation, and policy-decision states and never claims success for an
-unacknowledged response. P34 owns the final route and provider wiring; P01's
-SITTER-FEEDBACK decision still gates the live rating window, visibility, and
-moderation policy.
+GBR-48 / UC-87 allows Customers to rate Pet Sitters from Booking Details only.
+The Sitter workspace does not provide a Customer rating page or rating adapter.
 
 The Pet Sitter workspace does not link to complaint content. Complaint access
 belongs to the Customer who submitted it and Staff/Admin handling the case.
