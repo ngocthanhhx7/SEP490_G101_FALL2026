@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { AppRoutes } from '../../src/routes/AppRoutes.jsx';
@@ -173,12 +173,22 @@ test.each([
   ['the same visit is rescheduled', visitId],
   ['the care plan replaces the operational visit', nextVisitId]
 ])('UC-78 uses the refreshed operational ID when %s', async (_label, refreshedId) => {
-  let booking = makeBooking([first]);
-  show({ readBooking: () => booking });
-  expect((await visitTable()).getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', visitPath);
-  booking = makeBooking([{ ...first, id: refreshedId, startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T01:30:00Z' }]);
-  fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' }));
-  const table = await visitTable();
-  expect(await table.findByRole('cell', { name: '08:00 – 08:30' })).toBeVisible();
-  expect(table.getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', detailPath + '/visits/' + refreshedId);
+  const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  try {
+    let booking = makeBooking([first]);
+    show({ readBooking: () => booking });
+    expect((await visitTable()).getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', visitPath);
+    booking = makeBooking([{ ...first, id: refreshedId, startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T01:30:00Z' }]);
+    await act(async () => {
+      document.dispatchEvent(new window.Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    const table = await visitTable();
+    expect(await table.findByRole('cell', { name: '08:00 – 08:30' })).toBeVisible();
+    expect(table.getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', detailPath + '/visits/' + refreshedId);
+  } finally {
+    if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+    else delete document.visibilityState;
+  }
 });

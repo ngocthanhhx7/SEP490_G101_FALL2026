@@ -2,6 +2,7 @@ import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
 import { VISIT_AWAITING_PAYMENT } from '../../constants/booking-messages.js';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
+import { googleMapsDirections } from '../../utils/maps.js';
 import './booking-details.css';
 
 const zone = { timeZone: 'Asia/Ho_Chi_Minh' };
@@ -87,6 +88,30 @@ export function BookingDetailsContent({ booking, visitActions }) {
     ? booking.state === 'PAYMENT_EXPIRED' ? 'Hết hạn trả trước'
       : ({ PAID: 'Đã thanh toán trước', UNPAID: 'Chờ thanh toán trước' })[booking.paymentState] ?? 'Đang cập nhật trạng thái trả trước'
     : paymentStatus[booking.paymentState] ?? 'Đang cập nhật';
+  const paymentBadgeState = prepay && booking.state === 'PAYMENT_EXPIRED'
+    ? 'EXPIRED'
+    : booking.paymentState === 'PAID'
+      ? 'PAID'
+      : booking.paymentState === 'UNPAID'
+        ? 'UNPAID'
+        : 'PENDING';
+  const addressEntries = [];
+  const seenAddresses = new Set();
+  for (const row of terms) {
+    const raw = typeof row?.serviceAddress === 'string' ? row.serviceAddress.trim() : '';
+    if (!raw || seenAddresses.has(raw)) continue;
+    seenAddresses.add(raw);
+    const display = [raw, row.areaName && `(${row.areaName})`].filter(Boolean).join(' ');
+    addressEntries.push({ address: raw, display, mapsUrl: googleMapsDirections(raw) });
+  }
+  if (addressEntries.length === 0) {
+    for (const row of booking.visits ?? []) {
+      const raw = typeof row?.serviceAddress === 'string' ? row.serviceAddress.trim() : '';
+      if (!raw || seenAddresses.has(raw)) continue;
+      seenAddresses.add(raw);
+      addressEntries.push({ address: raw, display: raw, mapsUrl: googleMapsDirections(raw) });
+    }
+  }
   const serviceNames = summary(terms.map(row => row.serviceName));
   const pets = unique(terms.flatMap(row => row.petNames ?? []));
   const title = serviceNames === '—' ? 'Lịch chăm sóc thú cưng' : serviceNames + (pets.length && !pets.every(pet => serviceNames.toLocaleLowerCase('vi').includes(pet.toLocaleLowerCase('vi'))) ? ' cho ' + pets.join(', ') : '');
@@ -111,8 +136,21 @@ export function BookingDetailsContent({ booking, visitActions }) {
           <Row label="Dịch vụ">{summary(terms.map(row => row.serviceName &&
             [row.serviceName, row.durationMinutes && `${row.durationMinutes} phút`].filter(Boolean).join(', ')))}</Row>
           <Row label="Thú cưng">{summary(terms.flatMap(row => row.petNames))}</Row>
-          <Row label="Địa chỉ">{summary(terms.map(row =>
-            row.serviceAddress && [row.serviceAddress, row.areaName && `(${row.areaName})`].filter(Boolean).join(' ')))}</Row>
+          <Row label="Địa chỉ">{addressEntries.length ? (
+            <div className="booking-details__addresses">
+              {addressEntries.map(entry => (
+                <div key={entry.address} className="booking-details__address-item">
+                  <span>{entry.display}</span>
+                  {entry.mapsUrl && (
+                    <a className="booking-details__action-link booking-details__maps-link"
+                      href={entry.mapsUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+                      Chỉ đường bằng Google Maps
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : '—'}</Row>
           <Row label="Ngày">{days.length > 1 ? `${days[0]} – ${days.at(-1)}` : days[0] ?? '—'}</Row>
           <Row label="Giờ chăm sóc">{summary(terms.map(row => row.startAt && time(row.startAt)))}</Row>
           <Row label="Người chăm sóc mong muốn">{requestedSitters.length ? requestedSitters.join(' · ') : <Placeholder>Không chọn trước</Placeholder>}</Row>
@@ -137,7 +175,9 @@ export function BookingDetailsContent({ booking, visitActions }) {
           <Row label="Giá một buổi">{summary(price.visitPricesVnd.map(amount))}</Row>
           <Row label="Giảm giá">{discount > 0 ? `− ${amount(discount)}` : amount(discount)}</Row>
           <Row label="Tổng"><strong className="booking-details__total">{amount(price.totalVnd)}</strong></Row>
-          <Row label="Thanh toán">{payment}</Row>
+          <Row label="Thanh toán">
+            <span className="booking-details__payment-status" data-payment-state={paymentBadgeState}>{payment}</span>
+          </Row>
           {postpay && <Row label="Hoá đơn">Chưa có dữ liệu</Row>}
         </dl>
         {visitActions?.paymentAction}
