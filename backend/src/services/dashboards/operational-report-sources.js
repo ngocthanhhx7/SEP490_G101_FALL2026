@@ -37,7 +37,19 @@ const base = (prefix, at, state, extra = {}) => ({ $project: {
 const bookingCode = coalesce('$booking.bookingCode', '$booking.code', null);
 const linkedBooking = join('bookings', 'bookingId', 'booking', bookingFields);
 const linkedAppointment = join('groomingappointments', 'reportAppointmentId', 'appointment', appointmentFields);
+const linkedPaymentAppointment = join('groomingappointments', 'reportAppointmentId', 'appointment', {
+  ...appointmentFields, 'shopPayments.providerTransactionReference': 1
+});
 const serviceReference = coalesce(str('$counterReceiptId'), bookingCode, str('$bookingId'), '$appointment.code', str('$reportAppointmentId'), null);
+const hasShopPayments = choose({ $isArray: '$shopPayments' }, { $gt: [{ $size: '$shopPayments' }, 0] }, false);
+// A UC-60 successful VietQR receipt is authoritative in shopPayments. Only
+// exclude an exact matching verified non-basket receipt, never late/refunded
+// money or a counter prepayment for the same appointment.
+const duplicateShopReceipt = and(eq('$state', 'VERIFIED'), eq('$provider', 'PAYOS'),
+  eq(coalesce(basket, null), null), present('$providerTransactionReference'),
+  { $ne: ['$providerTransactionReference', ''] },
+  inSet('$providerTransactionReference', coalesce('$appointment.shopPayments.providerTransactionReference', [])));
+const shopReceiptTotal = { $add: ['$shopPayments.amountVnd', '$reportTip'] };
 
 // A successful counter basket receipt is one physical payment, even if the
 // receiptMoney field is an allocation for the first booking in that basket.
@@ -80,12 +92,13 @@ export function reportSources(bounds) {
       { $match: { 'intent.orderId': null, $or: [
         { bookingId: { $ne: null } }, { counterReceiptId: { $ne: null } },
         { groomingAppointmentId: { $ne: null } }, { 'intent.bookingId': { $ne: null } },
-        { 'intent.kind': 'COUNTER_BOOKING' }
+        { 'intent.kind': 'COUNTER_BOOKING' }, { 'intent.groomingAppointmentId': { $ne: null } }
       ] } },
       { $set: { bookingId: coalesce('$bookingId', '$intent.bookingId', null),
         counterReceiptId: coalesce('$counterReceiptId', '$intent.counterReceiptId', null),
         reportAppointmentId: coalesce('$groomingAppointmentId', '$intent.groomingAppointmentId', null) } },
-      ...linkedBooking, ...linkedAppointment,
+      ...linkedBooking, ...linkedPaymentAppointment,
+      { $match: { $expr: { $not: [duplicateShopReceipt] } } },
       base('payment', '$receivedAt', paymentState, {
         reference: serviceReference, customerId: str(coalesce('$customerId', '$intent.customerId', '$booking.customerId', '$appointment.customerId')),
         appointmentId: str('$reportAppointmentId'), method: '$provider', counter: present(basket),
@@ -105,7 +118,30 @@ export function reportSources(bounds) {
       })
     ] },
     { tab: 'payments', collection: 'groomingappointments', pipeline: [
+      // UC-60 records one entry per collection, with service amount and tip
+      // separate. Filter again after unwinding; a matching appointment does
+      // not mean all of its historical receipts belong to the selected period.
+      range('shopPayments.paidAt', bounds),
+      { $match: { $expr: hasShopPayments } },
+      { $unwind: { path: '$shopPayments', includeArrayIndex: 'reportShopIndex' } },
+      range('shopPayments.paidAt', bounds),
+      { $set: { reportTip: coalesce('$shopPayments.tipVnd', 0) } },
+      base('shop-receipt', '$shopPayments.paidAt', { $literal: 'PAID' }, {
+        // The writer appends receipts; an appointment + array position remains
+        // unique across pages without exposing the bank reference/payment id.
+        id: { $concat: ['shop-receipt:', str('$_id'), ':', str('$reportShopIndex')] },
+        appointmentId: str('$_id'), reference: coalesce('$code', str('$_id')),
+        method: '$shopPayments.method', tipVnd: choose(money('$reportTip'), '$reportTip', null),
+        amountVnd: choose(and(money('$shopPayments.amountVnd'), money('$reportTip')),
+          choose(money(shopReceiptTotal), shopReceiptTotal, null), null)
+      })
+    ] },
+    { tab: 'payments', collection: 'groomingappointments', pipeline: [
       range('payment.paidAt', bounds),
+      // Older aggregate records (also used by customer-tier legacyGroomingCharge)
+      // include tip in amountVnd. Never read this summary when itemized receipts
+      // exist, even when none of their dates fall in the selected range.
+      { $match: { $expr: { $not: [hasShopPayments] } } },
       { $set: { reportPrepaid: choose(present('$prepaid'), '$prepaid.amountVnd', 0),
         reportTip: coalesce('$payment.tipVnd', 0) } },
       { $set: { reportAmount: choose(and(money('$payment.amountVnd'), money('$reportPrepaid')),

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/g
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { createOperationalReportService } from '../../src/services/dashboards/operational-report.service.js';
+import { createGroomingHandBack } from '../../src/services/grooming/grooming-hand-back.service.js';
 import { reportFilters } from '../../src/validators/operational-report.validator.js';
 import { dashboardReadRuntimeModule } from '../../src/routes/dashboard-runtime.routes.js';
 import express from 'express';
@@ -38,6 +39,29 @@ const receipt = (extra = {}) => ({ bookingId, state: 'VERIFIED', provider: 'PAYO
 const refund = (extra = {}) => ({ bookingId, currency: 'VND', amountVnd: 50000, state: 'RECORDED', recordedAt: at, ...extra });
 const visit = state => ({ bookingId, customerId, sitterId, state, startAt: at, endAt: new Date(+at + 3600000),
   snapshots: { serviceName: 'Demo care', privateAccessNotes: 'never-expose-notes' } });
+
+// Use the actual UC-60 writer on a ready pet in the isolated report replica.
+// Only the prerequisite appointment and counter receipt are synthetic.
+async function readyGrooming({ serviceAmount, prepaidAmount = 0, surcharge = 0 } = {}) {
+  const staff = actor('STAFF');
+  await insert('users', { _id: new mongoose.Types.ObjectId(staff.userId), state: 'ACTIVE', roles: ['STAFF'] });
+  const previous = new Date('2026-12-02T01:00:00Z');
+  const prepaid = prepaidAmount ? {
+    createdChannel: 'COUNTER', prepaid: { amountVnd: prepaidAmount, paidAt: previous, receiptId: 'basket-uc96', method: 'COUNTER_CASH' },
+    payment: { amountVnd: prepaidAmount, paidAt: previous, method: 'CASH' }
+  } : { createdChannel: 'ONLINE' };
+  await insert('groomingappointments', { _id: spaId, customerId, code: 'GR-UC60', status: 'CHECKED_IN', version: 0,
+    slot: { startAt: previous }, pricing: { totalVnd: serviceAmount, currency: 'VND' },
+    pets: [{ _id: oid(), status: 'READY', finalPriceVnd: serviceAmount, assignedSitterId: sitterId,
+      surchargeConsent: surcharge > 0, surchargeVnd: surcharge }], ...prepaid });
+  let time = +previous;
+  const writer = createGroomingHandBack({ connection, clock: () => time });
+  return { async collect(amountVnd, tipVnd, expectedVersion, paidAt) {
+    time = +paidAt;
+    return writer.recordCashPayment(staff, String(spaId), { amountVnd, tipVnd, cashGivenVnd: amountVnd + tipVnd,
+      expectedVersion, ...(tipVnd > 0 && { tipSitterId: String(sitterId) }) });
+  } };
+}
 
 describe('FE-20 UC-89 - View Operational Reports', () => {
   test('01 default seven inclusive Vietnam days', async () => {
@@ -114,6 +138,83 @@ describe('FE-20 UC-89 - View Operational Reports', () => {
   test('15 shop-only payment includes tip and method', async () => {
     await insert('groomingappointments', { customerId, code: 'GR-002', payment: { paidAt: at, method: 'VIETQR', amountVnd: 220000, tipVnd: 20000 } });
     expect((await read(day)).items).toEqual([expect.objectContaining({ reference: 'GR-002', tipVnd: 20000, amountVnd: 220000, method: 'VIETQR' })]);
+  });
+  test('UC60 actual writer: multiple payments use their own Vietnam date, not last summary date', async () => {
+    const previous = new Date('2026-12-02T01:00:00Z');
+    const writer = await readyGrooming({ serviceAmount: 400000 });
+    await writer.collect(300000, 0, 0, previous);
+    await writer.collect(100000, 0, 1, at);
+    const stored = await connection.db.collection('groomingappointments').findOne({ _id: spaId });
+    expect(stored.payment).toMatchObject({ amountVnd: 400000, paidAt: at });
+    expect(stored.shopPayments).toMatchObject([{ amountVnd: 300000, paidAt: previous }, { amountVnd: 100000, paidAt: at }]);
+    expect(await read(day)).toMatchObject({ counts: { payments: 1 }, totals: { receivedVnd: 100000 },
+      items: [expect.objectContaining({ reference: 'GR-UC60', at: at.toISOString(), amountVnd: 100000 })] });
+    expect(await read({ from: '2026-12-02', to: '2026-12-02' })).toMatchObject({
+      counts: { payments: 1 }, totals: { receivedVnd: 300000 }, items: [expect.objectContaining({ at: previous.toISOString(), amountVnd: 300000 })] });
+    const period = { from: '2026-12-02', to: '2026-12-04', limit: 1 };
+    const first = await read(period);
+    const second = await read({ ...period, cursor: first.nextCursor });
+    expect(first.totals.receivedVnd).toBe(400000);
+    expect(second.totals.receivedVnd).toBe(400000);
+    expect([first.items[0].amountVnd, second.items[0].amountVnd]).toEqual([100000, 300000]);
+    expect(first.items[0].id).not.toBe(second.items[0].id);
+    expect(second.nextCursor).toBeNull();
+  });
+  test.each([[300000, 50000], [10000, 50000]])('UC60 actual writer: service %i and tip %i are added exactly once', async (serviceAmount, tipVnd) => {
+    const writer = await readyGrooming({ serviceAmount });
+    await writer.collect(serviceAmount, tipVnd, 0, at);
+    const stored = await connection.db.collection('groomingappointments').findOne({ _id: spaId });
+    expect(stored.payment).toMatchObject({ amountVnd: serviceAmount, tipVnd });
+    expect(stored.tips).toMatchObject([{ amountVnd: tipVnd }]);
+    expect(await read(day)).toMatchObject({ counts: { payments: 1 }, totals: { receivedVnd: serviceAmount + tipVnd, tipVnd },
+      items: [expect.objectContaining({ amountVnd: serviceAmount + tipVnd, tipVnd, method: 'CASH' })] });
+  });
+  test('UC60 actual writer: counter prepaid basket and later additional collection stay disjoint', async () => {
+    const previous = new Date('2026-12-02T01:00:00Z');
+    const writer = await readyGrooming({ serviceAmount: 200000, prepaidAmount: 200000, surcharge: 50000 });
+    await insert('payments', receipt({ bookingId: null, counterReceiptId: 'basket-uc96', groomingAppointmentId: spaId,
+      state: 'COUNTER_VERIFIED', provider: 'COUNTER_CASH', counterTotalVnd: 200000,
+      receiptMoney: { amountVnd: 200000, currency: 'VND' }, receivedAt: previous, verifiedAt: previous }));
+    await writer.collect(50000, 20000, 0, at);
+    expect(await read(day)).toMatchObject({ counts: { payments: 1 }, totals: { receivedVnd: 70000, tipVnd: 20000 },
+      items: [expect.objectContaining({ reference: 'GR-UC60', amountVnd: 70000 })] });
+    expect(await read({ from: '2026-12-02', to: '2026-12-02' })).toMatchObject({ counts: { payments: 1 },
+      totals: { receivedVnd: 200000, tipVnd: 0 } });
+    expect(await read({ from: '2026-12-02', to: '2026-12-04' })).toMatchObject({ counts: { payments: 2 },
+      totals: { receivedVnd: 270000, tipVnd: 20000 } });
+  });
+  test('itemized VietQR and matching receipt are not double counted; distinct late receipt is retained', async () => {
+    await insert('groomingappointments', { _id: spaId, customerId, code: 'GR-QR',
+      shopPayments: [{ paymentId: 'vietqr:123', paidAt: at, method: 'VIETQR', amountVnd: 300000,
+        tipVnd: 50000, providerTransactionReference: 'synthetic-verified-shop' }],
+      tips: [{ amountVnd: 50000 }], payment: { paidAt: at, amountVnd: 300000, tipVnd: 50000 } });
+    await insert('payments', receipt({ bookingId: null, groomingAppointmentId: spaId,
+      providerTransactionReference: 'synthetic-verified-shop', receiptMoney: { amountVnd: 350000, currency: 'VND' } }));
+    await insert('payments', receipt({ bookingId: null, groomingAppointmentId: spaId,
+      state: 'RECONCILIATION_REQUIRED', providerTransactionReference: 'synthetic-distinct-late', lateRefundId: 'late-1',
+      receiptMoney: { amountVnd: 10000, currency: 'VND' } }));
+    const report = await read(day);
+    expect(report).toMatchObject({ counts: { payments: 2 }, totals: { receivedVnd: 360000, tipVnd: 50000, reconciliationCount: 1 } });
+    expect(report.items).toEqual(expect.arrayContaining([expect.objectContaining({ method: 'VIETQR', amountVnd: 350000, tipVnd: 50000 }),
+      expect.objectContaining({ reconciliation: true, amountVnd: 10000 })]));
+    expect(JSON.stringify(report)).not.toContain('synthetic-verified-shop');
+  });
+  test('itemized payments at the same timestamp have stable separate rows across pages', async () => {
+    const writer = await readyGrooming({ serviceAmount: 100000 });
+    await writer.collect(40000, 1000, 0, at);
+    await writer.collect(60000, 2000, 1, at);
+    const first = await read({ ...day, limit: 1 });
+    const second = await read({ ...day, limit: 1, cursor: first.nextCursor });
+    expect(first.counts.payments).toBe(2);
+    expect(first.totals).toMatchObject({ receivedVnd: 103000, tipVnd: 3000 });
+    expect(new Set([first.items[0].id, second.items[0].id]).size).toBe(2);
+    expect(second.nextCursor).toBeNull();
+  });
+  test.each([{ amountVnd: -1, tipVnd: 0 }, { amountVnd: 100, tipVnd: '50' },
+    { amountVnd: Number.MAX_SAFE_INTEGER, tipVnd: 1 }])('invalid itemized receipt fails closed: %j', async fields => {
+    await insert('groomingappointments', { customerId, shopPayments: [{ paymentId: 'invalid', paidAt: at, method: 'CASH', ...fields }],
+      payment: { amountVnd: 100, paidAt: at } });
+    await expect(read(day)).rejects.toMatchObject({ status: 503, code: 'INVALID_REPORT_MONEY' });
   });
   test('verified counter cash fallback receipt is received once even before refund is recorded', async () => {
     const intentId = oid();

@@ -101,3 +101,7 @@ UC-89 uses a separate Admin-only operational report reader, not workspace
 analytics. See [report API](../../../../doc/api/operational-reports.md).
 The read uses a MongoDB snapshot and date-bounded source projections;
 financial totals are calculated from recorded receipts/refunds, not prices.
+UC-60 shop collections are projected per shopPayments entry and its own paidAt;
+the report adds that entry's tip once, without reusing the appointment summary,
+separate tips array or prepaid counter amount. Legacy aggregate-only records
+retain the documented legacy fallback.

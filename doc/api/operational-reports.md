@@ -17,10 +17,18 @@ between pages can change counts; reload starts at page one.
 
 Sources: bookings.createdAt; current visits.startAt (excluding SUPERSEDED);
 groomingappointments.slot.startAt; payments.receivedAt, failed payment
-intents.failedAt, groomingappointments.payment.paidAt; refunds.recordedAt or
+intents.failedAt, groomingappointments.shopPayments[].paidAt (UC-60), or
+payment.paidAt for legacy records without itemized receipts; refunds.recordedAt or
 approved decision timestamp. Counter basket receipts use counterTotalVnd once,
-not the allocated receiptMoney for each booking. Shop payments use the recorded
-amount less any counter prepaid portion, with recorded tip included.
+not the allocated receiptMoney for each booking. Each UC-60 shop receipt is one
+row, filtered by its own paidAt, with amountVnd = recorded service amount + tipVnd.
+Neither the aggregate payment summary nor the separate tips array is added again.
+Prepaid counter money is already in the basket receipt; the shop receipt is the
+additional collection only. Exact matching verified non-basket payOS receipts
+with the same appointment and provider transaction reference are not counted twice;
+separate verified late/reconciliation receipts remain included. Legacy records
+without itemized receipts retain the aggregate amount less the counter prepaid
+portion (the legacy amount already includes tip, as in customer-tier legacyGroomingCharge).
 Verified late receipts with recorded refunds and verified counter cash fallback
 receipts awaiting reconciliation are shown as paid/reconciliation.
 Other reconciliation events are shown separately, not treated as successful
