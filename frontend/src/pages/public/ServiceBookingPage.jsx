@@ -1124,17 +1124,17 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
   if (catalog.status === 'loading') return <main className="pwc-page"><p role="status">Đang tải dịch vụ…</p></main>;
   if (!service) return <main className="pwc-page"><h1>Dịch vụ chưa khả dụng</h1>
     <p role="alert" className="booking-error">Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.</p>
-    <Link data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
+    <Link className="pwc-action-link" data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
   if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
-    ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>
+    ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link className="pwc-action-link" to={'/services/' + service.id}>Xem dịch vụ</Link></main>
     : <Navigate to={groomingPath(service)} replace />;
   if (!params.get('booking') && !canBookOnline(service))
     return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
       <p role="alert" className="booking-error">Đặt online chỉ áp dụng cho dịch vụ có địa điểm chăm sóc đã công bố. Dịch vụ tắm và làm đẹp tại cửa hàng dùng luồng đặt lịch riêng.</p>
-      <Link to="/services">Về danh mục</Link></main>;
+      <Link className="pwc-action-link" to="/services">Về danh mục</Link></main>;
   const visual = serviceVisual(service);
-  return <main className="pwc-page service-booking"><Link className="pwc-service-page-back" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
+  return <main className="pwc-page service-booking"><Link className="pwc-service-page-back pwc-action-link" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p><strong>Giá cơ bản:</strong> {formatCatalogPrice(service.price)}</p><p className="booking-service__price-note">Giá thực tế phụ thuộc vào thú cưng, số buổi và các ưu đãi áp dụng.</p></div></header>
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
       : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy fixedVisitDuration requireCareConfirmation singlePetLayout mobile={mobile} onBooked={booking => {

@@ -19,7 +19,7 @@ export function HomeProductPreview({ api: apiOverride }) {
     {resource.status === 'error' && <Notice state="error" title="Chưa tải được sản phẩm"
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
     {resource.status === 'empty' && <Notice state="empty" title="Sản phẩm đang được cập nhật"
-      action={<Link to="/products">Khám phá cửa hàng</Link>} />}
+      action={<Link className="pwc-action-link" to="/products">Khám phá cửa hàng</Link>} />}
     {resource.status === 'success' && <div className="pwc-shop-grid">{resource.data.map(product => <ProductCard key={product.id} product={product} />)}</div>}
   </div>;
 }

@@ -327,7 +327,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
         {affected.status === 'success' && affected.visits.length > 0 && <ul>
           {affected.visits.map(visit => <li key={visit.id}>
             Chăm sóc: {visit.serviceName} — {new Date(visit.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
-            {' '}<Link to={`/sitter/visits/${visit.id}`}>Xem buổi / rút ca</Link>
+            {' '}<Link className="pwc-action-link" to={`/sitter/visits/${visit.id}`}>Xem buổi / rút ca</Link>
           </li>)}
         </ul>}
         {affected.status === 'success' && affected.grooming.length > 0 && <ul>

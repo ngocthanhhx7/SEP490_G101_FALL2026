@@ -210,6 +210,9 @@ describe('Product List & Product Details ratings (UC-55, UC-56)', () => {
     renderShop(api, '/products/p2', null);
     await screen.findByRole('heading', { name: 'Vòng cổ chuông cho mèo' });
     expect(await screen.findAllByText('Chưa có đánh giá')).toHaveLength(2);
+    const ratingLink = screen.getByRole('link', { name: 'Chưa có đánh giá' });
+    expect(ratingLink).toHaveClass('pwc-action-link');
+    expect(ratingLink).toHaveAttribute('href', '#product-ratings-title');
   });
 });
 

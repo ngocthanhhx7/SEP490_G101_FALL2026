@@ -59,6 +59,7 @@ test('service details show its published care steps and source separately from b
   fireEvent.click(within(workflow).getByText('Kiểm tra dây dắt'));
   expect(within(workflow).getByText('Chó · Ngoài trời')).toBeVisible();
   expect(within(workflow).getByRole('link', { name: 'www.gov.uk' })).toHaveAttribute('href', 'https://www.gov.uk/example');
+  expect(within(workflow).getByRole('link', { name: 'www.gov.uk' })).not.toHaveClass('pwc-action-link');
   expect(screen.getByRole('heading', { name: 'Các bước đặt lịch và theo dõi' })).toBeVisible();
 });
 
@@ -285,6 +286,7 @@ test('service details return a not-found state for an unpublished service', asyn
   expect(
     screen.getByRole('link', { name: 'Xem danh mục dịch vụ' })
   ).toHaveAttribute('href', '/services');
+  expect(screen.getByRole('link', { name: 'Xem danh mục dịch vụ' })).toHaveClass('pwc-action-link');
 });
 
 test('UC-09 separates published service areas and policies with working navigation', async () => {

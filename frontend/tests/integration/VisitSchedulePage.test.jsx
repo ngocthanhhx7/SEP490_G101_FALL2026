@@ -108,12 +108,15 @@ describe('UC-28 Visit Schedule page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Lịch các buổi · BK-0042' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' })).toHaveAttribute('href', `/account/bookings/${bookingId}`);
+    expect(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' })).toHaveClass('pwc-action-link');
+    expect(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' })).toHaveAttribute('data-page-back');
     expect(screen.getByText(/Dắt chó đi dạo · 03\/11 – 08\/11\/2026 · .* · 7 buổi/)).toBeVisible();
     expect(screen.getByText(/Mỗi buổi có khung giờ và trạng thái riêng/)).toBeVisible();
 
     const day03 = screen.getByRole('region', { name: 'Thứ Ba 03/11' });
     expect(within(day03).getByText('23:30 – 00:00')).toBeVisible();
     expect(within(day03).getByRole('link')).toHaveAttribute('href', `/account/bookings/${bookingId}/visits/v-late-night`);
+    expect(within(day03).getByRole('link')).not.toHaveClass('pwc-action-link');
 
     const day04 = screen.getByRole('region', { name: 'Thứ Tư · hôm nay 04/11' });
     expect(day04).toHaveClass('visit-schedule-day--today');

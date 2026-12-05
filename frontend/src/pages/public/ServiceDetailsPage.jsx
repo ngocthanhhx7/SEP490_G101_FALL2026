@@ -261,7 +261,7 @@ function ServiceDetails({ service, services }) {
           <div>
             <h2 id="pwc-detail-safety-title">Lưu ý an toàn và giới hạn chăm sóc</h2>
             <ul>{safety.map((item, index) => <li key={index}>{item}</li>)}</ul>
-            {hasWorkflow && <a href="#care-workflow">Xem hướng dẫn trong quy trình chăm sóc</a>}
+            {hasWorkflow && <a className="pwc-action-link" href="#care-workflow">Xem hướng dẫn trong quy trình chăm sóc</a>}
           </div>
         </section>
       )}
@@ -309,7 +309,7 @@ function ServiceDetailsResource({ serviceId, loadCatalog }) {
           <p>{catalog.data?.available ? 'Dịch vụ này không nằm trong danh mục đang được công bố.' : 'Thông tin dịch vụ hiện chưa sẵn sàng.'}</p>
         </div>
       )}
-      <p><Link data-page-back to="/services">Xem danh mục dịch vụ</Link></p>
+      <p><Link className="pwc-action-link" data-page-back to="/services">Xem danh mục dịch vụ</Link></p>
     </div>
   );
 }
