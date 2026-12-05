@@ -124,6 +124,10 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
 
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
   const feedingBox = await screen.findByLabelText('Cho ăn (Milo)');
+  const back = screen.getByRole('link', { name: 'Quay lại chi tiết lịch đặt' });
+  expect(back).toHaveClass('pwc-action-link');
+  expect(back).toHaveAttribute('href', `/account/bookings/${BOOKING_ID}`);
+  expect(back).toHaveAttribute('data-page-back');
   expect(feedingBox).toHaveValue('Ăn hạt');
   expect(screen.getByText('Đã huỷ')).toBeInTheDocument();
 

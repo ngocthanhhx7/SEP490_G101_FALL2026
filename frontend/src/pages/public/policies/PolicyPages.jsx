@@ -235,7 +235,7 @@ function PolicyArticle({ policy }) {
           ))}
         </div>
       </div>
-      <Link to="/contact" state={{ helpFrom: pathname }}>Cần giải thích thêm?</Link>
+      <Link className="pwc-action-link" to="/contact" state={{ helpFrom: pathname }}>Cần giải thích thêm?</Link>
     </article>
   );
 }
@@ -280,7 +280,7 @@ function EmbeddedArticle({ policy, embedded }) {
     <details className="policy-version-row"><summary>Thông tin phiên bản</summary>
       <p>{policy.version}</p>
     </details>
-    {!embedded && <p><Link to="/contact" state={{ helpFrom: location.pathname }}>Cần giải thích thêm?</Link></p>}
+    {!embedded && <p><Link className="pwc-action-link" to="/contact" state={{ helpFrom: location.pathname }}>Cần giải thích thêm?</Link></p>}
   </article>;
 }
 

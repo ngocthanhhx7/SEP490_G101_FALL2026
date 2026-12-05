@@ -459,6 +459,8 @@ test('UC-27 bottom controls hide self-pointing detail link on Booking Details, l
 
   const mapsLink = screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' });
   expect(mapsLink).toHaveClass('booking-details__action-link');
+  expect(mapsLink).toHaveClass('pwc-action-link');
+  expect(mapsLink).toHaveAttribute('target', '_blank');
 
   expect(screen.getByText('Bắt đầu: 02/12/2026 10:01')).toBeVisible();
   expect(screen.getByText('Hoàn tất: 02/12/2026 10:30')).toBeVisible();
@@ -473,6 +475,7 @@ test('UC-27 bottom controls hide self-pointing detail link on Booking Details, l
   );
   expect(await screen.findByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveAttribute('href', '/account/bookings/booking-paid-active');
+  expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveClass('pwc-action-link');
 });
 
 test('does not show or mark paid toast when first opening a CANCELLED PAID booking, while keeping it for active paid bookings', async () => {
