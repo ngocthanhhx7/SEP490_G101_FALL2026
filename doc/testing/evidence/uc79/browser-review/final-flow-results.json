@@ -1,0 +1,225 @@
+{
+  "sourceCommit": "25d20aa20eafca8ab0ef3fd4da82f8af1d90e4e1",
+  "assets": [
+    "index-BkVxg-bV.js",
+    "index-DO8poWNY.css"
+  ],
+  "cases": [
+    {
+      "case": "final approval",
+      "before": {
+        "version": 2,
+        "dayOffDates": [
+          "2026-12-10"
+        ],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 3,
+        "dayOffDates": [
+          "2026-12-10",
+          "2026-12-09"
+        ],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "detail": {
+        "id": "6b138b28361451115c89615a",
+        "sitterId": "6b1386f9361451115c8960a3",
+        "startDate": "2026-12-09",
+        "endDate": "2026-12-09",
+        "reason": "UC79 final reject",
+        "state": "APPROVED",
+        "sentAt": "2026-12-05T03:55:20.723Z",
+        "decidedBy": "6b1386f9361451115c8960a1",
+        "decidedAt": "2026-12-05T03:55:22.025Z",
+        "staffNote": "",
+        "version": 1,
+        "affectedVisitCount": 1,
+        "affectedGroomingCount": 0,
+        "sitterName": "Sitter Demo UC79",
+        "availabilityVersion": 3,
+        "impactVersion": "643d5437104296e21d906ecb15b2c96ad278f20cfc4af53b12bb6069bd853726",
+        "legacyVisitHistory": false,
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896139",
+            "startAt": "2026-12-09T03:00:00.000Z",
+            "endAt": "2026-12-09T04:00:00.000Z",
+            "serviceName": "Synthetic home care",
+            "currentStartAt": "2026-12-09T03:00:00.000Z",
+            "currentEndAt": "2026-12-09T04:00:00.000Z",
+            "state": "SCHEDULED",
+            "checkedIn": false,
+            "replacementSitterName": null,
+            "handoverStatus": "AWAITING_REPLACEMENT",
+            "handoverAcceptedAt": null
+          }
+        ],
+        "grooming": [],
+        "withdrawalRequired": false,
+        "serverNow": "2026-12-05T03:55:23.030Z"
+      }
+    },
+    {
+      "case": "final stale approval",
+      "expectedVersion": 2,
+      "actualVersion": 3,
+      "unchanged": true
+    },
+    {
+      "case": "final mobile rejection and uncertain retry",
+      "intercepted": 1,
+      "noteRequired": true,
+      "before": {
+        "version": 3,
+        "dayOffDates": [
+          "2026-12-10",
+          "2026-12-09"
+        ],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "after": {
+        "version": 3,
+        "dayOffDates": [
+          "2026-12-10",
+          "2026-12-09"
+        ],
+        "visits": [
+          {
+            "id": "6b1386fe361451115c896137",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          },
+          {
+            "id": "6b1386fe361451115c896139",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613b",
+            "state": "SCHEDULED",
+            "sitterId": null,
+            "handoverRequired": true,
+            "handoverAccepted": false,
+            "version": 2
+          },
+          {
+            "id": "6b1386fe361451115c89613d",
+            "state": "ASSIGNED",
+            "sitterId": "6b1386f9361451115c8960a3",
+            "handoverRequired": false,
+            "handoverAccepted": false,
+            "version": 1
+          }
+        ]
+      },
+      "state": "REJECTED",
+      "adapter": "CDP failed first successful response; UI retried same command"
+    }
+  ]
+}
