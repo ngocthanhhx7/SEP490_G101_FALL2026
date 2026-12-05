@@ -108,6 +108,37 @@ test.each([false, true])('UC25 facility pickup fee is rechecked without silently
     pickup: { addressId: 'address', policyVersion: 2, expectedFeeVnd: 30000 } });
 });
 
+test('single pet dropdown communicates choose, change and close without changing its accessible name', () => {
+  const select = jest.fn();
+  const props = { pets, species: ['DOG'], onChange: select };
+  const { rerender } = render(<BookingPetDropdown {...props} value="" />);
+  const button = petButton();
+  const action = () => button.querySelector('.booking-pet-dropdown__action');
+  expect(action()).toHaveTextContent(/^Chọn$/);
+  expect(action()).toHaveAttribute('aria-hidden', 'true');
+  expect(button).toHaveAccessibleName('Thú cưng Chọn thú cưng');
+  fireEvent.click(button);
+  expect(action()).toHaveTextContent(/^Đóng$/);
+  expect(button.querySelector('svg')).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'Milo · Chó · 8 kg' }));
+  expect(select).toHaveBeenCalledWith(pets[0]);
+  rerender(<BookingPetDropdown {...props} value="milo" />);
+  expect(action()).toHaveTextContent(/^Thay đổi$/);
+  expect(button).toHaveAccessibleName('Thú cưng Milo · Chó · 8 kg');
+  fireEvent.click(button);
+  expect(action()).toHaveTextContent(/^Đóng$/);
+  expect(screen.getByRole('option', { name: 'Milo · Chó · 8 kg' }).querySelector('svg')).not.toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'Miu · Chó · 4 kg' }));
+  expect(select).toHaveBeenLastCalledWith(pets[1]);
+  rerender(<BookingPetDropdown {...props} value="miu" />);
+  expect(action()).toHaveTextContent(/^Thay đổi$/);
+  expect(button).toHaveAccessibleName('Thú cưng Miu · Chó · 4 kg');
+  expect(button).toHaveFocus();
+  rerender(<BookingPetDropdown {...props} value="miu" disabled />);
+  expect(button).toBeDisabled();
+  expect(action()).toHaveTextContent(/^Thay đổi$/);
+});
+
 test('single pet listbox supports keyboard, unavailable pets and one selected value', () => {
   const select = jest.fn();
   render(<BookingPetDropdown pets={pets} species={['DOG']} value="milo" onChange={select} />);

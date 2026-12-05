@@ -266,7 +266,9 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-pet-dropdown__label { display: block; font-weight: 800; margin-bottom: .4rem; }
 .booking-pet-dropdown__label span { color: #b42f2b; }
 .booking-pet-dropdown__trigger { display: flex; align-items: center; justify-content: space-between; gap: .65rem; width: 100%; min-height: 44px; padding: .7rem .8rem; border: 1px solid #9c969f; border-radius: 10px; background: white; color: #29252c; font: inherit; text-align: left; cursor: pointer; }
-.booking-pet-dropdown__trigger span { min-width: 0; overflow-wrap: anywhere; }
+.booking-pet-dropdown__value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.booking-pet-dropdown__action { flex: none; white-space: nowrap; color: var(--booking-purple); font-size: .875rem; font-weight: 700; }
+.booking-pet-dropdown__trigger:disabled .booking-pet-dropdown__action { color: #666269; }
 .booking-pet-dropdown__trigger[aria-expanded="true"] { border-color: var(--booking-accent); box-shadow: 0 0 0 1px var(--booking-accent); }
 .booking-pet-dropdown__trigger[aria-invalid="true"] { border-color: #b42f2b; }
 .booking-pet-dropdown__trigger:focus-visible, .booking-pet-dropdown__option:focus-visible { outline: 2px solid var(--booking-accent); outline-offset: 2px; }
