@@ -474,3 +474,42 @@ test('UC-27 bottom controls hide self-pointing detail link on Booking Details, l
   expect(await screen.findByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveAttribute('href', '/account/bookings/booking-paid-active');
 });
+
+test('does not show or mark paid toast when first opening a CANCELLED PAID booking, while keeping it for active paid bookings', async () => {
+  window.sessionStorage.clear();
+  const api = apiFixture();
+  api.booking.mockResolvedValueOnce({
+    id: 'booking-cancelled-toast',
+    state: 'CANCELLED',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    totalVnd: 167580,
+    visits: []
+  });
+  const { unmount } = render(
+    <MemoryRouter initialEntries={['/account/bookings/booking-cancelled-toast']}>
+      <BookingConfirmation api={api} bookingId="booking-cancelled-toast" />
+    </MemoryRouter>
+  );
+  await screen.findByText('Đã hủy');
+  await act(async () => {});
+  expect(screen.queryByText('Đã nhận thanh toán. Cảm ơn bạn!')).toBeNull();
+  expect(window.sessionStorage.getItem('pwc:booking-paid-toast:booking-cancelled-toast')).toBeNull();
+  unmount();
+
+  api.booking.mockResolvedValueOnce({
+    id: 'booking-active-toast',
+    state: 'DISPATCH_PENDING',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    totalVnd: 167580,
+    visits: []
+  });
+  render(
+    <MemoryRouter initialEntries={['/account/bookings/booking-active-toast']}>
+      <BookingConfirmation api={api} bookingId="booking-active-toast" />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('Đã nhận thanh toán. Cảm ơn bạn!')).toBeVisible();
+  expect(window.sessionStorage.getItem('pwc:booking-paid-toast:booking-active-toast')).toBe('1');
+});

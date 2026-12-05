@@ -342,7 +342,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   useEffect(() => {
     if (!bookingData) return;
     if (bookingData.paymentState === 'PAID') {
-      if (!readPaidToastShown(bookingId)) {
+      if (bookingData.state !== 'CANCELLED' && !readPaidToastShown(bookingId)) {
         markPaidToastShown(bookingId);
         setPaidToast(MSG31_PAID_TOAST);
       }
