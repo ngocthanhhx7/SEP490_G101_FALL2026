@@ -31,3 +31,7 @@ vẫn là kết quả của source 3bb875bf, không được gán lại cho bả
 ## Nghiệm thu quy chuẩn dropdown — 05/12/2026
 
 Source [a10fb0b1](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/a10fb0b18a60d8fc1ba6aa0a4e0b0f86f840273a): bỏ chevron đóng/mở và ẩn mũi tên select native. Xem [ảnh và kết quả đo CSS trên browser desktop/mobile](dropdown-review/README.md). Evidence nghiệp vụ trước đó vẫn ghi đúng source cũ.
+
+## Nghiệm thu chữ hành động và panel gọn — 05/12/2026
+
+Source [ac18783b](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/ac18783b1c714539d88e7864f916d767d7f9ef56): giữ panel thú cưng/địa chỉ gọn theo mẫu, dùng Chọn / Thay đổi / Đóng thay mũi tên. Xem [15 ảnh browser, kết quả và giới hạn kiểm thử](dropdown-affordance-review/README.md). Các bộ evidence trước vẫn thuộc đúng source đã ghi.
