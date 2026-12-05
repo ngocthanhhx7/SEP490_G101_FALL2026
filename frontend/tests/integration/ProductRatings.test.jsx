@@ -146,6 +146,58 @@ describe('Product List & Product Details ratings (UC-55, UC-56)', () => {
     expect(screen.getByRole('button', { name: 'Trang 2' })).toBeVisible();
   });
 
+  test('UC56 rating pagination anchors scrolling to the rating heading during and after loading', async () => {
+    let resolveNext;
+    const first = { data: { summary: { average: 4.6, count: 12 }, items: [
+      { id: 'r1', reviewerName: 'Khách A.', rating: 5, comment: 'Trang đầu', submittedAt: '2026-11-24T08:00:00.000Z' }
+    ] }, meta: { page: { page: 1, limit: 10, total: 12 } } };
+    const api = {
+      getProduct: jest.fn().mockResolvedValue({ data: ratedProduct }),
+      listProductRatings: jest.fn().mockResolvedValueOnce(first).mockImplementationOnce(() =>
+        new Promise(resolve => { resolveNext = resolve; })),
+      getCart: jest.fn().mockResolvedValue({ data: { lines: [], lineCount: 0, subtotal: 0, total: 0, deliveryFee: 25000, hasUnavailable: false } })
+    };
+    renderShop(api, '/products/p1', null);
+    const next = await screen.findByRole('button', { name: 'Trang 2' });
+    const heading = screen.getByRole('heading', { name: 'Đánh giá của khách hàng' });
+    const section = heading.closest('section');
+    heading.scrollIntoView = jest.fn();
+    jest.spyOn(section, 'getBoundingClientRect').mockReturnValue({ height: 900 });
+    fireEvent.click(next);
+    expect(heading).toHaveFocus();
+    await screen.findByText('Đang tải đánh giá…');
+    expect(section.style.minHeight).toBe('900px');
+    expect(heading.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+    await waitFor(() => expect(api.listProductRatings).toHaveBeenCalledWith('p1', { page: 2, limit: 10 }, expect.anything()));
+    const before = heading.scrollIntoView.mock.calls.length;
+    resolveNext({ data: { ...first.data, items: [{ ...first.data.items[0], id: 'r2', comment: 'Trang tiếp theo' }] },
+      meta: { page: { page: 2, limit: 10, total: 12 } } });
+    expect(await screen.findByText('Trang tiếp theo')).toBeVisible();
+    expect(section.style.minHeight).toBe('');
+    expect(heading.scrollIntoView.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.getByRole('button', { name: 'Trang 2' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('UC56 retries a failed ratings read without collapsing the product detail or requesting a page scroll', async () => {
+    const api = {
+      getProduct: jest.fn().mockResolvedValue({ data: ratedProduct }),
+      listProductRatings: jest.fn().mockRejectedValueOnce({ status: 503, code: 'HTTP_ERROR' })
+        .mockResolvedValueOnce({ data: { summary: { average: 4.6, count: 12 }, items: [
+          { id: 'r1', reviewerName: 'Khách A.', rating: 5, comment: 'Đã tải lại đánh giá', submittedAt: '2026-11-24T08:00:00.000Z' }
+        ] }, meta: { page: { page: 1, limit: 10, total: 12 } } }),
+      getCart: jest.fn().mockResolvedValue({ data: { lines: [], lineCount: 0, subtotal: 0, total: 0, deliveryFee: 25000, hasUnavailable: false } })
+    };
+    renderShop(api, '/products/p1', null);
+    expect(await screen.findByText('Chưa tải được đánh giá')).toBeVisible();
+    const heading = screen.getByRole('heading', { name: 'Đánh giá của khách hàng' });
+    heading.scrollIntoView = jest.fn();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByText('Đã tải lại đánh giá')).toBeVisible();
+    expect(screen.getByRole('heading', { name: ratedProduct.name })).toBeVisible();
+    expect(heading.scrollIntoView).not.toHaveBeenCalled();
+    expect(api.getProduct).toHaveBeenCalledTimes(1);
+  });
+
   test('Product Details shows "Chưa có đánh giá" when product has no ratings', async () => {
     const api = {
       getProduct: jest.fn().mockResolvedValue({ data: unratedProduct }),

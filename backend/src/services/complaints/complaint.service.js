@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { hasRole, isSingleRole } from '../../utils/roles.js';
+import { hasRole } from '../../utils/roles.js';
 import { AppError } from '../../utils/app-error.js';
 import {
   complaintId, commandKey, invalid, MEDIA_ID, normalizeDecision, normalizeList,
@@ -31,11 +31,15 @@ function authorizeRole(actor, role) {
   if (!hasRole(actor.roles, role)) fail(403, 'FORBIDDEN', 'Complaint action is forbidden');
 }
 
-function authorizeRead(actor, record, booking, visit) {
+function authorizeReader(actor) {
+  if (!hasRole(actor.roles, 'STAFF') && !hasRole(actor.roles, 'CUSTOMER')) {
+    fail(403, 'FORBIDDEN', 'Complaint action is forbidden');
+  }
+}
+
+function authorizeRead(actor, record, booking) {
   if (hasRole(actor.roles, 'STAFF')) return;
   if (hasRole(actor.roles, 'CUSTOMER') && !booking.counterProfileHidden && !record.counterProfileHidden && booking.customerId === actor.userId) return;
-  if (hasRole(actor.roles, 'PET_SITTER') && visit?.sitterId === actor.userId
-    && (!record.sitterId || record.sitterId === actor.userId)) return;
   notFound();
 }
 
@@ -155,13 +159,13 @@ export function createComplaintService({ repository, billing, readImage, clock =
     if (record.orderId) {
       const order = await tx.getOrder(record.orderId);
       if (!order || order.customerId !== record.customerId) notFound();
-      authorizeRead(actor, record, order, null);
+      authorizeRead(actor, record, order);
       return { record, order, booking: null, visit: null };
     }
     const visit = record.visitId ? await tx.getVisit(record.visitId) : null;
     if (record.visitId && (!visit || visit.bookingId !== record.bookingId)) notFound();
     const booking = await loadBooking(tx, record.bookingId);
-    authorizeRead(actor, record, booking, visit);
+    authorizeRead(actor, record, booking);
     return { record, booking, visit };
   }
 
@@ -284,6 +288,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
 
   async function get({ actor, complaintId: id, proposalOnly = false }) {
     authenticate(actor, now());
+    authorizeReader(actor);
     if (proposalOnly) authorizeRole(actor, 'ADMIN');
     return run(async tx => {
       const { record, booking, visit, order } = await loadCase(tx, actor, complaintId(id), { includeIncident: proposalOnly });
@@ -312,10 +317,9 @@ export function createComplaintService({ repository, billing, readImage, clock =
 
   async function list({ actor, query = {}, proposals = false }) {
     authenticate(actor, now());
+    authorizeReader(actor);
     if (proposals) authorizeRole(actor, 'ADMIN');
-    if (!isSingleRole(actor.roles)) fail(403, 'FORBIDDEN', 'Complaint action is forbidden');
-    const sitter = hasRole(actor.roles, 'PET_SITTER');
-    const options = normalizeList(query, { sitter, proposals });
+    const options = normalizeList(query, { proposals });
     const asOf = now();
     try {
       const result = await repository.listComplaints({ actor, asOf, ...options });

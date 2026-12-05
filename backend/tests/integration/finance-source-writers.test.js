@@ -306,7 +306,7 @@ test('UC-52 whole booking and visit have independent holds, scoped by owner', as
     .toMatchObject({ billState: 'ON_HOLD', hasUnfinalizedComplaints: true });
   expect(await col('bookings').findOne({ _id: booking._id })).toMatchObject({ state: 'COMPLETED' });
   expect(await col('cases').findOne({ _id: opened.complaintId })).toMatchObject({ visitId: null, billState: 'ON_HOLD' });
-  await expect(complaints.get({ actor: actors[0], complaintId: opened.complaintId })).rejects.toMatchObject({ status: 404 });
+  await expect(complaints.get({ actor: actors[0], complaintId: opened.complaintId })).rejects.toMatchObject({ status: 403 });
 });
 
 test('UC-52 rejects an ineligible booking, and fails closed when all visits were cancelled without a bill source', async () => {

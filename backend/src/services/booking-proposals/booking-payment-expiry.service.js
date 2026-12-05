@@ -1,4 +1,5 @@
 import { PAYMENT_WINDOW_MINUTES } from '../../constants/booking-policy.js';
+import { createHash } from 'node:crypto';
 import { canRecoverUnpublishedAttempt } from './booking-payment-attempt.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
@@ -19,7 +20,66 @@ const terminalReceipt = intent => intent.state === 'CANCELLED' &&
 const safeRemote = (intent, remote) => remote?.orderCode === Number(intent.providerReference) &&
   Number.isSafeInteger(remote.orderCode) && remote.amount === intent.amountVnd &&
   remote.amountPaid === 0 && NOT_PAID_AT_PROVIDER.has(remote.providerStatus);
-const unchanged = (before, row) => before && before.version === row.version && before.state === row.state &&
+// Positive terminal money is not a paid booking. The signed webhook receipts
+// must independently account for every VND reported by the bound API-02 link.
+const terminalReceived = (intent, remote) => intent.currency === 'VND' &&
+  remote?.orderCode === Number(intent.providerReference) && Number.isSafeInteger(remote.orderCode) &&
+  Number.isSafeInteger(intent.amountVnd) && intent.amountVnd > 0 && remote.amount === intent.amountVnd &&
+  Number.isSafeInteger(remote.amountPaid) && remote.amountPaid > 0 &&
+  NOT_PAID_AT_PROVIDER.has(remote.providerStatus) &&
+  typeof remote.paymentLinkId === 'string' && remote.paymentLinkId.length > 0 &&
+  (!intent.paymentLinkId || intent.paymentLinkId === remote.paymentLinkId);
+
+async function terminalLateReceipts({ col, current, fresh, terminalMoney, session }) {
+  const receipts = await col('payments').find({ bookingId: current._id,
+    state: { $in: ['VERIFIED', 'RECONCILIATION_REQUIRED'] } }, { session }).limit(101).toArray();
+  if (!terminalMoney.size) return receipts.length ? null : [];
+  if (receipts.length > 100 || current.paymentMode !== 'PREPAY' ||
+    current.paymentSnapshot?.currency !== 'VND' || current.checkoutSnapshot?.policyVersion !== 'PWC-CHECKOUT-2026-10-30-v1') return null;
+  const totals = new Map(), references = new Set();
+  for (const receipt of receipts) {
+    const intent = fresh.find(row => String(row._id) === String(receipt.intentId));
+    const reference = receipt.providerTransactionReference, amount = receipt.receiptMoney?.amountVnd;
+    if (!intent || !terminalMoney.has(String(intent._id)) || intent.kind ||
+      intent.amountVnd !== current.paymentSnapshot.amountVnd ||
+      !(intent.expiresAt instanceof Date) || +intent.expiresAt !== +current.paymentDeadlineAt ||
+      receipt.provider !== 'PAYOS' || receipt.storageContractVersion !== 1 ||
+      receipt.state !== 'RECONCILIATION_REQUIRED' || receipt.reconcileReason !== 'INTENT_EXPIRED' ||
+      !(receipt.verifiedAt instanceof Date) || !(receipt.receivedAt instanceof Date) || receipt.receivedAt < intent.expiresAt ||
+      receipt.receiptMoney?.currency !== 'VND' || !Number.isSafeInteger(amount) || amount <= 0 ||
+      typeof reference !== 'string' || !reference || references.has(reference) ||
+      receipt.lateRefundId || !Number.isSafeInteger(receipt.version)) return null;
+    const key = 'payos-late:' + createHash('sha256').update(reference).digest('hex');
+    // Only the guarded late-IPN writer creates this transfer command.
+    if (!await col('financesourcecommands').findOne({ _id: key,
+      fingerprint: key.slice('payos-late:'.length), 'result.status': 'RECONCILIATION_REQUIRED',
+      'result.reason': 'INTENT_EXPIRED' }, { session }) ||
+      await col('refunds').findOne({ _id: key }, { session })) return null;
+    references.add(reference);
+    const total = (totals.get(String(intent._id)) ?? 0) + amount;
+    if (!Number.isSafeInteger(total)) return null;
+    totals.set(String(intent._id), total);
+  }
+  if ([...terminalMoney].some(([key, amount]) => totals.get(key) !== amount)) return null;
+  return receipts;
+}
+
+async function recordTerminalLateRefunds({ col, current, receipts, at, session }) {
+  for (const receipt of receipts) {
+    const reference = receipt.providerTransactionReference;
+    const key = 'payos-late:' + createHash('sha256').update(reference).digest('hex');
+    await col('refunds').insertOne({ _id: key, bookingId: current._id, paymentId: receipt._id,
+      customerId: current.customerId, sourceType: 'PAYOS_LATE_PAYMENT',
+      sourceRef: { type: 'PAYMENT_INTENT', id: String(receipt.intentId) }, state: 'RECORDED', currency: 'VND',
+      amountVnd: receipt.receiptMoney.amountVnd, providerTransactionReference: reference,
+      reason: 'Thanh toán payOS đến sau hạn. Kế toán hoàn đủ khoản đã nhận.', recordedAt: at }, { session });
+    const changed = await col('payments').updateOne({ _id: receipt._id, version: receipt.version,
+      state: 'RECONCILIATION_REQUIRED', lateRefundId: { $exists: false } },
+    { $set: { lateRefundId: key }, $inc: { version: 1 } }, { session });
+    if (!changed.matchedCount) throw new Error('Late receipt changed during expiry');
+  }
+}
+export const samePaymentAttempt = (before, row) => before && before.version === row.version && before.state === row.state &&
   before.providerReference === row.providerReference && before.amountVnd === row.amountVnd &&
   before.expiresAt?.getTime() === row.expiresAt?.getTime() &&
   before.providerTerminalStatus === row.providerTerminalStatus && before.linkState === row.linkState &&
@@ -91,6 +151,7 @@ export function createBookingPaymentExpiryService({ connection, provider, clock 
       }
       const pending = intents.filter(intent => intent.state === 'PENDING');
       let verified = true;
+      const terminalMoney = new Map();
       for (const intent of intents) {
         if (!['PENDING', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(intent.state)) { verified = false; break; }
         if (neverSubmitted(intent) || terminalReceipt(intent)) continue;
@@ -98,7 +159,12 @@ export function createBookingPaymentExpiryService({ connection, provider, clock 
         // newest PENDING intent may be purely local even after a replacement.
         try {
           const remote = await provider.getPaymentLink(Number(intent.providerReference));
-          if (!safeRemote(intent, remote)) verified = false;
+          // PR #706: a PAID lookup after the deadline is not approval to
+          // settle a still-held booking. Leave it for reconciliation until
+          // the financial policy owner approves the decision. No opt-in.
+          if (terminalReceived(intent, remote)) {
+            terminalMoney.set(String(intent._id), remote.amountPaid);
+          } else if (!safeRemote(intent, remote)) verified = false;
         } catch (error) {
           // The old owner can no longer publish a link after this intent is
           // expired. Only a provider-confirmed missing link can resolve this claim.
@@ -114,22 +180,26 @@ export function createBookingPaymentExpiryService({ connection, provider, clock 
         const changed = await transaction.run(async session => {
           const current = await col('bookings').findOne({ _id: booking._id, version: booking.version,
             state: 'AWAITING_PAYMENT', paymentState: 'UNPAID', paymentDeadlineAt: { $lte: asOf } }, { session });
-          if (!current || await col('payments').findOne({ bookingId: booking._id,
-            state: { $in: ['VERIFIED', 'RECONCILIATION_REQUIRED'] } }, { session })) return false;
+          if (!current) return false;
           const fresh = await col('paymentintents').find({ bookingId: booking._id, provider: 'PAYOS' }, { session }).toArray();
           if (fresh.length !== intents.length || fresh.some(row => {
             const before = intents.find(intent => String(intent._id) === String(row._id));
-            return !unchanged(before, row) ||
+            return !samePaymentAttempt(before, row) ||
               (neverSubmitted(before) && !neverSubmitted(row)) ||
               (terminalReceipt(before) && !terminalReceipt(row));
           })) return false;
-          return expireUnpaidBooking({ connection, current, pendingIntentIds: pending.map(row => row._id), at: asOf, session });
+          const receipts = await terminalLateReceipts({ col, current, fresh, terminalMoney, session });
+          if (!receipts) return false;
+          const expired = await expireUnpaidBooking({ connection, current, pendingIntentIds: pending.map(row => row._id), at: asOf, session });
+          if (!expired) return false;
+          await recordTerminalLateRefunds({ col, current, receipts, at: asOf, session });
+          return true;
         });
         if (changed) expired++;
         else deferred++;
       } catch { deferred++; }
     }
-    return { checked: bookings.length, expired, deferred };
+    return { checked: bookings.length, expired, deferred, settled: 0 };
   }
   return Object.freeze({ runBatch });
 }

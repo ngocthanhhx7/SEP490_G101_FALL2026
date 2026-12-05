@@ -99,9 +99,9 @@ test('UC-52 reads old cases and replays a committed visit command using its orig
   expect(await service.get({ actor: ADMIN, complaintId: result.complaintId })).toMatchObject({
     scope: 'VISIT', state: 'ESCALATED', objectionReason: 'Legacy objection'
   });
-  const sitter = await service.get({ actor: SITTER, complaintId: result.complaintId });
-  expect(sitter).toMatchObject({ state: 'UNDER_REVIEW', visitId });
-  expect(sitter).not.toHaveProperty('objectionReason');
+  await expect(service.get({ actor: SITTER, complaintId: result.complaintId }))
+    .rejects.toMatchObject({ status: 403 });
   await expect(service.get({ actor: { ...SITTER, userId: 'different-sitter' }, complaintId: result.complaintId }))
-    .rejects.toMatchObject({ status: 404 });
+    .rejects.toMatchObject({ status: 403 });
+  await expect(service.list({ actor: SITTER })).rejects.toMatchObject({ status: 403 });
 });

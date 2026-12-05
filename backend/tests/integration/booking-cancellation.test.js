@@ -685,7 +685,7 @@ describe('Customer cancel booking or visit (UC-39, GBR-15, GBR-17, GBR-19)', () 
     expect(reconciled.removedVisitIds).toContain(String(visits[0]._id));
   });
 
-  test('rejects started visits, non-owners, and enforces idempotency; exposes Admin booking-refunds endpoint', async () => {
+  test('TN-UC33-04: rejects invalid cancellations and exposes accounting refunds to Admin', async () => {
     const customerSession = await issueSession(customerId);
     const otherSession = await issueSession(otherCustomerId);
     const adminSession = await issueSession(adminId);
@@ -759,5 +759,16 @@ describe('Customer cancel booking or visit (UC-39, GBR-15, GBR-17, GBR-19)', () 
       reason: 'Lý do khác',
       customer: { id: String(customerId), displayName: 'Khách hàng A' }
     });
+
+    // TN-UC33-04: accounting can find a recorded no-service refund in this list.
+    const closedVisitId = visits[0]._id;
+    await connection.collection('refunds').insertOne({ _id: `no-service:${closedVisitId}`,
+      bookingId: visits[0].bookingId, visitId: closedVisitId, customerId, sourceType: 'VISIT_NO_SERVICE',
+      amountVnd: 81_000, currency: 'VND', state: 'RECORDED', recordedAt: new Date() });
+    const refundList = await request(app).get('/api/v1/admin/booking-refunds').query({ bookingId })
+      .set(authHeaders(adminSession)).expect(200);
+    expect(refundList.body.data.items).toEqual(expect.arrayContaining([expect.objectContaining({
+      id: `no-service:${closedVisitId}`, amountVnd: 81_000, sourceType: 'VISIT_NO_SERVICE'
+    })]));
   });
 });

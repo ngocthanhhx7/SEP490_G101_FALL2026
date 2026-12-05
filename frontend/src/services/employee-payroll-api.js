@@ -17,11 +17,20 @@ export function createEmployeePayrollApi(request) {
   return Object.freeze({
     overview: ({signal}={})=>get('/overview',signal),
     own: ({ signal, advanceCursor, statementCursor, adjustmentCursor, limit } = {}) => get('/me' + query({ advanceCursor, statementCursor, adjustmentCursor, limit }), signal),
-    adjustments: ({ signal, cursor, limit } = {}) => get('/adjustments' + query({ cursor, limit }), signal),
-    submitAdjustment: (body, key) => post('/adjustments', body, key),
+    employees: ({ signal } = {}) => get('/employees', signal),
+    advanceBalances: ({ signal, employeeId, month }) => get('/advances/balances' + query({ employeeId, month }), signal),
+    adjustments: ({ signal, cursor, limit, employeeId, month, status } = {}) => get('/adjustments' + query({ cursor, limit, employeeId, month, status }), signal),
+    submitAdjustment: async (body, key) => {
+      const result = await request('/payroll/adjustments', { method: 'POST', body, idempotencyKey: key });
+      const data = result.data;
+      if (result.pending || !/^[a-f0-9]{24}$/i.test(data?.id ?? '') || data.status !== 'SUBMITTED' ||
+        data.version !== 0 || data.statementId !== body.statementId || data.amountVnd !== body.amountVnd || data.direction !== body.direction)
+        throw new ApiError('INVALID_RESPONSE');
+      return data;
+    },
     adjustmentDecision: (id, body, key) => decide(`/adjustments/${encodeURIComponent(id)}/decisions`,id,body,key,({APPROVE:'APPROVED',REJECT:'REJECTED',RECORD_PAYMENT:'PAID',RECONCILE:'RECONCILED'})[body.action]),
-    advances: ({ signal, cursor, view, limit } = {}) => get('/advances' + query({ cursor, view, limit }), signal),
-    statements: ({ signal, cursor, limit } = {}) => get('/statements' + query({ cursor, limit }), signal),
+    advances: ({ signal, cursor, view, limit, employeeId, month, status } = {}) => get('/advances' + query({ cursor, view, limit, employeeId, month, status }), signal),
+    statements: ({ signal, cursor, limit, employeeId, month, status } = {}) => get('/statements' + query({ cursor, limit, employeeId, month, status }), signal),
     submit: async (body, key) => {
       const result = await request('/payroll/advances', { method: 'POST', body, idempotencyKey: key });
       const data = result.data;
@@ -47,7 +56,12 @@ export function createEmployeePayrollApi(request) {
         throw new ApiError('INVALID_RESPONSE');
       return result.data;
     },
-    prepare: (body, key) => post('/statements', body, key),
+    prepare: async (body, key) => {
+      const result = await request('/payroll/statements', { method: 'POST', body, idempotencyKey: key });
+      if (result.pending || !/^[a-f0-9]{24}$/i.test(result.data?.id ?? '') || result.data?.status !== 'PREPARED' || result.data.version !== 0)
+        throw new ApiError('INVALID_RESPONSE');
+      return result.data;
+    },
     advanceDecision: (id, body, key) => decide(`/advances/${encodeURIComponent(id)}/decisions`,id,body,key,({APPROVE:'APPROVED',REJECT:'REJECTED',WITHDRAW:'WITHDRAWN',RECORD_PAYMENT:'PAID'})[body.action]),
     statementDecision: (id, body, key) => decide(`/statements/${encodeURIComponent(id)}/decisions`,id,body,key,({APPROVE:'APPROVED',REJECT:'VOIDED',VOID_UNPAID:'VOIDED',RECORD_PAYMENT:'PAID'})[body.action])
   });

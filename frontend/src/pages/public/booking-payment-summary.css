@@ -1,0 +1,60 @@
+.pwc-booking-confirmation--payment { --uc49-purple: #301d5b; --uc49-line: #e2dce8; margin-top: .75rem; border-top: 0; padding-top: 0; }
+.pwc-booking-confirmation--payment > .pwc-booking-toast { position: static; width: auto; max-width: 100%; margin: 0 0 1rem; box-shadow: none; justify-content: space-between; }
+.pwc-booking-confirmation--payment > .pwc-booking-toast span { min-width: 0; }
+.pwc-booking-confirmation--payment > .pwc-booking-toast button { flex: none; min-width: 44px; min-height: 44px; }
+.pwc-booking-confirmation--payment > .pwc-booking-countdown { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; padding: 1.1rem 1.25rem; background: #fff; border: 1px solid var(--uc49-line); color: var(--uc49-purple); border-radius: 15px; }
+.pwc-booking-confirmation--payment .pwc-booking-countdown strong { font-size: 2rem; }
+.pwc-booking-confirmation--payment .pwc-booking-countdown p { grid-column: 1 / -1; color: #615867; font-size: .88rem; }
+.uc49-payment__reference { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin: 1.15rem 0; }
+.uc49-payment__reference p { margin: 0; color: #5c5367; overflow-wrap: anywhere; }
+.uc49-payment__status { padding: .45rem .85rem; border-radius: 99px; color: #725315; background: #f9efd6; font-weight: 650; }
+.uc49-payment__status[data-state=PAYMENT_EXPIRED] { background: #fcecef; color: #a52232; }
+.uc49-payment { container-type: inline-size; }
+.uc49-payment__grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "info bill" "schedule bill"; grid-template-rows: auto 1fr; gap: 1.2rem; align-items: start; }
+.uc49-payment__info { grid-area: info; }
+.uc49-payment__schedule { grid-area: schedule; }
+.uc49-payment__bill { grid-area: bill; }
+.uc49-payment__card { min-width: 0; border: 1px solid var(--uc49-line); border-radius: 16px; background: #fff; padding: 1.35rem; overflow-wrap: anywhere; }
+.uc49-payment__card h3 { margin: 0 0 1rem; color: var(--uc49-purple); font-size: 1.15rem; }
+.uc49-payment__card h4 { margin: 1rem 0 .6rem; font-size: 1rem; color: var(--uc49-purple); }
+.uc49-payment__facts, .uc49-payment__money { display: grid; gap: .7rem; margin: 0; }
+.uc49-payment__facts > div { display: grid; grid-template-columns: minmax(5rem, .36fr) minmax(0, 1fr); gap: .75rem; }
+.uc49-payment__facts dt, .uc49-payment__money dt { color: #615867; font-size: .9rem; }
+.uc49-payment__facts dd, .uc49-payment__money dd { margin: 0; min-width: 0; font-weight: 650; }
+.uc49-payment__visits { display: grid; gap: .65rem; padding: 0; margin: 0; list-style: none; }
+.pwc-booking-confirmation .uc49-payment__visits li { margin: 0; padding: .9rem; border-radius: 10px; background: #f6f3fa; }
+.uc49-payment__visits li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; color: var(--uc49-purple); font-weight: 650; }
+.uc49-payment__visits p { margin: .3rem 0 0; font-size: .87rem; color: #615867; }
+.uc49-payment__schedule-toggle summary { min-height: 44px; padding: .65rem .8rem; border: 1px solid var(--uc49-line); border-radius: 10px; color: var(--uc49-purple); font-weight: 650; cursor: pointer; }
+.uc49-payment__schedule-toggle[open] summary { margin-bottom: .85rem; }
+.uc49-payment__schedule-toggle summary:focus-visible { outline: 2px solid var(--uc49-purple); outline-offset: 2px; }
+.uc49-payment__bill { background: #f8f5fb; }
+.uc49-payment__money > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: baseline; gap: .65rem; }
+.uc49-payment__money dd { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.uc49-payment__subtotal { border-top: 1px solid var(--uc49-line); padding-top: .8rem; font-weight: 650; }
+.uc49-payment__discount dd { color: #217552; }
+.uc49-payment__money > .uc49-payment__total { padding: 1rem; color: #fff; background: var(--uc49-purple); border-radius: 11px; margin-top: .45rem; align-items: center; }
+.uc49-payment__total dt { color: #fff; font-weight: 650; }
+.uc49-payment__total dd { font-size: 1.4rem; line-height: 1.2; font-weight: 800; white-space: nowrap; overflow-wrap: normal; }
+.uc49-payment__due, .uc49-payment__secure { color: #615867; font-size: .83rem; margin: .8rem 0; }
+.uc49-payment__method-label { margin: 1rem 0 .5rem; color: #615867; font-size: .85rem; font-weight: 650; }
+.uc49-payment__method { display: flex; align-items: center; gap: .8rem; background: #fff; border: 1px solid var(--uc49-line); border-radius: 10px; padding: .9rem; color: var(--uc49-purple); }
+.uc49-payment__method svg, .uc49-payment__secure svg { flex: none; }
+.uc49-payment__method span { display: block; color: #615867; font-size: .8rem; margin-top: .2rem; }
+.pwc-booking-confirmation .uc49-payment .booking-payment-action { margin-top: 1rem; }
+.pwc-booking-confirmation .uc49-payment .booking-payment-action__button { width: 100%; margin: 0; padding: .85rem 1rem; border-radius: 99px; background: #facb42; color: var(--uc49-purple); border: 1px solid #facb42; font-weight: 750; text-decoration: none; }
+.pwc-booking-confirmation .uc49-payment .booking-payment-action__button:hover:not(:disabled) { background: #edb728; border-color: #edb728; }
+.pwc-booking-confirmation .uc49-payment .booking-payment-action__button:disabled { opacity: .55; cursor: not-allowed; }
+.uc49-payment__secure { display: flex; justify-content: center; align-items: center; gap: .4rem; }
+.pwc-booking-confirmation .uc49-payment__refresh { width: 100%; border: 1px solid #bdb0d0; border-radius: 10px; color: var(--uc49-purple); background: #fff; margin: .6rem 0 0; }
+@container (max-width: 720px) {
+  .uc49-payment__grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "bill" "schedule"; grid-template-rows: auto; gap: .85rem; }
+  .uc49-payment__card { padding: .95rem; }
+  .uc49-payment__money > div { grid-template-columns: minmax(0, 1fr) minmax(0, 45%); }
+  .uc49-payment__money > .uc49-payment__total { grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+  .uc49-payment__total dd { font-size: 1.4rem; text-align: left; }
+}
+@media(max-width: 760px) {
+  .pwc-booking-confirmation--payment > .pwc-booking-countdown { padding: .85rem; }
+  .pwc-booking-confirmation--payment .pwc-booking-countdown strong { font-size: 1.6rem; }
+}

@@ -27,7 +27,7 @@ Các DTO thuộc17 entities được registry định danh. Required entity meta
 | BookingView | serviceId, owned petIds, owned addressId, selectedSlots, intent mode/directed candidate refs, quoteVersion | Owner full booking summaries, operational Staff scoped; originalVisitCount/paymentMode/snapshots/policyVersion server computed |
 | VisitView | Care instructions amend trước2h; care commands evidence refs; Customer cancellation qua endpoint riêng | Customer own visit; sitter assigned sanitized snapshot, accessNotes endpoint riêng; state/sitterId/payment flags không generic PATCH |
 | OfferView | Candidate accept/decline reason, expectedVersion | Sitter offered job minimum eligibility data, không accessNotes trước assignment; deadline/sitterId server |
-| CaseView | Incident/Customer complaint reason,evidence refs, related visit; Staff resolution proposal | Customer own và involved sitter safe projection, Staff private view; staffNotes/financial approvals không expose involved-party projection |
+| CaseView | Incident/Customer complaint reason,evidence refs, related visit; Staff resolution proposal | Customer xem khiếu nại của mình, Staff/Admin xử lý. Pet Sitter được cấp quyền với sự cố theo phạm vi sự cố, không có quyền đọc khiếu nại. |
 | BillView | Server generation, Admin approved adjustment command; Customer không write amount | Own amount/due/hold summary, finance authorized detail; no fresh full charge for multi prepaid |
 | PaymentView | Provider verified callback adapter; no browser state/amount override | Owner verified receipt/status, masked reference; signature/raw callback secret không expose |
 | RefundView | Staff proposal cause/evidence, Admin decision/recordTransfer | Own state/amount/refundDue; evidence sensitive Admin view; computed amount/reservation server |
@@ -61,12 +61,14 @@ Tất cả dưới prefix /api/v1; dấu * chỉ diễn tả family trong tài l
 | PATCH /visits/{id}/care-instructions; POST /visits/{id}/handovers | Customer/authorized handover actor | Instructions>=2h server; versioned consent; handover confirms replacement access, not fake check-in |
 | POST /visits/{id}/check-ins; POST /visits/{id}/check-outs; PATCH /visits/{id}/checklists | Assigned sitter | Clock>=start-30min, mandatory in/out evidence; checklist done hoặc skipped reason; same version/race locks |
 | POST /visits/{id}/staff-closures | Staff/Admin | Missing checkout+2h, reason audit; STAFF_CLOSED not normal Completed, earning/billing gated |
-| POST /incidents; POST /complaints; GET /cases/{id} | Assigned sitter/Customer incident; Customer complaint; Staff/Admin | Related visit only; involved sitter read safe complaint projection, no Sitter create complaint until approved; private Staff notes excluded |
+| POST /incidents; POST /complaints; GET /cases/{id} | Assigned sitter/Customer incident; Customer complaint; Staff/Admin | Khiếu nại chỉ cho Customer sở hữu và Staff/Admin theo quyền xử lý. Nội dung nội bộ của Staff không trả cho Customer. |
 | POST /cases/{id}/resolutions; POST /cases/{id}/objections | Staff/Admin resolution; Customer baseline objection | Money decisions Admin; Customer complaint7days,one open/visit,one objection; SITTER-FEEDBACK extension gated |
 | POST /visits/{id}/ratings | Customer baseline; Sitter direction extension gated | Completed eligible visit,one rating per direction; sitter window/privacy/moderation decision before launch |
 | GET /notifications; POST /notifications/{id}/read-receipts; POST /notifications/read-all | Session owner | Recipient scoped, deep link auth rechecked, no private financial details in public notification/cache. read-all marks only the caller's unread notifications created up to the server request time, empty body, replay returns markedCount 0 |
 | GET/POST /private-media; GET /private-media/{id}/read-capabilities | Resource-authorized actor | Upload binding owner/resource/type, scan/limits, short-lived capability; MEDIA-RETENTION/provider gate; no public sensitive URL |
 | Financial routes (cancel/change/payment/refund/earnings/settlement/payroll) | P51 actors | [P51 API contract](p51-financial-api-v1.md) canonical route baseline; UPPER_SNAKE_CASE states and common envelope from P01, no duplicated implementation |
+
+`POST /me/contact-changes` kiểm `contact` sau khi cắt khoảng trắng ở hai đầu. Giá trị trống trả HTTP 422 với `MSG01`. Email dài hơn 100 ký tự trả HTTP 422 với `MSG02`. Cả hai lỗi được trả trước khi kiểm định dạng và tạo OTP.
 
 ### Customer registration (`purpose=REGISTER`)
 

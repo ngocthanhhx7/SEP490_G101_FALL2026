@@ -530,6 +530,11 @@ export function StaffGroomingResolutionPage({ api }) {
           onMarkPickedUp={handleMarkPickedUp}
           onCheckInSuccess={handleCheckInSuccess}
           onCheckInError={handleCheckInError}
+          onHandBackUpdated={async message => {
+            if (message) { setError(''); setSuccess(message); }
+            await refreshAfterMutation(selectedRecord.id, generation.current);
+          }}
+          onHandBackError={message => { setSuccess(''); setError(message); }}
           onRetryRefunds={() => setRefundRevision(value => value + 1)}
           onCounterCorrected={() => {
             if (activeCode) setSearchRevision(value => value + 1);

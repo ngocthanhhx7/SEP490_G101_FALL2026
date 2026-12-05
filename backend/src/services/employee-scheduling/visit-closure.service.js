@@ -7,6 +7,7 @@ import { assertEmployeeSchedulingStorage } from './scheduling-storage.service.js
 import { finalizeExceptionalBooking } from './booking-terminal.service.js';
 import { assertPayrollStorage } from '../payroll/payroll-storage.service.js';
 import { createSchedulingNotifications } from '../notifications/scheduling-notifications.service.js';
+import { createBookingRefundBilling } from '../complaints/booking-refund-billing.service.js';
 
 // GBR-24: a visit not checked out 2 hours after its end goes to Staff, who close it with a reason.
 export const CHECK_OUT_GRACE_MS = 2 * 60 * 60 * 1000;
@@ -19,7 +20,7 @@ const staffOnly = actor => {
 };
 
 // Staff record an operational closure; Admin separately verifies factual service evidence.
-// Neither command substitutes scheduled time for actual work or creates a payment/refund.
+// Only verified paid visits found to have no service create an accounting refund.
 export function createVisitClosureService({ repository, clock = Date.now }) {
   const { models, col, uow } = repository;
   const visits = () => col('visits');
@@ -171,8 +172,12 @@ export function createVisitClosureService({ repository, clock = Date.now }) {
             fail('VALIDATION_FAILED', 'Actual end must follow check-in, be within 24 hours and not in the future');
           const facts = { ...input }; delete facts.expectedVersion;
           const verification = { ...facts, byUserId: actor.userId, at };
+          const needsReconciliation = input.outcome === 'NO_SERVICE'
+            && !await createBookingRefundBilling({ connection }).recordNoService({
+              visit: row, actorId: actor.userId, reason: input.reason, at, session
+            });
           const saved = await visits().findOneAndUpdate({ _id: row._id, version: row.version, state: 'STAFF_CLOSED', closureVerification: null },
-            { $set: { closureVerification: verification, completionAttention: { code: input.outcome === 'NO_SERVICE' ? 'FINANCIAL_RECONCILIATION_REQUIRED' : 'VERIFIED', at } },
+            { $set: { closureVerification: verification, completionAttention: { code: needsReconciliation ? 'FINANCIAL_RECONCILIATION_REQUIRED' : 'VERIFIED', at } },
               $inc: { version: 1 } }, { session, returnDocument: 'after' });
           if (!saved) fail('VERSION_CONFLICT', 'Visit changed', 409);
           await finalizeExceptionalBooking({ connection, col, bookingId: row.bookingId, session, at });

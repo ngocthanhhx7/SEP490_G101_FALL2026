@@ -1039,3 +1039,263 @@
   justify-content: flex-end;
   padding-top: .25rem;
 }
+
+/* UC-60 Grooming Pick-up and Payment (R3 22.2.2) */
+.staff-grooming__handback {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.staff-grooming__handback-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.staff-grooming__handback-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #2f2057;
+}
+
+.staff-grooming__bill-card,
+.staff-grooming__pay-card,
+.staff-grooming__pay-history,
+.staff-grooming__handback-pets,
+.staff-grooming__delivery-box {
+  border: 1px solid #e7e1f4;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  background: #ffffff;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.staff-grooming__bill-card h4,
+.staff-grooming__pay-card h4,
+.staff-grooming__pay-history h4,
+.staff-grooming__handback-pets h4,
+.staff-grooming__delivery-box h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #2f2057;
+}
+
+.staff-grooming__bill-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.staff-grooming__bill-lines li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px dashed #ece7f7;
+}
+
+.staff-grooming__bill-line--excluded {
+  opacity: 0.72;
+}
+
+.staff-grooming__bill-totals {
+  margin: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.staff-grooming__bill-totals > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  font-size: 0.92rem;
+}
+
+.staff-grooming__bill-totals dt {
+  color: #5b5375;
+}
+
+.staff-grooming__bill-totals dd {
+  margin: 0;
+  font-weight: 600;
+  color: #261b47;
+}
+
+.staff-grooming__bill-due {
+  padding-top: 0.5rem;
+  border-top: 1px solid #dfd6f2;
+  font-size: 1.02rem;
+}
+
+.staff-grooming__bill-due dt,
+.staff-grooming__bill-due dd {
+  color: #4c1d95;
+  font-weight: 700;
+}
+
+.staff-grooming__method-tabs {
+  display: inline-flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.staff-grooming__method-tab {
+  border: 1px solid #d7cdec;
+  border-radius: 999px;
+  padding: 0.42rem 0.95rem;
+  background: #faf8ff;
+  color: #3f2b75;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.staff-grooming__method-tab--active {
+  background: #4c1d95;
+  border-color: #4c1d95;
+  color: #ffffff;
+}
+
+.staff-grooming__pay-fields,
+.staff-grooming__cash-form,
+.staff-grooming__vietqr-section,
+.staff-grooming__unpaid-form {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.staff-grooming__pay-fields label,
+.staff-grooming__cash-form label,
+.staff-grooming__unpaid-form label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #3a2d62;
+}
+
+.staff-grooming__pay-fields input,
+.staff-grooming__pay-fields select,
+.staff-grooming__cash-form input,
+.staff-grooming__unpaid-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #d5cce9;
+  border-radius: 8px;
+  padding: 0.52rem 0.7rem;
+  font: inherit;
+}
+
+.staff-grooming__pay-fields select {
+  min-height: 44px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: #ffffff;
+  background-image: none;
+  color: var(--pwc-ink, #261b47);
+  cursor: pointer;
+}
+
+.staff-grooming__pay-fields select::-ms-expand {
+  display: none;
+}
+
+.staff-grooming__pay-fields select:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+
+.staff-grooming__pay-fields select:disabled {
+  cursor: not-allowed;
+}
+
+.staff-grooming__cash-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  background: #f6f3fd;
+  font-size: 0.92rem;
+}
+
+.staff-grooming__vietqr-box {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: #faf8ff;
+  border: 1px solid #e1d7f5;
+}
+
+.staff-grooming__vietqr-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.staff-grooming__vietqr-img {
+  width: 210px;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid #e5dff4;
+  background: #ffffff;
+}
+
+.staff-grooming__vietqr-link {
+  color: #4c1d95;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.staff-grooming__vietqr-error {
+  border: 1px solid #f4c7c3;
+  background: #fff5f5;
+  border-radius: 10px;
+  padding: 0.75rem;
+  color: #9b1c1c;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.staff-grooming__vietqr-error p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.staff-grooming__pay-history ul,
+.staff-grooming__handback-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.staff-grooming__handback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.staff-grooming__unpaid-warning {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: #fff7e6;
+  border: 1px solid #f5d38e;
+  color: #7c4a03;
+  font-size: 0.9rem;
+}

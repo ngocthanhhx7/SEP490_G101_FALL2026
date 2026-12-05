@@ -105,7 +105,12 @@ export function createApp({
     app.locals.webPush = customerRead.webPush;
   }
   let counterBooking;
-  const financeSources = financeSourceRuntime({ ...context, getCounterCheckout: () => counterBooking?.checkout });
+  let grooming;
+  const financeSources = financeSourceRuntime({
+    ...context,
+    getCounterCheckout: () => counterBooking?.checkout,
+    getGroomingHandBack: () => grooming?.handBackService
+  });
   if (auth && financeSources) auth.router.use(financeSources.router);
   app.locals.financeSources = financeSources?.service ?? null;
   app.locals.complaintBilling = financeSources ? { readBookingComplaintHold: financeSources.complaints.readBookingComplaintHold } : null;
@@ -137,7 +142,7 @@ export function createApp({
   const serviceAreas = serviceAreaRuntimeModule(context);
   const maps = mapsRuntimeModule(context);
   const productSales = productSalesRuntimeModules({ ...context, sessionService: auth?.sessionService });
-  const grooming = groomingRuntimeModule({ ...context, sessionService: auth?.sessionService });
+  grooming = groomingRuntimeModule({ ...context, sessionService: auth?.sessionService });
   if (env.EMPLOYEE_DISPATCH_AGENT_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_DISPATCH_AGENT_ENABLED)) throw new TypeError('Invalid EMPLOYEE_DISPATCH_AGENT_ENABLED');
   if (env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true' && !employeeScheduling) throw new TypeError('Employee dispatch agent requires employee scheduling');
   app.locals.employeeDispatch = env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true' ? employeeScheduling.dispatch : null;
@@ -164,7 +169,7 @@ export function createApp({
         counterBooking.checkout.expireBatch()
       ]);
       return { expired: (online.expired ?? 0) + counter.expired,
-        deferred: (online.deferred ?? 0) + counter.deferred };
+        deferred: (online.deferred ?? 0) + counter.deferred, settled: online.settled ?? 0 };
     } };
   }
   const settlement = suppliedModules.some(module => module.name === 'settlement-requests')

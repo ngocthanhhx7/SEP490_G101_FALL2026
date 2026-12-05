@@ -6,6 +6,7 @@ export function PayrollAdjustmentForm({ statement, state, api }) {
   if (!['APPROVED', 'PAID'].includes(statement.status)) return null;
   const submit = async event => {
     event.preventDefault(); const form = event.currentTarget, data = new window.FormData(form);
+    if (!form.checkValidity()) return;
     const body = { statementId: statement.id, expectedVersion: statement.version, direction,
       amountVnd: Number(data.get('amountVnd')), reason: data.get('reason'), assessmentReference: data.get('assessmentReference') };
     if (await state.command(`adjust:${statement.id}`, body, key => api.submitAdjustment(body, key))) form.reset();
@@ -17,6 +18,7 @@ export function PayrollAdjustmentForm({ statement, state, api }) {
     <PayrollField label="Số tiền điều chỉnh (VND)" name="amountVnd" type="number" min="1" step="1" />
     <PayrollField label="Lý do điều chỉnh" name="reason" maxLength={1000} />
     <PayrollField label="Mã hồ sơ đánh giá điều chỉnh" name="assessmentReference" maxLength={160} />
+    <p>Khoản điều chỉnh được lưu riêng và chờ duyệt, không thay đổi số liệu của phiếu gốc.</p>
     <button type="submit" disabled={state.busy}>Gửi điều chỉnh chờ duyệt</button>
   </form></details>;
 }
@@ -27,6 +29,7 @@ export function PayrollAdjustmentDecision({ row, state, api }) {
   const decision = row.status === 'SUBMITTED';
   const submit = async event => {
     event.preventDefault(); const data = new window.FormData(event.currentTarget);
+    if (!event.currentTarget.checkValidity()) return;
     const body = { expectedVersion: row.version, action: decision ? action : row.direction === 'SUPPLEMENT' ? 'RECORD_PAYMENT' : 'RECONCILE' };
     if (decision) body.reason = data.get('reason');
     else if (row.direction === 'SUPPLEMENT') body.transferReference = data.get('transferReference');
@@ -40,6 +43,7 @@ export function PayrollAdjustmentDecision({ row, state, api }) {
     <PayrollField label="Mã thỏa thuận xử lý chênh lệch" name="agreementReference" maxLength={160} />
     <PayrollField label="Mã chứng từ hoàn tất đối soát" name="resolutionReference" maxLength={160} />
   </>}
+    <label className="payroll-check"><input required type="checkbox" name="adjustmentConfirmed"/>{decision?'Tôi xác nhận đã kiểm tra quyết định điều chỉnh.':row.direction==='SUPPLEMENT'?'Tôi xác nhận đã thực hiện chi bổ sung ngoài PWC.':'Tôi xác nhận đã thỏa thuận và hoàn tất đối soát với Pet Sitter.'}</label>
     <button type="submit" disabled={state.busy}>{decision ? 'Lưu quyết định điều chỉnh' : row.direction === 'SUPPLEMENT' ? 'Ghi nhận chi bổ sung' : 'Ghi nhận đối soát'}</button>
   </form>;
 }

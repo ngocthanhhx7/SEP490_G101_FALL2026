@@ -50,11 +50,52 @@ function collectSpend(totals, rows, { from, asOf }) {
       continue;
     }
     if (row.recordedAt < from || row.recordedAt >= asOf) continue;
-    if (!validMoney(row.amountVnd) || !validMoney(total.totalVnd + row.amountVnd)) {
+    if (!validMoney(row.amountVnd)) {
       throw new Error('Invalid customer tier source amount');
     }
-    total.totalVnd += row.amountVnd;
+    let netVnd = row.amountVnd;
+    for (const refund of row.refunds ?? []) {
+      const recordedAt = refund.recordedAt ?? refund.approvedAt ?? refund.refundedAt ?? refund.paidAt ?? refund.createdAt;
+      if (!validDate(recordedAt)) {
+        total.incomplete = true;
+        continue;
+      }
+      if (recordedAt < from || recordedAt >= asOf) continue;
+      if (!validMoney(refund.amountVnd) || (refund.currency && refund.currency !== 'VND')) {
+        throw new Error('Invalid customer tier refund amount');
+      }
+      netVnd = Math.max(0, netVnd - refund.amountVnd);
+    }
+    if (!validMoney(total.totalVnd + netVnd)) throw new Error('Invalid customer tier source amount');
+    total.totalVnd += netVnd;
   }
+}
+
+function legacyGroomingCharge(payment, advanceVnd) {
+  const collectedVnd = payment?.amountVnd ?? advanceVnd;
+  const tipVnd = payment?.tipVnd ?? 0;
+  if (!validMoney(collectedVnd) || !validMoney(tipVnd) || collectedVnd - advanceVnd < tipVnd)
+    throw new Error('Invalid customer tier grooming payment amount');
+  return { amountVnd: collectedVnd - advanceVnd - tipVnd, recordedAt: payment?.paidAt };
+}
+
+function groomingSpend(appointments, { from, asOf }) {
+  return appointments.flatMap(({ customerId, payment, prepaid, refunds, shopPayments }) => {
+    const advanceVnd = prepaid?.amountVnd ?? 0;
+    if (!validMoney(advanceVnd)) throw new Error('Invalid customer tier grooming payment amount');
+    // UC-60 dates each receipt and records service amounts separately from tips.
+    const shopCharges = Array.isArray(shopPayments) && shopPayments.length
+      ? shopPayments.map(({ amountVnd, paidAt }) => ({ amountVnd, recordedAt: paidAt }))
+      : [legacyGroomingCharge(payment, advanceVnd)];
+    const charges = [{ amountVnd: advanceVnd, recordedAt: prepaid?.paidAt }, ...shopCharges];
+    if (charges.some(row => !validMoney(row.amountVnd))) throw new Error('Invalid customer tier grooming payment amount');
+    const positiveCharges = charges.filter(row => row.amountVnd > 0);
+    if (positiveCharges.some(row => !validDate(row.recordedAt))) return [{ customerId, recordedAt: null }];
+    const eligible = positiveCharges.filter(row => row.recordedAt >= from && row.recordedAt < asOf);
+    if (!eligible.length) return [];
+    const amountVnd = eligible.reduce((sum, row) => sum + row.amountVnd, 0);
+    return [{ customerId, recordedAt: eligible[0].recordedAt, amountVnd, refunds }];
+  });
 }
 
 function productSpend(orders, { from, asOf }) {
@@ -130,6 +171,8 @@ export function createCustomerTierService({ repository, clock = Date.now, logger
               const totals = new Map(ids.map(id => [String(id), { totalVnd: 0, incomplete: false }]));
               phase = 'booking_payments';
               collectSpend(totals, await repository.readReceipts(ids, window, session), window);
+              phase = 'grooming_payments';
+              collectSpend(totals, groomingSpend(await repository.readGrooming(ids, window, session), window), window);
               phase = 'product_orders';
               collectSpend(totals, productSpend(await repository.readOrders(ids, session), window), window);
               for (const readSource of additionalSources) {

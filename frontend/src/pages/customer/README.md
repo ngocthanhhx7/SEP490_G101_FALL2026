@@ -47,8 +47,18 @@ belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
 - `BookingPaymentAction` is shared by list cards (including mobile) and the detail
   price panel. It reuses the checkout `paymentLink` command with an idempotency key,
   validates the HTTPS payOS URL and blocks uncertain retries until read refresh.
-  Only the backend-verified booking state/webhook can confirm successful payment;
+  Only the backend-verified booking state can confirm successful payment;
   POSTPAY, already-paid and expired bookings have no prepay button.
+  UC-49 uses a responsive payment summary with saved visit prices, separate
+  multi-visit and tier discounts, original total and original payment deadline.
+  PayOS return/cancel redirects reopen the owner-scoped booking with
+  `view=payment`; the browser never confirms payment. Missing snapshot fields
+  remain unknown rather than being recalculated from current policies.
+  The payment summary uses available content width for its column layout.
+  On narrow layouts the bill and payment action precede the schedule;
+  schedules above three visits use a native disclosure with all saved visit
+  dates and amounts still available. The payment notice is inline rather
+  than covering the mobile screen.
 - `CustomerProfilePage` uses `/me/profile` and session/CSRF. The separate
   `CustomerUnpaidBookingsPage` displays unpaid projections/payment intents;
   browser return URLs cannot establish payment success.

@@ -20,6 +20,7 @@ const validTimestamp = value => {
 
 function savedTerms(visit, names, areaNames) {
   const snapshot = visit.snapshots ?? {};
+  const base = money(snapshot.baseVnd), surcharge = money(snapshot.surchargeVnd);
   return {
     serviceName: snapshot.serviceName ?? null,
     durationMinutes: snapshot.careMinutes ?? null,
@@ -28,6 +29,12 @@ function savedTerms(visit, names, areaNames) {
     startAt: visit.startAt ?? null,
     endAt: visit.endAt ?? null,
     petNames: (snapshot.pets ?? []).map(pet => pet.name).filter(Boolean),
+    petSummaries: (snapshot.pets ?? []).filter(pet => typeof pet.name === 'string' && pet.name).map(pet => ({
+      name: pet.name, species: pet.species === 'DOG' || pet.species === 'CAT' ? pet.species : null,
+      weightKg: typeof pet.weightKg === 'number' && Number.isFinite(pet.weightKg) && pet.weightKg > 0 ? pet.weightKg : null
+    })),
+    location: visit.location ?? null,
+    visitPriceVnd: base === null || surcharge === null ? null : money(base + surcharge),
     requestedSitterName: personName(names, visit.requestedSitterId),
     careRequirements: [
       ...(snapshot.care?.customerInstructions ? [snapshot.care.customerInstructions] : []),
@@ -41,6 +48,7 @@ function savedTerms(visit, names, areaNames) {
 
 function savedPrice(booking, visits) {
   const quote = booking.checkoutSnapshot?.quote;
+  const base = money(quote?.baseVnd), surcharge = money(quote?.surchargeVnd);
   const prices = visits.map(({ snapshots }) => {
     const base = money(snapshots?.baseVnd), surcharge = money(snapshots?.surchargeVnd);
     return base === null || surcharge === null ? null : money(base + surcharge);
@@ -48,9 +56,14 @@ function savedPrice(booking, visits) {
   return {
     visitCount: money(quote?.visitCount) ?? money(booking.originalVisitCount) ?? (visits.length || null),
     visitPricesVnd: prices.includes(null) ? [] : [...new Set(prices)].sort((a, b) => a - b),
+    baseVnd: base, surchargeVnd: surcharge,
+    grossVnd: base === null || surcharge === null ? null : money(base + surcharge),
+    comboBps: money(quote?.comboBps),
     discountVnd: money(quote?.discountVnd),
     tierDiscountVnd: money(quote?.tierDiscountVnd),
     tierCode: quote?.tier?.code ?? null,
+    tierDiscountBps: money(quote?.tier?.discountBps),
+    pickupFeeVnd: money(quote?.pickupFeeVnd),
     subtotalVnd: money(quote?.subtotalVnd),
     orderFeeVnd: money(quote?.orderFeeVnd),
     totalVnd: money(quote?.totalVnd) ?? money(booking.paymentSnapshot?.amountVnd)
