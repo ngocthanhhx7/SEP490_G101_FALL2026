@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronRight, Clock3, Download, FileText, Globe2, LifeBuoy, LogOut, MapPin, Package, PawPrint, ShieldAlert, ShieldCheck, ShoppingBag, ShoppingCart, UserRound } from 'lucide-react';
+import { Bell, ChevronRight, Clock3, Download, FileText, Globe2, LifeBuoy, LogOut, MapPin, Package, PawPrint, ShieldAlert, ShoppingBag, ShoppingCart, UserRound } from 'lucide-react';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
 import { useInstallGuideOffer } from '../../hooks/useWebAppInstall.js';
 
 const personal = ['Thông tin cá nhân', '/account/profile', UserRound, 'Tên, ngày sinh, giới tính'];
 const notifications = ['Thông báo', '/account/notifications', Bell, 'Cập nhật cho bạn'];
-const common = [['Liên hệ & bảo mật', '/account/settings', ShieldCheck], ['Hỗ trợ', '/contact', LifeBuoy], ['Chính sách', '/policies', FileText]];
+const common = [['Hỗ trợ', '/contact', LifeBuoy], ['Chính sách', '/policies', FileText]];
 const customer = [
   ['Cửa hàng', '/products', ShoppingBag], ['Giỏ hàng', '/customer/cart', ShoppingCart],
   ['Hồ sơ ứng tuyển', '/sitter/application-status', FileText]];
 const sitterGroups = [
-  ['Cá nhân', [personal, common[0], notifications]],
+  ['Cá nhân', [personal, notifications]],
   ['Hồ sơ người chăm sóc', [
     ['Hồ sơ Pet Sitter', '/sitter/profile', PawPrint, 'Giới thiệu và đánh giá đã công bố'],
     ['Hồ sơ công khai', '/sitter/public-profile', Globe2, 'Chỉnh thông tin và gửi duyệt'],
@@ -22,7 +22,7 @@ const sitterGroups = [
     ['Khu vực làm việc', '/sitter/work-areas', MapPin],
     ['Sự cố', '/incidents', ShieldAlert]
   ]],
-  ['Thông tin', [common[2]]]
+  ['Thông tin', [common[1]]]
 ];
 
 function AccountRows({ rows }) {

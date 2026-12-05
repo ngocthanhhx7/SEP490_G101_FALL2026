@@ -60,6 +60,7 @@ export function customerProfileModule({
     const controller = createCustomerProfileController({ profile });
     const guard = [requireAuthenticated, requireRoles(role)];
     router.get(path, ...guard, controller.getProfile);
+    router.get(`${path}/contacts/:channel`, ...guard, controller.revealContact);
     router.patch(path, ...guard, requireCsrf, controller.updateProfile);
   }
 

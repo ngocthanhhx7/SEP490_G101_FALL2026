@@ -10,21 +10,16 @@
 .customer-profile-form[data-structured] { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .customer-profile-form[data-structured] > :is(p, button) { grid-column: 1 / -1; }
 .customer-profile-form[data-structured] > button { justify-self: start; }
+.customer-profile-form :is(.pwc-control, .customer-profile-birth-date__control) { width: 100%; height: 44px; }
+.pwc-control.customer-profile-readonly { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; background: #f7f7f8; }
+.customer-profile-readonly > span { min-width: 0; overflow-x: auto; white-space: nowrap; }
+.customer-profile-readonly button { display: grid; place-items: center; flex: 0 0 32px; min-height: 32px; border: 0; background: transparent; cursor: pointer; }
+.customer-profile-birth-date__control { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-left: 12px; border: 1px solid #ded7e5; border-radius: .625rem; background: #fff; }
+.customer-profile-birth-date__picker { display: grid; place-items: center; width: 44px; min-height: 44px; border: 0; background: transparent; cursor: pointer; }
+.customer-profile-birth-date__picker:focus-visible { outline: 2px solid var(--pwc-compact-accent); outline-offset: 1px; }
+.customer-profile-birth-date__native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .customer-profile-hint { margin: 0; color: var(--pwc-ink-muted); font-size: .875rem; }
 .customer-profile-form > .pwc-button { min-height: 44px; margin-bottom: 0; }
-.customer-profile-contacts { display: grid; padding: 0; margin: 0; list-style: none; }
-.customer-profile-contacts li { display: grid; grid-template-columns: 24px minmax(100px, 1fr) minmax(0, 1.3fr); align-items: center; gap: 12px; padding: 18px 0; border-bottom: 1px solid #eae8ee; font-size: 14px; }
-.customer-profile-contact-icon { display: grid; color: #827489; }
-.customer-profile-contacts li > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; }
-.customer-profile-contacts small { font-size: 11px; color: var(--pwc-ink-muted); }
-.customer-profile-contacts b { font-weight: 500; overflow-wrap: anywhere; }
-.customer-profile-contact-link { justify-self: start; color: #655091; font-size: 13px; text-underline-offset: 3px; }
-.customer-profile-private-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--pwc-ink-muted); font-size: 12px; line-height: 1.7; }
-.customer-profile-private-note svg { flex: 0 0 18px; margin-top: 1px; color: #298477; }
-.customer-profile-mobile-email__value { display: grid; gap: 4px; }
-.customer-profile-mobile-email__value span { color: #298477; font-size: .875rem; font-weight: 600; }
-.customer-profile-mobile-email__actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.customer-profile-mobile-email__actions .pwc-button { text-decoration: none; }
 .customer-profile-tier-current { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid #d9d0ea; border-radius: 10px; background: #f8f5fc; }
 .customer-profile-tier-current strong { font-size: 16px; color: #3f2d63; }
 .customer-profile-tier-blocked { margin: 0; font-size: 13px; font-weight: 500; color: #9a3412; }
@@ -45,8 +40,6 @@
 @media (max-width: 600px) {
   .customer-profile-form, .customer-profile-form[data-structured] { grid-template-columns: minmax(0, 1fr); }
   .customer-profile-form > .pwc-button { justify-self: start; }
-  .customer-profile-contacts li { grid-template-columns: 24px minmax(0, 1fr); }
-  .customer-profile-contacts b { grid-column: 2; grid-row: 2; }
   .customer-profile-tiers { grid-template-columns: minmax(0, 1fr); }
 }
 

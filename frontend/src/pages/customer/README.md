@@ -22,7 +22,7 @@ The former desktop `/customer` care dashboard now redirects to this order page;
 is no longer a separate Customer navigation destination.
 `CustomerProfilePage` shares the versioned personal profile form across Customer,
 Pet Sitter, Admin, Staff and Sale Staff. The adapter selects the role-specific API. Verified contacts
-are masked and managed through the separate OTP settings flow. Account navigation/layout
+are masked by default, can be revealed individually through an owner-scoped no-store read, and are managed through the embedded OTP contact-change flow. Account navigation/layout
 belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
 
 ## Current runtime

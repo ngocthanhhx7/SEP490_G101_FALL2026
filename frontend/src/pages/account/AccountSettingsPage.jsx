@@ -52,7 +52,7 @@ function verifiedContact(contacts, channel) {
   return contacts.find(contact => contact.channel === channel && contact.state === 'VERIFIED');
 }
 
-export function AccountSettingsPage({ api: suppliedApi } = {}) {
+export function AccountSettingsPage({ api: suppliedApi, embedded = false, onContactSaved } = {}) {
   const session = useSession();
   const compact = usePhoneApp();
   const request = useMemo(() => suppliedApi ? null : createApiClient({
@@ -167,6 +167,7 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
       setContactInput('');
       setCode('');
       await loadContacts();
+      onContactSaved?.();
       setNotice({ state: 'success', title: 'Đã cập nhật liên hệ', message: 'Kênh mới đã được xác minh và liên kết với tài khoản này.' });
     } catch (error) {
       setNotice({ state: error?.status === 403 ? 'forbidden' : 'error', title: 'Chưa cập nhật liên hệ', message: errorMessage(error) });
@@ -211,19 +212,19 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
     </form>}
   </>;
 
-  return <section className="account-settings" aria-labelledby="account-settings-title">
-    <header className="account-settings-heading">
+  return <section className="account-settings" aria-labelledby={embedded ? 'account-settings-contacts-title' : 'account-settings-title'}>
+    {!embedded && <header className="account-settings-heading">
       <span className="account-settings-eyebrow">BẢO MẬT TÀI KHOẢN</span>
       <h1 id="account-settings-title" data-duplicate-title>Cài đặt tài khoản</h1>
       <p>Quản lý các kênh liên hệ có thể dùng để đăng nhập Paw World Care.</p>
-    </header>
+    </header>}
 
     {notice && (!compact || !activeChannel) && <Notice state={notice.state} title={notice.title}>{notice.message}</Notice>}
     {!canChangeContacts && <Notice state="pending" title="Đang chờ kết nối phiên an toàn">
       Bạn vẫn có thể xem liên hệ đã xác minh. Thêm hoặc đổi liên hệ sẽ khả dụng sau khi phiên đăng nhập và CSRF được tích hợp.
     </Notice>}
 
-    <section className="account-settings-card" aria-labelledby="account-settings-identity-title">
+    {!embedded && <section className="account-settings-card" aria-labelledby="account-settings-identity-title">
       <div className="account-settings-card-heading">
         <div><span className="account-settings-eyebrow">HỒ SƠ</span><h2 id="account-settings-identity-title">Thông tin tài khoản</h2></div>
         <span className="account-settings-readonly">Chỉ xem</span>
@@ -236,11 +237,11 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
         </div>
       </div>
       <p className="account-settings-caption">Bạn có thể cập nhật tên trong hồ sơ cá nhân. Cài đặt này không thay đổi tên hoặc vai trò.</p>
-    </section>
+    </section>}
 
     <section className="account-settings-card" aria-labelledby="account-settings-contacts-title">
       <div className="account-settings-card-heading">
-        <div><span className="account-settings-eyebrow">LIÊN HỆ</span><h2 id="account-settings-contacts-title">Email và số điện thoại</h2></div>
+        <div><span className="account-settings-eyebrow">LIÊN HỆ</span><h2 id="account-settings-contacts-title">{embedded ? 'Cập nhật email và số điện thoại' : 'Email và số điện thoại'}</h2></div>
         <span className="account-settings-readonly">OTP bắt buộc</span>
       </div>
       <p className="account-settings-caption">Liên hệ mới chỉ thay thế cùng kênh sau khi mã OTP hợp lệ. Kênh khác vẫn được giữ lại.</p>
@@ -256,12 +257,12 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
         {CHANNELS.map(channel => {
           const current = verifiedContact(contacts, channel.id);
           return <article className="account-settings-contact" key={channel.id}>
-            <div className="account-settings-contact-copy">
+            {!embedded && <div className="account-settings-contact-copy">
               <span className="account-settings-label">{channel.label}</span>
               {current
                 ? <><strong>{current.value}</strong><span className="account-settings-verified"><span aria-hidden="true" />Đã xác minh</span></>
                 : <span className="account-settings-unlinked">Chưa thêm</span>}
-            </div>
+            </div>}
             <Button variant="secondary" disabled={!canChangeContacts || pending || Boolean(flow)}
               onClick={() => { setActiveChannel(channel.id); setFieldError(''); setNotice(null); }}>
               {current ? `Đổi ${channel.label.toLocaleLowerCase('vi-VN')}` : `Thêm ${channel.label.toLocaleLowerCase('vi-VN')}`}
@@ -277,8 +278,8 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
       </Dialog> : contactEditor}
     </section>
 
-    <Notice state="info" title="Thông tin liên hệ được bảo vệ">
+    {!embedded && <Notice state="info" title="Thông tin liên hệ được bảo vệ">
       Trang này chỉ đọc liên hệ thuộc phiên hiện tại và che một phần giá trị. Không thể tự gộp liên hệ đang thuộc tài khoản khác.
-    </Notice>
+    </Notice>}
   </section>;
 }

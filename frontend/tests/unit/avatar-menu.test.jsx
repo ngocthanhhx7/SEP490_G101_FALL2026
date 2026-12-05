@@ -101,7 +101,7 @@ test('logout closes before calling the session action; unavailable actions stay 
   fireEvent.click(trigger);
   expect(screen.getByText('Quản trị viên')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Tài khoản của tôi' })).toHaveAttribute('href', '/account');
-  expect(screen.getByRole('link', { name: 'Liên hệ & bảo mật' })).toHaveAttribute('href', '/account/settings');
+  expect(screen.queryByRole('link', { name: 'Liên hệ & bảo mật' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Thông báo' })).toHaveAttribute('href', '/account/notifications');
   fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
   expect(onLogout).toHaveBeenCalledTimes(1);

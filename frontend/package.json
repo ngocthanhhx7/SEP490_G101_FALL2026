@@ -16,6 +16,10 @@
     "lint": "eslint src tests"
   },
   "dependencies": {
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@mui/icons-material": "9.6.0",
+    "@mui/material": "9.6.0",
     "@vietmap/vietmap-gl-js": "6.0.1",
     "chart.js": "4.6.1",
     "lucide-react": "1.64.0",

@@ -11,6 +11,7 @@ export function createCustomerProfileAdapter(request, { role = 'CUSTOMER' } = {}
   const path = paths[role];
   return Object.freeze({
     load: ({ signal } = {}) => request(path, { signal }),
+    revealContact: (channel) => request(`${path}/contacts/${channel}`),
     update: (body) => request(path, {
       method: 'PATCH', body
     })

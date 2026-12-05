@@ -83,6 +83,24 @@ beforeEach(async () => {
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 
 describe('P14 customer profile service against isolated MongoDB', () => {
+  test('reveals only the signed-in owner verified contact on demand', async () => {
+    const phone = contactCrypto.lookup('PHONE', '+84912345678');
+    await models.Contact.create({ userId: sessions.get('customer-a').userId, channel: 'PHONE',
+      canonicalCiphertext: contactCrypto.encrypt(phone.canonicalValue), lookupKey: phone.lookupKey,
+      state: 'VERIFIED', verifiedAt: new Date('2026-10-14T00:00:00.000Z') });
+    const path = '/api/v1/me/profile/contacts/';
+    const masked = await request(app).get('/api/v1/me/profile').set(customerRequest()).expect(200);
+    expect(JSON.stringify(masked.body)).not.toContain('linh@example.test');
+    const email = await request(app).get(`${path}EMAIL`).set(customerRequest()).expect(200);
+    expect(email.body.data).toEqual({ channel: 'EMAIL', value: 'linh@example.test' });
+    expect(email.headers['cache-control']).toBe('private, no-store');
+    const phoneResponse = await request(app).get(`${path}PHONE`).set(customerRequest()).expect(200);
+    expect(phoneResponse.body.data).toEqual({ channel: 'PHONE', value: '+84912345678' });
+    expect((await request(app).get(`${path}EMAIL`).set(customerRequest('customer-b')).expect(200)).body.data.value)
+      .toBe('minh@example.test');
+    await request(app).get(`${path}OTHER`).set(customerRequest()).expect(404);
+    await request(app).get(`${path}EMAIL`).expect(401);
+  });
   test('preserves the legacy name, stores explicit personal fields and rejects a stale write', async () => {
     const path = '/api/v1/me/profile';
     const { data: initial } = (await request(app).get(path).set(customerRequest()).expect(200)).body;

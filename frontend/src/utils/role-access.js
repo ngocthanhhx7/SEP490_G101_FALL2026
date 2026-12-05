@@ -50,7 +50,7 @@ export function loginDestination(user, from, { mobile = false } = {}) {
   if (/^\/account\/profile\/?$/i.test(path)) {
     return primaryRole(user) ? from : fallback;
   }
-  if (['/account', '/account/settings', '/account/notifications'].includes(path)) return from;
+  if (['/account', '/account/notifications'].includes(path)) return from;
   if ((path === LANDINGS.SALE_STAFF || path === '/admin/product-orders') && hasRole(user, 'SALE_STAFF')) return from;
   if (/^\/admin(?:\/|$)/.test(path)) return hasRole(user, 'ADMIN') ? from : fallback;
   if (/^\/staff(?:\/|$)/.test(path)) return hasRole(user, 'STAFF') ? from : fallback;

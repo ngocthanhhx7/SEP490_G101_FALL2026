@@ -1,4 +1,5 @@
 import { BookingPolicyPage } from '../pages/admin/BookingPolicyPage.jsx';
+import { AccountSettingsPage } from '../pages/account/AccountSettingsPage.jsx';
 import { AuditLogPage } from '../pages/admin/AuditLogPage.jsx';
 import { createOperationsAdminApi } from '../services/operations-admin-api.js';
 import { IncidentReportPage } from '../pages/incidents/IncidentReportPage.jsx';
@@ -42,7 +43,6 @@ import { ServiceBookingPage } from '../pages/public/ServiceBookingPage.jsx';
 import { SignInPage } from '../pages/public/SignInPage.jsx';
 import { AdminUsersPage } from '../pages/admin/AdminUsersPage.jsx';
 import { AccountPage } from '../pages/account/AccountPage.jsx';
-import { AccountSettingsPage } from '../pages/account/AccountSettingsPage.jsx';
 import { RequireSession } from './RequireSession.jsx';
 import { hasRole, primaryRole } from '../utils/role-access.js';
 import { publicPolicyFallbackRoutes } from './PublicPolicyRoutes.jsx';
@@ -501,7 +501,6 @@ const navigationByRole = {
   ADMIN: ADMIN_NAVIGATION,
   CUSTOMER: [
     ['Hồ sơ', '/account/profile', 'Tài khoản của tôi'],
-    ['Liên hệ & bảo mật', '/account/settings', 'Tài khoản của tôi'],
     ['Địa chỉ', '/account/addresses', 'Tài khoản của tôi'],
     ['Thú cưng của tôi', '/account/pets', 'Tài khoản của tôi'],
     ['Đơn chăm sóc', '/account/bookings', 'Dịch vụ của tôi'],
@@ -520,7 +519,6 @@ const navigationByRole = {
     ['Hồ sơ người chăm sóc', '/sitter/profile', 'Hồ sơ của tôi'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
     ['Thông tin cá nhân', '/account/profile', 'Cá nhân'],
-    ['Liên hệ & bảo mật', '/account/settings', 'Cá nhân'],
     ['Thông báo', '/account/notifications', 'Cá nhân']
   ],
   SALE_STAFF: [
@@ -542,7 +540,6 @@ const navigationByRole = {
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
     ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
-    ['Liên hệ & bảo mật', '/account/settings', 'Cá nhân'],
     ['Thông báo', '/account/notifications', 'Cá nhân']
   ]
 };
@@ -670,9 +667,10 @@ export function AppRoutes({
       <Route element={<RequireSession />}>
         <Route element={<AccountWorkspace />}>
           <Route path="account" element={<AccountHome mobile={phoneApp} />} />
-          <Route path="account/settings" element={<AccountSettingsPage />} />
+          <Route path="account/settings" element={<Navigate replace to="/account/profile" />} />
           <Route path="account/notifications" element={<CustomerFeaturePage page="notifications" />} />
-          <Route path="account/profile" element={<CustomerProfilePage />} />
+          <Route path="account/profile" element={<CustomerProfilePage renderContactSettings={onContactSaved =>
+            <AccountSettingsPage embedded onContactSaved={onContactSaved} />} />} />
         </Route>
       </Route>
       <Route element={<RequireSession roles={['CUSTOMER']} />}>

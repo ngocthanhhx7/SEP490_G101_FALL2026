@@ -148,7 +148,6 @@ export function AvatarMenu({ user, role, onLogout, notificationTo, customerNavig
             <Link to="/account/bookings" onClick={() => dismiss()}>Đơn chăm sóc</Link>
             <Link to="/customer/product-orders" onClick={() => dismiss()}>Đơn mua sản phẩm</Link>
           </> : <Link to="/account" onClick={() => dismiss()}>{roleLabels.account}</Link>}
-          <Link to="/account/settings" onClick={() => dismiss()}>Liên hệ & bảo mật</Link>
           {['CUSTOMER','PET_SITTER'].includes(role) && <Link to="/sitter/application-status" onClick={() => dismiss()}>Hồ sơ ứng tuyển Pet Sitter</Link>}
           {notificationTo
             ? <Link to={notificationTo} onClick={() => dismiss()}>{roleLabels.notifications}</Link>

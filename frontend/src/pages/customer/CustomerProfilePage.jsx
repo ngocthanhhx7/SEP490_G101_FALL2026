@@ -1,7 +1,9 @@
 import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Phone, ShieldCheck } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { Button, Input, Notice } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -9,6 +11,7 @@ import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { primaryRole, roleLabel } from '../../utils/role-access.js';
 import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 import { formatVnd } from '../../utils/product-format.js';
+import { vietnamDate } from '../../utils/calendar-date.js';
 import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerProfileAdapter } from '../../services/customer-profile-adapter.js';
@@ -26,21 +29,9 @@ function requestMessage(error) {
   return 'Không thể lưu hồ sơ lúc này. Kiểm tra thông tin rồi thử lại.';
 }
 
-function verifiedDate(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Đã xác minh';
-  return `Đã xác minh ${new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(date)}`;
-}
-
 function formatBirthDate(value) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(typeof value === 'string' ? value : '');
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value ?? '');
   return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
-}
-
-function parseBirthDate(value) {
-  if (value === '' || value === null) return null;
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(value.trim());
-  return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
 }
 
 function tierLabel(code) {
@@ -52,7 +43,7 @@ function formatDiscountPercent(discountBps) {
   return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(discountBps / 100)}%`;
 }
 
-export function CustomerProfilePage({ apiRequest }) {
+export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   const session = useSession();
   const phone = usePhoneApp();
   const role = primaryRole(session.user) ?? 'CUSTOMER';
@@ -68,6 +59,7 @@ export function CustomerProfilePage({ apiRequest }) {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [personal, setPersonal] = useState({});
   const emailContact = profile.data?.contacts?.find(contact => contact.channel === 'EMAIL');
+  const phoneContact = profile.data?.contacts?.find(contact => contact.channel === 'PHONE');
   const initialSplit = useMemo(() => resolveInitialSplitName(profile.data), [profile.data]);
   const family = personal.familyAndMiddleName ?? initialSplit.familyAndMiddleName;
   const given = personal.givenName ?? initialSplit.givenName;
@@ -82,24 +74,30 @@ export function CustomerProfilePage({ apiRequest }) {
   const [saveError, setSaveError] = useState('');
   const [savePendingNotice, setSavePendingNotice] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [revealedContacts, setRevealedContacts] = useState({});
+  const [revealPending, setRevealPending] = useState('');
+  const [revealError, setRevealError] = useState({});
+  const birthDateInput = useRef(null);
+  const birthDateValue = Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : profile.data?.birthDate ?? '';
+  const birthDateError = birthDateValue && birthDateValue > vietnamDate() ? 'Ngày sinh không thể là ngày trong tương lai.' : '';
+
+  useEffect(() => {
+    if (!saved) return undefined;
+    const timer = window.setTimeout(() => setSaved(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
 
   async function submit(event) {
     event.preventDefault();
     if (profile.status !== 'success' || savePending || !canSave) return;
+    if (personal.birthDate && personal.birthDate > vietnamDate()) return;
     setSavePending(true);
     setSaveError('');
     setSavePendingNotice(false);
     setSaved(false);
     try {
-      const rawBirthDate = personal.birthDate;
-      const birthDate = Object.hasOwn(personal, 'birthDate') ? parseBirthDate(rawBirthDate) : undefined;
-      if (rawBirthDate && !birthDate) {
-        setSaveError('Ngày sinh phải có định dạng DD/MM/YYYY.');
-        return;
-      }
       const fields = {
         ...personal,
-        ...(Object.hasOwn(personal, 'birthDate') && { birthDate }),
         ...(namesChanged && {
           familyAndMiddleName: nameValidation.familyAndMiddleName,
           givenName: nameValidation.givenName
@@ -127,6 +125,39 @@ export function CustomerProfilePage({ apiRequest }) {
     setPersonal(previous => ({ ...previous, [key]: value }));
     setSaved(false);
     setSaveError('');
+  }
+
+  async function toggleContact(channel, contact) {
+    if (revealedContacts[channel]?.maskedValue === contact.maskedValue) {
+      setRevealedContacts(previous => ({ ...previous, [channel]: null }));
+      return;
+    }
+    setRevealPending(channel);
+    setRevealError(previous => ({ ...previous, [channel]: '' }));
+    try {
+      const result = await profileAdapter.revealContact(channel);
+      if (result.data?.channel !== channel || typeof result.data.value !== 'string') throw new Error('Invalid contact response');
+      setRevealedContacts(previous => ({ ...previous, [channel]: { maskedValue: contact.maskedValue, value: result.data.value } }));
+    } catch {
+      setRevealError(previous => ({ ...previous, [channel]: 'Không thể hiện liên hệ lúc này. Hãy thử lại.' }));
+    } finally {
+      setRevealPending('');
+    }
+  }
+
+  function contactField(label, channel, contact) {
+    const shown = Boolean(contact && revealedContacts[channel]?.maskedValue === contact.maskedValue);
+    return <div className="pwc-field" key={channel}>
+      <span className="pwc-label">{label}</span>
+      <span className="pwc-control customer-profile-readonly">
+        <span>{shown ? revealedContacts[channel].value : contact?.maskedValue ?? 'Chưa cập nhật'}</span>
+        {contact && <button type="button" aria-label={`${shown ? 'Ẩn' : 'Hiện'} ${label.toLocaleLowerCase('vi-VN')}`}
+          aria-pressed={shown} disabled={revealPending === channel} onClick={() => toggleContact(channel, contact)}>
+          {shown ? <VisibilityOffIcon fontSize="small" aria-hidden="true" /> : <VisibilityIcon fontSize="small" aria-hidden="true" />}
+        </button>}
+      </span>
+      {revealError[channel] && <span className="pwc-field-error" role="alert">{revealError[channel]}</span>}
+    </div>;
   }
 
   return <section className="customer-profile" aria-labelledby="customer-profile-title">
@@ -169,8 +200,24 @@ export function CustomerProfilePage({ apiRequest }) {
             autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
           <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
             autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
-          <Input label="Ngày sinh" type="text" inputMode="numeric" placeholder="DD/MM/YYYY" value={Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : formatBirthDate(profile.data.birthDate)}
-            onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
+          {contactField('Email', 'EMAIL', emailContact)}
+          {contactField('Số điện thoại', 'PHONE', phoneContact)}
+          <div className="pwc-field customer-profile-birth-date">
+            <span className="pwc-label">Ngày sinh</span>
+            <div className="customer-profile-birth-date__control">
+              <span>{formatBirthDate(birthDateValue) || 'DD/MM/YYYY'}</span>
+              <button className="customer-profile-birth-date__picker" type="button" aria-label="Chọn ngày sinh từ lịch"
+                aria-describedby={birthDateError ? 'customer-birth-date-error' : undefined}
+                onClick={() => birthDateInput.current?.showPicker()}>
+                <CalendarDays size={18} aria-hidden="true" />
+              </button>
+              <input ref={birthDateInput} className="customer-profile-birth-date__native" type="date"
+                aria-label="Ngày sinh" tabIndex={-1} value={birthDateValue}
+                aria-invalid={Boolean(birthDateError)} aria-describedby={birthDateError ? 'customer-birth-date-error' : undefined}
+                onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
+            </div>
+            {birthDateError && <p className="pwc-field-error" id="customer-birth-date-error">{birthDateError}</p>}
+          </div>
           <label className="pwc-field">Giới tính
             <select className="pwc-control" value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
               onChange={event => editPersonal('gender', event.target.value || null)}>
@@ -217,38 +264,8 @@ export function CustomerProfilePage({ apiRequest }) {
         </> : <p className="customer-profile-hint">Chưa có thông tin hạng thành viên.</p>}
       </section>}
 
-      {compact && <section className="customer-profile-card customer-profile-mobile-email" aria-labelledby="profile-email-title">
-        <div className="customer-profile-card-heading">
-          <h2 id="profile-email-title">Email</h2>
-        </div>
-        {emailContact ? <>
-          <div className="customer-profile-mobile-email__value">
-            <strong>{emailContact.maskedValue}</strong>
-            <span>Đã xác minh</span>
-          </div>
-          <div className="customer-profile-mobile-email__actions">
-            <Link className="pwc-button pwc-button--secondary" to="/account/settings">Thay đổi</Link>
-          </div>
-        </> : <p className="customer-profile-hint">Chưa có email đã xác minh.</p>}
-      </section>}
+      {renderContactSettings?.(() => { setRevealedContacts({}); profile.retry(); })}
 
-      {!compact && <section className="customer-profile-card" aria-labelledby="profile-contacts-title">
-        <div className="customer-profile-card-heading">
-          <h2 id="profile-contacts-title">Thông tin liên hệ</h2>
-        </div>
-        {profile.data.contacts?.length ? <ul className="customer-profile-contacts">
-          {profile.data.contacts.map((contact, index) => <li key={`${contact.channel}-${index}`}>
-            <span className="customer-profile-contact-icon" aria-hidden="true">{contact.channel === 'EMAIL' ? <Mail size={18} /> : <Phone size={18} />}</span>
-            <span><strong>{contact.channel === 'EMAIL' ? 'Email' : 'Điện thoại'}</strong>
-              <small>{verifiedDate(contact.verifiedAt)}</small></span>
-            <b>{contact.maskedValue}</b>
-          </li>)}
-        </ul> : <Notice state="empty" title="Chưa có kênh liên hệ đã xác minh">
-          Thông tin liên hệ sẽ hiển thị sau khi được xác minh.
-        </Notice>}
-        <Link className="customer-profile-contact-link" to="/account/settings">Quản lý liên hệ</Link>
-        <p className="customer-profile-private-note"><ShieldCheck size={18} aria-hidden="true" />Liên hệ được che để bảo vệ tài khoản. Thay đổi cần xác minh bằng OTP.</p>
-      </section>}
     </div>}
   </section>;
 }
