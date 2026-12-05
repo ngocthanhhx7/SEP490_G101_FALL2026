@@ -6,20 +6,15 @@ narrow screens. It uses the Admin payroll
 API for status totals, search, employment type and pagination. An acknowledged
 contract save refreshes the current list.
 
-`StockAdjustmentPage.jsx` renders `/admin/stock-adjustments`: one product selected
-through the shared ProductSearch, authoritative stock outputs, decrease/increase,
-blank required quantity/reason, local preview and immutable paged records. Saves
-keep a stable command key until content changes; success retains product/type and
-clears quantity/reason. `stock-adjustment.css` scopes the two-column/mobile layout
-and uses existing theme tokens. API calls remain in the injected service.
+`InventoryManagementPage.jsx` unifies Stock List, Global Transaction History, and contextual Product Detail / Stock Adjustment / Transaction Inspection inside one operational workspace at `/admin/stock` (`inventory-management.css`), using clean Nunito typography, 4 interactive KPI cards, multi-filter/sort toolbar, full-width table / mobile cards, single right-side slide-over drawer, direction-compatible adjustment validation, `expectedVersion` conflict handling, and `"Cần đối soát"` audit badges for legacy incompatible records. `StockListPage.jsx` re-exports/wraps `InventoryManagementPage` for compatibility, `StockAdjustmentPage.jsx` remains a compatibility fallback using the floating `ProductCombobox` and `AdjustmentPreview`, and `/admin/stock-adjustments` redirects Admins to `/admin/stock?action=adjust` while staying denied for Sale Staff.
 
-`StockListPage.jsx` composes the read-only `/admin/stock` screen with server tabs,
-bounded search, shared pagination and a selected product's receipt history.
-`stock-list.css` scopes its layout, stacking history below the list on small screens.
-It renders server availability/status and uses the current shared shop theme.
-Stock status chips use existing semantic success tokens for Còn hàng, shop warning
-tokens for Sắp hết hàng, and the shared muted gray style for Hết hàng. These rules
-are local to Stock List; shared theme definitions remain unchanged.
+`StockAdjustmentPage.jsx` renders the compatibility stock adjustment view: one product selected
+through the floating `ProductCombobox`, authoritative stock outputs, unselected default direction,
+direction-filtered reasons, 3-row `AdjustmentPreview` and immutable paged records. Saves
+keep a stable command key until content changes; success retains product/type and
+clears quantity/reason.
+
+`StockListPage.jsx` delegates to `InventoryManagementPage.jsx`.
 
 Service price history uses bounded cursor pages with first/previous/next/reload.
 Service changes and acknowledged saves reset to the first page; stale history

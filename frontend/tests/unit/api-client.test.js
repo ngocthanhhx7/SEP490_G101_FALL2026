@@ -11,13 +11,21 @@ test('preserves only validated stock error details, including zero availability'
   expect(invalid.available).toBeUndefined(); expect(invalid.productId).toBeUndefined();
 });
 
-test('preserves a safe current available quantity on stock adjustment conflicts', async () => {
+test('preserves a safe current available quantity and version snapshot on stock adjustment conflicts', async () => {
   for (const available of [0, 3]) {
-    const fetchImpl = async () => response(409, { error: { code: 'STOCK_ADJUSTMENT_EXCEEDS_AVAILABLE', available }, meta: { schemaVersion: 1 } });
-    await expect(createApiClient({ fetchImpl })('/admin/stock-adjustments')).rejects.toMatchObject({ available });
+    const fetchImpl = async () => response(409, {
+      error: { code: 'STOCK_ADJUSTMENT_EXCEEDS_AVAILABLE', available, stockOnHand: available + 1, quantityHeld: 1, version: 4 },
+      meta: { schemaVersion: 1 }
+    });
+    await expect(createApiClient({ fetchImpl })('/admin/stock-adjustments')).rejects.toMatchObject({
+      available,
+      stockOnHand: available + 1,
+      quantityHeld: 1,
+      version: 4
+    });
   }
   for (const available of [undefined, -1, '3', 1.2]) {
-    expect(new ApiError('CONFLICT',409,{ available }).available).toBeUndefined();
+    expect(new ApiError('CONFLICT', 409, { available, stockOnHand: available, quantityHeld: available, version: available }).available).toBeUndefined();
   }
 });
 

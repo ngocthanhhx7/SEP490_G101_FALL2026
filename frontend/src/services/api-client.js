@@ -17,6 +17,9 @@ export class ApiError extends Error {
     this.distanceKm = Number.isFinite(details.distanceKm) && details.distanceKm >= 0 ? details.distanceKm : undefined;
     this.maxKm = Number.isFinite(details.maxKm) && details.maxKm >= 0 ? details.maxKm : undefined;
     this.available = Number.isSafeInteger(details.available) && details.available >= 0 ? details.available : undefined;
+    this.stockOnHand = Number.isSafeInteger(details.stockOnHand) && details.stockOnHand >= 0 ? details.stockOnHand : undefined;
+    this.quantityHeld = Number.isSafeInteger(details.quantityHeld) && details.quantityHeld >= 0 ? details.quantityHeld : undefined;
+    this.version = Number.isSafeInteger(details.version) && details.version >= 0 ? details.version : undefined;
     this.productId = /^[a-f\d]{24}$/i.test(details.productId ?? '') ? details.productId : undefined;
     this.time = typeof details.time === 'string' && Number.isFinite(Date.parse(details.time)) ? details.time : undefined;
     this.pet = typeof details.pet === 'string' && details.pet.length <= 120 ? details.pet : undefined;
@@ -97,7 +100,11 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
           reasonCode: envelope?.error?.reasonCode, state: envelope?.error?.state, sitterName: envelope?.error?.sitterName,
           noticeHours: envelope?.error?.noticeHours, noticeMinutes: envelope?.error?.noticeMinutes,
           maxSpanDays: envelope?.error?.maxSpanDays, distanceKm: envelope?.error?.distanceKm, maxKm: envelope?.error?.maxKm,
-          available: envelope?.error?.available, productId: envelope?.error?.productId,
+          available: envelope?.error?.available,
+          stockOnHand: envelope?.error?.stockOnHand,
+          quantityHeld: envelope?.error?.quantityHeld,
+          version: envelope?.error?.version,
+          productId: envelope?.error?.productId,
           time: envelope?.error?.time, pet: envelope?.error?.pet,
           retryAfterSeconds: envelope?.error?.retryAfterSeconds ?? Number(response.headers?.get('Retry-After')),
           retryAfterAt: envelope?.error?.retryAfterAt,
