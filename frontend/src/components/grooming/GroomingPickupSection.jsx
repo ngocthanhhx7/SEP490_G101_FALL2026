@@ -5,8 +5,7 @@ import { formatVnd } from '../../utils/product-format.js';
 import { GroomingChip } from './GroomingChip.jsx';
 
 function pickupBlockMessage(block, quote) {
-  if (block === 'map') return 'Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.';
-  if (block === 'error') return 'Chưa tính được khoảng cách';
+  if (block === 'map' || block === 'error') return 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
   if (!Number.isFinite(quote?.distanceKm) || !Number.isFinite(quote.maxKm)) return 'Địa chỉ ngoài phạm vi đón.';
   const km = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
   return `Địa chỉ này cách cửa hàng ${km(quote.distanceKm)} km, quá ${km(quote.maxKm)} km. Vui lòng mang thú cưng đến cửa hàng.`;
@@ -16,8 +15,14 @@ export function GroomingPickupSection({ addresses, api, value, block, onChange }
   const { changeAddress, toggle } = usePickupSelection(api, onChange);
   const confirmed = addresses.data ?? [];
   const pickupSelected = Boolean(value) && !block;
+  const distanceUnavailable = block === 'error';
   const addressLoadFailed = ['error', 'forbidden'].includes(addresses.status);
   const addressLoading = ['loading', 'pending'].includes(addresses.status);
+  const pickupNotice = block && <Notice className="grooming-pickup-notice" state="warning"
+    title={<span id="grooming-pickup-block">{pickupBlockMessage(block, value?.quote)}</span>}
+    action={distanceUnavailable
+      ? <Button variant="secondary" onClick={() => void changeAddress(value.addressId)}>Thử lại</Button>
+      : block === 'exceeded' && <Button variant="secondary" onClick={() => toggle(true)}>Chọn lại địa chỉ</Button>} />;
 
   return <section className="grooming-card" aria-labelledby="grooming-pickup">
     <h2 id="grooming-pickup">Cách đưa bé đến cửa hàng</h2>
@@ -30,17 +35,16 @@ export function GroomingPickupSection({ addresses, api, value, block, onChange }
         Cửa hàng đón và trả tận nhà, phí theo quãng đường
       </GroomingChip>
     </div>
-    {block && <Notice className="grooming-pickup-notice" state="warning"
-      title={<span id="grooming-pickup-block">{pickupBlockMessage(block, value?.quote)}</span>}
-      action={block === 'error'
-        ? <Button variant="secondary" onClick={() => void changeAddress(value.addressId)}>Thử lại</Button>
-        : block === 'exceeded' && <Button variant="secondary" onClick={() => toggle(true)}>Chọn lại địa chỉ</Button>} />}
-    {pickupSelected && <div className="grooming-pickup-details">
-      <Select label="Địa chỉ đón" className="pwc-pickup-address-select" required value={value.addressId} disabled={!confirmed.length}
+    {!distanceUnavailable && pickupNotice}
+    {(pickupSelected || distanceUnavailable) && <div className="grooming-pickup-details">
+      <Select label="Địa chỉ đón" className="pwc-pickup-address-select" required={pickupSelected}
+        value={value.addressId} disabled={!confirmed.length}
+        aria-describedby={distanceUnavailable ? 'grooming-pickup-block' : undefined}
         onChange={event => void changeAddress(event.target.value)}>
         <option value="">Chọn địa chỉ</option>
         {confirmed.map(address => <option key={address.id} value={address.id}>{address.label}</option>)}
       </Select>
+      {distanceUnavailable && pickupNotice}
       {addressLoading && <p role="status" className="pwc-hint">Đang tải địa chỉ…</p>}
       {addressLoadFailed && <Notice state="error" title="Chưa tải được địa chỉ"
         action={<Button variant="secondary" onClick={addresses.retry}>Thử lại</Button>} />}
