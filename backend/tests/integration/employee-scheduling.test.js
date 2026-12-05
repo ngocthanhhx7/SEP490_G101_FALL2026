@@ -37,6 +37,9 @@ import { reasonsOfVisit } from '../../src/services/employee-scheduling/needs-act
 import { finalizeExceptionalBooking } from '../../src/services/employee-scheduling/booking-terminal.service.js';
 import { createVisitClosureService } from '../../src/services/employee-scheduling/visit-closure.service.js';
 import { readDirectedSitterPage } from '../../src/services/booking-proposals/directed-sitter-directory.service.js';
+import { createMongoSitterProfileRepository } from '../../src/services/dashboards/mongo-sitter-profile.repository.js';
+import { createSitterProfileService } from '../../src/services/dashboards/sitter-profile.service.js';
+import { createSitterListService } from '../../src/services/dashboards/sitter-list.service.js';
 import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
 
 const oid = () => new mongoose.Types.ObjectId(), clock = () => Date.parse('2026-10-30T03:00:00Z');
@@ -2396,7 +2399,7 @@ const rateVisit = (visitId, key) => request(reviewApp).post(`/reviews/visits/${v
   .set('x-test-actor', customer.userId).set('Host', 'localhost').set('Origin', 'http://localhost')
   .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send({ rating: 4 });
 
-test('a booking closed after a cancelled visit is rated for seven days from its closure and counted at once (GBR-48)', async () => {
+test('IT-FE18-UC87-06/07: a booking closed after a cancelled visit is rated for seven days from closure and counted at once in profile and list (GBR-48)', async () => {
   const sitter = await employee(), unfinished = await employee();
   const first = await visit({ start: '2026-11-02T02:00:00Z' });
   const second = { ...first, _id: oid(), sequence: 1, startAt: new Date('2026-11-13T02:00:00Z'), endAt: new Date('2026-11-13T03:00:00Z') };
@@ -2414,6 +2417,20 @@ test('a booking closed after a cancelled visit is rated for seven days from its 
   expect(booking.completedAt).toBeUndefined();
   const checkout = createBookingCheckoutService({ connection, clock });
   expect((await checkout.read(customer, String(first.bookingId))).ratingDeadlineAt).toEqual(new Date(deadline));
+  const name = 'Synthetic UC87 rated sitter';
+  await connection.collection('users').updateOne({ _id: new mongoose.Types.ObjectId(sitter.userId) },
+    { $set: { displayName: name } });
+  await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(sitter.userId),
+    state: 'APPROVED', bio: 'Synthetic UC87 profile', areas: ['DISTRICT_HAI_BA_TRUNG'], version: 1 });
+  const profileRepository = createMongoSitterProfileRepository({ connection, cursorSecret: 'synthetic-uc87-cursor-secret-0001' });
+  const readProfile = () => createSitterProfileService({ repository: profileRepository }).read({
+    actor: { ...sitter, expiresAt: Date.now() + 60000 }
+  });
+  const readList = () => createSitterListService({ repository: profileRepository }).read({
+    actor: { ...customer, expiresAt: Date.now() + 60000 }, query: { search: name }
+  });
+  expect((await readProfile()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: null, reviewCount: 0 })]);
+  expect((await readList()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: null, reviewCount: 0 })]);
 
   reviewNow = deadline + 1;
   const late = await rateVisit(String(first._id), 'closed-booking-too-late').expect(409);
@@ -2423,7 +2440,13 @@ test('a booking closed after a cancelled visit is rated for seven days from its 
   expect(cancelled.body.error.code).toBe('VISIT_NOT_ELIGIBLE');
   const saved = await rateVisit(String(first._id), 'closed-booking-in-time').expect(201);
   expect(saved.body.data.review.state).toBe('PUBLISHED');
-  await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(sitter.userId), state: 'APPROVED' });
+  expect((await checkout.read(customer, String(first.bookingId))).ratedSitterIds).toEqual([sitter.userId]);
+  expect((await readProfile()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: 4, reviewCount: 1 })]);
+  expect((await readList()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: 4, reviewCount: 1 })]);
+  const replay = await rateVisit(String(first._id), 'closed-booking-in-time').expect(201);
+  expect(replay.body.data).toEqual(saved.body.data);
+  await rateVisit(String(first._id), 'closed-booking-other-key').expect(409);
+  expect(await connection.collection('reviews').countDocuments({ bookingId: String(first.bookingId) })).toBe(1);
   const directory = await readDirectedSitterPage(connection.db, serviceId);
   expect(directory.sitters.find(row => row.id === sitter.userId)).toMatchObject({ rating: 4, reviewCount: 1 });
 });
