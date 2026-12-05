@@ -5,6 +5,7 @@ import { useNotifications } from '../contexts/NotificationContext.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { SiteBrandMark } from '../components/ui/SiteBrandMark.jsx';
 import { bookingPaymentBackPath, readBookingPaymentBack } from '../utils/booking-presentation.js';
+import { purchasePolicyProductBack } from '../utils/purchase-policy-navigation.js';
 import { primaryRole } from '../utils/role-access.js';
 import './phone-app-shell.css';
 
@@ -79,7 +80,8 @@ export function MobileAppShell({ route, children, lookupRoute }) {
     && /^\/(?:account|(?:contact|policies)(?:\?[^#]*)?)?$/.test(fromPolicy) && fromPolicy !== pathname;
   const fromServiceList = route?.id === 'M35' && typeof source === 'string'
     && /^\/services(?:\?[^#]*)?$/.test(source);
-  const candidate = bookingPaymentBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
+  const productPolicyBack = route?.id === 'M49' ? purchasePolicyProductBack(pathname, state) : null;
+  const candidate = bookingPaymentBack ?? productPolicyBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
     : orderDetail ? pathname + (/^[1-9]\d*$/.test(orderPage ?? '') ? '?page=' + orderPage : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback);
   const queryIndex = candidate.indexOf('?');
   const candidatePath = queryIndex === -1 ? candidate : candidate.slice(0, queryIndex);

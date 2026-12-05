@@ -1,0 +1,93 @@
+{
+  "baseCommit": "307a63bd",
+  "fixture": "Read-only synthetic Guest product HTTP responses, real purchase-policy read from isolated demo 4495; DOM click, Chromium emulation",
+  "results": [
+    {
+      "width": 1440,
+      "product": "/products/aaaaaaaaaaaaaaaaaaaaaaaa",
+      "fromProduct": {
+        "text": "Quay lại",
+        "href": "/products/aaaaaaaaaaaaaaaaaaaaaaaa",
+        "header": null,
+        "width": 1440,
+        "scroll": 1425
+      },
+      "fromFooter": {
+        "text": "Tất cả chính sách",
+        "href": "/policies",
+        "header": null,
+        "width": 1440,
+        "scroll": 1425
+      },
+      "direct": {
+        "text": "Tất cả chính sách",
+        "href": "/policies",
+        "header": null,
+        "width": 1440,
+        "scroll": 1425
+      },
+      "reload": true,
+      "returnedProduct": true,
+      "mobileHeaderClicked": false,
+      "allPoliciesClicked": true
+    },
+    {
+      "width": 390,
+      "product": "/products/bbbbbbbbbbbbbbbbbbbbbbbb",
+      "fromProduct": {
+        "text": "Quay lại",
+        "href": "/products/bbbbbbbbbbbbbbbbbbbbbbbb",
+        "header": "/products/bbbbbbbbbbbbbbbbbbbbbbbb",
+        "width": 390,
+        "scroll": 390
+      },
+      "fromFooter": {
+        "text": "Tất cả chính sách",
+        "href": "/policies",
+        "header": "/policies",
+        "width": 390,
+        "scroll": 390
+      },
+      "direct": {
+        "text": "Tất cả chính sách",
+        "href": "/policies",
+        "header": "/policies",
+        "width": 390,
+        "scroll": 390
+      },
+      "reload": true,
+      "returnedProduct": true,
+      "mobileHeaderClicked": true,
+      "allPoliciesClicked": true
+    },
+    {
+      "width": 320,
+      "product": "/products/aaaaaaaaaaaaaaaaaaaaaaaa",
+      "fromProduct": {
+        "text": "Quay lại",
+        "href": "/products/aaaaaaaaaaaaaaaaaaaaaaaa",
+        "header": "/products/aaaaaaaaaaaaaaaaaaaaaaaa",
+        "width": 320,
+        "scroll": 320
+      },
+      "fromFooter": {
+        "text": "Tất cả chính sách",
+        "href": "/policies",
+        "header": "/policies",
+        "width": 320,
+        "scroll": 320
+      },
+      "direct": {
+        "text": "Tất cả chính sách",
+        "href": "/policies",
+        "header": "/policies",
+        "width": 320,
+        "scroll": 320
+      },
+      "reload": true,
+      "returnedProduct": true,
+      "mobileHeaderClicked": true,
+      "allPoliciesClicked": true
+    }
+  ]
+}
