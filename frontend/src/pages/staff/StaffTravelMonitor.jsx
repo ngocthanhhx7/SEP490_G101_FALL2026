@@ -5,6 +5,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { Button } from '../../components/ui/index.js';
 import { OperationsTable } from '../../components/common/OperationsWorkspace.jsx';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
+import { formatClosureDateTime } from '../../utils/visit-closure-format.js';
 
 export function StaffTravelMonitor({ api }) {
   const [pages, setPages] = useState([]),
@@ -38,7 +39,7 @@ export function StaffTravelMonitor({ api }) {
           {
             key: 'startAt',
             label: 'Giờ bắt đầu',
-            render: (row) => new Date(row.startAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+            render: (row) => formatClosureDateTime(row.startAt),
           },
           { key: 'sitter', label: 'Người chăm sóc', render: (row) => row.sitterName || row.sitterId },
           {
@@ -53,10 +54,20 @@ export function StaffTravelMonitor({ api }) {
           },
         ]}
       />
-      <CursorPagination page={pages.length + 1} label="ca di chuyển" hasNext onFirst={() => setPages([])}
- onPrevious={() => setPages((rows) => rows.slice(0, -1))} onNext={() => setPages((rows) => [...rows, resource.data.nextCursor])}
- previousDisabled={!pages.length || resource.status === 'loading'} nextDisabled={!resource.data?.nextCursor || resource.status !== 'success'}
- previousLabel={"Trang ca di chuyển trước"} nextLabel={"Trang ca di chuyển sau"} />
+      {(pages.length > 0 || Boolean(resource.data?.nextCursor)) && (
+        <CursorPagination
+          page={pages.length + 1}
+          label="ca di chuyển"
+          hasNext={Boolean(resource.data?.nextCursor)}
+          onFirst={() => setPages([])}
+          onPrevious={() => setPages((rows) => rows.slice(0, -1))}
+          onNext={() => setPages((rows) => [...rows, resource.data.nextCursor])}
+          previousDisabled={!pages.length || resource.status === 'loading'}
+          nextDisabled={!resource.data?.nextCursor || resource.status !== 'success'}
+          previousLabel="Trang ca di chuyển trước"
+          nextLabel="Trang ca di chuyển sau"
+        />
+      )}
     </section>
   );
 }

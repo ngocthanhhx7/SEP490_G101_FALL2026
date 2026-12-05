@@ -1,22 +1,42 @@
-import { beforeAll } from '@jest/globals';
+import { beforeAll, afterEach } from '@jest/globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { VisitClosurePanel } from '../../src/pages/staff/VisitClosurePanel.jsx';
-import { formatBookingRef, formatOverdue } from '../../src/utils/visit-closure-format.js';
+import { formatBookingRef, formatClosureDateTime, formatClosureLocalDate, formatOverdue, parseVietnamDateTimeInput } from '../../src/utils/visit-closure-format.js';
 import { ApiError } from '../../src/services/api-client.js';
+
+const MEDIA_ID = 'a'.repeat(64);
+const createObjectURL = jest.fn(() => 'blob:synthetic-checkin');
+const revokeObjectURL = jest.fn();
 
 beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  globalThis.URL.createObjectURL = createObjectURL;
+  globalThis.URL.revokeObjectURL = revokeObjectURL;
+});
+
+afterEach(() => {
+  createObjectURL.mockClear();
+  revokeObjectURL.mockClear();
 });
 
 // 06:00 – 06:30 on 04/11/2026 in Vietnam time.
 const row = { id: 'visit-1', bookingId: '6720a1b2c3d4e5f6a7b8c9d0', bookingCode: 'BK-0033', startAt: '2026-11-03T23:00:00Z', endAt: '2026-11-03T23:30:00Z',
-  customerName: 'Bùi Thanh Tâm', sitterName: 'Lê Văn Minh', overdueMs: (2 * 60 + 10) * 60000, version: 4, hasCheckInPhoto: true };
-const details = (extra = {}) => ({ data: { ...row, checkInAt: '2026-11-03T23:02:00Z', ...extra } });
-function fixture({ items = [row], photo = true } = {}) {
+  customerName: 'Bùi Thanh Tâm', sitterName: 'Lê Văn Minh', overdueMs: (2 * 60 + 10) * 60000, version: 4, hasCheckInPhoto: true, checkInPhotoMediaId: MEDIA_ID };
+const defaultChecklist = [
+  { itemId: 'walk', label: 'Dắt đi dạo đúng thời lượng', status: 'DONE' },
+  { itemId: 'water', label: 'Thay nước sạch', status: 'SKIPPED', reason: 'Bát nước đã đầy sẵn' }
+];
+const details = (extra = {}) => ({ data: { ...row, checkInAt: '2026-11-03T23:02:00Z', checklist: defaultChecklist, ...extra } });
+function fixture({ items = [row], photo = true, checklist = defaultChecklist } = {}) {
   return {
     closableVisits: jest.fn().mockResolvedValue({ data: { items, hasMore: false } }),
-    closureDetails: jest.fn().mockResolvedValue(details({ hasCheckInPhoto: photo })),
+    closureDetails: jest.fn().mockResolvedValue(details({
+      hasCheckInPhoto: photo,
+      checkInPhotoMediaId: photo ? MEDIA_ID : null,
+      checklist
+    })),
+    readEvidence: jest.fn().mockResolvedValue({ blob: new globalThis.Blob(['png'], { type: 'image/png' }) }),
     closeVisit: jest.fn().mockResolvedValue({ data: { visitId: 'visit-1', state: 'STAFF_CLOSED', version: 5 } })
   };
 }
@@ -32,7 +52,7 @@ test('lists a visit not checked out with its reason, time late and the close act
   expect(within(table).getByText('Chưa check-out sau 2 giờ')).toBeInTheDocument();
   expect(within(table).getByText('Trễ 2 giờ 10 phút')).toBeInTheDocument();
   expect(within(table).getByText('Lê Văn Minh')).toBeInTheDocument();
-  expect(within(table).getByText('04/11 · 06:00 – 06:30')).toBeInTheDocument();
+  expect(within(table).getByText('04/11/2026 · 06:00 – 06:30')).toBeInTheDocument();
 });
 
 test('a booking without a code shows the end of its id in the table and in the dialog', async () => {
@@ -45,7 +65,7 @@ test('a booking without a code shows the end of its id in the table and in the d
   expect(within(table).queryByText('Lịch đặt')).not.toBeInTheDocument();
   fireEvent.click(within(table).getByRole('button', { name: 'Đóng buổi' }));
   const modal = within(await screen.findByRole('dialog'));
-  expect(await modal.findByText('…b8c9d0 · 04/11 · 06:00 – 06:30')).toBeInTheDocument();
+  expect(await modal.findByText('…b8c9d0 · 04/11/2026 · 06:00 – 06:30')).toBeInTheDocument();
 });
 
 test.each([
@@ -64,13 +84,33 @@ test('renders nothing without rows or without the closure API', async () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-test.each([[true, '06:02, có ảnh check-in'], [false, '06:02, không có ảnh check-in']])('dialog shows the visit, sitter and check-in (photo: %s)', async (photo, text) => {
-  render(<VisitClosurePanel api={fixture({ photo })} />);
+test('dialog shows visit details, private check-in photo preview, and saved checklist items (done and skipped with reason)', async () => {
+  const api = fixture({ photo: true, checklist: defaultChecklist });
+  const { container } = render(<VisitClosurePanel api={api} />);
   const modal = await openDialog();
-  expect(await modal.findByText('BK-0033 · 04/11 · 06:00 – 06:30')).toBeInTheDocument();
+  expect(await modal.findByText('BK-0033 · 04/11/2026 · 06:00 – 06:30')).toBeInTheDocument();
   expect(modal.getByText('Lê Văn Minh')).toBeInTheDocument();
-  expect(modal.getByText(text)).toBeInTheDocument();
+  expect(modal.getByText('04/11/2026 06:02')).toBeInTheDocument();
+  await waitFor(() => expect(api.readEvidence).toHaveBeenCalledWith(MEDIA_ID, expect.objectContaining({ signal: expect.anything() })));
+  const thumbBtn = await modal.findByRole('button', { name: 'Xem trước Ảnh check-in' });
+  expect(thumbBtn.querySelector('img')).toHaveAttribute('src', 'blob:synthetic-checkin');
+  expect(modal.getByText('Dắt đi dạo đúng thời lượng')).toBeInTheDocument();
+  expect(modal.getByText('Đã làm')).toBeInTheDocument();
+  expect(modal.getByText('Thay nước sạch')).toBeInTheDocument();
+  expect(modal.getByText(/Bỏ qua/)).toBeInTheDocument();
+  expect(modal.getByText(/Bát nước đã đầy sẵn/)).toBeInTheDocument();
   expect(modal.getByText(/Đóng buổi để chuyển sang chờ quản trị đối chiếu/)).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('dialog explicitly states when there is no check-in photo or no saved checklist', async () => {
+  const api = fixture({ photo: false, checklist: [] });
+  render(<VisitClosurePanel api={api} />);
+  const modal = await openDialog();
+  expect(await modal.findByText('BK-0033 · 04/11/2026 · 06:00 – 06:30')).toBeInTheDocument();
+  expect(modal.getByText('Không có ảnh check-in')).toBeInTheDocument();
+  expect(modal.getByText('Chưa lưu checklist')).toBeInTheDocument();
+  expect(api.readEvidence).not.toHaveBeenCalled();
 });
 
 test('a visit without a check-in photo can be closed: MSG71 shown and the list reloaded', async () => {
@@ -154,51 +194,87 @@ test('formatOverdue reads hours and minutes since the visit ended', () => {
   expect(formatOverdue(35 * 60000)).toBe('Trễ 35 phút');
 });
 
-test('Admin must enter actual end and evidence; Vietnam time converts explicitly and uncertain retry freezes the facts', async () => {
-  const api = fixture();
+test('Vietnam date/time helpers format dd/MM/yyyy HH:mm consistently and parse strict calendar dates', () => {
+  expect(formatClosureLocalDate('2026-12-05')).toBe('05/12/2026');
+  expect(formatClosureLocalDate('05/12/2026')).toBe('05/12/2026');
+  expect(formatClosureDateTime('2026-12-05T02:47:00Z')).toBe('05/12/2026 09:47');
+  expect(parseVietnamDateTimeInput('05/12/2026 06:15')).toBe('2026-12-04T23:15:00.000Z');
+  expect(parseVietnamDateTimeInput('2026-12-05 06:15')).toBeNull();
+  expect(parseVietnamDateTimeInput('31/02/2026 06:15')).toBeNull();
+  expect(parseVietnamDateTimeInput('05/12/2026 25:00')).toBeNull();
+});
+
+test('Admin dialog shows read-only Staff reason, private evidence, Work done / Not done buttons without extra fields, validates dd/MM/yyyy HH:mm and blocks time before check-in', async () => {
+  const api = fixture({ photo: true, checklist: defaultChecklist });
   api.closureDetails.mockResolvedValue(details({ state: 'STAFF_CLOSED', version: 5, closure: { reason: 'Quên check-out' }, verification: null }));
-  api.verifyClosure = jest.fn().mockRejectedValueOnce(new ApiError('NETWORK_ERROR')).mockResolvedValue({ data: { visitId: 'visit-1', state: 'STAFF_CLOSED', version: 6 } });
-  render(<VisitClosurePanel api={api} canVerify />);
+  api.verifyClosure = jest.fn()
+    .mockRejectedValueOnce(new ApiError('NETWORK_ERROR'))
+    .mockResolvedValue({ data: { visitId: 'visit-1', state: 'STAFF_CLOSED', version: 6, reviewState: 'VERIFIED', outcome: 'SERVICE_PERFORMED' } });
+  const { container } = render(<VisitClosurePanel api={api} canVerify />);
   const modal = await openDialog();
-  const actualEnd = await modal.findByLabelText('Giờ kết thúc thực tế (giờ Việt Nam)');
+  expect(await modal.findByText('Quên check-out')).toBeInTheDocument();
+  expect(await modal.findByRole('button', { name: 'Xem trước Ảnh check-in' })).toBeInTheDocument();
+  expect(modal.getByText('Dắt đi dạo đúng thời lượng')).toBeInTheDocument();
+  expect(modal.queryByLabelText('Kết quả đối chiếu')).not.toBeInTheDocument();
+  expect(modal.queryByLabelText('Tham chiếu bằng chứng đã kiểm tra')).not.toBeInTheDocument();
+  expect(modal.queryByLabelText(/Đã đối chiếu đủ báo cáo chăm sóc/)).not.toBeInTheDocument();
+  expect(modal.queryByLabelText(/^Lý do/)).not.toBeInTheDocument();
+  expect(modal.queryByLabelText(/Giờ kết thúc thực tế/)).not.toBeInTheDocument();
+  expect(modal.getByRole('button', { name: 'Đã làm' })).toBeInTheDocument();
+  expect(modal.getByRole('button', { name: 'Không làm' })).toBeInTheDocument();
+
+  // Click Đã làm -> reveals dd/MM/yyyy HH:mm input (never datetime-local).
+  fireEvent.click(modal.getByRole('button', { name: 'Đã làm' }));
+  const actualEnd = await modal.findByLabelText(/Giờ kết thúc thực tế/);
+  expect(actualEnd).toHaveAttribute('type', 'text');
+  expect(actualEnd).toHaveAttribute('placeholder', 'dd/MM/yyyy HH:mm');
   expect(actualEnd).toHaveValue('');
-  fireEvent.click(modal.getByRole('button', { name: 'Xác minh bằng chứng' }));
+
+  // Before check-in (check-in is 04/11/2026 06:02 VN time) -> blocked without calling API.
+  fireEvent.change(actualEnd, { target: { value: '04/11/2026 05:55' } });
+  fireEvent.click(modal.getByRole('button', { name: 'Đã làm' }));
+  expect(await modal.findByText('Giờ kết thúc thực tế không được trước giờ check-in.')).toBeInTheDocument();
   expect(api.verifyClosure).not.toHaveBeenCalled();
-  fireEvent.change(modal.getByLabelText(/Lý do/), { target: { value: 'Khách xác nhận giờ thực tế' } });
-  fireEvent.change(modal.getByLabelText('Tham chiếu bằng chứng đã kiểm tra'), { target: { value: 'synthetic-call-001' } });
-  fireEvent.change(actualEnd, { target: { value: '2026-11-04T06:37' } });
-  fireEvent.click(modal.getByRole('button', { name: 'Xác minh bằng chứng' }));
+
+  // Valid dd/MM/yyyy HH:mm -> submits without evidenceReference, reportsComplete, or reason; network retry reuses exact payload and key.
+  fireEvent.change(actualEnd, { target: { value: '04/11/2026 06:37' } });
+  fireEvent.click(modal.getByRole('button', { name: 'Đã làm' }));
   await modal.findByText('Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.');
   expect(actualEnd).toBeDisabled();
   fireEvent.click(modal.getByRole('button', { name: 'Kiểm tra lại yêu cầu' }));
-  await screen.findByText('Đã đóng buổi.');
+  expect(await screen.findByText('Đã lưu buổi.')).toBeVisible();
   expect(api.verifyClosure).toHaveBeenCalledWith('visit-1', {
-    expectedVersion: 5, reason: 'Khách xác nhận giờ thực tế', outcome: 'SERVICE_PERFORMED', evidenceReference: 'synthetic-call-001',
-    actualEndedAt: '2026-11-03T23:37:00.000Z', reportsComplete: false
+    expectedVersion: 5,
+    outcome: 'SERVICE_PERFORMED',
+    actualEndedAt: '2026-11-03T23:37:00.000Z'
   }, expect.any(String));
   expect(api.verifyClosure.mock.calls[0]).toEqual(api.verifyClosure.mock.calls[1]);
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
-test('TN-UC33-04: Admin sees a saved-visit confirmation after marking no service', async () => {
+test('TN-UC33-04: Admin clicking Not done twice sends once without extra fields and shows saved-visit confirmation', async () => {
   const api = fixture();
-  api.closureDetails.mockResolvedValue(details({ state: 'STAFF_CLOSED', version: 5, verification: null }));
-  api.verifyClosure = jest.fn().mockResolvedValue({ data: { visitId: 'visit-1', state: 'STAFF_CLOSED', version: 6, outcome: 'NO_SERVICE' } });
-  render(<VisitClosurePanel api={api} canVerify />);
+  api.closureDetails.mockResolvedValue(details({ state: 'STAFF_CLOSED', version: 5, closure: { reason: 'Nhân viên không tới' }, verification: null }));
+  api.verifyClosure = jest.fn().mockResolvedValue({ data: { visitId: 'visit-1', state: 'STAFF_CLOSED', version: 6, reviewState: 'VERIFIED', outcome: 'NO_SERVICE' } });
+  const { container } = render(<VisitClosurePanel api={api} canVerify />);
   const modal = await openDialog();
-  fireEvent.change(await modal.findByLabelText('Kết quả đối chiếu'), { target: { value: 'NO_SERVICE' } });
-  fireEvent.change(modal.getByLabelText('Tham chiếu bằng chứng đã kiểm tra'), { target: { value: 'synthetic-call-002' } });
-  fireEvent.change(modal.getByLabelText(/Lý do/), { target: { value: 'Khách xác nhận buổi không thực hiện' } });
-  fireEvent.click(modal.getByRole('button', { name: 'Xác minh bằng chứng' }));
+  const notDoneBtn = await modal.findByRole('button', { name: 'Không làm' });
+  fireEvent.click(notDoneBtn);
+  fireEvent.click(notDoneBtn);
   expect(await screen.findByText('Đã lưu buổi.')).toBeVisible();
+  expect(api.verifyClosure).toHaveBeenCalledTimes(1);
+  expect(api.verifyClosure).toHaveBeenCalledWith('visit-1', { expectedVersion: 5, outcome: 'NO_SERVICE' }, expect.any(String));
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
-test('Staff can inspect pending closure but cannot see the Admin verification form', async () => {
+test('Staff can inspect pending closure with evidence but cannot see Admin Work done / Not done buttons', async () => {
   const id = '6720a1b2c3d4e5f6a7b8c9d0', api = fixture({ items: [] });
-  api.closureDetails.mockResolvedValue(details({ id, state: 'STAFF_CLOSED', version: 5 }));
+  api.closureDetails.mockResolvedValue(details({ id, state: 'STAFF_CLOSED', version: 5, closure: { reason: 'Quên check-out' } }));
   render(<VisitClosurePanel api={api} initialVisitId={id} />);
   const modal = within(await screen.findByRole('dialog'));
   await modal.findByText(/Buổi đang chờ quản trị xác minh/);
   expect(api.closureDetails).toHaveBeenCalledWith(id, expect.objectContaining({ signal: expect.anything() }));
-  expect(modal.queryByRole('button', { name: 'Xác minh bằng chứng' })).not.toBeInTheDocument();
+  expect(modal.queryByRole('button', { name: 'Đã làm' })).not.toBeInTheDocument();
+  expect(modal.queryByRole('button', { name: 'Không làm' })).not.toBeInTheDocument();
   expect(modal.queryByRole('button', { name: 'Đóng buổi' })).not.toBeInTheDocument();
 });

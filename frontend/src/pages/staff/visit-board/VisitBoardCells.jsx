@@ -23,11 +23,12 @@ export function VisitBoardSummary({ row }) {
 
 export function VisitBoardCustomer({ row }) {
   const ref = formatBookingRef(row);
-  return <><span>{row.customerName ?? 'Chưa có tên'}</span>
-    {(row.bookingCode || row.bookingId) && <small>Mã lịch · {row.bookingId
+  return <div className="visit-board__customer">
+    <span>{row.customerName ?? 'Chưa có tên'}</span>
+    {(row.bookingCode || row.bookingId) && <small className="visit-board__booking-ref">Mã lịch {row.bookingId
       ? <Link className="visit-board__booking-link" to={'/staff/bookings/' + encodeURIComponent(row.bookingId)}>{ref}</Link>
       : <span>{ref}</span>}</small>}
-  </>;
+  </div>;
 }
 
 export function VisitBoardStatus({ row }) {

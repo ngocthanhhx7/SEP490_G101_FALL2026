@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll } from '@jest/globals';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -120,13 +122,14 @@ describe('Cần xử lý table', () => {
     expect(visit.querySelector('strong')).toHaveTextContent('Chăm sóc sinh hoạt thú cưng');
     expect(visit).toHaveTextContent('Bơ');
     expect(visit).toHaveTextContent('Tại nhà');
-    expect(customer).toHaveTextContent('Mã lịch · BK-0051');
+    expect(customer).toHaveTextContent('Mã lịch BK-0051');
+    expect(customer.textContent).not.toContain('Mã lịch ·');
     expect(within(customer).getByRole('link', { name: 'BK-0051' })).toHaveAttribute('href', '/staff/bookings/6720a1b2c3d4e5f6a7b8c951');
     expect(within(row).getByText('Ngô Minh Đức')).toBeInTheDocument();
     expect(within(row).getByText('Chưa check-in sau 30 phút')).toBeInTheDocument();
     expect(within(row).getByText('Trễ 35 phút')).toHaveClass('visit-board__late');
     expect(within(row).getByText('Trịnh Văn Hoà')).toBeInTheDocument();
-    expect(within(row).getByText('08:05 – 09:05', { exact: false })).toBeInTheDocument();
+    expect(within(row).getByText('04/11/2026 · 08:05 – 09:05')).toBeInTheDocument();
   });
 
   test('a visit that is not late reads "Còn …" without the late style; a booking without a code shows the end of its id', async () => {
@@ -199,6 +202,37 @@ describe('search and filters', () => {
     await waitFor(() => expect(onState).toHaveBeenLastCalledWith({ ids: new Set(Object.values(rows).slice(0, 5).map(row => row.id)), filtering: false }));
     fireEvent.change(screen.getByLabelText('Khu vực phục vụ'), { target: { value: 'DISTRICT_DONG_DA' } });
     await waitFor(() => expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ filtering: true })));
+  });
+
+  test('filter selects stay real labelled selects without native/custom arrows, preserve focus and leak zero R3 codes', async () => {
+    const api = board();
+    const { container } = render(<Harness api={api} />);
+    await screen.findByRole('region', { name: 'Buổi cần xử lý' });
+    const areaSelect = screen.getByLabelText('Khu vực phục vụ');
+    const reasonSelect = screen.getByLabelText('Lý do');
+    for (const select of [areaSelect, reasonSelect]) {
+      expect(select.tagName).toBe('SELECT');
+      expect(select.closest('.visit-board__filters')).not.toBeNull();
+      select.focus();
+      expect(document.activeElement).toBe(select);
+    }
+    fireEvent.change(areaSelect, { target: { value: 'DISTRICT_DONG_DA' } });
+    expect(areaSelect).toHaveValue('DISTRICT_DONG_DA');
+    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', areaCode: 'DISTRICT_DONG_DA' }, expect.anything()));
+
+    const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/staff/visit-board/visit-board.css'), 'utf8');
+    const selectBlocks = [...css.matchAll(/\.visit-board__filters\s+select\s*\{([^}]*)\}/g)].map(match => match[1]);
+    expect(selectBlocks.length).toBeGreaterThan(0);
+    const declarations = selectBlocks.join('\n');
+    expect(declarations).toMatch(/\bappearance\s*:\s*none\b/);
+    expect(declarations).toMatch(/-webkit-appearance\s*:\s*none\b/);
+    expect(declarations).toMatch(/-moz-appearance\s*:\s*none\b/);
+    expect(declarations).toMatch(/\bbackground-image\s*:\s*none\b/);
+    expect(declarations).not.toMatch(/url\s*\(|linear-gradient|conic-gradient|data:image/i);
+    expect(css).toMatch(/\.visit-board__filters\s+select::-ms-expand\s*\{[^}]*display\s*:\s*none/i);
+    expect(css).toMatch(/\.visit-board__filters\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
+    expect(css).not.toMatch(/\.visit-board__filters[^}]*select\s*::(?:before|after)/i);
+    expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
   });
 });
 
@@ -481,15 +515,29 @@ describe('the dispatch page', () => {
           items: [legacy('legacy-only')],
           workAreas,
           today: {
-            date: '04/11/2026',
-            asOf: startAt,
+            date: '2026-12-05',
+            asOf: '2026-12-05T02:47:00Z',
             summary: { total: 1, inProgress: 0, completed: 0, late: 0 },
             items: [{ ...rows.notCheckedIn, id: 'today-1' }]
-          }
+          },
+          withdrawalRequests: [{
+            id: 'w-1',
+            serviceName: 'Dắt chó đi dạo',
+            startAt: '2026-12-06T09:00:00Z',
+            sitterName: 'Lê Hoàng An',
+            reasonCode: 'SICK',
+            note: 'Cần đổi lịch.'
+          }]
         }
       })
     });
-    render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
+    const { container } = render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
+    expect(await screen.findByText('Ngày 05/12/2026 · Giờ Việt Nam · Cập nhật 05/12/2026 09:47')).toBeVisible();
+    const withdrawalTable = within(await screen.findByRole('region', { name: 'Yêu cầu rút buổi' }));
+    expect(withdrawalTable.getByText('06/12/2026 16:00')).toBeVisible();
+    expect(container.textContent).not.toContain('2026-12-05');
+    expect(container.textContent).not.toContain('05-12');
+    expect(container.textContent).not.toContain('06-12');
     fireEvent.click(await screen.findByRole('tab', { name: 'Buổi hôm nay (1)' }));
     expect(screen.getByRole('heading', { name: 'Buổi hôm nay' })).toBeVisible();
     expect(screen.queryByRole('region', { name: 'Ca cần điều phối' })).not.toBeInTheDocument();

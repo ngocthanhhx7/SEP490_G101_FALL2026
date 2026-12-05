@@ -57,13 +57,32 @@ test.each([['HTTP 500', { status: 500 }], ['network', new Error('Offline')]])(
 
 test('Staff travel monitor pages assigned visits without exposing employee mutation controls', async () => {
   const api = { travelVisits: jest.fn().mockResolvedValueOnce({ data: { items: [{ id: 'visit', sitterId: 'employee',
-    serviceName: 'Synthetic live care', areaCode: 'HANOI', startAt: new Date(Date.now() + 60000).toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() }], nextCursor: 'next' } })
-    .mockResolvedValue({ data: { items: [] } }) };
+    serviceName: 'Synthetic live care', areaCode: 'HANOI', startAt: '2026-12-05T02:47:00Z', endAt: '2026-12-05T03:47:00Z' }], nextCursor: 'next' } })
+    .mockResolvedValue({ data: { items: [], nextCursor: null } }) };
   render(<StaffTravelMonitor api={api} />);
   expect(await screen.findByText('Synthetic live care')).toBeInTheDocument();
+  expect(screen.getByText('05/12/2026 09:47')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Chia sẻ vị trí' })).not.toBeInTheDocument();
+  const pagination = screen.getByRole('navigation', { name: 'Phân trang ca di chuyển' });
+  const tableRegion = screen.getByRole('region', { name: 'Các ca đang di chuyển' });
+  expect(tableRegion.nextElementSibling).toBe(pagination);
   fireEvent.click(screen.getByRole('button', { name: 'Trang ca di chuyển sau' }));
   await waitFor(() => expect(api.travelVisits).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next' })));
+  expect(screen.getByRole('navigation', { name: 'Phân trang ca di chuyển' })).toBeInTheDocument();
+});
+
+test('Staff travel monitor hides pagination when the table is empty or has only one page', async () => {
+  const emptyApi = { travelVisits: jest.fn().mockResolvedValue({ data: { items: [], nextCursor: null } }) };
+  const { unmount } = render(<StaffTravelMonitor api={emptyApi} />);
+  expect(await screen.findByText('Chưa có ca trong thời gian di chuyển.')).toBeVisible();
+  expect(screen.queryByRole('navigation', { name: 'Phân trang ca di chuyển' })).not.toBeInTheDocument();
+  unmount();
+
+  const singlePageApi = { travelVisits: jest.fn().mockResolvedValue({ data: { items: [{ id: 'visit-1', sitterId: 'employee',
+    serviceName: 'Single travel row', areaCode: 'HANOI', startAt: '2026-12-05T02:47:00Z', endAt: '2026-12-05T03:47:00Z' }], nextCursor: null } }) };
+  render(<StaffTravelMonitor api={singlePageApi} />);
+  expect(await screen.findByText('Single travel row')).toBeVisible();
+  expect(screen.queryByRole('navigation', { name: 'Phân trang ca di chuyển' })).not.toBeInTheDocument();
 });
 const fixture = () => ({
   offers: jest.fn().mockResolvedValue({ data: { items: [{ id: 'offer', version: 2, canRespond: true, serviceName: 'Chăm sóc tại gia',

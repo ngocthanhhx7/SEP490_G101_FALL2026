@@ -16,16 +16,9 @@ import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit
 import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeRequests.jsx';
 import { VISIT_WITHDRAWAL_REASON_LABELS } from '../../constants/visit-withdrawal-messages.js';
 import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
+import { formatClosureDateTime, formatClosureLocalDate } from '../../utils/visit-closure-format.js';
 import '../../styles/employee-scheduling.css';
 
-const time = (value) =>
-  new Date(value).toLocaleString('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 const short = (id) => (id ? '…' + id.slice(-6) : '—');
 const reviewLabel = (code) =>
   ({
@@ -121,7 +114,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         ]}
         caption={
           today
-            ? `Ngày ${today.date} · Giờ Việt Nam · Cập nhật ${time(today.asOf)}`
+            ? `Ngày ${formatClosureLocalDate(today.date)} · Giờ Việt Nam · Cập nhật ${formatClosureDateTime(today.asOf)}`
             : 'Đang chờ số liệu từ hệ thống.'
         }
       />
@@ -163,7 +156,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         {!!queue.data?.withdrawalRequests?.length && <div id="withdrawal-requests" className="withdrawal-requests">
           <h3>Yêu cầu rút buổi</h3>
           <OperationsTable label="Yêu cầu rút buổi" rows={queue.data.withdrawalRequests} columns={[
-            { key: 'visit', label: 'Buổi', render: row => <><strong>{row.serviceName ?? short(row.id)}</strong><small>{time(row.startAt)}</small></> },
+            { key: 'visit', label: 'Buổi', render: row => <><strong>{row.serviceName ?? short(row.id)}</strong><small>{formatClosureDateTime(row.startAt)}</small></> },
             { key: 'sitter', label: 'Người chăm sóc', render: row => row.sitterName ?? short(row.sitterId) },
             { key: 'reason', label: 'Lý do', render: row => <>{VISIT_WITHDRAWAL_REASON_LABELS[row.reasonCode] ?? '—'}
               {row.note && <small>{row.note}</small>}</> },

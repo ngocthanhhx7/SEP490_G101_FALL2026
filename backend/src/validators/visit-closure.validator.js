@@ -15,17 +15,43 @@ export function visitClosureInput(value) {
 
 export function visitClosureVerificationInput(value) {
   exact(value, ['expectedVersion', 'reason', 'outcome', 'evidenceReference', 'actualEndedAt', 'reportsComplete'],
-    ['expectedVersion', 'reason', 'outcome', 'evidenceReference']);
-  const base = visitClosureInput({ expectedVersion: value.expectedVersion, reason: value.reason });
-  const evidenceReference = typeof value.evidenceReference === 'string' ? value.evidenceReference.trim() : '';
-  if (!['SERVICE_PERFORMED', 'NO_SERVICE'].includes(value.outcome) || !evidenceReference || evidenceReference.length > 160)
-    fail('VALIDATION_FAILED', 'Outcome and evidence reference are required');
+    ['expectedVersion', 'outcome']);
+  number(value.expectedVersion, 0, 1000000, true);
+  if (!['SERVICE_PERFORMED', 'NO_SERVICE'].includes(value.outcome)) {
+    fail('VALIDATION_FAILED', 'Valid outcome is required');
+  }
+  const base = { expectedVersion: value.expectedVersion, outcome: value.outcome };
+  if (value.reason !== undefined) {
+    const reason = typeof value.reason === 'string' ? value.reason.trim() : '';
+    if (!reason) fail('VALIDATION_FAILED', 'A reason must not be blank');
+    if (reason.length > CLOSURE_REASON_MAX_LENGTH) {
+      fail('VALIDATION_FAILED', `The reason must be at most ${CLOSURE_REASON_MAX_LENGTH} characters`);
+    }
+    base.reason = reason;
+  }
+  if (value.evidenceReference !== undefined) {
+    const evidenceReference = typeof value.evidenceReference === 'string' ? value.evidenceReference.trim() : '';
+    if (!evidenceReference || evidenceReference.length > 160) {
+      fail('VALIDATION_FAILED', 'Evidence reference must be between 1 and 160 characters');
+    }
+    base.evidenceReference = evidenceReference;
+  }
   if (value.outcome === 'NO_SERVICE') {
-    if (value.actualEndedAt !== undefined || value.reportsComplete !== undefined) fail('VALIDATION_FAILED', 'No-service outcome has no worked time');
-    return { ...base, outcome: value.outcome, evidenceReference };
+    if (value.actualEndedAt !== undefined || value.reportsComplete !== undefined) {
+      fail('VALIDATION_FAILED', 'No-service outcome has no worked time');
+    }
+    return base;
   }
   if (typeof value.actualEndedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value.actualEndedAt)
-    || !Number.isFinite(Date.parse(value.actualEndedAt)) || typeof value.reportsComplete !== 'boolean')
-    fail('VALIDATION_FAILED', 'Verified actual end and report status are required');
-  return { ...base, outcome: value.outcome, evidenceReference, actualEndedAt: new Date(value.actualEndedAt), reportsComplete: value.reportsComplete };
+    || !Number.isFinite(Date.parse(value.actualEndedAt))) {
+    fail('VALIDATION_FAILED', 'Verified actual end is required');
+  }
+  if (value.reportsComplete !== undefined && typeof value.reportsComplete !== 'boolean') {
+    fail('VALIDATION_FAILED', 'Verified report status must be boolean');
+  }
+  return {
+    ...base,
+    actualEndedAt: new Date(value.actualEndedAt),
+    reportsComplete: value.reportsComplete ?? false
+  };
 }
