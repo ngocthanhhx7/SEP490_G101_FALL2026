@@ -35,3 +35,7 @@ Source [a10fb0b1](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/a1
 ## Nghiệm thu chữ hành động và panel gọn — 05/12/2026
 
 Source [ac18783b](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/ac18783b1c714539d88e7864f916d767d7f9ef56): giữ panel thú cưng/địa chỉ gọn theo mẫu, dùng Chọn / Thay đổi / Đóng thay mũi tên. Xem [15 ảnh browser, kết quả và giới hạn kiểm thử](dropdown-affordance-review/README.md). Các bộ evidence trước vẫn thuộc đúng source đã ghi.
+
+## Nghiệm thu bổ sung luồng chính và hậu thanh toán giả lập — 05/12/2026
+
+Source [d40088dd](https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/commit/d40088ddeee8a44388305f465d3d4ed83a03176a): [ảnh desktop/mobile, readback trước/sau thanh toán, kết quả hồi quy và giới hạn](final-acceptance/README.md). Bốn lượt SYSTEM/MSG162 xác minh thanh toán giả lập thành công; không phải giao dịch payOS thật.

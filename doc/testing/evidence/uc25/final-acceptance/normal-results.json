@@ -1,0 +1,111 @@
+{
+  "sourceCommit": "d40088ddeee8a44388305f465d3d4ed83a03176a",
+  "results": [
+    {
+      "mode": "desktop",
+      "width": {
+        "viewport": 1440,
+        "scroll": 1425
+      },
+      "bookingId": "6b1386db5f1cbc82298e0f8d",
+      "status": 200,
+      "state": "AWAITING_PAYMENT",
+      "paymentState": "UNPAID",
+      "paymentMode": "PREPAY",
+      "visits": [
+        {
+          "location": "HOME",
+          "startAt": "2026-12-08T02:15:00.000Z"
+        },
+        {
+          "location": "HOME",
+          "startAt": "2026-12-08T04:15:00.000Z"
+        }
+      ],
+      "amount": 235200,
+      "readback": {
+        "state": "AWAITING_PAYMENT",
+        "paymentState": "UNPAID",
+        "amount": 235200,
+        "shifts": [
+          {
+            "id": "6b1386db5f1cbc82298e0f90",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          },
+          {
+            "id": "6b1386db5f1cbc82298e0f91",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          }
+        ]
+      },
+      "noticeRejected": true,
+      "overlapRejected": true,
+      "careConsentRequired": true
+    },
+    {
+      "mode": "mobile",
+      "width": {
+        "viewport": 390,
+        "scroll": 390
+      },
+      "bookingId": "6b1387505f1cbc82298e0f94",
+      "status": 200,
+      "state": "AWAITING_PAYMENT",
+      "paymentState": "UNPAID",
+      "paymentMode": "PREPAY",
+      "visits": [
+        {
+          "location": "HOME",
+          "startAt": "2026-12-09T02:15:00.000Z"
+        },
+        {
+          "location": "HOME",
+          "startAt": "2026-12-09T04:15:00.000Z"
+        }
+      ],
+      "amount": 235200,
+      "readback": {
+        "state": "AWAITING_PAYMENT",
+        "paymentState": "UNPAID",
+        "amount": 235200,
+        "shifts": [
+          {
+            "id": "6b1387505f1cbc82298e0f97",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          },
+          {
+            "id": "6b1387505f1cbc82298e0f98",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          }
+        ]
+      },
+      "noticeRejected": true,
+      "overlapRejected": true,
+      "careConsentRequired": true
+    }
+  ]
+}
