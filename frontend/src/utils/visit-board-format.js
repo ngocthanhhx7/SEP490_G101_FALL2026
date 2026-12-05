@@ -6,6 +6,7 @@ export const REASON_LABELS = {
   NOT_CHECKED_IN_30M: 'Chưa check-in sau 30 phút',
   HANDOVER_NOT_CONFIRMED_1H: 'Chưa xác nhận bàn giao',
   WITHDRAWAL_UNDER_12H: 'Yêu cầu rút buổi',
+  BOOKING_CHANGE_PENDING: 'Yêu cầu đổi giờ chờ duyệt',
   NOT_CHECKED_OUT_2H: 'Cần xác minh kết thúc',
   COMPLETION_VERIFICATION_PENDING: 'Chờ quản trị xác minh',
   FINANCIAL_RECONCILIATION_REQUIRED: 'Cần đối soát phí dịch vụ'
@@ -41,7 +42,8 @@ export function actionFor(row) {
     return row.reviewCode === 'SHIFT_START_REACHED' ? { kind: 'dispatch', label: 'Đổi lịch với khách' } : { kind: 'dispatch', label: 'Giao người' };
   }
   if (['NOT_CHECKED_IN_30M', 'HANDOVER_NOT_CONFIRMED_1H'].includes(code)) return { kind: 'call', label: 'Gọi người chăm sóc', party: 'sitter' };
-  if (code === 'WITHDRAWAL_UNDER_12H') return { kind: 'withdrawal', label: 'Xem yêu cầu rút' };
+  if (code === 'WITHDRAWAL_UNDER_12H') return { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' };
+  if (code === 'BOOKING_CHANGE_PENDING') return { kind: 'booking-change', label: 'Xem yêu cầu' };
   if (code === 'NOT_CHECKED_OUT_2H') return { kind: 'close', label: 'Đóng buổi' };
   if (['COMPLETION_VERIFICATION_PENDING', 'FINANCIAL_RECONCILIATION_REQUIRED'].includes(code)) return { kind: 'close', label: 'Đối chiếu buổi' };
   return null;

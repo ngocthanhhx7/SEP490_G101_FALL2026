@@ -185,7 +185,9 @@ describe('Frontend Grooming & Visit Format Utils', () => {
     expect(actionFor({ reasons: [{ code: 'HANDOVER_NOT_CONFIRMED_1H' }] }))
       .toEqual({ kind: 'call', label: 'Gọi người chăm sóc', party: 'sitter' });
     expect(actionFor({ reasons: [{ code: 'WITHDRAWAL_UNDER_12H' }] }))
-      .toEqual({ kind: 'withdrawal', label: 'Xem yêu cầu rút' });
+      .toEqual({ kind: 'withdrawal', label: 'Xử lý yêu cầu rút' });
+    expect(actionFor({ reasons: [{ code: 'BOOKING_CHANGE_PENDING' }] }))
+      .toEqual({ kind: 'booking-change', label: 'Xem yêu cầu' });
     expect(actionFor({ reasons: [{ code: 'NOT_CHECKED_OUT_2H' }] }))
       .toEqual({ kind: 'close', label: 'Đóng buổi' });
     expect(actionFor({ reasons: [{ code: 'COMPLETION_VERIFICATION_PENDING' }] }))

@@ -172,15 +172,22 @@ test('ST-ONB-14 shows MSG87 under end date and prior start-date conflict at top 
 
 test('selected sitter reaches invitation command and cannot replace customer directed choice', async () => {
   const invite = jest.fn().mockResolvedValue({ data: { state: 'PENDING' } }), api = { invite,
-    plans: async () => ({ data: { items: [] } }), queue: async () => ({ data: { items: [
+    plans: async () => ({ data: { items: [] } }),
+    visitBoard: async () => ({ data: { tab: 'needs-action', counts: { needsAction: 2, needsActionLimited: false }, hasMore: false, items: [
+      { id: 'visit1', bookingId: '6720a1b2c3d4e5f6a7b8c911', version: 4, state: 'SCHEDULED', serviceName: 'Ca hệ thống', startAt: asOf, endAt: asOf, reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }] },
+      { id: 'visit2', bookingId: '6720a1b2c3d4e5f6a7b8c912', version: 5, state: 'SCHEDULED', serviceName: 'Ca chỉ định khác', startAt: asOf, endAt: asOf, reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }] }
+    ] } }),
+    queue: async () => ({ data: { items: [
       { id: 'visit1', version: 4, dispatchState: 'NEEDS_STAFF', serviceName: 'Ca hệ thống', startAt: asOf, endAt: asOf },
       { id: 'visit2', version: 5, dispatchState: 'NEEDS_STAFF', serviceName: 'Ca chỉ định khác', requestedSitterId: appId, startAt: asOf, endAt: asOf }
     ] } }) };
   render(<MemoryRouter><EmployeeDispatchPage api={api} selectedSitter={id} /></MemoryRouter>);
-  const rows = await screen.findAllByRole('button', {name:'Xem / xử lý'});
-  fireEvent.click(rows[1]); expect(screen.getByRole('button',{name:'Mời người đã chọn'})).toBeDisabled();
-  fireEvent.click(screen.getByRole('button',{name:'Đóng'}));
-  fireEvent.click(rows[0]); fireEvent.click(screen.getByRole('button',{name:'Mời người đã chọn'}));
+  const rows = await screen.findAllByRole('button', { name: 'Giao người' });
+  fireEvent.click(rows[1]);
+  expect(await screen.findByRole('button', { name: 'Mời người đã chọn' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Giao người' }))[0]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Mời người đã chọn' }));
   await waitFor(() => expect(invite).toHaveBeenCalledWith('visit1', 4, expect.any(String), id));
 });
 
