@@ -285,7 +285,9 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   await fillMilo(api);
   const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
   expect(pickup).toBeDisabled();
-  expect(pickup).toHaveAccessibleDescription('Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.');
+  expect(pickup).toHaveAccessibleDescription(pickupUnavailable);
+  const alert = screen.getByRole('status', { name: pickupUnavailable });
+  expect(within(alert).queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   await waitFor(() => expect(confirmButton()).toBeEnabled());

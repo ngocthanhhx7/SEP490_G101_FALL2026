@@ -5,8 +5,7 @@ import { formatVnd } from '../../utils/product-format.js';
 import { GroomingChip } from './GroomingChip.jsx';
 
 function pickupBlockMessage(block, quote) {
-  if (block === 'map') return 'Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.';
-  if (block === 'error') return 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
+  if (block === 'map' || block === 'error') return 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
   if (!Number.isFinite(quote?.distanceKm) || !Number.isFinite(quote.maxKm)) return 'Địa chỉ ngoài phạm vi đón.';
   const km = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
   return `Địa chỉ này cách cửa hàng ${km(quote.distanceKm)} km, quá ${km(quote.maxKm)} km. Vui lòng mang thú cưng đến cửa hàng.`;
