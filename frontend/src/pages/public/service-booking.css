@@ -250,7 +250,7 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-flow--single-pet .booking-visit-fields__row { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
 .booking-flow--single-pet .booking-fields label { font-size: .9rem; gap: .35rem; }
 .booking-flow--single-pet .booking-compose :is(input:not([type=checkbox]):not([type=radio]), select) { border-color: #9c969f; border-radius: 10px; color: #29252c; padding: .7rem .8rem; }
-.booking-flow--single-pet .booking-compose select { appearance: auto; }
+.booking-flow--single-pet .booking-compose select { appearance: none; background-image: none; }
 .booking-flow--single-pet .booking-compose__details .booking-detail-actions { margin: .9rem 0 0; }
 .booking-flow--single-pet .booking-detail-link { width: 100%; min-height: 60px; gap: .55rem; border-color: var(--booking-accent); border-radius: 10px; background: #eee7f8; color: var(--booking-purple); text-align: left; overflow-wrap: anywhere; }
 .booking-flow--single-pet .booking-detail-link svg { flex: none; }
@@ -267,9 +267,7 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-pet-dropdown__label span { color: #b42f2b; }
 .booking-pet-dropdown__trigger { display: flex; align-items: center; justify-content: space-between; gap: .65rem; width: 100%; min-height: 44px; padding: .7rem .8rem; border: 1px solid #9c969f; border-radius: 10px; background: white; color: #29252c; font: inherit; text-align: left; cursor: pointer; }
 .booking-pet-dropdown__trigger span { min-width: 0; overflow-wrap: anywhere; }
-.booking-pet-dropdown__trigger::after { content: ''; width: .5rem; height: .5rem; flex: none; border-right: 2px solid var(--booking-purple); border-bottom: 2px solid var(--booking-purple); transform: translateY(-2px) rotate(45deg); margin-inline: .15rem; }
 .booking-pet-dropdown__trigger[aria-expanded="true"] { border-color: var(--booking-accent); box-shadow: 0 0 0 1px var(--booking-accent); }
-.booking-pet-dropdown__trigger[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
 .booking-pet-dropdown__trigger[aria-invalid="true"] { border-color: #b42f2b; }
 .booking-pet-dropdown__trigger:focus-visible, .booking-pet-dropdown__option:focus-visible { outline: 2px solid var(--booking-accent); outline-offset: 2px; }
 .booking-pet-dropdown__menu { display: grid; gap: .2rem; max-height: 18rem; overflow-y: auto; margin-top: .55rem; padding: .45rem; border: 1px solid #d3cbdf; border-radius: 12px; background: white; box-shadow: 0 7px 22px #301d5b12; }
