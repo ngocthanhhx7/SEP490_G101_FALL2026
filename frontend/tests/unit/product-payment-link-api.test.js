@@ -29,3 +29,13 @@ test('accepts a prepaid order with its payment deadline', async () => {
   const result = await api(fetchImpl).placeOrder({ receiveMethod: 'PICKUP', paymentMethod: 'PREPAID' }, 'product-order:key-0002');
   expect(result).toEqual(order);
 });
+
+test('confirms simulated payment for a fixture order via POST simulated-payment with CSRF', async () => {
+  const confirmed = { orderId: 'o 1', code: 'DH-0001', paid: true, simulated: true, replayed: false };
+  const fetchImpl = jest.fn().mockResolvedValueOnce(reply(200, envelope(confirmed)));
+  const client = api(fetchImpl);
+  await expect(client.confirmSimulatedPayment('o 1')).resolves.toEqual(confirmed);
+  expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/product-orders/o%201/simulated-payment');
+  expect(fetchImpl.mock.calls[0][1].method).toBe('POST');
+  expect(fetchImpl.mock.calls[0][1].headers.get('X-CSRF-Token')).toBe('csrf-token');
+});

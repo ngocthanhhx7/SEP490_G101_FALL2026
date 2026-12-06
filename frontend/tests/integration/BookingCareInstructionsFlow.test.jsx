@@ -213,6 +213,8 @@ test('a finished workflow still needs the saved customer checklist before checko
   }, expect.any(String)));
   await waitFor(() => expect(screen.getByLabelText(task.label)).toHaveValue('DONE'));
   attachPhoto();
+  expect(checkOut()).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Ghi chú cho khách'), { target: { value: 'Bé đã ăn đủ và ngoan.' } });
   expect(checkOut()).toBeEnabled();
 });
 

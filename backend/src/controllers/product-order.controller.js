@@ -12,6 +12,7 @@ export function createProductOrderController(service) {
 
 export function createProductOrderPaymentController(service) {
   return {
-    paymentLink: controllerAction(200, (req) => service.createLink(req.auth, req.params.orderId))
+    paymentLink: controllerAction(200, (req) => service.createLink(req.auth, req.params.orderId)),
+    simulatedPayment: controllerAction(200, (req) => service.confirmSimulatedPayment(req.auth, req.params.orderId))
   };
 }

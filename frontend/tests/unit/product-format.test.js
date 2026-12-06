@@ -64,7 +64,7 @@ test('shows a saved price the way the price box takes it', () => {
 });
 
 test('MSG01, MSG113, MSG114 and MSG115 are filled in Vietnamese', () => {
-  expect(productMessage('MSG01')).toBe('Vui lòng nhập thông tin này.');
+  expect(productMessage('MSG01')).toBe('Trường này là bắt buộc.');
   expect(productMessage('MSG113')).toBe('Vui lòng nhập số nguyên lớn hơn 0.');
   expect(productMessage('MSG114', { product: 'Dây dắt chó' })).toBe('Ẩn Dây dắt chó? Khách hàng sẽ không còn thấy và đặt được sản phẩm này. Các đơn đã đặt không thay đổi.');
   expect(productMessage('MSG115', { code: 'SP-0038' })).toBe('Sản phẩm SP-0038 đã được lưu.');

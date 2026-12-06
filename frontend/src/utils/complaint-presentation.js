@@ -1,4 +1,5 @@
 import { formatVietnamDateTime } from './calendar-date.js';
+import { MSG01 } from '../constants/common-messages.js';
 
 export const bookingPath = bookingId => '/account/bookings/' + encodeURIComponent(bookingId);
 export const complaintSubmitPath = (bookingId, visitId) => bookingPath(bookingId) + '/complaints/new' +
@@ -43,7 +44,15 @@ const messages = {
   EVIDENCE_NOT_READY: 'Ảnh chưa sẵn sàng. Hãy thử lại.'
 };
 
-export const complaintError = (error, fallback) => messages[error?.code] ?? fallback;
+export const complaintError = (error, fallback) => {
+  if (error?.messageCode === 'MSG01') return MSG01;
+  if (error?.code === 'VALIDATION_FAILED') {
+    const fieldText = error?.fieldErrors ? Object.values(error.fieldErrors).find(Boolean) : null;
+    if (fieldText === 'This field is required') return MSG01;
+    return fieldText || MSG01;
+  }
+  return messages[error?.code] ?? fallback;
+};
 
 export function retryKey(ref, payload) {
   const fingerprint = JSON.stringify(payload);

@@ -226,7 +226,13 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
               <td>{reportReady || (initialReportVisitId && visit.id === initialReportVisitId)
                 ? <BookingVisitReport visit={visit} buttonLabel="Xem" readEvidence={visitActions?.readEvidence}
                   complaintAction={visitActions?.complaintForVisit?.(visit) ?? null}
-                  defaultOpen={Boolean(initialReportVisitId && visit.id === initialReportVisitId)} />
+                  defaultOpen={Boolean(initialReportVisitId && visit.id === initialReportVisitId)}
+                  sitterProfileTo={visitActions?.complaintForVisit && visit.sitterName && booking?.id
+                    ? `/account/bookings/${encodeURIComponent(booking.id)}/visits/${encodeURIComponent(visit.id)}`
+                    : null}
+                  sitterProfileState={visitActions?.complaintForVisit && visit.sitterName && booking?.id
+                    ? { openSitterProfile: true }
+                    : undefined} />
                 : <Placeholder>{visitInactive ? 'Không áp dụng' : 'Chưa có báo cáo'}</Placeholder>}</td>
               {visitActions?.forVisit && visitActions.showColumn !== false && <td>{visitActions.forVisit(visit)}</td>}
             </tr>;

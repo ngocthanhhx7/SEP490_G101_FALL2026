@@ -20,6 +20,7 @@
 .pet-wizard-form { position:relative; }
 .pet-wizard-form .pwc-control { background:#f1ecf8; border:1px solid transparent; border-radius:15px; min-height:54px; padding:14px 18px; }
 .pet-wizard-form .pwc-control:focus { background:#fffdf1; outline:2px solid #b9a1dd; outline-offset:2px; }
+.pet-wizard-form .pet-form-error { margin:8px 0 0; color:var(--pwc-error); font-size:var(--pwc-text-small); font-weight:600; }
 .pet-wizard-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .pet-wizard-options--two { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .pet-wizard-choice { display:flex; align-items:center; gap:12px; width:100%; padding:17px; border:2px solid transparent; border-radius:18px; color:#5c486e; background:#f0ebf7; text-align:left; font:inherit; cursor:pointer; min-width:0; min-height:78px; }

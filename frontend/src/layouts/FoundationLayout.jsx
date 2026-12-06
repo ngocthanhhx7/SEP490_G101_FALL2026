@@ -14,7 +14,7 @@ export function FoundationLayout() {
     setLogoutError(false);
     try {
       await session.logout();
-      navigate('/sign-in', { replace: true });
+      navigate('/', { replace: true });
     } catch { setLogoutError(true); }
   }
   return <div className="foundation-shell">

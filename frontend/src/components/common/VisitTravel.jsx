@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LocateFixed, MapPin, Navigation, Pause, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/index.js';
+import { MSG146 } from '../../constants/common-messages.js';
 import { VietmapView } from './VietmapView.jsx';
 import { locateDevice as locate } from '../../utils/device-location.js';
 
@@ -89,9 +90,18 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
     {data && <><p>{states[data.state] || data.state}</p>
       {dogWalk && employee && <p>Khách của buổi này có thể xem vị trí hiện tại khi bạn bật chia sẻ.</p>}
       {data.sharing && fresh && <p>Cập nhật {new Date(data.location.observedAt).toLocaleTimeString('vi-VN')} · Sai số {Math.round(data.location.accuracyMeters)} m</p>}
-      {!fresh && (data.sharing || (dogWalk && !employee)) && <p role="status" data-message-code={dogWalk ? 'MSG146' : undefined}>Chưa có vị trí mới.</p>}
-      {fresh && (!dogWalk || !employee) && <VietmapView coordinates={data.location.coordinates}
-        label={dogWalk ? 'Vị trí hiện tại của người chăm sóc khi đi dạo' : 'Vị trí nhân viên trên Vietmap'} />}
+      {!dogWalk && !fresh && data.sharing && <p role="status">Chưa có vị trí mới.</p>}
+      {dogWalk && !employee ? (
+        <VietmapView
+          coordinates={fresh ? data.location.coordinates : null}
+          homeCoordinates={data.homeCoordinates ?? null}
+          overlayMessage={!fresh ? MSG146 : ''}
+          overlayMessageCode={!fresh ? 'MSG146' : undefined}
+          label="Vị trí hiện tại của người chăm sóc khi đi dạo"
+        />
+      ) : (
+        fresh && !dogWalk && <VietmapView coordinates={data.location.coordinates} label="Vị trí nhân viên trên Vietmap" />
+      )}
       {employee && data.available && <div className="employee-scheduling__actions">
         <Button disabled={busy || Boolean(active)} onClick={() => command('START')}><LocateFixed size={16} />Chia sẻ vị trí</Button>
         <Button variant="secondary" disabled={busy || !data.sharing} onClick={() => command('STOP')}><Pause size={16} />Dừng chia sẻ</Button>
@@ -105,8 +115,8 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
   </div>;
 }
 function TravelDisclosure({ api, visitId, employee, dogWalk }) {
-  const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>{dogWalk ? 'Vị trí buổi đi dạo' : 'Hành trình đến điểm chăm sóc'}</summary>
+  const [open, setOpen] = useState(Boolean(dogWalk && !employee));
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{dogWalk ? 'Xem vị trí đi dạo' : 'Hành trình đến điểm chăm sóc'}</summary>
     {open && <TravelPanel api={api} visitId={visitId} employee={employee} dogWalk={dogWalk} />}
   </details>;
 }

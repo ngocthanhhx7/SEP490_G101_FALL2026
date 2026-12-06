@@ -44,4 +44,8 @@ describe('otpFeedback', () => {
     })).toBe('Vui lòng chờ 45 giây trước khi yêu cầu mã mới.');
     expect(otpFeedback({ code: 'OTP_RATE_LIMITED' })).toBeNull();
   });
+
+  test('IT-FE01-UC05-04/-06: formats provider failure with try-again-in-a-few-minutes guidance', () => {
+    expect(otpFeedback({ code: 'PROVIDER_UNAVAILABLE' })).toBe('Không thể gửi mã xác thực lúc này. Vui lòng thử lại sau vài phút.');
+  });
 });

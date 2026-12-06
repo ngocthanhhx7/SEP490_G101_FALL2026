@@ -73,8 +73,17 @@ test.each(['staff', 'admin'])('UC-27 / GBR-02 / GBR-20: %s reads safe saved term
     details: {
       terms: [{ serviceAddress: 'Địa chỉ lúc đặt', startAt: originalTime.toISOString(), requestedSitterName: 'Lê Văn Minh' },
         { serviceAddress: 'Địa chỉ lúc đặt' }],
-      visits: [{ id: String(visitId), startAt: newTime.toISOString(), endAt: '2026-11-11T02:30:00.000Z', sitterName: 'Lê Văn Minh', state: 'COMPLETED' },
-        { id: String(nextId), state: 'SCHEDULED' }],
+      visits: [{
+        id: String(visitId),
+        startAt: newTime.toISOString(),
+        endAt: '2026-11-11T02:30:00.000Z',
+        sitterName: 'Lê Văn Minh',
+        sitterId: String(sitterId),
+        serviceName: 'Dắt chó đi dạo',
+        pets: [{ name: 'Milo' }],
+        state: 'COMPLETED'
+      },
+      { id: String(nextId), state: 'SCHEDULED' }],
       price: { visitCount: 2, visitPricesVnd: [90000], discountVnd: 9000, totalVnd: 171000 }
     }
   });
