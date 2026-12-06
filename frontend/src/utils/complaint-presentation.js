@@ -1,3 +1,5 @@
+import { formatVietnamDateTime } from './calendar-date.js';
+
 export const bookingPath = bookingId => '/account/bookings/' + encodeURIComponent(bookingId);
 export const complaintSubmitPath = (bookingId, visitId) => bookingPath(bookingId) + '/complaints/new' +
   (visitId ? '?visit=' + encodeURIComponent(visitId) : '');
@@ -9,46 +11,24 @@ const visitLabels = {
 
 export const visitLabel = state => visitLabels[state] ?? 'Đang cập nhật';
 
-const complaintDateTime = new Intl.DateTimeFormat('vi-VN', {
-  weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Ho_Chi_Minh'
-});
+export const complaintDeadline = value => formatVietnamDateTime(value);
 
-function complaintDateParts(value) {
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return null;
-  const { weekday, day, month, year, hour, minute } = Object.fromEntries(
-    complaintDateTime.formatToParts(timestamp).map(({ type, value: part }) => [type, part])
-  );
-  const shortDate = day + '/' + month;
-  return { weekday, shortDate, date: shortDate + '/' + year, time: hour + ':' + minute };
-}
-
-export function complaintDeadline(value) {
-  const parts = complaintDateParts(value);
-  return parts ? parts.time + ', ' + parts.date : null;
-}
-
-export function complaintVisitStart(value) {
-  const parts = complaintDateParts(value);
-  return parts ? parts.shortDate + ', ' + parts.time : null;
-}
+export const complaintVisitStart = value => formatVietnamDateTime(value);
 
 export function complaintVisitTime(period) {
-  const start = complaintDateParts(period?.startAt);
+  const start = formatVietnamDateTime(period?.startAt);
   if (!start) return null;
-  const context = start.weekday + ', ' + start.date + ' · ' + start.time;
-  const end = complaintDateParts(period.endAt);
-  if (!end || Date.parse(period.endAt) <= Date.parse(period.startAt)) return context;
-  const endText = end.date === start.date ? end.time : end.weekday + ', ' + end.date + ' · ' + end.time;
-  return context + ' – ' + endText;
+  const end = formatVietnamDateTime(period?.endAt);
+  if (!end || Date.parse(period.endAt) <= Date.parse(period.startAt)) return start;
+  const endText = end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : end;
+  return start + ' – ' + endText;
 }
 
 export function complaintSubject(item) {
   if (item.scope === 'ORDER') return 'Đơn hàng ' + (item.order?.code ?? item.orderId);
   if (item.scope === 'BOOKING') return 'Lịch đặt ' + (item.booking?.code ?? item.bookingId);
-  const start = complaintDateParts(item.visit?.startAt);
-  return start ? 'Buổi ' + start.date + ', ' + start.time : 'Buổi chăm sóc';
+  const start = formatVietnamDateTime(item.visit?.startAt);
+  return start ? 'Buổi ' + start : 'Buổi chăm sóc';
 }
 
 const messages = {
