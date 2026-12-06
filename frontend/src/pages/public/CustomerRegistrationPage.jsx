@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Mail, Phone } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
@@ -12,6 +12,8 @@ import './customer-registration.css';
 
 const OTP_LIFETIME_SECONDS = 300;
 const RESEND_SECONDS = 60;
+const MSG12_FULL_NAME = 'Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.';
+const CONTROL_OR_NON_LETTER = /[\u0000-\u001f\u007f]|[^\p{L} ]/u;
 
 function formatTimer(seconds) {
   const safeSeconds = Math.max(0, seconds);
@@ -45,8 +47,26 @@ function messageForError(error) {
   return apiErrorFeedback(error, 'Không thể hoàn tất đăng ký lúc này. Vui lòng thử lại sau.');
 }
 
+export function CustomerRegistrationSuccess({ displayName, intent = 'CUSTOMER' }) {
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && !window.navigator?.userAgent?.includes('jsdom')) {
+      window.scrollTo(0, 0);
+    }
+  }, []);
+  return <section className="customer-registration" aria-labelledby="registration-success-title">
+    <div className="registration-card registration-card--success">
+      <p className="registration-eyebrow">PawWorld · {intent === 'PET_SITTER' ? 'Ứng tuyển Pet Sitter' : 'Khách hàng'}</p>
+      <h1 id="registration-success-title">Đăng ký thành công!</h1>
+      <p className="registration-intro">Chào mừng {displayName} đến với Paw World Care! Tài khoản của bạn đã sẵn sàng.</p>
+      <Link className="registration-submit" to="/">Vào trang khách hàng <span aria-hidden="true">→</span></Link>
+    </div>
+  </section>;
+}
+
 export function CustomerRegistrationPage({ api = customerRegistrationApi, intent = 'CUSTOMER', onVerified, onPhaseChange }) {
   const { refresh } = useSession();
+  const navigate = useNavigate();
+  const location = useLocation();
   const policies = useRegistrationPolicies();
   const [familyAndMiddleName, setFamilyAndMiddleName] = useState('');
   const [givenName, setGivenName] = useState('');
@@ -68,8 +88,16 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const contactRef = useRef(null);
   const codeRef = useRef(null);
   const agreementRef = useRef(null);
+  const refreshedAfterRegisterRef = useRef(false);
 
   useEffect(() => { onPhaseChange?.(phase); }, [phase, onPhaseChange]);
+
+  useEffect(() => {
+    if (!completed || refreshedAfterRegisterRef.current) return;
+    if (location.state?.registeredDisplayName !== completed) return;
+    refreshedAfterRegisterRef.current = true;
+    refresh();
+  }, [completed, location.state, refresh]);
 
   useEffect(() => { setAgreement(false); }, [policies.key]);
 
@@ -98,7 +126,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   }
 
   function focusInvalid(nextErrors) {
-    const first = nextErrors.familyAndMiddleName
+    const first = nextErrors.familyAndMiddleName || nextErrors.fullName
       ? familyNameRef
       : nextErrors.givenName
         ? givenNameRef
@@ -117,7 +145,21 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       { familyAndMiddleName, givenName },
       { maxTotal: 50, lettersOnly: true }
     );
-    const nextErrors = { ...nameResult.errors };
+    const nextErrors = {};
+    if (nameResult.errors.familyAndMiddleName) {
+      nextErrors.familyAndMiddleName = nameResult.familyAndMiddleName
+        ? MSG12_FULL_NAME
+        : nameResult.errors.familyAndMiddleName;
+    }
+    if (nameResult.errors.givenName) {
+      if (!nameResult.givenName) {
+        nextErrors.givenName = nameResult.errors.givenName;
+      } else if (CONTROL_OR_NON_LETTER.test(givenName.normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim())) {
+        nextErrors.givenName = MSG12_FULL_NAME;
+      } else {
+        nextErrors.fullName = MSG12_FULL_NAME;
+      }
+    }
     const normalizedContact = normalizeRegistrationContact(channel, contact);
     if (!normalizedContact) nextErrors.contact = channel === 'EMAIL'
       ? 'Nhập địa chỉ email hợp lệ.' : 'Nhập số điện thoại hợp lệ, ví dụ 0912345678.';
@@ -156,8 +198,14 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       setNotice({ state: 'pending', title: 'Đang chờ xác nhận gửi mã',
         message: 'Yêu cầu đã được tiếp nhận. Trạng thái gửi email/tin nhắn chưa được xác nhận; mã có hiệu lực 5 phút nếu nhà cung cấp tiếp nhận.' });
     } catch (error) {
-      setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
-        title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa gửi được mã', message: messageForError(error) });
+      if (error?.code === 'CONTACT_ALREADY_LINKED' || error?.code === 'CONTACT_UNAVAILABLE') {
+        setErrors({ contact: 'CONTACT_ALREADY_LINKED' });
+        setNotice(null);
+        contactRef.current?.focus();
+      } else {
+        setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
+          title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa gửi được mã', message: messageForError(error) });
+      }
     } finally {
       setBusy(false);
     }
@@ -199,11 +247,17 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         displayName: nameResult.fullName,
         policyVersions: currentPolicies.versions,
       });
-      setCompleted(result.user?.displayName || nameResult.fullName);
+      const registeredName = result.user?.displayName || nameResult.fullName;
+      refreshedAfterRegisterRef.current = false;
+      setCompleted(registeredName);
+      setPhase('success');
       setChallenge(null);
       setCode('');
       setErrors({});
-      refresh();
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: { ...(location.state && typeof location.state === 'object' ? location.state : {}), registeredDisplayName: registeredName },
+      });
       onVerified?.({
         familyAndMiddleName: nameResult.familyAndMiddleName,
         givenName: nameResult.givenName,
@@ -212,8 +266,18 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         user: result.user
       });
     } catch (error) {
-      setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
-        title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa hoàn tất đăng ký', message: messageForError(error) });
+      const serverNameErrors = {};
+      if (error?.fieldErrors?.familyAndMiddleName === 'MSG12') serverNameErrors.familyAndMiddleName = MSG12_FULL_NAME;
+      if (error?.fieldErrors?.givenName === 'MSG12') serverNameErrors.givenName = MSG12_FULL_NAME;
+      if (error?.fieldErrors?.fullName === 'MSG12') serverNameErrors.fullName = MSG12_FULL_NAME;
+      if (Object.keys(serverNameErrors).length) {
+        setErrors(serverNameErrors);
+        setNotice(null);
+        focusInvalid(serverNameErrors);
+      } else {
+        setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
+          title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa hoàn tất đăng ký', message: messageForError(error) });
+      }
     } finally {
       setBusy(false);
     }
@@ -235,17 +299,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   }
 
   if (completed) {
-    return <section className="customer-registration" aria-labelledby="registration-success-title">
-      <div className="registration-card registration-card--success">
-        <p className="registration-eyebrow">PawWorld · {intent === 'PET_SITTER' ? 'Ứng tuyển Pet Sitter' : 'Khách hàng'}</p>
-        <h1 id="registration-success-title">Đăng ký thành công!</h1>
-        <p className="registration-intro">Chào mừng {completed} đến với gia đình PawWorld.</p>
-        <div className="registration-notice registration-notice--success" role="status">
-          Tài khoản Customer đã được tạo và phiên đăng nhập đã mở trên thiết bị này.
-        </div>
-        <Link className="registration-submit" to="/">Về trang chủ <span aria-hidden="true">→</span></Link>
-      </div>
-    </section>;
+    return <CustomerRegistrationSuccess displayName={completed} intent={intent} />;
   }
 
   return <section className="customer-registration" aria-labelledby="registration-title">
@@ -260,12 +314,13 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
 
       <form className="registration-form" noValidate onSubmit={phase === 'details' ? continueRegistration : submitRegistration}>
         <div className="registration-details-grid">
+        <div className="registration-name-group">
         <div className="registration-name-row">
           <div className="registration-field">
             <label htmlFor="registration-family-name">Họ và tên đệm</label>
             <input ref={familyNameRef} id="registration-family-name" name="familyAndMiddleName" autoComplete="family-name" required
               value={familyAndMiddleName} maxLength={50} placeholder="Nguyễn Văn" disabled={busy} readOnly={Boolean(challenge)}
-              aria-invalid={Boolean(errors.familyAndMiddleName)} aria-describedby={errors.familyAndMiddleName ? 'registration-family-name-error' : undefined}
+              aria-invalid={Boolean(errors.familyAndMiddleName || errors.fullName)} aria-describedby={errors.familyAndMiddleName ? 'registration-family-name-error' : errors.fullName ? 'registration-name-error' : undefined}
               onChange={event => { setFamilyAndMiddleName(event.target.value); clearNotice(); }} />
             {errors.familyAndMiddleName && <span id="registration-family-name-error" className="registration-field-error">{errors.familyAndMiddleName}</span>}
           </div>
@@ -273,10 +328,12 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
             <label htmlFor="registration-given-name">Tên</label>
             <input ref={givenNameRef} id="registration-given-name" name="givenName" autoComplete="given-name" required
               value={givenName} maxLength={50} placeholder="An" disabled={busy} readOnly={Boolean(challenge)}
-              aria-invalid={Boolean(errors.givenName)} aria-describedby={errors.givenName ? 'registration-given-name-error' : undefined}
+              aria-invalid={Boolean(errors.givenName || errors.fullName)} aria-describedby={errors.givenName ? 'registration-given-name-error' : errors.fullName ? 'registration-name-error' : undefined}
               onChange={event => { setGivenName(event.target.value); clearNotice(); }} />
             {errors.givenName && <span id="registration-given-name-error" className="registration-field-error">{errors.givenName}</span>}
           </div>
+        </div>
+        {errors.fullName && <span id="registration-name-error" className="registration-field-error">{errors.fullName}</span>}
         </div>
 
         <fieldset className="registration-contact-fieldset">
@@ -306,7 +363,11 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
               aria-label={contactLabel} aria-invalid={Boolean(errors.contact)}
               aria-describedby={errors.contact ? 'registration-contact-error' : 'registration-contact-hint'}
               onChange={event => changeContact(event.target.value)} />}
-          {errors.contact && <span id="registration-contact-error" className="registration-field-error">{errors.contact}</span>}
+          {errors.contact && <span id="registration-contact-error" className="registration-field-error" role="alert">
+            {errors.contact === 'CONTACT_ALREADY_LINKED'
+              ? <>{channel === 'EMAIL' ? 'Email này đã được tài khoản khác sử dụng.' : 'Số điện thoại này đã được tài khoản khác sử dụng.'}{' '}<Link to="/sign-in">Đăng nhập</Link></>
+              : errors.contact}
+          </span>}
           {!errors.contact && <span id="registration-contact-hint" className="registration-hint">
             {channel === 'EMAIL' ? 'Mã sẽ được gửi đến email này.' : 'Nhập số Việt Nam hoặc số quốc tế có mã vùng.'}
           </span>}

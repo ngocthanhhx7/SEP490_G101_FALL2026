@@ -72,7 +72,19 @@ export function createAuthController({
       const name = resolveStructuredPersonName(body, {
         maxTotal: 50,
         minTotal: 2,
-        lettersOnly: true
+        lettersOnly: true,
+        onInvalid: (field, reason) => {
+          if (reason === 'invalid' || reason === 'too_short' || reason === 'too_long') {
+            const rawPart = typeof body?.[field] === 'string' ? body[field].normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim() : '';
+            const isTotalLength = hasFamily && hasGiven && field === 'givenName'
+              && (reason === 'too_short' || reason === 'too_long')
+              && rawPart.length >= 1 && rawPart.length <= 50;
+            const errorField = field === 'displayName' || isTotalLength ? 'fullName' : field;
+            throw new AppError(422, 'VALIDATION_FAILED', 'Person name is invalid', {
+              fieldErrors: { [errorField]: 'MSG12' }
+            });
+          }
+        }
       });
       const verificationPayload = name.structured
         ? {
