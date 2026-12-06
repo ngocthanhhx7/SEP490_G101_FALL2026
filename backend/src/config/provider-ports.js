@@ -7,13 +7,14 @@ import { createR2PortOverrides } from '../services/r2-private-media.service.js';
 export function createProviderPortOverrides({ env = process.env, fallbackContactDelivery,
   createTransport = nodemailer.createTransport, fetchImpl, clock, sleep, logger = () => {} } = {}) {
   const email = createEmailPortOverrides({ env, createTransport, clock, sleep, logger });
-  const sms = createSmsPortOverrides({ env, fetchImpl, clock, logger });
-  const overrides = { ...email, ...sms, ...createR2PortOverrides({ env }) };
+  const { contactDelivery: sms, localSmsSandbox } = createSmsPortOverrides({ env, fetchImpl, clock, logger });
+  const overrides = { ...email, ...createR2PortOverrides({ env }) };
 
-  if (email.contactDelivery || sms.contactDelivery) {
+  if (email.contactDelivery || sms || localSmsSandbox) {
     overrides.contactDelivery = createContactDelivery({
       email: email.contactDelivery,
-      sms: sms.contactDelivery,
+      sms,
+      localSmsSandbox,
       fallback: fallbackContactDelivery
     });
   }

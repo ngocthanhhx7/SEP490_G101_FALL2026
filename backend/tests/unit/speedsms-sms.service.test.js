@@ -25,7 +25,7 @@ describe('SpeedSMS configuration and contact delivery port', () => {
     const fetchImpl = jest.fn();
     const writeLocalOtp = jest.fn();
     const clock = () => Date.parse('2026-10-14T00:00:00.000Z');
-    const { contactDelivery } = createSmsPortOverrides({ env: sandboxEnv, fetchImpl, clock, writeLocalOtp });
+    const { localSmsSandbox: contactDelivery } = createSmsPortOverrides({ env: sandboxEnv, fetchImpl, clock, writeLocalOtp });
     const command = { channel: 'SMS', kind: 'OTP', to: '+84901234567',
       operationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', purpose: 'LOGIN',
       code: '012345', expiresAt: '2026-10-14T00:05:00.000Z' };

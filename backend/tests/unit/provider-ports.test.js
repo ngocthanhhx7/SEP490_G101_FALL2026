@@ -6,6 +6,30 @@ const contact = '+84912345678';
 const operationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 describe('P11/P12 provider port composition', () => {
+  test('routes a flagged fixture OTP to the local terminal and keeps it out of the live provider', async () => {
+    const fetchImpl = jest.fn();
+    const terminal = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const command = {
+      channel: 'PHONE', kind: 'OTP', isFixture: true, to: contact,
+      operationId, purpose: 'LOGIN', code: '004201', expiresAt: new Date(Date.now() + 60000).toISOString()
+    };
+    const sandbox = createProviderPortOverrides({
+      env: { NODE_ENV: 'development', SMS_ENABLED: 'true', SPEEDSMS_SANDBOX: 'true',
+        MONGO_URI: 'mongodb://127.0.0.1:27018/?replicaSet=pwc-local', MONGO_DB: 'paw_world_care_dev' },
+      fallbackContactDelivery: fallback, fetchImpl
+    });
+    const live = createProviderPortOverrides({
+      env: { SMS_ENABLED: 'true', SPEEDSMS_ACCESS_TOKEN: 'synthetic-token' },
+      fallbackContactDelivery: fallback, fetchImpl
+    });
+    try {
+      await expect(sandbox.contactDelivery.send(command)).resolves.toMatchObject({ code: 'SPEEDSMS_LOCAL_SANDBOX' });
+      await expect(live.contactDelivery.send(command)).resolves.toMatchObject({ skipped: true });
+      expect(terminal.mock.calls).toEqual([['[SpeedSMS local sandbox] LOGIN OTP: 004201']]);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally { terminal.mockRestore(); }
+  });
+
   test('preserves the fail-closed base when both providers are disabled', () => {
     expect(createProviderPortOverrides({
       env: { EMAIL_ENABLED: 'false', SMS_ENABLED: 'false' }, fallbackContactDelivery: fallback

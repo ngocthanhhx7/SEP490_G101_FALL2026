@@ -14,7 +14,7 @@ export function createSmsPortOverrides({
   const config = loadSpeedSmsConfig(env);
   if (!config) return {}; // Keep P02's fail-closed PROVIDER_UNAVAILABLE default when disabled.
   if (config.sandbox) {
-    return { contactDelivery: Object.freeze({
+    return { localSmsSandbox: Object.freeze({
       async send(command) {
         const message = renderSms(command, (clock ?? Date.now)());
         if (message.error) return { ...failureInvalidRequest(), code: message.error };
