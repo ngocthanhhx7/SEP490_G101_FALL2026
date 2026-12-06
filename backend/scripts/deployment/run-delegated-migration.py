@@ -90,7 +90,7 @@ def revoke_grant(grant_id):
         fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         try:
             try:
-                if hasattr(os, 'fchown'):
+                if hasattr(os, 'fchown') and hasattr(os, 'geteuid') and os.geteuid() == 0:
                     os.fchown(fd, 0, 0)
                 if hasattr(os, 'fchmod'):
                     os.fchmod(fd, 0o600)

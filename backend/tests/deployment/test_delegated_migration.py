@@ -98,8 +98,12 @@ class DelegatedMigrationWrapperTests(unittest.TestCase):
             self.module.run(self.grant_id, 'batch-3', 'apply')
 
     def test_revoke_marks_grant_revoked_and_blocks_execution(self):
-        res = self.module.revoke_grant(self.grant_id)
+        with patch.object(self.module.os, 'geteuid', create=True, return_value=0), \
+             patch.object(self.module.os, 'fchown', create=True) as fchown_mock:
+            res = self.module.revoke_grant(self.grant_id)
         self.assertEqual(res['state'], 'REVOKED')
+        self.assertTrue(fchown_mock.called)
+        self.assertEqual(fchown_mock.call_args.args[1:], (0, 0))
         stored = json.loads((self.delegated / 'grants' / f'{self.grant_id}.json').read_text())
         self.assertEqual(stored['status'], 'REVOKED')
         self.assertIsInstance(stored['revokedAt'], int)
