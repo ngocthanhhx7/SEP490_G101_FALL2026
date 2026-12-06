@@ -10,6 +10,7 @@ import {
 import { DispatchCandidateTable } from './dispatch-detail/DispatchCandidateTable.jsx';
 import { DispatchScoreDetailPanel } from './dispatch-detail/DispatchScoreDetailPanel.jsx';
 import { DispatchDirectAssignConfirm } from './dispatch-detail/DispatchDirectAssignConfirm.jsx';
+import { DispatchRanking } from './DispatchRanking.jsx';
 import './dispatch-detail/dispatch-detail.css';
 
 function useIsStackedDetail() {
@@ -170,6 +171,10 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
           <p>Khách đã chỉ định người chăm sóc. Chọn người khác sẽ gửi đề xuất để khách xác nhận trước khi mời nhận ca.</p>
         )}
       </div>
+
+      {!additional && (row.dispatchRanking || row.latestOffers?.length > 0) && (
+        <DispatchRanking ranking={row.dispatchRanking} latestOffers={row.latestOffers ?? []} />
+      )}
 
       {loading && <p role="status">Đang kiểm tra lịch, năng lực và hợp đồng…</p>}
       {error && <p role="alert">{error}</p>}

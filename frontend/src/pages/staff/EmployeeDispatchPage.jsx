@@ -142,6 +142,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         <div className="visit-board"><OperationsTable
           label="Buổi chăm sóc hôm nay"
           rows={today?.items ?? []}
+          rowClassName={(r) => (r.late ? 'visit-board__row--late' : undefined)}
           empty={today ? 'Chưa có buổi chăm sóc hôm nay.' : 'Chưa có số liệu hôm nay.'}
           columns={[
             { key: 'visit', label: 'Buổi chăm sóc', render: (r) => <VisitBoardSummary row={r} /> },
