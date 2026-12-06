@@ -21,6 +21,7 @@ export function createContactDelivery({ email, sms, fallback, allowedFixtureOtpE
       if (isFixtureDeliveryCommand(command)) {
         const target = typeof command?.to === 'string' ? command.to.trim().toLowerCase() : '';
         const allowlistedOtpEmail = command?.kind === 'OTP'
+          && command?.purpose === 'LOGIN'
           && command?.channel === 'EMAIL'
           && Boolean(email)
           && !isFixtureContactEmail(target)
