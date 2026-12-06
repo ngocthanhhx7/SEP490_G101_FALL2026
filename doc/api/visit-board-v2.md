@@ -20,7 +20,9 @@ operational lists, private contact directories or decision screens.
   `reason=BOOKING_CHANGE_PENDING`. Cursors bind actor/tab/search/area/reason and
   reference time; expire after 15 minutes. Refresh to include newly actionable
   work. No per-reason 500-row truncation or 20-person search truncation. Query
-  deadline failures are errors, never silently partial lists.
+  deadline failures are errors, never silently partial lists. Each visit row on
+  `tab=needs-action` includes `staffCancelReasons` listing the cancellation
+  reason codes allowed for its current state.
 - `GET /api/v1/employee-scheduling/visits/:id/dispatch`: authoritative scoped
   detail for a scheduled dispatch visit, independent of the first queue page.
   Ineligible booking/payment states are unavailable; read does not assign anyone.
@@ -31,6 +33,22 @@ operational lists, private contact directories or decision screens.
   `expectedVersion`, `decision` (`RELEASE` or `REJECT`), and mandatory `reason`
   (maximum 1000 characters). Same-key replay returns its committed result;
   different content conflicts. Check-in/concurrent decisions conflict atomically.
+- `POST /api/v1/employee-scheduling/visits/:id/staff-cancellations`: Staff/Admin
+  only, CSRF and `Idempotency-Key`. Body contains `expectedVersion`, `reasonCode`
+  (`NO_SITTER_12H`, `NO_SITTER_URGENT`, `SITTER_NO_SHOW_30M`,
+  `CANNOT_ENTER_CUSTOMER_FAULT`, or `CANNOT_ENTER_NOT_CUSTOMER_FAULT`),
+  mandatory `customerMessage` (returns 422 `MSG01` when blank), and optional
+  `incidentId` (required for the two `CANNOT_ENTER_*` reasons on an unresolved
+  `ACCESS` incident for the same visit). Rejects non-matching reasons with 422
+  and checked-in/non-cancellable visits with 409. Applies 30% pre-discount fee
+  only for `CANNOT_ENTER_CUSTOMER_FAULT` (`MSG165`); all other valid reasons
+  cancel at no charge (`MSG133`) without clawing back combo discounts on
+  remaining visits, cap total booking refunds at paid minus prior refunds
+  (GBR-30), record zero sitter earnings (GBR-31), revoke open offers, reconcile
+  pending booking changes, append to incident timeline when linked, and notify
+  the customer plus the assigned or invited sitter. Staff/Admin reads on
+  `GET /api/v1/cases/:id` additionally include `visit`, `customer`,
+  `canCancelVisit`, and `visitCancelled`.
 
 Release removes the current assignment, records the previous employee for
 handover/replacement, revokes pending offers and returns to dispatch. A directed

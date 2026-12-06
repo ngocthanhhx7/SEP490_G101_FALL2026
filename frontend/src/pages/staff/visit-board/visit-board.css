@@ -350,3 +350,4 @@
 
 .visit-board__actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pwc-space-1) var(--pwc-space-3); }
 .visit-board__reassign { display: inline-block; text-decoration: none; }
+.visit-board__cancel-btn { color: var(--vb-badge-danger-ink); font-weight: 800; }
