@@ -193,8 +193,15 @@ The owner, sitter and active Staff/Admin receive in-app notifications for
 withdrawal requests and outcomes. Customer cancellations also notify any sitter
 with an open invitation to the affected visit. These events queue email for
 each recipient with a verified email when the delivery worker is enabled.
-Admin can read matching audit rows via `GET /access-note-audit?kind=visitChanges`.
-The optional `visitId`, `cursor` and `limit` filters remain available.
+Admin can read newest-first Home Access Notes audit rows via
+`GET /access-note-audit` with optional `search` (booking code, customer name, or
+accessor name, up to 100 chars), inclusive Vietnam-date `from`/`to` (`YYYY-MM-DD`,
+`from <= to`), `role` (`PET_SITTER` — including legacy rows without `actorRole` —
+or `STAFF`), `visitId`, `cursor`, and `limit` (1–50). Each row returns
+`actorRole`, `actorName`, `customer` (`{ id, displayName }`), `booking`, `visit`,
+and `openedAt`, and never returns Home Access Notes content; no update or delete
+endpoint exists. Admin can also read withdrawal/cancellation audit rows via
+`GET /access-note-audit?kind=visitChanges`.
 
 Staff can send an explicit invitation after escalation or add a new eligible sitter during a pending system-selected round.
 An additional invitation preserves the existing deadlines and rejects a sitter already invited for the same visit.
