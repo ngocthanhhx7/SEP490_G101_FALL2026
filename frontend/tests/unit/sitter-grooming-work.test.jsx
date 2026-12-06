@@ -96,11 +96,11 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
     'Bơ đã sẵn sàng. Khách sẽ được báo khi mọi bé của lịch đã xong.'
   );
 
-  // Open safety stop on Bơ, submit blank -> MSG01, then submit valid reason -> MSG145.
+  // Open safety stop on Bơ, submit blank -> MSG01 (ST3-24 / ST-GRM-09), then submit valid reason -> MSG145.
   const stopButtons = screen.getAllByRole('button', { name: 'Dừng vì nguy hiểm' });
   fireEvent.click(stopButtons[1]);
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận dừng' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập thông tin này.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Trường này là bắt buộc.');
   expect(api.stop).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText(/Lý do dừng vì nguy hiểm/), {
@@ -117,7 +117,7 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
   // Save pet profile note -> blank triggers MSG01, non-empty triggers MSG51.
   const saveNoteButtons = screen.getAllByRole('button', { name: 'Lưu ghi chú' });
   fireEvent.click(saveNoteButtons[0]);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập thông tin này.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Trường này là bắt buộc.');
 
   fireEvent.change(screen.getByLabelText(/Nội dung ghi chú cho Milo/), {
     target: { value: 'Cần dùng khăn ấm lau mặt nhẹ nhàng.' }

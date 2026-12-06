@@ -52,10 +52,10 @@ test('UC-38 filters eligible sitters by name and employment type', async () => {
   expect(screen.getByRole('heading', { name: 'Không có người chăm sóc phù hợp bộ lọc.' })).toBeVisible();
 });
 
-test('UC-38 MSG01: an empty reason is refused under the box and nothing is sent', async () => {
+test('UC-38 MSG01 (IT-N14 / IT-RAS-02): an empty reason is refused under the box and nothing is sent', async () => {
   const api = apiOf(); setup(api); await pick();
   fireEvent.click(screen.getByRole('button', { name: 'Đổi người chăm sóc' }));
-  expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+  expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
   expect(reasonBox()).toHaveFocus(); expect(api.reassign).not.toHaveBeenCalled();
 });
 
