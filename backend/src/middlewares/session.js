@@ -22,7 +22,15 @@ export function requireSession(sessionPort, { clock = Date.now } = {}) {
       !Number.isFinite(session.expiresAt) ||
       session.expiresAt <= clock()
     ) {
-      throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
+      let reason = null;
+      if (session?.state === 'LOCKED' && session.synthetic !== true) {
+        reason = 'ACCOUNT_LOCKED';
+      } else if (session && Number.isFinite(session.expiresAt) && session.expiresAt <= clock()) {
+        reason = 'SESSION_EXPIRED';
+      } else if (!session && typeof sessionPort.classifyUnauthenticated === 'function') {
+        reason = await sessionPort.classifyUnauthenticated(req);
+      }
+      throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required', reason ? { reason } : {});
     }
     req.auth = Object.freeze({
       userId: session.userId,

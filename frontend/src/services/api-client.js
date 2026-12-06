@@ -42,8 +42,13 @@ export const SESSION_INVALIDATED_EVENT = 'pwc:session-invalidated';
 
 // Same-origin only. P34 must amend the auth ADR before cross-site deployment.
 export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
-  onUnauthorized = () => {
-    if (typeof window !== 'undefined') window.dispatchEvent(new window.Event(SESSION_INVALIDATED_EVENT));
+  onUnauthorized = (reason) => {
+    if (typeof window !== 'undefined') {
+      const event = reason && typeof window.CustomEvent === 'function'
+        ? new window.CustomEvent(SESSION_INVALIDATED_EVENT, { detail: { reason } })
+        : new window.Event(SESSION_INVALIDATED_EVENT);
+      window.dispatchEvent(event);
+    }
   }, timeoutMs = 15000 } = {}) {
   return async function request(path, { method = 'GET', body, signal,
     idempotencyKey, expectedVersion, csrfBootstrap = false, binaryBody, productVersion } = {}) {
@@ -87,13 +92,19 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
         redirect: 'error', signal: controller.signal,
         body: binaryBody ?? (payload === undefined ? undefined : JSON.stringify(payload)),
       });
-      if (response.status === 401) onUnauthorized();
       if (response.status === 204 && response.ok) return { data: null, status: 204 };
       let envelope;
       try { envelope = await response.json(); }
-      catch { throw new ApiError(response.ok ? 'INVALID_RESPONSE' : 'HTTP_ERROR', response.status, {
-        retryAfterSeconds: Number(response.headers?.get('Retry-After')), correlationId: response.headers?.get('X-Request-ID')
-      }); }
+      catch {
+        if (response.status === 401) onUnauthorized();
+        throw new ApiError(response.ok ? 'INVALID_RESPONSE' : 'HTTP_ERROR', response.status, {
+          retryAfterSeconds: Number(response.headers?.get('Retry-After')), correlationId: response.headers?.get('X-Request-ID')
+        });
+      }
+      if (response.status === 401) {
+        const reason = typeof envelope?.error?.reason === 'string' ? envelope.error.reason : undefined;
+        onUnauthorized(reason);
+      }
       if (!response.ok) {
         throw new ApiError(envelope?.error?.code || 'HTTP_ERROR', response.status, {
           missingTasks: envelope?.error?.missingTasks, fieldErrors: envelope?.error?.fieldErrors, fields: envelope?.error?.fields, lineFields: envelope?.error?.lineFields, decisionIds: envelope?.error?.decisionIds,
