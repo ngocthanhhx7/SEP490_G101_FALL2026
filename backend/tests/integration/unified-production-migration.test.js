@@ -797,3 +797,505 @@ test('unified migration supports Batch 3-9 collections (binary avatars, provenan
     })
   })).rejects.toThrow('FUTURE_IN_PROGRESS_FORBIDDEN');
 });
+
+test('EXT-01 rollback concurrency guards protect reverse-batch dependencies, mutated docs, downstream refs, unversioned updates, counters, and atomicity', async () => {
+  const adminId = oid();
+  const realUserId = oid();
+  const fixtureCustomerId = oid();
+  const fixtureSitterId = oid();
+  const unversionedProductId = oid();
+
+  await col('users').insertMany([
+    { _id: adminId, displayName: 'Quản Trị Kiểm Thử', roles: ['ADMIN'], state: 'ACTIVE', synthetic: false, authEpoch: 1, version: 0 },
+    { _id: realUserId, displayName: 'Khách Thật', roles: ['CUSTOMER'], state: 'ACTIVE', synthetic: false, authEpoch: 0, version: 0 },
+    { _id: fixtureCustomerId, displayName: 'Phạm Thị Lan (Demo)', roles: ['CUSTOMER'], state: 'ACTIVE', synthetic: false, fixtureKey: 'unified-fixture-2026:cust-ext1', authEpoch: 0, version: 0 },
+    { _id: fixtureSitterId, displayName: 'Trần Văn Nam', roles: ['PET_SITTER'], state: 'ACTIVE', synthetic: false, fixtureKey: 'unified-fixture-2026:sitter-ext1', authEpoch: 0, version: 0 }
+  ]);
+  await col('products').insertOne({
+    _id: unversionedProductId,
+    code: 'SP-0009',
+    name: 'Sữa tắm mẫu',
+    stockOnHand: 10,
+    quantityHeld: 1,
+    updatedAt: new Date(BASE_TIME - 3600000)
+  });
+
+  const sessions = createSessionService({ connection, tokenSecret: 's'.repeat(32), csrfSecret: 'c'.repeat(32), clock: () => BASE_TIME });
+  const adminDoc = await col('users').findOne({ _id: adminId });
+  const adminSession = await connection.transaction((s) => sessions.issueInTransaction(adminDoc, s));
+  const migration = createUnifiedProductionMigration({ connection, clock: () => BASE_TIME });
+  const protectedSnapshot = {
+    realUserIds: [String(realUserId)],
+    publicDemoSitterIds: [],
+    historicalRefundIds: [],
+    missingIdentityPetIds: [],
+    missingIdentityBookingIds: []
+  };
+
+  const makeAuth = (manifest, mode, approvalId) => {
+    const digest = computeManifestDigest(manifest);
+    const approval = mode === 'plan' ? undefined : {
+      operationId: manifest.operationId,
+      mode,
+      database: 'paw_world_care',
+      batchId: manifest.batchId,
+      manifestDigest: digest,
+      sourceRevision: REVISION,
+      operatorId: String(adminId),
+      approvalId,
+      issuedAt: BASE_TIME - 1000,
+      expiresAt: BASE_TIME + 15 * 60 * 1000,
+      backupSha256: 'b'.repeat(64)
+    };
+    const signature = approval ? sign(null, canonicalUnifiedApprovalBytes(approval), privateKey).toString('base64url') : undefined;
+    return unifiedAuthorization({
+      sessions,
+      request: { headers: { cookie: `pwc_session=${adminSession.token}` } },
+      approval,
+      signature,
+      ownerPublicKey: OWNER_PUBLIC_PEM,
+      database: 'paw_world_care',
+      revision: REVISION,
+      mode,
+      batchId: manifest.batchId,
+      operationId: manifest.operationId,
+      manifestDigest: digest,
+      clock: () => BASE_TIME
+    });
+  };
+
+  const crossVisitId = oid();
+  const bookingId = oid();
+  const careBindingId = createHash('sha256').update('cross-batch-care').digest('hex');
+
+  // 1) Cross-batch reverse rollback: batch-5 inserts caremediabindings referencing batch-6 visitId
+  const batch5Cross = {
+    schemaVersion: 1,
+    runId: 'unified-prod-ext01-batch5-cross-v1',
+    batchId: 'batch-5',
+    operationId: 'PWC-UNIFIED-BATCH-5',
+    targetDatabase: 'paw_world_care',
+    referenceTimeIso: new Date(BASE_TIME).toISOString(),
+    sp0058Verified: true,
+    protectedSnapshot,
+    operations: [
+      {
+        op: 'INSERT_IF_ABSENT',
+        collection: 'caremediabindings',
+        onExisting: 'FAIL',
+        document: {
+          _id: careBindingId,
+          visitId: String(crossVisitId),
+          ownerId: String(fixtureSitterId),
+          kind: 'WF:handover:test:0',
+          contentDigest: 'c'.repeat(64),
+          createdAt: { $date: new Date(BASE_TIME - 3600000).toISOString() }
+        }
+      }
+    ]
+  };
+  const batch6Cross = {
+    schemaVersion: 1,
+    runId: 'unified-prod-ext01-batch6-cross-v1',
+    batchId: 'batch-6',
+    operationId: 'PWC-UNIFIED-BATCH-6',
+    targetDatabase: 'paw_world_care',
+    referenceTimeIso: new Date(BASE_TIME).toISOString(),
+    sp0058Verified: true,
+    protectedSnapshot,
+    operations: [
+      {
+        op: 'INSERT_IF_ABSENT',
+        collection: 'bookings',
+        onExisting: 'FAIL',
+        document: {
+          _id: { $oid: String(bookingId) },
+          customerId: { $oid: String(fixtureCustomerId) },
+          sitterId: { $oid: String(fixtureSitterId) },
+          state: 'COMPLETED',
+          completedAt: { $date: new Date(BASE_TIME - 1800000).toISOString() },
+          version: 0
+        }
+      },
+      {
+        op: 'INSERT_IF_ABSENT',
+        collection: 'visits',
+        onExisting: 'FAIL',
+        document: {
+          _id: { $oid: String(crossVisitId) },
+          bookingId: { $oid: String(bookingId) },
+          customerId: { $oid: String(fixtureCustomerId) },
+          sitterId: { $oid: String(fixtureSitterId) },
+          state: 'COMPLETED',
+          startAt: { $date: new Date(BASE_TIME - 7200000).toISOString() },
+          endAt: { $date: new Date(BASE_TIME - 3600000).toISOString() },
+          version: 0
+        }
+      }
+    ]
+  };
+
+  await migration.apply({ manifest: batch5Cross, expectedDigest: computeManifestDigest(batch5Cross), authorize: makeAuth(batch5Cross, 'apply', '10'.repeat(16)) });
+  await migration.apply({ manifest: batch6Cross, expectedDigest: computeManifestDigest(batch6Cross), authorize: makeAuth(batch6Cross, 'apply', '11'.repeat(16)) });
+
+  // Attempting to roll back batch-5 before batch-6 must fail with ROLLBACK_DEPENDENCY_ACTIVE
+  await expect(
+    migration.rollback({ manifest: batch5Cross, expectedDigest: computeManifestDigest(batch5Cross), authorize: makeAuth(batch5Cross, 'rollback', '12'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_DEPENDENCY_ACTIVE');
+
+  // If the lower batch's caremediabindings doc was mutated concurrently, rolling back batch-6 must reject with ROLLBACK_REFERENCE_CONFLICT
+  await col('caremediabindings').updateOne({ _id: careBindingId }, { $set: { kind: 'MUTATED_AFTER_APPLY' } });
+  await expect(
+    migration.rollback({ manifest: batch6Cross, expectedDigest: computeManifestDigest(batch6Cross), authorize: makeAuth(batch6Cross, 'rollback', '13'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_REFERENCE_CONFLICT');
+  await col('caremediabindings').updateOne({ _id: careBindingId }, { $set: { kind: 'WF:handover:test:0' } });
+
+  // Clean reverse rollback: batch-6 first (untouched batch-5 cross-ref allowed), then batch-5, plus idempotent replay
+  await expect(
+    migration.rollback({ manifest: batch6Cross, expectedDigest: computeManifestDigest(batch6Cross), authorize: makeAuth(batch6Cross, 'rollback', '14'.repeat(16)) })
+  ).resolves.toMatchObject({ state: 'ROLLED_BACK', changed: 2 });
+  await expect(
+    migration.rollback({ manifest: batch6Cross, expectedDigest: computeManifestDigest(batch6Cross), authorize: makeAuth(batch6Cross, 'rollback', '14'.repeat(16)) })
+  ).resolves.toMatchObject({ state: 'ROLLED_BACK', changed: 0, replayed: true });
+  await expect(
+    migration.rollback({ manifest: batch5Cross, expectedDigest: computeManifestDigest(batch5Cross), authorize: makeAuth(batch5Cross, 'rollback', '15'.repeat(16)) })
+  ).resolves.toMatchObject({ state: 'ROLLED_BACK', changed: 1 });
+  expect(await col('bookings').findOne({ _id: bookingId })).toBeNull();
+  expect(await col('visits').findOne({ _id: crossVisitId })).toBeNull();
+  expect(await col('caremediabindings').findOne({ _id: careBindingId })).toBeNull();
+
+  // 2) Mutated inserted doc -> ROLLBACK_CONFLICT
+  const mutatedVisitId = oid();
+  const mutatedInsertBatch = {
+    ...batch6Cross,
+    runId: 'unified-prod-ext01-mutated-insert-v1',
+    operations: [
+      {
+        op: 'INSERT_IF_ABSENT',
+        collection: 'visits',
+        onExisting: 'FAIL',
+        document: {
+          _id: { $oid: String(mutatedVisitId) },
+          customerId: { $oid: String(fixtureCustomerId) },
+          sitterId: { $oid: String(fixtureSitterId) },
+          state: 'ASSIGNED',
+          startAt: { $date: new Date(BASE_TIME - 3600000).toISOString() },
+          endAt: { $date: new Date(BASE_TIME - 1800000).toISOString() },
+          version: 0
+        }
+      }
+    ]
+  };
+  await migration.apply({ manifest: mutatedInsertBatch, expectedDigest: computeManifestDigest(mutatedInsertBatch), authorize: makeAuth(mutatedInsertBatch, 'apply', '16'.repeat(16)) });
+  await col('visits').updateOne({ _id: mutatedVisitId }, { $set: { state: 'IN_PROGRESS' } });
+  await expect(
+    migration.rollback({ manifest: mutatedInsertBatch, expectedDigest: computeManifestDigest(mutatedInsertBatch), authorize: makeAuth(mutatedInsertBatch, 'rollback', '17'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_CONFLICT');
+  await col('visits').updateOne({ _id: mutatedVisitId }, { $set: { state: 'ASSIGNED' } });
+  await expect(
+    migration.rollback({ manifest: mutatedInsertBatch, expectedDigest: computeManifestDigest(mutatedInsertBatch), authorize: makeAuth(mutatedInsertBatch, 'rollback', '18'.repeat(16)) })
+  ).resolves.toMatchObject({ state: 'ROLLED_BACK', changed: 1 });
+
+  // 3) New untracked post-migration downstream ref -> ROLLBACK_REFERENCE_CONFLICT
+  const referencedBookingId = oid();
+  const refBatch = {
+    ...batch6Cross,
+    runId: 'unified-prod-ext01-downstream-ref-v1',
+    operations: [
+      {
+        op: 'INSERT_IF_ABSENT',
+        collection: 'bookings',
+        onExisting: 'FAIL',
+        document: {
+          _id: { $oid: String(referencedBookingId) },
+          customerId: { $oid: String(fixtureCustomerId) },
+          state: 'DISPATCH_PENDING',
+          version: 0
+        }
+      }
+    ]
+  };
+  await migration.apply({ manifest: refBatch, expectedDigest: computeManifestDigest(refBatch), authorize: makeAuth(refBatch, 'apply', '19'.repeat(16)) });
+  const postMigrationVisitId = oid();
+  await col('visits').insertOne({ _id: postMigrationVisitId, bookingId: referencedBookingId, customerId: fixtureCustomerId, state: 'ASSIGNED' });
+  await expect(
+    migration.rollback({ manifest: refBatch, expectedDigest: computeManifestDigest(refBatch), authorize: makeAuth(refBatch, 'rollback', '20'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_REFERENCE_CONFLICT');
+  await col('visits').deleteOne({ _id: postMigrationVisitId });
+  await expect(
+    migration.rollback({ manifest: refBatch, expectedDigest: computeManifestDigest(refBatch), authorize: makeAuth(refBatch, 'rollback', '21'.repeat(16)) })
+  ).resolves.toMatchObject({ state: 'ROLLED_BACK', changed: 1 });
+
+  // 4 & 5 & 7) Unversioned & versioned UPDATE_FIXTURE concurrent mutation + UPSERT_COUNTER_FLOOR increment + atomic partial rollback abort
+  const atomicInsertId = oid();
+  const atomicVisitDoc = {
+    op: 'INSERT_IF_ABSENT',
+    collection: 'visits',
+    onExisting: 'FAIL',
+    document: {
+      _id: { $oid: String(atomicInsertId) },
+      customerId: { $oid: String(fixtureCustomerId) },
+      state: 'ASSIGNED',
+      startAt: { $date: new Date(BASE_TIME - 3600000).toISOString() },
+      endAt: { $date: new Date(BASE_TIME - 1800000).toISOString() },
+      version: 0
+    }
+  };
+  const rawProdBefore = await col('products').findOne({ _id: unversionedProductId }, { raw: true });
+  const prodSha = createHash('sha256').update(rawProdBefore).digest('hex');
+  const rawFixUserBefore = await col('users').findOne({ _id: fixtureCustomerId }, { raw: true });
+  const fixUserSha = createHash('sha256').update(rawFixUserBefore).digest('hex');
+
+  const combinedGuardBatch = {
+    schemaVersion: 1,
+    runId: 'unified-prod-ext01-combined-guard-v1',
+    batchId: 'batch-7',
+    operationId: 'PWC-UNIFIED-BATCH-7',
+    targetDatabase: 'paw_world_care',
+    referenceTimeIso: new Date(BASE_TIME).toISOString(),
+    sp0058Verified: true,
+    protectedSnapshot,
+    operations: [
+      {
+        op: 'UPDATE_FIXTURE',
+        collection: 'products',
+        id: { $oid: String(unversionedProductId) },
+        expectedBeforeSha256: prodSha,
+        bumpVersion: false,
+        set: { stockOnHand: 15, quantityHeld: 2 }
+      },
+      {
+        op: 'UPSERT_COUNTER_FLOOR',
+        collection: 'productcounters',
+        id: 'product-seq',
+        field: 'seq',
+        minValue: 75,
+        insertDefaults: { updatedAt: { $date: new Date(BASE_TIME).toISOString() } }
+      },
+      atomicVisitDoc
+    ]
+  };
+  await migration.apply({ manifest: combinedGuardBatch, expectedDigest: computeManifestDigest(combinedGuardBatch), authorize: makeAuth(combinedGuardBatch, 'apply', '22'.repeat(16)) });
+
+  // Mutate unversioned product concurrently -> reverse rollback visits atomicVisitDoc FIRST in loop (WAIT: in reverse order atomicVisitDoc runs before counter & product; put atomicVisitDoc LAST in manifest so in reverse order it's deleted FIRST unless aborted, OR check atomic abort via counter/product!)
+  // Actually reverse order executes: atomicVisitDoc (delete) -> productcounters (delete) -> products (revert).
+  // So if productcounters OR products fails AFTER atomicVisitDoc was deleted inside the transaction, the transaction aborts and atomicVisitDoc MUST STILL EXIST!
+  await col('productcounters').updateOne({ _id: 'product-seq' }, { $set: { seq: 76 } });
+  await expect(
+    migration.rollback({ manifest: combinedGuardBatch, expectedDigest: computeManifestDigest(combinedGuardBatch), authorize: makeAuth(combinedGuardBatch, 'rollback', '23'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_CONFLICT');
+  // Atomic abort verification: atomicVisitDoc was NOT deleted because the rollback transaction aborted!
+  expect(await col('visits').findOne({ _id: atomicInsertId })).not.toBeNull();
+  await col('productcounters').updateOne({ _id: 'product-seq' }, { $set: { seq: 75 } });
+
+  // Mutate unversioned product (bumpVersion: false) -> still rejects ROLLBACK_CONFLICT and aborts atomicVisitDoc deletion
+  await col('products').updateOne({ _id: unversionedProductId }, { $set: { stockOnHand: 14 } });
+  await expect(
+    migration.rollback({ manifest: combinedGuardBatch, expectedDigest: computeManifestDigest(combinedGuardBatch), authorize: makeAuth(combinedGuardBatch, 'rollback', '24'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_CONFLICT');
+  expect(await col('visits').findOne({ _id: atomicInsertId })).not.toBeNull();
+  await col('products').updateOne({ _id: unversionedProductId }, { $set: { stockOnHand: 15 } });
+
+  // Clean rollback of combinedGuardBatch succeeds once restored
+  await expect(
+    migration.rollback({ manifest: combinedGuardBatch, expectedDigest: computeManifestDigest(combinedGuardBatch), authorize: makeAuth(combinedGuardBatch, 'rollback', '25'.repeat(16)) })
+  ).resolves.toMatchObject({ state: 'ROLLED_BACK', changed: 3 });
+
+  // Versioned UPDATE_FIXTURE (bumpVersion: true on users) concurrent mutation -> ROLLBACK_CONFLICT
+  const userBatch = {
+    schemaVersion: 1,
+    runId: 'unified-prod-ext01-versioned-user-v1',
+    batchId: 'batch-3',
+    operationId: 'PWC-UNIFIED-BATCH-3',
+    targetDatabase: 'paw_world_care',
+    referenceTimeIso: new Date(BASE_TIME).toISOString(),
+    sp0058Verified: true,
+    protectedSnapshot,
+    operations: [
+      {
+        op: 'UPDATE_FIXTURE',
+        collection: 'users',
+        id: { $oid: String(fixtureCustomerId) },
+        expectedVersion: 0,
+        expectedBeforeSha256: fixUserSha,
+        set: { displayName: 'Phạm Thị Lan' }
+      }
+    ]
+  };
+  await migration.apply({ manifest: userBatch, expectedDigest: computeManifestDigest(userBatch), authorize: makeAuth(userBatch, 'apply', '26'.repeat(16)) });
+  await col('users').updateOne({ _id: fixtureCustomerId }, { $set: { displayName: 'Tên Mới Sau Apply' }, $inc: { version: 1 } });
+  await expect(
+    migration.rollback({ manifest: userBatch, expectedDigest: computeManifestDigest(userBatch), authorize: makeAuth(userBatch, 'rollback', '27'.repeat(16)) })
+  ).rejects.toThrow('ROLLBACK_CONFLICT');
+});
+
+test('EXT-02 rejects future referenceTimeIso and future record timestamps across completed, handed-back, delivered, payments, reviews, and product ratings', async () => {
+  const adminId = oid();
+  const fixtureCustomerId = oid();
+  await col('users').insertMany([
+    { _id: adminId, displayName: 'Quản Trị Thời Gian', roles: ['ADMIN'], state: 'ACTIVE', synthetic: false, authEpoch: 1, version: 0 },
+    { _id: fixtureCustomerId, displayName: 'Nguyễn Văn An', roles: ['CUSTOMER'], state: 'ACTIVE', synthetic: false, fixtureKey: 'unified-fixture-2026:cust-ext2', authEpoch: 0, version: 0 }
+  ]);
+  const sessions = createSessionService({ connection, tokenSecret: 's'.repeat(32), csrfSecret: 'c'.repeat(32), clock: () => BASE_TIME });
+  const adminDoc = await col('users').findOne({ _id: adminId });
+  const adminSession = await connection.transaction((s) => sessions.issueInTransaction(adminDoc, s));
+  const migration = createUnifiedProductionMigration({ connection, clock: () => BASE_TIME });
+  const protectedSnapshot = { realUserIds: [], publicDemoSitterIds: [], historicalRefundIds: [], missingIdentityPetIds: [], missingIdentityBookingIds: [] };
+  const futureDate = { $date: new Date(BASE_TIME + 3600000).toISOString() };
+
+  const planRejects = async (manifest, expectedError) => {
+    const digest = computeManifestDigest(manifest);
+    await expect(migration.plan({
+      manifest,
+      expectedDigest: digest,
+      authorize: unifiedAuthorization({
+        sessions, request: { headers: { cookie: `pwc_session=${adminSession.token}` } },
+        database: 'paw_world_care', revision: REVISION, mode: 'plan',
+        batchId: manifest.batchId, operationId: manifest.operationId, manifestDigest: digest, clock: () => BASE_TIME
+      })
+    })).rejects.toThrow(expectedError);
+  };
+
+  await planRejects({
+    schemaVersion: 1,
+    runId: 'unified-prod-ext02-future-reftime-v1',
+    batchId: 'batch-6',
+    operationId: 'PWC-UNIFIED-BATCH-6',
+    targetDatabase: 'paw_world_care',
+    referenceTimeIso: new Date(BASE_TIME + 10 * 60 * 1000).toISOString(),
+    sp0058Verified: true,
+    protectedSnapshot,
+    operations: [{ op: 'INSERT_IF_ABSENT', collection: 'bookings', onExisting: 'FAIL', document: { _id: { $oid: String(oid()) }, customerId: { $oid: String(fixtureCustomerId) }, state: 'DISPATCH_PENDING' } }]
+  }, 'FUTURE_REFERENCE_TIME_FORBIDDEN');
+
+  const futureCases = [
+    ['batch-6', 'PWC-UNIFIED-BATCH-6', 'bookings', { _id: { $oid: String(oid()) }, customerId: { $oid: String(fixtureCustomerId) }, state: 'COMPLETED', completedAt: futureDate }],
+    ['batch-6', 'PWC-UNIFIED-BATCH-6', 'groomingappointments', { _id: { $oid: String(oid()) }, customerId: { $oid: String(fixtureCustomerId) }, status: 'HANDED_BACK_PAID', handedBackAt: futureDate }],
+    ['batch-7', 'PWC-UNIFIED-BATCH-7', 'productorders', { _id: { $oid: String(oid()) }, customerId: { $oid: String(fixtureCustomerId) }, status: 'DELIVERED', deliveredAt: futureDate }],
+    ['batch-6', 'PWC-UNIFIED-BATCH-6', 'payments', { _id: { $oid: String(oid()) }, bookingId: { $oid: String(oid()) }, provider: 'PAYOS', providerTransactionReference: 'COURSEWORK_SIMULATION_ONLY:bk-1', state: 'VERIFIED', paidAt: futureDate }],
+    ['batch-8', 'PWC-UNIFIED-BATCH-8', 'reviews', { _id: { $oid: String(oid()) }, customerId: { $oid: String(fixtureCustomerId) }, createdAt: futureDate }],
+    ['batch-8', 'PWC-UNIFIED-BATCH-8', 'productratings', { _id: { $oid: String(oid()) }, customerId: { $oid: String(fixtureCustomerId) }, submittedAt: futureDate }]
+  ];
+
+  for (const [idx, [batchId, operationId, collection, document]] of futureCases.entries()) {
+    await planRejects({
+      schemaVersion: 1,
+      runId: `unified-prod-ext02-future-rec-${idx}`,
+      batchId,
+      operationId,
+      targetDatabase: 'paw_world_care',
+      referenceTimeIso: new Date(BASE_TIME).toISOString(),
+      sp0058Verified: true,
+      protectedSnapshot,
+      operations: [{ op: 'INSERT_IF_ABSENT', collection, onExisting: 'FAIL', document }]
+    }, 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+  }
+});
+
+test('EXT-05 simulated payment settles fixture bookings & product orders idempotently and rejects real customers', async () => {
+  const realCustomerId = oid();
+  const fixtureCustomerId = oid();
+  await col('users').insertMany([
+    { _id: realCustomerId, displayName: 'Khách Thật EXT05', roles: ['CUSTOMER'], state: 'ACTIVE', synthetic: false, authEpoch: 0, version: 0 },
+    { _id: fixtureCustomerId, displayName: 'Lê Thị Hương', roles: ['CUSTOMER'], state: 'ACTIVE', synthetic: false, fixtureKey: 'unified-fixture-2026:cust-ext5', authEpoch: 0, version: 0 }
+  ]);
+
+  const payosSpy = {
+    createPaymentLink: jest.fn(),
+    getPaymentLink: jest.fn(),
+    cancelPaymentLink: jest.fn()
+  };
+
+  // Booking simulated payment
+  const fixBookingId = oid();
+  const expiredBookingId = oid();
+  const realBookingId = oid();
+  const quoteId = oid();
+  await col('bookings').insertMany([
+    {
+      _id: fixBookingId, customerId: fixtureCustomerId, quoteId, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+      paymentMode: 'PREPAY', paymentDeadlineAt: new Date(BASE_TIME + 3600000),
+      paymentSnapshot: { amountVnd: 240000, currency: 'VND' }, visitIds: [], version: 0, financeGuardVersion: 0
+    },
+    {
+      _id: expiredBookingId, customerId: fixtureCustomerId, quoteId, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+      paymentMode: 'PREPAY', paymentDeadlineAt: new Date(BASE_TIME - 1000),
+      paymentSnapshot: { amountVnd: 240000, currency: 'VND' }, visitIds: [], version: 0, financeGuardVersion: 0
+    },
+    {
+      _id: realBookingId, customerId: realCustomerId, quoteId, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID',
+      paymentMode: 'PREPAY', paymentDeadlineAt: new Date(BASE_TIME + 3600000),
+      paymentSnapshot: { amountVnd: 240000, currency: 'VND' }, visitIds: [], version: 0, financeGuardVersion: 0
+    }
+  ]);
+
+  const bookingCheckout = createBookingCheckoutService({
+    connection, clock: () => BASE_TIME, provider: payosSpy, webOrigin: 'https://pawworldvn.shop',
+    facilityAddress: 'Hà Nội', facilityCoordinates: [105.85, 21.02]
+  });
+
+  const fixActor = { userId: String(fixtureCustomerId), roles: ['CUSTOMER'], state: 'ACTIVE' };
+  const realActor = { userId: String(realCustomerId), roles: ['CUSTOMER'], state: 'ACTIVE' };
+
+  await expect(bookingCheckout.simulatedPayment(realActor, String(realBookingId), 'sim-real-key-1'))
+    .rejects.toMatchObject({ code: 'SIMULATED_PAYMENT_FIXTURE_ONLY', status: 403 });
+  await expect(bookingCheckout.simulatedPayment(fixActor, String(expiredBookingId), 'sim-exp-key-1'))
+    .rejects.toMatchObject({ code: 'BOOKING_PAYMENT_EXPIRED', status: 409 });
+
+  const simBookRes = await bookingCheckout.simulatedPayment(fixActor, String(fixBookingId), 'sim-fix-key-1');
+  expect(simBookRes).toMatchObject({ id: String(fixBookingId), paymentState: 'PAID', state: 'DISPATCH_PENDING' });
+  const simBookReplay = await bookingCheckout.simulatedPayment(fixActor, String(fixBookingId), 'sim-fix-key-1');
+  expect(simBookReplay).toMatchObject({ id: String(fixBookingId), paymentState: 'PAID', state: 'DISPATCH_PENDING' });
+
+  const simPayments = await col('payments').find({ bookingId: fixBookingId }).toArray();
+  expect(simPayments).toHaveLength(1);
+  expect(simPayments[0]).toMatchObject({
+    state: 'VERIFIED',
+    simulated: true,
+    providerTransactionReference: `COURSEWORK_SIMULATION_ONLY:booking:${String(fixBookingId)}`
+  });
+  expect(await col('notifications').countDocuments({ recipientId: String(fixtureCustomerId) })).toBe(1);
+  expect(payosSpy.createPaymentLink).not.toHaveBeenCalled();
+
+  // Product order simulated payment
+  const fixOrderId = oid();
+  const expiredOrderId = oid();
+  const realOrderId = oid();
+  await col('productorders').insertMany([
+    {
+      _id: fixOrderId, code: 'DH-EXT5-1', customerId: fixtureCustomerId, status: 'PLACED', paid: false,
+      paymentMethod: 'PREPAID', total: 350000, paymentDeadlineAt: new Date(BASE_TIME + 3600000), version: 0
+    },
+    {
+      _id: expiredOrderId, code: 'DH-EXT5-EXP', customerId: fixtureCustomerId, status: 'PLACED', paid: false,
+      paymentMethod: 'PREPAID', total: 350000, paymentDeadlineAt: new Date(BASE_TIME - 1000), version: 0
+    },
+    {
+      _id: realOrderId, code: 'DH-EXT5-REAL', customerId: realCustomerId, status: 'PLACED', paid: false,
+      paymentMethod: 'PREPAID', total: 350000, paymentDeadlineAt: new Date(BASE_TIME + 3600000), version: 0
+    }
+  ]);
+
+  const productPayments = createProductOrderPaymentService({
+    connection, provider: payosSpy, webOrigin: 'https://pawworldvn.shop', clock: () => BASE_TIME
+  });
+
+  await expect(productPayments.confirmSimulatedPayment(realActor, String(realOrderId)))
+    .rejects.toMatchObject({ code: 'SIMULATED_PAYMENT_FIXTURE_ONLY', status: 403 });
+  await expect(productPayments.confirmSimulatedPayment(fixActor, String(expiredOrderId)))
+    .rejects.toMatchObject({ code: 'ORDER_PAYMENT_EXPIRED', status: 409 });
+
+  await expect(productPayments.confirmSimulatedPayment(fixActor, String(fixOrderId)))
+    .resolves.toMatchObject({ orderId: String(fixOrderId), code: 'DH-EXT5-1', paid: true, simulated: true, replayed: false });
+  await expect(productPayments.confirmSimulatedPayment(fixActor, String(fixOrderId)))
+    .resolves.toMatchObject({ orderId: String(fixOrderId), code: 'DH-EXT5-1', paid: true, simulated: true, replayed: true });
+
+  const paidOrderDoc = await col('productorders').findOne({ _id: fixOrderId });
+  expect(paidOrderDoc.paid).toBe(true);
+  expect(paidOrderDoc.payment.receipts).toHaveLength(1);
+  expect(paidOrderDoc.payment.receipts[0]).toMatchObject({
+    state: 'VERIFIED',
+    transactionReference: `COURSEWORK_SIMULATION_ONLY:order:${String(fixOrderId)}`
+  });
+  expect(await col('notifications').countDocuments({ recipientId: String(fixtureCustomerId) })).toBe(2);
+});

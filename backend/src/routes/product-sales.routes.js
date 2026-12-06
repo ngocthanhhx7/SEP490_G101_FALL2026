@@ -110,6 +110,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   orderRouter.post('/', csrf, orders.place);
   orderRouter.get('/:orderId', orders.read);
   orderRouter.post('/:orderId/payment-link', csrf, payments.paymentLink);
+  orderRouter.post('/:orderId/simulated-payment', csrf, payments.simulatedPayment);
   orderRouter.post('/:orderId/cancel', csrf, orders.cancel);
   orderRouter.post('/:orderId/confirm-received', csrf, orders.confirmReceived);
   orderRouter.post('/:orderId/ratings', csrf, ratings.submit);

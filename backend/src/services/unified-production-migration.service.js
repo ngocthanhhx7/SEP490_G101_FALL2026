@@ -98,6 +98,77 @@ const NATURAL_NAME_RE = /^[\p{L}0-9]+(?:[ .'-][\p{L}0-9]+)*$/u;
 const VALID_ROLES = new Set(['CUSTOMER', 'PET_SITTER', 'STAFF', 'SALE_STAFF', 'ADMIN']);
 const FIXTURE_STORAGE_REF_RE = /^fixture-private-images\/[a-f0-9]{64}$/;
 const JOURNAL_CHUNK_LIMIT = 400;
+const MAX_FUTURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+const DOWNSTREAM_REFERENCE_CHECKS = Object.freeze({
+  users: [
+    ['bookings', ['customerId', 'sitterId']],
+    ['visits', ['customerId', 'sitterId']],
+    ['groomingappointments', ['customerId', 'pets.assignedSitterId']],
+    ['productorders', ['customerId']],
+    ['pets', ['ownerId']],
+    ['customeraddresses', ['ownerId']],
+    ['paymentintents', ['customerId']],
+    ['privateimages', ['ownerId']],
+    ['employmentcontracts', ['employeeId', 'sitterId']],
+    ['employeeavailabilities', ['sitterId']],
+    ['employeevisitoffers', ['sitterId']],
+    ['payrollstatements', ['employeeId']],
+    ['payrollservicecredits', ['employeeId']],
+    ['payrollsourceclaims', ['employeeId']],
+    ['salaryadvances', ['employeeId']],
+    ['payrolladjustments', ['employeeId']],
+    ['reviews', ['customerId', 'sitterId']],
+    ['productratings', ['customerId']],
+    ['authsessions', ['userId']],
+    ['notifications', ['recipientId']],
+    ['employeedayoffrequests', ['sitterId']]
+  ],
+  bookings: [
+    ['visits', ['bookingId']],
+    ['paymentintents', ['bookingId']],
+    ['payments', ['bookingId']],
+    ['refunds', ['bookingId']],
+    ['bookingchangerequests', ['bookingId']],
+    ['reviews', ['bookingId']],
+    ['complaints', ['bookingId']]
+  ],
+  visits: [
+    ['employeevisitoffers', ['visitId']],
+    ['bookingchangerequests', ['visitId']],
+    ['caremediabindings', ['visitId']],
+    ['payrollservicecredits', ['visitId']],
+    ['reviews', ['visitId']],
+    ['aivisitoutcomes', ['visitId']],
+    ['aidecisions', ['visitId']]
+  ],
+  groomingappointments: [
+    ['paymentintents', ['groomingAppointmentId']],
+    ['payments', ['groomingAppointmentId']],
+    ['refunds', ['groomingAppointmentId']],
+    ['payrollservicecredits', ['groomingAppointmentId']]
+  ],
+  productorders: [
+    ['productratings', ['orderId']],
+    ['faultyproductclaims', ['orderId']],
+    ['complaints', ['orderId']]
+  ],
+  suppliers: [['goodsreceipts', ['supplierId']]],
+  privateimages: [['caremediabindings', ['mediaId']]],
+  employmentcontracts: [
+    ['payrollstatements', ['contractId']],
+    ['employmentdocuments', ['contractId']]
+  ],
+  payrollstatements: [
+    ['payrollsourceclaims', ['statementId']],
+    ['payrolladjustments', ['statementId']]
+  ],
+  payrollservicecredits: [['payrollsourceclaims', ['creditId']]],
+  salaryadvances: [
+    ['payrollmonthguards', ['approvedId']],
+    ['payrollstatements', ['advanceIds']]
+  ]
+});
 
 function requireCondition(condition, code) {
   if (!condition) throw new Error(code);
@@ -292,6 +363,14 @@ function validateFixtureDocument(collection, doc, { referenceNow, sp0058Verified
         requireCondition(doc.checkInAt.getTime() <= referenceNow.getTime(), 'FUTURE_IN_PROGRESS_FORBIDDEN');
       }
     }
+    if (doc.state === 'COMPLETED') {
+      if (doc.endAt instanceof Date) {
+        requireCondition(doc.endAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+      }
+      if (doc.checkOutAt instanceof Date) {
+        requireCondition(doc.checkOutAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+      }
+    }
   }
   if (collection === 'bookings') {
     forbidProtectedRefs([doc.customerId], [protectedSets.realUsers], 'PROTECTED_CUSTOMER_CONFLICT');
@@ -304,12 +383,29 @@ function validateFixtureDocument(collection, doc, { referenceNow, sp0058Verified
         requireCondition(doc.checkInAt.getTime() <= referenceNow.getTime(), 'FUTURE_IN_PROGRESS_FORBIDDEN');
       }
     }
+    if (doc.state === 'COMPLETED' && doc.completedAt instanceof Date) {
+      requireCondition(doc.completedAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+    }
   }
-  if (collection === 'groomingappointments' && doc.status === 'CHECKED_IN') {
-    requireCondition(
-      doc.slot?.startAt instanceof Date && doc.slot.startAt.getTime() <= referenceNow.getTime(),
-      'FUTURE_IN_PROGRESS_FORBIDDEN'
-    );
+  if (collection === 'groomingappointments') {
+    if (doc.status === 'CHECKED_IN') {
+      requireCondition(
+        doc.slot?.startAt instanceof Date && doc.slot.startAt.getTime() <= referenceNow.getTime(),
+        'FUTURE_IN_PROGRESS_FORBIDDEN'
+      );
+    }
+    if (['HANDED_BACK_PAID', 'NOT_PAID'].includes(doc.status) && doc.handedBackAt instanceof Date) {
+      requireCondition(doc.handedBackAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+    }
+  }
+  if (collection === 'productorders' && doc.status === 'DELIVERED' && doc.deliveredAt instanceof Date) {
+    requireCondition(doc.deliveredAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+  }
+  if (collection === 'reviews' && doc.createdAt instanceof Date) {
+    requireCondition(doc.createdAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+  }
+  if (collection === 'productratings' && doc.submittedAt instanceof Date) {
+    requireCondition(doc.submittedAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
   }
   if (collection === 'products' && String(doc.code ?? '').toUpperCase() === 'SP-0058') {
     if (Array.isArray(doc.photos) && doc.photos.length > 0) {
@@ -323,6 +419,9 @@ function validateFixtureDocument(collection, doc, { referenceNow, sp0058Verified
     );
   }
   if (collection === 'payments') {
+    if (doc.paidAt instanceof Date) {
+      requireCondition(doc.paidAt.getTime() <= referenceNow.getTime(), 'FUTURE_RECORD_TIMESTAMP_FORBIDDEN');
+    }
     if (doc.provider === 'PAYOS') {
       requireCondition(
         isSimulatedReference(doc.providerTransactionReference)
@@ -427,10 +526,55 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
     return chunks;
   }
 
+  async function assertNoActiveDownstreamReferences(entry, session, lowerAppliedInsertedByCol = new Map()) {
+    if (entry.collection === 'payrollservicecredits') {
+      const claimRef = await connection.db.collection('payrollsourceclaims').findOne(
+        { _id: `credit:${String(entry._id)}` },
+        { session, projection: { _id: 1 } }
+      );
+      requireCondition(!claimRef, 'ROLLBACK_REFERENCE_CONFLICT');
+    }
+    const checks = DOWNSTREAM_REFERENCE_CHECKS[entry.collection] ?? [];
+    if (!checks.length) return;
+    const refValues = String(entry._id) === entry._id ? [entry._id] : [entry._id, String(entry._id)];
+    for (const [targetCollection, fields] of checks) {
+      const clauses = [];
+      for (const field of fields) {
+        for (const value of refValues) clauses.push({ [field]: value });
+      }
+      const lowerMap = lowerAppliedInsertedByCol.get(targetCollection);
+      if (lowerMap && lowerMap.size > 0) {
+        const existingRefs = await connection.db.collection(targetCollection).find(
+          { $or: clauses },
+          { session, projection: { _id: 1 } }
+        ).toArray();
+        for (const refDoc of existingRefs) {
+          const expectedSha = lowerMap.get(String(refDoc._id));
+          requireCondition(Boolean(expectedSha), 'ROLLBACK_REFERENCE_CONFLICT');
+          const rawRefDoc = await connection.db.collection(targetCollection).findOne({ _id: refDoc._id }, { session, raw: true });
+          requireCondition(Boolean(rawRefDoc) && sha256Buffer(rawRefDoc) === expectedSha, 'ROLLBACK_REFERENCE_CONFLICT');
+        }
+      } else {
+        const existingRef = await connection.db.collection(targetCollection).findOne(
+          { $or: clauses },
+          { session, projection: { _id: 1 } }
+        );
+        requireCondition(!existingRef, 'ROLLBACK_REFERENCE_CONFLICT');
+      }
+    }
+  }
+
   async function transact(mode, { manifest, expectedDigest = null, authorize }) {
     const manifestDigest = verifyUnifiedManifest(manifest, expectedDigest);
     const protectedSets = normalizeProtectedSets(manifest.protectedSnapshot);
-    const referenceNow = new Date(manifest.referenceTimeIso);
+    const realNowMs = clock();
+    requireCondition(Number.isFinite(realNowMs), 'INVALID_SYSTEM_CLOCK');
+    const manifestRefNow = new Date(manifest.referenceTimeIso);
+    requireCondition(
+      manifestRefNow.getTime() <= realNowMs + MAX_FUTURE_CLOCK_SKEW_MS,
+      'FUTURE_REFERENCE_TIME_FORBIDDEN'
+    );
+    const referenceNow = new Date(Math.min(manifestRefNow.getTime(), realNowMs));
     const sp0058Verified = manifest.sp0058Verified === true;
 
     return connection.transaction(async session => {
@@ -452,15 +596,60 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
         requireCondition(saved.state === 'APPLIED', 'BATCH_STATE_INVALID');
         requireCondition(saved.applyApprovalId !== approvalId, 'APPROVAL_ALREADY_USED');
 
+        const batchIndex = UNIFIED_ALLOWED_BATCHES.indexOf(manifest.batchId);
+        const higherBatches = batchIndex >= 0 ? UNIFIED_ALLOWED_BATCHES.slice(batchIndex + 1) : [];
+        if (higherBatches.length > 0) {
+          const activeDependent = await runs.findOne(
+            { operation: 'UNIFIED_PRODUCTION_MIGRATION', state: 'APPLIED', batchId: { $in: higherBatches } },
+            { session, projection: { _id: 1, batchId: 1 } }
+          );
+          requireCondition(!activeDependent, 'ROLLBACK_DEPENDENCY_ACTIVE');
+        }
+
+        const lowerBatches = batchIndex > 0 ? UNIFIED_ALLOWED_BATCHES.slice(0, batchIndex) : [];
+        const lowerAppliedInsertedByCol = new Map();
+        if (lowerBatches.length > 0) {
+          const lowerRuns = await runs.find(
+            { operation: 'UNIFIED_PRODUCTION_MIGRATION', state: 'APPLIED', batchId: { $in: lowerBatches } },
+            { session }
+          ).toArray();
+          for (const lowerRun of lowerRuns) {
+            const lowerEntries = await readJournalEntries(lowerRun, session);
+            for (const lowerEntry of lowerEntries) {
+              if (lowerEntry.op !== 'INSERT_IF_ABSENT' || !lowerEntry.postApplySha256) continue;
+              let colMap = lowerAppliedInsertedByCol.get(lowerEntry.collection);
+              if (!colMap) {
+                colMap = new Map();
+                lowerAppliedInsertedByCol.set(lowerEntry.collection, colMap);
+              }
+              colMap.set(String(lowerEntry._id), lowerEntry.postApplySha256);
+            }
+          }
+        }
+
         const entries = await readJournalEntries(saved, session);
         let reverted = 0;
         for (const entry of [...entries].reverse()) {
           const col = connection.db.collection(entry.collection);
           if (entry.op === 'INSERT_IF_ABSENT') {
+            const rawCurrent = await col.findOne({ _id: entry._id }, { session, raw: true });
+            requireCondition(
+              Boolean(rawCurrent) && Boolean(entry.postApplySha256) && sha256Buffer(rawCurrent) === entry.postApplySha256,
+              'ROLLBACK_CONFLICT'
+            );
+            await assertNoActiveDownstreamReferences(entry, session, lowerAppliedInsertedByCol);
             const deleted = await col.deleteOne({ _id: entry._id }, { session });
             requireCondition(deleted.deletedCount === 1, 'ROLLBACK_CONFLICT');
             reverted += 1;
           } else if (entry.op === 'UPDATE_FIXTURE') {
+            const rawCurrent = await col.findOne({ _id: entry._id }, { session, raw: true });
+            requireCondition(
+              Boolean(rawCurrent) && Boolean(entry.postApplySha256) && sha256Buffer(rawCurrent) === entry.postApplySha256,
+              'ROLLBACK_CONFLICT'
+            );
+            const beforeDecoded = entry.collection === 'users'
+              ? await col.findOne({ _id: entry._id }, { session, promoteValues: false })
+              : null;
             const filter = { _id: entry._id, ...(entry.expectedPostVersion !== undefined ? { version: entry.expectedPostVersion } : {}) };
             const unsetFields = Object.fromEntries((entry.unsetOnRollback ?? []).map((key) => [key, 1]));
             const setFields = entry.beforeSet ?? {};
@@ -474,8 +663,18 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
               { session }
             );
             requireCondition(updated.matchedCount === 1, 'ROLLBACK_CONFLICT');
+            if (beforeDecoded) {
+              const afterRollback = await col.findOne({ _id: entry._id }, { session, promoteValues: false });
+              const stripMutable = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !MUTABLE_USER_NAME_FIELDS.has(k)));
+              requireCondition(isDeepStrictEqual(stripMutable(afterRollback), stripMutable(beforeDecoded)), 'PROTECTED_FIELDS_CHANGED');
+            }
             reverted += 1;
           } else if (entry.op === 'UPSERT_COUNTER_FLOOR') {
+            const rawCurrent = await col.findOne({ _id: entry._id }, { session, raw: true });
+            requireCondition(
+              Boolean(rawCurrent) && Boolean(entry.postApplySha256) && sha256Buffer(rawCurrent) === entry.postApplySha256,
+              'ROLLBACK_CONFLICT'
+            );
             if (entry.inserted) {
               const deleted = await col.deleteOne({ _id: entry._id, [entry.field]: entry.appliedValue }, { session });
               requireCondition(deleted.deletedCount === 1, 'ROLLBACK_CONFLICT');
@@ -555,7 +754,14 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
           }
           if (mode === 'apply') {
             await col.insertOne(doc, { session });
-            journalEntries.push({ op: 'INSERT_IF_ABSENT', collection: collectionName, _id: doc._id });
+            const rawAfter = await col.findOne({ _id: doc._id }, { session, raw: true });
+            requireCondition(Boolean(rawAfter), 'APPLY_VERIFICATION_FAILED');
+            journalEntries.push({
+              op: 'INSERT_IF_ABSENT',
+              collection: collectionName,
+              _id: doc._id,
+              postApplySha256: sha256Buffer(rawAfter)
+            });
           }
           insertCount += 1;
         } else if (opType === 'UPDATE_FIXTURE') {
@@ -642,6 +848,8 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
               const stripMutable = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !MUTABLE_USER_NAME_FIELDS.has(k)));
               requireCondition(isDeepStrictEqual(stripMutable(afterDecoded), stripMutable(decoded)), 'PROTECTED_FIELDS_CHANGED');
             }
+            const rawAfter = await col.findOne({ _id: targetId }, { session, raw: true });
+            requireCondition(Boolean(rawAfter), 'APPLY_VERIFICATION_FAILED');
             journalEntries.push({
               op: 'UPDATE_FIXTURE',
               collection: collectionName,
@@ -649,6 +857,7 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
               beforeSet,
               unsetOnRollback,
               versionIncremented: bumpVersion,
+              postApplySha256: sha256Buffer(rawAfter),
               ...(bumpVersion
                 ? { expectedPostVersion: (unboxInt(rawOp.expectedVersion) ?? unboxInt(beforeDecoded.version) ?? 0) + 1 }
                 : {})
@@ -670,13 +879,31 @@ export function createUnifiedProductionMigration({ connection, clock = Date.now 
               const baseDoc = rawOp.insertDefaults ? normalizeBson(rawOp.insertDefaults) : {};
               if (!existing) {
                 await col.insertOne({ ...baseDoc, _id: counterId, [field]: minValue }, { session });
-                journalEntries.push({ op: 'UPSERT_COUNTER_FLOOR', collection: collectionName, _id: counterId, field, inserted: true, appliedValue: minValue });
+                const rawAfter = await col.findOne({ _id: counterId }, { session, raw: true });
+                requireCondition(Boolean(rawAfter), 'APPLY_VERIFICATION_FAILED');
+                journalEntries.push({
+                  op: 'UPSERT_COUNTER_FLOOR',
+                  collection: collectionName,
+                  _id: counterId,
+                  field,
+                  inserted: true,
+                  appliedValue: minValue,
+                  postApplySha256: sha256Buffer(rawAfter)
+                });
               } else {
                 const updated = await col.updateOne({ _id: counterId, [field]: existing[field] }, { $set: { [field]: minValue } }, { session });
                 requireCondition(updated.matchedCount === 1, 'UPDATE_CONFLICT');
+                const rawAfter = await col.findOne({ _id: counterId }, { session, raw: true });
+                requireCondition(Boolean(rawAfter), 'APPLY_VERIFICATION_FAILED');
                 journalEntries.push({
-                  op: 'UPSERT_COUNTER_FLOOR', collection: collectionName, _id: counterId, field,
-                  inserted: false, previousValue: existing[field], appliedValue: minValue
+                  op: 'UPSERT_COUNTER_FLOOR',
+                  collection: collectionName,
+                  _id: counterId,
+                  field,
+                  inserted: false,
+                  previousValue: existing[field],
+                  appliedValue: minValue,
+                  postApplySha256: sha256Buffer(rawAfter)
                 });
               }
             }

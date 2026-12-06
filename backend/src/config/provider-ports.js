@@ -14,7 +14,8 @@ export function createProviderPortOverrides({ env = process.env, fallbackContact
     overrides.contactDelivery = createContactDelivery({
       email: email.contactDelivery,
       sms: sms.contactDelivery,
-      fallback: fallbackContactDelivery
+      fallback: fallbackContactDelivery,
+      allowedFixtureOtpEmails: env.FIXTURE_OTP_ALLOWED_EMAILS
     });
   }
 
