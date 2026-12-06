@@ -66,14 +66,67 @@ test('shows the same 000000 OTP placeholder as sign-in', async () => {
   expect(await screen.findByPlaceholderText('000000')).toHaveAttribute('autocomplete', 'one-time-code');
 });
 
-test('keeps an already registered contact on the details step and reports it before OTP delivery', async () => {
+test('IT-FE01-UC01-03: keeps an already registered email or phone on details with MSG05 and sign-in link under the input', async () => {
   const api = { requestOtp: jest.fn().mockRejectedValue({ code: 'CONTACT_ALREADY_LINKED', status: 409 }) };
   renderRegistration(api);
   fillNameAndEmail();
   sendAfterDetails();
-  expect(await screen.findByText('Email hoặc số điện thoại này đã được đăng ký. Vui lòng đăng nhập bằng OTP.')).toBeVisible();
+  const emailInput = screen.getByRole('textbox', { name: 'Email' });
+  const emailError = await screen.findByText(/Email này đã được tài khoản khác sử dụng\./);
+  expect(emailError).toBeVisible();
+  expect(emailError).toHaveClass('registration-field-error');
+  expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+  expect(emailInput).toHaveAttribute('aria-describedby', emailError.id);
+  expect(within(emailError).getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/sign-in');
   expect(api.requestOtp).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(screen.getByRole('group', { name: 'Nhận mã qua' })).getByRole('button', { name: 'Số điện thoại' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0912345678' } });
+  sendAfterDetails();
+  const phoneInput = screen.getByRole('textbox', { name: 'Số điện thoại' });
+  const phoneError = await screen.findByText(/Số điện thoại này đã được tài khoản khác sử dụng\./);
+  expect(phoneError).toBeVisible();
+  expect(phoneError).toHaveClass('registration-field-error');
+  expect(phoneInput).toHaveAttribute('aria-invalid', 'true');
+  expect(within(phoneError).getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/sign-in');
+  expect(screen.queryByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' })).not.toBeInTheDocument();
+});
+
+test('IT-FE01-UC01-04: shows MSG12 in red under the invalid name field or name group', () => {
+  const api = { requestOtp: jest.fn(), verifyAndRegister: jest.fn() };
+  renderRegistration(api);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'person@example.test' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+
+  fireEvent.change(screen.getByLabelText('Họ và tên đệm'), { target: { value: 'Nguyễn 123' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'An' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }));
+  const familyInput = screen.getByLabelText('Họ và tên đệm');
+  const familyError = screen.getByText('Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.');
+  expect(familyError).toHaveClass('registration-field-error');
+  expect(familyInput).toHaveAttribute('aria-invalid', 'true');
+  expect(familyInput).toHaveAttribute('aria-describedby', familyError.id);
+  expect(api.requestOtp).not.toHaveBeenCalled();
+
+  fireEvent.change(familyInput, { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'An9' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }));
+  const givenInput = screen.getByLabelText('Tên');
+  const givenError = screen.getByText('Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.');
+  expect(givenError).toHaveClass('registration-field-error');
+  expect(givenInput).toHaveAttribute('aria-invalid', 'true');
+  expect(givenInput).toHaveAttribute('aria-describedby', givenError.id);
+
+  fireEvent.change(familyInput, { target: { value: 'Nguyễn'.repeat(5) } });
+  fireEvent.change(givenInput, { target: { value: 'Hoàng'.repeat(5) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }));
+  const groupError = screen.getByText('Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.');
+  expect(groupError).toHaveClass('registration-field-error');
+  expect(groupError.id).toBe('registration-name-error');
+  expect(familyInput).toHaveAttribute('aria-invalid', 'true');
+  expect(givenInput).toHaveAttribute('aria-invalid', 'true');
+  expect(api.requestOtp).not.toHaveBeenCalled();
 });
 
 test('shows provider delivery as pending and enforces resend cooldown', async () => {
@@ -109,12 +162,34 @@ test('registers with normalized contact and name only after code and consent', a
   fireEvent.change(screen.getByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' }), { target: { value: '012345' } });
   fireEvent.click(screen.getByRole('button', { name: 'Xác thực & hoàn tất đăng ký' }));
   expect(await screen.findByRole('heading', { name: 'Đăng ký thành công!' })).toBeVisible();
+  expect(screen.getByText('Chào mừng Nguyễn Văn A đến với Paw World Care! Tài khoản của bạn đã sẵn sàng.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Vào trang khách hàng' })).toHaveAttribute('href', '/');
   expect(api.verifyAndRegister).toHaveBeenCalledWith({
     challengeId: 'challenge-2', channel: 'EMAIL', contact: 'hello@pawworld.com', code: '012345',
     familyAndMiddleName: 'Nguyễn Văn', givenName: 'A', displayName: 'Nguyễn Văn A',
     policyVersions: { terms: 'test-terms', privacy: 'test-privacy' },
   });
   await waitFor(() => expect(sessionAdapter.resolve).toHaveBeenCalledTimes(2));
+});
+
+test('IT-FE01-UC01-02: registers a customer with phone number and shows MSG47 success step', async () => {
+  const api = {
+    requestOtp: jest.fn().mockResolvedValue({ challengeId: 'phone-challenge', expiresInSeconds: 300, resendAfterSeconds: 60, maskedContact: '+•••••••5678' }),
+    verifyAndRegister: jest.fn().mockResolvedValue({ authenticated: true, user: { id: 'synthetic-phone-id', displayName: 'Trần Thị Bình' } }),
+  };
+  renderRegistration(api);
+  fireEvent.click(within(screen.getByRole('group', { name: 'Nhận mã qua' })).getByRole('button', { name: 'Số điện thoại' }));
+  expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Họ và tên đệm'), { target: { value: 'Trần Thị' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'Bình' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0912345678' } });
+  sendAfterDetails();
+  await screen.findByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' });
+  expect(api.requestOtp).toHaveBeenCalledWith({ channel: 'PHONE', contact: '+84912345678' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' }), { target: { value: '654321' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xác thực & hoàn tất đăng ký' }));
+  expect(await screen.findByText('Chào mừng Trần Thị Bình đến với Paw World Care! Tài khoản của bạn đã sẵn sàng.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Vào trang khách hàng' })).toHaveAttribute('href', '/');
 });
 
 test('uses email registration and keeps an invalid OTP error visible', async () => {
