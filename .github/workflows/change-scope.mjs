@@ -17,13 +17,13 @@ export function selectChecks(eventName, baseBranch, paths) {
       return groups;
     } else if (/^backend\/(?:tests\/(?:python|deployment)\/|.*\.py$)/.test(path)) {
       selected.add('python');
-    } else if (path.startsWith('backend/')) {
+    } else if (/^backend\/(?:tests\/|(?:eslint|jest)\.config\.js$)/.test(path)) {
       selected.add('backend');
-      // Frontend tests import this projection directly; HTTP contracts also affect callers.
-      if (/^backend\/(?:package|src\/(?:app\.js|runtime\.js|routes\/|controllers\/|validators\/|middlewares\/|services\/complaints\/))/.test(path)) {
-        selected.add('frontend');
-      }
-    } else if (!/^(?:README\.md|CONTRIBUTING\.md|doc\/.+\.md)$/.test(path)) {
+    } else if (/^backend\/(?:src\/|package(?:-lock)?\.json$)/.test(path)) {
+      // Runtime code can change response shapes, errors or limits used by the frontend.
+      selected.add('backend');
+      selected.add('frontend');
+    } else if (!/^(?:README\.md|CONTRIBUTING\.md|backend\/README\.md|doc\/.+\.md)$/.test(path)) {
       return groups;
     }
   }
