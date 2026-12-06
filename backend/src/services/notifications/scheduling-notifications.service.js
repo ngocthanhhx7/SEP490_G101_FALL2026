@@ -59,21 +59,24 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     const recipients = [];
     const reassignedWithdrawal = event.type === 'VisitWithdrawalApproved' && event.detail?.reassigned === true;
     const automaticRejection = event.type === 'VisitWithdrawalRejected' && event.detail?.automatic === true;
+    const customerVisitLink = booking?._id
+      ? '/account/bookings/' + String(booking._id) + '/visits/' + String(visit._id)
+      : null;
     if (['VisitPetPickedUp', 'VisitPetReturned'].includes(event.type) && booking?.customerId)
-      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
+      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: customerVisitLink });
     if (!reassignedWithdrawal && ['VisitEndingSoon', 'VisitCheckOutReminder', 'VisitCompletionReviewRequired', 'VisitClosureVerified', 'VisitWithdrawalRequested', 'VisitWithdrawalApproved', 'VisitWithdrawalRejected', 'VisitWithdrawn'].includes(event.type))
       recipients.push({ id: event.sitterId, role: 'PET_SITTER', to: ['VisitWithdrawalApproved', 'VisitWithdrawn'].includes(event.type) ? '/sitter/invitations' : '/sitter/visits/' + String(event.visitId) });
     if (!reassignedWithdrawal && (withdrawalEvents.has(event.type) || event.type === 'VisitWithdrawn') && booking?.customerId)
-      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
+      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: customerVisitLink });
     if (event.type === 'OfferCreated' || event.type === 'CustomerScheduleConfirmed') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: /^[a-f0-9]{24}$/.test(event.offerId ?? '') ? '/sitter/invitations?offerId=' + event.offerId : '/sitter/invitations' });
     if (['OfferAccepted', 'ScheduleProposed', 'VisitAssignedDirectly'].includes(event.type) && booking?.customerId) recipients.push({ id: String(booking.customerId), role: 'CUSTOMER',
-      to: event.type === 'ScheduleProposed' ? '/account/schedule-proposals/' + event.detail.proposalId : '/account/bookings/' + String(booking._id) });
+      to: event.type === 'ScheduleProposed' ? '/account/schedule-proposals/' + event.detail.proposalId : customerVisitLink });
     if (event.type === 'VisitAssignedDirectly') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: '/sitter/visits/' + String(event.visitId) });
     if (event.type === 'VisitReassigned') {
       if (event.detail?.previousSitterId) recipients.push({ id: String(event.detail.previousSitterId), role: 'PET_SITTER', to: '/sitter/schedule' });
-      if (booking?.customerId) recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
+      if (booking?.customerId) recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: customerVisitLink });
     }
     if (event.type === 'VisitHandoverRequired') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: '/sitter/visits/' + String(visit._id) + '/handover' });
