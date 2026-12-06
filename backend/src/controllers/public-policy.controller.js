@@ -2,6 +2,9 @@ import { AppError, metadata } from '../utils/app-error.js';
 
 const legalSlugs = new Set(['privacy', 'terms']);
 const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const policyDate = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh'
+});
 
 function escapeHtml(value) {
   return value.replace(/[&<>"']/g, character => htmlEntities[character]);
@@ -14,7 +17,7 @@ function renderLegalPolicy(policy, slug) {
     const list = items.map(item => `<li>${escapeHtml(item)}</li>`).join('\n');
     return `<section><h2>${escapeHtml(heading)}</h2>\n${text}${list ? `\n<ul>${list}</ul>` : ''}</section>`;
   }).join('\n');
-  const effectiveDate = policy.effectiveAt.toISOString().slice(0, 10);
+  const effectiveDate = policyDate.format(policy.effectiveAt);
 
   return `<!doctype html>
 <html lang="vi">
@@ -26,7 +29,7 @@ function renderLegalPolicy(policy, slug) {
 <body>
 <main><article>
 <header><p>Paw World Care</p><h1>${title}</h1>
-<p>Hiệu lực từ <time datetime="${effectiveDate}">${effectiveDate}</time></p>
+<p>Hiệu lực từ <time datetime="${policy.effectiveAt.toISOString()}">${effectiveDate}</time></p>
 <p>${escapeHtml(policy.purpose)}</p></header>
 ${sections}
 </article>
