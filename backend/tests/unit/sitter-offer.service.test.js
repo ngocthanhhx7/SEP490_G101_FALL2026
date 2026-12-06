@@ -72,12 +72,31 @@ function repository(seed = {}) {
 
 describe('sitter offer projections and commands', () => {
   test('lists bounded offers without private address or access fields', async () => {
-    const repo = repository();
+    const repo = repository({
+      offer: offer({
+        pets: [
+          { id: 'pet-1', name: 'Milo', species: 'DOG', previouslyCared: true },
+          { id: 'pet-2', name: 'Bơ', species: 'CAT' }
+        ]
+      })
+    });
     const service = createSitterOfferService({ repository: repo, clock: () => now });
     const result = await service.list(actor, { limit: 20 });
-    expect(result.items[0]).toMatchObject({ id: OFFER, visitId: VISIT, canRespond: true, pets: [{ name: 'Milo' }] });
+    expect(result.serverNow).toBe(new Date(now).toISOString());
+    expect(result.items[0]).toMatchObject({
+      id: OFFER,
+      visitId: VISIT,
+      canRespond: true,
+      pets: [
+        { id: 'pet-1', name: 'Milo', species: 'DOG', previouslyCared: true },
+        { id: 'pet-2', name: 'Bơ', species: 'CAT' }
+      ]
+    });
+    expect(result.items[0].pets[1]).not.toHaveProperty('previouslyCared');
     expect(result.items[0]).not.toHaveProperty('privateAccessNotes');
     expect(result.items[0]).not.toHaveProperty('address');
+    const detail = await service.detail(actor, OFFER);
+    expect(detail.pets[0].previouslyCared).toBe(true);
     await expect(service.list({ ...actor, roles: ['CUSTOMER'] })).rejects.toMatchObject({ status: 403 });
   });
 

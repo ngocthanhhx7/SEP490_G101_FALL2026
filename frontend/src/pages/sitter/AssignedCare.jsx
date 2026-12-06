@@ -63,11 +63,27 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   const [notes, setNotes] = useState(null);
   const [error, setError] = useState('');
   const [showFullProfile, setShowFullProfile] = useState(false);
+  const [clockSync, setClockSync] = useState(null);
+  const [windowTick, setWindowTick] = useState(0);
   const lastCareRef = useRef(null);
+  const accessAutoLoadedRef = useRef(null);
 
   useEffect(() => {
     lastCareRef.current = null;
+    accessAutoLoadedRef.current = null;
+    setNotes(null);
+    setError('');
   }, [visitId]);
+
+  const serverNowRaw = care.data?.serverNow ?? care.meta?.serverNow ?? null;
+  useEffect(() => {
+    const parsed = Date.parse(serverNowRaw ?? '');
+    if (!Number.isFinite(parsed)) {
+      setClockSync(null);
+      return;
+    }
+    setClockSync({ raw: serverNowRaw, capturedAt: Date.now() });
+  }, [serverNowRaw]);
 
   const command = useSchedulingCommand(() => {
     care.retry();
@@ -86,19 +102,19 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
 
   useEffect(() => {
     const timer = globalThis.setInterval(() => {
-      setNotes(null);
       care.retry();
     }, 30000);
     return () => globalThis.clearInterval(timer);
   }, [care.retry]);
 
-  async function access() {
-    setNotes(null);
+  const loadAccessNotes = useCallback(async () => {
+    if (typeof api.accessNotes !== 'function') return;
     setError('');
     try {
       const result = await api.accessNotes(visitId);
       setNotes(result.data);
     } catch (failure) {
+      setNotes(null);
       setError(
         failure.code === 'ACCESS_WINDOW_CLOSED'
           ? 'Chưa trong thời gian xem ghi chú. Chỉ mở từ 1 giờ trước ca đến khi check-out.'
@@ -109,6 +125,11 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
               : 'Chưa mở được ghi chú ra vào. Hãy tải lại hồ sơ hoặc liên hệ điều phối.'
       );
     }
+  }, [api, visitId]);
+
+  async function access() {
+    setNotes(null);
+    await loadAccessNotes();
   }
 
   useEffect(() => {
@@ -125,6 +146,31 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
     lastCareRef.current = null;
   }
   const careData = care.status === 'success' ? care.data : care.status === 'loading' ? lastCareRef.current : null;
+  const ci = careData?.careInstructions;
+  const needsNewVersionAck = ci?.requiresAcknowledgement === true;
+  const opensAtMs = Date.parse(careData?.accessOpensAt ?? '');
+  const parsedServerNow = Date.parse(serverNowRaw ?? '');
+  const nowMs = windowTick >= 0 && Number.isFinite(parsedServerNow)
+    ? (clockSync?.raw === serverNowRaw ? parsedServerNow + Math.max(0, Date.now() - clockSync.capturedAt) : parsedServerNow)
+    : Date.now();
+  const hasAccessWindow = Number.isFinite(opensAtMs);
+  const inAccessWindow = hasAccessWindow && nowMs >= opensAtMs;
+
+  useEffect(() => {
+    if (!visible || !careData?.acknowledged || needsNewVersionAck || !hasAccessWindow) return undefined;
+    if (!inAccessWindow) {
+      const waitMs = opensAtMs - nowMs;
+      if (waitMs > 0 && waitMs <= 2147483647) {
+        const timer = globalThis.setTimeout(() => setWindowTick(value => value + 1), waitMs);
+        return () => globalThis.clearTimeout(timer);
+      }
+      return undefined;
+    }
+    if (accessAutoLoadedRef.current === visitId) return undefined;
+    accessAutoLoadedRef.current = visitId;
+    void loadAccessNotes();
+    return undefined;
+  }, [visible, careData?.acknowledged, needsNewVersionAck, hasAccessWindow, inAccessWindow, opensAtMs, nowMs, visitId, loadAccessNotes]);
 
   if (!visible) return null;
   if (!careData && care.status === 'loading') return <p role="status">Đang tải hướng dẫn chăm sóc…</p>;
@@ -143,8 +189,6 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   }
   if (!careData) return <p role="alert">Hồ sơ chưa khả dụng cho ca này.</p>;
 
-  const ci = careData.careInstructions;
-  const needsNewVersionAck = ci?.requiresAcknowledgement === true;
   const instructionPets = ci?.pets?.length ? ci.pets : null;
   const instructionTasks = ci?.tasks?.length ? ci.tasks : null;
 
@@ -259,24 +303,27 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
       )}
 
       <div className="assigned-care__access">
+        <h3>Ghi chú vào nhà</h3>
         <p id="care-access-help">
           Ghi chú ra vào là hướng dẫn riêng của khách về cách vào nhà hoặc điểm chăm sóc.
           {!careData.acknowledged &&
             (needsNewVersionAck
-              ? ' Bấm “Tôi đã đọc bản mới” để mở khóa nút.'
-              : ' Bấm “Xác nhận đã đọc hồ sơ” để mở khóa nút.')}
+              ? ' Bấm “Tôi đã đọc bản mới” để mở khóa ghi chú.'
+              : ' Bấm “Xác nhận đã đọc hồ sơ” để mở khóa ghi chú.')}
           {careData.accessOpensAt &&
             ' Chỉ xem từ ' + formatDateTime(careData.accessOpensAt) + ' đến khi check-out (giờ Việt Nam).'}
         </p>
-        <Button
-          variant="secondary"
-          aria-describedby="care-access-help"
-          disabled={!careData.acknowledged}
-          onClick={access}
-        >
-          Mở ghi chú ra vào
-        </Button>
         {notes && <p className="assigned-care__access-note">{notes.privateAccessNotes || 'Không có ghi chú ra vào.'}</p>}
+        {!notes && (!hasAccessWindow || Boolean(error)) && (
+          <Button
+            variant="secondary"
+            aria-describedby="care-access-help"
+            disabled={!careData.acknowledged}
+            onClick={access}
+          >
+            Mở ghi chú ra vào
+          </Button>
+        )}
         {error === 'HANDOVER_REQUIRED' ? (
           <div>
             <p role="alert">Bạn cần xác nhận bàn giao trước khi xem ghi chú.</p>
