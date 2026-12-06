@@ -29,6 +29,7 @@ export function createGroomingSlots({ connection, clock = Date.now, shopServices
     const starts = groomingSlotStarts(input.date), longest = Math.max(...pets.map(pet => pet.durationMinutes));
     const roster = await shiftSource.openRoster({ serviceIds: [], from: starts[0], to: new Date(+starts.at(-1) + longest * 60000) });
     const eligibleStarts = starts.filter(start => +start >= now + (counter ? 120 : GROOMING_MIN_LEAD_MINUTES) * 60000
+      && (!counter || +start <= now + 30 * 86400000)
       && pets.every(pet => roster.sittersFor(start, new Date(+start + Math.min(60, pet.durationMinutes) * 60000), {
         serviceIds: pet.services.map(row => row.serviceId), pet: pet.petSnapshot, ignoreReservations: true
       }).length));

@@ -158,8 +158,10 @@ export function ProductCheckoutPage() {
         {cart.lines.map((line) => <div key={line.productId} className="pwc-shop-summary-row">
           <span>{line.name} × {line.quantity}</span><strong>{formatVnd(line.lineTotal)}</strong></div>)}
         <div className="pwc-shop-summary-row" style={{ borderTop: '1px solid var(--shop-border)', marginTop: '.5rem' }}><span>Tạm tính</span><span>{formatVnd(cart.subtotal)}</span></div>
-        {cart.tierDiscount > 0 && <div className="pwc-shop-summary-row">
-          <span>Giảm giá hạng {PRODUCT_TIER_LABELS[cart.tierCode]}</span><span>− {formatVnd(cart.tierDiscount)}</span></div>}
+        <div className="pwc-shop-summary-row">
+          <span>Giảm giá hạng{PRODUCT_TIER_LABELS[cart.tierCode] ? ` ${PRODUCT_TIER_LABELS[cart.tierCode]}` : ''}</span>
+          <span>{cart.tierDiscount > 0 ? `− ${formatVnd(cart.tierDiscount)}` : formatVnd(0)}</span>
+        </div>
         {shippingFee !== undefined && <div className="pwc-shop-summary-row"><span>Phí giao hàng</span><span>{formatVnd(shippingFee)}</span></div>}
         <div className="pwc-shop-summary-row pwc-shop-summary-total"><span>Tổng</span><strong>{formatVnd(cart.total + (shippingFee ?? 0))}</strong></div>
         {error && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{error}</p>}
