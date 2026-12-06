@@ -1,3 +1,5 @@
+import { FIXTURE_EMAIL_SKIP_CODE, isFixtureDeliveryCommand } from './fixture-isolation.service.js';
+
 export function createContactDelivery({ email, sms, fallback } = {}) {
   if (typeof fallback?.send !== 'function'
     || (email !== undefined && typeof email?.send !== 'function')
@@ -7,6 +9,10 @@ export function createContactDelivery({ email, sms, fallback } = {}) {
 
   return Object.freeze({
     send(command) {
+      // Synthetic non-routable fixture contacts never leave the process via SMTP/SMS.
+      if (isFixtureDeliveryCommand(command)) {
+        return Promise.resolve({ status: 'ACCEPTED', skipped: true, code: FIXTURE_EMAIL_SKIP_CODE });
+      }
       if (command?.channel === 'EMAIL' && email) return email.send(command);
       if (command?.channel === 'PHONE' && sms) return sms.send({ ...command, channel: 'SMS' });
       return fallback.send(command);

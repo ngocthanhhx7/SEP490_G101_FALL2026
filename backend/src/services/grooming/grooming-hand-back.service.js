@@ -1,6 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
+import { FIXTURE_PAYMENT_SIMULATED_CODE, hasAnyFixtureAccount, isFixtureKey } from '../fixture-isolation.service.js';
 import {
   GROOMING_DISPLAY_REFUND_SOURCE_TYPES, GROOMING_FINISHED_PET_STATUSES, GROOMING_IDEMPOTENCY_KEY,
   GROOMING_LATE_VIETQR_REFUND_SOURCE_TYPE
@@ -432,6 +433,9 @@ export function createGroomingHandBack({
     const totalChargeVnd = billAmountVnd + input.tipVnd;
     if (!payos || typeof payos.createPaymentLink !== 'function') {
       fail('GROOMING_VIETQR_UNAVAILABLE', 'Không thể tạo mã VietQR lúc này. Vui lòng thử lại hoặc thu tiền mặt.', 503, { messageCode: 'MSG32' });
+    }
+    if (isFixtureKey(doc.fixtureKey) || await hasAnyFixtureAccount(connection, [doc.customerId, actor.userId])) {
+      fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không tạo mã VietQR PayOS thật.', 409);
     }
 
     const createdAt = now();

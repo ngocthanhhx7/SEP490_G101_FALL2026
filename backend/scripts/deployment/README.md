@@ -121,3 +121,11 @@ See [staging runbook](../../../doc/deployment/p35-staging-runbook.md) and
 runtime registration, manifests and shared auth/proxy configuration.
 
 Customer tiers remain disabled by default. Provisioning inserts an unapproved DRAFT sample, not an approved spending/discount policy. Before enabling, the owner must approve exact versioned values and spend-source acceptance (including refund and additional sales-source behavior). Record `state: APPROVED`, BSON Date `approvedAt`, `approvedBy` and `approvalReference` only for that actual reviewed decision; never manufacture approval metadata. Reads/runs refuse DRAFT or unmarked policies. Staged-result application also requires the same current approved version within its fenced transaction, so changing/revoking a policy blocks stale resumed writes. Existing unmarked policies are not implicitly approved or backfilled. This PR does not enable the job or approve any real discount.
+
+## Đổi tên 21 tài khoản fixture trên production (Batch A)
+
+Batch A dùng `run-batch-a.py` của release đang phục vụ (`plan` | `apply` | `rollback`) cùng chữ ký Ed25519 của owner, phiên `ADMIN` đang hoạt động và `verified-backup.json` trong `/opt/pawworldcare/shared/batch-a/`.
+
+## Unified Production Migration (Batches 3–9)
+
+`run-unified-migration.py` (<batch-3..batch-9> <plan|apply|rollback>) chạy qua container đang phục vụ (`run-unified-migration.js` + `unified-migration-approval.js`), kiểm tra quyền root, `deploy.lock`, bản phát hành hiện hành, `verified-backup.json` (< 1 giờ), chữ ký Ed25519 của owner cho từng batch và phiên `ADMIN` của đúng operator ngay trong transaction MongoDB trước khi ghi journal vào `demopopulationruns`. Lệnh không mở route HTTP mới và không thêm collection/index mới.

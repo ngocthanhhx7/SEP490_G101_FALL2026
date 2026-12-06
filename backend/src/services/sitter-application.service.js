@@ -11,6 +11,7 @@ import { identityModels } from '../models/identity.model.js';
 import { normalizeContractGender } from '../validators/employment-document.validator.js';
 import { resolveStructuredPersonName } from '../utils/person-name.js';
 import { createDomainNotifications } from './notifications/domain-notifications.service.js';
+import { fixtureOperatorFilter, hasAnyFixtureAccount, isFixtureKey } from './fixture-isolation.service.js';
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
 import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
@@ -459,7 +460,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         }], { session });
         await applicationMail?.enqueue(created, session);
         if (typeof connection.db?.collection === 'function') {
-          const admins = await User.find({ state: 'ACTIVE', roles: { $in: ['ADMIN'] }, synthetic: { $ne: true } })
+          const fixtureOnly = isFixtureKey(created?.fixtureKey)
+            || await hasAnyFixtureAccount(connection, [created?.ownerUserId], { session });
+          const admins = await User.find({ state: 'ACTIVE', roles: { $in: ['ADMIN'] }, ...fixtureOperatorFilter({ fixtureOnly }) })
             .select('_id').session(session).lean();
           await createDomainNotifications({ connection, clock }).applicationSubmitted({
             applicationId: String(created._id), applicationCode, adminIds: admins.map(row => row._id)

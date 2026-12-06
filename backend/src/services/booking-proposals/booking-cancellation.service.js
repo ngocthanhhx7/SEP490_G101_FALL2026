@@ -1,5 +1,6 @@
 import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
+import { hasSimulatedPaymentData, isFixtureBooking } from '../fixture-isolation.service.js';
 import { hasRole } from '../../utils/roles.js';
 import { digest, fail, id } from '../../validators/pet-care.validator.js';
 import {
@@ -205,6 +206,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       .limit(2).toArray();
     if (intents.length !== 1) reconciliationRequired();
     const [intent] = intents;
+    if (hasSimulatedPaymentData(intent) || await isFixtureBooking(connection, booking, { session })) return intent;
     if (intent.linkState === undefined && intent.linkRequestedAt === undefined &&
         intent.checkoutUrl === undefined && intent.paymentLinkId === undefined) return intent;
     if (intent.linkState === 'CREATING' || typeof provider?.getPaymentLink !== 'function') reconciliationRequired();

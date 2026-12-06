@@ -100,6 +100,7 @@ function ReportContent({ api }) {
       action={<Button variant="secondary" onClick={refresh}>Thử lại</Button>}>
       {resource.code === 'VALIDATION_FAILED' ? 'Chọn lại khoảng thời gian tối đa 366 ngày hoặc tải lại từ trang đầu.' : 'Không thể xác minh đầy đủ nguồn dữ liệu. Không hiển thị số liệu thay thế.'}
     </Notice>}
+    {data && data.hasSimulatedDemo && <Notice state="info" title="Bao gồm dữ liệu mô phỏng trình diễn đồ án">Số liệu và chứng từ của tài khoản mẫu chỉ phục vụ trình diễn hệ thống trên môi trường đồ án, không phát sinh giao dịch tài chính thật qua PayOS hay ngân hàng.</Notice>}
     {data && <Summary totals={data.totals}/>}
     <section className="operational-report__detail" aria-label="Danh sách báo cáo">
       <div className="operational-report__tabs" role="group" aria-label="Loại báo cáo">

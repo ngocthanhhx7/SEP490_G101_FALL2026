@@ -212,3 +212,16 @@ Staff-initiated cancellation retains its separate cancellation behavior.
 `system-setting-storage.service.js` inspects and performs dry-run-by-default
 additive enum expansion on `systemsettingversions`'s native provenance validator
 without altering runtime startup or dropping existing documents/indexes.
+
+`fixture-isolation.service.js` centralizes cohort detection (`fixtureKey`,
+`synthetic`, `@pawworld-demo.example` / `.invalid` contacts, and
+`COURSEWORK_SIMULATION_ONLY:` payment/payroll references) so production runtime
+adapters never invoke PayOS, SMTP/eSMS, Web Push, customer tier progression, or
+real operator inboxes for simulated coursework fixtures while keeping authentication,
+authorization and domain validation intact for real accounts.
+
+`unified-production-migration.service.js` owns signed, transactional,
+CAS/idempotent, rollback-capable Batches 3–9 fixture deployment into `paw_world_care`
+using the existing `demopopulationruns` journal without creating collections or
+indexes, while `coursework-customer-name-batch.service.js` owns the Batch A 21-user
+Vietnamese display-name update. Both require live operator authentication and never run at startup.

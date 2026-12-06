@@ -14,7 +14,7 @@ const payableLabel = status => status === 'PAID' ? 'Thực nhận kỳ này' :
 function StatementSnapshot({ statement }) {
   return <>
     <p className="payroll-statement__identity"><span>Số phiếu: {statement.reference || 'Chưa có số phiếu'}</span><span>{statement.employeeName ?? 'Chưa có tên'} · {statement.employeeCode ?? 'Chưa có mã'}</span></p>
-    <header><h3>{adminPayrollPeriodLabel(statement)}</h3><span>{payrollStatus(statement.status)}</span></header>
+    <header><h3>{adminPayrollPeriodLabel(statement)}</h3><span>{payrollStatus(statement.status)}{statement.simulatedDemo ? ' · Dữ liệu mô phỏng đồ án' : ''}</span></header>
     <p className="payroll-statement__dates"><span>Hạn trả: {formatVietnamDate(statement.dueAt) ?? 'Chưa có dữ liệu'}</span>
       {statement.status === 'PAID' && <span>Ghi nhận chi trả: {formatVietnamDate(statement.paidAt) ?? 'Chưa có dữ liệu'}</span>}</p>
     {statement.voidReason && <p>Lý do hủy: {statement.voidReason}</p>}

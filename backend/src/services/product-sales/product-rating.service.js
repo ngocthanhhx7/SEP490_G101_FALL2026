@@ -16,6 +16,7 @@ import {
 } from '../../validators/product-rating.validator.js';
 import { roundRatingAverage, shortenCustomerName } from '../../utils/product-rating-name.js';
 import { productSalesErrors, requireCustomer, requireRatingModerator } from './product-sales-errors.js';
+import { isFixtureKey, loadFixtureUserIds } from '../fixture-isolation.service.js';
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const toOid = (value) => (value instanceof Types.ObjectId ? value : new Types.ObjectId(String(value)));
@@ -61,13 +62,15 @@ export function computeOrderLineRatingState(order, ratedProductIds, nowMs) {
 }
 
 // Public view: NEVER exposes full customerName, customerId, orderId, orderCode or hidden details.
-function toPublicRatingView(doc) {
+function toPublicRatingView(doc, fixtureUserIds = new Set()) {
+  const simulatedDemo = isFixtureKey(doc.fixtureKey) || fixtureUserIds.has(String(doc.customerId));
   return {
     id: String(doc._id),
     reviewerName: shortenCustomerName(doc.customerName),
     rating: doc.rating,
     comment: doc.comment ?? '',
-    submittedAt: doc.submittedAt
+    submittedAt: doc.submittedAt,
+    ...(simulatedDemo ? { simulatedDemo: true } : {})
   };
 }
 
@@ -87,8 +90,9 @@ function toCustomerSubmittedView(doc) {
   };
 }
 
-function toAdminRatingView(doc) {
+function toAdminRatingView(doc, fixtureUserIds = new Set()) {
   const hidden = doc.status === 'HIDDEN';
+  const simulatedDemo = isFixtureKey(doc.fixtureKey) || fixtureUserIds.has(String(doc.customerId));
   return {
     id: String(doc._id),
     submittedAt: doc.submittedAt,
@@ -106,7 +110,8 @@ function toAdminRatingView(doc) {
     hiddenBy: hidden && doc.hiddenBy ? String(doc.hiddenBy) : null,
     hiddenByName: hidden ? (doc.hiddenByName ?? null) : null,
     hiddenAt: hidden ? (doc.hiddenAt ?? null) : null,
-    version: doc.version ?? 0
+    version: doc.version ?? 0,
+    ...(simulatedDemo ? { simulatedDemo: true } : {})
   };
 }
 
@@ -191,14 +196,15 @@ export function createProductRatingService({ connection, clock = Date.now }) {
           .sort({ submittedAt: -1, _id: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
-          .select('customerName rating comment submittedAt')
+          .select('customerId customerName rating comment submittedAt fixtureKey')
           .lean(),
         readProductRatingSummaries(ProductRating, [oidProduct])
       ]);
+      const fixtureUserIds = await loadFixtureUserIds(connection, docs.map((doc) => doc.customerId));
       const summary = summaries.get(productId.toLowerCase()) ?? { average: null, count: 0 };
       return {
         summary,
-        items: docs.map(toPublicRatingView),
+        items: docs.map((doc) => toPublicRatingView(doc, fixtureUserIds)),
         page,
         limit,
         total: summary.count
@@ -227,8 +233,9 @@ export function createProductRatingService({ connection, clock = Date.now }) {
           .lean(),
         ProductRating.countDocuments(filter)
       ]);
+      const fixtureUserIds = await loadFixtureUserIds(connection, docs.map((doc) => doc.customerId));
       return {
-        items: docs.map(toAdminRatingView),
+        items: docs.map((doc) => toAdminRatingView(doc, fixtureUserIds)),
         page,
         limit,
         total
@@ -263,7 +270,8 @@ export function createProductRatingService({ connection, clock = Date.now }) {
         if (!existing) throw productSalesErrors.notFound();
         throw productSalesErrors.ratingStateConflict(existing.status);
       }
-      return toAdminRatingView(updated);
+      const fixtureUserIds = await loadFixtureUserIds(connection, [updated.customerId]);
+      return toAdminRatingView(updated, fixtureUserIds);
     },
 
     // UC-98: Admin restores a hidden rating to SHOWN. Customer is NOT notified (GBR-54).
@@ -287,7 +295,8 @@ export function createProductRatingService({ connection, clock = Date.now }) {
         if (!existing) throw productSalesErrors.notFound();
         throw productSalesErrors.ratingStateConflict(existing.status);
       }
-      return toAdminRatingView(updated);
+      const fixtureUserIds = await loadFixtureUserIds(connection, [updated.customerId]);
+      return toAdminRatingView(updated, fixtureUserIds);
     }
   });
 }
