@@ -155,7 +155,7 @@ test('caps a line at 99 without reporting a false stock shortage', async () => {
 test('invalid and empty customer searches report at the contact field and do not prevent anonymous sales', async () => {
   const service = await draft(api({ lookup: jest.fn().mockRejectedValue(new ApiError('VALIDATION_FAILED', 422, { fields: { contact: 'PHONE' } })) }));
   fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
-  expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible(); expect(service.lookup).not.toHaveBeenCalled();
+  expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible(); expect(service.lookup).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Số điện thoại hoặc email của khách (không bắt buộc)'), { target: { value: '123' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
   expect(await screen.findByText('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).')).toBeVisible();

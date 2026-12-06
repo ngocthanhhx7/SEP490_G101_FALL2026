@@ -368,10 +368,12 @@ test('UC-59: Đã đón button respects 2-hour lead, shows MSG174, check-in vali
   await waitFor(() => expect(api.markPickedUp).toHaveBeenCalledWith(appointmentId, { expectedVersion: 0 }));
   expect(await screen.findByRole('status')).toHaveTextContent('Milo đã được đón.');
 
-  // Submitting check-in without photo/condition shows MSG01 inline.
+  // Submitting check-in without photo/condition shows MSG01 inline (ST3-20 / ST-GRM-02).
   await waitFor(() => expect(screen.getByRole('button', { name: 'Check-in và giao việc' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Check-in và giao việc' }));
-  expect((await screen.findAllByText('Vui lòng nhập thông tin này.')).length).toBeGreaterThanOrEqual(2);
+  expect((await screen.findAllByText('Trường này là bắt buộc.')).length).toBeGreaterThanOrEqual(2);
+  const conditionField = screen.getByLabelText(/Tình trạng so với khách khai/).closest('label');
+  expect(within(conditionField).getByRole('alert')).toHaveTextContent('Trường này là bắt buộc.');
   expect(api.checkIn).not.toHaveBeenCalled();
 
   // Upload a photo, fill condition, choose surcharge from pricing table and click "Có".

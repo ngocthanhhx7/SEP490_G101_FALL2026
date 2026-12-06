@@ -1,4 +1,5 @@
 import { APPLICATION_DOCUMENT_LABELS } from '../../constants/application-documents.js';
+import { MSG01 } from '../../constants/common-messages.js';
 import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Notice } from '../../components/ui/index.js';
@@ -15,7 +16,6 @@ import { resolveInitialSplitName, validateStructuredName } from '../../utils/per
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_SUPPORTING_FILES = 5;
 const ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png']);
-const MSG01 = 'Trường này là bắt buộc.';
 const MSG40_EMAIL = 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.';
 const MSG40_PHONE = 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.';
 const MSG49 = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.';
@@ -339,7 +339,7 @@ export function SitterApplicationPage({
       supportingFiles
     });
     if (imageIssues.size) nextErrors.files = [...imageIssues.values()].join(' ');
-    if (!policies.current().ready || agreementKey !== policies.current().key) nextErrors.agreement = 'Bạn cần đồng ý với các chính sách đang có hiệu lực.';
+    if (!policies.current().ready || agreementKey !== policies.current().key) nextErrors.agreement = MSG01;
     setErrors(nextErrors);
     if (supportingFileRejection || Object.values(nextErrors).some(Boolean)) {
       setNotice(null);

@@ -179,7 +179,7 @@ test('UC-60 handles VietQR failure with retry/switch to cash, unpaid hand-back r
   // Open Trả thú, ghi nợ -> blank reason shows MSG01, valid reason submits.
   fireEvent.click(screen.getByRole('button', { name: 'Trả thú, ghi nợ' }));
   fireEvent.click(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ }));
-  expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+  expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
   expect(api.handBackUnpaid).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText(/Lý do khách chưa thanh toán/), {
