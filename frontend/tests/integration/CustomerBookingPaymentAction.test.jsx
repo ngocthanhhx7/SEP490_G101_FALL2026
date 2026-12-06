@@ -56,3 +56,20 @@ test('refuses a provider link that is not the exact HTTPS PayOS checkout host', 
   expect(await screen.findByText('Chưa thể mở trang thanh toán lúc này. Vui lòng thử lại sau vài phút.')).toBeVisible();
   expect(openCheckout).not.toHaveBeenCalled();
 });
+
+test('fixture payment-link 409 reveals simulated payment button and refreshes booking after confirmation', async () => {
+  const paymentLink = jest.fn().mockRejectedValueOnce({ code: 'FIXTURE_PAYMENT_SIMULATED_ONLY', status: 409 });
+  const simulatedPayment = jest.fn().mockResolvedValueOnce({ id: current().id, paymentState: 'PAID' });
+  const onRefresh = jest.fn();
+  render(<BookingPaymentAction booking={current()} api={{ paymentLink, simulatedPayment }} onRefresh={onRefresh} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thanh toán ngay' }));
+  expect(await screen.findByText('Tài khoản mô phỏng dùng thanh toán mô phỏng nội bộ, không mở cổng payOS thật.')).toBeVisible();
+
+  const simButton = screen.getByRole('button', { name: 'Xác nhận thanh toán mô phỏng (Đồ án)' });
+  expect(simButton).toBeEnabled();
+  fireEvent.click(simButton);
+
+  await waitFor(() => expect(simulatedPayment).toHaveBeenCalledWith(current().id, 'simulated-payment:test-payment-key'));
+  await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
+});
