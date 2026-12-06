@@ -3,6 +3,8 @@ import { beforeAll } from '@jest/globals';
 import { render, screen, fireEvent, waitFor, cleanup, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BookingCheckoutForm, BookingConfirmation, markBookingSavedToast } from '../../src/pages/public/BookingCheckout.jsx';
+import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
+import { ApiError } from '../../src/services/api-client.js';
 import { mobileRoutes } from '../../src/routes/mobile-route-metadata.js';
 beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -768,4 +770,24 @@ test('does not show or mark paid toast when first opening a CANCELLED PAID booki
   );
   expect(await screen.findByText('Đã nhận thanh toán. Cảm ơn bạn!')).toBeVisible();
   expect(window.sessionStorage.getItem('pwc:booking-paid-toast:booking-active-toast')).toBe('1');
+});
+
+test('IT-N02 BookingCheckout renders full-page MSG15 without booking chrome or retry when signed-in customer receives 404', async () => {
+  const api = apiFixture();
+  api.booking.mockRejectedValueOnce(new ApiError('RESOURCE_NOT_FOUND', 404));
+  render(
+    <MemoryRouter initialEntries={['/account/bookings/foreign-booking']}>
+      <SessionProvider adapter={{
+        getCsrfToken: () => 'csrf',
+        resolve: async () => ({ status: 'authenticated', user: { id: 'cust-1', roles: ['CUSTOMER'] } })
+      }}>
+        <BookingConfirmation api={api} bookingId="foreign-booking" />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('Bạn không có quyền mở trang này.')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Thanh toán lịch đặt' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Tải lại đơn' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Mã tra cứu/)).not.toBeInTheDocument();
 });

@@ -15,6 +15,7 @@ import { BookingDetailsContent } from '../../components/common/BookingDetailsCon
 import { BookingChangeDialog } from './BookingChangeDialog.jsx';
 import { BookingCancelDialog } from './BookingCancelDialog.jsx';
 import { bookingChangeLeadTime, bookingChangeSent, bookingChangeVisitLabel } from '../../utils/booking-change-format.js';
+import { MSG15 } from '../../constants/common-messages.js';
 import './customer-bookings.css';
 
 const changeRestrictions = {
@@ -58,7 +59,7 @@ function ComplaintVisitActions({ visits, bookingId, bookingCancelled = false }) 
 }
 
 function CustomerBookingDetail({ bookingId }) {
-  const { getCsrfToken } = useSession();
+  const { status: sessionStatus, getCsrfToken } = useSession();
   const location = useLocation();
   const source = bookingPaymentBackPath(location.state?.mobileBack);
   const paymentQuery = new globalThis.URLSearchParams(location.search);
@@ -67,15 +68,26 @@ function CustomerBookingDetail({ bookingId }) {
   const paymentView = requestedPayment || back.startsWith('/booking/') || new globalThis.URLSearchParams(back.split('?')[1]).get('group') === 'payment';
   useEffect(() => { if (source) rememberBookingPaymentBack(bookingId, source); }, [bookingId, source]);
   const [booking, setBooking] = useState(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const api = useMemo(() => {
     const checkout = createServiceBasketApi({ getCsrfToken });
     return {
       ...checkout,
       async booking(id, { signal, silent = false } = {}) {
-        if (!silent && !signal?.aborted) setBooking(null);
-        const result = await checkout.booking(id, { signal });
-        if (!signal?.aborted) setBooking(result);
-        return result;
+        if (!silent && !signal?.aborted) {
+          setBooking(null);
+          setAccessDenied(false);
+        }
+        try {
+          const result = await checkout.booking(id, { signal });
+          if (!signal?.aborted) setBooking(result);
+          return result;
+        } catch (error) {
+          if (!silent && !signal?.aborted && (error?.status === 404 || error?.status === 403)) {
+            setAccessDenied(true);
+          }
+          throw error;
+        }
       }
     };
   }, [getCsrfToken]);
@@ -222,6 +234,13 @@ function CustomerBookingDetail({ bookingId }) {
       </div>;
     }
   };
+  if (accessDenied && sessionStatus === 'authenticated') {
+    return <section className="customer-booking-detail customer-booking-detail--denied" role="alert" aria-live="assertive" data-message-code="MSG15">
+      <Notice state="forbidden" title={MSG15}>
+        <Link className="pwc-button pwc-button--secondary" to="/account/bookings">Quay lại danh sách đơn chăm sóc</Link>
+      </Notice>
+    </section>;
+  }
   const overdue = booking?.state === 'OVERDUE';
   const deadline = overdue ? complaintDeadline(booking.paymentDeadlineAt) : null;
   return <section className="customer-booking-detail"><Link className="customer-booking-detail__back" data-page-back to={back}><ArrowLeft size={17} />{back.startsWith('/booking/') ? 'Quay lại đặt lịch' : 'Danh sách đơn chăm sóc'}</Link>
