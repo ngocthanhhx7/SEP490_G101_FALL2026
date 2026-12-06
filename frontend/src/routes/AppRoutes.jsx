@@ -791,6 +791,7 @@ export function AppRoutes({
         <Route path="services" element={<ServiceEntry />} />
         <Route path="services/:serviceId" element={<ServiceDetailsPage />} />
         <Route element={<RequireSession roles={['CUSTOMER']} />}>
+          <Route path="booking" element={<ServiceEntry booking />} />
           <Route path="booking/:serviceId" element={<ServiceEntry booking /> } />
           <Route path="grooming-booking" element={<GroomingBookingPage />} />
         </Route>

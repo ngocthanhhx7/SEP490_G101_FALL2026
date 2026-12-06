@@ -119,10 +119,17 @@ distinct booked visit. The review write still rechecks ownership, terminal
 booking, seven-day deadline, immutable completion credit, version and uniqueness;
 the projection does not grant permission to write.
 
-The existing owner-scoped visit tracker returns approved assigned sitter
-`profile.recentRatings` (at most ten, newest first, each containing only
-`rating`, `createdAt`, `comment`). Unpublished or non-role-scoped review
-comments and reviewer identity are not exposed. As a UC-87/UC-72 UX extension,
+The existing owner-scoped visit tracker (`GET /api/v1/bookings/:bookingId/visits/:visitId/tracker`)
+returns assigned sitter summary fields (`name`, `rating`, `reviewCount`, `completedVisitsCount`,
+`hasAvatar`) and approved assigned sitter `profile` (`bio`, `areas`, `experience`, and
+`recentRatings` — at most ten, newest first, each containing only `rating`, `createdAt`, `comment`).
+Unpublished or non-role-scoped review comments and reviewer identity are not exposed.
+When `hasAvatar` is `true`, the booking owner may read the assigned sitter's avatar bytes through
+`GET /api/v1/bookings/:bookingId/visits/:visitId/sitter-avatar` (`image/jpeg`,
+`Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`);
+unauthenticated callers receive `401`, and other customers, Staff/Admin, unassigned or cancelled
+visits, and missing avatars return `404` without exposing any public media URL.
+As a UC-87/UC-72 UX extension,
 GET `/api/v1/sitters` optionally includes `recentRatings` in individual rows
 only when the authenticated Customer owns a booking with a current eligible
 assigned visit for that sitter. The same three-field, ten-row contract applies;

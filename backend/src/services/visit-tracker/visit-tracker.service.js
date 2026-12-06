@@ -161,14 +161,20 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
         direction: 'CUSTOMER_TO_SITTER', rating: { $in: [1, 2, 3, 4, 5] } } },
       { $group: { _id: null, rating: { $avg: '$rating' }, reviewCount: { $sum: 1 } } }
     ], { session, ...timeLimit }).toArray();
-    const completedVisitsCount = await col('visits').countDocuments(
-      { sitterId: { $in: [id, String(id)] }, state: 'COMPLETED' },
-      { session, ...timeLimit }
-    );
-    const avatarPresent = Boolean(await col('avatars').findOne(
-      { _id: `user:${id}`, present: true },
-      { session, ...timeLimit, projection: { _id: 1 } }
-    ));
+    const visitsCol = col('visits');
+    const completedVisitsCount = typeof visitsCol?.countDocuments === 'function'
+      ? await visitsCol.countDocuments(
+        { sitterId: { $in: [id, String(id)] }, state: 'COMPLETED' },
+        { session, ...timeLimit }
+      )
+      : 0;
+    const avatarsCol = col('avatars');
+    const avatarPresent = typeof avatarsCol?.findOne === 'function'
+      ? Boolean(await avatarsCol.findOne(
+        { _id: `user:${id}`, present: true },
+        { session, ...timeLimit, projection: { _id: 1 } }
+      ))
+      : false;
     let profile;
     if (showProfile && sitter.state === 'ACTIVE' && sitter.roles?.includes('PET_SITTER') && sitter.synthetic !== true
       && await col('sitterstatuses').findOne({ userId: id, status: 'ACTIVE' }, { session, ...timeLimit, projection: { _id: 1 } })) {

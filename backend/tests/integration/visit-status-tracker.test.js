@@ -498,8 +498,12 @@ test('ST3-11: returns sitter completedVisitsCount and serves owner-scoped sitter
     const avatarRes = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
     expect(avatarRes.headers['content-type']).toMatch(/^image\/jpeg/i);
     expect(avatarRes.headers['cache-control']).toBe('private, no-store');
+    expect(avatarRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(avatarRes.headers['referrer-policy']).toBe('no-referrer');
     expect(Buffer.from(avatarRes.body)).toEqual(jpegBytes);
+    expect(res.text).not.toMatch(/https?:\/\/|avatarUrl|publicUrl|readUrl/i);
 
+    await request(app).get(avatarPath).expect(401);
     await request(app).get(avatarPath).set('x-test-actor', 'outsider').expect(404);
     await request(app).get(avatarPath).set('x-test-actor', 'staff').expect(404);
     await request(app).get(`/api/v1/bookings/${booking}/visits/${cancelled}/sitter-avatar`).set('x-test-actor', 'owner').expect(404);

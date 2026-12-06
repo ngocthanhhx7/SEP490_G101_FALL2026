@@ -47,7 +47,7 @@ function CustomerCareOverview({ api, groomingApi, createGroomingApi }) {
       <Button variant="ghost" aria-label="Tải lại lịch chăm sóc" title="Tải lại lịch chăm sóc" onClick={refreshAll}><RefreshCw size={18} aria-hidden="true" /></Button>
     </header>
     <div className="customer-home__welcome"><div><span className="customer-home__eyebrow">DÀNH CHO BẠN VÀ BÉ</span><h2>Một lịch hẹn, thêm an tâm.</h2><p>Chọn dịch vụ và thời gian chăm sóc phù hợp với bé.</p>
-      <Link className="customer-home__book" to="/services"><CalendarDays size={18} aria-hidden="true" />Đặt dịch vụ<ArrowRight size={16} aria-hidden="true" /></Link></div>
+      <Link className="customer-home__book" to="/booking"><CalendarDays size={18} aria-hidden="true" />Đặt dịch vụ<ArrowRight size={16} aria-hidden="true" /></Link></div>
       <img src="/assets/services/grooming.webp" alt="Chăm sóc lông cho thú cưng" />
     </div>
     {resource.status === 'success' && <dl className="customer-home__summary">{data.metrics.map(metric => <div key={metric.key}><dt>{metric.label}</dt><dd>{metric.value.toLocaleString('vi-VN')}</dd></div>)}</dl>}
