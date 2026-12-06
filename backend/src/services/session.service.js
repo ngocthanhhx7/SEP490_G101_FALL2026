@@ -78,18 +78,23 @@ export function createSessionService({ connection, User, models = identityModels
     });
   }
 
-  async function authenticate(req) {
+  async function authenticate(req, { mongoSession = null, revokeInvalid = true } = {}) {
     const token = readCookie(req);
     if (!token) return null;
     const now = clock();
-    const session = await models.AuthSession.findOne({
+    const sessionQuery = models.AuthSession.findOne({
       tokenDigest: digest(sessionKey, token, 'session'), revokedAt: null, expiresAt: { $gt: new Date(now) }
-    }).select('+tokenDigest +csrfDigest').lean();
+    });
+    if (mongoSession) sessionQuery.session(mongoSession);
+    const session = await sessionQuery.select('+tokenDigest +csrfDigest').lean();
     if (!session) return null;
-    const user = await userStore.findById(session.userId).select('displayName roles state authEpoch synthetic').lean();
+    const userQuery = userStore.findById(session.userId);
+    if (mongoSession) userQuery.session(mongoSession);
+    const user = await userQuery.select('displayName roles state authEpoch synthetic').lean();
     if (!user || user.state !== 'ACTIVE' || user.synthetic === true
       || user.authEpoch !== session.authEpochAtIssue || !isSingleRole(user.roles)) {
-      await models.AuthSession.updateOne({ _id: session._id, revokedAt: null }, { $set: { revokedAt: new Date(now) } });
+      if (revokeInvalid)
+        await models.AuthSession.updateOne({ _id: session._id, revokedAt: null }, { $set: { revokedAt: new Date(now) } }, ...(mongoSession ? [{ session: mongoSession }] : []));
       return null;
     }
     return Object.freeze({

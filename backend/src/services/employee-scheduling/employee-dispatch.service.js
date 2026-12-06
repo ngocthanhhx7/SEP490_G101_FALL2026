@@ -11,6 +11,7 @@ import { invitationInput, schedulingKey } from '../../validators/employee-schedu
 import { assertEmployeeSchedulingStorage } from './scheduling-storage.service.js';
 import { createStaffReassignmentService } from './staff-reassignment.service.js';
 import { createSchedulingNotifications } from '../notifications/scheduling-notifications.service.js';
+import { fixtureOperatorFilter, isFixtureAccount, isFixtureKey, isFixtureUserDoc, loadFixtureUserIds } from '../fixture-isolation.service.js';
 
 const MINUTE_MS = 60000;
 const NEAR_VISIT_MS = 24 * 60 * MINUTE_MS;
@@ -152,6 +153,15 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
   const { models, col, uow, employeeGuard, eligible } = repository;
   const workspace = createDispatchWorkspaceService({col,clock});
   const notifications = createSchedulingNotifications({ col, clock });
+  const visitIsFixture = async (visit, session) => isFixtureKey(visit?.fixtureKey)
+    || (visit?.customerId ? await isFixtureAccount({ db: { collection: col } }, visit.customerId, { session }) : false);
+  async function assertVisitSitterIsolation(visit, sitterId, session) {
+    const visitFixture = await visitIsFixture(visit, session);
+    const sitterFixture = await isFixtureAccount({ db: { collection: col } }, sitterId, { session });
+    if (visitFixture !== sitterFixture) {
+      fail('NO_ELIGIBLE_SITTER', 'Fixture visits and real employee schedules must remain isolated', 409);
+    }
+  }
   const agentActor = Object.freeze({ userId: 'SYSTEM_DISPATCH', roles: ['SYSTEM'], state: 'ACTIVE' });
   async function command(actor, operation, payload, key, execute) {
     schedulingKey(key); await assertEmployeeSchedulingStorage(models.EmployeeVisitOffer.db);
@@ -288,8 +298,9 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     const blocked = [];
     const evidence = new Map();
     const ids = rows.map(row => oid(row._id));
+    const isFixtureVisit = await visitIsFixture(visit);
     const [users, statuses] = ids.length ? await Promise.all([
-      col('users').find({ _id: { $in: ids }, state: 'ACTIVE', roles: 'PET_SITTER', synthetic: { $ne: true } }, { projection: { _id: 1 } }).limit(101).toArray(),
+      col('users').find({ _id: { $in: ids }, state: 'ACTIVE', roles: 'PET_SITTER', ...fixtureOperatorFilter({ fixtureOnly: isFixtureVisit }) }, { projection: { _id: 1 } }).limit(101).toArray(),
       col('sitterstatuses').find({ userId: { $in: ids }, status: 'ACTIVE' }, { projection: { userId: 1 } }).limit(101).toArray()
     ]) : [[], []];
     const activeUsers = new Set(users.map(user => String(user._id))), activeStatuses = new Set(statuses.map(status => String(status.userId)));
@@ -339,6 +350,16 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
             evaluationsBySitterId: {}
           }
         };
+      }
+      if (blocked.length && rejected.SITTER_NOT_ELIGIBLE) {
+        const fixSet = await loadFixtureUserIds({ db: { collection: col } }, blocked.filter(b => b.reason === 'SITTER_NOT_ELIGIBLE').map(b => b.sitterId));
+        const crossCount = blocked.filter(b => b.reason === 'SITTER_NOT_ELIGIBLE' && (isFixtureVisit ? !fixSet.has(b.sitterId) : fixSet.has(b.sitterId))).length;
+        if (crossCount) {
+          diagnostics.registered = Math.max(0, diagnostics.registered - crossCount);
+          const remainingRejected = (rejected.SITTER_NOT_ELIGIBLE ?? 0) - crossCount;
+          if (remainingRejected > 0) diagnostics.rejected.SITTER_NOT_ELIGIBLE = remainingRejected;
+          else delete diagnostics.rejected.SITTER_NOT_ELIGIBLE;
+        }
       }
       throw new AppError(409, directed ? 'DIRECTED_SCHEDULE_REVIEW_REQUIRED' : 'NO_ELIGIBLE_SITTER', 'No eligible employee',
         { diagnostics });
@@ -603,7 +624,20 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           ? new Set(await models.EmployeeVisitOffer.distinct('sitterId', { visitId: visit._id, state: 'PENDING', deadline: { $gt: new Date(clock()) } }))
           : new Set();
         const allUserIds = [...new Set([...(designatedSitter ? [designatedSitter.sitterId] : []), ...ids, ...blocked.map(row => row.sitterId)])].map(oid);
-        const users = allUserIds.length ? await col('users').find({ _id: { $in: allUserIds } }, { projection: { displayName: 1 } }).limit(101).toArray() : [];
+        const users = allUserIds.length ? await col('users').find({ _id: { $in: allUserIds } }, { projection: { displayName: 1, synthetic: 1, fixtureKey: 1 } }).limit(101).toArray() : [];
+        const previewFixtureVisit = await visitIsFixture(visit);
+        const crossScopeIds = new Set(users.filter(row => row && ('fixtureKey' in row || 'synthetic' in row || previewFixtureVisit) && (previewFixtureVisit ? !isFixtureUserDoc(row) : isFixtureUserDoc(row))).map(row => String(row._id)));
+        if (crossScopeIds.size) {
+          const crossBlockedCount = blocked.filter(row => crossScopeIds.has(row.sitterId)).length;
+          blocked = blocked.filter(row => !crossScopeIds.has(row.sitterId));
+          if (crossBlockedCount && diagnostics) {
+            const rejectedNext = { ...diagnostics.rejected };
+            const nextNotEligible = (rejectedNext.SITTER_NOT_ELIGIBLE ?? 0) - crossBlockedCount;
+            if (nextNotEligible > 0) rejectedNext.SITTER_NOT_ELIGIBLE = nextNotEligible;
+            else delete rejectedNext.SITTER_NOT_ELIGIBLE;
+            diagnostics = { ...diagnostics, registered: Math.max(0, (diagnostics.registered ?? 0) - crossBlockedCount), rejected: rejectedNext };
+          }
+        }
         const nameOf = sitterId => users.find(row => String(row._id) === sitterId)?.displayName;
         if (designatedSitter) designatedSitter = { ...designatedSitter, displayName: nameOf(designatedSitter.sitterId) };
         const selectableIds = ids.filter(sitterId => !invited.has(sitterId));
@@ -775,6 +809,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           if (preferred && preferred !== input.sitterId)
             fail('DIRECTED_SITTER_MISMATCH', 'Only the customer selected employee may be invited', 409);
           const sitter = await employeeGuard(input.sitterId, session);
+          await assertVisitSitterIsolation(visit, input.sitterId, session);
           sitterName = sitter?.displayName ?? null;
           const eligibility = await eligible(input.sitterId, visit, session, { allowOutsideWorkingHours: true });
           const contract = await repository.contractAt(input.sitterId, visit.startAt, visit.endAt, session);
@@ -829,7 +864,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         for (const sitterId of [...selected].sort()) {
           if (preferred && preferred !== sitterId)
             fail('DIRECTED_SITTER_MISMATCH', 'Only the customer selected employee may be invited', 409);
-          await employeeGuard(sitterId, session); await eligible(sitterId, visit, session, { requireOrigin: !input.sitterId,
+          await employeeGuard(sitterId, session); await assertVisitSitterIsolation(visit, sitterId, session); await eligible(sitterId, visit, session, { requireOrigin: !input.sitterId,
             allowOutsideWorkingHours: !!input.sitterId && actor !== agentActor });
         }
         const offeredAt = new Date(clock());

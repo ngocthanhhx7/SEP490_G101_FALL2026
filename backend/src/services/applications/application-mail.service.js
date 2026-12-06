@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { applicationMailModel } from '../../models/application-mail.model.js';
 import { identityModels } from '../../models/identity.model.js';
 import { sitterApplicationModels } from '../../models/sitter-application.model.js';
+import { FIXTURE_EMAIL_SKIP_CODE, isFixtureAccount, isFixtureContactEmail, isFixtureKey } from '../fixture-isolation.service.js';
 
 const SAFE_CODES = new Set(['PROVIDER_UNAVAILABLE', 'AUTHENTICATION_FAILED', 'INVALID_ADDRESS', 'TIMEOUT', 'THROTTLED', 'PROVIDER_ERROR', 'INVALID_REQUEST', 'EXPIRED']);
 
@@ -14,14 +15,20 @@ export function createApplicationMailService({ connection, contactCrypto, delive
   async function enqueue(application, session) {
     const email = application.contactChannel === 'EMAIL' && typeof application.contactCiphertext === 'string'
       ? contactCrypto.decrypt(application.contactCiphertext) : null;
-    const verified = email && application.ownerUserId && await Contact.exists({ userId: application.ownerUserId,
+    const ownerFixture = application.ownerUserId ? await isFixtureAccount(connection, application.ownerUserId, { session }) : false;
+    const isFixtureApp = ownerFixture
+      || isFixtureKey(application.fixtureKey)
+      || isFixtureContactEmail(email)
+      || await isFixtureAccount(connection, application.provisionedUserId, { session });
+    const verified = !isFixtureApp && email && application.ownerUserId && await Contact.exists({ userId: application.ownerUserId,
       channel: 'EMAIL', state: 'VERIFIED', lookupKey: contactCrypto.lookup('EMAIL', email).lookupKey }).session(session);
-    const hasEmail = !!verified || (!!email && !application.ownerUserId);
+    const hasEmail = !isFixtureApp && (!!verified || (!!email && !application.ownerUserId));
     await Mail.updateOne({ _id: `${application._id}:${application.version}` }, { $setOnInsert: {
       applicationId: application._id, applicationVersion: application.version, applicationState: application.state,
       ownerUserId: application.ownerUserId ?? null,
       ...(hasEmail ? { contactCiphertext: application.contactCiphertext } : {}), operationId: randomUUID(),
-      deliveryState: hasEmail ? 'PENDING' : 'SKIPPED', failureCode: hasEmail ? null : 'VERIFIED_EMAIL_UNAVAILABLE',
+      deliveryState: hasEmail ? 'PENDING' : 'SKIPPED',
+      failureCode: hasEmail ? null : (isFixtureApp ? FIXTURE_EMAIL_SKIP_CODE : 'VERIFIED_EMAIL_UNAVAILABLE'),
       createdAt: new Date(clock()), nextAttemptAt: new Date(clock()), attempts: 0
     } }, { upsert: true, session });
   }
@@ -39,6 +46,21 @@ export function createApplicationMailService({ connection, contactCrypto, delive
       if (!row) break;
       result.processed++;
       const recipient = contactCrypto.decrypt(row.contactCiphertext);
+      const ownerFixture = row.ownerUserId ? await isFixtureAccount(connection, row.ownerUserId) : false;
+      const appModel = connection?.models?.SitterApplication
+        ?? (typeof connection?.model === 'function' ? sitterApplicationModels(connection).SitterApplication : null);
+      const appDoc = appModel
+        ? await appModel.findById(row.applicationId).select('fixtureKey ownerUserId provisionedUserId').lean()
+        : null;
+      const isFixtureApp = ownerFixture
+        || isFixtureContactEmail(recipient)
+        || isFixtureKey(appDoc?.fixtureKey)
+        || (appDoc?.provisionedUserId ? await isFixtureAccount(connection, appDoc.provisionedUserId) : false);
+      if (isFixtureApp) {
+        await Mail.updateOne({ _id: row._id, deliveryState: 'SENDING' }, { $set: { deliveryState: 'SKIPPED',
+          failureCode: FIXTURE_EMAIL_SKIP_CODE, leaseUntil: null } });
+        continue;
+      }
       const verified = !row.ownerUserId || await Contact.exists({ userId: row.ownerUserId, channel: 'EMAIL', state: 'VERIFIED',
         lookupKey: contactCrypto.lookup('EMAIL', recipient).lookupKey });
       if (!verified) {
