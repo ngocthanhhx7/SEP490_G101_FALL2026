@@ -27,6 +27,10 @@
 - Run the configured architecture checker, lint, affected tests and frontend build before pushing. Update the checker when an explicitly justified composition exception is introduced; do not weaken it merely to silence a violation.
 - Verify the task's assigned GitHub identities before mutations. A reviewer must inspect the final SHA independently and must not be its author/contributor. Deployment uses a reviewed main SHA; do not publish unfinished local refactors. Keep secrets and database volumes outside release artifacts.
 
+## UI rules (all agents)
+
+- `<select>`: tắt mũi tên native bằng CSS scoped (`appearance: none` kèm `-webkit-`, `-moz-`, `::-ms-expand { display: none }`). Không vẽ mũi tên thay thế. Giữ `<select>` thật, nhãn, viền focus, thao tác bàn phím, chiều cao tối thiểu 44 px. Ví dụ: `.staff-grooming__pay-fields select` trong `frontend/src/pages/staff/staff-grooming-resolution.css`.
+
 ## Review writing (all agents)
 
 - Deployment target is EC2 for both frontend and backend with Cloudflare DNS/proxy and private R2. Do not introduce Render/Vercel deployment configuration or treat historical preview checks as production acceptance. Read `doc/deployment/ec2-environment-guide.md` before environment changes; keep optional providers disabled until their release and live acceptance gates pass.
