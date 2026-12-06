@@ -10,6 +10,7 @@ import { createUserAdminService } from '../../src/services/user-admin.service.js
 import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
 import { createCounterCustomerService } from '../../src/services/counter-booking/counter-customer.service.js';
 import { createCustomerPhoneDirectory } from '../../src/services/product-sales/customer-phone-directory.service.js';
+import { createContactDelivery } from '../../src/services/contact-delivery.service.js';
 import { createOtpService } from '../../src/services/otp-verification.service.js';
 import { createSessionService, lockUserAndRevokeSessions } from '../../src/services/session.service.js';
 import { createAccountSettingsService } from '../../src/services/account-settings.service.js';
@@ -766,4 +767,84 @@ test('a replaced contact cannot start login while its current replacement can', 
   await createActiveUser({ contact: 'current@example.test' });
   await expect(otpService.begin({ channel: 'EMAIL', contact: ' CURRENT@EXAMPLE.TEST ', purpose: 'LOGIN' }))
     .resolves.toMatchObject({ status: 'PENDING' });
+});
+
+test('FIXTURE_OTP_ALLOWED_EMAILS allows LOGIN OTP through real delivery gate while skipping non-LOGIN OTP purposes', async () => {
+  const emailAdapter = { send: jest.fn(async (cmd) => ({ status: 'ACCEPTED', command: cmd })) };
+  const smsAdapter = { send: jest.fn(async (cmd) => ({ status: 'ACCEPTED', command: cmd })) };
+  const fallbackAdapter = { send: jest.fn() };
+  const contactDelivery = createContactDelivery({
+    email: emailAdapter,
+    sms: smsAdapter,
+    fallback: fallbackAdapter,
+    allowedFixtureOtpEmails: 'owner.demo@example.test, owner2.demo@example.test'
+  });
+  const sessionService = createSessionService({
+    connection,
+    User,
+    models,
+    tokenSecret: `${key}-token`,
+    csrfSecret: `${key}-csrf`,
+    clock: () => clockNow
+  });
+  const otpService = createOtpService({
+    connection,
+    User,
+    models,
+    contactDelivery,
+    sessionService,
+    contactCrypto,
+    otpSecret: `${key}-otp`,
+    clock: () => clockNow,
+    createCode: () => '004201'
+  });
+
+  const canonical = contactCrypto.lookup('EMAIL', 'owner.demo@example.test');
+  const fixtureUser = await User.create({
+    displayName: 'Tài Khoản Mẫu Đăng Nhập',
+    roles: ['CUSTOMER'],
+    state: 'ACTIVE',
+    authEpoch: 0,
+    version: 0,
+    synthetic: false,
+    fixtureKey: 'unified-fixture-2026:cust-otp-login'
+  });
+  await models.Contact.create({
+    userId: fixtureUser._id,
+    channel: 'EMAIL',
+    canonicalCiphertext: contactCrypto.encrypt(canonical.canonicalValue),
+    lookupKey: canonical.lookupKey,
+    state: 'VERIFIED',
+    verifiedAt: new Date(clockNow)
+  });
+
+  const loginChallenge = await otpService.begin({
+    channel: 'EMAIL',
+    contact: 'owner.demo@example.test',
+    purpose: 'LOGIN'
+  });
+  expect(loginChallenge).toMatchObject({ status: 'PENDING' });
+  expect(emailAdapter.send).toHaveBeenCalledTimes(1);
+  expect(emailAdapter.send.mock.calls[0][0]).toMatchObject({
+    kind: 'OTP',
+    purpose: 'LOGIN',
+    channel: 'EMAIL',
+    to: 'owner.demo@example.test',
+    isFixture: true
+  });
+  await expect(otpService.verify({
+    ...loginChallenge,
+    channel: 'EMAIL',
+    contact: 'owner.demo@example.test',
+    purpose: 'LOGIN',
+    code: '004201'
+  })).resolves.toMatchObject({ authenticated: true });
+
+  await expect(otpService.begin({
+    channel: 'EMAIL',
+    contact: 'owner2.demo@example.test',
+    purpose: 'CONTACT_CHANGE',
+    actor: { sessionId: 'sess-fixture-1', userId: String(fixtureUser._id) }
+  })).resolves.toMatchObject({ status: 'PENDING' });
+  expect(emailAdapter.send).toHaveBeenCalledTimes(1);
 });
