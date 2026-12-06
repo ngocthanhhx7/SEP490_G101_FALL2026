@@ -89,6 +89,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
     && typeof payosProvider.verifyWebhook === 'function'
     ? createProductOrderPaymentSettler({
       provider: payosProvider,
+      connection,
       handleVerifiedPayment: createPayosPaymentWebhookService({
         provider: payosProvider,
         clock: () => new Date(clock()),

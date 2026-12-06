@@ -3,6 +3,7 @@ import { authorize, fail, integer } from './read-projection.js';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { REPORT_TABS, reportFilters } from '../../validators/operational-report.validator.js';
 import { reportSources } from './operational-report-sources.js';
+import { isFixtureUserDoc, isSimulatedReference } from '../fixture-isolation.service.js';
 
 const required = ['bookings', 'visits', 'groomingappointments', 'payments', 'paymentintents', 'refunds', 'users'];
 const add = (a, b) => integer(integer(a) + integer(b));
@@ -87,21 +88,36 @@ export function createOperationalReportService({ connection, cursorSecret, clock
         || typeof row.state !== 'string') || new Set(rows.map(row => row.id)).size !== rows.length)
         fail(503, 'INVALID_PROJECTION');
       const userIds = [...new Set(rows.flatMap(row => [row.customerId, row.sitterId]).filter(value => /^[a-f0-9]{24}$/i.test(value ?? '')))];
-      const names = new Map((await connection.db.collection('users').find({
+      const userRows = await connection.db.collection('users').find({
         _id: { $in: userIds.map(value => new Types.ObjectId(value)) }
-      }, { ...options, projection: { displayName: 1 } }).toArray()).map(row => [String(row._id), clean(row.displayName, 160)]));
-      const last = rows.at(-1);
-      const asOf = new Date(clock()).toISOString();
-      return { data: { from, to, tab, asOf, sourceVersion: 'operational-reports/v1', counts, totals,
-        items: rows.map(row => ({
+      }, { ...options, projection: { displayName: 1, fixtureKey: 1, synthetic: 1 } }).toArray();
+      const names = new Map(userRows.map(row => [String(row._id), clean(row.displayName, 160)]));
+      const fixtureUserIds = new Set(userRows.filter(isFixtureUserDoc).map(row => String(row._id)));
+      const simulatedPaymentInPeriod = tab === 'payments' && Boolean(await connection.db.collection('payments').findOne({
+        $and: [
+          { $or: [{ verifiedAt: { $gte: start, $lt: end } }, { receivedAt: { $gte: start, $lt: end } }] },
+          { $or: [{ providerTransactionReference: /^COURSEWORK_SIMULATION_ONLY:/u }, { providerEventId: /^COURSEWORK_SIMULATION_ONLY:/u }] }
+        ]
+      }, { ...options, projection: { _id: 1 } }));
+      const items = rows.map(row => {
+        const simulatedDemo = fixtureUserIds.has(row.customerId) || fixtureUserIds.has(row.sitterId) || isSimulatedReference(row.reference);
+        return {
           id: row.id, at: row.at.toISOString(), state: row.state, reference: clean(row.reference),
           customerName: names.get(row.customerId) ?? null, sitterName: names.get(row.sitterId) ?? null,
           serviceName: clean(row.serviceName, 250), amountVnd: Number.isSafeInteger(row.amountVnd) && row.amountVnd >= 0 ? row.amountVnd : null,
           tipVnd: Number.isSafeInteger(row.tipVnd) && row.tipVnd >= 0 ? row.tipVnd : null,
           method: clean(row.method, 40), counter: row.counter === true,
           reconciliation: row.reconciliation === true, reason: clean(row.reason, 1000), sourceType: clean(row.sourceType, 80),
-          closureOutcome: clean(row.closureOutcome, 40), endAt: validDate(row.endAt) ? row.endAt.toISOString() : null
-        })),
+          closureOutcome: clean(row.closureOutcome, 40), endAt: validDate(row.endAt) ? row.endAt.toISOString() : null,
+          ...(simulatedDemo ? { simulatedDemo: true } : {})
+        };
+      });
+      const hasSimulatedDemo = (tab === 'payments' && simulatedPaymentInPeriod) || items.some(item => item.simulatedDemo === true);
+      const last = rows.at(-1);
+      const asOf = new Date(clock()).toISOString();
+      return { data: { from, to, tab, asOf, sourceVersion: 'operational-reports/v1', counts, totals,
+        ...(hasSimulatedDemo ? { hasSimulatedDemo: true } : {}),
+        items,
         nextCursor: candidates.length > limit ? codec.encode({ at: last.at.toISOString(), id: last.id }, context) : null
       } };
     }, { readConcern: { level: 'snapshot' }, readPreference: 'primary' });

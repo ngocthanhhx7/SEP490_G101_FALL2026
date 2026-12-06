@@ -232,7 +232,7 @@ export function AdminProductRatingsPage({ api }) {
                       </div>
                     </td>
                     <td data-label="Mã đơn"><strong>{item.orderCode}</strong></td>
-                    <td data-label="Khách hàng">{item.customerName}</td>
+                    <td data-label="Khách hàng">{item.customerName}{item.simulatedDemo ? <span className="pwc-ar-product-code">Dữ liệu mô phỏng đồ án</span> : null}</td>
                     <td data-label="Số sao">
                       <span className="pwc-ar-stars-cell">
                         <StarRatingDisplay rating={item.rating} size={15} />
