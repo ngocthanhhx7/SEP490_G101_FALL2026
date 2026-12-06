@@ -74,9 +74,9 @@ supply a trusted CF-Connecting-IP. See
 
 Configure `EMAIL_ENABLED`, SMTP_HOST/PORT/USER/PASSWORD and EMAIL_FROM using the
 chosen SMTP provider; configure CONTACT_INBOX_EMAIL for contact forms. SMTP
-authentication has been verified separately. An authorized SMS smoke was delivered
-successfully and acknowledged by the recipient; that proves the tested eSMS route,
-not every network or the complete application OTP flow. Payment remains unconfigured.
+authentication has been verified separately. The historical eSMS smoke does not
+cover the SpeedSMS adapter. Configure and verify the new provider through the
+[SMS runbook](p12-sms-runbook.md) before enabling it. Payment remains unconfigured.
 Never use fake OTP delivery or demo credentials on production.
 
 R2 variables are reserved in the server `.env` (`R2_ENABLED=false`, account,

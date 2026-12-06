@@ -43,9 +43,10 @@ Giữ nguyên `MONGO_URI`, `MONGO_DB`, các khóa OTP/session/contact đang có.
 | `R2_PUBLIC_BASE_URL` | Adapter private mới không dùng biến này. Có thể để trống; không bật public URL để điền vào đây. |
 | `EMAIL_TIMEOUT_MS` | Giữ `10000` (10 giây). |
 | `EMAIL_MAX_ATTEMPTS` | Giữ `2`. |
-| `ESMS_OTP_TEMPLATE` | `Ma xac nhan cua ban la {code}` nếu đúng mẫu tài khoản đã được duyệt. Backend thay `{code}` bằng OTP; không điền mã thật vào `.env`. |
-| `ESMS_SANDBOX` | `true` để kiểm tra không phát SMS; `false` là có thể gửi thật khi adapter được bật. |
-| `SMS_ENABLED` | Production hiện dùng `true`: release template đã được review, lần gửi thử Viettel đã được người nhận xác nhận. Local giữ `false` nếu không chủ động kiểm tra gửi thật. Provider nhận yêu cầu chưa đồng nghĩa SMS được phát thành công. |
+| `SPEEDSMS_ACCESS_TOKEN` | Token API của SpeedSMS, chỉ lưu ở backend hoặc secret store của host. |
+| `SPEEDSMS_SENDER` | Để trống nếu tài khoản dùng Brandname chung. Điền đúng Brandname riêng đã được SpeedSMS duyệt nếu có. |
+| `SPEEDSMS_OTP_TEMPLATE` | Mẫu ASCII có đúng một `{code}`, phù hợp tuyến gửi đã được cấp. |
+| `SMS_ENABLED` | Để `false` cho đến khi release SpeedSMS và quyền gửi đã sẵn sàng. `true` cho phép gửi SMS thật. [Cách đổi cấu hình](p12-sms-runbook.md) |
 
 `CONTACT_INBOX_EMAIL` còn cần `EMAIL_ENABLED=true` và SMTP hợp lệ. Chỉ điền
 địa chỉ nhận không tự kích hoạt SMTP. Không đổi `EMAIL_FROM` sang địa chỉ chưa
@@ -92,7 +93,7 @@ Nếu activation lỗi, giữ bằng chứng lỗi đã loại secrets và kiể
 release/proxy trước khi thử lại. Không xóa Mongo volume hoặc chạy bootstrap lại
 để sửa một lỗi provider.
 
-## Trạng thái thử SMS ngày 29/10/2026
+## Bằng chứng lịch sử ngày 29/10/2026
 
 Một lần gửi thật đã được người dùng cho phép: eSMS nhận request với mã `100`,
 nhưng truy vấn delivery và dashboard xác nhận **1 thất bại, 0 thành công, phí 0**.
@@ -103,7 +104,7 @@ receipt nằm ngoài repository, không ghi OTP hoặc số nhận vào tài li�
 
 Lần thử tiếp theo, với số nhận khác do người dùng chỉ định, đã có delivery thành
 công qua Viettel (1 thành công, 0 thất bại, 820 VND) và người dùng xác nhận nhận
-được OTP. Không suy ra route Itel đã được sửa từ kết quả này. Không gửi thêm tin.
+được OTP. Bằng chứng của provider cũ chỉ áp dụng cho lượt thử đó. Nghiệm thu SpeedSMS cần lượt xác nhận riêng.
 
 R2 đã qua smoke test trực tiếp từ EC2: PUT 200, GET 200 với SHA256 khớp và
 `private, no-store`; DELETE ảnh thử 204. Request S3 không có key trả 400, nên

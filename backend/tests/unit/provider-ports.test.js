@@ -19,8 +19,7 @@ describe('P11/P12 provider port composition', () => {
       env: {
         EMAIL_ENABLED: 'true', SMTP_HOST: 'smtp.example.test', SMTP_PORT: '587',
         SMTP_USER: 'synthetic-user', SMTP_PASSWORD: 'synthetic-password', EMAIL_FROM: 'noreply@example.test',
-        SMS_ENABLED: 'true', ESMS_API_KEY: 'synthetic-key', ESMS_SECRET_KEY: 'synthetic-secret',
-        ESMS_BRANDNAME: 'Paw Care', ESMS_SANDBOX: 'true'
+        SMS_ENABLED: 'true', SPEEDSMS_ACCESS_TOKEN: 'synthetic-token'
       },
       fallbackContactDelivery: fallback,
       createTransport: () => ({
@@ -29,7 +28,7 @@ describe('P11/P12 provider port composition', () => {
       }),
       fetchImpl: async (_url, options) => {
         smsRequests.push(JSON.parse(options.body));
-        return { ok: true, status: 200, json: async () => ({ CodeResult: '100' }) };
+        return { ok: true, status: 200, json: async () => ({ status: 'success', code: '00', data: { tranId: 123, totalSMS: 1, invalidPhone: [] } }) };
       }
     });
 
@@ -45,12 +44,12 @@ describe('P11/P12 provider port composition', () => {
 
     await expect(overrides.contactDelivery.send(emailCommand)).resolves.toMatchObject({ status: 'ACCEPTED' });
     await expect(overrides.contactDelivery.send(phoneCommand)).resolves.toMatchObject({
-      status: 'FAILED', code: 'SANDBOX_VALIDATED'
+      status: 'ACCEPTED', code: 'SPEEDSMS_ACCEPTED'
     });
     expect(mails).toHaveLength(1);
     expect(mails[0]).toMatchObject({ to: emailCommand.to, subject: expect.any(String) });
     expect(smsRequests).toHaveLength(1);
-    expect(smsRequests[0]).toMatchObject({ Phone: '84912345678', Sandbox: '1' });
+    expect(smsRequests[0]).toMatchObject({ to: ['84912345678'], sms_type: 4, sender: '' });
     expect(JSON.stringify(smsRequests[0])).toContain(phoneCommand.code);
     expect(fallback.send).not.toHaveBeenCalled();
   });

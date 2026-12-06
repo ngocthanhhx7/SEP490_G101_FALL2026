@@ -1,5 +1,7 @@
 # P12 / WBS-066 handoff
 
+Tài liệu này lưu bằng chứng lịch sử của phiên bản P12 ban đầu. Cấu hình runtime hiện hành ở [runbook SpeedSMS](p12-sms-runbook.md).
+
 Ngày 14/10/2026. Phạm vi: SMS OTP Integration; UC-01/02/04/05; EXT-26; UI_NOT_IN_SCOPE. P06 sở hữu OTP generation/verification/quota/session. P01 yêu cầu phone E.164 theo quốc gia. P02 backend đã merge `798a795`; P11 email đã merge trước khi tạo nhánh P12.
 
 Chọn eSMS làm provider nội địa ưu tiên chi phí; đơn giá chưa chốt vì cần báo giá theo nhà mạng, segment, sản lượng và thủ tục Brandname/template. eSMS yêu cầu Brandname/template được đăng ký; `RequestId` chống trùng 24 giờ. Không dùng API auto-generated OTP vì P06 quản lý mã. Adapter chuyển `operationId` thành `RequestId`, không retry timeout/ambiguous response và không khẳng định giao SMS khi eSMS trả `100`.

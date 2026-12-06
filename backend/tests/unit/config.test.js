@@ -47,9 +47,9 @@ describe('startup configuration', () => {
   test('enabled provider configuration errors name fields and do not echo credentials', () => {
     expect(() => loadConfig({ ...valid, EMAIL_ENABLED: 'true', SMTP_PASSWORD: 'synthetic-private' }))
       .toThrow('SMTP_HOST');
-    try { loadConfig({ ...valid, SMS_ENABLED: 'true', ESMS_SECRET_KEY: 'synthetic-private' }); }
+    try { loadConfig({ ...valid, SMS_ENABLED: 'true', SPEEDSMS_ACCESS_TOKEN: 'synthetic-private:' }); }
     catch (error) {
-      expect(error.message).toContain('ESMS_API_KEY');
+      expect(error.message).toContain('SPEEDSMS_ACCESS_TOKEN');
       expect(error.message).not.toContain('synthetic-private');
     }
   });

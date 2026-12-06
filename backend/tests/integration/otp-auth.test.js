@@ -3,6 +3,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import express from 'express';
 import request from 'supertest';
 import { connectDatabase } from '../../src/config/database.js';
+import { createProviderPortOverrides } from '../../src/config/provider-ports.js';
 import { identityModels } from '../../src/models/identity.model.js';
 import { userModel } from '../../src/models/user.model.js';
 import { userAdminAuditModel } from '../../src/models/user-admin-audit.model.js';
@@ -19,9 +20,9 @@ import { errorHandler, requestId } from '../../src/middlewares/http.js';
 const key = 'synthetic-auth-test-secret-at-least-32-bytes';
 let replica, connection, User, models, contactCrypto, clockNow;
 
-function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, logger = () => {} } = {}) {
+function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, logger = () => {}, delivery } = {}) {
   const sent = [];
-  const contactDelivery = { send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
+  const contactDelivery = delivery ?? { send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
   const sessionService = createSessionService({ connection, User, models,
     tokenSecret: `${key}-token`, csrfSecret: `${key}-csrf`, clock: () => clockNow });
   const otpService = createOtpService({ connection, User, models, contactDelivery, sessionService, contactCrypto,
@@ -64,6 +65,29 @@ beforeEach(async () => {
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 
 describe('P06 OTP policy using an isolated MongoDB replica set', () => {
+  test('verifies a phone OTP through the SpeedSMS port after provider acceptance', async () => {
+    const contact = '+84912345678';
+    const { user } = await createActiveUser({ channel: 'PHONE', contact });
+    const fetchImpl = jest.fn(async () => ({
+      status: 200, ok: true,
+      json: async () => ({ status: 'success', code: '00', data: { tranId: 123, totalSMS: 1, invalidPhone: [] } })
+    }));
+    const { contactDelivery } = createProviderPortOverrides({
+      env: { SMS_ENABLED: 'true', SPEEDSMS_ACCESS_TOKEN: 'synthetic-token' },
+      fetchImpl, clock: () => clockNow,
+      fallbackContactDelivery: { send: async () => ({ status: 'FAILED', code: 'PROVIDER_UNAVAILABLE' }) }
+    });
+    const { otpService } = fixture({ delivery: contactDelivery });
+    const input = { channel: 'PHONE', contact, purpose: 'LOGIN' };
+    const challenge = await otpService.begin(input);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const { to, content } = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(to).toEqual(['84912345678']);
+    const code = content.slice(-6);
+    await otpService.verify({ ...input, challengeId: challenge.challengeId, code });
+    expect(await models.AuthSession.countDocuments({ userId: user._id })).toBe(1);
+  });
+
   test.each([
     ['EMAIL', 'Person@example.test', 'p*****@example.test'],
     ['PHONE', '+84912345678', '+•••••••5678']

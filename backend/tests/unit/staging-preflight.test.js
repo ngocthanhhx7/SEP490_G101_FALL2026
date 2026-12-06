@@ -89,17 +89,15 @@ describe('offline staging environment gate', () => {
       scope: 'OFFLINE_ONLY', deploymentVerified: false });
   });
 
-  test('SMS sandbox cannot stand in for staging delivery', () => {
+  test('rejects enabled SpeedSMS without an access token', () => {
     expect(() => validateStagingEnvironment(environment({
-      SMS_ENABLED: 'true', ESMS_API_KEY: 'synthetic', ESMS_SECRET_KEY: 'synthetic',
-      ESMS_BRANDNAME: 'Synthetic', ESMS_SANDBOX: 'true'
-    }))).toThrow('ESMS_SANDBOX');
+      SMS_ENABLED: 'true', SPEEDSMS_ACCESS_TOKEN: ''
+    }))).toThrow('SPEEDSMS_ACCESS_TOKEN');
   });
 
   test('SMS-only configuration cannot satisfy email-only authentication', () => {
     expect(() => validateStagingEnvironment(environment({
-      EMAIL_ENABLED: 'false', SMS_ENABLED: 'true', ESMS_API_KEY: 'synthetic',
-      ESMS_SECRET_KEY: 'synthetic', ESMS_BRANDNAME: 'Synthetic', ESMS_SANDBOX: 'false'
+      EMAIL_ENABLED: 'false', SMS_ENABLED: 'true', SPEEDSMS_ACCESS_TOKEN: 'synthetic'
     }))).toThrow('EMAIL_ENABLED');
   });
 

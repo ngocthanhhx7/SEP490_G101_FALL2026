@@ -94,13 +94,11 @@ full-SHA application image, root Docker access and spare RAM; it creates a uniqu
 internal network and temporary Mongo/Node containers without production env,
 volumes or published ports. It removes only those generated resources afterward.
 See the [memory evidence and limits](../../../doc/deployment/aws/r2-private-media.md).
-The adjacent `../test-esms.js` is an operator-only, one-request transport smoke test:
-from `backend/`, run `node --env-file-if-exists=.env scripts/test-esms.js --sandbox`
-with `ESMS_TEST_PHONE` in a private environment. `--live` sends a real SMS and requires
-authorization for that recipient. Do not rerun after acceptance/timeout just because
-the handset has not received a message; check the provider delivery record first.
-Optional `ESMS_TEST_RECEIPT` writes a private, exclusive receipt without OTP/phone;
-keep it outside Git. This script does not enable SMS registration/login in the UI.
+From `backend/`, the operator-only command `node --env-file-if-exists=.env scripts/test-speedsms.js --live`
+uses `SPEEDSMS_TEST_PHONE` in the private operator environment. It attempts one real SMS with the configured
+provider. Confirm the recipient is authorized and check the delivery record before repeating an ambiguous
+send. The application UI keeps its existing login and registration channel rules.
+[Configuration and verification](../../../doc/deployment/p12-sms-runbook.md)
 
 From `backend/`, run `node --env-file-if-exists=.env scripts/deployment/staging-preflight.js`.
 Use a private, ignored staging `.env` or the hosting secret store. Output contains field names

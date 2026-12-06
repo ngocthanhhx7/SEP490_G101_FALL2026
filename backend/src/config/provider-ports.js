@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { createEmailPortOverrides } from '../services/smtp-email.service.js';
-import { createSmsPortOverrides } from '../services/esms-sms.service.js';
+import { createSmsPortOverrides } from '../services/speedsms-sms.service.js';
 import { createContactDelivery } from '../services/contact-delivery.service.js';
 import { createR2PortOverrides } from '../services/r2-private-media.service.js';
 
