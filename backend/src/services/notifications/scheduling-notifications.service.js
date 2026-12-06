@@ -1,5 +1,6 @@
 import { HANDOVER_WINDOW_MS, lateCheckInExempt } from '../care/visit-handover-policy.service.js';
 import { visitEmailFields } from './visit-email.service.js';
+import { fixtureOperatorFilter, hasAnyFixtureAccount, loadFixtureUserIds } from '../fixture-isolation.service.js';
 import { Types } from 'mongoose';
 import { digest } from '../../validators/pet-care.validator.js';
 import { vietnamTimeDate } from '../../utils/vietnam-date.js';
@@ -76,10 +77,15 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     }
     if (event.type === 'VisitHandoverRequired') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: '/sitter/visits/' + String(visit._id) + '/handover' });
+    const isFixtureVisit = await hasAnyFixtureAccount(
+      { db: { collection: col } },
+      [visit?.customerId, booking?.customerId, visit?.sitterId, event.sitterId, event.detail?.previousSitterId],
+      { session }
+    );
     if (withdrawalEvents.has(event.type) || ['DispatchReviewRequired', 'VisitCompletionReviewRequired', 'VisitClosureVerificationRequired', 'VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type)) {
       const roles = event.type === 'VisitClosureVerificationRequired' ? ['ADMIN']
         : event.type === 'VisitCheckInLate' ? ['STAFF'] : ['STAFF', 'ADMIN'];
-      const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, synthetic: { $ne: true } },
+      const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, ...fixtureOperatorFilter({ fixtureOnly: isFixtureVisit }) },
         { session, projection: { _id: 1, roles: 1 }, maxTimeMS: 5000 }).toArray();
       for (const user of staff) recipients.push({ id: String(user._id), role: user.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF',
         to: '/staff/dispatch?' + (['VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type) ? 'handoverVisitId'
@@ -97,8 +103,13 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       : `Hãy xác nhận bàn giao trước ${dayTime.format(new Date(+visit.startAt - HANDOVER_WINDOW_MS))}.`)
       : event.type === 'VisitCheckInLate' ? await lateCheckInMessage(visit, booking, session)
         : defaultMessage;
-    const sendEmail = !automaticRejection && withdrawalEvents.has(event.type)
-      || (['VisitReassigned', 'VisitHandoverRequired'].includes(event.type) && event.detail?.withdrawalApproved === true);
+    const sendEmail = !isFixtureVisit && (
+      (!automaticRejection && withdrawalEvents.has(event.type))
+      || (['VisitReassigned', 'VisitHandoverRequired'].includes(event.type) && event.detail?.withdrawalApproved === true)
+    );
+    const fixtureRecipientIds = sendEmail
+      ? await loadFixtureUserIds({ db: { collection: col } }, recipients.map(r => r.id), { session })
+      : new Set();
     const seen = new Set();
     const createdAt = new Date(clock());
     for (const recipient of recipients) {
@@ -120,7 +131,7 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
         message: roleMessages[event.type]?.[recipient.role] ?? (event.type === 'VisitAssignedDirectly' && recipient.role === 'CUSTOMER'
           ? defaultMessage : noticeMessage),
         channel: 'IN_APP', deepLink: recipient.to, metadata: { visitId: String(event.visitId), ...(event.offerId ? { offerId: String(event.offerId) } : {}) }, createdAt, readAt: null,
-        ...(sendEmail && firstForAccount && visitEmailFields(createdAt))
+        ...(sendEmail && firstForAccount && !fixtureRecipientIds.has(String(recipient.id)) && visitEmailFields(createdAt))
       } }, { upsert: true, session });
     }
   } };

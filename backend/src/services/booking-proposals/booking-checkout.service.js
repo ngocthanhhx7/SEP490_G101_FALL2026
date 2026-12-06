@@ -11,6 +11,7 @@ import { bookingCheckoutInput, bookingCheckoutBatchInput } from '../../validator
 import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
+import { FIXTURE_PAYMENT_SIMULATED_CODE, hasSimulatedPaymentData, isFixtureAccount, isFixtureKey } from '../fixture-isolation.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
@@ -463,6 +464,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       );
       if (!intent) fail('RESOURCE_NOT_FOUND', 'Payment intent unavailable', 404);
       if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Payment link provider is unavailable', 503);
+      if (isFixtureKey(booking.fixtureKey) || hasSimulatedPaymentData(intent) || await isFixtureAccount(connection, actor.userId)) {
+        fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không sử dụng cổng thanh toán PayOS thật.', 409);
+      }
       let claimedRetry = false;
       if (intent.state !== 'FAILED' && intent.linkState === 'FAILED' && !intent.checkoutUrl && !intent.paymentLinkId) {
         // A deterministic rejection occurred before the provider accepted the

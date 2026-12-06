@@ -6,6 +6,7 @@ import { schedulingKey, reassignmentInput } from '../../validators/employee-sche
 import { flagVisitHandover, urgentReplacement } from '../care/visit-handover-policy.service.js';
 import { reasonsOfVisit } from './needs-action.service.js';
 import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
+import { isFixtureAccount, isFixtureKey, isFixtureUserDoc } from '../fixture-isolation.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const staffOnly = actor => {
@@ -57,8 +58,17 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
         withdrewBefore(visit), col('bookings').findOne({ _id: visit.bookingId }, { projection: { bookingCode: 1, code: 1 } })
       ]);
       const open = sitterId => sitterId !== held && !withdrew.has(sitterId);
-      const items = sitterIds.filter(open), refused = blocked.filter(row => open(row.sitterId));
-      const people = await names([held, String(visit.customerId), ...items, ...refused.map(row => row.sitterId)]);
+      const items = sitterIds.filter(open), rawRefused = blocked.filter(row => open(row.sitterId));
+      const peopleRows = [held, String(visit.customerId), ...items, ...rawRefused.map(row => row.sitterId)].length
+        ? await col('users').find({ _id: { $in: [...new Set([held, String(visit.customerId), ...items, ...rawRefused.map(row => row.sitterId)])].map(oid) } },
+          { projection: { displayName: 1, synthetic: 1, fixtureKey: 1 }, maxTimeMS: 2000 }).toArray()
+        : [];
+      const people = new Map(peopleRows.map(row => [String(row._id), row.displayName ?? null]));
+      const visitFixture = isFixtureKey(visit?.fixtureKey) || isFixtureUserDoc(peopleRows.find(row => String(row._id) === String(visit.customerId)));
+      const refused = rawRefused.filter(row => {
+        const userDoc = peopleRows.find(u => String(u._id) === row.sitterId);
+        return !userDoc || isFixtureUserDoc(userDoc) === visitFixture;
+      });
       const contracts = new Map(await Promise.all([held, ...items, ...refused.map(row => row.sitterId)].map(async sitterId => [sitterId, await employmentType(sitterId)])));
       return {
         visit: { id: String(visit._id), version: visit.version, bookingId: String(visit.bookingId), bookingCode: booking?.bookingCode ?? booking?.code ?? null,
@@ -85,6 +95,10 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
         const target = (await names([input.sitterId])).get(input.sitterId) ?? null;
         const refuse = reason => new AppError(409, 'REASSIGN_SITTER_NOT_ELIGIBLE', 'Chosen pet sitter cannot take this visit', { sitterName: target, reasonCode: reason });
         if ((await withdrewBefore(visit)).has(input.sitterId)) throw refuse('SITTER_WITHDREW');
+        const visitFixture = isFixtureKey(visit?.fixtureKey)
+          || (visit?.customerId ? await isFixtureAccount({ db: { collection: col } }, visit.customerId, { session }) : false);
+        const sitterFixture = await isFixtureAccount({ db: { collection: col } }, input.sitterId, { session });
+        if (visitFixture !== sitterFixture) throw refuse('FIXTURE_ISOLATION_CONFLICT');
         // Serialise with the former holder's own changes (withdrawal review, calendar edits) as well as the new one's.
         await PayrollMonthGuard.findOneAndUpdate({ _id: `employee:${String(previousSitterId)}` }, { $inc: { version: 1 } }, { upsert: true, session });
         await col('users').updateOne({ _id: previousSitterId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
