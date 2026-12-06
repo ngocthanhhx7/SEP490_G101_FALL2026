@@ -74,6 +74,7 @@ export function productErrorText(error, { available } = {}) {
   if (error?.code === 'ADDRESS_NOT_FOUND') return 'Không tìm thấy địa chỉ đã chọn. Vui lòng chọn lại.';
   if (error?.code === 'IDEMPOTENCY_CONFLICT') return 'Yêu cầu đặt hàng đã thay đổi. Vui lòng thử lại.';
   if (error?.code === 'ORDER_PAYMENT_EXPIRED') return 'Đơn hàng đã quá hạn thanh toán.';
+  if (error?.code === 'FIXTURE_PAYMENT_SIMULATED_ONLY') return 'Tài khoản mô phỏng dùng thanh toán mô phỏng nội bộ, không mở cổng payOS thật.';
   if (error?.code === 'ORDER_PAYMENT_IN_PROGRESS') return 'Thanh toán của bạn đã được nhận và đang được ghi nhận. Vui lòng tải lại sau ít phút.';
   if (error?.code === 'ORDER_STATE_CONFLICT') return 'Đơn hàng đã đổi trạng thái. Danh sách sẽ được tải lại.';
   if (error?.code === 'ORDER_STOCK_MISMATCH') return 'Tồn kho của đơn này không khớp nên chưa thay đổi gì. Vui lòng kiểm tra lại kho.';

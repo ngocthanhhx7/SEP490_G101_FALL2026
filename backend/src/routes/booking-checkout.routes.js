@@ -58,6 +58,7 @@ export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clo
   router.get('/bookings/:id/care-instructions', careInstructions.read);
   router.put('/bookings/:id/visits/:visitId/care-instructions', csrf, careInstructions.confirm);
   router.post('/bookings/:id/payment-link', csrf, c.paymentLink);
+  router.post('/bookings/:id/simulated-payment', csrf, c.simulatedPayment);
   router.post('/bookings/:id/cancellation-preview', csrf, cancel.cancellationPreview);
   router.post('/bookings/:id/cancellations', csrf, cancel.cancelBooking);
   return { name: 'booking-checkout', mount: '/api/v1/checkout', router, service, cancellation,
