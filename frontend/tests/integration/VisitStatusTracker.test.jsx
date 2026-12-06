@@ -103,13 +103,10 @@ test('UC-46 exposes fresh walk data and a stale-location message while keeping o
   jest.useFakeTimers();
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   let walk = { available: true, state: 'EN_ROUTE', sharing: true, fresh: true,
+    homeCoordinates: [105.84, 21.01],
     location: { coordinates: [105.85, 21.02], observedAt: new Date().toISOString(), accuracyMeters: 10 } };
   let status = { ...active, actions: { ...active.actions, walkLocation: { eligible: true, available: true }, incident: true } };
   show(() => status, undefined, () => walk);
-  const disclosure = await screen.findByText('Vị trí buổi đi dạo');
-  const details = disclosure.closest('details');
-  details.open = true;
-  fireEvent(details, new window.Event('toggle'));
   expect(await screen.findByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
   const links = screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ });
   expect(links).toHaveLength(1);
@@ -118,14 +115,16 @@ test('UC-46 exposes fresh walk data and a stale-location message while keeping o
 
   walk = { ...walk, fresh: false, location: null };
   await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(screen.getByText('Chưa có vị trí mới.')).toHaveAttribute('data-message-code', 'MSG146');
-  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
+  const staleNotice = screen.getByText('Đang chờ vị trí mới từ điện thoại của người chăm sóc.');
+  expect(staleNotice).toHaveAttribute('data-message-code', 'MSG146');
+  expect(staleNotice.closest('.pwc-vietmap')).not.toBeNull();
+  expect(screen.getByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
 
   status = { ...done, actions: { ...done.actions, incident: true } };
   await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(screen.queryByText('Vị trí buổi đi dạo')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
   expect(screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ })).toHaveLength(1);
-  expect(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeVisible();
 });
 
 test('ST-CAS-01 opens the incident form from an eligible visit with no walk map', async () => {
@@ -223,7 +222,7 @@ test('shows the task, pet and private photo after a poll before checkout', async
     expect(within(duringCare).getByRole('heading', { name: 'Cho ăn · Milo' })).toBeVisible();
     expect(await within(duringCare).findByRole('button', { name: 'Xem trước Bát thức ăn' })).toBeVisible();
     expect(getPhoto).toHaveBeenCalledWith('/api/v1/private-images/' + photo + '/content');
-    expect(screen.queryByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeNull();
   } finally {
     cleanup();
     URL.createObjectURL = createObjectURL;
@@ -254,11 +253,11 @@ test('UC-78 checks again when visible and stops after the report is ready', asyn
   current = done;
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   fireEvent(document, new window.Event('visibilitychange'));
-  expect(await screen.findByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeVisible();
   expect(reads()).toBe(3);
   await act(async () => { jest.advanceTimersByTime(60000); });
   expect(reads()).toBe(3);
-  fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo chăm sóc' }));
   expect(await screen.findByText('Dắt Milo đi dạo')).toBeVisible();
   await waitFor(() => expect(screen.getByRole('dialog', { name: 'Báo cáo buổi chăm sóc' })).toBeVisible());
 });
