@@ -144,7 +144,7 @@ Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
 Admins find recorded opens of home access notes by visit. Transport is in
 `services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
 
-`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
+`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation. `ServiceSurchargeEditor` opens from the Admin row action menu ("Phụ phí bảng giá") to read and update versioned weight and pet-trait surcharge rules for a priced service via `/api/v1/pricing/services/:serviceId/policy` and `/rules`.
 
 `OperationalReportsPage` implements UC-89 at `/admin/reports` for Admin desktop.
 It uses the four report tabs, inclusive Vietnam dates, source totals, and

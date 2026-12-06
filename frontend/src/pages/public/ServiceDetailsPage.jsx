@@ -7,7 +7,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
-import { bookingActions, isShopGrooming } from '../../utils/shop-grooming.js';
+import { MISSING_HOME_DURATION_MESSAGE, bookingActions, isMissingHomeDuration, isShopGrooming } from '../../utils/shop-grooming.js';
 import { CatalogState } from './PublicCatalog.jsx';
 import { ServiceCareWorkflow } from './ServiceCareWorkflow.jsx';
 import { ServicePriceDetails } from './ServicePriceDetails.jsx';
@@ -131,6 +131,9 @@ function ServiceHero({ service, actions, price, showAreas }) {
           </div> : priceAction}
         </div>
         {shopClosed && <p className="pwc-detail-availability">Đặt lịch chăm sóc tại cửa hàng chưa mở.</p>}
+        {!shopClosed && isMissingHomeDuration(service) && (
+          <p className="pwc-detail-availability" role="status">{MISSING_HOME_DURATION_MESSAGE}</p>
+        )}
         <div className="pwc-service-detail-actions">
           <BookingActions actions={actions} fallback={<Link className="pwc-button pwc-button-light" to="/contact">Hỏi về lịch phục vụ</Link>} />
           {!compact && areaAction}

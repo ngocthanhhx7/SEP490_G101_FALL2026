@@ -38,6 +38,11 @@
 .workspace-data-details { margin-top: 16px; color: #667080; font-size: 12px; }
 .workspace-data-details summary { cursor: pointer; }
 .workspace-table-wrap { width: 100%; overflow-x: auto; background: #fff; border: 1px solid #e0e3e8; border-radius: 8px; }
+.service-location-groups { display: grid; gap: 20px; }
+.service-location-group { display: grid; gap: 10px; }
+.service-location-group__heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.service-location-group__heading h2 { margin: 0; font: 800 17px/1.35 var(--pwc-font-body); }
+.service-location-group__heading span { color: #667080; font-size: 13px; }
 .workspace-table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
 .workspace-page .workspace-table { min-width: 640px; }
 .workspace-page .workspace-table--services { min-width: 760px; table-layout: fixed; }
