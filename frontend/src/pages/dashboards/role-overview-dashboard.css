@@ -1,0 +1,268 @@
+.pwc-overview__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pwc-overview__heading h1 {
+  margin: 0 0 6px;
+  color: #0e0e2c;
+  font-family: var(--pwc-font-display);
+  font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+  line-height: 1.2;
+}
+
+.pwc-overview__heading p {
+  margin: 0;
+  color: var(--pwc-ink-muted);
+  font-size: 0.9375rem;
+}
+
+.pwc-overview__grid {
+  display: grid;
+  gap: 14px;
+}
+
+.pwc-overview__grid--staff {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pwc-overview__grid--admin {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.pwc-overview__grid--finance {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pwc-overview__card {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #e4d9ee;
+  border-radius: 16px;
+  background: var(--pwc-surface);
+  box-shadow: 0 8px 20px rgb(30 18 44 / 5%);
+}
+
+.pwc-overview__card--alert {
+  border-color: #ecc6ca;
+  background: #fffafb;
+}
+
+.pwc-overview__card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pwc-overview__icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f0e5fa;
+  color: #60328b;
+}
+
+.pwc-overview__card--alert .pwc-overview__icon {
+  background: #fdebec;
+  color: #a72b32;
+}
+
+.pwc-overview__card h2 {
+  margin: 0;
+  color: #201630;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.pwc-overview__value {
+  margin: 4px 0 0;
+  color: #161024;
+  font-size: clamp(1.5rem, 2.6vw, 2.125rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.pwc-overview__note {
+  margin: 0;
+  color: #5c5264;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.pwc-overview__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  margin-top: 6px;
+  color: #5b2d85;
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.pwc-overview__link:hover {
+  text-decoration: underline;
+}
+
+.pwc-overview__link:focus-visible,
+.pwc-overview__action-link:focus-visible {
+  outline: var(--pwc-focus-width) solid var(--pwc-focus);
+  outline-offset: var(--pwc-focus-offset);
+}
+
+.pwc-overview__section {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e4d9ee;
+  border-radius: 16px;
+  background: var(--pwc-surface);
+}
+
+.pwc-overview__section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.pwc-overview__section-heading h2 {
+  margin: 0 0 4px;
+  color: #201630;
+  font-size: 1.2rem;
+}
+
+.pwc-overview__section-heading p {
+  margin: 0;
+  color: #5c5264;
+  font-size: 0.9rem;
+}
+
+.pwc-overview__empty {
+  margin: 0;
+  color: #5c5264;
+}
+
+.pwc-overview__table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.pwc-overview__table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.9375rem;
+}
+
+.pwc-overview__table th,
+.pwc-overview__table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #eee8f3;
+  vertical-align: middle;
+}
+
+.pwc-overview__table th {
+  color: #5c5264;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pwc-overview__table td small {
+  display: block;
+  margin-top: 2px;
+  color: #655a70;
+  font-size: 0.8125rem;
+}
+
+.pwc-overview__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.pwc-overview__days {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fdebec;
+  color: #a72b32;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pwc-overview__action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #cdb8e0;
+  border-radius: 10px;
+  background: #faf6ff;
+  color: #5b2d85;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pwc-overview__action-link:hover {
+  border-color: #8c62ae;
+  background: #f0e5fa;
+}
+
+.pwc-overview__static-note {
+  margin: 0;
+  color: #5c5264;
+  font-size: 0.875rem;
+}
+
+.pwc-overview__static-note a {
+  color: #5b2d85;
+  font-weight: 700;
+}
+
+@media (max-width: 1280px) {
+  .pwc-overview__grid--admin {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .pwc-overview__grid--staff,
+  .pwc-overview__grid--admin {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pwc-overview__grid--staff,
+  .pwc-overview__grid--admin,
+  .pwc-overview__grid--finance {
+    grid-template-columns: 1fr;
+  }
+
+  .pwc-overview__section {
+    padding: 16px;
+  }
+
+  .pwc-overview__table {
+    min-width: 520px;
+  }
+}

@@ -1,5 +1,6 @@
-import { OperationalDashboard } from '../dashboards/OperationalDashboard.jsx';
+import { RoleOverviewDashboard } from '../dashboards/RoleOverviewDashboard.jsx';
 import { staffDashboardApi } from '../../services/staff-dashboard-api.js';
+
 export function StaffDashboardPage({ api = staffDashboardApi }) {
-  return <OperationalDashboard api={api} kind="staff" />;
+  return <RoleOverviewDashboard api={api} kind="staff" />;
 }
