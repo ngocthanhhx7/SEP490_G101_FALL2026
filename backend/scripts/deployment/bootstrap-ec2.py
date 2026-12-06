@@ -58,7 +58,7 @@ def main():
         'CONTACT_ENCRYPTION_KEY=' + secrets.token_hex(16),
         'EMAIL_ENABLED=false', 'SMTP_HOST=', 'SMTP_PORT=587', 'SMTP_USER=',
         'SMTP_PASSWORD=', 'EMAIL_FROM=', 'CONTACT_INBOX_EMAIL=',
-        'SMS_ENABLED=false', 'SPEEDSMS_ACCESS_TOKEN=', 'SPEEDSMS_SENDER=',
+        'SMS_ENABLED=false', 'SPEEDSMS_SANDBOX=false', 'SPEEDSMS_ACCESS_TOKEN=', 'SPEEDSMS_SENDER=',
         'SPEEDSMS_OTP_TEMPLATE=Ma xac nhan cua ban la {code}',
         'AI_ENABLED=false', 'AI_ROUTING_URL=',
         '# Reserved for the R2 adapter; empty values do not enable image storage.',

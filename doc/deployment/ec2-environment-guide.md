@@ -44,6 +44,7 @@ Giữ nguyên `MONGO_URI`, `MONGO_DB`, các khóa OTP/session/contact đang có.
 | `EMAIL_TIMEOUT_MS` | Giữ `10000` (10 giây). |
 | `EMAIL_MAX_ATTEMPTS` | Giữ `2`. |
 | `SPEEDSMS_ACCESS_TOKEN` | Token API của SpeedSMS, chỉ lưu ở backend hoặc secret store của host. |
+| `SPEEDSMS_SANDBOX` | Đặt `false` trên EC2. Chế độ `true` chỉ chạy với MongoDB local dành cho phát triển. |
 | `SPEEDSMS_SENDER` | Để trống nếu tài khoản dùng Brandname chung. Điền đúng Brandname riêng đã được SpeedSMS duyệt nếu có. |
 | `SPEEDSMS_OTP_TEMPLATE` | Mẫu ASCII có đúng một `{code}`, phù hợp tuyến gửi đã được cấp. |
 | `SMS_ENABLED` | Để `false` cho đến khi release SpeedSMS và quyền gửi đã sẵn sàng. `true` cho phép gửi SMS thật. [Cách đổi cấu hình](p12-sms-runbook.md) |

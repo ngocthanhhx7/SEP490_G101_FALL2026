@@ -13,13 +13,31 @@ Chỉnh `backend/.env` ở local. Trên EC2, chỉ đổi `/opt/pawworldcare/sha
 
 ```dotenv
 SMS_ENABLED=false
+SPEEDSMS_SANDBOX=false
 SPEEDSMS_ACCESS_TOKEN=token_tu_dashboard
 SPEEDSMS_SENDER=
 SPEEDSMS_OTP_TEMPLATE=Ma xac nhan cua ban la {code}
 SMS_TIMEOUT_MS=10000
 ```
 
-Mẫu phải có đúng một `{code}`. Backend ghép mã vào template trên server. Token chỉ lưu trong file env riêng hoặc secret store. Adapter không cung cấp biến tương đương sandbox cũ. Kiểm thử offline dùng HTTP giả lập. Demo coursework dùng OTP email mô phỏng.
+Mẫu phải có đúng một `{code}`. Backend ghép mã vào template trên server. Token chỉ lưu trong file env riêng hoặc secret store. Trên EC2 dùng `SPEEDSMS_SANDBOX=false`. Demo coursework vẫn dùng OTP email mô phỏng.
+
+## Sandbox local xem mã trong terminal
+
+Chạy `./scripts/start-local-mongo.ps1` từ thư mục `backend` để mở replica local. Chuẩn bị tài khoản tổng hợp có số điện thoại đã xác minh trong database local dành cho phát triển. Tạo env riêng từ `.env.example`, đặt khóa OTP, session và contact riêng cho local. Giữ các tích hợp gửi thật và tác vụ nền ở trạng thái tắt khi thử.
+
+```dotenv
+NODE_ENV=development
+HOST=127.0.0.1
+MONGO_URI=mongodb://127.0.0.1:27018/?replicaSet=pwc-local
+MONGO_DB=paw_world_care_dev
+AUTH_ENABLED=true
+SMS_ENABLED=true
+SPEEDSMS_SANDBOX=true
+SPEEDSMS_ACCESS_TOKEN=
+```
+
+Chạy `npm run dev`, mở trang đăng nhập, chọn SMS và gửi mã cho tài khoản tổng hợp. Terminal backend hiển thị dòng `[SpeedSMS local sandbox] LOGIN OTP: ...`. Mã đi qua cùng bước xác minh và tạo phiên của ứng dụng. Chế độ này dùng adapter giả lập của dự án và không gọi API SpeedSMS. Cấu hình production, bind public hoặc tunnel VPS `27019` bị từ chối khi bật chế độ này.
 
 ## Kiểm gửi và bảo toàn luồng xác thực
 

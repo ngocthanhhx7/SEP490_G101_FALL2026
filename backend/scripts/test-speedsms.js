@@ -10,6 +10,7 @@ try {
   if (!phone) throw new Error('INVALID_TEST_PHONE');
   const config = loadSpeedSmsConfig();
   if (!config) throw new Error('SMS_DISABLED');
+  if (config.sandbox) throw new Error('LIVE_REQUIRES_SANDBOX_OFF');
   const result = await createSmsDelivery(config).send({
     channel: 'SMS', kind: 'OTP', to: phone, operationId: randomUUID(), purpose: 'LOGIN',
     code: String(randomInt(0, 1000000)).padStart(6, '0'),
@@ -18,7 +19,7 @@ try {
   console.log(JSON.stringify(result));
   if (result.status !== 'ACCEPTED') process.exitCode = 1;
 } catch (error) {
-  const allowed = ['LIVE_FLAG_REQUIRED', 'INVALID_TEST_PHONE', 'SMS_DISABLED'];
+  const allowed = ['LIVE_FLAG_REQUIRED', 'INVALID_TEST_PHONE', 'SMS_DISABLED', 'LIVE_REQUIRES_SANDBOX_OFF'];
   console.error(JSON.stringify({
     code: error.code === 'SMS_CONFIGURATION_INVALID' ? error.code :
       allowed.includes(error.message) ? error.message : 'CHECK_CONFIGURATION_OR_TEST_INPUT',
