@@ -239,7 +239,7 @@ export function HomePage({ loadCatalog = loadPublicCatalog, productApi }) {
             <h2 id="pwc-services-title">{browse === 'services' ? 'Dịch vụ có sẵn' : 'Sản phẩm cho bé'}</h2>
             <p>{browse === 'services' ? 'Chọn theo nhu cầu đặc biệt của bé yêu.' : 'Món ăn và đồ dùng cho những ngày bên nhau.'}</p>
           </div>
-          <Link to={browse === 'services' ? '/services' : '/products'}>{browse === 'services' ? 'Xem tất cả dịch vụ' : 'Xem tất cả sản phẩm'}</Link>
+          <Link className="pwc-action-link" to={browse === 'services' ? '/services' : '/products'}>{browse === 'services' ? 'Xem tất cả dịch vụ' : 'Xem tất cả sản phẩm'}</Link>
         </header>
         <div className="pwc-home-browse" role="group" aria-label="Khám phá PawWorld">
           <button type="button" aria-pressed={browse === 'services'} onClick={() => setBrowse('services')}>Dịch vụ</button>

@@ -114,6 +114,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     expect(within(table).getByRole('columnheader', { name: 'Thao tác' })).toBeVisible();
     const scheduleLink = screen.getByRole('link', { name: 'Xem cả 2 buổi' });
     expect(scheduleLink).toHaveAttribute('href', `/account/bookings/${bookingId}/visits`);
+    expect(scheduleLink).toHaveClass('pwc-action-link');
 
     const rows = within(table).getAllByRole('row');
     const activeCells = within(rows[1]).getAllByRole('cell');
@@ -398,6 +399,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     expect(within(table).getByText('Ngoài trời')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Hỗ trợ lịch hẹn' })).toHaveClass('booking-details__action-link');
     expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');
+    expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('pwc-action-link');
     expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toHaveTextContent('Cập nhật trạng thái');
   });

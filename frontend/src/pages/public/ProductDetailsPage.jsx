@@ -113,7 +113,7 @@ export function ProductDetailsPage() {
     } finally { addLock.current = false; setBusy(false); }
   }
 
-  const back = <Link className="pwc-shop-back" data-page-back to="/products"><ArrowLeft aria-hidden="true" size={18} />Quay lại Sản phẩm</Link>;
+  const back = <Link className="pwc-shop-back pwc-action-link" data-page-back to="/products"><ArrowLeft aria-hidden="true" size={18} />Quay lại Sản phẩm</Link>;
   if (resource.status === 'loading') return <section className="pwc-shop">{back}<Notice state="loading" title="Đang tải sản phẩm…" /></section>;
   if (!product) {
     const missing = resource.httpStatus === 404 || resource.status === 'empty';
@@ -132,7 +132,7 @@ export function ProductDetailsPage() {
         <p className="pwc-shop-eyebrow">{PRODUCT_CATEGORY_LABELS[product.category]} · {PRODUCT_PET_LABELS[product.petType]}</p>
         <h1 id="product-title">{product.name}</h1>
         <div className="pwc-product-detail-stats">
-          <a href="#product-ratings-title" className="pwc-product-detail-rating-link"><ProductRatingSummary average={ratingSummary.average} count={ratingSummary.count} showEmpty /></a>
+          <a href="#product-ratings-title" className="pwc-product-detail-rating-link pwc-action-link"><ProductRatingSummary average={ratingSummary.average} count={ratingSummary.count} showEmpty /></a>
           {Number.isSafeInteger(product.soldQuantity) && <span className="pwc-product-detail-sold">Đã bán: {product.soldQuantity.toLocaleString('vi-VN')}</span>}
         </div>
         <div className="pwc-product-detail-stock"><span className={`pwc-shop-badge ${product.inStock ? 'is-in' : 'is-out'}`}>{product.inStock ? 'Còn hàng' : 'Hết hàng'}</span>
@@ -151,7 +151,7 @@ export function ProductDetailsPage() {
         {inCart > 0 && <p className="pwc-shop-hint">Trong giỏ: {inCart} · Có thể thêm: {remaining}</p>}
         {!product.inStock && <p className="pwc-shop-alert pwc-shop-alert--error" role="status">{productMessage('MSG98')}</p>}
         {feedback && !feedback.ok && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">
-          {feedback.text} {uncertain && <>· <Link to="/customer/cart">Kiểm tra giỏ hàng</Link> hoặc tải lại trước khi thử thêm.</>}</p>}
+          {feedback.text} {uncertain && <>· <Link className="pwc-action-link" to="/customer/cart">Kiểm tra giỏ hàng</Link> hoặc tải lại trước khi thử thêm.</>}</p>}
         <button type="button" className="pwc-shop-primary-button" disabled={!product.inStock || busy || uncertain || (session.status === 'authenticated' && !enabled) || ['loading', 'pending', 'error'].includes(session.status)} onClick={add}>
           {busy ? 'Đang thêm…' : 'Thêm vào giỏ hàng'}</button>
         <p className="pwc-shop-lead">Bạn chỉ đặt được số lượng còn lại trong kho.</p>

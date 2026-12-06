@@ -243,6 +243,10 @@ test('approved article displays purpose, version, effective date and matching co
     screen.getByRole('heading', { name: 'Điều khoản ví dụ', level: 2 })
   ).toBeVisible();
   expect(screen.getByRole('link', { name: 'Điều khoản ví dụ' })).toHaveAttribute('href', '#policy-section-0');
+  expect(screen.getByRole('link', { name: 'Điều khoản ví dụ' })).not.toHaveClass('pwc-action-link');
+  const help = screen.getByRole('link', { name: 'Cần giải thích thêm?' });
+  expect(help).toHaveClass('pwc-action-link');
+  expect(help).toHaveAttribute('href', '/contact');
   expect(screen.getByRole('heading', { name: 'Điều khoản ví dụ', level: 2 })).toHaveFocus();
 });
 

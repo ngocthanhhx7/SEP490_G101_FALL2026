@@ -66,7 +66,7 @@ export function ProductCard({ product, onAddStart, onAdded, expandableDescriptio
     </div>
     {!product.inStock && <span className="pwc-shop-badge is-out">Hết hàng</span>}
     {feedback && <p className={`pwc-product-card-feedback ${feedback.ok ? '' : 'is-error'}`} role={feedback.ok ? 'status' : 'alert'}>
-      {feedback.text} <Link to="/customer/cart">Xem giỏ hàng</Link>
+      {feedback.text} <Link className="pwc-action-link" to="/customer/cart">Xem giỏ hàng</Link>
       {feedback.uncertain && ' · Kiểm tra giỏ hàng hoặc tải lại trước khi thử thêm.'}
     </p>}
   </article>;
