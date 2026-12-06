@@ -312,12 +312,15 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
     async visitCancelledByStaff({ eventId, bookingId, visitId, customerId, customerMessage, sitters = [] }, session) {
       const createdAt = new Date(clock());
       const meta = { visitId: String(visitId), bookingId: String(bookingId) };
+      const allRecipientIds = [customerId, ...(sitters ?? []).map(row => row?.sitterId)].filter(Boolean);
+      const fixtureIds = await loadFixtureUserIds(connection, allRecipientIds, { session });
       const upsertNotice = async ({ id, role, to, title, message, email = false }) => {
         if (!id) return;
         const bookingRef = /^\/account\/bookings\/([a-f0-9]{24})(?:\/|[?#]|$)/u.exec(to ?? '')?.[1];
         if (role === 'CUSTOMER' && bookingRef && await col('bookings').findOne({
           _id: new Types.ObjectId(bookingRef), counterProfileHidden: true
         }, { session, projection: { _id: 1 } })) return;
+        const includeEmail = email && !fixtureIds.has(String(id));
         await col('notifications').updateOne(
           { _id: digest([eventId, String(id), role ?? null]) },
           {
@@ -333,7 +336,7 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
               metadata: meta,
               createdAt,
               readAt: null,
-              ...(email && visitEmailFields(createdAt))
+              ...(includeEmail && visitEmailFields(createdAt))
             }
           },
           { upsert: true, session }
