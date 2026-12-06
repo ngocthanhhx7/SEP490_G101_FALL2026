@@ -171,6 +171,7 @@ function requireDependencies({
   ledger,
   capacity,
   authorizeSource,
+  validateTransfer = async () => {},
   clock
 }) {
   const methods = [
@@ -190,6 +191,7 @@ function requireDependencies({
     typeof ledger?.append !== 'function' ||
     typeof capacity?.resolve !== 'function' ||
     typeof authorizeSource !== 'function' ||
+    typeof validateTransfer !== 'function' ||
     typeof clock !== 'function'
   ) {
     throw new TypeError(
@@ -204,6 +206,7 @@ export function createRefundService({
   ledger,
   capacity,
   authorizeSource,
+  validateTransfer = async () => {},
   clock = () => new Date()
 }) {
   requireDependencies({
@@ -212,6 +215,7 @@ export function createRefundService({
     ledger,
     capacity,
     authorizeSource,
+    validateTransfer,
     clock
   });
 
@@ -629,6 +633,16 @@ export function createRefundService({
         if (paidAtIso && Date.parse(paidAtIso) > Date.parse(occurredAt)) {
           fail(422, 'VALIDATION_FAILED', 'paidAt cannot be in the future');
         }
+        await validateTransfer({
+          actor,
+          refund,
+          outcome,
+          amountVnd: transferAmountVnd,
+          transferReference: transferRef,
+          evidenceReference: evidenceRef,
+          paidAt: paidAtIso,
+          transaction
+        });
 
         if (
           outcome === 'UNKNOWN' ||
