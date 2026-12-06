@@ -149,3 +149,25 @@ absent collection as a ready empty source or by inventing a parallel domain sche
 Payroll consumes P41 SettlementRequest and User records directly. Isolated
 Mongo integration tests verify the read contracts with synthetic persisted rows; they
 do not verify the settlement commands, a production collection or any transfer provider.
+
+### Staff and Admin overview fields (UC-81, UC-54, GBR-26)
+
+`GET /api/v1/dashboards/staff` and `GET /api/v1/dashboards/admin` additionally return
+allowlisted `overview` and `openOverThreeDays` fields in the same read-only snapshot
+transaction (all day and month boundaries resolved in `Asia/Ho_Chi_Minh`):
+
+- **`/dashboards/staff` (`overview`):** `visitsToday`, `shopAppointmentsToday`,
+  `needsAction`, `lateVisits` (assigned visits without check-in at least 15 minutes
+  after `startAt`), `openIncidents`, `openComplaints`, `openIncidentsOver3Days`,
+  `openComplaintsOver3Days`.
+- **`/dashboards/admin` (`overview`):** `visitsToday`, `shopAppointmentsToday`,
+  `unassignedVisits`, `openIncidents`, `openComplaints`, `openIncidentsOver3Days`,
+  `openComplaintsOver3Days`, `serviceRevenueMonthVnd` (paid service receipts in the
+  current month minus recorded service refunds, integer VND), `productSalesMonthVnd`
+  (online and counter product sales in the current month, integer VND) and
+  `productSalesMonthUnits`.
+- **`openOverThreeDays` (both endpoints):** up to 50 oldest open `INCIDENT` and
+  `COMPLAINT` records open more than 72 hours, each containing only `id`, `kind`,
+  `code`, `customerName`, `bookingId`, `orderId`, `referenceCode`, `openDays`,
+  `openedAt` and `state`. Private complaint/incident text, phone numbers and evidence
+  URLs are excluded.
