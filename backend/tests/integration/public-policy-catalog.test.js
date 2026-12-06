@@ -112,7 +112,7 @@ test('registration consents must use the unambiguous current versions, not histo
 
 test('public legal HTML contains approved policy text without scripts and rejects unavailable policies', async () => {
   const app = express();
-  const { mount, router } = publicPolicyModule({ connection, clock: () => now });
+  const { mount, router } = publicPolicyModule({ connection, clock: () => now + 86400000 });
   app.use(requestId);
   app.use(mount, router);
   app.use(errorHandler(() => {}));
@@ -121,7 +121,7 @@ test('public legal HTML contains approved policy text without scripts and reject
   await request(app).get(legalPath + 'privacy').expect(404);
   await request(app).get(legalPath + 'booking').expect(404);
 
-  const published = await Policy.create(row('privacy', 4, now - 10, {
+  const published = await Policy.create(row('privacy', 4, '2026-10-30T00:00:00+07:00', {
     title: 'Bảo mật & quyền riêng tư',
     sections: [{ heading: 'Dữ liệu', paragraphs: ['<script>alert(1)</script>'], items: ['Số điện thoại'] }]
   }));
@@ -130,6 +130,7 @@ test('public legal HTML contains approved policy text without scripts and reject
       .expect('Content-Type', /text\/html/).expect('Cache-Control', 'no-store').expect(200);
     expect(privacy.headers['content-security-policy']).toContain("default-src 'none'");
     expect(privacy.text).toContain('<h1>Bảo mật &amp; quyền riêng tư</h1>');
+    expect(privacy.text).toContain('<time datetime="2026-10-29T17:00:00.000Z">30/10/2026</time>');
     expect(privacy.text).toContain('<li>Số điện thoại</li>');
     expect(privacy.text).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(privacy.text).not.toContain('<script');
