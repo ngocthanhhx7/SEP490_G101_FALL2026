@@ -22,6 +22,15 @@ export function projectVisitCareReport(visit, { asOf, sitterName = null, custome
   return {
     id: String(visit._id),
     ...(visit.snapshots?.workflow ? { workflow: workflowProjection(visit, { customer: customerView }) } : {}),
+    ...(visit.snapshots?.serviceName ? { serviceName: visit.snapshots.serviceName } : {}),
+    ...(Array.isArray(visit.snapshots?.pets) && visit.snapshots.pets.length ? {
+      pets: visit.snapshots.pets.slice(0, 10)
+        .filter(pet => pet && typeof pet.name === 'string' && pet.name.trim())
+        .map(pet => ({
+          ...(pet.id !== undefined && pet.id !== null ? { id: String(pet.id) } : {}),
+          name: pet.name.trim()
+        }))
+    } : {}),
     startAt: visit.startAt ?? null,
     endAt: visit.endAt ?? null,
     checkInAt: visit.checkInAt ?? null,
@@ -39,6 +48,7 @@ export function projectVisitCareReport(visit, { asOf, sitterName = null, custome
       .slice(0, 2)
       .map(({ kind, mediaId }) => ({ kind, mediaId })),
     state: visit.state,
+    ...(visit.sitterId ? { sitterId: String(visit.sitterId) } : {}),
     sitterName
   };
 }

@@ -5,7 +5,7 @@ import { travelCommand, travelLocation } from '../../validators/visit-travel.val
 import { assertEmployeeSchedulingStorage } from './scheduling-storage.service.js';
 import { edgeKey } from '../sitter-matching/routing.service.js';
 import { dogWalkLocationId, dogWalkLocationExpiresAt, isDogWalkService, isDogWalkWindowOpen,
-  TRAVEL_BOOKING_STATES } from './dog-walk-location.service.js';
+  parseDogWalkCheckInAt, TRAVEL_BOOKING_STATES } from './dog-walk-location.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const FRESH_MS = 90000, BEFORE_MS = 30 * 60000;
@@ -29,9 +29,13 @@ export function createVisitTravelService({ repository, routingProvider, clock = 
     const available = Boolean(windowOpen(visit, clock())), matches = row?.sitterId === String(visit.sitterId);
     const fresh = available && matches && row.sharing && row.coordinates?.length === 2 &&
       row.observedAt && clock() - row.observedAt.getTime() <= FRESH_MS && row.accuracyMeters <= 100;
+    const point = visit.snapshots?.point?.coordinates;
+    const homeCoordinates = dogWalk && available && Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
+      ? point : null;
     return { visitId: String(visit._id), available, version: matches ? row.version : 0,
       state: available && matches ? row.state : 'NOT_SHARING', sharing: Boolean(available && matches && row.sharing),
       fresh: Boolean(fresh), ...(owner && available && matches && row.sharing ? { sessionId: row.sessionId } : {}),
+      ...(homeCoordinates ? { homeCoordinates } : {}),
       location: fresh ? { coordinates: row.coordinates, accuracyMeters: row.accuracyMeters, observedAt: row.observedAt } : null,
       updatedAt: matches ? row.updatedAt : null, serverTime: new Date(clock()) };
   }
@@ -53,7 +57,7 @@ export function createVisitTravelService({ repository, routingProvider, clock = 
     await assertEmployeeSchedulingStorage(Travel.db);
     return uow.run(async session => {
       const now = clock();
-      const window = dogWalk ? { state: 'IN_PROGRESS', checkInAt: { $type: 'date' }, checkOutAt: null }
+      const window = dogWalk ? { state: 'IN_PROGRESS', checkInAt: { $ne: null }, checkOutAt: null }
         : { state: 'ASSIGNED', checkInAt: null, startAt: { $lte: new Date(now + BEFORE_MS) }, endAt: { $gt: new Date(now) } };
       // The visit write serializes with check-out and operational closure.
       const visit = await col('visits').findOneAndUpdate({ _id: oid(visitId), sitterId: oid(actor.userId), ...window },
@@ -95,7 +99,7 @@ export function createVisitTravelService({ repository, routingProvider, clock = 
         const at = new Date(clock()), next = { _id: recordId(visitId), sitterId: actor.userId, version: expectedVersion + 1,
           state: action === 'START' ? 'EN_ROUTE' : action === 'ARRIVED' ? 'ARRIVED' : 'STOPPED',
           sharing: action === 'START', sessionId: action === 'START' ? randomUUID() : null,
-          updatedAt: at, expiresAt: dogWalk ? dogWalkLocationExpiresAt(visit) : visit.endAt, coordinates: [] };
+          updatedAt: at, expiresAt: dogWalk ? dogWalkLocationExpiresAt(visit, clock()) : visit.endAt, coordinates: [] };
         await Travel.replaceOne({ _id: next._id }, next, { upsert: true, session });
         if (!dogWalk) await models.EmployeeScheduleEvent.create([{ type: `TRAVEL_${action}`, actorId: actor.userId,
           sitterId: actor.userId, visitId, at }], { session });
@@ -106,7 +110,8 @@ export function createVisitTravelService({ repository, routingProvider, clock = 
       const input = travelLocation(body, clock());
       return write(actor, visitId, async (visit, row, session) => {
         if (!row?.sharing || row.state !== 'EN_ROUTE' || row.sessionId !== input.sessionId) fail('LOCATION_SHARING_STOPPED', 'Location sharing is stopped', 409);
-        if (dogWalk && input.observedAt < visit.checkInAt) fail('LOCATION_STALE', 'Location must be captured after check-in', 409);
+        const checkInAt = parseDogWalkCheckInAt(visit.checkInAt);
+        if (dogWalk && (!checkInAt || input.observedAt < checkInAt)) fail('LOCATION_STALE', 'Location must be captured after check-in', 409);
         if (row.observedAt && row.observedAt >= input.observedAt) fail('LOCATION_OUT_OF_ORDER', 'Newer location already received', 409);
         const next = { ...row, ...input, updatedAt: new Date(clock()) };
         await Travel.updateOne({ _id: recordId(visitId) }, { $set: { ...input, updatedAt: next.updatedAt } }, { session });
