@@ -32,11 +32,19 @@ export function selectChecks(eventName, baseBranch, paths) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { GITHUB_EVENT_NAME: eventName, GITHUB_BASE_REF: baseBranch, GITHUB_OUTPUT: output } = process.env;
-  const [base, head] = process.argv.slice(2);
+  const [head] = process.argv.slice(2);
   let paths = [];
   if (eventName === 'pull_request' && baseBranch === 'develop') {
-    if (![base, head].every(sha => /^[a-f0-9]{40}$/.test(sha ?? ''))) {
-      throw new Error('Expected base and head commit SHAs from the pull request');
+    if (!/^[a-f0-9]{40}$/.test(head ?? '')) {
+      throw new Error('Expected the head commit SHA from the pull request');
+    }
+    // The event base SHA can lag behind the merge commit checked out by Actions.
+    const parents = execFileSync('git', ['show', '-s', '--format=%P', 'HEAD'], {
+      encoding: 'utf8'
+    }).trim().split(' ');
+    const [base, mergeHead] = parents;
+    if (parents.length !== 2 || mergeHead !== head) {
+      throw new Error('Expected the checked-out pull request merge commit to match the event head');
     }
     // Disabling rename detection includes both sides of moves across packages.
     const range = base + '...' + head;

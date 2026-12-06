@@ -27,9 +27,8 @@ jobs:
       - run: node --test .github/workflows/change-scope.test.mjs
       - id: select
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node .github/workflows/change-scope.mjs "$PR_BASE_SHA" "$PR_HEAD_SHA"
+        run: node .github/workflows/change-scope.mjs "$PR_HEAD_SHA"
   backend-quality:
     needs: scope
     if: ${{ needs.scope.outputs.backend == 'true' || needs.scope.outputs.frontend == 'true' }}
