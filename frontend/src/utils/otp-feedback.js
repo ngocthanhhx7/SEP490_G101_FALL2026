@@ -14,7 +14,7 @@ const MESSAGES = Object.freeze({
   OTP_DELIVERY_UNAVAILABLE: 'Chưa thể gửi mã OTP. Vui lòng thử lại sau.',
   OTP_RATE_LIMITED: 'Bạn đã yêu cầu mã quá nhanh. Vui lòng thử lại sau.',
   RATE_LIMITED: 'Bạn đã vượt quá số lần thử cho phép. Vui lòng thử lại sau.',
-  PROVIDER_UNAVAILABLE: 'Dịch vụ gửi mã OTP đang tạm gián đoạn. Vui lòng thử lại sau.',
+  PROVIDER_UNAVAILABLE: 'Không thể gửi mã xác thực lúc này. Vui lòng thử lại sau vài phút.',
 });
 
 function formatRetryTime(error, now = Date.now()) {

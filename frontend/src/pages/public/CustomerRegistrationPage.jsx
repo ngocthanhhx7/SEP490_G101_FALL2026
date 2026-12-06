@@ -23,7 +23,7 @@ function formatTimer(seconds) {
 function messageForError(error) {
   if (!error || typeof error.code !== 'string') return 'Không thể hoàn tất đăng ký. Vui lòng thử lại.';
   if (error.code === 'SMS_UNAVAILABLE') return 'SMS hiện không khả dụng. Bạn có thể đăng ký bằng email.';
-  if (error.code === 'PROVIDER_UNAVAILABLE') return 'Chưa thể gửi mã xác minh. Hãy thử lại sau.';
+  if (error.code === 'PROVIDER_UNAVAILABLE') return 'Không thể gửi mã xác thực lúc này. Vui lòng thử lại sau vài phút.';
   const otpMessage = otpFeedback(error);
   if (otpMessage) return otpMessage;
   if (error.code === 'OTP_RATE_LIMITED' || error.code === 'RATE_LIMITED') {
