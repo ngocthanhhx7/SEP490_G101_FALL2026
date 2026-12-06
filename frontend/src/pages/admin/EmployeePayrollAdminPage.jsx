@@ -150,6 +150,9 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
       return {
         summary: overview?.summary,
         payPolicy: overview?.payPolicy,
+        hasSimulatedDemo: Boolean(overview?.hasSimulatedDemo || statements?.hasSimulatedDemo || advances?.hasSimulatedDemo),
+        hasSimulatedStatements: Boolean(overview?.hasSimulatedDemo || statements?.hasSimulatedDemo),
+        hasSimulatedAdvances: Boolean(advances?.hasSimulatedDemo),
         advances: advances.items,
         statements: statements.items,
         adjustments: adjustments.items,
@@ -432,6 +435,7 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
           </label>
         </header>
         <PayrollFilters kind="advances" value={filters.advances} employees={employees} busy={state.busy||!!uncertain} onChange={value=>changeFilters('advances',value)}/>
+        {state.data?.hasSimulatedAdvances && <Notice state="info" title="Bao gồm đề nghị tạm ứng mô phỏng đồ án">Đề nghị tạm ứng của nhân sự mẫu dùng cho trình diễn đồ án, không tạo giao dịch chi trả hay chứng từ chuyển khoản thật.</Notice>}
         {state.data && <OperationsTable
           label="Đề nghị tạm ứng"
           rows={state.data?.advances ?? []}
@@ -480,6 +484,7 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
             Mở từng phiếu để xem cách tính, in, duyệt hoặc ghi nhận giao dịch đã thực hiện.
           </p>
         </header>
+        {state.data?.hasSimulatedStatements && <Notice state="info" title="Bao gồm hồ sơ lương mô phỏng đồ án">Phiếu lương của nhân sự mẫu dùng dữ liệu ca chăm sóc mô phỏng cho mục đích trình diễn, không tạo nghĩa vụ chi trả hay chứng từ chuyển khoản ngân hàng thật.</Notice>}
         <PayrollFilters kind="statements" value={filters.statements} employees={employees} busy={state.busy||!!uncertain} onChange={value=>changeFilters('statements',value)}/>
         {state.data && <OperationsTable
           label="Danh sách phiếu lương"

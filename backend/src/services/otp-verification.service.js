@@ -7,6 +7,7 @@ import { userModel as createUserModel } from '../models/user.model.js';
 import { createContactChangeAuditService } from './contact-change-audit.service.js';
 import { canonicalizeContact } from './contact-crypto.service.js';
 import { createApplicationOnboardingService } from './applications/application-onboarding.service.js';
+import { isFixtureAccount } from './fixture-isolation.service.js';
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -152,11 +153,35 @@ export function createOtpService({ connection, User, models = identityModels(con
       await reserveChallenge();
     }
 
+    let isFixtureTarget = false;
+    try {
+      let targetUserId = actor?.userId ?? null;
+      if (!targetUserId && typeof models?.Contact?.findOne === 'function') {
+        const existingContact = await models.Contact.findOne({
+          channel,
+          lookupKey: contactLookup,
+          state: { $in: ['VERIFIED', 'UNVERIFIED'] }
+        }).select('userId').lean();
+        targetUserId = existingContact?.userId ?? null;
+      }
+      if (targetUserId && typeof connection?.db?.collection === 'function') {
+        isFixtureTarget = await isFixtureAccount(connection, targetUserId);
+      } else if (targetUserId && typeof userStore?.exists === 'function') {
+        isFixtureTarget = Boolean(await userStore.exists({
+          _id: targetUserId,
+          $or: [{ synthetic: true }, { fixtureKey: { $type: 'string', $ne: '' } }]
+        }));
+      }
+    } catch {
+      isFixtureTarget = false;
+    }
+
     let delivery;
     try {
       delivery = await contactDelivery.send({
         kind: 'OTP', channel, to: canonicalValue, purpose, operationId: challengeId,
-        code, expiresAt: expiresAt.toISOString()
+        code, expiresAt: expiresAt.toISOString(),
+        ...(isFixtureTarget ? { isFixture: true } : {})
       });
     } catch {
       delivery = { status: 'FAILED', code: 'PROVIDER_UNAVAILABLE' };

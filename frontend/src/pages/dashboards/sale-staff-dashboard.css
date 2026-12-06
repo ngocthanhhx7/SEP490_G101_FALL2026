@@ -73,6 +73,8 @@
 }
 
 .pwc-sales-dashboard__section {
+  min-width: 0;
+  max-width: 100%;
   margin-top: 20px;
   padding: 20px;
   border: 1px solid #e4d9ee;
@@ -136,6 +138,8 @@
 }
 
 .pwc-sales-dashboard__table-wrap {
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
 }
 

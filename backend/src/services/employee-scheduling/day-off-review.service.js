@@ -6,6 +6,7 @@ import { createSchedulingNotifications } from '../notifications/scheduling-notif
 import { payrollModels } from '../../models/payroll.model.js';
 import { groomingCheckedIn, groomingPetForSitter } from './day-off-request.repository.js';
 import { getDayOffServiceDate } from '../day-off-request.service.js';
+import { fixtureOperatorFilter, isFixtureAccount, isFixtureKey } from '../fixture-isolation.service.js';
 
 const STATES = ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN'];
 const MAX_DAYS = 3660;
@@ -64,8 +65,11 @@ export function createDayOffReviewService({ repository, connection, requeue, clo
     const staffMessage = type === 'DayOffRequested' ? 'Có đơn xin nghỉ mới cần xét duyệt.'
       : type === 'DayOffWithdrawn' ? 'Pet Sitter đã rút đơn nghỉ đang chờ duyệt.'
         : 'Một đơn nghỉ đã được duyệt. Hãy kiểm tra các visit và lịch grooming bị ảnh hưởng.';
-    const recipients = ['DayOffRequested', 'DayOffApproved', 'DayOffWithdrawn'].includes(type)
-      ? await col('users').find({ state: 'ACTIVE', roles: { $in: ['STAFF', 'ADMIN'] }, synthetic: { $ne: true } },
+    const isStaffEvent = ['DayOffRequested', 'DayOffApproved', 'DayOffWithdrawn'].includes(type);
+    const fixtureOnly = isStaffEvent && (isFixtureKey(request.fixtureKey)
+      || await isFixtureAccount({ db: { collection: col } }, request.sitterId, { session }));
+    const recipients = isStaffEvent
+      ? await col('users').find({ state: 'ACTIVE', roles: { $in: ['STAFF', 'ADMIN'] }, ...fixtureOperatorFilter({ fixtureOnly }) },
         { session, projection: { _id: 1, roles: 1 } }).limit(500).toArray() : [];
     const notices = recipients.map(user => ({ recipientId: String(user._id), role: user.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF',
       title: type === 'DayOffRequested' ? 'Đơn xin nghỉ mới' : 'Lịch làm việc thay đổi',

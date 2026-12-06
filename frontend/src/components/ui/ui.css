@@ -23,6 +23,13 @@
   padding: var(--pwc-space-2) var(--pwc-space-3); border: 2px solid var(--pwc-border);
   border-radius: var(--pwc-radius-control); background: var(--pwc-surface); color: var(--pwc-ink);
 }
+select.pwc-control {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+select.pwc-control::-ms-expand { display: none; }
 .pwc-control::placeholder { color: var(--pwc-ink-muted); opacity: 1; }
 .pwc-control[aria-invalid='true'] { border-color: var(--pwc-error); }
 .pwc-control:disabled { color: var(--pwc-disabled-ink); background: var(--pwc-disabled-surface); opacity: 1; }
