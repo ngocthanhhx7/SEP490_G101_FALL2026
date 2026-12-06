@@ -20,6 +20,7 @@ export function AllVisitsTable({ api, filters, workAreas, onWorkflow, onOpenDisp
       ? 'Kết quả tìm kiếm gồm cả các buổi đã qua, buổi mới nhất trước.'
       : 'Các buổi từ 00:00 hôm nay trở đi, theo giờ bắt đầu.'}</p>
     <OperationsTable label="Tất cả buổi" rows={items} empty="Không có buổi nào khớp."
+      rowClassName={row => (row.late ? 'visit-board__row--late' : undefined)}
       columns={[
         { key: 'visit', label: 'Buổi chăm sóc', render: row => <VisitBoardSummary row={row} /> },
         { key: 'customer', label: 'Khách hàng', render: row => <VisitBoardCustomer row={row} /> },

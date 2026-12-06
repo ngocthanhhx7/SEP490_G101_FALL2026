@@ -171,6 +171,22 @@ test('UC-46 exposes the map only after dog walk check-in while travel is enabled
   }
 });
 
+test('NFR-02 (ST-SEC-26): keeps dog walkLocation.available true from check-in until check-out even past endAt+2h and with ISO string checkInAt', async () => {
+  const saved = await col('visits').findOne({ _id: active });
+  await col('visits').updateOne({ _id: active }, {
+    $set: {
+      endAt: new Date(at('04:00').getTime()),
+      checkInAt: at('03:30').toISOString()
+    }
+  });
+  try {
+    const { actions } = (await read(active).expect(200)).body.data;
+    expect(actions.walkLocation).toEqual({ eligible: true, available: true });
+  } finally {
+    await col('visits').updateOne({ _id: active }, { $set: { endAt: saved.endAt, checkInAt: saved.checkInAt } });
+  }
+});
+
 test.each([['SCHEDULED', true], ['ASSIGNED awaiting handover', true], ['COMPLETED', true], ['CANCELLED', false]])(
   'ST-CAS-01 reports customer incident eligibility for a %s visit outside live dog walking', async (state, eligible) => {
     const bookingId = oid(), visitId = oid();

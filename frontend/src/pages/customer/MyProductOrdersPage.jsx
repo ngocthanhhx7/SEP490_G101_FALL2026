@@ -22,9 +22,10 @@ const PAYOS_CHECKOUT = /^https:\/\/pay\.payos\.vn\/web\//u;
 const payable = (order) => order.paymentMethod === 'PREPAID' && order.status === 'PLACED' && !order.paid
   && Date.parse(order.paymentDeadlineAt) > Date.now();
 
-function PaymentStatus({ order, api, notice }) {
+function PaymentStatus({ order, api, notice, onRefresh }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [simulatedOnly, setSimulatedOnly] = useState(false);
   async function pay() {
     setBusy(true); setError('');
     try {
@@ -32,7 +33,22 @@ function PaymentStatus({ order, api, notice }) {
       if (!PAYOS_CHECKOUT.test(checkoutUrl)) throw new Error('unexpected payment page');
       window.location.assign(checkoutUrl);
     } catch (failure) {
+      if (failure?.code === 'FIXTURE_PAYMENT_SIMULATED_ONLY') setSimulatedOnly(true);
       setError(productErrorText(failure));
+      setBusy(false);
+    }
+  }
+  async function confirmSimulated() {
+    if (typeof api?.confirmSimulatedPayment !== 'function') return;
+    setBusy(true); setError('');
+    try {
+      await api.confirmSimulatedPayment(order.id);
+      setSimulatedOnly(false);
+      await onRefresh?.();
+    } catch (failure) {
+      setError(productErrorText(failure));
+      if (failure?.code === 'ORDER_PAYMENT_EXPIRED' || failure?.code === 'ORDER_STATE_CONFLICT') onRefresh?.();
+    } finally {
       setBusy(false);
     }
   }
@@ -52,8 +68,11 @@ function PaymentStatus({ order, api, notice }) {
     {order.paymentDeadlineAt && <p className="pwc-shop-hint">Thanh toán trước {formatOrderDateTime(order.paymentDeadlineAt)}.</p>}
     {notice && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{notice}</p>}
     {error && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{error}</p>}
-    {payable(order) && <button type="button" className="pwc-shop-primary-button" disabled={busy} onClick={pay}>
-      {busy ? 'Đang mở trang thanh toán…' : 'Thanh toán qua payOS'}</button>}
+    {payable(order) && (simulatedOnly && typeof api?.confirmSimulatedPayment === 'function'
+      ? <Button type="button" variant="secondary" disabled={busy} onClick={confirmSimulated}>
+        {busy ? 'Đang xác nhận mô phỏng…' : 'Xác nhận thanh toán mô phỏng (Đồ án)'}</Button>
+      : <button type="button" className="pwc-shop-primary-button" disabled={busy} onClick={pay}>
+        {busy ? 'Đang mở trang thanh toán…' : 'Thanh toán qua payOS'}</button>)}
   </>;
 }
 
@@ -186,7 +205,7 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
       <dt>Cách nhận</dt><dd>{PRODUCT_RECEIVE_LABELS[order.receiveMethod]}</dd>
       {order.deliveryAddress && <><dt>Địa chỉ</dt><dd>{order.deliveryAddress.location}</dd></>}
       <dt>Thanh toán</dt><dd>{PRODUCT_PAYMENT_LABELS[order.paymentMethod].title}<br />
-        <PaymentStatus order={order} api={api} notice={notice} /></dd>
+        <PaymentStatus order={order} api={api} notice={notice} onRefresh={onRefresh} /></dd>
       {order.trackingCode && <><dt>Mã vận đơn</dt><dd>{order.trackingCode}</dd></>}
     </dl>
     <div style={{ borderTop: '1px solid var(--shop-border)', marginTop: '1rem', paddingTop: '.75rem' }}>

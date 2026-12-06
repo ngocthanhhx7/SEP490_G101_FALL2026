@@ -96,6 +96,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         areaCode: row.areaCode ?? null, state: row.state, customerName: names.get(String(row.customerId)) ?? null,
         sitterId: row.sitterId ? String(row.sitterId) : null, sitterName: names.get(String(row.sitterId)) ?? null,
         unassignedOverdue: row.state === 'SCHEDULED' && !row.sitterId && row.startAt.getTime() <= now,
+        late: row.state === 'ASSIGNED' && !row.checkInAt && row.startAt instanceof Date && row.startAt.getTime() <= now - 15 * MINUTE,
         ...(!needs ? { pendingInvitationCount: row.state === 'SCHEDULED' ? (offerCounts.get(String(row._id)) ?? 0) : 0 } : {}),
         ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
         reviewCode: row.dispatchReview?.code ?? null, ...(needs ? { reasons: reasonsOfVisit(row, now) } : {}) };

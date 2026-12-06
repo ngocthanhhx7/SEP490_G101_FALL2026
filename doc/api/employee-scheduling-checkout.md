@@ -36,14 +36,14 @@ the incident runtime is enabled.
 
 | Method/path under `/api/v1/employee-scheduling` | Input/result |
 | --- | --- |
-| GET `/visits/:id/dog-walk` | Assigned sitter or owning customer; current sharing status and fresh location |
+| GET `/visits/:id/dog-walk` | Assigned sitter or owning customer; current sharing status, fresh location and `homeCoordinates` while available |
 | POST `/visits/:id/dog-walk` | Assigned sitter; action START/STOP and expectedVersion |
 | PUT `/visits/:id/dog-walk/location` | Assigned sitter; same sample contract as pre-visit travel |
 
-The walk uses a separate record in the existing expiring travel collection. New updates
-replace the previous coordinate. Stop clears the coordinate, and check-out or operational
-closure deletes the record in the same transaction. The existing TTL expires unattended
-records at the latest allowed checkout time (two hours after the scheduled end).
+The walk uses a separate record in the existing expiring travel collection from check-in until
+check-out (GBR-41). New updates replace the previous coordinate. Stop clears the coordinate,
+and check-out or operational closure deletes the record in the same transaction. The existing
+TTL expires unattended records two hours after the later of the scheduled end and sharing start.
 
 Map API `/api/v1/maps/search` accepts POST `{query}` with `MAPS_ENABLED=true`. Configured
 Google returns at most five `{label, coordinates}` results. Vietmap returns

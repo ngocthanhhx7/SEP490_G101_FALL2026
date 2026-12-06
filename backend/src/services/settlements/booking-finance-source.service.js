@@ -273,6 +273,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             const effectiveNote = (customerNote !== undefined ? customerNote : (visit.customerNote ?? '')).trim();
             if (!effectiveNote) {
               throw new AppError(422, 'VALIDATION_FAILED', 'Customer note is required', {
+                messageCode: 'MSG01',
                 fieldErrors: { customerNote: 'Trường này là bắt buộc.' }
               });
             }

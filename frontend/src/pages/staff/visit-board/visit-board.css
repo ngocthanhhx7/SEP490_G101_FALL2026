@@ -350,3 +350,17 @@
 
 .visit-board__actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pwc-space-1) var(--pwc-space-3); }
 .visit-board__reassign { display: inline-block; text-decoration: none; }
+.visit-board .ops-table tbody tr.visit-board__row--late {
+  background: #fff1f3;
+}
+.visit-board .ops-table tbody tr.visit-board__row--late td:first-child {
+  border-left: 4px solid var(--vb-badge-danger-ink);
+}
+@container visit-board (max-width: 719px) {
+  .visit-board .ops-table tbody tr.visit-board__row--late {
+    border-left: 4px solid var(--vb-badge-danger-ink);
+  }
+  .visit-board .ops-table tbody tr.visit-board__row--late td:first-child {
+    border-left: 0;
+  }
+}

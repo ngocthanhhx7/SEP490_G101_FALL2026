@@ -138,7 +138,7 @@ function Progress({ visit, steps }) {
   );
 }
 
-function ReportAction({ bookingId, visitId }) {
+function ReportAction({ bookingId, visitId, onViewSitterProfile = null }) {
   const api = useMemo(() => createServiceBasketApi(), []);
   const images = useMemo(() => createPrivateImageApi(), []);
   const complaints = useMemo(() => createComplaintApi(), []);
@@ -181,8 +181,10 @@ function ReportAction({ bookingId, visitId }) {
   return (
     <BookingVisitReport
       visit={report.data.visit}
+      buttonLabel="Xem báo cáo chăm sóc"
       readEvidence={images.read}
       complaintAction={report.data.complaintAction}
+      onViewSitterProfile={onViewSitterProfile}
     />
   );
 }
@@ -506,7 +508,11 @@ function Tracker({ bookingId, visitId }) {
             )}
             {actions.careReport && (
               <div className="visit-tracker-hero__cta">
-                <ReportAction bookingId={booking.id} visitId={visit.id} />
+                <ReportAction
+                  bookingId={booking.id}
+                  visitId={visit.id}
+                  onViewSitterProfile={actions.profile ? () => setProfileOpen(true) : null}
+                />
               </div>
             )}
           </section>

@@ -183,9 +183,9 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       const labels = { CHECK_IN: ['Đã bắt đầu chăm sóc', 'Người chăm sóc đã ghi nhận bắt đầu buổi chăm sóc.'],
         CHECK_OUT: ['Đã hoàn thành buổi chăm sóc', 'Người chăm sóc đã ghi nhận hoàn thành. Bạn có thể xem chi tiết trong đơn chăm sóc.'] };
       if (!labels[operation]) return;
-      const to = /^[a-f0-9]{24}$/.test(bookingId ?? '') && /^[a-f0-9]{24}$/.test(visitId ?? '')
+      const to = /^[a-f0-9]{24}$/i.test(bookingId ?? '') && /^[a-f0-9]{24}$/i.test(visitId ?? '')
         ? '/account/bookings/' + bookingId + '/visits/' + visitId : '/account/bookings';
-      await write(`visit:${visitId}:${version}`, `Visit${operation}`, [{ id: customerId, to }], ...labels[operation], session);
+      await write(`visit:${visitId}:${version}`, `Visit${operation}`, [{ id: customerId, role: 'CUSTOMER', to }], ...labels[operation], session);
     },
     async faultyProductClaim({ event, claim }, session) {
       const claimId = String(claim._id);

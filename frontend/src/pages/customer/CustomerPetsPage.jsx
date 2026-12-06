@@ -8,7 +8,10 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
-import { customerPetBody, newCustomerPet, petCareStatus } from '../../utils/customer-pet-profile.js';
+import {
+  PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, customerPetBody, newCustomerPet,
+  petCareStatus, validateCustomerPetFields
+} from '../../utils/customer-pet-profile.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import { CustomerPetForm } from './CustomerPetForm.jsx';
 import { PetOnboardingWizard } from './PetOnboardingWizard.jsx';
@@ -27,6 +30,8 @@ export function CustomerPetsPage({ api: suppliedApi }) {
   const [importBusy, setImportBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false), [stale, setStale] = useState(false), [reloadAfterDiscard, setReloadAfterDiscard] = useState(false);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [created, setCreated] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({}), [requestedGroup, setRequestedGroup] = useState(null);
+  const editFormRef = useRef(null), submitClickedRef = useRef(false);
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => { setSaved(''); setCreated(null); }, 5000);
@@ -35,10 +40,10 @@ export function CustomerPetsPage({ api: suppliedApi }) {
   const attempt = useRef(null), locked = useRef(false), initial = useRef('');
   const catalog = resource.data, items = catalog?.items ?? [], pet = petId ? items.find(row => row.id === petId) : null;
   const breed = row => catalog?.breeds.find(b => b.code === row.breedCode)?.name ?? row.breedCode;
-  const close = () => { setEditor(null); setDraft(null); setDiscard(false); setReloadAfterDiscard(false); setStale(false); setError(''); };
+  const close = () => { setEditor(null); setDraft(null); setDiscard(false); setReloadAfterDiscard(false); setStale(false); setError(''); setFieldErrors({}); setRequestedGroup(null); submitClickedRef.current = false; };
   function edit(row, group = 'basic', openImport = false) {
     if (photoBusy || busy || uncertain) return;
-    const next = newCustomerPet(row); initial.current = JSON.stringify(next); setDraft(next); setEditor({ id: row?.id, version: row?.version, group, openImport }); setError(''); setSaved('');
+    const next = newCustomerPet(row); initial.current = JSON.stringify(next); setDraft(next); setEditor({ id: row?.id, version: row?.version, group, openImport }); setError(''); setSaved(''); setFieldErrors({}); setRequestedGroup(null); submitClickedRef.current = false;
   }
   function requestClose() { if (busy || uncertain || importBusy) return; if (JSON.stringify(draft) !== initial.current) setDiscard(true); else close(); }
   async function execute(operation) {
@@ -61,7 +66,47 @@ export function CustomerPetsPage({ api: suppliedApi }) {
     if (!globalThis.crypto?.randomUUID) { setError('Trình duyệt chưa tạo được mã yêu cầu an toàn.'); return; }
     attempt.current = { ...operation, key: globalThis.crypto.randomUUID() }; execute(attempt.current);
   }
-  function save(event) { event.preventDefault(); if (busy || uncertain || importBusy || photoBusy) return; start({ type: 'save', id: editor.id, body: customerPetBody(draft, editor.id ? editor.version : undefined) }); }
+  function handleDraftChange(nextDraft, changedField) {
+    setDraft(nextDraft);
+    setFieldErrors(current => {
+      if (!Object.keys(current).length) return current;
+      if (changedField) {
+        const copy = { ...current };
+        delete copy[changedField];
+        if (changedField === 'species') delete copy.breedCode;
+        return copy;
+      }
+      return {};
+    });
+  }
+  function save(event) {
+    event.preventDefault();
+    const viaUserSubmit = submitClickedRef.current || Boolean(event.nativeEvent?.submitter);
+    submitClickedRef.current = false;
+    if (busy || uncertain || importBusy || photoBusy) return;
+    const nextErrors = validateCustomerPetFields(draft, {
+      fields: ['name', 'breedCode', 'weightKg', 'ageMonths'],
+      careFields: Object.keys(PET_CARE_LABELS)
+    });
+    if (viaUserSubmit && !draft.careNeedsConfirmed) {
+      nextErrors.careNeedsConfirmed = PET_CONFIRM_REQUIRED_MESSAGE;
+    }
+    if (Object.keys(nextErrors).length) {
+      setFieldErrors(nextErrors);
+      const firstKey = Object.keys(nextErrors)[0];
+      const targetGroup = ['name', 'breedCode', 'weightKg', 'ageMonths'].includes(firstKey) ? 'basic'
+        : ['feeding', 'handling'].includes(firstKey) ? 'daily'
+          : ['health', 'allergies', 'medication', 'vaccination'].includes(firstKey) ? 'health'
+            : ['emergencyContact', 'veterinaryContact'].includes(firstKey) ? 'contacts' : null;
+      if (targetGroup) setRequestedGroup({ group: targetGroup, seq: Date.now() });
+      globalThis.requestAnimationFrame(() => {
+        editFormRef.current?.querySelector('[aria-invalid="true"]')?.focus();
+      });
+      return;
+    }
+    setFieldErrors({});
+    start({ type: 'save', id: editor.id, body: customerPetBody(draft, editor.id ? editor.version : undefined) });
+  }
   return <section className="customer-pets" aria-labelledby="customer-pets-title">
     {petId && <Link className="pet-back" data-page-back to="/account/pets"><ArrowLeft size={17} />Thú cưng của tôi</Link>}
     {!pet && <header className="pet-page-heading"><div><span className="pet-eyebrow">Đồng hành cùng bạn</span><h1 id="customer-pets-title">{petId ? pet?.name ?? 'Hồ sơ thú cưng' : 'Thú cưng của tôi'}</h1><p>{petId ? 'Ảnh, thói quen và lưu ý để mỗi buổi chăm sóc phù hợp hơn.' : 'Lưu những điều riêng của từng bé, để người chăm sóc hiểu và chuẩn bị tốt hơn.'}</p></div>
@@ -84,13 +129,13 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       onEdit={(group, openImport) => edit(pet, group, openImport)} onArchive={() => { setArchive(pet); setError(''); }} onPhotoSaved={resource.retry} onPhotoBusyChange={setPhotoBusy} />}
     {editor && !editor.id && draft && catalog && <PetOnboardingWizard draft={draft} change={setDraft} catalog={catalog} api={api} onClose={close} onSaved={(row, photoSaved) => { close(); setCreated(row.id); setSaved(photoSaved ? 'Đã lưu hồ sơ và ảnh của bé.' : 'Đã lưu thú cưng. Bạn có thể bổ sung ảnh và thông tin trong hồ sơ.'); resource.retry(); }} />}
     <Dialog open={Boolean(editor?.id)} title={`Chỉnh sửa hồ sơ ${draft?.name || 'thú cưng'}`} className="pet-editor-dialog" dismissible={!busy && !uncertain && !importBusy} onClose={requestClose}>
-      {editor?.id && draft && catalog && <form className="pet-editor-form" onSubmit={save} onInvalidCapture={event => { const section = event.target.closest('details'); if (section) section.open = true; }} aria-label="Hồ sơ thú cưng">
+      {editor?.id && draft && catalog && <form ref={editFormRef} className="pet-editor-form" noValidate onSubmit={save} onInvalidCapture={event => { const section = event.target.closest('details'); if (section) section.open = true; }} aria-label="Hồ sơ thú cưng">
         <div className="pet-editor-scroll">
-        <PetRecordImport initiallyOpen={editor.openImport} disabled={busy || uncertain || photoBusy} onBusyChange={setImportBusy} onApply={entries => setDraft(value => ({ ...value, careNeedsConfirmed: false, careProfile: { ...value.careProfile, ...entries } }))} />
-        <CustomerPetForm initialGroup={editor.group} draft={draft} change={setDraft} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} />
+        <PetRecordImport initiallyOpen={editor.openImport} disabled={busy || uncertain || photoBusy} onBusyChange={setImportBusy} onApply={entries => handleDraftChange({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, ...entries } })} />
+        <CustomerPetForm initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup} />
         {error && <Notice state="error" title={error}>{stale && <Button variant="secondary" onClick={() => { setReloadAfterDiscard(true); setDiscard(true); }}>Tải lại hồ sơ</Button>}</Notice>}
         {uncertain && <Notice state="pending" title="Chưa xác định kết quả lưu"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}
-        </div><div className="pet-editor-footer"><Button type="button" variant="secondary" onClick={requestClose} disabled={busy || uncertain || photoBusy || importBusy}>Hủy</Button><Button type="submit" loading={busy} disabled={uncertain || importBusy}>Lưu thú cưng</Button></div>
+        </div><div className="pet-editor-footer"><Button type="button" variant="secondary" onClick={requestClose} disabled={busy || uncertain || photoBusy || importBusy}>Hủy</Button><Button type="submit" loading={busy} disabled={uncertain || importBusy} onClick={() => { submitClickedRef.current = true; }}>Lưu thú cưng</Button></div>
       </form>}
     </Dialog>
     <Dialog open={discard} title="Bỏ thay đổi chưa lưu?" dismissible={!busy} onClose={() => { setDiscard(false); setReloadAfterDiscard(false); }}><p>Thông tin bạn vừa sửa sẽ chưa được lưu vào hồ sơ.</p><Button variant="secondary" onClick={() => { setDiscard(false); setReloadAfterDiscard(false); }}>Tiếp tục chỉnh sửa</Button><Button variant="danger" onClick={() => { const reload = reloadAfterDiscard; close(); if (reload) resource.retry(); }}>{reloadAfterDiscard ? 'Tải lại và bỏ bản sửa' : 'Bỏ thay đổi'}</Button></Dialog>
