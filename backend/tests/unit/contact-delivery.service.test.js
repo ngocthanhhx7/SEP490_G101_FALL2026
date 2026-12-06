@@ -45,7 +45,7 @@ describe('composed contact delivery', () => {
     const defaultDelivery = createContactDelivery({ email, sms, fallback });
 
     await expect(defaultDelivery.send({
-      channel: 'EMAIL', kind: 'OTP', to: 'fixture.otp@gmail.com', isFixture: true
+      channel: 'EMAIL', kind: 'OTP', purpose: 'LOGIN', to: 'fixture.otp@gmail.com', isFixture: true
     })).resolves.toEqual({ status: 'ACCEPTED', skipped: true, code: FIXTURE_EMAIL_SKIP_CODE });
     expect(email.send).not.toHaveBeenCalled();
 
@@ -57,18 +57,27 @@ describe('composed contact delivery', () => {
     });
 
     await expect(allowlistedDelivery.send({
-      channel: 'EMAIL', kind: 'OTP', to: 'fixture.otp@gmail.com', isFixture: true
-    })).resolves.toMatchObject({ status: 'ACCEPTED', command: { to: 'fixture.otp@gmail.com' } });
+      channel: 'EMAIL', kind: 'OTP', purpose: 'LOGIN', to: 'fixture.otp@gmail.com', isFixture: true
+    })).resolves.toMatchObject({ status: 'ACCEPTED', command: { purpose: 'LOGIN', to: 'fixture.otp@gmail.com' } });
     expect(email.send).toHaveBeenCalledTimes(1);
 
+    for (const deniedPurpose of ['REGISTER', 'CONTACT_CHANGE', 'APPLICATION_STATUS', undefined]) {
+      await expect(allowlistedDelivery.send({
+        channel: 'EMAIL',
+        kind: 'OTP',
+        ...(deniedPurpose === undefined ? {} : { purpose: deniedPurpose }),
+        to: 'fixture.otp@gmail.com',
+        isFixture: true
+      })).resolves.toEqual({ status: 'ACCEPTED', skipped: true, code: FIXTURE_EMAIL_SKIP_CODE });
+    }
     await expect(allowlistedDelivery.send({
-      channel: 'EMAIL', kind: 'NOTIFICATION', to: 'fixture.otp@gmail.com', isFixture: true
+      channel: 'EMAIL', kind: 'NOTIFICATION', purpose: 'LOGIN', to: 'fixture.otp@gmail.com', isFixture: true
     })).resolves.toEqual({ status: 'ACCEPTED', skipped: true, code: FIXTURE_EMAIL_SKIP_CODE });
     await expect(allowlistedDelivery.send({
-      channel: 'EMAIL', kind: 'OTP', to: 'synthetic.allowed@pawworld.example', isFixture: true
+      channel: 'EMAIL', kind: 'OTP', purpose: 'LOGIN', to: 'synthetic.allowed@pawworld.example', isFixture: true
     })).resolves.toEqual({ status: 'ACCEPTED', skipped: true, code: FIXTURE_EMAIL_SKIP_CODE });
     await expect(allowlistedDelivery.send({
-      channel: 'PHONE', kind: 'OTP', to: '+84912345678', isFixture: true
+      channel: 'PHONE', kind: 'OTP', purpose: 'LOGIN', to: '+84912345678', isFixture: true
     })).resolves.toEqual({ status: 'ACCEPTED', skipped: true, code: FIXTURE_EMAIL_SKIP_CODE });
     expect(email.send).toHaveBeenCalledTimes(1);
     expect(sms.send).not.toHaveBeenCalled();
