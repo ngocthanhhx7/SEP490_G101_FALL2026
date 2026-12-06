@@ -20,6 +20,7 @@ import { createContractDirectory } from './contract-directory.service.js';
 import { contractDisplayEndDate, readNextContractStarts } from './contract-display.service.js';
 import { cleanEmployeeCode, findActiveEmployeeCodes, resolveOrCreateEmployeeCode } from './employee-code.service.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
+import { loadFixtureUserIds } from '../fixture-isolation.service.js';
 
 const DAY_MS = 86400000;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -304,10 +305,12 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
     },
     async overview(actor) {
       role(actor, 'ADMIN');
-      const [statements, advances] = await Promise.all([
+      const [statements, advances, fixtureEmployees] = await Promise.all([
         models.PayrollStatement.aggregate([{ $group: { _id: '$status', count: { $sum: 1 }, amountVnd: { $sum: '$breakdown.payableVnd' } } }]).option({ maxTimeMS: 5000 }),
-        models.SalaryAdvance.aggregate([{ $match: { status: 'SUBMITTED' } }, { $group: { _id: null, count: { $sum: 1 } } }]).option({ maxTimeMS: 5000 })
+        models.SalaryAdvance.aggregate([{ $match: { status: 'SUBMITTED' } }, { $group: { _id: null, count: { $sum: 1 } } }]).option({ maxTimeMS: 5000 }),
+        models.PayrollStatement.distinct('employeeId').catch(() => [])
       ]);
+      const fixtureIds = await loadFixtureUserIds(connection, fixtureEmployees);
       const summary = { total: 0, prepared: 0, awaitingPaymentVnd: 0, pendingAdvances: advances[0]?.count ?? 0 };
       for (const row of statements) {
         summary.total += row.count;
@@ -322,7 +325,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         fullTimeMonthlyBaseVnd: Number.isSafeInteger(rawPolicy?.fullTimeMonthlyBaseVnd) && rawPolicy.fullTimeMonthlyBaseVnd >= 1 ? rawPolicy.fullTimeMonthlyBaseVnd : null,
         partTimeMonthlyBaseVnd: Number.isSafeInteger(rawPolicy?.partTimeMonthlyBaseVnd) && rawPolicy.partTimeMonthlyBaseVnd >= 1 ? rawPolicy.partTimeMonthlyBaseVnd : null
       };
-      return { summary, payPolicy, asOf: now() };
+      return { summary, payPolicy, ...(fixtureIds.size > 0 ? { hasSimulatedDemo: true } : {}), asOf: now() };
     },
     async prepareStatement(actor, body, key, sourceDraft) {
       role(actor, 'ADMIN'); const input = payrollAssessmentInput(body); await policyFor('STATEMENT');
@@ -415,15 +418,29 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
     async listStatements(actor, query) {
       role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'statements');
       await assertPayrollStorage(connection);
-      return page(models.PayrollStatement, payrollAdminMatch(input, 'statements'), actor, input, 'periodEnd', 'admin-statements', publicStatement);
+      const result = await page(models.PayrollStatement, payrollAdminMatch(input, 'statements'), actor, input, 'periodEnd', 'admin-statements', publicStatement);
+      const fixtureIds = await loadFixtureUserIds(connection, result.items.map(row => row.employeeId));
+      if (!fixtureIds.size) return result;
+      return {
+        ...result,
+        hasSimulatedDemo: true,
+        items: result.items.map(row => (fixtureIds.has(String(row.employeeId)) ? { ...row, simulatedDemo: true } : row))
+      };
     },
     async listAdvances(actor, query) {
       role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'advances');
       await assertPayrollStorage(connection);
       const match = payrollAdminMatch(input, 'advances');
       if (input.view !== 'HISTORY') match.status = input.status ? { $in: ['SUBMITTED', 'APPROVED'].filter(status => status === input.status) } : { $in: ['SUBMITTED', 'APPROVED'] };
-      return page(models.SalaryAdvance, match, actor,
+      const result = await page(models.SalaryAdvance, match, actor,
         input, 'requestedAt', 'admin-advances', row => ({ ...publicAdvance(row), employeeId: String(row.employeeId) }), advanceConsentSelect);
+      const fixtureIds = await loadFixtureUserIds(connection, result.items.map(row => row.employeeId));
+      if (!fixtureIds.size) return result;
+      return {
+        ...result,
+        hasSimulatedDemo: true,
+        items: result.items.map(row => (fixtureIds.has(String(row.employeeId)) ? { ...row, simulatedDemo: true } : row))
+      };
     }
   };
 }

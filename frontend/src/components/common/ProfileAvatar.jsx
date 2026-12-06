@@ -6,7 +6,7 @@ import { prepareAvatarImage } from '../../services/avatar-image.js';
 import { Button, Dialog } from '../ui/index.js';
 import './profile-avatar.css';
 
-export function ProfileAvatar({ petId, label = 'Ảnh đại diện', fallback = 'PW', className = '', api = avatarApi, onImageError }) {
+export function ProfileAvatar({ petId, label = 'Ảnh đại diện', fallback = 'PW', className = '', api = avatarApi, present, onImageError }) {
   const session = useSession({ optional: true }), [revision, setRevision] = useState(0);
   const path = avatarPath(petId), identity = session.user?.id;
   useEffect(() => {
@@ -14,19 +14,26 @@ export function ProfileAvatar({ petId, label = 'Ảnh đại diện', fallback =
     window.addEventListener(AVATAR_CHANGED, refresh);
     return () => window.removeEventListener(AVATAR_CHANGED, refresh);
   }, [path]);
-  return <AvatarImage key={`${identity}:${path}:${revision}`} identity={identity} path={path} label={label} fallback={fallback} className={className} api={api} onImageError={onImageError} />;
+  return <AvatarImage key={`${identity}:${path}:${revision}`} identity={identity} path={path} label={label} fallback={fallback} className={className} api={api} present={present} onImageError={onImageError} />;
 }
-function AvatarImage({ identity, path, label, fallback, className, api, onImageError }) {
+function AvatarImage({ identity, path, label, fallback, className, api, present, onImageError }) {
   const [photo, setPhoto] = useState(null), errorHandler = useRef(onImageError); errorHandler.current = onImageError;
   useEffect(() => {
-    if (!identity) return;
+    if (!identity || present === false) return;
     const controller = new AbortController(); let objectUrl;
-    Promise.resolve().then(() => (api.content ?? avatarApi.content)(path, controller.signal)).then(blob => {
-      if (controller.signal.aborted) return;
+    let active = true;
+    const load = async () => {
+      if (present === undefined && api === avatarApi) {
+        const meta = await avatarApi.get(path, controller.signal);
+        if (controller.signal.aborted || !active || !meta?.data?.present) return;
+      }
+      const blob = await (api.content ?? avatarApi.content)(path, controller.signal);
+      if (controller.signal.aborted || !active) return;
       objectUrl = URL.createObjectURL(blob); setPhoto(objectUrl);
-    }).catch(error => { if (!controller.signal.aborted) errorHandler.current?.(error); });
-    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [identity, path, api]);
+    };
+    Promise.resolve().then(load).catch(error => { if (!controller.signal.aborted && active) errorHandler.current?.(error); });
+    return () => { active = false; controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [identity, path, api, present]);
   return <span className={`pwc-profile-avatar ${className}`}>
     {photo ? <img src={photo} alt={label} onError={() => { setPhoto(null); errorHandler.current?.({ code: 'IMAGE_DECODE_FAILED' }); }} /> : <span aria-label={label}>{fallback}</span>}
   </span>;
@@ -99,7 +106,7 @@ function AvatarEditorContent({ petId, label, fallback, api, onSaved, onBusyChang
   const imageError = useCallback(() => setNotice('Ảnh đã lưu nhưng chưa hiển thị được. Bấm tải lại ảnh để kiểm tra.'), []);
   const disabled = busy || preparing || uncertain;
   return <section className={personal ? 'pwc-avatar-editor pwc-avatar-editor--personal' : 'pwc-avatar-editor'} aria-label={label}>
-    <div className="pwc-avatar-editor__preview">{preview ? <img src={preview} alt={`Xem trước ${label.toLowerCase()}`} /> : <ProfileAvatar petId={petId} label={label} fallback={fallback} api={api} onImageError={meta?.present ? imageError : undefined} />}
+    <div className="pwc-avatar-editor__preview">{preview ? <img src={preview} alt={`Xem trước ${label.toLowerCase()}`} /> : <ProfileAvatar petId={petId} label={label} fallback={fallback} api={api} present={Boolean(meta?.present)} onImageError={meta?.present ? imageError : undefined} />}
     </div>
     <div className="pwc-avatar-editor__content">{!personal && <><h2>{label}</h2><p>Chọn ảnh JPG hoặc PNG, tối đa 10 MB. Ảnh được cắt vuông ở giữa và thu gọn trước khi lưu.</p>
       <p className="pwc-avatar-editor__privacy">Ảnh được bảo vệ theo tài khoản; không có đường dẫn công khai.</p></>}

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { identityModels } from '../../models/identity.model.js';
 import { isMailbox } from '../../utils/mailbox.js';
+import { FIXTURE_EMAIL_SKIP_CODE, isFixtureContactEmail, isFixtureUserDoc } from '../fixture-isolation.service.js';
 
 const MAX_ATTEMPTS = 3;
 const LEASE_MS = 120000;
@@ -24,8 +25,9 @@ export function createVisitEmailService({ connection, contactCrypto, delivery, w
     let contact;
     try {
       const account = await users.findOne({ _id: userId, state: 'ACTIVE', roles: row.role, synthetic: { $ne: true } },
-        { projection: { _id: 1 }, maxTimeMS: 3000 });
+        { projection: { _id: 1, fixtureKey: 1, synthetic: 1 }, maxTimeMS: 3000 });
       if (!account) return { status: 'SKIPPED', code: 'RECIPIENT_UNAVAILABLE' };
+      if (isFixtureUserDoc(account)) return { status: 'SKIPPED', code: FIXTURE_EMAIL_SKIP_CODE };
       contact = await Contact.findOne({ userId, channel: 'EMAIL', state: 'VERIFIED' })
         .select('+canonicalCiphertext').sort({ verifiedAt: -1, _id: -1 }).maxTimeMS(3000).lean();
     } catch {
@@ -38,6 +40,7 @@ export function createVisitEmailService({ connection, contactCrypto, delivery, w
       return { status: 'SKIPPED', code: 'VERIFIED_EMAIL_UNAVAILABLE' };
     }
     if (!isMailbox(to)) return { status: 'SKIPPED', code: 'VERIFIED_EMAIL_UNAVAILABLE' };
+    if (isFixtureContactEmail(to)) return { status: 'SKIPPED', code: FIXTURE_EMAIL_SKIP_CODE };
     const link = SAFE_PATH.test(row.deepLink) ? new URL(row.deepLink, webOrigin).href : webOrigin;
     return delivery.send({ kind: 'SYSTEM', channel: 'EMAIL', title: row.title,
       message: row.message + '\n\nXem chi tiết: ' + link, to, operationId: row.emailDelivery.operationId });
