@@ -266,4 +266,71 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
     expect(checkoutCssSource).toMatch(/\.pwc-booking-confirmation\s+\.booking-details__action-link\s*\{[^}]*text-decoration:\s*none/i);
     expect(checkoutCssSource).toMatch(/\.pwc-booking-confirmation\s+\.pwc-booking-refresh:focus-visible\s*\{[^}]*outline:/i);
   });
+
+  test('renders payment status in Giá và thanh toán as a semantic token badge for expired, paid and unpaid states', () => {
+    const cases = [
+      ['PAYMENT_EXPIRED', 'PREPAY', 'UNPAID', 'Hết hạn trả trước', 'EXPIRED'],
+      ['DISPATCH_PENDING', 'PREPAY', 'PAID', 'Đã thanh toán trước', 'PAID'],
+      ['AWAITING_PAYMENT', 'PREPAY', 'UNPAID', 'Chờ thanh toán trước', 'UNPAID'],
+      ['ASSIGNED', 'POSTPAY', 'UNPAID', 'Chưa thanh toán', 'UNPAID'],
+      ['CLOSED', 'POSTPAY', 'PAID', 'Đã thanh toán', 'PAID']
+    ];
+
+    for (const [state, paymentMode, paymentState, expectedLabel, expectedBadgeState] of cases) {
+      const { unmount } = render(<BookingDetailsContent booking={makeBooking({ state, paymentMode, paymentState })} />);
+      const paymentCard = screen.getByRole('heading', { name: 'Giá và thanh toán' }).closest('section');
+      const paymentValue = within(paymentCard).getByText('Thanh toán', { selector: 'dt' }).nextElementSibling;
+      const badge = paymentValue.querySelector('.booking-details__payment-status');
+      expect(badge).not.toBeNull();
+      expect(badge).toHaveTextContent(expectedLabel);
+      expect(badge).toHaveAttribute('data-payment-state', expectedBadgeState);
+      unmount();
+    }
+
+    expect(cssSource).toMatch(/\.booking-details__payment-status\[data-payment-state="EXPIRED"\][\s\S]*--pwc-status-ended-surface[\s\S]*--pwc-status-ended-ink/i);
+    expect(cssSource).toMatch(/\.booking-details__payment-status\[data-payment-state="PAID"\][\s\S]*--pwc-success-surface[\s\S]*--pwc-success/i);
+    expect(cssSource).toMatch(/\.booking-details__payment-status\[data-payment-state="UNPAID"\][\s\S]*--pwc-warning-surface[\s\S]*--pwc-warning/i);
+  });
+
+  test('places one Google Maps directions link per unique address inside Địa chỉ row in Thông tin lịch đặt', () => {
+    const { unmount } = render(<BookingDetailsContent booking={makeBooking({
+      terms: [
+        { serviceName: 'Dắt chó đi dạo', serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội', areaName: 'Đống Đa', petNames: ['Bơ'], careRequirements: [] },
+        { serviceName: 'Dắt chó đi dạo', serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội', areaName: 'Đống Đa', petNames: ['Bơ'], careRequirements: [] }
+      ]
+    })} />);
+
+    const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
+    const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
+    expect(addressCell).toHaveTextContent('28 Thái Hà, Đống Đa, Hà Nội (Đống Đa)');
+    const links = within(addressCell).getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveClass('booking-details__action-link');
+    expect(links[0]).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=28+Th%C3%A1i+H%C3%A0%2C+%C4%90%E1%BB%91ng+%C4%90a%2C+H%C3%A0+N%E1%BB%99i');
+    expect(links[0]).toHaveAttribute('target', '_blank');
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
+    unmount();
+
+    const { unmount: unmountMulti } = render(<BookingDetailsContent booking={makeBooking({
+      terms: [
+        { serviceName: 'Dắt chó đi dạo', serviceAddress: '12 Cầu Giấy, Hà Nội', areaName: 'Cầu Giấy', petNames: ['Bơ'], careRequirements: [] },
+        { serviceName: 'Chăm sóc tại gia', serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội', areaName: 'Đống Đa', petNames: ['Bơ'], careRequirements: [] }
+      ]
+    })} />);
+    const multiAddressCell = within(screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section'))
+      .getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
+    const multiLinks = within(multiAddressCell).getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
+    expect(multiLinks).toHaveLength(2);
+    expect(multiLinks[0].getAttribute('href')).toContain('12+C%E1%BA%A7u+Gi%E1%BA%A5y');
+    expect(multiLinks[1].getAttribute('href')).toContain('28+Th%C3%A1i+H%C3%A0');
+    unmountMulti();
+
+    render(<BookingDetailsContent booking={makeBooking({
+      terms: [{ serviceName: 'Dắt chó đi dạo', serviceAddress: null, petNames: ['Bơ'], careRequirements: [] }]
+    })} />);
+    const emptyAddressCell = within(screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section'))
+      .getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
+    expect(emptyAddressCell).toHaveTextContent('—');
+    expect(within(emptyAddressCell).queryByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toBeNull();
+  });
 });

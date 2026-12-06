@@ -237,6 +237,7 @@
 }
 
 .booking-change-actions .pwc-button {
+  box-sizing: border-box;
   margin: 0;
   width: 100%;
   min-height: 2.9rem;
@@ -245,11 +246,25 @@
   background: var(--pwc-sun);
   color: var(--bc-ink-strong);
   font-weight: 800;
+  text-decoration: none;
 }
 
 .booking-change-actions .pwc-button:hover {
   border-color: var(--pwc-sun-hover);
   background: var(--pwc-sun-hover);
+}
+
+.booking-change-actions .pwc-button.pwc-button--secondary {
+  border: 1.5px solid var(--pwc-border, #786889);
+  background: var(--pwc-surface, #ffffff);
+  color: var(--pwc-ink, #3f2a6b);
+  font-weight: 700;
+}
+
+.booking-change-actions .pwc-button.pwc-button--secondary:hover:not(:disabled) {
+  border-color: var(--pwc-ink, #3f2a6b);
+  background: var(--pwc-lavender-soft, #f8f4ff);
+  color: var(--pwc-ink, #3f2a6b);
 }
 
 .booking-change-sent {
