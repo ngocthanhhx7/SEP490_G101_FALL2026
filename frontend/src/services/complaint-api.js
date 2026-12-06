@@ -155,6 +155,22 @@ export function createComplaintApi({ request, fetchImpl, getCsrfToken, onUnautho
         throw new ApiError('INVALID_RESPONSE', result?.status || 0);
       }
       return result;
+    },
+    async recordBookingRefundTransfer(input = {}) {
+      const refundId = id(input.refundId, 'refundId');
+      if (!['CONFIRMED', 'UNKNOWN', 'FAILED'].includes(input.outcome)) {
+        throw new ApiError('INVALID_OUTCOME', 422);
+      }
+      if (input.amountVnd !== undefined && (!Number.isSafeInteger(input.amountVnd) || input.amountVnd < 1)) {
+        throw new ApiError('INVALID_AMOUNT', 422);
+      }
+      const result = await command(`/refunds/${refundId}/transfer-records`, input, [
+        'outcome', 'amountVnd', 'transferReference', 'evidenceReference', 'paidAt', 'expectedVersion'
+      ], true);
+      if (!result?.data?.id || !result?.data?.status) {
+        throw new ApiError('INVALID_RESPONSE', result?.status || 0);
+      }
+      return result;
     }
   };
   api.create = api.submit; api.createComplaint = api.submit; api.object = api.disagree; api.finalize = api.decide;
