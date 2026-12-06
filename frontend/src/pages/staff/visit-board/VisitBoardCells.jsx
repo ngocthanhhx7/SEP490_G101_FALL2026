@@ -14,6 +14,9 @@ export function VisitBoardSummary({ row }) {
   return <div className="visit-board__summary">
     <strong>{row.serviceDisplayName || row.serviceName || 'Chưa rõ dịch vụ'}</strong>
     {slot && <small>{slot}</small>}
+    {row.itemKind === 'BOOKING_CHANGE' && row.changeScope === 'BOOKING' && row.changeVisitCount > 1 && (
+      <small>Đổi cả lịch đặt · {row.changeVisitCount} buổi</small>
+    )}
     {(row.petNames?.length > 0 || location) && <div className="visit-board__visit-meta">
       {row.petNames?.length > 0 && <span>{row.petNames.join(', ')}</span>}
       {location && <OperationsBadge tone="info">{location}</OperationsBadge>}
