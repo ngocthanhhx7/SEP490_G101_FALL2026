@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { BookingDetailsContent } from '../../components/common/BookingDetailsContent.jsx';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
@@ -13,10 +13,12 @@ import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeR
 
 export function StaffBookingDetailPage() {
   const { bookingId } = useParams();
-  return <StaffBookingDetail key={bookingId} bookingId={bookingId} />;
+  const [params] = useSearchParams();
+  const reportVisitId = params.get('reportVisit');
+  return <StaffBookingDetail key={bookingId} bookingId={bookingId} reportVisitId={reportVisitId} />;
 }
 
-function StaffBookingDetail({ bookingId }) {
+function StaffBookingDetail({ bookingId, reportVisitId }) {
   const { getCsrfToken } = useSession();
   const request = useMemo(() => createApiClient({ getCsrfToken }), [getCsrfToken]);
   const images = useMemo(() => createPrivateImageApi({ getCsrfToken }), [getCsrfToken]);
@@ -50,7 +52,7 @@ function StaffBookingDetail({ bookingId }) {
     {resource.data?.counterCheckoutId && <CounterProfileCorrection key={resource.data.counterCheckoutId}
       receiptId={resource.data.counterCheckoutId} onCorrected={resource.retry} />}
     {pickupFeedback && <Notice state={pickupFeedback.state} title={pickupFeedback.text} />}
-    {resource.status === 'success' && <BookingDetailsContent booking={resource.data} visitActions={{
+    {resource.status === 'success' && <BookingDetailsContent booking={resource.data} initialReportVisitId={reportVisitId} visitActions={{
       readEvidence: images.read,
       ...(resource.data.details.visits.some(visit => visit.pickup) ? {
         columnLabel: 'Đưa đón', forVisit: visit => visit.pickup ? <>

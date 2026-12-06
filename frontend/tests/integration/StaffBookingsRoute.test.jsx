@@ -7,13 +7,35 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 function show(role, path = '/account', status = 'authenticated') {
-  globalThis.fetch = jest.fn(async path => {
-    if (!path.startsWith('/api/v1/staff/visit-board?')) throw new Error('Unexpected request');
-    return { ok: true, status: 200, json: async () => ({ meta: { schemaVersion: 1 }, data: {
-      items: [{ id: 'synthetic-booking', kind: 'BOOKING', serviceName: 'Chăm sóc tại nhà',
-        state: 'CONFIRMED', areaCode: 'SYNTHETIC_AREA', startAt: '2026-11-30T03:00:00Z', version: 0 }],
-      nextCursor: null
-    } }) };
+  globalThis.fetch = jest.fn(async requestPath => {
+    if (!requestPath.startsWith('/api/v1/staff/bookings?')) throw new Error('Unexpected request: ' + requestPath);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        meta: { schemaVersion: 1 },
+        data: {
+          items: [{
+            id: '675000000000000000000001',
+            bookingCode: 'BK-2026-0001',
+            customerName: 'Nguyễn Minh Anh',
+            serviceName: 'Chăm sóc tại nhà',
+            durationMinutes: 60,
+            petNames: ['Milo'],
+            visitCount: 1,
+            firstVisitAt: '2026-11-30T03:00:00Z',
+            lastVisitAt: '2026-11-30T03:00:00Z',
+            visitTimes: ['2026-11-30T03:00:00Z'],
+            state: 'CONFIRMED',
+            paymentMode: 'PREPAY',
+            paymentState: 'PAID',
+            paymentDeadlineAt: null,
+            closeReason: null
+          }],
+          nextCursor: null
+        }
+      })
+    };
   });
   const adapter = { resolve: async () => ({ status, user: status === 'authenticated'
     ? { id: 'synthetic-user', roles: [role] } : null }) };
@@ -29,10 +51,10 @@ test.each([
   const link = navigation.getByRole('link', { name: 'Tất cả lịch đặt' });
   expect(link).toHaveAttribute('href', '/staff/bookings');
   fireEvent.click(link);
-  expect(await screen.findByRole('heading', { name: 'Tất cả lịch đặt' })).toBeVisible();
-  expect(screen.getByLabelText('Loại công việc', { exact: false })).toHaveValue('BOOKING');
-  expect(await screen.findByText('Chăm sóc tại nhà')).toBeVisible();
-  expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/staff\/visit-board\?.*kind=BOOKING/),
+  expect(await screen.findByRole('heading', { name: 'Lịch đặt' })).toBeVisible();
+  expect(await screen.findByText('BK-2026-0001')).toBeVisible();
+  expect(screen.getByText(/Chăm sóc tại nhà/)).toBeVisible();
+  expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/staff\/bookings\?/),
     expect.objectContaining({ credentials: 'same-origin' }));
 });
 

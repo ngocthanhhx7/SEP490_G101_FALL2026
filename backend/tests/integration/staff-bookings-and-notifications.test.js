@@ -1,0 +1,350 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
+import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import { Types } from 'mongoose';
+import request from 'supertest';
+import { connectDatabase } from '../../src/config/database.js';
+import { createApp } from '../../src/app.js';
+import { loadConfig } from '../../src/config/environment.js';
+import { createSessionService } from '../../src/services/session.service.js';
+import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
+import { identityModels } from '../../src/models/identity.model.js';
+import { userModel } from '../../src/models/user.model.js';
+import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
+import { createSchedulingNotifications } from '../../src/services/notifications/scheduling-notifications.service.js';
+import { createVisitRemindersService } from '../../src/services/employee-scheduling/visit-reminders.service.js';
+
+let replica;
+let connection;
+let app;
+let config;
+let sessions;
+let contactCrypto;
+let staffUser;
+let adminUser;
+let customerA;
+let customerB;
+let sitterUser;
+
+const base = { Host: '127.0.0.1', Origin: 'http://127.0.0.1' };
+const env = {
+  NODE_ENV: 'test',
+  AUTH_ENABLED: 'true',
+  BOOKING_CHECKOUT_ENABLED: 'true',
+  FINANCE_SOURCES_ENABLED: 'true',
+  SESSION_TOKEN_SECRET: 'a'.repeat(48),
+  SESSION_CSRF_SECRET: 'b'.repeat(48),
+  OTP_HMAC_SECRET: 'c'.repeat(48),
+  CONTACT_LOOKUP_SECRET: 'd'.repeat(48),
+  CONTACT_ENCRYPTION_KEY: 'e'.repeat(32)
+};
+
+const cookieFor = session => ({ ...base, Cookie: `pwc_session=${session.token}` });
+const col = name => connection.db.collection(name);
+
+async function makeUser({ displayName, roles, phone }) {
+  const User = userModel(connection);
+  const { Contact } = identityModels(connection);
+  const user = await User.create({
+    displayName,
+    roles,
+    state: 'ACTIVE'
+  });
+  if (phone) {
+    const { lookupKey } = contactCrypto.lookup('PHONE', phone);
+    await Contact.create({
+      userId: user._id,
+      channel: 'PHONE',
+      state: 'VERIFIED',
+      lookupKey,
+      canonicalCiphertext: contactCrypto.encrypt(phone),
+      verifiedAt: new Date()
+    });
+  }
+  const issued = await connection.transaction(session => sessions.issueInTransaction(user, session));
+  return { id: String(user._id), oid: user._id, displayName, token: issued.token, csrfToken: issued.csrfToken };
+}
+
+beforeAll(async () => {
+  replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
+  config = loadConfig({ ...env, MONGO_URI: replica.getUri(), MONGO_DB: 'pwc_staff_bookings_notif_test' });
+  connection = await connectDatabase(config);
+  await provisionFinanceSources(connection);
+  sessions = createSessionService({
+    connection,
+    tokenSecret: config.auth.tokenSecret,
+    csrfSecret: config.auth.csrfSecret
+  });
+  contactCrypto = createContactCrypto({
+    lookupSecret: config.auth.contactLookupSecret,
+    encryptionKey: config.auth.contactEncryptionKey
+  });
+  app = createApp({ config, connection, env: { ...env, MONGO_URI: replica.getUri(), MONGO_DB: 'pwc_staff_bookings_notif_test' }, lifecycle: { draining: false } });
+  for (const model of Object.values(connection.models)) {
+    await model.createCollection();
+  }
+  staffUser = await makeUser({ displayName: 'Nhân viên Điều phối', roles: ['STAFF'] });
+  adminUser = await makeUser({ displayName: 'Quản trị Hệ thống', roles: ['ADMIN'] });
+  customerA = await makeUser({ displayName: 'Nguyễn Minh Anh', roles: ['CUSTOMER'], phone: '+84912345678' });
+  customerB = await makeUser({ displayName: 'Trần Quốc Bảo', roles: ['CUSTOMER'], phone: '+84987654321' });
+  sitterUser = await makeUser({ displayName: 'Lê Thu Hà', roles: ['PET_SITTER'] });
+}, 120000);
+
+beforeEach(async () => {
+  for (const name of ['bookings', 'visits', 'notifications', 'employeevisitoffers']) {
+    await col(name).deleteMany({});
+  }
+});
+
+afterAll(async () => {
+  await connection?.close();
+  await replica?.stop();
+}, 30000);
+
+describe('IT-N03: GET /api/v1/staff/bookings', () => {
+  async function seedBookings() {
+    const b1Id = new Types.ObjectId('675000000000000000000001');
+    const b2Id = new Types.ObjectId('675000000000000000000002');
+    const b3Id = new Types.ObjectId('675000000000000000000003');
+    const hiddenId = new Types.ObjectId('675000000000000000000004');
+    const v1 = new Types.ObjectId();
+    const v2 = new Types.ObjectId();
+    const v3 = new Types.ObjectId();
+
+    await col('bookings').insertMany([
+      {
+        _id: b1Id,
+        bookingCode: 'BK-2026-0001',
+        customerId: customerA.oid,
+        state: 'AWAITING_PAYMENT',
+        paymentMode: 'PREPAY',
+        paymentState: 'UNPAID',
+        paymentDeadlineAt: new Date('2026-12-10T02:15:00Z'),
+        visitIds: [v1],
+        createdAt: new Date('2026-12-10T02:00:00Z'),
+        checkoutSnapshot: {
+          customerVisits: [{
+            _id: v1,
+            startAt: new Date('2026-12-11T02:00:00Z'),
+            endAt: new Date('2026-12-11T03:00:00Z'),
+            snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+          }]
+        }
+      },
+      {
+        _id: b2Id,
+        bookingCode: 'BK-2026-0002',
+        customerId: customerB.oid,
+        state: 'ASSIGNED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visitIds: [v2],
+        createdAt: new Date('2026-12-10T03:00:00Z'),
+        checkoutSnapshot: {
+          customerVisits: [{
+            _id: v2,
+            startAt: new Date('2026-12-12T07:00:00Z'),
+            endAt: new Date('2026-12-12T07:30:00Z'),
+            snapshots: { serviceName: 'Dắt chó đi dạo', careMinutes: 30, pets: [{ name: 'Bơ' }] }
+          }]
+        }
+      },
+      {
+        _id: b3Id,
+        bookingCode: 'BK-2026-0003',
+        customerId: customerA.oid,
+        state: 'CANCELLED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visitIds: [v3],
+        createdAt: new Date('2026-12-10T04:00:00Z'),
+        checkoutSnapshot: {
+          customerVisits: [{
+            _id: v3,
+            startAt: new Date('2026-12-15T01:00:00Z'),
+            endAt: new Date('2026-12-15T02:00:00Z'),
+            snapshots: { serviceName: 'Trông giữ theo ngày', careMinutes: 60, pets: [{ name: 'Miu' }] }
+          }]
+        }
+      },
+      {
+        _id: hiddenId,
+        bookingCode: 'BK-HIDDEN-0004',
+        customerId: customerA.oid,
+        state: 'CANCELLED',
+        counterProfileHidden: true,
+        visitIds: [],
+        createdAt: new Date('2026-12-10T05:00:00Z')
+      }
+    ]);
+
+    await col('visits').insertMany([
+      {
+        _id: v1, bookingId: b1Id, customerId: customerA.oid, state: 'SCHEDULED',
+        startAt: new Date('2026-12-11T02:00:00Z'), endAt: new Date('2026-12-11T03:00:00Z'),
+        snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+      },
+      {
+        _id: v2, bookingId: b2Id, customerId: customerB.oid, sitterId: sitterUser.oid, state: 'ASSIGNED',
+        startAt: new Date('2026-12-12T07:00:00Z'), endAt: new Date('2026-12-12T07:30:00Z'),
+        snapshots: { serviceName: 'Dắt chó đi dạo', careMinutes: 30, pets: [{ name: 'Bơ' }] }
+      },
+      {
+        _id: v3, bookingId: b3Id, customerId: customerA.oid, state: 'CANCELLED',
+        cancellationFeeVnd: 0, cancellationReason: 'Khách yêu cầu huỷ sớm',
+        startAt: new Date('2026-12-15T01:00:00Z'), endAt: new Date('2026-12-15T02:00:00Z'),
+        snapshots: { serviceName: 'Trông giữ theo ngày', careMinutes: 60, pets: [{ name: 'Miu' }] }
+      }
+    ]);
+    return { b1Id, b2Id, b3Id };
+  }
+
+  test('enforces role access (401 guest, 403 customer/sitter, 200 staff/admin)', async () => {
+    await request(app).get('/api/v1/staff/bookings').set(base).expect(401);
+    await request(app).get('/api/v1/staff/bookings').set(cookieFor(customerA)).expect(403);
+    await request(app).get('/api/v1/staff/bookings').set(cookieFor(sitterUser)).expect(403);
+    await request(app).get('/api/v1/staff/bookings').set(cookieFor(staffUser)).expect(200);
+    await request(app).get('/api/v1/staff/bookings').set(cookieFor(adminUser)).expect(200);
+  });
+
+  test('lists newest first with cursor pagination, search by name/phone/code, date and state filters', async () => {
+    const { b1Id, b2Id, b3Id } = await seedBookings();
+
+    const firstPage = await request(app)
+      .get('/api/v1/staff/bookings?limit=2')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(firstPage.body.data.items.map(item => item.id)).toEqual([String(b3Id), String(b2Id)]);
+    expect(firstPage.body.data.items[0]).toMatchObject({
+      bookingCode: 'BK-2026-0003',
+      customerName: 'Nguyễn Minh Anh',
+      serviceName: 'Trông giữ theo ngày',
+      durationMinutes: 60,
+      petNames: ['Miu'],
+      visitCount: 1,
+      state: 'CANCELLED',
+      closeReason: 'Khách yêu cầu huỷ sớm'
+    });
+    expect(firstPage.body.data.nextCursor).toBeTruthy();
+
+    const secondPage = await request(app)
+      .get('/api/v1/staff/bookings?limit=2&cursor=' + encodeURIComponent(firstPage.body.data.nextCursor))
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(secondPage.body.data.items.map(item => item.id)).toEqual([String(b1Id)]);
+    expect(secondPage.body.data.items[0].paymentDeadlineAt).toBe('2026-12-10T02:15:00.000Z');
+    expect(secondPage.body.data.nextCursor).toBeNull();
+
+    const byName = await request(app)
+      .get('/api/v1/staff/bookings?search=' + encodeURIComponent('Quốc Bảo'))
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(byName.body.data.items.map(item => item.id)).toEqual([String(b2Id)]);
+
+    const byPhone = await request(app)
+      .get('/api/v1/staff/bookings?search=0912345678')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(byPhone.body.data.items.map(item => item.id)).toEqual([String(b3Id), String(b1Id)]);
+
+    const byCode = await request(app)
+      .get('/api/v1/staff/bookings?search=BK-2026-0002')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(byCode.body.data.items.map(item => item.id)).toEqual([String(b2Id)]);
+
+    const byDateRange = await request(app)
+      .get('/api/v1/staff/bookings?from=2026-12-11&to=2026-12-12')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(byDateRange.body.data.items.map(item => item.id)).toEqual([String(b2Id), String(b1Id)]);
+
+    const byState = await request(app)
+      .get('/api/v1/staff/bookings?state=AWAITING_PAYMENT')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(byState.body.data.items.map(item => item.id)).toEqual([String(b1Id)]);
+
+    await request(app)
+      .get('/api/v1/staff/bookings?from=2026-12-15&to=2026-12-11')
+      .set(cookieFor(staffUser))
+      .expect(422);
+  });
+});
+
+describe('IT-N24: Visit notification deepLinks and intent resolution', () => {
+  test('scheduling notifications and visit reminders link Customer to Visit Status Tracker and Sitter to visit/invitation', async () => {
+    const bookingId = new Types.ObjectId();
+    const visitId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const proposalId = new Types.ObjectId();
+    const now = Date.parse('2026-12-10T01:00:00Z');
+
+    await col('bookings').insertOne({
+      _id: bookingId,
+      customerId: customerA.oid,
+      state: 'ASSIGNED',
+      paymentState: 'PAID',
+      visitIds: [visitId]
+    });
+    await col('visits').insertOne({
+      _id: visitId,
+      bookingId,
+      customerId: customerA.oid,
+      sitterId: sitterUser.oid,
+      state: 'ASSIGNED',
+      version: 0,
+      startAt: new Date(now + 60 * 60000),
+      endAt: new Date(now + 120 * 60000),
+      snapshots: { serviceName: 'Chăm sóc tại nhà', serviceAddress: '123 Cầu Giấy', pets: [{ name: 'Milo' }] }
+    });
+    await col('employeevisitoffers').insertOne({
+      _id: offerId,
+      visitId,
+      sitterId: sitterUser.id,
+      state: 'PENDING'
+    });
+
+    const sched = createSchedulingNotifications({ col, clock: () => now });
+    await connection.transaction(async session => {
+      await sched.publish({ type: 'OfferCreated', visitId: String(visitId), offerId: String(offerId), sitterId: sitterUser.id }, session);
+      await sched.publish({ type: 'OfferAccepted', visitId: String(visitId), offerId: String(offerId), sitterId: sitterUser.id }, session);
+      await sched.publish({ type: 'VisitAssignedDirectly', visitId: String(visitId), sitterId: sitterUser.id, detail: { version: 1 } }, session);
+      await sched.publish({ type: 'VisitReassigned', visitId: String(visitId), detail: { previousSitterId: sitterUser.id, version: 2 } }, session);
+      await sched.publish({ type: 'VisitPetPickedUp', visitId: String(visitId), detail: { version: 3 } }, session);
+      await sched.publish({ type: 'VisitWithdrawalRequested', visitId: String(visitId), sitterId: sitterUser.id, detail: { version: 4 } }, session);
+      await sched.publish({ type: 'ScheduleProposed', visitId: String(visitId), detail: { proposalId: String(proposalId) } }, session);
+    });
+    await createVisitRemindersService({ connection, clock: () => now }).runBatch();
+
+    const expectedCustomerVisitLink = `/account/bookings/${bookingId}/visits/${visitId}`;
+    const customerRows = await col('notifications').find({ recipientId: customerA.id, role: 'CUSTOMER' }).toArray();
+    for (const type of ['OfferAccepted', 'VisitAssignedDirectly', 'VisitReassigned', 'VisitPetPickedUp', 'VisitWithdrawalRequested', 'VISIT_REMINDER']) {
+      const match = customerRows.find(row => row.eventType === type);
+      expect(match?.deepLink).toBe(expectedCustomerVisitLink);
+      const intentRes = await request(app)
+        .get(`/api/v1/notifications/${match._id}/intent`)
+        .set(cookieFor(customerA))
+        .expect(200);
+      expect(intentRes.body.data).toEqual({ to: expectedCustomerVisitLink });
+    }
+    const proposalRow = customerRows.find(row => row.eventType === 'ScheduleProposed');
+    expect(proposalRow?.deepLink).toBe(`/account/schedule-proposals/${proposalId}`);
+
+    const sitterRows = await col('notifications').find({ recipientId: sitterUser.id, role: 'PET_SITTER' }).toArray();
+    const offerRow = sitterRows.find(row => row.eventType === 'OfferCreated');
+    expect(offerRow?.deepLink).toBe(`/sitter/invitations?offerId=${offerId}`);
+    const offerIntent = await request(app)
+      .get(`/api/v1/notifications/${offerRow._id}/intent`)
+      .set(cookieFor(sitterUser))
+      .expect(200);
+    expect(offerIntent.body.data).toEqual({ to: `/sitter/invitations?offerId=${offerId}` });
+
+    const assignedRow = sitterRows.find(row => row.eventType === 'VisitAssignedDirectly');
+    expect(assignedRow?.deepLink).toBe(`/sitter/visits/${visitId}`);
+    const assignedIntent = await request(app)
+      .get(`/api/v1/notifications/${assignedRow._id}/intent`)
+      .set(cookieFor(sitterUser))
+      .expect(200);
+    expect(assignedIntent.body.data).toEqual({ to: `/sitter/visits/${visitId}` });
+  });
+});

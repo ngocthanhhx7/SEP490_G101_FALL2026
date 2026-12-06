@@ -13,8 +13,8 @@ function complaintCutoffText(action) {
   return 'buổi kết thúc';
 }
 
-export function BookingVisitReport({ visit, readEvidence, complaintAction = null, buttonLabel = 'Xem báo cáo và ảnh' }) {
-  const [open, setOpen] = useState(false);
+export function BookingVisitReport({ visit, readEvidence, complaintAction = null, buttonLabel = 'Xem báo cáo và ảnh', defaultOpen = false }) {
+  const [open, setOpen] = useState(Boolean(defaultOpen));
   const canShowComplaint = Boolean(
     complaintAction?.to
     && (complaintAction.eligible === true || complaintAction.reason === 'COMPLAINT_ALREADY_OPEN')
