@@ -470,3 +470,41 @@ test('UC-78 projects careSummary counts, notes, structured fields, skip reasons,
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('COLLSCAN');
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('"stage":"SORT"');
 });
+
+test('ST3-11: returns sitter completedVisitsCount and serves owner-scoped sitter avatar bytes only to the booking customer', async () => {
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE' } });
+  await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
+  await col('sitterpublicprofiles').updateOne(
+    { userId: sitter },
+    { $set: { state: 'APPROVED', bio: 'Yêu thú cưng', experience: '5 năm kinh nghiệm', areas: ['Hà Nội'] } },
+    { upsert: true }
+  );
+  await col('avatars').updateOne(
+    { _id: `user:${sitter}` },
+    { $set: { present: true, version: 1, body: jpegBytes } },
+    { upsert: true }
+  );
+  try {
+    const res = await read(complete).expect(200);
+    expect(res.body.data.sitter.completedVisitsCount).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.sitter.hasAvatar).toBe(true);
+    expect(res.body.data.sitter.profile).toMatchObject({
+      bio: 'Yêu thú cưng',
+      experience: '5 năm kinh nghiệm'
+    });
+
+    const avatarPath = `/api/v1/bookings/${booking}/visits/${complete}/sitter-avatar`;
+    const avatarRes = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
+    expect(avatarRes.headers['content-type']).toMatch(/^image\/jpeg/i);
+    expect(avatarRes.headers['cache-control']).toBe('private, no-store');
+    expect(Buffer.from(avatarRes.body)).toEqual(jpegBytes);
+
+    await request(app).get(avatarPath).set('x-test-actor', 'outsider').expect(404);
+    await request(app).get(avatarPath).set('x-test-actor', 'staff').expect(404);
+    await request(app).get(`/api/v1/bookings/${booking}/visits/${cancelled}/sitter-avatar`).set('x-test-actor', 'owner').expect(404);
+  } finally {
+    await col('avatars').deleteOne({ _id: `user:${sitter}` });
+    await col('sitterpublicprofiles').deleteOne({ userId: sitter });
+  }
+});
