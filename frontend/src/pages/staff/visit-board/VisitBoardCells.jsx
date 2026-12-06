@@ -35,6 +35,7 @@ export function VisitBoardCustomer({ row }) {
 }
 
 export function VisitBoardStatus({ row }) {
+  if (row.late) return <OperationsBadge tone="danger">Chưa check-in, cần kiểm tra</OperationsBadge>;
   if (row.state === 'SCHEDULED' && (row.unassignedOverdue ?? row.reviewCode === 'SHIFT_START_REACHED'))
     return <OperationsBadge tone="danger">Quá giờ, chưa phân công</OperationsBadge>;
   const tone = { ASSIGNED: 'info', IN_PROGRESS: 'info', COMPLETED: 'success', SCHEDULED: 'warning' }[row.state];

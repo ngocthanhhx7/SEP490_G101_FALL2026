@@ -559,7 +559,19 @@ function safeCase(record, actor, visit, extras = {}) {
       result.moneyDecision = null;
     }
     if (extras.sitter !== undefined) result.sitter = extras.sitter;
+    else if (record.sitter !== undefined) result.sitter = record.sitter;
+    if (extras.customer !== undefined) result.customer = extras.customer;
+    else if (record.customer !== undefined) result.customer = record.customer;
     if (extras.booking !== undefined) result.booking = extras.booking;
+    else if (record.booking !== undefined) result.booking = record.booking;
+    if (extras.visit !== undefined) result.visit = extras.visit;
+    else if (record.visit !== undefined) result.visit = record.visit;
+    if (extras.reporter !== undefined) result.reporter = extras.reporter;
+    else if (record.reporter !== undefined) result.reporter = record.reporter;
+    if (Number.isSafeInteger(extras.openDays)) result.openDays = extras.openDays;
+    else if (Number.isSafeInteger(record.openDays)) result.openDays = record.openDays;
+    if (typeof extras.overdueOver3Days === 'boolean') result.overdueOver3Days = extras.overdueOver3Days;
+    else if (typeof record.overdueOver3Days === 'boolean') result.overdueOver3Days = record.overdueOver3Days;
     if (extras.billing !== undefined) result.billing = extras.billing;
     if (extras.visitBilling !== undefined) result.visitBilling = extras.visitBilling;
     if (hasRole(actor.roles, 'ADMIN') && record.financialDecision)
@@ -809,6 +821,8 @@ export function createIncidentService({
         type: 'IncidentReported',
         actorId: actor.userId,
         caseId: result.incident.id,
+        code: result.incident.code,
+        category: result.incident.category,
         visitId,
         at: now,
         urgency: normalized.urgency
@@ -823,8 +837,11 @@ export function createIncidentService({
     const allowed = new Set([
       'visitId',
       'state',
+      'tab',
+      'category',
       'severity',
       'urgency',
+      'search',
       'limit',
       'cursor'
     ]);
@@ -835,6 +852,14 @@ export function createIncidentService({
       query.state === undefined
         ? null
         : enumValue(query.state, INCIDENT_STATES, 'state', null);
+    const wantedTab =
+      query.tab === undefined
+        ? null
+        : enumValue(query.tab, ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'ALL'], 'tab', null);
+    const category =
+      query.category === undefined
+        ? null
+        : enumValue(query.category, INCIDENT_CATEGORIES, 'category', null);
     const severity =
       query.severity === undefined
         ? null
@@ -843,6 +868,8 @@ export function createIncidentService({
       query.urgency === undefined
         ? null
         : enumValue(query.urgency, INCIDENT_URGENCIES, 'urgency', null);
+    const search =
+      query.search === undefined ? null : text(query.search, 'search', 100, true);
     const limit = query.limit === undefined ? 20 : Number(query.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       invalid('limit');
@@ -852,7 +879,7 @@ export function createIncidentService({
         !/^[A-Za-z0-9_-]{1,512}$/.test(query.cursor))
     )
       invalid('cursor');
-    const filter = { visitId, state: wantedState, severity, urgency };
+    const filter = { visitId, state: wantedState, tab: wantedTab, category, severity, urgency, search };
     let result;
     try {
       result = await (typeof repository.listIncidents === 'function'
@@ -900,6 +927,10 @@ export function createIncidentService({
       fail(503, 'INCIDENT_UNAVAILABLE', 'Incident list response is invalid');
     const items = rows.map((row) => {
       const item = safeCase({ ...row, kind: 'INCIDENT' }, actor);
+      const tabMismatch =
+        (wantedTab === 'OPEN' && item?.state !== 'OPEN') ||
+        (wantedTab === 'UNDER_REVIEW' && item?.state !== 'UNDER_REVIEW') ||
+        (wantedTab === 'RESOLVED' && !['RESOLVED', 'CLOSED'].includes(item?.state));
       if (
         !item ||
         item.kind !== 'INCIDENT' ||
@@ -907,10 +938,21 @@ export function createIncidentService({
         !item.visitId ||
         !item.state ||
         (wantedState && item.state !== wantedState) ||
+        tabMismatch ||
+        (category && item.category !== category) ||
         (severity && item.severity !== severity) ||
         (urgency && item.urgency !== urgency)
       )
         fail(503, 'INCIDENT_UNAVAILABLE', 'Incident list response is invalid');
+      if (!operational(actor)) {
+        if (row.booking !== undefined) item.booking = row.booking;
+        if (row.visit !== undefined) item.visit = row.visit;
+        if (row.customer !== undefined) item.customer = row.customer;
+        if (row.sitter !== undefined) item.sitter = row.sitter;
+        if (row.reporter !== undefined) item.reporter = row.reporter;
+        if (Number.isSafeInteger(row.openDays)) item.openDays = row.openDays;
+        if (typeof row.overdueOver3Days === 'boolean') item.overdueOver3Days = row.overdueOver3Days;
+      }
       return item;
     });
     const nextCursor = result.nextCursor ?? null;
@@ -920,7 +962,11 @@ export function createIncidentService({
         !/^[A-Za-z0-9_-]{1,512}$/.test(nextCursor))
     )
       fail(503, 'INCIDENT_UNAVAILABLE', 'Incident cursor is invalid');
-    return { items, nextCursor };
+    return {
+      items,
+      nextCursor,
+      ...(result.counts ? { counts: result.counts } : {})
+    };
   }
   async function withAuthorizedCase({ actor, caseId, incidentId }, project) {
     const id = identifier(caseId ?? incidentId, 'caseId');
