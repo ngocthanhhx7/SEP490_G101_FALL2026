@@ -28,7 +28,7 @@ jobs:
         run: node .github/workflows/change-scope.mjs "$PR_BASE_SHA" "$PR_HEAD_SHA"
   backend-quality:
     needs: scope
-    if: ${{ needs.scope.outputs.backend == 'true' }}
+    if: ${{ needs.scope.outputs.backend == 'true' || needs.scope.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,7 +40,10 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci --ignore-scripts
         working-directory: backend
-      - run: npm run check:architecture && npm run lint && npm audit --omit=dev
+      - run: npm run check:architecture
+        working-directory: backend
+      - if: ${{ needs.scope.outputs.backend == 'true' }}
+        run: npm run lint && npm audit --omit=dev
         working-directory: backend
   backend:
     needs: scope
@@ -116,7 +119,11 @@ jobs:
               *) return 1 ;;
             esac
           }
-          expect_result "$RUN_BACKEND" "$BACKEND_QUALITY"
+          if [[ "$RUN_BACKEND" == true || "$RUN_FRONTEND" == true ]]; then
+            expect_result true "$BACKEND_QUALITY"
+          else
+            expect_result false "$BACKEND_QUALITY"
+          fi
           expect_result "$RUN_BACKEND" "$BACKEND_TESTS"
           expect_result "$RUN_FRONTEND" "$FRONTEND"
           expect_result "$RUN_PYTHON" "$PYTHON"
