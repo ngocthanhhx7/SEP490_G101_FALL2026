@@ -110,6 +110,38 @@ test('registration consents must use the unambiguous current versions, not histo
   }
 });
 
+test('public legal HTML contains approved policy text without scripts and rejects unavailable policies', async () => {
+  const app = express();
+  const { mount, router } = publicPolicyModule({ connection, clock: () => now });
+  app.use(requestId);
+  app.use(mount, router);
+  app.use(errorHandler(() => {}));
+
+  const legalPath = '/api/v1/public/legal/';
+  await request(app).get(legalPath + 'privacy').expect(404);
+  await request(app).get(legalPath + 'booking').expect(404);
+
+  const published = await Policy.create(row('privacy', 4, now - 10, {
+    title: 'Bảo mật & quyền riêng tư',
+    sections: [{ heading: 'Dữ liệu', paragraphs: ['<script>alert(1)</script>'], items: ['Số điện thoại'] }]
+  }));
+  try {
+    const privacy = await request(app).get(legalPath + 'privacy')
+      .expect('Content-Type', /text\/html/).expect('Cache-Control', 'no-store').expect(200);
+    expect(privacy.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(privacy.text).toContain('<h1>Bảo mật &amp; quyền riêng tư</h1>');
+    expect(privacy.text).toContain('<li>Số điện thoại</li>');
+    expect(privacy.text).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(privacy.text).not.toContain('<script');
+
+    const terms = await request(app).get(legalPath + 'terms').expect(200);
+    expect(terms.text).toContain('<h1>Synthetic policy</h1>');
+    expect(terms.text).not.toContain('Archived synthetic terms');
+  } finally {
+    await Policy.deleteOne({ _id: published._id });
+  }
+});
+
 test('public purchase policy reads only current operational values without authentication or Admin metadata', async () => {
   const settings = systemSettingVersionModel(connection);
   const changedBy = new mongoose.Types.ObjectId();
