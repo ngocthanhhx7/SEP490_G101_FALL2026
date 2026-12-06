@@ -504,3 +504,139 @@ test('check-in uploads only the remaining photos and reports the selection limit
   expect(screen.getByRole('button', { name: 'Xoá ảnh photo-9.png' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Xoá ảnh photo-10.png' })).not.toBeInTheDocument();
 });
+
+test('ST3-27 (ST-GRM-12): Cửa hàng huỷ lịch shows MSG163 confirmation with customer/time and MSG164 after cancel with zero R3 codes', async () => {
+  const doc = {
+    id: appointmentId, code: 'GR-5101', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 1,
+    startAt: '2026-12-06T03:00:00.000Z', localDate: '2026-12-06', startLocalTime: '10:00',
+    customerName: 'Trần Văn Minh', customerPhone: '0912345128', pricingTotalVnd: 180000,
+    hasPickup: false, paymentRecorded: false, petCount: 1,
+    pets: [{ id: petId, name: 'Bông', status: 'BOOKED', assignedSitterId: null }]
+  };
+  const api = {
+    search: jest.fn().mockResolvedValue(doc),
+    read: jest.fn().mockResolvedValue({ ...doc, status: 'CANCELLED', displayStatus: 'CANCELLED', version: 2 }),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
+    cancel: jest.fn().mockResolvedValue({ appointmentCancelled: true, refundRecordedVnd: 0 })
+  };
+  const { container } = render(
+    <MemoryRouter initialEntries={['/staff/grooming?code=GR-5101']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' }));
+  expect(screen.getByText(
+    'Huỷ lịch hẹn của Trần Văn Minh lúc 10:00? Không mất phí và không tính là không đến. Vui lòng gọi khách trước.'
+  )).toBeVisible();
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+
+  fireEvent.click(screen.getByLabelText(/Tôi xác nhận đã gọi/));
+  fireEvent.change(screen.getByLabelText(/Lý do hủy/), { target: { value: 'Thiếu nhân viên grooming trong ca sáng' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hủy thú' }));
+
+  await waitFor(() => expect(api.cancel).toHaveBeenCalledWith(appointmentId, petId, {
+    customerContacted: true,
+    reason: 'Thiếu nhân viên grooming trong ca sáng',
+    expectedVersion: 1
+  }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Lịch hẹn đã được huỷ và đã báo cho khách.');
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('ST3-42 (ST-GRM-16): Đã đón button is hidden more than 2 hours before start and shown from 2 hours before start', async () => {
+  const earlyPickupDoc = {
+    id: appointmentId, code: 'GR-5201', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 0,
+    startAt: '2026-12-06T08:00:00.000Z', localDate: '2026-12-06', startLocalTime: '15:00',
+    customerName: 'Nguyễn Bảo An', pricingTotalVnd: 200000, hasPickup: true,
+    pickup: { addressText: '12 Kim Mã, Ba Đình', distanceMeters: 3000, feeVnd: 35000, pickedUpAt: null },
+    pickedUpAt: null, pickupEligibleAt: '2026-12-06T06:00:00.000Z',
+    canShowPickupAction: true, canMarkPickedUp: false, canCheckIn: false,
+    canShowNoShowAction: true, canMarkNoShow: false, petCount: 1,
+    pets: [{ id: petId, name: 'Milo', status: 'BOOKED', assignedSitterId: null }]
+  };
+  const readyPickupDoc = {
+    ...earlyPickupDoc, id: '222222222222222222222222', code: 'GR-5202',
+    customerName: 'Phạm Gia Huy', startLocalTime: '11:00', canMarkPickedUp: true
+  };
+  const api = {
+    list: jest.fn().mockResolvedValue({
+      date: '2026-12-06', today: '2026-12-06', tab: 'today',
+      counts: { today: 2, in_progress: 0, ready: 0, unpaid: 0 },
+      items: [earlyPickupDoc, readyPickupDoc]
+    }),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
+    markPickedUp: jest.fn().mockResolvedValue({ appointmentId: readyPickupDoc.id, petNames: ['Milo'], version: 1 })
+  };
+
+  render(
+    <MemoryRouter initialEntries={['/staff/grooming']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  const detail = await screen.findByRole('region', { name: 'Chi tiết lịch spa' });
+  expect(within(detail).getByRole('heading', { name: 'Nguyễn Bảo An' })).toBeVisible();
+  expect(within(detail).queryByRole('button', { name: 'Đã đón' })).toBeNull();
+  expect(within(detail).getByText(/13:00.*2 giờ trước giờ hẹn/)).toBeVisible();
+
+  const table = screen.getByRole('table', { name: 'Danh sách lịch spa' });
+  fireEvent.click(within(table).getByText('Phạm Gia Huy').closest('tr'));
+  expect(await within(detail).findByRole('heading', { name: 'Phạm Gia Huy' })).toBeVisible();
+  await waitFor(() => expect(within(detail).getByRole('button', { name: 'Đã đón' })).toBeEnabled());
+});
+
+test('IT-N21 (IT-FE22-UC60-05): returning from cancelled payOS redirect opens VietQR tab with MSG32 and allows switching to cash', async () => {
+  const readyDoc = {
+    id: appointmentId, code: 'GR-5301', status: 'CHECKED_IN', displayStatus: 'READY_FOR_HANDBACK', version: 3,
+    startAt: '2026-12-06T02:00:00.000Z', localDate: '2026-12-06', startLocalTime: '09:00',
+    customerName: 'Lê Hồng Phúc', pricingTotalVnd: 150000, hasPickup: false, canOpenHandBack: true, petCount: 1,
+    pets: [{ id: petId, name: 'Milo', status: 'READY', assignedSitterId: sitterId }]
+  };
+  const handBackSummary = {
+    appointmentId, code: 'GR-5301', status: 'CHECKED_IN', version: 3, createdChannel: 'ONLINE',
+    handedBackAt: null, closedAt: null, unpaidReason: null, outstandingAmountVnd: 150000,
+    allPetsFinished: true, allPetsHandedBack: false, canTakePayment: true,
+    canCompleteHandBack: false, canHandBackUnpaid: false, canMarkDelivered: false,
+    payable: {
+      valid: true, readyPetCount: 1, serviceSubtotalVnd: 150000, surchargeVnd: 0,
+      tierDiscountVnd: 0, pickupFeeVnd: 0, tipVnd: 0, grossTotalVnd: 150000,
+      prepaidAppliedVnd: 0, paidVnd: 0, remainingDueVnd: 150000
+    },
+    tier: { code: null, discountBps: 0, discountBlockedReason: null },
+    pickup: null,
+    pets: [{
+      id: petId, name: 'Milo', status: 'READY', services: ['Tắm'], finalPriceVnd: 150000,
+      surchargeLabel: null, surchargeVnd: 0, surchargeConsent: null,
+      assignedSitterId: sitterId, assignedSitterName: 'Nguyễn Đức Anh', handedBack: false, handedBackAt: null, stopReason: null
+    }],
+    eligibleTipSitters: [{ id: sitterId, name: 'Nguyễn Đức Anh' }],
+    shopPayments: [], tips: [], refunds: [], reconciliationPayments: [],
+    activeVietQr: {
+      intentId: 'intent-cancel-1', orderCode: '6910209999', state: 'PENDING',
+      amountVnd: 150000, billAmountVnd: 150000, tipVnd: 0, tipSitterId: null,
+      qrCode: '000201010212', checkoutUrl: 'https://pay.payos.vn/web/demo9999',
+      expiresAt: new Date(Date.now() + 10 * 60000).toISOString(), failureCode: null
+    }
+  };
+  const api = {
+    search: jest.fn().mockResolvedValue(readyDoc),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
+    handBackSummary: jest.fn().mockResolvedValue(handBackSummary)
+  };
+
+  render(
+    <MemoryRouter initialEntries={['/staff/grooming?code=GR-5301&cancel=true&status=CANCELLED']}>
+      <StaffGroomingResolutionPage api={api} />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
+  );
+  expect(screen.getByRole('tab', { name: 'VietQR' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi sang tiền mặt' }));
+  expect(screen.getByRole('tab', { name: 'Tiền mặt' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' })).toBeVisible();
+});

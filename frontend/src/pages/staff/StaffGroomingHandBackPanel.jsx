@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  GROOMING_PET_STATUS_LABELS, MSG01, MSG32, MSG139, MSG140, MSG161, msg175
+  GROOMING_PET_STATUS_LABELS, MSG01, MSG32, MSG139, MSG140, MSG161, msg161, msg175
 } from '../../constants/grooming-messages.js';
 import { formatStaffVnd, formatVietnamShortDateTime, formatVietnamTime } from '../../utils/grooming-staff-format.js';
 
@@ -135,11 +135,14 @@ function GroomingVietQrBox({
   </div>;
 }
 
-export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUpdated, onError }) {
+export function StaffGroomingHandBackPanel({
+  record, api, busy: parentBusy, paymentCancelled = false, onClearCancel, onUpdated, onError
+}) {
   const [summary, setSummary] = useState(null);
   const [loadState, setLoadState] = useState('loading');
   const [localBusy, setLocalBusy] = useState(false);
-  const [method, setMethod] = useState('CASH');
+  const [method, setMethod] = useState(() => (paymentCancelled ? 'VIETQR' : 'CASH'));
+  const [cancelDismissed, setCancelDismissed] = useState(false);
   const [billAmountText, setBillAmountText] = useState('');
   const [cashGivenText, setCashGivenText] = useState('');
   const [tipText, setTipText] = useState('');
@@ -150,8 +153,10 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
   const [unpaidReasonError, setUnpaidReasonError] = useState('');
   const [paymentError, setPaymentError] = useState('');
   const qrAttemptRef = useRef(0);
+  const methodTouchedRef = useRef(false);
 
   const busy = parentBusy || localBusy;
+  const activePaymentCancelled = Boolean(paymentCancelled && !cancelDismissed);
 
   const refreshSummary = useCallback(async ({ preserveInputs = false } = {}) => {
     if (!record?.id || typeof api?.handBackSummary !== 'function') return null;
@@ -159,6 +164,9 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
       const data = await api.handBackSummary(record.id);
       setSummary(data);
       setLoadState('success');
+      if (!methodTouchedRef.current && data?.canTakePayment && data?.activeVietQr?.state === 'FAILED') {
+        setMethod('VIETQR');
+      }
       const pendingQr = data?.activeVietQr?.state === 'PENDING' ? data.activeVietQr : null;
       if (!preserveInputs) {
         if (pendingQr) {
@@ -191,11 +199,19 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
   }, [api, record?.id]);
 
   useEffect(() => {
+    methodTouchedRef.current = false;
     setMethod('CASH');
+    setCancelDismissed(false);
     setCashGivenText('');
     setTipText('');
     setTipSitterId('');
   }, [record?.id]);
+
+  useEffect(() => {
+    if (activePaymentCancelled && !methodTouchedRef.current) {
+      setMethod('VIETQR');
+    }
+  }, [activePaymentCancelled]);
 
   useEffect(() => {
     setLoadState('loading');
@@ -293,6 +309,10 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
   async function handleCreateVietQr() {
     setVietQrError('');
     setPaymentError('');
+    if (activePaymentCancelled) {
+      setCancelDismissed(true);
+      onClearCancel?.();
+    }
     if (billAmountVnd <= 0 || billAmountVnd > payable.remainingDueVnd) {
       setPaymentError('Số tiền thu phải lớn hơn 0 và không vượt quá số còn phải thu.');
       return;
@@ -372,9 +392,21 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
     }
   }
 
+  function switchToCash() {
+    methodTouchedRef.current = true;
+    setMethod('CASH');
+    setVietQrError('');
+    if (activePaymentCancelled) {
+      setCancelDismissed(true);
+      onClearCancel?.();
+    }
+  }
+
   const reconciliationNotices = Array.isArray(summary.reconciliationPayments) && summary.reconciliationPayments.length > 0
     ? summary.reconciliationPayments
     : (summary.refunds ?? []).filter(item => item.sourceType === 'PAYOS_LATE_PAYMENT');
+  const showCancelledReturn = Boolean(activePaymentCancelled && summary.activeVietQr?.state !== 'FAILED');
+  const activeVietQrError = vietQrError || (showCancelledReturn ? MSG32 : '');
 
   return <section className="staff-grooming__handback" aria-label="Trả thú và thu tiền">
     <div className="staff-grooming__handback-head">
@@ -463,7 +495,7 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
           aria-selected={method === 'CASH'}
           className={`staff-grooming__method-tab ${method === 'CASH' ? 'staff-grooming__method-tab--active' : ''}`}
           disabled={busy}
-          onClick={() => { setMethod('CASH'); setVietQrError(''); }}>
+          onClick={switchToCash}>
           Tiền mặt
         </button>
         <button
@@ -472,7 +504,7 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
           aria-selected={method === 'VIETQR'}
           className={`staff-grooming__method-tab ${method === 'VIETQR' ? 'staff-grooming__method-tab--active' : ''}`}
           disabled={busy}
-          onClick={() => { setMethod('VIETQR'); setPaymentError(''); }}>
+          onClick={() => { methodTouchedRef.current = true; setMethod('VIETQR'); setPaymentError(''); }}>
           VietQR
         </button>
       </div>
@@ -537,19 +569,19 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
       </form>}
 
       {method === 'VIETQR' && <div className="staff-grooming__vietqr-section">
-        {vietQrError && <div className="staff-grooming__vietqr-error" role="alert">
-          <p>{vietQrError}</p>
+        {activeVietQrError && <div className="staff-grooming__vietqr-error" role="alert">
+          <p>{activeVietQrError}</p>
           <div className="staff-grooming__inline-actions">
             <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={handleCreateVietQr}>
               Thử lại VietQR
             </button>
-            <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={() => { setMethod('CASH'); setVietQrError(''); }}>
+            <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={switchToCash}>
               Đổi sang tiền mặt
             </button>
           </div>
         </div>}
 
-        {summary.activeVietQr && summary.activeVietQr.state !== 'CANCELLED'
+        {!showCancelledReturn && summary.activeVietQr && summary.activeVietQr.state !== 'CANCELLED'
           ? <GroomingVietQrBox
             intent={summary.activeVietQr}
             expectedBillAmountVnd={billAmountVnd}
@@ -558,9 +590,9 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
             busy={busy}
             onRetry={handleCreateVietQr}
             onRefresh={() => refreshSummary({ preserveInputs: true })}
-            onSwitchCash={() => { setMethod('CASH'); setVietQrError(''); }}
+            onSwitchCash={switchToCash}
           />
-          : !vietQrError && <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={handleCreateVietQr}>
+          : !activeVietQrError && <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={handleCreateVietQr}>
             Tạo mã VietQR ({formatStaffVnd(totalCollectWithTipVnd)}
             {tipVnd > 0 ? `, gồm tip ${formatStaffVnd(tipVnd)}` : ''})
           </button>}
@@ -636,8 +668,8 @@ export function StaffGroomingHandBackPanel({ record, api, busy: parentBusy, onUp
         </p>
       )}
 
-      {unpaidOpen && <form onSubmit={handleConfirmUnpaid} className="staff-grooming__unpaid-form">
-        <p className="staff-grooming__unpaid-warning">{MSG161}</p>
+      {unpaidOpen && <form noValidate onSubmit={handleConfirmUnpaid} className="staff-grooming__unpaid-form">
+        <p className="staff-grooming__unpaid-warning">{msg161(formatStaffVnd(payable.remainingDueVnd))}</p>
         <label>
           Lý do khách chưa thanh toán (bắt buộc)
           <textarea
