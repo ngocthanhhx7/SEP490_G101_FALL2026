@@ -150,7 +150,7 @@ Root `/api/v1/employee-scheduling`, opt-in `EMPLOYEE_SCHEDULING_ENABLED=true`.
 | GET/PUT `/availability` | PET_SITTER, own recurring windows and shared expectedVersion; optional `areas` on PUT saves the area selection atomically with the weekly revision (area changes apply immediately). Read registrationContract includes shopHoursAllowed based on verified contract and grooming capability. |
 | GET `/calendar` | PET_SITTER, own fromLocalDate/toLocalDate, maximum 31 days |
 | GET/PUT `/work-areas` | PET_SITTER, own operational area codes, shared expectedVersion |
-| GET `/offers`, `/assignments` | PET_SITTER, own bounded lists; optional cursor and limit. Assignments include `canWithdraw` for eligible visits. |
+| GET `/offers`, `/offers/:id`, `/assignments` | PET_SITTER, own bounded lists/detail; optional cursor and limit. Offers include `serverNow` (on list) and `pets[].previouslyCared` for pets the sitter previously completed care for. Assignments include `canWithdraw` for eligible visits. |
 | GET `/visits/:id/withdrawal-options` | PET_SITTER, own accepted visit before check-in. Returns server time, visit version, reason codes and `EARLY` or `LATE`. |
 | POST `/visits/:id/withdrawals` | PET_SITTER, CSRF and `Idempotency-Key`. Takes `expectedVersion`, `expectedMode`, `reasonCode` and optional `note` (up to 1,000 characters). Returns the saved version and `reviewRequired: true` for new requests. |
 | POST `/offers/:id/acceptances`, `/declines` | PET_SITTER, expectedVersion, explicit response |
