@@ -591,7 +591,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       {row.workflow?.mode === 'LEGACY' && <p>Buổi này dùng danh sách việc đã lưu.</p>}
 
       {currentStage === 'CHECK_IN' && (
-        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn tiếp nhận và check-in">
+        <div id="visit-check-in-step" className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn tiếp nhận và check-in">
           {row.state === 'ASSIGNED' ? (
             <>
               <div className="visit-execution__window-banner">
@@ -652,6 +652,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                   <Camera size={18} aria-hidden="true" />
                   Ảnh tại ca chăm sóc
                   <input
+                    id="visit-check-in-photo"
                     ref={input}
                     type="file"
                     accept="image/jpeg,image/png"

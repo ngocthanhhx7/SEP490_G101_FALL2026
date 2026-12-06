@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AssignedCare } from '../../src/pages/sitter/AssignedCare.jsx';
 import { VerifiedVisitRating } from '../../src/pages/customer/VerifiedVisitRating.jsx';
 
@@ -20,18 +20,55 @@ test('assigned care requires an acknowledged snapshot before requesting private 
   fireEvent.click(screen.getByText('Đóng hồ sơ')); expect(screen.queryByText('Ghi chú riêng tổng hợp')).toBeNull();
 });
 
-test('assigned care keeps notes with no scheduled-end expiry visible until the Sitter closes them', async () => {
-  const data = { version: 'a'.repeat(64), acknowledged: true, accessOpensAt: '2026-10-30T02:00:00Z', accessExpiresAt: null,
-    pets: [{ id: 'pet', name: 'Milo', careProfile: {} }] };
-  const api = { care: jest.fn().mockResolvedValue({ data }), accessNotes: jest.fn().mockResolvedValue({ data: {
-    privateAccessNotes: 'Cửa bên hông', expiresAt: null } }) };
-  render(<AssignedCare api={api} visitId="visit" />);
-  fireEvent.click(screen.getByText('Hồ sơ chăm sóc'));
-  await screen.findByText('Milo');
-  expect(screen.getByText(/đến khi check-out/)).toBeInTheDocument();
-  fireEvent.click(screen.getByText('Mở ghi chú ra vào'));
-  await screen.findByText('Cửa bên hông');
-  await waitFor(() => expect(screen.getByText('Cửa bên hông')).toBeInTheDocument());
+test('IT-N09: assigned care auto-loads private notes once within 1 hour and keeps them across 30s refreshes', async () => {
+  jest.useFakeTimers();
+  try {
+    const serverNow = '2026-10-30T02:30:00.000Z';
+    const data = {
+      version: 'a'.repeat(64),
+      acknowledged: true,
+      accessOpensAt: '2026-10-30T02:00:00.000Z',
+      accessExpiresAt: null,
+      pets: [{ id: 'pet', name: 'Milo', careProfile: {} }]
+    };
+    const api = {
+      care: jest.fn().mockResolvedValue({ data, meta: { serverNow } }),
+      accessNotes: jest.fn().mockResolvedValue({ data: { privateAccessNotes: 'Cửa bên hông', expiresAt: null } })
+    };
+    render(<AssignedCare api={api} visitId="visit" defaultOpen />);
+    expect(await screen.findByText('Cửa bên hông')).toBeVisible();
+    expect(api.accessNotes).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(31000);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(31000);
+    });
+    await waitFor(() => expect(api.care.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(screen.getByText('Cửa bên hông')).toBeVisible();
+    expect(api.accessNotes).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('IT-N09: assigned care hides notes and shows opening time before the 1-hour window', async () => {
+  const serverNow = '2026-10-30T00:30:00.000Z';
+  const data = {
+    version: 'a'.repeat(64),
+    acknowledged: true,
+    accessOpensAt: '2026-10-30T02:00:00.000Z',
+    accessExpiresAt: null,
+    pets: [{ id: 'pet', name: 'Milo', careProfile: {} }]
+  };
+  const api = {
+    care: jest.fn().mockResolvedValue({ data, meta: { serverNow } }),
+    accessNotes: jest.fn()
+  };
+  render(<AssignedCare api={api} visitId="visit" defaultOpen />);
+  expect(await screen.findByText(/đến khi check-out/)).toBeVisible();
+  expect(api.accessNotes).not.toHaveBeenCalled();
 });
 
 test.each([false, true])('assigned care resolves pet trait labels when instructions are present: %s', async hasInstructions => {

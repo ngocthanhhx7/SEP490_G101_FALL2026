@@ -367,6 +367,11 @@
   background: #f6f1fd;
 }
 
+.sitter-shop-shift-banner--empty {
+  border-color: #e6e0f0;
+  background: #faf8fd;
+}
+
 .sitter-shop-shift-banner__body {
   display: grid;
   gap: .25rem;
