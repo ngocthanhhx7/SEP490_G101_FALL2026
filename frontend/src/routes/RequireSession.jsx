@@ -14,6 +14,7 @@ export function RequireSession({ roles }) {
     <h1>Không thể kiểm tra phiên</h1>
     <button onClick={session.refresh}>Thử lại</button>
   </section>;
+  if (session.status === 'guest' && session.reason === 'LOGGED_OUT') return <Navigate to="/" replace />;
   if (session.status !== 'authenticated' || !primaryRole(session.user)) return <Navigate to="/sign-in" replace
     state={{ from: location.pathname + location.search }} />;
   if (roles && !roles.some((role) => hasRole(session.user, role))) {

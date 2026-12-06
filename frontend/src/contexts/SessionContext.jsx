@@ -43,12 +43,21 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
     wasAuthenticated.current = true;
     saveSessionHint(true);
   }, []);
-  const setGuest = useCallback(({ interrupted }) => {
+  const setGuest = useCallback(({ interrupted, reason }) => {
     const knownSession = wasAuthenticated.current || hasSessionHint();
     wasAuthenticated.current = false;
     saveSessionHint(false);
-    setSession(previous => interrupted && (knownSession || previous.reason === 'SESSION_EXPIRED')
-      ? { status: 'guest', reason: 'SESSION_EXPIRED' } : { status: 'guest' });
+    setSession(previous => {
+      if (reason === 'LOGGED_OUT') return { status: 'guest', reason: 'LOGGED_OUT' };
+      if (reason === 'ACCOUNT_LOCKED') return { status: 'guest', reason: 'ACCOUNT_LOCKED' };
+      if (reason === 'SESSION_EXPIRED') return { status: 'guest', reason: 'SESSION_EXPIRED' };
+      if (interrupted && previous.reason === 'ACCOUNT_LOCKED') {
+        return { status: 'guest', reason: 'ACCOUNT_LOCKED' };
+      }
+      return interrupted && (knownSession || previous.reason === 'SESSION_EXPIRED')
+        ? { status: 'guest', reason: 'SESSION_EXPIRED' }
+        : { status: 'guest' };
+    });
   }, []);
   useEffect(() => {
     const current = ++generation.current;
@@ -63,7 +72,7 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
       .then((result) => {
         if (controller.signal.aborted || generation.current !== current) return;
         const next = validateSession(result);
-        if (next.status === 'guest') setGuest({ interrupted: true });
+        if (next.status === 'guest') setGuest({ interrupted: true, reason: next.reason });
         else {
           if (next.status === 'authenticated') rememberAuthentication();
           setSession(next);
@@ -73,18 +82,22 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
       });
     return () => controller.abort();
   }, [adapter, revision, rememberAuthentication, setGuest]);
-  const clearSession = useCallback((interrupted) => {
+  const clearSession = useCallback((interrupted, reason) => {
     ++generation.current;
     resolution.current?.abort();
     recheck.current?.abort();
     recheck.current = null;
     blocked.current = false;
     setRevalidation('idle');
-    setGuest({ interrupted });
+    setGuest({ interrupted, reason });
   }, [setGuest]);
-  const invalidate = useCallback(() => clearSession(true), [clearSession]);
+  const clearReason = useCallback(() => {
+    setSession(previous => previous.status === 'guest' && previous.reason
+      ? { status: 'guest' } : previous);
+  }, []);
+  const invalidate = useCallback((reason) => clearSession(true, reason), [clearSession]);
   useEffect(() => {
-    const handleInvalidated = () => invalidate();
+    const handleInvalidated = (event) => invalidate(event?.detail?.reason);
     window.addEventListener(SESSION_INVALIDATED_EVENT, handleInvalidated);
     return () => window.removeEventListener(SESSION_INVALIDATED_EVENT, handleInvalidated);
   }, [invalidate]);
@@ -110,7 +123,7 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
       if (result.status === 'pending') throw new Error('Session verification pending');
       blocked.current = false;
       if (result.status === 'guest') {
-        setGuest({ interrupted: true });
+        setGuest({ interrupted: true, reason: result.reason });
         setRevalidation('idle');
         return;
       }
@@ -182,15 +195,15 @@ export function SessionProvider({ adapter = pendingSessionAdapter, foreground = 
     recheck.current = null;
     try {
       await logoutAction();
-      clearSession(false);
+      clearSession(false, 'LOGGED_OUT');
     } catch (error) {
       if (generation.current === current && blocked.current) void revalidate();
       throw error;
     }
   }, [clearSession, revalidate]);
-  const value = useMemo(() => ({ ...session, invalidate, refresh, revalidation, revalidate, updateDisplayName, getCsrfToken,
+  const value = useMemo(() => ({ ...session, invalidate, clearReason, refresh, revalidation, revalidate, updateDisplayName, getCsrfToken,
     requestLoginOtp, login, logout }),
-  [session, invalidate, refresh, revalidation, revalidate, updateDisplayName, getCsrfToken, requestLoginOtp, login, logout]);
+  [session, invalidate, clearReason, refresh, revalidation, revalidate, updateDisplayName, getCsrfToken, requestLoginOtp, login, logout]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

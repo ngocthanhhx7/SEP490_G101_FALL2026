@@ -38,13 +38,49 @@ test.each([
   expect(screen.queryByDisplayValue(contact)).not.toBeInTheDocument();
 });
 
-test.each([[403, 'ACCOUNT_LOCKED', 'Tài khoản đã bị khóa'], [505, 'HTTP_ERROR', 'phiên bản HTTP'], [500, 'HTTP_ERROR', 'Máy chủ gặp lỗi xử lý']])('shows distinct %s login feedback', async (status, code, message) => {
+test.each([[403, 'ACCOUNT_LOCKED', 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Paw World.'], [505, 'HTTP_ERROR', 'phiên bản HTTP'], [500, 'HTTP_ERROR', 'Máy chủ gặp lỗi xử lý']])('shows distinct %s login feedback', async (status, code, message) => {
   const adapter = { resolve: async () => ({ status: 'guest' }), requestLoginOtp: jest.fn().mockRejectedValue({ status, code, message: 'private upstream detail' }) };
   renderPage(adapter);
   fireEvent.change(await screen.findByRole('textbox', { name: 'Email' }), { target: { value: 'synthetic@example.test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Gửi mã OTP' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(message);
   expect(screen.queryByText('private upstream detail')).not.toBeInTheDocument();
+});
+
+test.each([
+  ['Customer', 'locked-customer@example.test'],
+  ['Staff', 'locked-staff@example.test'],
+  ['Sale Staff', 'locked-sale-staff@example.test']
+])('IT-FE01-UC02-08/-09/-10: locked %s sees MSG17 on login without opening OTP Verification', async (_roleLabel, email) => {
+  const adapter = {
+    resolve: async () => ({ status: 'guest' }),
+    requestLoginOtp: jest.fn().mockRejectedValue({ status: 403, code: 'ACCOUNT_LOCKED' }),
+    login: jest.fn()
+  };
+  renderPage(adapter);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Email' }), { target: { value: email } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi mã OTP' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Paw World.');
+  expect(screen.queryByLabelText('Mã OTP 6 chữ số')).not.toBeInTheDocument();
+  expect(adapter.login).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['Email', 'person@example.test'],
+  ['SMS', '0912345678']
+])('IT-FE01-UC05-04/-06: %s delivery failure asks user to try again in a few minutes without opening OTP Verification', async (channel, contact) => {
+  const adapter = {
+    resolve: async () => ({ status: 'guest' }),
+    requestLoginOtp: jest.fn().mockRejectedValue({ status: 503, code: 'PROVIDER_UNAVAILABLE' }),
+    login: jest.fn()
+  };
+  renderPage(adapter);
+  if (channel === 'SMS') fireEvent.click(screen.getByRole('radio', { name: 'SMS' }));
+  fireEvent.change(screen.getByRole('textbox', { name: channel === 'SMS' ? 'Số điện thoại' : 'Email' }), { target: { value: contact } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi mã OTP' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không thể gửi mã xác thực lúc này. Vui lòng thử lại sau vài phút.');
+  expect(screen.queryByLabelText('Mã OTP 6 chữ số')).not.toBeInTheDocument();
+  expect(screen.queryByText(/đã được tiếp nhận|đã gửi mã/i)).not.toBeInTheDocument();
 });
 
 test('requests a login OTP and verifies it before navigating the customer home', async () => {

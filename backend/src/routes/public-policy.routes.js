@@ -21,6 +21,7 @@ export function publicPolicyModule({ connection, config, env = {}, clock = Date.
     settings, config, refusalLimit: env.PRODUCT_REFUSAL_LIMIT ?? process.env.PRODUCT_REFUSAL_LIMIT
   });
   const controller = createPublicPolicyController({ service, purchasePolicy });
+  router.get('/legal/:slug', controller.getLegalPolicy);
   router.get('/purchase-policy', controller.getPurchasePolicy);
   router.get(
     '/public-policies',

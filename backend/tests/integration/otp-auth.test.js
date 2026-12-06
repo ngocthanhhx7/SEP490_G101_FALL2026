@@ -10,6 +10,7 @@ import { createUserAdminService } from '../../src/services/user-admin.service.js
 import { createContactCrypto } from '../../src/services/contact-crypto.service.js';
 import { createCounterCustomerService } from '../../src/services/counter-booking/counter-customer.service.js';
 import { createCustomerPhoneDirectory } from '../../src/services/product-sales/customer-phone-directory.service.js';
+import { createContactDelivery } from '../../src/services/contact-delivery.service.js';
 import { createOtpService } from '../../src/services/otp-verification.service.js';
 import { createSessionService, lockUserAndRevokeSessions } from '../../src/services/session.service.js';
 import { createAccountSettingsService } from '../../src/services/account-settings.service.js';
@@ -19,13 +20,14 @@ import { errorHandler, requestId } from '../../src/middlewares/http.js';
 const key = 'synthetic-auth-test-secret-at-least-32-bytes';
 let replica, connection, User, models, contactCrypto, clockNow;
 
-function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, logger = () => {} } = {}) {
+function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, logger = () => {}, verificationHandlers } = {}) {
   const sent = [];
   const contactDelivery = { send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
   const sessionService = createSessionService({ connection, User, models,
     tokenSecret: `${key}-token`, csrfSecret: `${key}-csrf`, clock: () => clockNow });
   const otpService = createOtpService({ connection, User, models, contactDelivery, sessionService, contactCrypto,
-    otpSecret: `${key}-otp`, clock: () => clockNow, createCode: () => '004201', logger });
+    otpSecret: `${key}-otp`, clock: () => clockNow, createCode: () => '004201', logger,
+    ...(verificationHandlers ? { verificationHandlers } : {}) });
   return { otpService, sessionService, contactDelivery, sent };
 }
 
@@ -109,16 +111,37 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
     expect(await models.OtpThrottle.countDocuments()).toBe(0);
   });
 
-  test.each(['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN'])('locked %s gets a distinct denial only after valid OTP, without issuing a session', async role => {
+  test.each(['CUSTOMER', 'STAFF', 'SALE_STAFF', 'ADMIN'])('IT-FE01-UC02-08/-09/-10: locked %s is rejected with ACCOUNT_LOCKED before sending any OTP', async role => {
     const { user } = await createActiveUser({ role });
     await User.updateOne({ _id: user._id }, { $set: { state: 'LOCKED' } });
+    const { otpService, contactDelivery } = fixture();
+    await expect(otpService.begin({ channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN' }))
+      .rejects.toMatchObject({ code: 'ACCOUNT_LOCKED', status: 403 });
+    expect(contactDelivery.send).not.toHaveBeenCalled();
+    expect(await models.OtpChallenge.countDocuments({})).toBe(0);
+    expect(await models.OtpThrottle.countDocuments({})).toBe(0);
+    expect(await models.AuthSession.countDocuments({})).toBe(0);
+  });
+
+  test('account locked after OTP was issued is still rejected with ACCOUNT_LOCKED on verify without issuing a session', async () => {
+    const { user } = await createActiveUser({ role: 'CUSTOMER' });
     const { otpService } = fixture();
     const challenge = await otpService.begin({ channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN' });
+    await User.updateOne({ _id: user._id }, { $set: { state: 'LOCKED' } });
     const verification = { ...challenge, channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN' };
-    await expect(otpService.verify({ ...verification, code: '999999' })).rejects.toMatchObject({ code: 'OTP_INCORRECT', status: 400 });
     await expect(otpService.verify({ ...verification, code: '004201' })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED', status: 403 });
     expect(await models.AuthSession.countDocuments({})).toBe(0);
     await expect(otpService.verify({ ...verification, code: '004201' })).rejects.toMatchObject({ code: 'OTP_ALREADY_USED' });
+  });
+
+  test('GBR-04: suspended PET_SITTER can still request login OTP and sign in normally', async () => {
+    const { user } = await createActiveUser({ role: 'PET_SITTER', contact: 'suspended-sitter@example.test' });
+    await connection.collection('sitterstatuses').insertOne({ userId: user._id, status: 'SUSPENDED', updatedAt: new Date(clockNow) });
+    const { otpService, sent } = fixture();
+    const challenge = await otpService.begin({ channel: 'EMAIL', contact: 'suspended-sitter@example.test', purpose: 'LOGIN' });
+    expect(sent).toHaveLength(1);
+    const verified = await otpService.verify({ ...challenge, channel: 'EMAIL', contact: 'suspended-sitter@example.test', purpose: 'LOGIN', code: '004201' });
+    expect(verified).toMatchObject({ status: 'VERIFIED', authenticated: true, session: { user: { roles: ['PET_SITTER'] } } });
   });
   test.each([['EMAIL', 'person@example.test'], ['PHONE', '+84912345678']])('%s login persists a session and logout revokes it', async (channel, contact) => {
     const { user } = await createActiveUser({ channel, contact });
@@ -578,16 +601,66 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
     expect(canonical.lookupKey).toBeTruthy();
   });
 
-  test('does not expose OTPs in logs or leave a usable challenge after provider failure', async () => {
-    await createActiveUser();
+  test.each([
+    ['EMAIL', 'person@example.test', 'LOGIN'],
+    ['PHONE', '+84912345678', 'LOGIN'],
+    ['EMAIL', 'new-register@example.test', 'REGISTER'],
+    ['PHONE', '+84912345679', 'REGISTER']
+  ])('IT-FE01-UC05-04/-06: %s %s delivery failure rejects with 503 and invalidates challenge without leaking OTP', async (channel, contact, purpose) => {
+    if (purpose === 'LOGIN') await createActiveUser({ channel, contact });
     const logger = jest.fn();
-    const { otpService } = fixture({ deliveryResult: { status: 'FAILED', code: 'PROVIDER_ERROR' }, logger });
-    const challenge = await otpService.begin({ channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN' });
+    const { otpService } = fixture({
+      deliveryResult: { status: 'FAILED', code: 'PROVIDER_ERROR' },
+      logger,
+      ...(purpose === 'REGISTER' ? { verificationHandlers: { REGISTER: jest.fn() } } : {})
+    });
+    await expect(otpService.begin({ channel, contact, purpose }))
+      .rejects.toMatchObject({ status: 503, code: 'PROVIDER_UNAVAILABLE' });
     expect(JSON.stringify(logger.mock.calls)).not.toContain('004201');
-    expect(JSON.stringify(logger.mock.calls)).not.toContain('person@example.test');
+    expect(JSON.stringify(logger.mock.calls)).not.toContain(contact);
     expect(JSON.stringify(logger.mock.calls)).toContain('OTP_DELIVERY');
-    await expect(otpService.verify({ ...challenge, channel: 'EMAIL', contact: 'person@example.test', purpose: 'LOGIN', code: '004201' }))
+    const stored = await models.OtpChallenge.findOne({ purpose }).lean();
+    expect(stored).toMatchObject({ invalidationReason: 'DELIVERY_FAILED' });
+    expect(stored.usedAt).toBeInstanceOf(Date);
+    await expect(otpService.verify({ challengeId: stored.challengeId, channel, contact, purpose, code: '004201' }))
       .rejects.toMatchObject({ code: 'OTP_DELIVERY_UNAVAILABLE' });
+  });
+
+  test('IT-FE01-UC02-21/-22: classifyUnauthenticated distinguishes ACCOUNT_LOCKED on both sessions, SESSION_EXPIRED, and explicit logout', async () => {
+    const { user } = await createActiveUser({ role: 'CUSTOMER', contact: 'two-devices@example.test' });
+    const { sessionService } = fixture();
+    const device1 = await connection.transaction(session => sessionService.issueInTransaction(user, session, { rememberDevice: false }));
+    const device2 = await connection.transaction(session => sessionService.issueInTransaction(user, session, { rememberDevice: true }));
+    const req1 = { headers: { cookie: `${sessionService.cookieName}=${device1.token}` } };
+    const req2 = { headers: { cookie: `${sessionService.cookieName}=${device2.token}` } };
+
+    // Natural expiry on device1 (12h) classifies as SESSION_EXPIRED both before and after TTL cleanup
+    clockNow += 12 * 60 * 60 * 1000;
+    await expect(sessionService.authenticate(req1)).resolves.toBeNull();
+    await expect(sessionService.classifyUnauthenticated(req1)).resolves.toBe('SESSION_EXPIRED');
+    await models.AuthSession.deleteOne({ sessionId: device1.sessionId });
+    await expect(sessionService.classifyUnauthenticated(req1)).resolves.toBe('SESSION_EXPIRED');
+
+    // Explicit logout on a fresh session classifies as null (no MSG16)
+    const device3 = await connection.transaction(session => sessionService.issueInTransaction(user, session, { rememberDevice: false }));
+    const req3 = { headers: { cookie: `${sessionService.cookieName}=${device3.token}` } };
+    await sessionService.revoke(req3);
+    await expect(sessionService.authenticate(req3)).resolves.toBeNull();
+    await expect(sessionService.classifyUnauthenticated(req3)).resolves.toBeNull();
+
+    // Admin locks account while device2 and a new device4 are signed in -> both sessions immediately return ACCOUNT_LOCKED
+    const device4 = await connection.transaction(session => sessionService.issueInTransaction(user, session, { rememberDevice: false }));
+    const req4 = { headers: { cookie: `${sessionService.cookieName}=${device4.token}` } };
+    await lockUserAndRevokeSessions({
+      connection, userModel: User, models,
+      userId: user._id.toString(), expectedVersion: 0,
+      actor: { userId: 'admin-1', state: 'ACTIVE', roles: ['ADMIN'] }, reason: 'Lock active sessions',
+      authorize: async () => true, audit: async () => {}, clock: () => clockNow
+    });
+    await expect(sessionService.authenticate(req2)).resolves.toBeNull();
+    await expect(sessionService.authenticate(req4)).resolves.toBeNull();
+    await expect(sessionService.classifyUnauthenticated(req2)).resolves.toBe('ACCOUNT_LOCKED');
+    await expect(sessionService.classifyUnauthenticated(req4)).resolves.toBe('ACCOUNT_LOCKED');
   });
 });
 
@@ -694,4 +767,84 @@ test('a replaced contact cannot start login while its current replacement can', 
   await createActiveUser({ contact: 'current@example.test' });
   await expect(otpService.begin({ channel: 'EMAIL', contact: ' CURRENT@EXAMPLE.TEST ', purpose: 'LOGIN' }))
     .resolves.toMatchObject({ status: 'PENDING' });
+});
+
+test('FIXTURE_OTP_ALLOWED_EMAILS allows LOGIN OTP through real delivery gate while skipping non-LOGIN OTP purposes', async () => {
+  const emailAdapter = { send: jest.fn(async (cmd) => ({ status: 'ACCEPTED', command: cmd })) };
+  const smsAdapter = { send: jest.fn(async (cmd) => ({ status: 'ACCEPTED', command: cmd })) };
+  const fallbackAdapter = { send: jest.fn() };
+  const contactDelivery = createContactDelivery({
+    email: emailAdapter,
+    sms: smsAdapter,
+    fallback: fallbackAdapter,
+    allowedFixtureOtpEmails: 'owner.demo@example.test, owner2.demo@example.test'
+  });
+  const sessionService = createSessionService({
+    connection,
+    User,
+    models,
+    tokenSecret: `${key}-token`,
+    csrfSecret: `${key}-csrf`,
+    clock: () => clockNow
+  });
+  const otpService = createOtpService({
+    connection,
+    User,
+    models,
+    contactDelivery,
+    sessionService,
+    contactCrypto,
+    otpSecret: `${key}-otp`,
+    clock: () => clockNow,
+    createCode: () => '004201'
+  });
+
+  const canonical = contactCrypto.lookup('EMAIL', 'owner.demo@example.test');
+  const fixtureUser = await User.create({
+    displayName: 'Tài Khoản Mẫu Đăng Nhập',
+    roles: ['CUSTOMER'],
+    state: 'ACTIVE',
+    authEpoch: 0,
+    version: 0,
+    synthetic: false,
+    fixtureKey: 'unified-fixture-2026:cust-otp-login'
+  });
+  await models.Contact.create({
+    userId: fixtureUser._id,
+    channel: 'EMAIL',
+    canonicalCiphertext: contactCrypto.encrypt(canonical.canonicalValue),
+    lookupKey: canonical.lookupKey,
+    state: 'VERIFIED',
+    verifiedAt: new Date(clockNow)
+  });
+
+  const loginChallenge = await otpService.begin({
+    channel: 'EMAIL',
+    contact: 'owner.demo@example.test',
+    purpose: 'LOGIN'
+  });
+  expect(loginChallenge).toMatchObject({ status: 'PENDING' });
+  expect(emailAdapter.send).toHaveBeenCalledTimes(1);
+  expect(emailAdapter.send.mock.calls[0][0]).toMatchObject({
+    kind: 'OTP',
+    purpose: 'LOGIN',
+    channel: 'EMAIL',
+    to: 'owner.demo@example.test',
+    isFixture: true
+  });
+  await expect(otpService.verify({
+    ...loginChallenge,
+    channel: 'EMAIL',
+    contact: 'owner.demo@example.test',
+    purpose: 'LOGIN',
+    code: '004201'
+  })).resolves.toMatchObject({ authenticated: true });
+
+  await expect(otpService.begin({
+    channel: 'EMAIL',
+    contact: 'owner2.demo@example.test',
+    purpose: 'CONTACT_CHANGE',
+    actor: { sessionId: 'sess-fixture-1', userId: String(fixtureUser._id) }
+  })).resolves.toMatchObject({ status: 'PENDING' });
+  expect(emailAdapter.send).toHaveBeenCalledTimes(1);
 });
