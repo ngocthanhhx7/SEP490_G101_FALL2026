@@ -8,6 +8,11 @@ const unavailable = () => new AppError(503, 'PROVIDER_UNAVAILABLE', 'Private med
 function validKey(key, prefix) {
   if (!new RegExp(`^${prefix}/[a-f0-9]{64}$`).test(key ?? '')) throw new AppError(422, 'VALIDATION_FAILED', 'Invalid private media reference');
 }
+function validReadableKey(key, prefix) {
+  const readable = new RegExp(`^${prefix}/[a-f0-9]{64}$`).test(key ?? '')
+    || (prefix === 'private-images' && /^fixture-private-images\/[a-f0-9]{64}$/.test(key ?? ''));
+  if (!readable) throw new AppError(422, 'VALIDATION_FAILED', 'Invalid private media reference');
+}
 
 // Transport boundary only: authorization and durable object metadata belong to
 // the calling service. No ACL, public domain, ambient AWS credentials or SDK log.
@@ -41,7 +46,7 @@ export function createR2PrivateMedia({ config, client = new S3Client({
       } catch { throw unavailable(); } // Never expose SDK error, request URL or credential.
     },
     async read({ storageRef }) {
-      validKey(storageRef, keyPrefix);
+      validReadableKey(storageRef, keyPrefix);
       return bounded(async signal => {
        let result;
        const destroy = () => result?.Body?.destroy?.();
@@ -65,7 +70,7 @@ export function createR2PrivateMedia({ config, client = new S3Client({
       });
     },
     async createReadCapability({ storageRef, expiresInSeconds = 60 }) {
-      validKey(storageRef, keyPrefix);
+      validReadableKey(storageRef, keyPrefix);
       if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 60) {
         throw new AppError(422, 'VALIDATION_FAILED', 'Invalid private media lifetime');
       }

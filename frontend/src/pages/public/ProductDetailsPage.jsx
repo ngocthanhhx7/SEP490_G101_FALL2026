@@ -200,7 +200,7 @@ export function ProductDetailsPage() {
                   <strong>{item.reviewerName}</strong>
                   <StarRatingDisplay rating={item.rating} />
                 </div>
-                <span className="pwc-product-rating-date">{formatOrderDate(item.submittedAt)}</span>
+                <span className="pwc-product-rating-date">{formatOrderDate(item.submittedAt)}{item.simulatedDemo ? ' · Dữ liệu mô phỏng đồ án' : ''}</span>
               </div>
               {item.comment && <p className="pwc-product-rating-comment">{item.comment}</p>}
             </li>

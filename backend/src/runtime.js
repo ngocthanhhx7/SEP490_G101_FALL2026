@@ -116,5 +116,5 @@ function productPaymentSettler(config, env, connection, clock = Date.now) {
   const provider = createPayosProvider(payos);
   const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(clock()),
     repository: createMongoPaymentWebhookRepository({ connection }) });
-  return createProductOrderPaymentSettler({ provider, handleVerifiedPayment: webhook.handleVerifiedPayment });
+  return createProductOrderPaymentSettler({ provider, handleVerifiedPayment: webhook.handleVerifiedPayment, connection });
 }

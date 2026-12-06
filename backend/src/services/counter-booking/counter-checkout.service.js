@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { hasAnyFixtureAccount, isFixtureAccount, FIXTURE_PAYMENT_SIMULATED_CODE, hasSimulatedPaymentData } from '../fixture-isolation.service.js';
 import { digest, exact, fail, id } from '../../validators/pet-care.validator.js';
 import { counterBookingInput } from '../../validators/counter-booking.validator.js';
 import { COUNTER_PAYOS_CASH_SWITCH } from '../../constants/payment-reconciliation.js';
@@ -286,6 +287,9 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       ? releasePending(intent, 'RECONCILIATION_REQUIRED') : null;
     const hasSubmission = Boolean(intent.linkState || intent.linkRequestedAt || intent.checkoutUrl || intent.paymentLinkId);
     if (!hasSubmission) return releasePending(intent, state);
+    if (hasSimulatedPaymentData(intent) || await isFixtureAccount(connection, intent.customerId)) {
+      return releasePending(intent, state);
+    }
     if (!provider?.getPaymentLink) return null;
     const effectiveState = intent.linkState ?? 'CREATING';
     if (effectiveState === 'CREATING' && !intent.checkoutUrl && !intent.paymentLinkId &&
@@ -323,6 +327,10 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       const expired = await verifyUnpaidAndRelease(intent, 'EXPIRED');
       if (expired) return expired;
       return { ...view, checkoutUrl: null }; // paid or uncertain: await verified webhook, never issue another charge
+    }
+    if (hasSimulatedPaymentData(intent) || await hasAnyFixtureAccount(connection, [intent.customerId, result.receivedBy])) {
+      if (intent.checkoutUrl) return { ...view, ...paymentLink };
+      fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không tạo liên kết thanh toán PayOS thật.', 409);
     }
     if (checkRemote && intent.checkoutUrl && provider?.getPaymentLink) {
       let remote;

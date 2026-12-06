@@ -34,6 +34,11 @@
   -webkit-appearance: none;
   -moz-appearance: none;
 }
+
+.payroll-workspace.payroll-admin-page select::-ms-expand,
+.pwc-dialog.payroll-admin-dialog select::-ms-expand {
+  display: none;
+}
 .payroll-workspace.payroll-admin-page select:focus-visible,
 .pwc-dialog.payroll-admin-dialog select:focus-visible {
   outline: 3px solid var(--pa-link);
