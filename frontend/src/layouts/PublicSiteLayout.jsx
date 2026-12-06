@@ -35,6 +35,12 @@ export function PublicSiteLayout({ policyReading = false }) {
     main.current?.focus({ preventScroll: true });
   }, [location.pathname, location.hash]);
 
+  useEffect(() => {
+    if (location.pathname === '/' && session.status === 'guest' && session.reason === 'LOGGED_OUT') {
+      session.clearReason?.();
+    }
+  }, [location.pathname, session]);
+
   const role = primaryRole(session.user);
   const sitterHelp = role === 'PET_SITTER' && /^\/(?:contact|policies(?:\/[^/]+){0,2})\/?$/.test(location.pathname);
   if (!policyReading && location.pathname !== '/sign-in' && !sitterHelp && session.status === 'authenticated' && primaryRole(session.user) && primaryRole(session.user) !== 'CUSTOMER') {

@@ -85,8 +85,32 @@ export function createOtpService({ connection, User, models = identityModels(con
         _id: pending.userId, roles: 'CUSTOMER', createdChannel: 'COUNTER',
         state: 'ACTIVE', synthetic: { $ne: true }
       });
+      if (!registered && !counterPending && pending?.userId && typeof userStore.findById === 'function') {
+        const pendingQuery = userStore.findById(pending.userId);
+        const pendingUser = typeof pendingQuery?.select === 'function'
+          ? await pendingQuery.select('roles createdChannel state synthetic').lean()
+          : await pendingQuery;
+        if (pendingUser?.roles?.includes('CUSTOMER') && pendingUser.createdChannel === 'COUNTER'
+          && pendingUser.state === 'LOCKED' && pendingUser.synthetic !== true) {
+          throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+        }
+      }
       if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup }))
         throw new AppError(409, 'REGISTRATION_REQUIRED', 'Register an account before signing in');
+      if (registered && typeof models.Contact.findOne === 'function' && typeof userStore.findById === 'function') {
+        const registeredContact = await models.Contact.findOne({
+          channel, lookupKey: identity.contactLookup, state: 'VERIFIED'
+        }).select('userId').lean();
+        if (registeredContact?.userId) {
+          const ownerQuery = userStore.findById(registeredContact.userId);
+          const owner = typeof ownerQuery?.select === 'function'
+            ? await ownerQuery.select('state synthetic').lean()
+            : await ownerQuery;
+          if (owner?.state === 'LOCKED' && owner.synthetic !== true) {
+            throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+          }
+        }
+      }
     }
     if (purpose === 'REGISTER' && await models.Contact.exists({
       channel, lookupKey: identity.contactLookup, state: { $in: ['VERIFIED', 'UNVERIFIED'] }
@@ -191,8 +215,9 @@ export function createOtpService({ connection, User, models = identityModels(con
       await models.OtpChallenge.updateOne({ challengeId, usedAt: null }, {
         $set: { usedAt: new Date(clock()), invalidationReason: 'DELIVERY_FAILED' }
       });
-      if (purpose === 'CONTACT_CHANGE') {
-        throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Contact verification could not be started');
+      if (purpose !== 'APPLICATION_STATUS') {
+        throw new AppError(503, 'PROVIDER_UNAVAILABLE',
+          purpose === 'CONTACT_CHANGE' ? 'Contact verification could not be started' : 'Verification code could not be delivered');
       }
     }
     return Object.freeze({

@@ -23,8 +23,6 @@ function messageFor(error) {
     TIMEOUT: 'Kết nối quá thời gian. Vui lòng thử lại.',
     LOGIN_NOT_AVAILABLE: 'Đăng nhập chưa được kết nối trong phiên này.',
     SMS_UNAVAILABLE: 'SMS hiện không khả dụng. Bạn có thể thử đăng nhập bằng email đã xác minh.',
-    OTP_DELIVERY_UNAVAILABLE: 'Chưa thể gửi mã OTP. Vui lòng thử lại sau.',
-    PROVIDER_UNAVAILABLE: 'Chưa thể gửi mã OTP. Vui lòng thử lại sau hoặc chọn liên hệ đã xác minh khác.',
   };
   return messages[error?.code] ?? apiErrorFeedback(error, 'Đăng nhập chưa thành công. Vui lòng thử lại.');
 }
@@ -88,6 +86,7 @@ export function SignInPage() {
     event.preventDefault();
     if (busy || cooldown > 0) return;
     setError('');
+    session.clearReason?.();
     if (!validContact()) { setError(channel === CHANNELS.EMAIL ? 'Nhập email hợp lệ.' : 'Nhập số điện thoại hợp lệ.'); return; }
     setBusy(true);
     try {
@@ -153,7 +152,8 @@ export function SignInPage() {
       <p className="sign-in-eyebrow">ĐĂNG NHẬP · PAW WORLD CARE</p>
       <h1 id="sign-in-title">Chào mừng<br />trở lại</h1>
       <p className="sign-in-description">Đăng nhập an toàn bằng mã OTP gửi tới liên hệ đã xác minh.</p>
-      {session.reason === 'SESSION_EXPIRED' && <p className="sign-in-error" role="alert">Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.</p>}
+      {!error && step === 'contact' && session.reason === 'ACCOUNT_LOCKED' && <p className="sign-in-error" role="alert">Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Paw World.</p>}
+      {!error && step === 'contact' && session.reason === 'SESSION_EXPIRED' && <p className="sign-in-error" role="alert">Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.</p>}
       {step === 'contact' ? <form onSubmit={requestCode} noValidate>
         <fieldset className="sign-in-channel"><legend>Nhận mã bằng</legend>
           <label><input type="radio" name="channel" value="email" checked={channel === CHANNELS.EMAIL} onChange={() => changeChannel(CHANNELS.EMAIL)} disabled={busy} /> Email</label>
