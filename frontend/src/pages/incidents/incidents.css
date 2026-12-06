@@ -44,3 +44,5 @@
 .incident-list__item small { color: var(--pwc-ink-muted); }
 .incident-filters__actions { display: flex; flex-wrap: wrap; gap: var(--pwc-space-2); grid-column: 1 / -1; }
 .incident-pill[data-urgency="EMERGENCY"] { color: var(--pwc-danger, #b82438); }
+.incident-cancel-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pwc-space-4); }
+.incident-cancel-card__body { display: grid; gap: var(--pwc-space-1); max-width: 38rem; }

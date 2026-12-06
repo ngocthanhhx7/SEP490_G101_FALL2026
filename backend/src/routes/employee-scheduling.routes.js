@@ -34,6 +34,8 @@ import { createDayOffRequestRepository } from '../services/employee-scheduling/d
 import { createDayOffRequestService } from '../services/day-off-request.service.js';
 import { createDayOffReviewService } from '../services/employee-scheduling/day-off-review.service.js';
 import { createDayOffRequestController } from '../controllers/day-off-request.controller.js';
+import { createBookingCancellationService } from '../services/booking-proposals/booking-cancellation.service.js';
+import { createBookingCheckoutController } from '../controllers/booking-checkout.controller.js';
 
 export function employeeSchedulingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, coverageAreas }) {
   if (env.EMPLOYEE_SCHEDULING_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_SCHEDULING_ENABLED)) throw new TypeError('Invalid EMPLOYEE_SCHEDULING_ENABLED');
@@ -105,6 +107,8 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/closable-visits', staff, closures.list);
   router.get('/visits/:id/closure', staff, closures.details);
   router.post('/visits/:id/closures', staff, csrf, closures.close);
+  const staffCancellations = createBookingCheckoutController(createBookingCancellationService({ connection, clock }));
+  router.post('/visits/:id/staff-cancellations', staff, csrf, staffCancellations.cancelVisitByStaff);
   // Phone numbers need the contact keys; without them the contact route answers 503 instead of failing at start-up.
   const phones = config.auth.contactLookupSecret && config.auth.contactEncryptionKey ? createCustomerPhoneDirectory({ connection,
     contactCrypto: createContactCrypto({ lookupSecret: config.auth.contactLookupSecret, encryptionKey: config.auth.contactEncryptionKey }) }) : null;

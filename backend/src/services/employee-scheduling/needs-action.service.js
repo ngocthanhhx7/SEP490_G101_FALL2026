@@ -7,6 +7,7 @@ import { AppError } from '../../utils/app-error.js';
 import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
 import { visitNeedsCountStages, visitBoardPageStages, bookingChangeNeedsCountStages, bookingChangePageStages } from './visit-board-query.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
+import { eligibleStaffCancelReasons } from '../../validators/booking-cancellation.validator.js';
 
 const MINUTE = 60000, HOUR = 60 * MINUTE;
 export const NO_SITTER_WINDOW_MS = 24 * HOUR;
@@ -98,7 +99,8 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         unassignedOverdue: row.state === 'SCHEDULED' && !row.sitterId && row.startAt.getTime() <= now,
         ...(!needs ? { pendingInvitationCount: row.state === 'SCHEDULED' ? (offerCounts.get(String(row._id)) ?? 0) : 0 } : {}),
         ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
-        reviewCode: row.dispatchReview?.code ?? null, ...(needs ? { reasons: reasonsOfVisit(row, now) } : {}) };
+        reviewCode: row.dispatchReview?.code ?? null,
+        ...(needs ? { reasons: reasonsOfVisit(row, now), staffCancelReasons: eligibleStaffCancelReasons({ visit: row, booking: row.__booking, now }) } : {}) };
     });
   }
 

@@ -2,11 +2,13 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button, Dialog, Notice, Toast } from '../../components/ui/index.js';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
+import { StaffCancelVisitDialog } from '../../components/common/StaffCancelVisitDialog.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { incidentApi } from '../../services/incident-api.js';
 import { createPrivateImageApi, PRIVATE_IMAGE_MAX_BYTES } from '../../services/private-image-api.js';
 import { bookingMoney } from '../../utils/booking-presentation.js';
+import { INCIDENT_ACCESS_CANCEL_REASONS, staffCancellationResultMessage } from '../../utils/staff-visit-cancellation.js';
 import './incidents.css';
 
 const LABELS = {
@@ -32,6 +34,7 @@ const LABELS = {
 const TIMELINE_LABELS = {
   INCIDENT_REPORTED: 'Báo cáo sự cố',
   STAFF_ACTION: 'Bước xử lý',
+  VISIT_CANCELLED_BY_STAFF: 'Nhân viên huỷ buổi chăm sóc',
   SUSPENSION_PROPOSED: 'Đề xuất tạm ngưng người chăm sóc',
   INCIDENT_REFUND_PROPOSED: 'Gửi đề xuất hoàn tiền',
   INCIDENT_REFUND_DECIDED: 'Quyết định hoàn tiền của Admin',
@@ -80,6 +83,7 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
   const [suspendReason, setSuspendReason] = useState('');
   const [suspendBusy, setSuspendBusy] = useState(false);
   const [suspendError, setSuspendError] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   const [resultText, setResultText] = useState('');
   const [chargeVisit, setChargeVisit] = useState('yes');
@@ -107,13 +111,16 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
   const remainingVnd = billingAvailable ? item.billing.remainingVnd : null;
   const visitPriceVnd = item?.visitBilling?.paidPriceVnd ?? 0;
   const visitAlreadyWaived = item?.visitBilling?.alreadyWaived === true;
+  const visitCancelled = item?.visitCancelled === true || item?.visit?.state === 'CANCELLED';
+  const canCancelVisit = canResolve && !isResolved && item?.canCancelVisit === true && typeof api?.cancelVisit === 'function';
 
   const trimmedAmount = amountText.trim();
   const extraAmountVnd = /^\d+$/.test(trimmedAmount) ? Number(trimmedAmount) : 0;
-  const waivedVisitVnd = chargeVisit === 'no' && !visitAlreadyWaived ? visitPriceVnd : 0;
-  const hasMoneyInput = chargeVisit === 'no' || Boolean(trimmedAmount);
+  const waiveSelected = !visitCancelled && chargeVisit === 'no';
+  const waivedVisitVnd = waiveSelected && !visitAlreadyWaived ? visitPriceVnd : 0;
+  const hasMoneyInput = waiveSelected || Boolean(trimmedAmount);
   const totalProposedVnd = waivedVisitVnd + extraAmountVnd;
-  const reasonRequired = hasMoneyInput && (chargeVisit === 'no' || extraAmountVnd > 0);
+  const reasonRequired = hasMoneyInput && (waiveSelected || extraAmountVnd > 0);
 
   function chooseFiles(event) {
     const selected = [...event.target.files];
@@ -197,22 +204,22 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
     const nextErrors = {};
     if (!resultText.trim()) nextErrors.customerResult = REQUIRED_MSG;
 
-    if (chargeVisit === 'no' && visitAlreadyWaived) {
+    if (!visitCancelled && chargeVisit === 'no' && visitAlreadyWaived) {
       nextErrors.chargeVisit = 'Buổi này đã được đề xuất không tính tiền hoặc hoàn tiền trước đó.';
     }
 
     let parsedExtra = 0;
     if (trimmedAmount) {
       const num = Number(trimmedAmount);
-      if (!/^\d+$/.test(trimmedAmount) || !Number.isSafeInteger(num) || (chargeVisit !== 'no' && num < 1)) {
-        nextErrors.amountVnd = chargeVisit === 'no' ? 'Nhập số nguyên đồng từ 0 trở lên.' : 'Nhập số nguyên đồng lớn hơn 0.';
+      if (!/^\d+$/.test(trimmedAmount) || !Number.isSafeInteger(num) || (!waiveSelected && num < 1)) {
+        nextErrors.amountVnd = waiveSelected ? 'Nhập số nguyên đồng từ 0 trở lên.' : 'Nhập số nguyên đồng lớn hơn 0.';
       } else {
         parsedExtra = num;
       }
     }
 
-    const total = (chargeVisit === 'no' ? visitPriceVnd : 0) + parsedExtra;
-    const sendingProposal = chargeVisit === 'no' || Boolean(trimmedAmount);
+    const total = (waiveSelected ? visitPriceVnd : 0) + parsedExtra;
+    const sendingProposal = waiveSelected || Boolean(trimmedAmount);
     if (sendingProposal && !nextErrors.amountVnd && !nextErrors.chargeVisit) {
       if (total < 1) {
         nextErrors.amountVnd = 'Nhập số nguyên đồng lớn hơn 0.';
@@ -236,7 +243,7 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
           targetState: 'RESOLVED',
           customerResult: resultText.trim(),
           summary: resultText.trim(),
-          chargeVisit: chargeVisit === 'yes'
+          ...(!visitCancelled ? { chargeVisit: chargeVisit === 'yes' } : {})
         };
         if (sendingProposal) {
           const evidenceRefs = [];
@@ -398,6 +405,16 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
       {Number.isSafeInteger(item.approvedAmountVnd) && <p>Số tiền hoàn được duyệt: <strong>{bookingMoney(item.approvedAmountVnd)}</strong></p>}
     </section>}
 
+    {canCancelVisit && <section className="incident-card incident-cancel-card" aria-labelledby="incident-cancel-visit-title">
+      <div className="incident-cancel-card__body">
+        <h2 id="incident-cancel-visit-title">Huỷ buổi chăm sóc</h2>
+        <p className="incident-form__hint">Buổi chăm sóc chưa bắt đầu và gặp sự cố không vào được nhà. Nhân viên có thể huỷ buổi và gửi lời nhắn trực tiếp cho khách.</p>
+      </div>
+      <div>
+        <Button variant="danger" onClick={() => setCancelOpen(true)}>Huỷ buổi</Button>
+      </div>
+    </section>}
+
     {canResolve && !isResolved && (item.suspensionProposal || item.sitter?.id) && <section className="incident-card incident-suspension">
       {item.suspensionProposal
         ? <p className="incident-suspension__done">Đã đề xuất tạm ngưng{item.suspensionProposal.sitterName ? ` (${item.suspensionProposal.sitterName})` : ''}</p>
@@ -416,24 +433,26 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
       </label>
       {formErrors.customerResult && <p className="incident-field__error" role="alert">{formErrors.customerResult}</p>}
 
-      <fieldset className="incident-charge-group" disabled={formFrozen}>
-        <legend>Tính tiền buổi này <span aria-hidden="true">*</span></legend>
-        <label className="incident-radio">
-          <input type="radio" name="chargeVisit" value="yes" checked={chargeVisit === 'yes'}
-            onChange={() => { setChargeVisit('yes'); setFormErrors(prev => ({ ...prev, chargeVisit: null, amountVnd: null })); }} />
-          <span>Có, tính tiền buổi như bình thường</span>
-        </label>
-        <label className="incident-radio">
-          <input type="radio" name="chargeVisit" value="no" checked={chargeVisit === 'no'} disabled={visitAlreadyWaived}
-            onChange={() => { setChargeVisit('no'); setFormErrors(prev => ({ ...prev, chargeVisit: null, amountVnd: null })); }} />
-          <span>
-            Không, đề xuất không tính tiền buổi này
-            {visitPriceVnd > 0 && !visitAlreadyWaived ? ` (+ ${bookingMoney(visitPriceVnd)})` : ''}
-          </span>
-        </label>
-        {visitAlreadyWaived && <p className="incident-form__hint">Buổi này đã được đề xuất không tính tiền hoặc đã hoàn tiền trước đó.</p>}
-        {formErrors.chargeVisit && <p className="incident-field__error" role="alert">{formErrors.chargeVisit}</p>}
-      </fieldset>
+      {visitCancelled
+        ? <p className="incident-form__hint">Buổi chăm sóc này đã được huỷ trước đó nên không cần chọn lại phần tính tiền buổi.</p>
+        : <fieldset className="incident-charge-group" disabled={formFrozen}>
+          <legend>Tính tiền buổi này <span aria-hidden="true">*</span></legend>
+          <label className="incident-radio">
+            <input type="radio" name="chargeVisit" value="yes" checked={chargeVisit === 'yes'}
+              onChange={() => { setChargeVisit('yes'); setFormErrors(prev => ({ ...prev, chargeVisit: null, amountVnd: null })); }} />
+            <span>Có, tính tiền buổi như bình thường</span>
+          </label>
+          <label className="incident-radio">
+            <input type="radio" name="chargeVisit" value="no" checked={chargeVisit === 'no'} disabled={visitAlreadyWaived}
+              onChange={() => { setChargeVisit('no'); setFormErrors(prev => ({ ...prev, chargeVisit: null, amountVnd: null })); }} />
+            <span>
+              Không, đề xuất không tính tiền buổi này
+              {visitPriceVnd > 0 && !visitAlreadyWaived ? ` (+ ${bookingMoney(visitPriceVnd)})` : ''}
+            </span>
+          </label>
+          {visitAlreadyWaived && <p className="incident-form__hint">Buổi này đã được đề xuất không tính tiền hoặc đã hoàn tiền trước đó.</p>}
+          {formErrors.chargeVisit && <p className="incident-field__error" role="alert">{formErrors.chargeVisit}</p>}
+        </fieldset>}
 
       <label className="incident-field" htmlFor="incident-amount">
         <span>Số tiền đề xuất trả lại (đ)</span>
@@ -496,6 +515,27 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
       </label>
       {suspendError && <p className="incident-field__error" role="alert">{suspendError}</p>}
     </Dialog>}
+    {canCancelVisit && <StaffCancelVisitDialog
+      open={cancelOpen}
+      visit={{
+        id: item.visit?.id || item.visitId,
+        version: item.visit?.version ?? 0,
+        bookingCode: item.booking?.code || null,
+        serviceName: item.visit?.serviceName || null,
+        customerName: item.customer?.displayName || null,
+        startAt: item.visit?.startAt || null,
+        endAt: item.visit?.endAt || null
+      }}
+      reasons={INCIDENT_ACCESS_CANCEL_REASONS}
+      incidentId={caseId}
+      onSubmit={api.cancelVisit}
+      onClose={() => setCancelOpen(false)}
+      onCancelled={result => {
+        setCancelOpen(false);
+        setToastMessage(staffCancellationResultMessage(result));
+        resource.retry();
+      }}
+    />}
   </section>;
 }
 
