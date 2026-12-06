@@ -129,3 +129,10 @@ Batch A dùng `run-batch-a.py` của release đang phục vụ (`plan` | `apply`
 ## Unified Production Migration (Batches 3–9)
 
 `run-unified-migration.py` (<batch-3..batch-9> <plan|apply|rollback>) chạy qua container đang phục vụ (`run-unified-migration.js` + `unified-migration-approval.js`), kiểm tra quyền root, `deploy.lock`, bản phát hành hiện hành, `verified-backup.json` (< 1 giờ), chữ ký Ed25519 của owner cho từng batch và phiên `ADMIN` của đúng operator ngay trong transaction MongoDB trước khi ghi journal vào `demopopulationruns`. Lệnh không mở route HTTP mới và không thêm collection/index mới.
+
+## Delegated Production Migration (`run-delegated-migration.py`)
+
+`run-delegated-migration.py` (`<grant-id> <batch-3..batch-9> <plan|apply|rollback>` hoặc `--revoke <grant-id>`) là entrypoint ủy quyền không tương tác chạy qua container đang phục vụ (`run-delegated-migration.js` + `delegated-execution-approval.js`) khi Chủ dự án cấp quyền thực thi tự động có phạm vi và thời hạn:
+- Yêu cầu quyền `root`, khóa `deploy.lock`, bản phát hành đang hoạt động và image container khớp `REVISION`.
+- Xác thực grant root-owned `0600` tại `/opt/pawworldcare/shared/delegated-execution/grants/<grant-id>.json` + public key Ed25519 riêng của agent (`principalType: DELEGATED_MIGRATION_AGENT`, giới hạn revision, database `paw_world_care`, operation, batch, mode và TTL `<= 24 giờ`), không dùng phiên `ADMIN` hay chữ ký cá nhân của owner, và ghi `operatorRef = delegated:<grantId>:<principalId>` trung thực vào `demopopulationruns`.
+- Với `apply`/`rollback`, yêu cầu thêm `verified-backup.json` (`< 1 giờ`), chữ ký Ed25519 per-batch (`<= 30 phút`, lồng trong hạn grant) và chặn dùng lại `approvalId` giữa các batch. Hỗ trợ `--revoke <grant-id>` để thu hồi ngay lập tức sau khi hoàn tất cutover.
