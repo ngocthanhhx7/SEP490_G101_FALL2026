@@ -18,7 +18,8 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
     candidates: jest.fn().mockResolvedValue([{ sitterId, name: 'Nhân viên grooming A' }]),
     refunds: jest.fn().mockResolvedValue({ items: [] }),
     assign: jest.fn().mockResolvedValue({ assignedSitterId: sitterId }),
-    cancel: jest.fn().mockResolvedValue({ refundRecordedVnd: 180000 })
+    cancel: jest.fn().mockResolvedValue({ refundRecordedVnd: 180000 }),
+    cancelAppointment: jest.fn().mockResolvedValue({ appointmentCancelled: true, refundRecordedVnd: 180000 })
   };
   render(<MemoryRouter initialEntries={['/staff/grooming?code=GR-1234']}>
     <StaffGroomingResolutionPage api={api} />
@@ -26,11 +27,12 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
   return api;
 }
 
-test('GBR-45 Staff cancels only after confirming customer call and entering reason', async () => {
-  const api = fixture({ pickup: true });
+test('GBR-45 Staff cancels a checked-in pet only after confirming customer call and entering reason', async () => {
+  const api = fixture({ checkedIn: true, pickup: true });
   expect(await screen.findByText('Bông')).toBeVisible();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' }));
+  expect(screen.queryByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeNull();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Huỷ không tính phí' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Huỷ không tính phí' }));
   expect(document.body.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
   const save = screen.getByRole('button', { name: 'Xác nhận hủy thú' });
   expect(save).toBeDisabled();
@@ -505,19 +507,29 @@ test('check-in uploads only the remaining photos and reports the selection limit
   expect(screen.queryByRole('button', { name: 'Xoá ảnh photo-10.png' })).not.toBeInTheDocument();
 });
 
-test('ST3-27 (ST-GRM-12): Cửa hàng huỷ lịch shows MSG163 confirmation with customer/time and MSG164 after cancel with zero R3 codes', async () => {
+test('ST-GRM-12: Cửa hàng huỷ lịch cancels an entire two-pet appointment with MSG163, MSG01 on empty reason, no pet selector or called checkbox, and MSG164', async () => {
+  const secondPetId = 'eeeeeeeeeeeeeeeeeeeeeeee';
   const doc = {
     id: appointmentId, code: 'GR-5101', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 1,
-    startAt: '2026-12-06T03:00:00.000Z', localDate: '2026-12-06', startLocalTime: '10:00',
-    customerName: 'Trần Văn Minh', customerPhone: '0912345128', pricingTotalVnd: 180000,
-    hasPickup: false, paymentRecorded: false, petCount: 1,
-    pets: [{ id: petId, name: 'Bông', status: 'BOOKED', assignedSitterId: null }]
+    startAt: '2026-12-08T03:00:00.000Z', localDate: '2026-12-08', startLocalTime: '10:00',
+    customerName: 'Trần Văn Minh', customerPhone: '0912345128', pricingTotalVnd: 360000,
+    hasPickup: false, paymentRecorded: false, canShopCancel: true, petCount: 2,
+    pets: [
+      { id: petId, name: 'Bông', status: 'BOOKED', assignedSitterId: null },
+      { id: secondPetId, name: 'Milo', status: 'BOOKED', assignedSitterId: null }
+    ]
+  };
+  const cancelledDoc = {
+    ...doc, status: 'CANCELLED', displayStatus: 'CANCELLED', version: 2, canShopCancel: false,
+    pets: doc.pets.map(pet => ({ ...pet, status: 'CANCELLED_NO_CHARGE' }))
   };
   const api = {
     search: jest.fn().mockResolvedValue(doc),
-    read: jest.fn().mockResolvedValue({ ...doc, status: 'CANCELLED', displayStatus: 'CANCELLED', version: 2 }),
+    read: jest.fn().mockResolvedValue(cancelledDoc),
     refunds: jest.fn().mockResolvedValue({ items: [] }),
-    cancel: jest.fn().mockResolvedValue({ appointmentCancelled: true, refundRecordedVnd: 0 })
+    cancelAppointment: jest.fn().mockResolvedValue({
+      appointmentId, appointmentCancelled: true, cancelledPetIds: [petId, secondPetId], refundRecordedVnd: 0
+    })
   };
   const { container } = render(
     <MemoryRouter initialEntries={['/staff/grooming?code=GR-5101']}>
@@ -530,14 +542,20 @@ test('ST3-27 (ST-GRM-12): Cửa hàng huỷ lịch shows MSG163 confirmation wit
   expect(screen.getByText(
     'Huỷ lịch hẹn của Trần Văn Minh lúc 10:00? Không mất phí và không tính là không đến. Vui lòng gọi khách trước.'
   )).toBeVisible();
+  expect(screen.getByText(/Huỷ toàn bộ lịch hẹn \(2 thú: Bông, Milo\)/)).toBeVisible();
+  expect(screen.queryByLabelText(/Chọn thú cần hủy/)).toBeNull();
+  expect(screen.queryByLabelText(/Tôi xác nhận đã gọi/)).toBeNull();
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 
-  fireEvent.click(screen.getByLabelText(/Tôi xác nhận đã gọi/));
-  fireEvent.change(screen.getByLabelText(/Lý do hủy/), { target: { value: 'Thiếu nhân viên grooming trong ca sáng' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hủy thú' }));
+  // Submitting empty reason shows red MSG01 under textarea and does not call API.
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận huỷ lịch' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(api.cancelAppointment).not.toHaveBeenCalled();
 
-  await waitFor(() => expect(api.cancel).toHaveBeenCalledWith(appointmentId, petId, {
-    customerContacted: true,
+  fireEvent.change(screen.getByLabelText(/Lý do hủy/), { target: { value: 'Thiếu nhân viên grooming trong ca sáng' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận huỷ lịch' }));
+
+  await waitFor(() => expect(api.cancelAppointment).toHaveBeenCalledWith(appointmentId, {
     reason: 'Thiếu nhân viên grooming trong ca sáng',
     expectedVersion: 1
   }));
