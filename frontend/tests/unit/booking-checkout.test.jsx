@@ -787,6 +787,9 @@ test('IT-N02 BookingCheckout renders full-page MSG15 without booking chrome or r
   );
 
   expect(await screen.findByText('Bạn không có quyền mở trang này.')).toBeVisible();
+  const backLink = screen.getByRole('link', { name: 'Quay lại danh sách đơn chăm sóc' });
+  expect(backLink).toHaveAttribute('href', '/account/bookings');
+  expect(backLink).toHaveClass('pwc-button', 'pwc-button--secondary');
   expect(screen.queryByRole('heading', { name: 'Thanh toán lịch đặt' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Tải lại đơn' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Mã tra cứu/)).not.toBeInTheDocument();

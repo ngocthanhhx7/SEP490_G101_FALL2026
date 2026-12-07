@@ -13,7 +13,7 @@ import { BookingSitterRatings } from '../customer/BookingSitterRatings.jsx';
 import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx';
 import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
 import { MSG15 } from '../../constants/common-messages.js';
-import { Button, Dialog } from '../../components/ui/index.js';
+import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import { BookingPaymentSummary } from './BookingPaymentSummary.jsx';
@@ -443,8 +443,11 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       || ((resource.httpStatus === 404 || resource.httpStatus === 403) && session.status === 'authenticated');
     if (denied) {
       return <section className="pwc-booking-access-denied" role="alert" aria-live="assertive" data-message-code="MSG15">
-        <p>{MSG15}</p>
-        <Link to="/account/bookings">Quay lại danh sách đơn chăm sóc</Link>
+        <Notice
+          state="forbidden"
+          title={MSG15}
+          action={<Link className="pwc-button pwc-button--secondary" to="/account/bookings">Quay lại danh sách đơn chăm sóc</Link>}
+        />
       </section>;
     }
     return <div role="alert"><p>{Details
