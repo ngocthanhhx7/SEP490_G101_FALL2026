@@ -165,7 +165,10 @@ function formatRepositoryResult(result, decision) {
       reason: typeof result.reason === 'string' ? result.reason : decision.reason ?? 'INTENT_CHANGED_DURING_WEBHOOK'
     };
   }
-  if (result.status === 'APPLIED' && decision.type === 'MARK_PAID') return { status: 'PAYMENT_VERIFIED' };
+  if (result.status === 'APPLIED' && (decision.type === 'MARK_PAID'
+    || (decision.kind === 'COUNTER_BOOKING' && decision.type === 'RECONCILE' && decision.reason === 'INTENT_EXPIRED'))) {
+    return { status: 'PAYMENT_VERIFIED' };
+  }
   if (result.status === 'APPLIED' && decision.type === 'MARK_FAILED') return { status: 'PAYMENT_FAILED' };
   throw new TypeError('Webhook repository returned an unsupported outcome');
 }
