@@ -32,6 +32,7 @@ import { adminSettlementRuntimeModule } from './routes/admin-settlement-runtime.
 import { sitterPublicProfileModule } from './routes/sitter-public-profile.routes.js';
 import { sitterManagementModule } from './routes/sitter-management.routes.js';
 import { financeSourceRuntime } from './routes/finance-source-runtime.js';
+import { refundLifecycleModule } from './routes/refunds.routes.js';
 import { payrollRuntimeModule } from './routes/employee-payroll.routes.js';
 import { bookingCheckoutRuntimeModule } from './routes/booking-checkout.routes.js';
 import { employeeSchedulingRuntimeModule } from './routes/employee-scheduling.routes.js';
@@ -108,6 +109,7 @@ export function createApp({
   let grooming;
   const financeSources = financeSourceRuntime({
     ...context,
+    sessionService: auth?.sessionService,
     getCounterCheckout: () => counterBooking?.checkout,
     getGroomingHandBack: () => grooming?.handBackService
   });
@@ -176,6 +178,10 @@ export function createApp({
     ? null : settlementRequestRuntimeModule(context);
   const adminSettlement = suppliedModules.some(module => module.name === 'admin-settlements')
     ? null : adminSettlementRuntimeModule(context);
+  const refundLifecycle = financeSources?.refunds && auth?.sessionService
+    && !suppliedModules.some(module => module.name === 'refund-lifecycle')
+    ? refundLifecycleModule({ refundService: financeSources.refunds, sessionService: auth.sessionService })
+    : null;
   const dashboards = suppliedModules.some(module => module.name === 'dashboard-read')
     ? null : dashboardReadRuntimeModule({ ...context, sessionService: auth?.sessionService });
   const suppliedDashboards = suppliedModules.filter(module => module.name === 'dashboard-read');
@@ -214,6 +220,7 @@ export function createApp({
     ...(settlement ? [settlement] : []),
     ...(dashboards && !auth ? [dashboards] : []),
     ...(adminSettlement ? [adminSettlement] : []),
+    ...(refundLifecycle ? [refundLifecycle] : []),
     ...catalogModules,
     ...(pricing ? [pricing] : []),
     ...(petCare ? [petCare] : []),

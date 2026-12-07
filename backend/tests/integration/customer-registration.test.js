@@ -217,12 +217,16 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     expect(await User.countDocuments({ roles: ['CUSTOMER'] })).toBe(1);
   });
 
-  test('provider failure leaves no usable registration challenge or account', async () => {
+  test('IT-FE01-UC05-04: provider failure rejects with 503 and leaves no usable registration challenge or account', async () => {
     const { app, sent } = fixture({ deliveryResult: { status: 'FAILED', code: 'PROVIDER_UNAVAILABLE' } });
-    const challenge = await startChallenge(app);
-    expect(challenge).toMatchObject({ expiresInSeconds: 300, resendAfterSeconds: 60 });
-    expect(await models.OtpChallenge.countDocuments({ challengeId: challenge.challengeId, invalidationReason: 'DELIVERY_FAILED' })).toBe(1);
-    await request(app).post('/api/v1/otp-verifications').send(verificationBody(challenge)).expect(400);
+    const response = await request(app).post('/api/v1/otp-challenges')
+      .send({ channel: 'EMAIL', contact: 'person@example.test', purpose: 'REGISTER' }).expect(503);
+    expect(response.body.error.code).toBe('PROVIDER_UNAVAILABLE');
+    const stored = await models.OtpChallenge.findOne({ purpose: 'REGISTER' }).lean();
+    expect(stored).toMatchObject({ invalidationReason: 'DELIVERY_FAILED' });
+    await request(app).post('/api/v1/otp-verifications').send(verificationBody({
+      challengeId: stored.challengeId, channel: 'EMAIL', contact: 'person@example.test'
+    })).expect(400);
     expect(sent).toHaveLength(1);
     expect(await User.countDocuments({})).toBe(0);
     expect(await models.Contact.countDocuments({})).toBe(0);

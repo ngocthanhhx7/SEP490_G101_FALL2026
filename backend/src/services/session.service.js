@@ -104,6 +104,21 @@ export function createSessionService({ connection, User, models = identityModels
     });
   }
 
+  async function classifyUnauthenticated(req) {
+    const token = readCookie(req);
+    if (!token) return null;
+    const session = await models.AuthSession.findOne({
+      tokenDigest: digest(sessionKey, token, 'session')
+    }).select('userId expiresAt revokedAt').lean();
+    if (!session) return 'SESSION_EXPIRED';
+    const user = await userStore.findById(session.userId).select('state synthetic').lean();
+    if (user?.state === 'LOCKED' && user.synthetic !== true) return 'ACCOUNT_LOCKED';
+    if (!session.revokedAt && session.expiresAt && session.expiresAt.getTime() <= clock()) {
+      return 'SESSION_EXPIRED';
+    }
+    return null;
+  }
+
   async function getCurrentUser(auth) {
     if (!auth?.sessionId || !Types.ObjectId.isValid(auth.userId)) return null;
     const now = clock();
@@ -181,7 +196,7 @@ export function createSessionService({ connection, User, models = identityModels
   }
 
   return Object.freeze({
-    authenticate, getCurrentUser, verifyCsrf, issueInTransaction, revoke, revokeUserSessions,
+    authenticate, classifyUnauthenticated, getCurrentUser, verifyCsrf, issueInTransaction, revoke, revokeUserSessions,
     setCookie, clearCookie, resumeCsrf, cookieName: SESSION_COOKIE
   });
 }
