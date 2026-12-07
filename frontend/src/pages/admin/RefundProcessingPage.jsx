@@ -17,8 +17,24 @@ const tabs = [
   ['ORDER_REFUNDS', 'Hoàn tiền đơn hàng']
 ];
 const orderStatusLabels = {
+  PLACED: 'Đã đặt',
+  PREPARING: 'Đang chuẩn bị',
+  READY: 'Sẵn sàng nhận',
+  HANDED_TO_CARRIER: 'Đang giao hàng',
+  DELIVERED: 'Đã giao',
+  PICKED_UP: 'Đã nhận tại cửa hàng',
+  RETURNING: 'Đang hoàn hàng',
   CANCELLED: 'Đã huỷ',
   RETURNED: 'Đã hoàn hàng'
+};
+const orderPaymentLabels = {
+  COD: 'Thanh toán khi nhận hàng (COD)',
+  PREPAID: 'Trả trước',
+  PAY_AT_SHOP: 'Thanh toán tại cửa hàng'
+};
+const orderRefundSourceLabels = {
+  FAULTY_PRODUCT_CLAIM: 'Khiếu nại sản phẩm lỗi',
+  ORDER_COMPLAINT: 'Khiếu nại đơn hàng'
 };
 const sourceLabels = {
   COMPLAINT: 'Khiếu nại',
@@ -494,24 +510,40 @@ function BookingRefundDetail({ item, api, onTransferRecorded }) {
 }
 
 function OrderRefundDetail({ item }) {
-  const markedAt = item.cancelledAt || item.returnedAt || item.updatedAt;
+  const markedAt = item.recordedAt || item.cancelledAt || item.returnedAt || item.updatedAt;
+  const isFaultyClaim = item.refundSource === 'FAULTY_PRODUCT_CLAIM';
+  const isOrderComplaint = item.refundSource === 'ORDER_COMPLAINT';
+  const heading = isFaultyClaim
+    ? `Khiếu nại sản phẩm lỗi ${item.sourceCode || item.code}`
+    : isOrderComplaint
+      ? `Khiếu nại đơn hàng ${item.sourceCode || item.code}`
+      : `Đơn ${item.code}`;
+  const note = isFaultyClaim
+    ? 'Khoản hoàn từ khiếu nại sản phẩm lỗi đã được Admin duyệt để kế toán Paw World chi trả ngoài hệ thống.'
+    : isOrderComplaint
+      ? 'Khoản hoàn từ khiếu nại đơn hàng đã được Admin duyệt để kế toán Paw World chi trả ngoài hệ thống.'
+      : 'Đơn hàng trả trước đã được đánh dấu hoàn tiền để kế toán Paw World chi trả ngoài hệ thống.';
   return <>
     <header className="refund-processing__detail-header">
-      <h2>Đơn {item.code}</h2>
+      <h2>{heading}</h2>
       <StatusBadge status="RECORDED" />
     </header>
     <dl className="refund-processing__facts">
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
+      {(isFaultyClaim || isOrderComplaint) && <div><dt>Mã đơn hàng</dt><dd>{item.code}</dd></div>}
+      {(isFaultyClaim || isOrderComplaint) && <div><dt>Nguồn hoàn tiền</dt><dd>{orderRefundSourceLabels[item.refundSource]}</dd></div>}
+      {isFaultyClaim && item.productName && <div><dt>Sản phẩm khiếu nại</dt><dd>{item.productName}{item.quantity ? ` (SL: ${item.quantity})` : ''}</dd></div>}
       <div><dt>Trạng thái đơn</dt><dd>{orderStatusLabels[item.status] ?? item.status}</dd></div>
+      {item.paymentMethod && (isFaultyClaim || isOrderComplaint) && <div><dt>Thanh toán</dt><dd>{orderPaymentLabels[item.paymentMethod] ?? item.paymentMethod}</dd></div>}
       <div><dt>Tổng đơn hàng</dt><dd>{bookingMoney(item.total)}</dd></div>
       <div><dt>Số tiền hoàn</dt><dd><strong>{bookingMoney(item.refundAmountVnd)}</strong></dd></div>
       <div><dt>Thời điểm ghi nhận</dt><dd>{markedAt ? complaintDeadline(markedAt) : '—'}</dd></div>
     </dl>
-    <p className="refund-processing__note">
-      Đơn hàng trả trước đã được đánh dấu hoàn tiền để kế toán Paw World chi trả ngoài hệ thống.
-    </p>
+    <p className="refund-processing__note">{note}</p>
     <div className="refund-processing__links">
       <Link to="/admin/product-orders">Xem quản lý đơn hàng</Link>
+      {isFaultyClaim && <Link to="/admin/faulty-product-claims">Xem khiếu nại sản phẩm</Link>}
+      {isOrderComplaint && item.sourceId && <Link to={'/admin/complaints?complaint=' + encodeURIComponent(item.sourceId)}>Xem khiếu nại</Link>}
     </div>
   </>;
 }
@@ -641,22 +673,29 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
         {orderRefunds.status !== 'success' && <ResourceNotice resource={orderRefunds}
           title={orderRefunds.status === 'loading' ? 'Đang tải hoàn tiền đơn hàng…' : 'Chưa tải được danh sách hoàn tiền đơn hàng'} />}
         {orderRefunds.status === 'success' && (orderRefundItems.length
-          ? <ul>{orderRefundItems.map(item => <li key={item.id}>
+          ? <ul>{orderRefundItems.map(item => {
+            const sourceLabel = orderRefundSourceLabels[item.refundSource];
+            const rowTitle = sourceLabel
+              ? [item.sourceCode, `Đơn ${item.code}`, item.customer?.displayName || 'Khách hàng'].filter(Boolean).join(' · ')
+              : [item.code, item.customer?.displayName || 'Khách hàng'].join(' · ');
+            const rowTime = item.recordedAt || item.cancelledAt || item.returnedAt;
+            return <li key={item.id}>
             <button type="button" aria-current={activeOrderRefund?.id === item.id || undefined}
               onClick={() => setSelectedOrderRefundId(item.id)}>
               <span className="refund-processing__row-title">
-                <strong>{[item.code, item.customer?.displayName || 'Khách hàng'].join(' · ')}</strong>
+                <strong>{rowTitle}</strong>
                 <StatusBadge status="RECORDED" />
               </span>
               <span className="refund-processing__muted">
                 {[
                   'Hoàn ' + bookingMoney(item.refundAmountVnd),
-                  orderStatusLabels[item.status] ?? item.status,
-                  (item.cancelledAt || item.returnedAt) ? complaintDeadline(item.cancelledAt || item.returnedAt) : null
+                  sourceLabel ?? (orderStatusLabels[item.status] ?? item.status),
+                  rowTime ? complaintDeadline(rowTime) : null
                 ].filter(Boolean).join(' · ')}
               </span>
             </button>
-          </li>)}</ul>
+          </li>;
+          })}</ul>
           : <p className="refund-processing__empty">Chưa có đơn hàng nào được đánh dấu hoàn tiền.</p>)}
       </section>
       {activeOrderRefund && <section className="refund-processing__detail" aria-label="Chi tiết hoàn tiền đơn hàng">

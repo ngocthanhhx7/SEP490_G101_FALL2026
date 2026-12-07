@@ -6,6 +6,7 @@ const PET_TYPES = ['DOG', 'CAT'];
 const RECEIVE_METHODS = ['DELIVERY', 'PICKUP'];
 const PAYMENT_METHODS = ['COD', 'PAY_AT_SHOP', 'PREPAID'];
 const DELIVERED_BY_VALUES = ['CUSTOMER', 'STAFF', 'SYSTEM'];
+const ORDER_REFUND_SOURCES = ['ORDER', 'FAULTY_PRODUCT_CLAIM', 'ORDER_COMPLAINT'];
 // The only page a payment link may open: payOS's own checkout (GBR-36). Anything else is not followed.
 const PAYOS_CHECKOUT = /^https:\/\/pay\.payos\.vn\/web\//u;
 const money = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -185,13 +186,16 @@ export function createProductSalesApi(options) {
       const response = notPending(await request(`/product-orders/${id(orderId)}/confirm-received`, { method: 'POST', body: {} }));
       return checkOrder(response.data);
     },
-    // Admin "Order refunds" tab on Refund Processing (online orders marked for accounting refund).
+    // Admin "Order refunds" tab on Refund Processing (cancelled/returned orders, faulty claims, order complaints).
     async listOrderRefunds({ signal, page = 1, limit = 20 } = {}) {
       const response = await request(`/admin/product-orders/refunds?page=${page}&limit=${limit}`, { signal });
       if (!Array.isArray(response.data?.items)) invalid();
       const items = response.data.items.map((item) => {
         checkOrder(item);
         if (item.refundMarked !== true || !money(item.refundAmountVnd)) invalid();
+        if (item.refundSource !== undefined && !ORDER_REFUND_SOURCES.includes(item.refundSource)) invalid();
+        if (item.sourceCode !== undefined && !text(item.sourceCode)) invalid();
+        if (item.recordedAt !== undefined && item.recordedAt !== null && !text(item.recordedAt)) invalid();
         return item;
       });
       return {

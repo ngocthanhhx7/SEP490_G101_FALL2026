@@ -36,7 +36,7 @@ export function createMongoNotificationRepository({ connection, cursorSecret, cl
       }
       if (assigned && roles.includes('PET_SITTER')) {
         const visit = await db.collection('visits').findOne({ _id: new Types.ObjectId(assigned[1]), sitterId: owner,
-          state: { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED', 'CANCELLED'] } }, projection);
+          state: { $in: ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED', 'CANCELLED'] } }, projection);
         return { to: visit ? '/sitter/visits/' + assigned[1] + (assigned[2] ?? '') : null };
       }
       return { to: null };
