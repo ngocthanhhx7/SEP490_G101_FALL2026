@@ -530,7 +530,9 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
     expect(audit.body.data).toEqual({
       items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
         actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+        actorRole: 'PET_SITTER',
         openedAt: new Date(clock()).toISOString(), booking: { id: String(row.bookingId), code: 'PWC-AUDIT-01' },
+        customer: { id: customer.userId, displayName: null },
         visit: { serviceName: 'Chăm sóc tại nhà', petNames: ['Bông'], startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString() } }],
       nextCursor: null
     });

@@ -142,9 +142,13 @@ the related transport.
 `ServiceWorkflowBuilder.jsx` renders a dedicated two-pane workflow editor inside `workflow-editor-dialog` (with `workflow-builder/` components: `WorkflowStepNavigator`, `WorkflowStepEditor`, `PhotoSlotEditor`, `WorkflowFieldEditor`, `WorkflowActionBar`, `WorkflowPreview`, `WorkflowVersionHistory`, `WorkflowConfirmModal`, and `service-workflow-builder.css`), preserving `useSchedulingCommand`, `expectedVersion`, `Idempotency-Key`, pending retry, keyboard ordering, photo/field IDs, confirmation modals for publication/retirement/step-deletion/unsaved-close, and mobile two-screen PWA editing while leaving other workspace dialogs and Pet Sitter execution styles unchanged. Transport lives in `service-workflow-api` and pure validation helpers live in `utils/service-workflow-validation.js`.
 
 `BookingPolicyPage` provides Admin control of the booking notice and maximum
-Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
-Admins find recorded opens of home access notes by visit. Transport is in
-`services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
+Vietnam calendar-day span for new website care bookings. `AuditLogPage` (menu
+item `Nhật ký truy cập`) lets Admins inspect newest-first, read-only Home Access
+Notes access history filtered by free-text search (booking code, customer name,
+accessor name), inclusive Vietnam dates (last 7 days by default), and role
+(`PET_SITTER`/`STAFF`), displaying MSG136 when empty, while retaining the
+`Hủy lịch và rút buổi` view. Transport is in `services/operations-admin-api.js`.
+See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
 
 `ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
 
