@@ -3208,3 +3208,16 @@ test('late check-in rejects the same pet home visit in the effective service win
   expect(result.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
   expect((await db.collection('groomingappointments').findOne({ _id: appointment._id })).status).toBe('BOOKED');
 });
+
+test('IT-N13 (IT-PSD-03): part-time pet sitter receives empty shop shifts even when a legacy SHOP window exists', async () => {
+  const partTimer = await sitter();
+  await payroll.EmploymentContract.updateMany(
+    { employeeId: partTimer },
+    { $set: { employmentType: 'PART_TIME' } }
+  );
+  const actorKey = `SITTER_${String(partTimer)}`;
+  dynamicActors.set(actorKey, { userId: String(partTimer), roles: ['PET_SITTER'], state: 'ACTIVE' });
+  const work = (await call('get', `/sitter/work?date=${TODAY}`, actorKey).expect(200)).body.data;
+  expect(work.shifts).toEqual([]);
+  expect(work.totalAssignedPets).toBe(0);
+});

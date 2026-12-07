@@ -201,15 +201,59 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     const codes = [...new Set(rows.map(row => row.areaCode).filter(Boolean))];
     return col('serviceareas').find({ _id: { $in: codes } }, { projection: { label: 1 }, maxTimeMS: 2000 }).limit(50).toArray();
   }
+  async function previouslyCaredPetIds(sitterId, rows) {
+    if (!/^[a-f0-9]{24}$/i.test(String(sitterId ?? ''))) return new Set();
+    const petIds = [...new Set(
+      rows.flatMap(row => Array.isArray(row?.pets) ? row.pets : [])
+        .map(pet => pet?.id)
+        .filter(value => value !== undefined && value !== null && String(value).trim())
+        .map(String)
+    )];
+    if (!petIds.length) return new Set();
+    const petValues = [...petIds, ...petIds.filter(value => /^[a-f0-9]{24}$/i.test(value)).map(oid)];
+    const completed = await col('visits').find({
+      sitterId: oid(sitterId),
+      $and: [
+        { $or: [{ state: 'COMPLETED' }, { state: 'STAFF_CLOSED', 'closureVerification.outcome': 'SERVICE_PERFORMED' }] },
+        { $or: [{ petIds: { $in: petValues } }, { 'snapshots.pets.id': { $in: petIds } }] }
+      ]
+    }, { projection: { petIds: 1, 'snapshots.pets.id': 1 }, maxTimeMS: 2000 }).limit(500).toArray();
+    const cared = new Set();
+    for (const visit of completed) {
+      for (const value of visit.petIds ?? []) cared.add(String(value));
+      for (const pet of visit.snapshots?.pets ?? []) if (pet?.id !== undefined && pet?.id !== null) cared.add(String(pet.id));
+    }
+    return cared;
+  }
+  async function decorateOffers(sitterId, rows) {
+    if (!rows.length) return [];
+    const [areas, caredPetIds] = await Promise.all([areaNames(rows), previouslyCaredPetIds(sitterId, rows)]);
+    const areaMap = new Map(areas.map(area => [area._id, area.label]));
+    return rows.map(row => ({
+      ...offerView(row),
+      areaLabel: areaMap.get(row.areaCode) ?? row.areaCode,
+      pets: (row.pets ?? []).map(pet => ({
+        ...pet,
+        ...(pet?.id !== undefined && caredPetIds.has(String(pet.id)) ? { previouslyCared: true } : {})
+      }))
+    }));
+  }
   const offers = createSitterOfferService({ clock, repository: {
     async listOffers({ sitterId, limit, cursor, state }) {
       if (cursor) id(cursor);
       const rows = await models.EmployeeVisitOffer.find({ sitterId, ...(cursor ? { _id: { $lt: cursor } } : {}), ...(state ? { state: state === 'HISTORY' ? { $ne: 'PENDING' } : state } : {}) })
         .sort({ _id: -1 }).limit(limit + 1).lean();
-      const areas = await areaNames(rows);
-      return { items: rows.slice(0, limit).map(row => ({ ...offerView(row), areaLabel: areas.find(area => area._id === row.areaCode)?.label ?? row.areaCode })), nextCursor: rows.length > limit ? String(rows[limit - 1]._id) : null };
+      return {
+        items: await decorateOffers(sitterId, rows.slice(0, limit)),
+        nextCursor: rows.length > limit ? String(rows[limit - 1]._id) : null
+      };
     },
-    async getOffer({ offerId, sitterId }) { id(offerId); return offerView(await models.EmployeeVisitOffer.findOne({ _id: offerId, sitterId }).lean()); },
+    async getOffer({ offerId, sitterId }) {
+      id(offerId);
+      const row = await models.EmployeeVisitOffer.findOne({ _id: offerId, sitterId }).lean();
+      if (!row) return null;
+      return (await decorateOffers(sitterId, [row]))[0];
+    },
     async listAssignedVisits({ sitterId, limit, cursor, state }) {
       if (cursor) id(cursor);
       const rows = await col('visits').find({ sitterId: oid(sitterId), state: state ?? { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'] },

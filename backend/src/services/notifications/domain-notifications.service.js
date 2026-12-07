@@ -308,6 +308,69 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       for (const { recipient, message } of recipients.values()) {
         await write(eventId, 'VisitCancelledByCustomer', [recipient], title, message, session, { email: true });
       }
+    },
+    async visitCancelledByStaff({ eventId, bookingId, visitId, customerId, customerMessage, sitters = [] }, session) {
+      const createdAt = new Date(clock());
+      const meta = { visitId: String(visitId), bookingId: String(bookingId) };
+      const allRecipientIds = [customerId, ...(sitters ?? []).map(row => row?.sitterId)].filter(Boolean);
+      const fixtureIds = await loadFixtureUserIds(connection, allRecipientIds, { session });
+      const upsertNotice = async ({ id, role, to, title, message, email = false }) => {
+        if (!id) return;
+        const bookingRef = /^\/account\/bookings\/([a-f0-9]{24})(?:\/|[?#]|$)/u.exec(to ?? '')?.[1];
+        if (role === 'CUSTOMER' && bookingRef && await col('bookings').findOne({
+          _id: new Types.ObjectId(bookingRef), counterProfileHidden: true
+        }, { session, projection: { _id: 1 } })) return;
+        const includeEmail = email && !fixtureIds.has(String(id));
+        await col('notifications').updateOne(
+          { _id: digest([eventId, String(id), role ?? null]) },
+          {
+            $setOnInsert: {
+              eventId,
+              eventType: 'VisitCancelledByStaff',
+              recipientId: String(id),
+              role: role ?? null,
+              title,
+              message,
+              channel: 'IN_APP',
+              deepLink: to,
+              metadata: meta,
+              createdAt,
+              readAt: null,
+              ...(includeEmail && visitEmailFields(createdAt))
+            }
+          },
+          { upsert: true, session }
+        );
+      };
+
+      const customerTo = /^[a-f0-9]{24}$/i.test(String(bookingId)) && /^[a-f0-9]{24}$/i.test(String(visitId))
+        ? `/account/bookings/${bookingId}/visits/${visitId}`
+        : `/account/bookings/${bookingId}`;
+      await upsertNotice({
+        id: customerId,
+        role: 'CUSTOMER',
+        to: customerTo,
+        title: 'Buổi chăm sóc đã bị huỷ',
+        message: customerMessage,
+        email: true
+      });
+
+      const seenSitters = new Set();
+      for (const sitter of sitters) {
+        const sid = sitter?.sitterId ? String(sitter.sitterId) : null;
+        if (!sid || seenSitters.has(sid)) continue;
+        seenSitters.add(sid);
+        await upsertNotice({
+          id: sid,
+          role: 'PET_SITTER',
+          to: sitter.assigned ? `/sitter/visits/${visitId}` : '/sitter/schedule',
+          title: 'Buổi chăm sóc đã bị huỷ',
+          message: sitter.assigned
+            ? 'Nhân viên đã huỷ buổi chăm sóc được phân công cho bạn.'
+            : 'Lời mời buổi chăm sóc đã được thu hồi vì buổi đã bị huỷ.',
+          email: true
+        });
+      }
     }
   };
 }

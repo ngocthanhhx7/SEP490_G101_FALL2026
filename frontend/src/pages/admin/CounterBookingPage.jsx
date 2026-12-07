@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, Plus, Search, X } from 'lucide-react';
 import { Button, Dialog, Notice } from '../../components/ui/index.js';
+import { GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
+import { COMMON_MESSAGES } from '../../constants/common-messages.js';
 import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
 import { CounterVietQr } from './CounterVietQr.jsx';
 import { CounterAddressDialog } from './CounterAddressDialog.jsx';
@@ -18,18 +20,33 @@ import './counter-booking.css';
 const asText = value => typeof value === 'string' ? value.trim() : '';
 const CASH_FALLBACK_EXPIRED = 'Giỏ đã hết hạn. Tìm lại khách để bắt đầu giỏ mới.';
 const errorMessage = error => {
+  if (error?.code === 'GROOMING_PAYMENT_OUTSTANDING') return GROOMING_DEBT_BLOCKS_BOOKING;
   if (error?.code === 'COUNTER_CASH_FALLBACK_EXPIRED') return CASH_FALLBACK_EXPIRED;
   if (error?.code === 'COUNTER_BASKET_ALREADY_PAID') return 'Giỏ này đã được thanh toán.';
   if (error?.status === 404 || error?.status === 503) return 'Chức năng đặt dịch vụ tại quầy chưa được kích hoạt trên máy chủ.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Không kết nối được máy chủ. Vui lòng thử lại.';
   return 'Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.';
 };
+const formatPickupKm = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+function pickupDistanceExceededReason(distanceKm, maxKm) {
+  if (Number.isFinite(distanceKm) && Number.isFinite(maxKm)) {
+    return `Địa chỉ này cách cửa hàng ${formatPickupKm(distanceKm)} km, quá ${formatPickupKm(maxKm)} km. Không thể đón tận nhà; vui lòng mang thú cưng đến cửa hàng.`;
+  }
+  if (Number.isFinite(maxKm)) {
+    return `Địa chỉ vượt quá ${formatPickupKm(maxKm)} km. Không thể đón tận nhà; vui lòng mang thú cưng đến cửa hàng.`;
+  }
+  return 'Địa chỉ ngoài phạm vi đón.';
+}
 const distanceUnavailable = { reason: 'Chưa tính được khoảng cách', retryAddress: true };
 const distanceExceeded = { reason: 'Địa chỉ ngoài phạm vi đón.', retryAddress: false };
 
 function pickupFailureForError(error) {
   if (error?.code === 'PICKUP_DISTANCE_UNAVAILABLE') return distanceUnavailable;
-  if (error?.code === 'PICKUP_DISTANCE_EXCEEDED') return distanceExceeded;
+  if (error?.code === 'PICKUP_DISTANCE_EXCEEDED') {
+    const distanceKm = error?.distanceKm ?? error?.details?.distanceKm;
+    const maxKm = error?.maxKm ?? error?.details?.maxKm;
+    return { ...distanceExceeded, reason: pickupDistanceExceededReason(distanceKm, maxKm) };
+  }
   return null;
 }
 
@@ -42,31 +59,76 @@ function PetDialog({ onCancel, onSave, busy, breeds, catalogError }) {
   const [breedCode, setBreedCode] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [careNeedsConfirmed, setCareNeedsConfirmed] = useState(false);
+  const [errors, setErrors] = useState({});
   const nameInputRef = useRef(null);
+  const breedSelectRef = useRef(null);
+  const weightInputRef = useRef(null);
   const availableBreeds = breeds.filter(breed => breed.species === species);
   useEffect(() => {
     nameInputRef.current?.focus();
   }, []);
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (busy || !careNeedsConfirmed) return;
+    const nextErrors = {};
+    if (!asText(name)) nextErrors.name = COMMON_MESSAGES.MSG01;
+    if (!breedCode) nextErrors.breedCode = COMMON_MESSAGES.MSG01;
+    const rawWeight = String(weightKg).trim();
+    const numericWeight = Number(rawWeight);
+    if (!rawWeight) nextErrors.weightKg = COMMON_MESSAGES.MSG01;
+    else if (!Number.isFinite(numericWeight) || numericWeight <= 0 || numericWeight > 150) {
+      nextErrors.weightKg = 'Vui lòng nhập cân nặng hợp lệ (0,1 – 150 kg).';
+    }
+    if (Object.keys(nextErrors).length) {
+      setErrors(nextErrors);
+      if (nextErrors.name) nameInputRef.current?.focus();
+      else if (nextErrors.breedCode) breedSelectRef.current?.focus();
+      else if (nextErrors.weightKg) weightInputRef.current?.focus();
+      return;
+    }
+    setErrors({});
+    onSave({ name: name.trim(), species, breedCode, weightKg: numericWeight, traits: [], careNeedsConfirmed });
+  }
   return <Dialog open onClose={() => onCancel()} dismissible={!busy} title="Thêm thú cưng"
     className="counter-booking-dialog cb-pet-dialog">
-    <form onSubmit={event => { event.preventDefault(); onSave({ name: name.trim(), species, breedCode, weightKg: Number(weightKg),
-      traits: [], careNeedsConfirmed }); }}>
-      <label>Tên thú cưng<input ref={nameInputRef} autoFocus required maxLength={80} value={name}
-        onChange={event => setName(event.target.value)} /></label>
-      <label>Loài<select value={species} onChange={event => { setSpecies(event.target.value); setBreedCode(''); }}>
-        <option value="DOG">Chó</option><option value="CAT">Mèo</option></select></label>
-      <label>Giống<select required value={breedCode} onChange={event => setBreedCode(event.target.value)}>
-        <option value="">Chọn giống</option>
-        {availableBreeds.map(breed => <option key={breed.code} value={breed.code}>{breed.name}</option>)}
-      </select></label>
-      <label>Cân nặng (kg)<input required type="number" min="0.1" max="200" step="0.1" value={weightKg}
-        onChange={event => setWeightKg(event.target.value)} /></label>
+    <form onSubmit={handleSubmit} noValidate>
+      <div className="cb-dialog-field">
+        <label htmlFor="cb-pet-name">Tên thú cưng</label>
+        <input id="cb-pet-name" ref={nameInputRef} autoFocus maxLength={80} value={name}
+          aria-required="true" aria-invalid={errors.name ? 'true' : undefined}
+          aria-describedby={errors.name ? 'cb-pet-name-error' : undefined}
+          onChange={event => { setName(event.target.value); if (errors.name) setErrors(old => ({ ...old, name: '' })); }} />
+        {errors.name && <p id="cb-pet-name-error" className="cb-field-error" role="alert">{errors.name}</p>}
+      </div>
+      <div className="cb-dialog-field">
+        <label htmlFor="cb-pet-species">Loài</label>
+        <select id="cb-pet-species" value={species} onChange={event => { setSpecies(event.target.value); setBreedCode(''); }}>
+          <option value="DOG">Chó</option><option value="CAT">Mèo</option></select>
+      </div>
+      <div className="cb-dialog-field">
+        <label htmlFor="cb-pet-breed">Giống</label>
+        <select id="cb-pet-breed" ref={breedSelectRef} value={breedCode}
+          aria-required="true" aria-invalid={errors.breedCode ? 'true' : undefined}
+          aria-describedby={errors.breedCode ? 'cb-pet-breed-error' : undefined}
+          onChange={event => { setBreedCode(event.target.value); if (errors.breedCode) setErrors(old => ({ ...old, breedCode: '' })); }}>
+          <option value="">Chọn giống</option>
+          {availableBreeds.map(breed => <option key={breed.code} value={breed.code}>{breed.name}</option>)}
+        </select>
+        {errors.breedCode && <p id="cb-pet-breed-error" className="cb-field-error" role="alert">{errors.breedCode}</p>}
+      </div>
+      <div className="cb-dialog-field">
+        <label htmlFor="cb-pet-weight">Cân nặng (kg)</label>
+        <input id="cb-pet-weight" ref={weightInputRef} type="number" min="0.1" max="150" step="0.1" value={weightKg}
+          aria-required="true" aria-invalid={errors.weightKg ? 'true' : undefined}
+          aria-describedby={errors.weightKg ? 'cb-pet-weight-error' : undefined}
+          onChange={event => { setWeightKg(event.target.value); if (errors.weightKg) setErrors(old => ({ ...old, weightKg: '' })); }} />
+        {errors.weightKg && <p id="cb-pet-weight-error" className="cb-field-error" role="alert">{errors.weightKg}</p>}
+      </div>
       <label className="cb-pet-confirm"><input type="checkbox" checked={careNeedsConfirmed}
         onChange={event => setCareNeedsConfirmed(event.target.checked)} /> Đã xác nhận nhu cầu chăm sóc</label>
       {catalogError && <p role="alert">{catalogError}</p>}
       <div className="cb-dialog-actions">
-        <Button type="submit" disabled={busy || !asText(name) || !breedCode || !careNeedsConfirmed
-          || Number(weightKg) <= 0 || Number(weightKg) > 150}>
+        <Button type="submit" disabled={busy || !careNeedsConfirmed}>
           {busy ? 'Đang lưu…' : 'Lưu thú cưng'}</Button></div>
     </form>
   </Dialog>;
@@ -149,8 +211,13 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [customerMissing, setCustomerMissing] = useState(false);
   const [newCustomerFamilyName, setNewCustomerFamilyName] = useState('');
   const [newCustomerGivenName, setNewCustomerGivenName] = useState('');
+  const [phoneError, setPhoneError] = useState('');
+  const [newCustomerErrors, setNewCustomerErrors] = useState({});
   const [customerLoading, setCustomerLoading] = useState(false);
   const [customerError, setCustomerError] = useState('');
+  const phoneInputRef = useRef(null);
+  const familyNameInputRef = useRef(null);
+  const givenNameInputRef = useRef(null);
   const [petDialogOpen, setPetDialogOpen] = useState(false);
   const [addressTarget, setAddressTarget] = useState(null);
   const [petSaving, setPetSaving] = useState(false);
@@ -294,8 +361,8 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     api.pickupQuote({ customerId: customer.id, addressId: pickupAddressId }).then(result => {
       if (!active) return;
       if (result?.allowed === true) setPickupQuote(result);
-      else if (result?.allowed === false && Number.isFinite(result.maxKm))
-        rejectPickup({ ...distanceExceeded, reason: `Địa chỉ đón vượt giới hạn ${result.maxKm} km.` });
+      else if (result?.allowed === false && (Number.isFinite(result.distanceKm) || Number.isFinite(result.maxKm)))
+        rejectPickup({ ...distanceExceeded, reason: pickupDistanceExceededReason(result.distanceKm, result.maxKm) });
       else rejectPickup(distanceUnavailable);
     }).catch(error => {
       if (active) rejectPickup(pickupFailureForError(error) ?? distanceUnavailable);
@@ -332,15 +399,23 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
 
   async function lookupCustomer(event) {
-    event.preventDefault(); setCustomerError(''); setCustomerMissing(false);
+    event.preventDefault(); setCustomerError(''); setPhoneError(''); setNewCustomerErrors({}); setCustomerMissing(false);
     setNewCustomerFamilyName(''); setNewCustomerGivenName('');
-    if (!/^0\d{9}$/.test(phone.replace(/\s/g, ''))) {
-      setCustomerError('Vui lòng nhập số điện thoại gồm 10 chữ số.'); return;
+    const compactPhone = phone.replace(/\s/g, '');
+    if (!compactPhone) {
+      setPhoneError(COMMON_MESSAGES.MSG01);
+      phoneInputRef.current?.focus();
+      return;
+    }
+    if (!/^0\d{9}$/.test(compactPhone)) {
+      setPhoneError(PRODUCT_MESSAGES.MSG03);
+      phoneInputRef.current?.focus();
+      return;
     }
     setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setGroomingAnswers({});
     setVietQrPayment(null); setCashFallback(null);
     try {
-      const result = await api.lookup(phone.replace(/\s/g, ''));
+      const result = await api.lookup(compactPhone);
       const found = result?.customer ?? result;
       if (!found?.id) { setCustomerMissing(true); return; }
       setCustomer({ ...found, pets: found.pets ?? result.pets ?? [], addresses: found.addresses ?? result.addresses ?? [] });
@@ -349,14 +424,26 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
   async function createCustomer(event) {
     event.preventDefault(); setCustomerError('');
+    const missingErrors = {};
+    if (!newCustomerFamilyName.trim()) missingErrors.familyAndMiddleName = COMMON_MESSAGES.MSG01;
+    if (!newCustomerGivenName.trim()) missingErrors.givenName = COMMON_MESSAGES.MSG01;
+    if (Object.keys(missingErrors).length) {
+      setNewCustomerErrors(missingErrors);
+      if (missingErrors.familyAndMiddleName) familyNameInputRef.current?.focus();
+      else givenNameInputRef.current?.focus();
+      return;
+    }
     const nameCheck = validateStructuredName(
       { familyAndMiddleName: newCustomerFamilyName, givenName: newCustomerGivenName },
       { maxTotal: 50, lettersOnly: true }
     );
     if (!nameCheck.valid) {
-      setCustomerError(nameCheck.errors.familyAndMiddleName || nameCheck.errors.givenName);
+      setNewCustomerErrors(nameCheck.errors);
+      if (nameCheck.errors.familyAndMiddleName) familyNameInputRef.current?.focus();
+      else givenNameInputRef.current?.focus();
       return;
     }
+    setNewCustomerErrors({});
     setCustomerLoading(true);
     try {
       const value = await api.createCustomer({
@@ -486,30 +573,39 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     <div className="cb-main-grid">
       <section className="cb-panel cb-customer-panel" aria-labelledby="cb-customer-heading">
         <h2 id="cb-customer-heading">Khách hàng</h2>
-        <form className="cb-customer-search" onSubmit={lookupCustomer}>
+        <form className="cb-customer-search" onSubmit={lookupCustomer} noValidate>
           <label htmlFor="cb-phone">Số điện thoại</label>
-          <div><input id="cb-phone" className="pwc-shop-field" type="tel" autoComplete="tel" inputMode="tel" placeholder="Nhập số điện thoại"
-            value={phone} onChange={event => setPhone(event.target.value)} required />
+          <div><input ref={phoneInputRef} id="cb-phone" className="pwc-shop-field" type="tel" autoComplete="tel" inputMode="tel" placeholder="Nhập số điện thoại"
+            aria-required="true" aria-invalid={phoneError ? 'true' : undefined}
+            aria-describedby={phoneError ? 'cb-phone-error' : undefined}
+            value={phone} onChange={event => { setPhone(event.target.value); if (phoneError) setPhoneError(''); }} />
             <button type="submit" className="pwc-shop-outline-button" disabled={customerLoading}>{customerLoading ? 'Đang tìm…' : 'Tìm khách'}</button></div>
+          {phoneError && <p id="cb-phone-error" className="cb-field-error" role="alert">{phoneError}</p>}
         </form>
         {customer && <div className="cb-customer-found" role="status"><Check size={18} />
           {customer.displayName ?? customer.fullName} · hạng {counterBookingTierLabel(customer.tier?.code ?? customer.tierCode)}
         </div>}
-        {customerMissing && <form className="cb-new-customer" onSubmit={createCustomer}>
+        {customerMissing && <form className="cb-new-customer" onSubmit={createCustomer} noValidate>
           <p role="status">Chưa có khách hàng dùng số này. Nhập họ và tên đệm cùng tên để tạo hồ sơ khách.</p>
           <div className="cb-new-customer-names">
             <div className="cb-new-customer-field">
               <label htmlFor="cb-new-customer-family-name">Họ và tên đệm</label>
-              <input id="cb-new-customer-family-name" className="pwc-shop-field" required maxLength={50} value={newCustomerFamilyName}
-                onChange={event => setNewCustomerFamilyName(event.target.value)} placeholder="Nguyễn Văn" />
+              <input ref={familyNameInputRef} id="cb-new-customer-family-name" className="pwc-shop-field" maxLength={50} value={newCustomerFamilyName}
+                aria-required="true" aria-invalid={newCustomerErrors.familyAndMiddleName ? 'true' : undefined}
+                aria-describedby={newCustomerErrors.familyAndMiddleName ? 'cb-new-customer-family-name-error' : undefined}
+                onChange={event => { setNewCustomerFamilyName(event.target.value); if (newCustomerErrors.familyAndMiddleName) setNewCustomerErrors(old => ({ ...old, familyAndMiddleName: '' })); }} placeholder="Nguyễn Văn" />
+              {newCustomerErrors.familyAndMiddleName && <p id="cb-new-customer-family-name-error" className="cb-field-error" role="alert">{newCustomerErrors.familyAndMiddleName}</p>}
             </div>
             <div className="cb-new-customer-field">
               <label htmlFor="cb-new-customer-given-name">Tên</label>
-              <input id="cb-new-customer-given-name" className="pwc-shop-field" required maxLength={50} value={newCustomerGivenName}
-                onChange={event => setNewCustomerGivenName(event.target.value)} placeholder="An" />
+              <input ref={givenNameInputRef} id="cb-new-customer-given-name" className="pwc-shop-field" maxLength={50} value={newCustomerGivenName}
+                aria-required="true" aria-invalid={newCustomerErrors.givenName ? 'true' : undefined}
+                aria-describedby={newCustomerErrors.givenName ? 'cb-new-customer-given-name-error' : undefined}
+                onChange={event => { setNewCustomerGivenName(event.target.value); if (newCustomerErrors.givenName) setNewCustomerErrors(old => ({ ...old, givenName: '' })); }} placeholder="An" />
+              {newCustomerErrors.givenName && <p id="cb-new-customer-given-name-error" className="cb-field-error" role="alert">{newCustomerErrors.givenName}</p>}
             </div>
           </div>
-          <button type="submit" className="pwc-shop-outline-button" disabled={customerLoading || !newCustomerFamilyName.trim() || !newCustomerGivenName.trim()}>Tạo hồ sơ khách</button>
+          <button type="submit" className="pwc-shop-outline-button" disabled={customerLoading}>Tạo hồ sơ khách</button>
         </form>}
         {customerError && <p className="cb-feedback cb-feedback-error" role="alert">{customerError}</p>}
         <div className="cb-divider" />

@@ -83,7 +83,7 @@ test('approval requires a decision reason and describes upgrading the verified a
   expect(api.decide).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Lý do quyết định'), { target: { value: 'Đã thẩm định và xác nhận hợp đồng ký.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' }));
-  expect(await screen.findByText(/Ứng viên có tài khoản đã xác minh cần đăng nhập lại/)).toBeVisible();
+  expect(await screen.findByText('Đơn ứng tuyển đã được duyệt. Tài khoản người chăm sóc đã sẵn sàng và email chào mừng đã được gửi.')).toBeVisible();
   expect(api.decide).toHaveBeenCalledWith(expect.objectContaining({ action: 'APPROVE', expectedVersion: 3 }));
 });
 

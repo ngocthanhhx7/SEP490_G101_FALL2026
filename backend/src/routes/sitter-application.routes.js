@@ -53,6 +53,7 @@ export function sitterApplicationModule({
   authenticatedSubmission = false,
   guestSubmission = false,
   uploadsAvailable = false,
+  dispatchMailImmediately = false,
   requeueVisit
 } = {}) {
   if (!config?.auth?.enabled || !connection || !ports?.privateMedia) {
@@ -79,6 +80,7 @@ export function sitterApplicationModule({
     privateMedia: intake ?? ports.privateMedia,
     registrationPolicyService: authenticatedSubmission || guestSubmission ? createRegistrationPolicyService({ connection, clock }) : undefined,
     guestSubmission,
+    dispatchMailImmediately,
     lookupSecret: config.auth.contactLookupSecret,
     cursorSecret: config.auth.tokenSecret,
     clock,
@@ -176,5 +178,6 @@ export function sitterApplicationModule({
 export function sitterApplicationRuntimeModule(context) {
   if (!context.config.auth?.enabled) return null;
   return sitterApplicationModule({ ...context, guestSubmission: true,
+    dispatchMailImmediately: context.env?.EMAIL_ENABLED === 'true',
     uploadsAvailable: Boolean(loadApplicantDocumentConfig(context.env)) });
 }

@@ -3,6 +3,7 @@ import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
 import { Types } from 'mongoose';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { AppError } from '../../utils/app-error.js';
+import { readAdminOverview, readStaffOverview } from './overview-dashboard-queries.js';
 
 const dependencies = {
   'customer-dashboard': ['visits', 'bookings'],
@@ -10,6 +11,10 @@ const dependencies = {
   'staff-dashboard': ['visits', 'cases'],
   'admin-dashboard': ['visits', 'sitterapplications']
 };
+const overviewSources = [
+  'visits', 'bookings', 'groomingappointments', 'cases', 'users',
+  'bookingchangerequests', 'payments', 'paymentintents', 'refunds', 'productorders'
+];
 const invalid = () => { throw new AppError(503, 'INVALID_PROJECTION', 'Invalid operational source'); };
 
 // Native domain collections follow P01's _id/ObjectId and startAt mapping.
@@ -20,8 +25,12 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
     const required = dependencies[scope?.kind];
     if (!required || !Types.ObjectId.isValid(scope.userId) || scope.targetId !== scope.userId) return { ready: false };
     if (query.search) throw new AppError(422, 'VALIDATION_FAILED', 'Operational search is not supported');
-    const existing = await connection.db.listCollections({ name: { $in: required } }, { nameOnly: true }).toArray();
-    if (required.some(name => !existing.some(row => row.name === name))) return { ready: false };
+    const requestedCollections = ['staff-dashboard', 'admin-dashboard'].includes(scope.kind)
+      ? [...new Set([...required, ...overviewSources])]
+      : required;
+    const existing = await connection.db.listCollections({ name: { $in: requestedCollections } }, { nameOnly: true }).toArray();
+    const existingNames = new Set(existing.map(row => row.name));
+    if (required.some(name => !existingNames.has(name))) return { ready: false };
     const context = { scope, from: query.from ?? null, to: query.to ?? null, limit: query.limit, ...(query.group && { group: query.group }) };
     const timeRange = {};
     if (query.from) timeRange.$gte = new Date(`${query.from}T00:00:00+07:00`);
@@ -54,6 +63,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
         return rows[0]?.count ?? 0;
       };
       const metrics = {};
+      let overviewSection = null;
       if (scope.kind === 'customer-dashboard') {
         metrics.upcomingVisits = await countVisits({ state: { $in: ['SCHEDULED', 'ASSIGNED'] }, startAt: { $gte: asOf } });
         const bookingRange = Object.keys(timeRange).length ? { createdAt: timeRange } : {};
@@ -77,11 +87,13 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
           { $count: 'count' }
         ], options).toArray();
         metrics.openCases = cases[0]?.count ?? 0;
+        overviewSection = await readStaffOverview({ connection, asOf, session, existing: existingNames });
       } else {
         metrics.needsAction = await countVisits({ needsAction: true });
         const applicationRange = Object.keys(timeRange).length ? { createdAt: timeRange } : {};
         metrics.pendingApplications = await connection.db.collection('sitterapplications')
           .countDocuments({ state: { $in: ['PENDING', 'UNDER_REVIEW', 'INTERVIEW'] }, ...applicationRange }, options);
+        overviewSection = await readAdminOverview({ connection, asOf, session, existing: existingNames });
       }
       const open = ['SCHEDULED', 'ASSIGNED'];
       const groups = {
@@ -119,6 +131,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       ).toArray()).map(row => [String(row._id), row.displayName])) : new Map();
       const last = page.at(-1);
       return { ready: true, scope, metrics, asOf: asOf.toISOString(), sourceVersion: `p01-operational/v1/${asOf.toISOString()}`,
+        ...(overviewSection ?? {}),
         ...(query.page !== undefined ? { total } : {}),
         items: page.map(row => ({ id: String(row._id), state: row.state, startsAt: row.startAt.toISOString(),
           ...(query.group ? {

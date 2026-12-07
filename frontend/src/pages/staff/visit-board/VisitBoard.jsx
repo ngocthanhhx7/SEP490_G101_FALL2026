@@ -9,6 +9,8 @@ import { CloseVisitDialog } from '../CloseVisitDialog.jsx';
 import { StaffBookingChangeDialog } from '../booking-change/StaffBookingChangeDialog.jsx';
 import { closureSuccessMessage } from '../../../utils/visit-closure-format.js';
 import { REASON_LABELS } from '../../../utils/visit-board-format.js';
+import { StaffCancelVisitDialog } from '../../../components/common/StaffCancelVisitDialog.jsx';
+import { staffCancelReasonsForRow, staffCancellationResultMessage } from '../../../utils/staff-visit-cancellation.js';
 import { AllVisitsTable } from './AllVisitsTable.jsx';
 import { NeedsActionTable } from './NeedsActionTable.jsx';
 import { WithdrawalReviewDialog } from '../WithdrawalReviewDialog.jsx';
@@ -61,6 +63,7 @@ export function VisitBoard({ initialFilters, onReassign, api, tab, onTab, todayT
   const allFilters = useMemo(() => handoverVisitId ? { visitId: handoverVisitId } : filters, [handoverVisitId, filters]);
   const [notice, setNotice] = useState(null);
   const [closing, setClosing] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
   useEffect(() => { if (/^[a-f0-9]{24}$/i.test(initialClosureId ?? '')) setClosing(initialClosureId); }, [initialClosureId]);
   const [withdrawal, setWithdrawal] = useState(null);
   useEffect(() => {
@@ -90,6 +93,7 @@ export function VisitBoard({ initialFilters, onReassign, api, tab, onTab, todayT
     if (action.kind === 'dispatch') onOpenDispatch?.(row.id);
     else if (action.kind === 'workflow') setWorkflowId(row.id);
     else if (action.kind === 'close') setClosing(row.id);
+    else if (action.kind === 'cancel') setCancelling(row);
     else if (action.kind === 'booking-change') setBookingChangeId(row.bookingChangeRequestId ?? row.id);
     else if (action.kind === 'withdrawal' && api.withdrawalReview) setWithdrawal(row.id);
   }
@@ -136,5 +140,18 @@ export function VisitBoard({ initialFilters, onReassign, api, tab, onTab, todayT
     }} onDone={() => {
       setWithdrawal(null); onWithdrawalDismiss?.(); needs.retry(); onChanged?.(); setNotice('Đã ghi nhận kết quả yêu cầu rút ca.');
     }} />}
+    {cancelling && api.cancelVisit && <StaffCancelVisitDialog
+      open={Boolean(cancelling)}
+      visit={cancelling}
+      reasons={staffCancelReasonsForRow(cancelling)}
+      onSubmit={api.cancelVisit}
+      onClose={() => setCancelling(null)}
+      onCancelled={result => {
+        setCancelling(null);
+        setNotice(staffCancellationResultMessage(result));
+        needs.retry();
+        onChanged?.();
+      }}
+    />}
   </section>;
 }

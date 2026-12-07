@@ -142,6 +142,12 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
         || !Number.isFinite(Date.parse(result.data.startAt))) throw new ApiError('INVALID_RESPONSE');
       return result;
     },
+    async cancelVisit(id, body, key) {
+      const result = await mutate(`/visits/${encodeURIComponent(id)}/staff-cancellations`, body, key);
+      if (result.pending || result.status === 202) return result;
+      if (result.data?.visitId !== id || result.data.visitState !== 'CANCELLED') throw new ApiError('INVALID_RESPONSE');
+      return result;
+    },
     candidates: (id, query, { signal } = {}) => get(`/visits/${encodeURIComponent(id)}/candidates?${new globalThis.URLSearchParams(query)}`, signal),
     plans: ({ signal } = {}) => get('/care-plans', signal),
     respond: (id, decision, expectedVersion, key, extra) =>

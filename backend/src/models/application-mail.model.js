@@ -7,6 +7,7 @@ export function applicationMailModel(connection) {
     ownerUserId: Schema.Types.ObjectId,
     applicationVersion: { type: Number, required: true },
     applicationState: { type: String, enum: ['PENDING', 'UNDER_REVIEW', 'INTERVIEW', 'APPROVED', 'REJECTED'], required: true },
+    applicationCode: { type: String, default: null },
     contactCiphertext: { type: String, select: false },
     operationId: { type: String, required: true },
     deliveryState: { type: String, enum: ['PENDING', 'SENDING', 'ACCEPTED', 'FAILED', 'UNKNOWN', 'SKIPPED'], required: true },
