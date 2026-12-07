@@ -291,3 +291,66 @@ test('accounting can identify a late payOS refund for a counter order with no vi
   expect(screen.getByText(/^140\.000\s*₫$/)).toBeVisible();
   expect(screen.getByText(/hoàn đủ khoản đã nhận/)).toBeVisible();
 });
+
+test('BOOK10 renders simulated fixture badge, validates transfer fields, submits reconciliation and updates state to PAID', async () => {
+  let currentState = 'RECORDED';
+  let currentVersion = 0;
+  let recordedTransfer = null;
+  const refundItem = () => ({
+    id: 'cancel:' + '2'.repeat(24),
+    bookingId,
+    visitId: '2'.repeat(24),
+    sourceType: 'BOOKING_CANCELLATION',
+    state: currentState,
+    version: currentVersion,
+    simulated: true,
+    transfer: recordedTransfer,
+    amountVnd: 150000,
+    lateFeeVnd: 0,
+    comboDiscountAdjustmentVnd: 0,
+    reason: 'Huỷ mô phỏng BOOK10',
+    recordedAt: '2026-12-06T03:05:00.000Z',
+    customer: { id: 'cust-fixture-1', displayName: 'Trần Hải Đăng' },
+    booking: { id: bookingId, state: 'CANCELLED', serviceName: 'Chăm sóc tại nhà', paidTotalVnd: 150000 }
+  });
+  const api = {
+    ...createApi(),
+    bookingRefunds: jest.fn(async () => ({ data: { total: 1, items: [refundItem()] } })),
+    recordBookingRefundTransfer: jest.fn(async (cmd) => {
+      currentState = 'PAID';
+      currentVersion = 1;
+      recordedTransfer = {
+        outcome: cmd.outcome,
+        amountVnd: cmd.amountVnd,
+        reference: cmd.transferReference,
+        evidenceReference: cmd.evidenceReference,
+        paidAt: cmd.paidAt
+      };
+      return { status: 200, pending: false, data: { id: cmd.refundId, status: 'PAID', version: 1, transfer: recordedTransfer } };
+    })
+  };
+  show(api);
+  fireEvent.click(await screen.findByRole('tab', { name: /Hoàn tiền lịch đặt/ }));
+  expect(await screen.findByText('Dữ liệu mô phỏng đồ án')).toBeVisible();
+
+  const refInput = screen.getByLabelText('Mã giao dịch chuyển khoản');
+  fireEvent.change(refInput, { target: { value: 'BANK-NON-SIM' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đối soát hoàn tiền' }));
+  expect(await screen.findByText(/bắt đầu bằng COURSEWORK_SIMULATION_ONLY:/i)).toBeVisible();
+  expect(api.recordBookingRefundTransfer).not.toHaveBeenCalled();
+
+  fireEvent.change(refInput, { target: { value: 'COURSEWORK_SIMULATION_ONLY:refund:book10-test' } });
+  fireEvent.change(screen.getByLabelText('Mã chứng từ / sao kê'), { target: { value: 'stmt-book10-001' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đối soát hoàn tiền' }));
+
+  expect(await screen.findByText('Đã ghi nhận chứng từ chi trả hoàn tiền.')).toBeVisible();
+  expect(api.recordBookingRefundTransfer).toHaveBeenCalledWith(expect.objectContaining({
+    refundId: 'cancel:' + '2'.repeat(24),
+    expectedVersion: 0,
+    outcome: 'CONFIRMED',
+    amountVnd: 150000,
+    transferReference: 'COURSEWORK_SIMULATION_ONLY:refund:book10-test',
+    evidenceReference: 'stmt-book10-001'
+  }));
+  expect(await screen.findAllByText('Đã chi trả hoàn tiền')).toHaveLength(2);
+});

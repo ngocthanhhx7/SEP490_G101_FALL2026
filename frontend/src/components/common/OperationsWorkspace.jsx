@@ -20,6 +20,7 @@ export function OperationsTable({
   columns,
   rows,
   rowKey = (row) => row.id,
+  rowClassName,
   empty = 'Chưa có dữ liệu.',
 }) {
   return (
@@ -38,7 +39,7 @@ export function OperationsTable({
         <tbody>
           {rows.length ? (
             rows.map((row) => (
-              <tr key={rowKey(row)}>
+              <tr key={rowKey(row)} className={rowClassName?.(row) || undefined}>
                 {columns.map((c) => (
                   <td key={c.key} data-column={typeof c.label === 'string' ? c.label : undefined}>{c.render ? c.render(row) : (row[c.key] ?? '—')}</td>
                 ))}

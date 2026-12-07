@@ -237,9 +237,9 @@ describe('My Orders Rate Product dialog (UC-97)', () => {
     expect(within(dialog).getByText(/Mã đơn: DH-0041/)).toBeVisible();
     expect(within(dialog).getByText('0/500 ký tự')).toBeVisible();
 
-    // Submit without selecting stars -> MSG01
+    // Submit without selecting stars -> MSG01 (ST3-38 / ST-ORD-20)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi đánh giá' }));
-    expect(await within(dialog).findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await within(dialog).findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(api.submitProductRating).not.toHaveBeenCalled();
 
     // Select 5 stars + comment -> submit -> MSG184
@@ -415,11 +415,11 @@ describe('Admin Product Ratings screen & route guard (UC-98)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     await screen.findByText('Nguyễn Văn An');
 
-    // Click "Ẩn" -> empty reason -> MSG01 -> fill reason -> MSG187
+    // Click "Ẩn" -> empty reason -> MSG01 (ST3-39 / ST-ORD-22) -> fill reason -> MSG187
     fireEvent.click(screen.getByRole('button', { name: 'Ẩn' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ẩn đánh giá' }));
-    expect(await within(dialog).findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await within(dialog).findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(adminApi.hideRating).not.toHaveBeenCalled();
 
     fireEvent.change(within(dialog).getByLabelText(/Lý do ẩn/), { target: { value: 'Chứa từ ngữ không phù hợp' } });

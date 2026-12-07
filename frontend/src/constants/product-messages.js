@@ -1,6 +1,8 @@
 // R3 messages in Vietnamese. {n} and {code} are filled by utils/product-format.js.
+import { COMMON_MESSAGES } from './common-messages.js';
+
 export const PRODUCT_MESSAGES = Object.freeze({
-  MSG01: 'Vui lòng nhập thông tin này.',
+  MSG01: COMMON_MESSAGES.MSG01,
   MSG02: 'Vui lòng nhập địa chỉ email hợp lệ.',
   MSG03: 'Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).',
   MSG18: 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.',

@@ -1,3 +1,6 @@
+import { MSG01 } from '../constants/common-messages.js';
+
+export const PET_CONFIRM_REQUIRED_MESSAGE = 'Vui lòng xác nhận đã kiểm tra thông tin và nhu cầu chăm sóc trước khi lưu hồ sơ.';
 export const PET_CARE_LABELS = Object.freeze({ feeding: 'Thức ăn, lượng và giờ cho ăn', handling: 'Thói quen, cách tiếp cận và điều cần tránh',
   health: 'Tình trạng sức khỏe', allergies: 'Dị ứng', medication: 'Thuốc và hướng dẫn của bác sĩ thú y',
   vaccination: 'Vaccine và ngày tiêm', emergencyContact: 'Liên hệ khẩn cấp (tên, số điện thoại, quan hệ)',
@@ -8,6 +11,41 @@ export const PET_CARE_GROUPS = Object.freeze([
   { title: 'Liên hệ khi cần hỗ trợ', hint: 'Thông tin riêng tư phục vụ buổi chăm sóc và tình huống khẩn cấp.', fields: ['emergencyContact', 'veterinaryContact'] }
 ]);
 export const petCareStatus = value => value?.status === 'KNOWN' ? value.value : value?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp';
+export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode', 'weightKg', 'ageMonths'], careFields = [] } = {}) {
+  const errors = {};
+  if (fields.includes('name') && !String(draft?.name ?? '').trim()) errors.name = MSG01;
+  if (fields.includes('breedCode') && !String(draft?.breedCode ?? '').trim()) errors.breedCode = MSG01;
+  if (fields.includes('weightKg')) {
+    const rawWeight = draft?.weightKg;
+    if (rawWeight === '' || rawWeight === null || rawWeight === undefined || !String(rawWeight).trim()) {
+      errors.weightKg = MSG01;
+    } else {
+      const weight = Number(rawWeight);
+      if (!Number.isFinite(weight) || weight < 0.1 || weight > 150) {
+        errors.weightKg = 'Nhập cân nặng từ 0,1 đến 150 kg.';
+      }
+    }
+  }
+  if (fields.includes('ageMonths')) {
+    const rawAge = draft?.ageMonths;
+    if (rawAge !== '' && rawAge !== null && rawAge !== undefined) {
+      const age = Number(rawAge);
+      if (!Number.isInteger(age) || age < 0 || age > 600) {
+        errors.ageMonths = 'Nhập tuổi ước tính từ 0 đến 600 tháng.';
+      }
+    }
+  }
+  for (const key of careFields) {
+    const entry = draft?.careProfile?.[key];
+    if (entry?.status !== 'KNOWN') continue;
+    const text = String(entry.value ?? '');
+    if (!text.trim()) errors[key] = MSG01;
+    else if (text.length > 2000) {
+      errors[key] = key === 'vaccination' ? 'Thông tin vaccine tối đa 2.000 ký tự.' : 'Tối đa 2.000 ký tự.';
+    }
+  }
+  return errors;
+}
 export function newCustomerPet(row) {
   const careProfile = Object.fromEntries(Object.keys(PET_CARE_LABELS).map(key => [key, { status: 'NOT_PROVIDED', value: '' }]));
   return { name: '', species: 'DOG', breedCode: '', weightKg: '', ageMonths: '', sex: 'UNKNOWN', traits: [], ...row,

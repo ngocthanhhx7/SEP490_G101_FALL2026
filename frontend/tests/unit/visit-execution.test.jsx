@@ -82,7 +82,7 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
     files: [new globalThis.File(['synthetic'], 'out.png', { type: 'image/png' })]
   } });
   addPhoto();
-  fireEvent.click(checkOut());
+  expect(checkOut()).toBeDisabled();
   expect(screen.getByText('Trường này là bắt buộc.')).toBeVisible();
   expect(api.uploadEvidence).not.toHaveBeenCalled();
   fireEvent.change(note, { target: { value: 'Milo đã uống nước.' } });
@@ -308,7 +308,7 @@ test('ST-BKG-44 shows MSG83 toast with saved Vietnam check-out time after check-
   expect(await screen.findByText('Bạn đã check-out lúc 10:35. Báo cáo chăm sóc đã được gửi cho khách.')).toBeVisible();
 });
 
-test('ST3-31 blocks check-out when customer note is empty or whitespace and shows MSG01 under note field', async () => {
+test('ST3-31 keeps check-out disabled until customer note is written and shows MSG01 on blur or when other items are ready', async () => {
   const api = {
     execution: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 3, state: 'IN_PROGRESS',
       checklistItemIds: ['pet-condition'], checklist: [{ itemId: 'pet-condition', status: 'DONE' }] } }),
@@ -317,18 +317,30 @@ test('ST3-31 blocks check-out when customer note is empty or whitespace and show
   };
   render(<VisitExecution api={api} visitId="visit" />);
   const noteInput = await screen.findByLabelText('Ghi chú cho khách');
-  fireEvent.change(noteInput, { target: { value: '   ' } });
-  fireEvent.change(screen.getByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'out.png', { type: 'image/png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-out hoàn tất ca' }));
-  const errorEl = document.getElementById('visit-customer-note-error');
+  const checkOutBtn = screen.getByRole('button', { name: 'Check-out hoàn tất ca' });
+  expect(checkOutBtn).toBeDisabled();
+
+  // Leaving the empty note field shows MSG01 under the box.
+  fireEvent.blur(noteInput);
+  let errorEl = document.getElementById('visit-customer-note-error');
   expect(errorEl).toBeVisible();
   expect(errorEl).toHaveTextContent('Trường này là bắt buộc.');
   expect(noteInput).toHaveAttribute('aria-invalid', 'true');
+
+  // Whitespace-only note + photo still keeps Check-out disabled and shows MSG01.
+  fireEvent.change(noteInput, { target: { value: '   ' } });
+  fireEvent.change(screen.getByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'out.png', { type: 'image/png' })] } });
+  expect(checkOutBtn).toBeDisabled();
+  errorEl = document.getElementById('visit-customer-note-error');
+  expect(errorEl).toBeVisible();
+  expect(errorEl).toHaveTextContent('Trường này là bắt buộc.');
   expect(api.uploadEvidence).not.toHaveBeenCalled();
   expect(api.executeVisit).not.toHaveBeenCalled();
 
   fireEvent.change(noteInput, { target: { value: 'Bé đã ăn đủ và ngủ ngoan.' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-out hoàn tất ca' }));
+  expect(checkOutBtn).toBeEnabled();
+  expect(document.getElementById('visit-customer-note-error')).toBeNull();
+  fireEvent.click(checkOutBtn);
   await waitFor(() => expect(api.executeVisit).toHaveBeenCalledWith('visit', 'check-outs', {
     expectedVersion: 3,
     mediaId: 'b'.repeat(64),

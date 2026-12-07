@@ -1,6 +1,6 @@
 import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
-import { hasSimulatedPaymentData, isFixtureBooking } from '../fixture-isolation.service.js';
+import { hasSimulatedPaymentData, isFixtureBooking, isFixtureKey, isFixtureUserDoc } from '../fixture-isolation.service.js';
 import { hasRole } from '../../utils/roles.js';
 import { digest, fail, id } from '../../validators/pet-care.validator.js';
 import {
@@ -896,7 +896,17 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       const [bookings, visits, users] = await Promise.all([
         bookingIds.length
           ? col('bookings').find({ _id: { $in: bookingIds.map(oid) } }, {
-            projection: { state: 1, customerId: 1, paymentSnapshot: 1, 'checkoutSnapshot.customerVisits.snapshots.serviceName': 1 },
+            projection: {
+              state: 1,
+              customerId: 1,
+              fixtureKey: 1,
+              payment: 1,
+              paymentSnapshot: 1,
+              providerReference: 1,
+              providerTransactionReference: 1,
+              providerEventId: 1,
+              'checkoutSnapshot.customerVisits.snapshots.serviceName': 1
+            },
             maxTimeMS: 3000
           }).toArray()
           : [],
@@ -907,13 +917,13 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           }).toArray()
           : [],
         customerIds.length
-          ? col('users').find({ _id: { $in: customerIds.map(oid) } }, { projection: { displayName: 1 }, maxTimeMS: 3000 }).toArray()
+          ? col('users').find({ _id: { $in: customerIds.map(oid) } }, { projection: { displayName: 1, fixtureKey: 1, synthetic: 1 }, maxTimeMS: 3000 }).toArray()
           : []
       ]);
 
       const bookingMap = new Map(bookings.map(row => [String(row._id), row]));
       const visitMap = new Map(visits.map(row => [String(row._id), row]));
-      const userMap = new Map(users.map(row => [String(row._id), row.displayName]));
+      const userMap = new Map(users.map(row => [String(row._id), row]));
 
       // Fill customer names from booking.customerId if refund doc did not store customerId directly.
       const missingCustomerIds = [...new Set(
@@ -921,9 +931,9 @@ export function createBookingCancellationService({ connection, clock = Date.now,
       )];
       if (missingCustomerIds.length) {
         const extraUsers = await col('users').find({ _id: { $in: missingCustomerIds.map(oid) } }, {
-          projection: { displayName: 1 }, maxTimeMS: 3000
+          projection: { displayName: 1, fixtureKey: 1, synthetic: 1 }, maxTimeMS: 3000
         }).toArray();
-        for (const user of extraUsers) userMap.set(String(user._id), user.displayName);
+        for (const user of extraUsers) userMap.set(String(user._id), user);
       }
 
       return {
@@ -932,6 +942,13 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           const booking = bookingMap.get(String(row.bookingId));
           const visit = row.visitId ? visitMap.get(String(row.visitId)) : null;
           const resolvedCustomerId = String(row.customerId ?? booking?.customerId ?? '');
+          const customerDoc = resolvedCustomerId ? userMap.get(resolvedCustomerId) : null;
+          const simulated = Boolean(
+            row.simulated ||
+            isFixtureKey(row.fixtureKey) ||
+            isFixtureUserDoc(customerDoc) ||
+            hasSimulatedPaymentData(booking)
+          );
           return {
             id: String(row._id),
             bookingId: row.bookingId ? String(row.bookingId) : null,
@@ -942,12 +959,15 @@ export function createBookingCancellationService({ connection, clock = Date.now,
               providerTransactionReference: row.providerTransactionReference
             }),
             state: row.state ?? row.status ?? 'RECORDED',
+            version: Number.isSafeInteger(row.version) ? row.version : 0,
+            simulated,
+            transfer: row.transfer ?? null,
             amountVnd: safeMoney(row.amountVnd),
             lateFeeVnd: safeMoney(row.lateFeeVnd),
             comboDiscountAdjustmentVnd: safeMoney(row.comboDiscountAdjustmentVnd),
             reason: row.reason ?? null,
             recordedAt: row.recordedAt instanceof Date ? row.recordedAt.toISOString() : (row.recordedAt ?? null),
-            customer: resolvedCustomerId ? { id: resolvedCustomerId, displayName: userMap.get(resolvedCustomerId) ?? null } : null,
+            customer: resolvedCustomerId ? { id: resolvedCustomerId, displayName: customerDoc?.displayName ?? null } : null,
             booking: booking ? {
               id: String(booking._id),
               state: booking.state,

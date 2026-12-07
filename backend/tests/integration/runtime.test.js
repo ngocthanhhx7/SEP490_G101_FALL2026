@@ -309,16 +309,13 @@ describe('real isolated MongoDB 8.0.34 replica-set smoke', () => {
       const lock = await request(adminRuntime.server).post(`/api/v1/users/${customer.user._id}/lock-decisions`)
         .set(decisionHeaders).send({ action: 'LOCK', expectedVersion: 0, reason: 'Fraud review' }).expect(200);
       expect(lock.body.data).toMatchObject({ state: 'LOCKED', version: 1 });
-      await request(adminRuntime.server).get('/api/v1/me').set('Cookie', customerCookie).expect(401);
+      const lockedMe = await request(adminRuntime.server).get('/api/v1/me').set('Cookie', customerCookie).expect(401);
+      expect(lockedMe.body.error.reason).toBe('ACCOUNT_LOCKED');
 
       const lockedChallenge = await request(adminRuntime.server).post('/api/v1/otp-challenges')
-        .send({ channel: 'EMAIL', contact: locked.email, purpose: 'LOGIN' }).expect(202);
-      const lockedLogin = await request(adminRuntime.server).post('/api/v1/sessions').send({
-        challengeId: lockedChallenge.body.data.challengeId, channel: 'EMAIL', contact: locked.email,
-        purpose: 'LOGIN', code: delivered.code
-      }).expect(403);
-      expect(lockedLogin.body.error.code).toBe('ACCOUNT_LOCKED');
-      expect(lockedLogin.headers['set-cookie']).toBeUndefined();
+        .send({ channel: 'EMAIL', contact: locked.email, purpose: 'LOGIN' }).expect(403);
+      expect(lockedChallenge.body.error.code).toBe('ACCOUNT_LOCKED');
+      expect(lockedChallenge.headers['set-cookie']).toBeUndefined();
 
       const unlock = await request(adminRuntime.server).post(`/api/v1/users/${customer.user._id}/lock-decisions`)
         .set(decisionHeaders).send({ action: 'UNLOCK', expectedVersion: 1, reason: 'Review complete' }).expect(200);

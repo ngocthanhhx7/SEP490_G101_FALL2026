@@ -6,7 +6,7 @@ import { complaintApi } from '../../services/complaint-api.js';
 import { formatVietnamDateTime } from '../../utils/calendar-date.js';
 import './review-complaint.css';
 
-const labels = { OPEN: 'Đang mở', UNDER_REVIEW: 'Đang xem xét', RESOLVED: 'Đã phản hồi', CLOSED: 'Đã đóng', SERVICE_QUALITY: 'Chất lượng dịch vụ', PET_SAFETY: 'An toàn thú cưng', SITTER_CONDUCT: 'Hành vi Pet Sitter', ACCESS: 'Ra vào / bàn giao', BILLING: 'Thanh toán', OTHER: 'Khác' };
+const labels = { OPEN: 'Đang mở', UNDER_REVIEW: 'Đang xem xét', RESOLVED: 'Đã có kết quả', ESCALATED: 'Chuyển quản trị', FINAL: 'Kết quả cuối', CLOSED: 'Đã đóng', SERVICE_QUALITY: 'Chất lượng dịch vụ', PET_SAFETY: 'An toàn thú cưng', SITTER_CONDUCT: 'Hành vi Pet Sitter', ACCESS: 'Ra vào / bàn giao', BILLING: 'Thanh toán', OTHER: 'Khác' };
 const label = value => labels[value] || value || 'Chưa cập nhật';
 const date = value => formatVietnamDateTime(value) ?? 'Chưa có thời điểm';
 

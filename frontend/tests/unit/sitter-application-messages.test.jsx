@@ -306,3 +306,21 @@ test('ST-ONB-08 R3 MSG50 shows MSG50 with Vietnam hh:mm at top of form when rate
   expect(document.getElementById('sitter-error-contactValue')).toBeNull();
   expect(document.getElementById('sitter-error-phone')).toBeNull();
 });
+
+test('ST3-40a / ST-ONB-24 step 4 shows MSG01 under policy consent checkbox when unticked and does not submit', async () => {
+  const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'a'.repeat(24) }));
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+
+  const consentCheckbox = screen.getByLabelText(/Tôi đồng ý với Điều khoản dịch vụ/);
+  fireEvent.click(consentCheckbox);
+  expect(consentCheckbox).not.toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+
+  const consentContainer = consentCheckbox.closest('.registration-consent');
+  expect(consentContainer.querySelector('[role="alert"]')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(consentCheckbox).toHaveFocus();
+  expect(api.uploadDocument).not.toHaveBeenCalled();
+  expect(api.submit).not.toHaveBeenCalled();
+});

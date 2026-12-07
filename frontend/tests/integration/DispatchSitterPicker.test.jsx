@@ -23,9 +23,12 @@ test('shows a newcomer, explains blocked profiles and sends an invitation only a
   const invite = screen.getByRole('button', { name: 'Gửi lời mời' }); expect(invite).toBeDisabled();
   fireEvent.click(await screen.findByRole('radio', { name: /Sitter mới/ }));
   expect(api.candidates).toHaveBeenCalledWith(row.id, { startAt: row.startAt, mode: 'MANUAL' });
-  fireEvent.click(screen.getByRole('button', { name: 'Chưa đủ điều kiện (1)' }));
   expect(screen.getByText(/Chưa có năng lực dịch vụ đã xác minh/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Mở hồ sơ để xử lý' })).toHaveAttribute('href', '/admin/sitters/' + blocked + '?tab=capability');
+  fireEvent.click(screen.getByRole('button', { name: 'Chưa đủ điều kiện (1)' }));
+  expect(screen.queryByText(/Chưa có năng lực dịch vụ đã xác minh/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Chưa đủ điều kiện (1)' }));
+  expect(screen.getByText(/Chưa có năng lực dịch vụ đã xác minh/)).toBeInTheDocument();
   fireEvent.click(invite); await waitFor(() => expect(api.invite).toHaveBeenCalledWith(row.id, row.version, 'stable-operation-key', id, 'INVITE'));
 });
 test('keeps the workload order supplied by the candidates API', async () => {

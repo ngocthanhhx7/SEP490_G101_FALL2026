@@ -225,7 +225,13 @@ export function BookingDetailsContent({ booking, visitActions }) {
               </td>
               <td>{reportReady
                 ? <BookingVisitReport visit={visit} buttonLabel="Xem" readEvidence={visitActions?.readEvidence}
-                  complaintAction={visitActions?.complaintForVisit?.(visit) ?? null} />
+                  complaintAction={visitActions?.complaintForVisit?.(visit) ?? null}
+                  sitterProfileTo={visitActions?.complaintForVisit && visit.sitterName && booking?.id
+                    ? `/account/bookings/${encodeURIComponent(booking.id)}/visits/${encodeURIComponent(visit.id)}`
+                    : null}
+                  sitterProfileState={visitActions?.complaintForVisit && visit.sitterName && booking?.id
+                    ? { openSitterProfile: true }
+                    : undefined} />
                 : <Placeholder>{visitInactive ? 'Không áp dụng' : 'Chưa có báo cáo'}</Placeholder>}</td>
               {visitActions?.forVisit && visitActions.showColumn !== false && <td>{visitActions.forVisit(visit)}</td>}
             </tr>;
