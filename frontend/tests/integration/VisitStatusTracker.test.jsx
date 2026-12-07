@@ -392,3 +392,97 @@ test('UC-78 separates careSummary completed/skipped counts, refresh vs activity 
     URL.revokeObjectURL = revokeObjectURL;
   }
 });
+
+test('ST3-11 clicking Xem hồ sơ người chăm sóc inside Care Report opens Visit Status Tracker with sitter profile expanded', async () => {
+  const sitterTracker = {
+    ...done,
+    sitter: {
+      name: 'Lê Văn Minh',
+      rating: 4.8,
+      reviewCount: 15,
+      completedVisitsCount: 12,
+      hasAvatar: true,
+      profile: {
+        bio: 'Giới thiệu đã duyệt của người chăm sóc',
+        areas: ['Cầu Giấy'],
+        experience: '5 năm chăm sóc chó mèo',
+        recentRatings: [{ rating: 5, createdAt: time('07:00'), comment: 'Rất chu đáo' }]
+      }
+    },
+    actions: { ...done.actions, profile: true }
+  };
+
+  globalThis.fetch = jest.fn(async url => {
+    if (url === tracker) return envelope(sitterTracker);
+    if (url === '/api/v1/checkout/bookings/' + bookingId) {
+      return envelope({
+        id: bookingId,
+        bookingCode: 'BK-0042',
+        state: 'COMPLETED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visits: [],
+        careShifts: [],
+        scheduleProposals: [],
+        details: {
+          terms: [],
+          price: { visitPricesVnd: [100000], totalVnd: 100000 },
+          visits: [{
+            id: visitId,
+            startAt: time('07:00'),
+            endAt: time('07:30'),
+            checkInAt: time('07:00'),
+            checkOutAt: time('07:30'),
+            state: 'COMPLETED',
+            reportReady: true,
+            serviceName: 'Dắt chó đi dạo',
+            pets: [{ name: 'Milo' }],
+            sitterName: 'Lê Văn Minh',
+            checklist: [{ itemId: 'one', label: 'Dắt Milo đi dạo', status: 'DONE' }],
+            customerNote: 'Milo rất ngoan.'
+          }]
+        }
+      });
+    }
+    if (url.startsWith('/api/v1/complaints/eligibility/bookings/' + bookingId)) {
+      return envelope({
+        booking: { id: bookingId, code: 'BK-0042', version: 1 },
+        wholeBooking: { eligible: false },
+        visits: [{ id: visitId, state: 'COMPLETED', canSubmit: false, eligibility: { eligible: false } }]
+      });
+    }
+    if (url.startsWith('/api/v1/booking-changes/bookings/' + bookingId)) {
+      return envelope({ bookingId, visits: [], serverNow: time('07:31') });
+    }
+    if (url.startsWith('/api/v1/notifications')) {
+      return envelope({ items: [], unreadCount: 0, nextCursor: null });
+    }
+    return { ok: false, status: 404, json: async () => ({ error: { code: 'RESOURCE_NOT_FOUND' } }) };
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/account/bookings/' + bookingId]}>
+      <SessionProvider adapter={adapter}>
+        <AppRoutes />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem' }));
+  const reportDialog = await screen.findByRole('dialog', { name: 'Báo cáo buổi chăm sóc' });
+  const profileLink = within(reportDialog).getByRole('link', { name: 'Xem hồ sơ người chăm sóc' });
+  expect(profileLink).toHaveAttribute('href', path);
+  fireEvent.click(profileLink);
+
+  expect(await screen.findByRole('heading', { name: 'Theo dõi buổi chăm sóc' })).toBeVisible();
+  const toggle = await screen.findByRole('button', { name: 'Thu gọn hồ sơ người chăm sóc' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  const avatar = screen.getByRole('img', { name: 'Ảnh đại diện Lê Văn Minh' });
+  expect(avatar).toHaveAttribute('src', `/api/v1/bookings/${bookingId}/visits/${visitId}/sitter-avatar`);
+  expect(await screen.findByText('Giới thiệu đã duyệt của người chăm sóc')).toBeVisible();
+  expect(screen.getByText(/5 năm chăm sóc chó mèo/)).toBeVisible();
+  expect(screen.getAllByText(/12 buổi đã làm/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/★ 4,8 trên 5/)).toBeVisible();
+  expect(screen.getByText(/15 đánh giá/)).toBeVisible();
+});

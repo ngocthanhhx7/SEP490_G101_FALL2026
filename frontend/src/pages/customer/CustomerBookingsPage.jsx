@@ -158,7 +158,7 @@ export function CustomerBookingsPage({ request: suppliedRequest, overviewApi = c
     <header className="customer-bookings__header">
       <div><h1 id="customer-bookings-title" data-duplicate-title>Đơn chăm sóc</h1>
         <p>Quản lý lịch hẹn, tên thú cưng, thanh toán và tiến độ từng buổi tại một nơi.</p></div>
-      <Link className="customer-bookings__book" to="/services"><CalendarDays size={18} aria-hidden="true" />Đặt dịch vụ</Link>
+      <Link className="customer-bookings__book" to="/booking"><CalendarDays size={18} aria-hidden="true" />Đặt dịch vụ</Link>
     </header>
     {showOverview && <CareOverview api={overviewApi} groomingApi={groomingApi} createGroomingApi={createGroomingApi}
       getCsrfToken={getCsrfToken} onRefresh={resource.retry} />}

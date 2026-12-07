@@ -474,13 +474,22 @@
 
 .visit-tracker-person > span {
   flex: 0 0 3.25rem;
+  width: 3.25rem;
   height: 3.25rem;
   display: grid;
   place-items: center;
   background: var(--vt-avatar-bg);
   border-radius: 50%;
+  overflow: hidden;
   color: var(--vt-plum);
   font-weight: 800;
+}
+
+.visit-tracker-person__avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .visit-tracker-person strong {

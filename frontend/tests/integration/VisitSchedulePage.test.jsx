@@ -131,14 +131,14 @@ describe('UC-28 Visit Schedule page', () => {
     const day07 = screen.getByRole('region', { name: 'Thứ Bảy 07/11' });
     expect(within(day07).getByText('Đang chờ trả lời')).toBeVisible();
     expect(within(day07).getByText('Đang mời người')).toBeVisible();
-    expect(within(day07).getByText('Đã đổi giờ từ 17:00')).toBeVisible();
+    expect(within(day07).getByText('Đã đổi giờ từ 17:00 – 17:30')).toBeVisible();
     expect(within(day07).getAllByRole('link').map(el => el.getAttribute('href'))).toEqual([
       `/account/bookings/${bookingId}/visits/v-offering`,
       `/account/bookings/${bookingId}/visits/v-moved-same-day`
     ]);
 
     const day08 = screen.getByRole('region', { name: 'Chủ Nhật 08/11' });
-    expect(within(day08).getByText('Đã đổi giờ từ 17:00 05/11')).toBeVisible();
+    expect(within(day08).getByText('Đã đổi giờ từ 17:00 – 17:30 05/11')).toBeVisible();
   });
 
   test('renders consistent daily time pattern and disables all cards when the whole booking is cancelled', async () => {

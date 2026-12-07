@@ -6,23 +6,59 @@ import { AppError } from '../../utils/app-error.js';
 
 const fail = (code, message, status = 422) => { throw new AppError(status, code, message); };
 
-function isConfigurableCheckInSurcharge(rule) {
-  return rule && rule.exclusiveGroup !== 'WEIGHT' && ((rule.bps ?? 0) > 0 || (rule.flatVnd ?? 0) > 0);
+const SPECIES_LABELS = { DOG: 'chó', CAT: 'mèo' };
+
+function isWeightRule(rule) {
+  return Boolean(
+    rule && (
+      rule.exclusiveGroup === 'WEIGHT' ||
+      (!rule.when?.traitCode && (rule.when?.minWeightKg !== undefined || rule.when?.maxWeightKg !== undefined))
+    )
+  );
 }
 
-function buildSyntheticPet(pet, traits) {
+function isConfigurableCheckInSurcharge(rule, petSpecies) {
+  if (!rule || ((rule.bps ?? 0) <= 0 && (rule.flatVnd ?? 0) <= 0)) return false;
+  if (rule.when?.species && petSpecies && rule.when.species !== petSpecies) return false;
+  return true;
+}
+
+function representativeWeightForRule(rule) {
+  const { minWeightKg: min, maxWeightKg: max, minWeightExclusive, maxWeightInclusive } = rule.when ?? {};
+  if (min !== undefined && max !== undefined) return (min + max) / 2;
+  if (min !== undefined) return minWeightExclusive ? min + 1 : min;
+  if (max !== undefined) return maxWeightInclusive ? max : Math.max(0.1, max / 2);
+  return null;
+}
+
+function formatWeightRangeLabel(rule) {
+  const { species, minWeightKg: min, maxWeightKg: max } = rule.when ?? {};
+  const speciesText = SPECIES_LABELS[species] ?? '';
+  let rangeText = '';
+  if (min !== undefined && max !== undefined) rangeText = `${min}–${max} kg`;
+  else if (min !== undefined) rangeText = `trên ${min} kg`;
+  else if (max !== undefined) rangeText = `dưới ${max} kg`;
+  const detail = [speciesText, rangeText].filter(Boolean).join(' ');
+  if (!detail) return rule.label;
+  if (String(rule.label ?? '').toLowerCase().includes('kg')) return rule.label;
+  return `${rule.label} (${detail})`;
+}
+
+function buildSyntheticPet(pet, traits, weightOverride = null) {
   return {
     _id: String(pet.petId ?? pet._id ?? 'pet'),
     species: pet.petSnapshot?.species ?? 'DOG',
     breedCode: pet.petSnapshot?.breedCode ?? 'unknown',
-    weightKg: Number.isFinite(pet.petSnapshot?.weightKg) ? pet.petSnapshot.weightKg : 0,
+    weightKg: Number.isFinite(weightOverride)
+      ? weightOverride
+      : (Number.isFinite(pet.petSnapshot?.weightKg) ? pet.petSnapshot.weightKg : 0),
     traits
   };
 }
 
 // Authoritative grooming check-in surcharge catalog & deterministic calculator (UC-59, UC-23, GBR-40, GBR-20).
-// Reads only APPROVED PricingPolicy rules for the pet's booked shop services (excluding WEIGHT rules applied at booking)
-// and computes integer VND surcharges via calculateQuote (MAX within each exclusiveGroup).
+// Reads APPROVED PricingPolicy rules for the pet's booked shop services (including WEIGHT tiers heavier than
+// declared and care-trait surcharges) and computes integer VND deltas via calculateQuote (MAX within exclusiveGroup).
 export function createGroomingSurchargeService({ connection, clock = Date.now }) {
   const { PricingPolicy } = pricingModels(connection);
   const PriceVersion = servicePriceVersionModel(connection);
@@ -53,9 +89,27 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
     return contexts;
   }
 
-  function quoteDelta(pet, contexts, traits) {
+  function quoteDelta(pet, contexts, ruleCodes, validRulesMap = null) {
     let deltaVnd = 0;
     const winningLines = new Map();
+    const lookup = validRulesMap ?? new Map(
+      contexts.flatMap(({ policy }) => (policy.rules ?? []).map(rule => [rule.code, rule]))
+    );
+    const selectedRules = ruleCodes.map(code => lookup.get(code)).filter(Boolean);
+    const weightRules = selectedRules.filter(isWeightRule);
+    const traitCodes = selectedRules
+      .filter(rule => !isWeightRule(rule))
+      .map(rule => rule.when?.traitCode ?? rule.code);
+
+    // When a weight rule is selected, evaluate at the highest selected weight tier's representative weight.
+    let weightOverride = null;
+    for (const rule of weightRules) {
+      const sample = representativeWeightForRule(rule);
+      if (Number.isFinite(sample) && (weightOverride === null || sample > weightOverride)) {
+        weightOverride = sample;
+      }
+    }
+
     for (const { service, policy, price } of contexts) {
       const baseQuote = calculateQuote({
         baseAmountVnd: price.amountVnd,
@@ -66,21 +120,26 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
         visitCount: 1,
         deferOrderAdjustments: true
       });
-      const withTraits = calculateQuote({
+      const withSurcharges = calculateQuote({
         baseAmountVnd: price.amountVnd,
         priceVersion: price.version,
         policy,
-        pets: [buildSyntheticPet(pet, traits)],
+        pets: [buildSyntheticPet(pet, traitCodes, weightOverride)],
         durationMinutes: service.durationMinutes,
         visitCount: 1,
         deferOrderAdjustments: true
       });
-      const diff = withTraits.subtotalVnd - baseQuote.subtotalVnd;
+      const diff = withSurcharges.subtotalVnd - baseQuote.subtotalVnd;
       if (diff > 0) deltaVnd += diff;
-      const baseCodes = new Set(baseQuote.lines.map(line => line.code));
-      for (const line of withTraits.lines) {
-        if (!baseCodes.has(line.code) && line.amountVnd > 0) {
-          winningLines.set(line.code, line.label ?? line.code);
+      const baseAmounts = new Map(baseQuote.lines.map(line => [line.code, line.amountVnd]));
+      for (const line of withSurcharges.lines) {
+        const priorAmount = baseAmounts.get(line.code) ?? 0;
+        if (line.amountVnd > priorAmount) {
+          const matchedRule = lookup.get(line.code);
+          const displayLabel = matchedRule && isWeightRule(matchedRule)
+            ? formatWeightRangeLabel(matchedRule)
+            : (line.label ?? line.code);
+          winningLines.set(line.code, displayLabel);
         }
       }
     }
@@ -92,14 +151,17 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
 
   async function listOptionsForPet(pet, options = {}) {
     const contexts = await loadServiceContexts(pet, options);
+    const petSpecies = pet.petSnapshot?.species ?? null;
     const catalog = new Map();
+    const ruleMap = new Map();
     for (const { policy } of contexts) {
       for (const rule of policy.rules ?? []) {
-        if (!isConfigurableCheckInSurcharge(rule)) continue;
+        if (!isConfigurableCheckInSurcharge(rule, petSpecies)) continue;
         if (!catalog.has(rule.code)) {
+          ruleMap.set(rule.code, rule);
           catalog.set(rule.code, {
             code: rule.code,
-            label: rule.label,
+            label: isWeightRule(rule) ? formatWeightRangeLabel(rule) : rule.label,
             exclusiveGroup: rule.exclusiveGroup ?? null,
             explanation: rule.explanation ?? ''
           });
@@ -108,7 +170,7 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
     }
     const items = [];
     for (const entry of catalog.values()) {
-      const { amountVnd } = quoteDelta(pet, contexts, [entry.code]);
+      const { amountVnd } = quoteDelta(pet, contexts, [entry.code], ruleMap);
       if (amountVnd > 0) {
         items.push({ ...entry, amountVnd });
       }
@@ -128,10 +190,11 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
     if (!contexts.length) {
       fail('PRICING_POLICY_UNAVAILABLE', 'Approved service pricing policy is unavailable for surcharge calculation', 409);
     }
+    const petSpecies = pet.petSnapshot?.species ?? null;
     const validRules = new Map();
     for (const { policy } of contexts) {
       for (const rule of policy.rules ?? []) {
-        if (isConfigurableCheckInSurcharge(rule) && !validRules.has(rule.code)) {
+        if (isConfigurableCheckInSurcharge(rule, petSpecies) && !validRules.has(rule.code)) {
           validRules.set(rule.code, rule);
         }
       }
@@ -141,13 +204,16 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
         fail('VALIDATION_FAILED', `Surcharge rule "${code}" is not in the approved pricing table`, 422);
       }
     }
-    const { amountVnd, winningLines } = quoteDelta(pet, contexts, uniqueCodes);
+    const { amountVnd, winningLines } = quoteDelta(pet, contexts, uniqueCodes, validRules);
     if (amountVnd <= 0) {
       fail('VALIDATION_FAILED', 'Selected surcharge does not apply to this pet service', 422);
     }
     const effectiveCodes = uniqueCodes.filter(code => winningLines.has(code));
     const appliedCodes = effectiveCodes.length ? effectiveCodes : uniqueCodes;
-    const labels = appliedCodes.map(code => winningLines.get(code) ?? validRules.get(code)?.label ?? code);
+    const labels = appliedCodes.map(code => {
+      const rule = validRules.get(code);
+      return winningLines.get(code) ?? (rule && isWeightRule(rule) ? formatWeightRangeLabel(rule) : rule?.label ?? code);
+    });
     return {
       surchargeRuleCode: appliedCodes[0],
       surchargeRuleCodes: appliedCodes,
