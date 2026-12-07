@@ -2300,7 +2300,7 @@ describe('UC-38 Staff replace the pet sitter of an accepted visit', () => {
     expect(types).toEqual(expect.arrayContaining(['VisitReassigned', 'VisitHandoverRequired']));
     const customerNotice = await notices('VisitReassigned', customer.userId), formerNotice = await notices('VisitReassigned', holder.userId);
     expect(customerNotice.filter(item => item.metadata.visitId === String(row._id))).toHaveLength(1); expect(formerNotice).toHaveLength(1);
-    expect(customerNotice.find(item => item.metadata.visitId === String(row._id)).deepLink).toBe(`/account/bookings/${stored.bookingId}`);
+    expect(customerNotice.find(item => item.metadata.visitId === String(row._id)).deepLink).toBe(`/account/bookings/${stored.bookingId}/visits/${row._id}`);
     expect(formerNotice[0]).toMatchObject({ deepLink: '/sitter/schedule', role: 'PET_SITTER' });
     expect(JSON.stringify([...customerNotice, ...formerNotice].map(item => [item.title, item.message]))).not.toMatch(/\+?84\d{8,9}|0\d{9}/);
     expect(await notices('VisitHandoverRequired', replacement.userId)).toEqual([expect.objectContaining({ deepLink: `/sitter/visits/${row._id}/handover` })]);

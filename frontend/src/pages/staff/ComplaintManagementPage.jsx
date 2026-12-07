@@ -108,6 +108,8 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
   const open = item.state === 'OPEN' && !pending;
   const finalDecision = isAdmin && item.state === 'ESCALATED';
   const hasBookingRoute = typeof item.bookingId === 'string' && /^[a-f0-9]{24}$/i.test(item.bookingId);
+  const visitRouteId = typeof item.visitId === 'string' && /^[a-f0-9]{24}$/i.test(item.visitId) ? item.visitId : null;
+  const hasVisitReportRoute = hasBookingRoute && item.scope === 'VISIT' && Boolean(visitRouteId);
   return <>
     <header className="complaint-management__detail-header">
       <h2 tabIndex={-1} ref={heading} className="complaint-management__code">{item.code ?? item.id}</h2>
@@ -128,6 +130,7 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
     <section className="complaint-management__statement"><h3>Khách viết</h3><p>{item.description || '—'}</p></section>
     <div className="complaint-management__links">
       <Evidence complaintId={item.id} items={item.evidenceRefs} label="Ảnh của khách" getCsrfToken={getCsrfToken} />
+      {hasVisitReportRoute && <Link to={'/staff/bookings/' + item.bookingId + '?reportVisit=' + encodeURIComponent(visitRouteId)}>Xem báo cáo chăm sóc</Link>}
       {hasBookingRoute && <Link to={'/staff/bookings/' + item.bookingId}>Xem lịch đặt</Link>}
     </div>
     {item.handlingNotes && <section className="complaint-management__statement"><h3>Ghi chú đã lưu</h3><p>{item.handlingNotes}</p></section>}

@@ -113,7 +113,7 @@ import { InventoryManagementPage } from '../pages/admin/InventoryManagementPage.
 import { createStockListApi } from '../services/stock-list-api.js';
 import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
-import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
+import { StaffBookingsPage } from '../pages/staff/StaffBookingsPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
 import { AdminProductRatingsPage } from '../pages/admin/AdminProductRatingsPage.jsx';
 import { createProductRatingAdminApi } from '../services/product-rating-admin-api.js';
@@ -784,7 +784,7 @@ export function AppRoutes({
         <Route element={<AccountWorkspace />}>
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
-          <Route path="staff/bookings" element={<StaffVisitBoardPage initialKind="BOOKING" />} />
+          <Route path="staff/bookings" element={<StaffBookingsPage />} />
           <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
           <Route path="staff/shift-schedule" element={<ShiftScheduleRoute />} />
           <Route path="staff/grooming" element={<StaffGroomingRoute />} />

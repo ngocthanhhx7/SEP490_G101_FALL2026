@@ -78,7 +78,7 @@ function BookingCareProgress({ booking, visits }) {
   </section>;
 }
 
-export function BookingDetailsContent({ booking, visitActions }) {
+export function BookingDetailsContent({ booking, visitActions, initialReportVisitId = null }) {
   const { terms, visits, price, consentAt, servicePolicies, refunds = [] } = booking.details;
   const savedDiscounts = [price.discountVnd, price.tierDiscountVnd].filter(Number.isSafeInteger);
   const discount = savedDiscounts.length ? savedDiscounts.reduce((total, value) => total + value, 0) : null;
@@ -223,9 +223,10 @@ export function BookingDetailsContent({ booking, visitActions }) {
                   {visit.pickup.returnedAt && <p>Đã trả về nhà</p>}
                 </div>}
               </td>
-              <td>{reportReady
+              <td>{reportReady || (initialReportVisitId && visit.id === initialReportVisitId)
                 ? <BookingVisitReport visit={visit} buttonLabel="Xem" readEvidence={visitActions?.readEvidence}
                   complaintAction={visitActions?.complaintForVisit?.(visit) ?? null}
+                  defaultOpen={Boolean(initialReportVisitId && visit.id === initialReportVisitId)}
                   sitterProfileTo={visitActions?.complaintForVisit && visit.sitterName && booking?.id
                     ? `/account/bookings/${encodeURIComponent(booking.id)}/visits/${encodeURIComponent(visit.id)}`
                     : null}
