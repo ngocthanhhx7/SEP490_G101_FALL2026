@@ -60,18 +60,21 @@ function renderFullPetProfile(pet, traitCatalog) {
 function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true, addressSection = null }) {
   const load = useCallback(({ signal }) => api.care(visitId, { signal }), [api, visitId]);
   const care = useApiResource(load);
-  const [notes, setNotes] = useState(null);
+  const [notesState, setNotesState] = useState(null);
   const [error, setError] = useState('');
   const [showFullProfile, setShowFullProfile] = useState(false);
   const [clockSync, setClockSync] = useState(null);
   const [windowTick, setWindowTick] = useState(0);
   const lastCareRef = useRef(null);
   const accessAutoLoadedRef = useRef(null);
+  const accessRequestSeqRef = useRef(0);
+  const accessGrantRef = useRef({ permitted: false, key: null });
 
   useEffect(() => {
     lastCareRef.current = null;
     accessAutoLoadedRef.current = null;
-    setNotes(null);
+    accessRequestSeqRef.current += 1;
+    setNotesState(null);
     setError('');
   }, [visitId]);
 
@@ -107,14 +110,30 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
     return () => globalThis.clearInterval(timer);
   }, [care.retry]);
 
-  const loadAccessNotes = useCallback(async () => {
-    if (typeof api.accessNotes !== 'function') return;
+  const loadAccessNotes = useCallback(async (grantKey) => {
+    if (typeof api.accessNotes !== 'function' || !grantKey) return;
+    if (!accessGrantRef.current.permitted || accessGrantRef.current.key !== grantKey) return;
+    const requestId = ++accessRequestSeqRef.current;
     setError('');
     try {
       const result = await api.accessNotes(visitId);
-      setNotes(result.data);
+      if (
+        requestId !== accessRequestSeqRef.current ||
+        !accessGrantRef.current.permitted ||
+        accessGrantRef.current.key !== grantKey
+      ) {
+        return;
+      }
+      setNotesState({ grantKey, data: result.data });
     } catch (failure) {
-      setNotes(null);
+      if (
+        requestId !== accessRequestSeqRef.current ||
+        !accessGrantRef.current.permitted ||
+        accessGrantRef.current.key !== grantKey
+      ) {
+        return;
+      }
+      setNotesState(null);
       setError(
         failure.code === 'ACCESS_WINDOW_CLOSED'
           ? 'Chưa trong thời gian xem ghi chú. Chỉ mở từ 1 giờ trước ca đến khi check-out.'
@@ -127,19 +146,6 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
     }
   }, [api, visitId]);
 
-  async function access() {
-    setNotes(null);
-    await loadAccessNotes();
-  }
-
-  useEffect(() => {
-    if (!notes?.expiresAt) return undefined;
-    const expiry = Date.parse(notes.expiresAt);
-    if (!Number.isFinite(expiry)) return undefined;
-    const timer = setTimeout(() => setNotes(null), Math.max(0, expiry - Date.now()));
-    return () => clearTimeout(timer);
-  }, [notes]);
-
   if (care.status === 'success' && care.data) {
     lastCareRef.current = care.data;
   } else if (care.status === 'error' || care.status === 'forbidden') {
@@ -149,15 +155,55 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   const ci = careData?.careInstructions;
   const needsNewVersionAck = ci?.requiresAcknowledgement === true;
   const opensAtMs = Date.parse(careData?.accessOpensAt ?? '');
+  const expiresAtMs = Date.parse(careData?.accessExpiresAt ?? '');
   const parsedServerNow = Date.parse(serverNowRaw ?? '');
   const nowMs = windowTick >= 0 && Number.isFinite(parsedServerNow)
     ? (clockSync?.raw === serverNowRaw ? parsedServerNow + Math.max(0, Date.now() - clockSync.capturedAt) : parsedServerNow)
     : Date.now();
   const hasAccessWindow = Number.isFinite(opensAtMs);
   const inAccessWindow = hasAccessWindow && nowMs >= opensAtMs;
+  const accessWindowExpired = Number.isFinite(expiresAtMs) && nowMs >= expiresAtMs;
+  const accessGrantKey = careData
+    ? `${visitId}:${careData.version ?? ''}:${ci?.version ?? ''}:${careData.accessOpensAt ?? ''}:${careData.accessExpiresAt ?? ''}`
+    : null;
+  const accessPermitted = Boolean(
+    visible &&
+    careData &&
+    careData.acknowledged === true &&
+    !needsNewVersionAck &&
+    (!hasAccessWindow || inAccessWindow) &&
+    !accessWindowExpired
+  );
+  accessGrantRef.current = { permitted: accessPermitted, key: accessGrantKey };
+  const notes = accessPermitted && notesState?.grantKey === accessGrantKey ? notesState.data : null;
+
+  async function access() {
+    if (!accessPermitted || !accessGrantKey) return;
+    setNotesState(null);
+    await loadAccessNotes(accessGrantKey);
+  }
 
   useEffect(() => {
-    if (!visible || !careData?.acknowledged || needsNewVersionAck || !hasAccessWindow) return undefined;
+    if (!accessPermitted) {
+      accessRequestSeqRef.current += 1;
+      accessAutoLoadedRef.current = null;
+      setNotesState(null);
+      setError('');
+      return;
+    }
+    setNotesState(current => (current && current.grantKey !== accessGrantKey ? null : current));
+  }, [accessPermitted, accessGrantKey]);
+
+  useEffect(() => {
+    if (!notes?.expiresAt) return undefined;
+    const expiry = Date.parse(notes.expiresAt);
+    if (!Number.isFinite(expiry)) return undefined;
+    const timer = setTimeout(() => setNotesState(null), Math.max(0, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [notes]);
+
+  useEffect(() => {
+    if (!visible || !careData?.acknowledged || needsNewVersionAck || !hasAccessWindow || accessWindowExpired) return undefined;
     if (!inAccessWindow) {
       const waitMs = opensAtMs - nowMs;
       if (waitMs > 0 && waitMs <= 2147483647) {
@@ -166,11 +212,11 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
       }
       return undefined;
     }
-    if (accessAutoLoadedRef.current === visitId) return undefined;
-    accessAutoLoadedRef.current = visitId;
-    void loadAccessNotes();
+    if (!accessGrantKey || accessAutoLoadedRef.current === accessGrantKey) return undefined;
+    accessAutoLoadedRef.current = accessGrantKey;
+    void loadAccessNotes(accessGrantKey);
     return undefined;
-  }, [visible, careData?.acknowledged, needsNewVersionAck, hasAccessWindow, inAccessWindow, opensAtMs, nowMs, visitId, loadAccessNotes]);
+  }, [visible, careData?.acknowledged, needsNewVersionAck, hasAccessWindow, inAccessWindow, accessWindowExpired, opensAtMs, nowMs, accessGrantKey, loadAccessNotes]);
 
   if (!visible) return null;
   if (!careData && care.status === 'loading') return <p role="status">Đang tải hướng dẫn chăm sóc…</p>;
@@ -318,7 +364,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
           <Button
             variant="secondary"
             aria-describedby="care-access-help"
-            disabled={!careData.acknowledged}
+            disabled={!careData.acknowledged || needsNewVersionAck || accessWindowExpired}
             onClick={access}
           >
             Mở ghi chú ra vào
