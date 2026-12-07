@@ -247,6 +247,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (onlineCheckout && !counter && !onlineVisitLocations(presentation).length)
             fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
           const durationMinutes = presentation?.durationMinutes ?? (pricing.billingMode === 'PER_KM' ? 60 : null);
+          if (onlineCheckout && !counter && pricing.billingMode !== 'PER_DAY' && !Number.isSafeInteger(durationMinutes))
+            fail('SERVICE_DURATION_REQUIRED', 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.', 409);
           if (onlineCheckout && !counter &&
             (pricing.billingMode !== 'PER_DAY' && selection.durationMinutes !== durationMinutes
               || PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes((await serviceModel(connection).findById(selection.serviceId).select('code').session(session).lean())?.code) && pricing.billingMode === 'PER_UNIT' && quoted.lines?.[0]?.amountVnd !== price.amountVnd * quoted.visitCount))

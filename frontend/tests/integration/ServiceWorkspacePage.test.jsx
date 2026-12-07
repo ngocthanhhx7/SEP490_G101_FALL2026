@@ -106,7 +106,8 @@ test('location action saves current version with a reason and refreshed details 
   await action('Nơi thực hiện');
   const dialog = screen.getByRole('dialog', { name: 'Nơi thực hiện dịch vụ' });
   expect(await within(dialog).findByLabelText('Tại nhà')).toBeChecked();
-  expect(within(dialog).getByRole('button', { name: 'Lưu nơi thực hiện' })).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu nơi thực hiện' }));
+  expect(await within(dialog).findByText('Trường này là bắt buộc.')).toBeInTheDocument();
   fireEvent.click(within(dialog).getByLabelText('Tại cửa hàng / trung tâm'));
   fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi nơi thực hiện/), { target: { value: '  Mở dịch vụ tại trung tâm  ' } });
   request.mockImplementationOnce(async (_path, options) => {
@@ -128,7 +129,8 @@ test.each([409, 500, 202])('location uncertain/stale result %s requires a fresh 
   await action('Nơi thực hiện');
   await screen.findByLabelText('Tại nhà');
   fireEvent.click(screen.getByLabelText('Tại nhà'));
-  expect(screen.getByRole('button', { name: 'Lưu nơi thực hiện' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nơi thực hiện' }));
+  expect((await screen.findAllByText('Trường này là bắt buộc.')).length).toBeGreaterThanOrEqual(1);
   fireEvent.click(screen.getByLabelText('Ngoài trời'));
   fireEvent.change(screen.getByLabelText(/Lý do thay đổi nơi thực hiện/), { target: { value: 'Cập nhật nơi làm' } });
   if (status === 202) request.mockResolvedValueOnce({ status, pending: true });
