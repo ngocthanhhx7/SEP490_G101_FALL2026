@@ -15,19 +15,35 @@ export function SitterShopShiftBanner({ api: suppliedApi = null }) {
     [suppliedApi, user?.roles, getCsrfToken]
   );
   const [work, setWork] = useState(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     if (!api || typeof api.listWork !== 'function') return undefined;
     let alive = true;
     api.listWork().then(data => {
-      if (alive && data) setWork(data);
-    }).catch(() => { /* grooming module may be disabled */ });
+      if (!alive) return;
+      if (data) {
+        setWork(data);
+        setUnavailable(false);
+      }
+    }).catch(() => {
+      if (alive) setUnavailable(true);
+    });
     return () => { alive = false; };
   }, [api]);
 
-  const shifts = work?.shifts ?? [];
-  const totalPets = work?.totalAssignedPets ?? 0;
-  if (!shifts.length && !totalPets) return null;
+  if (!work || unavailable) return null;
+
+  const shifts = work.shifts ?? [];
+  const totalPets = work.totalAssignedPets ?? 0;
+  if (!shifts.length && !totalPets) {
+    return <section className="sitter-shop-shift-banner sitter-shop-shift-banner--empty" aria-label="Ca ở cửa hàng">
+      <div className="sitter-shop-shift-banner__body">
+        <h2>Ca ở cửa hàng</h2>
+        <p>Không có ca ở cửa hàng</p>
+      </div>
+    </section>;
+  }
 
   return <section className="sitter-shop-shift-banner" aria-label="Ca tại cửa hàng hôm nay">
     <div className="sitter-shop-shift-banner__body">

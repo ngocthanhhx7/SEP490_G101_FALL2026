@@ -1049,3 +1049,44 @@ test.each([['km', 'Khoảng cách mỗi lượt (km)', '2.5'], ['ngày', 'Số n
     expect(field).toHaveValue(Number(quantity));
     expect(screen.getByText(/45 phút mỗi buổi/,{selector:'p'})).toBeVisible();
   });
+
+test('IT-N11 (IT-CBK-02): availability 422 ADDRESS_OUT_OF_SERVICE_AREA returns to address field with red MSG18 and stops checkout', async () => {
+  const api = fixture();
+  const onBooked = jest.fn();
+  api.availability.mockRejectedValueOnce({ code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={onBooked} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+
+  const addressSelect = await screen.findByLabelText('Địa chỉ đã xác nhận');
+  await waitFor(() => expect(addressSelect).toHaveAttribute('aria-invalid', 'true'));
+  expect(addressSelect).toHaveAttribute('aria-describedby', 'booking-address-error');
+  expect(addressSelect).toHaveValue('');
+  const inlineError = document.getElementById('booking-address-error');
+  expect(inlineError).toBeVisible();
+  expect(inlineError).toHaveClass('booking-error');
+  expect(inlineError).toHaveTextContent('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(screen.queryByRole('heading', { name: 'Sắp xếp người chăm sóc' })).toBeNull();
+  expect(api.confirm).not.toHaveBeenCalled();
+  expect(onBooked).not.toHaveBeenCalled();
+});
+
+test('IT-N11 (IT-CBK-02): confirm 422 ADDRESS_OUT_OF_SERVICE_AREA returns to address field with red MSG18 and stops payment', async () => {
+  const api = fixture();
+  const onBooked = jest.fn();
+  api.confirm.mockRejectedValueOnce({ code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+  await chooseSchedule(api, onBooked);
+  await reviewAndConfirm();
+
+  const addressSelect = await screen.findByLabelText('Địa chỉ đã xác nhận');
+  await waitFor(() => expect(addressSelect).toHaveAttribute('aria-invalid', 'true'));
+  expect(addressSelect).toHaveAttribute('aria-describedby', 'booking-address-error');
+  expect(addressSelect).toHaveValue('');
+  const inlineError = document.getElementById('booking-address-error');
+  expect(inlineError).toBeVisible();
+  expect(inlineError).toHaveClass('booking-error');
+  expect(inlineError).toHaveTextContent('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(onBooked).not.toHaveBeenCalled();
+});

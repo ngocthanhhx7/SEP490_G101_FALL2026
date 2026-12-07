@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PET_STATUS_LABELS, GROOMING_PICKUP_LEAD_MINUTES,
-  GROOMING_REFUND_STATUS_LABELS, GROOMING_STAFF_STATUS_LABELS
+  GROOMING_REFUND_STATUS_LABELS, GROOMING_STAFF_STATUS_LABELS, msg163
 } from '../../constants/grooming-messages.js';
 import { bookingMoney } from '../../utils/booking-presentation.js';
 import {
@@ -154,7 +154,7 @@ function statusSummaryCopy(statusKey, doc) {
 
 export function StaffGroomingDetailPanel({
   record, api, activeRefunds, busy, action, choices, sitterId, called, reason, pickupState,
-  canMarkNoShowApi, canMarkPickedUpApi, canCheckInApi,
+  canMarkNoShowApi, canMarkPickedUpApi, canCheckInApi, paymentCancelled = false, onClearCancel,
   onChoose, onSelectCancelPet, onSitterChange, onCalledChange, onReasonChange,
   onPickupStateChange, onSaveAction, onCloseAction, onMarkNoShow, onMarkPickedUp,
   onCheckInSuccess, onCheckInError, onHandBackUpdated, onHandBackError, onRetryRefunds, onCounterCorrected
@@ -237,19 +237,19 @@ export function StaffGroomingDetailPanel({
           {pickupInfo.pickedUpAt ? ` · Đã đón lúc ${formatVietnamTime(pickupInfo.pickedUpAt)}` : ''}
         </p>
         {showPickupBtn && <div className="staff-grooming__pickup-actions">
-          <button
+          {allowPickup && <button
             type="button"
             className="staff-grooming__primary-btn"
-            disabled={busy || !refundsReady || !allowPickup}
+            disabled={busy || !refundsReady}
             onClick={() => onMarkPickedUp(record)}>
             Đã đón
-          </button>
+          </button>}
           <span className="staff-grooming-resolution__hint">
             {allowPickup
               ? 'Ghi nhận thú đã được đón từ nhà khách để chuẩn bị check-in.'
               : pickupHm
-                ? `Bấm được từ ${pickupHm} (2 giờ trước giờ hẹn).`
-                : 'Chỉ bấm được từ 2 giờ trước giờ hẹn.'}
+                ? `Ghi nhận đón từ ${pickupHm} (2 giờ trước giờ hẹn).`
+                : 'Chỉ ghi nhận đón từ 2 giờ trước giờ hẹn.'}
           </span>
         </div>}
       </div>}
@@ -455,6 +455,8 @@ export function StaffGroomingDetailPanel({
         record={record}
         api={api}
         busy={busy}
+        paymentCancelled={paymentCancelled}
+        onClearCancel={onClearCancel}
         onUpdated={onHandBackUpdated}
         onError={onHandBackError}
       />}
@@ -515,7 +517,10 @@ export function StaffGroomingDetailPanel({
     </div>}
 
     {action?.type === 'cancel' && <div className="staff-grooming__action-box day-off-review__actions">
-      <h3>Hủy miễn phí cho {action.pet.name}</h3>
+      <h3>{action.fromShopCancel ? 'Cửa hàng huỷ lịch' : `Hủy miễn phí cho ${action.pet.name}`}</h3>
+      {action.fromShopCancel && (
+        <p className="staff-grooming__unpaid-warning">{msg163(record.customerName || record.code, slotTimeLabel)}</p>
+      )}
       {action.fromShopCancel && cancellablePets.length > 1 && <label>Chọn thú cần hủy
         <select
           value={action.pet.id}

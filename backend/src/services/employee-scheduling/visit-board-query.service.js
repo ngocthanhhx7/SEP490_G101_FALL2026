@@ -46,7 +46,7 @@ export function visitReasonStages(now) {
     eq({ $ifNull: ['$withdrawalRequest.assignedAt', null] }, { $ifNull: ['$assignedAt', null] }));
   return [
     { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: '__booking',
-      pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1 } }] } },
+      pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1, createdAt: 1, 'checkoutSnapshot.consentAt': 1 } }] } },
     { $set: { __booking: { $first: '$__booking' } } },
     { $lookup: { from: 'employeevisitoffers', localField: '_id', foreignField: 'visitId',
       let: { unassigned, noProposal: missing('$customerScheduleConsent') }, as: '__openStaffOffers', pipeline: [
@@ -145,7 +145,7 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
     stages.push({ $match: { $or: after } });
   }
   stages.push({ $sort: needs ? { __at: 1, __order: 1, startAt: 1, _id: 1 } : { startAt: direction, _id: direction } },
-    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1 } });
+    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1, __booking: 1 } });
   return stages;
 }
 
