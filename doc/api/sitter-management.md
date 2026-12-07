@@ -126,5 +126,7 @@ read-only. Optional query parameters: `workLocation` (`HOME` or `SHOP`) and
 `weekStart` (`YYYY-MM-DD`, defaults to the current week's Monday in
 `Asia/Ho_Chi_Minh`). Returns `asOf`, `weekStart`, `weekEnd`, `workLocation`,
 `days` (7 entries from Monday to Sunday), and `items` (active sitters with
-`id`, `code`, `displayName`, `employmentType`, `workingWindows` normalized with
-explicit `HOME`/`SHOP` `workLocation`, and `approvedDaysOff` within that week).
+`id`, `code`, `displayName`, `employmentType`, `workingWindows` resolved per
+calendar day from the latest availability revision with `effectiveFrom <= day`
+in `Asia/Ho_Chi_Minh` at `00:00 +07:00` and normalized with explicit
+`HOME`/`SHOP` `workLocation`, and `approvedDaysOff` within that week).

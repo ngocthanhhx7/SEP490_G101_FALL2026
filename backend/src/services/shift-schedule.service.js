@@ -69,6 +69,37 @@ function normalizeSitterWindows(rawWindows) {
   }
 }
 
+function resolveWeekWindows({ days, sitterRevisions, availability }) {
+  const resolved = [];
+  if (sitterRevisions?.length) {
+    const normalizedByRevision = new Map();
+    for (const day of days) {
+      const revision = sitterRevisions.find(row => DATE_ONLY.test(row.effectiveFrom ?? '') && row.effectiveFrom <= day.date);
+      if (!revision) continue;
+      let normalized = normalizedByRevision.get(revision);
+      if (!normalized) {
+        normalized = normalizeSitterWindows(revision.workingWindows);
+        normalizedByRevision.set(revision, normalized);
+      }
+      for (const window of normalized) {
+        if (window.weekday === day.weekday) resolved.push(window);
+      }
+    }
+    return resolved;
+  }
+
+  if (!availability) return resolved;
+  const fallbackEffectiveFrom = DATE_ONLY.test(availability.effectiveFrom ?? '') ? availability.effectiveFrom : null;
+  const normalized = normalizeSitterWindows(availability.workingWindows);
+  for (const day of days) {
+    if (fallbackEffectiveFrom && fallbackEffectiveFrom > day.date) continue;
+    for (const window of normalized) {
+      if (window.weekday === day.weekday) resolved.push(window);
+    }
+  }
+  return resolved;
+}
+
 export function createShiftScheduleService({ connection, clock = Date.now }) {
   function authorize(actor) {
     if (!actor?.userId || actor.state !== 'ACTIVE' || !Number.isFinite(actor.expiresAt) || actor.expiresAt <= clock()) {
@@ -177,15 +208,36 @@ export function createShiftScheduleService({ connection, clock = Date.now }) {
         const revisions = existing.has('employeeavailabilityrevisions')
           ? await connection.db.collection('employeeavailabilityrevisions').aggregate([
             { $match: { sitterId: { $in: sitterIds }, effectiveFrom: { $lte: weekEnd } } },
-            { $sort: { effectiveFrom: -1, version: -1 } },
-            { $group: { _id: '$sitterId', workingWindows: { $first: '$workingWindows' } } }
+            { $sort: { sitterId: 1, effectiveFrom: -1, version: -1 } },
+            {
+              $group: {
+                _id: {
+                  sitterId: '$sitterId',
+                  bucket: {
+                    $cond: [{ $lte: ['$effectiveFrom', weekStart] }, weekStart, '$effectiveFrom']
+                  }
+                },
+                sitterId: { $first: '$sitterId' },
+                effectiveFrom: { $first: '$effectiveFrom' },
+                version: { $first: '$version' },
+                workingWindows: { $first: '$workingWindows' }
+              }
+            },
+            { $sort: { sitterId: 1, effectiveFrom: -1, version: -1 } },
+            { $limit: MAX_ACTIVE_SITTERS * 8 }
           ], options).toArray()
           : [];
-        const revisionsBySitter = new Map(revisions.map(row => [String(row._id), row.workingWindows]));
+        const revisionsBySitter = new Map();
+        for (const row of revisions) {
+          const id = String(row.sitterId);
+          const list = revisionsBySitter.get(id);
+          if (list) list.push(row);
+          else revisionsBySitter.set(id, [row]);
+        }
 
         const availabilities = existing.has('employeeavailabilities')
           ? await connection.db.collection('employeeavailabilities')
-            .find({ _id: { $in: sitterIds } }, { session, projection: { workingWindows: 1, dayOffDates: 1 }, maxTimeMS: QUERY_TIMEOUT_MS })
+            .find({ _id: { $in: sitterIds } }, { session, projection: { workingWindows: 1, dayOffDates: 1, effectiveFrom: 1 }, maxTimeMS: QUERY_TIMEOUT_MS })
             .limit(sitterIds.length)
             .toArray()
           : [];
@@ -241,10 +293,11 @@ export function createShiftScheduleService({ connection, clock = Date.now }) {
           const employmentType = ['FULL_TIME', 'PART_TIME'].includes(contract?.employmentType)
             ? contract.employmentType
             : 'MISSING';
-          const rawWindows = revisionsBySitter.has(sitterId)
-            ? revisionsBySitter.get(sitterId)
-            : (availabilitiesBySitter.get(sitterId)?.workingWindows ?? []);
-          const allWindows = normalizeSitterWindows(rawWindows);
+          const allWindows = resolveWeekWindows({
+            days,
+            sitterRevisions: revisionsBySitter.get(sitterId),
+            availability: availabilitiesBySitter.get(sitterId)
+          });
           const filteredWindows = filters.workLocation
             ? allWindows.filter(window => window.workLocation === filters.workLocation)
             : allWindows;

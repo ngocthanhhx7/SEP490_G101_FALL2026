@@ -170,4 +170,204 @@ describe('UC-80 Shift Schedule (IT-N25, IT-SHS-01)', () => {
       .set('x-test-role', 'STAFF')
       .expect(422);
   });
+
+  test('resolves availability revisions per day for mid-week changes, weekStart 00:00 +07:00 boundary, and no leakage before first revision', async () => {
+    const midWeekSitterId = new mongoose.Types.ObjectId();
+    const mondayBoundarySitterId = new mongoose.Types.ObjectId();
+    const firstMidWeekSitterId = new mongoose.Types.ObjectId();
+
+    await connection.db.collection('users').insertMany([
+      { _id: midWeekSitterId, displayName: 'An Đổi Giữa Tuần', roles: ['PET_SITTER'], state: 'ACTIVE' },
+      { _id: mondayBoundarySitterId, displayName: 'Bình Đổi Đầu Tuần', roles: ['PET_SITTER'], state: 'ACTIVE' },
+      { _id: firstMidWeekSitterId, displayName: 'Chi Mới Đăng Ký', roles: ['PET_SITTER'], state: 'ACTIVE' }
+    ]);
+    await connection.db.collection('sitterstatuses').insertMany([
+      { userId: midWeekSitterId, status: 'ACTIVE' },
+      { userId: mondayBoundarySitterId, status: 'ACTIVE' },
+      { userId: firstMidWeekSitterId, status: 'ACTIVE' }
+    ]);
+    await connection.db.collection('employeeavailabilities').insertOne({
+      _id: String(firstMidWeekSitterId),
+      effectiveFrom: '2026-11-25',
+      workingWindows: [
+        { weekday: 1, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'HOME' },
+        { weekday: 3, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'HOME' }
+      ],
+      dayOffDates: []
+    });
+    await connection.db.collection('employeeavailabilityrevisions').insertMany([
+      {
+        sitterId: String(midWeekSitterId), effectiveFrom: '2026-11-01', version: 1,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+          { weekday: 2, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+          { weekday: 4, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+        ]
+      },
+      {
+        sitterId: String(midWeekSitterId), effectiveFrom: '2026-11-25', version: 2,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '14:00', endLocalTime: '18:00', workLocation: 'HOME' },
+          { weekday: 2, startLocalTime: '14:00', endLocalTime: '18:00', workLocation: 'HOME' },
+          { weekday: 3, startLocalTime: '09:00', endLocalTime: '17:00', workLocation: 'HOME' },
+          { weekday: 5, startLocalTime: '13:00', endLocalTime: '17:00', workLocation: 'HOME' }
+        ]
+      },
+      {
+        sitterId: String(midWeekSitterId), effectiveFrom: '2026-12-01', version: 3,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '07:00', endLocalTime: '11:00', workLocation: 'HOME' },
+          { weekday: 2, startLocalTime: '07:00', endLocalTime: '11:00', workLocation: 'HOME' }
+        ]
+      },
+      {
+        sitterId: String(mondayBoundarySitterId), effectiveFrom: '2026-11-01', version: 1,
+        workingWindows: [{ weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }]
+      },
+      {
+        sitterId: String(mondayBoundarySitterId), effectiveFrom: '2026-11-23', version: 2,
+        workingWindows: [{ weekday: 1, startLocalTime: '10:00', endLocalTime: '16:00', workLocation: 'HOME' }]
+      },
+      {
+        sitterId: String(mondayBoundarySitterId), effectiveFrom: '2026-11-23', version: 3,
+        workingWindows: [{ weekday: 1, startLocalTime: '11:00', endLocalTime: '15:00', workLocation: 'HOME' }]
+      },
+      {
+        sitterId: String(firstMidWeekSitterId), effectiveFrom: '2026-11-25', version: 1,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'HOME' },
+          { weekday: 3, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'HOME' }
+        ]
+      }
+    ]);
+
+    const currentWeek = (await request(app)
+      .get('/api/v1/sitter-management/shift-schedule')
+      .set('x-test-role', 'STAFF')
+      .expect(200)).body.data;
+    const byId = new Map(currentWeek.items.map(item => [item.id, item]));
+
+    // Mon & Tue use rev 1 (08:00-12:00); Wed & Fri use rev 2; Thu is off under rev 2
+    expect(byId.get(String(midWeekSitterId)).workingWindows).toEqual([
+      { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+      { weekday: 2, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+      { weekday: 3, startLocalTime: '09:00', endLocalTime: '17:00', workLocation: 'HOME' },
+      { weekday: 5, startLocalTime: '13:00', endLocalTime: '17:00', workLocation: 'HOME' }
+    ]);
+    // Effective at 00:00 +07:00 on weekStart 2026-11-23 picks highest version (v3)
+    expect(byId.get(String(mondayBoundarySitterId)).workingWindows).toEqual([
+      { weekday: 1, startLocalTime: '11:00', endLocalTime: '15:00', workLocation: 'HOME' }
+    ]);
+    // Before first-ever revision (2026-11-25), Monday stays off instead of leaking from availability doc
+    expect(byId.get(String(firstMidWeekSitterId)).workingWindows).toEqual([
+      { weekday: 3, startLocalTime: '09:00', endLocalTime: '12:00', workLocation: 'HOME' }
+    ]);
+
+    // Previous week (before 2026-11-23) uses rev 1 throughout
+    const prevWeek = (await request(app)
+      .get('/api/v1/sitter-management/shift-schedule')
+      .query({ weekStart: '2026-11-16' })
+      .set('x-test-role', 'STAFF')
+      .expect(200)).body.data;
+    const prevById = new Map(prevWeek.items.map(item => [item.id, item]));
+    expect(prevById.get(String(midWeekSitterId)).workingWindows).toEqual([
+      { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+      { weekday: 2, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+      { weekday: 4, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+    ]);
+    expect(prevById.get(String(mondayBoundarySitterId)).workingWindows).toEqual([
+      { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+    ]);
+    expect(prevById.get(String(firstMidWeekSitterId)).workingWindows).toEqual([]);
+
+    // Next week (2026-11-30 Mon uses rev 2; 2026-12-01 Tue uses rev 3)
+    const nextWeek = (await request(app)
+      .get('/api/v1/sitter-management/shift-schedule')
+      .query({ weekStart: '2026-11-30' })
+      .set('x-test-role', 'STAFF')
+      .expect(200)).body.data;
+    const nextById = new Map(nextWeek.items.map(item => [item.id, item]));
+    expect(nextById.get(String(midWeekSitterId)).workingWindows).toEqual([
+      { weekday: 1, startLocalTime: '14:00', endLocalTime: '18:00', workLocation: 'HOME' },
+      { weekday: 2, startLocalTime: '07:00', endLocalTime: '11:00', workLocation: 'HOME' }
+    ]);
+  });
+
+  test('applies workLocation filter after per-day revision resolution when HOME and SHOP revisions change on different dates', async () => {
+    const mixedSitterId = new mongoose.Types.ObjectId();
+    const futureShopOnlyMondayId = new mongoose.Types.ObjectId();
+
+    await connection.db.collection('users').insertMany([
+      { _id: mixedSitterId, displayName: 'Dũng Hai Nơi', roles: ['PET_SITTER'], state: 'ACTIVE' },
+      { _id: futureShopOnlyMondayId, displayName: 'Hà Đổi Cửa Hàng', roles: ['PET_SITTER'], state: 'ACTIVE' }
+    ]);
+    await connection.db.collection('sitterstatuses').insertMany([
+      { userId: mixedSitterId, status: 'ACTIVE' },
+      { userId: futureShopOnlyMondayId, status: 'ACTIVE' }
+    ]);
+    await connection.db.collection('employeeavailabilityrevisions').insertMany([
+      {
+        sitterId: String(mixedSitterId), effectiveFrom: '2026-11-01', version: 1,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+          { weekday: 2, startLocalTime: '09:00', endLocalTime: '13:00', workLocation: 'SHOP' }
+        ]
+      },
+      {
+        sitterId: String(mixedSitterId), effectiveFrom: '2026-11-25', version: 2,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '14:00', endLocalTime: '18:00', workLocation: 'SHOP' },
+          { weekday: 3, startLocalTime: '09:00', endLocalTime: '17:00', workLocation: 'SHOP' },
+          { weekday: 5, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+        ]
+      },
+      {
+        sitterId: String(futureShopOnlyMondayId), effectiveFrom: '2026-11-01', version: 1,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+        ]
+      },
+      {
+        sitterId: String(futureShopOnlyMondayId), effectiveFrom: '2026-11-25', version: 2,
+        workingWindows: [
+          { weekday: 1, startLocalTime: '13:00', endLocalTime: '17:00', workLocation: 'SHOP' }
+        ]
+      }
+    ]);
+
+    const shopView = (await request(app)
+      .get('/api/v1/sitter-management/shift-schedule')
+      .query({ workLocation: 'SHOP' })
+      .set('x-test-role', 'ADMIN')
+      .expect(200)).body.data;
+    expect(shopView.items).toHaveLength(1);
+    expect(shopView.items[0]).toMatchObject({
+      id: String(mixedSitterId),
+      workingWindows: [
+        { weekday: 2, startLocalTime: '09:00', endLocalTime: '13:00', workLocation: 'SHOP' },
+        { weekday: 3, startLocalTime: '09:00', endLocalTime: '17:00', workLocation: 'SHOP' }
+      ]
+    });
+
+    const homeView = (await request(app)
+      .get('/api/v1/sitter-management/shift-schedule')
+      .query({ workLocation: 'HOME' })
+      .set('x-test-role', 'STAFF')
+      .expect(200)).body.data;
+    expect(homeView.items.map(item => ({ id: item.id, workingWindows: item.workingWindows }))).toEqual([
+      {
+        id: String(mixedSitterId),
+        workingWindows: [
+          { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+          { weekday: 5, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+        ]
+      },
+      {
+        id: String(futureShopOnlyMondayId),
+        workingWindows: [
+          { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }
+        ]
+      }
+    ]);
+  });
 });
