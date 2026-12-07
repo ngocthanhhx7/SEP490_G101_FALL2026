@@ -38,6 +38,17 @@ export function normalizeRegistrationContact(channel, value) {
   return null;
 }
 
+/**
+ * Sign-up phone (MSG03): ten digits starting with 0; spaces, dots, hyphens and
+ * brackets are ignored and +84 is the same number. Returns E.164 (+84…) or null.
+ */
+export function normalizeSignUpPhone(value) {
+  if (typeof value !== 'string') return null;
+  const compact = value.trim().replace(/[\s.()-]/g, '');
+  if (/^0[1-9]\d{8}$/.test(compact)) return `+84${compact.slice(1)}`;
+  return /^\+84[1-9]\d{8}$/.test(compact) ? compact : null;
+}
+
 export function createCustomerRegistrationApi({ fetchImpl = (...args) => fetch(...args) } = {}) {
   async function post(path, body) {
     let response;
@@ -76,8 +87,10 @@ export function createCustomerRegistrationApi({ fetchImpl = (...args) => fetch(.
   }
 
   return Object.freeze({
-    async requestOtp({ channel, contact }) {
-      const result = await post('/otp-challenges', { channel, contact, purpose: 'REGISTER' });
+    async requestOtp({ channel, contact, secondaryContact }) {
+      const result = await post('/otp-challenges', {
+        channel, contact, purpose: 'REGISTER', ...(secondaryContact ? { secondaryContact } : {})
+      });
       if (result.status !== 202 || typeof result.data?.challengeId !== 'string') {
         throw new RegistrationApiError('INVALID_RESPONSE', result.status);
       }
@@ -92,6 +105,9 @@ export function createCustomerRegistrationApi({ fetchImpl = (...args) => fetch(.
       givenName,
       displayName,
       policyVersions,
+      birthDate,
+      gender,
+      secondaryContact,
     }) {
       const payload = {
         challengeId,
@@ -101,6 +117,9 @@ export function createCustomerRegistrationApi({ fetchImpl = (...args) => fetch(.
         code,
         displayName,
         policyVersions,
+        birthDate,
+        gender,
+        secondaryContact,
         ...(typeof familyAndMiddleName === 'string' && typeof givenName === 'string'
           ? { familyAndMiddleName, givenName }
           : {}),

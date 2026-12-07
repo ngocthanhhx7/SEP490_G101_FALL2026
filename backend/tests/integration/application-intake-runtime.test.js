@@ -33,7 +33,8 @@ async function register(email = 'applicant@example.test') {
   const challenge = await agent.post('/api/v1/otp-challenges').set(base).send({ channel: 'EMAIL', contact: email, purpose: 'REGISTER' }).expect(202);
   const result = await agent.post('/api/v1/otp-verifications').set(base).send({
     channel: 'EMAIL', contact: email, purpose: 'REGISTER', challengeId: challenge.body.data.challengeId,
-    code: sent.at(-1).code, displayName: 'Ứng viên kiểm thử', policyVersions
+    code: sent.at(-1).code, displayName: 'Ứng viên kiểm thử', policyVersions,
+    birthDate: '1996-04-12', gender: 'MALE', secondaryContact: { channel: 'PHONE', contact: '0987000001' }
   }).expect(200);
   return { agent, csrf: result.body.data.csrfToken, id: result.body.data.user.id, email, cookie: result.headers['set-cookie'][0].split(';')[0] };
 }

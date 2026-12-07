@@ -18,7 +18,7 @@ function createFixture() {
   const query = { session: jest.fn(), lean: jest.fn().mockResolvedValue(null) };
   query.session.mockReturnValue(query);
   const User = { create: jest.fn(async ([data]) => [{ _id: USER_ID, ...data }]) };
-  const Contact = { findOne: jest.fn(() => query), create: jest.fn().mockResolvedValue([]) };
+  const Contact = { findOne: jest.fn(() => query), create: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({}) };
   const contactCrypto = { encrypt: jest.fn(() => 'synthetic-ciphertext') };
   const sessionService = { issueInTransaction: jest.fn().mockResolvedValue(issuedSession) };
   const policyService = { validateAndBuildReceipt: jest.fn().mockResolvedValue(receipts) };

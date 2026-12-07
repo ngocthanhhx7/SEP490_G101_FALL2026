@@ -1,3 +1,5 @@
 # Shared constants
 
 `service-locations` defines the existing HOME/FACILITY/OUTDOOR labels for Admin location configuration. `common-messages` defines shared R3 messages such as `MSG01`. Constants contain values only; transport belongs to services.
+
+`common-messages` also holds MSG02, MSG03 and MSG12. `registration-messages` maps the field error codes of the registration API (`MSG01`, `MSG02`, `MSG03`, `MSG05`, `MSG12`, `BIRTH_DATE_INVALID`, `BIRTH_DATE_FUTURE`, `GENDER_INVALID`, `OTP_FORMAT`) to the text shown under each field.

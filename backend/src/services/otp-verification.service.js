@@ -8,6 +8,8 @@ import { createContactChangeAuditService } from './contact-change-audit.service.
 import { canonicalizeContact } from './contact-crypto.service.js';
 import { createApplicationOnboardingService } from './applications/application-onboarding.service.js';
 import { isFixtureAccount } from './fixture-isolation.service.js';
+import { OWNING_CONTACT_STATES, SECONDARY_UNVERIFIED } from '../constants/contact-states.js';
+import { CONTACT_FIELDS } from '../validators/customer-registration.validator.js';
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -65,8 +67,25 @@ export function createOtpService({ connection, User, models = identityModels(con
   };
   const codeDigest = ({ challengeId, contactLookup, purpose, code }) => createHmac('sha256', hmacKey)
     .update(`otp\0${challengeId}\0${contactLookup}\0${purpose}\0${code}`).digest('hex');
+  const owningStates = { $in: [...OWNING_CONTACT_STATES] };
+  // A second contact given at sign-up stops being claimed once someone else owns the value.
+  const releaseSecondaryClaims = (filter, session) => models.Contact.updateMany(
+    { ...filter, state: SECONDARY_UNVERIFIED }, { $set: { state: 'REPLACED' } }, { session });
 
-  async function begin({ channel, contact, purpose, actor, applicationId } = {}) {
+  // The newest sign-up claim on a value nobody owns, with its customer's state.
+  async function secondaryClaim({ channel, lookupKey, session = null }) {
+    if (typeof models.Contact.find !== 'function' || typeof userStore.findOne !== 'function') return null;
+    const owned = models.Contact.exists({ channel, lookupKey, state: owningStates });
+    if (await (session ? owned.session(session) : owned)) return null;
+    const [claim] = await models.Contact.find({ channel, lookupKey, state: SECONDARY_UNVERIFIED })
+      .select('userId').sort({ createdAt: -1, _id: -1 }).limit(1).session(session).lean();
+    if (!claim) return null;
+    const customer = await userStore.findOne({ _id: claim.userId, roles: 'CUSTOMER', synthetic: { $ne: true } })
+      .select('state').session(session).lean();
+    return customer ? { claim, state: customer.state } : null;
+  }
+
+  async function begin({ channel, contact, purpose, actor, applicationId, secondaryContact } = {}) {
     if (!PURPOSES.has(purpose)) throw new AppError(422, 'VALIDATION_FAILED', 'OTP request is invalid');
     if (purpose === 'CONTACT_CHANGE' && (!actor?.sessionId || !Types.ObjectId.isValid(actor?.userId))) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
@@ -95,8 +114,12 @@ export function createOtpService({ connection, User, models = identityModels(con
           throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
         }
       }
-      if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup }))
-        throw new AppError(409, 'REGISTRATION_REQUIRED', 'Register an account before signing in');
+      if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup })) {
+        // The second contact a customer gave at sign-up signs in to that account the first time.
+        const claimed = await secondaryClaim({ channel, lookupKey: identity.contactLookup });
+        if (claimed?.state === 'LOCKED') throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+        if (claimed?.state !== 'ACTIVE') throw new AppError(409, 'REGISTRATION_REQUIRED', 'Register an account before signing in');
+      }
       if (registered && typeof models.Contact.findOne === 'function' && typeof userStore.findById === 'function') {
         const registeredContact = await models.Contact.findOne({
           channel, lookupKey: identity.contactLookup, state: 'VERIFIED'
@@ -112,11 +135,21 @@ export function createOtpService({ connection, User, models = identityModels(con
         }
       }
     }
-    if (purpose === 'REGISTER' && await models.Contact.exists({
-      channel, lookupKey: identity.contactLookup, state: { $in: ['VERIFIED', 'UNVERIFIED'] }
-    })) {
-      // Reject before reserving/sending OTP so a known contact is actionable on the registration form.
-      throw new AppError(409, 'CONTACT_ALREADY_LINKED', 'Contact is already registered');
+    if (purpose === 'REGISTER') {
+      // Reject before reserving/sending OTP so a known contact is actionable on the registration form (MSG05).
+      // A value only claimed as another customer's second contact is not owned and does not block.
+      const checked = [{ channel, lookupKey: identity.contactLookup }];
+      if (secondaryContact) {
+        checked.push({ channel: secondaryContact.channel,
+          lookupKey: lookup(secondaryContact.channel, secondaryContact.contact).contactLookup });
+      }
+      const fieldErrors = {};
+      for (const value of checked) {
+        if (await models.Contact.exists({ ...value, state: owningStates })) fieldErrors[CONTACT_FIELDS[value.channel]] = 'MSG05';
+      }
+      if (Object.keys(fieldErrors).length) {
+        throw new AppError(409, 'CONTACT_ALREADY_LINKED', 'Contact is already registered', { fieldErrors });
+      }
     }
     if (purpose === 'APPLICATION_STATUS' && !Types.ObjectId.isValid(applicationId)) {
       throw new AppError(422, 'VALIDATION_FAILED', 'Application scope is required');
@@ -235,6 +268,9 @@ export function createOtpService({ connection, User, models = identityModels(con
     displayName,
     familyAndMiddleName,
     givenName,
+    birthDate,
+    gender,
+    secondaryContact,
     policyVersions,
     actor,
     applicationId,
@@ -258,6 +294,9 @@ export function createOtpService({ connection, User, models = identityModels(con
     const contactLookup = purpose === 'APPLICATION_STATUS'
       ? createHmac('sha256', hmacKey).update(`application-status\0${applicationId}\0${identity.contactLookup}`).digest('hex')
       : identity.contactLookup;
+    const secondary = purpose === 'REGISTER' && secondaryContact
+      ? { channel: secondaryContact.channel, ...lookup(secondaryContact.channel, secondaryContact.contact) }
+      : null;
     const now = clock();
 
     let outcome;
@@ -336,8 +375,23 @@ export function createOtpService({ connection, User, models = identityModels(con
           const application = await onboarding.findApproved({ channel, lookupKey: contactLookup, session: mongoSession });
           if (application) {
             const owner = await userStore.findOne({ _id: application.provisionedUserId, roles: ['PET_SITTER'], state: 'ACTIVE', synthetic: false }).session(mongoSession).lean();
-            if (owner) [contactRecord] = await models.Contact.create([{ userId: owner._id, channel,
-              lookupKey: contactLookup, canonicalCiphertext: contactCrypto.encrypt(canonicalValue), state: 'VERIFIED', verifiedAt: new Date(now) }], { session: mongoSession });
+            if (owner) {
+              [contactRecord] = await models.Contact.create([{ userId: owner._id, channel,
+                lookupKey: contactLookup, canonicalCiphertext: contactCrypto.encrypt(canonicalValue), state: 'VERIFIED', verifiedAt: new Date(now) }], { session: mongoSession });
+              await releaseSecondaryClaims({ channel, lookupKey: contactLookup }, mongoSession);
+            }
+          }
+        }
+        if (!contactRecord) {
+          // First sign-in with the second contact given at sign-up: proving it makes it the account's verified contact.
+          const claimed = await secondaryClaim({ channel, lookupKey: contactLookup, session: mongoSession });
+          if (claimed?.state === 'LOCKED') return { failure: 'ACCOUNT_LOCKED' };
+          if (claimed?.state === 'ACTIVE') {
+            contactRecord = await models.Contact.findOneAndUpdate({
+              _id: claimed.claim._id, state: SECONDARY_UNVERIFIED
+            }, { $set: { state: 'VERIFIED', verifiedAt: new Date(now) } },
+            { session: mongoSession, returnDocument: 'after', runValidators: true }).lean();
+            if (contactRecord) await releaseSecondaryClaims({ channel, lookupKey: contactLookup }, mongoSession);
           }
         }
         if (!contactRecord) return { result: Object.freeze({ status: 'VERIFIED', authenticated: false, reason: 'REGISTRATION_REQUIRED' }) };
@@ -361,6 +415,10 @@ export function createOtpService({ connection, User, models = identityModels(con
           displayName,
           ...(familyAndMiddleName !== undefined ? { familyAndMiddleName } : {}),
           ...(givenName !== undefined ? { givenName } : {}),
+          ...(birthDate !== undefined ? { birthDate } : {}),
+          ...(gender !== undefined ? { gender } : {}),
+          ...(secondary ? { secondaryContact: { channel: secondary.channel,
+            canonicalValue: secondary.canonicalValue, contactLookup: secondary.contactLookup } } : {}),
           policyVersions,
           actor,
           session: mongoSession,
@@ -383,7 +441,7 @@ export function createOtpService({ connection, User, models = identityModels(con
           throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
         }
         const existing = await models.Contact.findOne({ channel, lookupKey: contactLookup,
-          state: { $in: ['VERIFIED', 'UNVERIFIED'] } })
+          state: owningStates })
           .select('+lookupKey').session(mongoSession).lean();
         if (existing?.userId?.toString() === actor.userId) {
           return { result: Object.freeze({ status: 'VERIFIED', authenticated: false }) };
@@ -394,6 +452,8 @@ export function createOtpService({ connection, User, models = identityModels(con
         await models.Contact.updateMany({ userId: owner._id, channel, state: 'VERIFIED' }, {
           $set: { state: 'REPLACED' }
         }, { session: mongoSession });
+        // The account's own unproven sign-up contact on this channel and other customers' claims on the new value end here.
+        await releaseSecondaryClaims({ $or: [{ userId: owner._id, channel }, { channel, lookupKey: contactLookup }] }, mongoSession);
         const [createdContact] = await models.Contact.create([{
           userId: owner._id, channel, canonicalCiphertext: contactCrypto.encrypt(canonicalValue),
           lookupKey: contactLookup, state: 'VERIFIED', verifiedAt: new Date(now)

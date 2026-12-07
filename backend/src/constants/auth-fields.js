@@ -6,18 +6,15 @@ export const VERIFICATION_KEYS = new Set([
   'purpose',
   'code'
 ]);
+// REGISTER may name the second contact up front so it is checked before a code is sent.
+export const REGISTRATION_CHALLENGE_KEYS = new Set([...CHALLENGE_KEYS, 'secondaryContact']);
 export const REGISTRATION_VERIFICATION_KEYS = new Set([
   ...VERIFICATION_KEYS,
-  'displayName',
-  'policyVersions'
-]);
-export const REGISTRATION_BASE_KEYS = new Set([
-  ...VERIFICATION_KEYS,
-  'policyVersions'
-]);
-export const REGISTRATION_ALLOWED_KEYS = new Set([
-  ...REGISTRATION_BASE_KEYS,
+  'policyVersions',
   'displayName',
   'familyAndMiddleName',
-  'givenName'
+  'givenName',
+  'birthDate',
+  'gender',
+  'secondaryContact'
 ]);

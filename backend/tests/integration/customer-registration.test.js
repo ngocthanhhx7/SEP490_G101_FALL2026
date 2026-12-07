@@ -67,6 +67,11 @@ function verificationBody(challenge, overrides = {}) {
     code,
     displayName: 'Nguyễn Văn A',
     policyVersions,
+    birthDate: '1995-09-05',
+    gender: 'FEMALE',
+    secondaryContact: challenge.channel === 'EMAIL'
+      ? { channel: 'PHONE', contact: '0987654321' }
+      : { channel: 'EMAIL', contact: 'second-contact@example.test' },
     ...overrides,
   };
 }
@@ -196,10 +201,14 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     expect(await models.AuthSession.countDocuments({})).toBe(0);
   });
 
-  test('missing accepted policy versions fails closed after OTP and creates no account', async () => {
+  test('missing policy consent is a field error and stale policy versions fail closed after OTP without an account', async () => {
     const { app } = fixture();
     const challenge = await startChallenge(app, { contact: 'no-policy@example.test' });
-    await request(app).post('/api/v1/otp-verifications').send(verificationBody(challenge, { policyVersions: null })).expect(409);
+    const missing = await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(challenge, { policyVersions: null })).expect(422);
+    expect(missing.body.error.fieldErrors).toEqual({ agreement: 'MSG01' });
+    await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(challenge, { policyVersions: { terms: 'retired', privacy: 'retired' } })).expect(409);
     expect(await User.countDocuments({})).toBe(0);
     expect(await models.Contact.countDocuments({})).toBe(0);
     expect(await models.AuthSession.countDocuments({})).toBe(0);
@@ -306,5 +315,89 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     const sessionToken = response.headers['set-cookie'][0].match(/pwc_session=([^;]+)/)[1];
     await expect(sessionService.authenticate({ headers: { cookie: `pwc_session=${sessionToken}` } }))
       .resolves.toMatchObject({ userId: users[0]._id.toString(), roles: ['CUSTOMER'] });
+  });
+  test('UC-01 3-phase: stores birth date, gender and the second contact as an unproven sign-up claim', async () => {
+    const { app } = fixture();
+    const challenge = await startChallenge(app, { contact: 'three-phase@example.test' });
+    const response = await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(challenge, { secondaryContact: { channel: 'PHONE', contact: '0987 654 321' } })).expect(200);
+    const userId = response.body.data.user.id;
+    const stored = await User.findById(userId).select('+birthDate gender').lean();
+    expect(stored).toMatchObject({ birthDate: '1995-09-05', gender: 'FEMALE' });
+    const contacts = await models.Contact.find({ userId }).select('+lookupKey channel state').lean();
+    expect(contacts.map(({ channel, state }) => ({ channel, state })).sort((a, b) => a.channel.localeCompare(b.channel)))
+      .toEqual([{ channel: 'EMAIL', state: 'VERIFIED' }, { channel: 'PHONE', state: 'SECONDARY_UNVERIFIED' }]);
+    expect(contacts.find(contact => contact.channel === 'PHONE').lookupKey)
+      .toBe(contactCrypto.lookup('PHONE', '+84987654321').lookupKey);
+  });
+
+  test('UC-01 3-phase: an unproven second contact never blocks another customer, and registering it as primary ends the claim', async () => {
+    clockNow = Date.now() + 3600000;
+    const { app } = fixture({ smsRegistrationEnabled: true });
+    const first = await startChallenge(app, { contact: 'first@example.test' });
+    await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(first, { secondaryContact: { channel: 'PHONE', contact: '0911222333' } })).expect(200);
+
+    // The same unproven phone as someone else's second contact.
+    const second = await startChallenge(app, { contact: 'second@example.test' });
+    await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(second, { secondaryContact: { channel: 'PHONE', contact: '0911222333' } })).expect(200);
+    expect(await models.Contact.countDocuments({ channel: 'PHONE', state: 'SECONDARY_UNVERIFIED' })).toBe(2);
+
+    // And as a third customer's own phone, proven by OTP.
+    const third = await request(app).post('/api/v1/otp-challenges').send({ channel: 'PHONE', contact: '+84911222333',
+      purpose: 'REGISTER', secondaryContact: { channel: 'EMAIL', contact: 'third@example.test' } }).expect(202);
+    await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody({ ...third.body.data, channel: 'PHONE', contact: '+84911222333' },
+        { secondaryContact: { channel: 'EMAIL', contact: 'third@example.test' } })).expect(200);
+    expect(await models.Contact.countDocuments({ channel: 'PHONE', state: 'SECONDARY_UNVERIFIED' })).toBe(0);
+    expect(await models.Contact.countDocuments({ channel: 'PHONE', state: 'VERIFIED' })).toBe(1);
+    expect(await User.countDocuments({ roles: ['CUSTOMER'] })).toBe(3);
+  });
+
+  test('MSG05 names the field whose value belongs to another account before any code is sent', async () => {
+    clockNow = Date.now() + 3600000;
+    const { app, sent } = fixture();
+    const owner = await startChallenge(app, { contact: 'owner@example.test' });
+    await request(app).post('/api/v1/otp-verifications').send(verificationBody(owner)).expect(200);
+    const phone = await User.findOne({}).lean();
+    await models.Contact.create({ userId: phone._id, channel: 'PHONE', state: 'VERIFIED', verifiedAt: new Date(clockNow),
+      lookupKey: contactCrypto.lookup('PHONE', '+84933444555').lookupKey, canonicalCiphertext: contactCrypto.encrypt('+84933444555') });
+    sent.length = 0;
+
+    const primaryTaken = await request(app).post('/api/v1/otp-challenges').send({ channel: 'EMAIL', contact: 'OWNER@example.test',
+      purpose: 'REGISTER', secondaryContact: { channel: 'PHONE', contact: '0900111222' } }).expect(409);
+    expect(primaryTaken.body.error).toMatchObject({ code: 'CONTACT_ALREADY_LINKED', fieldErrors: { email: 'MSG05' } });
+    const secondaryTaken = await request(app).post('/api/v1/otp-challenges').send({ channel: 'EMAIL', contact: 'new@example.test',
+      purpose: 'REGISTER', secondaryContact: { channel: 'PHONE', contact: '0933.444.555' } }).expect(409);
+    expect(secondaryTaken.body.error.fieldErrors).toEqual({ phone: 'MSG05' });
+    // The account's own unproven second contact (0987654321 from verificationBody) does not block.
+    await request(app).post('/api/v1/otp-challenges').send({ channel: 'EMAIL', contact: 'new@example.test',
+      purpose: 'REGISTER', secondaryContact: { channel: 'PHONE', contact: '0987654321' } }).expect(202);
+    expect(sent).toHaveLength(1);
+  });
+
+  test('UC-01 3-phase: the first OTP sign-in with the second contact opens that account and proves the contact', async () => {
+    clockNow = Date.now() + 24 * 60 * 60 * 1000;
+    const { app } = fixture({ smsRegistrationEnabled: true });
+    const challenge = await startChallenge(app, { channel: 'PHONE', contact: '+84944555666' });
+    const registered = await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(challenge, { secondaryContact: { channel: 'EMAIL', contact: 'Later@Example.test' } })).expect(200);
+    clockNow += 61000;
+
+    const login = await request(app).post('/api/v1/otp-challenges')
+      .send({ channel: 'EMAIL', contact: 'later@example.test', purpose: 'LOGIN' }).expect(202);
+    const session = await request(app).post('/api/v1/sessions').send({ challengeId: login.body.data.challengeId,
+      channel: 'EMAIL', contact: 'later@example.test', purpose: 'LOGIN', code }).expect(200);
+    expect(session.body.data).toMatchObject({ authenticated: true, user: { id: registered.body.data.user.id } });
+    expect(await models.Contact.findOne({ channel: 'EMAIL' }).lean()).toMatchObject({ state: 'VERIFIED' });
+
+    // A locked account is told so instead of being sent to registration.
+    await User.updateOne({ _id: registered.body.data.user.id }, { $set: { state: 'LOCKED' } });
+    await models.Contact.updateOne({ channel: 'EMAIL' }, { $set: { state: 'SECONDARY_UNVERIFIED' }, $unset: { verifiedAt: 1 } });
+    clockNow += 61000;
+    const locked = await request(app).post('/api/v1/otp-challenges')
+      .send({ channel: 'EMAIL', contact: 'later@example.test', purpose: 'LOGIN' }).expect(403);
+    expect(locked.body.error.code).toBe('ACCOUNT_LOCKED');
   });
 });

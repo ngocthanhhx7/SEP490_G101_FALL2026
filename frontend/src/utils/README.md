@@ -35,6 +35,8 @@ Reusable pure formatting and data helpers belong here, including `catalog-format
 
 `person-name.js` owns pure Option 2 name normalization, composition (`familyAndMiddleName` + `givenName`), legacy single-string display-name splitting for pre-fill, and client-side structured name validation matching backend rules.
 
+`birth-date.js` owns pure DD/MM/YYYY birth-date typing format and parsing (real calendar date from 1900, not after today in Asia/Ho_Chi_Minh) for registration without calling APIs. Messages: empty MSG01, wrong format or impossible day "Ngày sinh không hợp lệ.", after today "Ngày sinh không được sau ngày hôm nay."
+
 `service-workflow-validation.js` mirrors service workflow draft/publication constraints (step/photo-slot/field limits, phase ordering, safety/skip compatibility, and species/location branch coverage) and formats workflow applicability and Vietnam timestamps without calling APIs.
 
 UC-25 (PR #719, R3 2026-12-03, pp. 136 and 246): online entry points use

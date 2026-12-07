@@ -1,4 +1,4 @@
-import { createCustomerRegistrationApi, normalizeDisplayName, normalizeRegistrationContact,
+import { createCustomerRegistrationApi, normalizeDisplayName, normalizeRegistrationContact, normalizeSignUpPhone,
   RegistrationApiError } from '../../src/services/customer-registration-api.js';
 
 function response(status, body) {
@@ -68,4 +68,29 @@ test('rejects malformed envelopes and maps network failure safely', async () => 
     .rejects.toBeInstanceOf(RegistrationApiError);
   await expect(unavailable.requestOtp({ channel: 'EMAIL', contact: 'a@example.invalid' }))
     .rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+});
+
+test('sign-up phone follows MSG03: ten digits starting with 0, or the same number with +84', () => {
+  expect(normalizeSignUpPhone('0912 345 678')).toBe('+84912345678');
+  expect(normalizeSignUpPhone('091.234.5678')).toBe('+84912345678');
+  expect(normalizeSignUpPhone('+84 912 345 678')).toBe('+84912345678');
+  for (const value of ['+1 (202) 555-0123', '84912345678', '091234567', '0012345678', '', null]) {
+    expect(normalizeSignUpPhone(value)).toBeNull();
+  }
+});
+
+test('sends the second contact with the OTP request and the profile with the verification', async () => {
+  const fetchImpl = jest.fn()
+    .mockResolvedValueOnce(response(202, { data: { challengeId: 'challenge' }, meta: { schemaVersion: 1 } }))
+    .mockResolvedValueOnce(response(200, { data: { authenticated: true, user: { id: 'user-1' } }, meta: { schemaVersion: 1 } }));
+  const api = createCustomerRegistrationApi({ fetchImpl });
+  const secondaryContact = { channel: 'PHONE', contact: '+84912345678' };
+  await api.requestOtp({ channel: 'EMAIL', contact: 'a@example.invalid', secondaryContact });
+  expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ channel: 'EMAIL', contact: 'a@example.invalid', purpose: 'REGISTER', secondaryContact });
+  await api.verifyAndRegister({ challengeId: 'id', channel: 'EMAIL', contact: 'a@example.invalid', code: '012345',
+    familyAndMiddleName: 'Nguyễn', givenName: 'An', displayName: 'Nguyễn An', policyVersions: { terms: 't', privacy: 'p' },
+    birthDate: '1995-09-05', gender: 'OTHER', secondaryContact });
+  expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ challengeId: 'id', channel: 'EMAIL', contact: 'a@example.invalid',
+    purpose: 'REGISTER', code: '012345', familyAndMiddleName: 'Nguyễn', givenName: 'An', displayName: 'Nguyễn An',
+    policyVersions: { terms: 't', privacy: 'p' }, birthDate: '1995-09-05', gender: 'OTHER', secondaryContact });
 });
