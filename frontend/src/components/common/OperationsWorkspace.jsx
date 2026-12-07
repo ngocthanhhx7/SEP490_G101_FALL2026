@@ -21,6 +21,7 @@ export function OperationsTable({
   rows,
   rowKey = (row) => row.id,
   rowClassName,
+  rowProps,
   empty = 'Chưa có dữ liệu.',
 }) {
   return (
@@ -38,13 +39,17 @@ export function OperationsTable({
         </thead>
         <tbody>
           {rows.length ? (
-            rows.map((row) => (
-              <tr key={rowKey(row)} className={rowClassName?.(row) || undefined}>
-                {columns.map((c) => (
-                  <td key={c.key} data-column={typeof c.label === 'string' ? c.label : undefined}>{c.render ? c.render(row) : (row[c.key] ?? '—')}</td>
-                ))}
-              </tr>
-            ))
+            rows.map((row) => {
+              const extraProps = rowProps?.(row) ?? {};
+              const className = [rowClassName?.(row), extraProps.className].filter(Boolean).join(' ') || undefined;
+              return (
+                <tr key={rowKey(row)} {...extraProps} className={className}>
+                  {columns.map((c) => (
+                    <td key={c.key} data-column={typeof c.label === 'string' ? c.label : undefined}>{c.render ? c.render(row) : (row[c.key] ?? '—')}</td>
+                  ))}
+                </tr>
+              );
+            })
           ) : (
             <tr>
               <td colSpan={columns.length} className="ops-empty">

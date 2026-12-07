@@ -18,13 +18,18 @@ function requireKey(value) {
 }
 function validTime(value) { return typeof value === 'string' && Number.isFinite(Date.parse(value)); }
 function hasOnlyKeys(value, allowed) { return value && Object.keys(value).every(key => allowed.includes(key)); }
-function validPet(pet) { return pet && hasOnlyKeys(pet, ['id', 'name', 'species']) && typeof pet.id === 'string' && typeof pet.name === 'string' && typeof pet.species === 'string'; }
+function validPet(pet) {
+  return pet && hasOnlyKeys(pet, ['id', 'name', 'species', 'previouslyCared'])
+    && typeof pet.id === 'string' && typeof pet.name === 'string' && typeof pet.species === 'string'
+    && (pet.previouslyCared === undefined || typeof pet.previouslyCared === 'boolean');
+}
 function validOffer(item) {
-  return item && hasOnlyKeys(item, ['id', 'visitId', 'sitterId', 'state', 'version', 'offeredAt', 'deadline', 'startAt', 'endAt', 'serviceName', 'areaCode', 'pets', 'canRespond'])
+  return item && hasOnlyKeys(item, ['id', 'visitId', 'sitterId', 'state', 'version', 'offeredAt', 'deadline', 'startAt', 'endAt', 'serviceName', 'areaCode', 'areaLabel', 'pets', 'declineReasonCode', 'declineNote', 'canRespond'])
     && typeof item.id === 'string' && typeof item.visitId === 'string' && typeof item.sitterId === 'string'
     && STATES.has(item.state) && Number.isSafeInteger(item.version) && item.version >= 0
     && validTime(item.offeredAt) && validTime(item.deadline) && validTime(item.startAt) && validTime(item.endAt)
-    && typeof item.serviceName === 'string' && typeof item.areaCode === 'string' && Array.isArray(item.pets)
+    && typeof item.serviceName === 'string' && typeof item.areaCode === 'string'
+    && (item.areaLabel === undefined || typeof item.areaLabel === 'string') && Array.isArray(item.pets)
     && item.pets.length <= 10 && item.pets.every(validPet) && typeof item.canRespond === 'boolean';
 }
 function validAssignment(item) {

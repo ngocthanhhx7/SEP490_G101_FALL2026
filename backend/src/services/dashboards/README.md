@@ -105,3 +105,11 @@ UC-60 shop collections are projected per shopPayments entry and its own paidAt;
 the report adds that entry's tip once, without reusing the appointment summary,
 separate tips array or prepaid counter amount. Legacy aggregate-only records
 retain the documented legacy fallback.
+
+`overview-dashboard-queries.js` supplies the read-only R3 UC-81 (Staff Dashboard)
+and UC-54 (Admin Dashboard) overview totals and GBR-26 cases open more than 3 days
+inside the existing snapshot transaction. Monthly service revenue reuses
+`operational-report-sources.js` (paid service receipts minus recorded service refunds
+in integer VND); monthly product sales aggregates paid/fulfilled online and counter
+product orders with unit counts from `productorders`. All database operations run
+sequentially on the snapshot session and project allowlisted fields only.

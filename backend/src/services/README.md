@@ -110,7 +110,10 @@ the photo; Admin has a separate authenticated reader for hidden products.
 `user-admin.service.js` owns role decisions, transactionally rechecks the acting
 Admin, prevents self role changes and preserves Pet Sitter review boundaries.
 Changes increment authEpoch/version, revoke sessions and audit old/new roles.
-The same service handles `POST /api/v1/users/:id/name-corrections`. An Admin
+The same service handles `POST /api/v1/users/:id/name-corrections` and
+`POST /api/v1/users/staff`. Admin staff creation creates `STAFF` or `SALE_STAFF`
+with `UNVERIFIED` email and phone contacts (each verified independently on first
+OTP login per GBR-27) and enforces global contact uniqueness with per-field errors. An Admin
 with CSRF protection can submit `fullName` and `expectedVersion` for Pet Sitter,
 Staff or Sale Staff. Saving checks the target's current role and version in the
 transaction and replaces the displayed name without revoking the target's session.

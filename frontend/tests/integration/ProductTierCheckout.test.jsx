@@ -104,3 +104,34 @@ test('AC-08 when the server says only payment in advance is allowed, MSG60 shows
   expect(screen.queryByLabelText(/Thanh toán khi nhận hàng/)).not.toBeInTheDocument();
   expect(screen.getByLabelText(new RegExp(payos))).toBeChecked();
 });
+
+test('ST-ORD-18 always displays tier discount row between subtotal and shipping fee with correct total', async () => {
+  show({ ...cart, tierCode: 'SILVER', tierDiscount: 15000, subtotal: 500000, total: 485000 });
+  const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
+  await within(summary).findByText('Phí giao hàng');
+  const rows = [...summary.querySelectorAll('.pwc-shop-summary-row')].map(el => el.textContent);
+  const subtotalIndex = rows.findIndex(text => text.includes('Tạm tính'));
+  const discountIndex = rows.findIndex(text => text.includes('Giảm giá hạng Bạc'));
+  const shippingIndex = rows.findIndex(text => text.includes('Phí giao hàng'));
+  const totalIndex = rows.findIndex(text => text.includes('Tổng'));
+  expect(subtotalIndex).toBeGreaterThan(-1);
+  expect(discountIndex).toBe(subtotalIndex + 1);
+  expect(shippingIndex).toBe(discountIndex + 1);
+  expect(totalIndex).toBe(shippingIndex + 1);
+  expect(rows[discountIndex]).toMatch(/−\s*15[.\s]000\s*đ/);
+  expect(rows[totalIndex]).toMatch(/510[.\s]000\s*đ/);
+});
+
+test('ST-ORD-18 shows tier discount row with 0 đ when customer has no tier discount', async () => {
+  show({ ...cart, tierCode: 'MEMBER', tierDiscount: 0, subtotal: 500000, total: 500000 });
+  const summary = await screen.findByRole('complementary', { name: 'Đơn hàng của bạn' });
+  await within(summary).findByText('Phí giao hàng');
+  const rows = [...summary.querySelectorAll('.pwc-shop-summary-row')].map(el => el.textContent);
+  const subtotalIndex = rows.findIndex(text => text.includes('Tạm tính'));
+  const discountIndex = rows.findIndex(text => text.includes('Giảm giá hạng Thành viên'));
+  const shippingIndex = rows.findIndex(text => text.includes('Phí giao hàng'));
+  expect(discountIndex).toBe(subtotalIndex + 1);
+  expect(shippingIndex).toBe(discountIndex + 1);
+  expect(rows[discountIndex]).toMatch(/0\s*đ/);
+  expect(rows[discountIndex]).not.toContain('−');
+});

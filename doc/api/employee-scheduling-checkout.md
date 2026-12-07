@@ -150,7 +150,7 @@ Root `/api/v1/employee-scheduling`, opt-in `EMPLOYEE_SCHEDULING_ENABLED=true`.
 | GET/PUT `/availability` | PET_SITTER, own recurring windows and shared expectedVersion; optional `areas` on PUT saves the area selection atomically with the weekly revision (area changes apply immediately). Read registrationContract includes shopHoursAllowed based on verified contract and grooming capability. |
 | GET `/calendar` | PET_SITTER, own fromLocalDate/toLocalDate, maximum 31 days |
 | GET/PUT `/work-areas` | PET_SITTER, own operational area codes, shared expectedVersion |
-| GET `/offers`, `/assignments` | PET_SITTER, own bounded lists; optional cursor and limit. Assignments include `canWithdraw` for eligible visits. |
+| GET `/offers`, `/offers/:id`, `/assignments` | PET_SITTER, own bounded lists/detail; optional cursor and limit. Offers include `serverNow` (on list) and `pets[].previouslyCared` for pets the sitter previously completed care for. Assignments include `canWithdraw` for eligible visits. |
 | GET `/visits/:id/withdrawal-options` | PET_SITTER, own accepted visit before check-in. Returns server time, visit version, reason codes and `EARLY` or `LATE`. |
 | POST `/visits/:id/withdrawals` | PET_SITTER, CSRF and `Idempotency-Key`. Takes `expectedVersion`, `expectedMode`, `reasonCode` and optional `note` (up to 1,000 characters). Returns the saved version and `reviewRequired: true` for new requests. |
 | POST `/offers/:id/acceptances`, `/declines` | PET_SITTER, expectedVersion, explicit response |
@@ -193,8 +193,15 @@ The owner, sitter and active Staff/Admin receive in-app notifications for
 withdrawal requests and outcomes. Customer cancellations also notify any sitter
 with an open invitation to the affected visit. These events queue email for
 each recipient with a verified email when the delivery worker is enabled.
-Admin can read matching audit rows via `GET /access-note-audit?kind=visitChanges`.
-The optional `visitId`, `cursor` and `limit` filters remain available.
+Admin can read newest-first Home Access Notes audit rows via
+`GET /access-note-audit` with optional `search` (booking code, customer name, or
+accessor name, up to 100 chars), inclusive Vietnam-date `from`/`to` (`YYYY-MM-DD`,
+`from <= to`), `role` (`PET_SITTER` — including legacy rows without `actorRole` —
+or `STAFF`), `visitId`, `cursor`, and `limit` (1–50). Each row returns
+`actorRole`, `actorName`, `customer` (`{ id, displayName }`), `booking`, `visit`,
+and `openedAt`, and never returns Home Access Notes content; no update or delete
+endpoint exists. Admin can also read withdrawal/cancellation audit rows via
+`GET /access-note-audit?kind=visitChanges`.
 
 Staff can send an explicit invitation after escalation or add a new eligible sitter during a pending system-selected round.
 An additional invitation preserves the existing deadlines and rejects a sitter already invited for the same visit.
