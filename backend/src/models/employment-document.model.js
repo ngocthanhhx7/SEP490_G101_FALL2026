@@ -6,7 +6,10 @@ export function employmentDocumentModels(connection) {
     state: { type: String, enum: ['DRAFT', 'ISSUED', 'SIGNED', 'ACTIVATED'], required: true },
     encryptedTerms: { type: String, required: true, select: false }, termsHash: String,
     createdBy: Schema.Types.ObjectId, createdAt: Date, issuedAt: Date, signedAt: Date,
-    verifiedBy: Schema.Types.ObjectId, verifiedAt: Date, archiveReference: { type: String, select: false }, employeeId: Schema.Types.ObjectId }, options);
+    verifiedBy: Schema.Types.ObjectId, verifiedAt: Date, archiveReference: { type: String, select: false }, employeeId: Schema.Types.ObjectId,
+    // Replacement contracts (UC-21) share this collection: one document per signing, edited in place until recorded.
+    // Absent `kind` means the onboarding contract of the application (legacy shape, unchanged).
+    kind: { type: String, enum: ['RENEWAL'] }, targetVersion: Number, replacesReference: String, contractId: Schema.Types.ObjectId }, options);
   document.index({ applicationId: 1, revision: 1 }, { unique: true });
   document.index({ reference: 1 }, { unique: true });
   const counter = new Schema({ _id: String, value: Number }, options);

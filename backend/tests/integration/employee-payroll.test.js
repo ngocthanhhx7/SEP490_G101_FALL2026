@@ -231,28 +231,23 @@ test('ST-ONB-14 returns structured contract date validation details without bloc
     { $set: { displayName: 'Synthetic Sitter' } }
   );
   const latest = await service.models.EmploymentContract.findOne({ employeeId: sitter.userId }).sort({ version: -1 }).lean();
-  const priorConflict = await request(app).post('/api/v1/payroll/contracts')
+  // Manual recording over HTTP is gone (UC-21 contracts are drafted, printed and confirmed as signed).
+  await request(app).post('/api/v1/payroll/contracts')
     .set('x-test-actor', 'admin').set('X-CSRF-Token', 'test-csrf')
     .set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
-    .set('Idempotency-Key', 'st-onb-14-prior-date')
-    .send({ ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z', effectiveAt: latest.effectiveAt.toISOString() })
-    .expect(422);
-  expect(priorConflict.body.error).toMatchObject({
+    .set('Idempotency-Key', 'st-onb-14-manual-route')
+    .send({ ...contract(), expectedVersion: latest.version }).expect(404);
+  await expect(service.recordContract(admin, { ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z',
+    effectiveAt: latest.effectiveAt.toISOString() }, 'st-onb-14-prior-date')).rejects.toMatchObject({
+    status: 422,
     code: 'VALIDATION_FAILED',
-    reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR',
-    sitterName: 'Synthetic Sitter',
-    effectiveAt: latest.effectiveAt.toISOString()
+    details: { reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR', sitterName: 'Synthetic Sitter', effectiveAt: latest.effectiveAt.toISOString() }
   });
-  const reversed = await request(app).post('/api/v1/payroll/contracts')
-    .set('x-test-actor', 'admin').set('X-CSRF-Token', 'test-csrf')
-    .set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
-    .set('Idempotency-Key', 'st-onb-14-reversed-end')
-    .send({ ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z',
-      effectiveAt: '2026-11-02T00:00:00Z', endsAt: '2026-11-01T00:00:00Z' })
-    .expect(422);
-  expect(reversed.body.error).toMatchObject({
+  await expect(service.recordContract(admin, { ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z',
+    effectiveAt: '2026-11-02T00:00:00Z', endsAt: '2026-11-01T00:00:00Z' }, 'st-onb-14-reversed-end')).rejects.toMatchObject({
+    status: 422,
     code: 'VALIDATION_FAILED',
-    fieldErrors: { endsAt: 'Ngày kết thúc phải sau ngày bắt đầu.' }
+    details: { fieldErrors: { endsAt: 'Ngày kết thúc phải sau ngày bắt đầu.' } }
   });
 });
 
