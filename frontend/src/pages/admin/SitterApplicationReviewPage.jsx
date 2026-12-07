@@ -136,7 +136,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
       setNotice({ state: result.data?.state === 'REJECTED' ? 'pending' : 'success',
         message: result.data?.state === 'REJECTED'
           ? `Đã từ chối hồ sơ. Ứng viên có thể xem lý do và thời hạn nộp lại từ ${dateText(result.data.reapplyAt)} trong hồ sơ của mình. Kết quả email thông báo được hiển thị bên dưới.`
-          : 'Đã duyệt hồ sơ và cấp quyền Pet Sitter. Ứng viên có tài khoản đã xác minh cần đăng nhập lại để nhận quyền mới. Kết quả email chúc mừng được hiển thị bên dưới.' });
+          : 'Đơn ứng tuyển đã được duyệt. Tài khoản người chăm sóc đã sẵn sàng và email chào mừng đã được gửi.' });
       resource.retry();
     } catch (error) {
       const message = error?.code === 'CSRF_NOT_READY' ? 'Bảo vệ phiên thao tác Admin chưa được kết nối.'
@@ -177,6 +177,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
       <p className="sitter-app-admin__eyebrow">Paw World Care · Thẩm định</p>
       <h1 id="sitter-review-title">Chi tiết hồ sơ ứng tuyển</h1>
     </div></header>
+    {notice && <Notice state={notice.state} title="Kết quả thao tác"><p>{notice.message}</p></Notice>}
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải hồ sơ"><p>Đang tải thông tin được phân quyền.</p></Notice>}
     {resource.status === 'pending' && <Notice state="pending" title="Đang chờ máy chủ"><p>Chưa nhận được hồ sơ hoàn chỉnh.</p></Notice>}
     {resource.status === 'forbidden' && <Notice state="forbidden" title="Không có quyền"><p>Chỉ Admin được mở chi tiết hồ sơ.</p></Notice>}
@@ -272,7 +273,6 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           </div>
         </section>}
       </section>
-      {notice && <Notice state={notice.state} title="Kết quả thao tác"><p>{notice.message}</p></Notice>}
     </>}
     {document && <ApplicationDocumentDialog api={api} applicationId={applicationId} document={document} onClose={() => setDocument(null)} />}
   </main>;

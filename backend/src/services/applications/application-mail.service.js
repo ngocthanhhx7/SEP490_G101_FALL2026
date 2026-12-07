@@ -23,8 +23,11 @@ export function createApplicationMailService({ connection, contactCrypto, delive
     const verified = !isFixtureApp && email && application.ownerUserId && await Contact.exists({ userId: application.ownerUserId,
       channel: 'EMAIL', state: 'VERIFIED', lookupKey: contactCrypto.lookup('EMAIL', email).lookupKey }).session(session);
     const hasEmail = !isFixtureApp && (!!verified || (!!email && !application.ownerUserId));
+    const applicationCode = typeof application.applicationCode === 'string' && application.applicationCode.trim()
+      ? application.applicationCode.trim() : null;
     await Mail.updateOne({ _id: `${application._id}:${application.version}` }, { $setOnInsert: {
       applicationId: application._id, applicationVersion: application.version, applicationState: application.state,
+      ...(applicationCode ? { applicationCode } : {}),
       ownerUserId: application.ownerUserId ?? null,
       ...(hasEmail ? { contactCiphertext: application.contactCiphertext } : {}), operationId: randomUUID(),
       deliveryState: hasEmail ? 'PENDING' : 'SKIPPED',
@@ -79,6 +82,7 @@ export function createApplicationMailService({ connection, contactCrypto, delive
         }
         response = await delivery.send({ kind: 'SYSTEM', channel: 'EMAIL', template: 'SITTER_APPLICATION_STATUS',
           applicationState: row.applicationState, webOrigin: origin.origin,
+          ...(row.applicationCode ? { applicationCode: row.applicationCode } : {}),
           ...(rejection && { rejectionReason: rejection.decisionReason, reapplyAt: rejection.reapplyAt?.toISOString() }),
           to: recipient, operationId: row.operationId });
       } catch (error) {

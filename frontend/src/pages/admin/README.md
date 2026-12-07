@@ -58,7 +58,9 @@ existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
 `AdminAccountNameForm` edits personnel names in the account detail dialog and
 uses the server version the Admin saw. The dialog reloads details and the
-directory after a confirmed save.
+directory after a confirmed save. `CreateStaffAccountDialog` opens from
+`AdminUsersPage` to create `STAFF` and `SALE_STAFF` accounts (`POST /api/v1/users/staff`)
+with unverified email and phone contacts (each verified on first OTP login).
 
 P10 owns the account directory and its account detail dialog. The user list uses
 server filters, signed cursor pagination, masked verified contacts, and lazy
