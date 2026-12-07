@@ -52,14 +52,15 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if (pets.length !== selection.petIds.length || pets.some(pet => !quoted?.petVersions?.some(p => p.id === String(pet._id) && p.version === pet.version)))
         fail('QUOTE_CHANGED', 'Pet profile changed', 409);
       if (selection.dayCount) return { sitters: [], status: 'STAFF_CARE_PLAN_REQUIRED', complete: true };
-      const address = row.location !== 'FACILITY' && await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null }, profileHidden: { $ne: true } }).select('+point').lean();
+      const address = row.location !== 'FACILITY' && await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', profileHidden: { $ne: true } }).select('+point').lean();
       if (row.location !== 'FACILITY' && !address) fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Owned confirmed address required', 404);
       if (address) {
         try { await createServiceAreaCatalog(connection).assertOpen(address.areaCode); }
         catch (error) {
-          if (error.code === 'WORK_AREA_CLOSED') fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Address no longer served', 409);
+          if (error.code === 'WORK_AREA_CLOSED') fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
           throw error;
         }
+        if (!address.pointConfirmedAt) fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Owned confirmed address required', 404);
       }
       const visit = { ...row, serviceId: selection.serviceId, endAt: new Date(row.startAt.getTime() + selection.durationMinutes * 60000),
         areaCode: address?.areaCode ?? 'DISTRICT_HAI_BA_TRUNG', snapshots: { pets, serviceAddress: facilityAddress,
