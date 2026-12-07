@@ -220,3 +220,103 @@ test('ST3-33 & ST3-23: Admin adds a pet trait surcharge and saves pricing rules 
     })
   ));
 });
+
+test('PR #797 review: editing a FACILITY-only service omits durationMinutes instead of sending null', async () => {
+  const request = createMockRequest([mixedServices[1]]);
+  render(<ServiceWorkspacePage apiRequest={request} />);
+
+  fireEvent.click(await screen.findByRole('button', { name: /Thao tác Tắm và vệ sinh thú cưng/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Chỉnh sửa' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Chỉnh sửa dịch vụ' });
+  expect(within(dialog).queryByLabelText(/Thời lượng mỗi buổi/)).not.toBeInTheDocument();
+
+  fireEvent.change(within(dialog).getByLabelText(/Tên dịch vụ/), { target: { value: 'Tắm và vệ sinh nâng cao' } });
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Cập nhật tên dịch vụ tại cửa hàng' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/services/admin/' + mixedServices[1].id,
+    expect.objectContaining({ method: 'PUT' })
+  ));
+  const putCall = request.mock.calls.find(([path, options]) => path === '/services/admin/' + mixedServices[1].id && options?.method === 'PUT');
+  expect(putCall).toBeDefined();
+  expect(Object.hasOwn(putCall[1].body, 'durationMinutes')).toBe(false);
+  expect(putCall[1].body.locations).toEqual(['FACILITY']);
+});
+
+test('PR #797 review: editing a HOME service with blank durationMinutes still blocks submit with MSG01', async () => {
+  const request = createMockRequest([mixedServices[0]]);
+  render(<ServiceWorkspacePage apiRequest={request} />);
+
+  fireEvent.click(await screen.findByRole('button', { name: /Thao tác Chăm sóc tại nhà/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Chỉnh sửa' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Chỉnh sửa dịch vụ' });
+  const durationInput = within(dialog).getByLabelText(/Thời lượng mỗi buổi/);
+  expect(durationInput).toHaveValue('60');
+  fireEvent.change(durationInput, { target: { value: '' } });
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Thử bỏ trống thời lượng' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+
+  expect(await within(dialog).findByText('Trường này là bắt buộc.')).toBeInTheDocument();
+  expect(request).not.toHaveBeenCalledWith('/services/admin/' + mixedServices[0].id, expect.objectContaining({ method: 'PUT' }));
+});
+
+test('PR #797 review: ServiceLocationsEditor shows pre-filled duration when adding HOME to FACILITY-only service and requires valid duration', async () => {
+  const catalog = [{ ...mixedServices[1] }];
+  const request = createMockRequest(catalog);
+  render(<ServiceWorkspacePage apiRequest={request} />);
+
+  fireEvent.click(await screen.findByRole('button', { name: /Thao tác Tắm và vệ sinh thú cưng/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Nơi thực hiện' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Nơi thực hiện dịch vụ' });
+  await within(dialog).findByLabelText('Tại cửa hàng / trung tâm');
+  expect(within(dialog).queryByLabelText(/Thời lượng mỗi buổi/)).not.toBeInTheDocument();
+
+  // Checking "Tại nhà" reveals required duration input pre-filled with 60.
+  fireEvent.click(within(dialog).getByLabelText('Tại nhà'));
+  const durationInput = within(dialog).getByLabelText(/Thời lượng mỗi buổi/);
+  expect(durationInput).toHaveValue('60');
+
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi nơi thực hiện/), { target: { value: 'Mở rộng dịch vụ tại nhà' } });
+
+  // Blank duration -> MSG01 and no PUT request.
+  fireEvent.change(durationInput, { target: { value: '' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu nơi thực hiện' }));
+  expect(await within(dialog).findByText('Trường này là bắt buộc.')).toBeInTheDocument();
+  expect(request).not.toHaveBeenCalledWith(expect.stringContaining('/locations'), expect.objectContaining({ method: 'PUT' }));
+
+  // Non-positive integer -> MSG01 and no PUT request.
+  fireEvent.change(durationInput, { target: { value: '0' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu nơi thực hiện' }));
+  expect(await within(dialog).findByText('Trường này là bắt buộc.')).toBeInTheDocument();
+  expect(request).not.toHaveBeenCalledWith(expect.stringContaining('/locations'), expect.objectContaining({ method: 'PUT' }));
+
+  // Valid confirmed duration -> submits durationMinutes: 45.
+  fireEvent.change(durationInput, { target: { value: '45' } });
+  request.mockImplementationOnce(async (_path, options) => ({
+    status: 200,
+    data: {
+      serviceId: catalog[0].id,
+      version: 3,
+      locations: options.body.locations,
+      durationMinutes: options.body.durationMinutes
+    }
+  }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu nơi thực hiện' }));
+
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/services/admin/' + catalog[0].id + '/locations',
+    expect.objectContaining({
+      method: 'PUT',
+      body: {
+        expectedVersion: 2,
+        locations: ['FACILITY', 'HOME'],
+        reason: 'Mở rộng dịch vụ tại nhà',
+        durationMinutes: 45
+      }
+    })
+  ));
+});

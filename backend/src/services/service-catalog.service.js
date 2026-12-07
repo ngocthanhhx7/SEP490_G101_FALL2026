@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { catalogVersionRecord } from '../utils/catalog-version-record.js';
 import { AppError } from '../utils/app-error.js';
+import { GROOMING_SLOT_MINUTES } from '../constants/grooming.js';
 import { workflowHash } from './care/workflow-snapshot.service.js';
 
 const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state'];
@@ -9,6 +10,11 @@ const SPECIES = new Set(['DOG', 'CAT']);
 const SERVICE_LOCATIONS = new Set(['HOME', 'FACILITY', 'OUTDOOR']);
 const SERVICE_STATES = new Set(['DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED']);
 const POLICY_STATES = new Set(['PUBLISHED', 'WITHDRAWN']);
+const FACILITY_DEFAULT_DURATION_MINUTES = GROOMING_SLOT_MINUTES;
+const isFacilityOnlyLocations = (locations) =>
+  Array.isArray(locations) && locations.length > 0 && locations.every((item) => item === 'FACILITY');
+const requiresDurationLocations = (locations) =>
+  Array.isArray(locations) && locations.some((item) => item === 'HOME' || item === 'OUTDOOR');
 function invalid(message = 'Service request is invalid') {
   throw new AppError(422, 'VALIDATION_FAILED', message);
 }
@@ -254,7 +260,10 @@ export function createServiceCatalogService({
       return await connection.transaction(
         async (session) => {
           const now = new Date(clock());
-          const hasPresentation = input.locations !== undefined || Number.isSafeInteger(input.durationMinutes);
+          const effectiveDurationMinutes = Number.isSafeInteger(input.durationMinutes)
+            ? input.durationMinutes
+            : (isFacilityOnlyLocations(input.locations) ? FACILITY_DEFAULT_DURATION_MINUTES : undefined);
+          const hasPresentation = input.locations !== undefined || Number.isSafeInteger(effectiveDurationMinutes);
           const [service] = await Service.create(
             [
               {
@@ -265,8 +274,8 @@ export function createServiceCatalogService({
                   ? {
                       presentation: {
                         locations: input.locations ?? [],
-                        ...(Number.isSafeInteger(input.durationMinutes)
-                          ? { durationMinutes: input.durationMinutes }
+                        ...(Number.isSafeInteger(effectiveDurationMinutes)
+                          ? { durationMinutes: effectiveDurationMinutes }
                           : {}),
                         preparation: [],
                         exclusions: [],
@@ -354,13 +363,28 @@ export function createServiceCatalogService({
             ],
             { session }
           );
-          if (input.locations !== undefined || input.durationMinutes !== undefined) {
+          const effectiveLocations = input.locations ?? service.presentation?.locations ?? [];
+          const facilityOnly = isFacilityOnlyLocations(effectiveLocations);
+          const needsDuration = requiresDurationLocations(effectiveLocations);
+          const existingDuration = service.presentation?.durationMinutes;
+          const shouldAutoFillFacilityDuration =
+            input.state !== 'ARCHIVED' && facilityOnly && !Number.isSafeInteger(existingDuration);
+          if (input.locations !== undefined || input.durationMinutes !== undefined || shouldAutoFillFacilityDuration) {
             if (service.presentation) {
               const setFields = { 'presentation.updatedAt': now };
               const unsetFields = {};
               if (input.locations !== undefined) setFields['presentation.locations'] = input.locations;
-              if (Number.isSafeInteger(input.durationMinutes)) setFields['presentation.durationMinutes'] = input.durationMinutes;
-              else if (input.durationMinutes === null) unsetFields['presentation.durationMinutes'] = 1;
+              if (Number.isSafeInteger(input.durationMinutes)) {
+                setFields['presentation.durationMinutes'] = input.durationMinutes;
+              } else if (input.durationMinutes === null) {
+                if (needsDuration) {
+                  unsetFields['presentation.durationMinutes'] = 1;
+                } else if (shouldAutoFillFacilityDuration) {
+                  setFields['presentation.durationMinutes'] = FACILITY_DEFAULT_DURATION_MINUTES;
+                }
+              } else if (shouldAutoFillFacilityDuration) {
+                setFields['presentation.durationMinutes'] = FACILITY_DEFAULT_DURATION_MINUTES;
+              }
               await Service.updateOne(
                 { _id: id },
                 {
@@ -370,14 +394,17 @@ export function createServiceCatalogService({
                 { session, runValidators: true }
               );
             } else {
+              const resolvedDuration = Number.isSafeInteger(input.durationMinutes)
+                ? input.durationMinutes
+                : (shouldAutoFillFacilityDuration ? FACILITY_DEFAULT_DURATION_MINUTES : undefined);
               await Service.updateOne(
                 { _id: id },
                 {
                   $set: {
                     presentation: {
                       locations: input.locations ?? [],
-                      ...(Number.isSafeInteger(input.durationMinutes)
-                        ? { durationMinutes: input.durationMinutes }
+                      ...(Number.isSafeInteger(resolvedDuration)
+                        ? { durationMinutes: resolvedDuration }
                         : {}),
                       preparation: [],
                       exclusions: [],

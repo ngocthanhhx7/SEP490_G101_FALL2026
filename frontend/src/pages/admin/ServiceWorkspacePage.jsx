@@ -101,9 +101,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
             ...(service ? { expectedVersion: service.version } : { code: form.code.trim() }),
             name: form.name.trim(), description: form.description.trim(), scope: form.scope.trim(),
             species: form.species, locations: form.locations,
-            ...(needsDuration
-              ? { durationMinutes: Number(form.durationMinutes) }
-              : (service ? { durationMinutes: null } : {})),
+            ...(needsDuration ? { durationMinutes: Number(form.durationMinutes) } : {}),
             state: form.state, effectiveAt: new Date(form.effectiveAt).toISOString(), reason
           };
       const result = await request('/services/admin' + (service ? '/' + service.id : ''), { method: service ? 'PUT' : 'POST', body });
