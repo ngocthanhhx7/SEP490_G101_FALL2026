@@ -438,6 +438,8 @@
 .cb-checkout-footnote { color: var(--cb-muted); font-size: .8rem; line-height: 1.55; margin: .8rem 0 0; text-align: left; }
 .cb-feedback { padding: .65rem .8rem; border-radius: .6rem; font-size: .85rem; margin: .75rem 0; line-height: 1.5; }
 .cb-feedback-error { color: #a23b47; background: #fff2f3; border: 1px solid #f5d5d9; }
+.cb-field-error { color: var(--pwc-error, #b42318); font-size: .85rem; font-weight: 600; margin: 0; line-height: 1.4; }
+.cb-new-customer .cb-field-error { color: var(--pwc-error, #b42318); }
 .cb-checkout-feedback { color: #4c3173; background: var(--cb-lavender); }
 .cb-vietqr-panel { display: grid; justify-items: center; gap: 6px; margin: 12px 0; padding: 10px; border: 1px solid var(--cb-line); border-radius: 12px; font-size: 13px; }
 .cb-vietqr-panel > strong { font-size: 17px; color: var(--cb-purple); }
@@ -493,6 +495,7 @@
 }
 .counter-booking-dialog form { display: grid; gap: .8rem; }
 .counter-booking-dialog form label { display: grid; gap: .4rem; font-weight: 700; font-size: .9rem; }
+.counter-booking-dialog .cb-dialog-field { display: grid; gap: .4rem; }
 .counter-booking-dialog input,
 .counter-booking-dialog select {
   width: 100%;

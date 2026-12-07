@@ -832,6 +832,27 @@ describe('time slots', () => {
     await call('post', '/slots').send(slotBody(addDays(TODAY, -1), pet('Bo', ['pet-bathing']))).expect(422);
   });
 
+  test('ST-GRM-15 counter slots enforce >= now + 2 hours and <= now + 30 days', async () => {
+    await sitter();
+    const shopServices = createGroomingShopServices({ connection, clock: () => NOW });
+    const listCounterAt = (clock, date) => createGroomingSlots({
+      connection, clock, shopServices, shiftSource: createShopShiftSource({ connection, clock })
+    }).list(
+      actors.CUSTOMER.userId,
+      { date, pets: [{ petId: String(pets.Bo._id), serviceIds: [sid('pet-bathing')] }] },
+      { counter: true }
+    );
+
+    // Evening 18:30 today: none of 08:00..16:00 can be listed (< now + 2h).
+    const eveningToday = await listCounterAt(() => at(TODAY, '18:30').getTime(), TODAY);
+    expect(eveningToday.slots).toEqual([]);
+
+    // Day +30 at 09:00: only slots <= now + 30 days (08:00, 09:00) are listed, matching booking.book().
+    const day30 = addDays(TODAY, 30);
+    const upperBound = await listCounterAt(() => at(TODAY, '09:00').getTime(), day30);
+    expect(times(upperBound.slots)).toEqual(['08:00:A', '09:00:A']);
+  });
+
   test.each([
     ['a part-time sitter', { type: 'PART_TIME' }],
     ['a sitter without the service capability', { codes: ['hair-trimming'] }],
