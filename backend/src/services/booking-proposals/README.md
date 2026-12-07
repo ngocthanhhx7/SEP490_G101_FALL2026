@@ -15,13 +15,11 @@ rules.
 `booking-payment-expiry.service.js`; it has no separate worker or financial path.
 JOB-03 runs every 60 seconds (R3 2026-12-03). Never-submitted intents
 can expire locally; attempted links require recorded terminal-unpaid evidence
-or a signed provider lookup for each attempt. For ordinary online PREPAY bookings still held (`AWAITING_PAYMENT`) after the
-15-minute deadline, JOB-03 settles verified API-02 `PAID` evidence once per R3
-26.3 and GBR-18 when `orderCode`, `amount`, `amountPaid`, `amountRemaining === 0`,
-`paymentLinkId`, and `paidTransaction` (`reference` + full `amountVnd`) all match,
-transitioning the booking to `DISPATCH_PENDING` (`paymentState: 'PAID'`) without
-sending `MSG67` and treating any subsequent matching webhook as `DUPLICATE`. A
-terminal non-paid link with a positive amount received
+or a signed provider lookup for each attempt. For ordinary online PREPAY
+bookings still held after the deadline, automatic settlement from API-02
+PAID evidence is disabled (PR #706). Even exact full-payment evidence defers
+for reconciliation pending the financial policy owner's explicit decision
+on actual transfer time versus IPN delivery time. A terminal non-paid link with a positive amount received
 can expire only after the sum of its distinct verified late webhook receipts
 matches that amount exactly. The same transaction records one refund obligation
 per transfer for its actual VND amount and releases the booking. Missing,
@@ -108,9 +106,9 @@ new pending intent that the Customer never opened. The service checks intent
 state, version, provider reference, money and submission markers again inside
 the guarded expiry transaction. Verified payments and unresolved receipts block
 expiry except for the exact terminal late-receipt reconciliation described above.
-An already expired booking is never reopened; late payments arriving after
-`PAYMENT_EXPIRED` record one full refund obligation. Incomplete or mismatched
-PAID evidence, missing or ambiguous evidence defers expiry
+No automatic paid lookup writer is registered or exposed. Late IPNs remain
+reconciliation receipts until an approved decision applies; an already expired
+booking is never reopened. PAID, missing or ambiguous evidence defers expiry
 rather than inferring payment failure from a payOS 404.
 
 `paymentLink` preserves `linkRequestedAt` when payOS reports a missing link. A `CREATING`
