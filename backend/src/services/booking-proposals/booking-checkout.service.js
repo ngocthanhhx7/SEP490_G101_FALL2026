@@ -203,7 +203,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
         if (onlineCheckout && !counter) assertSingleBookingService(selections);
-        let responsibilityConsent;
+        let responsibilityConsent = counter?.responsibilityConsent ?? undefined;
         if (responsibility && !counter) {
           const policy = await responsibility.current('booking', session, at);
           if (!policy) fail('RESPONSIBILITY_POLICY_UNAVAILABLE', 'Chính sách trách nhiệm chưa được xuất bản.', 409);

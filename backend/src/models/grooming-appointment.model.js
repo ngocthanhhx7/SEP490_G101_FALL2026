@@ -100,6 +100,12 @@ function appointmentSchema() {
     pickupTransportDecision: new Schema({ at: Date, byStaffId: oid,
       state: { type: String, enum: ['DEPARTED', 'NOT_DEPARTED'] } }, embedded),
     shop: { type: new Schema({ address: { type: String, required: true, maxlength: 500 } }, embedded), required: true },
+    responsibilityConsent: new Schema({
+      versionId: { type: String, required: true, maxlength: 80 },
+      contentHash: { type: String, required: true, maxlength: 128 },
+      effectiveAt: { type: Date, required: true },
+      consentedAt: { type: Date, required: true }
+    }, embedded),
     bookedAt: { type: Date, required: true },
     requestReceipt: { type: new Schema({ key: { type: String, required: true }, fingerprint: { type: String, required: true },
       result: { type: Schema.Types.Mixed, required: true } }, embedded), required: true, select: false },

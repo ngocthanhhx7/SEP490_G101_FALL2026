@@ -12,6 +12,8 @@ import { financeSourceModels } from '../../models/finance-source.model.js';
 import { serviceModel } from '../../models/service.model.js';
 import { pricingModels } from '../../models/pricing.model.js';
 import { notificationModels } from '../../models/notification.model.js';
+import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
+import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 import { assertNoUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 import { groomingSlotsInput } from '../../validators/grooming-booking.validator.js';
 import { randomInt } from 'node:crypto';
@@ -57,6 +59,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
   const col = name => connection.db.collection(name);
   const uow = createUnitOfWork(connection), now = () => new Date(clock());
   const cashReconciliation = createCounterCashReconciliation(connection);
+  const responsibility = createPublicPolicyCatalog({ PolicyVersion: publicPolicyVersionModel(connection), clock });
   // Bug 2: pagination cursor so that deferred intents don't block later ones.
   let scanAfterId = null;
   async function guardStaff(actor, session) {
@@ -155,7 +158,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       fail('QUOTE_CHANGED', 'Price or pickup fee changed; preview the basket again', 409);
     const internal = { session, counter: { staffId, receiptId: receipt.id, method: input.paymentMethod, paidAt: receipt.paidAt,
       phase: receipt.phase ?? 'PAID', ...(receipt.expiresAt ? { expiresAt: receipt.expiresAt } : {}),
-      ...(receipt.providerReceipt ? { providerReceipt: receipt.providerReceipt } : {}) } };
+      ...(receipt.providerReceipt ? { providerReceipt: receipt.providerReceipt } : {}),
+      ...(receipt.responsibilityConsent ? { responsibilityConsent: receipt.responsibilityConsent } : {}) } };
     const customerActor = { userId: customerId, state: 'ACTIVE', roles: ['CUSTOMER'] };
     const bookings = [];
     for (const [index, { visits }] of groups.entries()) {
@@ -904,8 +908,9 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     },
     async checkout(actor, body, key) {
       const staffId = staffOnly(actor);
-      exact(body, ['previewId'], ['previewId']);
+      exact(body, ['previewId', 'acceptResponsibilityPolicy'], ['previewId', 'acceptResponsibilityPolicy']);
       const previewId = id(body.previewId);
+      if (body.acceptResponsibilityPolicy !== true) fail('RESPONSIBILITY_POLICY_REQUIRED', 'Trường này là bắt buộc.', 422);
       if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Idempotency key required');
       const receiptId = digest([staffId, 'COUNTER_BOOKING', key]), fingerprint = digest(body);
       await assertFinanceSourceStorage(connection);
@@ -922,12 +927,20 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const claim = 'counter-preview:' + previewId;
             if (await Command.exists({ _id: claim }).session(session)) fail('QUOTE_ALREADY_USED', 'Counter preview already confirmed', 409);
             const paidAt = now();
+            const policy = await responsibility.current('booking', session, paidAt);
+            if (!policy) fail('RESPONSIBILITY_POLICY_UNAVAILABLE', 'Chính sách trách nhiệm chưa được xuất bản.', 409);
+            const responsibilityConsent = {
+              versionId: policy.versionId,
+              contentHash: policy.contentHash,
+              effectiveAt: policy.effectiveAt,
+              consentedAt: paidAt
+            };
             await cashReconciliation.claimCashFallbacks(preview.input, staffId, receiptId, paidAt, session);
             if (preview.input.paymentMethod === 'COUNTER_VIETQR') {
               if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Counter VietQR is unavailable', 503);
               const intentId = new Types.ObjectId(), expiresAt = new Date(clock() + 15 * 60000);
               const created = await execute(actor, preview.input,
-                { id: receiptId, phase: 'PENDING', paidAt, expiresAt }, session, preview.totals);
+                { id: receiptId, phase: 'PENDING', paidAt, expiresAt, responsibilityConsent }, session, preview.totals);
               const result = { status: 'PENDING', paid: false, receiptId, intentId: String(intentId), receivedBy: staffId,
                 totalVnd: preview.totals.totalVnd, method: 'COUNTER_VIETQR', expiresAt,
                 ...bookingRefs(created.bookings.map(booking => booking.id)), appointmentId: created.appointment?.id ?? null };
@@ -942,7 +955,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
                 { _id: claim, fingerprint, result: { receiptId }, createdAt: paidAt }], { session, ordered: true });
               return result;
             }
-            const created = await execute(actor, preview.input, { id: receiptId, paidAt }, session, preview.totals);
+            const created = await execute(actor, preview.input, { id: receiptId, paidAt, responsibilityConsent }, session, preview.totals);
             const result = { ...paidResult({ ...created, receiptId }), receivedBy: staffId, paidAt,
               method: preview.input.paymentMethod, bookingAmountVnd: bookingTotal(created.bookings),
               groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0 };

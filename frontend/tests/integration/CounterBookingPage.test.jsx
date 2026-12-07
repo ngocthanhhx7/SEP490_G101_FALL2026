@@ -116,9 +116,10 @@ test('counter booking mockup: search customer, pick pet, add services and choose
   await waitFor(() => expect(api.pickupQuote).toHaveBeenCalledWith({ customerId: customer.id, addressId: 'address-1' }));
   expect(await screen.findByText('6,8 km')).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
   await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(1));
-  expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'synthetic-preview' });
+  expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'synthetic-preview', acceptResponsibilityPolicy: true });
   expect(api.preview.mock.calls.at(-1)[0]).toMatchObject({
     customerId: customer.id, petIds: ['pet-1'], paymentMethod: 'COUNTER_CASH',
     pickup: { enabled: true, addressId: 'address-1' }
@@ -140,6 +141,7 @@ test('VietQR keeps cart and both pending orders until verified or cancelled', as
     { target: { value: 'NO' } });
   fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo mã VietQR' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Tạo mã VietQR' }));
   expect(await screen.findByText('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.')).toBeInTheDocument();
   expect(screen.getByText('1 dịch vụ')).toBeInTheDocument();
@@ -225,8 +227,9 @@ test.each([
     await waitFor(() => expect(checkout).toBeEnabled());
   }
 
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(checkout);
-  await waitFor(() => expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'without-pickup' }));
+  await waitFor(() => expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'without-pickup', acceptResponsibilityPolicy: true }));
 });
 test.each(['preview', 'checkout'])('counter pickup can fall back after a distance recheck in %s', async stage => {
   const api = base();
@@ -243,6 +246,7 @@ test.each(['preview', 'checkout'])('counter pickup can fall back after a distanc
   const checkout = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
   fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: 'address-1' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   if (stage === 'checkout') {
     await waitFor(() => expect(checkout).toBeEnabled());
     fireEvent.click(checkout);
@@ -252,7 +256,7 @@ test.each(['preview', 'checkout'])('counter pickup can fall back after a distanc
   await waitFor(() => expect(checkout).toBeEnabled());
   expect(api.checkout).toHaveBeenCalledTimes(stage === 'checkout' ? 1 : 0);
   fireEvent.click(checkout);
-  await waitFor(() => expect(api.checkout.mock.calls.at(-1)[0]).toEqual({ previewId: 'without-pickup' }));
+  await waitFor(() => expect(api.checkout.mock.calls.at(-1)[0]).toEqual({ previewId: 'without-pickup', acceptResponsibilityPolicy: true }));
   if (stage === 'checkout') expect(api.checkout.mock.calls[0][1]).not.toBe(api.checkout.mock.calls[1][1]);
 });
 
@@ -318,6 +322,7 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12 shows MSG32 for a %s Vi
   fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
   const qr = screen.getByRole('button', { name: 'Tạo mã VietQR' });
   await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(qr);
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra thanh toán VietQR' }));
   expect(await screen.findByText('Thanh toán chưa thành công. Vui lòng thử lại.')).toBeInTheDocument();
@@ -347,6 +352,7 @@ test('UC-96 T11 draws provider QR text locally with the cart amount and countdow
     fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
     const button = screen.getByRole('button', { name: 'Tạo mã VietQR' });
     await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
     fireEvent.click(button);
     expect(await screen.findByRole('img', { name: 'Mã VietQR thanh toán tại quầy' })).toHaveAttribute('src', 'data:image/png;base64,c3ludGhldGlj');
     expect(QRCode.toDataURL).toHaveBeenCalledWith(qrCode, expect.any(Object));
@@ -376,6 +382,7 @@ test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirma
   fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
   const qr = screen.getByRole('button', { name: 'Tạo mã VietQR' });
   await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(qr);
   fireEvent.click(await screen.findByRole('button', { name: 'Đổi sang tiền mặt' }));
   expect(api.cancelPayment).toHaveBeenCalledWith('c'.repeat(64), { switchToCash: true });
@@ -466,4 +473,57 @@ test('CounterBookingPage uses noValidate and inline MSG01 on phone lookup, new c
   expect(within(modal).getByRole('combobox', { name: 'Giống' })).toHaveAttribute('aria-invalid', 'true');
   expect(within(modal).getByRole('spinbutton', { name: 'Cân nặng (kg)' })).toHaveAttribute('aria-invalid', 'true');
   expect(api.createPet).not.toHaveBeenCalled();
+});
+
+test('ST-BKG-56: CounterBookingPage requires responsibility policy tick before Cash or VietQR checkout, opens /policies/booking in new tab, and shows generic error on 409', async () => {
+  const api = base();
+  api.checkout
+    .mockRejectedValueOnce({ status: 409, code: 'RESPONSIBILITY_POLICY_UNAVAILABLE' })
+    .mockResolvedValueOnce({ status: 'PAID', paid: true });
+  const { container } = render(<CounterBookingPage api={api} initialDate="2026-11-28" initialPhone="0912345678" />);
+  await screen.findByText('Tắm và vệ sinh thú cưng');
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm khách' }));
+  await screen.findByText(/T\*\*\* T\*\* Lan · hạng Bạc/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mít/ }));
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const checkbox = screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' });
+  expect(checkbox).not.toBeChecked();
+  const policyLink = screen.getByRole('link', { name: 'chính sách trách nhiệm' });
+  expect(policyLink).toHaveAttribute('href', '/policies/booking');
+  expect(policyLink).toHaveAttribute('target', '_blank');
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+
+  // Unticked + Cash -> blocked with inline MSG01 under checkbox.
+  const cashButton = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  fireEvent.click(cashButton);
+  const errorNode = await screen.findByText('Trường này là bắt buộc.');
+  expect(checkbox).toHaveAttribute('aria-invalid', 'true');
+  expect(checkbox).toHaveAttribute('aria-describedby', errorNode.id);
+  expect(api.checkout).not.toHaveBeenCalled();
+
+  // Unticked + VietQR -> still blocked without calling API.
+  fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
+  const qrButton = screen.getByRole('button', { name: 'Tạo mã VietQR' });
+  await waitFor(() => expect(qrButton).toBeEnabled());
+  fireEvent.click(qrButton);
+  expect(api.checkout).not.toHaveBeenCalled();
+
+  // Tick checkbox -> clears MSG01; backend 409 shows generic message and keeps cart.
+  fireEvent.click(checkbox);
+  expect(screen.queryByText('Trường này là bắt buộc.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiền mặt' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
+  expect(await screen.findByText('Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.')).toBeVisible();
+  expect(screen.getByText('1 dịch vụ')).toBeInTheDocument();
+  expect(api.checkout).toHaveBeenCalledWith({ previewId: 'synthetic-preview', acceptResponsibilityPolicy: true }, expect.any(String));
+
+  // Succeeding checkout clears cart and resets checkbox.
+  fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
+  expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' })).not.toBeChecked();
 });

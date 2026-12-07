@@ -251,8 +251,11 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [vietQrPayment, setVietQrPayment] = useState(null);
   const [pendingReceipt, setPendingReceipt] = useState(null);
   const [groomingAnswers, setGroomingAnswers] = useState({});
+  const [responsibilityAccepted, setResponsibilityAccepted] = useState(false);
+  const [responsibilityError, setResponsibilityError] = useState('');
   const requestKey = useRef(null);
   const addPetButtonRef = useRef(null);
+  const responsibilityRef = useRef(null);
   const wasPetDialogOpen = useRef(false);
 
   useEffect(() => {
@@ -413,7 +416,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       return;
     }
     setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setGroomingAnswers({});
-    setVietQrPayment(null); setCashFallback(null);
+    setVietQrPayment(null); setCashFallback(null); setResponsibilityAccepted(false); setResponsibilityError('');
     try {
       const result = await api.lookup(compactPhone);
       const found = result?.customer ?? result;
@@ -491,13 +494,19 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   }
   async function checkout() {
     if (!ready) return;
-    setBusy(true); setCheckoutMessage(''); setVietQrPayment(null);
+    if (!responsibilityAccepted) {
+      setResponsibilityError(COMMON_MESSAGES.MSG01);
+      responsibilityRef.current?.focus();
+      return;
+    }
+    setBusy(true); setCheckoutMessage(''); setResponsibilityError(''); setVietQrPayment(null);
     requestKey.current ??= globalThis.crypto.randomUUID();
     try {
-      const result = await api.checkout({ previewId: quote.previewId }, requestKey.current);
+      const result = await api.checkout({ previewId: quote.previewId, acceptResponsibilityPolicy: true }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
         setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setCashFallback(null);
+        setResponsibilityAccepted(false); setResponsibilityError('');
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
         setPendingReceipt(result.receiptId);
         setVietQrPayment(result);
@@ -519,6 +528,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
         setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
         setPendingReceipt(null); setVietQrPayment(null);
+        setResponsibilityAccepted(false); setResponsibilityError('');
       } else if (unpaidQrStatuses.includes(result.status)) {
         setCheckoutMessage(PRODUCT_MESSAGES.MSG32);
         setPendingReceipt(null); setVietQrPayment(null); requestKey.current = null;
@@ -723,6 +733,35 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           <div className="cb-total"><span>Tổng tiền</span><strong>{counterBookingCurrency(total)}</strong></div>
         </div>
         {quoteError && <p role="alert" className="cb-feedback cb-feedback-error">{quoteError}</p>}
+        <div className="cb-responsibility-consent">
+          <label className="cb-responsibility-label">
+            <input
+              ref={responsibilityRef}
+              type="checkbox"
+              checked={responsibilityAccepted}
+              disabled={busy || Boolean(pendingReceipt)}
+              aria-required="true"
+              aria-invalid={responsibilityError ? 'true' : undefined}
+              aria-describedby={responsibilityError ? 'cb-responsibility-error' : undefined}
+              onChange={event => {
+                setResponsibilityAccepted(event.target.checked);
+                if (event.target.checked && responsibilityError) setResponsibilityError('');
+                requestKey.current = null;
+              }}
+            />
+            <span>
+              Khách đồng ý{' '}
+              <a href="/policies/booking" target="_blank" rel="noopener noreferrer">
+                chính sách trách nhiệm
+              </a>
+            </span>
+          </label>
+          {responsibilityError && (
+            <p id="cb-responsibility-error" className="cb-field-error" role="alert">
+              {responsibilityError}
+            </p>
+          )}
+        </div>
         <fieldset className="cb-payment-method"><legend>Cách thanh toán</legend>
           {[['COUNTER_CASH', 'Tiền mặt'], ['COUNTER_VIETQR', 'VietQR']].map(([value, label]) =>
             <label className={paymentMethod === value ? 'is-selected' : ''} key={value}>

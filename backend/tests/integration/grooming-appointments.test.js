@@ -1049,8 +1049,21 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       pickup: { enabled: false }, answers: [{ petId: ownerPetId, biteOrScratch: 'NO', skinCondition: 'NO' }]
     }).expect(200)).body.data;
     expect(preview.totalVnd).toBe(200_000);
+    const { publicPolicyVersionModel } = await import('../../src/models/public-policy-version.model.js');
+    const PolicyVersion = publicPolicyVersionModel(connection);
+    await PolicyVersion.createCollection().catch(() => {});
+    await PolicyVersion.updateOne(
+      { slug: 'booking', versionId: 'synthetic-counter-policy-v1' },
+      { $setOnInsert: {
+        slug: 'booking', versionId: 'synthetic-counter-policy-v1', status: 'APPROVED',
+        title: 'Synthetic responsibility policy', purpose: 'Synthetic fixture',
+        effectiveAt: new Date(currentNow - 86400000), approvedAt: new Date(currentNow - 86400000),
+        approvedBy: 'synthetic', sourceRef: 'synthetic-counter-fixture', contentHash: 'synthetic-hash-v1', sections: []
+      } },
+      { upsert: true }
+    );
     const checkout = (await postCounter('').set('Idempotency-Key', 'uc96-job05-spa-prepayment')
-      .send({ previewId: preview.previewId }).expect(201)).body.data;
+      .send({ previewId: preview.previewId, acceptResponsibilityPolicy: true }).expect(201)).body.data;
     expect(checkout).toMatchObject({ status: 'PAID', paid: true, totalVnd: 200_000, groomingAmountVnd: 200_000 });
     const filter = { _id: new mongoose.Types.ObjectId(checkout.appointmentId) };
     const prepaid = await db.collection('groomingappointments').findOne(filter);

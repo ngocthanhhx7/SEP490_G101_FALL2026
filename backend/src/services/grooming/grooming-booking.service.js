@@ -173,7 +173,8 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
               amountVnd: payableVnd, paidAt: counter.paidAt, receivedBy: new Types.ObjectId(counter.staffId) },
             prepaid: { receiptId: counter.receiptId, amountVnd: payableVnd, method: counter.method,
               receivedBy: new Types.ObjectId(counter.staffId), paidAt: counter.paidAt }
-          }) } : {}),
+          }),
+          ...(counter.responsibilityConsent ? { responsibilityConsent: counter.responsibilityConsent } : {}) } : {}),
         shop: { address }, bookedAt: at
       });
       const plain = doc.toObject();
