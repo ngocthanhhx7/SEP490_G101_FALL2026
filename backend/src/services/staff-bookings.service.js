@@ -4,8 +4,6 @@ import { hasRole } from '../utils/roles.js';
 import { fail, id } from '../validators/pet-care.validator.js';
 import { parseStaffBookingsQuery } from '../validators/staff-bookings.validator.js';
 
-const NAME_MATCH_LIMIT = 200;
-
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -71,45 +69,6 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
       const andClauses = [{ counterProfileHidden: { $ne: true } }];
       if (parsed.state) andClauses.push({ state: parsed.state });
 
-      if (parsed.search) {
-        const pattern = escapeRegex(parsed.search);
-        const strippedCode = parsed.search.replace(/^#/u, '').trim();
-        const [namedUsers, phoneUsers] = await Promise.all([
-          connection.db.collection('users').find(
-            { displayName: { $regex: pattern, $options: 'i' } },
-            { projection: { _id: 1 }, maxTimeMS: 2000 }
-          ).limit(NAME_MATCH_LIMIT).toArray(),
-          parsed.phone && typeof phones?.userIdsByPhone === 'function'
-            ? phones.userIdsByPhone(parsed.phone)
-            : Promise.resolve([])
-        ]);
-        const customerIds = [...new Map(
-          [...namedUsers.map(user => user._id), ...phoneUsers].map(oid => [String(oid), oid])
-        ).values()];
-
-        const searchOr = [
-          { bookingCode: { $regex: pattern, $options: 'i' } },
-          { code: { $regex: pattern, $options: 'i' } }
-        ];
-        if (/^[a-f0-9]{24}$/i.test(strippedCode)) {
-          searchOr.push({ _id: new Types.ObjectId(strippedCode) });
-        } else if (/^[a-f0-9]{6,23}$/i.test(strippedCode)) {
-          searchOr.push({
-            $expr: {
-              $regexMatch: {
-                input: { $toString: '$_id' },
-                regex: `${strippedCode}$`,
-                options: 'i'
-              }
-            }
-          });
-        }
-        if (customerIds.length > 0) {
-          searchOr.push({ customerId: { $in: customerIds } });
-        }
-        andClauses.push({ $or: searchOr });
-      }
-
       let startAt = null;
       if (parsed.from || parsed.to) {
         startAt = {};
@@ -145,64 +104,125 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
         'checkoutSnapshot.customerVisits.snapshots.care.pets.name': 1
       };
 
-      const rows = startAt
-        ? await connection.db.collection('bookings').aggregate([
+      let rows;
+      if (parsed.search || startAt) {
+        const pipeline = [
           { $match: filter },
-          { $sort: { _id: -1 } },
-          {
+          { $sort: { _id: -1 } }
+        ];
+
+        if (parsed.search) {
+          const pattern = escapeRegex(parsed.search);
+          const strippedCode = parsed.search.replace(/^#/u, '').trim();
+          const phoneUsers = parsed.phone && typeof phones?.userIdsByPhone === 'function'
+            ? await phones.userIdsByPhone(parsed.phone)
+            : [];
+
+          pipeline.push({
             $lookup: {
-              from: 'visits',
-              let: { bookingId: '$_id' },
+              from: 'users',
+              let: { customerId: '$customerId' },
               pipeline: [
                 {
                   $match: {
-                    $expr: { $eq: ['$bookingId', '$$bookingId'] },
-                    state: { $ne: 'SUPERSEDED' }
+                    $expr: { $eq: ['$_id', '$$customerId'] },
+                    displayName: { $regex: pattern, $options: 'i' }
                   }
                 },
-                {
-                  $group: {
-                    _id: null,
-                    matched: {
-                      $sum: {
-                        $cond: [
-                          {
-                            $and: [
-                              { $ne: ['$startAt', null] },
-                              ...(startAt.$gte ? [{ $gte: ['$startAt', startAt.$gte] }] : []),
-                              ...(startAt.$lt ? [{ $lt: ['$startAt', startAt.$lt] }] : [])
-                            ]
-                          },
-                          1,
-                          0
-                        ]
+                { $limit: 1 },
+                { $project: { _id: 1 } }
+              ],
+              as: '_searchUser'
+            }
+          });
+
+          const searchOr = [
+            { bookingCode: { $regex: pattern, $options: 'i' } },
+            { code: { $regex: pattern, $options: 'i' } },
+            { '_searchUser.0': { $exists: true } }
+          ];
+          if (/^[a-f0-9]{24}$/i.test(strippedCode)) {
+            searchOr.push({ _id: new Types.ObjectId(strippedCode) });
+          } else if (/^[a-f0-9]{6,23}$/i.test(strippedCode)) {
+            searchOr.push({
+              $expr: {
+                $regexMatch: {
+                  input: { $toString: '$_id' },
+                  regex: `${strippedCode}$`,
+                  options: 'i'
+                }
+              }
+            });
+          }
+          if (phoneUsers.length > 0) {
+            searchOr.push({ customerId: { $in: phoneUsers } });
+          }
+          pipeline.push({ $match: { $or: searchOr } });
+        }
+
+        if (startAt) {
+          pipeline.push(
+            {
+              $lookup: {
+                from: 'visits',
+                let: { bookingId: '$_id' },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: { $eq: ['$bookingId', '$$bookingId'] },
+                      state: { $ne: 'SUPERSEDED' }
+                    }
+                  },
+                  {
+                    $group: {
+                      _id: null,
+                      matched: {
+                        $sum: {
+                          $cond: [
+                            {
+                              $and: [
+                                { $ne: ['$startAt', null] },
+                                ...(startAt.$gte ? [{ $gte: ['$startAt', startAt.$gte] }] : []),
+                                ...(startAt.$lt ? [{ $lt: ['$startAt', startAt.$lt] }] : [])
+                              ]
+                            },
+                            1,
+                            0
+                          ]
+                        }
                       }
                     }
                   }
-                }
-              ],
-              as: '_visitDateCheck'
+                ],
+                as: '_visitDateCheck'
+              }
+            },
+            {
+              $match: {
+                $or: [
+                  { '_visitDateCheck.0.matched': { $gt: 0 } },
+                  {
+                    '_visitDateCheck.0': { $exists: false },
+                    'checkoutSnapshot.customerVisits': { $elemMatch: { startAt } }
+                  }
+                ]
+              }
             }
-          },
-          {
-            $match: {
-              $or: [
-                { '_visitDateCheck.0.matched': { $gt: 0 } },
-                {
-                  '_visitDateCheck.0': { $exists: false },
-                  'checkoutSnapshot.customerVisits': { $elemMatch: { startAt } }
-                }
-              ]
-            }
-          },
+          );
+        }
+
+        pipeline.push(
           { $limit: parsed.limit + 1 },
           { $project: projection }
-        ], { maxTimeMS: 10000 }).toArray()
-        : await connection.db.collection('bookings')
+        );
+        rows = await connection.db.collection('bookings').aggregate(pipeline, { maxTimeMS: 10000 }).toArray();
+      } else {
+        rows = await connection.db.collection('bookings')
           .find(filter, { projection, maxTimeMS: 5000 })
           .sort({ _id: -1 })
           .limit(parsed.limit + 1)
           .toArray();
+      }
 
       const page = rows.slice(0, parsed.limit);
       if (page.some(row => typeof row.state !== 'string' || !row.state)) {

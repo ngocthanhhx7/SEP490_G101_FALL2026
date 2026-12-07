@@ -418,6 +418,204 @@ describe('IT-N03: GET /api/v1/staff/bookings', () => {
       .expect(200);
     expect(dec21Res.body.data.items.map(item => item.bookingCode)).toEqual(['RESCHED-SUP-001']);
   });
+
+  test('name search handles >200 matching customers without truncation, paginates stably, combines with date/state, and escapes regex characters', async () => {
+    const bulkUserIds = [];
+    const bulkUsers = [];
+    const baseUserHex = '67700000000000000000';
+    for (let i = 0; i < 201; i += 1) {
+      const uid = new Types.ObjectId(`${baseUserHex}${String(i).padStart(4, '0')}`);
+      bulkUserIds.push(uid);
+      bulkUsers.push({
+        _id: uid,
+        displayName: `Khách Trùng Tên ${String(i).padStart(3, '0')}`,
+        roles: ['CUSTOMER'],
+        state: 'ACTIVE'
+      });
+    }
+    const regexUserId = new Types.ObjectId(`${baseUserHex}0900`);
+    bulkUsers.push({
+      _id: regexUserId,
+      displayName: 'Lê (VIP) Hương',
+      roles: ['CUSTOMER'],
+      state: 'ACTIVE'
+    });
+    const pageUserIds = [
+      new Types.ObjectId(`${baseUserHex}0901`),
+      new Types.ObjectId(`${baseUserHex}0902`),
+      new Types.ObjectId(`${baseUserHex}0903`)
+    ];
+    for (let i = 0; i < pageUserIds.length; i += 1) {
+      bulkUsers.push({
+        _id: pageUserIds[i],
+        displayName: `Nhóm Phân Trang ${i + 1}`,
+        roles: ['CUSTOMER'],
+        state: 'ACTIVE'
+      });
+    }
+
+    await col('users').insertMany(bulkUsers);
+
+    const targetCustomer201 = bulkUserIds[200];
+    const b201Id = new Types.ObjectId('677100000000000000000201');
+    const v201Id = new Types.ObjectId();
+    const regexBookingId = new Types.ObjectId('677100000000000000000900');
+    const regexVisitId = new Types.ObjectId();
+
+    const bookingsToInsert = [
+      {
+        _id: b201Id,
+        bookingCode: 'BK-NAME-201',
+        customerId: targetCustomer201,
+        state: 'ASSIGNED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visitIds: [v201Id],
+        createdAt: new Date('2026-12-05T00:00:00Z'),
+        checkoutSnapshot: {
+          customerVisits: [{
+            _id: v201Id,
+            startAt: new Date('2026-12-22T02:00:00Z'),
+            endAt: new Date('2026-12-22T03:00:00Z'),
+            snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Miu' }] }
+          }]
+        }
+      },
+      {
+        _id: regexBookingId,
+        bookingCode: 'BK-REGEX-001',
+        customerId: regexUserId,
+        state: 'COMPLETED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visitIds: [regexVisitId],
+        createdAt: new Date('2026-12-05T01:00:00Z'),
+        checkoutSnapshot: {
+          customerVisits: [{
+            _id: regexVisitId,
+            startAt: new Date('2026-12-23T02:00:00Z'),
+            endAt: new Date('2026-12-23T03:00:00Z'),
+            snapshots: { serviceName: 'Dắt chó đi dạo', careMinutes: 30, pets: [{ name: 'Bơ' }] }
+          }]
+        }
+      }
+    ];
+    const visitsToInsert = [
+      {
+        _id: v201Id,
+        bookingId: b201Id,
+        customerId: targetCustomer201,
+        sitterId: sitterUser.oid,
+        state: 'ASSIGNED',
+        startAt: new Date('2026-12-22T02:00:00Z'),
+        endAt: new Date('2026-12-22T03:00:00Z'),
+        snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Miu' }] }
+      },
+      {
+        _id: regexVisitId,
+        bookingId: regexBookingId,
+        customerId: regexUserId,
+        sitterId: sitterUser.oid,
+        state: 'COMPLETED',
+        startAt: new Date('2026-12-23T02:00:00Z'),
+        endAt: new Date('2026-12-23T03:00:00Z'),
+        snapshots: { serviceName: 'Dắt chó đi dạo', careMinutes: 30, pets: [{ name: 'Bơ' }] }
+      }
+    ];
+
+    // 3 matching customers x 3 bookings each = 9 bookings across multiple dates/states
+    const expectedPageBookingIds = [];
+    let seq = 1;
+    for (let u = 0; u < pageUserIds.length; u += 1) {
+      for (let k = 0; k < 3; k += 1) {
+        const bid = new Types.ObjectId(`67720000000000000000${String(seq).padStart(4, '0')}`);
+        const vid = new Types.ObjectId();
+        const day = k === 0 ? '2026-12-24' : '2026-12-25';
+        const state = k === 0 ? 'ASSIGNED' : 'COMPLETED';
+        expectedPageBookingIds.push(String(bid));
+        bookingsToInsert.push({
+          _id: bid,
+          bookingCode: `BK-PAGE-${String(seq).padStart(2, '0')}`,
+          customerId: pageUserIds[u],
+          state,
+          paymentMode: 'PREPAY',
+          paymentState: 'PAID',
+          visitIds: [vid],
+          createdAt: new Date(Date.parse('2026-12-06T00:00:00Z') + seq * 1000),
+          checkoutSnapshot: {
+            customerVisits: [{
+              _id: vid,
+              startAt: new Date(`${day}T02:00:00Z`),
+              endAt: new Date(`${day}T03:00:00Z`),
+              snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+            }]
+          }
+        });
+        visitsToInsert.push({
+          _id: vid,
+          bookingId: bid,
+          customerId: pageUserIds[u],
+          sitterId: sitterUser.oid,
+          state,
+          startAt: new Date(`${day}T02:00:00Z`),
+          endAt: new Date(`${day}T03:00:00Z`),
+          snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+        });
+        seq += 1;
+      }
+    }
+
+    await col('bookings').insertMany(bookingsToInsert);
+    await col('visits').insertMany(visitsToInsert);
+
+    try {
+      // 1. 201 customers share the same name; only customer #201 has a booking -> found on page 1
+      const res201 = await request(app)
+        .get('/api/v1/staff/bookings?search=' + encodeURIComponent('Khách Trùng Tên'))
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(res201.body.data.items.map(item => item.bookingCode)).toEqual(['BK-NAME-201']);
+
+      // 2. Multiple customers matching name, multiple bookings each, small limit=3 -> all 9 without dupes/drops
+      const paged = [];
+      let nextCursor = null;
+      let hops = 0;
+      do {
+        const url = '/api/v1/staff/bookings?limit=3&search=' + encodeURIComponent('Nhóm Phân Trang')
+          + (nextCursor ? '&cursor=' + encodeURIComponent(nextCursor) : '');
+        const pageRes = await request(app).get(url).set(cookieFor(staffUser)).expect(200);
+        paged.push(...pageRes.body.data.items);
+        nextCursor = pageRes.body.data.nextCursor;
+        hops += 1;
+        expect(hops).toBeLessThanOrEqual(5);
+      } while (nextCursor);
+      expect(paged).toHaveLength(9);
+      expect(new Set(paged.map(item => item.id)).size).toBe(9);
+      expect(paged.map(item => item.id)).toEqual([...expectedPageBookingIds].reverse());
+
+      // 3. Name + date (+ state) combined returns only bookings matching all filters
+      const comboRes = await request(app)
+        .get('/api/v1/staff/bookings?search=' + encodeURIComponent('Nhóm Phân Trang') + '&from=2026-12-24&to=2026-12-24&state=ASSIGNED')
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(comboRes.body.data.items.map(item => item.bookingCode)).toEqual(['BK-PAGE-07', 'BK-PAGE-04', 'BK-PAGE-01']);
+
+      const comboMiss = await request(app)
+        .get('/api/v1/staff/bookings?search=' + encodeURIComponent('Nhóm Phân Trang') + '&from=2026-12-24&to=2026-12-24&state=COMPLETED')
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(comboMiss.body.data.items).toEqual([]);
+
+      // 4. Regex special characters like "(" do not break query and match literal name
+      const regexRes = await request(app)
+        .get('/api/v1/staff/bookings?search=' + encodeURIComponent('('))
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(regexRes.body.data.items.map(item => item.bookingCode)).toEqual(['BK-REGEX-001']);
+    } finally {
+      await col('users').deleteMany({ _id: { $in: [...bulkUserIds, regexUserId, ...pageUserIds] } });
+    }
+  });
 });
 
 describe('IT-N24: Visit notification deepLinks and intent resolution', () => {
