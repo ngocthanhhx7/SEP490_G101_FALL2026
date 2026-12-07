@@ -195,7 +195,7 @@ export function createProductOrderManagementService({
   if (typeof phones?.userIdsByPhone !== 'function' || typeof phones?.phonesOf !== 'function') {
     throw new TypeError('A customer phone directory is required');
   }
-  const { Product, ProductOrder, ProductCustomerRefusal } = productSalesModels(connection);
+  const { Product, ProductOrder, ProductCustomerRefusal, FaultyProductClaim } = productSalesModels(connection);
   const User = userModel(connection);
   const updateOrder = createOrderTransition({ connection, Product, ProductOrder, clock });
 
@@ -376,27 +376,153 @@ export function createProductOrderManagementService({
         stock: 'RELEASE'
       });
     },
-    // Admin tab "Order refunds": online orders marked for an accounting refund.
+    // Admin tab "Order refunds": online orders marked for an accounting refund, approved faulty-product claim
+    // refunds (including COD), and approved order complaint refunds (R3 17.1.1).
     async listOrderRefunds(actor, query) {
       if (actor?.state !== 'ACTIVE' || !Array.isArray(actor.roles)) throw productSalesErrors.unauthenticated();
       if (!actor.roles.includes('ADMIN')) throw productSalesErrors.forbidden();
       const { page, limit } = parseOrderListQuery(query);
-      const filter = { channel: { $ne: COUNTER_CHANNEL }, refundMarked: true };
-      const [docs, total] = await Promise.all([
-        ProductOrder.find(filter)
-          .sort({ cancelledAt: -1, returnedAt: -1, updatedAt: -1, _id: -1 })
-          .skip((page - 1) * limit)
-          .limit(limit)
-          .lean(),
-        ProductOrder.countDocuments(filter)
-      ]);
-      const customers = await customerDetails([...new Set(docs.map((doc) => String(doc.customerId)))]);
-      return {
-        items: docs.map((doc) => toAdminOrderView(doc, customers.get(String(doc.customerId)))),
-        page,
-        limit,
-        total
+      const toIso = (value) => {
+        if (!value) return null;
+        const parsed = value instanceof Date ? value : new Date(value);
+        return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
       };
+      const complaintCodeOf = (doc) => {
+        if (typeof doc.code === 'string' && doc.code.trim()) return doc.code.trim();
+        const raw = String(doc._id ?? '').replaceAll('-', '').toUpperCase();
+        return `KN-${raw.slice(0, 12)}`;
+      };
+      const [orderDocs, claimDocs, complaintDocs] = await Promise.all([
+        ProductOrder.find({ channel: { $ne: COUNTER_CHANNEL }, refundMarked: true }).maxTimeMS(5000).lean(),
+        FaultyProductClaim.find({ status: 'REFUND_APPROVED', refundAmountVnd: { $gt: 0 } }).maxTimeMS(5000).lean(),
+        typeof connection.db?.collection === 'function'
+          ? connection.db.collection('cases').find({
+              kind: 'COMPLAINT',
+              orderId: { $exists: true, $ne: null },
+              'moneyDecision.amountVnd': { $gt: 0 }
+            }, { maxTimeMS: 5000 }).toArray()
+          : []
+      ]);
+
+      const orderMap = new Map(orderDocs.map((doc) => [String(doc._id), doc]));
+      const extraOrderIds = [
+        ...claimDocs.map((doc) => String(doc.orderId)),
+        ...complaintDocs.map((doc) => String(doc.orderId))
+      ].filter((id) => /^[a-f\d]{24}$/iu.test(id) && !orderMap.has(id));
+      if (extraOrderIds.length) {
+        const extraOrders = await ProductOrder.find({
+          _id: { $in: [...new Set(extraOrderIds)] },
+          channel: { $ne: COUNTER_CHANNEL }
+        }).maxTimeMS(5000).lean();
+        for (const doc of extraOrders) orderMap.set(String(doc._id), doc);
+      }
+
+      const rawEntries = [];
+      for (const doc of orderDocs) {
+        const recordedAt = toIso(doc.cancelledAt ?? doc.returnedAt ?? doc.updatedAt ?? doc.createdAt);
+        rawEntries.push({
+          kind: 'ORDER',
+          id: String(doc._id),
+          customerId: String(doc.customerId),
+          recordedAt,
+          sortMs: recordedAt ? Date.parse(recordedAt) : 0,
+          orderDoc: doc
+        });
+      }
+      for (const claim of claimDocs) {
+        const parentOrder = orderMap.get(String(claim.orderId));
+        if (!parentOrder) continue;
+        const recordedAt = toIso(claim.decidedAt ?? claim.updatedAt ?? claim.createdAt);
+        rawEntries.push({
+          kind: 'FAULTY_PRODUCT_CLAIM',
+          id: String(claim._id),
+          customerId: String(claim.customerId ?? parentOrder.customerId),
+          recordedAt,
+          sortMs: recordedAt ? Date.parse(recordedAt) : 0,
+          orderDoc: parentOrder,
+          claim
+        });
+      }
+      for (const complaint of complaintDocs) {
+        const parentOrder = orderMap.get(String(complaint.orderId));
+        if (!parentOrder) continue;
+        const recordedAt = toIso(
+          complaint.moneyDecision?.decidedAt ?? complaint.resolvedAt ?? complaint.updatedAt ?? complaint.createdAt
+        );
+        rawEntries.push({
+          kind: 'ORDER_COMPLAINT',
+          id: String(complaint._id),
+          customerId: String(complaint.customerId ?? parentOrder.customerId),
+          recordedAt,
+          sortMs: recordedAt ? Date.parse(recordedAt) : 0,
+          orderDoc: parentOrder,
+          complaint
+        });
+      }
+
+      rawEntries.sort((left, right) => (right.sortMs - left.sortMs) || right.id.localeCompare(left.id));
+      const total = rawEntries.length;
+      const sliced = rawEntries.slice((page - 1) * limit, page * limit);
+      const customers = sliced.length
+        ? await customerDetails([...new Set(sliced.map((entry) => entry.customerId))])
+        : new Map();
+
+      const items = sliced.map((entry) => {
+        const customer = customers.get(entry.customerId);
+        const base = toAdminOrderView(entry.orderDoc, customer);
+        if (entry.kind === 'FAULTY_PRODUCT_CLAIM') {
+          const { claim } = entry;
+          return {
+            ...base,
+            id: entry.id,
+            orderId: String(entry.orderDoc._id),
+            code: claim.orderCode || base.code,
+            refundSource: 'FAULTY_PRODUCT_CLAIM',
+            sourceId: entry.id,
+            sourceCode: claim.code,
+            productName: claim.productName,
+            quantity: claim.quantity,
+            problemType: claim.problemType,
+            refundMarked: true,
+            refundAmountVnd: claim.refundAmountVnd,
+            recordedAt: entry.recordedAt,
+            customer: {
+              id: entry.customerId,
+              displayName: customer?.displayName ?? claim.customerName ?? null,
+              phone: customer?.phone ?? null
+            }
+          };
+        }
+        if (entry.kind === 'ORDER_COMPLAINT') {
+          const { complaint } = entry;
+          return {
+            ...base,
+            id: entry.id,
+            orderId: String(entry.orderDoc._id),
+            refundSource: 'ORDER_COMPLAINT',
+            sourceId: entry.id,
+            sourceCode: complaintCodeOf(complaint),
+            refundMarked: true,
+            refundAmountVnd: complaint.moneyDecision.amountVnd,
+            recordedAt: entry.recordedAt,
+            customer: {
+              id: entry.customerId,
+              displayName: customer?.displayName ?? null,
+              phone: customer?.phone ?? null
+            }
+          };
+        }
+        return {
+          ...base,
+          orderId: String(entry.orderDoc._id),
+          refundSource: 'ORDER',
+          sourceId: entry.id,
+          sourceCode: base.code,
+          recordedAt: entry.recordedAt
+        };
+      });
+
+      return { items, page, limit, total };
     }
   });
 }
