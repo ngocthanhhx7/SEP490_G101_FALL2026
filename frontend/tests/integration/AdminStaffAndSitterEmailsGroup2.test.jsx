@@ -200,6 +200,9 @@ test('ST3-40: SitterApplicationPage receipt displays MSG36 with the application 
   fireEvent.change(screen.getByLabelText(/Mặt sau CCCD/), { target: { files: [validImage('back.jpg')] } });
   fireEvent.change(screen.getByLabelText(/Ảnh chân dung/), { target: { files: [validImage('portrait.jpg')] } });
   fireEvent.click(screen.getByLabelText(/Tôi đồng ý với Điều khoản dịch vụ/));
+  // The form has three phases; every field is filled, so both steps advance to the submit button.
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục →' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục →' }));
   fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
 
   expect(await screen.findByText('Cảm ơn bạn! Đơn ứng tuyển HS-2026-0040 của bạn đã được tiếp nhận. Paw World sẽ gọi cho bạn để hẹn phỏng vấn.')).toBeInTheDocument();
