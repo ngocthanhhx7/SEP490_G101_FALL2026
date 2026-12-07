@@ -179,7 +179,7 @@ function OverviewTile({ tile }) {
       </div>
       <p className="pwc-overview__value">{tile.value}</p>
       <p className="pwc-overview__note">{tile.note}</p>
-      <Link className="pwc-overview__link" to={tile.to}>
+      <Link className="pwc-action-link pwc-overview__link" to={tile.to}>
         Xem danh sách <ArrowRight size={15} aria-hidden="true" />
       </Link>
     </article>
@@ -206,7 +206,7 @@ function OpenOverThreeDaysSection({ items, kind }) {
                 <th scope="col">Khách hàng</th>
                 <th scope="col">Lịch đặt</th>
                 <th scope="col">Số ngày mở</th>
-                <th scope="col"><span className="pwc-visually-hidden">Thao tác</span></th>
+                <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -220,7 +220,7 @@ function OpenOverThreeDaysSection({ items, kind }) {
                   <td>{row.referenceCode || '—'}</td>
                   <td><span className="pwc-overview__days">{row.openDays} ngày</span></td>
                   <td>
-                    <Link className="pwc-overview__action-link" to={caseDetailPath(row, kind)}>
+                    <Link className="pwc-action-link pwc-overview__action-link" to={caseDetailPath(row, kind)}>
                       Xem <ArrowRight size={15} aria-hidden="true" />
                     </Link>
                   </td>

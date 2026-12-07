@@ -82,7 +82,9 @@ describe('StaffDashboardPage (UC-81, IT-N10, IT-N05)', () => {
       const card = screen.getByRole('heading', { name: title }).closest('article');
       expect(card).not.toBeNull();
       expect(within(card).getByText(count)).toBeVisible();
-      expect(within(card).getByRole('link', { name: /Xem danh sách/i })).toHaveAttribute('href', href);
+      const link = within(card).getByRole('link', { name: /Xem danh sách/i });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveClass('pwc-action-link', 'pwc-overview__link');
     }
 
     const oldSection = screen.getByRole('region', { name: 'Mở hơn 3 ngày' });
@@ -92,7 +94,9 @@ describe('StaffDashboardPage (UC-81, IT-N10, IT-N05)', () => {
     expect(within(oldSection).getByText('5 ngày')).toBeVisible();
     const viewLinks = within(oldSection).getAllByRole('link', { name: /Xem/i });
     expect(viewLinks[0]).toHaveAttribute('href', '/cases/507f1f77bcf86cd799439011');
+    expect(viewLinks[0]).toHaveClass('pwc-action-link', 'pwc-overview__action-link');
     expect(viewLinks[1]).toHaveAttribute('href', '/staff/complaints?complaint=507f1f77bcf86cd799439013');
+    expect(viewLinks[1]).toHaveClass('pwc-action-link', 'pwc-overview__action-link');
   });
 });
 
@@ -169,22 +173,28 @@ describe('AdminDashboardPage (UC-54, IT-N29, IT-N30, IT-N05)', () => {
       const card = screen.getByRole('heading', { name: title }).closest('article');
       expect(card).not.toBeNull();
       expect(within(card).getByText(count)).toBeVisible();
-      expect(within(card).getByRole('link', { name: /Xem danh sách/i })).toHaveAttribute('href', href);
+      const link = within(card).getByRole('link', { name: /Xem danh sách/i });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveClass('pwc-action-link', 'pwc-overview__link');
     }
 
     const serviceCard = screen.getByRole('heading', { name: 'Doanh thu dịch vụ' }).closest('article');
     expect(within(serviceCard).getByText(/12\.500\.000/)).toBeVisible();
     expect(within(serviceCard).getByRole('link', { name: /Xem danh sách/i })).toHaveAttribute('href', '/admin/reports');
+    expect(within(serviceCard).getByRole('link', { name: /Xem danh sách/i })).toHaveClass('pwc-action-link', 'pwc-overview__link');
 
     const productCard = screen.getByRole('heading', { name: 'Doanh số sản phẩm' }).closest('article');
     expect(within(productCard).getByText(/3\.400\.000/)).toBeVisible();
     expect(within(productCard).getByText(/18 sản phẩm/)).toBeVisible();
     expect(within(productCard).getByRole('link', { name: /Xem danh sách/i })).toHaveAttribute('href', '/admin/product-orders');
+    expect(within(productCard).getByRole('link', { name: /Xem danh sách/i })).toHaveClass('pwc-action-link', 'pwc-overview__link');
 
     const oldSection = screen.getByRole('region', { name: 'Mở hơn 3 ngày' });
     const viewLinks = within(oldSection).getAllByRole('link', { name: /Xem/i });
     expect(viewLinks[0]).toHaveAttribute('href', '/cases/507f1f77bcf86cd799439011');
+    expect(viewLinks[0]).toHaveClass('pwc-action-link', 'pwc-overview__action-link');
     expect(viewLinks[1]).toHaveAttribute('href', '/admin/complaints?complaint=507f1f77bcf86cd799439013');
+    expect(viewLinks[1]).toHaveClass('pwc-action-link', 'pwc-overview__action-link');
 
     // Static note points to Reports
     expect(screen.getByText(/Báo cáo/i, { selector: 'p' })).toBeVisible();
