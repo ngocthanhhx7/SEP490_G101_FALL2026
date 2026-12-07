@@ -54,6 +54,13 @@ export function userAdminModule({ config, connection, clock = Date.now } = {}) {
     createUserAdminController({ service }).getRoot
   );
 
+  router.post(
+    '/staff',
+    ...authenticatedAdmin,
+    csrfProtected,
+    createUserAdminController({ service }).createStaff
+  );
+
   router.get(
     '/:id',
     ...authenticatedAdmin,
