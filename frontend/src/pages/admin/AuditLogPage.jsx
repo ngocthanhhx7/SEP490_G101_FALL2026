@@ -4,6 +4,7 @@ import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { bookingDate } from '../../utils/booking-presentation.js';
 import { addCalendarDays, vietnamDate } from '../../utils/calendar-date.js';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './admin-operations.css';
 
 const openedTime = new Intl.DateTimeFormat('vi-VN', {
@@ -77,10 +78,10 @@ function VisitChangeEntry({ row }) {
             )}
           </>
         )}
-        {row.booking?.code && (
+        {row.booking && (
           <div>
             <dt>Mã lịch đặt</dt>
-            <dd>{row.booking.code}</dd>
+            <dd>{bookingDisplayCode(row.booking)}</dd>
           </div>
         )}
         {row.customer?.displayName && (
@@ -288,6 +289,7 @@ export function AuditLogPage({ api }) {
                   <tbody>
                     {items.map(row => {
                       const roleLabel = ROLE_LABELS[row.actorRole] ?? 'Người chăm sóc';
+                      const bookingCodeLabel = row.booking ? bookingDisplayCode(row.booking) : '';
                       return (
                         <tr key={row.id}>
                           <td>
@@ -300,9 +302,9 @@ export function AuditLogPage({ api }) {
                             </span>
                           </td>
                           <td>
-                            {row.booking?.code ? (
+                            {row.booking && bookingCodeLabel ? (
                               <div className="admin-audit__visit-cell">
-                                <Link to={`/staff/bookings/${row.booking.id}`}>{row.booking.code}</Link>
+                                <Link to={`/staff/bookings/${row.booking.id}`}>{bookingCodeLabel}</Link>
                                 {row.visit?.startAt && (
                                   <small>
                                     {bookingDate(row.visit.startAt)}

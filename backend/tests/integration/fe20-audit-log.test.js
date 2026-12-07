@@ -66,13 +66,14 @@ describe('FE-20 UC-90 - View Audit Log', () => {
     const care = makeCareSnapshot(privateAccessNotes);
     const careVersion = digest(care);
 
-    await connection.collection('bookings').insertOne({
+    const bookingDoc = {
       _id: bookingId,
       customerId: customer._id,
-      bookingCode,
       state: 'ASSIGNED',
       createdAt: new Date(nowMs - 86400000)
-    });
+    };
+    if (bookingCode !== undefined) bookingDoc.bookingCode = bookingCode;
+    await connection.collection('bookings').insertOne(bookingDoc);
 
     const visitDoc = {
       _id: visitId,
@@ -376,29 +377,138 @@ describe('FE-20 UC-90 - View Audit Log', () => {
     expect(audit.body.data.items[1].openedAt).toBe('2026-11-10T02:50:00.000Z');
   });
 
-  test('IT-FE20-UC90-10 searches Audit Log by Booking Code', async () => {
-    const v1 = await seedAssignedVisit({
+  test('IT-FE20-UC90-10 searches Audit Log by explicit or derived display Booking Code (#XXXXXXXX, XXXXXXXX, full 24-hex)', async () => {
+    const vExplicit = await seedAssignedVisit({
       customer: customerA,
       sitter: sitterA,
       bookingCode: 'PWC-FIND-777',
       startAt: new Date(nowMs + 20 * 60000)
     });
-    const v2 = await seedAssignedVisit({
+    const vDerived = await seedAssignedVisit({
       customer: customerB,
       sitter: sitterB,
-      bookingCode: 'PWC-OTHER-999',
-      startAt: new Date(nowMs + 20 * 60000)
+      startAt: new Date(nowMs + 25 * 60000)
     });
-    await request(app).get(`/api/v1/employee-scheduling/visits/${v1.visitId}/access-notes`).set('x-test-actor', sitterA.userId).expect(200);
-    await request(app).get(`/api/v1/employee-scheduling/visits/${v2.visitId}/access-notes`).set('x-test-actor', sitterB.userId).expect(200);
+    const vOther = await seedAssignedVisit({
+      customer: customerA,
+      sitter: sitterB,
+      startAt: new Date(nowMs + 30 * 60000)
+    });
+    const derivedShort = String(vDerived.bookingId).slice(-8).toUpperCase();
+    const derivedDisplay = `#${derivedShort}`;
 
-    const res = await request(app)
+    nowMs = Date.parse('2026-11-10T02:40:00.000Z');
+    await request(app).get(`/api/v1/employee-scheduling/visits/${vExplicit.visitId}/access-notes`).set('x-test-actor', sitterA.userId).expect(200);
+    nowMs = Date.parse('2026-11-10T02:45:00.000Z');
+    await request(app).get(`/api/v1/employee-scheduling/visits/${vDerived.visitId}/access-notes`).set('x-test-actor', sitterB.userId).expect(200);
+    nowMs = Date.parse('2026-11-10T02:50:00.000Z');
+    await request(app).get(`/api/v1/employee-scheduling/visits/${vDerived.visitId}/access-notes`).set('x-test-actor', sitterB.userId).expect(200);
+    nowMs = Date.parse('2026-11-10T02:55:00.000Z');
+    await request(app).get(`/api/v1/employee-scheduling/visits/${vOther.visitId}/access-notes`).set('x-test-actor', sitterB.userId).expect(200);
+
+    // Non-search list returns derived #XXXXXXXX display code for bookings without bookingCode
+    const allRes = await request(app)
+      .get('/api/v1/employee-scheduling/access-note-audit')
+      .set('x-test-actor', admin.userId)
+      .expect(200);
+    expect(allRes.body.data.items).toHaveLength(4);
+    expect(allRes.body.data.items[1].booking).toEqual({ id: String(vDerived.bookingId), code: derivedDisplay });
+    expect(allRes.body.data.items[3].booking).toEqual({ id: String(vExplicit.bookingId), code: 'PWC-FIND-777' });
+
+    // Explicit booking code substring
+    const byExplicit = await request(app)
       .get('/api/v1/employee-scheduling/access-note-audit')
       .query({ search: 'find-777' })
       .set('x-test-actor', admin.userId)
       .expect(200);
-    expect(res.body.data.items).toHaveLength(1);
-    expect(res.body.data.items[0].booking.code).toBe('PWC-FIND-777');
+    expect(byExplicit.body.data.items).toHaveLength(1);
+    expect(byExplicit.body.data.items[0].booking.code).toBe('PWC-FIND-777');
+
+    // Derived display code with #, without # (lowercase), and full 24-hex ObjectId
+    for (const term of [derivedDisplay, derivedShort.toLowerCase(), String(vDerived.bookingId)]) {
+      const res = await request(app)
+        .get('/api/v1/employee-scheduling/access-note-audit')
+        .query({ search: term })
+        .set('x-test-actor', admin.userId)
+        .expect(200);
+      expect(res.body.data.items).toHaveLength(2);
+      expect(res.body.data.items.every(row => row.booking.id === String(vDerived.bookingId))).toBe(true);
+      expect(res.body.data.items.every(row => row.booking.code === derivedDisplay)).toBe(true);
+    }
+  });
+
+  test('escapes regex metacharacters, handles orphaned visits safely, and paginates searched results with cursor without duplicates or gaps', async () => {
+    const regexCustomer = await seedUser('CUSTOMER', 'Khách (VIP) [A]');
+    const vTarget = await seedAssignedVisit({
+      customer: regexCustomer,
+      sitter: sitterA,
+      startAt: new Date(nowMs + 20 * 60000)
+    });
+    const vNoise = await seedAssignedVisit({
+      customer: customerB,
+      sitter: sitterB,
+      startAt: new Date(nowMs + 25 * 60000)
+    });
+    const targetDisplay = `#${String(vTarget.bookingId).slice(-8).toUpperCase()}`;
+
+    // Interleave 5 matching events for vTarget, 4 non-matching events for vNoise, and 1 orphaned event (missing visit/booking)
+    await connection.collection('employeescheduleevents').insertMany([
+      { type: 'VisitAccessNotesViewed', actorId: sitterA.userId, actorRole: 'PET_SITTER', visitId: String(vTarget.visitId), at: new Date('2026-11-10T02:01:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterB.userId, actorRole: 'PET_SITTER', visitId: String(vNoise.visitId), at: new Date('2026-11-10T02:02:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterA.userId, actorRole: 'PET_SITTER', visitId: String(vTarget.visitId), at: new Date('2026-11-10T02:03:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterB.userId, actorRole: 'PET_SITTER', visitId: String(oid()), at: new Date('2026-11-10T02:04:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterA.userId, actorRole: 'PET_SITTER', visitId: String(vTarget.visitId), at: new Date('2026-11-10T02:05:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterB.userId, actorRole: 'PET_SITTER', visitId: String(vNoise.visitId), at: new Date('2026-11-10T02:06:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterA.userId, actorRole: 'PET_SITTER', visitId: String(vTarget.visitId), at: new Date('2026-11-10T02:07:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterB.userId, actorRole: 'PET_SITTER', visitId: String(vNoise.visitId), at: new Date('2026-11-10T02:08:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterA.userId, actorRole: 'PET_SITTER', visitId: String(vTarget.visitId), at: new Date('2026-11-10T02:09:00.000Z') },
+      { type: 'VisitAccessNotesViewed', actorId: sitterB.userId, actorRole: 'PET_SITTER', visitId: String(vNoise.visitId), at: new Date('2026-11-10T02:10:00.000Z') }
+    ]);
+
+    // Regex metacharacters must never cause 500 or match everything
+    const wildcard = await request(app)
+      .get('/api/v1/employee-scheduling/access-note-audit')
+      .query({ search: '.*' })
+      .set('x-test-actor', admin.userId)
+      .expect(200);
+    expect(wildcard.body.data).toEqual({ items: [], nextCursor: null });
+
+    for (const literal of ['(', '[']) {
+      const matched = await request(app)
+        .get('/api/v1/employee-scheduling/access-note-audit')
+        .query({ search: literal })
+        .set('x-test-actor', admin.userId)
+        .expect(200);
+      expect(matched.body.data.items).toHaveLength(5);
+      expect(matched.body.data.items.every(row => row.customer.displayName === 'Khách (VIP) [A]')).toBe(true);
+    }
+
+    // Cursor pagination with limit=2 across 5 matching rows -> 2 + 2 + 1, newest first, no duplicates or gaps
+    const collected = [];
+    let cursor = '';
+    const pageSizes = [];
+    for (let i = 0; i < 4; i += 1) {
+      const res = await request(app)
+        .get('/api/v1/employee-scheduling/access-note-audit')
+        .query({ search: targetDisplay, limit: 2, ...(cursor ? { cursor } : {}) })
+        .set('x-test-actor', admin.userId)
+        .expect(200);
+      pageSizes.push(res.body.data.items.length);
+      collected.push(...res.body.data.items);
+      cursor = res.body.data.nextCursor;
+      if (!cursor) break;
+    }
+
+    expect(pageSizes).toEqual([2, 2, 1]);
+    expect(cursor).toBeNull();
+    expect(new Set(collected.map(row => row.id)).size).toBe(5);
+    expect(collected.map(row => row.openedAt)).toEqual([
+      '2026-11-10T02:09:00.000Z',
+      '2026-11-10T02:07:00.000Z',
+      '2026-11-10T02:05:00.000Z',
+      '2026-11-10T02:03:00.000Z',
+      '2026-11-10T02:01:00.000Z'
+    ]);
   });
 
   test('IT-FE20-UC90-11 searches Audit Log by Customer name', async () => {

@@ -2,6 +2,7 @@ import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
 import { VISIT_AWAITING_PAYMENT } from '../../constants/booking-messages.js';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { googleMapsDirections } from '../../utils/maps.js';
 import './booking-details.css';
 
@@ -123,7 +124,7 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
     <header className="booking-details__header">
       <div>
         <h2>{title}</h2>
-        <details className="booking-details__reference"><summary>Mã tra cứu</summary><code>{booking.id}</code></details>
+        <details className="booking-details__reference"><summary>Mã tra cứu</summary><code title={booking.id}>{bookingDisplayCode(booking)}</code></details>
         {booking.customerName && <p>Khách hàng · <strong>{booking.customerName}</strong></p>}
       </div>
       <span className="booking-details__status" data-state={booking.state}>{bookingStatus(booking.state)[0]}</span>
