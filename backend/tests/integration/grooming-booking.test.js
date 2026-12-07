@@ -478,7 +478,7 @@ test('counter VietQR reserves three linked orders for 15 minutes, then verified 
   expect(await refunds.findOne({ _id: lateRefund._id })).toEqual(lateRefund);
 });
 
-test.each([true, false])('counter late VietQR queues one full refund and keeps both reservations expired (worker ran: %s)', async workerRan => {
+test.each([0, 1000])('counter late VietQR after confirmed expiry queues one full refund and keeps both reservations expired (extraVnd: %s)', async extraVnd => {
   await sitter();
   let tick = NOW;
   const provider = { createPaymentLink: async body => ({ orderCode: body.orderCode, amount: body.amount,
@@ -496,14 +496,14 @@ test.each([true, false])('counter late VietQR queues one full refund and keeps b
       { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [petId], visitCount: 1,
         starts: [at(date, '14:00').toISOString()] }], pickup: { enabled: false },
     answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId }, `mixed-expiry-test-${workerRan}`);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId }, `mixed-expiry-test-${extraVnd}`);
   const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) });
   tick += 16 * 60000;
-  if (workerRan) expect(await counter.expireBatch()).toMatchObject({ expired: 1 });
+  expect(await counter.expireBatch()).toMatchObject({ expired: 1 });
   const webhook = createPayosPaymentWebhookService({ provider, clock: () => new Date(tick),
     repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter }) });
-  const capture = { orderCode: Number(intent.providerReference), reference: `synthetic-mixed-expired-${workerRan}`,
-    amount: workerRan ? intent.amountVnd + 1000 : intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: 'synthetic' };
+  const capture = { orderCode: Number(intent.providerReference), reference: `synthetic-mixed-expired-${extraVnd}`,
+    amount: intent.amountVnd + extraVnd, currency: 'VND', code: '00', paymentLinkId: 'synthetic' };
   expect(await webhook.handleWebhook(capture)).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
   expect(await webhook.handleWebhook({ ...capture, transactionDateTime: new Date(tick).toISOString() })).toEqual({ status: 'DUPLICATE' });
   expect(await db.collection('bookings').findOne({ counterCheckoutId: pending.receiptId }))
@@ -708,6 +708,162 @@ test('IT-N33 atomicity (d) & R3 clauses 1/3: multi-booking + spa basket defers o
     recipientId: actors.CUSTOMER.userId,
     message: 'Lịch hẹn spa đã được đặt tại quầy và thanh toán.'
   })).toBeTruthy();
+});
+
+test('IT-N33 order (JOB-03 first, webhook second): multi-booking + spa basket settles once with 0 refunds and DUPLICATE webhook', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-order-job03-first', multiBooking: true, includeSpa: true });
+  const bankReference = 'bank-ctr-order-job03-first';
+  ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: bankReference, amountVnd: ctx.intent.amountVnd } });
+
+  expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 1, deferred: 0 });
+  const webhook = createPayosPaymentWebhookService({
+    provider: ctx.provider, clock: () => new Date(ctx.getTick()),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => ctx.counter })
+  });
+  expect(await webhook.handleWebhook({
+    orderCode: Number(ctx.intent.providerReference), reference: bankReference,
+    amount: ctx.intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: ctx.linkId
+  })).toEqual({ status: 'DUPLICATE' });
+
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PAID' });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(1);
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+  const bookings = await db.collection('bookings').find({ counterCheckoutId: ctx.pending.receiptId }).toArray();
+  expect(bookings).toHaveLength(2);
+  for (const row of bookings) expect(row).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: ctx.pending.receiptId }))
+    .toMatchObject({ status: 'BOOKED', counterPaymentState: 'PAID' });
+});
+
+test('IT-N33 order (webhook first after 15m while PENDING, JOB-03 second): multi-booking + spa basket settles once atomically with 0 refunds', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-order-ipn-first', multiBooking: true, includeSpa: true });
+  const bankReference = 'bank-ctr-order-ipn-first';
+  ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: bankReference, amountVnd: ctx.intent.amountVnd } });
+
+  const webhook = createPayosPaymentWebhookService({
+    provider: ctx.provider, clock: () => new Date(ctx.getTick()),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => ctx.counter })
+  });
+  const payload = {
+    orderCode: Number(ctx.intent.providerReference), reference: bankReference,
+    amount: ctx.intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: ctx.linkId
+  };
+  expect(await webhook.handleWebhook(payload)).toEqual({ status: 'PAYMENT_VERIFIED' });
+  expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 0, deferred: 0 });
+
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PAID' });
+  expect(await ctx.counter.status(actors.ADMIN, ctx.pending.receiptId)).toMatchObject({ status: 'PAID', paid: true });
+  const bookings = await db.collection('bookings').find({ counterCheckoutId: ctx.pending.receiptId }).toArray();
+  expect(bookings).toHaveLength(2);
+  for (const row of bookings) {
+    expect(row).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+    expect(await db.collection('visits').countDocuments({ bookingId: row._id, state: 'SCHEDULED' })).toBe(1);
+  }
+  const spa = await db.collection('groomingappointments').findOne({ counterCheckoutId: ctx.pending.receiptId });
+  expect(spa).toMatchObject({
+    status: 'BOOKED', counterPaymentState: 'PAID',
+    prepaid: { receiptId: ctx.pending.receiptId, method: 'COUNTER_VIETQR' }
+  });
+  const receipts = await db.collection('payments').find({ counterReceiptId: ctx.pending.receiptId }).toArray();
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0]).toMatchObject({
+    state: 'VERIFIED', providerTransactionReference: bankReference,
+    counterTotalVnd: ctx.intent.amountVnd, groomingAppointmentId: spa._id
+  });
+  expect(receipts[0].bookingAllocations).toHaveLength(2);
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+  expect(await db.collection('notifications').findOne({
+    recipientId: actors.CUSTOMER.userId,
+    message: 'Lịch hẹn spa đã được đặt tại quầy và thanh toán.'
+  })).toBeTruthy();
+});
+
+test('IT-N33 concurrency (webhook and JOB-03 simultaneously): multi-booking + spa basket produces exactly 1 receipt and 0 refunds', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-order-concurrent', multiBooking: true, includeSpa: true });
+  const bankReference = 'bank-ctr-order-concurrent';
+  ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: bankReference, amountVnd: ctx.intent.amountVnd } });
+
+  const webhook = createPayosPaymentWebhookService({
+    provider: ctx.provider, clock: () => new Date(ctx.getTick()),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => ctx.buildCounter() })
+  });
+  const payload = {
+    orderCode: Number(ctx.intent.providerReference), reference: bankReference,
+    amount: ctx.intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: ctx.linkId
+  };
+  const [ipnResult, jobResult] = await Promise.all([
+    webhook.handleWebhook(payload),
+    ctx.buildCounter().expireBatch()
+  ]);
+  expect(['PAYMENT_VERIFIED', 'DUPLICATE']).toContain(ipnResult.status);
+  expect(jobResult.expired).toBe(0);
+  expect((ipnResult.status === 'PAYMENT_VERIFIED' ? 1 : 0) + jobResult.settled).toBe(1);
+
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PAID' });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(1);
+  expect(await db.collection('payments').findOne({ counterReceiptId: ctx.pending.receiptId })).toMatchObject({
+    state: 'VERIFIED', providerTransactionReference: bankReference
+  });
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+  const bookings = await db.collection('bookings').find({ counterCheckoutId: ctx.pending.receiptId }).toArray();
+  expect(bookings).toHaveLength(2);
+  for (const row of bookings) expect(row).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+  expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: ctx.pending.receiptId }))
+    .toMatchObject({ status: 'BOOKED', counterPaymentState: 'PAID' });
+});
+
+test('IT-N33 replay (late webhook delivered twice): records 1 receipt and returns DUPLICATE on replay', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-late-ipn-replay', multiBooking: true, includeSpa: true });
+  const bankReference = 'bank-ctr-late-ipn-replay';
+  const webhook = createPayosPaymentWebhookService({
+    provider: ctx.provider, clock: () => new Date(ctx.getTick()),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => ctx.counter })
+  });
+  const payload = {
+    orderCode: Number(ctx.intent.providerReference), reference: bankReference,
+    amount: ctx.intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: ctx.linkId
+  };
+  expect(await webhook.handleWebhook(payload)).toEqual({ status: 'PAYMENT_VERIFIED' });
+  expect(await webhook.handleWebhook({ ...payload, transactionDateTime: new Date(ctx.getTick()).toISOString() }))
+    .toEqual({ status: 'DUPLICATE' });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(1);
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+});
+
+test('IT-N33 promotion: promotes an existing counter reconciliation receipt in place without creating a second payment row', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-promote-prior', multiBooking: true, includeSpa: true });
+  const bankReference = 'bank-ctr-promote-prior';
+  const secondBookingId = new mongoose.Types.ObjectId(ctx.pending.bookingIds[1]);
+  // Simulate a transient guard block when the late webhook arrives: keep PENDING with one reconciliation receipt and zero refunds.
+  await db.collection('visits').updateOne({ bookingId: secondBookingId }, { $set: { state: 'CANCELLED' } });
+  const webhook = createPayosPaymentWebhookService({
+    provider: ctx.provider, clock: () => new Date(ctx.getTick()),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => ctx.counter })
+  });
+  expect(await webhook.handleWebhook({
+    orderCode: Number(ctx.intent.providerReference), reference: bankReference,
+    amount: ctx.intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: ctx.linkId
+  })).toEqual({ status: 'RECONCILIATION_REQUIRED', reason: 'INTENT_EXPIRED' });
+
+  const priorReceipt = await db.collection('payments').findOne({ counterReceiptId: ctx.pending.receiptId });
+  expect(priorReceipt).toMatchObject({ state: 'RECONCILIATION_REQUIRED', reconcileReason: 'INTENT_EXPIRED' });
+  expect(priorReceipt).not.toHaveProperty('lateRefundId');
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PENDING' });
+  expect(await db.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(ctx.pending.bookingIds[0]) }))
+    .toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+
+  // Once guards pass, verified API-02 PAID promotes the exact same payment document to VERIFIED.
+  await db.collection('visits').updateOne({ bookingId: secondBookingId }, { $set: { state: 'SCHEDULED' } });
+  ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: bankReference, amountVnd: ctx.intent.amountVnd } });
+  expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 1, deferred: 0 });
+  const receipts = await db.collection('payments').find({ counterReceiptId: ctx.pending.receiptId }).toArray();
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0]._id).toEqual(priorReceipt._id);
+  expect(receipts[0]).toMatchObject({ state: 'VERIFIED', counterTotalVnd: ctx.intent.amountVnd });
+  expect(receipts[0]).not.toHaveProperty('reconcileReason');
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PAID' });
 });
 
 test('counter VietQR cancellation confirms payOS is unpaid before freeing a spa-only held slot', async () => {
