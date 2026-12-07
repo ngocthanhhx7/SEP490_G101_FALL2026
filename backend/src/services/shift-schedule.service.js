@@ -69,12 +69,22 @@ function normalizeSitterWindows(rawWindows) {
   }
 }
 
+function toVietnamDate(value) {
+  if (DATE_ONLY.test(value ?? '')) return value;
+  if (value instanceof Date && Number.isFinite(value.getTime())) return vietnamLocalDate(value);
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return vietnamLocalDate(new Date(parsed));
+  }
+  return null;
+}
+
 function resolveWeekWindows({ days, sitterRevisions, availability }) {
   const resolved = [];
   if (sitterRevisions?.length) {
     const normalizedByRevision = new Map();
     for (const day of days) {
-      const revision = sitterRevisions.find(row => DATE_ONLY.test(row.effectiveFrom ?? '') && row.effectiveFrom <= day.date);
+      const revision = sitterRevisions.find(row => DATE_ONLY.test(row.effectiveDate ?? '') && row.effectiveDate <= day.date);
       if (!revision) continue;
       let normalized = normalizedByRevision.get(revision);
       if (!normalized) {
@@ -89,7 +99,7 @@ function resolveWeekWindows({ days, sitterRevisions, availability }) {
   }
 
   if (!availability) return resolved;
-  const fallbackEffectiveFrom = DATE_ONLY.test(availability.effectiveFrom ?? '') ? availability.effectiveFrom : null;
+  const fallbackEffectiveFrom = toVietnamDate(availability.effectiveFrom);
   const normalized = normalizeSitterWindows(availability.workingWindows);
   for (const day of days) {
     if (fallbackEffectiveFrom && fallbackEffectiveFrom > day.date) continue;
@@ -207,24 +217,74 @@ export function createShiftScheduleService({ connection, clock = Date.now }) {
 
         const revisions = existing.has('employeeavailabilityrevisions')
           ? await connection.db.collection('employeeavailabilityrevisions').aggregate([
-            { $match: { sitterId: { $in: sitterIds }, effectiveFrom: { $lte: weekEnd } } },
-            { $sort: { sitterId: 1, effectiveFrom: -1, version: -1 } },
+            { $match: { sitterId: { $in: sitterIds } } },
+            {
+              $addFields: {
+                effectiveInstant: {
+                  $switch: {
+                    branches: [
+                      { case: { $eq: [{ $type: '$effectiveFrom' }, 'date'] }, then: '$effectiveFrom' },
+                      {
+                        case: {
+                          $and: [
+                            { $eq: [{ $type: '$effectiveFrom' }, 'string'] },
+                            { $regexMatch: { input: '$effectiveFrom', regex: '^\\d{4}-\\d{2}-\\d{2}$' } }
+                          ]
+                        },
+                        then: {
+                          $dateFromString: {
+                            dateString: { $concat: ['$effectiveFrom', 'T00:00:00+07:00'] },
+                            onError: null,
+                            onNull: null
+                          }
+                        }
+                      },
+                      {
+                        case: { $eq: [{ $type: '$effectiveFrom' }, 'string'] },
+                        then: {
+                          $dateFromString: {
+                            dateString: '$effectiveFrom',
+                            onError: null,
+                            onNull: null
+                          }
+                        }
+                      }
+                    ],
+                    default: null
+                  }
+                }
+              }
+            },
+            { $match: { effectiveInstant: { $ne: null } } },
+            {
+              $addFields: {
+                effectiveDate: {
+                  $dateToString: {
+                    date: '$effectiveInstant',
+                    format: '%Y-%m-%d',
+                    timezone: 'Asia/Ho_Chi_Minh'
+                  }
+                }
+              }
+            },
+            { $match: { effectiveDate: { $lte: weekEnd } } },
+            { $sort: { sitterId: 1, effectiveInstant: -1, version: -1 } },
             {
               $group: {
                 _id: {
                   sitterId: '$sitterId',
                   bucket: {
-                    $cond: [{ $lte: ['$effectiveFrom', weekStart] }, weekStart, '$effectiveFrom']
+                    $cond: [{ $lte: ['$effectiveDate', weekStart] }, weekStart, '$effectiveDate']
                   }
                 },
                 sitterId: { $first: '$sitterId' },
-                effectiveFrom: { $first: '$effectiveFrom' },
+                effectiveDate: { $first: '$effectiveDate' },
+                effectiveInstant: { $first: '$effectiveInstant' },
                 version: { $first: '$version' },
                 workingWindows: { $first: '$workingWindows' }
               }
             },
-            { $sort: { sitterId: 1, effectiveFrom: -1, version: -1 } },
-            { $limit: MAX_ACTIVE_SITTERS * 8 }
+            { $sort: { sitterId: 1, effectiveDate: -1, effectiveInstant: -1, version: -1 } }
           ], options).toArray()
           : [];
         const revisionsBySitter = new Map();

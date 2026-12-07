@@ -370,4 +370,110 @@ describe('UC-80 Shift Schedule (IT-N25, IT-SHS-01)', () => {
       }
     ]);
   });
+
+  test('buckets same-day revisions by Vietnam calendar day and never drops sitters across many multi-revision sitters', async () => {
+    const sameDaySitterId = new mongoose.Types.ObjectId();
+    const batchSitters = Array.from({ length: 12 }, (_, index) => ({
+      _id: new mongoose.Types.ObjectId(),
+      displayName: `Người chăm sóc ${String(index + 1).padStart(2, '0')}`,
+      roles: ['PET_SITTER'],
+      state: 'ACTIVE'
+    }));
+
+    await connection.db.collection('users').insertMany([
+      { _id: sameDaySitterId, displayName: 'Khánh Ba Bản Thứ Tư', roles: ['PET_SITTER'], state: 'ACTIVE' },
+      ...batchSitters
+    ]);
+    await connection.db.collection('sitterstatuses').insertMany([
+      { userId: sameDaySitterId, status: 'ACTIVE' },
+      ...batchSitters.map(sitter => ({ userId: sitter._id, status: 'ACTIVE' }))
+    ]);
+
+    const revisionDocs = [
+      {
+        sitterId: String(sameDaySitterId),
+        effectiveFrom: '2026-11-01',
+        version: 1,
+        workingWindows: [{ weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' }]
+      },
+      // Three revisions on Wednesday 2026-11-25 at different times in Asia/Ho_Chi_Minh
+      {
+        sitterId: String(sameDaySitterId),
+        effectiveFrom: new Date('2026-11-25T08:00:00+07:00'),
+        version: 2,
+        workingWindows: [{ weekday: 3, startLocalTime: '08:00', endLocalTime: '10:00', workLocation: 'HOME' }]
+      },
+      {
+        sitterId: String(sameDaySitterId),
+        effectiveFrom: '2026-11-25T12:30:00+07:00',
+        version: 3,
+        workingWindows: [{ weekday: 3, startLocalTime: '10:00', endLocalTime: '13:00', workLocation: 'HOME' }]
+      },
+      {
+        sitterId: String(sameDaySitterId),
+        effectiveFrom: new Date('2026-11-25T16:45:00+07:00'),
+        version: 4,
+        workingWindows: [{ weekday: 3, startLocalTime: '14:00', endLocalTime: '18:00', workLocation: 'SHOP' }]
+      }
+    ];
+
+    for (const [index, sitter] of batchSitters.entries()) {
+      const sitterId = String(sitter._id);
+      const startHour = String(8 + (index % 4)).padStart(2, '0');
+      const endHour = String(12 + (index % 4)).padStart(2, '0');
+      // 15 revisions per sitter: 9 older + 3 on Wednesday + 3 on Friday
+      for (let v = 1; v <= 9; v += 1) {
+        revisionDocs.push({
+          sitterId,
+          effectiveFrom: `2026-10-${String(10 + v).padStart(2, '0')}`,
+          version: v,
+          workingWindows: [{ weekday: 1, startLocalTime: `${startHour}:00`, endLocalTime: `${endHour}:00`, workLocation: 'HOME' }]
+        });
+      }
+      for (let k = 0; k < 3; k += 1) {
+        const hh = String(8 + k).padStart(2, '0');
+        revisionDocs.push({
+          sitterId,
+          effectiveFrom: new Date(`2026-11-25T${hh}:00:00+07:00`),
+          version: 10 + k,
+          workingWindows: [{ weekday: 3, startLocalTime: `${hh}:00`, endLocalTime: `${String(12 + k).padStart(2, '0')}:00`, workLocation: 'HOME' }]
+        });
+      }
+      for (let k = 0; k < 3; k += 1) {
+        revisionDocs.push({
+          sitterId,
+          effectiveFrom: new Date(`2026-11-27T1${k}:00:00+07:00`),
+          version: 13 + k,
+          workingWindows: [{ weekday: 5, startLocalTime: `${13 + k}:00`, endLocalTime: `${17 + k}:00`, workLocation: 'SHOP' }]
+        });
+      }
+    }
+
+    await connection.db.collection('employeeavailabilityrevisions').insertMany(revisionDocs);
+
+    const res = (await request(app)
+      .get('/api/v1/sitter-management/shift-schedule')
+      .set('x-test-role', 'STAFF')
+      .expect(200)).body.data;
+
+    expect(res.items).toHaveLength(13);
+    const byId = new Map(res.items.map(item => [item.id, item]));
+
+    // Wednesday uses the latest revision of 2026-11-25 (16:45 +07:00, v4); Monday retains v1
+    expect(byId.get(String(sameDaySitterId)).workingWindows).toEqual([
+      { weekday: 1, startLocalTime: '08:00', endLocalTime: '12:00', workLocation: 'HOME' },
+      { weekday: 3, startLocalTime: '14:00', endLocalTime: '18:00', workLocation: 'SHOP' }
+    ]);
+
+    // Every one of the 12 multi-revision sitters is preserved with exact Mon, Wed (last), and Fri (last) windows
+    for (const [index, sitter] of batchSitters.entries()) {
+      const startHour = String(8 + (index % 4)).padStart(2, '0');
+      const endHour = String(12 + (index % 4)).padStart(2, '0');
+      expect(byId.get(String(sitter._id)).workingWindows).toEqual([
+        { weekday: 1, startLocalTime: `${startHour}:00`, endLocalTime: `${endHour}:00`, workLocation: 'HOME' },
+        { weekday: 3, startLocalTime: '10:00', endLocalTime: '14:00', workLocation: 'HOME' },
+        { weekday: 5, startLocalTime: '15:00', endLocalTime: '19:00', workLocation: 'SHOP' }
+      ]);
+    }
+  });
 });
