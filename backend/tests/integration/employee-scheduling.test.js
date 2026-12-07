@@ -177,6 +177,14 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     state: 'IN_PROGRESS', version: checkedIn.body.data.version, checkInAt: new Date(clock()),
     evidenceRefs: [{ mediaId: mediaIn }]
   });
+  expect(await connection.collection('notifications').findOne({
+    recipientId: customer.userId,
+    eventType: 'VisitCHECK_IN'
+  })).toMatchObject({
+    role: 'CUSTOMER',
+    channel: 'IN_APP',
+    deepLink: `/account/bookings/${row.bookingId}/visits/${row._id}`
+  });
   expect((await request(server).get(endpoint + '/execution').set(headers(sitter)).expect(200)).body.data.walkLocationAvailable).toBe(true);
   await showWalk(otherCustomer).expect(404);
   await showWalk(staff).expect(403);
@@ -192,6 +200,7 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   await updateWalk(latest).expect(200);
   const live = (await showWalk(customer).expect(200).expect('Cache-Control', 'private, no-store')).body.data;
   expect(live).toMatchObject({ fresh: true, location: { coordinates: latest.coordinates } });
+  expect(live.homeCoordinates).toEqual(row.snapshots.point.coordinates);
   expect(live.sessionId).toBeUndefined();
 
   const checkout = createBookingCheckoutService({ connection, clock });
@@ -216,6 +225,7 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     .expect(422)
     .expect(res => expect(res.body.error).toMatchObject({
       code: 'VALIDATION_FAILED',
+      messageCode: 'MSG01',
       fieldErrors: { customerNote: 'Trường này là bắt buộc.' }
     }));
   expect((await connection.collection('visits').findOne({ _id: row._id })).state).toBe('IN_PROGRESS');

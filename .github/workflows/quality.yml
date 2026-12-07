@@ -10,7 +10,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.select.outputs.backend }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      python: ${{ steps.select.outputs.python }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - run: node --test .github/workflows/change-scope.test.mjs
+      - id: select
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/workflows/change-scope.mjs "$PR_HEAD_SHA"
   backend-quality:
+    needs: scope
+    if: ${{ needs.scope.outputs.backend == 'true' || needs.scope.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,9 +43,14 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci --ignore-scripts
         working-directory: backend
-      - run: npm run check:architecture && npm run lint && npm audit --omit=dev
+      - run: npm run check:architecture
+        working-directory: backend
+      - if: ${{ needs.scope.outputs.backend == 'true' }}
+        run: npm run lint && npm audit --omit=dev
         working-directory: backend
   backend:
+    needs: scope
+    if: ${{ needs.scope.outputs.backend == 'true' }}
     name: backend (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -44,6 +70,8 @@ jobs:
       - run: npm test -- --shard=${{ matrix.shard }}/2
         working-directory: backend
   frontend:
+    needs: scope
+    if: ${{ needs.scope.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,6 +86,8 @@ jobs:
       - run: npm run lint && npm test && npm run build
         working-directory: frontend
   python:
+    needs: scope
+    if: ${{ needs.scope.outputs.python == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,17 +100,33 @@ jobs:
   application:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [backend-quality, backend, frontend, python]
+    needs: [scope, backend-quality, backend, frontend, python]
     if: ${{ always() }}
     steps:
-      - name: Require every check to succeed
+      - name: Require selected checks to succeed
         env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN_BACKEND: ${{ needs.scope.outputs.backend }}
+          RUN_FRONTEND: ${{ needs.scope.outputs.frontend }}
+          RUN_PYTHON: ${{ needs.scope.outputs.python }}
           BACKEND_QUALITY: ${{ needs.backend-quality.result }}
           BACKEND_TESTS: ${{ needs.backend.result }}
           FRONTEND: ${{ needs.frontend.result }}
           PYTHON: ${{ needs.python.result }}
         run: |
-          test "$BACKEND_QUALITY" = success
-          test "$BACKEND_TESTS" = success
-          test "$FRONTEND" = success
-          test "$PYTHON" = success
+          test "$SCOPE" = success
+          expect_result() {
+            case "$1" in
+              true) test "$2" = success ;;
+              false) test "$2" = skipped ;;
+              *) return 1 ;;
+            esac
+          }
+          if [[ "$RUN_BACKEND" == true || "$RUN_FRONTEND" == true ]]; then
+            expect_result true "$BACKEND_QUALITY"
+          else
+            expect_result false "$BACKEND_QUALITY"
+          fi
+          expect_result "$RUN_BACKEND" "$BACKEND_TESTS"
+          expect_result "$RUN_FRONTEND" "$FRONTEND"
+          expect_result "$RUN_PYTHON" "$PYTHON"

@@ -29,12 +29,24 @@ async function openWithdrawal() {
   return within(await screen.findByRole('dialog'));
 }
 
-test('UC-82 requires a reason and Quay lại closes without writing', async () => {
-  const api = fixture();
+test.each(['EARLY', 'LATE'])('UC-82 IT-N08 / IT-WDV-02 (%s): submitting without a reason shows MSG01 under Reason and does not call withdraw', async mode => {
+  const api = fixture(mode);
   render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
   const modal = await openWithdrawal();
-  const submit = await modal.findByRole('button', { name: 'Gửi cho nhân viên' });
-  expect(submit).toBeDisabled();
+  const reasonSelect = await modal.findByLabelText(/Lý do/);
+  const submit = modal.getByRole('button', { name: 'Gửi cho nhân viên' });
+  expect(submit).toBeEnabled();
+  expect(reasonSelect.closest('form')).toHaveAttribute('novalidate');
+
+  fireEvent.click(submit);
+  expect(await modal.findByText('Trường này là bắt buộc.')).toBeVisible();
+  expect(reasonSelect).toHaveAttribute('aria-invalid', 'true');
+  expect(reasonSelect).toHaveFocus();
+  expect(api.withdraw).not.toHaveBeenCalled();
+
+  fireEvent.change(reasonSelect, { target: { value: 'ILLNESS' } });
+  expect(modal.queryByText('Trường này là bắt buộc.')).not.toBeInTheDocument();
+
   fireEvent.click(modal.getByRole('button', { name: 'Quay lại' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(api.withdraw).not.toHaveBeenCalled();

@@ -665,6 +665,32 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     expect(otpService.verify).not.toHaveBeenCalled();
     expect(response.status).not.toHaveBeenCalled();
   });
+
+  test('IT-FE01-UC01-04 attaches MSG12 fieldErrors when registration name has digits or invalid total length', async () => {
+    const withDigits = setup({
+      ...registrationVerification,
+      familyAndMiddleName: 'Nguyễn 123',
+      givenName: 'An',
+      displayName: 'Nguyễn 123 An'
+    });
+    await expect(withDigits.controller.createOtpVerifications(withDigits.req, withDigits.response)).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_FAILED',
+      details: { fieldErrors: { familyAndMiddleName: 'MSG12' } }
+    });
+
+    const tooLong = setup({
+      ...registrationVerification,
+      familyAndMiddleName: 'Nguyễn'.repeat(5),
+      givenName: 'Hoàng'.repeat(5),
+      displayName: `${'Nguyễn'.repeat(5)} ${'Hoàng'.repeat(5)}`
+    });
+    await expect(tooLong.controller.createOtpVerifications(tooLong.req, tooLong.response)).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_FAILED',
+      details: { fieldErrors: { fullName: 'MSG12' } }
+    });
+  });
 });
 
 describe('AUTH-CTL-04 createSessions', () => {

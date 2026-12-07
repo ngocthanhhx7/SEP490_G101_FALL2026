@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
+import { SessionProvider, useSession } from '../../src/contexts/SessionContext.jsx';
 import { PublicPolicyProvider } from '../../src/contexts/PublicPolicyContext.jsx';
 import { RegistrationPage } from '../../src/pages/public/RegistrationPage.jsx';
 import { loadPublicCatalog } from '../../src/services/public-catalog-api.js';
@@ -19,6 +19,7 @@ function view({ adapter = { resolve: async () => ({ status: 'authenticated', use
   render(<MemoryRouter initialEntries={[route]}><SessionProvider adapter={adapter}><PublicPolicyProvider policies={currentPolicies}>
     <LocationProbe />
     <Routes>
+      <Route path="/" element={<h1>Trang chủ</h1>} />
       <Route path="/register" element={<RegistrationPage applicationApi={api} registrationApi={registrationApi} />} />
       <Route path="/sitter/apply" element={<RegistrationPage initialSitter applicationApi={api} />} />
       <Route path="/sitter/application-status" element={<h1>Hồ sơ ứng tuyển</h1>} />
@@ -236,4 +237,72 @@ test('pending decision details are not displayed as a rejection reason', async (
   } }) }) });
   await waitFor(()=>expect(screen.getByTestId('application-route')).toHaveTextContent('/sitter/application-status'));
   expect(screen.queryByText('Internal review note')).not.toBeInTheDocument();
+});
+
+test('IT-FE01-UC01-08: keeps the registration success step visible with MSG47 and Go to my account opens Home Page', async () => {
+  const adapter = {
+    resolve: jest.fn()
+      .mockResolvedValueOnce({ status: 'guest' })
+      .mockResolvedValue({ status: 'authenticated', user }),
+  };
+  const registrationApi = {
+    requestOtp: jest.fn(async () => ({ challengeId: 'reg-success-challenge', resendAfterSeconds: 60, expiresInSeconds: 300, maskedContact: 'n*****@example.test' })),
+    verifyAndRegister: jest.fn(async () => ({ authenticated: true, user })),
+  };
+  view({ adapter, registrationApi, route: '/register' });
+  fireEvent.change(await screen.findByLabelText('Họ và tên đệm'), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'A' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'new-customer@example.test' } });
+  fireEvent.click(screen.getByLabelText('Tôi đồng ý với các chính sách áp dụng của Paw World Care.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' }), { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xác thực & hoàn tất đăng ký' }));
+
+  expect(await screen.findByText('Chào mừng Nguyễn Văn A đến với Paw World Care! Tài khoản của bạn đã sẵn sàng.')).toBeVisible();
+  await waitFor(() => expect(adapter.resolve).toHaveBeenCalledTimes(2));
+  expect(screen.getByTestId('application-route')).toHaveTextContent('/register');
+  const goHome = screen.getByRole('link', { name: 'Vào trang khách hàng' });
+  expect(goHome).toHaveAttribute('href', '/');
+  fireEvent.click(goHome);
+  expect(await screen.findByRole('heading', { name: 'Trang chủ' })).toBeVisible();
+  expect(screen.getByTestId('application-route')).toHaveTextContent('/');
+});
+
+test('IT-FE01-UC01-08: preserves MSG47 success step even when identity shell remounts after registration', async () => {
+  const adapter = {
+    resolve: jest.fn()
+      .mockResolvedValueOnce({ status: 'guest' })
+      .mockResolvedValue({ status: 'authenticated', user }),
+  };
+  const registrationApi = {
+    requestOtp: jest.fn(async () => ({ challengeId: 'remount-challenge', resendAfterSeconds: 60, expiresInSeconds: 300, maskedContact: 'n*****@example.test' })),
+    verifyAndRegister: jest.fn(async () => ({ authenticated: true, user })),
+  };
+  function IdentityRemountShell() {
+    const session = useSession();
+    const identity = session.user ? `${session.user.id}:${session.user.roles[0]}` : 'guest';
+    return <div key={identity}>
+      <LocationProbe />
+      <Routes>
+        <Route path="/" element={<h1>Trang chủ</h1>} />
+        <Route path="/register" element={<RegistrationPage applicationApi={applicationApi()} registrationApi={registrationApi} />} />
+      </Routes>
+    </div>;
+  }
+  render(<MemoryRouter initialEntries={['/register']}><SessionProvider adapter={adapter}><PublicPolicyProvider policies={policies}>
+    <IdentityRemountShell />
+  </PublicPolicyProvider></SessionProvider></MemoryRouter>);
+  fireEvent.change(await screen.findByLabelText('Họ và tên đệm'), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'A' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'remount@example.test' } });
+  fireEvent.click(screen.getByLabelText('Tôi đồng ý với các chính sách áp dụng của Paw World Care.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' }), { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xác thực & hoàn tất đăng ký' }));
+
+  await waitFor(() => expect(adapter.resolve).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText('Chào mừng Nguyễn Văn A đến với Paw World Care! Tài khoản của bạn đã sẵn sàng.')).toBeVisible();
+  expect(screen.getByTestId('application-route')).toHaveTextContent('/register');
+  fireEvent.click(screen.getByRole('link', { name: 'Vào trang khách hàng' }));
+  expect(await screen.findByRole('heading', { name: 'Trang chủ' })).toBeVisible();
 });

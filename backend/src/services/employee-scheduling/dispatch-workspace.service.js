@@ -5,6 +5,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
   const names = [
     { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
     { $lookup: { from: 'users', localField: 'sitterId', foreignField: '_id', as: 'sitter' } },
+    { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', pipeline: [{ $project: { bookingCode: 1, code: 1 } }], as: 'booking' } },
   ];
   return {
     async read() {
@@ -31,7 +32,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
                             {
                               $and: [
                                 { $eq: ['$state', 'ASSIGNED'] },
-                                { $lt: ['$startAt', new Date(now.getTime() - 15 * 60000)] },
+                                { $lte: ['$startAt', new Date(now.getTime() - 15 * 60000)] },
                                 { $not: [{ $ifNull: ['$checkInAt', false] }] },
                               ],
                             },
@@ -65,6 +66,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
                       'dispatchReview.code': 1,
                       customerName: { $arrayElemAt: ['$customer.displayName', 0] },
                       sitterName: { $arrayElemAt: ['$sitter.displayName', 0] },
+                      bookingCode: { $ifNull: [{ $arrayElemAt: ['$booking.bookingCode', 0] }, { $arrayElemAt: ['$booking.code', 0] }] },
                     },
                   },
                 ],
@@ -84,6 +86,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
           .map((r) => ({
             id: String(r._id),
             bookingId: String(r.bookingId),
+            bookingCode: r.bookingCode ?? null,
             ...dispatchVisitPresentation(r),
             unassignedOverdue: r.state === 'SCHEDULED' && !r.sitterId && r.startAt <= now,
             reviewCode: r.dispatchReview?.code ?? null,
@@ -96,7 +99,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
             late:
               r.state === 'ASSIGNED' &&
               !r.checkInAt &&
-              new Date(r.startAt) < new Date(now.getTime() - 15 * 60000),
+              new Date(r.startAt) <= new Date(now.getTime() - 15 * 60000),
           })),
       };
     },

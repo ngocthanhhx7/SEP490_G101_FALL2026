@@ -19,7 +19,16 @@ function NotificationSession({ children, active, session }) {
   const baseline = useRef(null);
   const seen = useRef(new Set());
   const readKeys = useRef(new Map());
+  const inFlightRef = useRef(false);
+  const lastLoadAtRef = useRef(0);
+  const readErrorRef = useRef(null);
+  readErrorRef.current = state.readError;
   const refresh = useCallback(() => setRevision(value => value + 1), []);
+  const sync = useCallback(() => {
+    if (!active || inFlightRef.current || readErrorRef.current) return;
+    if (Date.now() - lastLoadAtRef.current < 1000) return;
+    window.dispatchEvent(new window.Event('pwc:notifications-changed'));
+  }, [active]);
   const dismissToast = useCallback(() => setState(current => ({ ...current, toast: null })), []);
   const api = useMemo(() => {
     let request;
@@ -37,6 +46,8 @@ function NotificationSession({ children, active, session }) {
       if (document.hidden) return;
       if (inFlight) { queued = true; return; }
       inFlight = true;
+      inFlightRef.current = true;
+      lastLoadAtRef.current = Date.now();
       try {
         const response = await api.list({ limit: 5, signal: controller.signal });
         if (disposed) return;
@@ -58,6 +69,8 @@ function NotificationSession({ children, active, session }) {
           status: error.status === 403 ? 'forbidden' : 'error' }));
       } finally {
         inFlight = false;
+        inFlightRef.current = false;
+        lastLoadAtRef.current = Date.now();
         if (queued && !disposed) { queued = false; load(); }
       }
     }
@@ -85,7 +98,7 @@ function NotificationSession({ children, active, session }) {
       setState(current => ({ ...current, readError: 'Chưa xác nhận đã đọc. Bạn có thể thử lại trong trang thông báo.' }));
     }
   }, [active, api]);
-  const value = useMemo(() => ({ ...state, refresh, dismissToast, markRead }), [state, refresh, dismissToast, markRead]);
+  const value = useMemo(() => ({ ...state, refresh, sync, dismissToast, markRead }), [state, refresh, sync, dismissToast, markRead]);
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;
 }
 

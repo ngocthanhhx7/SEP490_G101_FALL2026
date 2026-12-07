@@ -3,7 +3,13 @@ import { normalizePersonNamePart, resolveStructuredPersonName } from '../utils/p
 import { identityModels } from '../models/identity.model.js';
 import { userModel as createUserModel } from '../models/user.model.js';
 
-function registrationInvalid() {
+function registrationInvalid(field, reason) {
+  if (reason === 'invalid' || reason === 'too_short' || reason === 'too_long') {
+    const errorField = field === 'displayName' ? 'fullName' : field;
+    throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid', {
+      fieldErrors: { [errorField]: 'MSG12' }
+    });
+  }
   throw new AppError(422, 'VALIDATION_FAILED', 'Registration details are invalid');
 }
 

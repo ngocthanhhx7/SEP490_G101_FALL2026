@@ -69,7 +69,7 @@ export function DispatchCandidateTable({
   const [contractFilter, setContractFilter] = useState('ALL');
   const [scoreFilter, setScoreFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('SYSTEM');
-  const [blockedOpen, setBlockedOpen] = useState(false);
+  const [blockedOpen, setBlockedOpen] = useState(true);
 
   const hasRequestedSitter = Boolean(requestedSitterId);
   const radioName = additional ? 'dispatch-sitter-additional' : 'dispatch-sitter';

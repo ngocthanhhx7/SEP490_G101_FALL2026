@@ -6,7 +6,13 @@ import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { PetOnboardingWizard } from '../../src/pages/customer/PetOnboardingWizard.jsx';
 import { newCustomerPet } from '../../src/utils/customer-pet-profile.js';
 const id = 'b'.repeat(24);
-const catalog = { breeds: [{code:'dog-test',species:'DOG',name:'Chó mẫu'}], traits: [{code:'SHY',species:['DOG'],label:'Cần làm quen chậm',explanation:'Cho bé thời gian làm quen.'}] };
+const catalog = {
+  breeds: [
+    { code: 'dog-test', species: 'DOG', name: 'Chó mẫu' },
+    { code: 'cat-test', species: 'CAT', name: 'Mèo mẫu' }
+  ],
+  traits: [{ code: 'SHY', species: ['DOG', 'CAT'], label: 'Cần làm quen chậm', explanation: 'Cho bé thời gian làm quen.' }]
+};
 const session = { resolve: async () => ({status:'authenticated',user:{id:'a'.repeat(24),roles:['CUSTOMER']}}) };
 beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open',''); };
@@ -79,5 +85,49 @@ test('upload health is explicit and can switch to manual entry or later without 
   expect(screen.getByText('Điền nhanh từ ảnh hoặc PDF sổ thú cưng').closest('details')).toHaveAttribute('open');
   fireEvent.click(screen.getByRole('button',{name:/Mình sẽ tự điền/}));
   expect(screen.getByLabelText('Tình trạng thông tin: Vaccine và ngày tiêm')).toBeVisible();
+  expect(x.api.save).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['DOG', 'Chó', 'dog-test', 'Milo'],
+  ['CAT', 'Mèo', 'cat-test', 'Miu']
+])('IT-N23 / IT-FE04-UC14-01 & UC14-02 (%s): wizard uses noValidate and shows MSG01 under Name, Breed, and Weight when blank', async (_species, speciesButton, breedCode, petName) => {
+  const x = setup();
+  const form = screen.getByRole('form', { name: 'Hồ sơ thú cưng từng bước' });
+  expect(form).toHaveAttribute('novalidate');
+
+  fireEvent.click(screen.getByRole('button', { name: speciesButton }));
+
+  // Step 0: empty Name -> MSG01 under Name
+  const nameInput = screen.getByLabelText(/Tên thú cưng/);
+  next();
+  expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+  expect(nameInput).toHaveAccessibleDescription(/Trường này là bắt buộc\./);
+  fireEvent.change(nameInput, { target: { value: petName } });
+  expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+  next();
+
+  // Step 1: skip photo
+  fireEvent.click(screen.getByRole('button', { name: 'Để ảnh sau, tiếp tục' }));
+
+  // Step 2: empty Breed -> MSG01 under Breed
+  const breedSelect = screen.getByLabelText(/Giống/);
+  next();
+  expect(breedSelect).toHaveAttribute('aria-invalid', 'true');
+  expect(breedSelect).toHaveAccessibleDescription(/Trường này là bắt buộc\./);
+  fireEvent.change(breedSelect, { target: { value: breedCode } });
+  expect(breedSelect).not.toHaveAttribute('aria-invalid', 'true');
+  next();
+
+  // Step 3: empty Weight -> MSG01 under Weight
+  const weightInput = screen.getByLabelText(/Cân nặng/);
+  next();
+  expect(weightInput).toHaveAttribute('aria-invalid', 'true');
+  expect(weightInput).toHaveAccessibleDescription(/Trường này là bắt buộc\./);
+  fireEvent.change(weightInput, { target: { value: '4.2' } });
+  expect(weightInput).not.toHaveAttribute('aria-invalid', 'true');
+  next();
+
+  expect(screen.getByRole('heading', { name: `Điều gì khiến ${petName} thật đặc biệt?` })).toBeVisible();
   expect(x.api.save).not.toHaveBeenCalled();
 });

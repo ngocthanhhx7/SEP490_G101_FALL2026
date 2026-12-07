@@ -1,4 +1,6 @@
 // Messages of shop grooming booking, check-in, cancellation and sitter work (R3 sections 7.2.1, 22.1.1, 22.2.1, 22.3.1, GBR-40, GBR-43, GBR-53).
+import { COMMON_MESSAGES } from './common-messages.js';
+
 export const GROOMING_TIERS = Object.freeze({ MEMBER: 'Thành viên', SILVER: 'Bạc', GOLD: 'Vàng' });
 export const GROOMING_CANCEL_MIN_LEAD_MINUTES = 120;
 export const GROOMING_PICKUP_LEAD_MINUTES = 120;
@@ -58,7 +60,7 @@ export const GROOMING_REFUND_STATUS_LABELS = Object.freeze({
 });
 
 // MSG01: required field.
-export const MSG01 = 'Vui lòng nhập thông tin này.';
+export const MSG01 = COMMON_MESSAGES.MSG01;
 // MSG51: profile note saved.
 export const MSG51 = 'Thay đổi của bạn đã được lưu.';
 // MSG63: the hotline is only named when the shop has set one.

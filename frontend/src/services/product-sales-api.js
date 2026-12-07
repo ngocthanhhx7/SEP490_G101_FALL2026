@@ -160,6 +160,10 @@ export function createProductSalesApi(options) {
       if (!PAYOS_CHECKOUT.test(response.data?.checkoutUrl ?? '')) invalid();
       return response.data;
     },
+    async confirmSimulatedPayment(orderId) {
+      const response = notPending(await request(`/product-orders/${encodeURIComponent(orderId)}/simulated-payment`, { method: 'POST', body: {} }));
+      return response.data;
+    },
     async getOrder(orderId, { signal } = {}) {
       return { data: checkOrder((await request(`/product-orders/${encodeURIComponent(orderId)}`, { signal })).data) };
     },

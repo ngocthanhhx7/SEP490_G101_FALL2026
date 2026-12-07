@@ -10,6 +10,7 @@ COPY scripts/deployment/ensure-indexes.js ./scripts/deployment/ensure-indexes.js
 COPY scripts/deployment/provision-workflows.js ./scripts/deployment/provision-workflows.js
 COPY scripts/deployment/run-batch-a.js scripts/deployment/batch-a-approval.js ./scripts/deployment/
 COPY scripts/deployment/run-unified-migration.js scripts/deployment/unified-migration-approval.js ./scripts/deployment/
+COPY scripts/deployment/run-delegated-migration.js scripts/deployment/delegated-execution-approval.js ./scripts/deployment/
 COPY scripts/deployment/provision-demo-catalog.js ./scripts/deployment/provision-demo-catalog.js
 COPY scripts/deployment/provision-storefront-catalog.js ./scripts/deployment/provision-storefront-catalog.js
 COPY scripts/seeds/registration-policies.js ./scripts/seeds/registration-policies.js

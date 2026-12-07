@@ -41,7 +41,7 @@ export function OperationsTable({
           {rows.length ? (
             rows.map((row) => {
               const extraProps = rowProps?.(row) ?? {};
-              const className = rowClassName?.(row) || extraProps.className || undefined;
+              const className = [rowClassName?.(row), extraProps.className].filter(Boolean).join(' ') || undefined;
               return (
                 <tr key={rowKey(row)} {...extraProps} className={className}>
                   {columns.map((c) => (

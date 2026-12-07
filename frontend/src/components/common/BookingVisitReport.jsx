@@ -13,18 +13,37 @@ function complaintCutoffText(action) {
   return 'buổi kết thúc';
 }
 
-export function BookingVisitReport({ visit, readEvidence, complaintAction = null, buttonLabel = 'Xem báo cáo và ảnh' }) {
+export function BookingVisitReport({
+  visit,
+  readEvidence,
+  complaintAction = null,
+  buttonLabel = 'Xem báo cáo và ảnh',
+  sitterProfileTo = null,
+  sitterProfileState = undefined,
+  onViewSitterProfile = null
+}) {
   const [open, setOpen] = useState(false);
   const canShowComplaint = Boolean(
     complaintAction?.to
     && (complaintAction.eligible === true || complaintAction.reason === 'COMPLAINT_ALREADY_OPEN')
   );
   const deadlineText = canShowComplaint ? complaintDeadline(complaintAction.deadlineAt) : null;
+  const petNames = (visit.pets ?? []).map(pet => pet?.name).filter(Boolean);
   return <><Button variant="secondary" onClick={() => setOpen(true)}>{buttonLabel}</Button>
     <Dialog open={open} title="Báo cáo buổi chăm sóc" onClose={() => setOpen(false)} className="visit-evidence-dialog">
       {open && <div className="booking-visit-report">
+        {visit.serviceName && <p>Dịch vụ: {visit.serviceName}</p>}
+        {petNames.length > 0 && <p>Thú cưng: {petNames.join(', ')}</p>}
         <p>Lịch chăm sóc: {date(visit.startAt)} – {date(visit.endAt)}</p>
-        <p>Người chăm sóc: {visit.sitterName ?? 'Chưa phân công'}</p>
+        <p>
+          Người chăm sóc: {visit.sitterName ?? 'Chưa phân công'}
+          {visit.sitterName && sitterProfileTo && (
+            <> {' '}<Link className="pwc-button pwc-button--secondary" to={sitterProfileTo} state={sitterProfileState} onClick={() => setOpen(false)}>Xem hồ sơ người chăm sóc</Link></>
+          )}
+          {visit.sitterName && !sitterProfileTo && typeof onViewSitterProfile === 'function' && (
+            <> {' '}<Button variant="secondary" onClick={() => { setOpen(false); onViewSitterProfile(); }}>Xem hồ sơ người chăm sóc</Button></>
+          )}
+        </p>
         <dl><dt>Check-in thực tế</dt><dd>{date(visit.checkInAt)}</dd><dt>Check-out thực tế</dt><dd>{date(visit.checkOutAt)}</dd></dl>
         <h3>Nội dung chăm sóc đã ghi nhận</h3>
         {visit.workflow && visit.workflow.mode !== 'LEGACY'

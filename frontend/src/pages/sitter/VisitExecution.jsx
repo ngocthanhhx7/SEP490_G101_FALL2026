@@ -68,6 +68,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const [fileError, setFileError] = useState('');
   const [customerNote, setCustomerNote] = useState(null);
   const [noteError, setNoteError] = useState('');
+  const [noteTouched, setNoteTouched] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [clockReading, setClockReading] = useState(null);
   const [stage, setStage] = useState(null);
@@ -89,6 +90,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     setItems({});
     setCustomerNote(null);
     setNoteError('');
+    setNoteTouched(false);
     setToastMessage('');
     setStage(null);
     setSelectedTaskKey(null);
@@ -411,6 +413,10 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const workflowReady =
     !versioned || (row.state === 'ASSIGNED' ? phaseComplete('CHECK_IN') : ['CHECK_IN', 'EXECUTION', 'CHECK_OUT'].every(phaseComplete));
   const checkoutChecklistReady = checklistSaved || (versioned && Array.isArray(required) && !required.length);
+  const currentCustomerNote = customerNote ?? row.customerNote ?? '';
+  const hasCustomerNote = Boolean(currentCustomerNote.trim());
+  const otherCheckoutReady = row.state === 'IN_PROGRESS' && workflowReady && checkoutChecklistReady && Boolean(file) && !fileError;
+  const displayedNoteError = noteError || (row.state === 'IN_PROGRESS' && !hasCustomerNote && (noteTouched || otherCheckoutReady) ? MSG01 : '');
 
   const missingBeforeHandover = versioned
     ? workflowTasks.filter((task) => ['CHECK_IN', 'EXECUTION'].includes(task.step.phase) && !isWorkflowTaskComplete(task))
@@ -457,26 +463,29 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   }
 
   const noteField = (
-    <label>
-      Ghi chú cho khách
-      <textarea
-        ref={noteInput}
-        rows={3}
-        maxLength={2000}
-        value={customerNote ?? row.customerNote ?? ''}
-        aria-invalid={Boolean(noteError)}
-        aria-describedby={noteError ? 'visit-customer-note-error' : undefined}
-        onChange={(event) => {
-          setCustomerNote(event.target.value);
-          if (noteError) setNoteError('');
-        }}
-      />
-      {noteError && (
+    <div className="visit-execution__note-field">
+      <label>
+        Ghi chú cho khách
+        <textarea
+          ref={noteInput}
+          rows={3}
+          maxLength={2000}
+          value={currentCustomerNote}
+          aria-invalid={Boolean(displayedNoteError)}
+          aria-describedby={displayedNoteError ? 'visit-customer-note-error' : undefined}
+          onBlur={() => setNoteTouched(true)}
+          onChange={(event) => {
+            setCustomerNote(event.target.value);
+            if (noteError) setNoteError('');
+          }}
+        />
+      </label>
+      {displayedNoteError && (
         <small id="visit-customer-note-error" className="visit-execution__field-error" role="alert">
-          {noteError}
+          {displayedNoteError}
         </small>
       )}
-    </label>
+    </div>
   );
 
   const stageTabs = [
@@ -976,7 +985,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                       early ||
                       expired ||
                       !api.uploadEvidence ||
-                      !checkoutChecklistReady
+                      !checkoutChecklistReady ||
+                      !hasCustomerNote
                     }
                     onClick={() => evidence('check-outs')}
                   >
