@@ -524,6 +524,192 @@ test.each([true, false])('counter late VietQR queues one full refund and keeps b
   expect(intent.amountVnd).toBe(preview.totalVnd);
 });
 
+async function createPendingCounterVietqrBasket({ key, multiBooking = false, includeSpa = true }) {
+  await sitter();
+  let tick = NOW;
+  let remoteLookup = null;
+  let lookupError = null;
+  const linkId = 'synthetic-counter-link-' + key;
+  const provider = {
+    createPaymentLink: async body => ({
+      orderCode: body.orderCode, amount: body.amount,
+      checkoutUrl: 'https://pay.payos.vn/web/' + linkId, paymentLinkId: linkId
+    }),
+    verifyWebhook: async body => body,
+    getPaymentLink: async () => {
+      if (lookupError) throw lookupError;
+      return remoteLookup;
+    }
+  };
+  const buildCounter = () => createCounterCheckout({
+    connection, clock: () => tick,
+    pricing: createPricingService({ repository, clock: () => tick }),
+    checkout: createBookingCheckoutService({ connection, clock: () => tick, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
+    grooming: counterGrooming, provider, webOrigin: 'http://localhost:5173'
+  });
+  const counter = buildCounter();
+  const date = addDays(TODAY, 1);
+  const boId = String(pets.Bo._id), miloId = String(pets.Milo._id);
+  const lines = [
+    ...(includeSpa ? [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [boId] }] : []),
+    {
+      serviceId: sid('basic-health-check'), location: 'FACILITY',
+      petIds: multiBooking ? [boId, miloId] : [boId],
+      visitCount: 1, starts: [at(date, '14:00').toISOString()]
+    }
+  ];
+  const preview = await counter.preview(actors.ADMIN, {
+    customerId: actors.CUSTOMER.userId,
+    date, slot: '09:00',
+    paymentMethod: 'COUNTER_VIETQR',
+    lines,
+    pickup: { enabled: false },
+    answers: includeSpa ? [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }] : []
+  });
+  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId }, key);
+  const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) });
+  tick += 16 * 60000;
+  const baseLookup = {
+    orderCode: Number(intent.providerReference), amount: intent.amountVnd,
+    amountPaid: intent.amountVnd, amountRemaining: 0, providerStatus: 'PAID', paymentLinkId: linkId
+  };
+  return {
+    counter, buildCounter, provider, pending, intent, linkId, baseLookup,
+    getTick: () => tick,
+    setRemote: value => { lookupError = null; remoteLookup = value; },
+    setLookupError: err => { lookupError = err; },
+    cleanup: () => db.collection('paymentintents').deleteOne({ _id: intent._id })
+  };
+}
+
+test('IT-N33 atomicity (a): single-booking counter basket leaves every record unchanged when a visit guard fails', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-atomic-a', multiBooking: false, includeSpa: false });
+  try {
+    expect(ctx.pending.bookingIds).toHaveLength(1);
+    const bookingId = new mongoose.Types.ObjectId(ctx.pending.bookingIds[0]);
+    await db.collection('visits').updateOne({ bookingId }, { $set: { state: 'CANCELLED' } });
+    ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: 'bank-ctr-atomic-a', amountVnd: ctx.intent.amountVnd } });
+
+    expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 0, deferred: 1 });
+    expect(await db.collection('bookings').findOne({ _id: bookingId })).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+    expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PENDING' });
+    expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+    expect(await db.collection('financesourcecommands').findOne({ _id: ctx.pending.receiptId })).toMatchObject({ result: { status: 'PENDING' } });
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test.each(['second-booking-visit', 'grooming-appointment'])('IT-N33 atomicity (b): multi-booking + spa basket leaves first booking unchanged when %s fails guard', async brokenPart => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-atomic-b-' + brokenPart, multiBooking: true, includeSpa: true });
+  try {
+    expect(ctx.pending.bookingIds).toHaveLength(2);
+    const [firstId, secondId] = ctx.pending.bookingIds.map(value => new mongoose.Types.ObjectId(value));
+    if (brokenPart === 'second-booking-visit') {
+      await db.collection('visits').updateOne({ bookingId: secondId }, { $set: { state: 'CANCELLED' } });
+    } else {
+      await db.collection('groomingappointments').updateOne(
+        { _id: new mongoose.Types.ObjectId(ctx.pending.appointmentId) },
+        { $set: { status: 'CANCELLED', counterPaymentState: 'CANCELLED' } }
+      );
+    }
+    ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: 'bank-ctr-atomic-b-' + brokenPart, amountVnd: ctx.intent.amountVnd } });
+
+    expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 0, deferred: 1 });
+    expect(await db.collection('bookings').findOne({ _id: firstId })).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+    expect(await db.collection('bookings').findOne({ _id: secondId })).toMatchObject({ state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' });
+    if (brokenPart === 'second-booking-visit') {
+      expect(await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(ctx.pending.appointmentId) }))
+        .toMatchObject({ status: 'BOOKED', counterPaymentState: 'AWAITING_PAYMENT' });
+    }
+    expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PENDING' });
+    expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+    expect(await db.collection('financesourcecommands').findOne({ _id: ctx.pending.receiptId })).toMatchObject({ result: { status: 'PENDING' } });
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('IT-N33 atomicity (c): concurrent and repeated counter settle calls record payment once and late webhook returns DUPLICATE (GBR-18)', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-atomic-c', multiBooking: true, includeSpa: true });
+  const bankReference = 'bank-ctr-atomic-c';
+  ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: bankReference, amountVnd: ctx.intent.amountVnd } });
+
+  const concurrent = await Promise.all([ctx.buildCounter().expireBatch(), ctx.buildCounter().expireBatch()]);
+  expect(concurrent.reduce((sum, row) => sum + row.settled, 0)).toBe(1);
+  expect(concurrent.reduce((sum, row) => sum + row.expired, 0)).toBe(0);
+  expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 0, deferred: 0 });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(1);
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+
+  const webhook = createPayosPaymentWebhookService({
+    provider: ctx.provider, clock: () => new Date(ctx.getTick()),
+    repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => ctx.counter })
+  });
+  expect(await webhook.handleWebhook({
+    orderCode: Number(ctx.intent.providerReference), reference: bankReference,
+    amount: ctx.intent.amountVnd, currency: 'VND', code: '00', paymentLinkId: ctx.linkId
+  })).toEqual({ status: 'DUPLICATE' });
+  expect(await db.collection('payments').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(1);
+  expect(await db.collection('refunds').countDocuments({ counterReceiptId: ctx.pending.receiptId })).toBe(0);
+});
+
+test('IT-N33 atomicity (d) & R3 clauses 1/3: multi-booking + spa basket defers on payOS outage or mismatched PAID, then settles all records atomically (GBR-51)', async () => {
+  const ctx = await createPendingCounterVietqrBasket({ key: 'counter-atomic-d', multiBooking: true, includeSpa: true });
+  expect(ctx.pending.bookingIds).toHaveLength(2);
+  const bookingIds = ctx.pending.bookingIds.map(value => new mongoose.Types.ObjectId(value));
+
+  // R3 clause 3: temporary payOS API-02 outage defers without expiring or settling.
+  ctx.setLookupError(Object.assign(new Error('payOS timeout'), { status: 503, code: 'PAYOS_TIMEOUT' }));
+  expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 0, deferred: 1 });
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PENDING' });
+
+  // Incomplete or mismatched PAID evidence must also defer.
+  for (const invalid of [
+    ctx.baseLookup,
+    { ...ctx.baseLookup, paymentLinkId: 'wrong-link', paidTransaction: { reference: 'bank-ctr-d-bad', amountVnd: ctx.intent.amountVnd } },
+    { ...ctx.baseLookup, paidTransaction: { reference: 'bank-ctr-d-bad', amountVnd: ctx.intent.amountVnd - 1 } }
+  ]) {
+    ctx.setRemote(invalid);
+    expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 0, deferred: 1 });
+  }
+
+  // Verified PAID lookup settles intent, 1 receipt, all bookings, and grooming appointment together.
+  const bankReference = 'bank-ctr-atomic-d-ok';
+  ctx.setRemote({ ...ctx.baseLookup, paidTransaction: { reference: bankReference, amountVnd: ctx.intent.amountVnd } });
+  expect(await ctx.buildCounter().expireBatch()).toMatchObject({ expired: 0, settled: 1, deferred: 0 });
+
+  expect(await db.collection('paymentintents').findOne({ _id: ctx.intent._id })).toMatchObject({ state: 'PAID' });
+  expect(await ctx.counter.status(actors.ADMIN, ctx.pending.receiptId)).toMatchObject({ status: 'PAID', paid: true });
+
+  const settledBookings = await db.collection('bookings').find({ _id: { $in: bookingIds } }).toArray();
+  expect(settledBookings).toHaveLength(2);
+  for (const row of settledBookings) {
+    expect(row).toMatchObject({ state: 'DISPATCH_PENDING', paymentState: 'PAID' });
+    expect(await db.collection('visits').countDocuments({ bookingId: row._id, state: 'SCHEDULED' })).toBe(1);
+  }
+
+  const settledSpa = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(ctx.pending.appointmentId) });
+  expect(settledSpa).toMatchObject({
+    status: 'BOOKED', counterPaymentState: 'PAID',
+    prepaid: { receiptId: ctx.pending.receiptId, method: 'COUNTER_VIETQR' }
+  });
+
+  const receipts = await db.collection('payments').find({ counterReceiptId: ctx.pending.receiptId }).toArray();
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0]).toMatchObject({
+    state: 'VERIFIED',
+    providerTransactionReference: bankReference,
+    counterTotalVnd: ctx.intent.amountVnd,
+    groomingAppointmentId: settledSpa._id
+  });
+  expect(receipts[0].bookingAllocations).toHaveLength(2);
+  expect(await db.collection('notifications').findOne({
+    recipientId: actors.CUSTOMER.userId,
+    message: 'Lịch hẹn spa đã được đặt tại quầy và thanh toán.'
+  })).toBeTruthy();
+});
+
 test('counter VietQR cancellation confirms payOS is unpaid before freeing a spa-only held slot', async () => {
   await sitter();
   let requestAmount = null;
