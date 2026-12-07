@@ -10,6 +10,7 @@ import { provisionFinanceSources } from '../../src/services/settlements/source-p
 import { provisionEmployeeScheduling } from '../../src/services/employee-scheduling/scheduling-storage.service.js';
 import { createCommissionSources } from '../../src/services/payroll/commission-source.service.js';
 import { payrollModels } from '../../src/models/payroll.model.js';
+import { eligibleStaffCancelReasons } from '../../src/validators/booking-cancellation.validator.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const NOW = Date.parse('2026-12-06T08:00:00Z');
@@ -602,5 +603,91 @@ describe('Staff Visit Cancellation (UC-39: IT-N15, IT-N35, IT-N19)', () => {
       incidentId: started.incidentId,
       customerMessage: 'Đã check-in thì không thể huỷ.'
     }, 'cancel-checked-in-01').expect(409);
+  });
+
+  test('GBR-14 NO_SITTER_12H window: rejects 13h, exact 12h boundary, and 48h without mutating visit/booking/refund; allows 11h', async () => {
+    const cases = [
+      { label: '13h', startOffsetMs: 13 * HOUR, createdBeforeStartMs: 48 * HOUR },
+      { label: '12h-boundary', startOffsetMs: 12 * HOUR, createdBeforeStartMs: 48 * HOUR },
+      { label: '48h', startOffsetMs: 48 * HOUR, createdBeforeStartMs: 72 * HOUR }
+    ];
+
+    for (const item of cases) {
+      const seeded = await seedVisit({
+        visitState: 'SCHEDULED',
+        assignedSitter: null,
+        startOffsetMs: item.startOffsetMs,
+        createdBeforeStartMs: item.createdBeforeStartMs,
+        baseVnd: 300000,
+        discountVnd: 50000,
+        paidTotalVnd: 250000
+      });
+
+      const visitBefore = await connection.db.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(seeded.visitId) });
+      const bookingBefore = await connection.db.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(seeded.bookingId) });
+
+      expect(eligibleStaffCancelReasons({ visit: visitBefore, booking: bookingBefore, now: NOW })).toEqual([]);
+
+      const board = await request(app)
+        .get('/api/v1/employee-scheduling/visit-board?tab=needs-action')
+        .set('x-test-actor', 'staff')
+        .expect(200);
+      const row = board.body.data.items.find(entry => entry.id === seeded.visitId);
+      if (row) {
+        expect(row.staffCancelReasons).not.toContain('NO_SITTER_12H');
+      }
+
+      await post('staff', `/api/v1/employee-scheduling/visits/${seeded.visitId}/staff-cancellations`, {
+        expectedVersion: 0,
+        reasonCode: 'NO_SITTER_12H',
+        customerMessage: 'Chưa đủ điều kiện dưới 12 giờ.'
+      }, `cancel-outside-${item.label}-01`).expect(422);
+
+      const visitAfter = await connection.db.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(seeded.visitId) });
+      const bookingAfter = await connection.db.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(seeded.bookingId) });
+      const refundCount = await connection.db.collection('refunds').countDocuments({ bookingId: new mongoose.Types.ObjectId(seeded.bookingId) });
+      expect(visitAfter.state).toBe('SCHEDULED');
+      expect(visitAfter.version).toBe(0);
+      expect(bookingAfter.state).toBe('DISPATCH_PENDING');
+      expect(bookingAfter.version).toBe(0);
+      expect(refundCount).toBe(0);
+    }
+
+    // 11h remaining (< 12h): eligible and succeeds with 200 + MSG133
+    const inside = await seedVisit({
+      visitState: 'SCHEDULED',
+      assignedSitter: null,
+      startOffsetMs: 11 * HOUR,
+      createdBeforeStartMs: 48 * HOUR,
+      baseVnd: 300000,
+      discountVnd: 50000,
+      paidTotalVnd: 250000
+    });
+    const insideVisit = await connection.db.collection('visits').findOne({ _id: new mongoose.Types.ObjectId(inside.visitId) });
+    const insideBooking = await connection.db.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(inside.bookingId) });
+    expect(eligibleStaffCancelReasons({ visit: insideVisit, booking: insideBooking, now: NOW })).toEqual(['NO_SITTER_12H']);
+
+    const insideBoard = await request(app)
+      .get('/api/v1/employee-scheduling/visit-board?tab=needs-action')
+      .set('x-test-actor', 'staff')
+      .expect(200);
+    const insideRow = insideBoard.body.data.items.find(entry => entry.id === inside.visitId);
+    expect(insideRow).toBeDefined();
+    expect(insideRow.staffCancelReasons).toEqual(['NO_SITTER_12H']);
+
+    const okRes = await post('staff', `/api/v1/employee-scheduling/visits/${inside.visitId}/staff-cancellations`, {
+      expectedVersion: 0,
+      reasonCode: 'NO_SITTER_12H',
+      customerMessage: 'Còn 11 giờ chưa có người chăm sóc, huỷ không tính phí.'
+    }, 'cancel-inside-11h-01').expect(200);
+    expect(okRes.body.data).toMatchObject({
+      visitId: inside.visitId,
+      visitState: 'CANCELLED',
+      bookingState: 'CANCELLED',
+      reasonCode: 'NO_SITTER_12H',
+      lateFeeVnd: 0,
+      refundVnd: 250000,
+      messageCode: 'MSG133'
+    });
   });
 });

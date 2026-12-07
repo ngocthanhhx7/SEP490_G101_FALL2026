@@ -25,6 +25,7 @@ export const STAFF_CANCELLATION_REASON_LABELS = Object.freeze({
 });
 
 const STAFF_CANCELLABLE_STATES = new Set(['SCHEDULED', 'OFFERED', 'ASSIGNED']);
+const NO_SITTER_12H_WINDOW_MS = 12 * 60 * 60 * 1000;
 const URGENT_LEAD_MS = 24 * 60 * 60 * 1000;
 const NO_SHOW_GRACE_MS = 30 * 60 * 1000;
 const CONTROL_CHARS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u;
@@ -60,7 +61,9 @@ export function eligibleStaffCancelReasons({ visit, booking = null, incident = n
 
   const reasons = [];
   if (['SCHEDULED', 'OFFERED'].includes(visit.state) && !visit.sitterId) {
-    reasons.push('NO_SITTER_12H');
+    if (startMs - nowMs < NO_SITTER_12H_WINDOW_MS) {
+      reasons.push('NO_SITTER_12H');
+    }
     const bookedMs = toTimeMs(booking?.checkoutSnapshot?.consentAt ?? booking?.createdAt ?? visit.createdAt);
     if (Number.isFinite(bookedMs) && startMs - bookedMs < URGENT_LEAD_MS) {
       reasons.push('NO_SITTER_URGENT');
