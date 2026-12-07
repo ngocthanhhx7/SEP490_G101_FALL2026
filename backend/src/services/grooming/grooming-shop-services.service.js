@@ -5,7 +5,7 @@ import { servicePolicyVersionModel } from '../../models/service-policy-version.m
 import { servicePriceVersionModel } from '../../models/service-price-version.model.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 import { pricingModels } from '../../models/pricing.model.js';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { SHOP_GROOMING_SERVICE_FILTER } from '../../utils/shop-grooming.js';
 import { fail } from '../../validators/pet-care.validator.js';
 
 // Select effective versions inside Mongo instead of transferring unbounded history.
@@ -23,7 +23,7 @@ export function createGroomingShopServices({ connection, clock = Date.now }) {
 
   async function list({ session = null } = {}) {
     const now = new Date(clock());
-    const services = await Service.find({ 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES } })
+    const services = await Service.find(SHOP_GROOMING_SERVICE_FILTER)
       .select('code presentation').sort({ code: 1 }).limit(51).maxTimeMS(5000).session(session).lean();
     if (services.length > 50) fail('GROOMING_CATALOG_REVIEW_REQUIRED', 'Shop service catalog exceeds review budget', 503);
     if (!services.length) return [];

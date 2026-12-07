@@ -61,3 +61,34 @@ describe('shop grooming recognition (by the category name Vệ sinh or Làm đ�
 test('Admin published visit locations enable a custom service without opening shop grooming in UC25', () => {
   expect(bookingActions({ id: 'custom', code: 'new-service', details: { locations: ['FACILITY', 'OUTDOOR'] } })).toEqual([{ kind: 'HOME', to: '/booking/custom', label: 'Đặt dịch vụ này' }]);
 });
+
+describe('IT-FE06-UC22-03: Admin-created FACILITY-only service without category routes to shop grooming while preserving non-spa and multi-location services', () => {
+  test('new FACILITY-only service without category hands off to /grooming-booking only', () => {
+    const createdShopOnly = { id: 'shop-new', code: 'shop-bath-new', details: { locations: ['FACILITY'], durationMinutes: 60 } };
+    expect(isShopGrooming(createdShopOnly)).toBe(true);
+    expect(isShopOnly(createdShopOnly)).toBe(true);
+    expect(homeLocations(createdShopOnly)).toEqual([]);
+    expect(bookingActions(createdShopOnly)).toEqual([
+      { kind: 'SHOP', to: '/grooming-booking?serviceId=shop-new', label: 'Đặt lịch tại cửa hàng' }
+    ]);
+  });
+
+  test('seeded non-spa FACILITY services (Lưu trú, Chăm sóc) keep general booking flow', () => {
+    const boarding = { id: 'board-1', code: 'pet-boarding', details: { category: 'Lưu trú', locations: ['FACILITY'] } };
+    const healthCheck = { id: 'health-1', code: 'basic-health-check', details: { category: 'Chăm sóc', locations: ['FACILITY'], durationMinutes: 30 } };
+    expect(isShopGrooming(boarding)).toBe(false);
+    expect(isShopGrooming(healthCheck)).toBe(false);
+    expect(bookingActions(boarding)).toEqual([{ kind: 'HOME', to: '/booking/board-1', label: 'Đặt dịch vụ này' }]);
+    expect(bookingActions(healthCheck)).toEqual([{ kind: 'HOME', to: '/booking/health-1', label: 'Đặt dịch vụ này' }]);
+  });
+
+  test('multi-location service (HOME + FACILITY) without grooming category stays a visit service (R3 GBR-52)', () => {
+    const multiNoCategory = { id: 'multi-1', details: { locations: ['HOME', 'FACILITY'], durationMinutes: 60 } };
+    const homeCareMulti = { id: 'multi-2', details: { category: 'Chăm sóc', locations: ['HOME', 'FACILITY'], durationMinutes: 60 } };
+    expect(isShopGrooming(multiNoCategory)).toBe(false);
+    expect(isShopGrooming(homeCareMulti)).toBe(false);
+    expect(homeLocations(multiNoCategory)).toEqual(['HOME', 'FACILITY']);
+    expect(bookingActions(multiNoCategory)).toEqual([{ kind: 'HOME', to: '/booking/multi-1', label: 'Đặt dịch vụ này' }]);
+    expect(bookingActions(homeCareMulti)).toEqual([{ kind: 'HOME', to: '/booking/multi-2', label: 'Đặt dịch vụ này' }]);
+  });
+});

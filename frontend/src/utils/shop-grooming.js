@@ -1,10 +1,16 @@
-// The same rule as the backend (`grooming-shop-services.service.js`): a shop grooming service offers FACILITY and sits in
-// a grooming category. It is booked on the grooming page; only its home-visit part uses the general booking flow.
+// The same rule as the backend (`backend/src/utils/shop-grooming.js`): a shop grooming service offers FACILITY
+// and sits in a grooming category, or offers FACILITY only without a category (Admin create form has no category).
+// It is booked on the grooming page; only its home-visit part uses the general booking flow.
 const SHOP_CATEGORIES = ['Vệ sinh', 'Làm đẹp'];
 const SHOP_LABEL = 'Đặt lịch tại cửa hàng';
 export const MISSING_HOME_DURATION_MESSAGE = 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.';
 
-export const isShopGrooming = service => service?.details?.locations?.includes('FACILITY') === true && SHOP_CATEGORIES.includes(service.details.category);
+export const isShopGrooming = service => {
+  const locations = Array.isArray(service?.details?.locations) ? service.details.locations : [];
+  const category = typeof service?.details?.category === 'string' ? service.details.category.trim() : '';
+  return (locations.includes('FACILITY') && SHOP_CATEGORIES.includes(category))
+    || (locations.length === 1 && locations[0] === 'FACILITY' && !category);
+};
 
 export const isMissingHomeDuration = service =>
   service?.details?.durationMinutes === null

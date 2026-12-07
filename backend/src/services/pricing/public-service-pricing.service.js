@@ -3,7 +3,7 @@ import { CUSTOMER_TIERS, CUSTOMER_TIER_COLLECTIONS } from '../../models/customer
 import { isApprovedCustomerTierPolicy } from '../../config/customer-tier-policy.js';
 import { createPickupFeeSettings, validatePickupFeePolicy } from '../pickup/pickup-fee-settings.service.js';
 import { calculateQuote, validatePricingPolicy } from './pricing-calculation.service.js';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { isShopGroomingService } from '../../utils/shop-grooming.js';
 import { AppError } from '../../utils/app-error.js';
 
 const money = value => Number.isSafeInteger(value) && value >= 0;
@@ -57,7 +57,7 @@ export function createPublicServicePricing({ connection, clock = Date.now, routi
   const pickup = createPickupFeeSettings({ connection, clock });
   return async function read(service, at, price) {
     const shop = service.details?.locations?.includes('FACILITY');
-    const grooming = shop && GROOMING_CATEGORIES.includes(service.details.category);
+    const grooming = isShopGroomingService(service);
     const [policy, tier, pickupPolicy] = await Promise.all([
       PricingPolicy.findOne({ serviceId: service.id, status: 'APPROVED', approvedAt: { $lte: at, $ne: null },
         effectiveAt: { $lte: at } }).sort({ version: -1 }).maxTimeMS(2000).lean(),
