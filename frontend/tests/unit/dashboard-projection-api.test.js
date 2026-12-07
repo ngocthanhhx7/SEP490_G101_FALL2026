@@ -49,3 +49,29 @@ test('sitter directory accepts bounded recent ratings and rejects invalid detail
   await expect(read({ ...row, recentRatings: [{ ...review, rating: 6 }] })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   await expect(read({ ...row, recentRatings: [review, review] })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
+
+test('staff and admin dashboards validate overview totals and openOverThreeDays rows', async () => {
+  const validAdmin = {
+    ...data,
+    kind: 'admin-dashboard',
+    overview: {
+      visitsToday: 3, shopAppointmentsToday: 2, unassignedVisits: 1,
+      openIncidents: 1, openComplaints: 2, openIncidentsOver3Days: 1, openComplaintsOver3Days: 0,
+      serviceRevenueMonthVnd: -50000, productSalesMonthVnd: 120000, productSalesMonthUnits: 3
+    },
+    openOverThreeDays: [{
+      id: 'a'.repeat(24), kind: 'INCIDENT', code: 'SC-01', customerName: 'Khách A',
+      bookingId: 'b'.repeat(24), orderId: null, referenceCode: 'PWC-01',
+      openDays: 4, openedAt: data.asOf, state: 'OPEN'
+    }]
+  };
+  const okApi = createProjectionApi({ path: '/dashboards/admin', kind: 'admin-dashboard', request: async () => ({ data: validAdmin }) });
+  expect((await okApi.read()).data.overview.serviceRevenueMonthVnd).toBe(-50000);
+
+  const badOldRow = createProjectionApi({
+    path: '/dashboards/admin',
+    kind: 'admin-dashboard',
+    request: async () => ({ data: { ...validAdmin, openOverThreeDays: [{ ...validAdmin.openOverThreeDays[0], openDays: 2 }] } })
+  });
+  await expect(badOldRow.read()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});

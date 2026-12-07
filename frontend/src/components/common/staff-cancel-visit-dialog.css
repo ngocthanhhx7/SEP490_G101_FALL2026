@@ -1,0 +1,93 @@
+.pwc-dialog.staff-cancel-dialog-modal {
+  --pwc-dialog-width: 36rem;
+}
+
+.staff-cancel-dialog {
+  display: grid;
+  gap: var(--pwc-space-4);
+}
+
+.staff-cancel-dialog__summary {
+  margin: 0;
+  padding: var(--pwc-space-3) var(--pwc-space-4);
+  border: 1px solid var(--pwc-border);
+  border-radius: var(--pwc-radius-control);
+  background: var(--pwc-lavender-soft);
+  color: var(--pwc-ink);
+  font-size: var(--pwc-text-small);
+  line-height: var(--pwc-leading);
+}
+
+.pwc-dialog .staff-cancel-dialog__field {
+  display: grid;
+  gap: 0.4rem;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  font-weight: 700;
+  color: var(--pwc-ink);
+}
+
+.pwc-dialog .staff-cancel-dialog__select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--pwc-border);
+  border-radius: var(--pwc-radius-control);
+  background-color: var(--pwc-surface);
+  background-image: none;
+  color: var(--pwc-ink);
+  font: 600 0.95rem/1.35 var(--pwc-font-body);
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  cursor: pointer;
+}
+
+.pwc-dialog .staff-cancel-dialog__select::-ms-expand {
+  display: none;
+}
+
+.pwc-dialog .staff-cancel-dialog__select:focus-visible,
+.pwc-dialog .staff-cancel-dialog__textarea:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+
+.pwc-dialog .staff-cancel-dialog__select:disabled,
+.pwc-dialog .staff-cancel-dialog__textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.pwc-dialog .staff-cancel-dialog__textarea {
+  width: 100%;
+  max-width: 100%;
+  min-height: 5.5rem;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--pwc-border);
+  border-radius: var(--pwc-radius-control);
+  background: var(--pwc-surface);
+  color: var(--pwc-ink);
+  font: inherit;
+  font-weight: 400;
+  line-height: var(--pwc-leading);
+}
+
+.staff-cancel-dialog__hint {
+  margin: 0;
+  color: var(--pwc-ink-muted);
+  font-size: var(--pwc-text-small);
+  line-height: var(--pwc-leading);
+}
+
+.staff-cancel-dialog__error {
+  margin: 0;
+  color: var(--pwc-danger, #b82438);
+  font-size: var(--pwc-text-small);
+  font-weight: 700;
+}

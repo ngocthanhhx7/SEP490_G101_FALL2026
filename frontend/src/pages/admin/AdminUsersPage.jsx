@@ -18,8 +18,9 @@ import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.j
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
 import { adminAccountAvatarContentPath } from '../../services/avatar-api.js';
-import { Eye, LockKeyhole, UnlockKeyhole, UserCog } from 'lucide-react';
+import { Eye, LockKeyhole, UnlockKeyhole, UserCog, UserPlus } from 'lucide-react';
 import { AdminAccountNameForm } from './AdminAccountNameForm.jsx';
+import { CreateStaffAccountDialog } from './CreateStaffAccountDialog.jsx';
 import { UserRolesDialog } from './UserRolesDialog.jsx';
 
 const ROLE_LABELS = {
@@ -391,6 +392,8 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   const [decision, setDecision] = useState(null);
   const [roleUser, setRoleUser] = useState(null);
   const [roleResult, setRoleResult] = useState('');
+  const [createStaffOpen, setCreateStaffOpen] = useState(false);
+  const [createdStaffName, setCreatedStaffName] = useState('');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
   const [commandPending, setCommandPending] = useState(false);
@@ -636,8 +639,13 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
             </section>
 
             {embedded && <WorkspaceAnalytics key={analyticsRevision} kind="users" />}
-            {(roleResult || decisionResult?.state || decisionPending) && (
+            {(createdStaffName || roleResult || decisionResult?.state || decisionPending) && (
               <div ref={decisionFeedbackRef} tabIndex={-1}>
+                {createdStaffName && (
+                  <Notice state="success" title="Đã tạo tài khoản nhân viên">
+                    Tài khoản cho {createdStaffName} đã được tạo với email và số điện thoại chờ xác nhận qua OTP.
+                  </Notice>
+                )}
                 {roleResult && <Notice state="success" title="Đã cập nhật vai trò">Máy chủ đã xác nhận thay đổi vai trò cho {roleResult}. Các phiên cũ của tài khoản đã bị thu hồi.</Notice>}
                 {decisionResult?.state && (
                   <Notice
@@ -706,11 +714,16 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                     <span className="admin-eyebrow">DANH BẠ</span>
                     <h2 id="accounts-title">Tài khoản người dùng</h2>
                   </div>
-                  <span className="admin-page-count">
-                    {list.status === 'success'
-                      ? `${users.length} tài khoản trên trang`
-                      : 'Danh sách tài khoản'}
-                  </span>
+                  <div className="workspace-heading-actions">
+                    <span className="admin-page-count">
+                      {list.status === 'success'
+                        ? `${users.length} tài khoản trên trang`
+                        : 'Danh sách tài khoản'}
+                    </span>
+                    <Button onClick={() => { setCreatedStaffName(''); setCreateStaffOpen(true); }}>
+                      <UserPlus size={16} aria-hidden="true" />+ Tạo tài khoản nhân viên
+                    </Button>
+                  </div>
                 </div>
                 <form className="admin-filters" onSubmit={applyFilters}>
                   <div className="admin-search-field">
@@ -923,6 +936,14 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
         onClose={closeDetail} onDecision={openDecision} onNameSaved={list.retry}
         onRoles={selectedUser?.id !== currentAdmin?.id ? user => { setRoleResult(''); setRoleUser(user); } : undefined}
         actionsDisabled={actionsDisabled} />}
+      {createStaffOpen && <CreateStaffAccountDialog request={request}
+        onClose={() => setCreateStaffOpen(false)}
+        onCreated={account => {
+          setCreateStaffOpen(false);
+          setCreatedStaffName(account.displayName);
+          setAnalyticsRevision(value => value + 1);
+          list.retry();
+        }} />}
       {roleUser && <UserRolesDialog key={roleUser.id + ':' + roleUser.version} user={roleUser} request={request}
         onClose={() => setRoleUser(null)} onReload={() => { setRoleUser(null); list.retry(); if (selectedId) detail.retry(); }}
         onChanged={user => {

@@ -51,7 +51,8 @@ function safePetSummary(value) {
     return Object.freeze({
       id: pet.id === undefined ? String(index + 1) : identifier(String(pet.id), 'pet id'),
       name: text(pet.name ?? 'Thú cưng', 'pet name', 80),
-      species: text(pet.species ?? 'UNKNOWN', 'pet species', 40)
+      species: text(pet.species ?? 'UNKNOWN', 'pet species', 40),
+      ...(pet.previouslyCared === true ? { previouslyCared: true } : {})
     });
   }));
 }
@@ -154,7 +155,8 @@ export function createSitterOfferService({ repository, clock = Date.now } = {}) 
     return Object.freeze({
       items: Object.freeze(result.items.map(item => safeOffer(item, sitterId, asOf))),
       nextCursor: result.nextCursor ?? null,
-      limit: filter.limit
+      limit: filter.limit,
+      serverNow: new Date(asOf).toISOString()
     });
   }
 

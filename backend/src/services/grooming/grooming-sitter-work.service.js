@@ -11,6 +11,7 @@ import {
 import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
+import { payrollModels } from '../../models/payroll.model.js';
 import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
 import {
   formatGroomingNote, loadRecentPetGroomingNotes, readPetGroomingNotesPage
@@ -48,6 +49,7 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
   const col = name => connection.db.collection(name);
   const unit = createUnitOfWork(connection);
   const { EmployeeAvailability, EmployeeAvailabilityRevision } = employeeSchedulingModels(connection);
+  const { EmploymentContract } = payrollModels(connection);
   const now = () => new Date(clock());
 
   function requireSitterRole(actor) {
@@ -134,9 +136,16 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
 
     const sitterOid = oid(sitterId);
     const weekday = weekdayOf(selectedDate);
-    const [availability, capability, revision, appointments] = await Promise.all([
+    const dayStart = new Date(`${selectedDate}T00:00:00+07:00`);
+    const dayEnd = new Date(dayStart.getTime() + 86400000);
+    const [availability, capability, contracts, revision, appointments] = await Promise.all([
       EmployeeAvailability.findById(sitterId).select('dayOffDates state').maxTimeMS(5000).lean(),
-      col('aisitterprofiles').findOne({ userId: sitterOid }, { projection: { dayOffDates: 1 }, maxTimeMS: 5000 }),
+      col('aisitterprofiles').findOne({ userId: sitterOid }, { projection: { dayOffDates: 1, active: 1, serviceIds: 1 }, maxTimeMS: 5000 }),
+      EmploymentContract.find({ employeeId: sitterOid, supersededAt: null })
+        .sort({ effectiveAt: -1, version: -1 })
+        .limit(20)
+        .maxTimeMS(5000)
+        .lean(),
       EmployeeAvailabilityRevision.findOne({ sitterId, effectiveFrom: { $lte: selectedDate } })
         .sort({ effectiveFrom: -1, version: -1 })
         .select('workingWindows')
@@ -150,8 +159,19 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
       }, { maxTimeMS: 5000 }).sort({ 'slot.startAt': 1, _id: 1 }).limit(100).toArray()
     ]);
 
+    const activeContract = contracts.find(row => row.effectiveAt <= dayEnd && (!row.endsAt || row.endsAt >= dayStart));
+    const eligibleForShopShifts = Boolean(
+      activeContract
+      && activeContract.employmentType === 'FULL_TIME'
+      && activeContract.verifiedBy
+      && activeContract.signedAt instanceof Date
+      && activeContract.signedAt <= currentNow
+      && capability?.active === true
+      && Array.isArray(capability.serviceIds)
+      && capability.serviceIds.length > 0
+    );
     const offDates = new Set([...(availability?.dayOffDates ?? []), ...(capability?.dayOffDates ?? [])]);
-    const shopWindows = offDates.has(selectedDate)
+    const shopWindows = !eligibleForShopShifts || offDates.has(selectedDate)
       ? []
       : (revision?.workingWindows ?? [])
         .filter(win => win.weekday === weekday && win.workLocation === 'SHOP')

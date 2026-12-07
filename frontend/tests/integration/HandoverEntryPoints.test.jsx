@@ -39,6 +39,30 @@ describe('trang buổi chăm sóc', () => {
     expect(screen.queryByRole('link', { name: 'Xác nhận bàn giao' })).not.toBeInTheDocument();
     expect(AssignedCare).toHaveBeenCalled();
   });
+
+  test('IT-N09 (IT-VDT-05): nút Check-in trên Visit Details tắt trước khi bàn giao hoặc quá sớm, và bật trong 30 phút sau khi đã bàn giao mà không cần chọn ảnh trước', async () => {
+    const insideWindow = {
+      startAt: '2026-11-24T01:00:00Z',
+      endAt: '2026-11-24T02:00:00Z',
+      serverNow: '2026-11-24T00:40:00Z',
+      checkInOpensAt: '2026-11-24T00:30:00Z',
+      checkInClosesAt: '2026-11-24T02:00:00Z'
+    };
+    const { unmount } = showVisit(visitApi({ ...insideWindow, handoverPending: true }));
+    expect(await screen.findByRole('button', { name: 'Check-in' })).toBeDisabled();
+    unmount();
+
+    const { unmount: unmountEarly } = showVisit(visitApi({
+      ...insideWindow,
+      handoverPending: false,
+      serverNow: '2026-11-24T00:10:00Z'
+    }));
+    expect(await screen.findByRole('button', { name: 'Check-in' })).toBeDisabled();
+    unmountEarly();
+
+    showVisit(visitApi({ ...insideWindow, handoverPending: false }));
+    expect(await screen.findByRole('button', { name: 'Check-in' })).toBeEnabled();
+  });
 });
 
 describe('link "Cần xác nhận bàn giao"', () => {

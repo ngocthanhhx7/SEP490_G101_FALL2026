@@ -259,7 +259,7 @@ function contactUnavailableError(matchedEmail, matchedPhone) {
 
 export function createSitterApplicationService({ connection, Applicant, User, Audit, SitterStatus,
   contactCrypto, privateMedia, lookupSecret, cursorSecret, registrationPolicyService, applicationMail, employmentDocuments,
-  guestSubmission = false, requeueVisit, clock = Date.now }) {
+  guestSubmission = false, dispatchMailImmediately = false, requeueVisit, clock = Date.now }) {
   if (typeof employmentDocuments?.activate !== 'function' || !connection?.transaction || !Applicant || !User || !Audit || !SitterStatus
     || typeof contactCrypto?.lookup !== 'function' || typeof contactCrypto?.encrypt !== 'function'
     || typeof contactCrypto?.decrypt !== 'function' || typeof lookupSecret !== 'string'
@@ -458,7 +458,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
           privateDocuments: verifiedDocuments, state: 'PENDING', version: 0,
           trackingCodeDigest, submissionKeyDigest, submissionPayloadDigest
         }], { session });
-        await applicationMail?.enqueue(created, session);
+        const createdPlain = typeof created?.toObject === 'function' ? created.toObject() : created;
+        await applicationMail?.enqueue({ ...createdPlain, applicationCode }, session);
         if (typeof connection.db?.collection === 'function') {
           const fixtureOnly = isFixtureKey(created?.fixtureKey)
             || await hasAnyFixtureAccount(connection, [created?.ownerUserId], { session });
@@ -474,6 +475,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         }], { session });
         return created;
       }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+      if (dispatchMailImmediately && typeof applicationMail?.runBatch === 'function') {
+        void applicationMail.runBatch({ limit: 5 }).catch(() => {});
+      }
       return { id: application._id.toString(), state: application.state,
         submittedAt: application.createdAt.toISOString(), applicationCode, replayed: false };
     } catch (error) {
@@ -724,7 +728,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     }
 
     try {
-      return await connection.transaction(async session => {
+      const decided = await connection.transaction(async session => {
         const current = await Applicant.findOne({ _id: id, state: { $in: ACTIVE_STATES }, version: expectedVersion })
           .select('+contactLookupKey +contactCiphertext +phoneLookupKey').session(session).lean();
         if (!current) {
@@ -791,6 +795,10 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
           onboarding: user ? 'CONTACT_VERIFICATION_PENDING' : null,
           applicantNotice: action === 'REJECT' ? 'INTEGRATION_PENDING' : null };
       }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+      if (dispatchMailImmediately && typeof applicationMail?.runBatch === 'function') {
+        void applicationMail.runBatch({ limit: 5 }).catch(() => {});
+      }
+      return decided;
     } catch (error) {
       const replay = await Audit.findOne({ resourceId: id, idempotencyDigest }).select('+idempotencyDigest +payloadDigest').lean();
       if (replay && sameDigest(replay.payloadDigest, payloadDigest)) {

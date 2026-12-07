@@ -114,6 +114,19 @@ export function createIncidentApi({ request, fetchImpl, getCsrfToken, onUnauthor
       }
       const result = await send(`/cases/${caseId}/resolutions`, { method: 'POST', body, expectedVersion: input.expectedVersion, idempotencyKey: key(() => input.idempotencyKey ?? createIdempotencyKey()) });
       return view(result, caseId);
+    },
+    async cancelVisit(visitId, body, idempotencyKey) {
+      const targetVisitId = id(visitId, 'visitId');
+      const result = await send(`/employee-scheduling/visits/${encodeURIComponent(targetVisitId)}/staff-cancellations`, {
+        method: 'POST',
+        body,
+        idempotencyKey: key(() => idempotencyKey ?? createIdempotencyKey())
+      });
+      if (result?.pending || result?.status === 202) return result;
+      if (result?.data?.visitId !== targetVisitId || result?.data?.visitState !== 'CANCELLED') {
+        throw new ApiError('INVALID_RESPONSE', result?.status || 0);
+      }
+      return result;
     }
   };
   api.create = api.report;
