@@ -1,8 +1,14 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterOperationsApi } from '../../services/sitter-operations-api.js';
+import {
+  formatOfferRemaining,
+  hasPreviouslyCaredPet,
+  isOfferUrgent,
+  PREVIOUSLY_CARED_PET_LABEL
+} from '../../utils/sitter-offer-format.js';
 import './sitter-assignments.css';
 
 function operationKey() {
@@ -46,7 +52,26 @@ export function SitterAssignmentsPage({ api = sitterOperationsApi, createOperati
   const assignments = useApiResource(loadAssignments);
   const [selected, setSelected] = useState(null);
   const [command, setCommand] = useState(null);
+  const [clockSync, setClockSync] = useState(null);
+  const [tick, setTick] = useState(0);
   const operation = useRef(null);
+  const serverNowRaw = offers.data?.serverNow ?? offers.meta?.serverNow ?? null;
+  useEffect(() => {
+    const parsed = Date.parse(serverNowRaw ?? '');
+    if (!Number.isFinite(parsed)) {
+      setClockSync(null);
+      return;
+    }
+    setClockSync({ raw: serverNowRaw, capturedAt: Date.now() });
+  }, [serverNowRaw]);
+  useEffect(() => {
+    const timer = globalThis.setInterval(() => setTick(value => value + 1), 15000);
+    return () => globalThis.clearInterval(timer);
+  }, []);
+  const parsedServerNow = Date.parse(serverNowRaw ?? '');
+  const nowMs = tick >= 0 && Number.isFinite(parsedServerNow)
+    ? (clockSync?.raw === serverNowRaw ? parsedServerNow + Math.max(0, Date.now() - clockSync.capturedAt) : parsedServerNow)
+    : Date.now();
   const offer = selected && (offers.data?.items ?? []).find(item => item.id === selected);
   const pendingCommand = command?.state === 'pending';
 
@@ -82,18 +107,27 @@ export function SitterAssignmentsPage({ api = sitterOperationsApi, createOperati
     <div id="sitter-assignments-content" className="sitter-assignments__columns">
       <section aria-labelledby="sitter-offers-heading"><h2 id="sitter-offers-heading">Offer dành cho bạn</h2><ListNotice resource={offers} retry={offers.retry} kind="offer" />
         {offers.status === 'success' && (offers.data?.items ?? []).length === 0 && <Notice state="empty" title="Chưa có offer mới">Các ca sẽ xuất hiện khi điều phối xác nhận.</Notice>}
-        {offers.status === 'success' && (offers.data?.items ?? []).length > 0 && <ul className="sitter-assignments__list">{(offers.data?.items ?? []).map(item => <li key={item.id}>
-          <button type="button" className={`sitter-assignments__card${selected === item.id ? ' is-selected' : ''}`} onClick={() => { setSelected(item.id); setCommand(null); }} aria-pressed={selected === item.id}>
-            <span className="sitter-assignments__card-title">{item.serviceName}</span><span>{item.areaCode} · {stateText(item.state)}</span>
-            <time dateTime={item.startAt}>{time(item.startAt)}</time><span>Phản hồi trước {time(item.deadline)}</span>
-          </button>
-        </li>)}</ul>}
+        {offers.status === 'success' && (offers.data?.items ?? []).length > 0 && <ul className="sitter-assignments__list">{(offers.data?.items ?? []).map(item => {
+          const urgent = isOfferUrgent(item, nowMs);
+          const remaining = formatOfferRemaining(item.deadline, nowMs);
+          return <li key={item.id}>
+            <button type="button"
+              data-urgent={urgent ? 'true' : undefined}
+              className={`sitter-assignments__card${selected === item.id ? ' is-selected' : ''}${urgent ? ' is-urgent' : ''}`}
+              onClick={() => { setSelected(item.id); setCommand(null); }} aria-pressed={selected === item.id}>
+              <span className="sitter-assignments__card-title">{item.serviceName}</span><span>{item.areaCode} · {stateText(item.state)}</span>
+              {hasPreviouslyCaredPet(item.pets) && <span className="sitter-assignments__cared-badge">{PREVIOUSLY_CARED_PET_LABEL}</span>}
+              <time dateTime={item.startAt}>{time(item.startAt)}</time>
+              <span>Phản hồi trước {time(item.deadline)}{remaining ? ` · ${remaining}` : ''}</span>
+            </button>
+          </li>;
+        })}</ul>}
       </section>
       <aside className="sitter-assignments__detail" aria-label="Chi tiết offer">
         {!offer && <p>Chọn một offer để xem chi tiết giới hạn và quyết định.</p>}
         {offer && <><p className="sitter-assignments__eyebrow">{offer.areaCode} · {stateText(offer.state)}</p><h2>{offer.serviceName}</h2>
           <dl><div><dt>Thời gian</dt><dd><time dateTime={offer.startAt}>{time(offer.startAt)}</time> – <time dateTime={offer.endAt}>{time(offer.endAt)}</time></dd></div>
-            <div><dt>Hạn phản hồi</dt><dd><time dateTime={offer.deadline}>{time(offer.deadline)}</time></dd></div><div><dt>Thú cưng</dt><dd>{offer.pets.map(pet => `${pet.name} (${pet.species})`).join(', ') || '—'}</dd></div></dl>
+            <div><dt>Hạn phản hồi</dt><dd><time dateTime={offer.deadline}>{time(offer.deadline)}</time>{formatOfferRemaining(offer.deadline, nowMs) ? ` · ${formatOfferRemaining(offer.deadline, nowMs)}` : ''}</dd></div><div><dt>Thú cưng</dt><dd>{offer.pets.map(pet => `${pet.name} (${pet.species})${pet.previouslyCared ? ` — ${PREVIOUSLY_CARED_PET_LABEL}` : ''}`).join(', ') || '—'}</dd></div></dl>
           {command && <Notice state={command.state} title={command.state === 'success' ? 'Đã ghi nhận' : command.state === 'pending' ? 'Đang chờ máy chủ' : 'Chưa hoàn tất'}>{command.message}</Notice>}
           {offer.canRespond && !pendingCommand && <div className="sitter-assignments__actions"><Button onClick={() => decide('acceptOffer')}>Nhận ca</Button><Button variant="secondary" onClick={() => decide('declineOffer')}>Từ chối</Button></div>}
           {pendingCommand && <Button variant="secondary" onClick={() => { offers.retry(); assignments.retry(); }}>Kiểm tra lại</Button>}

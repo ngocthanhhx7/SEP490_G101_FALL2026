@@ -1,12 +1,14 @@
 import { Button } from '../../../components/ui/index.js';
 import { OperationsTable } from '../../../components/common/OperationsWorkspace.jsx';
 import { useVisitBoardPages } from '../../../hooks/useVisitBoardPages.js';
+import { OUTSIDE_QUEUE_NOTE } from './NeedsActionTable.jsx';
 import { ReassignLink, VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary, canReassign } from './VisitBoardCells.jsx';
 
 // "All visits": from 00:00 today in time order, or the newest first including past visits while searching.
-export function AllVisitsTable({ api, filters, workAreas, onWorkflow, returnTo }) {
+export function AllVisitsTable({ api, filters, workAreas, onWorkflow, onOpenDispatch, openableIds, returnTo }) {
   const { first, items, next, moreStatus, loadMore } = useVisitBoardPages(api, 'all', filters);
   const areaOf = code => workAreas.find(area => area.code === code)?.label ?? 'Chưa rõ khu vực';
+  const hasActions = Boolean(api.visitWorkflow || onOpenDispatch);
 
   if (first.status === 'loading') return <p role="status">Đang tải các buổi…</p>;
   if (first.status !== 'success' && first.status !== 'empty') {
@@ -18,15 +20,30 @@ export function AllVisitsTable({ api, filters, workAreas, onWorkflow, returnTo }
       ? 'Kết quả tìm kiếm gồm cả các buổi đã qua, buổi mới nhất trước.'
       : 'Các buổi từ 00:00 hôm nay trở đi, theo giờ bắt đầu.'}</p>
     <OperationsTable label="Tất cả buổi" rows={items} empty="Không có buổi nào khớp."
+      rowClassName={row => (row.late ? 'visit-board__row--late' : undefined)}
       columns={[
         { key: 'visit', label: 'Buổi chăm sóc', render: row => <VisitBoardSummary row={row} /> },
         { key: 'customer', label: 'Khách hàng', render: row => <VisitBoardCustomer row={row} /> },
         { key: 'area', label: 'Khu vực', render: row => areaOf(row.areaCode) },
         { key: 'sitter', label: 'Người chăm sóc', render: row => row.sitterName ?? (row.state === 'SCHEDULED' ? 'Chưa phân công' : '—') },
-        { key: 'state', label: 'Trạng thái', render: row => <VisitBoardStatus row={row} /> },
-        ...(api.visitWorkflow ? [{ key: 'workflow', label: 'Thao tác', render: row => <div className="visit-board__actions">
-          <Button variant="ghost" onClick={() => onWorkflow?.(row.id)}>Xem quy trình</Button>
-          {canReassign(row) && <ReassignLink row={row} returnTo={returnTo} />}</div> }] : [])
+        { key: 'state', label: 'Trạng thái', render: row => <>
+          <VisitBoardStatus row={row} />
+          {row.state === 'SCHEDULED' && row.pendingInvitationCount > 0 && (
+            <small className="visit-board__others">Đang chờ phản hồi ({row.pendingInvitationCount} lời mời)</small>
+          )}
+        </> },
+        ...(hasActions ? [{ key: 'workflow', label: 'Thao tác', render: row => {
+          const canDispatch = Boolean(onOpenDispatch && row.state === 'SCHEDULED');
+          const locked = canDispatch && !api.dispatchDetails && openableIds && !openableIds.has(row.id);
+          const noteId = `all-outside-queue-${row.id}`;
+          return <div className="visit-board__actions">
+            {canDispatch && <button type="button" disabled={locked} aria-describedby={locked ? noteId : undefined}
+              onClick={() => onOpenDispatch(row.id)}>Xem điều phối</button>}
+            {locked && <small id={noteId} className="visit-board__locked">{OUTSIDE_QUEUE_NOTE}</small>}
+            {api.visitWorkflow && <Button variant="ghost" onClick={() => onWorkflow?.(row.id)}>Xem quy trình</Button>}
+            {canReassign(row) && <ReassignLink row={row} returnTo={returnTo} />}
+          </div>;
+        } }] : [])
       ]} />
     {moreStatus === 'error' && <p role="alert" className="visit-board__error">Chưa tải thêm được. Thử lại.</p>}
     {next && <Button variant="secondary" loading={moreStatus === 'loading'} onClick={loadMore}>Tải thêm</Button>}

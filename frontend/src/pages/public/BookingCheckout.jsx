@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bookingStatus, bookingDate, bookingNoticeVisitIndex, bookingNoticeMinutes, noticeLabel, noticeMessage, spanMessage } from '../../utils/booking-presentation.js';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarCheck, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
+import { useSession } from '../../contexts/SessionContext.jsx';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
-import { vietnamDate, vietnamDateTime } from '../../utils/calendar-date.js';
+import { formatVietnamDateTime, vietnamDate, vietnamDateTime } from '../../utils/calendar-date.js';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
 import { BookingSitterRatings } from '../customer/BookingSitterRatings.jsx';
 import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx';
 import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
-import { Button, Dialog } from '../../components/ui/index.js';
+import { MSG15 } from '../../constants/common-messages.js';
+import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import { BookingPaymentSummary } from './BookingPaymentSummary.jsx';
@@ -261,6 +263,8 @@ export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details
 }
 const paymentWindowFor = booking => booking?.createdAt && booking?.paymentDeadlineAt &&
   Date.parse(booking.paymentDeadlineAt) - Date.parse(booking.createdAt) === 60000 ? 1 : 15;
+const AUTO_REFRESH_INTERVAL_MS = 30000;
+const TERMINAL_BOOKING_STATES = new Set(['CANCELLED', 'PAYMENT_EXPIRED', 'CLOSED', 'COMPLETED']);
 const savedBookingToast = booking => `Lịch đặt đã được lưu. Vui lòng thanh toán trong ${paymentWindowFor(booking)} phút để xác nhận.`;
 const MSG31_PAID_TOAST = 'Đã nhận thanh toán. Cảm ơn bạn!';
 const MSG32_PAYMENT_CANCELLED = 'Thanh toán chưa thành công. Vui lòng thử lại.';
@@ -289,6 +293,8 @@ function markPaidToastShown(bookingId) {
 }
 
 function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout, paymentView }) {
+  const session = useSession({ optional: true });
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const paymentQuery = params.get('payment');
   const [paymentReturn, setPaymentReturn] = useState(() => (
@@ -297,7 +303,39 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const [savedToast, setSavedToast] = useState('');
   const [paidToast, setPaidToast] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [liveBooking, setLiveBooking] = useState(null);
+  const silentAbortRef = useRef(null);
+  const silentInFlightRef = useRef(false);
   const resource = useApiResource(load);
+  useEffect(() => {
+    if (resource.status === 'success') {
+      setLiveBooking(null);
+    }
+  }, [resource.status, resource.data]);
+  useEffect(() => () => {
+    silentAbortRef.current?.abort();
+    silentAbortRef.current = null;
+    silentInFlightRef.current = false;
+  }, []);
+  const refreshSilently = useCallback(async () => {
+    if (silentInFlightRef.current) return;
+    silentInFlightRef.current = true;
+    const controller = new globalThis.AbortController();
+    silentAbortRef.current = controller;
+    try {
+      const next = await api.booking(bookingId, { signal: controller.signal, silent: true });
+      if (!controller.signal.aborted && next) {
+        setLiveBooking(next);
+      }
+    } catch {
+      // Keep the previously loaded booking on screen when a background refresh fails.
+    } finally {
+      if (silentAbortRef.current === controller) {
+        silentAbortRef.current = null;
+      }
+      silentInFlightRef.current = false;
+    }
+  }, [api, bookingId]);
   const clearPaymentParam = useCallback(() => {
     setParams(current => {
       if (!current.has('payment')) return current;
@@ -311,7 +349,51 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       setPaymentReturn(paymentQuery);
     }
   }, [paymentQuery]);
-  const bookingData = resource.status === 'success' ? resource.data : null;
+  const bookingData = resource.status === 'success' ? (liveBooking ?? resource.data) : null;
+  const showDetailsData = Boolean(Details && bookingData?.details);
+  const showPaymentPageData = Boolean(bookingData?.details && bookingData.paymentMode === 'PREPAY'
+    && (paymentView || paymentReturn || !Details) && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(bookingData.state));
+  const shouldAutoRefresh = showDetailsData && !showPaymentPageData && !TERMINAL_BOOKING_STATES.has(bookingData.state);
+  useEffect(() => {
+    if (!shouldAutoRefresh) return;
+    let timerId = null;
+
+    const stopTimer = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const startTimer = () => {
+      if (timerId === null) {
+        timerId = window.setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            void refreshSilently();
+          }
+        }, AUTO_REFRESH_INTERVAL_MS);
+      }
+    };
+
+    if (document.visibilityState === 'visible') {
+      startTimer();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshSilently();
+        startTimer();
+      } else {
+        stopTimer();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      stopTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [shouldAutoRefresh, refreshSilently]);
   useEffect(() => {
     if (bookingData?.state !== 'AWAITING_PAYMENT') return;
     setNowMs(Date.now());
@@ -323,11 +405,13 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     // Refresh while payOS confirmation is pending, or after the local countdown reaches zero.
     // JOB-03 and payOS remain authoritative for expiration and paid confirmation.
     const poll = window.setInterval(() => {
-      if (paymentReturn === 'returned' || Date.now() >= Date.parse(bookingData.paymentDeadlineAt))
-        resource.retry();
+      if (paymentReturn === 'returned' || Date.now() >= Date.parse(bookingData.paymentDeadlineAt)) {
+        if (shouldAutoRefresh) void refreshSilently();
+        else resource.retry();
+      }
     }, 5000);
     return () => window.clearInterval(poll);
-  }, [bookingData?.state, bookingData?.paymentDeadlineAt, paymentReturn, resource.retry]);
+  }, [bookingData?.state, bookingData?.paymentDeadlineAt, paymentReturn, shouldAutoRefresh, refreshSilently, resource.retry]);
   useEffect(() => {
     if (!bookingData) return;
     if (!consumeBookingSavedToast(bookingId)) return;
@@ -341,7 +425,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   useEffect(() => {
     if (!bookingData) return;
     if (bookingData.paymentState === 'PAID') {
-      if (!readPaidToastShown(bookingId)) {
+      if (bookingData.state !== 'CANCELLED' && !readPaidToastShown(bookingId)) {
         markPaidToastShown(bookingId);
         setPaidToast(MSG31_PAID_TOAST);
       }
@@ -354,10 +438,23 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     }
   }, [bookingData, bookingId, paymentReturn, clearPaymentParam]);
   if (resource.status === 'loading') return <p role="status">Đang tải đơn…</p>;
-  if (resource.status !== 'success') return <div role="alert"><p>{Details
-    ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
-    : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
-  const booking = resource.data, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
+  if (resource.status !== 'success') {
+    const denied = resource.status === 'forbidden'
+      || ((resource.httpStatus === 404 || resource.httpStatus === 403) && session.status === 'authenticated');
+    if (denied) {
+      return <section className="pwc-booking-access-denied" role="alert" aria-live="assertive" data-message-code="MSG15">
+        <Notice
+          state="forbidden"
+          title={MSG15}
+          action={<Link className="pwc-button pwc-button--secondary" to="/account/bookings">Quay lại danh sách đơn chăm sóc</Link>}
+        />
+      </section>;
+    }
+    return <div role="alert"><p>{Details
+      ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
+      : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
+  }
+  const booking = bookingData, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
   const remainingSeconds = Math.ceil(remainingMs / 1000);
   const remainingLabel = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
   const cancelledAtProvider = booking.state === 'AWAITING_PAYMENT' && booking.paymentState !== 'PAID'
@@ -371,6 +468,8 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     ? new Date(booking.paymentDeadlineAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : null;
   const activeToast = paidToast || (booking.state === 'AWAITING_PAYMENT' ? savedToast : '');
   const paymentAction = <BookingPaymentAction booking={booking} api={api} onRefresh={resource.retry} openCheckout={openCheckout} label="Thanh toán qua payOS" />;
+  const detailPath = `/account/bookings/${encodeURIComponent(booking.id)}`;
+  const onBookingDetailsPage = Boolean(showDetails) || location.pathname === detailPath;
   return <section className={'pwc-booking-confirmation' + (showPaymentPage ? ' pwc-booking-confirmation--payment' : '')}>
     {!showDetails && <h2>Thanh toán lịch đặt</h2>}
     {activeToast && <div className="pwc-booking-toast" role="status" aria-live="polite">
@@ -380,7 +479,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     {waitingWebhook && <p className="pwc-booking-pending-payment" role="status">Đang chờ xác nhận thanh toán từ payOS. Nếu bạn vừa thanh toán, hãy bấm cập nhật trạng thái đơn sau ít giây.</p>}
     {paymentExpired && <p className="pwc-booking-alert" role="alert">{expiredBookingToast(booking)}</p>}
     {cancelledAtProvider && <p className="pwc-booking-alert" role="alert">{MSG32_PAYMENT_CANCELLED}</p>}
-    {booking.paymentState === 'PAID' && <p className="pwc-booking-paid" role="status">Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.</p>}
+    {booking.paymentState === 'PAID' && booking.state !== 'CANCELLED' && <p className="pwc-booking-paid" role="status">Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.</p>}
     {booking.state === 'AWAITING_PAYMENT' && <div className="pwc-booking-countdown" aria-label="Thời gian thanh toán còn lại">
       <span>Thời gian thanh toán còn lại</span><strong role="timer">{remainingLabel}</strong>
       {remainingMs === 0 && <p>Đã hết thời gian giữ lịch. Đang đợi hệ thống xác minh trạng thái thanh toán với payOS.</p>}
@@ -399,18 +498,16 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       {googleMapsDirections(row.serviceAddress) && <p><a href={googleMapsDirections(row.serviceAddress)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>}
       {visitActions?.forVisit?.(row)}</li>)}</ul></>}
     <BookingSitterRatings key={booking.id} api={api} booking={booking} />
-    {showDetails && [...new Set(booking.visits.map(row => row.serviceAddress).filter(Boolean))].map(address =>
-      googleMapsDirections(address) && <p key={address}><a href={googleMapsDirections(address)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>)}
-    {(booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
-      {row.checkInAt && <p>Bắt đầu: {new Date(row.checkInAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
-      {row.checkOutAt && <p>Hoàn tất: {new Date(row.checkOutAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>}
+    {!showDetails && (booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
+      {row.checkInAt && <p>Bắt đầu: {formatVietnamDateTime(row.checkInAt) ?? ''}</p>}
+      {row.checkOutAt && <p>Hoàn tất: {formatVietnamDateTime(row.checkOutAt) ?? ''}</p>}
       {row.state === 'ASSIGNED' && <VisitTravel api={api} visitId={row.id} startAt={row.startAt} endAt={row.endAt} />}</div>)}
 
     {(booking.scheduleProposals || []).filter(row => row.state === 'PENDING_CUSTOMER_CONFIRMATION' && new Date(row.expiresAt) > new Date()).map(row =>
       <p key={row.id}><Link to={`/account/schedule-proposals/${row.id}`}>Xem đề xuất lịch chăm sóc</Link></p>)}
     {!showDetails && paymentAction}
-    <button type="button" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" onClick={resource.retry}><RefreshCw size={18} /></button>
-    {booking.paymentState === 'PAID' && <Link to={`/account/bookings/${encodeURIComponent(booking.id)}`}>Chi tiết lịch đặt</Link>}
+    {!showDetails && <button type="button" className="pwc-booking-refresh" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" aria-busy={resource.status === 'loading'} disabled={resource.status === 'loading'} onClick={resource.retry}><RefreshCw size={18} aria-hidden="true" /><span>Cập nhật trạng thái</span></button>}
+    {booking.paymentState === 'PAID' && !onBookingDetailsPage && <Link to={detailPath}>Chi tiết lịch đặt</Link>}
     </>}
   </section>;
 }

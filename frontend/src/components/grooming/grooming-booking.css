@@ -97,6 +97,39 @@ fieldset.grooming-steps {
   margin: var(--pwc-space-3) 0 0;
 }
 
+.grooming-pet-dropdown { min-width: 0; }
+.grooming-pet-dropdown__label { display: block; font-weight: 800; margin-bottom: .3rem; }
+.grooming-pet-dropdown__anchor { position: relative; min-width: 0; }
+.grooming-pet-dropdown__trigger {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  box-sizing: border-box; width: 100%; min-height: var(--pwc-target); padding: .55rem .75rem;
+  border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control);
+  background: var(--pwc-surface); color: var(--gb-ink-strong); font: inherit; text-align: left; cursor: pointer;
+}
+.grooming-pet-dropdown__value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grooming-pet-dropdown__action { flex: none; white-space: nowrap; color: var(--pwc-ink); font-weight: 700; }
+.grooming-pet-dropdown__trigger[aria-expanded="true"] { border-color: var(--pwc-lavender); box-shadow: 0 0 0 1px var(--pwc-lavender); }
+.grooming-pet-dropdown__trigger:disabled { cursor: not-allowed; }
+.grooming-pet-dropdown__trigger:focus-visible, .grooming-pet-dropdown__option:focus-visible {
+  outline: 2px solid var(--pwc-focus); outline-offset: -2px;
+}
+.grooming-pet-dropdown__menu {
+  position: absolute; inset-inline: 0; top: calc(100% + .55rem); z-index: var(--pwc-z-dropdown);
+  box-sizing: border-box; display: grid; gap: .2rem; max-height: 18rem; overflow-y: auto;
+  padding: .45rem; border: 1px solid var(--gb-input-border); border-radius: var(--pwc-radius-control);
+  background: var(--pwc-surface); box-shadow: 0 7px 22px #301d5b12;
+}
+.grooming-pet-dropdown__option {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  box-sizing: border-box; width: 100%; min-height: 48px; padding: .85rem .7rem;
+  border: 0; border-radius: .625rem; background: var(--pwc-surface); color: var(--gb-ink-strong);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.grooming-pet-dropdown__option span { min-width: 0; overflow-wrap: anywhere; }
+.grooming-pet-dropdown__option[aria-selected="true"], .grooming-pet-dropdown__option:hover { background: var(--gb-chip-on-bg); }
+.grooming-pet-dropdown__option[aria-selected="true"] { font-weight: 700; }
+.grooming-pet-dropdown__option svg { color: var(--pwc-ink); flex: none; }
+
 .grooming-pet {
   border: 1px solid var(--gb-card-border);
   border-radius: 1rem;
@@ -116,7 +149,6 @@ fieldset.grooming-steps {
   align-items: center;
   gap: var(--pwc-space-3);
   flex-wrap: wrap;
-  cursor: pointer;
   color: var(--gb-ink-strong);
 }
 
@@ -125,7 +157,6 @@ fieldset.grooming-steps {
   font-size: var(--pwc-text-small);
 }
 
-.grooming-pet-head input,
 .grooming-chip input {
   accent-color: var(--pwc-ink);
   width: 1.15rem;

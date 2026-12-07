@@ -23,7 +23,7 @@ live in `services/sitter-management-api.js`; pure labels live in
 
 Admin-only application documents and personal information remain in the existing
 application review page. Status commands reuse its versioned audited backend API.
-`EmployeeDispatchPage.jsx` lists pending visit withdrawal requests under Cần xử lý, with the assigned sitter, reason and visit start time.
+`EmployeeDispatchPage.jsx` hosts the Staff/Admin Visit Board (`VisitBoard.jsx`), Vietnam-day metrics and `Buổi hôm nay` tab, the `DispatchDetailWorkspace` dialog and `StaffTravelMonitor` (shown only when at least one visit is currently traveling).
 
 `EmployeeDispatchPage.jsx` can receive a selected sitter from the route composition;
 invitation creation still rechecks authoritative eligibility, payment and the
@@ -43,10 +43,12 @@ Dispatch details render inside `dispatch-detail/` with dedicated responsive styl
 
 `StaffBookingDetailPage.jsx` displays the shared read-only booking detail through the Staff/Admin booking detail API.
 
-`visit-board/` holds the Staff visit board used by `EmployeeDispatchPage.jsx`: `VisitBoard.jsx` owns the three tabs (Cần xử lý, Buổi hôm nay, Tất cả buổi), the search box and the area and reason filters; `NeedsActionTable.jsx` and `AllVisitsTable.jsx` render the two lists from `GET /employee-scheduling/visit-board`; `ContactCell.jsx` asks for a phone number only when Staff press Gọi. Closing a visit reuses `CloseVisitDialog.jsx`. The existing queue stays under "Hàng đợi tìm người của hệ thống" without the visits the board already lists and is hidden while searching or filtering. A failing board API shows an alert in the Cần xử lý area. Transport is in `services/needs-action-api.js` and labels are pure helpers in `utils/visit-board-format.js`.
+`visit-board/` holds the Staff visit board used by `EmployeeDispatchPage.jsx`: `VisitBoard.jsx` owns the three tabs (Cần xử lý, Buổi hôm nay, Tất cả buổi), the search box and the area and reason filters; `NeedsActionTable.jsx` and `AllVisitsTable.jsx` render the two lists from `GET /employee-scheduling/visit-board`; `ContactCell.jsx` asks for a phone number only when Staff press Gọi. Pending booking change requests (`BOOKING_CHANGE_PENDING`) and withdrawal requests (`WITHDRAWAL_UNDER_12H`) appear directly as rows in `NeedsActionTable.jsx`, opening `StaffBookingChangeDialog.jsx` ("Xem yêu cầu") and `WithdrawalReviewDialog.jsx` ("Xử lý yêu cầu rút"). Closing a visit reuses `CloseVisitDialog.jsx`. `AllVisitsTable.jsx` shows pending invitation counts (`Đang chờ phản hồi (N lời mời)`) and a `Xem điều phối` button on `SCHEDULED` rows to open `DispatchDetailWorkspace`. A failing board API shows an alert in the Cần xử lý area. Transport is in `services/needs-action-api.js` and labels are pure helpers in `utils/visit-board-format.js`.
 
 `VisitBoardCells.jsx` renders the recorded service, Vietnam time, pet names and location across the board tabs. The booking reference belongs under the customer. `visit-board.css` shows rows as cards when the table panel is narrow.
 
 On a paid counter booking or grooming appointment, the wrong-profile panel confirms the basket and reason, displays the recorded refunds, and lets Staff propose and Admin decide refunds for portions already started.
 
 `StaffGroomingResolutionPage.jsx`, `StaffGroomingDetailPanel.jsx`, `StaffGroomingCheckInForm.jsx` and `StaffGroomingHandBackPanel.jsx` implement Staff Grooming Appointments (UC-59, R3 22.2.1) and Grooming Pick-up and Payment (UC-60, R3 22.2.2): date navigation, 4 tabs (`Hôm nay`, `Đang làm`, `Sẵn sàng trả`, multi-day `Chưa trả`), 2-hour-lead pickup recording (`Đã đón`), per-pet check-in with private photo uploads, free-text condition, PricingPolicy surcharge selection with customer consent/refusal, eligible sitter assignment and pre-start sitter reassignment, free cancellation, 30-minute post-slot no-show recording, itemized hand-back billing, cash (with live change) and payOS VietQR collection, Pet Sitter tips (separate from debt and payroll), per-pet hand-back checklist, unpaid debt closing and settlement, and home delivery confirmation (`Đã trả`).
+
+`ShiftSchedulePage.jsx` implements the read-only Shift Schedule (UC-80, R3 9.1.4) for Staff and Admin at `/staff/shift-schedule`: place filter (`Tại nhà`/`Cửa hàng`), location color legend, Monday–Sunday weekly working hours grid for active pet sitters with `Nghỉ` and approved day-off markers, and links to each sitter's profile (UC-72).

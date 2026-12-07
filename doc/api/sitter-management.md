@@ -12,6 +12,7 @@ All endpoints require an active authenticated Staff/Admin session and return
 | --- | --- |
 | `GET /api/v1/sitter-management` | Cursor page, filtered total, area labels |
 | `GET /api/v1/sitter-management/reports` | Current population counts, area distribution, period visit states |
+| `GET /api/v1/sitter-management/shift-schedule` | Read-only Mon–Sun weekly working hours and approved days off for active sitters (UC-80) |
 | `GET /api/v1/sitter-management/:userId` | Operational profile, application summary, capabilities, current contracts, schedule and permitted audit |
 | `GET /api/v1/sitter-management/:userId/activity` | Cursor page of assigned visits in the period; no customer address/contact/care notes |
 
@@ -117,3 +118,15 @@ theo quyết định ngày 28/11/2026. Cập nhật lưu lịch sử và không 
 Staff/Admin. Luồng nộp và duyệt hồ sơ công khai cũ vẫn phục vụ các hồ sơ đã
 được đưa vào luồng đó. Gửi lại cùng khóa và nội dung trả biên nhận ban đầu
 khi Sitter vẫn đủ quyền.
+
+## Shift Schedule (UC-80)
+
+`GET /api/v1/sitter-management/shift-schedule` requires Staff or Admin and is
+read-only. Optional query parameters: `workLocation` (`HOME` or `SHOP`) and
+`weekStart` (`YYYY-MM-DD`, defaults to the current week's Monday in
+`Asia/Ho_Chi_Minh`). Returns `asOf`, `weekStart`, `weekEnd`, `workLocation`,
+`days` (7 entries from Monday to Sunday), and `items` (active sitters with
+`id`, `code`, `displayName`, `employmentType`, `workingWindows` resolved per
+calendar day from the latest availability revision with `effectiveFrom <= day`
+in `Asia/Ho_Chi_Minh` at `00:00 +07:00` and normalized with explicit
+`HOME`/`SHOP` `workLocation`, and `approvedDaysOff` within that week).

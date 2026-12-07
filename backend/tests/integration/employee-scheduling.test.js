@@ -37,6 +37,9 @@ import { reasonsOfVisit } from '../../src/services/employee-scheduling/needs-act
 import { finalizeExceptionalBooking } from '../../src/services/employee-scheduling/booking-terminal.service.js';
 import { createVisitClosureService } from '../../src/services/employee-scheduling/visit-closure.service.js';
 import { readDirectedSitterPage } from '../../src/services/booking-proposals/directed-sitter-directory.service.js';
+import { createMongoSitterProfileRepository } from '../../src/services/dashboards/mongo-sitter-profile.repository.js';
+import { createSitterProfileService } from '../../src/services/dashboards/sitter-profile.service.js';
+import { createSitterListService } from '../../src/services/dashboards/sitter-list.service.js';
 import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
 
 const oid = () => new mongoose.Types.ObjectId(), clock = () => Date.parse('2026-10-30T03:00:00Z');
@@ -174,6 +177,14 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     state: 'IN_PROGRESS', version: checkedIn.body.data.version, checkInAt: new Date(clock()),
     evidenceRefs: [{ mediaId: mediaIn }]
   });
+  expect(await connection.collection('notifications').findOne({
+    recipientId: customer.userId,
+    eventType: 'VisitCHECK_IN'
+  })).toMatchObject({
+    role: 'CUSTOMER',
+    channel: 'IN_APP',
+    deepLink: `/account/bookings/${row.bookingId}/visits/${row._id}`
+  });
   expect((await request(server).get(endpoint + '/execution').set(headers(sitter)).expect(200)).body.data.walkLocationAvailable).toBe(true);
   await showWalk(otherCustomer).expect(404);
   await showWalk(staff).expect(403);
@@ -189,6 +200,7 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   await updateWalk(latest).expect(200);
   const live = (await showWalk(customer).expect(200).expect('Cache-Control', 'private, no-store')).body.data;
   expect(live).toMatchObject({ fresh: true, location: { coordinates: latest.coordinates } });
+  expect(live.homeCoordinates).toEqual(row.snapshots.point.coordinates);
   expect(live.sessionId).toBeUndefined();
 
   const checkout = createBookingCheckoutService({ connection, clock });
@@ -213,6 +225,7 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
     .expect(422)
     .expect(res => expect(res.body.error).toMatchObject({
       code: 'VALIDATION_FAILED',
+      messageCode: 'MSG01',
       fieldErrors: { customerNote: 'Trường này là bắt buộc.' }
     }));
   expect((await connection.collection('visits').findOne({ _id: row._id })).state).toBe('IN_PROGRESS');
@@ -517,7 +530,9 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
     expect(audit.body.data).toEqual({
       items: [{ id: expect.stringMatching(/^[a-f0-9]{24}$/), visitId, actorId: sitter.userId,
         actorName: (await connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(sitter.userId) })).displayName ?? null,
+        actorRole: 'PET_SITTER',
         openedAt: new Date(clock()).toISOString(), booking: { id: String(row.bookingId), code: 'PWC-AUDIT-01' },
+        customer: { id: customer.userId, displayName: null },
         visit: { serviceName: 'Chăm sóc tại nhà', petNames: ['Bông'], startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString() } }],
       nextCursor: null
     });
@@ -2007,7 +2022,12 @@ test('UC-41 GBR-24 confirms an urgent assignment once and returns the MSG81 chec
   const send = (input, key = 'test-handover-confirmation') => request(app).post(path + '/handover-confirmations')
     .set({ 'x-test-actor': sitter.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' }).send(input);
   const input = { expectedVersion: current.version, careVersion: current.care.version, acknowledged: true };
-  await send({ ...input, acknowledged: false }).expect(422);
+  const unack = await send({ ...input, acknowledged: false }).expect(422);
+  expect(unack.body.error).toMatchObject({
+    code: 'VALIDATION_FAILED',
+    messageCode: 'MSG01',
+    fieldErrors: { acknowledged: 'Trường này là bắt buộc.' }
+  });
   await send({ ...input, expectedVersion: current.version + 1 }).expect(409);
   await send({ ...input, careVersion: 'a'.repeat(64) }, 'test-handover-stale-care').expect(409);
   const first = (await send(input).expect(200)).body.data;
@@ -2020,8 +2040,67 @@ test('UC-41 GBR-24 confirms an urgent assignment once and returns the MSG81 chec
     careAcknowledgement: { sitterId: sitter.userId, version: input.careVersion, acknowledgedAt: new Date(clock()) }
   });
   expect((await access().expect(200)).body.data.privateAccessNotes).toBe('synthetic access note');
+  expect(await connection.collection('employeescheduleevents').countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(row._id) })).toBe(1);
+  const summaryAfter = await finance.readAssignedVisitSummary(sitter, String(row._id));
+  expect(summaryAfter).toMatchObject({
+    visitId: String(row._id),
+    startAt: new Date('2026-10-30T03:20:00.000Z'),
+    endAt: row.endAt
+  });
+  expect(summaryAfter.handoverPending).toBeUndefined();
   await expect(checkIn(first.version, 'check-in-after-handover')).resolves.toMatchObject({ state: 'IN_PROGRESS' });
   expect(await connection.collection('notifications').countDocuments({ eventType: 'VisitHandoverConfirmed', recipientId: staff.userId, 'metadata.visitId': String(row._id) })).toBe(1);
+});
+
+test('IT-N06 (IT-MAS-01): offers list and detail include serverNow and mark previouslyCared only for pets sitter cared for before', async () => {
+  const sitter = await employee();
+  const petCaredId = String(oid());
+  const petNewId = String(oid());
+  await connection.collection('visits').insertOne({
+    _id: oid(),
+    bookingId: oid(),
+    sitterId: new mongoose.Types.ObjectId(sitter.userId),
+    petIds: [new mongoose.Types.ObjectId(petCaredId)],
+    state: 'COMPLETED',
+    startAt: new Date('2026-10-20T01:00:00.000Z'),
+    endAt: new Date('2026-10-20T02:00:00.000Z'),
+    version: 3,
+    snapshots: { pets: [{ id: petCaredId, name: 'Milo', species: 'DOG' }] }
+  });
+  const offerId = oid();
+  await connection.collection('employeevisitoffers').insertOne({
+    _id: offerId,
+    visitId: oid(),
+    sitterId: sitter.userId,
+    state: 'PENDING',
+    version: 0,
+    offeredAt: new Date(clock()),
+    deadline: new Date(clock() + 15 * 60000),
+    startAt: new Date(clock() + 2 * 3600000),
+    endAt: new Date(clock() + 3 * 3600000),
+    serviceName: 'Chăm sóc tại nhà',
+    areaCode: 'Q1',
+    pets: [
+      { id: petCaredId, name: 'Milo', species: 'DOG' },
+      { id: petNewId, name: 'Bơ', species: 'CAT' }
+    ]
+  });
+
+  const listed = (await request(app).get('/api/v1/employee-scheduling/offers')
+    .set('x-test-actor', sitter.userId).expect(200)).body.data;
+  expect(listed.serverNow).toBe(new Date(clock()).toISOString());
+  const row = listed.items.find(item => item.id === String(offerId));
+  expect(row.pets).toEqual([
+    { id: petCaredId, name: 'Milo', species: 'DOG', previouslyCared: true },
+    { id: petNewId, name: 'Bơ', species: 'CAT' }
+  ]);
+
+  const detail = (await request(app).get(`/api/v1/employee-scheduling/offers/${offerId}`)
+    .set('x-test-actor', sitter.userId).expect(200)).body.data;
+  expect(detail.pets).toEqual([
+    { id: petCaredId, name: 'Milo', species: 'DOG', previouslyCared: true },
+    { id: petNewId, name: 'Bơ', species: 'CAT' }
+  ]);
 });
 
 test('UC-41 GBR-24 payroll onTime treats equally late first assignments and replacements differently', async () => {
@@ -2396,7 +2475,7 @@ const rateVisit = (visitId, key) => request(reviewApp).post(`/reviews/visits/${v
   .set('x-test-actor', customer.userId).set('Host', 'localhost').set('Origin', 'http://localhost')
   .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', key).send({ rating: 4 });
 
-test('a booking closed after a cancelled visit is rated for seven days from its closure and counted at once (GBR-48)', async () => {
+test('IT-FE18-UC87-06/07: a booking closed after a cancelled visit is rated for seven days from closure and counted at once in profile and list (GBR-48)', async () => {
   const sitter = await employee(), unfinished = await employee();
   const first = await visit({ start: '2026-11-02T02:00:00Z' });
   const second = { ...first, _id: oid(), sequence: 1, startAt: new Date('2026-11-13T02:00:00Z'), endAt: new Date('2026-11-13T03:00:00Z') };
@@ -2414,6 +2493,20 @@ test('a booking closed after a cancelled visit is rated for seven days from its 
   expect(booking.completedAt).toBeUndefined();
   const checkout = createBookingCheckoutService({ connection, clock });
   expect((await checkout.read(customer, String(first.bookingId))).ratingDeadlineAt).toEqual(new Date(deadline));
+  const name = 'Synthetic UC87 rated sitter';
+  await connection.collection('users').updateOne({ _id: new mongoose.Types.ObjectId(sitter.userId) },
+    { $set: { displayName: name } });
+  await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(sitter.userId),
+    state: 'APPROVED', bio: 'Synthetic UC87 profile', areas: ['DISTRICT_HAI_BA_TRUNG'], version: 1 });
+  const profileRepository = createMongoSitterProfileRepository({ connection, cursorSecret: 'synthetic-uc87-cursor-secret-0001' });
+  const readProfile = () => createSitterProfileService({ repository: profileRepository }).read({
+    actor: { ...sitter, expiresAt: Date.now() + 60000 }
+  });
+  const readList = () => createSitterListService({ repository: profileRepository }).read({
+    actor: { ...customer, expiresAt: Date.now() + 60000 }, query: { search: name }
+  });
+  expect((await readProfile()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: null, reviewCount: 0 })]);
+  expect((await readList()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: null, reviewCount: 0 })]);
 
   reviewNow = deadline + 1;
   const late = await rateVisit(String(first._id), 'closed-booking-too-late').expect(409);
@@ -2423,7 +2516,13 @@ test('a booking closed after a cancelled visit is rated for seven days from its 
   expect(cancelled.body.error.code).toBe('VISIT_NOT_ELIGIBLE');
   const saved = await rateVisit(String(first._id), 'closed-booking-in-time').expect(201);
   expect(saved.body.data.review.state).toBe('PUBLISHED');
-  await connection.collection('sitterpublicprofiles').insertOne({ userId: new mongoose.Types.ObjectId(sitter.userId), state: 'APPROVED' });
+  expect((await checkout.read(customer, String(first.bookingId))).ratedSitterIds).toEqual([sitter.userId]);
+  expect((await readProfile()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: 4, reviewCount: 1 })]);
+  expect((await readList()).data.items).toEqual([expect.objectContaining({ id: sitter.userId, rating: 4, reviewCount: 1 })]);
+  const replay = await rateVisit(String(first._id), 'closed-booking-in-time').expect(201);
+  expect(replay.body.data).toEqual(saved.body.data);
+  await rateVisit(String(first._id), 'closed-booking-other-key').expect(409);
+  expect(await connection.collection('reviews').countDocuments({ bookingId: String(first.bookingId) })).toBe(1);
   const directory = await readDirectedSitterPage(connection.db, serviceId);
   expect(directory.sitters.find(row => row.id === sitter.userId)).toMatchObject({ rating: 4, reviewCount: 1 });
 });

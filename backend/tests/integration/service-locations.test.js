@@ -15,13 +15,15 @@ test('new Admin-created service saves locations without fabricated provisioning 
   const { Service, ServiceVersion } = fixture.connection.models;
   expect((await Service.findById(id).lean()).presentation).toBeUndefined();
   const count = await fixture.connection.db.listCollections().toArray();
-  const response = await save(id).expect(200);
-  expect(response.body.data).toMatchObject({ serviceId: id, version: 2, locations: body.locations });
+  await save(id).expect(422);
+  expect((await Service.findById(id).lean()).presentation).toBeUndefined();
+  const response = await save(id, { ...body, durationMinutes: 60 }).expect(200);
+  expect(response.body.data).toMatchObject({ serviceId: id, version: 2, locations: body.locations, durationMinutes: 60 });
   const stored = await Service.findById(id);
   await expect(stored.validate()).resolves.toBeUndefined();
   expect(stored.presentation.provisioningRunId).toBeUndefined();
   expect(stored.presentation.category).toBeUndefined();
-  expect(stored.presentation.durationMinutes).toBeUndefined();
+  expect(stored.presentation.durationMinutes).toBe(60);
   expect(stored.presentation.faq).toHaveLength(0);
   const audit = await ServiceVersion.findOne({ serviceId: id, version: 2 }).lean();
   expect(audit.reason).toBe(body.reason);

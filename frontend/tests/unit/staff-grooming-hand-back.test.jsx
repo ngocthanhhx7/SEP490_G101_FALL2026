@@ -179,7 +179,7 @@ test('UC-60 handles VietQR failure with retry/switch to cash, unpaid hand-back r
   // Open Trả thú, ghi nợ -> blank reason shows MSG01, valid reason submits.
   fireEvent.click(screen.getByRole('button', { name: 'Trả thú, ghi nợ' }));
   fireEvent.click(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ }));
-  expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+  expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
   expect(api.handBackUnpaid).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText(/Lý do khách chưa thanh toán/), {
@@ -316,4 +316,136 @@ test('UC-60 PR696 [P3]: tip recipient select stays a real labelled select withou
   expect(css).toMatch(/\.staff-grooming__pay-fields\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
   expect(css).not.toMatch(/\.staff-grooming__pay-fields[^}]*select\s*::(?:before|after)/i);
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('ST3-25 (ST-GRM-10): unpaid hand-back confirmation displays MSG161 with remaining unpaid amount and uses noValidate with inline MSG01', async () => {
+  const readyUnpaidSummary = buildSummary({
+    allPetsHandedBack: true,
+    canHandBackUnpaid: true,
+    pets: buildSummary().pets.map(p => ({ ...p, handedBack: true }))
+  });
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(readyUnpaidSummary),
+    handBackUnpaid: jest.fn().mockResolvedValue({ status: 'NOT_PAID', messageCode: 'MSG161' })
+  };
+
+  const { container } = render(
+    <StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Trả thú, ghi nợ' }));
+  expect(screen.getByText(
+    'Trả thú khi còn 130.000 đ chưa thanh toán? Khách không thể đặt lịch mới cho đến khi thanh toán đủ.'
+  )).toBeVisible();
+  const unpaidForm = container.querySelector('.staff-grooming__unpaid-form');
+  expect(unpaidForm).toHaveAttribute('novalidate');
+  fireEvent.click(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
+test('IT-N21 (IT-FE22-UC60-05): failed activeVietQr auto-opens VietQR tab with visible MSG32 and allows retry or switching to cash', async () => {
+  const failedSummary = buildSummary({
+    activeVietQr: {
+      intentId: 'intent-failed-1',
+      orderCode: '6910201777',
+      state: 'FAILED',
+      amountVnd: 130000,
+      billAmountVnd: 130000,
+      tipVnd: 0,
+      tipSitterId: null,
+      qrCode: null,
+      checkoutUrl: null,
+      expiresAt: null,
+      failureCode: 'MSG32'
+    }
+  });
+  const pendingSummary = buildSummary({
+    activeVietQr: {
+      intentId: 'intent-retry-2',
+      orderCode: '6910201888',
+      state: 'PENDING',
+      amountVnd: 130000,
+      billAmountVnd: 130000,
+      tipVnd: 0,
+      tipSitterId: null,
+      qrCode: '00020101021238570010A000000727012700069704220113691020188854061300006304ABCD',
+      checkoutUrl: 'https://pay.payos.vn/web/demo6910201888',
+      expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+      failureCode: null
+    }
+  });
+  const api = {
+    handBackSummary: jest.fn()
+      .mockResolvedValueOnce(failedSummary)
+      .mockResolvedValueOnce(pendingSummary),
+    createVietQrPayment: jest.fn().mockResolvedValue({ intentId: 'intent-retry-2', state: 'PENDING' })
+  };
+
+  render(
+    <StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+  );
+
+  // Immediately visible without clicking VietQR tab first.
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
+  );
+  expect(screen.getByRole('tab', { name: 'VietQR' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('button', { name: 'Thử tạo lại mã VietQR' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Đổi sang tiền mặt' })).toBeVisible();
+
+  // Retry VietQR creates a new code.
+  fireEvent.click(screen.getByRole('button', { name: 'Thử tạo lại mã VietQR' }));
+  await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledTimes(1));
+  expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
+
+  // Switching to cash stays on cash tab.
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi sang tiền mặt' }));
+  expect(screen.getByRole('tab', { name: 'Tiền mặt' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('IT-N21 (IT-FE22-UC60-05): cancelled payOS return hides stale QR, shows single MSG32 alert, and clears cancel flag on retry or switch to cash', async () => {
+  const pendingSummary = buildSummary({
+    activeVietQr: {
+      intentId: 'intent-pending-1',
+      orderCode: '6910201555',
+      state: 'PENDING',
+      amountVnd: 130000,
+      billAmountVnd: 130000,
+      tipVnd: 0,
+      tipSitterId: null,
+      qrCode: '00020101021238570010A000000727012700069704220113691020155554061300006304ABCD',
+      checkoutUrl: 'https://pay.payos.vn/web/demo6910201555',
+      expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+      failureCode: null
+    }
+  });
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(pendingSummary),
+    createVietQrPayment: jest.fn().mockResolvedValue({ intentId: 'intent-pending-2', state: 'PENDING' })
+  };
+  const onClearCancel = jest.fn();
+
+  render(
+    <StaffGroomingHandBackPanel
+      record={{ id: appId, version: 3 }}
+      api={api}
+      busy={false}
+      paymentCancelled
+      onClearCancel={onClearCancel}
+      onUpdated={jest.fn()}
+      onError={jest.fn()}
+    />
+  );
+
+  const alerts = await screen.findAllByRole('alert');
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]).toHaveTextContent(
+    'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
+  );
+  expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi sang tiền mặt' }));
+  expect(onClearCancel).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('tab', { name: 'Tiền mặt' })).toHaveAttribute('aria-selected', 'true');
 });

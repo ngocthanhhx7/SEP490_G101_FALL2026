@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@jest/globals';
+import { complaintCodeMonth, formatComplaintCode } from '../../src/services/complaints/complaint-code.service.js';
 import { createComplaintService } from '../../src/services/complaints/complaint.service.js';
 
 const CUSTOMER = { userId: 'customer-1', roles: ['CUSTOMER'], state: 'ACTIVE', expiresAt: Date.parse('2026-11-01T00:00:00Z') };
@@ -104,4 +105,13 @@ test('UC-52 reads old cases and replays a committed visit command using its orig
   await expect(service.get({ actor: { ...SITTER, userId: 'different-sitter' }, complaintId: result.complaintId }))
     .rejects.toMatchObject({ status: 403 });
   await expect(service.list({ actor: SITTER })).rejects.toMatchObject({ status: 403 });
+});
+
+test('complaint code formatting uses Vietnam month rollover and at least 3 sequence digits', () => {
+  expect(complaintCodeMonth(new Date('2026-11-30T16:59:59Z'))).toBe('2611');
+  expect(complaintCodeMonth(new Date('2026-11-30T17:00:00Z'))).toBe('2612');
+  expect(complaintCodeMonth(new Date('2026-12-31T17:00:00Z'))).toBe('2701');
+  expect(formatComplaintCode('2612', 1)).toBe('KN-2612-001');
+  expect(formatComplaintCode('2612', 42)).toBe('KN-2612-042');
+  expect(formatComplaintCode('2612', 1000)).toBe('KN-2612-1000');
 });

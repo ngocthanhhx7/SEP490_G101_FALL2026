@@ -182,7 +182,9 @@
 }
 
 .booking-details__payment dl > div {
-  grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: var(--pwc-space-2) var(--pwc-space-3);
+  grid-template-columns: minmax(5.75rem, max-content) minmax(0, 1fr);
 }
 
 .booking-details dt {
@@ -297,6 +299,97 @@
 .booking-details__status[data-state="SUPERSEDED"] {
   background: var(--bd-status-cancelled-bg);
   color: var(--bd-status-cancelled-ink);
+}
+
+.booking-details__header .booking-details__status[data-state] {
+  background: var(--bd-status-assigned-bg);
+  color: var(--bd-status-assigned-ink);
+}
+
+.booking-details__header .booking-details__status[data-state="PAYMENT_EXPIRED"],
+.booking-details__header .booking-details__status[data-state="CANCELLED"] {
+  background: var(--pwc-status-ended-surface, #f5e9ec);
+  color: var(--pwc-status-ended-ink, #714650);
+}
+
+.booking-details__payment-status {
+  background: var(--pwc-lavender-soft, #f8f4ff);
+  border-radius: 999px;
+  color: var(--pwc-ink-muted, #63557b);
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  max-width: 100%;
+  padding: 0.25rem 0.65rem;
+  white-space: nowrap;
+  width: fit-content;
+}
+
+.booking-details__payment-status[data-payment-state="EXPIRED"] {
+  background: var(--pwc-status-ended-surface, #f5e9ec);
+  color: var(--pwc-status-ended-ink, #714650);
+}
+
+.booking-details__payment-status[data-payment-state="PAID"] {
+  background: var(--pwc-success-surface, #edf8f1);
+  color: var(--pwc-success, #216443);
+}
+
+.booking-details__payment-status[data-payment-state="UNPAID"] {
+  background: var(--pwc-warning-surface, #fff8e0);
+  color: var(--pwc-warning, #705100);
+}
+
+.booking-details__addresses {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.booking-details__address-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.booking-details__maps-link {
+  margin-block: -0.15rem;
+}
+
+.booking-details__visit-location {
+  color: var(--pwc-ink-muted);
+  font-size: 0.8125rem;
+  margin: 0.3rem 0 0;
+}
+
+.booking-details__placeholder {
+  color: var(--pwc-ink-muted);
+  font-weight: 400;
+}
+
+.booking-details__action-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--pwc-target, 44px);
+  color: var(--bd-link, #583188);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 6px;
+}
+
+.booking-details__action-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.booking-details__action-link:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .booking-details td .pwc-button--secondary,

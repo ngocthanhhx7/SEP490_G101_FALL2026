@@ -18,7 +18,10 @@ const actors = Object.fromEntries(['ADMIN', 'CUSTOMER', 'STAFF', 'PET_SITTER', '
   [role, { userId: String(oid()), state: 'ACTIVE', roles: [role] }]));
 const ROOT = '/api/v1/admin/stock-adjustments';
 const CURSOR_SECRET = 'synthetic-stock-adjustment-cursor-secret-012345';
-const REASONS = ['DAMAGED', 'LOST', 'INTERNAL_USE', 'RECEIPT_CORRECTION'];
+const REASONS_BY_TYPE = {
+  DECREASE: ['DAMAGED', 'LOST', 'INTERNAL_USE', 'RECEIPT_CORRECTION', 'ADJUSTMENT_CORRECTION'],
+  INCREASE: ['RECEIPT_CORRECTION', 'ADJUSTMENT_CORRECTION']
+};
 let replica, connection, models, app, server, base, keySequence = 0;
 const key = () => `synthetic-adjustment-${++keySequence}`;
 const product = (code = 'SP-0001', over = {}) => models.Product.create({ code, name: `Synthetic ${code}`, category: 'FOOD', petType: 'DOG',
@@ -69,16 +72,30 @@ test('IT-FE25-UC95-01 allows Admin to access and use Adjust Stock', async () => 
 test('IT-FE25-UC95-02 selects a UC-57 product and shows its current stock information', async () => {
   const p = await product('SP-0001', { name: 'Synthetic Selected Product', stockOnHand: 12, quantityHeld: 3 });
   const listed = (await get(`${ROOT}/products`).query({ search: p.code }).expect(200)).body.data.items;
-  expect(listed).toEqual([{ id: p.id, code: p.code, name: p.name, visible: true }]);
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({
+    id: p.id, code: p.code, name: p.name, visible: true, stockOnHand: 12, quantityHeld: 3, available: 9, version: 0
+  });
   expect((await get(`${ROOT}/products/${p.id}`).expect(200)).body.data)
-    .toMatchObject({ id: p.id, code: p.code, name: p.name, stockOnHand: 12, quantityHeld: 3, available: 9 });
+    .toMatchObject({ id: p.id, code: p.code, name: p.name, stockOnHand: 12, quantityHeld: 3, available: 9, version: 0 });
 });
 
-test('IT-FE25-UC95-03 saves a valid increase and adds it to Stock on Hand', async () => {
+test('IT-FE25-UC95-03 saves a valid increase and adds it to Stock on Hand with snapshots', async () => {
   const p = await product();
-  const saved = (await save(values(p, { type: 'INCREASE', quantity: 3, reason: 'RECEIPT_CORRECTION' })).expect(201)).body.data;
-  expect(saved).toMatchObject({ code: 'DC-0001', productId: p.id, type: 'INCREASE', quantity: 3, quantityChange: 3,
-    reason: 'RECEIPT_CORRECTION', recorderId: actors.ADMIN.userId, recorderName: 'Synthetic Admin' });
+  const saved = (await save(values(p, {
+    type: 'INCREASE',
+    quantity: 3,
+    reason: 'RECEIPT_CORRECTION',
+    note: 'Kiểm kê bổ sung',
+    referenceCode: 'PN-0001',
+    expectedVersion: 0
+  })).expect(201)).body.data;
+  expect(saved).toMatchObject({
+    code: 'DC-0001', productId: p.id, type: 'INCREASE', quantity: 3, quantityChange: 3,
+    reason: 'RECEIPT_CORRECTION', note: 'Kiểm kê bổ sung', referenceCode: 'PN-0001',
+    stockOnHandBefore: 12, stockOnHandAfter: 15, quantityHeldSnapshot: 0,
+    recorderId: actors.ADMIN.userId, recorderName: 'Synthetic Admin'
+  });
   expect(await models.Product.findById(p.id).lean()).toMatchObject({ stockOnHand: 15, quantityHeld: 0, version: 1, detailsVersion: 2 });
   expect(await models.StockAdjustment.countDocuments()).toBe(1);
 });
@@ -96,7 +113,7 @@ test('IT-FE25-UC95-04 saves a valid decrease and subtracts it from Stock on Hand
 
 test('IT-FE25-UC71-10 IT-FE25-UC95-08 shows stock after UC-95 increases and decreases it', async () => {
   const p = await product('SP-0001', { stockOnHand: 12, quantityHeld: 2 });
-  await save(values(p, { type: 'INCREASE', quantity: 5 })).expect(201);
+  await save(values(p, { type: 'INCREASE', quantity: 5, reason: 'ADJUSTMENT_CORRECTION' })).expect(201);
   await save(values(p, { type: 'DECREASE', quantity: 3 })).expect(201);
   const item = (await get('/api/v1/admin/stock-levels').query({ search: p.code }).expect(200)).body.data.items[0];
   expect(item).toMatchObject({ id: p.id, stockOnHand: 14, quantityHeld: 2, available: 12 });
@@ -204,11 +221,15 @@ test('AC-34 guards all stock adjustment endpoints and requires CSRF for saves', 
   expect(await models.StockAdjustment.countDocuments()).toBe(0);
 });
 
-test('AC-33 D-266 validates positive integer quantity, mandatory type/reason, enums and caller-owned fields', async () => {
+test('AC-33 D-266 validates positive integer quantity, mandatory type/reason, direction compatibility and caller-owned fields', async () => {
   const p = await product();
   for (const quantity of [undefined, 0, -1, 1.2, '2', 'abc', 100001]) {
     const res = await save(values(p, { quantity })).expect(422);
     expect(res.body.error.fields.quantity).toBe(quantity === 100001 ? 'TOO_LARGE' : 'INVALID');
+  }
+  for (const reason of ['DAMAGED', 'LOST', 'INTERNAL_USE']) {
+    const mismatch = await save(values(p, { type: 'INCREASE', reason })).expect(422);
+    expect(mismatch.body.error.fields.reason).toBe('INCOMPATIBLE_WITH_TYPE');
   }
   for (const changes of [{ type: undefined }, { type: 'OTHER' }, { reason: undefined }, { reason: '' }, { reason: 'OTHER' }, { code: 'DC-9999' }]) {
     await save(values(p, changes)).expect(422);
@@ -216,8 +237,23 @@ test('AC-33 D-266 validates positive integer quantity, mandatory type/reason, en
   expect(await models.StockAdjustment.countDocuments()).toBe(0);
   expect(await models.ProductCounter.findById('STOCK_ADJUSTMENT').lean()).toBeNull();
   expect((await models.Product.findById(p.id).lean()).stockOnHand).toBe(12);
-  for (const type of ['INCREASE', 'DECREASE']) for (const reason of REASONS) await save(values(p, { type, reason, quantity: 1 })).expect(201);
-  expect(await models.StockAdjustment.countDocuments()).toBe(8);
+  for (const [type, reasons] of Object.entries(REASONS_BY_TYPE)) {
+    for (const reason of reasons) await save(values(p, { type, reason, quantity: 1 })).expect(201);
+  }
+  expect(await models.StockAdjustment.countDocuments()).toBe(7);
+});
+
+test('returns 409 STOCK_VERSION_CONFLICT when expectedVersion is stale while available stock suffices', async () => {
+  const p = await product('SP-0001', { stockOnHand: 15, quantityHeld: 1, version: 2 });
+  const conflict = await save(values(p, { type: 'DECREASE', quantity: 2, expectedVersion: 1 })).expect(409);
+  expect(conflict.body.error).toMatchObject({
+    code: 'STOCK_VERSION_CONFLICT',
+    stockOnHand: 15,
+    quantityHeld: 1,
+    available: 14,
+    version: 2
+  });
+  expect(await models.StockAdjustment.countDocuments()).toBe(0);
 });
 
 test('IT-FE25-UC95-14 preserves Quantity Held and the unfinished order after adjustment', async () => {
@@ -282,7 +318,8 @@ test('D-263 permits hidden products, excludes deleted from picker and blocks mis
   const hidden = await product('SP-0001', { visible: false, name: 'Synthetic Hạt [Dog]' });
   const deleted = await product('SP-0002', { deletedAt: new Date() });
   const found = (await get(`${ROOT}/products`).query({ search: '[dog]' }).expect(200)).body.data;
-  expect(found.items).toEqual([{ id: hidden.id, code: hidden.code, name: hidden.name, visible: false }]);
+  expect(found.items).toHaveLength(1);
+  expect(found.items[0]).toMatchObject({ id: hidden.id, code: hidden.code, name: hidden.name, visible: false, stockOnHand: 12, quantityHeld: 0, available: 12 });
   expect((await get(`${ROOT}/products`).expect(200)).body.data.total).toBe(1);
   expect((await get(`${ROOT}/products/${hidden.id}`).expect(200)).body.data).toMatchObject({ stockOnHand: 12, quantityHeld: 0, available: 12 });
   for (const productId of [deleted.id, String(oid())]) {
@@ -324,10 +361,10 @@ test('IT-FE25-UC95-15 rolls back stock and counter when the adjustment insert fa
 
 test('keeps technical stock capacity safe and paginates newest receipts, preserving product snapshots', async () => {
   const p = await product('SP-0001', { stockOnHand: Number.MAX_SAFE_INTEGER });
-  const tooLarge = await save(values(p, { type: 'INCREASE', quantity: 1 })).expect(422);
+  const tooLarge = await save(values(p, { type: 'INCREASE', reason: 'ADJUSTMENT_CORRECTION', quantity: 1 })).expect(422);
   expect(tooLarge.body.error.fields.quantity).toBe('TOO_LARGE');
   await models.Product.updateOne({ _id: p.id }, { $set: { stockOnHand: 100 } });
-  for (let i = 0; i < 21; i++) await save(values(p, { type: 'INCREASE', quantity: 1 })).expect(201);
+  for (let i = 0; i < 21; i++) await save(values(p, { type: 'INCREASE', reason: 'ADJUSTMENT_CORRECTION', quantity: 1 })).expect(201);
   const page = (await get().expect(200)).body.data;
   expect([page.items.length, page.total, page.limit]).toEqual([20, 21, 20]);
   expect(page.items[0].code).toBe('DC-0021');
@@ -347,7 +384,7 @@ test('AC-33 merges both history sources without duplicates at identical timestam
     receivedOn: '2026-10-31', recorderId: actors.ADMIN.userId, recorderName: 'Synthetic Admin', createdAt: time,
     lines: [{ productId: p.id, productCode: p.code, productName: p.name, quantityReceived: 1, quantityAccepted: 0, quantityRejected: 1, rejectReason: 'Synthetic' }],
     totalReceived: 1, totalAccepted: 0, totalRejected: 1, idempotencyKey: key(), requestFingerprint: 'synthetic' });
-  const older = (await save(values(p, { type: 'INCREASE' })).expect(201)).body.data;
+  const older = (await save(values(p, { type: 'INCREASE', reason: 'RECEIPT_CORRECTION' })).expect(201)).body.data;
   await models.StockAdjustment.collection.updateOne({ _id: new mongoose.Types.ObjectId(older.id) }, { $set: { createdAt: new Date('2026-10-30T03:00:00Z') } });
   await save(values(other)).expect(201);
   const items = []; let cursor;

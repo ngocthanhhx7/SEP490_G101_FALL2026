@@ -229,6 +229,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   const stockRouter = Router();
   stockRouter.use(noStore, requireSession(session, { clock }), requireRoles(...PRODUCT_PERMISSIONS.VIEW_STOCK));
   stockRouter.get('/', stock.list);
+  stockRouter.get('/history', stock.globalHistory);
   stockRouter.get('/:productId/history', stock.history);
 
   const adjustments = createStockAdjustmentController(createStockAdjustmentService({ connection, clock }));

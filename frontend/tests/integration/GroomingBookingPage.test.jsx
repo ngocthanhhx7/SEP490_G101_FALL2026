@@ -47,7 +47,17 @@ function show(api, { path = '/grooming-booking', adapter = customer } = {}) {
   const createApi = () => api;
   render(<MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><GroomingBookingPage createApi={createApi} /></SessionProvider></MemoryRouter>);
 }
-const check = async name => fireEvent.click(await screen.findByRole('checkbox', { name }));
+const petTrigger = () => screen.getByRole('button', { name: /^Thú cưng / });
+const openPets = async () => {
+  const trigger = await screen.findByRole('button', { name: /^Thú cưng / });
+  if (trigger.getAttribute('aria-expanded') === 'false') fireEvent.click(trigger);
+  return screen.getByRole('listbox', { name: 'Thú cưng' });
+};
+const check = async name => {
+  const list = await openPets();
+  fireEvent.click(within(list).getByRole('option', { name }));
+  fireEvent.click(petTrigger());
+};
 const pickServices = (pet, ...names) => names.forEach(name => fireEvent.click(within(screen.getByRole('group', { name: `Dịch vụ cho ${pet}` })).getByRole('checkbox', { name })));
 const answerAll = (index = 0, bite = 'Không', skin = 'Không') => {
   fireEvent.click(within(screen.getAllByRole('group', { name: questions[0].text })[index]).getByRole('radio', { name: bite }));
@@ -75,7 +85,10 @@ test('UC-58 shows Chó Corgi · 12 kg on Milo’s pet card using the breed catal
   });
 
   show(createGroomingBookingApi({ fetchImpl }));
-  expect(await screen.findByRole('checkbox', { name: /Milo/ })).toBeVisible();
+  const list = await openPets();
+  expect(within(list).getByRole('option', { name: 'Milo · Chó Corgi · 12 kg' })).toBeVisible();
+  fireEvent.click(within(list).getByRole('option', { name: /Milo/ }));
+  fireEvent.click(petTrigger());
   expect(screen.getByText('Chó Corgi · 12 kg')).toBeVisible();
 });
 
@@ -124,8 +137,36 @@ test('"Đặt lịch khác" starts a new booking', async () => {
   fireEvent.click(confirmButton());
   fireEvent.click(await screen.findByRole('button', { name: 'Đặt lịch khác' }));
   expect(await screen.findByRole('heading', { name: '1. Thú cưng và dịch vụ' })).toBeVisible();
-  expect(screen.getByRole('checkbox', { name: /Milo/ })).not.toBeChecked();
+  expect(petTrigger()).toHaveTextContent('Chọn thú cưng');
+  expect(within(await openPets()).getByRole('option', { name: /Milo/ })).toHaveAttribute('aria-selected', 'false');
   expect(confirmButton()).toBeDisabled();
+});
+
+test('pet dropdown supports multi-selection, removal and Escape without changing the other pet services', async () => {
+  const api = fixture();
+  show(api, { path: '/grooming-booking?serviceId=bath' });
+  const list = await openPets();
+  expect(list).toHaveAttribute('aria-multiselectable', 'true');
+  expect(within(list).getByRole('option', { name: /Milo/ })).toHaveFocus();
+  fireEvent.click(within(list).getByRole('option', { name: /Milo/ }));
+  fireEvent.keyDown(within(list).getByRole('option', { name: /Milo/ }), { key: 'ArrowDown' });
+  const bo = within(list).getByRole('option', { name: /Bơ/ });
+  expect(bo).toHaveFocus();
+  fireEvent.click(bo);
+  expect(petTrigger()).toHaveTextContent('Đã chọn 2 thú cưng');
+  expect(bo).toHaveAttribute('aria-selected', 'true');
+  expect(within(list).getByRole('option', { name: /Milo/ })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(bo, { key: 'Escape' });
+  expect(petTrigger()).toHaveFocus();
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  pickServices('Milo', 'Cắt móng');
+  await check(/Bơ/);
+  expect(screen.queryByRole('group', { name: 'Dịch vụ cho Bơ' })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('group', { name: 'Dịch vụ cho Milo' })).getByRole('checkbox', { name: 'Cắt móng' })).toBeChecked();
+  expect(petTrigger()).toHaveTextContent('Milo');
+  expect(within(await openPets()).getByRole('option', { name: /Bơ/ })).toHaveAttribute('aria-selected', 'false');
+  fireEvent.pointerDown(screen.getByRole('heading', { name: '2. Câu hỏi về từng thú' }));
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 });
 
 test('the appointment panel names the tier of the discount like the price panel', async () => {
@@ -606,8 +647,9 @@ describe('the page around the form', () => {
 
   test('the pet line names the breed when the pet record has a breed name, and only kind and weight when it has a code', async () => {
     show(fixture({ pets: jest.fn(async () => [{ ...pets[0], breedName: 'Corgi' }, { ...pets[1], breedCode: 'dog-mixed' }]) }));
-    expect(await screen.findByText('Chó Corgi · 12 kg')).toBeVisible();
-    expect(screen.getByText('Chó · 4 kg')).toBeVisible();
+    const list = await openPets();
+    expect(within(list).getByRole('option', { name: 'Milo · Chó Corgi · 12 kg' })).toBeVisible();
+    expect(within(list).getByRole('option', { name: 'Bơ · Chó · 4 kg' })).toBeVisible();
   });
 
   test('a service the shop has paused is listed but cannot be chosen', async () => {

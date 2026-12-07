@@ -8,6 +8,7 @@ import { createApiClient, SESSION_INVALIDATED_EVENT } from '../../src/services/a
 import { createApiSessionAdapter } from '../../src/services/session-adapter.js';
 
 const expiredMessage = 'Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.';
+const lockedMessage = 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Paw World.';
 
 beforeEach(() => window.sessionStorage.clear());
 
@@ -115,10 +116,39 @@ test('TN-WBS-B-03 shows MSG16 when foreground revalidation resolves to guest', a
   expect(await screen.findByText(expiredMessage)).toBeVisible();
 });
 
-test('explicit logout redirects without MSG16, including after a reload', async () => {
+test('IT-FE01-UC02-22: locking an active session ends it immediately and shows MSG17 on sign-in', async () => {
+  const fetchImpl = jest.fn()
+    .mockResolvedValueOnce({ status: 200, ok: true, json: async () => ({ data: { user: { id: 'cust-1', displayName: 'Khách', roles: ['CUSTOMER'] }, csrfToken: 'a'.repeat(48) }, meta: { schemaVersion: 1 } }) })
+    .mockResolvedValueOnce({ status: 401, ok: false, json: async () => ({ error: { code: 'UNAUTHENTICATED', reason: 'ACCOUNT_LOCKED' } }) });
+  const adapter = createApiSessionAdapter({ request: createApiClient({ fetchImpl }) });
+  show(null, '/staff', undefined, {
+    resolve: jest.fn()
+      .mockResolvedValueOnce({ status: 'authenticated', user: { id: 'staff-1', displayName: 'Staff', roles: ['STAFF'] } })
+      .mockImplementationOnce(() => adapter.resolve())
+  });
+  expect(await screen.findByRole('heading', { name: 'Staff' })).toBeVisible();
+  await adapter.resolve(); // prime adapter then trigger 401 ACCOUNT_LOCKED on revalidation
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lại phiên' }));
+  expect(await screen.findByText(lockedMessage)).toBeVisible();
+  expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
+  expect(screen.getByTestId('location')).toHaveTextContent('/sign-in');
+});
+
+test('IT-FE01-UC02-21: fresh tab with expired session cookie shows MSG16 on sign-in', async () => {
+  const fetchImpl = jest.fn(async () => ({
+    status: 401, ok: false,
+    json: async () => ({ error: { code: 'UNAUTHENTICATED', reason: 'SESSION_EXPIRED' } })
+  }));
+  show(null, '/staff', undefined, createApiSessionAdapter({ request: createApiClient({ fetchImpl }) }));
+  expect(await screen.findByText(expiredMessage)).toBeVisible();
+  expect(screen.getByTestId('location')).toHaveTextContent('/sign-in');
+});
+
+test('IT-FE01-UC03-03: explicit logout opens Home Page without MSG16, and a later protected route opens sign-in without MSG16', async () => {
   const view = show(['STAFF'], '/staff');
   fireEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
-  expect(await screen.findByRole('heading', { name: /Chào mừng/ })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Public' })).toBeVisible();
+  expect(screen.getByTestId('location')).toHaveTextContent('/');
   expect(screen.queryByText(expiredMessage)).not.toBeInTheDocument();
   view.unmount();
   show(null, '/staff');

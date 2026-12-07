@@ -36,14 +36,14 @@ the incident runtime is enabled.
 
 | Method/path under `/api/v1/employee-scheduling` | Input/result |
 | --- | --- |
-| GET `/visits/:id/dog-walk` | Assigned sitter or owning customer; current sharing status and fresh location |
+| GET `/visits/:id/dog-walk` | Assigned sitter or owning customer; current sharing status, fresh location and `homeCoordinates` while available |
 | POST `/visits/:id/dog-walk` | Assigned sitter; action START/STOP and expectedVersion |
 | PUT `/visits/:id/dog-walk/location` | Assigned sitter; same sample contract as pre-visit travel |
 
-The walk uses a separate record in the existing expiring travel collection. New updates
-replace the previous coordinate. Stop clears the coordinate, and check-out or operational
-closure deletes the record in the same transaction. The existing TTL expires unattended
-records at the latest allowed checkout time (two hours after the scheduled end).
+The walk uses a separate record in the existing expiring travel collection from check-in until
+check-out (GBR-41). New updates replace the previous coordinate. Stop clears the coordinate,
+and check-out or operational closure deletes the record in the same transaction. The existing
+TTL expires unattended records two hours after the later of the scheduled end and sharing start.
 
 Map API `/api/v1/maps/search` accepts POST `{query}` with `MAPS_ENABLED=true`. Configured
 Google returns at most five `{label, coordinates}` results. Vietmap returns
@@ -119,10 +119,17 @@ distinct booked visit. The review write still rechecks ownership, terminal
 booking, seven-day deadline, immutable completion credit, version and uniqueness;
 the projection does not grant permission to write.
 
-The existing owner-scoped visit tracker returns approved assigned sitter
-`profile.recentRatings` (at most ten, newest first, each containing only
-`rating`, `createdAt`, `comment`). Unpublished or non-role-scoped review
-comments and reviewer identity are not exposed. As a UC-87/UC-72 UX extension,
+The existing owner-scoped visit tracker (`GET /api/v1/bookings/:bookingId/visits/:visitId/tracker`)
+returns assigned sitter summary fields (`name`, `rating`, `reviewCount`, `completedVisitsCount`,
+`hasAvatar`) and approved assigned sitter `profile` (`bio`, `areas`, `experience`, and
+`recentRatings` — at most ten, newest first, each containing only `rating`, `createdAt`, `comment`).
+Unpublished or non-role-scoped review comments and reviewer identity are not exposed.
+When `hasAvatar` is `true`, the booking owner may read the assigned sitter's avatar bytes through
+`GET /api/v1/bookings/:bookingId/visits/:visitId/sitter-avatar` (`image/jpeg`,
+`Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`);
+unauthenticated callers receive `401`, and other customers, Staff/Admin, unassigned or cancelled
+visits, and missing avatars return `404` without exposing any public media URL.
+As a UC-87/UC-72 UX extension,
 GET `/api/v1/sitters` optionally includes `recentRatings` in individual rows
 only when the authenticated Customer owns a booking with a current eligible
 assigned visit for that sitter. The same three-field, ten-row contract applies;
@@ -150,7 +157,7 @@ Root `/api/v1/employee-scheduling`, opt-in `EMPLOYEE_SCHEDULING_ENABLED=true`.
 | GET/PUT `/availability` | PET_SITTER, own recurring windows and shared expectedVersion; optional `areas` on PUT saves the area selection atomically with the weekly revision (area changes apply immediately). Read registrationContract includes shopHoursAllowed based on verified contract and grooming capability. |
 | GET `/calendar` | PET_SITTER, own fromLocalDate/toLocalDate, maximum 31 days |
 | GET/PUT `/work-areas` | PET_SITTER, own operational area codes, shared expectedVersion |
-| GET `/offers`, `/assignments` | PET_SITTER, own bounded lists; optional cursor and limit. Assignments include `canWithdraw` for eligible visits. |
+| GET `/offers`, `/offers/:id`, `/assignments` | PET_SITTER, own bounded lists/detail; optional cursor and limit. Offers include `serverNow` (on list) and `pets[].previouslyCared` for pets the sitter previously completed care for. Assignments include `canWithdraw` for eligible visits. |
 | GET `/visits/:id/withdrawal-options` | PET_SITTER, own accepted visit before check-in. Returns server time, visit version, reason codes and `EARLY` or `LATE`. |
 | POST `/visits/:id/withdrawals` | PET_SITTER, CSRF and `Idempotency-Key`. Takes `expectedVersion`, `expectedMode`, `reasonCode` and optional `note` (up to 1,000 characters). Returns the saved version and `reviewRequired: true` for new requests. |
 | POST `/offers/:id/acceptances`, `/declines` | PET_SITTER, expectedVersion, explicit response |
@@ -193,8 +200,15 @@ The owner, sitter and active Staff/Admin receive in-app notifications for
 withdrawal requests and outcomes. Customer cancellations also notify any sitter
 with an open invitation to the affected visit. These events queue email for
 each recipient with a verified email when the delivery worker is enabled.
-Admin can read matching audit rows via `GET /access-note-audit?kind=visitChanges`.
-The optional `visitId`, `cursor` and `limit` filters remain available.
+Admin can read newest-first Home Access Notes audit rows via
+`GET /access-note-audit` with optional `search` (booking code, customer name, or
+accessor name, up to 100 chars), inclusive Vietnam-date `from`/`to` (`YYYY-MM-DD`,
+`from <= to`), `role` (`PET_SITTER` — including legacy rows without `actorRole` —
+or `STAFF`), `visitId`, `cursor`, and `limit` (1–50). Each row returns
+`actorRole`, `actorName`, `customer` (`{ id, displayName }`), `booking`, `visit`,
+and `openedAt`, and never returns Home Access Notes content; no update or delete
+endpoint exists. Admin can also read withdrawal/cancellation audit rows via
+`GET /access-note-audit?kind=visitChanges`.
 
 Staff can send an explicit invitation after escalation or add a new eligible sitter during a pending system-selected round.
 An additional invitation preserves the existing deadlines and rejects a sitter already invited for the same visit.

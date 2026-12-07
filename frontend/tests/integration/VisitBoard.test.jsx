@@ -30,6 +30,11 @@ const rows = {
     customerName: 'Trần Thị Lan', sitterId: null, sitterName: null, reasons: [{ code: 'NO_SITTER_24H', late: false, ms: 19 * 60 * MIN }] },
   shiftReached: { ...base, id: 'v-47', bookingId: '6720a1b2c3d4e5f6a7b8c947', bookingCode: 'BK-0047', startAt: '2026-11-04T01:50:00Z', endAt: '2026-11-04T02:50:00Z', state: 'SCHEDULED',
     reviewCode: 'SHIFT_START_REACHED', customerName: 'Đỗ Khánh Linh', sitterId: null, sitterName: null, reasons: [{ code: 'NO_SITTER_24H', late: true, ms: 50 * MIN }] },
+  bookingChange: { ...base, id: '6af6837bddad30d9548707d8', itemKind: 'BOOKING_CHANGE', bookingChangeRequestId: '6af6837bddad30d9548707d8',
+    changeScope: 'VISIT', changeVisitCount: 1, bookingId: '6720a1b2c3d4e5f6a7b8c974', bookingCode: 'BK-0074',
+    startAt: '2026-11-07T10:00:00Z', endAt: '2026-11-07T10:30:00Z', expiresAt: '2026-11-07T04:00:00Z',
+    customerName: 'Nguyễn Minh Anh', sitterId: 's-4', sitterName: 'Lê Hoàng An',
+    reasons: [{ code: 'BOOKING_CHANGE_PENDING', late: false, ms: 72 * 60 * MIN }] },
   multi: { ...base, id: 'v-60', bookingId: '6720a1b2c3d4e5f6a7b8c960', bookingCode: 'BK-0060', startAt: '2026-11-04T01:00:00Z', endAt: '2026-11-04T02:00:00Z',
     customerName: 'Phạm Gia Hân', sitterId: 's-1', sitterName: 'Trịnh Văn Hoà', reasons: [{ code: 'NOT_CHECKED_IN_30M', late: true, ms: 40 * MIN }, { code: 'WITHDRAWAL_UNDER_12H', late: false, ms: 0 }] }
 };
@@ -188,11 +193,11 @@ describe('search and filters', () => {
     expect(api.visitBoard.mock.calls.some(([params]) => 'search' in params)).toBe(false);
   });
 
-  test('the reason filter includes the UC-41 handover deadline reason', async () => {
+  test('the reason filter includes UC-41 handover and UC-84 booking change reasons', async () => {
     render(<Harness api={board()} />);
     await screen.findByRole('region', { name: 'Buổi cần xử lý' });
     expect(within(screen.getByLabelText('Lý do')).getAllByRole('option').map(option => option.textContent)).toEqual([
-      'Tất cả lý do', 'Nhiệm vụ hoặc sự cố cần xử lý', 'Hết người để mời', 'Chưa có người 24 giờ trước', 'Chưa check-in sau 30 phút', 'Chưa xác nhận bàn giao', 'Yêu cầu rút buổi', 'Cần xác minh kết thúc', 'Chờ quản trị xác minh', 'Cần đối soát phí dịch vụ']);
+      'Tất cả lý do', 'Nhiệm vụ hoặc sự cố cần xử lý', 'Hết người để mời', 'Chưa có người 24 giờ trước', 'Chưa check-in sau 30 phút', 'Chưa xác nhận bàn giao', 'Yêu cầu rút buổi', 'Yêu cầu đổi giờ chờ duyệt', 'Cần xác minh kết thúc', 'Chờ quản trị xác minh', 'Cần đối soát phí dịch vụ']);
     expect(within(screen.getByLabelText('Khu vực phục vụ')).getAllByRole('option').map(option => option.textContent)).toEqual(['Tất cả khu vực phục vụ', 'Cầu Giấy', 'Đống Đa']);
   });
 
@@ -264,17 +269,55 @@ describe('actions', () => {
     expect(open.queryByText(note)).not.toBeInTheDocument();
     expect(table.getByRole('button', { name: 'Đóng buổi' })).toBeEnabled();
     expect(table.getByRole('button', { name: 'Gọi người chăm sóc' })).toBeEnabled();
-    expect(table.getByRole('button', { name: 'Xem yêu cầu rút' })).toBeEnabled();
+    expect(table.getByRole('button', { name: 'Xử lý yêu cầu rút' })).toBeEnabled();
     expect(table.getAllByText(note)).toHaveLength(1);
   });
 
-  test('Xem yêu cầu rút scrolls to the withdrawal requests of the page', async () => {
-    const scrollIntoView = jest.fn();
-    const target = document.createElement('div'); target.id = 'withdrawal-requests'; target.scrollIntoView = scrollIntoView; document.body.append(target);
-    render(<Harness api={board()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu rút' }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    target.remove();
+  test('Xử lý yêu cầu rút opens the withdrawal review dialog directly from Cần xử lý', async () => {
+    const api = board({
+      withdrawalReview: jest.fn().mockResolvedValue({ data: { visitId: 'v-38', version: 3, serviceName: 'Chăm sóc tại gia',
+        sitterName: 'Đoàn Minh Khôi', startAt: rows.withdrawal.startAt, endAt: rows.withdrawal.endAt, reasonCode: 'SICK', note: 'Bận đột xuất' } })
+    });
+    render(<Harness api={api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xử lý yêu cầu rút' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText(/Đoàn Minh Khôi/)).toBeVisible();
+    expect(api.withdrawalReview).toHaveBeenCalledWith('v-38', expect.anything());
+  });
+
+  test('Xem yêu cầu on a booking change row opens the UC-85 dialog, counts in tab, and filters by reason', async () => {
+    const onChanged = jest.fn();
+    const bookingChangeApi = {
+      detail: jest.fn().mockResolvedValue({ data: {
+        id: rows.bookingChange.id, bookingId: rows.bookingChange.bookingId, bookingCode: 'BK-0074',
+        customerName: 'Nguyễn Minh Anh', state: 'PENDING', scope: 'VISIT', version: 2,
+        sentAt: '2026-11-04T00:12:00Z', expiresAt: rows.bookingChange.expiresAt, serverNow: '2026-11-04T01:40:00Z',
+        items: [{ visitId: 'v-74', oldStartAt: rows.bookingChange.startAt, oldEndAt: rows.bookingChange.endAt,
+          newStartAt: '2026-11-08T10:00:00Z', newEndAt: '2026-11-08T10:30:00Z',
+          sitterName: 'Lê Hoàng An', availability: 'AVAILABLE', priceVnd: 90000 }]
+      } }),
+      decide: jest.fn().mockResolvedValue({ data: { id: rows.bookingChange.id, state: 'APPROVED', messageCode: 'MSG126' } })
+    };
+    const api = board({
+      bookingChange: bookingChangeApi,
+      visitBoard: jest.fn(async params => needsPage(
+        params.reason === 'BOOKING_CHANGE_PENDING' ? [rows.bookingChange] : [rows.notCheckedIn, rows.bookingChange],
+        { counts: { needsAction: 2, needsActionLimited: false } }
+      ))
+    });
+    render(<Harness api={api} onChanged={onChanged} />);
+    expect(await screen.findByRole('tab', { name: 'Cần xử lý (2)' })).toBeInTheDocument();
+    const table = within(await screen.findByRole('region', { name: 'Buổi cần xử lý' }));
+    expect(table.getByText('Yêu cầu đổi giờ chờ duyệt')).toBeVisible();
+    expect(table.getByText('Còn 3 ngày')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'BOOKING_CHANGE_PENDING' } });
+    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', reason: 'BOOKING_CHANGE_PENDING' }, expect.anything()));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Yêu cầu đổi giờ' }));
+    expect(await dialog.findByText(/BK-0074/)).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Duyệt' }));
+    expect(await screen.findByText(/Đã lưu giờ mới/)).toBeVisible();
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   test('Đóng buổi opens the close dialog; closing shows MSG71 and reloads the list and the page', async () => {
@@ -411,16 +454,46 @@ describe('Tất cả buổi', () => {
     fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Thử lại' }));
     expect(await screen.findByText('BK-0001')).toBeInTheDocument();
   });
+
+  test('SCHEDULED visits in Tất cả buổi show pending invitation count and Xem điều phối action', async () => {
+    const onOpenDispatch = jest.fn();
+    const api = board({
+      visitBoard: jest.fn(async params => (params.tab === 'all'
+        ? allPage([
+          visit('1', { state: 'ASSIGNED' }),
+          visit('2', { state: 'SCHEDULED', sitterId: null, sitterName: null, pendingInvitationCount: 5 })
+        ])
+        : needsPage([])))
+    });
+    render(<Harness api={api} onOpenDispatch={onOpenDispatch} />);
+    fireEvent.click(tabNamed('Tất cả buổi'));
+    const table = within(await screen.findByRole('region', { name: 'Tất cả buổi' }));
+    expect(table.getByText('Đang chờ phản hồi (5 lời mời)')).toBeVisible();
+    const buttons = table.getAllByRole('button', { name: 'Xem điều phối' });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onOpenDispatch).toHaveBeenCalledWith('2');
+  });
 });
 
 describe('the dispatch page', () => {
   const startAt = '2026-11-04T01:00:00Z';
   const legacy = id => ({ id, serviceName: `Ca ${id}`, startAt, endAt: '2026-11-04T02:00:00Z', areaCode: 'DISTRICT_CAU_GIAY', customerName: 'Khách thử', dispatchState: 'NEEDS_STAFF' });
   function pageApi(overrides = {}) {
-    return { ...board(), queue: jest.fn().mockResolvedValue({ data: { items: [legacy('v-42'), legacy('legacy-only')], workAreas, today: { date: '04/11/2026', asOf: startAt, summary: { total: 7, inProgress: 1, completed: 2, late: 0 } } } }), ...overrides };
+    return {
+      ...board({
+        visitBoard: jest.fn(async params => (params.tab === 'all'
+          ? allPage([{ ...base, id: 'legacy-only', bookingId: '6720a1b2c3d4e5f6a7b8c999', bookingCode: 'BK-9999',
+            serviceName: 'Ca legacy-only', serviceDisplayName: 'Ca legacy-only', startAt, endAt: '2026-11-04T02:00:00Z',
+            state: 'SCHEDULED', sitterId: null, sitterName: null, customerName: 'Khách thử', pendingInvitationCount: 5 }])
+          : needsPage(Object.values(rows).slice(0, 5))))
+      }),
+      queue: jest.fn().mockResolvedValue({ data: { items: [legacy('v-42'), legacy('legacy-only')], workAreas, today: { date: '04/11/2026', asOf: startAt, summary: { total: 7, inProgress: 1, completed: 2, late: 0 } } } }),
+      ...overrides
+    };
   }
 
-  test('shows stored scores and can add an eligible sitter while offers are pending', async () => {
+  test('shows stored scores and can add an eligible sitter while offers are pending via Tất cả buổi -> Xem điều phối', async () => {
     const row = { ...legacy('legacy-only'), version: 3, dispatchState: 'AWAITING_RESPONSE',
       pendingInvitation: { deadline: startAt }, pendingInvitationCount: 5,
       dispatchRanking: { at: startAt, minimumRequested: 5, eligibleCount: 6, invitedCount: 5,
@@ -433,7 +506,10 @@ describe('the dispatch page', () => {
       invite: jest.fn().mockResolvedValue({ data: { invitationCount: 1 } })
     });
     render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
-    fireEvent.click(within((await screen.findByText('Ca legacy-only')).closest('tr')).getByRole('button'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Tất cả buổi' }));
+    const allTable = within(await screen.findByRole('region', { name: 'Tất cả buổi' }));
+    expect(allTable.getByText('Đang chờ phản hồi (5 lời mời)')).toBeVisible();
+    fireEvent.click(within(allTable.getByText('Ca legacy-only').closest('tr')).getByRole('button', { name: 'Xem điều phối' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText('92,5 / 100')).toBeVisible();
     fireEvent.click(dialog.getByText('Chi tiết điểm'));
@@ -449,32 +525,41 @@ describe('the dispatch page', () => {
     await waitFor(() => expect(api.dispatchDetails).toHaveBeenCalledTimes(2));
   });
 
-  test('shows the three tabs with the counts, and the legacy queue under its own title without the visits already listed', async () => {
-    render(<MemoryRouter><EmployeeDispatchPage api={pageApi()} /></MemoryRouter>);
+  test('shows the three tabs with counts and removes the legacy system dispatch queue and duplicate withdrawal table', async () => {
+    const api = pageApi({
+      queue: jest.fn().mockResolvedValue({ data: {
+        items: [legacy('v-42'), legacy('legacy-only')],
+        withdrawalRequests: [{ id: 'v-38', serviceName: 'Chăm sóc tại gia', startAt, sitterName: 'Đoàn Minh Khôi', reasonCode: 'SICK', note: 'Bận' }],
+        workAreas, today: { date: '04/11/2026', asOf: startAt, summary: { total: 7, inProgress: 1, completed: 2, late: 0 } }
+      } })
+    });
+    render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
     expect(await screen.findByRole('tab', { name: 'Cần xử lý (5)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Buổi hôm nay (7)' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).toBeVisible();
-    const legacyTable = within(await screen.findByRole('region', { name: 'Ca cần điều phối' }));
-    expect(legacyTable.getByText('Ca legacy-only')).toBeInTheDocument();
-    expect(legacyTable.queryByText('Ca v-42')).not.toBeInTheDocument();
-  });
-
-  test('searching or filtering hides the legacy queue with a note, and clearing brings it back', async () => {
-    render(<MemoryRouter><EmployeeDispatchPage api={pageApi()} /></MemoryRouter>);
-    await screen.findByRole('region', { name: 'Ca cần điều phối' });
-    fireEvent.change(screen.getByLabelText('Khu vực phục vụ'), { target: { value: 'DISTRICT_DONG_DA' } });
-    expect(await screen.findByText('Đang tìm hoặc lọc, hàng đợi tìm người của hệ thống tạm ẩn.')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tất cả buổi' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Ca cần điều phối' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Khu vực phục vụ'), { target: { value: '' } });
-    expect(await screen.findByRole('region', { name: 'Ca cần điều phối' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Yêu cầu rút buổi' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Đoàn Minh Khôi')).toHaveLength(1);
   });
 
-  test('the legacy queue rows stay clickable and Giao người on the board opens the same dispatch dialog', async () => {
+  test('filtering Cần xử lý updates the board without showing any legacy system queue', async () => {
+    render(<MemoryRouter><EmployeeDispatchPage api={pageApi()} /></MemoryRouter>);
+    await screen.findByRole('region', { name: 'Buổi cần xử lý' });
+    fireEvent.change(screen.getByLabelText('Khu vực phục vụ'), { target: { value: 'DISTRICT_DONG_DA' } });
+    expect(screen.queryByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Ca cần điều phối' })).not.toBeInTheDocument();
+  });
+
+  test('Giao người on Cần xử lý and Xem điều phối on Tất cả buổi open the same dispatch dialog', async () => {
     const api = pageApi({ proposals: jest.fn(), sitters: jest.fn().mockResolvedValue({ data: { items: [] } }) });
     render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
-    const legacyRow = (await screen.findByText('Ca legacy-only')).closest('tr');
-    expect(within(legacyRow).getByRole('button')).toBeEnabled();
     fireEvent.click(within((await screen.findByText('Trần Thị Lan')).closest('tr')).getByRole('button', { name: 'Giao người' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Tất cả buổi' }));
+    const allRow = (await screen.findByText('Ca legacy-only')).closest('tr');
+    fireEvent.click(within(allRow).getByRole('button', { name: 'Xem điều phối' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
@@ -500,15 +585,15 @@ describe('the dispatch page', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  test('a board error is shown in the Cần xử lý area while the legacy queue stays usable', async () => {
+  test('a board error is shown in the Cần xử lý area without rendering the removed legacy queue', async () => {
     const api = pageApi({ visitBoard: jest.fn().mockRejectedValue(new ApiError('HTTP_ERROR', 500)) });
     render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
     expect(await screen.findByText('Chưa tải được danh sách cần xử lý.')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Cần xử lý' })).toBeInTheDocument();
-    expect(within(await screen.findByRole('region', { name: 'Ca cần điều phối' })).getByText('Ca v-42')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Ca cần điều phối' })).not.toBeInTheDocument();
   });
 
-  test('the Buổi hôm nay tab shows today and hides the legacy queue', async () => {
+  test('the Buổi hôm nay tab shows today with unified Vietnam dates and no legacy tables', async () => {
     const api = pageApi({
       queue: jest.fn().mockResolvedValue({
         data: {
@@ -533,8 +618,7 @@ describe('the dispatch page', () => {
     });
     const { container } = render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
     expect(await screen.findByText('Ngày 05/12/2026 · Giờ Việt Nam · Cập nhật 05/12/2026 09:47')).toBeVisible();
-    const withdrawalTable = within(await screen.findByRole('region', { name: 'Yêu cầu rút buổi' }));
-    expect(withdrawalTable.getByText('06/12/2026 16:00')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Yêu cầu rút buổi' })).not.toBeInTheDocument();
     expect(container.textContent).not.toContain('2026-12-05');
     expect(container.textContent).not.toContain('05-12');
     expect(container.textContent).not.toContain('06-12');
@@ -557,7 +641,8 @@ describe('format helpers', () => {
     expect(actionFor(rows.noSitter)).toEqual({ kind: 'dispatch', label: 'Giao người' });
     expect(actionFor(rows.shiftReached)).toEqual({ kind: 'dispatch', label: 'Đổi lịch với khách' });
     expect(actionFor(rows.notCheckedIn)).toMatchObject({ kind: 'call', party: 'sitter' });
-    expect(actionFor(rows.withdrawal)).toEqual({ kind: 'withdrawal', label: 'Xem yêu cầu rút' });
+    expect(actionFor(rows.withdrawal)).toEqual({ kind: 'withdrawal', label: 'Xử lý yêu cầu rút' });
+    expect(actionFor(rows.bookingChange)).toEqual({ kind: 'booking-change', label: 'Xem yêu cầu' });
     expect(actionFor(rows.notCheckedOut)).toEqual({ kind: 'close', label: 'Đóng buổi' });
     expect(actionFor({ reasons: [] })).toBeNull();
   });
@@ -599,7 +684,7 @@ describe('UC-38 Giao lại entry points', () => {
         startAt: rows.withdrawal.startAt, endAt: rows.withdrawal.endAt, requiresCustomerConfirmation: true } })
     });
     render(<Harness api={api} onReassign={onReassign} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu rút' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xử lý yêu cầu rút' }));
     const dialog = within(await screen.findByRole('dialog'));
     await dialog.findByText(/Lịch khách chỉ định cần khách xác nhận/);
     expect(dialog.queryByRole('button', { name: 'Giao lại' })).not.toBeInTheDocument();

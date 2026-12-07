@@ -25,7 +25,7 @@ let models;
 let contactCrypto;
 let clockNow;
 
-function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' } } = {}) {
+function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, smsRegistrationEnabled = false } = {}) {
   const sent = [];
   const contactDelivery = { send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
   const sessionService = createSessionService({ connection, User, models,
@@ -47,7 +47,7 @@ function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEP
   const config = loadConfig({ NODE_ENV: 'test', MONGO_URI: replica.getUri(), MONGO_DB: 'pwc_customer_registration_test' });
   const app = createApp({ config, connection, lifecycle: { draining: false }, moduleFactories: [() => authModule({
     otpService, sessionService, accountSettingsService, requireAuthenticated: requireSession(sessionService),
-    requireCsrf: requireCsrf(sessionService), secureCookies: false,
+    requireCsrf: requireCsrf(sessionService), secureCookies: false, smsRegistrationEnabled,
   })] });
   return { app, sessionService, contactDelivery, sent };
 }
@@ -217,12 +217,16 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     expect(await User.countDocuments({ roles: ['CUSTOMER'] })).toBe(1);
   });
 
-  test('provider failure leaves no usable registration challenge or account', async () => {
+  test('IT-FE01-UC05-04: provider failure rejects with 503 and leaves no usable registration challenge or account', async () => {
     const { app, sent } = fixture({ deliveryResult: { status: 'FAILED', code: 'PROVIDER_UNAVAILABLE' } });
-    const challenge = await startChallenge(app);
-    expect(challenge).toMatchObject({ expiresInSeconds: 300, resendAfterSeconds: 60 });
-    expect(await models.OtpChallenge.countDocuments({ challengeId: challenge.challengeId, invalidationReason: 'DELIVERY_FAILED' })).toBe(1);
-    await request(app).post('/api/v1/otp-verifications').send(verificationBody(challenge)).expect(400);
+    const response = await request(app).post('/api/v1/otp-challenges')
+      .send({ channel: 'EMAIL', contact: 'person@example.test', purpose: 'REGISTER' }).expect(503);
+    expect(response.body.error.code).toBe('PROVIDER_UNAVAILABLE');
+    const stored = await models.OtpChallenge.findOne({ purpose: 'REGISTER' }).lean();
+    expect(stored).toMatchObject({ invalidationReason: 'DELIVERY_FAILED' });
+    await request(app).post('/api/v1/otp-verifications').send(verificationBody({
+      challengeId: stored.challengeId, channel: 'EMAIL', contact: 'person@example.test'
+    })).expect(400);
     expect(sent).toHaveLength(1);
     expect(await User.countDocuments({})).toBe(0);
     expect(await models.Contact.countDocuments({})).toBe(0);
@@ -278,5 +282,29 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
       familyAndMiddleName: 'Nguyễn Thị',
       givenName: 'Lan',
     });
+  });
+
+  test('IT-FE01-UC01-02: registers a Customer by PHONE with mock SMS delivery when SMS_ENABLED is true', async () => {
+    const { app, sessionService, sent } = fixture({ smsRegistrationEnabled: true });
+    const challenge = await startChallenge(app, { channel: 'PHONE', contact: '+84912345678' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: 'OTP', purpose: 'REGISTER', channel: 'PHONE', to: '+84912345678', code });
+
+    const response = await request(app).post('/api/v1/otp-verifications')
+      .send(verificationBody(challenge, { familyAndMiddleName: 'Trần Thị', givenName: 'Bình', displayName: 'Trần Thị Bình' }))
+      .expect(200);
+
+    expect(response.headers['set-cookie'][0]).toMatch(/pwc_session=/);
+    expect(response.body.data).toMatchObject({
+      verified: true,
+      authenticated: true,
+      user: { displayName: 'Trần Thị Bình', roles: ['CUSTOMER'] },
+    });
+    const users = await User.find({}).lean();
+    expect(users).toHaveLength(1);
+    expect(await models.Contact.countDocuments({ userId: users[0]._id, channel: 'PHONE', state: 'VERIFIED' })).toBe(1);
+    const sessionToken = response.headers['set-cookie'][0].match(/pwc_session=([^;]+)/)[1];
+    await expect(sessionService.authenticate({ headers: { cookie: `pwc_session=${sessionToken}` } }))
+      .resolves.toMatchObject({ userId: users[0]._id.toString(), roles: ['CUSTOMER'] });
   });
 });

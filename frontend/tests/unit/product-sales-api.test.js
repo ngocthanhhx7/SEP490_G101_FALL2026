@@ -98,3 +98,24 @@ test('confirms a received delivery order with CSRF and validates deliveredBy', a
   expect(init.method).toBe('POST');
   expect(init.headers.get('X-CSRF-Token')).toBe('csrf-token');
 });
+
+test('IT-N20: listOrderRefunds validates order, faulty-claim and order-complaint refund rows', async () => {
+  const claimRefund = {
+    ...order,
+    id: 'c1',
+    orderId: 'o1',
+    refundSource: 'FAULTY_PRODUCT_CLAIM',
+    sourceCode: 'KL-0001',
+    paid: true,
+    status: 'DELIVERED',
+    refundMarked: true,
+    refundAmountVnd: 120000,
+    recordedAt: '2026-12-06T09:00:00.000Z'
+  };
+  const fetchImpl = jest.fn().mockResolvedValueOnce(reply(200, envelope({ items: [claimRefund], page: 1, limit: 20, total: 1 })))
+    .mockResolvedValueOnce(reply(200, envelope({ items: [{ ...claimRefund, refundSource: 'UNKNOWN_SOURCE' }], page: 1, limit: 20, total: 1 })));
+  const client = api(fetchImpl);
+  const res = await client.listOrderRefunds();
+  expect(res.data).toEqual({ items: [claimRefund], total: 1 });
+  await expect(client.listOrderRefunds()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});

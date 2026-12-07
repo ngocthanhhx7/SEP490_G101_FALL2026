@@ -94,7 +94,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
     const visits = await connection.db.collection('visits').find({
       bookingId: booking._id, state: { $ne: 'SUPERSEDED' },
       ...(booking.visitIds?.length ? { _id: { $in: booking.visitIds } } : {})
-    }, { projection: { startAt: 1, endAt: 1, state: 1, sitterId: 1, customerVisitId: 1, bookingChangeRequestId: 1, checkInAt: 1, checkOutAt: 1, cancelledAt: 1, cancellationFeeVnd: 1, cancellationReason: 1, checklist: 1, 'snapshots.checklistItems': 1, 'snapshots.workflow': 1, 'snapshots.pets': 1, 'snapshots.pickup': 1, pickedUpAt: 1, returnedAt: 1, workflowResults: 1, location: 1, evidenceRefs: 1, customerNote: 1 }, maxTimeMS: 2000 })
+    }, { projection: { startAt: 1, endAt: 1, state: 1, sitterId: 1, customerVisitId: 1, bookingChangeRequestId: 1, customerScheduleConsent: 1, previousStartAt: 1, previousEndAt: 1, checkInAt: 1, checkOutAt: 1, cancelledAt: 1, cancellationFeeVnd: 1, cancellationReason: 1, checklist: 1, 'snapshots.serviceName': 1, 'snapshots.checklistItems': 1, 'snapshots.workflow': 1, 'snapshots.pets': 1, 'snapshots.pickup': 1, pickedUpAt: 1, returnedAt: 1, workflowResults: 1, location: 1, evidenceRefs: 1, customerNote: 1 }, maxTimeMS: 2000 })
       .sort({ startAt: 1, _id: 1 }).limit(60).toArray();
     const refundRows = await connection.db.collection('refunds').find({
       bookingId: booking._id,
@@ -112,31 +112,71 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
     const [users, approvedChanges, pendingOffers] = await Promise.all([
       ids.length ? connection.db.collection('users').find({ _id: { $in: ids.map(oid) } },
         { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray() : Promise.resolve([]),
-      changeIds.length ? connection.db.collection('bookingchangerequests').find(
-        { _id: { $in: changeIds }, state: 'APPROVED' },
-        { projection: { items: 1 }, maxTimeMS: 2000 }
-      ).limit(changeIds.length).toArray() : Promise.resolve([]),
+      connection.db.collection('bookingchangerequests').find(
+        changeIds.length
+          ? { $or: [{ _id: { $in: changeIds }, state: 'APPROVED' }, { bookingId: booking._id, state: 'APPROVED' }] }
+          : { bookingId: booking._id, state: 'APPROVED' },
+        { projection: { items: 1, resolvedAt: 1 }, maxTimeMS: 2000 }
+      ).sort({ resolvedAt: -1, _id: -1 }).limit(60).toArray(),
       unassignedVisitIds.length ? connection.db.collection('employeevisitoffers').distinct('visitId',
         { visitId: { $in: unassignedVisitIds }, state: 'PENDING', deadline: { $gt: new Date(clock()) } },
         { maxTimeMS: 2000 }
       ) : Promise.resolve([])
     ]);
     const names = new Map(users.map(user => [String(user._id), user.displayName]));
+    const originalLocations = new Map(original.map(visit => [String(visit._id), visit.location ?? null]));
+    const originalSlots = new Map(original.map(visit => [String(visit._id), { startAt: visit.startAt ?? null, endAt: visit.endAt ?? null }]));
+    const actualCountsByOriginal = new Map();
+    for (const row of visits) {
+      const key = String(row.customerVisitId ?? row._id);
+      actualCountsByOriginal.set(key, (actualCountsByOriginal.get(key) ?? 0) + 1);
+    }
     const changesById = new Map(approvedChanges.map(change => [String(change._id), change]));
+    const latestApprovedItemByVisitId = new Map();
+    for (const change of approvedChanges) {
+      for (const entry of change.items ?? []) {
+        const key = String(entry?.visitId ?? '');
+        if (key && !latestApprovedItemByVisitId.has(key)) latestApprovedItemByVisitId.set(key, entry);
+      }
+    }
     const pendingOfferVisitIds = new Set(pendingOffers.map(String));
     const bookingCode = booking.bookingCode ?? booking.code ?? null;
-    const previousSlotFor = visit => {
-      if (!visit.bookingChangeRequestId) return {};
-      const change = changesById.get(String(visit.bookingChangeRequestId));
-      const item = change?.items?.find(entry => String(entry.visitId) === String(visit._id));
-      const oldStartMs = validTimestamp(item?.oldStartAt);
+    const buildPreviousSlot = (visit, oldStartAt, oldEndAt) => {
+      const oldStartMs = validTimestamp(oldStartAt);
       const currentStartMs = validTimestamp(visit.startAt);
-      if (oldStartMs === null || currentStartMs === null || oldStartMs === currentStartMs) return {};
-      const oldEndMs = validTimestamp(item?.oldEndAt);
+      if (oldStartMs === null || currentStartMs === null) return {};
+      const oldEndMs = validTimestamp(oldEndAt);
+      const currentEndMs = validTimestamp(visit.endAt);
+      const startChanged = oldStartMs !== currentStartMs;
+      const endChanged = oldEndMs !== null && currentEndMs !== null && oldEndMs !== currentEndMs;
+      if (!startChanged && !endChanged) return {};
       return {
-        previousStartAt: item.oldStartAt,
-        ...(oldEndMs !== null ? { previousEndAt: item.oldEndAt } : {})
+        previousStartAt: oldStartAt,
+        ...(oldEndMs !== null ? { previousEndAt: oldEndAt } : {})
       };
+    };
+    const previousSlotFor = visit => {
+      if (visit.bookingChangeRequestId) {
+        const change = changesById.get(String(visit.bookingChangeRequestId));
+        const item = change?.items?.find(entry => String(entry.visitId) === String(visit._id));
+        const fromLinkedChange = buildPreviousSlot(visit, item?.oldStartAt, item?.oldEndAt);
+        if (fromLinkedChange.previousStartAt) return fromLinkedChange;
+      } else {
+        const item = latestApprovedItemByVisitId.get(String(visit._id));
+        const fromBookingChange = buildPreviousSlot(visit, item?.oldStartAt, item?.oldEndAt);
+        if (fromBookingChange.previousStartAt) return fromBookingChange;
+      }
+      const fromVisitPrevious = buildPreviousSlot(visit, visit.previousStartAt, visit.previousEndAt);
+      if (fromVisitPrevious.previousStartAt) return fromVisitPrevious;
+      if (visit.customerScheduleConsent) {
+        const originalKey = String(visit.customerVisitId ?? visit._id);
+        if (actualCountsByOriginal.get(originalKey) === 1) {
+          const orig = originalSlots.get(originalKey);
+          const fromOriginal = buildPreviousSlot(visit, orig?.startAt, orig?.endAt);
+          if (fromOriginal.previousStartAt) return fromOriginal;
+        }
+      }
+      return {};
     };
     return {
       ...(bookingCode ? { bookingCode } : {}),
@@ -156,6 +196,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
             customerView: !includeCustomerName,
             includeCustomerNote: true
           }),
+          location: visit.location ?? originalLocations.get(String(visit.customerVisitId ?? visit._id)) ?? null,
           ...previousSlotFor(visit),
           ...(pendingOfferVisitIds.has(String(visit._id)) ? { hasPendingOffer: true } : {}),
           ...(visit.location === 'FACILITY' && visit.snapshots?.pickup ? { pickup: {

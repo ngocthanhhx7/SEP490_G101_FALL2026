@@ -10,7 +10,7 @@ export function serviceVersionModel(connection) {
     serviceId: { type: Schema.Types.ObjectId, required: true },
     version: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 120 },
-    description: { type: String, required: true, trim: true, maxlength: 2000 },
+    description: { type: String, default: '', trim: true, maxlength: 2000 },
     scope: { type: String, required: true, trim: true, minlength: 3, maxlength: 2000 },
     species: { type: [{ type: String, enum: SPECIES }], required: true, validate: value => value.length > 0 },
     state: { type: String, enum: STATES, required: true },

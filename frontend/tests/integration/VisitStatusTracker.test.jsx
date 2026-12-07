@@ -103,13 +103,10 @@ test('UC-46 exposes fresh walk data and a stale-location message while keeping o
   jest.useFakeTimers();
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   let walk = { available: true, state: 'EN_ROUTE', sharing: true, fresh: true,
+    homeCoordinates: [105.84, 21.01],
     location: { coordinates: [105.85, 21.02], observedAt: new Date().toISOString(), accuracyMeters: 10 } };
   let status = { ...active, actions: { ...active.actions, walkLocation: { eligible: true, available: true }, incident: true } };
   show(() => status, undefined, () => walk);
-  const disclosure = await screen.findByText('Vị trí buổi đi dạo');
-  const details = disclosure.closest('details');
-  details.open = true;
-  fireEvent(details, new window.Event('toggle'));
   expect(await screen.findByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
   const links = screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ });
   expect(links).toHaveLength(1);
@@ -118,14 +115,16 @@ test('UC-46 exposes fresh walk data and a stale-location message while keeping o
 
   walk = { ...walk, fresh: false, location: null };
   await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(screen.getByText('Chưa có vị trí mới.')).toHaveAttribute('data-message-code', 'MSG146');
-  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
+  const staleNotice = screen.getByText('Đang chờ vị trí mới từ điện thoại của người chăm sóc.');
+  expect(staleNotice).toHaveAttribute('data-message-code', 'MSG146');
+  expect(staleNotice.closest('.pwc-vietmap')).not.toBeNull();
+  expect(screen.getByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
 
   status = { ...done, actions: { ...done.actions, incident: true } };
   await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(screen.queryByText('Vị trí buổi đi dạo')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
   expect(screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ })).toHaveLength(1);
-  expect(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeVisible();
 });
 
 test('ST-CAS-01 opens the incident form from an eligible visit with no walk map', async () => {
@@ -223,7 +222,7 @@ test('shows the task, pet and private photo after a poll before checkout', async
     expect(within(duringCare).getByRole('heading', { name: 'Cho ăn · Milo' })).toBeVisible();
     expect(await within(duringCare).findByRole('button', { name: 'Xem trước Bát thức ăn' })).toBeVisible();
     expect(getPhoto).toHaveBeenCalledWith('/api/v1/private-images/' + photo + '/content');
-    expect(screen.queryByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeNull();
   } finally {
     cleanup();
     URL.createObjectURL = createObjectURL;
@@ -254,11 +253,11 @@ test('UC-78 checks again when visible and stops after the report is ready', asyn
   current = done;
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   fireEvent(document, new window.Event('visibilitychange'));
-  expect(await screen.findByRole('button', { name: 'Xem báo cáo và ảnh' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeVisible();
   expect(reads()).toBe(3);
   await act(async () => { jest.advanceTimersByTime(60000); });
   expect(reads()).toBe(3);
-  fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo chăm sóc' }));
   expect(await screen.findByText('Dắt Milo đi dạo')).toBeVisible();
   await waitFor(() => expect(screen.getByRole('dialog', { name: 'Báo cáo buổi chăm sóc' })).toBeVisible());
 });
@@ -392,4 +391,98 @@ test('UC-78 separates careSummary completed/skipped counts, refresh vs activity 
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
   }
+});
+
+test('ST3-11 clicking Xem hồ sơ người chăm sóc inside Care Report opens Visit Status Tracker with sitter profile expanded', async () => {
+  const sitterTracker = {
+    ...done,
+    sitter: {
+      name: 'Lê Văn Minh',
+      rating: 4.8,
+      reviewCount: 15,
+      completedVisitsCount: 12,
+      hasAvatar: true,
+      profile: {
+        bio: 'Giới thiệu đã duyệt của người chăm sóc',
+        areas: ['Cầu Giấy'],
+        experience: '5 năm chăm sóc chó mèo',
+        recentRatings: [{ rating: 5, createdAt: time('07:00'), comment: 'Rất chu đáo' }]
+      }
+    },
+    actions: { ...done.actions, profile: true }
+  };
+
+  globalThis.fetch = jest.fn(async url => {
+    if (url === tracker) return envelope(sitterTracker);
+    if (url === '/api/v1/checkout/bookings/' + bookingId) {
+      return envelope({
+        id: bookingId,
+        bookingCode: 'BK-0042',
+        state: 'COMPLETED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visits: [],
+        careShifts: [],
+        scheduleProposals: [],
+        details: {
+          terms: [],
+          price: { visitPricesVnd: [100000], totalVnd: 100000 },
+          visits: [{
+            id: visitId,
+            startAt: time('07:00'),
+            endAt: time('07:30'),
+            checkInAt: time('07:00'),
+            checkOutAt: time('07:30'),
+            state: 'COMPLETED',
+            reportReady: true,
+            serviceName: 'Dắt chó đi dạo',
+            pets: [{ name: 'Milo' }],
+            sitterName: 'Lê Văn Minh',
+            checklist: [{ itemId: 'one', label: 'Dắt Milo đi dạo', status: 'DONE' }],
+            customerNote: 'Milo rất ngoan.'
+          }]
+        }
+      });
+    }
+    if (url.startsWith('/api/v1/complaints/eligibility/bookings/' + bookingId)) {
+      return envelope({
+        booking: { id: bookingId, code: 'BK-0042', version: 1 },
+        wholeBooking: { eligible: false },
+        visits: [{ id: visitId, state: 'COMPLETED', canSubmit: false, eligibility: { eligible: false } }]
+      });
+    }
+    if (url.startsWith('/api/v1/booking-changes/bookings/' + bookingId)) {
+      return envelope({ bookingId, visits: [], serverNow: time('07:31') });
+    }
+    if (url.startsWith('/api/v1/notifications')) {
+      return envelope({ items: [], unreadCount: 0, nextCursor: null });
+    }
+    return { ok: false, status: 404, json: async () => ({ error: { code: 'RESOURCE_NOT_FOUND' } }) };
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/account/bookings/' + bookingId]}>
+      <SessionProvider adapter={adapter}>
+        <AppRoutes />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem' }));
+  const reportDialog = await screen.findByRole('dialog', { name: 'Báo cáo buổi chăm sóc' });
+  const profileLink = within(reportDialog).getByRole('link', { name: 'Xem hồ sơ người chăm sóc' });
+  expect(profileLink).toHaveAttribute('href', path);
+  fireEvent.click(profileLink);
+
+  expect(await screen.findByRole('heading', { name: 'Theo dõi buổi chăm sóc' })).toBeVisible();
+  const toggle = await screen.findByRole('button', { name: 'Thu gọn hồ sơ người chăm sóc' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  const avatar = screen.getByRole('img', { name: 'Ảnh đại diện Lê Văn Minh' });
+  expect(avatar).toHaveAttribute('src', `/api/v1/bookings/${bookingId}/visits/${visitId}/sitter-avatar`);
+  expect(await screen.findByText('Giới thiệu đã duyệt của người chăm sóc')).toBeVisible();
+  expect(screen.getByText(/5 năm chăm sóc chó mèo/)).toBeVisible();
+  expect(screen.getAllByText(/12 buổi đã làm/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/★ 4,8 trên 5/)).toBeVisible();
+  expect(screen.getByText(/15 đánh giá/)).toBeVisible();
 });

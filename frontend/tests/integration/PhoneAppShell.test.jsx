@@ -73,6 +73,21 @@ test('UC-40 mobile deep link uses the care title, booking tab and booking-detail
   expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/account/bookings/' + id);
 });
 
+test.each([undefined, 'CUSTOMER'])('purchase policy mobile Back returns to its source product (%s)', async role => {
+  const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  show({ role, path: '/policies/purchase', state: { purchasePolicyProductId: id } });
+  expect(await screen.findByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/products/' + id);
+});
+
+test.each([
+  ['/policies/purchase', undefined],
+  ['/policies/purchase', { purchasePolicyProductId: '../account' }],
+  ['/policies/privacy', { purchasePolicyProductId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }]
+])('policy header retains default Back for %s (%j)', async (path, state) => {
+  show({ role: 'CUSTOMER', path, state });
+  expect(await screen.findByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/policies');
+});
+
 test.each([undefined, { mobileBack: '/account' }, { mobileBack: '/account/bookings?group=history' }])(
   'UC-28 Back returns to the same booking details even with a different source (%j)', async state => {
     const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';

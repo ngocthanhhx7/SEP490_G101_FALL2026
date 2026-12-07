@@ -52,7 +52,7 @@
 .customer-bookings__status, .customer-bookings__detail-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 9px 16px; border: 1px solid transparent; border-radius: 24px; font-size: 14px; line-height: 1.5; box-sizing: border-box; }
 .customer-bookings__status { color: #512c77; background: #f0e4fb; }
 .customer-bookings__status--completed, .customer-bookings__status--paid { color: #206345; background: #e7f6ee; }
-.customer-bookings__status--cancelled, .customer-bookings__status--payment_expired { color: #714650; background: #f5e9ec; }
+.customer-bookings__status--cancelled, .customer-bookings__status--payment_expired { color: var(--pwc-status-ended-ink, #714650); background: var(--pwc-status-ended-surface, #f5e9ec); }
 .customer-bookings__detail-button { color: #482969; background: #fff; border-color: #bfa8d4; text-decoration: none; font-weight: 700; }
 .customer-bookings__detail-button:hover { border-color: #634080; box-shadow: 0 0 0 1px #634080; }
 .customer-bookings__detail-button:focus-visible { outline: 3px solid #8b66ad; outline-offset: 3px; }
@@ -96,8 +96,12 @@
 .booking-complaint-visit { display: flex; flex-wrap: wrap; gap: .25rem .65rem; align-items: center; margin-block: .4rem; }
 .booking-complaint-visit__status { font-size: var(--pwc-text-small); color: var(--pwc-ink-muted); }
 .customer-booking-detail__action-buttons { display: grid; gap: .6rem; }
-.booking-change-actions .customer-booking-detail__cancel-button { border-color: #8e2342; background: #fff; color: #8e2342; }
-.booking-change-actions .customer-booking-detail__cancel-button:hover { background: #fbe6ee; }
+.customer-booking-detail__primary-actions { display: grid; gap: 12px; margin-top: var(--pwc-space-3); }
+.customer-booking-detail__danger-actions { margin-top: var(--pwc-space-4); padding-top: var(--pwc-space-4); border-top: 1px solid var(--bc-divider, #ebe3f4); }
+.booking-change-actions .pwc-button.customer-booking-detail__cancel-button { border: 1.5px solid var(--pwc-error, #a52232); background: var(--pwc-surface, #ffffff); color: var(--pwc-error, #a52232); font-weight: 800; }
+.booking-change-actions .pwc-button.customer-booking-detail__cancel-button:hover:not(:disabled) { border-color: var(--pwc-error, #a52232); background: var(--pwc-error-surface, #fff0f1); color: var(--pwc-error, #a52232); }
+.booking-change-actions .pwc-button.customer-booking-detail__cancel-button:focus-visible { outline: var(--pwc-focus-width, 3px) solid var(--pwc-error, #a52232); outline-offset: var(--pwc-focus-offset, 3px); }
+.customer-booking-detail__help-link { margin-top: var(--pwc-space-3); }
 .booking-details__refunds { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid #e6dced; }
 .booking-details__refunds h4 { margin: 0 0 .5rem; font-size: .95rem; }
 .booking-details__refunds ul { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: .35rem; font-size: .875rem; }

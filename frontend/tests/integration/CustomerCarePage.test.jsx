@@ -243,6 +243,38 @@ test('map lookup clears stale address data and blocks saving on lookup failure',
   expect(api.save).not.toHaveBeenCalled();
 });
 
+test('ST-BKG-54: shows missing ward error in red right under the address input and clears after valid selection', async () => {
+  const api = setup('addresses');
+  let finishPending;
+  api.reverseAddress
+    .mockImplementationOnce(() => new Promise(resolve => { finishPending = resolve; }))
+    .mockResolvedValueOnce({ data: { label: 'Địa chỉ có xã', coordinates: [105.85, 21.03], commune: 'Xã Mẫu', areaCode: 'HN-TEST' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  const addressInput = screen.getByLabelText(/Địa chỉ đầy đủ/);
+  const addressField = addressInput.closest('.pwc-field');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  const pendingStatus = await screen.findByRole('status');
+  expect(pendingStatus).toHaveTextContent('Đang xác định địa chỉ và xã/phường…');
+  expect(pendingStatus).not.toHaveClass('pwc-field-error');
+  expect(addressInput).not.toHaveAttribute('aria-invalid', 'true');
+
+  await act(async () => {
+    finishPending({ data: { label: 'Địa chỉ thiếu xã', coordinates: [105.85, 21.03], commune: '', areaCode: '' } });
+  });
+
+  const errorText = await within(addressField).findByText('Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.');
+  expect(errorText).toBeVisible();
+  expect(errorText).toHaveClass('pwc-field-error');
+  expect(addressInput).toHaveAttribute('aria-invalid', 'true');
+  expect(addressInput).toHaveAttribute('aria-describedby', errorText.id);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(addressInput).toHaveValue('Địa chỉ có xã'));
+  expect(within(addressField).queryByText('Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.')).not.toBeInTheDocument();
+  expect(addressInput).not.toHaveAttribute('aria-invalid', 'true');
+});
+
 test('a resolved commune with legacy city coverage clears the submitted area error', async () => {
   const api = setup('addresses');
   api.reverseAddress.mockResolvedValue({ data: { label: 'Synthetic address', coordinates: [105.85, 21.03],

@@ -69,6 +69,7 @@ import { MobileCareHome } from '../pages/customer/MobileCareHome.jsx';
 import { SitterListPage } from '../pages/customer/SitterListPage.jsx';
 import { SitterManagementPage } from '../pages/staff/SitterManagementPage.jsx';
 import { SitterManagementDetailPage } from '../pages/staff/SitterManagementDetailPage.jsx';
+import { ShiftSchedulePage } from '../pages/staff/ShiftSchedulePage.jsx';
 import { createSitterManagementApi } from '../services/sitter-management-api.js';
 import { MobileSitterHome } from '../pages/sitter/MobileSitterHome.jsx';
 import { SitterDashboardPage } from '../pages/sitter/SitterDashboardPage.jsx';
@@ -108,9 +109,8 @@ import { SupplierManagementPage } from '../pages/admin/SupplierManagementPage.js
 import { createSupplierManagementApi } from '../services/supplier-management-api.js';
 import { GoodsReceiptPage } from '../pages/admin/GoodsReceiptPage.jsx';
 import { createGoodsReceiptApi } from '../services/goods-receipt-api.js';
-import { StockListPage } from '../pages/admin/StockListPage.jsx';
+import { InventoryManagementPage } from '../pages/admin/InventoryManagementPage.jsx';
 import { createStockListApi } from '../services/stock-list-api.js';
-import { StockAdjustmentPage } from '../pages/admin/StockAdjustmentPage.jsx';
 import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
 import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
@@ -130,16 +130,24 @@ function FaultyProductClaimsRoute() {
   return <FaultyProductClaimsPage key={user?.id} api={api} />;
 }
 
-function StockAdjustmentRoute() {
-  const { getCsrfToken, user } = useSession();
-  const api = useMemo(() => createStockAdjustmentApi({ getCsrfToken }), [getCsrfToken]);
-  return <StockAdjustmentPage key={user?.id} api={api} />;
+function StockAdjustmentRedirectRoute() {
+  const [params] = useSearchParams();
+  const next = new globalThis.URLSearchParams();
+  next.set('action', 'adjust');
+  const productId = params.get('productId');
+  if (productId) next.set('productId', productId);
+  return <Navigate replace to={`/admin/stock?${next.toString()}`} />;
 }
 
 function StockListRoute() {
-  const { user } = useSession();
+  const { getCsrfToken, user } = useSession();
   const api = useMemo(() => createStockListApi(), []);
-  return <StockListPage key={user?.id} api={api} />;
+  const canAdjust = hasRole(user, 'ADMIN');
+  const adjustmentApi = useMemo(
+    () => (canAdjust ? createStockAdjustmentApi({ getCsrfToken }) : null),
+    [canAdjust, getCsrfToken]
+  );
+  return <InventoryManagementPage key={user?.id} api={api} adjustmentApi={adjustmentApi} canAdjust={canAdjust} />;
 }
 
 function ServiceAreasRoute() {
@@ -191,6 +199,12 @@ function SitterManagementRoute({ detail = false }) {
   const api = useMemo(() => createSitterManagementApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
   const payrollApi = useMemo(() => createEmployeePayrollApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
   return detail ? <SitterManagementDetailPage key={user?.id} api={api} payrollApi={payrollApi} /> : <SitterManagementPage key={user?.id} api={api} />;
+}
+
+function ShiftScheduleRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createSitterManagementApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
+  return <ShiftSchedulePage key={user?.id} api={api} />;
 }
 
 function AdminOperationsRoute({ audit = false }) {
@@ -409,6 +423,14 @@ const ADMIN_NAVIGATION = [
     keywords: ['nghi phep', 'xin nghi', 'don nghi']
   },
   {
+    label: 'Lịch ca',
+    to: '/staff/shift-schedule',
+    group: 'Nhân sự & người dùng',
+    groupId: 'people',
+    groupIcon: 'people',
+    keywords: ['lich ca', 'ca lam', 'gio lam', 'shift schedule']
+  },
+  {
     label: 'Đơn hàng sản phẩm',
     to: '/admin/product-orders',
     group: 'Bán hàng',
@@ -473,20 +495,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['phieu nhap', 'nhap kho']
   },
   {
-    label: 'Tồn kho',
+    label: 'Quản lý tồn kho',
     to: '/admin/stock',
     group: 'Sản phẩm & kho',
     groupId: 'inventory',
     groupIcon: 'inventory',
-    keywords: ['kho hang', 'so luong ton']
-  },
-  {
-    label: 'Điều chỉnh tồn kho',
-    to: '/admin/stock-adjustments',
-    group: 'Sản phẩm & kho',
-    groupId: 'inventory',
-    groupIcon: 'inventory',
-    keywords: ['kiem ke', 'bu tru kho']
+    keywords: ['kho hang', 'ton kho', 'so luong ton', 'dieu chinh ton kho', 'kiem ke', 'bu tru kho', 'lich su giao dich']
   },
   {
     label: 'Quản lý lương',
@@ -521,12 +535,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['cai dat', 'phi don thu', 'hien thi dich vu', 'bao loi', 'thiet lap']
   },
   {
-    label: 'Nhật ký thao tác',
+    label: 'Nhật ký truy cập',
     to: '/admin/audit-log',
     group: 'Hệ thống',
     groupId: 'system',
     groupIcon: 'system',
-    keywords: ['audit', 'lich su he thong', 'log']
+    keywords: ['audit', 'truy cap', 'nhat ky', 'lich su he thong', 'log']
   }
 ];
 
@@ -571,6 +585,7 @@ const navigationByRole = {
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
     ['Lịch spa', '/staff/grooming', 'Công việc'],
+    ['Lịch ca', '/staff/shift-schedule', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
     ['Khiếu nại', '/staff/complaints', 'Công việc'],
@@ -665,7 +680,7 @@ export function AppRoutes({
           <Route path="admin/products" element={<ProductManagementRoute />} />
           <Route path="admin/product-ratings" element={<AdminProductRatingsRoute />} />
           <Route path="admin/suppliers" element={<SupplierManagementRoute />} />
-          <Route path="admin/stock-adjustments" element={<StockAdjustmentRoute />} />
+          <Route path="admin/stock-adjustments" element={<StockAdjustmentRedirectRoute />} />
           <Route path="admin/service-areas" element={<ServiceAreasRoute />} />
           <Route path="admin/services" element={<ServiceWorkspacePage />} />
           <Route
@@ -771,6 +786,7 @@ export function AppRoutes({
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
           <Route path="staff/bookings" element={<StaffVisitBoardPage initialKind="BOOKING" />} />
           <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
+          <Route path="staff/shift-schedule" element={<ShiftScheduleRoute />} />
           <Route path="staff/grooming" element={<StaffGroomingRoute />} />
           <Route path="staff/visits/:visitId/reassign" element={<EmployeeScheduleRoute view="reassign" />} />
           <Route path="admin/dispatch" element={<LegacyDispatchRoute />} />
@@ -792,6 +808,7 @@ export function AppRoutes({
         <Route path="services" element={<ServiceEntry />} />
         <Route path="services/:serviceId" element={<ServiceDetailsPage />} />
         <Route element={<RequireSession roles={['CUSTOMER']} />}>
+          <Route path="booking" element={<ServiceEntry booking />} />
           <Route path="booking/:serviceId" element={<ServiceEntry booking /> } />
           <Route path="grooming-booking" element={<GroomingBookingPage />} />
         </Route>

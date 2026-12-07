@@ -15,6 +15,7 @@ import { BookingDetailsContent } from '../../components/common/BookingDetailsCon
 import { BookingChangeDialog } from './BookingChangeDialog.jsx';
 import { BookingCancelDialog } from './BookingCancelDialog.jsx';
 import { bookingChangeLeadTime, bookingChangeSent, bookingChangeVisitLabel } from '../../utils/booking-change-format.js';
+import { MSG15 } from '../../constants/common-messages.js';
 import './customer-bookings.css';
 
 const changeRestrictions = {
@@ -58,7 +59,7 @@ function ComplaintVisitActions({ visits, bookingId, bookingCancelled = false }) 
 }
 
 function CustomerBookingDetail({ bookingId }) {
-  const { getCsrfToken } = useSession();
+  const { status: sessionStatus, getCsrfToken } = useSession();
   const location = useLocation();
   const source = bookingPaymentBackPath(location.state?.mobileBack);
   const paymentQuery = new globalThis.URLSearchParams(location.search);
@@ -67,22 +68,42 @@ function CustomerBookingDetail({ bookingId }) {
   const paymentView = requestedPayment || back.startsWith('/booking/') || new globalThis.URLSearchParams(back.split('?')[1]).get('group') === 'payment';
   useEffect(() => { if (source) rememberBookingPaymentBack(bookingId, source); }, [bookingId, source]);
   const [booking, setBooking] = useState(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const api = useMemo(() => {
     const checkout = createServiceBasketApi({ getCsrfToken });
     return {
       ...checkout,
-      async booking(id, { signal } = {}) {
-        if (!signal?.aborted) setBooking(null);
-        const result = await checkout.booking(id, { signal });
-        if (!signal?.aborted) setBooking(result);
-        return result;
+      async booking(id, { signal, silent = false } = {}) {
+        if (!silent && !signal?.aborted) {
+          setBooking(null);
+          setAccessDenied(false);
+        }
+        try {
+          const result = await checkout.booking(id, { signal });
+          if (!signal?.aborted) setBooking(result);
+          return result;
+        } catch (error) {
+          if (!silent && !signal?.aborted && (error?.status === 404 || error?.status === 403)) {
+            setAccessDenied(true);
+          }
+          throw error;
+        }
       }
     };
   }, [getCsrfToken]);
   const images = useMemo(() => createPrivateImageApi({ getCsrfToken }), [getCsrfToken]);
   const complaints = useMemo(() => createComplaintApi({ getCsrfToken }), [getCsrfToken]);
-  const eligibility = useApiResource(useCallback(({ signal }) => booking
-    ? complaints.eligibility({ bookingId, signal }) : Promise.resolve({ data: null }), [booking, bookingId, complaints]));
+  const eligibilityKey = booking
+    ? [
+      booking.id,
+      booking.state,
+      booking.paymentState,
+      ...(booking.details?.visits ?? []).map(visit => `${visit.id}:${visit.state}:${visit.startAt}:${visit.endAt}:${visit.reportReady ? '1' : '0'}`)
+    ].join('|')
+    : '';
+  const changeOptionsKey = booking?.details ? eligibilityKey : '';
+  const eligibility = useApiResource(useCallback(({ signal }) => eligibilityKey
+    ? complaints.eligibility({ bookingId, signal }) : Promise.resolve({ data: null }), [eligibilityKey, bookingId, complaints]));
   const visitsByRow = useMemo(() => {
     const rows = new Map();
     for (const visit of eligibility.data?.visits ?? []) {
@@ -95,8 +116,8 @@ function CustomerBookingDetail({ bookingId }) {
     return rows;
   }, [eligibility.data]);
   const changeApi = useMemo(() => createBookingChangeApi({ getCsrfToken }), [getCsrfToken]);
-  const changeOptions = useApiResource(useCallback(({ signal }) => booking?.details
-    ? changeApi.options(bookingId, { signal }) : Promise.resolve({ data: null }), [booking, bookingId, changeApi]));
+  const changeOptions = useApiResource(useCallback(({ signal }) => changeOptionsKey
+    ? changeApi.options(bookingId, { signal }) : Promise.resolve({ data: null }), [changeOptionsKey, bookingId, changeApi]));
   const [changeDialog, setChangeDialog] = useState(null);
   const [changeSent, setChangeSent] = useState(false);
   const [cancelDialog, setCancelDialog] = useState(null);
@@ -129,6 +150,13 @@ function CustomerBookingDetail({ bookingId }) {
 
   const bookingCancelled = booking?.state === 'CANCELLED';
   const detailVisits = booking?.details?.visits ?? [];
+  const canChangeWholeBooking = Boolean(
+    options && changeable.length && options.canChangeBooking
+    && !options.visits.some(visit => visit.canSelect && visit.pendingChange)
+  );
+  const showCareInstructions = detailVisits.length > 0;
+  const hasPrimaryActions = canChangeWholeBooking || showCareInstructions;
+  const hasDangerActions = cancellableVisits.length > 0;
   const hasVisitActions = detailVisits.some(row => {
     const rowCancelled = bookingCancelled || row.state === 'CANCELLED';
     const canTrack = !rowCancelled && hasOperationalVisitId(row);
@@ -160,21 +188,23 @@ function CustomerBookingDetail({ bookingId }) {
           <>Chưa tải được điều kiện đổi giờ. <Button variant="secondary" onClick={changeOptions.retry}>Thử lại</Button></>}
       </p>}
       {hasPending && <p>Một hoặc nhiều buổi đang chờ duyệt đổi giờ.</p>}
-      {options && (changeable.length ? <>
-        <p>{bookingChangeLeadTime}</p>
-        {options.canChangeBooking && !options.visits.some(visit => visit.canSelect && visit.pendingChange) && <Button aria-label="Đổi giờ cho cả lịch đặt" onClick={() => openBookingChange()}>Đổi giờ</Button>}
-      </> : !hasPending && <p>{changeRestrictions[options.unavailableReason] ?? 'Hiện không có buổi phù hợp để đổi giờ.'}</p>)}
-        {cancellableVisits.length > 0 && (
-          <Button variant="secondary" className="customer-booking-detail__cancel-button"
-            onClick={openBookingCancel}>Huỷ lịch đặt</Button>
+      {options && (changeable.length
+        ? <p>{bookingChangeLeadTime}</p>
+        : !hasPending && <p>{changeRestrictions[options.unavailableReason] ?? 'Hiện không có buổi phù hợp để đổi giờ.'}</p>)}
+      {hasPrimaryActions && <div className="customer-booking-detail__primary-actions">
+        {canChangeWholeBooking && <Button aria-label="Đổi giờ cho cả lịch đặt" onClick={() => openBookingChange()}>Đổi giờ</Button>}
+        {showCareInstructions && (
+          <Link className="pwc-button pwc-button--secondary customer-booking-detail__care-instructions"
+            to={'/account/bookings/' + encodeURIComponent(bookingId) + '/care-instructions'}>
+            Hướng dẫn chăm sóc
+          </Link>
         )}
-      {detailVisits.length > 0 && (
-        <Link className="pwc-button pwc-button--secondary"
-          to={'/account/bookings/' + encodeURIComponent(bookingId) + '/care-instructions'}>
-          Hướng dẫn chăm sóc
-        </Link>
-      )}
-      <Link to="/contact" state={{ helpFrom: location.pathname }}>Hỗ trợ lịch hẹn</Link>
+      </div>}
+      {hasDangerActions && <div className="customer-booking-detail__danger-actions">
+        <Button variant="secondary" className="customer-booking-detail__cancel-button"
+          onClick={openBookingCancel}>Huỷ lịch đặt</Button>
+      </div>}
+      <Link className="booking-details__action-link customer-booking-detail__help-link" to="/contact" state={{ helpFrom: location.pathname }}>Hỗ trợ lịch hẹn</Link>
     </section>,
     beforeList: <>
       {changeOptions.status === 'loading' && <p role="status">Đang kiểm tra điều kiện đổi giờ…</p>}
@@ -204,6 +234,13 @@ function CustomerBookingDetail({ bookingId }) {
       </div>;
     }
   };
+  if (accessDenied && sessionStatus === 'authenticated') {
+    return <section className="customer-booking-detail customer-booking-detail--denied" role="alert" aria-live="assertive" data-message-code="MSG15">
+      <Notice state="forbidden" title={MSG15}>
+        <Link className="pwc-button pwc-button--secondary" to="/account/bookings">Quay lại danh sách đơn chăm sóc</Link>
+      </Notice>
+    </section>;
+  }
   const overdue = booking?.state === 'OVERDUE';
   const deadline = overdue ? complaintDeadline(booking.paymentDeadlineAt) : null;
   return <section className="customer-booking-detail"><Link className="customer-booking-detail__back" data-page-back to={back}><ArrowLeft size={17} />{back.startsWith('/booking/') ? 'Quay lại đặt lịch' : 'Danh sách đơn chăm sóc'}</Link>

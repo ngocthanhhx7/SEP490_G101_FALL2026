@@ -11,6 +11,7 @@ import { ReportFaultyProductDialog } from '../../components/product/ReportFaulty
 import { createFaultyProductClaimApi } from '../../services/faulty-product-claim-api.js';
 import { createPrivateImageApi } from '../../services/private-image-api.js';
 import { createComplaintApi } from '../../services/complaint-api.js';
+import { MSG01 } from '../../constants/common-messages.js';
 import { PRODUCT_RECEIVE_LABELS, PRODUCT_PAYMENT_LABELS, PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import { formatOrderDate, formatOrderDateTime, formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
 import '../../components/product/product-shop.css';
@@ -92,10 +93,12 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
   const [ratingLine, setRatingLine] = useState(null);
   const [notReceivedOpen, setNotReceivedOpen] = useState(false);
   const [complaintText, setComplaintText] = useState('');
+  const [complaintFieldError, setComplaintFieldError] = useState('');
   const [complaintError, setComplaintError] = useState('');
   const [complaintId, setComplaintId] = useState(null);
   const [complaintBusy, setComplaintBusy] = useState(false);
   const complaintKey = useRef(null);
+  const complaintInputRef = useRef(null);
   const receiveLock = useRef(false);
   const deliveredAt = Date.parse(order.deliveredAt);
   const canReportMissing = order.receiveMethod === 'DELIVERY' && order.status === 'DELIVERED'
@@ -113,6 +116,7 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
     setRatingLine(null);
     setNotReceivedOpen(false);
     setComplaintText('');
+    setComplaintFieldError('');
     setComplaintError('');
     setComplaintId(null);
     complaintKey.current = null;
@@ -120,8 +124,14 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
 
   async function reportMissing(event) {
     event.preventDefault();
-    if (complaintBusy || !complaintText.trim()) return;
+    if (complaintBusy) return;
+    if (!complaintText.trim()) {
+      setComplaintFieldError(MSG01);
+      complaintInputRef.current?.focus();
+      return;
+    }
     setComplaintBusy(true);
+    setComplaintFieldError('');
     setComplaintError('');
     complaintKey.current ??= globalThis.crypto.randomUUID();
     try {
@@ -242,15 +252,37 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
       </Button>
     </div>}
     {canReportMissing && !complaintId && <Button type="button" variant="secondary"
-      onClick={() => setNotReceivedOpen(true)}>Chưa nhận được hàng</Button>}
+      onClick={() => { setComplaintFieldError(''); setComplaintError(''); setNotReceivedOpen(true); }}>Chưa nhận được hàng</Button>}
     {complaintId && <p role="status"><Link to={'/account/complaints/' + complaintId}>Theo dõi khiếu nại đã gửi</Link></p>}
-    {notReceivedOpen && <Dialog open onClose={() => !complaintBusy && setNotReceivedOpen(false)} title="Chưa nhận được hàng">
-      <form onSubmit={reportMissing}>
-        <p>Đơn {order.code}{order.trackingCode ? ' · Mã vận đơn ' + order.trackingCode : ''}</p>
-        <label>Mô tả<textarea value={complaintText} maxLength={1000} required disabled={complaintBusy || Boolean(complaintKey.current)}
-          onChange={event => setComplaintText(event.target.value)} /></label>
-        {complaintError && <p role="alert">{complaintError}</p>}
-        <Button type="submit" loading={complaintBusy} disabled={!complaintText.trim()}>Gửi khiếu nại</Button>
+    {notReceivedOpen && <Dialog open onClose={() => !complaintBusy && setNotReceivedOpen(false)} title="Chưa nhận được hàng" dismissible={!complaintBusy}>
+      <form className="pwc-faulty-form" onSubmit={reportMissing} noValidate aria-busy={complaintBusy || undefined}>
+        <p className="pwc-shop-hint">Đơn <strong>{order.code}</strong>{order.trackingCode ? ' · Mã vận đơn ' + order.trackingCode : ''}</p>
+        <div className="pwc-faulty-field">
+          <label className="pwc-faulty-label" htmlFor="order-not-received-description">
+            Mô tả <span className="pwc-faulty-required" aria-hidden="true">*</span><span className="pwc-visually-hidden">(bắt buộc)</span>
+          </label>
+          <textarea
+            ref={complaintInputRef}
+            id="order-not-received-description"
+            className="pwc-shop-field pwc-faulty-textarea"
+            rows={3}
+            value={complaintText}
+            maxLength={1000}
+            required
+            disabled={complaintBusy || Boolean(complaintKey.current)}
+            aria-invalid={Boolean(complaintFieldError)}
+            aria-describedby={complaintFieldError ? 'order-not-received-error' : undefined}
+            onChange={event => {
+              setComplaintText(event.target.value);
+              if (complaintFieldError) setComplaintFieldError('');
+            }}
+          />
+          {complaintFieldError && <p id="order-not-received-error" className="pwc-faulty-error" role="alert">{complaintFieldError}</p>}
+        </div>
+        {complaintError && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{complaintError}</p>}
+        <div className="pwc-dialog-footer">
+          <Button type="submit" loading={complaintBusy}>Gửi khiếu nại</Button>
+        </div>
       </form>
     </Dialog>}
     {['HANDED_TO_CARRIER', 'READY'].includes(order.status) && (

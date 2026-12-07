@@ -1,4 +1,6 @@
 // Messages of shop grooming booking, check-in, cancellation and sitter work (R3 sections 7.2.1, 22.1.1, 22.2.1, 22.3.1, GBR-40, GBR-43, GBR-53).
+import { COMMON_MESSAGES } from './common-messages.js';
+
 export const GROOMING_TIERS = Object.freeze({ MEMBER: 'Thành viên', SILVER: 'Bạc', GOLD: 'Vàng' });
 export const GROOMING_CANCEL_MIN_LEAD_MINUTES = 120;
 export const GROOMING_PICKUP_LEAD_MINUTES = 120;
@@ -58,7 +60,7 @@ export const GROOMING_REFUND_STATUS_LABELS = Object.freeze({
 });
 
 // MSG01: required field.
-export const MSG01 = 'Vui lòng nhập thông tin này.';
+export const MSG01 = COMMON_MESSAGES.MSG01;
 // MSG51: profile note saved.
 export const MSG51 = 'Thay đổi của bạn đã được lưu.';
 // MSG63: the hotline is only named when the shop has set one.
@@ -94,8 +96,19 @@ export const MSG32 = 'Thanh toán VietQR không thành công. Vui lòng thử l�
 export const MSG139 = 'Đã ghi nhận thanh toán.';
 // MSG140: toast message after Staff hands back all pets and closes the appointment (UC-60).
 export const MSG140 = 'Đã trả thú và đóng lịch hẹn.';
-// MSG161: warning/confirmation copy when closing an appointment as Not paid (UC-60, GBR-11).
-export const MSG161 = 'Khách tạm không đặt được lịch chăm sóc hoặc lịch spa mới cho đến khi thanh toán đủ số tiền còn nợ.';
+// MSG161: confirmation box before Staff hand back pets without full payment (UC-60 step 4.2, GBR-11).
+export const MSG161 = 'Khách không thể đặt lịch mới cho đến khi thanh toán đủ.';
+export const msg161 = amountText => (amountText
+  ? `Trả thú khi còn ${amountText} chưa thanh toán? ${MSG161}`
+  : `Trả thú khi chưa thanh toán đủ? ${MSG161}`);
+// MSG163: confirmation box before Staff cancel a shop appointment due to sitter shortage (UC-59 step 1.3, GBR-40).
+export const msg163 = (customerName, time) => {
+  const customer = customerName ? `của ${customerName} ` : '';
+  const slot = time ? `lúc ${time}` : 'này';
+  return `Huỷ lịch hẹn ${customer}${slot}? Không mất phí và không tính là không đến. Vui lòng gọi khách trước.`;
+};
+// MSG164: toast message after the shop cancels an appointment (UC-59 step 1.3, GBR-40).
+export const MSG164 = 'Lịch hẹn đã được huỷ và đã báo cho khách.';
 // MSG175: toast message after Staff confirms home delivery return (UC-60 step 6.1).
 export const msg175 = petNames => `${petNames || 'Thú cưng'} đã được trả về nhà.`;
 // MSG159: in-line message when the appointment starts in less than 2 hours.

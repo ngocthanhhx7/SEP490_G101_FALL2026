@@ -171,6 +171,22 @@ test('UC-46 exposes the map only after dog walk check-in while travel is enabled
   }
 });
 
+test('NFR-02 (ST-SEC-26): keeps dog walkLocation.available true from check-in until check-out even past endAt+2h and with ISO string checkInAt', async () => {
+  const saved = await col('visits').findOne({ _id: active });
+  await col('visits').updateOne({ _id: active }, {
+    $set: {
+      endAt: new Date(at('04:00').getTime()),
+      checkInAt: at('03:30').toISOString()
+    }
+  });
+  try {
+    const { actions } = (await read(active).expect(200)).body.data;
+    expect(actions.walkLocation).toEqual({ eligible: true, available: true });
+  } finally {
+    await col('visits').updateOne({ _id: active }, { $set: { endAt: saved.endAt, checkInAt: saved.checkInAt } });
+  }
+});
+
 test.each([['SCHEDULED', true], ['ASSIGNED awaiting handover', true], ['COMPLETED', true], ['CANCELLED', false]])(
   'ST-CAS-01 reports customer incident eligibility for a %s visit outside live dog walking', async (state, eligible) => {
     const bookingId = oid(), visitId = oid();
@@ -453,4 +469,46 @@ test('UC-78 projects careSummary counts, notes, structured fields, skip reasons,
   expect(explained.executionStats.totalDocsExamined).toBeLessThanOrEqual(1);
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('COLLSCAN');
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('"stage":"SORT"');
+});
+
+test('ST3-11: returns sitter completedVisitsCount and serves owner-scoped sitter avatar bytes only to the booking customer', async () => {
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE' } });
+  await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
+  await col('sitterpublicprofiles').updateOne(
+    { userId: sitter },
+    { $set: { state: 'APPROVED', bio: 'Yêu thú cưng', experience: '5 năm kinh nghiệm', areas: ['Hà Nội'] } },
+    { upsert: true }
+  );
+  await col('avatars').updateOne(
+    { _id: `user:${sitter}` },
+    { $set: { present: true, version: 1, body: jpegBytes } },
+    { upsert: true }
+  );
+  try {
+    const res = await read(complete).expect(200);
+    expect(res.body.data.sitter.completedVisitsCount).toBeGreaterThanOrEqual(1);
+    expect(res.body.data.sitter.hasAvatar).toBe(true);
+    expect(res.body.data.sitter.profile).toMatchObject({
+      bio: 'Yêu thú cưng',
+      experience: '5 năm kinh nghiệm'
+    });
+
+    const avatarPath = `/api/v1/bookings/${booking}/visits/${complete}/sitter-avatar`;
+    const avatarRes = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
+    expect(avatarRes.headers['content-type']).toMatch(/^image\/jpeg/i);
+    expect(avatarRes.headers['cache-control']).toBe('private, no-store');
+    expect(avatarRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(avatarRes.headers['referrer-policy']).toBe('no-referrer');
+    expect(Buffer.from(avatarRes.body)).toEqual(jpegBytes);
+    expect(res.text).not.toMatch(/https?:\/\/|avatarUrl|publicUrl|readUrl/i);
+
+    await request(app).get(avatarPath).expect(401);
+    await request(app).get(avatarPath).set('x-test-actor', 'outsider').expect(404);
+    await request(app).get(avatarPath).set('x-test-actor', 'staff').expect(404);
+    await request(app).get(`/api/v1/bookings/${booking}/visits/${cancelled}/sitter-avatar`).set('x-test-actor', 'owner').expect(404);
+  } finally {
+    await col('avatars').deleteOne({ _id: `user:${sitter}` });
+    await col('sitterpublicprofiles').deleteOne({ userId: sitter });
+  }
 });

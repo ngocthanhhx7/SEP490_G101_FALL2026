@@ -6,20 +6,15 @@ narrow screens. It uses the Admin payroll
 API for status totals, search, employment type and pagination. An acknowledged
 contract save refreshes the current list.
 
-`StockAdjustmentPage.jsx` renders `/admin/stock-adjustments`: one product selected
-through the shared ProductSearch, authoritative stock outputs, decrease/increase,
-blank required quantity/reason, local preview and immutable paged records. Saves
-keep a stable command key until content changes; success retains product/type and
-clears quantity/reason. `stock-adjustment.css` scopes the two-column/mobile layout
-and uses existing theme tokens. API calls remain in the injected service.
+`InventoryManagementPage.jsx` unifies Stock List, Global Transaction History, and contextual Product Detail / Stock Adjustment / Transaction Inspection inside one operational workspace at `/admin/stock` (`inventory-management.css`), using clean Nunito typography, 4 interactive KPI cards, multi-filter/sort toolbar, full-width table / mobile cards, single right-side slide-over drawer, direction-compatible adjustment validation, `expectedVersion` conflict handling, and `"Cần đối soát"` audit badges for legacy incompatible records. `StockListPage.jsx` re-exports/wraps `InventoryManagementPage` for compatibility, `StockAdjustmentPage.jsx` remains a compatibility fallback using the floating `ProductCombobox` and `AdjustmentPreview`, and `/admin/stock-adjustments` redirects Admins to `/admin/stock?action=adjust` while staying denied for Sale Staff.
 
-`StockListPage.jsx` composes the read-only `/admin/stock` screen with server tabs,
-bounded search, shared pagination and a selected product's receipt history.
-`stock-list.css` scopes its layout, stacking history below the list on small screens.
-It renders server availability/status and uses the current shared shop theme.
-Stock status chips use existing semantic success tokens for Còn hàng, shop warning
-tokens for Sắp hết hàng, and the shared muted gray style for Hết hàng. These rules
-are local to Stock List; shared theme definitions remain unchanged.
+`StockAdjustmentPage.jsx` renders the compatibility stock adjustment view: one product selected
+through the floating `ProductCombobox`, authoritative stock outputs, unselected default direction,
+direction-filtered reasons, 3-row `AdjustmentPreview` and immutable paged records. Saves
+keep a stable command key until content changes; success retains product/type and
+clears quantity/reason.
+
+`StockListPage.jsx` delegates to `InventoryManagementPage.jsx`.
 
 Service price history uses bounded cursor pages with first/previous/next/reload.
 Service changes and acknowledged saves reset to the first page; stale history
@@ -63,7 +58,9 @@ existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
 `AdminAccountNameForm` edits personnel names in the account detail dialog and
 uses the server version the Admin saw. The dialog reloads details and the
-directory after a confirmed save.
+directory after a confirmed save. `CreateStaffAccountDialog` opens from
+`AdminUsersPage` to create `STAFF` and `SALE_STAFF` accounts (`POST /api/v1/users/staff`)
+with unverified email and phone contacts (each verified on first OTP login).
 
 P10 owns the account directory and its account detail dialog. The user list uses
 server filters, signed cursor pagination, masked verified contacts, and lazy
@@ -145,11 +142,15 @@ the related transport.
 `ServiceWorkflowBuilder.jsx` renders a dedicated two-pane workflow editor inside `workflow-editor-dialog` (with `workflow-builder/` components: `WorkflowStepNavigator`, `WorkflowStepEditor`, `PhotoSlotEditor`, `WorkflowFieldEditor`, `WorkflowActionBar`, `WorkflowPreview`, `WorkflowVersionHistory`, `WorkflowConfirmModal`, and `service-workflow-builder.css`), preserving `useSchedulingCommand`, `expectedVersion`, `Idempotency-Key`, pending retry, keyboard ordering, photo/field IDs, confirmation modals for publication/retirement/step-deletion/unsaved-close, and mobile two-screen PWA editing while leaving other workspace dialogs and Pet Sitter execution styles unchanged. Transport lives in `service-workflow-api` and pure validation helpers live in `utils/service-workflow-validation.js`.
 
 `BookingPolicyPage` provides Admin control of the booking notice and maximum
-Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
-Admins find recorded opens of home access notes by visit. Transport is in
-`services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
+Vietnam calendar-day span for new website care bookings. `AuditLogPage` (menu
+item `Nhật ký truy cập`) lets Admins inspect newest-first, read-only Home Access
+Notes access history filtered by free-text search (booking code, customer name,
+accessor name), inclusive Vietnam dates (last 7 days by default), and role
+(`PET_SITTER`/`STAFF`), displaying MSG136 when empty, while retaining the
+`Hủy lịch và rút buổi` view. Transport is in `services/operations-admin-api.js`.
+See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
 
-`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
+`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation. `ServiceSurchargeEditor` opens from the Admin row action menu ("Phụ phí bảng giá") to read and update versioned weight and pet-trait surcharge rules for a priced service via `/api/v1/pricing/services/:serviceId/policy` and `/rules`.
 
 `OperationalReportsPage` implements UC-89 at `/admin/reports` for Admin desktop.
 It uses the four report tabs, inclusive Vietnam dates, source totals, and

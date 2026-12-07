@@ -37,3 +37,8 @@ A second bounded table shows low-stock product availability using the backend's
 current shared threshold. The dashboard reads on entry, shows actual zero counts,
 and provides a retry when the read fails. It does not infer revenue or a claim
 inspection deadline from the customer submission deadline.
+
+`RoleOverviewDashboard` renders the R3 UC-81 Staff Dashboard and UC-54 Admin
+Dashboard without charts: today's operational counts, Admin's monthly service
+revenue and product sales (with units), direct "Xem danh sách" links per tile,
+and the separate read-only "Mở hơn 3 ngày" list (GBR-26) with manual reload.

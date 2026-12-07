@@ -4,6 +4,8 @@ import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { ProductCartProvider } from '../../src/contexts/ProductCartContext.jsx';
 import { ProductListPage } from '../../src/pages/public/ProductListPage.jsx';
 import { ProductDetailsPage } from '../../src/pages/public/ProductDetailsPage.jsx';
+import { PurchasePolicyPage } from '../../src/pages/public/policies/PurchasePolicyPage.jsx';
+import { PublicFooter } from '../../src/components/public/PublicFooter.jsx';
 import { ShoppingCartPage } from '../../src/pages/customer/ShoppingCartPage.jsx';
 import { ProductCheckoutPage } from '../../src/pages/customer/ProductCheckoutPage.jsx';
 import { MyProductOrdersPage } from '../../src/pages/customer/MyProductOrdersPage.jsx';
@@ -25,13 +27,18 @@ function fakeApi(over = {}) {
     addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
 }
 const customer = { id: 'customer-1', roles: ['CUSTOMER'] };
+const loadPurchasePolicyFixture = async () => ({ data: {
+  deliveryFeeVnd: 25000, paymentDeadlineHours: 1, pickupDeadlineHours: 72,
+  refusalLimit: 2, faultyProductReportDays: 7, ratingWindowDays: 30
+} });
 function Where() { const location = useLocation(); return <p data-testid="where">{location.pathname}|{location.state?.from ?? ''}|{location.state?.placed ?? ''}</p>; }
 function show(api, path, user = customer) {
   const adapter = { resolve: async () => (user ? { status: 'authenticated', user } : { status: 'guest' }), getCsrfToken: () => 'csrf' };
   const view = (currentApi) => <MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={currentApi}>
     <Routes>
       <Route path="/products" element={<ProductListPage />} />
-      <Route path="/products/:productId" element={<ProductDetailsPage />} />
+      <Route path="/products/:productId" element={<><ProductDetailsPage /><PublicFooter /></>} />
+      <Route path="/policies/purchase" element={<PurchasePolicyPage loadPolicy={loadPurchasePolicyFixture} />} />
       <Route path="/customer/cart" element={<ShoppingCartPage />} />
       <Route path="/customer/product-checkout" element={<ProductCheckoutPage />} />
       <Route path="/customer/product-orders" element={<><MyProductOrdersPage /><Where /></>} />
@@ -204,6 +211,23 @@ describe('Product List', () => {
 });
 
 describe('Product Details', () => {
+  test.each([null, customer])('UC56 purchase policy returns to the exact product for guest/customer (%j)', async user => {
+    const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ id }) }) });
+    show(api, '/products/' + id, user);
+    fireEvent.click(await screen.findByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' }));
+    expect(await screen.findByRole('heading', { name: 'Chính sách mua hàng', level: 1 })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Tất cả chính sách' })).not.toBeInTheDocument();
+    const back = screen.getByRole('link', { name: 'Quay lại chi tiết sản phẩm' });
+    expect(back).toHaveAttribute('href', '/products/' + id);
+    fireEvent.click(back);
+    expect(await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/, level: 1 })).toBeVisible();
+    expect(api.getProduct).toHaveBeenLastCalledWith(id, expect.any(Object));
+    // Even from the same detail screen, the footer is the general policy entry.
+    fireEvent.click(screen.getByRole('link', { name: 'Chính sách mua hàng', exact: true }));
+    expect(await screen.findByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
+    expect(screen.queryByRole('link', { name: 'Quay lại chi tiết sản phẩm' })).not.toBeInTheDocument();
+  });
   test('UC56 displays authoritative stock and sold quantity, and links to the existing purchase policy', async () => {
     const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 35, soldQuantity: 128 }) }) });
     show(api, '/products/p1', null);

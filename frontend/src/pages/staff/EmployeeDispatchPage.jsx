@@ -13,13 +13,10 @@ import { DispatchDetailWorkspace } from './dispatch-detail/DispatchDetailWorkspa
 import { StaffTravelMonitor } from './StaffTravelMonitor.jsx';
 import { VisitBoard } from './visit-board/VisitBoard.jsx';
 import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit-board/VisitBoardCells.jsx';
-import { StaffBookingChangeRequests } from './booking-change/StaffBookingChangeRequests.jsx';
-import { VISIT_WITHDRAWAL_REASON_LABELS } from '../../constants/visit-withdrawal-messages.js';
 import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
 import { formatClosureDateTime, formatClosureLocalDate } from '../../utils/visit-closure-format.js';
 import '../../styles/employee-scheduling.css';
 
-const short = (id) => (id ? '…' + id.slice(-6) : '—');
 const reviewLabel = (code) =>
   ({
     NO_ELIGIBLE_SITTER: 'Chưa có người chăm sóc đủ điều kiện nhận ca.',
@@ -36,7 +33,7 @@ const reviewLabel = (code) =>
 export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCloseVisit, initialWorkflowId, initialWithdrawalId, initialClosureId, initialHandoverVisitId, initialTab, initialFilters, reassignedNotice, onReassign, canVerifyClosure = false }) {
   const validSelection = !selectedSitter || /^[a-f0-9]{24}$/i.test(selectedSitter);
   const [visitTravelEnabled, setVisitTravelEnabled] = useState(false);
-  const [bookingChangesRevision, setBookingChangesRevision] = useState(0);
+  const [refreshTick, setRefreshTick] = useState(0);
   const load = useCallback(async ({ signal }) => {
     const result = await api.queue({ signal });
     if (!signal.aborted && !result.pending) {
@@ -46,7 +43,6 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
   }, [api]);
   const queue = useApiResource(load);
   const [tab, setTab] = useState(initialHandoverVisitId ? 'all' : initialTab ?? 'needs');
-  const [board, setBoard] = useState({ ids: new Set(), filtering: false });
   const [selected, setSelected] = useState(initialVisitId ?? null);
   const [addingInvitation, setAddingInvitation] = useState(false);
   function closeVisit() {
@@ -54,7 +50,6 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     setAddingInvitation(false);
     onCloseVisit?.();
   }
-  const [withdrawalToReview, setWithdrawalToReview] = useState(null);
   const loadSelected = useCallback(({ signal }) => selected && api.dispatchDetails
     ? api.dispatchDetails(selected, { signal }) : Promise.resolve({ data: null }), [api, selected]);
   const selectedDetails = useApiResource(loadSelected);
@@ -68,22 +63,14 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
       ? VISIT_OFFER_MESSAGES.MSG91(offer.sitterName, invitation.deadline) : null);
     setAddingInvitation(false);
     queue.retry();
+    setRefreshTick(tick => tick + 1);
     if (selected) selectedDetails.retry();
   });
   const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
   const rows = queue.data?.items ?? [],
     active = selectedDetails.data?.id === selected ? selectedDetails.data : rows.find((row) => row.id === selected),
-    legacyRows = rows.filter((row) => !board.ids.has(row.id)),
     today = queue.data?.today;
   const area = (code) => queue.data?.workAreas?.find((a) => a.code === code)?.label ?? 'Chưa rõ khu vực';
-  const action = (row) =>
-    row.pendingInvitation
-      ? 'Đang chờ phản hồi'
-      : row.reviewCode === 'SHIFT_START_REACHED'
-        ? 'Đổi lịch với khách'
-        : row.dispatchState === 'NEEDS_STAFF'
-          ? 'Xem / xử lý'
-          : 'Xem tình trạng';
   return (
     <section className="ops-workspace employee-scheduling">
       <header>
@@ -93,7 +80,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         </div>
         <Button variant="secondary" aria-label="Tải lại lịch điều phối" onClick={() => {
           queue.retry();
-          setBookingChangesRevision(revision => revision + 1);
+          setRefreshTick(tick => tick + 1);
         }}>
           <RefreshCw size={18} />
           Tải lại
@@ -136,90 +123,13 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
       {proposal && <p role="status">Đã gửi đề xuất lịch mới, đang chờ khách xác nhận.</p>}
       {queue.status === 'loading' && <p role="status">Đang tải ca…</p>}
       <VisitBoard initialFilters={initialFilters} onReassign={onReassign} initialHandoverVisitId={initialHandoverVisitId} initialWorkflowId={initialWorkflowId} api={api} tab={tab} onTab={setTab} todayTotal={today?.summary?.total} workAreas={queue.data?.workAreas}
-        openableIds={queue.data && new Set(rows.map((row) => row.id))} onOpenDispatch={setSelected} onChanged={queue.retry} onState={setBoard}
-        initialWithdrawalId={initialWithdrawalId} initialClosureId={initialClosureId} canVerifyClosure={canVerifyClosure} requestedWithdrawalId={withdrawalToReview} onWithdrawalDismiss={() => setWithdrawalToReview(null)} refreshKey={queue.data} />
+        openableIds={queue.data && new Set(rows.map((row) => row.id))} onOpenDispatch={setSelected} onChanged={queue.retry}
+        initialWithdrawalId={initialWithdrawalId} initialClosureId={initialClosureId} canVerifyClosure={canVerifyClosure} refreshKey={refreshTick} />
       {['error', 'forbidden', 'pending'].includes(queue.status) && (
         <p role="alert">
           Chưa tải được các ca cần điều phối. <button onClick={queue.retry}>Thử lại</button>
         </p>
       )}
-      {tab === 'needs' && <section className="ops-section">
-        <header>
-          <div>
-            <h2>{typeof api.visitBoard === 'function' ? 'Hàng đợi tìm người của hệ thống' : 'Cần xử lý'}</h2>
-            <p className="ops-muted">
-              Ca chờ điều phối, xếp theo giờ bắt đầu. Chỉ tìm lại sau khi hệ thống chuyển ca cần hỗ trợ.
-            </p>
-          </div>
-        </header>
-        <StaffBookingChangeRequests refreshRevision={bookingChangesRevision} onDecision={queue.retry} />
-        {!!queue.data?.withdrawalRequests?.length && <div id="withdrawal-requests" className="withdrawal-requests">
-          <h3>Yêu cầu rút buổi</h3>
-          <OperationsTable label="Yêu cầu rút buổi" rows={queue.data.withdrawalRequests} columns={[
-            { key: 'visit', label: 'Buổi', render: row => <><strong>{row.serviceName ?? short(row.id)}</strong><small>{formatClosureDateTime(row.startAt)}</small></> },
-            { key: 'sitter', label: 'Người chăm sóc', render: row => row.sitterName ?? short(row.sitterId) },
-            { key: 'reason', label: 'Lý do', render: row => <>{VISIT_WITHDRAWAL_REASON_LABELS[row.reasonCode] ?? '—'}
-              {row.note && <small>{row.note}</small>}</> },
-            { key: 'action', label: 'Thao tác', render: row => api.withdrawalReview
-              ? <button onClick={() => setWithdrawalToReview(row.id)}>Xử lý yêu cầu rút</button> : 'Liên hệ điều phối để xử lý' }
-          ]} />
-          <p className="ops-muted">Người chăm sóc vẫn được phân công cho đến khi nhân viên thay người hoặc huỷ buổi.</p>
-          {queue.data.withdrawalRequestsHaveMore && <p className="ops-muted">Đang hiển thị 50 yêu cầu theo giờ buổi sớm nhất.</p>}
-        </div>}
-        {board.filtering && <p role="status" className="ops-muted">Đang tìm hoặc lọc, hàng đợi tìm người của hệ thống tạm ẩn.</p>}
-        {!board.filtering && <OperationsTable
-          label="Ca cần điều phối"
-          rows={legacyRows}
-          empty="Chưa có ca chờ điều phối."
-          columns={[
-            {
-              key: 'visit',
-              label: 'Buổi chăm sóc',
-              render: (r) => <VisitBoardSummary row={r} />,
-            },
-            { key: 'customerName', label: 'Khách hàng', render: (r) => <VisitBoardCustomer row={r} /> },
-            { key: 'area', label: 'Khu vực', render: (r) => area(r.areaCode) },
-            {
-              key: 'reason',
-              label: 'Tình trạng',
-              render: (r) => (
-                <OperationsBadge
-                  tone={
-                    r.reviewCode === 'SHIFT_START_REACHED'
-                      ? 'danger'
-                      : r.dispatchState === 'NEEDS_STAFF'
-                        ? 'warning'
-                        : 'info'
-                  }
-                >
-                  {r.reviewCode
-                    ? reviewLabel(r.reviewCode)
-                    : r.pendingInvitation
-                      ? `${r.pendingInvitationCount ?? 1} lời mời chờ phản hồi`
-                      : 'Hệ thống đang tìm người'}
-                </OperationsBadge>
-              ),
-            },
-            {
-              key: 'sitter',
-              label: 'Người chăm sóc',
-              render: (r) =>
-                r.requestedSitterName ??
-                (r.requestedSitterId ? short(r.requestedSitterId) : 'Chưa phân công'),
-            },
-            {
-              key: 'action',
-              label: 'Thao tác',
-              render: (r) => <button onClick={() => setSelected(r.id)}>{action(r)}</button>,
-            },
-          ]}
-        />}
-        {queue.data?.queueHasMore && (
-          <p className="ops-muted">
-            Đang hiển thị 50 ca sớm nhất. Tải lại sau khi xử lý để xem các ca tiếp theo.
-          </p>
-        )}
-      </section>}
       {tab === 'today' && <section className="ops-section">
         <header>
           <div>
@@ -232,6 +142,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         <div className="visit-board"><OperationsTable
           label="Buổi chăm sóc hôm nay"
           rows={today?.items ?? []}
+          rowClassName={(r) => (r.late ? 'visit-board__row--late' : undefined)}
           empty={today ? 'Chưa có buổi chăm sóc hôm nay.' : 'Chưa có số liệu hôm nay.'}
           columns={[
             { key: 'visit', label: 'Buổi chăm sóc', render: (r) => <VisitBoardSummary row={r} /> },
@@ -273,7 +184,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
           onClose={closeVisit}
         />
       )}
-      {visitTravelEnabled && api.travelVisits && <StaffTravelMonitor api={api} />}
+      {visitTravelEnabled && api.travelVisits && <StaffTravelMonitor api={api} workAreas={queue.data?.workAreas} />}
     </section>
   );
 }

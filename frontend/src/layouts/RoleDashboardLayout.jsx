@@ -327,6 +327,7 @@ export function RoleDashboardLayout({
     </StateScreen>;
   }
   if (session.status === 'guest') {
+    if (session.reason === 'LOGGED_OUT') return <Navigate to="/" replace />;
     return <Navigate to="/sign-in" replace
       state={{ from: location.pathname + location.search }} />;
   }
@@ -538,7 +539,7 @@ export function RoleDashboardLayout({
   }
 
   return <div
-    className={'pwc-role-shell pwc-workspace-shell' + (location.pathname === '/sale-staff/counter-booking' ? ' pwc-role-shell--counter-booking' : '')}
+    className="pwc-role-shell pwc-workspace-shell"
     data-sidebar-collapsed={isCollapsedRail ? 'true' : undefined}
   >
     <a className="pwc-role-shell__skip" href="#pwc-role-main">Đến nội dung chính</a>
@@ -556,7 +557,8 @@ export function RoleDashboardLayout({
       </div>
       <div className="pwc-role-shell__header-actions">
         <NotificationBell to={notificationTo} />
-        <AvatarMenu user={session.user} role={role} onLogout={session.logout}
+        <AvatarMenu user={session.user} role={role}
+          onLogout={async () => { await session.logout(); navigate('/', { replace: true }); }}
           notificationTo={notificationTo} />
       </div>
     </header>

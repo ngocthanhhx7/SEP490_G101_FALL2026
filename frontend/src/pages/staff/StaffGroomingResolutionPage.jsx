@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142, MSG143, msg174
+  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142, MSG143, MSG164, msg174
 } from '../../constants/grooming-messages.js';
 import {
   formatStaffVnd, formatVietnamDateLong, formatVietnamDateShort, formatVietnamTime,
@@ -66,6 +66,15 @@ export function StaffGroomingResolutionPage({ api }) {
   const [listRevision, setListRevision] = useState(0);
   const generation = useRef(0);
   const activeCode = params.get('code') ?? '';
+  const paymentCancelled = params.get('cancel') === 'true'
+    || ['CANCELLED', 'FAILED'].includes((params.get('status') ?? '').toUpperCase());
+  const clearCancelParams = useCallback(() => {
+    if (!params.get('cancel') && !params.get('status')) return;
+    const next = new globalThis.URLSearchParams(params);
+    next.delete('cancel');
+    next.delete('status');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const supportsList = typeof api?.list === 'function';
   const basePicked = activeCode
     ? (record?.code === activeCode ? record : null)
@@ -302,9 +311,16 @@ export function StaffGroomingResolutionPage({ api }) {
           ...(selectedRecord.hasPickup ? { pickupTransportState: pickupState } : {})
         });
       if (token !== generation.current) return;
-      setSuccess(selectedAction.type === 'assign'
-        ? 'Đã phân công Pet Sitter đủ kỹ năng grooming cho thú được check-in.'
-        : `Đã hủy miễn phí cho thú. Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`);
+      if (selectedAction.type === 'assign') {
+        setSuccess('Đã phân công Pet Sitter đủ kỹ năng grooming cho thú được check-in.');
+      } else if (selectedAction.fromShopCancel) {
+        const refundNote = result?.refundRecordedVnd > 0
+          ? ` Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`
+          : '';
+        setSuccess(`${MSG164}${refundNote}`);
+      } else {
+        setSuccess(`Đã hủy miễn phí cho thú. Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`);
+      }
       setAction(null);
       await refreshAfterMutation(id, token);
     } catch (failure) {
@@ -518,6 +534,8 @@ export function StaffGroomingResolutionPage({ api }) {
           canMarkNoShowApi={typeof api?.markNoShow === 'function'}
           canMarkPickedUpApi={typeof api?.markPickedUp === 'function'}
           canCheckInApi={typeof api?.checkIn === 'function'}
+          paymentCancelled={Boolean(paymentCancelled && (!activeCode || selectedRecord?.code === activeCode))}
+          onClearCancel={clearCancelParams}
           onChoose={choose}
           onSelectCancelPet={pet => setAction(current => current ? { ...current, pet } : current)}
           onSitterChange={setSitterId}

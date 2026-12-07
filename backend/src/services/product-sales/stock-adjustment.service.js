@@ -21,14 +21,41 @@ function requireAdjuster(actor) {
 const quantityChange = input => input.type === 'INCREASE' ? input.quantity : -input.quantity;
 const capacityError = () => new AppError(422, 'VALIDATION_FAILED', 'Stock exceeds the technical limit', { fields: { quantity: 'TOO_LARGE' } });
 function toAdjustment(doc) {
-  return { id: String(doc._id), code: doc.code, productId: String(doc.productId), productCode: doc.productCode, productName: doc.productName,
-    type: doc.type, quantity: doc.quantity, quantityChange: quantityChange(doc), reason: doc.reason,
-    recorderId: String(doc.recorderId), recorderName: doc.recorderName, recordedAt: doc.createdAt };
+  return {
+    id: String(doc._id),
+    code: doc.code,
+    productId: String(doc.productId),
+    productCode: doc.productCode,
+    productName: doc.productName,
+    type: doc.type,
+    quantity: doc.quantity,
+    quantityChange: quantityChange(doc),
+    reason: doc.reason,
+    note: doc.note ?? '',
+    referenceCode: doc.referenceCode ?? '',
+    stockOnHandBefore: doc.stockOnHandBefore ?? null,
+    stockOnHandAfter: doc.stockOnHandAfter ?? null,
+    quantityHeldSnapshot: doc.quantityHeldSnapshot ?? null,
+    recorderId: String(doc.recorderId),
+    recorderName: doc.recorderName,
+    recordedAt: doc.createdAt
+  };
 }
 function toProduct(doc) {
   const stockOnHand = doc.stockOnHand ?? 0, quantityHeld = doc.quantityHeld ?? 0;
-  return { id: String(doc._id), code: doc.code, name: doc.name, visible: doc.visible === true,
-    stockOnHand, quantityHeld, available: stockOnHand - quantityHeld };
+  return {
+    id: String(doc._id),
+    code: doc.code,
+    name: doc.name,
+    category: doc.category,
+    petType: doc.petType,
+    visible: doc.visible === true,
+    stockOnHand,
+    quantityHeld,
+    available: stockOnHand - quantityHeld,
+    version: doc.version ?? 0,
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : null
+  };
 }
 const codeConflict = () => new AppError(409, 'STOCK_ADJUSTMENT_CODE_CONFLICT', 'Adjustment code conflicts; retry with the same key');
 
@@ -54,14 +81,32 @@ export function createStockAdjustmentService({ connection, clock = Date.now }) {
     const condition = input.type === 'DECREASE'
       ? { $gte: [{ $subtract: [{ $ifNull: ['$stockOnHand', 0] }, { $ifNull: ['$quantityHeld', 0] }] }, input.quantity] }
       : { $lte: [{ $ifNull: ['$stockOnHand', 0] }, Number.MAX_SAFE_INTEGER - input.quantity] };
-    const updated = await Product.findOneAndUpdate({ _id: input.productId, deletedAt: null, $expr: condition },
+    const expr = input.expectedVersion === undefined
+      ? condition
+      : { $and: [condition, { $eq: [{ $ifNull: ['$version', 0] }, input.expectedVersion] }] };
+    const updated = await Product.findOneAndUpdate({ _id: input.productId, deletedAt: null, $expr: expr },
       { $inc: { stockOnHand: quantityChange(input), version: 1 } }, { returnDocument: 'after', session }).lean();
-    if (updated) return updated;
+    if (updated) {
+      const stockOnHandAfter = updated.stockOnHand ?? 0;
+      const stockOnHandBefore = stockOnHandAfter - quantityChange(input);
+      const quantityHeldSnapshot = updated.quantityHeld ?? 0;
+      return { product: updated, stockOnHandBefore, stockOnHandAfter, quantityHeldSnapshot };
+    }
     const current = await Product.findOne({ _id: input.productId, deletedAt: null }).session(session).lean();
     if (!current) throw productSalesErrors.productNotFound([input.productId]);
-    if (input.type === 'INCREASE') throw capacityError();
-    throw new AppError(409, 'STOCK_ADJUSTMENT_EXCEEDS_AVAILABLE', 'Decrease exceeds available stock',
-      { available: (current.stockOnHand ?? 0) - (current.quantityHeld ?? 0) });
+    const stockOnHand = current.stockOnHand ?? 0;
+    const quantityHeld = current.quantityHeld ?? 0;
+    const available = stockOnHand - quantityHeld;
+    const version = current.version ?? 0;
+    if (input.type === 'DECREASE' && available < input.quantity) {
+      throw new AppError(409, 'STOCK_ADJUSTMENT_EXCEEDS_AVAILABLE', 'Decrease exceeds available stock',
+        { available, stockOnHand, quantityHeld, version });
+    }
+    if (input.expectedVersion !== undefined && version !== input.expectedVersion) {
+      throw new AppError(409, 'STOCK_VERSION_CONFLICT', 'Product stock changed before saving',
+        { available, stockOnHand, quantityHeld, version });
+    }
+    throw capacityError();
   }
   return Object.freeze({
     async searchProducts(actor, query) {
@@ -72,7 +117,7 @@ export function createStockAdjustmentService({ connection, clock = Date.now }) {
         filter.$or = [{ name: pattern }, { code: pattern }];
       }
       const result = await paginate(Product, { filter, page, limit, sort: { code: 1, _id: 1 } });
-      return { ...result, items: result.items.map(doc => ({ id: String(doc._id), code: doc.code, name: doc.name, visible: doc.visible === true })) };
+      return { ...result, items: result.items.map(toProduct) };
     },
     async readProduct(actor, productId) {
       requireAdjuster(actor);
@@ -88,7 +133,16 @@ export function createStockAdjustmentService({ connection, clock = Date.now }) {
     },
     async create(actor, body, commandKey) {
       const recorderId = requireAdjuster(actor), key = parseIdempotencyKey(commandKey), input = parseStockAdjustment(body);
-      const fingerprint = createHash('sha256').update(JSON.stringify([recorderId, input.productId, input.type, input.quantity, input.reason])).digest('hex');
+      const fingerprint = createHash('sha256').update(JSON.stringify([
+        recorderId,
+        input.productId,
+        input.type,
+        input.quantity,
+        input.reason,
+        input.note,
+        input.referenceCode,
+        input.expectedVersion ?? null
+      ])).digest('hex');
       const now = new Date(clock());
       for (let attempt = 0; attempt <= STOCK_ADJUSTMENT_LIMITS.conflictRetries; attempt++) {
         try {
@@ -98,10 +152,26 @@ export function createStockAdjustmentService({ connection, clock = Date.now }) {
             const recorder = await User.findById(recorderId).select('displayName roles state').session(session).lean();
             if (!recorder) throw productSalesErrors.unauthenticated();
             requireAdjuster({ ...recorder, userId: recorderId });
-            const product = await applyStock(input, session), number = await nextNumber(session);
-            const checked = new StockAdjustment({ ...input, number, code: `${STOCK_ADJUSTMENT_CODE_PREFIX}${String(number).padStart(4, '0')}`,
-              productCode: product.code, productName: product.name, recorderId, recorderName: recorder.displayName,
-              idempotencyKey: key, requestFingerprint: fingerprint });
+            const applied = await applyStock(input, session), number = await nextNumber(session);
+            const checked = new StockAdjustment({
+              productId: input.productId,
+              type: input.type,
+              quantity: input.quantity,
+              reason: input.reason,
+              note: input.note,
+              referenceCode: input.referenceCode,
+              stockOnHandBefore: applied.stockOnHandBefore,
+              stockOnHandAfter: applied.stockOnHandAfter,
+              quantityHeldSnapshot: applied.quantityHeldSnapshot,
+              number,
+              code: `${STOCK_ADJUSTMENT_CODE_PREFIX}${String(number).padStart(4, '0')}`,
+              productCode: applied.product.code,
+              productName: applied.product.name,
+              recorderId,
+              recorderName: recorder.displayName,
+              idempotencyKey: key,
+              requestFingerprint: fingerprint
+            });
             await checked.validate();
             // A driver insert preserves the original transaction error under the existing strict schema options.
             const plain = { ...checked.toObject(), createdAt: now, updatedAt: now };

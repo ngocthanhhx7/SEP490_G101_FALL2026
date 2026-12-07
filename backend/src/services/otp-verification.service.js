@@ -77,16 +77,52 @@ export function createOtpService({ connection, User, models = identityModels(con
       const registered = await models.Contact.exists({
         channel, lookupKey: identity.contactLookup, state: 'VERIFIED'
       });
-      const pending = channel === 'PHONE' && !registered
+      const pending = !registered && typeof models.Contact.findOne === 'function'
         ? await models.Contact.findOne({ channel, lookupKey: identity.contactLookup, state: 'UNVERIFIED' })
           .select('userId').lean()
         : null;
-      const counterPending = pending && await userStore.exists({
-        _id: pending.userId, roles: 'CUSTOMER', createdChannel: 'COUNTER',
-        state: 'ACTIVE', synthetic: { $ne: true }
-      });
-      if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup }))
+      let pendingAllowed = false;
+      if (!registered && pending?.userId) {
+        const pendingUser = typeof userStore.findById === 'function'
+          ? await (async () => {
+              const q = userStore.findById(pending.userId);
+              return typeof q?.select === 'function' ? q.select('roles createdChannel state synthetic').lean() : q;
+            })()
+          : null;
+        const isCounterCustomer = channel === 'PHONE'
+          && pendingUser?.roles?.includes('CUSTOMER')
+          && pendingUser.createdChannel === 'COUNTER';
+        const isStaffPending = pendingUser?.createdChannel === 'ADMIN'
+          || (Array.isArray(pendingUser?.roles)
+            && pendingUser.roles.some(r => r === 'STAFF' || r === 'SALE_STAFF'));
+        if ((isCounterCustomer || isStaffPending) && pendingUser?.synthetic !== true) {
+          if (pendingUser.state === 'LOCKED') {
+            throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+          }
+          if (pendingUser.state === 'ACTIVE') pendingAllowed = true;
+        } else if (!pendingUser && channel === 'PHONE' && typeof userStore.exists === 'function') {
+          pendingAllowed = Boolean(await userStore.exists({
+            _id: pending.userId, roles: 'CUSTOMER', createdChannel: 'COUNTER',
+            state: 'ACTIVE', synthetic: { $ne: true }
+          }));
+        }
+      }
+      if (!registered && !pendingAllowed && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup }))
         throw new AppError(409, 'REGISTRATION_REQUIRED', 'Register an account before signing in');
+      if (registered && typeof models.Contact.findOne === 'function' && typeof userStore.findById === 'function') {
+        const registeredContact = await models.Contact.findOne({
+          channel, lookupKey: identity.contactLookup, state: 'VERIFIED'
+        }).select('userId').lean();
+        if (registeredContact?.userId) {
+          const ownerQuery = userStore.findById(registeredContact.userId);
+          const owner = typeof ownerQuery?.select === 'function'
+            ? await ownerQuery.select('state synthetic').lean()
+            : await ownerQuery;
+          if (owner?.state === 'LOCKED' && owner.synthetic !== true) {
+            throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+          }
+        }
+      }
     }
     if (purpose === 'REGISTER' && await models.Contact.exists({
       channel, lookupKey: identity.contactLookup, state: { $in: ['VERIFIED', 'UNVERIFIED'] }
@@ -191,8 +227,9 @@ export function createOtpService({ connection, User, models = identityModels(con
       await models.OtpChallenge.updateOne({ challengeId, usedAt: null }, {
         $set: { usedAt: new Date(clock()), invalidationReason: 'DELIVERY_FAILED' }
       });
-      if (purpose === 'CONTACT_CHANGE') {
-        throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Contact verification could not be started');
+      if (purpose !== 'APPLICATION_STATUS') {
+        throw new AppError(503, 'PROVIDER_UNAVAILABLE',
+          purpose === 'CONTACT_CHANGE' ? 'Contact verification could not be started' : 'Verification code could not be delivered');
       }
     }
     return Object.freeze({
@@ -293,14 +330,20 @@ export function createOtpService({ connection, User, models = identityModels(con
       if (purpose === 'LOGIN') {
         let contactRecord = await models.Contact.findOne({ channel, lookupKey: contactLookup, state: 'VERIFIED' })
           .select('+lookupKey').session(mongoSession).lean();
-        if (!contactRecord && channel === 'PHONE') {
+        if (!contactRecord) {
           const pending = await models.Contact.findOne({ channel, lookupKey: contactLookup, state: 'UNVERIFIED' })
             .select('userId').session(mongoSession).lean();
-          const counterCustomer = pending && await userStore.findOne({
-            _id: pending.userId, roles: 'CUSTOMER', state: 'ACTIVE',
-            createdChannel: 'COUNTER', synthetic: { $ne: true }
+          const eligiblePendingOwner = pending && await userStore.findOne({
+            _id: pending.userId,
+            synthetic: { $ne: true },
+            $or: [
+              ...(channel === 'PHONE' ? [{ roles: 'CUSTOMER', createdChannel: 'COUNTER' }] : []),
+              { createdChannel: 'ADMIN' },
+              { roles: { $in: ['STAFF', 'SALE_STAFF'] } }
+            ]
           }).session(mongoSession).lean();
-          if (counterCustomer) {
+          if (eligiblePendingOwner?.state === 'LOCKED') return { failure: 'ACCOUNT_LOCKED' };
+          if (eligiblePendingOwner?.state === 'ACTIVE') {
             contactRecord = await models.Contact.findOneAndUpdate({
               _id: pending._id, state: 'UNVERIFIED'
             }, { $set: { state: 'VERIFIED', verifiedAt: new Date(now) } },

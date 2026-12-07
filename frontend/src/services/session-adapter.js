@@ -29,7 +29,9 @@ export function createApiSessionAdapter({ request, getCsrfToken = () => null } =
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           if (current === generation && !signal?.aborted) csrfToken = null;
-          return { status: 'guest' };
+          return error.reason === 'ACCOUNT_LOCKED' || error.reason === 'SESSION_EXPIRED'
+            ? { status: 'guest', reason: error.reason }
+            : { status: 'guest' };
         }
         throw error;
       }

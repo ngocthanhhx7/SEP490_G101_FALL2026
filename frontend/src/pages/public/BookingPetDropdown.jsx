@@ -44,6 +44,7 @@ export function BookingPetDropdown({ pets, species, value, onChange, disabled, e
   return <div className="booking-pet-dropdown" ref={root} onKeyDown={keys}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
     <span className="booking-pet-dropdown__label" id={id + '-label'}>Thú cưng <span aria-hidden="true">*</span></span>
+    <div className="booking-pet-dropdown__anchor">
     <button type="button" ref={trigger} className="booking-pet-dropdown__trigger"
       aria-labelledby={id + '-label ' + id + '-value'} aria-haspopup="listbox" aria-expanded={expanded}
       aria-controls={expanded ? id + '-options' : undefined} aria-invalid={Boolean(error)}
@@ -62,6 +63,7 @@ export function BookingPetDropdown({ pets, species, value, onChange, disabled, e
         </button>;
       })}
     </div>}
+    </div>
     <p className="booking-pet-dropdown__help" id={id + '-help'}>Mỗi lịch đặt cho một thú cưng. Muốn đặt cho bé khác, bạn tạo thêm một lịch.</p>
   </div>;
 }

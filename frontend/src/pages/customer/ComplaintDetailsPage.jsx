@@ -3,11 +3,12 @@ import { useParams } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { complaintApi } from '../../services/complaint-api.js';
+import { formatVietnamDateTime } from '../../utils/calendar-date.js';
 import './review-complaint.css';
 
-const labels = { OPEN: 'Đang mở', UNDER_REVIEW: 'Đang xem xét', RESOLVED: 'Đã phản hồi', CLOSED: 'Đã đóng', SERVICE_QUALITY: 'Chất lượng dịch vụ', PET_SAFETY: 'An toàn thú cưng', SITTER_CONDUCT: 'Hành vi Pet Sitter', ACCESS: 'Ra vào / bàn giao', BILLING: 'Thanh toán', OTHER: 'Khác' };
+const labels = { OPEN: 'Đang mở', UNDER_REVIEW: 'Đang xem xét', RESOLVED: 'Đã có kết quả', ESCALATED: 'Chuyển quản trị', FINAL: 'Kết quả cuối', CLOSED: 'Đã đóng', SERVICE_QUALITY: 'Chất lượng dịch vụ', PET_SAFETY: 'An toàn thú cưng', SITTER_CONDUCT: 'Hành vi Pet Sitter', ACCESS: 'Ra vào / bàn giao', BILLING: 'Thanh toán', OTHER: 'Khác' };
 const label = value => labels[value] || value || 'Chưa cập nhật';
-function date(value) { const parsed = new Date(value); return Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(parsed) : 'Chưa có thời điểm'; }
+const date = value => formatVietnamDateTime(value) ?? 'Chưa có thời điểm';
 
 export function ComplaintDetailsPage({ api = complaintApi, complaintId: suppliedComplaintId, onComplete }) {
   const params = useParams(); const complaintId = suppliedComplaintId || params.complaintId || params.caseId;

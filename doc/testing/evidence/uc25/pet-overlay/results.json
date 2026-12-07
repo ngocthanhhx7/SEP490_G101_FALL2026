@@ -1,0 +1,384 @@
+{
+  "baseCommit": "307a63bd",
+  "identity": {
+    "status": 200,
+    "roles": [
+      "CUSTOMER"
+    ]
+  },
+  "interaction": "DOM click with hit-test, synthetic Escape, Chromium viewport emulation",
+  "results": [
+    {
+      "viewport": 1440,
+      "closed": {
+        "width": 1440,
+        "scroll": 1425,
+        "fields": {
+          ".booking-pet-dropdown__trigger": {
+            "x": 1043.737548828125,
+            "y": 509.4749946594238,
+            "w": 229.4499969482422,
+            "h": 44
+          },
+          ".booking-pet-dropdown__help": {
+            "x": 1043.737548828125,
+            "y": 558.2750129699707,
+            "w": 229.4499969482422,
+            "h": 38.400001525878906
+          },
+          ".booking-compose__details": {
+            "x": 1024.5374755859375,
+            "y": 463.7750129699707,
+            "w": 267.8500061035156,
+            "h": 465.1000061035156
+          },
+          ".booking-compose__details .booking-detail-actions": {
+            "x": 1043.737548828125,
+            "y": 610.2750129699707,
+            "w": 229.4499969482422,
+            "h": 60
+          },
+          ".booking-compose__details .booking-visit-fields": {
+            "x": 1043.737548828125,
+            "y": 683.8749885559082,
+            "w": 229.4499969482422,
+            "h": 152.1999969482422
+          },
+          ".booking-compose__schedule": {
+            "x": 132.40000915527344,
+            "y": 463.7750129699707,
+            "w": 870.5375366210938,
+            "h": 687.2750244140625
+          },
+          ".booking-form-summary": {
+            "x": 132.40000915527344,
+            "y": 1245.362476348877,
+            "w": 1160,
+            "h": 287.3125
+          }
+        },
+        "menu": null,
+        "position": null,
+        "options": []
+      },
+      "opened": {
+        "width": 1440,
+        "scroll": 1425,
+        "fields": {
+          ".booking-pet-dropdown__trigger": {
+            "x": 1043.737548828125,
+            "y": 509.4749946594238,
+            "w": 229.4499969482422,
+            "h": 44
+          },
+          ".booking-pet-dropdown__help": {
+            "x": 1043.737548828125,
+            "y": 558.2750129699707,
+            "w": 229.4499969482422,
+            "h": 38.400001525878906
+          },
+          ".booking-compose__details": {
+            "x": 1024.5374755859375,
+            "y": 463.7750129699707,
+            "w": 267.8500061035156,
+            "h": 465.1000061035156
+          },
+          ".booking-compose__details .booking-detail-actions": {
+            "x": 1043.737548828125,
+            "y": 610.2750129699707,
+            "w": 229.4499969482422,
+            "h": 60
+          },
+          ".booking-compose__details .booking-visit-fields": {
+            "x": 1043.737548828125,
+            "y": 683.8749885559082,
+            "w": 229.4499969482422,
+            "h": 152.1999969482422
+          },
+          ".booking-compose__schedule": {
+            "x": 132.40000915527344,
+            "y": 463.7750129699707,
+            "w": 870.5375366210938,
+            "h": 687.2750244140625
+          },
+          ".booking-form-summary": {
+            "x": 132.40000915527344,
+            "y": 1245.362476348877,
+            "w": 1160,
+            "h": 287.3125
+          }
+        },
+        "menu": {
+          "x": 1043.737548828125,
+          "y": 562.2750129699707,
+          "w": 229.4499969482422,
+          "h": 117
+        },
+        "position": "absolute",
+        "options": [
+          {
+            "label": "Milo Demo · Chó · 4 kg",
+            "selected": "true",
+            "disabled": false
+          },
+          {
+            "label": "Miu Demo · Chó · 4 kg",
+            "selected": "false",
+            "disabled": false
+          }
+        ]
+      },
+      "maxShift": 0,
+      "selectionChanged": true,
+      "escapeRestoredFocus": true
+    },
+    {
+      "viewport": 390,
+      "closed": {
+        "width": 390,
+        "scroll": 390,
+        "fields": {
+          ".booking-pet-dropdown__trigger": {
+            "x": 47.20000076293945,
+            "y": 493.8374938964844,
+            "w": 296,
+            "h": 48
+          },
+          ".booking-pet-dropdown__help": {
+            "x": 47.20000076293945,
+            "y": 546.6375122070312,
+            "w": 296,
+            "h": 38.400001525878906
+          },
+          ".booking-compose__details": {
+            "x": 32,
+            "y": 452.13751220703125,
+            "w": 326.3999938964844,
+            "h": 469.1000061035156
+          },
+          ".booking-compose__details .booking-detail-actions": {
+            "x": 47.20000076293945,
+            "y": 598.6375122070312,
+            "w": 296,
+            "h": 60
+          },
+          ".booking-compose__details .booking-visit-fields": {
+            "x": 47.20000076293945,
+            "y": 672.2374877929688,
+            "w": 296,
+            "h": 160.1999969482422
+          },
+          ".booking-compose__schedule": {
+            "x": 32,
+            "y": 934.8375244140625,
+            "w": 326.3999938964844,
+            "h": 764.5875244140625
+          },
+          ".booking-form-summary": {
+            "x": 32,
+            "y": 1816.050048828125,
+            "w": 326.3999938964844,
+            "h": 391.2124938964844
+          }
+        },
+        "menu": null,
+        "position": null,
+        "options": []
+      },
+      "opened": {
+        "width": 390,
+        "scroll": 390,
+        "fields": {
+          ".booking-pet-dropdown__trigger": {
+            "x": 47.20000076293945,
+            "y": 493.8374938964844,
+            "w": 296,
+            "h": 48
+          },
+          ".booking-pet-dropdown__help": {
+            "x": 47.20000076293945,
+            "y": 546.6375122070312,
+            "w": 296,
+            "h": 38.400001525878906
+          },
+          ".booking-compose__details": {
+            "x": 32,
+            "y": 452.13751220703125,
+            "w": 326.3999938964844,
+            "h": 469.1000061035156
+          },
+          ".booking-compose__details .booking-detail-actions": {
+            "x": 47.20000076293945,
+            "y": 598.6375122070312,
+            "w": 296,
+            "h": 60
+          },
+          ".booking-compose__details .booking-visit-fields": {
+            "x": 47.20000076293945,
+            "y": 672.2374877929688,
+            "w": 296,
+            "h": 160.1999969482422
+          },
+          ".booking-compose__schedule": {
+            "x": 32,
+            "y": 934.8375244140625,
+            "w": 326.3999938964844,
+            "h": 764.5875244140625
+          },
+          ".booking-form-summary": {
+            "x": 32,
+            "y": 1816.050048828125,
+            "w": 326.3999938964844,
+            "h": 391.2124938964844
+          }
+        },
+        "menu": {
+          "x": 47.20000076293945,
+          "y": 550.6375122070312,
+          "w": 296,
+          "h": 123.20000457763672
+        },
+        "position": "absolute",
+        "options": [
+          {
+            "label": "Milo Demo · Chó · 4 kg",
+            "selected": "true",
+            "disabled": false
+          },
+          {
+            "label": "Miu Demo · Chó · 4 kg",
+            "selected": "false",
+            "disabled": false
+          }
+        ]
+      },
+      "maxShift": 0,
+      "selectionChanged": true,
+      "escapeRestoredFocus": true
+    },
+    {
+      "viewport": 320,
+      "closed": {
+        "width": 320,
+        "scroll": 320,
+        "fields": {
+          ".booking-pet-dropdown__trigger": {
+            "x": 47.20000076293945,
+            "y": 569.6749877929688,
+            "w": 225.60000610351562,
+            "h": 68.80000305175781
+          },
+          ".booking-pet-dropdown__help": {
+            "x": 47.20000076293945,
+            "y": 643.2749938964844,
+            "w": 225.60000610351562,
+            "h": 38.400001525878906
+          },
+          ".booking-compose__details": {
+            "x": 32,
+            "y": 527.9750061035156,
+            "w": 256,
+            "h": 489.8999938964844
+          },
+          ".booking-compose__details .booking-detail-actions": {
+            "x": 47.20000076293945,
+            "y": 695.2749938964844,
+            "w": 225.60000610351562,
+            "h": 60
+          },
+          ".booking-compose__details .booking-visit-fields": {
+            "x": 47.20000076293945,
+            "y": 768.8750305175781,
+            "w": 225.60000610351562,
+            "h": 160.1999969482422
+          },
+          ".booking-compose__schedule": {
+            "x": 32,
+            "y": 1031.4750061035156,
+            "w": 256,
+            "h": 818.0250244140625
+          },
+          ".booking-form-summary": {
+            "x": 32,
+            "y": 1966.1249694824219,
+            "w": 256,
+            "h": 440.8125
+          }
+        },
+        "menu": null,
+        "position": null,
+        "options": []
+      },
+      "opened": {
+        "width": 320,
+        "scroll": 320,
+        "fields": {
+          ".booking-pet-dropdown__trigger": {
+            "x": 47.20000076293945,
+            "y": 569.6749877929688,
+            "w": 225.60000610351562,
+            "h": 68.80000305175781
+          },
+          ".booking-pet-dropdown__help": {
+            "x": 47.20000076293945,
+            "y": 643.2749938964844,
+            "w": 225.60000610351562,
+            "h": 38.400001525878906
+          },
+          ".booking-compose__details": {
+            "x": 32,
+            "y": 527.9750061035156,
+            "w": 256,
+            "h": 489.8999938964844
+          },
+          ".booking-compose__details .booking-detail-actions": {
+            "x": 47.20000076293945,
+            "y": 695.2749938964844,
+            "w": 225.60000610351562,
+            "h": 60
+          },
+          ".booking-compose__details .booking-visit-fields": {
+            "x": 47.20000076293945,
+            "y": 768.8750305175781,
+            "w": 225.60000610351562,
+            "h": 160.1999969482422
+          },
+          ".booking-compose__schedule": {
+            "x": 32,
+            "y": 1031.4750061035156,
+            "w": 256,
+            "h": 818.0250244140625
+          },
+          ".booking-form-summary": {
+            "x": 32,
+            "y": 1966.1249694824219,
+            "w": 256,
+            "h": 440.8125
+          }
+        },
+        "menu": {
+          "x": 47.20000076293945,
+          "y": 647.2749938964844,
+          "w": 225.60000610351562,
+          "h": 148
+        },
+        "position": "absolute",
+        "options": [
+          {
+            "label": "Milo Demo · Chó · 4 kg",
+            "selected": "true",
+            "disabled": false
+          },
+          {
+            "label": "Miu Demo · Chó · 4 kg",
+            "selected": "false",
+            "disabled": false
+          }
+        ]
+      },
+      "maxShift": 0,
+      "selectionChanged": true,
+      "escapeRestoredFocus": true
+    }
+  ]
+}

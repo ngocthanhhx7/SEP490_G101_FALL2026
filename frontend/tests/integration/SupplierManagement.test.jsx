@@ -136,7 +136,7 @@ describe('Supplier Management edit', () => {
     type('Số điện thoại', '+84936452118');
     type('Email', 'nope');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-    expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(screen.getByText('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).')).toBeVisible();
     expect(screen.getByText('Vui lòng nhập địa chỉ email hợp lệ.')).toBeVisible();
     expect(screen.getByLabelText('Tên nhà cung cấp')).toHaveAttribute('aria-invalid', 'true');
@@ -168,7 +168,7 @@ describe('Supplier Management edit', () => {
     const api = fakeApi({ updateSupplier: jest.fn().mockRejectedValue(new ApiError('VALIDATION_FAILED', 422, { fields: { name: 'REQUIRED', phone: 'INVALID', email: 'INVALID' } })) });
     await open(api);
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-    expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(screen.getByText('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).')).toBeVisible();
     expect(screen.getByText('Vui lòng nhập địa chỉ email hợp lệ.')).toBeVisible();
   });
@@ -323,7 +323,7 @@ describe('Supplier Management create', () => {
     show(api);
     fireEvent.click(await screen.findByRole('button', { name: '+ Thêm nhà cung cấp' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu nhà cung cấp' }));
-    expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(screen.getByText('Vui lòng nhập số điện thoại hoặc email.')).toBeVisible();
     expect(api.createSupplier).not.toHaveBeenCalled();
   });
