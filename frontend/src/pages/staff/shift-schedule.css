@@ -1,0 +1,262 @@
+.shift-schedule__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border: 1px solid #e4d9ee;
+  border-radius: 14px;
+  background: var(--pwc-surface);
+}
+
+.shift-schedule__filter {
+  min-width: min(240px, 100%);
+}
+
+.shift-schedule__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  font-size: 0.875rem;
+  color: #3f354b;
+}
+
+.shift-schedule__legend-title {
+  font-weight: 800;
+  color: #201630;
+}
+
+.shift-schedule__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shift-schedule__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+}
+
+.shift-schedule__swatch--home {
+  background: #ede4fa;
+  border-color: #9c79cc;
+}
+
+.shift-schedule__swatch--shop {
+  background: #e1f5f0;
+  border-color: #3aa18d;
+}
+
+.shift-schedule__swatch--dayoff {
+  background: #fff3d6;
+  border-color: #d69b00;
+}
+
+.shift-schedule__grid-section {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e4d9ee;
+  border-radius: 16px;
+  background: var(--pwc-surface);
+}
+
+.shift-schedule__grid-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.shift-schedule__grid-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  color: #201630;
+}
+
+.shift-schedule__grid-header span {
+  font-size: 0.875rem;
+  color: #5c5264;
+  font-weight: 700;
+}
+
+.shift-schedule__empty {
+  margin: 0;
+  padding: 24px 0;
+  color: #5c5264;
+  text-align: center;
+}
+
+.shift-schedule__table-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e6dfee;
+  border-radius: 12px;
+}
+
+.shift-schedule__table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.shift-schedule__table th,
+.shift-schedule__table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #eee8f3;
+  border-right: 1px solid #f1ecf6;
+  vertical-align: top;
+}
+
+.shift-schedule__table th:last-child,
+.shift-schedule__table td:last-child {
+  border-right: 0;
+}
+
+.shift-schedule__table tbody tr:last-child th,
+.shift-schedule__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.shift-schedule__table thead th {
+  background: #faf7fd;
+  color: #2c213d;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.shift-schedule__table thead th small {
+  display: block;
+  margin-top: 2px;
+  color: #655a70;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.shift-schedule__col-sitter {
+  width: 210px;
+}
+
+.shift-schedule__sitter-cell {
+  font-weight: 400;
+  background: #fff;
+}
+
+.shift-schedule__sitter-link {
+  display: inline-block;
+  color: #5b2d85;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.shift-schedule__sitter-link:hover {
+  text-decoration: underline;
+}
+
+.shift-schedule__sitter-link:focus-visible {
+  outline: var(--pwc-focus-width) solid var(--pwc-focus);
+  outline-offset: var(--pwc-focus-offset);
+}
+
+.shift-schedule__sitter-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: #5c5264;
+}
+
+.shift-schedule__contract {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f1eef5;
+  color: #4a3f5c;
+  font-weight: 700;
+}
+
+.shift-schedule__contract--full_time {
+  background: #e6f4ef;
+  color: #1c634a;
+}
+
+.shift-schedule__contract--part_time {
+  background: #eef4fc;
+  color: #2c5b99;
+}
+
+.shift-schedule__slots {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shift-schedule__slot {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.shift-schedule__slot strong {
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.shift-schedule__slot span {
+  font-size: 0.75rem;
+}
+
+.shift-schedule__slot--home {
+  background: #f3ecfc;
+  border-color: #d6c2f0;
+  color: #4b2473;
+}
+
+.shift-schedule__slot--shop {
+  background: #e7f7f2;
+  border-color: #aedfce;
+  color: #145b47;
+}
+
+.shift-schedule__off {
+  color: #82788e;
+  font-size: 0.8125rem;
+}
+
+.shift-schedule__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.shift-schedule__badge--dayoff {
+  background: #fff3d6;
+  color: #7c5800;
+  border: 1px solid #ebc56b;
+}
+
+@media (max-width: 640px) {
+  .shift-schedule__toolbar,
+  .shift-schedule__grid-section {
+    padding: 16px;
+  }
+}
