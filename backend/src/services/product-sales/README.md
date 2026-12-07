@@ -156,7 +156,10 @@ recorded online-order refunds across cancelled/returned prepaid orders
 (`refundMarked: true`), approved faulty-product claim refunds
 (`status: 'REFUND_APPROVED'`, including COD orders), and approved order
 complaint refunds (`cases` with `kind: 'COMPLAINT'`, `orderId` and positive
-`moneyDecision.amountVnd`), sorted newest first for accounting review.
+`moneyDecision.amountVnd`). Totals, `$unionWith` merging, stable global
+sorting (`recordedAt`, `sourceId`, `kind` descending) and `$skip`/`$limit`
+pagination run inside MongoDB with per-source `$limit`, and full order, claim,
+complaint and customer documents are hydrated only for the returned page.
 
 ## Product ratings (GBR-54, UC-97, UC-98)
 
