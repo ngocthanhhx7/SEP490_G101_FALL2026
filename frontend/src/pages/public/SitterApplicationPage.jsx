@@ -541,7 +541,9 @@ export function SitterApplicationPage({
         <span className="sitter-application__success-icon" aria-hidden="true">{receipt.state === 'REJECTED' ? '!' : '✓'}</span>
         <p className="sitter-application__eyebrow">PawWorld · Hồ sơ của bạn</p>
         <h2 id="sitter-application-receipt-title">{labels[receipt.state] || 'Đã tiếp nhận hồ sơ'}</h2>
-        <p>Hồ sơ đang chờ PawWorld xét duyệt. Tài khoản Pet Sitter chỉ được tạo khi Admin duyệt hồ sơ.</p>
+        <p>{receipt.state === 'PENDING'
+          ? `Cảm ơn bạn! Đơn ứng tuyển ${receipt.applicationCode} của bạn đã được tiếp nhận. Paw World sẽ gọi cho bạn để hẹn phỏng vấn.`
+          : 'Hồ sơ đang chờ PawWorld xét duyệt. Tài khoản người chăm sóc chỉ được tạo khi Admin duyệt hồ sơ.'}</p>
         {receipt.state === 'REJECTED' && <>
           <h3>Lý do từ chối</h3>
           <p>{receipt.rejectionReason || 'Chưa có nội dung lý do được cung cấp.'}</p>

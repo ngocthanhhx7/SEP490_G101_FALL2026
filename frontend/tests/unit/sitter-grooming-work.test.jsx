@@ -37,6 +37,26 @@ test('SitterShopShiftBanner shows today shop shift, assigned pet count and link 
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
+test('IT-N13 (IT-PSD-03): SitterShopShiftBanner shows empty state when part-time sitter has no shop shifts', async () => {
+  const api = {
+    listWork: jest.fn().mockResolvedValue({
+      date: '2026-12-06',
+      shifts: [],
+      totalAssignedPets: 0,
+      items: []
+    })
+  };
+  const { container } = render(
+    <MemoryRouter>
+      <SitterShopShiftBanner api={api} />
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('heading', { name: 'Ca ở cửa hàng' })).toBeVisible();
+  expect(screen.getByText('Không có ca ở cửa hàng')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Mở công việc spa' })).not.toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+});
+
 test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG01/MSG145), Pet Profile Notes (MSG01/MSG51) with zero R3 codes in UI', async () => {
   const initialWork = {
     date: '2026-12-03',

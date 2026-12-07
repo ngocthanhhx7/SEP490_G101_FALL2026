@@ -110,3 +110,34 @@ export function visitRows(snapshot, scope, ownerField) {
 export function metrics(snapshot, names) {
   return names.map(([key, label]) => ({ key, label, value: integer(snapshot.metrics?.[key]) }));
 }
+export function signedInteger(value) {
+  if (!Number.isSafeInteger(value)) fail(503, 'INVALID_PROJECTION');
+  return value;
+}
+export function openOverThreeDaysRows(rows) {
+  if (!Array.isArray(rows) || rows.length > 50) fail(503, 'INVALID_PROJECTION');
+  const seen = new Set();
+  return rows.map(row => {
+    if (!row || typeof row !== 'object' || !ID.test(row.id ?? '') || seen.has(row.id)
+      || !['INCIDENT', 'COMPLAINT'].includes(row.kind) || !text(row.code, 64) || !row.code
+      || (row.customerName !== null && !text(row.customerName, 160))
+      || (row.bookingId !== null && !ID.test(row.bookingId))
+      || (row.orderId !== null && !ID.test(row.orderId))
+      || (row.referenceCode !== null && !text(row.referenceCode, 64))
+      || !Number.isSafeInteger(row.openDays) || row.openDays < 3
+      || !text(row.state, 32) || !row.state) fail(503, 'INVALID_PROJECTION');
+    seen.add(row.id);
+    return {
+      id: row.id,
+      kind: row.kind,
+      code: row.code,
+      customerName: row.customerName,
+      bookingId: row.bookingId,
+      orderId: row.orderId,
+      referenceCode: row.referenceCode,
+      openDays: row.openDays,
+      openedAt: date(row.openedAt),
+      state: row.state
+    };
+  });
+}

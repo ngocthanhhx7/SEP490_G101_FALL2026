@@ -29,11 +29,28 @@ export function SitterVisitPage({ api, visitId }) {
   const [careData, setCareData] = useState({ pendingAck: false, requiresNewAck: false, pets: [] });
   const [executionSummary, setExecutionSummary] = useState({ pets: [] });
   const [careManuallyOpen, setCareManuallyOpen] = useState(null);
+  const [clockSync, setClockSync] = useState(null);
+  const [clockTick, setClockTick] = useState(0);
   const lastRowRef = useRef(null);
 
   useEffect(() => {
     lastRowRef.current = null;
   }, [visitId]);
+
+  const serverNowRaw = visit.data?.serverNow ?? visit.meta?.serverNow ?? null;
+  useEffect(() => {
+    const parsed = Date.parse(serverNowRaw ?? '');
+    if (!Number.isFinite(parsed)) {
+      setClockSync(null);
+      return;
+    }
+    setClockSync({ raw: serverNowRaw, capturedAt: Date.now() });
+  }, [serverNowRaw]);
+
+  useEffect(() => {
+    const timer = globalThis.setInterval(() => setClockTick(value => value + 1), 15000);
+    return () => globalThis.clearInterval(timer);
+  }, []);
 
   const handleCareData = useCallback((next) => {
     setCareData((prev) =>
@@ -101,6 +118,28 @@ export function SitterVisitPage({ api, visitId }) {
   const isPreCheckIn = row.state === 'ASSIGNED';
   const showAssignedCare = ['ASSIGNED', 'IN_PROGRESS'].includes(row.state) && !row.handoverPending;
   const careIsOpen = isPreCheckIn || careData.requiresNewAck || (careManuallyOpen ?? false);
+  const parsedServerNow = Date.parse(serverNowRaw ?? '');
+  const nowMs = clockTick >= 0 && Number.isFinite(parsedServerNow)
+    ? (clockSync?.raw === serverNowRaw ? parsedServerNow + Math.max(0, Date.now() - clockSync.capturedAt) : parsedServerNow)
+    : Date.now();
+  const parsedOpensAt = Date.parse(row.checkInOpensAt ?? '');
+  const parsedStartAt = Date.parse(row.startAt ?? '');
+  const checkInOpensAtMs = Number.isFinite(parsedOpensAt)
+    ? parsedOpensAt
+    : Number.isFinite(parsedStartAt)
+      ? parsedStartAt - 1800000
+      : NaN;
+  const checkInClosesAtMs = Date.parse(row.checkInClosesAt ?? row.endAt ?? '');
+  const checkInTooEarly = Number.isFinite(checkInOpensAtMs) && nowMs < checkInOpensAtMs;
+  const checkInExpired = Number.isFinite(checkInClosesAtMs) && nowMs > checkInClosesAtMs;
+  const canOpenCheckIn = isPreCheckIn && row.handoverPending !== true && !careData.pendingAck && !checkInTooEarly && !checkInExpired;
+
+  function openCheckInStep() {
+    const step = globalThis.document?.getElementById('visit-check-in-step');
+    step?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    const photoInput = globalThis.document?.getElementById('visit-check-in-photo');
+    photoInput?.focus?.();
+  }
 
   const addressBlock =
     row.serviceAddress || directions ? (
@@ -148,6 +187,11 @@ export function SitterVisitPage({ api, visitId }) {
             </p>
           </div>
           <div className="sitter-workspace__controls">
+            {isPreCheckIn && (
+              <Button variant="primary" disabled={!canOpenCheckIn} onClick={openCheckInStep}>
+                Check-in
+              </Button>
+            )}
             {showAssignedCare && !isPreCheckIn && (
               <Button
                 variant={careData.requiresNewAck ? 'primary' : 'secondary'}
@@ -204,18 +248,20 @@ export function SitterVisitPage({ api, visitId }) {
 
       {row.state === 'ASSIGNED' && <VisitTravel api={api} visitId={visitId} employee startAt={row.startAt} endAt={row.endAt} />}
 
-      <VisitExecution
-        key={visitId}
-        api={api}
-        visitId={visitId}
-        reloadSignal={executionReloadKey}
-        onChanged={visit.retry}
-        onSummary={handleExecutionSummary}
-        onFocusCare={() => {
-          setCareManuallyOpen(true);
-          globalThis.document?.getElementById('assigned-care-section')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-        }}
-      />
+      {row.handoverPending !== true && (
+        <VisitExecution
+          key={visitId}
+          api={api}
+          visitId={visitId}
+          reloadSignal={executionReloadKey}
+          onChanged={visit.retry}
+          onSummary={handleExecutionSummary}
+          onFocusCare={() => {
+            setCareManuallyOpen(true);
+            globalThis.document?.getElementById('assigned-care-section')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+          }}
+        />
+      )}
 
       {row.state === 'ASSIGNED' && !row.withdrawalPending && (
         <div className="sitter-workspace__secondary-footer">

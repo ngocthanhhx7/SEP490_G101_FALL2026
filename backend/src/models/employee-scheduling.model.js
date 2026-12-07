@@ -16,7 +16,9 @@ export function employeeSchedulingModels(connection) {
     featureSnapshot: { type: Schema.Types.Mixed, select: false } }, options);
   offer.index({ sitterId: 1, _id: -1 });
   offer.index({ visitId: 1, state: 1, deadline: 1 });
-  const event = new Schema({ type: String, actorId: String, sitterId: String, visitId: String,
+  const event = new Schema({ type: String, actorId: String,
+    actorRole: { type: String, enum: ['PET_SITTER', 'STAFF', 'ADMIN'] },
+    sitterId: String, visitId: String,
     offerId: String, at: Date, detail: Schema.Types.Mixed }, options);
   event.index({ type: 1, sitterId: 1, at: -1 });
   event.index({ type: 1, _id: -1 }, {

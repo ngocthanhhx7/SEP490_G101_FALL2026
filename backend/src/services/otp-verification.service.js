@@ -96,25 +96,37 @@ export function createOtpService({ connection, User, models = identityModels(con
       const registered = await models.Contact.exists({
         channel, lookupKey: identity.contactLookup, state: 'VERIFIED'
       });
-      const pending = channel === 'PHONE' && !registered
+      const pending = !registered && typeof models.Contact.findOne === 'function'
         ? await models.Contact.findOne({ channel, lookupKey: identity.contactLookup, state: 'UNVERIFIED' })
           .select('userId').lean()
         : null;
-      const counterPending = pending && await userStore.exists({
-        _id: pending.userId, roles: 'CUSTOMER', createdChannel: 'COUNTER',
-        state: 'ACTIVE', synthetic: { $ne: true }
-      });
-      if (!registered && !counterPending && pending?.userId && typeof userStore.findById === 'function') {
-        const pendingQuery = userStore.findById(pending.userId);
-        const pendingUser = typeof pendingQuery?.select === 'function'
-          ? await pendingQuery.select('roles createdChannel state synthetic').lean()
-          : await pendingQuery;
-        if (pendingUser?.roles?.includes('CUSTOMER') && pendingUser.createdChannel === 'COUNTER'
-          && pendingUser.state === 'LOCKED' && pendingUser.synthetic !== true) {
-          throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+      let pendingAllowed = false;
+      if (!registered && pending?.userId) {
+        const pendingUser = typeof userStore.findById === 'function'
+          ? await (async () => {
+              const q = userStore.findById(pending.userId);
+              return typeof q?.select === 'function' ? q.select('roles createdChannel state synthetic').lean() : q;
+            })()
+          : null;
+        const isCounterCustomer = channel === 'PHONE'
+          && pendingUser?.roles?.includes('CUSTOMER')
+          && pendingUser.createdChannel === 'COUNTER';
+        const isStaffPending = pendingUser?.createdChannel === 'ADMIN'
+          || (Array.isArray(pendingUser?.roles)
+            && pendingUser.roles.some(r => r === 'STAFF' || r === 'SALE_STAFF'));
+        if ((isCounterCustomer || isStaffPending) && pendingUser?.synthetic !== true) {
+          if (pendingUser.state === 'LOCKED') {
+            throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
+          }
+          if (pendingUser.state === 'ACTIVE') pendingAllowed = true;
+        } else if (!pendingUser && channel === 'PHONE' && typeof userStore.exists === 'function') {
+          pendingAllowed = Boolean(await userStore.exists({
+            _id: pending.userId, roles: 'CUSTOMER', createdChannel: 'COUNTER',
+            state: 'ACTIVE', synthetic: { $ne: true }
+          }));
         }
       }
-      if (!registered && !counterPending && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup })) {
+      if (!registered && !pendingAllowed && !await onboarding.findApproved({ channel, lookupKey: identity.contactLookup })) {
         // The second contact a customer gave at sign-up signs in to that account the first time.
         const claimed = await secondaryClaim({ channel, lookupKey: identity.contactLookup });
         if (claimed?.state === 'LOCKED') throw new AppError(403, 'ACCOUNT_LOCKED', 'Account is locked; contact support');
@@ -357,14 +369,20 @@ export function createOtpService({ connection, User, models = identityModels(con
       if (purpose === 'LOGIN') {
         let contactRecord = await models.Contact.findOne({ channel, lookupKey: contactLookup, state: 'VERIFIED' })
           .select('+lookupKey').session(mongoSession).lean();
-        if (!contactRecord && channel === 'PHONE') {
+        if (!contactRecord) {
           const pending = await models.Contact.findOne({ channel, lookupKey: contactLookup, state: 'UNVERIFIED' })
             .select('userId').session(mongoSession).lean();
-          const counterCustomer = pending && await userStore.findOne({
-            _id: pending.userId, roles: 'CUSTOMER', state: 'ACTIVE',
-            createdChannel: 'COUNTER', synthetic: { $ne: true }
+          const eligiblePendingOwner = pending && await userStore.findOne({
+            _id: pending.userId,
+            synthetic: { $ne: true },
+            $or: [
+              ...(channel === 'PHONE' ? [{ roles: 'CUSTOMER', createdChannel: 'COUNTER' }] : []),
+              { createdChannel: 'ADMIN' },
+              { roles: { $in: ['STAFF', 'SALE_STAFF'] } }
+            ]
           }).session(mongoSession).lean();
-          if (counterCustomer) {
+          if (eligiblePendingOwner?.state === 'LOCKED') return { failure: 'ACCOUNT_LOCKED' };
+          if (eligiblePendingOwner?.state === 'ACTIVE') {
             contactRecord = await models.Contact.findOneAndUpdate({
               _id: pending._id, state: 'UNVERIFIED'
             }, { $set: { state: 'VERIFIED', verifiedAt: new Date(now) } },
