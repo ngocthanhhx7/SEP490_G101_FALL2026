@@ -1,0 +1,261 @@
+.staff-bookings {
+  display: grid;
+  gap: 1rem;
+  max-width: 100%;
+}
+
+.staff-bookings__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.staff-bookings__header h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.staff-bookings__header p {
+  margin: 0.25rem 0 0;
+  color: var(--pwc-text-muted, #5c6370);
+}
+
+.staff-bookings__filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(150px, 1fr)) auto;
+  gap: 0.75rem;
+  align-items: end;
+  padding: 1rem;
+  border: 1px solid var(--pwc-border, #e2e6ec);
+  border-radius: 12px;
+  background: var(--pwc-surface, #ffffff);
+}
+
+.staff-bookings__field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.staff-bookings__field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--pwc-text, #1f2430);
+}
+
+.staff-bookings__field input,
+.staff-bookings__select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pwc-border-strong, #cbd2dc);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--pwc-text, #1f2430);
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.staff-bookings__select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+
+.staff-bookings__select::-ms-expand {
+  display: none;
+}
+
+.staff-bookings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.staff-bookings__error {
+  margin: 0;
+  color: var(--pwc-danger, #b42318);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.staff-bookings__table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--pwc-border, #e2e6ec);
+  border-radius: 12px;
+  background: var(--pwc-surface, #ffffff);
+}
+
+.staff-bookings__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.925rem;
+}
+
+.staff-bookings__table th,
+.staff-bookings__table td {
+  padding: 0.75rem 0.85rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--pwc-border, #e2e6ec);
+}
+
+.staff-bookings__table th {
+  font-weight: 600;
+  color: var(--pwc-text-muted, #475467);
+  background: var(--pwc-surface-subtle, #f8fafc);
+  white-space: nowrap;
+}
+
+.staff-bookings__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.staff-bookings__code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.staff-bookings__status {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #eef2f6;
+  color: #344054;
+}
+
+.staff-bookings__status--awaiting_payment {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.staff-bookings__status--assigned,
+.staff-bookings__status--in_progress {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.staff-bookings__status--completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.staff-bookings__status--cancelled,
+.staff-bookings__status--payment_expired {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.staff-bookings__meta {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--pwc-text-muted, #5c6370);
+  font-size: 0.8rem;
+}
+
+.staff-bookings__cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.staff-bookings__deadline {
+  color: #92400e;
+  font-weight: 500;
+}
+
+.staff-bookings__view-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--pwc-border-strong, #cbd2dc);
+  border-radius: 8px;
+  color: var(--pwc-primary, #175cd3);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.staff-bookings__view-link:hover {
+  background: var(--pwc-surface-subtle, #f2f4f7);
+}
+
+@media (max-width: 1024px) {
+  .staff-bookings__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .staff-bookings__field--search,
+  .staff-bookings__actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .staff-bookings__filters {
+    grid-template-columns: 1fr;
+  }
+
+  .staff-bookings__table-wrap {
+    overflow-x: visible;
+    border: none;
+    background: transparent;
+  }
+
+  .staff-bookings__table,
+  .staff-bookings__table tbody,
+  .staff-bookings__table tr,
+  .staff-bookings__table td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .staff-bookings__table thead {
+    display: none;
+  }
+
+  .staff-bookings__table tr {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--pwc-border, #e2e6ec);
+    border-radius: 12px;
+    background: var(--pwc-surface, #ffffff);
+  }
+
+  .staff-bookings__table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--pwc-border, #eef2f6);
+    text-align: right;
+  }
+
+  .staff-bookings__table td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .staff-bookings__table td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--pwc-text-muted, #475467);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .staff-bookings__cell-stack {
+    align-items: flex-end;
+  }
+}

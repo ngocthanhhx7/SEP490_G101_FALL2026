@@ -17,7 +17,15 @@ import { groomingSlotsInput } from '../../validators/grooming-booking.validator.
 import { randomInt } from 'node:crypto';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { runPaymentLinkAttempt, canRecoverUnpublishedAttempt } from '../booking-proposals/booking-payment-attempt.js';
+import { paidLookupMatches } from '../booking-proposals/booking-payment-expiry.service.js';
 import { createCounterCashReconciliation } from './counter-cash-reconciliation.service.js';
+
+class CounterSettlementAbortedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CounterSettlementAbortedError';
+  }
+}
 
 const oid = value => new Types.ObjectId(value);
 const PREVIEW_MS = 10 * 60000;
@@ -313,6 +321,217 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     }
     return releasePending(intent, state);
   }
+  const counterLookupEventId = (orderCode, reference) => digest(['PAYOS_API_02', String(orderCode), String(reference)]);
+  // R3 26.3 & GBR-51: settle an overdue counter VietQR basket atomically (all
+  // bookings and any grooming appointment together) from verified PAID evidence
+  // (API-02 or late API-03 webhook while still PENDING). Phase 1 validates
+  // every record before any write; Phase 2 throws CounterSettlementAbortedError
+  // on any guard mismatch so the transaction rolls back completely.
+  async function settlePaidCounterBasket(observedIntent, remote, paidAt, { webhookEventId = null, webhookFingerprint = null } = {}) {
+    if (!paidLookupMatches(observedIntent, remote) || !Number.isFinite(+paidAt)) return 'DEFERRED';
+    await assertFinanceSourceStorage(connection);
+    const reference = remote.paidTransaction.reference;
+    const eventId = counterLookupEventId(observedIntent.providerReference, reference);
+    const key = 'payos:' + eventId;
+    const webhookKey = webhookEventId ? 'payos:' + webhookEventId : null;
+    const commandKeys = webhookKey && webhookKey !== key ? [key, webhookKey] : [key];
+    const work = async session => {
+      const intents = col('paymentintents');
+      const alreadySettledSameTransfer = async () => {
+        const settledIntent = await intents.findOne({
+          _id: observedIntent._id, kind: 'COUNTER_BOOKING', state: 'PAID',
+          providerReference: observedIntent.providerReference, amountVnd: remote.amount, currency: 'VND'
+        }, { session });
+        if (!settledIntent || (settledIntent.paymentLinkId && settledIntent.paymentLinkId !== remote.paymentLinkId)) return false;
+        const paidReceipt = await col('payments').findOne({
+          provider: 'PAYOS', providerTransactionReference: reference,
+          intentId: settledIntent._id, counterReceiptId: settledIntent.counterReceiptId,
+          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED'] }
+        }, { session, projection: { _id: 1 } });
+        return Boolean(paidReceipt && await Command.exists({ _id: key }).session(session));
+      };
+      // Phase 1: read and validate every record before mutating anything.
+      if (await Command.exists({ _id: { $in: commandKeys } }).session(session)) {
+        return (await alreadySettledSameTransfer()) ? 'DUPLICATE' : 'DEFERRED';
+      }
+      const intent = await intents.findOne({
+        _id: observedIntent._id, kind: 'COUNTER_BOOKING', state: 'PENDING',
+        version: observedIntent.version, providerReference: observedIntent.providerReference,
+        amountVnd: remote.amount, currency: 'VND', expiresAt: { $lte: paidAt }
+      }, { session });
+      if (!intent) return (await alreadySettledSameTransfer()) ? 'DUPLICATE' : 'DEFERRED';
+      if (!linkMarkersMatch(intent, observedIntent) || !paidLookupMatches(intent, remote)) return 'DEFERRED';
+      const receipts = await col('payments').find({ $or: [
+        { provider: 'PAYOS', providerTransactionReference: reference },
+        { counterReceiptId: intent.counterReceiptId, state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] } }
+      ] }, { session }).limit(2).toArray();
+      const prior = receipts[0];
+      // Promote a single matching reconciliation receipt instead of creating a second payment row.
+      if (receipts.length && (receipts.length !== 1 || prior.state !== 'RECONCILIATION_REQUIRED'
+        || prior.reconcileReason !== 'INTENT_EXPIRED' || prior.lateRefundId
+        || String(prior.intentId) !== String(intent._id) || prior.counterReceiptId !== intent.counterReceiptId
+        || prior.provider !== 'PAYOS' || prior.providerTransactionReference !== reference
+        || prior.receiptMoney?.amountVnd !== intent.amountVnd || prior.receiptMoney?.currency !== 'VND')) return 'DEFERRED';
+      if (await col('refunds').findOne({
+        sourceType: 'PAYOS_LATE_PAYMENT',
+        $or: [{ counterReceiptId: intent.counterReceiptId }, { providerTransactionReference: reference }]
+      }, { session })) return 'DEFERRED';
+      const staffId = intent.counterStaffId;
+      const command = await Command.findById(intent.counterReceiptId).session(session).lean();
+      if (!command || command.result.status !== 'PENDING' || command.result.totalVnd !== intent.amountVnd) return 'DEFERRED';
+      const plannedBookings = [];
+      for (const bookingId of savedBookingIds(intent)) {
+        const planned = await col('bookings').findOne({
+          _id: bookingId, counterCheckoutId: intent.counterReceiptId,
+          state: 'AWAITING_PAYMENT', paymentState: 'UNPAID'
+        }, { session });
+        if (!planned || !Number.isSafeInteger(planned.paymentSnapshot?.amountVnd)) return 'DEFERRED';
+        const visitIds = planned.visitIds ?? [];
+        const scheduledVisits = visitIds.length
+          ? await col('visits').countDocuments({ _id: { $in: visitIds }, bookingId: planned._id, state: 'SCHEDULED' }, { session })
+          : 0;
+        if (!visitIds.length || scheduledVisits !== visitIds.length) return 'DEFERRED';
+        plannedBookings.push(planned);
+      }
+      const bookingAmountVnd = plannedBookings.reduce((sum, row) => sum + row.paymentSnapshot.amountVnd, 0);
+      let plannedAppointment = null;
+      let prepaidVnd = 0;
+      if (intent.groomingAppointmentId) {
+        prepaidVnd = intent.counterPreview.totals.totalVnd - bookingAmountVnd;
+        if (!Number.isSafeInteger(prepaidVnd) || prepaidVnd < 0) return 'DEFERRED';
+        plannedAppointment = await col('groomingappointments').findOne({
+          _id: intent.groomingAppointmentId, counterCheckoutId: intent.counterReceiptId,
+          status: 'BOOKED', counterPaymentState: 'AWAITING_PAYMENT'
+        }, { session });
+        if (!plannedAppointment || plannedAppointment.pricing?.totalVnd !== prepaidVnd) return 'DEFERRED';
+      }
+      if (!plannedBookings.length && !plannedAppointment) return 'DEFERRED';
+      if (bookingAmountVnd + (plannedAppointment?.pricing?.totalVnd ?? 0) !== intent.amountVnd) return 'DEFERRED';
+
+      // Phase 2: write with CAS guards; any mismatch throws to roll back the whole transaction.
+      const bookings = [];
+      for (const planned of plannedBookings) {
+        const booking = await col('bookings').findOneAndUpdate({
+          _id: planned._id, version: planned.version, counterCheckoutId: intent.counterReceiptId,
+          state: 'AWAITING_PAYMENT', paymentState: 'UNPAID'
+        }, { $set: { state: 'DISPATCH_PENDING', paymentState: 'PAID', paidAt },
+          $inc: { version: 1, financeGuardVersion: 1 } }, { session, returnDocument: 'after' });
+        if (!booking) throw new CounterSettlementAbortedError('Counter booking changed during settlement');
+        bookings.push(booking);
+      }
+      const [booking] = bookings;
+      let appointment = null;
+      if (plannedAppointment) {
+        appointment = await col('groomingappointments').findOneAndUpdate({
+          _id: plannedAppointment._id, version: plannedAppointment.version, counterCheckoutId: intent.counterReceiptId,
+          status: 'BOOKED', counterPaymentState: 'AWAITING_PAYMENT'
+        }, { $set: { counterPaymentState: 'PAID',
+          payment: { method: 'VIETQR', amountVnd: prepaidVnd, paidAt, receivedBy: oid(staffId),
+            payosOrderCode: intent.providerReference },
+          prepaid: { receiptId: intent.counterReceiptId, amountVnd: prepaidVnd, method: 'COUNTER_VIETQR',
+            paidAt, receivedBy: oid(staffId) } }, $inc: { version: 1 } },
+        { session, returnDocument: 'after' });
+        if (!appointment || appointment.pricing?.totalVnd !== prepaidVnd)
+          throw new CounterSettlementAbortedError('Counter grooming appointment changed during settlement');
+      }
+      const result = { status: 'PAID', paid: true, receiptId: intent.counterReceiptId, totalVnd: intent.amountVnd,
+        ...bookingRefs(bookings.map(row => String(row._id))), appointmentId: appointment ? String(appointment._id) : null,
+        receivedBy: staffId, paidAt, method: 'COUNTER_VIETQR',
+        bookingAmountVnd,
+        groomingAmountVnd: appointment?.pricing?.totalVnd ?? 0 };
+      const receiptFields = {
+        bookingId: booking?._id ?? null,
+        state: booking ? 'VERIFIED' : 'COUNTER_VERIFIED',
+        receiptMoney: { amountVnd: booking?.paymentSnapshot?.amountVnd ?? intent.amountVnd, currency: 'VND' },
+        counterReceiptId: intent.counterReceiptId,
+        counterTotalVnd: intent.amountVnd,
+        ...(bookings.length > 1 ? { bookingAllocations: bookings.map(row => ({
+          bookingId: row._id, amountVnd: row.paymentSnapshot.amountVnd
+        })) } : {}),
+        ...(appointment ? { groomingAppointmentId: appointment._id } : {}),
+        receivedBy: oid(staffId),
+        verifiedAt: paidAt
+      };
+      if (prior) {
+        const promoted = await col('payments').updateOne(
+          { _id: prior._id, state: 'RECONCILIATION_REQUIRED', version: prior.version },
+          { $set: receiptFields, $unset: { reconcileReason: '' }, $inc: { version: 1 } },
+          { session }
+        );
+        if (!promoted.matchedCount) throw new CounterSettlementAbortedError('Counter reconciliation receipt changed during settlement');
+      } else {
+        await col('payments').insertOne({
+          _id: new Types.ObjectId(), intentId: intent._id,
+          provider: 'PAYOS', providerEventId: webhookEventId ?? eventId, providerTransactionReference: reference,
+          ...receiptFields, receivedAt: paidAt, version: 0, storageContractVersion: 1
+        }, { session });
+      }
+      const changed = await intents.updateOne({ _id: intent._id, version: intent.version, state: 'PENDING' },
+        { $set: { state: 'PAID', paidAt, paymentLinkId: remote.paymentLinkId }, $inc: { version: 1 } }, { session });
+      if (!changed.matchedCount) throw new CounterSettlementAbortedError('Counter payment intent transition lost its guard');
+      await claimCreatedPets(intent.counterPreview.input, staffId, intent.counterReceiptId, session);
+      const commandUpdated = await Command.updateOne({ _id: intent.counterReceiptId, 'result.status': 'PENDING' }, { $set: { result } }, { session });
+      if (!commandUpdated.matchedCount) throw new CounterSettlementAbortedError('Counter payment command changed during settlement');
+      for (const member of bookings) {
+        const noteEventId = member === booking ? key : `${key}:${member._id}`;
+        await notifications.payment({ eventId: noteEventId, booking: member, reconciliation: false }, session);
+      }
+      if (appointment) {
+        await col('notifications').updateOne(
+          { _id: digest(['COUNTER_GROOMING', String(appointment._id)]) },
+          { $set: { message: 'Lịch hẹn spa đã được đặt tại quầy và thanh toán.' } },
+          { session }
+        );
+      }
+      await Event.create([{ _id: key, type: 'PaymentVerified', bookingId: result.bookingId, resourceId: String(intent._id), actorId: null, at: paidAt }], { session });
+      const commandsToCreate = [{ _id: key, fingerprint: eventId, result: { status: 'APPLIED' }, createdAt: paidAt }];
+      if (webhookKey && webhookKey !== key) {
+        commandsToCreate.push({ _id: webhookKey, fingerprint: webhookFingerprint ?? webhookEventId, result: { status: 'APPLIED' }, createdAt: paidAt });
+      }
+      await Command.create(commandsToCreate, { session, ordered: true });
+      return 'APPLIED';
+    };
+    for (let attempt = 0; ; attempt++) {
+      try { return await uow.run(work); }
+      catch (error) {
+        if (error instanceof CounterSettlementAbortedError) return 'DEFERRED';
+        if (error.code !== 11000 || attempt >= 3) throw error;
+      }
+    }
+  }
+  async function reconcileOverduePending(intent, at) {
+    const hasSubmission = Boolean(intent.linkState || intent.linkRequestedAt || intent.checkoutUrl || intent.paymentLinkId);
+    if (!hasSubmission || hasSimulatedPaymentData(intent) || await isFixtureAccount(connection, intent.customerId)) {
+      return (await releasePending(intent, 'EXPIRED'))?.status === 'EXPIRED' ? 'EXPIRED' : 'DEFERRED';
+    }
+    if (!provider?.getPaymentLink) return 'DEFERRED';
+    const effectiveState = intent.linkState ?? 'CREATING';
+    if (effectiveState === 'CREATING' && !intent.checkoutUrl && !intent.paymentLinkId &&
+      !canRecoverUnpublishedAttempt({ ...intent, linkState: effectiveState }, at)) return 'DEFERRED';
+    let remote;
+    try { remote = await provider.getPaymentLink(Number(intent.providerReference)); }
+    catch (error) {
+      const confirmedAbsent = error?.code === 'PAYOS_LINK_NOT_FOUND' && !intent.checkoutUrl && !intent.paymentLinkId && (
+        ['FAILED', 'RECONCILIATION_REQUIRED'].includes(intent.linkState) ||
+        canRecoverUnpublishedAttempt({ ...intent, linkState: effectiveState }, at)
+      );
+      return confirmedAbsent && (await releasePending(intent, 'EXPIRED'))?.status === 'EXPIRED' ? 'EXPIRED' : 'DEFERRED';
+    }
+    if (paidLookupMatches(intent, remote)) {
+      const outcome = await settlePaidCounterBasket(intent, remote, at);
+      if (outcome === 'APPLIED') return 'SETTLED';
+      if (outcome === 'DUPLICATE') return 'ALREADY_SETTLED';
+      return 'DEFERRED';
+    }
+    if (!matchesRemoteIntent(intent, remote) || remote.amountPaid !== 0) return 'DEFERRED';
+    if (!TERMINAL_UNPAID.includes(remote.providerStatus)) {
+      if (!provider.cancelPaymentLink || remote.providerStatus !== 'PENDING') return 'DEFERRED';
+      try { remote = await provider.cancelPaymentLink(Number(intent.providerReference), 'Counter booking expired'); }
+      catch { return 'DEFERRED'; }
+      if (!matchesRemoteIntent(intent, remote) || remote.amountPaid !== 0 || remote.providerStatus !== 'CANCELLED') return 'DEFERRED';
+    }
+    return (await releasePending(intent, 'EXPIRED'))?.status === 'EXPIRED' ? 'EXPIRED' : 'DEFERRED';
+  }
   async function qrView(result, checkRemote = false) {
     if (result.status !== 'PENDING') return result;
     const intents = col('paymentintents');
@@ -473,16 +692,22 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       // Wrap around to the beginning if we ran off the end of the cursor
       if (!overdue.length && scanAfterId) { scanAfterId = null; overdue = await page(null); }
       if (overdue.length) scanAfterId = overdue[overdue.length - 1]._id;
-      let expired = 0, deferred = 0;
+      let expired = 0, deferred = 0, settled = 0;
       for (const intent of [...cashOverdue, ...overdue]) {
         try {
-          const closed = intent.state === 'PENDING' ? (await verifyUnpaidAndRelease(intent, 'EXPIRED'))?.status === 'EXPIRED'
-            : await cashReconciliation.expireFallback(intent._id, at);
-          if (closed) expired++;
-          else deferred++;
+          if (intent.state === 'PENDING') {
+            const outcome = await reconcileOverduePending(intent, at);
+            if (outcome === 'EXPIRED') expired++;
+            else if (outcome === 'SETTLED') settled++;
+            else if (outcome !== 'ALREADY_SETTLED') deferred++;
+          } else {
+            const closed = await cashReconciliation.expireFallback(intent._id, at);
+            if (closed) expired++;
+            else deferred++;
+          }
         } catch { deferred++; }
       }
-      return { expired, deferred };
+      return { expired, deferred, settled };
     },
     async status(actor, receiptId) {
       const staffId = staffOnly(actor);
@@ -587,6 +812,18 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       }
       const reconcile = async session => {
         const intent = await intents.findOne({ _id: intentId, kind: 'COUNTER_BOOKING' }, { session });
+        // A signed IPN arriving after JOB-03 API-02 settled the exact transfer is a replay, not a second payment.
+        if (intent?.state === 'PAID' && receipt.providerCode === '00' && receipt.providerTransactionReference
+          && intent.providerReference === receipt.providerOrderCode && intent.amountVnd === receipt.amountVnd
+          && receipt.currency === 'VND'
+          && (!intent.paymentLinkId || intent.paymentLinkId === receipt.providerPaymentLinkId)
+          && await Command.exists({ _id: 'payos:' + counterLookupEventId(intent.providerReference, receipt.providerTransactionReference) }).session(session)
+          && await col('payments').findOne({
+            provider: 'PAYOS', providerTransactionReference: receipt.providerTransactionReference,
+            intentId: intent._id, state: { $in: ['VERIFIED', 'COUNTER_VERIFIED'] }
+          }, { session, projection: { _id: 1 } })) {
+          return { status: 'DUPLICATE' };
+        }
         const cashOutcome = await cashReconciliation.recordTransfer(intent, eventId, receipt, paidAt, session);
         if (cashOutcome) return cashOutcome;
         if (await Command.exists({ _id: key }).session(session)) return { status: 'DUPLICATE' };
@@ -610,9 +847,29 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         catch (error) { if (error.code !== 11000 || attempt >= 3) throw error; }
       }
     },
-    async expireLatePayment(intent, at, session) {
-      if (!session || intent.kind !== 'COUNTER_BOOKING' || !(intent.expiresAt instanceof Date) || intent.expiresAt > at) return false;
-      return (await releasePending(intent, 'EXPIRED', session, at))?.status === 'EXPIRED';
+    async settleLateWebhook({ eventId, receipt, decision }) {
+      const intentId = oid(decision.intentId), paidAt = new Date(receipt.receivedAt);
+      if (receipt.providerCode !== '00' || receipt.currency !== 'VND' || !receipt.providerTransactionReference
+        || !Number.isSafeInteger(receipt.amountVnd) || receipt.amountVnd <= 0 || !Number.isFinite(+paidAt)) return null;
+      const intent = await col('paymentintents').findOne({ _id: intentId, kind: 'COUNTER_BOOKING', provider: 'PAYOS' });
+      if (!intent || intent.state !== 'PENDING' || !(intent.expiresAt instanceof Date) || intent.expiresAt > paidAt) return null;
+      const remote = {
+        orderCode: Number(receipt.providerOrderCode),
+        amount: receipt.amountVnd,
+        amountPaid: receipt.amountVnd,
+        amountRemaining: 0,
+        providerStatus: 'PAID',
+        paymentLinkId: receipt.providerPaymentLinkId ?? '',
+        paidTransaction: { reference: receipt.providerTransactionReference, amountVnd: receipt.amountVnd }
+      };
+      if (!paidLookupMatches(intent, remote)) return null;
+      const outcome = await settlePaidCounterBasket(intent, remote, paidAt, {
+        webhookEventId: eventId,
+        webhookFingerprint: digest(receipt)
+      });
+      if (outcome === 'APPLIED') return { status: 'APPLIED' };
+      if (outcome === 'DUPLICATE') return { status: 'DUPLICATE' };
+      return null;
     },
     async settleVerified(actor, preview, receipt, session) {
       const created = await execute(actor, preview.input, receipt, session, preview.totals);

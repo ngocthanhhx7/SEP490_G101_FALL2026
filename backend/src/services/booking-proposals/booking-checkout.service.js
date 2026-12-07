@@ -247,6 +247,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (onlineCheckout && !counter && !onlineVisitLocations(presentation).length)
             fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
           const durationMinutes = presentation?.durationMinutes ?? (pricing.billingMode === 'PER_KM' ? 60 : null);
+          if (onlineCheckout && !counter && pricing.billingMode !== 'PER_DAY' && !Number.isSafeInteger(durationMinutes))
+            fail('SERVICE_DURATION_REQUIRED', 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.', 409);
           if (onlineCheckout && !counter &&
             (pricing.billingMode !== 'PER_DAY' && selection.durationMinutes !== durationMinutes
               || PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes((await serviceModel(connection).findById(selection.serviceId).select('code').session(session).lean())?.code) && pricing.billingMode === 'PER_UNIT' && quoted.lines?.[0]?.amountVnd !== price.amountVnd * quoted.visitCount))
@@ -288,21 +290,21 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             let privateAccessNotes = '', selectedAddress;
             let serviceAddress = facilityAddress, areaCode = 'DISTRICT_HAI_BA_TRUNG', point = facilityCoordinates ? { type: 'Point', coordinates: [...facilityCoordinates] } : undefined;
             if (row.location !== 'FACILITY') {
-              const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null },
+              const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE',
                 ...(counter ? {} : { profileHidden: { $ne: true } }) }).select('+location +point +privateAccessNotes').session(session).lean();
               if (!address) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
               serviceAddress = address.location;
               areaCode = address.areaCode;
               try { await createServiceAreaCatalog(connection).assertOpen(areaCode, session); }
               catch (error) {
-                if (counter && error.code === 'WORK_AREA_CLOSED')
+                if (error.code === 'WORK_AREA_CLOSED') {
                   throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', {
                     fields: { addressId: row.addressId }
                   });
-                if (error.code === 'WORK_AREA_CLOSED') fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'ADDRESS_OUT_OF_SERVICE_AREA',
-                  'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
+                }
                 throw error;
               }
+              if (!address.pointConfirmedAt) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
               point = address.point;
               privateAccessNotes = address.privateAccessNotes ?? '';
               selectedAddress = address;

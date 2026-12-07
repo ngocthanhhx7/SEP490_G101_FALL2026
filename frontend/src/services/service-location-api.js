@@ -20,7 +20,8 @@ export function createServiceLocationApi(request) {
       const ack = result.data;
       if (result.status !== 200 || ack?.serviceId !== serviceId || ack.version !== body.expectedVersion + 1
         || !validLocations(ack.locations) || ack.locations.length !== body.locations.length
-        || !body.locations.every(value => ack.locations.includes(value)))
+        || !body.locations.every(value => ack.locations.includes(value))
+        || (body.durationMinutes !== undefined && ack.durationMinutes !== body.durationMinutes))
         throw new ApiError('INVALID_RESPONSE', result.status);
       return result;
     }
