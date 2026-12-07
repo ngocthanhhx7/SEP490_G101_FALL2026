@@ -2020,7 +2020,12 @@ test('UC-41 GBR-24 confirms an urgent assignment once and returns the MSG81 chec
   const send = (input, key = 'test-handover-confirmation') => request(app).post(path + '/handover-confirmations')
     .set({ 'x-test-actor': sitter.userId, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': key, Host: 'localhost', Origin: 'http://localhost' }).send(input);
   const input = { expectedVersion: current.version, careVersion: current.care.version, acknowledged: true };
-  await send({ ...input, acknowledged: false }).expect(422);
+  const unack = await send({ ...input, acknowledged: false }).expect(422);
+  expect(unack.body.error).toMatchObject({
+    code: 'VALIDATION_FAILED',
+    messageCode: 'MSG01',
+    fieldErrors: { acknowledged: 'Trường này là bắt buộc.' }
+  });
   await send({ ...input, expectedVersion: current.version + 1 }).expect(409);
   await send({ ...input, careVersion: 'a'.repeat(64) }, 'test-handover-stale-care').expect(409);
   const first = (await send(input).expect(200)).body.data;
@@ -2033,8 +2038,67 @@ test('UC-41 GBR-24 confirms an urgent assignment once and returns the MSG81 chec
     careAcknowledgement: { sitterId: sitter.userId, version: input.careVersion, acknowledgedAt: new Date(clock()) }
   });
   expect((await access().expect(200)).body.data.privateAccessNotes).toBe('synthetic access note');
+  expect(await connection.collection('employeescheduleevents').countDocuments({ type: 'VisitAccessNotesViewed', visitId: String(row._id) })).toBe(1);
+  const summaryAfter = await finance.readAssignedVisitSummary(sitter, String(row._id));
+  expect(summaryAfter).toMatchObject({
+    visitId: String(row._id),
+    startAt: new Date('2026-10-30T03:20:00.000Z'),
+    endAt: row.endAt
+  });
+  expect(summaryAfter.handoverPending).toBeUndefined();
   await expect(checkIn(first.version, 'check-in-after-handover')).resolves.toMatchObject({ state: 'IN_PROGRESS' });
   expect(await connection.collection('notifications').countDocuments({ eventType: 'VisitHandoverConfirmed', recipientId: staff.userId, 'metadata.visitId': String(row._id) })).toBe(1);
+});
+
+test('IT-N06 (IT-MAS-01): offers list and detail include serverNow and mark previouslyCared only for pets sitter cared for before', async () => {
+  const sitter = await employee();
+  const petCaredId = String(oid());
+  const petNewId = String(oid());
+  await connection.collection('visits').insertOne({
+    _id: oid(),
+    bookingId: oid(),
+    sitterId: new mongoose.Types.ObjectId(sitter.userId),
+    petIds: [new mongoose.Types.ObjectId(petCaredId)],
+    state: 'COMPLETED',
+    startAt: new Date('2026-10-20T01:00:00.000Z'),
+    endAt: new Date('2026-10-20T02:00:00.000Z'),
+    version: 3,
+    snapshots: { pets: [{ id: petCaredId, name: 'Milo', species: 'DOG' }] }
+  });
+  const offerId = oid();
+  await connection.collection('employeevisitoffers').insertOne({
+    _id: offerId,
+    visitId: oid(),
+    sitterId: sitter.userId,
+    state: 'PENDING',
+    version: 0,
+    offeredAt: new Date(clock()),
+    deadline: new Date(clock() + 15 * 60000),
+    startAt: new Date(clock() + 2 * 3600000),
+    endAt: new Date(clock() + 3 * 3600000),
+    serviceName: 'Chăm sóc tại nhà',
+    areaCode: 'Q1',
+    pets: [
+      { id: petCaredId, name: 'Milo', species: 'DOG' },
+      { id: petNewId, name: 'Bơ', species: 'CAT' }
+    ]
+  });
+
+  const listed = (await request(app).get('/api/v1/employee-scheduling/offers')
+    .set('x-test-actor', sitter.userId).expect(200)).body.data;
+  expect(listed.serverNow).toBe(new Date(clock()).toISOString());
+  const row = listed.items.find(item => item.id === String(offerId));
+  expect(row.pets).toEqual([
+    { id: petCaredId, name: 'Milo', species: 'DOG', previouslyCared: true },
+    { id: petNewId, name: 'Bơ', species: 'CAT' }
+  ]);
+
+  const detail = (await request(app).get(`/api/v1/employee-scheduling/offers/${offerId}`)
+    .set('x-test-actor', sitter.userId).expect(200)).body.data;
+  expect(detail.pets).toEqual([
+    { id: petCaredId, name: 'Milo', species: 'DOG', previouslyCared: true },
+    { id: petNewId, name: 'Bơ', species: 'CAT' }
+  ]);
 });
 
 test('UC-41 GBR-24 payroll onTime treats equally late first assignments and replacements differently', async () => {
