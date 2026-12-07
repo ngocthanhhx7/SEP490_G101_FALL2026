@@ -39,6 +39,7 @@ const metadata = [
   ["M34","/services","Dịch vụ","services","root",["GUEST","CUSTOMER"]],
   ["M35","/services/:serviceId","Chi tiết dịch vụ","services","detail",["GUEST","CUSTOMER"]],
   ["M36","/booking/:serviceId","Đặt dịch vụ","services","task",["CUSTOMER"]],
+  ["M36B","/booking","Đặt dịch vụ","services","task",["CUSTOMER"]],
   ["M37","/grooming-booking","Đặt lịch grooming","services","task",["CUSTOMER"]],
   ["M38","/products","Cửa hàng","shop","root",["GUEST","CUSTOMER"]],
   ["M39","/products/:productId","Chi tiết sản phẩm","shop","detail",["GUEST","CUSTOMER"]],

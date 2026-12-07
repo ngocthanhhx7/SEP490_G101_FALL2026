@@ -19,7 +19,7 @@ const config = {
     ['Phiếu lương', SITTER_PAY_SLIPS_PATH, ReceiptText],
     ['Lương và tạm ứng', '/sitter/payroll', Wallet]
   ] },
-  customer: { title: 'Chăm sóc của bạn', links: [['Đặt dịch vụ', '/services', CalendarDays], ['Đơn chăm sóc', '/account/bookings', ClipboardList], ['Thú cưng của tôi', '/account/pets', Users]] }
+  customer: { title: 'Chăm sóc của bạn', links: [['Đặt dịch vụ', '/booking', CalendarDays], ['Đơn chăm sóc', '/account/bookings', ClipboardList], ['Thú cưng của tôi', '/account/pets', Users]] }
 };
 const states = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy', STAFF_CLOSED: 'Đã đóng' };
 

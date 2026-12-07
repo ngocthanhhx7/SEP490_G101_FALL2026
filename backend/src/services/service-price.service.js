@@ -1,7 +1,17 @@
 import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
+import { pricingModels } from '../models/pricing.model.js';
+import { serviceModel } from '../models/service.model.js';
 import { AppError } from '../utils/app-error.js';
 import { parsePriceHistoryQuery } from '../validators/service-price-history.validator.js';
+
+function billingModeForUnit(unitLabel) {
+  const unit = String(unitLabel ?? '').trim().toLowerCase();
+  if (unit === 'ngày') return 'PER_DAY';
+  if (unit === 'km') return 'PER_KM';
+  if (unit === 'tiếng' || unit === '30 phút') return 'PER_UNIT';
+  return 'PER_VISIT';
+}
 
 function invalid(message = 'Price configuration is invalid') {
   throw new AppError(422, 'VALIDATION_FAILED', message);
@@ -93,6 +103,41 @@ export function createServicePriceService({ connection, PriceVersion, serviceExi
           currency: 'VND', unitLabel: input.unitLabel, effectiveAt: input.effectiveAt,
           changedBy: new Types.ObjectId(actor.userId), reason: input.reason, recordedAt: now
         }], { session });
+        // Initialize an approved base PricingPolicy only when Admin actually saves a price
+        // for a service that has no pricing policy yet; never invent a default price.
+        if (typeof connection.model === 'function') {
+          const { PricingPolicy } = pricingModels(connection);
+          const existingPolicy = await PricingPolicy.exists({ serviceId: id }).session(session);
+          if (!existingPolicy) {
+            const Service = serviceModel(connection);
+            const parent = await Service.findById(id).select('presentation.durationMinutes').session(session).lean();
+            const billingMode = billingModeForUnit(input.unitLabel);
+            const unitMinutes = input.unitLabel.trim().toLowerCase() === '30 phút'
+              ? 30
+              : (parent?.presentation?.durationMinutes ?? 60);
+            await PricingPolicy.create([{
+              serviceId: id,
+              version: 1,
+              status: 'APPROVED',
+              effectiveAt: input.effectiveAt,
+              approvedAt: now,
+              approvedBy: new Types.ObjectId(actor.userId),
+              reason: input.reason,
+              billingMode,
+              unitMinutes,
+              maxPets: 1,
+              extraPetBps: 0,
+              maxSurchargeBps: 13500,
+              orderStepVnd: 5000000,
+              orderStepBps: 0,
+              maxOrderTierBps: 2000,
+              groupStrategy: 'MAX',
+              comboPerVisitBps: 0,
+              comboMaxBps: 0,
+              rules: []
+            }], { session });
+          }
+        }
         return priceView(price.toObject());
       }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
     } catch (error) { duplicateConflict(error); }

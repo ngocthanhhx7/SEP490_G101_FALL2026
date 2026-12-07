@@ -19,6 +19,7 @@ const STATUS_MESSAGES = Object.freeze({
 
 export function apiErrorFeedback(error, fallback = 'Chưa thể hoàn tất yêu cầu. Vui lòng thử lại sau.') {
   if (error?.code === 'ACCOUNT_LOCKED') return 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Paw World.';
+  if (error?.code === 'SERVICE_DURATION_REQUIRED') return 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.';
   if (error?.code === 'VISIT_SCHEDULE_OVERLAP') return 'Thú cưng đã có buổi chăm trùng giờ. Chọn thời gian khác hoặc xem lại lịch đã đặt.';
   if (error?.code === 'NETWORK_ERROR') return 'Không thể kết nối máy chủ. Kiểm tra kết nối và trạng thái yêu cầu trước khi gửi lại.';
   if (error?.code === 'TIMEOUT') return 'Chưa nhận được xác nhận trong thời gian chờ. Kiểm tra lại trạng thái trước khi gửi lại yêu cầu.';

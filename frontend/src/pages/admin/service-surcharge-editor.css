@@ -1,0 +1,9 @@
+.surcharge-editor { display: grid; gap: 20px; }
+.surcharge-section { display: grid; gap: 12px; padding: 14px; border: 1px solid #e0e3e8; border-radius: 8px; background: #fafbfd; }
+.surcharge-section h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.surcharge-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.surcharge-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: #fff; border: 1px solid #e0e3e8; border-radius: 6px; font-size: 14px; }
+.surcharge-rule-meta { display: grid; gap: 2px; }
+.surcharge-rule-meta small { color: #667080; font-size: 12px; }
+.surcharge-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: end; }
+.surcharge-empty { margin: 0; color: #667080; font-size: 13px; }

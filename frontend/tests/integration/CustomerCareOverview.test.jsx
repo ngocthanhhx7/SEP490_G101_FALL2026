@@ -10,7 +10,7 @@ test('shows authoritative counters, empty schedule and booking link', async () =
   show({ read: async () => result() });
   expect(await screen.findByText('Chưa có lịch chăm sóc')).toBeVisible();
   expect(screen.getByText('2')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/services');
+  expect(screen.getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/booking');
 });
 test('date filter and pagination retain server cursor and reset on new filters', async () => {
   const api = { read: jest.fn(async () => result([{ id: 'synthetic-visit', startsAt: '2026-11-01T01:00:00Z', state: 'ASSIGNED' }], 'cursor-two')) };
