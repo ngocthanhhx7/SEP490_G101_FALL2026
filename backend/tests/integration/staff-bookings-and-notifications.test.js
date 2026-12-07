@@ -269,6 +269,155 @@ describe('IT-N03: GET /api/v1/staff/bookings', () => {
       .set(cookieFor(staffUser))
       .expect(422);
   });
+
+  test('date filter handles >500 rescheduled visits without dropping newest booking, excludes stale snapshot dates, and paginates stably', async () => {
+    const baseHex = '67600000000000000000';
+    const bookingDocs = [];
+    const visitDocs = [];
+    const oldDate = new Date('2026-12-10T02:00:00Z');
+    const oldEnd = new Date('2026-12-10T03:00:00Z');
+    const targetDate = new Date('2026-12-20T02:00:00Z');
+    const targetEnd = new Date('2026-12-20T03:00:00Z');
+
+    // 1 legacy snapshot-only booking (no live visit docs) on targetDate — oldest _id
+    const legacyId = new Types.ObjectId(`${baseHex}0000`);
+    bookingDocs.push({
+      _id: legacyId,
+      bookingCode: 'LEGACY-SNAP-001',
+      customerId: customerA.oid,
+      state: 'CONFIRMED',
+      paymentMode: 'PREPAY',
+      paymentState: 'PAID',
+      visitIds: [],
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      checkoutSnapshot: {
+        customerVisits: [{
+          _id: new Types.ObjectId(),
+          startAt: targetDate,
+          endAt: targetEnd,
+          snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Miu' }] }
+        }]
+      }
+    });
+
+    // 501 bookings rescheduled from oldDate (snapshot) to targetDate (live visit)
+    const expectedIds = [];
+    for (let i = 0; i < 501; i += 1) {
+      const bookingId = new Types.ObjectId(`${baseHex}${String(i + 1).padStart(4, '0')}`);
+      const visitId = new Types.ObjectId();
+      expectedIds.push(String(bookingId));
+      bookingDocs.push({
+        _id: bookingId,
+        bookingCode: `REVIEW-${String(i).padStart(3, '0')}`,
+        customerId: customerB.oid,
+        state: 'ASSIGNED',
+        paymentMode: 'PREPAY',
+        paymentState: 'PAID',
+        visitIds: [visitId],
+        createdAt: new Date(Date.parse('2026-12-02T00:00:00Z') + i * 1000),
+        checkoutSnapshot: {
+          customerVisits: [{
+            _id: visitId,
+            startAt: oldDate,
+            endAt: oldEnd,
+            snapshots: { serviceName: 'Dắt chó đi dạo', careMinutes: 30, pets: [{ name: 'Bơ' }] }
+          }]
+        }
+      });
+      visitDocs.push({
+        _id: visitId,
+        bookingId,
+        customerId: customerB.oid,
+        sitterId: sitterUser.oid,
+        state: 'ASSIGNED',
+        startAt: targetDate,
+        endAt: targetEnd,
+        snapshots: { serviceName: 'Dắt chó đi dạo', careMinutes: 30, pets: [{ name: 'Bơ' }] }
+      });
+    }
+
+    // 1 booking with SUPERSEDED visit on oldDate and live visit on 2026-12-21
+    const supersededBookingId = new Types.ObjectId(`${baseHex}0999`);
+    const oldVisitId = new Types.ObjectId();
+    const liveVisitId = new Types.ObjectId();
+    bookingDocs.push({
+      _id: supersededBookingId,
+      bookingCode: 'RESCHED-SUP-001',
+      customerId: customerA.oid,
+      state: 'ASSIGNED',
+      paymentMode: 'PREPAY',
+      paymentState: 'PAID',
+      visitIds: [liveVisitId],
+      createdAt: new Date('2026-12-03T00:00:00Z'),
+      checkoutSnapshot: {
+        customerVisits: [{
+          _id: oldVisitId,
+          startAt: oldDate,
+          endAt: oldEnd,
+          snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+        }]
+      }
+    });
+    visitDocs.push(
+      {
+        _id: oldVisitId,
+        bookingId: supersededBookingId,
+        customerId: customerA.oid,
+        state: 'SUPERSEDED',
+        startAt: oldDate,
+        endAt: oldEnd,
+        snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+      },
+      {
+        _id: liveVisitId,
+        bookingId: supersededBookingId,
+        customerId: customerA.oid,
+        sitterId: sitterUser.oid,
+        state: 'ASSIGNED',
+        startAt: new Date('2026-12-21T02:00:00Z'),
+        endAt: new Date('2026-12-21T03:00:00Z'),
+        snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Milo' }] }
+      }
+    );
+
+    await col('bookings').insertMany(bookingDocs);
+    await col('visits').insertMany(visitDocs);
+
+    // Query targetDate across all cursor pages (limit=50)
+    const collected = [];
+    let nextCursor = null;
+    let pageCount = 0;
+    do {
+      const url = '/api/v1/staff/bookings?from=2026-12-20&to=2026-12-20&limit=50'
+        + (nextCursor ? '&cursor=' + encodeURIComponent(nextCursor) : '');
+      const res = await request(app).get(url).set(cookieFor(staffUser)).expect(200);
+      collected.push(...res.body.data.items);
+      nextCursor = res.body.data.nextCursor;
+      pageCount += 1;
+      expect(pageCount).toBeLessThanOrEqual(20);
+    } while (nextCursor);
+
+    // Page 1 must start with newest booking REVIEW-500, no duplicates, no dropped items
+    expect(collected[0].bookingCode).toBe('REVIEW-500');
+    expect(collected.at(-1).bookingCode).toBe('LEGACY-SNAP-001');
+    expect(collected).toHaveLength(502);
+    expect(new Set(collected.map(item => item.id)).size).toBe(502);
+    expect(collected.map(item => item.id)).toEqual([...expectedIds.reverse(), String(legacyId)]);
+
+    // Stale oldDate (2026-12-10) must NOT match any rescheduled booking or superseded visit
+    const oldDateRes = await request(app)
+      .get('/api/v1/staff/bookings?from=2026-12-10&to=2026-12-10')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(oldDateRes.body.data.items).toEqual([]);
+
+    // Live replacement visit on 2026-12-21 matches RESCHED-SUP-001
+    const dec21Res = await request(app)
+      .get('/api/v1/staff/bookings?from=2026-12-21&to=2026-12-21')
+      .set(cookieFor(staffUser))
+      .expect(200);
+    expect(dec21Res.body.data.items.map(item => item.bookingCode)).toEqual(['RESCHED-SUP-001']);
+  });
 });
 
 describe('IT-N24: Visit notification deepLinks and intent resolution', () => {

@@ -5,7 +5,6 @@ import { fail, id } from '../validators/pet-care.validator.js';
 import { parseStaffBookingsQuery } from '../validators/staff-bookings.validator.js';
 
 const NAME_MATCH_LIMIT = 200;
-const DATE_VISIT_BOOKING_LIMIT = 500;
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -111,20 +110,11 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
         andClauses.push({ $or: searchOr });
       }
 
+      let startAt = null;
       if (parsed.from || parsed.to) {
-        const startAt = {};
+        startAt = {};
         if (parsed.from) startAt.$gte = new Date(`${parsed.from}T00:00:00+07:00`);
         if (parsed.to) startAt.$lt = new Date(new Date(`${parsed.to}T00:00:00+07:00`).getTime() + 86400000);
-        const matchingVisits = await connection.db.collection('visits').find(
-          { startAt, state: { $ne: 'SUPERSEDED' } },
-          { projection: { bookingId: 1 }, maxTimeMS: 2000 }
-        ).limit(DATE_VISIT_BOOKING_LIMIT).toArray();
-        const matchedBookingIds = [...new Map(
-          matchingVisits.filter(v => v.bookingId).map(v => [String(v.bookingId), v.bookingId])
-        ).values()];
-        const dateOr = [{ 'checkoutSnapshot.customerVisits': { $elemMatch: { startAt } } }];
-        if (matchedBookingIds.length > 0) dateOr.push({ _id: { $in: matchedBookingIds } });
-        andClauses.push({ $or: dateOr });
       }
 
       if (parsed.cursor) {
@@ -155,11 +145,64 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
         'checkoutSnapshot.customerVisits.snapshots.care.pets.name': 1
       };
 
-      const rows = await connection.db.collection('bookings')
-        .find(filter, { projection, maxTimeMS: 5000 })
-        .sort({ _id: -1 })
-        .limit(parsed.limit + 1)
-        .toArray();
+      const rows = startAt
+        ? await connection.db.collection('bookings').aggregate([
+          { $match: filter },
+          { $sort: { _id: -1 } },
+          {
+            $lookup: {
+              from: 'visits',
+              let: { bookingId: '$_id' },
+              pipeline: [
+                {
+                  $match: {
+                    $expr: { $eq: ['$bookingId', '$$bookingId'] },
+                    state: { $ne: 'SUPERSEDED' }
+                  }
+                },
+                {
+                  $group: {
+                    _id: null,
+                    matched: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $ne: ['$startAt', null] },
+                              ...(startAt.$gte ? [{ $gte: ['$startAt', startAt.$gte] }] : []),
+                              ...(startAt.$lt ? [{ $lt: ['$startAt', startAt.$lt] }] : [])
+                            ]
+                          },
+                          1,
+                          0
+                        ]
+                      }
+                    }
+                  }
+                }
+              ],
+              as: '_visitDateCheck'
+            }
+          },
+          {
+            $match: {
+              $or: [
+                { '_visitDateCheck.0.matched': { $gt: 0 } },
+                {
+                  '_visitDateCheck.0': { $exists: false },
+                  'checkoutSnapshot.customerVisits': { $elemMatch: { startAt } }
+                }
+              ]
+            }
+          },
+          { $limit: parsed.limit + 1 },
+          { $project: projection }
+        ], { maxTimeMS: 10000 }).toArray()
+        : await connection.db.collection('bookings')
+          .find(filter, { projection, maxTimeMS: 5000 })
+          .sort({ _id: -1 })
+          .limit(parsed.limit + 1)
+          .toArray();
 
       const page = rows.slice(0, parsed.limit);
       if (page.some(row => typeof row.state !== 'string' || !row.state)) {
