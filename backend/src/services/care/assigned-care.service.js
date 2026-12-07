@@ -96,13 +96,16 @@ export function createAssignedCareService({ connection, repository, clock = Date
       return uow.run(async session => {
         const { visit } = await load(actor, visitId, session);
         const at = new Date(clock());
+        if (visit.checkOutAt !== null && visit.checkOutAt !== undefined) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
         if (at.getTime() < visit.startAt.getTime() - 3600000) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
         if (instructionPendingAck(visit) || visit.careAcknowledgement?.sitterId !== actor.userId || visit.careAcknowledgement.version !== fingerprint(visit))
           fail('CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED', 'Acknowledge current care snapshot', 403);
-        const privateAccessNotes = visit.snapshots.care.privateAccessNotes ?? '';
+        const privateAccessNotes = visit.careInstructions?.homeAccessNote !== undefined
+          ? visit.careInstructions.homeAccessNote
+          : (visit.snapshots.care.privateAccessNotes ?? '');
         if (typeof privateAccessNotes === 'string' && privateAccessNotes.trim()) {
           await models.EmployeeScheduleEvent.create([{
-            type: ACCESS_NOTE_VIEWED, actorId: actor.userId, visitId: String(visit._id), at
+            type: ACCESS_NOTE_VIEWED, actorId: actor.userId, actorRole: 'PET_SITTER', visitId: String(visit._id), at
           }], { session });
         }
         return { visitId, privateAccessNotes, expiresAt: null };

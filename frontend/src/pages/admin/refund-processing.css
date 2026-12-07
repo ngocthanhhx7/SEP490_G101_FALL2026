@@ -79,13 +79,30 @@
   background: #e7effd;
   color: #1d4e90;
 }
-.refund-processing__status--approved, .refund-processing__status--reduced {
+.refund-processing__status--approved, .refund-processing__status--reduced, .refund-processing__status--paid {
   color: #185d40;
   background: #e3f4eb;
 }
-.refund-processing__status--rejected {
+.refund-processing__status--transfer_pending {
+  color: #7c4a03;
+  background: #fef3c7;
+}
+.refund-processing__status--rejected, .refund-processing__status--failed {
   color: #8e2342;
   background: #fbe6ee;
+}
+.refund-processing__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+.refund-processing__badge-simulated {
+  border-radius: 1rem;
+  padding: .24rem .55rem;
+  font: 800 .8rem/1.25 var(--pwc-font-body);
+  background: #f3e8ff;
+  color: #5b21b6;
 }
 .refund-processing__list > .pwc-notice, .refund-processing__empty, .refund-processing__paging { padding: 1rem; }
 .refund-processing__detail { display: grid; gap: 1rem; padding: clamp(1rem, 2.2vw, 1.75rem); }
@@ -123,15 +140,35 @@
 .refund-processing__form, .refund-processing__form > div { display: grid; gap: .5rem; }
 .refund-processing__form { gap: 1rem; }
 .refund-processing__form label { font-weight: 800; }
-.refund-processing__form :is(input, textarea) {
+.refund-processing__form :is(input, textarea, select) {
   min-width: 0;
-  min-height: var(--pwc-target);
+  min-height: 44px;
   border: 1px solid var(--refund-border);
   border-radius: var(--pwc-radius-control);
   background: var(--pwc-surface);
   color: inherit;
   padding: .65rem .85rem;
   font: inherit;
+}
+.refund-processing__form select {
+  width: 100%;
+  min-height: 44px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: #ffffff;
+  background-image: none;
+  cursor: pointer;
+}
+.refund-processing__form select::-ms-expand {
+  display: none;
+}
+.refund-processing__form select:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+.refund-processing__form select:disabled {
+  cursor: not-allowed;
 }
 .refund-processing__form input[inputmode="numeric"] { width: min(100%, 16rem); }
 .refund-processing__form textarea { width: 100%; resize: vertical; }

@@ -423,7 +423,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
     setStep(0);
     setPreview(null);
     setUncertain(false);
-    if (failure.code === 'CHECKOUT_ADDRESS_UNAVAILABLE') {
+    if (['CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
       setActiveVisit(visitIndex);
       setAddressId('');
       setAddressError(errorText(failure));
@@ -491,7 +491,8 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       } else if (failure.code === 'VISIT_SCHEDULE_OVERLAP') {
         returnToDraft(failure, values.length);
         setBookingConflict(PET_ALREADY_BOOKED(failure.fieldErrors?.petName ?? 'Bé'));
-      } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+      } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND',
+        'CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
         returnToDraft(failure, values.length);
       } else {
         setAvailable({ sitters: [] });
@@ -639,7 +640,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         : await api.confirm(command.current.body, command.current.key);
       onBooked(value);
     } catch (failure) {
-      if (['CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+      if (['CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
         returnToDraft(failure);
         return;
       }
