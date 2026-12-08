@@ -1,5 +1,17 @@
 import { ApiError } from './api-client.js';
 
+const renewalPath = employeeId => {
+  if (typeof employeeId !== 'string' || !/^[a-f0-9]{24}$/i.test(employeeId)) throw new ApiError('VALIDATION_FAILED', 422);
+  return `/payroll/contracts/${encodeURIComponent(employeeId)}/renewal`;
+};
+const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
+const validPrefill = value => isObject(value) && isObject(value.terms) && Object.values(value.terms).every(item => typeof item === 'string')
+  && isObject(value.sources) && Array.isArray(value.warnings) && value.warnings.every(item => typeof item === 'string');
+const checkedDocument = result => {
+  if (result.pending || !result.data?.id || !isObject(result.data.terms)) throw new ApiError('INVALID_RESPONSE');
+  return result.data;
+};
+
 export function createEmployeePayrollApi(request) {
   const query = values => {
     const params = new globalThis.URLSearchParams();
@@ -50,11 +62,19 @@ export function createEmployeePayrollApi(request) {
         throw new ApiError('INVALID_RESPONSE');
       return data;
     },
-    contract: async (body, key) => {
-      const result = await request('/payroll/contracts', { method: 'POST', body, idempotencyKey: key });
-      if (result.pending || !/^[a-f0-9]{24}$/i.test(result.data?.id ?? '') || result.data?.version !== body.expectedVersion + 1)
-        throw new ApiError('INVALID_RESPONSE');
-      return result.data;
+    // Replacement contract workflow (UC-21): same shape as the onboarding document API so the editor is shared.
+    renewal: {
+      get: async (employeeId, signal) => {
+        const result = await request(renewalPath(employeeId), { signal });
+        const data = result.data;
+        if (result.pending || data?.subject?.id !== employeeId || !Array.isArray(data.history) || !validPrefill(data.prefill))
+          throw new ApiError('INVALID_RESPONSE');
+        return data;
+      },
+      save: async (employeeId, body, key) =>
+        checkedDocument(await request(renewalPath(employeeId), { method: 'POST', body, idempotencyKey: key })),
+      decide: async (employeeId, documentId, body, key) =>
+        checkedDocument(await request(`${renewalPath(employeeId)}/${encodeURIComponent(documentId)}/decisions`, { method: 'POST', body, idempotencyKey: key }))
     },
     prepare: async (body, key) => {
       const result = await request('/payroll/statements', { method: 'POST', body, idempotencyKey: key });

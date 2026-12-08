@@ -6,6 +6,15 @@
 .employment-contract-editor select::-ms-expand { display: none; }
 .contract-readonly-value { display: block; min-height: 24px; padding: 10px; background: #f7f5f9; border: 1px solid #d8d0e3; border-radius: 6px; white-space: pre-wrap; }
 .employment-contract-editor input[type=checkbox] { width: auto; }
+.employment-contract-editor label.contract-check { display: flex; align-items: flex-start; gap: 10px; }
+.employment-contract-editor label.contract-check input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
+.current-contract-summary { margin: 24px 0 0; padding: 20px; border: 1px solid #d8d0e3; border-radius: 12px; background: #faf8fc; overflow-wrap: anywhere; }
+.current-contract-summary h3 { margin: 0 0 12px; }
+.current-contract-summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px 20px; margin: 0; }
+.current-contract-summary dt { font-size: 0.875rem; color: #5b5168; }
+.current-contract-summary dd { margin: 2px 0 0; font-weight: 600; }
+.current-contract-summary details { margin-top: 16px; }
+.current-contract-summary summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .employment-contract-editor button { padding: 12px; margin: 8px 8px 8px 0; min-height: 44px; font: inherit; cursor: pointer; }
 .employment-contract-print { background: white; color: #111; padding: 30px; margin: 20px auto; max-width: 800px; font: 15px/1.6 'Times New Roman', serif; }
 .employment-contract-print header { text-align: center; }
@@ -30,3 +39,4 @@
   html, body { background: #fff !important; }
   .pwc-print-document .employment-contract-print h1, .pwc-print-document .employment-contract-print h2 { font-family: 'Times New Roman', serif !important; }
 }
+.employment-contract-editor .contract-field-hint { color: #5b5168; font-size: 0.875rem; }
