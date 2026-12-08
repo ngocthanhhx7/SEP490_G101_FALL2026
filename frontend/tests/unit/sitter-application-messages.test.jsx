@@ -51,6 +51,10 @@ async function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText(/Mặt sau CCCD/), { target: { files: [validImage('back.jpg')] } });
   fireEvent.change(screen.getByLabelText(/Ảnh chân dung/), { target: { files: [validImage('portrait.jpg')] } });
   fireEvent.click(screen.getByLabelText(/Tôi đồng ý với Điều khoản dịch vụ/));
+  // The form is split into three phases; every field is filled, so both steps advance.
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục →' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục →' }));
+  expect(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ })).toBeVisible();
 }
 
 function makeApi(submitImpl) {
@@ -76,7 +80,7 @@ test('requires document particulars before uploading or submitting an applicatio
   await fillRequiredFields();
   fireEvent.change(screen.getByLabelText(/Giới tính theo giấy tờ/), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
-  expect(screen.getByText('Chọn giới tính theo giấy tờ.', { selector: 'small' })).toBeVisible();
+  expect(document.getElementById('sitter-error-gender')).toHaveTextContent('Trường này là bắt buộc.');
   expect(api.uploadDocument).not.toHaveBeenCalled();
   expect(api.submit).not.toHaveBeenCalled();
 });
@@ -122,7 +126,7 @@ test('ST-ONB-13 shows MSG38 with Vietnam dd/mm/yyyy date at top of form when rea
 test('ST-ONB-11 rejects oversized image, non-image file and >4MP image with MSG49 under the exact field and clears file', async () => {
   const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'a'.repeat(24) }));
   render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
-  await screen.findByText('Chăm sóc tại nhà');
+  await fillRequiredFields();
 
   const portraitInput = screen.getByLabelText(/Ảnh chân dung/);
   fireEvent.change(portraitInput, { target: { files: [validImage('huge.jpg', 'image/jpeg', 6 * 1024 * 1024)] } });
@@ -192,12 +196,15 @@ test('ST-ONB-10 shows MSG01 under empty email and phone fields while keeping for
   expect(document.getElementById('sitter-error-phone')).toHaveTextContent('Trường này là bắt buộc.');
   expect(api.submit).not.toHaveBeenCalled();
 
+  expect(emailInput).toHaveFocus();
+  expect(screen.queryByRole('button', { name: /Gửi hồ sơ ứng tuyển/ })).not.toBeInTheDocument();
+
   fireEvent.change(emailInput, { target: { value: 'khong-hop-le' } });
   fireEvent.change(phoneInput, { target: { value: '12345' } });
-  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục →' }));
 
-  expect(document.getElementById('sitter-error-contactValue')).toHaveTextContent('Email chưa đúng định dạng.');
-  expect(document.getElementById('sitter-error-phone')).toHaveTextContent('Nhập số điện thoại Việt Nam hợp lệ, ví dụ 0912345678.');
+  expect(document.getElementById('sitter-error-contactValue')).toHaveTextContent('Vui lòng nhập địa chỉ email hợp lệ.');
+  expect(document.getElementById('sitter-error-phone')).toHaveTextContent('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).');
   expect(api.submit).not.toHaveBeenCalled();
 });
 
@@ -217,8 +224,10 @@ test.each([
 
   await waitFor(() => {
     expect(document.getElementById(errorId)).toHaveTextContent(expectedText);
+    // The contact fields live in phase 1, so the form moves back there to show the error.
+    expect(document.getElementById(errorId)).toBeVisible();
   });
-  expect(document.getElementById(errorId)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Tiếp tục →' })).toBeVisible();
   expect(screen.getAllByText(expectedText)).toHaveLength(1);
 });
 
@@ -323,4 +332,31 @@ test('ST3-40a / ST-ONB-24 step 4 shows MSG01 under policy consent checkbox when 
   expect(consentCheckbox).toHaveFocus();
   expect(api.uploadDocument).not.toHaveBeenCalled();
   expect(api.submit).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['under 18 today (MSG39)', () => { const d = new Date(); return `${d.getFullYear() - 17}-01-01`; },
+    'Bạn phải đủ 18 tuổi để trở thành người chăm sóc thú cưng.'],
+  ['after today', () => '2999-01-01', 'Ngày sinh không được sau ngày hôm nay.'],
+  ['before 1900', () => '1899-12-31', 'Ngày sinh không hợp lệ.'],
+])('date of birth %s is refused under the field before submitting', async (_, birthDate, message) => {
+  const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'a'.repeat(24) }));
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại bước 1: Thông tin cá nhân' }));
+  fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: birthDate() } });
+  fireEvent.change(screen.getByLabelText(/Ngày cấp giấy tờ/), { target: { value: '2020-05-10' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục →' }));
+  expect(document.getElementById('sitter-error-dateOfBirth')).toHaveTextContent(message);
+  expect(screen.getByLabelText(/Ngày sinh/)).toHaveFocus();
+  expect(api.submit).not.toHaveBeenCalled();
+});
+
+test('the server MSG39 for an under-age applicant shows under the date of birth', async () => {
+  const api = makeApi(async () => { throw Object.assign(new Error('age'), { code: 'AGE_REQUIREMENT_NOT_MET', status: 422 }); });
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+  await waitFor(() => expect(document.getElementById('sitter-error-dateOfBirth'))
+    .toHaveTextContent('Bạn phải đủ 18 tuổi để trở thành người chăm sóc thú cưng.'));
 });

@@ -15,6 +15,7 @@ import { fixtureOperatorFilter, hasAnyFixtureAccount, isFixtureKey } from './fix
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
 import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
+import { SITTER_FIELD_MESSAGES, validateSitterApplicationFields } from '../validators/sitter-application-intake.validator.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * DAY_MS;
@@ -289,6 +290,10 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         'gender', 'residence', 'identityNumber', 'identityIssuedOn', 'identityIssuedBy', 'experience', 'requestedServices', 'workAreas', 'documents', 'policyVersions', 'employmentType', 'email', 'phone'].includes(key))) invalid();
     const dualContact = guestSubmission || body.email !== undefined || body.phone !== undefined;
     if (guestSubmission && (!applicant?.userId || actor?.userId)) throw new AppError(403, 'FORBIDDEN', 'Guest intake required');
+    const now = clock();
+    if (!Number.isFinite(now)) throw new TypeError('clock must return a timestamp');
+    // Every field the applicant fills in, at once (MSG01/MSG02/MSG03); the checks below stay as the last guard.
+    const checked = validateSitterApplicationFields(body, { now, dualContact });
     const employmentType = body.employmentType;
     if (employmentType !== undefined && !['FULL_TIME', 'PART_TIME'].includes(employmentType)) invalid('employmentType is invalid');
     const hasFamily = Object.hasOwn(body, 'familyAndMiddleName');
@@ -304,7 +309,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const contactChannel = dualContact ? 'EMAIL' : body.contactChannel;
     const contactValue = canonicalizeContact(contactChannel, dualContact ? body.email : body.contactValue);
     const contact = contactCrypto.lookup(contactChannel, contactValue);
-    const phone = dualContact ? contactCrypto.lookup('PHONE', canonicalizeContact('PHONE', normalizeVietnamPhone(body.phone) ?? body.phone)) : null;
+    const phone = dualContact ? contactCrypto.lookup('PHONE', canonicalizeContact('PHONE', checked.phone)) : null;
     const contactKeys = [contact.lookupKey, ...(phone ? [phone.lookupKey] : [])];
     const identityValue = canonicalIdentity(body.identityNumber);
     const identityLookupKey = hash(lookupSecret, `applicant-identity\0${identityValue}`);
@@ -312,10 +317,12 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const requestedServices = stringList(body.requestedServices, 'requestedServices');
     const workAreas = stringList(body.workAreas, 'workAreas');
     const documents = normalizeDocuments(body.documents);
-    const now = clock();
-    if (!Number.isFinite(now)) throw new TypeError('clock must return a timestamp');
     const ageEligible = isAdult(body.dateOfBirth, now);
-    if (!ageEligible) throw new AppError(422, 'AGE_REQUIREMENT_NOT_MET', 'Applicant must be at least 18 years old');
+    if (!ageEligible) {
+      throw new AppError(422, 'AGE_REQUIREMENT_NOT_MET', 'Applicant must be at least 18 years old', {
+        fieldErrors: { dateOfBirth: SITTER_FIELD_MESSAGES.MSG39 }
+      });
+    }
     const particulars = applicantParticulars(body, now, identityValue);
     const key = validateIdempotencyKey(idempotencyKey);
     const submissionKeyDigest = hash(lookupSecret, `application-submit\0${contact.lookupKey}\0${key}`);

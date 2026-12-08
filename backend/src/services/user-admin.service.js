@@ -5,6 +5,7 @@ import { ACCOUNT_ROLES } from '../constants/account-roles.js';
 import { isSingleRole } from '../utils/roles.js';
 import { normalizePersonNamePart } from '../utils/person-name.js';
 import { canonicalizeContact } from './contact-crypto.service.js';
+import { releaseSecondaryClaims } from './secondary-contact-claims.service.js';
 
 const ROLES = new Set(ACCOUNT_ROLES);
 const STAFF_CREATION_ROLES = new Set(['STAFF', 'SALE_STAFF']);
@@ -403,6 +404,9 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
             state: 'UNVERIFIED'
           }
         ], { session, ordered: true });
+        // The staff account now owns both values, so sign-up second-contact claims on them end.
+        await releaseSecondaryClaims(Contact, { channel: 'EMAIL', lookupKey: emailLookup.lookupKey }, session);
+        await releaseSecondaryClaims(Contact, { channel: 'PHONE', lookupKey: phoneLookup.lookupKey }, session);
 
         await Audit.create([{
           actorId: new Types.ObjectId(actor.userId),

@@ -32,6 +32,12 @@ The save transaction rechecks eligibility and returns the existing
 creating a LOGIN challenge. Unknown/replaced contacts return
 `409 REGISTRATION_REQUIRED` without OTP persistence or delivery. Verification
 still rechecks authoritative contact/account state before issuing a session.
+A value the customer gave as the second contact at sign-up is a `SECONDARY_UNVERIFIED`
+Contact (see `constants/contact-states.js`): it owns nothing and blocks no one; the first
+LOGIN with it, when no account owns the value, signs in to that customer and makes it
+VERIFIED. Registration, contact change and approved-sitter provisioning end other claims
+on a value they prove. `customer-registration.service.js` stores birth date, gender and
+the second contact with the new Customer.
 
 `single-account-role.service.js` owns bounded existing-user inspection, the
 explicitly confirmed operator migration and validator-only recovery. It never

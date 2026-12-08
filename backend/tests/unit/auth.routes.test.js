@@ -143,16 +143,20 @@ describe('auth route module HTTP contract', () => {
     const { server, otpService } = appFixture();
     const base = { challengeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', channel: 'EMAIL',
       contact: 'person@example.test', purpose: 'REGISTER', code: '123456',
-      policyVersions: { terms: 'terms-v1', privacy: 'privacy-v1' } };
+      policyVersions: { terms: 'terms-v1', privacy: 'privacy-v1' },
+      birthDate: '1995-09-05', gender: 'FEMALE', secondaryContact: { channel: 'PHONE', contact: '0912345678' } };
     await request(server).post('/api/v1/otp-verifications').send(base).expect(422);
-    await request(server).post('/api/v1/otp-verifications').send({ ...base, displayName: 'Sample Customer', password: 'forbidden' }).expect(422);
+    await request(server).post('/api/v1/otp-verifications')
+      .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An', password: 'forbidden' }).expect(422);
     expect(otpService.verify).not.toHaveBeenCalled();
 
     const response = await request(server).post('/api/v1/otp-verifications')
-      .send({ ...base, displayName: '  Sample   Customer  ' }).expect(200);
-    expect(otpService.verify).toHaveBeenCalledWith({ ...base, displayName: 'Sample Customer' });
+      .send({ ...base, familyAndMiddleName: '  Nguyễn   Văn ', givenName: 'An', displayName: 'Nguyễn Văn An' }).expect(200);
+    const expected = { ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An', displayName: 'Nguyễn Văn An',
+      secondaryContact: { channel: 'PHONE', contact: '+84912345678' } };
+    expect(otpService.verify).toHaveBeenCalledWith(expected);
     expect(response.body.data).toMatchObject({ verified: true, authenticated: true,
-      user: { id: auth.userId, displayName: 'Sample Customer', roles: ['CUSTOMER'] }, csrfToken: 'a'.repeat(43) });
+      user: { id: auth.userId, displayName: 'Nguyễn Văn An', roles: ['CUSTOMER'] }, csrfToken: 'a'.repeat(43) });
     expect(response.headers['set-cookie'][0]).toMatch(/HttpOnly/i);
     expect(JSON.stringify(response.body)).not.toContain('opaque-session-secret-never-return-this');
     expect(JSON.stringify(response.body)).not.toMatch(/password|person@example\.test|123456/i);
@@ -162,12 +166,27 @@ describe('auth route module HTTP contract', () => {
       .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An', displayName: 'Người Khác' }).expect(422);
     await request(server).post('/api/v1/otp-verifications')
       .send({ ...base, familyAndMiddleName: 'Nguyễn Văn', givenName: 'An' }).expect(200);
-    expect(otpService.verify).toHaveBeenCalledWith({
-      ...base,
-      familyAndMiddleName: 'Nguyễn Văn',
-      givenName: 'An',
-      displayName: 'Nguyễn Văn An',
-    });
+    expect(otpService.verify).toHaveBeenCalledWith(expected);
+  });
+
+  test('registration reports every wrong field with its own code before any OTP work', async () => {
+    const { server, otpService } = appFixture();
+    const response = await request(server).post('/api/v1/otp-verifications').send({
+      challengeId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', channel: 'EMAIL', contact: 'not-an-email', purpose: 'REGISTER',
+      code: '12', familyAndMiddleName: '', givenName: 'An2', birthDate: '2999-01-01', gender: 'X',
+      secondaryContact: { channel: 'PHONE', contact: '12345' }
+    }).expect(422);
+    expect(response.body.error).toMatchObject({ code: 'VALIDATION_FAILED', fieldErrors: {
+      familyAndMiddleName: 'MSG01', givenName: 'MSG12', birthDate: 'BIRTH_DATE_FUTURE', gender: 'GENDER_INVALID',
+      email: 'MSG02', phone: 'MSG03', code: 'OTP_FORMAT', agreement: 'MSG01'
+    } });
+    expect(otpService.verify).not.toHaveBeenCalled();
+
+    const challenge = await request(server).post('/api/v1/otp-challenges').send({
+      channel: 'EMAIL', contact: '', purpose: 'REGISTER', secondaryContact: { channel: 'PHONE', contact: '+12025550123' }
+    }).expect(422);
+    expect(challenge.body.error.fieldErrors).toEqual({ email: 'MSG01', phone: 'MSG03' });
+    expect(otpService.begin).not.toHaveBeenCalled();
   });
 
   test('protects contact changes and logout with same-origin CSRF checks', async () => {
