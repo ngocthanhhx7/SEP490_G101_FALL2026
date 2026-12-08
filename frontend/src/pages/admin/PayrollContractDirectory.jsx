@@ -18,15 +18,22 @@ const statusText = { ACTIVE: 'Đang hiệu lực', UPCOMING: 'Đã ký, chờ hi
 const term = row => `${displayDate(row.effectiveOn)} – ${row.endsOn ? displayDate(row.endsOn) : 'Không thời hạn'}`;
 const historyOf = row => (Array.isArray(row.history) ? row.history : []);
 
-// Earlier and upcoming signings of the same pet sitter, folded so that each sitter takes one row.
+const byNewest = (a, b) => b.effectiveOn.localeCompare(a.effectiveOn) || (b.version ?? 0) - (a.version ?? 0);
+// The next replacement to take effect is the earliest upcoming one, not the newest.
+const nextUpcoming = row => historyOf(row).filter(item => item.status === 'UPCOMING')
+  .sort((a, b) => a.effectiveOn.localeCompare(b.effectiveOn))[0];
+
+// All listed contracts of the pet sitter, folded so that each sitter takes one row; the row contract is marked.
 function ContractHistory({ row }) {
   const history = historyOf(row);
-  // Counts the other contracts listed; superseded records are not listed, so this is not the signing number.
+  // Superseded records are not listed, so the count can be lower than the signing number.
   if (!history.length) return <span className="payroll-contract-history__none">Không có hợp đồng khác</span>;
+  const all = [{ ...row, current: true }, ...history].sort(byNewest);
   return <details className="payroll-contract-history">
-    <summary aria-label={`Xem ${history.length} hợp đồng khác của ${row.employeeName}`}>Xem {history.length} hợp đồng khác</summary>
-    <ol>{history.map(item => <li key={item.id}>
-      <strong>Lần {item.version}</strong> · {types[item.employmentType]} · {money(item.monthlyBaseVnd)}
+    <summary aria-label={`Xem cả ${all.length} hợp đồng của ${row.employeeName}`}>Xem cả {all.length} hợp đồng</summary>
+    <ol>{all.map(item => <li key={item.id} className={item.current ? 'is-current' : undefined}>
+      <strong>Lần {item.version ?? 1}</strong> · {types[item.employmentType]} · {money(item.monthlyBaseVnd)}
+      {item.current && <em> · Đang hiển thị trên dòng</em>}
       <br /><span>{term(item)}</span> · <span>{statusText[item.status] ?? statusText.ENDED}</span>
     </li>)}</ol>
   </details>;
@@ -52,7 +59,7 @@ function buildColumns(onSelectEmployee, busy) {
       key: 'status',
       label: 'Trạng thái',
       render: row => {
-        const upcoming = row.status === 'ACTIVE' && historyOf(row).find(item => item.status === 'UPCOMING');
+        const upcoming = row.status === 'ACTIVE' && nextUpcoming(row);
         return <>{contractStatusBadge(row.status)}{upcoming && <small>HĐ mới từ {displayDate(upcoming.effectiveOn)}</small>}</>;
       },
     },

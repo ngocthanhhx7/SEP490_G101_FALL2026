@@ -460,7 +460,10 @@
   flex: 0 1 14rem;
 }
 
-.payroll-contract-history, .payroll-contract-history__none { display: block; margin: 0; line-height: inherit; }
+/* Beats the generic `.payroll-workspace details` margin so the cell starts on the first line. */
+.payroll-contract-directory .payroll-contract-history, .payroll-contract-directory .payroll-contract-history__none { display: block; margin: 0; line-height: inherit; }
+.payroll-contract-history li.is-current { font-weight: 600; }
+.payroll-contract-history li em { font-style: normal; color: var(--pa-link); }
 /* The summary text starts on the first line like the other cells; the 44 px target extends below it. */
 .payroll-contract-history summary { display: block; min-height: 44px; padding: 0; cursor: pointer; font: 800 0.875rem/1.5 var(--pwc-font-body); color: var(--pa-link); list-style: none; }
 .payroll-contract-directory .ops-table td { vertical-align: top; }

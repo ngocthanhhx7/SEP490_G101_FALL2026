@@ -602,7 +602,8 @@ test('a replacement contract lets the Admin update contact, residence and job pa
 test('contract list shows one row per pet sitter with earlier signings folded under Lịch sử', async () => {
   const api = apiFixture();
   const history = [
-    { id: 'h3', version: 3, employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, effectiveOn: '2027-01-01', endsOn: '2027-12-31', status: 'UPCOMING' },
+    { id: 'h4', version: 4, employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, effectiveOn: '2027-02-01', endsOn: '2027-12-31', status: 'UPCOMING' },
+    { id: 'h3', version: 3, employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, effectiveOn: '2027-01-01', endsOn: '2027-01-31', status: 'UPCOMING' },
     { id: 'h1', version: 1, employmentType: 'PART_TIME', monthlyBaseVnd: 3000000, effectiveOn: '2026-11-06', endsOn: '2026-11-08', status: 'ENDED' }
   ];
   api.listContracts.mockResolvedValue(directory([{ ...anRow, version: 2, endsOn: '2026-12-31', history },
@@ -612,14 +613,19 @@ test('contract list shows one row per pet sitter with earlier signings folded un
   const table = await screen.findByRole('table', { name: 'Hợp đồng người chăm sóc' });
   expect(within(table).getAllByRole('button', { name: /^Thay đổi hợp đồng của/ })).toHaveLength(2);
   const row = within(table).getByText('Đặng Văn An').closest('tr');
-  expect(within(row).getByText('01/12/2026 – 31/12/2026')).toBeInTheDocument();
+  expect(row.querySelector('td[data-column="Thời hạn"]')).toHaveTextContent('01/12/2026 – 31/12/2026');
+  // The next replacement to take effect is the earliest upcoming one.
   expect(within(row).getByText('HĐ mới từ 01/01/2027')).toBeInTheDocument();
-  const summary = within(row).getByText('Xem 2 hợp đồng khác');
+  const summary = within(row).getByText('Xem cả 4 hợp đồng');
   expect(summary.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(summary);
   const items = within(row).getAllByRole('listitem').map(item => item.textContent);
-  expect(items[0]).toMatch(/^Lần 3 · Toàn thời gian.*01\/01\/2027 – 31\/12\/2027 · Đã ký, chờ hiệu lực$/);
-  expect(items[1]).toMatch(/^Lần 1 · Bán thời gian.*06\/11\/2026 – 08\/11\/2026 · Đã kết thúc$/);
+  // Every listed contract appears, the row contract included and marked, newest start first.
+  expect(items).toHaveLength(4);
+  expect(items[0]).toMatch(/^Lần 4 · Toàn thời gian.*01\/02\/2027 – 31\/12\/2027 · Đã ký, chờ hiệu lực$/);
+  expect(items[1]).toMatch(/^Lần 3 · .*01\/01\/2027 – 31\/01\/2027 · Đã ký, chờ hiệu lực$/);
+  expect(items[2]).toMatch(/^Lần 2 · Toàn thời gian.* · Đang hiển thị trên dòng01\/12\/2026 – 31\/12\/2026 · Đang hiệu lực$/);
+  expect(items[3]).toMatch(/^Lần 1 · Bán thời gian.*06\/11\/2026 – 08\/11\/2026 · Đã kết thúc$/);
   expect(within(within(table).getByText('Trần Một Lần').closest('tr')).getByText('Không có hợp đồng khác')).toBeInTheDocument();
 });
 
