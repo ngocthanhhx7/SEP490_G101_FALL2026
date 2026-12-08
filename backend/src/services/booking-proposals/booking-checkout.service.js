@@ -4,13 +4,21 @@ import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { bookingCheckoutInput, bookingCheckoutBatchInput } from '../../validators/booking-checkout.validator.js';
 import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
+import {
+  FIXTURE_PAYMENT_SIMULATED_CODE,
+  SIMULATED_PAYMENT_PREFIX,
+  hasSimulatedPaymentData,
+  isFixtureAccount,
+  isFixtureKey
+} from '../fixture-isolation.service.js';
+import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
@@ -463,6 +471,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       );
       if (!intent) fail('RESOURCE_NOT_FOUND', 'Payment intent unavailable', 404);
       if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Payment link provider is unavailable', 503);
+      if (isFixtureKey(booking.fixtureKey) || hasSimulatedPaymentData(intent) || await isFixtureAccount(connection, actor.userId)) {
+        fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không sử dụng cổng thanh toán PayOS thật.', 409);
+      }
       let claimedRetry = false;
       if (intent.state !== 'FAILED' && intent.linkState === 'FAILED' && !intent.checkoutUrl && !intent.paymentLinkId) {
         // A deterministic rejection occurred before the provider accepted the
@@ -572,6 +583,118 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             { $set: { linkState: deterministicRefusal ? 'FAILED' : 'RECONCILIATION_REQUIRED' } });
           throw error;
         }
+      });
+    },
+    async simulatedPayment(actor, bookingId, key) {
+      customer(actor); id(bookingId); await assertFinanceSourceStorage(connection);
+      if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Idempotency key required');
+      const notifications = createDomainNotifications({ connection, clock });
+      return transact(async session => {
+        const isFixtureUser = await isFixtureAccount(connection, actor.userId, { session });
+        if (!isFixtureUser) {
+          fail('SIMULATED_PAYMENT_FIXTURE_ONLY', 'Thanh toán mô phỏng chỉ áp dụng cho tài khoản mô phỏng đồ án.', 403);
+        }
+        const booking = await owned(actor, bookingId, session);
+        if (booking.counterPaymentBookingId || booking.paymentMode !== 'PREPAY') {
+          fail('INVALID_STATE', 'Booking is not payable', 409);
+        }
+        const commandKey = `sim-booking:${String(booking._id)}:${key}`;
+        if (await commands.findById(commandKey).session(session).lean()) {
+          return view(booking, session);
+        }
+        const simRef = `${SIMULATED_PAYMENT_PREFIX}booking:${String(booking._id)}`;
+        if (booking.paymentState === 'PAID') {
+          const existingSim = await col('payments').findOne(
+            { bookingId: booking._id, providerTransactionReference: simRef, state: 'VERIFIED' },
+            { session, projection: { _id: 1 } }
+          );
+          if (existingSim) return view(booking, session);
+          fail('INVALID_STATE', 'Booking is already paid', 409);
+        }
+        const at = now();
+        if (booking.state !== 'AWAITING_PAYMENT' || booking.paymentState !== 'UNPAID') {
+          fail('INVALID_STATE', 'Booking is not payable', 409);
+        }
+        if (!(booking.paymentDeadlineAt instanceof Date) || booking.paymentDeadlineAt <= at) {
+          fail('BOOKING_PAYMENT_EXPIRED', 'Đã quá hạn thanh toán đơn.', 409);
+        }
+        let intent = await col('paymentintents').findOne(
+          { bookingId: booking._id, provider: 'PAYOS', state: { $in: ['PENDING', 'FAILED'] } },
+          { session, sort: { createdAt: -1, _id: -1 } }
+        );
+        const amountVnd = booking.paymentSnapshot?.amountVnd ?? intent?.amountVnd;
+        if (!Number.isSafeInteger(amountVnd) || amountVnd <= 0) {
+          fail('INVALID_STATE', 'Booking payment amount is missing', 409);
+        }
+        if (intent && booking.paymentSnapshot?.amountVnd !== undefined && intent.amountVnd !== amountVnd) {
+          fail('INVALID_STATE', 'Booking payment amount does not match payment intent', 409);
+        }
+        if (intent) {
+          const changed = await col('paymentintents').updateOne(
+            { _id: intent._id, version: intent.version },
+            { $set: { state: 'PAID', paidAt: at, providerTransactionReference: simRef, simulated: true }, $inc: { version: 1 } },
+            { session }
+          );
+          if (!changed.matchedCount) fail('COMMAND_PENDING', 'Payment intent changed concurrently', 409);
+        } else {
+          intent = { _id: new Types.ObjectId() };
+          await col('paymentintents').insertOne({
+            _id: intent._id,
+            bookingId: booking._id,
+            customerId: oid(actor.userId),
+            provider: 'PAYOS',
+            providerReference: String(randomInt(1000000000000, 200000000000000)),
+            providerTransactionReference: simRef,
+            simulated: true,
+            amountVnd,
+            currency: 'VND',
+            state: 'PAID',
+            paidAt: at,
+            version: 0,
+            expiresAt: booking.paymentDeadlineAt,
+            createdAt: at
+          }, { session });
+        }
+        const eventId = `sim-pay:${createHash('sha256').update(simRef).digest('hex')}`;
+        const paymentId = new Types.ObjectId();
+        await col('payments').insertOne({
+          _id: paymentId,
+          bookingId: booking._id,
+          intentId: intent._id,
+          provider: 'PAYOS',
+          providerEventId: eventId,
+          providerTransactionReference: simRef,
+          state: 'VERIFIED',
+          simulated: true,
+          ...(isFixtureKey(booking.fixtureKey) ? { fixtureKey: booking.fixtureKey } : {}),
+          receiptMoney: { amountVnd, currency: 'VND' },
+          verifiedAt: at,
+          receivedAt: at,
+          version: 0,
+          storageContractVersion: 1
+        }, { session });
+        const updated = await col('bookings').findOneAndUpdate(
+          { _id: booking._id, version: booking.version, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' },
+          { $set: { paymentState: 'PAID', state: 'DISPATCH_PENDING' }, $inc: { version: 1, financeGuardVersion: 1 } },
+          { session, returnDocument: 'after' }
+        );
+        if (!updated) fail('COMMAND_PENDING', 'Booking state changed concurrently', 409);
+        await events.create([{
+          _id: eventId,
+          type: 'PaymentVerified',
+          bookingId: String(booking._id),
+          resourceId: String(paymentId),
+          actorId: actor.userId,
+          at
+        }], { session });
+        await commands.create([{
+          _id: commandKey,
+          fingerprint: digest([booking._id, simRef]),
+          result: { bookingId: String(booking._id), status: 'PAID' },
+          createdAt: at
+        }], { session });
+        await notifications.payment({ eventId, booking: updated, reconciliation: false }, session);
+        return view(updated, session);
       });
     }
   };

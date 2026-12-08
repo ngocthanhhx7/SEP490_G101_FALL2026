@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { CUSTOMER_TIER_COLLECTIONS, CUSTOMER_TIER_LEASE_ID } from '../models/customer-tier.model.js';
 import { createUnitOfWork } from './unit-of-work.service.js';
 import { RECORDED_REFUND_STATES } from '../constants/booking-policy.js';
+import { fixtureOperatorFilter, loadFixtureUserIds } from './fixture-isolation.service.js';
 
 const LEASE_MS = 120000;
 const MAX_SPEND_ROWS = 10000;
@@ -53,6 +54,12 @@ export function createMongoCustomerTierRepository(connection) {
     return rows.map(row => ({ ...row, refunds: bySource.get(String(row.sourceId)) ?? [] }));
   }
 
+  async function nonFixtureCustomerIds(ids, session) {
+    if (!ids.length) return [];
+    const fixtureIds = await loadFixtureUserIds(connection, ids, { session });
+    return ids.filter(value => !fixtureIds.has(String(value)));
+  }
+
   return Object.freeze({
     async assertStorage() {
       const required = [...Object.values(CUSTOMER_TIER_COLLECTIONS), 'users', 'bookings', 'payments', 'productorders'];
@@ -80,8 +87,11 @@ export function createMongoCustomerTierRepository(connection) {
     },
 
     async listCustomers(after, limit, session) {
-      const rows = await users.find({ roles: ['CUSTOMER'], ...(after ? { _id: { $gt: after } } : {}) },
-        { session, maxTimeMS: QUERY_MS, projection: { _id: 1 } }).sort({ _id: 1 }).limit(limit).toArray();
+      const rows = await users.find({
+        roles: ['CUSTOMER'],
+        ...fixtureOperatorFilter(),
+        ...(after ? { _id: { $gt: after } } : {})
+      }, { session, maxTimeMS: QUERY_MS, projection: { _id: 1 } }).sort({ _id: 1 }).limit(limit).toArray();
       return rows.map(row => row._id);
     },
 
@@ -94,11 +104,16 @@ export function createMongoCustomerTierRepository(connection) {
       { session, maxTimeMS: QUERY_MS, projection: { tier: 1 } }).toArray(),
 
     async readReceipts(ids, { from, asOf }, session) {
+      const activeIds = await nonFixtureCustomerIds(ids, session);
+      if (!activeIds.length) return [];
       const rows = await boundedRows(col('bookings').aggregate([
-        { $match: { customerId: { $in: ids }, paymentMode: 'PREPAY' } },
+        { $match: { customerId: { $in: activeIds }, paymentMode: 'PREPAY' } },
         { $set: { receiptBookingId: { $ifNull: ['$counterPaymentBookingId', '$_id'] } } },
         { $lookup: { from: 'payments', localField: 'receiptBookingId', foreignField: 'bookingId', as: 'receipt', pipeline: [
-          { $match: { state: 'VERIFIED', $or: [{ verifiedAt: { $gte: from, $lt: asOf } }, { verifiedAt: { $not: { $type: 'date' } } }] } },
+          { $match: { state: 'VERIFIED',
+            providerTransactionReference: { $not: /^COURSEWORK_SIMULATION_ONLY:/u },
+            providerEventId: { $not: /^COURSEWORK_SIMULATION_ONLY:/u },
+            $or: [{ verifiedAt: { $gte: from, $lt: asOf } }, { verifiedAt: { $not: { $type: 'date' } } }] } },
           { $project: { receiptMoney: 1, verifiedAt: 1, counterReceiptId: 1, bookingAllocations: 1 } }
         ] } },
         { $unwind: '$receipt' },
@@ -115,14 +130,47 @@ export function createMongoCustomerTierRepository(connection) {
     },
 
     async readGrooming(ids, { from, asOf }, session) {
+      const activeIds = await nonFixtureCustomerIds(ids, session);
+      if (!activeIds.length) return [];
+      const notSimulatedRef = path => ({ [path]: { $not: /^COURSEWORK_SIMULATION_ONLY:/u } });
       const paymentInWindow = path => ({ [path]: { $gte: from, $lt: asOf } });
-      const shopPayment = { shopPayments: { $elemMatch: { amountVnd: { $gt: 0 },
-        $or: [paymentInWindow('paidAt'), { paidAt: { $not: { $type: 'date' } } }] } } };
+      const shopPayment = {
+        shopPayments: {
+          $elemMatch: {
+            amountVnd: { $gt: 0 },
+            ...notSimulatedRef('providerReference'),
+            ...notSimulatedRef('providerReferences'),
+            $or: [paymentInWindow('paidAt'), { paidAt: { $not: { $type: 'date' } } }]
+          }
+        }
+      };
       const rows = await boundedRows(col('groomingappointments').aggregate([
-        { $match: { customerId: { $in: ids }, $or: [shopPayment, ...['payment', 'prepaid'].flatMap(key => [
-          { [`${key}.amountVnd`]: { $gt: 0 }, ...paymentInWindow(`${key}.paidAt`) },
-          { [`${key}.amountVnd`]: { $gt: 0 }, [`${key}.paidAt`]: { $not: { $type: 'date' } } }
-        ])] } },
+        {
+          $match: {
+            customerId: { $in: activeIds },
+            synthetic: { $ne: true },
+            $or: [{ fixtureKey: null }, { fixtureKey: { $exists: false } }],
+            $and: [{
+              $or: [
+                shopPayment,
+                ...['payment', 'prepaid'].flatMap(key => [
+                  {
+                    [`${key}.amountVnd`]: { $gt: 0 },
+                    ...notSimulatedRef(`${key}.providerReference`),
+                    ...notSimulatedRef(`${key}.providerReferences`),
+                    ...paymentInWindow(`${key}.paidAt`)
+                  },
+                  {
+                    [`${key}.amountVnd`]: { $gt: 0 },
+                    ...notSimulatedRef(`${key}.providerReference`),
+                    ...notSimulatedRef(`${key}.providerReferences`),
+                    [`${key}.paidAt`]: { $not: { $type: 'date' } }
+                  }
+                ])
+              ]
+            }]
+          }
+        },
         { $limit: MAX_SPEND_ROWS + 1 },
         { $project: { _id: 0, sourceId: '$_id', customerId: 1,
           'payment.amountVnd': 1, 'payment.paidAt': 1, 'payment.tipVnd': 1,
@@ -131,10 +179,20 @@ export function createMongoCustomerTierRepository(connection) {
       return withRefunds(rows, 'appointmentId', session);
     },
 
-    readOrders: (ids, session) => boundedRows(col('productorders').find({
-      customerId: { $in: ids }, paid: true, status: { $nin: EXCLUDED_ORDER_STATES }
-    }, { session, maxTimeMS: QUERY_MS, limit: MAX_SPEND_ROWS + 1,
-      projection: { customerId: 1, paymentMethod: 1, status: 1, total: 1, deliveredAt: 1, createdAt: 1, 'cashPayment.receivedAt': 1, 'payment.paidAt': 1 } })),
+    async readOrders(ids, session) {
+      const activeIds = await nonFixtureCustomerIds(ids, session);
+      if (!activeIds.length) return [];
+      return boundedRows(col('productorders').find({
+        customerId: { $in: activeIds }, paid: true, status: { $nin: EXCLUDED_ORDER_STATES },
+        synthetic: { $ne: true },
+        $or: [{ fixtureKey: null }, { fixtureKey: { $exists: false } }],
+        'payment.providerReferences': { $not: /^COURSEWORK_SIMULATION_ONLY:/u },
+        'payment.providerReference': { $not: /^COURSEWORK_SIMULATION_ONLY:/u },
+        'cashPayment.providerReference': { $not: /^COURSEWORK_SIMULATION_ONLY:/u },
+        'cashPayment.providerReferences': { $not: /^COURSEWORK_SIMULATION_ONLY:/u }
+      }, { session, maxTimeMS: QUERY_MS, limit: MAX_SPEND_ROWS + 1,
+        projection: { customerId: 1, paymentMethod: 1, status: 1, total: 1, deliveredAt: 1, createdAt: 1, 'cashPayment.receivedAt': 1, 'payment.paidAt': 1 } }));
+    },
 
     beginRun: (run, lease, now) => fenced(lease, now, session => runs.insertOne({ ...run, status: 'COLLECTING' }, { session })),
     stage: (rows, lease, now) => fenced(lease, now, session => results.insertMany(rows, { session })),

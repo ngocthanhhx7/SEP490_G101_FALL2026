@@ -129,7 +129,7 @@ export function DayOffReviewPage({ api }) {
           <td>{item.sitterName}</td><td>{item.contractType ?? '—'}</td>
           <td>{formatDayOffDate(item.startDate)} – {formatDayOffDate(item.endDate)}</td><td>{item.reason}</td>
           <td>{item.affectedVisitCount}</td><td>{item.affectedGroomingCount}</td>
-          <td>{localDateTime(item.sentAt)}</td><td>{item.state}</td>
+          <td>{localDateTime(item.sentAt)}</td><td>{TABS.find(([state]) => state === item.state)?.[1] ?? 'Chưa xác minh'}</td>
           <td><button type="button" disabled={busy || uncertain} onClick={() => openDetail(item.id)}>Xem đơn</button></td>
         </tr>)}</tbody>
       </table>}

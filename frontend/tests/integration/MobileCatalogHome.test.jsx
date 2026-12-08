@@ -73,10 +73,13 @@ test('guest loading, network retry and empty catalog have separate states', asyn
 
 test('customer shows tracking before catalog when a visit is in progress', async () => {
   const row = { id: 'visit', bookingId: 'booking', serviceName: 'Buổi đang diễn ra', state: 'IN_PROGRESS', startsAt: '2026-11-20T10:00:00Z' };
-  const api = { read: jest.fn().mockResolvedValue({ data: { items: [row], metrics: [] } }) };
+  const api = { read: jest.fn().mockResolvedValue({ data: { items: [row], metrics: [{ key: 'awaitingPaymentBookings', value: 2 }] } }) };
   render(<MemoryRouter><MobileCareHome api={api} loadCatalog={async () => catalog} /></MemoryRouter>);
   const track = await screen.findByRole('link', { name: 'Theo dõi buổi chăm sóc' });
   expect(track).toHaveAttribute('href', '/account/bookings/booking/visits/visit');
+  const paymentLink = screen.getByRole('link', { name: '2 đơn đang chờ thanh toán' });
+  expect(paymentLink).toHaveClass('pwc-action-link');
+  expect(paymentLink).toHaveAttribute('href', '/account/bookings?group=payment');
   const service = await screen.findByRole('link', { name: /Dắt chó đi dạo/ });
   expect(track.compareDocumentPosition(service) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

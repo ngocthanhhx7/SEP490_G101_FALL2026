@@ -10,6 +10,7 @@ import { hasRole } from '../../utils/roles.js';
 import { createEmployeeBookingHolds } from '../payroll/employee-booking-hold.service.js';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { MEDIA_ID } from '../../validators/complaint.validator.js';
+import { createComplaintCodeService } from './complaint-code.service.js';
 import { bookingSummary, visitSummary } from './complaint-projection.js';
 import { COMPLAINT_SCHEMA_VERSION } from './complaint-lifecycle.js';
 import { readProductOrderRefundTotals } from '../product-sales/product-order-refund-totals.service.js';
@@ -105,6 +106,7 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
   const col = name => connection.db.collection(name);
   const codec = createScopedCursor({ secret: cursorSecret, namespace: 'complaint-primary-v2' });
   const notifications = createDomainNotifications({ connection, clock });
+  const complaintCodes = createComplaintCodeService({ connection });
 
   async function enrichVisit(row, session) {
     const sitter = row.sitterId ? await col('users').findOne({ _id: row.sitterId },
@@ -253,18 +255,12 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
           if (rows.length > 1000) fail(503, 'COMPLAINT_UNAVAILABLE');
           return rows.map(asCase);
         },
+        nextComplaintCode: asOf => complaintCodes.nextCode(asOf),
         createComplaint: async input => {
           const row = { ...input, _id: input.id, visitId: oid(input.visitId), bookingId: oid(input.bookingId),
             ...(input.orderId ? { orderId: oid(input.orderId) } : {}),
             customerId: oid(input.customerId), sitterId: oid(input.sitterId) };
           delete row.id;
-          const sameLegacyPrefix = await col('cases').findOne({ _id: { $regex: '^' + row._id.slice(0, 13) },
-            kind: 'COMPLAINT' }, { session, projection: { _id: 1 } });
-          if (sameLegacyPrefix) fail(503, 'COMPLAINT_UNAVAILABLE');
-          // The command collection already has a unique primary key. Claim the display code
-          // in the same transaction without requiring a new index on existing deployments.
-          await commands.create([{ _id: 'complaint-code:' + row.code, fingerprint: hash(row._id),
-            result: { complaintId: row._id }, createdAt: row.createdAt }], { session });
           await col('cases').insertOne(row, { session });
           return asCase(row);
         },

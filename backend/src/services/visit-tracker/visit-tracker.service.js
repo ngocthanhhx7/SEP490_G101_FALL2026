@@ -9,12 +9,16 @@ import { isVisitReportReady, visitReportCheckoutAt } from '../care/visit-care-re
 import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
 import { workflowProjection } from '../care/workflow-snapshot.service.js';
 import { isVisitTravelWindowOpen } from '../employee-scheduling/visit-travel.service.js';
-import { isDogWalkWindowOpen, TRAVEL_BOOKING_STATES } from '../employee-scheduling/dog-walk-location.service.js';
+import { isDogWalkWindowOpen, parseDogWalkCheckInAt, TRAVEL_BOOKING_STATES } from '../employee-scheduling/dog-walk-location.service.js';
 
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const notFound = () => { throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy buổi chăm sóc.'); };
 const milestoneKeys = ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'FINISHED', 'REPORT_READY'];
 const currentDate = (value, asOf) => value instanceof Date && Number.isFinite(+value) && value <= asOf ? value : null;
+const currentCheckInDate = (value, asOf) => {
+  const parsed = parseDogWalkCheckInAt(value);
+  return parsed && parsed <= asOf ? parsed : null;
+};
 const timeLimit = { maxTimeMS: 2000 };
 const INCIDENT_GRACE_MS = 2 * 3600000;
 
@@ -37,7 +41,7 @@ function trackerServiceLabel(visit) {
 
 function projectProgress(booking, visit, checklistAt, asOf) {
   const assignedAt = visit.sitterId ? currentDate(visit.assignedAt, asOf) : null;
-  const checkInAt = currentDate(visit.checkInAt, asOf);
+  const checkInAt = currentCheckInDate(visit.checkInAt, asOf);
   const checkOutAt = visitReportCheckoutAt(visit.checkOutAt, asOf);
   const checklistSaved = Boolean(checkInAt && (checklistAt || visit.checklist?.length));
   const finished = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(checkOutAt));
@@ -215,7 +219,7 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
           && Boolean(booking.visitIds?.some(id => id instanceof Types.ObjectId && id.equals(visit._id)));
         const pets = await visitPets(visit, customerId, session);
         const sitter = await visitSitter(visit.sitterId, session, ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'].includes(visit.state));
-        const checkInVisible = Boolean(currentDate(visit.checkInAt, asOf));
+        const checkInVisible = Boolean(currentCheckInDate(visit.checkInAt, asOf));
         const checkOutVisible = visit.state === 'COMPLETED' && (!visit.checkOutAt || Boolean(visitReportCheckoutAt(visit.checkOutAt, asOf)));
         const allowedEvidenceKinds = ['IN_PROGRESS', 'COMPLETED'].includes(visit.state)
           ? [...(checkInVisible ? ['CHECK_IN'] : []), ...(checkOutVisible ? ['CHECK_OUT'] : [])]

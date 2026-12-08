@@ -261,6 +261,8 @@ export function BookingConfirmation({ api, bookingId: suppliedBookingId, Details
 }
 const paymentWindowFor = booking => booking?.createdAt && booking?.paymentDeadlineAt &&
   Date.parse(booking.paymentDeadlineAt) - Date.parse(booking.createdAt) === 60000 ? 1 : 15;
+const AUTO_REFRESH_INTERVAL_MS = 30000;
+const TERMINAL_BOOKING_STATES = new Set(['CANCELLED', 'PAYMENT_EXPIRED', 'CLOSED', 'COMPLETED']);
 const savedBookingToast = booking => `Lịch đặt đã được lưu. Vui lòng thanh toán trong ${paymentWindowFor(booking)} phút để xác nhận.`;
 const MSG31_PAID_TOAST = 'Đã nhận thanh toán. Cảm ơn bạn!';
 const MSG32_PAYMENT_CANCELLED = 'Thanh toán chưa thành công. Vui lòng thử lại.';
@@ -298,7 +300,39 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   const [savedToast, setSavedToast] = useState('');
   const [paidToast, setPaidToast] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [liveBooking, setLiveBooking] = useState(null);
+  const silentAbortRef = useRef(null);
+  const silentInFlightRef = useRef(false);
   const resource = useApiResource(load);
+  useEffect(() => {
+    if (resource.status === 'success') {
+      setLiveBooking(null);
+    }
+  }, [resource.status, resource.data]);
+  useEffect(() => () => {
+    silentAbortRef.current?.abort();
+    silentAbortRef.current = null;
+    silentInFlightRef.current = false;
+  }, []);
+  const refreshSilently = useCallback(async () => {
+    if (silentInFlightRef.current) return;
+    silentInFlightRef.current = true;
+    const controller = new globalThis.AbortController();
+    silentAbortRef.current = controller;
+    try {
+      const next = await api.booking(bookingId, { signal: controller.signal, silent: true });
+      if (!controller.signal.aborted && next) {
+        setLiveBooking(next);
+      }
+    } catch {
+      // Keep the previously loaded booking on screen when a background refresh fails.
+    } finally {
+      if (silentAbortRef.current === controller) {
+        silentAbortRef.current = null;
+      }
+      silentInFlightRef.current = false;
+    }
+  }, [api, bookingId]);
   const clearPaymentParam = useCallback(() => {
     setParams(current => {
       if (!current.has('payment')) return current;
@@ -312,7 +346,51 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       setPaymentReturn(paymentQuery);
     }
   }, [paymentQuery]);
-  const bookingData = resource.status === 'success' ? resource.data : null;
+  const bookingData = resource.status === 'success' ? (liveBooking ?? resource.data) : null;
+  const showDetailsData = Boolean(Details && bookingData?.details);
+  const showPaymentPageData = Boolean(bookingData?.details && bookingData.paymentMode === 'PREPAY'
+    && (paymentView || paymentReturn || !Details) && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(bookingData.state));
+  const shouldAutoRefresh = showDetailsData && !showPaymentPageData && !TERMINAL_BOOKING_STATES.has(bookingData.state);
+  useEffect(() => {
+    if (!shouldAutoRefresh) return;
+    let timerId = null;
+
+    const stopTimer = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const startTimer = () => {
+      if (timerId === null) {
+        timerId = window.setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            void refreshSilently();
+          }
+        }, AUTO_REFRESH_INTERVAL_MS);
+      }
+    };
+
+    if (document.visibilityState === 'visible') {
+      startTimer();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshSilently();
+        startTimer();
+      } else {
+        stopTimer();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      stopTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [shouldAutoRefresh, refreshSilently]);
   useEffect(() => {
     if (bookingData?.state !== 'AWAITING_PAYMENT') return;
     setNowMs(Date.now());
@@ -324,11 +402,13 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     // Refresh while payOS confirmation is pending, or after the local countdown reaches zero.
     // JOB-03 and payOS remain authoritative for expiration and paid confirmation.
     const poll = window.setInterval(() => {
-      if (paymentReturn === 'returned' || Date.now() >= Date.parse(bookingData.paymentDeadlineAt))
-        resource.retry();
+      if (paymentReturn === 'returned' || Date.now() >= Date.parse(bookingData.paymentDeadlineAt)) {
+        if (shouldAutoRefresh) void refreshSilently();
+        else resource.retry();
+      }
     }, 5000);
     return () => window.clearInterval(poll);
-  }, [bookingData?.state, bookingData?.paymentDeadlineAt, paymentReturn, resource.retry]);
+  }, [bookingData?.state, bookingData?.paymentDeadlineAt, paymentReturn, shouldAutoRefresh, refreshSilently, resource.retry]);
   useEffect(() => {
     if (!bookingData) return;
     if (!consumeBookingSavedToast(bookingId)) return;
@@ -358,7 +438,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
   if (resource.status !== 'success') return <div role="alert"><p>{Details
     ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
     : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
-  const booking = resource.data, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
+  const booking = bookingData, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
   const remainingSeconds = Math.ceil(remainingMs / 1000);
   const remainingLabel = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
   const cancelledAtProvider = booking.state === 'AWAITING_PAYMENT' && booking.paymentState !== 'PAID'
@@ -402,9 +482,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       {googleMapsDirections(row.serviceAddress) && <p><a className="pwc-action-link" href={googleMapsDirections(row.serviceAddress)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>}
       {visitActions?.forVisit?.(row)}</li>)}</ul></>}
     <BookingSitterRatings key={booking.id} api={api} booking={booking} />
-    {showDetails && [...new Set(booking.visits.map(row => row.serviceAddress).filter(Boolean))].map(address =>
-      googleMapsDirections(address) && <p key={address} className="pwc-booking-confirmation__action-row"><a className="booking-details__action-link pwc-action-link" href={googleMapsDirections(address)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>)}
-    {(booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
+    {!showDetails && (booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
       {row.checkInAt && <p>Bắt đầu: {formatVietnamDateTime(row.checkInAt) ?? ''}</p>}
       {row.checkOutAt && <p>Hoàn tất: {formatVietnamDateTime(row.checkOutAt) ?? ''}</p>}
       {row.state === 'ASSIGNED' && <VisitTravel api={api} visitId={row.id} startAt={row.startAt} endAt={row.endAt} />}</div>)}
@@ -412,7 +490,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     {(booking.scheduleProposals || []).filter(row => row.state === 'PENDING_CUSTOMER_CONFIRMATION' && new Date(row.expiresAt) > new Date()).map(row =>
       <p key={row.id}><Link to={`/account/schedule-proposals/${row.id}`}>Xem đề xuất lịch chăm sóc</Link></p>)}
     {!showDetails && paymentAction}
-    <button type="button" className="pwc-booking-refresh" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" aria-busy={resource.status === 'loading'} disabled={resource.status === 'loading'} onClick={resource.retry}><RefreshCw size={18} aria-hidden="true" /><span>Cập nhật trạng thái</span></button>
+    {!showDetails && <button type="button" className="pwc-booking-refresh" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" aria-busy={resource.status === 'loading'} disabled={resource.status === 'loading'} onClick={resource.retry}><RefreshCw size={18} aria-hidden="true" /><span>Cập nhật trạng thái</span></button>}
     {booking.paymentState === 'PAID' && !onBookingDetailsPage && <Link className="pwc-action-link" to={detailPath}>Chi tiết lịch đặt</Link>}
     </>}
   </section>;

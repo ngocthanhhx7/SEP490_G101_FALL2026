@@ -29,7 +29,7 @@ function LocationProbe() {
   return <div data-testid="location-probe">{`${location.pathname}${location.search}|${JSON.stringify(location.state)}`}</div>;
 }
 
-function showOrders(ordersOrOne, { path = '/customer/product-orders', createPaymentLink } = {}) {
+function showOrders(ordersOrOne, { path = '/customer/product-orders', createPaymentLink, confirmSimulatedPayment } = {}) {
   const list = Array.isArray(ordersOrOne) ? ordersOrOne : [ordersOrOne];
   const api = { getCart: jest.fn().mockResolvedValue({ data: { lines: [], lineCount: 0 } }),
     listOrders: jest.fn().mockResolvedValue({ data: list, meta: { page: { page: 1, limit: 20, total: list.length, totalPages: 1 } } }),
@@ -38,7 +38,8 @@ function showOrders(ordersOrOne, { path = '/customer/product-orders', createPaym
       const target = list.find((item) => item.id === id) ?? list[0];
       return Promise.resolve({ ...target, status: 'DELIVERED', paid: true, deliveredBy: 'CUSTOMER', autoDeliverAt: null });
     }),
-    createPaymentLink: createPaymentLink ?? jest.fn().mockRejectedValue({ code: 'PAYMENT_PROVIDER_UNAVAILABLE', status: 503 }) };
+    createPaymentLink: createPaymentLink ?? jest.fn().mockRejectedValue({ code: 'PAYMENT_PROVIDER_UNAVAILABLE', status: 503 }),
+    ...(confirmSimulatedPayment ? { confirmSimulatedPayment } : {}) };
   render(<MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={api}>
     <MyProductOrdersPage api={api} /><LocationProbe /></ProductCartProvider></SessionProvider></MemoryRouter>);
   return api;
@@ -52,6 +53,23 @@ describe('My Orders, payment in advance', () => {
     expect(screen.getByText(/Thanh toán trước \d{2}:\d{2} \d{2}\/\d{2}\/\d{4}\./)).toBeVisible();
     fireEvent.click(button);
     await waitFor(() => expect(api.createPaymentLink).toHaveBeenCalledWith(ID));
+  });
+
+  test('fixture payment-link 409 switches to simulated payment confirmation and refreshes paid status', async () => {
+    const order = prepaid();
+    const api = showOrders(order, {
+      createPaymentLink: jest.fn().mockRejectedValueOnce({ code: 'FIXTURE_PAYMENT_SIMULATED_ONLY', status: 409 }),
+      confirmSimulatedPayment: jest.fn().mockImplementation(async (orderId) => {
+        order.paid = true;
+        return { orderId, code: order.code, paid: true, simulated: true, replayed: false };
+      })
+    });
+    fireEvent.click(await screen.findByRole('button', { name: PAY }));
+    expect(await screen.findByText('Tài khoản mô phỏng dùng thanh toán mô phỏng nội bộ, không mở cổng payOS thật.')).toBeVisible();
+    const simButton = screen.getByRole('button', { name: 'Xác nhận thanh toán mô phỏng (Đồ án)' });
+    fireEvent.click(simButton);
+    await waitFor(() => expect(api.confirmSimulatedPayment).toHaveBeenCalledWith(ID));
+    expect(await screen.findByText('Đã thanh toán')).toBeVisible();
   });
 
   test('MSG33 when payOS cannot make the page: the order stays and the customer can try again', async () => {

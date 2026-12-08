@@ -89,6 +89,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
     && typeof payosProvider.verifyWebhook === 'function'
     ? createProductOrderPaymentSettler({
       provider: payosProvider,
+      connection,
       handleVerifiedPayment: createPayosPaymentWebhookService({
         provider: payosProvider,
         clock: () => new Date(clock()),
@@ -109,6 +110,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   orderRouter.post('/', csrf, orders.place);
   orderRouter.get('/:orderId', orders.read);
   orderRouter.post('/:orderId/payment-link', csrf, payments.paymentLink);
+  orderRouter.post('/:orderId/simulated-payment', csrf, payments.simulatedPayment);
   orderRouter.post('/:orderId/cancel', csrf, orders.cancel);
   orderRouter.post('/:orderId/confirm-received', csrf, orders.confirmReceived);
   orderRouter.post('/:orderId/ratings', csrf, ratings.submit);
@@ -227,6 +229,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   const stockRouter = Router();
   stockRouter.use(noStore, requireSession(session, { clock }), requireRoles(...PRODUCT_PERMISSIONS.VIEW_STOCK));
   stockRouter.get('/', stock.list);
+  stockRouter.get('/history', stock.globalHistory);
   stockRouter.get('/:productId/history', stock.history);
 
   const adjustments = createStockAdjustmentController(createStockAdjustmentService({ connection, clock }));

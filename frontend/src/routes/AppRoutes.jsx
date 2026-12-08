@@ -108,9 +108,8 @@ import { SupplierManagementPage } from '../pages/admin/SupplierManagementPage.js
 import { createSupplierManagementApi } from '../services/supplier-management-api.js';
 import { GoodsReceiptPage } from '../pages/admin/GoodsReceiptPage.jsx';
 import { createGoodsReceiptApi } from '../services/goods-receipt-api.js';
-import { StockListPage } from '../pages/admin/StockListPage.jsx';
+import { InventoryManagementPage } from '../pages/admin/InventoryManagementPage.jsx';
 import { createStockListApi } from '../services/stock-list-api.js';
-import { StockAdjustmentPage } from '../pages/admin/StockAdjustmentPage.jsx';
 import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
 import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
@@ -130,16 +129,24 @@ function FaultyProductClaimsRoute() {
   return <FaultyProductClaimsPage key={user?.id} api={api} />;
 }
 
-function StockAdjustmentRoute() {
-  const { getCsrfToken, user } = useSession();
-  const api = useMemo(() => createStockAdjustmentApi({ getCsrfToken }), [getCsrfToken]);
-  return <StockAdjustmentPage key={user?.id} api={api} />;
+function StockAdjustmentRedirectRoute() {
+  const [params] = useSearchParams();
+  const next = new globalThis.URLSearchParams();
+  next.set('action', 'adjust');
+  const productId = params.get('productId');
+  if (productId) next.set('productId', productId);
+  return <Navigate replace to={`/admin/stock?${next.toString()}`} />;
 }
 
 function StockListRoute() {
-  const { user } = useSession();
+  const { getCsrfToken, user } = useSession();
   const api = useMemo(() => createStockListApi(), []);
-  return <StockListPage key={user?.id} api={api} />;
+  const canAdjust = hasRole(user, 'ADMIN');
+  const adjustmentApi = useMemo(
+    () => (canAdjust ? createStockAdjustmentApi({ getCsrfToken }) : null),
+    [canAdjust, getCsrfToken]
+  );
+  return <InventoryManagementPage key={user?.id} api={api} adjustmentApi={adjustmentApi} canAdjust={canAdjust} />;
 }
 
 function ServiceAreasRoute() {
@@ -473,20 +480,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['phieu nhap', 'nhap kho']
   },
   {
-    label: 'Tồn kho',
+    label: 'Quản lý tồn kho',
     to: '/admin/stock',
     group: 'Sản phẩm & kho',
     groupId: 'inventory',
     groupIcon: 'inventory',
-    keywords: ['kho hang', 'so luong ton']
-  },
-  {
-    label: 'Điều chỉnh tồn kho',
-    to: '/admin/stock-adjustments',
-    group: 'Sản phẩm & kho',
-    groupId: 'inventory',
-    groupIcon: 'inventory',
-    keywords: ['kiem ke', 'bu tru kho']
+    keywords: ['kho hang', 'ton kho', 'so luong ton', 'dieu chinh ton kho', 'kiem ke', 'bu tru kho', 'lich su giao dich']
   },
   {
     label: 'Quản lý lương',
@@ -665,7 +664,7 @@ export function AppRoutes({
           <Route path="admin/products" element={<ProductManagementRoute />} />
           <Route path="admin/product-ratings" element={<AdminProductRatingsRoute />} />
           <Route path="admin/suppliers" element={<SupplierManagementRoute />} />
-          <Route path="admin/stock-adjustments" element={<StockAdjustmentRoute />} />
+          <Route path="admin/stock-adjustments" element={<StockAdjustmentRedirectRoute />} />
           <Route path="admin/service-areas" element={<ServiceAreasRoute />} />
           <Route path="admin/services" element={<ServiceWorkspacePage />} />
           <Route

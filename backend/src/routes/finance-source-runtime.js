@@ -16,6 +16,7 @@ import { createComplaintService } from '../services/complaints/complaint.service
 import { createMongoComplaintRepository } from '../services/complaints/mongo-complaint.repository.js';
 import { createBookingRefundBilling } from '../services/complaints/booking-refund-billing.service.js';
 import { createBookingCancellationService } from '../services/booking-proposals/booking-cancellation.service.js';
+import { createMongoRefundService } from '../services/refunds/mongo-refund.repository.js';
 import { createComplaintRouter } from './complaint.routes.js';
 import { storageProfile } from '../config/storage-profile.js';
 import { loadR2Config } from '../config/r2.js';
@@ -36,6 +37,7 @@ export function financeSourceRuntime({ config, connection, ports, env = {}, cloc
   const payos = loadPayosConfig(env);
   const webhook = payos ? createPayosPaymentWebhookService({ provider: createPayosProvider(payos),
     repository: createMongoPaymentWebhookRepository({ connection, finance: service, getCounterCheckout, getGroomingHandBack }), clock: () => new Date(clock()) }) : null;
+  const refunds = createMongoRefundService({ connection, clock: () => new Date(clock()) });
   const bookingCancellation = createBookingCancellationService({ connection, clock });
   const controller = createFinanceSourceController({ service, webhook, bookingCancellation });
   const router = Router();
@@ -75,5 +77,5 @@ export function financeSourceRuntime({ config, connection, ports, env = {}, cloc
   router.post('/bookings/:id/tax-assessments', auth, requireRoles('ADMIN'), csrf, controller.assessment);
   router.get('/admin/booking-refunds', auth, requireRoles('ADMIN'), controller.adminBookingRefunds);
   if (webhook) router.post('/payments/payos/webhook', controller.payment);
-  return { router, service, complaints, bookingCancellation };
+  return { router, service, complaints, bookingCancellation, refunds };
 }

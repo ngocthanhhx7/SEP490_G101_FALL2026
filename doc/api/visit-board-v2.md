@@ -7,10 +7,20 @@ operational lists, private contact directories or decision screens.
 - `GET /api/v1/employee-scheduling/visit-board`: `tab=needs-action|all`, optional
   `search` (2–50 characters), `areaCode`, `reason`, `cursor`. Both tabs return up
   to 50 rows, `nextCursor`, `hasMore`, `asOf` and exact unfiltered Needs action
-  counts. Cursors bind actor/tab/search/area/reason and reference time; expire
-  after 15 minutes. Refresh to include newly actionable work. No per-reason
-  500-row truncation or 20-person search truncation. Query deadline failures are
-  errors, never silently partial lists.
+  counts. `tab=needs-action` merges visit attention items (`visits`) and pending
+  customer booking change requests (`bookingchangerequests`, reason
+  `BOOKING_CHANGE_PENDING`, with `itemKind: "BOOKING_CHANGE"`,
+  `bookingChangeRequestId`, `changeScope`, `changeVisitCount`, `expiresAt`,
+  ordered by time remaining to the approval deadline `min(oldStartAt) - 6h`,
+  excluding expired or fully cancelled requests). Both sources use the shared
+  keyset order `(__at, __order, startAt, _id)` and existing indexes so cursor
+  pagination across pages neither duplicates nor omits rows. `tab=all` returns
+  visits from 00:00 Vietnam time today (or past visits when searching), includes
+  `pendingInvitationCount` on `SCHEDULED` visits for active offers, and supports
+  `reason=BOOKING_CHANGE_PENDING`. Cursors bind actor/tab/search/area/reason and
+  reference time; expire after 15 minutes. Refresh to include newly actionable
+  work. No per-reason 500-row truncation or 20-person search truncation. Query
+  deadline failures are errors, never silently partial lists.
 - `GET /api/v1/employee-scheduling/visits/:id/dispatch`: authoritative scoped
   detail for a scheduled dispatch visit, independent of the first queue page.
   Ineligible booking/payment states are unavailable; read does not assign anyone.

@@ -230,7 +230,10 @@ test.each([
 
 test('a claim may cover all 150 units of an online order', async () => {
   const { order, submit } = await oneItemClaim({ orderedQuantity: 150 });
-  await submit('synthetic-claim-oversize', 151).expect(422);
+  const oversize = await submit('synthetic-claim-oversize', 151).expect(422);
+  expect(oversize.body.error.fieldErrors.quantity).toBe('Số lượng tối đa là 150.');
+  const zero = await submit('synthetic-claim-zero', 0).expect(422);
+  expect(zero.body.error.fieldErrors.quantity).toBeDefined();
   await submit('synthetic-claim-full-line', 150).expect(201);
   expect(await models.FaultyProductClaim.findOne({ orderId: order._id }).lean())
     .toMatchObject({ orderedQuantity: 150, quantity: 150 });

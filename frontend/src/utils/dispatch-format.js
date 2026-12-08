@@ -10,6 +10,7 @@ const labels = {
   TRAVEL_TIME_CONFLICT: 'Không đủ thời gian di chuyển',
   DAY_OFF: 'Đã đăng ký nghỉ',
   SLOT_UNAVAILABLE: 'Trùng lịch đã nhận',
+  CONFIRMED_VISIT_CONFLICT: 'Trùng lịch đã nhận',
   CONTRACT_HOURS_EXCEEDED: 'Vượt giờ làm việc cho phép',
   SHIFT_REVIEW_REQUIRED: 'Lịch đã qua hoặc ca vượt 8 giờ',
   NO_ELIGIBLE_SITTER: 'Chưa có người chăm sóc đủ điều kiện nhận ca',

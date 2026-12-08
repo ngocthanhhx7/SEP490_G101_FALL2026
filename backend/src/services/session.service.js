@@ -78,18 +78,23 @@ export function createSessionService({ connection, User, models = identityModels
     });
   }
 
-  async function authenticate(req) {
+  async function authenticate(req, { mongoSession = null, revokeInvalid = true } = {}) {
     const token = readCookie(req);
     if (!token) return null;
     const now = clock();
-    const session = await models.AuthSession.findOne({
+    const sessionQuery = models.AuthSession.findOne({
       tokenDigest: digest(sessionKey, token, 'session'), revokedAt: null, expiresAt: { $gt: new Date(now) }
-    }).select('+tokenDigest +csrfDigest').lean();
+    });
+    if (mongoSession) sessionQuery.session(mongoSession);
+    const session = await sessionQuery.select('+tokenDigest +csrfDigest').lean();
     if (!session) return null;
-    const user = await userStore.findById(session.userId).select('displayName roles state authEpoch synthetic').lean();
+    const userQuery = userStore.findById(session.userId);
+    if (mongoSession) userQuery.session(mongoSession);
+    const user = await userQuery.select('displayName roles state authEpoch synthetic').lean();
     if (!user || user.state !== 'ACTIVE' || user.synthetic === true
       || user.authEpoch !== session.authEpochAtIssue || !isSingleRole(user.roles)) {
-      await models.AuthSession.updateOne({ _id: session._id, revokedAt: null }, { $set: { revokedAt: new Date(now) } });
+      if (revokeInvalid)
+        await models.AuthSession.updateOne({ _id: session._id, revokedAt: null }, { $set: { revokedAt: new Date(now) } }, ...(mongoSession ? [{ session: mongoSession }] : []));
       return null;
     }
     return Object.freeze({
@@ -97,6 +102,21 @@ export function createSessionService({ connection, User, models = identityModels
       state: user.state, roles: Object.freeze([...user.roles]),
       expiresAt: session.expiresAt.getTime()
     });
+  }
+
+  async function classifyUnauthenticated(req) {
+    const token = readCookie(req);
+    if (!token) return null;
+    const session = await models.AuthSession.findOne({
+      tokenDigest: digest(sessionKey, token, 'session')
+    }).select('userId expiresAt revokedAt').lean();
+    if (!session) return 'SESSION_EXPIRED';
+    const user = await userStore.findById(session.userId).select('state synthetic').lean();
+    if (user?.state === 'LOCKED' && user.synthetic !== true) return 'ACCOUNT_LOCKED';
+    if (!session.revokedAt && session.expiresAt && session.expiresAt.getTime() <= clock()) {
+      return 'SESSION_EXPIRED';
+    }
+    return null;
   }
 
   async function getCurrentUser(auth) {
@@ -176,7 +196,7 @@ export function createSessionService({ connection, User, models = identityModels
   }
 
   return Object.freeze({
-    authenticate, getCurrentUser, verifyCsrf, issueInTransaction, revoke, revokeUserSessions,
+    authenticate, classifyUnauthenticated, getCurrentUser, verifyCsrf, issueInTransaction, revoke, revokeUserSessions,
     setCookie, clearCookie, resumeCsrf, cookieName: SESSION_COOKIE
   });
 }

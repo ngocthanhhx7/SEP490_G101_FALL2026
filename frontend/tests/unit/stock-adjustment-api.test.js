@@ -1,7 +1,11 @@
 import { createStockAdjustmentApi } from '../../src/services/stock-adjustment-api.js';
-const product = { id:'p1', code:'SP-0001', name:'Synthetic', visible:false, stockOnHand:9, quantityHeld:1, available:8 };
-const adjustment = { id:'a1', code:'DC-0001', productId:'p1', productCode:'SP-0001', productName:'Synthetic', type:'DECREASE', quantity:2,
-  quantityChange:-2, reason:'DAMAGED', recorderId:'u1', recorderName:'Synthetic Admin', recordedAt:'2026-11-08T03:00:00.000Z' };
+const product = { id: 'p1', code: 'SP-0001', name: 'Synthetic', visible: false, stockOnHand: 9, quantityHeld: 1, available: 8, version: 0 };
+const adjustment = {
+  id: 'a1', code: 'DC-0001', productId: 'p1', productCode: 'SP-0001', productName: 'Synthetic',
+  type: 'DECREASE', quantity: 2, quantityChange: -2, reason: 'DAMAGED', note: 'Kiểm kê', referenceCode: 'PN-0001',
+  stockOnHandBefore: 9, stockOnHandAfter: 7, quantityHeldSnapshot: 1,
+  recorderId: 'u1', recorderName: 'Synthetic Admin', recordedAt: '2026-11-08T03:00:00.000Z'
+};
 const reply = data => ({ ok:true, status:200, json:async () => ({ data, meta:{ schemaVersion:1 } }) });
 const page = items => ({ items,page:1,limit:20,total:21 });
 test('transports picker/read/list and saves only the adjustment command with CSRF and replay key', async () => {

@@ -20,10 +20,12 @@ const errorMessage = error => ({ VERSION_CONFLICT: 'Thông tin đã thay đổi.
 
 function AddressForm({ draft, change, catalog, api, disabled, submitted, selectionState, onSelectionState }) {
   const generation = useRef(0);
+  const [mapPending, setMapPending] = useState(false);
   const [mapError, setMapError] = useState('');
   useEffect(() => () => { generation.current++; }, []);
   const selectAddress = item => {
     generation.current++;
+    setMapPending(false);
     setMapError(item.commune ? '' : 'Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.');
     change(previous => ({ ...previous, location: item.label, coordinates: item.coordinates,
       commune: item.commune ?? '', areaCode: item.areaCode ?? '', pointConfirmed: false }));
@@ -31,19 +33,31 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
   const selectPoint = async coordinates => {
     const ticket = ++generation.current;
     onSelectionState('pending');
-    setMapError('Đang xác định địa chỉ và xã/phường…');
+    setMapPending(true);
+    setMapError('');
     change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false }));
     try {
       const result = await api.reverseAddress(coordinates);
       if (ticket !== generation.current) return;
       selectAddress(result.data); onSelectionState('resolved');
     } catch {
-      if (ticket === generation.current) { setMapError('Chưa xác định được địa chỉ từ vị trí ghim. Hãy tìm hoặc chọn lại địa chỉ.'); onSelectionState('failed'); }
+      if (ticket === generation.current) {
+        setMapPending(false);
+        setMapError('Chưa xác định được địa chỉ từ vị trí ghim. Hãy tìm hoặc chọn lại địa chỉ.');
+        onSelectionState('failed');
+      }
     }
   };
   return <>
     <div className="customer-care__wide"><AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={disabled}
-      selectionGeneration={generation} onSelectionPending={state => { onSelectionState(state); if (state === 'pending') change(previous => ({ ...previous, pointConfirmed: false })); }} onSelect={selectAddress} />
+      selectionGeneration={generation} onSelectionPending={state => {
+        onSelectionState(state);
+        if (state === 'pending') {
+          setMapPending(false);
+          setMapError('');
+          change(previous => ({ ...previous, pointConfirmed: false }));
+        }
+      }} onSelect={selectAddress} />
       <VietmapView coordinates={draft.coordinates.every(value => value !== '' && Number.isFinite(Number(value))) ? draft.coordinates.map(Number) : null}
         onSelect={selectPoint} disabled={disabled} />
     </div>
@@ -53,9 +67,9 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
       error={submitted ? !draft.contactPhone.trim() ? 'Vui lòng nhập số điện thoại.' : !/^(?:0|\+84)[35789]\d{8}$/.test(draft.contactPhone.trim()) ? 'Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.' : '' : ''}
       disabled={disabled} onChange={e => change({ ...draft, contactPhone: e.target.value })} /></div>
     <Input label="Tên người liên hệ" required value={draft.contactName} maxLength={100} autoComplete="name" error={submitted && !draft.contactName.trim() ? 'Vui lòng nhập tên người liên hệ.' : ''} disabled={disabled} onChange={e => change({ ...draft, contactName: e.target.value })} />
-    <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : ''} />
+    <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={mapError || (submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : '')} />
     <Input label="Ghi chú ra vào riêng (tầng, căn hộ, cách liên hệ)" value={draft.privateAccessNotes} maxLength={1000} disabled={disabled} onChange={e => change({ ...draft, privateAccessNotes: e.target.value })} />
-    {mapError && <p className="customer-care__wide" role="status">{mapError}</p>}
+    {mapPending && <p className="customer-care__wide" role="status">Đang xác định địa chỉ và xã/phường…</p>}
     <label className="customer-care__check customer-care__wide"><input type="checkbox" required checked={draft.pointConfirmed} disabled={disabled || selectionState !== 'resolved' || !draft.areaCode || !draft.location}
       onChange={e => change({ ...draft, pointConfirmed: e.target.checked })} />Tôi xác nhận địa chỉ, khu vực và vị trí ghim chính xác.</label>
   </>;

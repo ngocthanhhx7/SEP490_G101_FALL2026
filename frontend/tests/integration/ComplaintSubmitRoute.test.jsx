@@ -71,7 +71,7 @@ test('UC-27 renders eligibility per visit and preserves Overdue and payment dead
   expect(within(cancelled).queryByRole('link', { name: 'Gửi khiếu nại' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Các buổi chăm sóc' })).toBeNull();
   expect(await screen.findByText('Quá hạn', { exact: true })).toBeVisible();
-  expect(screen.getByText('Hạn thanh toán: 07:00, 10/11/2026')).toBeVisible();
+  expect(screen.getByText('Hạn thanh toán: 10/11/2026 07:00')).toBeVisible();
   expect(confirmation.parentElement).toHaveClass('customer-booking-detail__confirmation--overdue');
   expect(screen.queryByText('Hóa đơn đang chờ', { exact: true })).not.toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(1);
@@ -87,9 +87,9 @@ test('UC-52 uses whole-booking scope, submits the short form and shows MSG128', 
   show(base + '/complaints/new?visit=' + visitId, { ['POST ' + apiBase]: submit });
   const description = await screen.findByRole('textbox', { name: /Điều chưa ổn/ });
   expect(description).toHaveAttribute('maxLength', '1000');
-  expect(screen.getByRole('radio', { name: 'Buổi này (10/11, 07:00)' })).toBeDisabled();
+  expect(screen.getByRole('radio', { name: 'Buổi này (10/11/2026 07:00)' })).toBeDisabled();
   expect(screen.getByRole('radio', { name: 'Cả lịch đặt BK-0042' })).toBeChecked();
-  expect(screen.getByText('Bạn gửi được khiếu nại đến 07:00, 17/11/2026 (7 ngày sau khi lịch đặt kết thúc). Mỗi buổi chỉ có một khiếu nại đang mở.')).toBeVisible();
+  expect(screen.getByText('Bạn gửi được khiếu nại đến 17/11/2026 07:00 (7 ngày sau khi lịch đặt kết thúc). Mỗi buổi chỉ có một khiếu nại đang mở.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Gửi khiếu nại' }));
   expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
   fireEvent.change(description, { target: { value: 'Bơ về nhà bị dính bùn.' } });
@@ -108,9 +108,9 @@ test.each([
   const data = eligibility();
   data.visits[0] = { ...data.visits[0], state, eligibility: { eligible: true, deadlineAt: '2026-11-17T17:05:00Z', ...(deadlineSource ? { deadlineSource } : {}) } };
   show(base + '/complaints/new?visit=' + visitId, { [apiBase + '/eligibility/bookings/' + bookingId]: () => reply(data) });
-  expect(await screen.findByRole('radio', { name: 'Buổi này (10/11, 07:00)' })).toBeChecked();
-  expect(screen.getByText(/Thứ Ba, 10\/11\/2026 · 07:00 – 07:30/)).toBeVisible();
-  expect(screen.getByText('Bạn gửi được khiếu nại đến 00:05, 18/11/2026 (7 ngày sau khi ' + cutoff +
+  expect(await screen.findByRole('radio', { name: 'Buổi này (10/11/2026 07:00)' })).toBeChecked();
+  expect(screen.getByText(/10\/11\/2026 07:00 – 07:30/)).toBeVisible();
+  expect(screen.getByText('Bạn gửi được khiếu nại đến 18/11/2026 00:05 (7 ngày sau khi ' + cutoff +
     '). Mỗi buổi chỉ có một khiếu nại đang mở.')).toBeVisible();
   expect(screen.getByText('Khi khiếu nại chưa có kết quả cuối, hoá đơn của lịch đặt được giữ lại.')).toBeVisible();
   expect(screen.queryByText(/Lịch đã quá hạn/)).toBeNull();
@@ -133,7 +133,7 @@ test('UC-52 notification link opens a complaint outside the first page and keeps
   expect(screen.getByText('Đang mở')).toBeVisible();
   expect(screen.getByText('Đã có kết quả')).toBeVisible();
   expect(screen.getByText('Chuyển quản trị')).toBeVisible();
-  expect(within(selected).getByText('Buổi 10/11/2026, 07:00')).toBeVisible();
+  expect(within(selected).getByText('Buổi 10/11/2026 07:00')).toBeVisible();
   expect(screen.getByText('Lịch đặt BK-0042', { exact: true })).toBeVisible();
 });
 
@@ -161,7 +161,7 @@ test('UC-52 shows one objection only before the server deadline', async () => {
     ['POST ' + apiBase + '/resolved/objections']: object
   });
   const row = await screen.findByRole('article', { name: item.code });
-  expect(within(row).getByText('Không đồng ý được đến 19:00, 12/11/2026.')).toBeVisible();
+  expect(within(row).getByText('Không đồng ý được đến 12/11/2026 19:00.')).toBeVisible();
   expect(within(screen.getByRole('article', { name: late.code })).queryByRole('button', { name: 'Không đồng ý' })).toBeNull();
   fireEvent.click(within(row).getByRole('button', { name: 'Không đồng ý' }));
   fireEvent.click(within(row).getByRole('button', { name: 'Gửi lý do' }));

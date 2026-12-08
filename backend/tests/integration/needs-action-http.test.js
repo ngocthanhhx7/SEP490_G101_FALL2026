@@ -86,6 +86,26 @@ describe('visit board routes', () => {
     expect(response.body.error?.code ?? response.body.code).toBe('VALIDATION_FAILED');
     await call(app, 'get', '/visit-board?tab=all&search=a', 'staff').expect(422);
   });
+
+  test('reason=BOOKING_CHANGE_PENDING returns pending booking change requests over HTTP without phone numbers', async () => {
+    const visitId = await seedVisit({ startsAt: NOW + 20 * 3600000 });
+    const visitDoc = await col('visits').findOne({ _id: new mongoose.Types.ObjectId(visitId) });
+    const changeId = oid();
+    await col('bookingchangerequests').insertOne({
+      _id: changeId, bookingId: visitDoc.bookingId, customerId: users.customer._id, scope: 'VISIT',
+      items: [{ visitId, oldVersion: 1, oldStartAt: visitDoc.startAt, oldEndAt: visitDoc.endAt,
+        newStartAt: new Date(+visitDoc.startAt + 24 * 3600000), newEndAt: new Date(+visitDoc.endAt + 24 * 3600000) }],
+      pendingVisitIds: [visitId], keptVisitIds: [], removedVisitIds: [], state: 'PENDING', version: 0,
+      sentAt: new Date(NOW - 3600000), expiresAt: new Date(+visitDoc.startAt - 6 * 3600000), recheckAt: new Date(NOW)
+    });
+    const res = await call(app, 'get', '/visit-board?reason=BOOKING_CHANGE_PENDING', 'staff').expect(200);
+    expect(res.body.data.items).toHaveLength(1);
+    expect(res.body.data.items[0]).toMatchObject({
+      id: String(changeId), itemKind: 'BOOKING_CHANGE', bookingChangeRequestId: String(changeId),
+      reasons: [{ code: 'BOOKING_CHANGE_PENDING', late: false, ms: 14 * 3600000 }]
+    });
+    expect(res.text).not.toMatch(new RegExp(`${SITTER_PHONE}|${CUSTOMER_PHONE}|phone`, 'iu'));
+  });
 });
 
 describe('Call: phone number of one visit', () => {

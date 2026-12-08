@@ -45,7 +45,7 @@ export function StockHistoryPanel({ product, api }) {
     {loading && <Notice state="loading" title="Đang tải lịch sử…" />}
     {failed && <Notice state="error" title={STOCK_FAILURE_TEXT}
       action={<Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Thử lại</Button>} />}
-    {!loading && !failed && result?.items.length === 0 && <Notice state="empty" title="Chưa có lịch sử nhập hàng." />}
+    {!loading && !failed && result?.items.length === 0 && <Notice state="empty" title="Chưa có giao dịch nhập hoặc điều chỉnh tồn kho." />}
     {!loading && !failed && result?.nextCursor && <Button variant="secondary" onClick={() => setCursor(result.nextCursor)}>Xem thêm</Button>}
   </section>;
 }

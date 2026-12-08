@@ -9,8 +9,10 @@ The deployment index command provisions the additive index before rollout;
 runtime does not backfill historical applications or replace native validators.
 
 `product.model.js` also registers `StockAdjustment` in `stockadjustments`: immutable
-DC number/code, product and recorder snapshots, type, quantity, reason, timestamps
-and private idempotency key/fingerprint. Unique indexes guard code, number and
+DC number/code, product and recorder snapshots, type, quantity, reason, optional
+before/after/held stock snapshots, note, reference voucher code, timestamps
+and private idempotency key/fingerprint. Legacy records without snapshot/note/reference
+fields remain compatible and readable. Unique indexes guard code, number and
 recorder/key; creation/id and product/creation/id indexes support lists/history.
 Its separate `ProductCounter` key is `STOCK_ADJUSTMENT`. Provision these indexes
 through the existing deployment index command; runtime startup does not migrate data.
@@ -171,3 +173,5 @@ via `upgrade-system-setting-validator.js`; see
 Embedded `Service.presentation` permits Admin-entered locations without a provisioningRunId; serviceversions owns the Admin provenance. Legacy provisioning tooling retains its required run identifier. See [the location entry contract](../../../doc/architecture/service-location-admin-entry.md).
 
 `product.model.js` also registers `ProductRating` in `productratings`: one rating per delivered or picked-up online order line, enforced by the unique compound index `{ orderId: 1, productId: 1 }`. Ratings have lifecycle `SHOWN -> HIDDEN -> SHOWN`; hidden ratings record `hiddenReason`, `hiddenBy`, `hiddenByName` and `hiddenAt`. Compound indexes support public shown ratings and summaries (`{ productId: 1, status: 1, submittedAt: -1, _id: -1 }`), Admin moderation queues (`{ submittedAt: -1, _id: -1 }`, `{ status: 1, rating: 1, submittedAt: -1, _id: -1 }`), and customer order-line lookups (`{ customerId: 1, orderId: 1 }`). Provision via the deployment index command.
+
+`finance-source.model.js` also registers `ComplaintCounter` in `complaintcounters` (`_id: 'complaint-code:<YYMM>'`, integer `value`) for atomic monthly complaint codes (`KN-YYMM-NNN`, Vietnam timezone). `source-provisioning.js` provisions the partial unique index `unique_complaint_code` on `cases` (`{ kind: 1, code: 1 }`, `partialFilterExpression: { kind: 'COMPLAINT', code: { $type: 'string' } }`) so newly created complaints cannot collide while legacy complaints without a stored `code` remain intact.

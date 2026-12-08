@@ -44,6 +44,6 @@ test('UC-27 / GBR-17: Customer sees saved details and retains checkout actions',
   expect(screen.getByRole('button', { name: 'Thanh toán qua payOS' })).toBeVisible();
   expect(screen.getByRole('timer')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Xem đề xuất lịch chăm sóc' })).toHaveAttribute('href', '/account/schedule-proposals/proposal');
-  expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Cập nhật trạng thái/ })).toBeNull();
   expect(screen.queryByText('Hoá đơn')).toBeNull();
 });

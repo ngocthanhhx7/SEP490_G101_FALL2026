@@ -5,7 +5,7 @@ import { visitBoardQuery, NEEDS_ACTION_REASONS } from '../../validators/needs-ac
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { AppError } from '../../utils/app-error.js';
 import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
-import { visitNeedsCountStages, visitBoardPageStages } from './visit-board-query.service.js';
+import { visitNeedsCountStages, visitBoardPageStages, bookingChangeNeedsCountStages, bookingChangePageStages } from './visit-board-query.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 
 const MINUTE = 60000, HOUR = 60 * MINUTE;
@@ -44,22 +44,63 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
     catch { throw new AppError(503, 'VISIT_BOARD_UNAVAILABLE', 'Cursor signing is not configured'); }
   };
 
+  const safeAggregate = (name, pipeline, options) => {
+    const collection = col(name);
+    return typeof collection?.aggregate === 'function' ? collection.aggregate(pipeline, options).toArray() : Promise.resolve([]);
+  };
+
+  async function pendingOfferCounts(rows, now) {
+    const scheduledIds = rows.filter(row => row.__kind !== 'BOOKING_CHANGE' && row.state === 'SCHEDULED').map(row => row._id);
+    if (!scheduledIds.length) return new Map();
+    const counts = await safeAggregate('employeevisitoffers', [
+      { $match: { visitId: { $in: scheduledIds }, state: 'PENDING', deadline: { $gt: new Date(now) } } },
+      { $group: { _id: '$visitId', count: { $sum: 1 } } }
+    ], { maxTimeMS: QUERY_MS });
+    return new Map(counts.map(entry => [String(entry._id), entry.count]));
+  }
+
   async function decorate(rows, now, needs) {
-    const personIds = [...new Set(rows.flatMap(row => [row.customerId, row.sitterId]).filter(Boolean).map(String))].map(oid);
+    const personIds = [...new Set(rows.flatMap(row => row.__kind === 'BOOKING_CHANGE'
+      ? [row.customerId, ...(row.__sitterIds ?? [])]
+      : [row.customerId, row.sitterId]).filter(Boolean).map(String))].map(oid);
     const bookingIds = [...new Set(rows.map(row => String(row.bookingId)))].map(oid);
-    const [users, bookings] = await Promise.all([
+    const [users, bookings, offerCounts] = await Promise.all([
       personIds.length ? col('users').find({ _id: { $in: personIds } }, { projection: { displayName: 1 } }).limit(personIds.length).maxTimeMS(QUERY_MS).toArray() : [],
-      bookingIds.length ? col('bookings').find({ _id: { $in: bookingIds } }, { projection: { bookingCode: 1, code: 1 } }).limit(bookingIds.length).maxTimeMS(QUERY_MS).toArray() : []
+      bookingIds.length ? col('bookings').find({ _id: { $in: bookingIds } }, { projection: { bookingCode: 1, code: 1 } }).limit(bookingIds.length).maxTimeMS(QUERY_MS).toArray() : [],
+      needs ? Promise.resolve(new Map()) : pendingOfferCounts(rows, now)
     ]);
     const names = new Map(users.map(row => [String(row._id), row.displayName]));
     const codes = new Map(bookings.map(row => [String(row._id), row.bookingCode ?? row.code ?? null]));
-    return rows.map(row => ({ id: String(row._id), bookingId: String(row.bookingId), bookingCode: codes.get(String(row.bookingId)) ?? null,
-      ...(row.workflowProgress ? { workflowProgress: row.workflowProgress } : {}), version: row.version, ...dispatchVisitPresentation(row), startAt: row.startAt, endAt: row.endAt,
-      areaCode: row.areaCode ?? null, state: row.state, customerName: names.get(String(row.customerId)) ?? null,
-      sitterId: row.sitterId ? String(row.sitterId) : null, sitterName: names.get(String(row.sitterId)) ?? null,
-      unassignedOverdue: row.state === 'SCHEDULED' && !row.sitterId && row.startAt.getTime() <= now,
-      ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
-      reviewCode: row.dispatchReview?.code ?? null, ...(needs ? { reasons: reasonsOfVisit(row, now) } : {}) }));
+    return rows.map(row => {
+      if (row.__kind === 'BOOKING_CHANGE') {
+        const sitterIds = (row.__sitterIds ?? []).map(String);
+        const sitterId = sitterIds.length === 1 ? sitterIds[0] : null;
+        const sitterName = sitterIds.length === 0 ? null
+          : sitterIds.length === 1 ? (names.get(sitterIds[0]) ?? null)
+            : (sitterIds.map(value => names.get(value)).filter(Boolean).join(', ') || 'Nhiều người chăm sóc');
+        const lead = row.__leadVisit ?? {};
+        return {
+          id: String(row._id), itemKind: 'BOOKING_CHANGE', bookingChangeRequestId: String(row._id),
+          changeScope: row.scope, changeVisitCount: row.__visitCount,
+          bookingId: String(row.bookingId), bookingCode: codes.get(String(row.bookingId)) ?? null,
+          version: row.version, ...dispatchVisitPresentation(lead),
+          startAt: row.__startAt, endAt: row.__endAt, expiresAt: row.__at,
+          areaCode: lead.areaCode ?? null, state: lead.state ?? 'ASSIGNED',
+          customerName: names.get(String(row.customerId)) ?? null,
+          sitterId, sitterName, unassignedOverdue: false, reviewCode: null,
+          reasons: [{ code: 'BOOKING_CHANGE_PENDING', late: false, ms: Math.max(0, +row.__at - now) }]
+        };
+      }
+      return { id: String(row._id), bookingId: String(row.bookingId), bookingCode: codes.get(String(row.bookingId)) ?? null,
+        ...(row.workflowProgress ? { workflowProgress: row.workflowProgress } : {}), version: row.version, ...dispatchVisitPresentation(row), startAt: row.startAt, endAt: row.endAt,
+        areaCode: row.areaCode ?? null, state: row.state, customerName: names.get(String(row.customerId)) ?? null,
+        sitterId: row.sitterId ? String(row.sitterId) : null, sitterName: names.get(String(row.sitterId)) ?? null,
+        unassignedOverdue: row.state === 'SCHEDULED' && !row.sitterId && row.startAt.getTime() <= now,
+        late: row.state === 'ASSIGNED' && !row.checkInAt && row.startAt instanceof Date && row.startAt.getTime() <= now - 15 * MINUTE,
+        ...(!needs ? { pendingInvitationCount: row.state === 'SCHEDULED' ? (offerCounts.get(String(row._id)) ?? 0) : 0 } : {}),
+        ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
+        reviewCode: row.dispatchReview?.code ?? null, ...(needs ? { reasons: reasonsOfVisit(row, now) } : {}) };
+    });
   }
 
   return {
@@ -73,21 +114,32 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         || needs && (!Number.isSafeInteger(position.r) || position.r < 0 || position.r >= NEEDS_ACTION_REASONS.length || !Number.isSafeInteger(position.t))))
         fail('VALIDATION_FAILED', 'Invalid cursor');
       const now = position?.a ?? clock(), options = { maxTimeMS: QUERY_MS, allowDiskUse: false };
+      const wantVisits = !needs || query.reason !== 'BOOKING_CHANGE_PENDING';
+      const wantChanges = needs && (!query.reason || query.reason === 'BOOKING_CHANGE_PENDING');
       // Queries are time-bounded, not silently truncated. Counts ignore list filters as before.
-      let countRows, rows;
+      let countRows, changeCountRows, visitRows, changeRows;
       try {
-        [countRows, rows] = await Promise.all([
-          col('visits').aggregate(visitNeedsCountStages(now), options).toArray(),
-          col('visits').aggregate(visitBoardPageStages({ query, now, position, oid, limit: PAGE_SIZE }), options).toArray()
+        [countRows, changeCountRows, visitRows, changeRows] = await Promise.all([
+          safeAggregate('visits', visitNeedsCountStages(now), options),
+          safeAggregate('bookingchangerequests', bookingChangeNeedsCountStages(now), options),
+          wantVisits ? safeAggregate('visits', visitBoardPageStages({ query, now, position, oid, limit: PAGE_SIZE }), options) : Promise.resolve([]),
+          wantChanges ? safeAggregate('bookingchangerequests', bookingChangePageStages({ query, now, position, oid, limit: PAGE_SIZE }), options) : Promise.resolve([])
         ]);
       } catch (error) {
         if (error.code === 50 || error.codeName === 'MaxTimeMSExpired') throw new AppError(503, 'VISIT_BOARD_TIMEOUT', 'Visit board query timed out; retry with a narrower filter');
         throw error;
       }
+      const rows = needs
+        ? [...visitRows, ...changeRows].sort((a, b) => (+a.__at - +b.__at)
+          || (a.__order - b.__order)
+          || (+(a.__startAt ?? a.startAt) - +(b.__startAt ?? b.startAt))
+          || (String(a._id) < String(b._id) ? -1 : String(a._id) > String(b._id) ? 1 : 0))
+        : visitRows;
       const page = rows.slice(0, PAGE_SIZE), last = page.at(-1), hasMore = rows.length > PAGE_SIZE;
       const nextCursor = hasMore ? cursor().encode({ a: now, s: needs ? +last.__at : +last.startAt,
-        ...(needs ? { r: last.__order, t: +last.startAt } : {}), i: String(last._id) }, context) : null;
-      return { tab: query.tab, counts: { needsAction: countRows[0]?.total ?? 0, needsActionLimited: false },
+        ...(needs ? { r: last.__order, t: +(last.__startAt ?? last.startAt) } : {}), i: String(last._id) }, context) : null;
+      const totalNeeds = (countRows[0]?.total ?? 0) + (changeCountRows[0]?.total ?? 0);
+      return { tab: query.tab, counts: { needsAction: totalNeeds, needsActionLimited: false },
         items: await decorate(page, now, needs), hasMore, nextCursor, limited: false, asOf: new Date(now) };
     }
   };

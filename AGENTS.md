@@ -8,6 +8,7 @@
 - Use Conventional Commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, or `chore:` followed by a space and a concise description.
 - After the initial repository bootstrap, changes to `main` and `develop` go through PR review. At least one team member other than the author must approve, and the Project Leader performs the final merge. Never invent approval or bypass protection.
 - Run the applicable configured checks and report actual results. For documentation-only changes, check links, paths, and whitespace; do not add meaningless tests.
+- On PRs targeting `develop`, run CI checks for the packages affected by the complete PR diff, including downstream consumers of changed shared code or API contracts. Run the architecture check for changes to either application package. Documentation-only PRs run the applicable documentation checks. Run the full CI suite for changes to shared configuration or CI, for paths whose impact is uncertain, for PRs targeting `main`, and on pushes to `develop` or `main`. Keep the `application` check reporting on every PR and require each selected job to pass. Update the scope rules when adding a cross-package dependency.
 - Never commit secrets, `.env` values, private customer data, generated dependencies, or build output. Use synthetic fixtures.
 - Never track `.env` or `.env.*` files at any depth. Only `.env.example` may be committed, with placeholders/sample values and no real credentials. Check ignore rules and the staged file list before every commit; never force-add environment files.
 - Do not track IDE/editor directories such as `.vscode/`, `.idea/`, `.vs/`, workspace files, or local AI tool directories at any depth. Do not force-add ignored files. Before committing, inspect the staged file list and ensure only project source, required assets, documentation, and shared project configuration are included. `.github/` is shared repository configuration and may contain required review templates, CODEOWNERS, and future workflows.
@@ -26,6 +27,10 @@
 - Preserve legacy MongoDB collection names during renames. Add regression coverage for domain independence and existing API status/auth/error behavior when moving logic.
 - Run the configured architecture checker, lint, affected tests and frontend build before pushing. Update the checker when an explicitly justified composition exception is introduced; do not weaken it merely to silence a violation.
 - Verify the task's assigned GitHub identities before mutations. A reviewer must inspect the final SHA independently and must not be its author/contributor. Deployment uses a reviewed main SHA; do not publish unfinished local refactors. Keep secrets and database volumes outside release artifacts.
+
+## UI rules (all agents)
+
+- `<select>`: tắt mũi tên native bằng CSS scoped (`appearance: none` kèm `-webkit-`, `-moz-`, `::-ms-expand { display: none }`). Không vẽ mũi tên thay thế. Giữ `<select>` thật, nhãn, viền focus, thao tác bàn phím, chiều cao tối thiểu 44 px. Ví dụ: `.staff-grooming__pay-fields select` trong `frontend/src/pages/staff/staff-grooming-resolution.css`.
 
 ## Review writing (all agents)
 

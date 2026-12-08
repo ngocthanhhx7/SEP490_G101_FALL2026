@@ -29,12 +29,24 @@ async function openWithdrawal() {
   return within(await screen.findByRole('dialog'));
 }
 
-test('UC-82 requires a reason and Quay lại closes without writing', async () => {
-  const api = fixture();
+test.each(['EARLY', 'LATE'])('UC-82 IT-N08 / IT-WDV-02 (%s): submitting without a reason shows MSG01 under Reason and does not call withdraw', async mode => {
+  const api = fixture(mode);
   render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
   const modal = await openWithdrawal();
-  const submit = await modal.findByRole('button', { name: 'Gửi cho nhân viên' });
-  expect(submit).toBeDisabled();
+  const reasonSelect = await modal.findByLabelText(/Lý do/);
+  const submit = modal.getByRole('button', { name: 'Gửi cho nhân viên' });
+  expect(submit).toBeEnabled();
+  expect(reasonSelect.closest('form')).toHaveAttribute('novalidate');
+
+  fireEvent.click(submit);
+  expect(await modal.findByText('Trường này là bắt buộc.')).toBeVisible();
+  expect(reasonSelect).toHaveAttribute('aria-invalid', 'true');
+  expect(reasonSelect).toHaveFocus();
+  expect(api.withdraw).not.toHaveBeenCalled();
+
+  fireEvent.change(reasonSelect, { target: { value: 'ILLNESS' } });
+  expect(modal.queryByText('Trường này là bắt buộc.')).not.toBeInTheDocument();
+
   fireEvent.click(modal.getByRole('button', { name: 'Quay lại' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(api.withdraw).not.toHaveBeenCalled();
@@ -53,15 +65,31 @@ test.each(['EARLY', 'LATE'])('UC-82 submits one request and leaves it pending fo
   expect(api.withdraw).toHaveBeenCalledWith('visit', { expectedVersion: 2, expectedMode: mode, reasonCode: 'ILLNESS' }, expect.any(String));
 });
 
-test('UC-82 shows the late withdrawal and reason in the Staff queue', async () => {
-  const api = { queue: jest.fn().mockResolvedValue({ data: { items: [], withdrawalRequests: [
-    { id: 'visit', serviceName: 'Chăm sóc tại gia', startAt, sitterName: 'Người chăm sóc thử', reasonCode: 'ILLNESS', note: 'Ghi chú thử' }
-  ] } }) };
-  render(<EmployeeDispatchPage api={api} />);
-  const table = within(await screen.findByRole('table', { name: 'Yêu cầu rút buổi' }));
+test('UC-82 shows the withdrawal once in Cần xử lý and opens the review dialog with sitter and reason', async () => {
+  const api = {
+    queue: jest.fn().mockResolvedValue({ data: { items: [], withdrawalRequests: [
+      { id: 'visit', serviceName: 'Chăm sóc tại gia', startAt, sitterName: 'Người chăm sóc thử', reasonCode: 'ILLNESS', note: 'Ghi chú thử' }
+    ] } }),
+    visitBoard: jest.fn().mockResolvedValue({ data: {
+      tab: 'needs-action', counts: { needsAction: 1, needsActionLimited: false }, hasMore: false,
+      items: [{ id: 'visit', bookingId: '6720a1b2c3d4e5f6a7b8c901', bookingCode: 'BK-0091', state: 'ASSIGNED',
+        serviceName: 'Chăm sóc tại gia', startAt, endAt: '2026-11-03T03:00:00Z', customerName: 'Khách thử',
+        sitterId: 's-1', sitterName: 'Người chăm sóc thử', reasons: [{ code: 'WITHDRAWAL_UNDER_12H', late: false, ms: 5 * 3600000 }] }]
+    } }),
+    withdrawalReview: jest.fn().mockResolvedValue({ data: {
+      visitId: 'visit', version: 3, serviceName: 'Chăm sóc tại gia', startAt, endAt: '2026-11-03T03:00:00Z',
+      sitterName: 'Người chăm sóc thử', reasonCode: 'ILLNESS', note: 'Ghi chú thử'
+    } })
+  };
+  render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
+  const table = within(await screen.findByRole('region', { name: 'Buổi cần xử lý' }));
   expect(table.getByText('Người chăm sóc thử')).toBeInTheDocument();
-  expect(table.getByText('Ốm, không đi được')).toBeInTheDocument();
-  expect(table.getByText('Ghi chú thử')).toBeInTheDocument();
+  expect(screen.queryByRole('table', { name: 'Yêu cầu rút buổi' })).not.toBeInTheDocument();
+  expect(screen.getAllByText('Người chăm sóc thử')).toHaveLength(1);
+  fireEvent.click(table.getByRole('button', { name: 'Xử lý yêu cầu rút' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/Ốm, không đi được/)).toBeInTheDocument();
+  expect(dialog.getByText('Ghi chú thử')).toBeInTheDocument();
 });
 
 test('UC-82 keeps the selected reason and requires confirmation again when the server changes mode', async () => {

@@ -52,10 +52,10 @@ test('UC-38 filters eligible sitters by name and employment type', async () => {
   expect(screen.getByRole('heading', { name: 'Không có người chăm sóc phù hợp bộ lọc.' })).toBeVisible();
 });
 
-test('UC-38 MSG01: an empty reason is refused under the box and nothing is sent', async () => {
+test('UC-38 MSG01 (IT-N14 / IT-RAS-02): an empty reason is refused under the box and nothing is sent', async () => {
   const api = apiOf(); setup(api); await pick();
   fireEvent.click(screen.getByRole('button', { name: 'Đổi người chăm sóc' }));
-  expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+  expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
   expect(reasonBox()).toHaveFocus(); expect(api.reassign).not.toHaveBeenCalled();
 });
 
@@ -112,7 +112,7 @@ describe('UC-38 entry points on the Needs action list', () => {
   test.each(['WITHDRAWAL_UNDER_12H', 'NOT_CHECKED_IN_30M', 'HANDOVER_NOT_CONFIRMED_1H'])('%s offers Giao lại next to the existing action', code => {
     show([row(code)]);
     expect(screen.getByRole('link', { name: 'Giao lại' })).toHaveAttribute('href', `/staff/visits/${'f'.repeat(24)}/reassign`);
-    expect(screen.getByRole('button', { name: code === 'WITHDRAWAL_UNDER_12H' ? 'Xem yêu cầu rút' : 'Gọi người chăm sóc' })).toBeVisible();
+    expect(screen.getByRole('button', { name: code === 'WITHDRAWAL_UNDER_12H' ? 'Xử lý yêu cầu rút' : 'Gọi người chăm sóc' })).toBeVisible();
   });
   test('other reasons and visits without a sitter do not', () => {
     show([row('NOT_CHECKED_OUT_2H', { state: 'IN_PROGRESS' }), row('NO_SITTER_24H', { id: '9'.repeat(24), state: 'SCHEDULED', sitterId: null })]);

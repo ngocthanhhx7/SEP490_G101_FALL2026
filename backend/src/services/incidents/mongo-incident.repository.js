@@ -17,6 +17,44 @@ const incidentCode = (value) => {
   const clean = String(value ?? '').replaceAll('-', '').toUpperCase();
   return 'SC-' + (clean.length > 12 ? clean.slice(-12) : clean);
 };
+const INCIDENT_CATEGORY_LABELS = Object.freeze({
+  HEALTH_OBSERVATION: 'Thú cưng ốm hoặc bị thương',
+  ACCESS: 'Không vào được nhà',
+  PROPERTY: 'Hư hỏng đồ đạc',
+  MISSING_PET: 'Thú cưng bị lạc',
+  SAFETY: 'An toàn',
+  BEHAVIOUR: 'Hành vi thú cưng',
+  OTHER: 'Khác'
+});
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HEX24 = /^[a-f0-9]{24}$/i;
+const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+function encodeIncidentCursor(row) {
+  const payload = JSON.stringify({
+    r: ['RESOLVED', 'CLOSED'].includes(row.state) ? 1 : 0,
+    t: String(row.createdAt ?? row.openedAt ?? ''),
+    i: String(row._id)
+  });
+  return Buffer.from(payload, 'utf8').toString('base64url');
+}
+function decodeIncidentCursor(cursor) {
+  if (HEX24.test(cursor)) return { legacyId: oid(cursor) };
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (
+      !parsed ||
+      ![0, 1].includes(parsed.r) ||
+      typeof parsed.t !== 'string' ||
+      !HEX24.test(parsed.i ?? '')
+    ) {
+      fail('VALIDATION_FAILED', 422);
+    }
+    return { r: parsed.r, t: parsed.t, i: oid(parsed.i) };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    fail('VALIDATION_FAILED', 422);
+  }
+}
 const view = (row) =>
   row && {
     ...row,
@@ -485,17 +523,39 @@ export function createMongoIncidentRepository({
                 .limit(101)
                 .toArray();
               if (users.length > 100) fail('INCIDENT_UNAVAILABLE', 503);
+              const codeText = event.code || incidentCode(event.caseId);
+              const typeLabel = INCIDENT_CATEGORY_LABELS[event.category] || 'Khác';
+              const eventId = `incident:${event.caseId}:${event.type}`;
+              const noticeMeta = {
+                caseId: event.caseId,
+                code: codeText,
+                category: event.category ?? null,
+                visitId: event.visitId ?? null
+              };
+              const staffTitle = event.type === 'IncidentReported'
+                ? 'Có báo cáo sự cố mới'
+                : event.type === 'IncidentResolved'
+                  ? 'Sự cố đã được giải quyết'
+                  : 'Cập nhật sự cố chăm sóc';
+              const staffMessage = event.type === 'IncidentReported'
+                ? `Sự cố ${codeText} (${typeLabel}) vừa được báo cáo. Mở chi tiết để kiểm tra và xử lý.`
+                : event.type === 'IncidentResolved'
+                  ? `Sự cố ${codeText} đã được cập nhật trạng thái xử lý.`
+                  : `Sự cố ${codeText} vừa có cập nhật mới.`;
               for (const user of users)
                 await col('notifications').updateOne(
                   { _id: workflowHash(['INCIDENT_EVENT', event, String(user._id)]) },
                   {
                     $setOnInsert: {
+                      eventId,
                       recipientId: String(user._id),
                       role: user.roles[0],
                       eventType: event.type,
-                      title: 'Cập nhật sự cố chăm sóc',
-                      message: 'Có sự cố cần đối chiếu theo quy trình vận hành.',
+                      title: staffTitle,
+                      message: staffMessage,
+                      channel: 'IN_APP',
                       deepLink: `/cases/${event.caseId}`,
+                      metadata: noticeMeta,
                       createdAt: new Date(clock()),
                       readAt: null
                     }
@@ -524,7 +584,7 @@ export function createMongoIncidentRepository({
                       id: String(bookingDoc.customerId),
                       role: 'CUSTOMER',
                       title: 'Có báo cáo sự cố trong buổi chăm sóc',
-                      message: 'Người chăm sóc vừa gửi báo cáo sự cố cho buổi chăm sóc của thú cưng. Vui lòng xem chi tiết.'
+                      message: `Người chăm sóc vừa báo cáo sự cố ${codeText} (${typeLabel}) cho buổi chăm sóc của thú cưng. Vui lòng xem chi tiết.`
                     });
                   }
                   if (visitDoc?.sitterId && String(visitDoc.sitterId) !== actor.userId) {
@@ -532,11 +592,11 @@ export function createMongoIncidentRepository({
                       id: String(visitDoc.sitterId),
                       role: 'PET_SITTER',
                       title: 'Có báo cáo sự cố trong buổi chăm sóc',
-                      message: 'Khách hàng vừa gửi báo cáo sự cố cho buổi chăm sóc của bạn. Vui lòng xem chi tiết.'
+                      message: `Khách hàng vừa báo cáo sự cố ${codeText} (${typeLabel}) cho buổi chăm sóc của bạn. Vui lòng xem chi tiết.`
                     });
                   }
                 } else {
-                  const codeLabel = event.code ? ` ${event.code}` : '';
+                  const codeLabel = codeText ? ` ${codeText}` : '';
                   if (bookingDoc?.customerId) {
                     otherRecipients.push({
                       id: String(bookingDoc.customerId),
@@ -559,12 +619,15 @@ export function createMongoIncidentRepository({
                     { _id: workflowHash(['INCIDENT_EVENT', event, recipient.id, recipient.role]) },
                     {
                       $setOnInsert: {
+                        eventId,
                         recipientId: recipient.id,
                         role: recipient.role,
                         eventType: event.type,
                         title: recipient.title,
                         message: recipient.message,
+                        channel: 'IN_APP',
                         deepLink: `/cases/${event.caseId}`,
+                        metadata: noticeMeta,
                         createdAt: new Date(clock()),
                         readAt: null
                       }
@@ -586,14 +649,16 @@ export function createMongoIncidentRepository({
     runIncidentTransaction: run,
     async listIncidents({ actor, filter, limit, cursor }) {
       const staff = actor.roles.some((role) => ['ADMIN', 'STAFF'].includes(role));
+      const baseScopeQuery = { kind: 'INCIDENT' };
       const query = {
         kind: 'INCIDENT',
-        ...(cursor ? { _id: { $lt: oid(cursor) } } : {}),
-
         ...Object.fromEntries(
-          ['state', 'severity', 'urgency'].filter((key) => filter[key]).map((key) => [key, filter[key]])
+          ['state', 'category', 'severity', 'urgency'].filter((key) => filter[key]).map((key) => [key, filter[key]])
         )
       };
+      if (!filter.state && filter.tab && filter.tab !== 'ALL') {
+        query.state = filter.tab === 'RESOLVED' ? { $in: ['RESOLVED', 'CLOSED'] } : filter.tab;
+      }
       if (filter.visitId) {
         const visit = await loadVisit(actor, filter.visitId);
         query.bookingId = visit.bookingId;
@@ -641,12 +706,218 @@ export function createMongoIncidentRepository({
             },
             { $unset: ['__visit', '__booking'] }
           ];
-      const rows = await col('cases')
-        .aggregate([{ $match: query }, { $sort: { _id: -1 } }, ...scope, { $limit: limit + 1 }], { maxTimeMS: 3000 })
-        .toArray();
+
+      const searchStages = [];
+      if (filter.search) {
+        const expression = { $regex: escapeRegex(filter.search), $options: 'i' };
+        const matches = [
+          { code: expression },
+          { '__searchBooking.bookingCode': expression },
+          { '__searchBooking.code': expression },
+          { '__searchCustomer.displayName': expression },
+          { '__searchSitter.displayName': expression }
+        ];
+        if (/^[a-f0-9]{4,24}$/iu.test(filter.search)) {
+          matches.push({ __bookingIdStr: { $regex: escapeRegex(filter.search) + '$', $options: 'i' } });
+          matches.push({ __idStr: { $regex: escapeRegex(filter.search) + '$', $options: 'i' } });
+        }
+        searchStages.push(
+          {
+            $lookup: {
+              from: 'bookings',
+              localField: 'bookingId',
+              foreignField: '_id',
+              pipeline: [{ $project: { bookingCode: 1, code: 1, customerId: 1 } }],
+              as: '__searchBooking'
+            }
+          },
+          {
+            $set: {
+              __searchCustomerOid: {
+                $ifNull: [
+                  { $first: '$__searchBooking.customerId' },
+                  { $convert: { input: '$customerId', to: 'objectId', onError: null, onNull: null } }
+                ]
+              },
+              __searchSitterOid: { $convert: { input: '$sitterId', to: 'objectId', onError: null, onNull: null } },
+              __bookingIdStr: { $convert: { input: '$bookingId', to: 'string', onError: null, onNull: null } },
+              __idStr: { $convert: { input: '$_id', to: 'string', onError: null, onNull: null } }
+            }
+          },
+          {
+            $lookup: {
+              from: 'users',
+              localField: '__searchCustomerOid',
+              foreignField: '_id',
+              pipeline: [{ $project: { displayName: 1 } }],
+              as: '__searchCustomer'
+            }
+          },
+          {
+            $lookup: {
+              from: 'users',
+              localField: '__searchSitterOid',
+              foreignField: '_id',
+              pipeline: [{ $project: { displayName: 1 } }],
+              as: '__searchSitter'
+            }
+          },
+          { $match: { $or: matches } },
+          {
+            $unset: [
+              '__searchBooking',
+              '__searchCustomerOid',
+              '__searchSitterOid',
+              '__searchCustomer',
+              '__searchSitter',
+              '__bookingIdStr',
+              '__idStr'
+            ]
+          }
+        );
+      }
+
+      const decodedCursor = cursor ? decodeIncidentCursor(cursor) : null;
+      const sortAndCursorStages = [
+        {
+          $set: {
+            __resolvedRank: { $cond: [{ $in: ['$state', ['RESOLVED', 'CLOSED']] }, 1, 0] },
+            __reportedAt: { $ifNull: ['$createdAt', '$openedAt'] }
+          }
+        }
+      ];
+      if (decodedCursor?.legacyId) {
+        sortAndCursorStages.push({ $match: { _id: { $lt: decodedCursor.legacyId } } });
+      } else if (decodedCursor) {
+        sortAndCursorStages.push({
+          $match: {
+            $or: [
+              { __resolvedRank: { $gt: decodedCursor.r } },
+              { __resolvedRank: decodedCursor.r, __reportedAt: { $gt: decodedCursor.t } },
+              { __resolvedRank: decodedCursor.r, __reportedAt: decodedCursor.t, _id: { $gt: decodedCursor.i } }
+            ]
+          }
+        });
+      }
+      sortAndCursorStages.push(
+        { $sort: { __resolvedRank: 1, __reportedAt: 1, _id: 1 } },
+        { $limit: limit + 1 },
+        { $unset: ['__resolvedRank', '__reportedAt'] }
+      );
+
+      const [rows, countRows] = await Promise.all([
+        col('cases')
+          .aggregate([{ $match: query }, ...scope, ...searchStages, ...sortAndCursorStages], { maxTimeMS: 5000 })
+          .toArray(),
+        col('cases')
+          .aggregate(
+            [{ $match: baseScopeQuery }, ...scope, { $group: { _id: '$state', count: { $sum: 1 } } }],
+            { maxTimeMS: 5000 }
+          )
+          .toArray()
+      ]);
+
+      const countMap = new Map(countRows.map(entry => [entry._id, entry.count]));
+      const openCount = countMap.get('OPEN') ?? 0;
+      const underReviewCount = countMap.get('UNDER_REVIEW') ?? 0;
+      const resolvedCount = (countMap.get('RESOLVED') ?? 0) + (countMap.get('CLOSED') ?? 0);
+      const counts = {
+        open: openCount,
+        underReview: underReviewCount,
+        resolved: resolvedCount,
+        all: openCount + underReviewCount + resolvedCount
+      };
+
+      const page = rows.slice(0, limit);
+      const visitOids = [...new Set(page.map(r => String(r.visitId ?? '')).filter(v => HEX24.test(v)))].map(oid);
+      const bookingOids = [...new Set(page.map(r => (r.bookingId ? String(r.bookingId) : '')).filter(v => HEX24.test(v)))].map(oid);
+      const [visits, bookings] = await Promise.all([
+        visitOids.length
+          ? col('visits').find(
+              { _id: { $in: visitOids } },
+              { projection: { startAt: 1, endAt: 1, bookingId: 1, sitterId: 1, 'snapshots.serviceName': 1 }, maxTimeMS: 3000 }
+            ).toArray()
+          : [],
+        bookingOids.length
+          ? col('bookings').find(
+              { _id: { $in: bookingOids } },
+              { projection: { bookingCode: 1, code: 1, customerId: 1 }, maxTimeMS: 3000 }
+            ).toArray()
+          : []
+      ]);
+      const visitMap = new Map(visits.map(v => [String(v._id), v]));
+      const bookingMap = new Map(bookings.map(b => [String(b._id), b]));
+
+      const userIdSet = new Set();
+      for (const row of page) {
+        const visitDoc = visitMap.get(String(row.visitId ?? ''));
+        const bookingDoc = bookingMap.get(String(row.bookingId ?? visitDoc?.bookingId ?? ''));
+        const cId = String(row.customerId ?? bookingDoc?.customerId ?? '');
+        const sId = String(row.sitterId ?? visitDoc?.sitterId ?? '');
+        const reportedEvent = Array.isArray(row.timeline)
+          ? row.timeline.find(entry => entry?.type === 'INCIDENT_REPORTED')
+          : null;
+        const rId = String(reportedEvent?.actorId ?? '');
+        for (const uid of [cId, sId, rId]) {
+          if (HEX24.test(uid)) userIdSet.add(uid);
+        }
+      }
+      const userRows = userIdSet.size
+        ? await col('users').find(
+            { _id: { $in: [...userIdSet].map(oid) } },
+            { projection: { displayName: 1, roles: 1 }, maxTimeMS: 3000 }
+          ).toArray()
+        : [];
+      const userMap = new Map(userRows.map(u => [String(u._id), u]));
+      const nowMs = clock();
+
+      const items = page.map(row => {
+        const base = view(row);
+        const visitDoc = visitMap.get(String(row.visitId ?? ''));
+        const bookingIdStr = String(row.bookingId ?? visitDoc?.bookingId ?? '');
+        const bookingDoc = bookingMap.get(bookingIdStr);
+        const cId = String(row.customerId ?? bookingDoc?.customerId ?? '');
+        const sId = String(row.sitterId ?? visitDoc?.sitterId ?? '');
+        const reportedEvent = Array.isArray(row.timeline)
+          ? row.timeline.find(entry => entry?.type === 'INCIDENT_REPORTED')
+          : null;
+        const rId = String(reportedEvent?.actorId ?? '');
+        const reporterUser = userMap.get(rId);
+        const reporterRole = reportedEvent?.actorRole ?? reporterUser?.roles?.[0] ?? null;
+        const createdMs = Date.parse(row.createdAt ?? row.openedAt ?? '');
+        const isUnresolved = !['RESOLVED', 'CLOSED'].includes(row.state);
+        const elapsedMs = Number.isFinite(createdMs) ? Math.max(0, nowMs - createdMs) : 0;
+        const openDays = isUnresolved && Number.isFinite(createdMs) ? Math.floor(elapsedMs / DAY_MS) : 0;
+        const overdueOver3Days = isUnresolved && Number.isFinite(createdMs) && elapsedMs > 3 * DAY_MS;
+
+        return {
+          ...base,
+          code: row.code ?? incidentCode(String(row._id)),
+          booking: bookingDoc
+            ? { id: String(bookingDoc._id), code: bookingDoc.bookingCode ?? bookingDoc.code ?? null }
+            : (bookingIdStr ? { id: bookingIdStr, code: null } : null),
+          visit: visitDoc
+            ? {
+                id: String(visitDoc._id),
+                startAt: visitDoc.startAt instanceof Date ? visitDoc.startAt.toISOString() : (visitDoc.startAt ?? null),
+                endAt: visitDoc.endAt instanceof Date ? visitDoc.endAt.toISOString() : (visitDoc.endAt ?? null),
+                serviceName: visitDoc.snapshots?.serviceName ?? null
+              }
+            : null,
+          customer: cId ? { id: cId, displayName: userMap.get(cId)?.displayName ?? null } : null,
+          sitter: sId ? { id: sId, displayName: userMap.get(sId)?.displayName ?? null } : null,
+          reporter: rId || reporterRole
+            ? { id: rId || null, displayName: reporterUser?.displayName ?? null, role: reporterRole }
+            : null,
+          openDays,
+          overdueOver3Days
+        };
+      });
+
       return {
-        items: rows.slice(0, limit).map(view),
-        nextCursor: rows.length > limit ? String(rows[limit - 1]._id) : null
+        items,
+        nextCursor: rows.length > limit ? encodeIncidentCursor(page[limit - 1]) : null,
+        counts
       };
     }
   };

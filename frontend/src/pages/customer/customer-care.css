@@ -8,7 +8,7 @@
 .customer-care__list .customer-care__actions { justify-content: flex-start; }
 .customer-care__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: calc(20px / 3); padding-top: 24px; border-top: 1px solid var(--pwc-border); }
 .customer-care__form > *, .customer-care__form fieldset { min-width: 0; }
-.customer-care__form > .pwc-field, .customer-care__phone .pwc-field { grid-template-rows: auto 44px 1.5em; align-content: start; }
+.customer-care__form > .pwc-field, .customer-care__phone .pwc-field { grid-template-rows: auto 44px minmax(1.5em, auto); align-content: start; }
 .customer-care__form .pwc-field-error { align-self: start; margin-top: 5px; }
 .customer-care__form input.pwc-control { width: 100%; height: 44px; box-sizing: border-box; }
 .customer-care__form .pwc-address-search > .pwc-field { width: calc((100% - 20px) / 2); }

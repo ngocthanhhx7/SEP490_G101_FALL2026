@@ -96,17 +96,42 @@ test('AC-32 D-209 D-263 derives stock, includes hidden, excludes deleted from bo
   const deleted = await product('SP-0004', { stockOnHand: 0, deletedAt: new Date() });
   const before = await models.Product.find().sort({ code: 1 }).lean();
   const all = (await get().expect(200)).body.data;
-  expect(all.counts).toEqual({ ALL: 3, LOW_STOCK: 2 });
+  expect(all.counts).toEqual({ ALL: 3, LOW_STOCK: 2, IN_STOCK: 1, LOW_ONLY: 1, OUT_OF_STOCK: 1 });
+  expect(all.lowStockThreshold).toBe(T);
   expect(all.items.map(p => [p.code, p.available, p.status])).toEqual([
     ['SP-0001', 0, 'OUT_OF_STOCK'], ['SP-0002', T, 'LOW_STOCK'], ['SP-0003', T + 1, 'IN_STOCK']
   ]);
-  expect(Object.keys(all.items[0]).sort()).toEqual(['id', 'code', 'name', 'stockOnHand', 'quantityHeld', 'available', 'status'].sort());
+  expect(Object.keys(all.items[0]).sort()).toEqual([
+    'id', 'code', 'name', 'category', 'petType', 'visible', 'stockOnHand', 'quantityHeld', 'available', 'status', 'version', 'updatedAt'
+  ].sort());
   const low = (await get().query({ tab: 'LOW_STOCK', search: 'sp-0001' }).expect(200)).body.data;
   expect(low.items.map(p => p.id)).toEqual([empty.id]);
   expect(low.counts).toEqual(all.counts);
+  const lowOnly = (await get().query({ tab: 'LOW_ONLY' }).expect(200)).body.data;
+  expect(lowOnly.items.map(p => p.code)).toEqual(['SP-0002']);
+  const outOnly = (await get().query({ tab: 'OUT_OF_STOCK' }).expect(200)).body.data;
+  expect(outOnly.items.map(p => p.code)).toEqual(['SP-0001']);
+  const inOnly = (await get().query({ tab: 'IN_STOCK' }).expect(200)).body.data;
+  expect(inOnly.items.map(p => p.code)).toEqual(['SP-0003']);
   expect((await get(historyPath(deleted.id))).status).toBe(404);
   expect((await get(historyPath(oid()))).status).toBe(404);
   expect(await models.Product.find().sort({ code: 1 }).lean()).toEqual(before);
+});
+
+test('supports category, visibility and availability/stock sorting without changing global counts', async () => {
+  await product('SP-0001', { name: 'Bánh thưởng', category: 'FOOD', visible: true, stockOnHand: 20, quantityHeld: 5 });
+  await product('SP-0002', { name: 'Áo mưa', category: 'ACCESSORY', visible: false, stockOnHand: 3, quantityHeld: 1 });
+  await product('SP-0003', { name: 'Cát vệ sinh', category: 'ACCESSORY', visible: true, stockOnHand: 30, quantityHeld: 2 });
+
+  const accessories = (await get().query({ category: 'ACCESSORY', visible: 'false' }).expect(200)).body.data;
+  expect(accessories.items.map(p => p.code)).toEqual(['SP-0002']);
+  expect(accessories.counts.ALL).toBe(3);
+
+  const availAsc = (await get().query({ sort: 'available_asc' }).expect(200)).body.data;
+  expect(availAsc.items.map(p => p.code)).toEqual(['SP-0002', 'SP-0001', 'SP-0003']);
+
+  const stockDesc = (await get().query({ sort: 'stock_desc' }).expect(200)).body.data;
+  expect(stockDesc.items.map(p => p.code)).toEqual(['SP-0003', 'SP-0001', 'SP-0002']);
 });
 
 test('D-216 searches literal name/code case-insensitively, normalizes text and paginates 20/max 50', async () => {
@@ -121,7 +146,7 @@ test('D-216 searches literal name/code case-insensitively, normalizes text and p
   }
   expect((await get().query({ search: 'no-such-product' }).expect(200)).body.data.items).toEqual([]);
   expect((await get().query({ limit: 50 }).expect(200)).body.data.items).toHaveLength(24);
-  for (const query of [{ search: 'x'.repeat(101) }, { page: 0 }, { limit: 51 }, { tab: 'OUT_OF_STOCK' }, { other: 'x' }]) {
+  for (const query of [{ search: 'x'.repeat(101) }, { page: 0 }, { limit: 51 }, { tab: 'UNKNOWN_TAB' }, { other: 'x' }]) {
     expect((await get().query(query)).status).toBe(422);
   }
   expect((await get(historyPath('bad-id'))).status).toBe(422);
@@ -182,9 +207,44 @@ test('history uses a bounded product-and-time index across unrelated receipt his
   expect(first.nextCursor).toEqual(expect.any(String));
 });
 
-test('Sale Staff reads authoritative stock and history while care Staff remains denied', async () => {
+test('Sale Staff reads authoritative stock, product history and global history while care Staff remains denied', async () => {
   const p = await product('SP-0001');
   await get(ROOT, 'SALE_STAFF').expect(200);
+  await get(`${ROOT}/history`, 'SALE_STAFF').expect(200);
   await get(historyPath(p.id), 'SALE_STAFF').expect(200);
   await get(ROOT, 'STAFF').expect(403);
+  await get(`${ROOT}/history`, 'STAFF').expect(403);
+});
+
+test('global history merges receipts, adjustments (including legacy mismatched records) and exchanges with filters and date bounds', async () => {
+  const p = await product('SP-0001', { name: 'Thức ăn hạt' });
+  const pn = await receipt(1, p.id, 10, new Date('2026-12-01T02:00:00Z'), '2026-12-01');
+  await models.StockAdjustment.create({
+    code: 'DC-0001',
+    number: 1,
+    productId: p._id,
+    productCode: p.code,
+    productName: p.name,
+    type: 'INCREASE',
+    quantity: 123,
+    reason: 'DAMAGED',
+    recorderId: actors.ADMIN.userId,
+    recorderName: 'Doan Dat Admin',
+    idempotencyKey: 'legacy-dc-0001',
+    requestFingerprint: 'legacy',
+    createdAt: new Date('2026-12-02T03:00:00Z'),
+    updatedAt: new Date('2026-12-02T03:00:00Z')
+  });
+
+  const all = (await get(`${ROOT}/history`).expect(200)).body.data;
+  expect(all.total).toBe(2);
+  expect(all.items.map(item => [item.referenceCode, item.kind, item.quantityChange])).toEqual([
+    ['DC-0001', 'STOCK_ADJUSTMENT', 123],
+    [pn.code, 'GOODS_RECEIPT', 10]
+  ]);
+  expect(all.items[0]).toMatchObject({ adjustmentType: 'INCREASE', reason: 'DAMAGED', stockOnHandBefore: null });
+
+  const filtered = (await get(`${ROOT}/history`).query({ kind: 'ADJUSTMENT_INCREASE', search: 'DC-0001', from: '2026-12-02', to: '2026-12-02' }).expect(200)).body.data;
+  expect(filtered.items).toHaveLength(1);
+  expect(filtered.items[0].referenceCode).toBe('DC-0001');
 });

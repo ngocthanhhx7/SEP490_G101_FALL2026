@@ -2,6 +2,7 @@ import { PAYMENT_WINDOW_MINUTES } from '../../constants/booking-policy.js';
 import { createHash } from 'node:crypto';
 import { canRecoverUnpublishedAttempt } from './booking-payment-attempt.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
+import { hasSimulatedPaymentData, isFixtureBooking } from '../fixture-isolation.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
 import { digest } from '../../validators/pet-care.validator.js';
 
@@ -152,9 +153,10 @@ export function createBookingPaymentExpiryService({ connection, provider, clock 
       const pending = intents.filter(intent => intent.state === 'PENDING');
       let verified = true;
       const terminalMoney = new Map();
+      const isFixture = await isFixtureBooking(connection, booking);
       for (const intent of intents) {
         if (!['PENDING', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(intent.state)) { verified = false; break; }
-        if (neverSubmitted(intent) || terminalReceipt(intent)) continue;
+        if (neverSubmitted(intent) || terminalReceipt(intent) || isFixture || hasSimulatedPaymentData(intent)) continue;
         // Each *attempted* link needs its own terminal-unpaid evidence. The
         // newest PENDING intent may be purely local even after a replacement.
         try {
