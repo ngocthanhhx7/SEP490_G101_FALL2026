@@ -683,3 +683,51 @@ test('legacy visits without careInstructions continue working identically for ch
     .expect(200);
   expect(confirmed.body.data.state).toBe('CONFIRMED');
 });
+
+test('UC-40 prefills feeding, behavior and careRequirements from pet profile for online and counter bookings', async () => {
+  const startAt = new Date(nowMs + 5 * 3600000);
+  const endAt = new Date(startAt.getTime() + 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([{ startAt, endAt }]);
+  await col('bookings').updateOne({ _id: booking._id }, { $set: { createdChannel: 'COUNTER' } });
+  await col('visits').updateOne(
+    { _id: visits[0]._id },
+    {
+      $set: {
+        'snapshots.care.pets.0.careProfile.careRequirements': {
+          status: 'KNOWN',
+          value: 'Chải lông nhẹ và thay nước lọc.'
+        }
+      }
+    }
+  );
+
+  const initial = await request(app)
+    .get(`/api/v1/checkout/bookings/${booking._id}/care-instructions`)
+    .set(authHeaders(customerSession))
+    .expect(200);
+  expect(initial.body.data.visits[0].pets[0]).toMatchObject({
+    feeding: 'Ăn hạt 2 lần/ngày',
+    behavior: 'Thân thiện',
+    careRequirements: 'Chải lông nhẹ và thay nước lọc.'
+  });
+
+  const saved = await request(app)
+    .put(`/api/v1/checkout/bookings/${booking._id}/visits/${visits[0]._id}/care-instructions`)
+    .set(authHeaders(customerSession, 'care-req-prefill-save-01'))
+    .send({
+      expectedVersion: 0,
+      pets: [{
+        petId: String(petId),
+        feeding: 'Ăn hạt 2 lần/ngày',
+        medicine: 'Không dùng thuốc',
+        behavior: 'Thân thiện',
+        careRequirements: 'Lau tai nhẹ sau khi chơi.'
+      }],
+      tasks: [],
+      homeAccessNote: 'Chìa khoá để trong hộp thư',
+      applyToLater: false,
+      applyFromNextVisit: false
+    })
+    .expect(200);
+  expect(saved.body.data.visits[0].pets[0].careRequirements).toBe('Lau tai nhẹ sau khi chơi.');
+});

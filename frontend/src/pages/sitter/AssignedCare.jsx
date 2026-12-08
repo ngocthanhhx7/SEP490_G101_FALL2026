@@ -10,6 +10,7 @@ const MSG80 = 'Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc v�
 const labels = {
   feeding: 'Cho ăn',
   handling: 'Tiếp cận và thói quen',
+  careRequirements: 'Yêu cầu chăm sóc',
   health: 'Sức khỏe',
   allergies: 'Dị ứng',
   medication: 'Thuốc (chỉ tham khảo)',
@@ -292,6 +293,12 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
                   <dt>Hành vi</dt>
                   <dd>{pet.behavior || 'Chưa có ghi chú'}</dd>
                 </div>
+                {pet.careRequirements && (
+                  <div>
+                    <dt>Yêu cầu chăm sóc</dt>
+                    <dd>{pet.careRequirements}</dd>
+                  </div>
+                )}
               </dl>
             </div>
           ))}

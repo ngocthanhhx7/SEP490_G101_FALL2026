@@ -119,7 +119,7 @@ SitterApplication.applicantParticularsCiphertext optionally retains submitted DO
 
 SitterApplicationAudit supports APPLICATION_UPDATED, retaining original submission fingerprint separately from versioned owner-edit replay. No collection name changes.
 
-`avatar.model.js` stores bounded JPEG blobs/version/tombstones in `profileavatars`; User/Pet collection names and projections remain unchanged. Sitter application document types add IDENTITY_FRONT/IDENTITY_BACK/PORTRAIT while preserving legacy IDENTITY.
+`avatar.model.js` stores bounded JPEG blobs/version/tombstones in `profileavatars` (`user:<userId>`, `pet:<petId>`, and `pet-vaccination:<petId>` for owner-only pet vaccination book photos); User/Pet collection names and projections remain unchanged. Sitter application document types add IDENTITY_FRONT/IDENTITY_BACK/PORTRAIT while preserving legacy IDENTITY.
 
 `ProductOrder` giữ collection `productorders`, thêm channel ONLINE/COUNTER; legacy thiếu channel vẫn đọc như online. Quầy cho phép customerId vắng, snapshot người tạo/tên khách, audit cashPayment, completedAt/cancelledAt, tierDiscount=0. Index unique theo counterCreatedBy/key riêng kênh quầy và index hàng đợi channel/status/date cần provision bằng lệnh deployment hiện có trước writers. Không đổi index customer/key cũ; key quầy được namespace/hash riêng, DH dùng chung ProductCounter.
 
@@ -130,6 +130,8 @@ result collections. The tier document uses the customer account ID as its key.
 Goods receipt stock history uses the additive multikey compound index `lines.productId, createdAt descending, _id descending`; it preserves immutable receipts and the existing unique code/number/recorder-operation indexes. Provision explicitly with the reviewed release; runtime reads do not create it.
 
 `user.model.js` embeds the optional hidden (`select: false`) `emergencyContact` subdocument (`name`, `phone`, `relationship`) directly inside the existing `users` collection for one-to-one customer profile reads/updates without adding a separate collection.
+
+`pet-care.model.js` adds additive `vaccinationStatus` (`UNKNOWN` default, `COMPLETE`, `NOT_COMPLETE`) and optional `lastVaccinationDate` (`YYYY-MM-DD`, Vietnam calendar date) fields directly on `Pet` in the existing `pets` collection while preserving `careProfile` entries for legacy records.
 
 `service-workflow-version.model.js` defines only immutable history in serviceworkflowversions, unique serviceId/revision. Bounded draft/current live on services; snapshots/results live on visits. Existing caremediabindings accepts namespaced workflow kinds without changing its primary and visit/kind uniqueness. No execution/task/evidence collection is introduced.
 

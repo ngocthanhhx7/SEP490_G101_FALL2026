@@ -6,7 +6,7 @@ import { fail, id } from '../../validators/pet-care.validator.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
 import { pickupHandoverActions } from '../pickup/visit-pickup.service.js';
 
-const CARE_FIELDS = ['feeding', 'handling', 'health', 'allergies', 'medication'];
+const CARE_FIELDS = ['feeding', 'handling', 'careRequirements', 'health', 'allergies', 'medication'];
 const areas = new Map(DEMO_WORK_AREAS.map(({ code, label }) => [code, label]));
 const oid = value => new Types.ObjectId(value);
 const validOid = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);

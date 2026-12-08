@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
 import { Input, Select } from '../../components/ui/index.js';
-import { PET_CARE_GROUPS, PET_CONFIRM_REQUIRED_MESSAGE } from '../../utils/customer-pet-profile.js';
+import { PET_CARE_GROUPS, PET_CONFIRM_REQUIRED_MESSAGE, validateVaccinationDate, vietnamTodayDate } from '../../utils/customer-pet-profile.js';
 import { PetCareFields } from './PetCareFields.jsx';
 
-export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup = 'basic', errors = {}, requestedGroup = null }) {
+export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup = 'basic', errors = {}, requestedGroup = null, petId = null, onVaccinationPhotoSaved, onVaccinationPhotoBusyChange }) {
   const [group, setGroup] = useState(initialGroup), [invalidMessage, setInvalidMessage] = useState('');
   const invalidPending = useRef(false);
   useEffect(() => {
@@ -37,9 +38,28 @@ export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup
         {traits.map(row => <label className="pet-trait-option" key={row.code}><input type="checkbox" disabled={disabled} checked={draft.traits.includes(row.code)} onChange={e => field('traits', e.target.checked ? [...draft.traits, row.code] : draft.traits.filter(code => code !== row.code))} />
           <span>{row.label}{row.explanation && <small>{row.explanation}</small>}</span></label>)}
       </div></section>}
-    </div>{PET_CARE_GROUPS.map((section,index) => <section className="pet-editor-section" key={section.title} data-pet-group={['daily','health','contacts'][index]} hidden={group !== ['daily','health','contacts'][index]}><h3>{section.title}</h3><p>{section.hint}</p>
-      <PetCareFields fields={section.fields} draft={draft} change={next => { setInvalidMessage(''); change(next); }} disabled={disabled} errors={errors} />
-    </section>)}
+    </div>{PET_CARE_GROUPS.map((section,index) => {
+      const groupKey = ['daily', 'health', 'contacts'][index];
+      return <section className="pet-editor-section" key={section.title} data-pet-group={groupKey} hidden={group !== groupKey}><h3>{section.title}</h3><p>{section.hint}</p>
+        {groupKey === 'health' && <>
+          <div className="pet-editor-grid pet-vaccination-summary">
+            <Select label="Tình trạng tiêm chủng" value={draft.vaccinationStatus ?? 'UNKNOWN'} disabled={disabled}
+              onChange={e => field('vaccinationStatus', e.target.value)}>
+              <option value="UNKNOWN">Không rõ</option>
+              <option value="COMPLETE">Đủ mũi</option>
+              <option value="NOT_COMPLETE">Chưa đủ mũi</option>
+            </Select>
+            <Input label="Ngày tiêm gần nhất" type="date" max={vietnamTodayDate()} value={draft.lastVaccinationDate ?? ''} disabled={disabled}
+              error={errors.lastVaccinationDate || validateVaccinationDate(draft.lastVaccinationDate)} onChange={e => field('lastVaccinationDate', e.target.value)} />
+          </div>
+          {petId && <div className="pet-vaccination-book-editor">
+            <AvatarEditor petId={petId} kind="vaccination-book" label="Ảnh sổ tiêm" fallback="Sổ tiêm"
+              onSaved={onVaccinationPhotoSaved} onBusyChange={onVaccinationPhotoBusyChange} />
+          </div>}
+        </>}
+        <PetCareFields fields={section.fields} draft={draft} change={next => { setInvalidMessage(''); change(next); }} disabled={disabled} errors={errors} />
+      </section>;
+    })}
     <label className="pet-profile-confirm"><input type="checkbox" required aria-invalid={confirmError ? 'true' : undefined} checked={draft.careNeedsConfirmed} disabled={disabled}
       onInvalid={event => { event.preventDefault(); setInvalidMessage(PET_CONFIRM_REQUIRED_MESSAGE); }}
       onChange={e => { setInvalidMessage(''); change({ ...draft, careNeedsConfirmed: e.target.checked }, 'careNeedsConfirmed'); }} /><span>Tôi đã kiểm tra thông tin và nhu cầu chăm sóc.<small>Bạn cần xác nhận trước khi lưu hồ sơ; thông tin chưa biết vẫn có thể bổ sung sau.</small></span></label>

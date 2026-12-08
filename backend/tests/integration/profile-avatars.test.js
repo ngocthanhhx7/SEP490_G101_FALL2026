@@ -103,3 +103,43 @@ test('real signed session cookies keep account and pet photos readable after ava
     await request(real).get('/api/v1'+path+'/content').expect(401);
   }
 });
+
+test('pet vaccination book photo stays owner-only, preserves aspect ratio and never overwrites pet avatar', async () => {
+  const petAvatarPath = '/avatars/pets/' + ids.pet;
+  const vaccPath = '/avatars/pets/' + ids.pet + '/vaccination-book';
+  const vaccPng = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#ddffee' } }).png().toBuffer();
+
+  await put(petAvatarPath, 0, 'owner', png, 'synthetic-pet-avatar-keep').expect(200);
+  await put(vaccPath, 0, 'other', vaccPng, 'synthetic-vacc-other-01').expect(404);
+  await put(vaccPath, 0, 'admin', vaccPng, 'synthetic-vacc-admin-01').expect(404);
+
+  const before = await request(app).get('/api/v1' + vaccPath).set(headers()).expect(200);
+  expect(before.body.data).toEqual({ present: false, version: 0 });
+
+  await put(vaccPath, 0, 'owner', vaccPng, 'synthetic-vacc-create-01').expect(200)
+    .expect(res => expect(res.body.data).toMatchObject({ version: 1, present: true, replayed: false }));
+  await put(vaccPath, 0, 'owner', vaccPng, 'synthetic-vacc-create-01').expect(200)
+    .expect(res => expect(res.body.data.replayed).toBe(true));
+
+  const vaccImg = await request(app).get('/api/v1' + vaccPath + '/content').set(headers()).expect(200);
+  expect(vaccImg.headers['cache-control']).toBe('private, no-store');
+  expect(await sharp(vaccImg.body).metadata()).toMatchObject({ format: 'jpeg', width: 800, height: 600 });
+
+  const avatarImg = await request(app).get('/api/v1' + petAvatarPath + '/content').set(headers()).expect(200);
+  expect(await sharp(avatarImg.body).metadata()).toMatchObject({ format: 'jpeg', width: 512, height: 512 });
+
+  await request(app).get('/api/v1' + vaccPath + '/content').set(headers('other')).expect(404);
+  await request(app).get('/api/v1' + vaccPath + '/content').set(headers('admin')).expect(404);
+
+  await petCareModels(connection).Pet.updateOne({ _id: ids.pet }, { $set: { state: 'ARCHIVED' } });
+  await put(vaccPath, 1, 'owner', vaccPng, 'synthetic-vacc-archived-01').expect(404);
+  await request(app).get('/api/v1' + vaccPath + '/content').set(headers()).expect(200);
+  await petCareModels(connection).Pet.updateOne({ _id: ids.pet }, { $set: { state: 'ACTIVE' } });
+
+  await request(app).delete('/api/v1' + vaccPath)
+    .set({ ...headers(), 'Idempotency-Key': 'synthetic-vacc-delete-01' })
+    .send({ expectedVersion: 1 }).expect(200)
+    .expect(res => expect(res.body.data).toMatchObject({ present: false, version: 2 }));
+  await request(app).get('/api/v1' + vaccPath + '/content').set(headers()).expect(404);
+  await request(app).get('/api/v1' + petAvatarPath + '/content').set(headers()).expect(200);
+});
