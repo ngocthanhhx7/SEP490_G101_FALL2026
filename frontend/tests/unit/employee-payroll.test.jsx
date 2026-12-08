@@ -6,7 +6,8 @@ import { EmployeePayrollPage } from '../../src/pages/sitter/EmployeePayrollPage.
 import { EmployeePayrollAdminPage } from '../../src/pages/admin/EmployeePayrollAdminPage.jsx';
 import { createEmployeePayrollApi } from '../../src/services/employee-payroll-api.js';
 
-afterEach(cleanup);
+// The payroll page keeps its section in the URL; every test starts from a clean address.
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 const employeeId = 'a'.repeat(24);
 const contract = { id: 'contract', employmentType: 'PART_TIME', monthlyBaseVnd: 3000000, weeklyMinutes: 1200,
   payCycle: 'MONTHLY', salaryBasis: 'GROSS', effectiveAt: '2020-01-01', version: 1 };
@@ -554,6 +555,48 @@ test('ST-ONB-23 MSG86 names the sitter and the start date of the current contrac
   const summary = await screen.findByRole('alert');
   expect(within(summary).getByText(new RegExp(message.replace(/[.()]/g, '\\$&')))).toBeVisible();
   expect(screen.getByLabelText('Ngày bắt đầu hiệu lực')).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('the chosen payroll section is kept in the address so a reload stays on it', async () => {
+  window.history.replaceState(null, '', '/admin/payroll?section=advances');
+  const api = apiFixture();
+  render(<EmployeePayrollAdminPage api={api} />);
+  expect(await screen.findByRole('button', { name: 'Tạm ứng', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Hợp đồng', exact: true }));
+  await waitFor(() => expect(window.location.search).toBe('?section=contracts'));
+  cleanup();
+  // Reloading the page on that address opens the same section.
+  render(<EmployeePayrollAdminPage api={apiFixture()} />);
+  expect(await screen.findByRole('button', { name: 'Hợp đồng', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Toàn bộ mục' }));
+  await waitFor(() => expect(window.location.search).toBe(''));
+  // An unknown section falls back to the page-wide view.
+  cleanup();
+  window.history.replaceState(null, '', '/admin/payroll?section=unknown');
+  render(<EmployeePayrollAdminPage api={apiFixture()} />);
+  expect(await screen.findByRole('button', { name: 'Toàn bộ mục' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a replacement contract lets the Admin update contact, residence and job particulars but not name, birth date or identity', async () => {
+  const api = apiFixture();
+  api.listContracts.mockResolvedValue(directory([anRow]));
+  api.renewal.save.mockResolvedValue({ ...issuedDocument, state: 'DRAFT' });
+  render(<EmployeePayrollAdminPage api={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Thay đổi hợp đồng của Đặng Văn An' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Soạn hợp đồng' }));
+  for (const label of ['Điện thoại người lao động', 'Nơi cư trú', 'Chức danh công việc', 'Nhiệm vụ và phạm vi chăm sóc', 'Địa điểm/phạm vi làm việc cụ thể'])
+    expect(screen.getByLabelText(label).tagName).toBe('INPUT');
+  expect(screen.getByLabelText('Nơi cư trú')).toHaveValue('Cầu Giấy, Hà Nội');
+  for (const label of ['Họ tên người lao động', 'Số căn cước/hộ chiếu'])
+    expect(screen.getAllByLabelText(label)[0].tagName).toBe('OUTPUT');
+  fill('Nơi cư trú', 'Tây Hồ, Hà Nội');
+  fill('Điện thoại người lao động', '0922222222');
+  fill('Ngày bắt đầu hiệu lực', '2026-12-20');
+  fill('Thời hạn (tháng)', '12');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp hợp đồng' }));
+  await waitFor(() => expect(api.renewal.save).toHaveBeenCalledTimes(1));
+  expect(api.renewal.save.mock.calls[0][1].terms).toMatchObject({ residence: 'Tây Hồ, Hà Nội', employeePhone: '0922222222',
+    employeeName: 'Đặng Văn An', identityNumber: '001095000001' });
 });
 
 test('sitter profile deep link opens the replacement drawer on the contracts tab', async () => {

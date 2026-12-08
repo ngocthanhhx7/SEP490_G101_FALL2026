@@ -101,9 +101,17 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
     templateVersion: row.templateVersion, revision: row.revision, termsHash: row.termsHash, terms: decrypt(row),
     signedAt: row.signedAt ?? null }) : null;
 
-  // Terms of the previous signing (or the approved application for contracts recorded before this workflow).
-  async function prefill(actor, application, latest, basis) {
+  // Newest document signed by this employee: an activated replacement or the onboarding contract of the application.
+  const latestSignedOf = (employeeId, application) => Document.findOne({ state: 'ACTIVATED', $or: [
+    { employeeId: oid(employeeId) }, ...(application ? [{ applicationId: application._id, kind: { $exists: false } }] : [])
+  ] }).sort({ signedAt: -1, _id: -1 }).select('+encryptedTerms +archiveReference').lean();
+
+  // Terms of the previous signing. When the current contract was recorded without a signed copy (before this
+  // workflow), the newest earlier signing still carries the employer and Bên B particulars; only without any signed
+  // copy do the particulars come from the approved application.
+  async function prefill(actor, application, latest, signed, employeeId) {
     let result;
+    const basis = signed ?? await latestSignedOf(employeeId, application);
     if (basis) {
       const terms = decrypt(basis), sources = {};
       result = { terms: {}, sources, warnings: [] };
@@ -111,6 +119,7 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
         if (FRESH_FIELDS.has(key) || typeof terms[key] !== 'string' || !terms[key].trim()) continue;
         result.terms[key] = terms[key]; sources[key] = 'PREVIOUS_SIGNED_CONTRACT';
       }
+      if (!signed) result.warnings.push(`Hợp đồng hiện tại chưa có bản ký lưu trong hệ thống. Thông tin được điền từ hợp đồng đã ký số ${basis.reference}; đối chiếu lại trước khi chốt bản in.`);
     } else {
       result = await prefillService.get(actor, application);
       result.warnings = [...result.warnings, 'Hợp đồng hiện tại chưa có bản ký lưu trong hệ thống. Thông tin được điền từ hồ sơ ứng viên đã duyệt; đối chiếu giấy tờ và bổ sung các ô còn thiếu trước khi chốt bản in.'];
@@ -132,7 +141,7 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
       const editable = user.state === 'ACTIVE' && Boolean(application);
       await Event.create({ actorId: actor.userId, employeeId: oid(employeeId), resourceId: open?._id ?? oid(employeeId), type: 'CONTRACT_READ', at: at() });
       const signed = await signedDocument(latest);
-      const data = editable && !open ? await prefill(actor, application, latest, signed) : { terms: {}, sources: {}, warnings: [] };
+      const data = editable && !open ? await prefill(actor, application, latest, signed, employeeId) : { terms: {}, sources: {}, warnings: [] };
       return {
         subject: {
           id: employeeId, displayName: user.displayName ?? '—', employeeCode: cleanEmployeeCode(latest?.employeeCode),

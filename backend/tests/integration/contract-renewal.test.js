@@ -156,6 +156,18 @@ test('replacement contract goes draft -> printed -> signed and records the next 
   expect(next.prefill.terms).toMatchObject({ employerName: 'Công ty Synthetic', monthlyAllowanceVnd: '700000' });
   expect(next.prefill.terms).not.toHaveProperty('plannedSigningOn');
   expect(next.prefill.terms).not.toHaveProperty('effectiveOn');
+
+  // A later contract recorded without a signed copy still prefills from the newest signed contract, not the application.
+  await payroll.recordContract(admin, { employeeId: String(sitterId), expectedVersion: 2, employmentType: 'FULL_TIME', salaryBasis: 'GROSS',
+    monthlyBaseVnd: 10000000, monthlyAllowanceVnd: 900000, payCycle: 'MONTHLY', weeklyMinutes: 2400, signedAt: '2026-11-10T00:00:00+07:00',
+    effectiveAt: '2026-12-01T00:00:00+07:00', contractReference: 'paper-recorded-v3', workplaceRegion: 2, workplaceReference: 'Phường Láng' }, 'manual-contract-v3');
+  const afterManual = (await http('get', path).expect(200)).body.data;
+  expect(afterManual.latestContract).toMatchObject({ version: 3, contractReference: 'paper-recorded-v3', document: null });
+  expect(afterManual.prefill.sources).toMatchObject({ employerName: 'PREVIOUS_SIGNED_CONTRACT', identityNumber: 'PREVIOUS_SIGNED_CONTRACT',
+    monthlyAllowanceVnd: 'CURRENT_CONTRACT', workplaceRegion: 'CURRENT_CONTRACT' });
+  expect(afterManual.prefill.terms).toMatchObject({ employerName: 'Công ty Synthetic', registrationNumber: '0101010101', authorityBasis: 'Điều lệ công ty',
+    representativeTitle: 'Giám đốc', monthlyAllowanceVnd: '900000', workplaceRegion: '2', workplaceReference: 'Phường Láng' });
+  expect(afterManual.prefill.warnings.join(' ')).toContain(`hợp đồng đã ký số ${draft.reference}`);
 });
 
 test('onboarding contract reads ignore replacement documents of the same application', async () => {

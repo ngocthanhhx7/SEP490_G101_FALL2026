@@ -5,7 +5,7 @@ import {
 } from '../../components/common/OperationsWorkspace.jsx';
 import { Dialog, Notice } from '../../components/ui/index.js';
 import { AutomaticPayrollForm } from '../../components/payroll/AutomaticPayrollForm.jsx';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { usePayrollWorkspace } from '../../hooks/usePayrollWorkspace.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -27,6 +27,10 @@ import { PayrollContractDirectory } from './PayrollContractDirectory.jsx';
 import './employee-payroll-admin.css';
 
 const emptyFilters = { employeeId: '', month: '', status: '' };
+const PAYROLL_SECTIONS = ['all', 'statements', 'advances', 'adjustments', 'contracts'];
+// A replacement contract may update the particulars that change over time; name, birth date, nationality and the
+// identity number stay locked to the signed record (the identity is checked against the approved application).
+const RENEWAL_EDITABLE_FIELDS = ['employeePhone', 'employeeEmail', 'residence', 'jobTitle', 'duties', 'workplace'];
 const queryFilters = filters => Object.fromEntries(Object.entries(filters).filter(([,value]) => value));
 const displayAmount = value => Number.isSafeInteger(value) && value >= 0 ? money(value) : 'Chưa có dữ liệu';
 const statusOptions = {
@@ -130,7 +134,11 @@ export function EmployeePayrollAdminPage({ api }) {
     const employeeId = params.get('employeeId');
     return params.get('section') === 'contracts' && /^[a-f0-9]{24}$/i.test(employeeId ?? '') ? { employeeId } : null;
   });
-  const [activeSection, setActiveSection] = useState(deepLink ? 'contracts' : 'all');
+  // The chosen section is kept in ?section= so a reload stays on it.
+  const [activeSection, setActiveSection] = useState(() => {
+    const section = new globalThis.URLSearchParams(globalThis.location?.search ?? '').get('section');
+    return deepLink ? 'contracts' : PAYROLL_SECTIONS.includes(section) ? section : 'all';
+  });
   const [filters, setFilters] = useState({ statements: emptyFilters, advances: emptyFilters, adjustments: emptyFilters });
   const showSection = kind => activeSection === 'all' || activeSection === kind;
   const changeFilters = (kind, value) => {
@@ -211,6 +219,17 @@ export function EmployeePayrollAdminPage({ api }) {
     setContractDrawerOpen(true);
   };
   const closeContractDrawer = () => setContractDrawerOpen(false);
+  useEffect(() => {
+    const { location, history: browserHistory } = globalThis;
+    if (!location || !browserHistory?.replaceState) return;
+    const params = new globalThis.URLSearchParams(location.search);
+    if (activeSection === 'all') params.delete('section'); else params.set('section', activeSection);
+    // The sitter deep link opens the drawer once; a reload after closing it should not reopen it.
+    if (!contractDrawerOpen) params.delete('employeeId');
+    const search = params.toString();
+    const next = location.pathname + (search ? '?' + search : '') + location.hash;
+    if (next !== location.pathname + location.search + location.hash) browserHistory.replaceState(browserHistory.state, '', next);
+  }, [activeSection, contractDrawerOpen]);
   const contractRecordedFor = (saved) => {
     setContractRecorded({ name: contractDrawer?.name, reference: saved.reference });
     setContractDrawerOpen(false);
@@ -605,6 +624,7 @@ export function EmployeePayrollAdminPage({ api }) {
               versionField="expectedContractVersion"
               activatedLabel="Đã ghi nhận, áp dụng từ ngày hiệu lực"
               onRecorded={contractRecordedFor}
+              editableFields={RENEWAL_EDITABLE_FIELDS}
             />
           )}
         </div>
