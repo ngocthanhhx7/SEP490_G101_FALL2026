@@ -1,7 +1,8 @@
 import { APPLICATION_CHECKS, INTERVIEW_OUTCOMES } from '../constants/sitter-application-assessment.js';
 import { exact, fail, number } from './pet-care.validator.js';
 
-const FIELDS = ['expectedVersion', 'expectedAssessmentVersion', 'checklist', 'callAt', 'outcome'];
+const REQUIRED_FIELDS = ['expectedVersion', 'expectedAssessmentVersion', 'checklist', 'callAt', 'outcome'];
+const ALLOWED_FIELDS = [...REQUIRED_FIELDS, 'interviewNote'];
 const ZONED_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 function callTime(value) {
@@ -14,8 +15,20 @@ function callTime(value) {
   return time;
 }
 
+function normalizeInterviewNote(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) {
+    fail('VALIDATION_FAILED', 'Interview note must be valid text');
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > 2000) {
+    fail('VALIDATION_FAILED', 'Interview note cannot exceed 2000 characters');
+  }
+  return trimmed || null;
+}
+
 export function validateApplicationAssessment(body) {
-  exact(body, FIELDS, FIELDS);
+  exact(body, ALLOWED_FIELDS, REQUIRED_FIELDS);
   number(body.expectedVersion, 0, Number.MAX_SAFE_INTEGER - 1, true);
   number(body.expectedAssessmentVersion, 0, Number.MAX_SAFE_INTEGER - 1, true);
   exact(body.checklist, APPLICATION_CHECKS, APPLICATION_CHECKS);
@@ -25,9 +38,12 @@ export function validateApplicationAssessment(body) {
   if (body.outcome !== null && !INTERVIEW_OUTCOMES.includes(body.outcome)) {
     fail('VALIDATION_FAILED', 'Unknown interview outcome');
   }
+  const hasInterviewNote = Object.hasOwn(body, 'interviewNote');
   return {
     expectedVersion: body.expectedVersion, expectedAssessmentVersion: body.expectedAssessmentVersion,
     checklist: Object.fromEntries(APPLICATION_CHECKS.map(check => [check, body.checklist[check]])),
-    callAt: callTime(body.callAt), outcome: body.outcome
+    callAt: callTime(body.callAt), outcome: body.outcome,
+    hasInterviewNote,
+    ...(hasInterviewNote ? { interviewNote: normalizeInterviewNote(body.interviewNote) } : {})
   };
 }

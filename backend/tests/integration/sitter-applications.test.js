@@ -889,3 +889,59 @@ test('stores split familyAndMiddleName and givenName on application submit and c
     givenName: 'Quân',
   });
 });
+
+test('IT-N44: Admin saves interview note at INTERVIEW without callAt or outcome; state stays INTERVIEW and approval remains gated', async () => {
+  const instance = app();
+  const submitted = await submit(instance, applicationBody({ contactValue: 'itn44-note@example.test' }), 'itn44-submit-01').expect(201);
+  const id = submitted.body.data.id;
+  const admin = await login('ADMIN');
+  const headers = key => ({
+    Cookie: admin.cookie, 'X-CSRF-Token': admin.csrf, Origin: 'http://127.0.0.1', Host: '127.0.0.1', 'Idempotency-Key': key
+  });
+
+  // Start review (version 0 -> 1)
+  await request(instance).post(`/api/v1/applications/${id}/review`).set(headers('itn44-review')).send({ expectedVersion: 0 }).expect(200);
+
+  // Saving interviewNote while still UNDER_REVIEW is rejected
+  await request(instance).patch(`/api/v1/applications/${id}/assessment`).set(headers('itn44-note-early'))
+    .send({ ...assessmentInput(1, 0), interviewNote: 'Ghi chú sớm' }).expect(409);
+
+  // Save checklist and move to INTERVIEW (version 1 -> 2, assessmentVersion = 1)
+  await saveAssessment(instance, admin, id, assessmentInput(1, 0));
+  await request(instance).post(`/api/v1/applications/${id}/interview`).set(headers('itn44-interview')).send({ expectedVersion: 1 }).expect(200);
+
+  // Exceeding 2000 chars is rejected with 422
+  await request(instance).patch(`/api/v1/applications/${id}/assessment`).set(headers('itn44-note-long'))
+    .send({ ...assessmentInput(2, 1), interviewNote: 'a'.repeat(2001) }).expect(422);
+
+  // Save only interviewNote at INTERVIEW (callAt = null, outcome = null) -> succeeds and stays INTERVIEW
+  const saved = await request(instance).patch(`/api/v1/applications/${id}/assessment`).set(headers('itn44-note-save'))
+    .send({ ...assessmentInput(2, 1), callAt: null, outcome: null, interviewNote: '  Ứng viên hẹn gọi lại chiều mai.  ' }).expect(200);
+  expect(saved.body.data).toMatchObject({ id, state: 'INTERVIEW', version: 2, assessmentVersion: 2 });
+
+  const detail = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(detail.body.data).toMatchObject({
+    state: 'INTERVIEW',
+    version: 2,
+    interviewNote: 'Ứng viên hẹn gọi lại chiều mai.',
+    assessment: expect.objectContaining({ callAt: null, outcome: null, version: 2 })
+  });
+
+  // Approval is still blocked because callAt and PASSED outcome are not yet saved
+  const blocked = await request(instance).post(`/api/v1/applications/${id}/decisions`).set(headers('itn44-approve-early'))
+    .send({ expectedVersion: 2, action: 'APPROVE', reason: 'Thử duyệt sớm' }).expect(409);
+  expect(blocked.body.error.code).toBe('APPLICATION_INTERVIEW_REQUIRED');
+
+  // Complete interview & signed contract, then approve without sending interviewNote -> saved note is preserved
+  await saveAssessment(instance, admin, id, assessmentInput(2, 2, {
+    callAt: new Date(clockNow).toISOString(), outcome: 'PASSED'
+  }));
+  await signedContract(instance, admin, id);
+  await request(instance).post(`/api/v1/applications/${id}/decisions`).set(headers('itn44-approve-final'))
+    .send({ expectedVersion: 2, action: 'APPROVE', reason: 'Đủ điều kiện duyệt' }).expect(200);
+  const afterApprove = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(afterApprove.body.data).toMatchObject({
+    state: 'APPROVED',
+    interviewNote: 'Ứng viên hẹn gọi lại chiều mai.'
+  });
+});

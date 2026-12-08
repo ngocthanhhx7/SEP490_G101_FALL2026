@@ -132,7 +132,8 @@ test('an older interview opens for editing and requires a saved call time and pa
   fireEvent.change(screen.getByLabelText('Thời gian gọi (giờ Việt Nam)'), { target: { value: '2026-11-27T09:00' } });
   fireEvent.change(screen.getByLabelText('Kết quả phỏng vấn'), { target: { value: 'UNREACHABLE' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thẩm định' }));
-  await screen.findByText('Đã lưu thẩm định hồ sơ.');
+  const toast = await screen.findByText('Thay đổi của bạn đã được lưu.');
+  expect(toast.closest('[role="status"]')).toHaveClass('pwc-toast');
   expect(await screen.findByLabelText('Kết quả phỏng vấn')).toHaveValue('UNREACHABLE');
   expect(approval()).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Từ chối hồ sơ' })).toBeEnabled();
@@ -142,4 +143,58 @@ test('an older interview opens for editing and requires a saved call time and pa
   await waitFor(() => expect(approval()).toBeEnabled());
   expect(api.saveAssessment).toHaveBeenLastCalledWith(expect.objectContaining({ expectedVersion: 2, expectedAssessmentVersion: 1,
     checklist: checked, callAt: '2026-11-27T09:00:00+07:00', outcome: 'PASSED' }));
+});
+
+test('IT-N44: Admin can save interview note alone at INTERVIEW with MSG51 toast while application stays INTERVIEW', async () => {
+  const application = {
+    id: 'b'.repeat(24),
+    displayName: 'Ứng viên phỏng vấn',
+    contact: { channel: 'EMAIL', value: 'interview@example.test' },
+    ageEligible: true,
+    experience: 'Có kinh nghiệm chăm sóc thú cưng.',
+    requestedServices: ['Dắt chó đi dạo'],
+    workAreas: ['Quận Thanh Xuân'],
+    documents: [],
+    state: 'INTERVIEW',
+    version: 2,
+    interviewNote: null,
+    assessment: { checklist: checked, callAt: null, outcome: null, version: 1 }
+  };
+  const api = {
+    get: jest.fn(async () => ({ data: { ...application } })),
+    saveAssessment: jest.fn(async ({ checklist, callAt, outcome, interviewNote }) => {
+      application.assessment = { checklist, callAt, outcome, version: (application.assessment?.version ?? 0) + 1 };
+      application.interviewNote = interviewNote;
+      return { data: { id: application.id, state: 'INTERVIEW', version: 2, assessmentVersion: application.assessment.version } };
+    }),
+    decide: jest.fn()
+  };
+
+  render(<MemoryRouter><SitterApplicationReviewPage api={api} applicationId={application.id} /></MemoryRouter>);
+
+  const saveButton = await screen.findByRole('button', { name: 'Lưu thẩm định' });
+  expect(saveButton).toBeDisabled();
+  expect(screen.queryByLabelText('Ghi chú phỏng vấn nội bộ')).not.toBeInTheDocument();
+
+  const noteField = screen.getByLabelText('Ghi chú');
+  expect(noteField).toHaveValue('');
+  fireEvent.change(noteField, { target: { value: 'Hẹn gọi lại 15h chiều mai' } });
+  expect(saveButton).toBeEnabled();
+
+  fireEvent.click(saveButton);
+  const toast = await screen.findByText('Thay đổi của bạn đã được lưu.');
+  expect(toast.closest('[role="status"]')).toHaveClass('pwc-toast');
+  expect(api.saveAssessment).toHaveBeenCalledWith(expect.objectContaining({
+    applicationId: application.id,
+    expectedVersion: 2,
+    expectedAssessmentVersion: 1,
+    checklist: checked,
+    callAt: null,
+    outcome: null,
+    interviewNote: 'Hẹn gọi lại 15h chiều mai'
+  }));
+  expect(await screen.findByText('Hẹn gọi lại 15h chiều mai', { selector: 'dd' })).toBeVisible();
+  expect(screen.getByLabelText('Ghi chú')).toHaveValue('Hẹn gọi lại 15h chiều mai');
+  expect(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' })).toBeDisabled();
+  expect(api.decide).not.toHaveBeenCalled();
 });

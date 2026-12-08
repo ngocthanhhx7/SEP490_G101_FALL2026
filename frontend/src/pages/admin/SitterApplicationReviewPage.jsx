@@ -2,7 +2,7 @@ import { APPLICATION_DOCUMENT_LABELS } from '../../constants/application-documen
 import { EmploymentContractEditor } from '../../components/payroll/EmploymentContractEditor.jsx';
 import { useCallback, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Button, Notice } from '../../components/ui/index.js';
+import { Button, Notice, Toast } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterApplicationAdminApi } from '../../services/sitter-application-api.js';
 import { StateLabel } from './SitterApplicationsPage.jsx';
@@ -16,6 +16,7 @@ const reviewChecks = [
 ];
 const checklistRequired = 'Xác nhận đủ bốn mục kiểm tra hồ sơ.';
 const interviewRequired = 'Ghi thời gian gọi và chọn kết quả Đạt để duyệt hồ sơ.';
+const ASSESSMENT_SAVED_MESSAGE = 'Thay đổi của bạn đã được lưu.';
 
 function AssessmentFields({ values, showInterview, disabled, onChange }) {
   return <fieldset className="sitter-app-assessment" disabled={disabled}>
@@ -37,6 +38,11 @@ function AssessmentFields({ values, showInterview, disabled, onChange }) {
           <option value="UNREACHABLE">Không liên lạc được</option>
         </select>
       </label>
+      <label className="sitter-app-admin__search" htmlFor="sitter-interview-note">
+        <span>Ghi chú</span>
+        <textarea id="sitter-interview-note" rows="3" maxLength="2000" value={values.interviewNote}
+          onChange={event => onChange({ interviewNote: event.target.value })} />
+      </label>
     </div>}
   </fieldset>;
 }
@@ -55,10 +61,10 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   const [assessmentDraft, setAssessmentDraft] = useState(null);
   const assessmentAttempt = useRef(null);
   const [reason, setReason] = useState('');
-  const [interviewNote, setInterviewNote] = useState('');
   const [sitterStatusReason, setSitterStatusReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [toastMessage, setToastMessage] = useState('');
   const [document, setDocument] = useState(null);
 
   const application = resource.data;
@@ -72,11 +78,13 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   const savedFields = {
     checklist: Object.fromEntries(reviewChecks.map(([key]) => [key, savedAssessment?.checklist?.[key] === true])),
     callAt: savedAssessment?.callAt ? vietnamDateTime(new Date(savedAssessment.callAt)) : '',
-    outcome: savedAssessment?.outcome ?? ''
+    outcome: savedAssessment?.outcome ?? '',
+    interviewNote: application?.interviewNote ?? ''
   };
   const assessment = assessmentDraft?.scope === assessmentScope ? assessmentDraft.values : savedFields;
   const updatedChecks = reviewChecks.some(([key]) => assessment.checklist[key] !== savedFields.checklist[key]);
-  const assessmentDirty = updatedChecks || assessment.callAt !== savedFields.callAt || assessment.outcome !== savedFields.outcome;
+  const noteUpdated = application?.state === 'INTERVIEW' && assessment.interviewNote !== savedFields.interviewNote;
+  const assessmentDirty = updatedChecks || assessment.callAt !== savedFields.callAt || assessment.outcome !== savedFields.outcome || noteUpdated;
   const checksComplete = Object.values(savedFields.checklist).every(Boolean);
   const interviewPassed = Boolean(savedFields.callAt) && savedFields.outcome === 'PASSED';
   const assessmentEditable = ['UNDER_REVIEW', 'INTERVIEW'].includes(application?.state);
@@ -89,17 +97,18 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
     if (busy || !assessmentDirty) return;
     const payload = { applicationId, expectedVersion: version, expectedAssessmentVersion: assessmentVersion,
       checklist: assessment.checklist, callAt: assessment.callAt ? `${assessment.callAt}:00+07:00` : null,
-      outcome: assessment.outcome || null };
+      outcome: assessment.outcome || null,
+      ...(application?.state === 'INTERVIEW' ? { interviewNote: assessment.interviewNote.trim() || null } : {}) };
     const fingerprint = JSON.stringify(payload);
     if (assessmentAttempt.current?.fingerprint !== fingerprint) {
       assessmentAttempt.current = { fingerprint, key: globalThis.crypto.randomUUID() };
     }
-    setBusy(true); setNotice(null);
+    setBusy(true); setNotice(null); setToastMessage('');
     try {
       await api.saveAssessment({ ...payload, idempotencyKey: assessmentAttempt.current.key });
       assessmentAttempt.current = null;
       setAssessmentDraft(null);
-      setNotice({ state: 'success', message: 'Đã lưu thẩm định hồ sơ.' });
+      setToastMessage(ASSESSMENT_SAVED_MESSAGE);
       resource.retry();
     } catch (error) {
       setNotice({ state: error?.status === 403 ? 'forbidden' : 'error', message: error?.code === 'VERSION_CONFLICT'
@@ -132,7 +141,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
     setBusy(true); setNotice(null);
     try {
       const result = await api.decide({ applicationId, action, reason: reason.trim(),
-        interviewNote: interviewNote.trim(), expectedVersion: resource.data.version });
+        interviewNote: assessment.interviewNote.trim(), expectedVersion: resource.data.version });
       setNotice({ state: result.data?.state === 'REJECTED' ? 'pending' : 'success',
         message: result.data?.state === 'REJECTED'
           ? `Đã từ chối hồ sơ. Ứng viên có thể xem lý do và thời hạn nộp lại từ ${dateText(result.data.reapplyAt)} trong hồ sơ của mình. Kết quả email thông báo được hiển thị bên dưới.`
@@ -172,6 +181,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   }
 
   return <main className="sitter-app-admin" aria-labelledby="sitter-review-title">
+    <Toast message={toastMessage} onClose={() => setToastMessage('')} />
     <Link to="/admin/sitter-applications">← Danh sách hồ sơ ứng tuyển</Link>
     <header className="sitter-app-admin__header"><div>
       <p className="sitter-app-admin__eyebrow">Paw World Care · Thẩm định</p>
@@ -230,11 +240,6 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
             onClick={() => startReview(true)}>Chuyển sang phỏng vấn</Button>}
           {resource.data.state !== 'INTERVIEW' && <Notice state="pending" title="Hoàn tất từng bước xét duyệt">Bắt đầu thẩm định, kiểm tra giấy tờ rồi chuyển hồ sơ sang phỏng vấn. Chỉ quyết định sau khi đã đến bước phỏng vấn. Mỗi lần chuyển trạng thái đều tạo email thông báo cho ứng viên.</Notice>}
           {resource.data.state === 'INTERVIEW' && <>
-          <label className="sitter-app-admin__search" htmlFor="sitter-interview-note">
-            <span>Ghi chú phỏng vấn nội bộ</span>
-            <textarea id="sitter-interview-note" rows="3" maxLength="2000" value={interviewNote}
-              onChange={event => setInterviewNote(event.target.value)} />
-          </label>
           <label className="sitter-app-admin__search" htmlFor="sitter-decision-reason">
             <span>Lý do quyết định</span>
             <textarea id="sitter-decision-reason" rows="3" maxLength="1000" value={reason}
