@@ -17,6 +17,7 @@ import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import { BookingPaymentSummary } from './BookingPaymentSummary.jsx';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './booking-checkout.css';
 
 const MSG19 = 'Vui lòng kiểm tra lại thời gian đặt lịch.';
@@ -490,7 +491,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       <Details booking={booking} visitActions={{ ...visitActions, paymentAction }} />
       {booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
       {paymentDeadline && booking.paymentMode === 'PREPAY' && <p>Hạn trả trước: {paymentDeadline}</p>}
-    </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference">Mã tra cứu: {booking.id}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
+    </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference" title={booking.id}>Mã tra cứu: {bookingDisplayCode(booking)}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
     <p>Tổng tiền: <strong>{money(booking.totalVnd)}</strong></p>
     {booking.paymentState && <p>Thanh toán: <strong>{({ PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' })[booking.paymentState] ?? 'Đang cập nhật xác nhận'}</strong></p>}
     {paymentDeadline && <p>Hạn thanh toán: {paymentDeadline}</p>}

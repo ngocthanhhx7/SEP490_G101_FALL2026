@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
+import { displayBookingCode, displayOrderCode } from '../../utils/booking-code.js';
 import { complaintState } from '../complaints/complaint-lifecycle.js';
 import { complaintCode, incidentCode } from '../complaints/complaint-projection.js';
 import { bookingChangeNeedsCountStages, visitNeedsCountStages } from '../employee-scheduling/visit-board-query.service.js';
@@ -14,8 +15,8 @@ const QUERY_TIMEOUT_MS = 5000;
 const LOOKUP_TIMEOUT_MS = 2000;
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
 
-const OPEN_INCIDENT_STATES = ['OPEN', 'UNDER_REVIEW'];
-const OPEN_COMPLAINT_STATES = ['OPEN', 'UNDER_REVIEW', 'ESCALATED'];
+export const OPEN_INCIDENT_STATES = Object.freeze(['OPEN', 'UNDER_REVIEW']);
+export const OPEN_COMPLAINT_STATES = Object.freeze(['OPEN', 'UNDER_REVIEW', 'ESCALATED']);
 
 const failInvalid = () => {
   throw new AppError(503, 'INVALID_PROJECTION', 'Invalid operational source');
@@ -153,7 +154,7 @@ async function readOpenCasesOverview({ connection, asOf, session, existing }) {
   const orderIds = toObjectIds(rawRows.map(row => row.orderId));
   const orders = orderIds.length && existing.has('productorders')
     ? await connection.db.collection('productorders')
-      .find({ _id: { $in: orderIds } }, { ...lookupOptions, projection: { code: 1, customerId: 1 } })
+      .find({ _id: { $in: orderIds } }, { ...lookupOptions, projection: { code: 1, orderCode: 1, customerId: 1 } })
       .limit(orderIds.length)
       .toArray()
     : [];
@@ -185,7 +186,7 @@ async function readOpenCasesOverview({ connection, asOf, session, existing }) {
     const code = typeof row.code === 'string' && row.code.trim()
       ? row.code.trim().slice(0, 64)
       : (kind === 'INCIDENT' ? incidentCode(id) : complaintCode(id));
-    const referenceCode = booking?.bookingCode ?? booking?.code ?? order?.code ?? null;
+    const referenceCode = displayBookingCode(booking) ?? displayOrderCode(order) ?? null;
     const openedAt = row.effectiveOpenedAt;
     const openDays = Math.max(3, Math.floor((+asOf - +openedAt) / DAY_MS));
     return {

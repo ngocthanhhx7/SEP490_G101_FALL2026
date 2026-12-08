@@ -152,3 +152,44 @@ test('shows withdrawal decisions and cancellations in the visit changes view', a
   expect(screen.getByRole('heading', { name: 'Đã hủy buổi chăm sóc' })).toBeVisible();
   expect(accessNoteAudit).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'visitChanges' }));
 });
+
+test('renders derived #XXXXXXXX display booking code link and submits #XXXXXXXX search cleanly', async () => {
+  const bookingId = '507f1f77bcf86cd7994390ab';
+  const expectedCode = '#994390AB';
+  const list = jest.fn().mockResolvedValue({
+    data: {
+      items: [{
+        id: 'audit-derived',
+        visitId: '507f1f77bcf86cd799439001',
+        actorId: '507f1f77bcf86cd799439003',
+        actorName: 'Lê Minh Tuấn',
+        actorRole: 'PET_SITTER',
+        openedAt: '2026-11-30T01:15:00Z',
+        visit: {
+          serviceName: 'Chăm sóc tại nhà',
+          petNames: ['Milo'],
+          startAt: '2026-11-30T02:00:00Z',
+          endAt: '2026-11-30T03:00:00Z'
+        },
+        booking: { id: bookingId, code: null },
+        customer: { id: '507f1f77bcf86cd799439010', displayName: 'Nguyễn Thị Lan' }
+      }],
+      nextCursor: null
+    }
+  });
+
+  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit: list }} /></MemoryRouter>);
+
+  const link = await screen.findByRole('link', { name: expectedCode });
+  expect(link).toHaveAttribute('href', `/staff/bookings/${bookingId}`);
+
+  fireEvent.change(screen.getByPlaceholderText('Tìm theo mã lịch đặt, tên khách hoặc tên người mở'), {
+    target: { value: expectedCode }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
+
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+    search: expectedCode,
+    cursor: ''
+  })));
+});

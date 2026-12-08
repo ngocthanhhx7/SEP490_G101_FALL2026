@@ -69,5 +69,9 @@ is written to the event or returned by the audit reader, and no update/delete
 endpoints are exposed.
 
 Audit display resolves the actor name, customer name, and current visit/booking
-context by ID for the current page only. The event remains the source of who
-opened, with what role, and when.
+context by ID. When `search` is supplied, `access-note-audit.service.js` joins
+`visits`, `bookings`, and `users` inside MongoDB aggregation before applying
+`$limit: limit + 1` so cursor pagination never truncates candidates. Explicit
+`bookingCode`/`code` values are preserved, and bookings without one format as
+`#<last8Upper>` consistently with customer/staff booking views. The event
+remains the source of who opened, with what role, and when.

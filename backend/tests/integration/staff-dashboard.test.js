@@ -174,4 +174,62 @@ describe('UC-81 Staff Dashboard (IT-AAJ-08, IT-SDB-01..03)', () => {
     expect(second.overview.openIncidentsOver3Days).toBe(0);
     expect(second.openOverThreeDays.map(row => row.id)).toEqual([String(oldComplaintId)]);
   });
+
+  test('resolves derived display booking code via visit or booking without bookingCode and returns null when unlinked', async () => {
+    const customerId = new mongoose.Types.ObjectId();
+    const visitBookingId = new mongoose.Types.ObjectId();
+    const directBookingId = new mongoose.Types.ObjectId();
+    const visitId = new mongoose.Types.ObjectId();
+    const orderId = new mongoose.Types.ObjectId();
+
+    await connection.db.collection('users').insertOne({ _id: customerId, displayName: 'Phạm Lan Anh' });
+    await connection.db.collection('bookings').insertMany([
+      { _id: visitBookingId, customerId },
+      { _id: directBookingId, customerId }
+    ]);
+    await connection.db.collection('visits').insertOne({
+      _id: visitId,
+      bookingId: visitBookingId,
+      customerId,
+      state: 'COMPLETED',
+      startAt: new Date('2026-11-18T02:00:00.000Z')
+    });
+    await connection.db.collection('productorders').insertOne({ _id: orderId, customerId, orderCode: 'DH-STF-09' });
+
+    await connection.db.collection('cases').insertMany([
+      { kind: 'INCIDENT', code: 'SC-VIS-1', state: 'UNDER_REVIEW', visitId, createdAt: new Date('2026-11-18T01:00:00.000Z') },
+      { kind: 'COMPLAINT', code: 'KN-BKG-2', state: 'OPEN', customerId, bookingId: directBookingId, createdAt: new Date('2026-11-19T01:00:00.000Z') },
+      { kind: 'COMPLAINT', code: 'KN-ORD-3', state: 'OPEN', customerId, orderId, createdAt: new Date('2026-11-19T12:00:00.000Z') },
+      { kind: 'INCIDENT', code: 'SC-NON-4', state: 'OPEN', customerId, createdAt: new Date('2026-11-20T01:00:00.000Z') }
+    ]);
+
+    const res = await getStaffDashboard().expect(200);
+    expect(res.body.data.openOverThreeDays).toEqual([
+      expect.objectContaining({
+        code: 'SC-VIS-1',
+        customerName: 'Phạm Lan Anh',
+        bookingId: String(visitBookingId),
+        referenceCode: `#${String(visitBookingId).slice(-8).toUpperCase()}`
+      }),
+      expect.objectContaining({
+        code: 'KN-BKG-2',
+        customerName: 'Phạm Lan Anh',
+        bookingId: String(directBookingId),
+        referenceCode: `#${String(directBookingId).slice(-8).toUpperCase()}`
+      }),
+      expect.objectContaining({
+        code: 'KN-ORD-3',
+        customerName: 'Phạm Lan Anh',
+        orderId: String(orderId),
+        referenceCode: 'DH-STF-09'
+      }),
+      expect.objectContaining({
+        code: 'SC-NON-4',
+        customerName: 'Phạm Lan Anh',
+        bookingId: null,
+        orderId: null,
+        referenceCode: null
+      })
+    ]);
+  });
 });

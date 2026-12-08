@@ -146,11 +146,17 @@ describe('FE-20 UC-54 - View Admin Dashboard', () => {
     expect(data.overview.unassignedVisits).toBe(2);
   });
 
-  test('IT-FE20-UC54-05 counts open Incidents and IT-FE20-UC54-06 counts open Complaints', async () => {
+  test('IT-FE20-UC54-05 counts open Incidents (3 OPEN + 4 UNDER_REVIEW = 7) and IT-FE20-UC54-06 counts open Complaints', async () => {
     await connection.db.collection('cases').insertMany([
       { kind: 'INCIDENT', state: 'OPEN', createdAt: new Date('2026-11-24T01:00:00.000Z') },
+      { kind: 'INCIDENT', state: 'OPEN', createdAt: new Date('2026-11-23T12:00:00.000Z') },
+      { kind: 'INCIDENT', state: 'OPEN', createdAt: new Date('2026-11-23T08:00:00.000Z') },
       { kind: 'INCIDENT', state: 'UNDER_REVIEW', createdAt: new Date('2026-11-23T01:00:00.000Z') },
+      { kind: 'INCIDENT', state: 'UNDER_REVIEW', createdAt: new Date('2026-11-22T20:00:00.000Z') },
+      { kind: 'INCIDENT', state: 'UNDER_REVIEW', createdAt: new Date('2026-11-22T15:00:00.000Z') },
+      { kind: 'INCIDENT', state: 'UNDER_REVIEW', createdAt: new Date('2026-11-22T10:00:00.000Z') },
       { kind: 'INCIDENT', state: 'RESOLVED', createdAt: new Date('2026-11-22T01:00:00.000Z') },
+      { kind: 'INCIDENT', state: 'CLOSED', createdAt: new Date('2026-11-21T01:00:00.000Z') },
       { kind: 'COMPLAINT', state: 'OPEN', createdAt: new Date('2026-11-24T01:00:00.000Z') },
       { kind: 'COMPLAINT', state: 'ESCALATED', createdAt: new Date('2026-11-22T01:00:00.000Z') },
       { kind: 'COMPLAINT', state: 'UNDER_REVIEW', createdAt: new Date('2026-11-22T02:00:00.000Z') },
@@ -158,66 +164,129 @@ describe('FE-20 UC-54 - View Admin Dashboard', () => {
       { kind: 'COMPLAINT', state: 'CLOSED', createdAt: new Date('2026-11-22T01:00:00.000Z') }
     ]);
     const data = (await getDashboard().expect(200)).body.data;
-    expect(data.overview.openIncidents).toBe(2);
+    expect(data.overview.openIncidents).toBe(7);
     expect(data.overview.openComplaints).toBe(3);
   });
 
-  test('IT-FE20-UC54-07 lists Incidents and Complaints open for more than three days', async () => {
+  test('IT-FE20-UC54-07 lists Incidents and Complaints open for more than three days with display booking/order codes', async () => {
     const customerId = new mongoose.Types.ObjectId();
-    const bookingId = new mongoose.Types.ObjectId();
+    const bookingWithCodeId = new mongoose.Types.ObjectId();
+    const bookingWithoutCodeId = new mongoose.Types.ObjectId();
+    const visitOnlyBookingId = new mongoose.Types.ObjectId();
+    const visitId = new mongoose.Types.ObjectId();
     const orderId = new mongoose.Types.ObjectId();
-    await connection.db.collection('users').insertOne({ _id: customerId, displayName: 'Nguyễn Minh Anh' });
-    await connection.db.collection('bookings').insertOne({ _id: bookingId, customerId, bookingCode: 'PWC-OLD-01' });
-    await connection.db.collection('productorders').insertOne({ _id: orderId, customerId, code: 'DH-OLD-02' });
+    const expectedDerivedBookingCode = `#${String(bookingWithoutCodeId).slice(-8).toUpperCase()}`;
+    const expectedVisitBookingCode = `#${String(visitOnlyBookingId).slice(-8).toUpperCase()}`;
 
-    const oldIncidentId = new mongoose.Types.ObjectId();
-    const oldComplaintId = new mongoose.Types.ObjectId();
+    await connection.db.collection('users').insertOne({ _id: customerId, displayName: 'Nguyễn Minh Anh' });
+    await connection.db.collection('bookings').insertMany([
+      { _id: bookingWithCodeId, customerId, bookingCode: 'PWC-OLD-01' },
+      { _id: bookingWithoutCodeId, customerId },
+      { _id: visitOnlyBookingId, customerId }
+    ]);
+    await connection.db.collection('visits').insertOne({
+      _id: visitId,
+      bookingId: visitOnlyBookingId,
+      customerId,
+      state: 'ASSIGNED',
+      startAt: new Date('2026-11-18T03:00:00.000Z')
+    });
+    await connection.db.collection('productorders').insertOne({ _id: orderId, customerId, orderCode: 'DH-OLD-02' });
+
+    const oldIncidentViaVisitId = new mongoose.Types.ObjectId();
+    const oldIncidentExplicitId = new mongoose.Types.ObjectId();
+    const oldComplaintDerivedId = new mongoose.Types.ObjectId();
+    const oldComplaintOrderId = new mongoose.Types.ObjectId();
+    const oldUnlinkedIncidentId = new mongoose.Types.ObjectId();
     await connection.db.collection('cases').insertMany([
       {
-        _id: oldIncidentId, kind: 'INCIDENT', code: 'SC-OLD01', state: 'OPEN',
-        customerId, bookingId, createdAt: new Date('2026-11-19T02:00:00.000Z'),
+        _id: oldIncidentViaVisitId, kind: 'INCIDENT', code: 'SC-VISIT01', state: 'UNDER_REVIEW',
+        visitId, createdAt: new Date('2026-11-18T02:00:00.000Z'),
         description: 'Private incident text should not leak'
       },
       {
-        _id: oldComplaintId, kind: 'COMPLAINT', code: 'KN-OLD02', state: 'OPEN',
+        _id: oldIncidentExplicitId, kind: 'INCIDENT', code: 'SC-OLD01', state: 'OPEN',
+        customerId, bookingId: bookingWithCodeId, createdAt: new Date('2026-11-19T02:00:00.000Z'),
+        description: 'Private incident text should not leak'
+      },
+      {
+        _id: oldComplaintDerivedId, kind: 'COMPLAINT', code: 'KN-DER01', state: 'ESCALATED',
+        customerId, bookingId: bookingWithoutCodeId, openedAt: new Date('2026-11-19T12:00:00.000Z')
+      },
+      {
+        _id: oldComplaintOrderId, kind: 'COMPLAINT', code: 'KN-OLD02', state: 'OPEN',
         customerId, orderId, openedAt: new Date('2026-11-20T01:00:00.000Z'),
         description: 'Private complaint text should not leak'
+      },
+      {
+        _id: oldUnlinkedIncidentId, kind: 'INCIDENT', code: 'SC-NOLINK', state: 'OPEN',
+        customerId, createdAt: new Date('2026-11-20T02:00:00.000Z')
       },
       // Exactly 2 days old -> must not appear
       {
         kind: 'COMPLAINT', code: 'KN-NEW03', state: 'OPEN',
-        customerId, bookingId, createdAt: new Date('2026-11-22T03:00:00.000Z')
+        customerId, bookingId: bookingWithCodeId, createdAt: new Date('2026-11-22T03:00:00.000Z')
       },
       // Older than 3 days but already resolved -> must not appear
       {
         kind: 'INCIDENT', code: 'SC-DONE04', state: 'RESOLVED',
-        customerId, bookingId, createdAt: new Date('2026-11-18T01:00:00.000Z')
+        customerId, bookingId: bookingWithCodeId, createdAt: new Date('2026-11-18T01:00:00.000Z')
       }
     ]);
 
     const data = (await getDashboard().expect(200)).body.data;
-    expect(data.overview.openIncidentsOver3Days).toBe(1);
-    expect(data.overview.openComplaintsOver3Days).toBe(1);
+    expect(data.overview.openIncidentsOver3Days).toBe(3);
+    expect(data.overview.openComplaintsOver3Days).toBe(2);
     expect(data.openOverThreeDays).toEqual([
       expect.objectContaining({
-        id: String(oldIncidentId),
+        id: String(oldIncidentViaVisitId),
+        kind: 'INCIDENT',
+        code: 'SC-VISIT01',
+        customerName: 'Nguyễn Minh Anh',
+        bookingId: String(visitOnlyBookingId),
+        referenceCode: expectedVisitBookingCode,
+        openDays: 6
+      }),
+      expect.objectContaining({
+        id: String(oldIncidentExplicitId),
         kind: 'INCIDENT',
         code: 'SC-OLD01',
         customerName: 'Nguyễn Minh Anh',
-        bookingId: String(bookingId),
+        bookingId: String(bookingWithCodeId),
         referenceCode: 'PWC-OLD-01',
         openDays: 5
       }),
       expect.objectContaining({
-        id: String(oldComplaintId),
+        id: String(oldComplaintDerivedId),
+        kind: 'COMPLAINT',
+        code: 'KN-DER01',
+        customerName: 'Nguyễn Minh Anh',
+        bookingId: String(bookingWithoutCodeId),
+        referenceCode: expectedDerivedBookingCode,
+        openDays: 4
+      }),
+      expect.objectContaining({
+        id: String(oldComplaintOrderId),
         kind: 'COMPLAINT',
         code: 'KN-OLD02',
         customerName: 'Nguyễn Minh Anh',
         orderId: String(orderId),
         referenceCode: 'DH-OLD-02',
         openDays: 4
+      }),
+      expect.objectContaining({
+        id: String(oldUnlinkedIncidentId),
+        kind: 'INCIDENT',
+        code: 'SC-NOLINK',
+        customerName: 'Nguyễn Minh Anh',
+        bookingId: null,
+        orderId: null,
+        referenceCode: null,
+        openDays: 4
       })
     ]);
+    expect(expectedVisitBookingCode).toMatch(/^#[0-9A-F]{8}$/);
+    expect(expectedDerivedBookingCode).toMatch(/^#[0-9A-F]{8}$/);
     expect(JSON.stringify(data)).not.toContain('should not leak');
   });
 

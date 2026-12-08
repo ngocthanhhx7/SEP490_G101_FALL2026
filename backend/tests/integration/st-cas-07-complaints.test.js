@@ -217,4 +217,11 @@ test('UC-52/UC-53 generates atomic KN-YYMM-NNN codes in Vietnam time, prevents c
 
   const searchNew = await complaints.list({ actor: staff(), query: { state: 'OPEN', q: 'KN-2612-001' } });
   expect(searchNew.items.map(row => row.code)).toEqual(['KN-2612-001']);
+
+  // Search also matches derived #XXXXXXXX display booking code (with and without #).
+  const derivedBookingSuffix = String(bookingIds[2]).slice(-8).toUpperCase();
+  for (const bookingQuery of [`#${derivedBookingSuffix}`, derivedBookingSuffix]) {
+    const byBookingCode = await complaints.list({ actor: staff(), query: { state: 'OPEN', q: bookingQuery } });
+    expect(byBookingCode.items.map(row => row.code)).toEqual(['KN-2612-001']);
+  }
 });

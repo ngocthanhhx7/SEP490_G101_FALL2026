@@ -201,12 +201,15 @@ withdrawal requests and outcomes. Customer cancellations also notify any sitter
 with an open invitation to the affected visit. These events queue email for
 each recipient with a verified email when the delivery worker is enabled.
 Admin can read newest-first Home Access Notes audit rows via
-`GET /access-note-audit` with optional `search` (booking code, customer name, or
-accessor name, up to 100 chars), inclusive Vietnam-date `from`/`to` (`YYYY-MM-DD`,
-`from <= to`), `role` (`PET_SITTER` — including legacy rows without `actorRole` —
-or `STAFF`), `visitId`, `cursor`, and `limit` (1–50). Each row returns
-`actorRole`, `actorName`, `customer` (`{ id, displayName }`), `booking`, `visit`,
-and `openedAt`, and never returns Home Access Notes content; no update or delete
+`GET /access-note-audit` with optional `search` (display booking code including
+explicit `bookingCode`/`code`, derived `#XXXXXXXX` with or without `#`, full
+24-hex booking ID, customer name, or accessor name, up to 100 chars; filtered
+in database aggregation before pagination), inclusive Vietnam-date `from`/`to`
+(`YYYY-MM-DD`, `from <= to`), `role` (`PET_SITTER` — including legacy rows
+without `actorRole` — or `STAFF`), `visitId`, `cursor`, and `limit` (1–50). Each
+row returns `actorRole`, `actorName`, `customer` (`{ id, displayName }`),
+`booking` (`{ id, code }` with explicit code or `#<last8Upper>`), `visit`, and
+`openedAt`, and never returns Home Access Notes content; no update or delete
 endpoint exists. Admin can also read withdrawal/cancellation audit rows via
 `GET /access-note-audit?kind=visitChanges`.
 
