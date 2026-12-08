@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import process from 'node:process';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll } from '@jest/globals';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -47,6 +50,19 @@ test('operational table, truthful source counts, filters, cursor reset and detai
   await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: '', source: 'REAL' }), expect.anything()));
   fireEvent.click(await screen.findByText('Nguyễn Hà (Demo)'));
   await screen.findByText('Kinh nghiệm mẫu'); expect(api.get).toHaveBeenCalledWith(id, expect.anything());
+});
+
+test('IT-N47: Admin pet sitter list hides suspended status filter and does not add out-of-spec application links', async () => {
+  const api = fixture();
+  mount(api);
+  await screen.findByText('Nguyễn Hà (Demo)');
+  expect(screen.queryByLabelText('Hoạt động')).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Tạm ngưng' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /hồ sơ ứng tuyển/i })).not.toBeInTheDocument();
+  expect(api.list).toHaveBeenCalledWith(
+    expect.not.objectContaining({ status: 'SUSPENDED' }),
+    expect.anything()
+  );
 });
 test('profile tabs show contracts, time windows, ratings without invented history and scoped activity', async () => {
   const api = fixture(); mount(api, true);
@@ -325,6 +341,31 @@ test('UC-74 enables withdrawal sorting and highlights only counts of two or more
   expect(screen.getByText(
     'Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ.'
   )).toBeVisible();
+});
+
+test('IT-N48: marks both withdrawals and late check-ins of 2+ as alert while keeping 1 normal and overrides table strong color via --pwc-error', async () => {
+  const api = fixture();
+  const items = [
+    { ...staffRow, id: '1'.repeat(24), displayName: 'Sitter Một Lần', code: 'NV-ALERT-1', withdrawals: 1, lateCheckIns: 1 },
+    { ...staffRow, id: '2'.repeat(24), displayName: 'Sitter Hai Lần', code: 'NV-ALERT-2', withdrawals: 2, lateCheckIns: 2 }
+  ];
+  api.list.mockResolvedValue({ data: { ...staffData, items, total: 2, withdrawalsAvailable: true } });
+  mountStaff(api);
+
+  const row1 = await screen.findByRole('row', { name: /NV-ALERT-1/ });
+  const row2 = screen.getByRole('row', { name: /NV-ALERT-2/ });
+  for (const label of ['Rút buổi', 'Đến muộn']) {
+    const cell1 = row1.querySelector(`td[data-label="${label}"] strong`);
+    const cell2 = row2.querySelector(`td[data-label="${label}"] strong`);
+    expect(cell1).toHaveTextContent('1');
+    expect(cell1).not.toHaveClass('staff-sitter-count--alert');
+    expect(cell2).toHaveTextContent('2');
+    expect(cell2).toHaveClass('staff-sitter-count--alert');
+  }
+
+  const cssPath = resolve(process.cwd(), 'src/pages/staff/sitter-management.css');
+  const css = readFileSync(cssPath, 'utf8');
+  expect(css).toMatch(/\.staff-sitter-table\s+td\s+strong\.staff-sitter-count--alert[\s\S]*?color:\s*var\(--pwc-error/);
 });
 
 test('UC-74 API adapter accepts nullable employeeCode and rejects non-string non-null code', async () => {
