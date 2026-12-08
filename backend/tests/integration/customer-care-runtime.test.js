@@ -411,3 +411,65 @@ test('UC-14/UC-15 persists optional careRequirements on pet create and update', 
     await connection.models.Pet.deleteOne({ _id: createdId });
   }
 });
+
+test('UC-14/UC-15 defaults vaccinationStatus to UNKNOWN for new and legacy pets and preserves existing vaccine notes', async () => {
+  const legacyId = new mongoose.Types.ObjectId();
+  await connection.db.collection('pets').insertOne({
+    _id: legacyId,
+    ownerId: new mongoose.Types.ObjectId(owner.user.id),
+    name: 'Legacy Pet',
+    species: 'DOG',
+    breedCode: 'test-dog',
+    weightKg: 5,
+    traits: [],
+    careNeedsConfirmed: true,
+    careProfile: { vaccination: { status: 'KNOWN', value: '5in1 — 2025-10-01' } },
+    state: 'ACTIVE',
+    version: 0
+  });
+  const created = await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'vacc-status-create-01'))
+    .send({ ...pet, name: 'Vacc Status Pet' }).expect(201);
+  const createdId = created.body.data.id;
+  try {
+    const listed = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(listed.body.data.find(row => row.id === String(legacyId))).toMatchObject({
+      vaccinationStatus: 'UNKNOWN',
+      lastVaccinationDate: null,
+      careProfile: { vaccination: { status: 'KNOWN', value: '5in1 — 2025-10-01' } }
+    });
+    expect(listed.body.data.find(row => row.id === createdId)).toMatchObject({
+      vaccinationStatus: 'UNKNOWN',
+      lastVaccinationDate: null
+    });
+
+    await request(app).patch(`/api/v1/pet-care/pets/${createdId}`).set(headers(owner, 'vacc-status-invalid'))
+      .send({ ...pet, name: 'Vacc Status Pet', expectedVersion: 0, vaccinationStatus: 'INVALID_STATUS' }).expect(422);
+
+    await request(app).patch(`/api/v1/pet-care/pets/${createdId}`).set(headers(owner, 'vacc-status-complete'))
+      .send({
+        ...pet,
+        name: 'Vacc Status Pet',
+        expectedVersion: 0,
+        vaccinationStatus: 'COMPLETE',
+        lastVaccinationDate: '2026-10-15',
+        careProfile: { ...pet.careProfile, vaccination: { status: 'KNOWN', value: 'Rabies — 2026-10-15' } }
+      }).expect(200);
+
+    const afterComplete = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(afterComplete.body.data.find(row => row.id === createdId)).toMatchObject({
+      vaccinationStatus: 'COMPLETE',
+      lastVaccinationDate: '2026-10-15',
+      careProfile: { vaccination: { status: 'KNOWN', value: 'Rabies — 2026-10-15' } }
+    });
+
+    await request(app).patch(`/api/v1/pet-care/pets/${createdId}`).set(headers(owner, 'vacc-status-not-complete'))
+      .send({ ...pet, name: 'Vacc Status Pet', expectedVersion: 1, vaccinationStatus: 'NOT_COMPLETE', lastVaccinationDate: null }).expect(200);
+    const afterNotComplete = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(afterNotComplete.body.data.find(row => row.id === createdId)).toMatchObject({
+      vaccinationStatus: 'NOT_COMPLETE',
+      lastVaccinationDate: null
+    });
+  } finally {
+    await connection.models.Pet.deleteMany({ _id: { $in: [legacyId, createdId] } });
+  }
+});

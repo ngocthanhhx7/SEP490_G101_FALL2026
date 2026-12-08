@@ -620,3 +620,33 @@ test('UC-14/UC-15 collects and edits optional Care requirements in wizard and ed
     })
   }), expect.any(String));
 });
+
+test('UC-14/UC-15 renders vaccination status on pet cards and allows setting status and last date while keeping vaccine rows', async () => {
+  const rows = [
+    { id: 'b'.repeat(24), name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0 },
+    { id: 'e'.repeat(24), name: 'Mây', species: 'CAT', breedCode: 'cat-test', weightKg: 3.5, version: 0, vaccinationStatus: 'COMPLETE', lastVaccinationDate: '2026-10-15' },
+    { id: 'f'.repeat(24), name: 'Cà phê', species: 'DOG', breedCode: 'dog-test', weightKg: 7, version: 0, vaccinationStatus: 'NOT_COMPLETE' }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), save: jest.fn(async () => ({ data: { id: rows[0].id, version: 1 } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+
+  const miloCard = (await screen.findByRole('heading', { name: 'Milo' })).closest('li');
+  expect(within(miloCard).getByText('Không rõ')).toBeVisible();
+  const mayCard = screen.getByRole('heading', { name: 'Mây' }).closest('li');
+  expect(within(mayCard).getByText('Đủ mũi')).toBeVisible();
+  const cafeCard = screen.getByRole('heading', { name: 'Cà phê' }).closest('li');
+  expect(within(cafeCard).getByText('Chưa đủ mũi')).toBeVisible();
+
+  fireEvent.click(within(miloCard).getByRole('button', { name: 'Sửa hồ sơ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+  fireEvent.change(screen.getByLabelText('Tình trạng tiêm chủng'), { target: { value: 'COMPLETE' } });
+  fireEvent.change(screen.getByLabelText('Ngày tiêm gần nhất'), { target: { value: '2026-10-15' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('pets', rows[0].id, expect.objectContaining({
+    vaccinationStatus: 'COMPLETE',
+    lastVaccinationDate: '2026-10-15',
+    expectedVersion: 0
+  }), expect.any(String)));
+});

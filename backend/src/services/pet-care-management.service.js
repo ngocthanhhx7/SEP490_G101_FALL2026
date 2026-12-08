@@ -56,7 +56,14 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       finally { await session.endSession(); }
     }
   }
-  const petView = doc => ({ ...doc, id: String(doc._id), _id: undefined, ownerId: undefined });
+  const petView = doc => ({
+    ...doc,
+    id: String(doc._id),
+    _id: undefined,
+    ownerId: undefined,
+    vaccinationStatus: doc.vaccinationStatus ?? 'UNKNOWN',
+    lastVaccinationDate: doc.lastVaccinationDate ?? null
+  });
   const addressView = doc => ({ id: String(doc._id), label: doc.label, location: doc.location,
     contactName: doc.contactName ?? '', contactPhone: doc.contactPhone ?? '',
     areaCode: doc.areaCode, coordinates: doc.point?.coordinates, pointConfirmedAt: doc.pointConfirmedAt,
@@ -183,7 +190,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     if (candidates.some(row => normalize(row.location) === normalize(values.location)))
       fail('ADDRESS_ALREADY_SAVED', 'Địa chỉ này đã được lưu', 409);
   }
-  const petKeys = ['name', 'species', 'breedCode', 'weightKg', 'traits', 'careNeedsConfirmed', 'ageMonths', 'sex', 'careProfile'];
+  const petKeys = ['name', 'species', 'breedCode', 'weightKg', 'traits', 'careNeedsConfirmed', 'ageMonths', 'sex', 'vaccinationStatus', 'lastVaccinationDate', 'careProfile'];
   const addressKeys = ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed', 'privateAccessNotes', 'contactName', 'contactPhone'];
   return {
     async catalog() {

@@ -10,7 +10,7 @@ import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
 import {
   PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, customerPetBody, newCustomerPet,
-  petCareStatus, validateCustomerPetFields
+  petCareStatus, petVaccinationStatusLabel, validateCustomerPetFields
 } from '../../utils/customer-pet-profile.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import { CustomerPetForm } from './CustomerPetForm.jsx';
@@ -96,7 +96,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       const firstKey = Object.keys(nextErrors)[0];
       const targetGroup = ['name', 'breedCode', 'weightKg', 'ageMonths'].includes(firstKey) ? 'basic'
         : ['feeding', 'handling', 'careRequirements'].includes(firstKey) ? 'daily'
-          : ['health', 'allergies', 'medication', 'vaccination'].includes(firstKey) ? 'health'
+          : ['health', 'allergies', 'medication', 'vaccination', 'vaccinationStatus', 'lastVaccinationDate'].includes(firstKey) ? 'health'
             : ['emergencyContact', 'veterinaryContact'].includes(firstKey) ? 'contacts' : null;
       if (targetGroup) setRequestedGroup({ group: targetGroup, seq: Date.now() });
       globalThis.requestAnimationFrame(() => {
@@ -122,7 +122,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       return <li key={row.id} className="pet-summary-card">
       <Link to={`/account/pets/${row.id}`} className="pet-cover-link" aria-label={`Ảnh và hồ sơ ${row.name}`}><ProfileAvatar petId={row.id} label={`Ảnh của ${row.name}`} fallback={speciesName(row.species)} className="pet-card-cover" /><span className="pet-species-badge">{speciesName(row.species)}</span>{hasBooking && <span className="pet-booking-badge">Đang có lịch đặt</span>}</Link>
       <div className="pet-card-body"><div className="pet-card-title"><div><h2>{row.name}</h2><p>{breed(row)}{row.sex && row.sex !== 'UNKNOWN' ? ` · ${{MALE:'Đực',FEMALE:'Cái'}[row.sex]}` : ''}</p></div><div className="pet-card-measures"><strong>{row.weightKg} kg</strong><small>{row.ageMonths !== undefined ? `${row.ageMonths} tháng tuổi` : 'Chưa rõ tuổi'}</small></div></div>
-      <dl className="pet-card-care">{[['vaccination','Tiêm phòng'],['health','Sức khỏe'],['feeding','Chế độ ăn']].map(([key,title]) => <div key={key}><dt>{title}</dt><dd title={petCareStatus(row.careProfile?.[key])}>{petCareStatus(row.careProfile?.[key])}</dd></div>)}</dl>
+      <dl className="pet-card-care"><div><dt>Tiêm phòng</dt><dd title={petVaccinationStatusLabel(row.vaccinationStatus)}>{petVaccinationStatusLabel(row.vaccinationStatus)}</dd></div>{[['health','Sức khỏe'],['feeding','Chế độ ăn']].map(([key,title]) => <div key={key}><dt>{title}</dt><dd title={petCareStatus(row.careProfile?.[key])}>{petCareStatus(row.careProfile?.[key])}</dd></div>)}</dl>
       <p className="pet-card-note"><ShieldCheck size={16} /><span>{row.traits?.length ? row.traits.map(code => petTraitLabel(code, catalog.traits)).join(' · ') : 'Xem hồ sơ để bổ sung đặc điểm và lưu ý chăm sóc.'}</span></p>
       <p className={`pet-readiness ${row.careNeedsConfirmed ? 'is-ready' : ''}`}>{row.careNeedsConfirmed ? <CheckCircle2 size={15} /> : <ShieldCheck size={15} />}{row.careNeedsConfirmed ? 'Đã xác nhận nhu cầu chăm sóc' : 'Cần xác nhận nhu cầu chăm sóc'}</p>
       <div className="pet-card-actions"><Button onClick={() => edit(row)} disabled={busy || uncertain || photoBusy}><Pencil size={15} />Sửa hồ sơ</Button><Button variant="ghost" aria-label={`Xóa thú cưng ${row.name}`} onClick={() => {setArchive(row);setError('');}} disabled={busy || uncertain || photoBusy || hasBooking}><Archive size={17} /></Button></div>

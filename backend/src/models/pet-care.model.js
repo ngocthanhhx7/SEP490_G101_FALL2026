@@ -32,6 +32,8 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
         careNeedsConfirmed: { type: Boolean, default: false },
         ageMonths: { type: Number, min: 0, max: 600 },
         sex: { type: String, enum: ['MALE', 'FEMALE', 'UNKNOWN'], default: 'UNKNOWN' },
+        vaccinationStatus: { type: String, enum: ['UNKNOWN', 'COMPLETE', 'NOT_COMPLETE'], default: 'UNKNOWN' },
+        lastVaccinationDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/, default: null },
         careProfile: { type: Map, of: careField, default: {} },
         groomingNotes: { type: [groomingNote], default: [], select: false },
         state: {

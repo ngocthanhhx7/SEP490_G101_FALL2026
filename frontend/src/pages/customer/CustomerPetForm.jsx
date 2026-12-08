@@ -37,9 +37,22 @@ export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup
         {traits.map(row => <label className="pet-trait-option" key={row.code}><input type="checkbox" disabled={disabled} checked={draft.traits.includes(row.code)} onChange={e => field('traits', e.target.checked ? [...draft.traits, row.code] : draft.traits.filter(code => code !== row.code))} />
           <span>{row.label}{row.explanation && <small>{row.explanation}</small>}</span></label>)}
       </div></section>}
-    </div>{PET_CARE_GROUPS.map((section,index) => <section className="pet-editor-section" key={section.title} data-pet-group={['daily','health','contacts'][index]} hidden={group !== ['daily','health','contacts'][index]}><h3>{section.title}</h3><p>{section.hint}</p>
-      <PetCareFields fields={section.fields} draft={draft} change={next => { setInvalidMessage(''); change(next); }} disabled={disabled} errors={errors} />
-    </section>)}
+    </div>{PET_CARE_GROUPS.map((section,index) => {
+      const groupKey = ['daily', 'health', 'contacts'][index];
+      return <section className="pet-editor-section" key={section.title} data-pet-group={groupKey} hidden={group !== groupKey}><h3>{section.title}</h3><p>{section.hint}</p>
+        {groupKey === 'health' && <div className="pet-editor-grid pet-vaccination-summary">
+          <Select label="Tình trạng tiêm chủng" value={draft.vaccinationStatus ?? 'UNKNOWN'} disabled={disabled}
+            onChange={e => field('vaccinationStatus', e.target.value)}>
+            <option value="UNKNOWN">Không rõ</option>
+            <option value="COMPLETE">Đủ mũi</option>
+            <option value="NOT_COMPLETE">Chưa đủ mũi</option>
+          </Select>
+          <Input label="Ngày tiêm gần nhất" type="date" value={draft.lastVaccinationDate ?? ''} disabled={disabled}
+            error={errors.lastVaccinationDate} onChange={e => field('lastVaccinationDate', e.target.value)} />
+        </div>}
+        <PetCareFields fields={section.fields} draft={draft} change={next => { setInvalidMessage(''); change(next); }} disabled={disabled} errors={errors} />
+      </section>;
+    })}
     <label className="pet-profile-confirm"><input type="checkbox" required aria-invalid={confirmError ? 'true' : undefined} checked={draft.careNeedsConfirmed} disabled={disabled}
       onInvalid={event => { event.preventDefault(); setInvalidMessage(PET_CONFIRM_REQUIRED_MESSAGE); }}
       onChange={e => { setInvalidMessage(''); change({ ...draft, careNeedsConfirmed: e.target.checked }, 'careNeedsConfirmed'); }} /><span>Tôi đã kiểm tra thông tin và nhu cầu chăm sóc.<small>Bạn cần xác nhận trước khi lưu hồ sơ; thông tin chưa biết vẫn có thể bổ sung sau.</small></span></label>

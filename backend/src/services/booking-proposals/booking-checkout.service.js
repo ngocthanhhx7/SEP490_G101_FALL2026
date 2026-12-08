@@ -346,7 +346,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                   ...(row.careRequirements ? { customerInstructions: row.careRequirements } : {}),
                   pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg,
                     ageMonths: p.ageMonths ?? null, sex: p.sex ?? 'UNKNOWN', traits: p.traits, version: p.version,
-                    careNeedsConfirmed: p.careNeedsConfirmed === true, careProfile: p.careProfile ?? {} })) },
+                    careNeedsConfirmed: p.careNeedsConfirmed === true,
+                    vaccinationStatus: p.vaccinationStatus ?? 'UNKNOWN',
+                    lastVaccinationDate: p.lastVaccinationDate ?? null,
+                    careProfile: p.careProfile ?? {} })) },
                 ...(selection.distanceMeters ? { distanceMeters: selection.distanceMeters } : {}),
                 pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg, traits: p.traits, version: p.version })) } });
           }

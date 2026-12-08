@@ -5,7 +5,10 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { usePetCreation } from '../../hooks/usePetCreation.js';
 import { createAvatarApi } from '../../services/avatar-api.js';
 import { prepareAvatarImage } from '../../services/avatar-image.js';
-import { PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, petCareStatus, validateCustomerPetFields } from '../../utils/customer-pet-profile.js';
+import {
+  PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, formatVaccinationDate,
+  petCareStatus, petVaccinationStatusLabel, validateCustomerPetFields
+} from '../../utils/customer-pet-profile.js';
 import { PetCareFields } from './PetCareFields.jsx';
 import { PetRecordImport } from './PetRecordImport.jsx';
 import './pet-onboarding.css';
@@ -107,12 +110,22 @@ export function PetOnboardingWizard({ draft, change, catalog, api, onClose, onSa
         {step === 3 && <div className="pet-wizard-weight"><Button variant="secondary" aria-label="Giảm cân nặng" disabled={Number(draft.weightKg) <= 0.1} onClick={() => field('weightKg', Math.max(0.1, Math.round((Number(draft.weightKg || 0.2) - 0.1) * 10) / 10))}><Minus size={23} /></Button><Input label="Cân nặng gần nhất (kg)" type="number" min="0.1" max="150" step="0.1" required error={fieldErrors.weightKg} value={draft.weightKg} placeholder="0.0" onChange={e => field('weightKg', e.target.value)} /><Button variant="secondary" aria-label="Tăng cân nặng" disabled={Number(draft.weightKg) >= 150} onClick={() => field('weightKg', Math.min(150, Math.round((Number(draft.weightKg || 0) + 0.1) * 10) / 10))}><Plus size={23} /></Button></div>}
         {step === 4 && <><div className="pet-wizard-traits">{traits.map((row,index) => <Choice key={row.code} icon={[Heart,ShieldCheck,PawPrint,Sparkles][index % 4]} selected={draft.traits.includes(row.code)} onClick={() => field('traits', draft.traits.includes(row.code) ? draft.traits.filter(code => code !== row.code) : [...draft.traits, row.code])}><strong>{row.label}</strong>{row.explanation && <small>{row.explanation}</small>}</Choice>)}</div><PetCareFields fields={['feeding','handling','careRequirements']} draft={draft} change={changeCareDraft} errors={fieldErrors} /></>}
         {step === 5 && <PetCareFields fields={['emergencyContact','veterinaryContact']} draft={draft} change={changeCareDraft} errors={fieldErrors} />}
-        {step === 6 && <><div className="pet-wizard-health-options"><Choice icon={Upload} selected={healthMode === 'upload'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('upload'); }}><strong>Tải sổ sức khỏe</strong><small>Ảnh hoặc PDF, xem lại thông tin trước khi dùng</small></Choice><Choice icon={FileHeart} selected={healthMode === 'manual'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('manual'); }}><strong>Mình sẽ tự điền</strong><small>Ghi điều bạn biết, thêm từng mũi vaccine</small></Choice><Choice icon={Clock3} selected={healthMode === 'later'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('later'); }}><strong>Bổ sung sau nhé</strong><small>Vẫn tạo được hồ sơ cho bé hôm nay</small></Choice></div>
+        {step === 6 && <><div className="pet-editor-grid pet-vaccination-summary">
+            <Select label="Tình trạng tiêm chủng" value={draft.vaccinationStatus ?? 'UNKNOWN'} disabled={disabled}
+              onChange={e => field('vaccinationStatus', e.target.value)}>
+              <option value="UNKNOWN">Không rõ</option>
+              <option value="COMPLETE">Đủ mũi</option>
+              <option value="NOT_COMPLETE">Chưa đủ mũi</option>
+            </Select>
+            <Input label="Ngày tiêm gần nhất" type="date" value={draft.lastVaccinationDate ?? ''} disabled={disabled}
+              error={fieldErrors.lastVaccinationDate} onChange={e => field('lastVaccinationDate', e.target.value)} />
+          </div>
+          <div className="pet-wizard-health-options"><Choice icon={Upload} selected={healthMode === 'upload'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('upload'); }}><strong>Tải sổ sức khỏe</strong><small>Ảnh hoặc PDF, xem lại thông tin trước khi dùng</small></Choice><Choice icon={FileHeart} selected={healthMode === 'manual'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('manual'); }}><strong>Mình sẽ tự điền</strong><small>Ghi điều bạn biết, thêm từng mũi vaccine</small></Choice><Choice icon={Clock3} selected={healthMode === 'later'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('later'); }}><strong>Bổ sung sau nhé</strong><small>Vẫn tạo được hồ sơ cho bé hôm nay</small></Choice></div>
           {healthMode === 'upload' && <PetRecordImport initiallyOpen disabled={locked || preparing} onBusyChange={setImportBusy} onApply={entries => changeCareDraft({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, ...entries } })} />}
           {['manual','upload'].includes(healthMode) && <PetCareFields fields={HEALTH} draft={draft} change={changeCareDraft} disabled={importBusy} errors={fieldErrors} />}
           {healthMode === 'later' && <p className="pet-wizard-soft-note">Bạn có thể cập nhật sức khỏe trong hồ sơ bất cứ lúc nào. Các thông tin đã nhập vẫn được giữ; chưa cung cấp không có nghĩa là bé không có rủi ro.</p>}</>}
         {step === 7 && <><div className="pet-wizard-review"><div className="pet-wizard-review-avatar">{preview ? <img src={preview} alt={`Ảnh ${name}`} /> : <PawPrint size={43} />}</div><h3>{name}</h3><p>{catalog.breeds.find(row => row.code === draft.breedCode)?.name} · {draft.weightKg} kg · {draft.ageMonths === '' ? 'Chưa rõ tuổi' : `${Math.floor(draft.ageMonths / 12)} tuổi ${draft.ageMonths % 12} tháng`}</p><p>{({MALE:'Bé trai',FEMALE:'Bé gái',UNKNOWN:'Chưa rõ giới tính'})[draft.sex]}</p></div>
-          <dl className="pet-wizard-review-notes">{Object.keys(PET_CARE_LABELS).map(key => <div key={key}><dt>{PET_CARE_LABELS[key]}</dt><dd>{petCareStatus(draft.careProfile[key])}</dd></div>)}</dl>
+          <dl className="pet-wizard-review-notes"><div><dt>Tình trạng tiêm chủng</dt><dd>{petVaccinationStatusLabel(draft.vaccinationStatus)}</dd></div><div><dt>Ngày tiêm gần nhất</dt><dd>{formatVaccinationDate(draft.lastVaccinationDate)}</dd></div>{Object.keys(PET_CARE_LABELS).map(key => <div key={key}><dt>{PET_CARE_LABELS[key]}</dt><dd>{petCareStatus(draft.careProfile[key])}</dd></div>)}</dl>
           {Object.values(draft.careProfile).some(v => v.status === 'KNOWN' && (!v.value?.trim() || v.value.length > 2000)) && <p role="alert">Có mục sức khỏe hoặc chăm sóc chưa đủ thông tin. Quay lại để kiểm tra các mục đã chọn “Tôi có thông tin”.</p>}
           <label className="pet-profile-confirm"><input type="checkbox" required aria-invalid={validation === PET_CONFIRM_REQUIRED_MESSAGE ? 'true' : undefined} checked={draft.careNeedsConfirmed}
             onInvalid={event => { event.preventDefault(); setValidation(PET_CONFIRM_REQUIRED_MESSAGE); }}

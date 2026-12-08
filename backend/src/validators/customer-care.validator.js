@@ -1,6 +1,13 @@
 import { exact, fail, number } from './pet-care.validator.js';
 
 export const CARE_PROFILE_KEYS = ['feeding', 'handling', 'careRequirements', 'health', 'allergies', 'medication', 'vaccination', 'emergencyContact', 'veterinaryContact'];
+export const PET_VACCINATION_STATUSES = Object.freeze(['UNKNOWN', 'COMPLETE', 'NOT_COMPLETE']);
+
+function isValidCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 
 export function addressContactInput(body, { requirePhone = false, requireName = false } = {}) {
   const result = {};
@@ -25,6 +32,21 @@ export function careProfileInput(body) {
   if (body.sex !== undefined) {
     if (!['MALE', 'FEMALE', 'UNKNOWN'].includes(body.sex)) fail('VALIDATION_FAILED', 'Invalid sex');
     result.sex = body.sex;
+  }
+  if (body.vaccinationStatus !== undefined) {
+    if (!PET_VACCINATION_STATUSES.includes(body.vaccinationStatus)) {
+      fail('VALIDATION_FAILED', 'Invalid vaccination status');
+    }
+    result.vaccinationStatus = body.vaccinationStatus;
+  }
+  if (body.lastVaccinationDate !== undefined) {
+    if (body.lastVaccinationDate === null || body.lastVaccinationDate === '') {
+      result.lastVaccinationDate = null;
+    } else if (!isValidCalendarDate(body.lastVaccinationDate)) {
+      fail('VALIDATION_FAILED', 'Invalid vaccination date');
+    } else {
+      result.lastVaccinationDate = body.lastVaccinationDate;
+    }
   }
   if (body.careProfile !== undefined) {
     exact(body.careProfile, CARE_PROFILE_KEYS);

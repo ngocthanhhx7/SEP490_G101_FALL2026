@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Archive, Camera, CheckCircle2, ClipboardPlus, HeartPulse, Pencil, Phone, ShieldCheck, Utensils } from 'lucide-react';
 import { AvatarEditor, ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
 import { Button, Dialog } from '../../components/ui/index.js';
-import { PET_CARE_LABELS, petCareStatus } from '../../utils/customer-pet-profile.js';
+import {
+  PET_CARE_LABELS, formatVaccinationDate, petCareStatus, petVaccinationStatusLabel
+} from '../../utils/customer-pet-profile.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './pet-profile-details.css';
 
@@ -37,7 +39,18 @@ export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArch
       </section>
 
       <section className="pet-profile-panel pet-profile-health" aria-labelledby="pet-health-title"><header><h2 id="pet-health-title"><HeartPulse size={21} />Sức khỏe và an toàn</h2><Button variant="ghost" aria-label="Sửa sức khỏe và an toàn" disabled={disabled} onClick={() => onEdit('health')}><Pencil size={17} /></Button></header>
-        <p className="pet-profile-hint">Thông tin do bạn cung cấp, giúp chuẩn bị buổi chăm sóc.</p><CareNotes pet={pet} fields={['health', 'allergies', 'medication', 'vaccination']} />
+        <p className="pet-profile-hint">Thông tin do bạn cung cấp, giúp chuẩn bị buổi chăm sóc.</p>
+        <dl className="pet-profile-notes pet-profile-vaccination-summary">
+          <div className={pet.vaccinationStatus && pet.vaccinationStatus !== 'UNKNOWN' ? 'has-note' : 'needs-note'}>
+            <dt>Tình trạng tiêm chủng</dt>
+            <dd>{petVaccinationStatusLabel(pet.vaccinationStatus)}</dd>
+          </div>
+          <div className={pet.lastVaccinationDate ? 'has-note' : 'needs-note'}>
+            <dt>Ngày tiêm gần nhất</dt>
+            <dd>{formatVaccinationDate(pet.lastVaccinationDate)}</dd>
+          </div>
+        </dl>
+        <CareNotes pet={pet} fields={['health', 'allergies', 'medication', 'vaccination']} />
         <div className="pet-profile-import"><ClipboardPlus size={24} /><div><h3>Đọc sổ từ ảnh hoặc PDF</h3><p>Đưa thông tin vào bản nháp để bạn kiểm tra trước khi lưu.</p></div><Button variant="secondary" disabled={disabled} onClick={() => onEdit('health', true)}>Đọc sổ bằng AI</Button></div>
       </section>
 

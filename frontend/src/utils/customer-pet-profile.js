@@ -11,6 +11,16 @@ export const PET_CARE_GROUPS = Object.freeze([
   { title: 'Sức khỏe và lưu ý an toàn', hint: 'Chỉ ghi thông tin bạn biết. Chưa biết không đồng nghĩa với không có dị ứng hoặc rủi ro.', fields: ['health', 'allergies', 'medication', 'vaccination'] },
   { title: 'Liên hệ khi cần hỗ trợ', hint: 'Thông tin riêng tư phục vụ buổi chăm sóc và tình huống khẩn cấp.', fields: ['emergencyContact', 'veterinaryContact'] }
 ]);
+export const PET_VACCINATION_STATUS_LABELS = Object.freeze({
+  UNKNOWN: 'Không rõ',
+  COMPLETE: 'Đủ mũi',
+  NOT_COMPLETE: 'Chưa đủ mũi'
+});
+export const petVaccinationStatusLabel = value => PET_VACCINATION_STATUS_LABELS[value] ?? PET_VACCINATION_STATUS_LABELS.UNKNOWN;
+export function formatVaccinationDate(value) {
+  const match = typeof value === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : 'Chưa cung cấp';
+}
 export const petCareStatus = value => value?.status === 'KNOWN' ? value.value : value?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp';
 export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode', 'weightKg', 'ageMonths'], careFields = [] } = {}) {
   const errors = {};
@@ -49,12 +59,22 @@ export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode'
 }
 export function newCustomerPet(row) {
   const careProfile = Object.fromEntries(Object.keys(PET_CARE_LABELS).map(key => [key, { status: 'NOT_PROVIDED', value: '' }]));
-  return { name: '', species: 'DOG', breedCode: '', weightKg: '', ageMonths: '', sex: 'UNKNOWN', traits: [], ...row,
-    ageMonths: row?.ageMonths ?? '', careProfile: { ...careProfile, ...row?.careProfile }, careNeedsConfirmed: false };
+  return {
+    name: '', species: 'DOG', breedCode: '', weightKg: '', ageMonths: '', sex: 'UNKNOWN',
+    vaccinationStatus: 'UNKNOWN', lastVaccinationDate: '', traits: [], ...row,
+    ageMonths: row?.ageMonths ?? '',
+    vaccinationStatus: row?.vaccinationStatus ?? 'UNKNOWN',
+    lastVaccinationDate: row?.lastVaccinationDate ?? '',
+    careProfile: { ...careProfile, ...row?.careProfile },
+    careNeedsConfirmed: false
+  };
 }
 export function customerPetBody(draft, version) {
   return { name: draft.name.trim(), species: draft.species, breedCode: draft.breedCode, weightKg: Number(draft.weightKg),
-    ...(draft.ageMonths !== '' ? { ageMonths: Number(draft.ageMonths) } : {}), sex: draft.sex, traits: draft.traits, careNeedsConfirmed: draft.careNeedsConfirmed,
+    ...(draft.ageMonths !== '' ? { ageMonths: Number(draft.ageMonths) } : {}), sex: draft.sex,
+    vaccinationStatus: draft.vaccinationStatus || 'UNKNOWN',
+    lastVaccinationDate: draft.lastVaccinationDate ? String(draft.lastVaccinationDate).trim() : null,
+    traits: draft.traits, careNeedsConfirmed: draft.careNeedsConfirmed,
     careProfile: Object.fromEntries(Object.keys(PET_CARE_LABELS).map(key => { const field = draft.careProfile[key]; return [key, field.status === 'KNOWN' ? field : { status: field.status }]; })),
     ...(version !== undefined ? { expectedVersion: version } : {}) };
 }
