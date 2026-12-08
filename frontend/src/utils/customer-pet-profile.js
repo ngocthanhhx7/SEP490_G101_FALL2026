@@ -1,6 +1,36 @@
 import { MSG01 } from '../constants/common-messages.js';
+import { vaccinationRows } from './pet-vaccinations.js';
 
 export const PET_CONFIRM_REQUIRED_MESSAGE = 'Vui lòng xác nhận đã kiểm tra thông tin và nhu cầu chăm sóc trước khi lưu hồ sơ.';
+export const VACCINATION_DATE_IN_FUTURE_MESSAGE = 'Ngày tiêm không được sau ngày hôm nay.';
+export const VACCINATION_DATE_INVALID_MESSAGE = 'Ngày tiêm không hợp lệ.';
+
+const VIETNAM_DATE_PARTS = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+export function vietnamTodayDate(now = Date.now()) {
+  const parts = Object.fromEntries(
+    VIETNAM_DATE_PARTS.formatToParts(new Date(now)).map(part => [part.type, part.value])
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function validateVaccinationDate(value, now = Date.now()) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) {
+    return VACCINATION_DATE_INVALID_MESSAGE;
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    return VACCINATION_DATE_INVALID_MESSAGE;
+  }
+  if (value > vietnamTodayDate(now)) return VACCINATION_DATE_IN_FUTURE_MESSAGE;
+  return '';
+}
 export const PET_CARE_LABELS = Object.freeze({ feeding: 'Thức ăn, lượng và giờ cho ăn', handling: 'Thói quen, cách tiếp cận và điều cần tránh',
   careRequirements: 'Yêu cầu chăm sóc',
   health: 'Tình trạng sức khỏe', allergies: 'Dị ứng', medication: 'Thuốc và hướng dẫn của bác sĩ thú y',
@@ -22,7 +52,7 @@ export function formatVaccinationDate(value) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : 'Chưa cung cấp';
 }
 export const petCareStatus = value => value?.status === 'KNOWN' ? value.value : value?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp';
-export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode', 'weightKg', 'ageMonths'], careFields = [] } = {}) {
+export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode', 'weightKg', 'ageMonths', 'lastVaccinationDate'], careFields = [], now = Date.now() } = {}) {
   const errors = {};
   if (fields.includes('name') && !String(draft?.name ?? '').trim()) errors.name = MSG01;
   if (fields.includes('breedCode') && !String(draft?.breedCode ?? '').trim()) errors.breedCode = MSG01;
@@ -46,6 +76,10 @@ export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode'
       }
     }
   }
+  if (fields.includes('lastVaccinationDate')) {
+    const dateError = validateVaccinationDate(draft?.lastVaccinationDate, now);
+    if (dateError) errors.lastVaccinationDate = dateError;
+  }
   for (const key of careFields) {
     const entry = draft?.careProfile?.[key];
     if (entry?.status !== 'KNOWN') continue;
@@ -53,6 +87,11 @@ export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode'
     if (!text.trim()) errors[key] = MSG01;
     else if (text.length > 2000) {
       errors[key] = key === 'vaccination' ? 'Thông tin vaccine tối đa 2.000 ký tự.' : 'Tối đa 2.000 ký tự.';
+    } else if (key === 'vaccination') {
+      const rowError = vaccinationRows(text)
+        .map(row => validateVaccinationDate(row.date, now))
+        .find(Boolean);
+      if (rowError) errors[key] = rowError;
     }
   }
   return errors;

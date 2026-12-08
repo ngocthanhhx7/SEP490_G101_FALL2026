@@ -1,12 +1,31 @@
+import { AppError } from '../utils/app-error.js';
 import { exact, fail, number } from './pet-care.validator.js';
 
 export const CARE_PROFILE_KEYS = ['feeding', 'handling', 'careRequirements', 'health', 'allergies', 'medication', 'vaccination', 'emergencyContact', 'veterinaryContact'];
 export const PET_VACCINATION_STATUSES = Object.freeze(['UNKNOWN', 'COMPLETE', 'NOT_COMPLETE']);
+const VIETNAM_DATE_FORMAT = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+export function vietnamToday(now = Date.now()) {
+  return VIETNAM_DATE_FORMAT.format(new Date(now));
+}
 
 function isValidCalendarDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function assertVaccinationDateNotAfterToday(dateValue, fieldName, todayVn) {
+  if (!isValidCalendarDate(dateValue)) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Invalid vaccination date', {
+      fieldErrors: { [fieldName]: 'VACCINATION_DATE_INVALID' }
+    });
+  }
+  if (dateValue > todayVn) {
+    throw new AppError(422, 'VALIDATION_FAILED', 'Vaccination date cannot be after today', {
+      fieldErrors: { [fieldName]: 'VACCINATION_DATE_IN_FUTURE' }
+    });
+  }
 }
 
 export function addressContactInput(body, { requirePhone = false, requireName = false } = {}) {
@@ -26,8 +45,9 @@ export function addressContactInput(body, { requirePhone = false, requireName = 
   return result;
 }
 
-export function careProfileInput(body) {
+export function careProfileInput(body, { now = Date.now() } = {}) {
   const result = {};
+  const todayVn = vietnamToday(now);
   if (body.ageMonths !== undefined) result.ageMonths = number(body.ageMonths, 0, 600, true);
   if (body.sex !== undefined) {
     if (!['MALE', 'FEMALE', 'UNKNOWN'].includes(body.sex)) fail('VALIDATION_FAILED', 'Invalid sex');
@@ -42,9 +62,8 @@ export function careProfileInput(body) {
   if (body.lastVaccinationDate !== undefined) {
     if (body.lastVaccinationDate === null || body.lastVaccinationDate === '') {
       result.lastVaccinationDate = null;
-    } else if (!isValidCalendarDate(body.lastVaccinationDate)) {
-      fail('VALIDATION_FAILED', 'Invalid vaccination date');
     } else {
+      assertVaccinationDateNotAfterToday(body.lastVaccinationDate, 'lastVaccinationDate', todayVn);
       result.lastVaccinationDate = body.lastVaccinationDate;
     }
   }
@@ -57,7 +76,14 @@ export function careProfileInput(body) {
       if (field.status === 'KNOWN') {
         if (typeof field.value !== 'string' || !field.value.trim() || field.value.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(field.value))
           fail('VALIDATION_FAILED', 'Care information required');
-        result.careProfile[key] = { status: field.status, value: field.value.trim() };
+        const trimmed = field.value.trim();
+        if (key === 'vaccination') {
+          for (const line of trimmed.split('\n')) {
+            const match = /—\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(line.trim());
+            if (match) assertVaccinationDateNotAfterToday(match[1], 'vaccination', todayVn);
+          }
+        }
+        result.careProfile[key] = { status: field.status, value: trimmed };
       } else {
         if (field.value !== undefined && field.value !== '') fail('VALIDATION_FAILED', 'Unknown care information cannot have a value');
         result.careProfile[key] = { status: field.status };

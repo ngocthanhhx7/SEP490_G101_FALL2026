@@ -650,3 +650,28 @@ test('UC-14/UC-15 renders vaccination status on pet cards and allows setting sta
     expectedVersion: 0
   }), expect.any(String)));
 });
+
+test('UC-14/UC-15 blocks future vaccination dates in both last date and vaccine rows without submitting', async () => {
+  const rows = [
+    { id: 'b'.repeat(24), name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0, vaccinationStatus: 'COMPLETE', lastVaccinationDate: '2026-10-15' }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), save: jest.fn() };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+  fireEvent.change(screen.getByLabelText('Ngày tiêm gần nhất'), { target: { value: '2099-01-01' } });
+  expect(screen.getByText('Ngày tiêm không được sau ngày hôm nay.')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+  expect(api.save).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('Ngày tiêm gần nhất'), { target: { value: '2026-10-15' } });
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Vaccine và ngày tiêm'), { target: { value: 'KNOWN' } });
+  fireEvent.change(screen.getByLabelText('Tên vaccine 1', { exact: false }), { target: { value: '5in1' } });
+  fireEvent.change(screen.getByLabelText('Ngày tiêm 1'), { target: { value: '2099-01-01' } });
+  expect(screen.getByText('Ngày tiêm không được sau ngày hôm nay.')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+  expect(api.save).not.toHaveBeenCalled();
+});

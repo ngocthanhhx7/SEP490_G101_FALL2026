@@ -7,7 +7,8 @@ import { createAvatarApi } from '../../services/avatar-api.js';
 import { prepareAvatarImage } from '../../services/avatar-image.js';
 import {
   PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, formatVaccinationDate,
-  petCareStatus, petVaccinationStatusLabel, validateCustomerPetFields
+  petCareStatus, petVaccinationStatusLabel, validateCustomerPetFields,
+  validateVaccinationDate, vietnamTodayDate
 } from '../../utils/customer-pet-profile.js';
 import { PetCareFields } from './PetCareFields.jsx';
 import { PetRecordImport } from './PetRecordImport.jsx';
@@ -63,7 +64,7 @@ export function PetOnboardingWizard({ draft, change, catalog, api, onClose, onSa
       3: { fields: ['weightKg'], careFields: [] },
       4: { fields: [], careFields: ['feeding', 'handling', 'careRequirements'] },
       5: { fields: [], careFields: ['emergencyContact', 'veterinaryContact'] },
-      6: { fields: [], careFields: ['manual', 'upload'].includes(healthMode) ? HEALTH : [] }
+      6: { fields: ['lastVaccinationDate'], careFields: ['manual', 'upload'].includes(healthMode) ? HEALTH : [] }
     }[step];
     if (step === 6 && !healthMode) { setValidation('Chọn cách bổ sung thông tin sức khỏe cho bé nhé.'); return; }
     if (stepValidation) {
@@ -117,8 +118,8 @@ export function PetOnboardingWizard({ draft, change, catalog, api, onClose, onSa
               <option value="COMPLETE">Đủ mũi</option>
               <option value="NOT_COMPLETE">Chưa đủ mũi</option>
             </Select>
-            <Input label="Ngày tiêm gần nhất" type="date" value={draft.lastVaccinationDate ?? ''} disabled={disabled}
-              error={fieldErrors.lastVaccinationDate} onChange={e => field('lastVaccinationDate', e.target.value)} />
+            <Input label="Ngày tiêm gần nhất" type="date" max={vietnamTodayDate()} value={draft.lastVaccinationDate ?? ''} disabled={disabled}
+              error={fieldErrors.lastVaccinationDate || validateVaccinationDate(draft.lastVaccinationDate)} onChange={e => field('lastVaccinationDate', e.target.value)} />
           </div>
           <div className="pet-wizard-health-options"><Choice icon={Upload} selected={healthMode === 'upload'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('upload'); }}><strong>Tải sổ sức khỏe</strong><small>Ảnh hoặc PDF, xem lại thông tin trước khi dùng</small></Choice><Choice icon={FileHeart} selected={healthMode === 'manual'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('manual'); }}><strong>Mình sẽ tự điền</strong><small>Ghi điều bạn biết, thêm từng mũi vaccine</small></Choice><Choice icon={Clock3} selected={healthMode === 'later'} onClick={() => { setValidation(''); setFieldErrors({}); setHealthMode('later'); }}><strong>Bổ sung sau nhé</strong><small>Vẫn tạo được hồ sơ cho bé hôm nay</small></Choice></div>
           {healthMode === 'upload' && <PetRecordImport initiallyOpen disabled={locked || preparing} onBusyChange={setImportBusy} onApply={entries => changeCareDraft({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, ...entries } })} />}

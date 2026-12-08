@@ -175,7 +175,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     ]);
     if (!breed || count !== traits.length) fail('VALIDATION_FAILED', 'Unknown breed or trait');
     return { name: body.name.trim(), species: body.species, breedCode: body.breedCode, weightKg: body.weightKg,
-      traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body) };
+      traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body, { now: clock() }) };
   }
   async function assertNewAddress(ownerId, values, session) {
     // Serialize creates per owner so concurrent transactions cannot both pass the duplicate check.

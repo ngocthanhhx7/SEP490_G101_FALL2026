@@ -473,3 +473,42 @@ test('UC-14/UC-15 defaults vaccinationStatus to UNKNOWN for new and legacy pets 
     await connection.models.Pet.deleteMany({ _id: { $in: [legacyId, createdId] } });
   }
 });
+
+test('UC-14/UC-15 rejects future vaccination dates on create and update without overwriting saved date', async () => {
+  const created = await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'vacc-date-create-01'))
+    .send({
+      ...pet,
+      name: 'Vacc Date Pet',
+      vaccinationStatus: 'COMPLETE',
+      lastVaccinationDate: '2026-11-01',
+      careProfile: { ...pet.careProfile, vaccination: { status: 'KNOWN', value: 'Rabies — 2026-11-01' } }
+    }).expect(201);
+  const createdId = created.body.data.id;
+  try {
+    await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'vacc-date-future-create'))
+      .send({ ...pet, name: 'Future Pet', lastVaccinationDate: '2099-01-01' }).expect(422);
+
+    const badLast = await request(app).patch(`/api/v1/pet-care/pets/${createdId}`).set(headers(owner, 'vacc-date-future-update-1'))
+      .send({ ...pet, name: 'Vacc Date Pet', expectedVersion: 0, lastVaccinationDate: '2099-01-01' }).expect(422);
+    expect(badLast.body.error.fieldErrors).toEqual({ lastVaccinationDate: 'VACCINATION_DATE_IN_FUTURE' });
+
+    const badRow = await request(app).patch(`/api/v1/pet-care/pets/${createdId}`).set(headers(owner, 'vacc-date-future-update-2'))
+      .send({
+        ...pet,
+        name: 'Vacc Date Pet',
+        expectedVersion: 0,
+        lastVaccinationDate: '2026-11-01',
+        careProfile: { ...pet.careProfile, vaccination: { status: 'KNOWN', value: 'Rabies — 2099-01-01' } }
+      }).expect(422);
+    expect(badRow.body.error.fieldErrors).toEqual({ vaccination: 'VACCINATION_DATE_IN_FUTURE' });
+
+    const persisted = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(persisted.body.data.find(row => row.id === createdId)).toMatchObject({
+      lastVaccinationDate: '2026-11-01',
+      version: 0,
+      careProfile: { vaccination: { status: 'KNOWN', value: 'Rabies — 2026-11-01' } }
+    });
+  } finally {
+    await connection.models.Pet.deleteOne({ _id: createdId });
+  }
+});

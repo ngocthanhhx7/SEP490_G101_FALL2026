@@ -9,7 +9,8 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
 import {
-  PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, customerPetBody, newCustomerPet,
+  PET_CARE_LABELS, PET_CONFIRM_REQUIRED_MESSAGE, VACCINATION_DATE_IN_FUTURE_MESSAGE,
+  VACCINATION_DATE_INVALID_MESSAGE, customerPetBody, newCustomerPet,
   petCareStatus, petVaccinationStatusLabel, validateCustomerPetFields
 } from '../../utils/customer-pet-profile.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
@@ -58,7 +59,23 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       setCreated(operation.type === 'save' && !operation.id && result.data?.id ? result.data.id : null); resource.retry();
     } catch (failure) {
       if (['TIMEOUT', 'NETWORK_ERROR', 'ABORTED'].includes(failure.code) || (failure.status >= 200 && failure.status < 300) || [408, 425, 429].includes(failure.status) || failure.status >= 500) setUncertain(true);
-      else { setUncertain(false); attempt.current = null; setError(problem(failure)); setStale(failure.status === 409); }
+      else {
+        setUncertain(false); attempt.current = null;
+        const fe = failure.fieldErrors ?? {};
+        const dateErrors = {};
+        for (const key of ['lastVaccinationDate', 'vaccination']) {
+          if (fe[key] === 'VACCINATION_DATE_IN_FUTURE') dateErrors[key] = VACCINATION_DATE_IN_FUTURE_MESSAGE;
+          else if (fe[key] === 'VACCINATION_DATE_INVALID') dateErrors[key] = VACCINATION_DATE_INVALID_MESSAGE;
+        }
+        if (Object.keys(dateErrors).length) {
+          setFieldErrors(current => ({ ...current, ...dateErrors }));
+          setRequestedGroup({ group: 'health', seq: Date.now() });
+          setError('');
+        } else {
+          setError(problem(failure));
+        }
+        setStale(failure.status === 409);
+      }
     } finally { locked.current = false; setBusy(false); }
   }
   function start(operation) {
@@ -85,7 +102,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
     submitClickedRef.current = false;
     if (busy || uncertain || importBusy || photoBusy) return;
     const nextErrors = validateCustomerPetFields(draft, {
-      fields: ['name', 'breedCode', 'weightKg', 'ageMonths'],
+      fields: ['name', 'breedCode', 'weightKg', 'ageMonths', 'lastVaccinationDate'],
       careFields: Object.keys(PET_CARE_LABELS)
     });
     if (viaUserSubmit && !draft.careNeedsConfirmed) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input, Select } from '../../components/ui/index.js';
-import { PET_CARE_GROUPS, PET_CONFIRM_REQUIRED_MESSAGE } from '../../utils/customer-pet-profile.js';
+import { PET_CARE_GROUPS, PET_CONFIRM_REQUIRED_MESSAGE, validateVaccinationDate, vietnamTodayDate } from '../../utils/customer-pet-profile.js';
 import { PetCareFields } from './PetCareFields.jsx';
 
 export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup = 'basic', errors = {}, requestedGroup = null }) {
@@ -47,8 +47,8 @@ export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup
             <option value="COMPLETE">Đủ mũi</option>
             <option value="NOT_COMPLETE">Chưa đủ mũi</option>
           </Select>
-          <Input label="Ngày tiêm gần nhất" type="date" value={draft.lastVaccinationDate ?? ''} disabled={disabled}
-            error={errors.lastVaccinationDate} onChange={e => field('lastVaccinationDate', e.target.value)} />
+          <Input label="Ngày tiêm gần nhất" type="date" max={vietnamTodayDate()} value={draft.lastVaccinationDate ?? ''} disabled={disabled}
+            error={errors.lastVaccinationDate || validateVaccinationDate(draft.lastVaccinationDate)} onChange={e => field('lastVaccinationDate', e.target.value)} />
         </div>}
         <PetCareFields fields={section.fields} draft={draft} change={next => { setInvalidMessage(''); change(next); }} disabled={disabled} errors={errors} />
       </section>;
