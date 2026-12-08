@@ -11,6 +11,8 @@ import { provisionProductCatalog } from '../../src/services/product-sales/produc
 import { productSalesModels } from '../../src/models/product.model.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { registerModules } from '../../src/routes/module-registry.js';
+import { createApp } from '../../src/app.js';
+import { loadConfig } from '../../src/config/environment.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const actors = {
@@ -443,5 +445,91 @@ describe('edit (UC-57, AC-29)', () => {
     const stale = await edit(product, { version: product.version, name: 'Synthetic late' });
     expect(stale.status).toBe(409);
     expect((await byCode('SP-0012')).name).toBe(saved.name);
+  });
+});
+
+describe('public product photo caching and rate limit regression', () => {
+  test('public photo endpoint returns public Cache-Control max-age=600 and is skipped by tight global rateLimitMax', async () => {
+    const png = await sharp({
+      create: { width: 120, height: 120, channels: 3, background: { r: 96, g: 50, b: 139 } }
+    }).png().toBuffer();
+
+    const webp = await sharp({
+      create: { width: 120, height: 120, channels: 3, background: { r: 96, g: 50, b: 139 } }
+    }).webp().toBuffer();
+
+    const created = (await create().expect(201)).body.data;
+    const uploaded = (await admin.post(`${ADMIN_PRODUCTS}/${created.id}/photos`)
+      .set('X-Product-Version', String(created.version))
+      .set('Content-Type', 'image/png')
+      .send(png).expect(200)).body.data;
+    const publicPhotoPath = uploaded.photos[0];
+    const digest = publicPhotoPath.split('/').pop();
+    const adminPhotoPath = `${ADMIN_PRODUCTS}/${created.id}/photos/${digest}`;
+
+    await admin.get(adminPhotoPath)
+      .expect(200)
+      .expect('Content-Type', /image\/webp/)
+      .expect('Cache-Control', 'private, no-store');
+
+    await admin.patch(`${ADMIN_PRODUCTS}/${created.id}`)
+      .send({ version: uploaded.version, visible: true })
+      .expect(200);
+
+    await api().get(publicPhotoPath)
+      .expect(200)
+      .expect('Content-Type', /image\/webp/)
+      .expect('Cache-Control', 'public, max-age=600');
+
+    const isolatedEnv = {
+      NODE_ENV: 'test',
+      AUTH_ENABLED: 'true',
+      PRODUCT_SALES_ENABLED: 'true',
+      RATE_LIMIT_WINDOW_MS: '60000',
+      RATE_LIMIT_MAX: '2',
+      SESSION_TOKEN_SECRET: 'a'.repeat(48),
+      SESSION_CSRF_SECRET: 'b'.repeat(48),
+      OTP_HMAC_SECRET: 'c'.repeat(48),
+      CONTACT_LOOKUP_SECRET: CONTACT_KEYS.contactLookupSecret.padEnd(48, '0'),
+      CONTACT_ENCRYPTION_KEY: CONTACT_KEYS.contactEncryptionKey.padEnd(32, '0'),
+      MONGO_URI: replica.getUri(),
+      MONGO_DB: 'synthetic_public_photo_ratelimit'
+    };
+    const conn2 = await mongoose.createConnection(isolatedEnv.MONGO_URI, { dbName: isolatedEnv.MONGO_DB }).asPromise();
+    try {
+      await provisionProductCatalog({ connection: conn2 });
+      const photoModels2 = productPhotoModels(conn2);
+      const salesModels2 = productSalesModels(conn2);
+      const p2Id = oid();
+      const photoUrl2 = `/api/v1/products/${p2Id}/photos/${digest}`;
+      await salesModels2.Product.create({
+        _id: p2Id,
+        code: 'SP-9991', name: 'Synthetic Photo Product',
+        category: 'FOOD', petType: 'CAT', sellingPrice: 90000, stockOnHand: 5, visible: true,
+        photos: [photoUrl2]
+      });
+      await photoModels2.ProductPhoto.create({
+        productId: p2Id,
+        digest,
+        content: webp,
+        byteLength: webp.length,
+        width: 120,
+        height: 120,
+        uploadedBy: oid()
+      });
+
+      const app2 = createApp({ config: loadConfig(isolatedEnv), connection: conn2, env: isolatedEnv, lifecycle: { draining: false } });
+      for (let i = 0; i < 4; i += 1) {
+        await request(app2).get(photoUrl2)
+          .expect(200)
+          .expect('Cache-Control', 'public, max-age=600');
+      }
+      await request(app2).get('/api/v1/products').expect(200);
+      await request(app2).get('/api/v1/products').expect(200);
+      const limited = await request(app2).get('/api/v1/products').expect(429);
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+    } finally {
+      await conn2.close();
+    }
   });
 });
