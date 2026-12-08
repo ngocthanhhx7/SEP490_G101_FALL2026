@@ -48,6 +48,19 @@ test('operational table, truthful source counts, filters, cursor reset and detai
   fireEvent.click(await screen.findByText('Nguyễn Hà (Demo)'));
   await screen.findByText('Kinh nghiệm mẫu'); expect(api.get).toHaveBeenCalledWith(id, expect.anything());
 });
+
+test('IT-N47: Admin pet sitter list hides suspended status filter and does not add out-of-spec application links', async () => {
+  const api = fixture();
+  mount(api);
+  await screen.findByText('Nguyễn Hà (Demo)');
+  expect(screen.queryByLabelText('Hoạt động')).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Tạm ngưng' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /hồ sơ ứng tuyển/i })).not.toBeInTheDocument();
+  expect(api.list).toHaveBeenCalledWith(
+    expect.not.objectContaining({ status: 'SUSPENDED' }),
+    expect.anything()
+  );
+});
 test('profile tabs show contracts, time windows, ratings without invented history and scoped activity', async () => {
   const api = fixture(); mount(api, true);
   await screen.findByText('Chưa có đánh giá đã công khai');
