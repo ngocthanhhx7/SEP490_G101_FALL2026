@@ -30,6 +30,8 @@
 
 ## UI rules (all agents)
 
+- Chỉ dùng font `FC DK Cool Crayon` cho tiêu đề trang trí trên giao diện hướng đến khách hàng, gồm trang thương hiệu công khai và khu vực Customer. Màn quản lý của mọi vai trò (Admin, Staff, Sale Staff, Pet Sitter và vai trò vận hành mới), kể cả trang dùng chung, hộp thoại và trạng thái lỗi, dùng Nunito hoặc font sans-serif của giao diện. Dùng token `--pwc-font-display` để nhận font theo phạm vi giao diện. Chỉ khai báo font trang trí tại token của khu vực khách hàng.
+
 - `<select>`: tắt mũi tên native bằng CSS scoped (`appearance: none` kèm `-webkit-`, `-moz-`, `::-ms-expand { display: none }`). Không vẽ mũi tên thay thế. Giữ `<select>` thật, nhãn, viền focus, thao tác bàn phím, chiều cao tối thiểu 44 px. Ví dụ: `.staff-grooming__pay-fields select` trong `frontend/src/pages/staff/staff-grooming-resolution.css`.
 
 ## Review writing (all agents)

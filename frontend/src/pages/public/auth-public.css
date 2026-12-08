@@ -19,6 +19,7 @@
 .pwc-registration-brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 18px; color: #5c3283; font-weight: 800; letter-spacing: .02em; }
 .pwc-registration-brand img { display: block; }
 .pwc-auth-eyebrow { margin: 0 0 8px !important; color: #80638d !important; font-size: 11px !important; font-weight: 800; letter-spacing: .15em; }
+.pwc-registration-hub[data-sitter-application] { --pwc-font-display: var(--pwc-font-body); }
 .pwc-auth-welcome h1 { margin: 0 0 10px; color: #2c0050; font: 400 clamp(32px, 6vw, 44px)/1.1 var(--pwc-font-display); }
 .pwc-auth-welcome > p:last-child { max-width: 35rem; margin: 0 auto; color: #736b7b; font-size: 16px; line-height: 1.6; }
 

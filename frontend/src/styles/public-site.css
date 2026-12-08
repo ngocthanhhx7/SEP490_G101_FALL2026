@@ -35,7 +35,7 @@
 .pwc-footer-bottom { grid-column: 1 / -1; border-top: 2px solid #ff9600; padding-top: 50px; display: flex; align-items: center; justify-content: space-between; gap: 24px; font: 500 14px/20px 'Plus Jakarta Sans', Nunito, sans-serif; }
 .pwc-footer-bottom p { margin: 0; }
 .pwc-home-design { background: #fcf9f8; overflow: clip; }
-.pwc-home-design h1, .pwc-home-design h2 { font-family: 'FC DK Cool Crayon', Nunito, sans-serif; font-weight: 400; margin: 0; }
+.pwc-home-design h1, .pwc-home-design h2 { font-family: var(--pwc-font-display); font-weight: 400; margin: 0; }
 .pwc-home-design h2 { font-size: 48px; line-height: 1.05; }
 .pwc-home-design h3 { font: 700 24px/32px Nunito, sans-serif; margin: 0; }
 .pwc-home-design p { margin: 8px 0 0; }

@@ -63,7 +63,7 @@
 .registration-card--success h1 {
   margin: 0;
   color: #3f2a6b;
-  font-family: 'FC DK Cool Crayon', 'Nunito', sans-serif;
+  font-family: var(--pwc-font-display);
   font-size: clamp(2.25rem, 5vw, 3.5rem);
   font-weight: 400;
   line-height: 1.12;
