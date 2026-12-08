@@ -39,6 +39,12 @@ import { hasUnpaidGrooming } from '../../src/services/grooming/grooming-unpaid.s
 const oid = () => new mongoose.Types.ObjectId();
 const ADDRESS = 'Cửa hàng Paw World, 25 Láng Hạ, Đống Đa';
 const RESPONSIBILITY_VERSION = 'synthetic-overlap-policy';
+const RESPONSIBILITY_HASH = 'synthetic-v1';
+const counterPolicyConsent = (source = {}) => ({
+  acceptResponsibilityPolicy: true,
+  responsibilityPolicyVersionId: source?.responsibilityPolicy?.versionId ?? RESPONSIBILITY_VERSION,
+  responsibilityPolicyContentHash: source?.responsibilityPolicy?.contentHash ?? RESPONSIBILITY_HASH
+});
 const DAY = 86400000, HOUR = 3600000;
 // The clock sits on the day after provisioning so every catalog version is already effective.
 const TODAY = groomingLocalDate(Date.now() + DAY);
@@ -173,7 +179,7 @@ async function overlappingBookings(counterKind = null) {
     }, 'online-overlap-home'),
     bookGrooming: () => call('post', '/appointments').set('Idempotency-Key', 'online-overlap-grooming')
       .send({ startAt, pets: rows, expectedTotalVnd: grooming.totalVnd }),
-    bookCounter: () => counter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, 'counter-overlap-pet')
+    bookCounter: () => counter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, 'counter-overlap-pet')
   };
 }
 
@@ -242,7 +248,7 @@ test('UC-96 T2: a home care and a walk for one pet create two bookings and one v
     customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod: 'COUNTER_CASH',
     lines, pickup: { enabled: false }
   });
-  const result = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'counter-split-service-pet');
+  const result = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'counter-split-service-pet');
   const bookings = await db.collection('bookings').find({ counterCheckoutId: result.receiptId }).toArray();
   expect(bookings).toHaveLength(2);
   expect(result.bookingIds).toEqual(expect.arrayContaining(bookings.map(row => String(row._id))));
@@ -278,7 +284,7 @@ test('counter mixed cash checkout commits one booking and one spa appointment, a
   expect(quote.totalVnd).toBeGreaterThan(0);
   expect(await db.collection('bookings').countDocuments()).toBe(0);
   expect(await db.collection('groomingappointments').countDocuments()).toBe(0);
-  const result = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'mixed-cash-test');
+  const result = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'mixed-cash-test');
   expect(result).toMatchObject({ paid: true, status: 'PAID', totalVnd: quote.totalVnd });
   expect(result.bookingAmountVnd + result.groomingAmountVnd).toBe(quote.totalVnd);
   expect(await db.collection('bookings').countDocuments()).toBe(1);
@@ -300,8 +306,8 @@ test('counter mixed cash checkout commits one booking and one spa appointment, a
   await db.collection('groomingappointments').updateOne({ _id: savedSpa._id },
     { $set: { 'payment.amountVnd': result.groomingAmountVnd + 30000 } });
   expect(await hasUnpaidGrooming(connection, actors.CUSTOMER.userId)).toBe(false);
-  expect(await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'mixed-cash-test')).toEqual(result);
-  await expect(counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'mixed-cash-other')).rejects.toMatchObject({ code: 'QUOTE_ALREADY_USED' });
+  expect(await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'mixed-cash-test')).toEqual(result);
+  await expect(counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'mixed-cash-other')).rejects.toMatchObject({ code: 'QUOTE_ALREADY_USED' });
 });
 
 test('wrong-profile correction records each unstarted part once and preserves active work', async () => {
@@ -322,7 +328,7 @@ test('wrong-profile correction records each unstarted part once and preserves ac
         visitCount: 2, starts: [at(date, '14:00').toISOString(), at(addDays(date, 1), '14:00').toISOString()] }],
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
   const quote = await counter.preview(actors.ADMIN, input);
-  const receipt = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'wrong-profile-mixed');
+  const receipt = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'wrong-profile-mixed');
   const booking = await db.collection('bookings').findOne({ counterCheckoutId: receipt.receiptId });
   const [started, pending] = await db.collection('visits').find({ bookingId: booking._id }).sort({ startAt: 1 }).toArray();
   await db.collection('visits').updateOne({ _id: started._id },
@@ -367,7 +373,7 @@ test.each(['visit', 'incident case', 'legacy complaint case'])('wrong-profile ap
     lines: [{ serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [String(pets.Bo._id)], visitCount: 2,
       starts: [at(date, '14:00').toISOString(), at(addDays(date, 1), '14:00').toISOString()] }]
   });
-  const { receiptId } = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true },
+  const { receiptId } = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) },
     'wrong-profile-refund-cap-' + source.replaceAll(' ', '-'));
   const booking = await db.collection('bookings').findOne({ counterCheckoutId: receiptId });
   await db.collection('visits').updateMany({ bookingId: booking._id }, { $set: { state: 'IN_PROGRESS' } });
@@ -416,7 +422,7 @@ test('counter VietQR reserves three linked orders for 15 minutes, then verified 
       { serviceId: sid('pet-massage'), location: 'FACILITY', petIds: [petId], visitCount: 1, starts: [at(date, '16:00').toISOString()] }],
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
   const quote = await counter.preview(actors.ADMIN, input);
-  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'mixed-qr-test');
+  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'mixed-qr-test');
   expect(pending).toMatchObject({ status: 'PENDING', paid: false, checkoutUrl: 'https://pay.payos.vn/web/synthetic-counter',
     qrCode: 'synthetic-vietqr-provider-data', expiresAt: new Date(NOW + 15 * 60000), totalVnd: quote.totalVnd });
   expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ qrCode: pending.qrCode });
@@ -496,7 +502,7 @@ test.each([0, 1000])('counter late VietQR after confirmed expiry queues one full
       { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [petId], visitCount: 1,
         starts: [at(date, '14:00').toISOString()] }], pickup: { enabled: false },
     answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, `mixed-expiry-test-${extraVnd}`);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, `mixed-expiry-test-${extraVnd}`);
   const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) });
   tick += 16 * 60000;
   expect(await counter.expireBatch()).toMatchObject({ expired: 1 });
@@ -566,7 +572,7 @@ async function createPendingCounterVietqrBasket({ key, multiBooking = false, inc
     pickup: { enabled: false },
     answers: includeSpa ? [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }] : []
   });
-  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, key);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, key);
   const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) });
   tick += 16 * 60000;
   const baseLookup = {
@@ -884,7 +890,7 @@ test('counter VietQR cancellation confirms payOS is unpaid before freeing a spa-
     date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
     lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'cancel-spa-only');
+  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'cancel-spa-only');
   expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
     .toMatchObject({ status: 'BOOKED', counterPaymentState: 'AWAITING_PAYMENT' });
   expect(await counter.cancel(actors.ADMIN, pending.receiptId)).toMatchObject({ status: 'CANCELLED' });
@@ -914,7 +920,7 @@ test('counter mixed checkout rolls back both orders if grooming slot becomes una
     status: 'BOOKED', slot: { startAt: start, endAt: new Date(+start + HOUR) },
     pets: [{ petId: pets.Bo._id, slotKeys: [`${date}T09:00+07:00`], status: 'BOOKED' }] });
   const receiptsBefore = await db.collection('payments').countDocuments({ counterReceiptId: { $exists: true } });
-  await expect(counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, 'rollback-on-spa-conflict'))
+  await expect(counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, 'rollback-on-spa-conflict'))
     .rejects.toMatchObject({ code: 'GROOMING_PET_ALREADY_BOOKED' });
   expect(await db.collection('bookings').countDocuments()).toBe(0);
   expect(await db.collection('visits').countDocuments()).toBe(0);
@@ -941,7 +947,7 @@ test('counter checkout creates one booking per pet for separate lines and one mu
   };
   const twoLineQuote = await counter.preview(actors.ADMIN, twoLineInput);
   expect(twoLineQuote.totalVnd).toBeGreaterThan(0);
-  const twoLineResult = await counter.checkout(actors.ADMIN, { previewId: twoLineQuote.previewId, acceptResponsibilityPolicy: true }, 'counter-two-line-diff-pets');
+  const twoLineResult = await counter.checkout(actors.ADMIN, { previewId: twoLineQuote.previewId, ...counterPolicyConsent(twoLineQuote) }, 'counter-two-line-diff-pets');
   expect(twoLineResult).toMatchObject({ paid: true, status: 'PAID', totalVnd: twoLineQuote.totalVnd });
 
   // Case 2: one non-spa line selecting multiple pets when pricing policy allows maxPets >= 2
@@ -958,7 +964,7 @@ test('counter checkout creates one booking per pet for separate lines and one mu
     };
     const multiPetQuote = await counter.preview(actors.ADMIN, singleLineMultiPetInput);
     expect(multiPetQuote.totalVnd).toBeGreaterThan(0);
-    const multiPetResult = await counter.checkout(actors.ADMIN, { previewId: multiPetQuote.previewId, acceptResponsibilityPolicy: true }, 'counter-one-line-multi-pet');
+    const multiPetResult = await counter.checkout(actors.ADMIN, { previewId: multiPetQuote.previewId, ...counterPolicyConsent(multiPetQuote) }, 'counter-one-line-multi-pet');
     expect(multiPetResult).toMatchObject({ paid: true, status: 'PAID', totalVnd: multiPetQuote.totalVnd });
     expect(multiPetResult.bookingIds).toHaveLength(2);
     expect(await db.collection('payments').countDocuments({ counterReceiptId: multiPetResult.receiptId })).toBe(1);
@@ -1408,7 +1414,7 @@ describe('VietQR link recovery and expiry regression', () => {
       date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
       lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
       pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-    const pending = await stubCounter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, 'crash-recovery-test');
+    const pending = await stubCounter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, 'crash-recovery-test');
     expect(pending.status).toBe('PENDING');
 
     // Simulate crash: wipe saved link, set CREATING with old timestamp (> RECOVERY_DELAY_MS=60s)
@@ -1459,7 +1465,7 @@ describe('VietQR link recovery and expiry regression', () => {
       date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
       lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
       pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-    const pending = await stubCounter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, 'response-lost-test');
+    const pending = await stubCounter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, 'response-lost-test');
     expect(pending.checkoutUrl).toBeUndefined();
     expect(createCalls).toBe(1);
     const during = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(pending.intentId) });
@@ -1548,7 +1554,7 @@ describe('VietQR link recovery and expiry regression', () => {
       date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
       lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
       pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-    const pending = await stubCounter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, 'no-link-expiry-test');
+    const pending = await stubCounter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, 'no-link-expiry-test');
     // Wipe link fields to simulate "never submitted"
     await db.collection('paymentintents').updateOne(
       { _id: new mongoose.Types.ObjectId(pending.intentId) },
@@ -1646,7 +1652,7 @@ describe('VietQR link recovery and expiry regression', () => {
       date, slot: '09:00', paymentMethod: 'COUNTER_VIETQR',
       lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
       pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] });
-    const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, 'spa-notif-test');
+    const pending = await counter.checkout(actors.ADMIN, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, 'spa-notif-test');
     expect(pending.status).toBe('PENDING');
 
     // Before webhook: notification must say "chờ thanh toán", NOT the paid confirmation
@@ -1743,14 +1749,14 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12: checked VietQR %s rele
     lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [petId] }],
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
   const quote = await counter.preview(actors.ADMIN, input);
-  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, acceptResponsibilityPolicy: true }, `terminal-${providerStatus}`);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: quote.previewId, ...counterPolicyConsent(quote) }, `terminal-${providerStatus}`);
   expect(pending.status).toBe('PENDING');
   expect(await counter.status(actors.ADMIN, pending.receiptId)).toMatchObject({ status: providerStatus });
   expect(await db.collection('groomingappointments').findOne({ counterCheckoutId: pending.receiptId }))
     .toMatchObject({ status: 'CANCELLED' });
   expect(await db.collection('payments').countDocuments({ counterReceiptId: pending.receiptId })).toBe(0);
   const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
-  expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId, acceptResponsibilityPolicy: true }, `terminal-cash-${providerStatus}`))
+  expect(await counter.checkout(actors.ADMIN, { previewId: cash.previewId, ...counterPolicyConsent(cash) }, `terminal-cash-${providerStatus}`))
     .toMatchObject({ status: 'PAID' });
 });
 
@@ -1800,7 +1806,7 @@ test('UC-96 GBR-40: Sale Staff can still book grooming at the counter for a cust
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }]
   };
   const preview = await counter.preview(actors.SALE_STAFF, input);
-  const paid = await counter.checkout(actors.SALE_STAFF, { previewId: preview.previewId, acceptResponsibilityPolicy: true }, 'counter-noshow-allowed');
+  const paid = await counter.checkout(actors.SALE_STAFF, { previewId: preview.previewId, ...counterPolicyConsent(preview) }, 'counter-noshow-allowed');
   expect(paid).toMatchObject({ status: 'PAID', paid: true });
   expect(paid.appointmentId).toBeTruthy();
   const saved = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(paid.appointmentId) });
@@ -1841,7 +1847,7 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure => t13Orders.map(orde
     pickup: { enabled: false }, answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }] };
   const suffix = String(oid());
   const qrQuote = await counter.preview(actors.ADMIN, input);
-  const pending = await counter.checkout(actors.ADMIN, { previewId: qrQuote.previewId, acceptResponsibilityPolicy: true }, `cash-fallback-${suffix}`);
+  const pending = await counter.checkout(actors.ADMIN, { previewId: qrQuote.previewId, ...counterPolicyConsent(qrQuote) }, `cash-fallback-${suffix}`);
   await expect(counter.cancel(actors.ADMIN, pending.receiptId)).rejects.toMatchObject({ code: 'PAYMENT_RECONCILIATION_REQUIRED' });
   const switched = await counter.cancel(actors.ADMIN, pending.receiptId, { switchToCash: true });
   expect(switched).toMatchObject({ status: 'CANCELLED', reconciliationRequired: true });
@@ -1864,7 +1870,7 @@ test.each(['LOOKUP_503', 'CANCEL_TIMEOUT'].flatMap(failure => t13Orders.map(orde
     amount: qrQuote.totalVnd, currency: 'VND', code: '00', paymentLinkId: 'offline-cash' };
   const second = { ...capture, reference: 'second-t13-' + suffix, amount: capture.amount + 10000 };
   const cash = await counter.preview(actors.ADMIN, { ...input, paymentMethod: 'COUNTER_CASH' });
-  const collect = () => counter.checkout(actors.ADMIN, { previewId: cash.previewId, acceptResponsibilityPolicy: true }, 'collect-cash-' + suffix);
+  const collect = () => counter.checkout(actors.ADMIN, { previewId: cash.previewId, ...counterPolicyConsent(cash) }, 'collect-cash-' + suffix);
   const deliver = () => webhook.handleWebhook(capture);
   const countRefunds = () => db.collection('refunds').countDocuments({ providerTransactionReference: capture.reference });
   const abandoned = ['expiry', 'after expiry'].includes(order);
@@ -1981,16 +1987,32 @@ test.each(['COUNTER_CASH', 'COUNTER_VIETQR'])('ST-BKG-56: counter %s checkout re
   expect(await db.collection('bookings').countDocuments()).toBe(0);
   expect(await db.collection('groomingappointments').countDocuments()).toBe(0);
 
-  // Accepted flag saves the active responsibility policy version on all bookings and the grooming appointment.
-  const result = await counter.checkout(actors.ADMIN, {
+  // Accepted flag must include the read policy versionId/contentHash and saves it on all bookings and the grooming appointment.
+  expect(preview.responsibilityPolicy).toMatchObject({
+    versionId: RESPONSIBILITY_VERSION,
+    contentHash: RESPONSIBILITY_HASH
+  });
+  await expect(counter.checkout(actors.ADMIN, {
     previewId: preview.previewId, acceptResponsibilityPolicy: true
+  }, 'policy-missing-version-' + paymentMethod)).rejects.toMatchObject({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' });
+  await expect(counter.checkout(actors.ADMIN, {
+    previewId: preview.previewId,
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: preview.responsibilityPolicy.versionId,
+    responsibilityPolicyContentHash: 'wrong-hash-v1'
+  }, 'policy-wrong-hash-' + paymentMethod)).rejects.toMatchObject({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' });
+  expect(await db.collection('bookings').countDocuments()).toBe(0);
+  expect(await db.collection('groomingappointments').countDocuments()).toBe(0);
+
+  const result = await counter.checkout(actors.ADMIN, {
+    previewId: preview.previewId, ...counterPolicyConsent(preview)
   }, 'policy-ok-' + paymentMethod);
   expect(result.bookingIds).toHaveLength(2);
   expect(result.appointmentId).toBeTruthy();
 
   const expectedConsent = {
     versionId: RESPONSIBILITY_VERSION,
-    contentHash: 'synthetic-v1',
+    contentHash: RESPONSIBILITY_HASH,
     effectiveAt: expect.any(Date),
     consentedAt: expect.any(Date)
   };
@@ -2001,6 +2023,130 @@ test.each(['COUNTER_CASH', 'COUNTER_VIETQR'])('ST-BKG-56: counter %s checkout re
   }
   const appointment = await db.collection('groomingappointments').findOne({ counterCheckoutId: result.receiptId });
   expect(appointment.responsibilityConsent).toMatchObject(expectedConsent);
+});
+
+test.each(['COUNTER_CASH', 'COUNTER_VIETQR'])('ST-BKG-56: counter %s mixed basket rejects V1 consent after V2 policy is published without leaving partial rows, then records V2 after re-confirmation', async paymentMethod => {
+  await sitter();
+  let createLinkCalls = 0;
+  let clockNow = NOW;
+  const provider = {
+    createPaymentLink: async body => {
+      createLinkCalls += 1;
+      return {
+        orderCode: body.orderCode, amount: body.amount,
+        checkoutUrl: 'https://pay.payos.vn/web/synthetic-v2-' + paymentMethod,
+        paymentLinkId: 'synthetic-v2-link-' + paymentMethod
+      };
+    },
+    getPaymentLink: async orderCode => ({ orderCode, amount: 0, amountPaid: 0, providerStatus: 'PENDING' }),
+    verifyWebhook: payload => payload
+  };
+  const counter = createCounterCheckout({
+    connection, clock: () => clockNow,
+    pricing: createPricingService({ repository, clock: () => clockNow }),
+    checkout: createBookingCheckoutService({ connection, clock: () => clockNow, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
+    grooming: counterGrooming, provider, webOrigin: 'http://localhost:5173'
+  });
+  const date = addDays(TODAY, 1);
+  const boId = String(pets.Bo._id), miloId = String(pets.Milo._id);
+  const basketInput = {
+    customerId: actors.CUSTOMER.userId, date, slot: '09:00', paymentMethod,
+    lines: [
+      { serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [boId] },
+      { serviceId: sid('basic-health-check'), location: 'FACILITY', petIds: [boId, miloId], visitCount: 1,
+        starts: [at(date, '14:00').toISOString()] }
+    ],
+    pickup: { enabled: false },
+    answers: [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }]
+  };
+
+  // Step 1: Preview under V1 policy.
+  const previewV1 = await counter.preview(actors.ADMIN, basketInput);
+  expect(previewV1.responsibilityPolicy).toMatchObject({
+    versionId: RESPONSIBILITY_VERSION,
+    contentHash: RESPONSIBILITY_HASH
+  });
+
+  // Step 2: Publish V2 after preview (newer effectiveAt than V1's NOW - 1) before checkout is confirmed.
+  const v2Version = 'synthetic-overlap-policy-v2';
+  const v2Hash = 'synthetic-hash-v2';
+  const v2EffectiveAt = new Date(NOW);
+  clockNow = NOW + 1000;
+  await publicPolicyVersionModel(connection).create({
+    slug: 'booking', versionId: v2Version, status: 'APPROVED', title: 'Synthetic booking policy v2',
+    purpose: 'Synthetic v2 change regression', effectiveAt: v2EffectiveAt, approvedAt: v2EffectiveAt,
+    approvedBy: 'synthetic', sourceRef: 'synthetic-v2-fixture', contentHash: v2Hash, sections: []
+  });
+
+  try {
+    const paymentsBefore = await db.collection('payments').countDocuments();
+    const intentsBefore = await db.collection('paymentintents').countDocuments();
+
+    // Step 3: Submitting V1 consent must be rejected with 409 RESPONSIBILITY_POLICY_CHANGED and leave zero partial rows.
+    await expect(counter.checkout(actors.ADMIN, {
+      previewId: previewV1.previewId,
+      acceptResponsibilityPolicy: true,
+      responsibilityPolicyVersionId: previewV1.responsibilityPolicy.versionId,
+      responsibilityPolicyContentHash: previewV1.responsibilityPolicy.contentHash
+    }, 'policy-v1-stale-' + paymentMethod)).rejects.toMatchObject({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' });
+
+    expect(createLinkCalls).toBe(0);
+    expect(await db.collection('bookings').countDocuments()).toBe(0);
+    expect(await db.collection('groomingappointments').countDocuments()).toBe(0);
+    expect(await db.collection('payments').countDocuments()).toBe(paymentsBefore);
+    expect(await db.collection('paymentintents').countDocuments()).toBe(intentsBefore);
+    expect(await db.collection('financesourcecommands').findOne({ _id: 'counter-preview:' + previewV1.previewId })).toBeNull();
+
+    // Step 4: Refresh preview under V2 and re-confirm with V2 identity.
+    const previewV2 = await counter.preview(actors.ADMIN, basketInput);
+    expect(previewV2.responsibilityPolicy).toMatchObject({ versionId: v2Version, contentHash: v2Hash });
+
+    const confirmed = await counter.checkout(actors.ADMIN, {
+      previewId: previewV2.previewId,
+      ...counterPolicyConsent(previewV2)
+    }, 'policy-v2-confirmed-' + paymentMethod);
+
+    if (paymentMethod === 'COUNTER_CASH') {
+      expect(confirmed).toMatchObject({ status: 'PAID', paid: true });
+    } else {
+      expect(confirmed).toMatchObject({ status: 'PENDING', paid: false });
+      expect(createLinkCalls).toBe(1);
+      // Settle VietQR via signed webhook and confirm V2 consent stays intact on every booking and spa appointment.
+      const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(confirmed.intentId) });
+      const webhookService = createPayosPaymentWebhookService({
+        provider,
+        clock: () => new Date(clockNow),
+        repository: createMongoPaymentWebhookRepository({ connection, getCounterCheckout: () => counter })
+      });
+      expect(await webhookService.handleWebhook({
+        orderCode: Number(intent.providerReference),
+        amount: intent.amountVnd,
+        currency: 'VND',
+        code: '00',
+        reference: 'TX-POLICY-V2-QR',
+        paymentLinkId: intent.paymentLinkId,
+        transactionDateTime: new Date(clockNow).toISOString()
+      })).toEqual({ status: 'PAYMENT_VERIFIED' });
+      const paidStatus = await counter.status(actors.ADMIN, confirmed.receiptId);
+      expect(paidStatus.status).toBe('PAID');
+    }
+
+    const expectedV2 = {
+      versionId: v2Version,
+      contentHash: v2Hash,
+      effectiveAt: v2EffectiveAt,
+      consentedAt: expect.any(Date)
+    };
+    const savedBookings = await db.collection('bookings').find({ counterCheckoutId: confirmed.receiptId }).toArray();
+    expect(savedBookings).toHaveLength(2);
+    for (const row of savedBookings) {
+      expect(row.checkoutSnapshot.responsibilityConsent).toMatchObject(expectedV2);
+    }
+    const savedAppointment = await db.collection('groomingappointments').findOne({ counterCheckoutId: confirmed.receiptId });
+    expect(savedAppointment.responsibilityConsent).toMatchObject(expectedV2);
+  } finally {
+    await db.collection('publicpolicyversions').deleteOne({ slug: 'booking', versionId: v2Version });
+  }
 });
 
 test('ST-BKG-56: counter checkout returns 409 RESPONSIBILITY_POLICY_UNAVAILABLE and stores nothing when no booking policy is published', async () => {
@@ -2021,6 +2167,7 @@ test('ST-BKG-56: counter checkout returns 409 RESPONSIBILITY_POLICY_UNAVAILABLE 
       pickup: { enabled: false },
       answers: [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }]
     });
+    expect(preview.responsibilityPolicy).toBeNull();
     const paymentsBefore = await db.collection('payments').countDocuments();
     await expect(counter.checkout(actors.ADMIN, {
       previewId: preview.previewId, acceptResponsibilityPolicy: true

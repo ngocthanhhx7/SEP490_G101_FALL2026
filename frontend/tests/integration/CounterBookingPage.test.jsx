@@ -38,7 +38,10 @@ const base = () => ({
     pointConfirmedAt: '2026-11-28T04:00:00.000Z' }),
   slots: jest.fn().mockResolvedValue({ slots: ['08:00', '09:00', '10:00'] }),
   pickupQuote: jest.fn().mockResolvedValue({ allowed: true, distanceKm: 6.8, feeVnd: 40000 }),
-  preview: jest.fn().mockResolvedValue({ previewId: 'synthetic-preview', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 40000, totalVnd: 182500 }),
+  preview: jest.fn().mockResolvedValue({
+    previewId: 'synthetic-preview', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 40000, totalVnd: 182500,
+    responsibilityPolicy: { versionId: 'booking-v1', contentHash: 'hash-v1', effectiveAt: '2026-12-01T00:00:00.000Z' }
+  }),
   checkout: jest.fn().mockResolvedValue({ paid: true })
 });
 async function initialize(api = base()) {
@@ -119,7 +122,12 @@ test('counter booking mockup: search customer, pick pet, add services and choose
   fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
   await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(1));
-  expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'synthetic-preview', acceptResponsibilityPolicy: true });
+  expect(api.checkout.mock.calls[0][0]).toEqual({
+    previewId: 'synthetic-preview',
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v1',
+    responsibilityPolicyContentHash: 'hash-v1'
+  });
   expect(api.preview.mock.calls.at(-1)[0]).toMatchObject({
     customerId: customer.id, petIds: ['pet-1'], paymentMethod: 'COUNTER_CASH',
     pickup: { enabled: true, addressId: 'address-1' }
@@ -512,18 +520,141 @@ test('ST-BKG-56: CounterBookingPage requires responsibility policy tick before C
   fireEvent.click(qrButton);
   expect(api.checkout).not.toHaveBeenCalled();
 
-  // Tick checkbox -> clears MSG01; backend 409 shows generic message and keeps cart.
+  // Tick checkbox -> clears MSG01; backend 409 RESPONSIBILITY_POLICY_UNAVAILABLE unchecks and shows shared policy error.
   fireEvent.click(checkbox);
   expect(screen.queryByText('Trường này là bắt buộc.')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', { name: 'Tiền mặt' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
-  expect(await screen.findByText('Chưa thực hiện được thao tác. Vui lòng kiểm tra và thử lại.')).toBeVisible();
+  expect(await screen.findByText('Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.')).toBeVisible();
+  expect(checkbox).not.toBeChecked();
   expect(screen.getByText('1 dịch vụ')).toBeInTheDocument();
-  expect(api.checkout).toHaveBeenCalledWith({ previewId: 'synthetic-preview', acceptResponsibilityPolicy: true }, expect.any(String));
+  expect(api.checkout).toHaveBeenCalledWith({
+    previewId: 'synthetic-preview',
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v1',
+    responsibilityPolicyContentHash: 'hash-v1'
+  }, expect.any(String));
 
-  // Succeeding checkout clears cart and resets checkbox.
+  // Re-ticking and succeeding checkout clears cart and resets checkbox.
+  fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
   expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
   expect(screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' })).not.toBeChecked();
+});
+
+test('ST-BKG-56: 409 RESPONSIBILITY_POLICY_CHANGED unchecks consent, refreshes preview to V2, and re-submits with V2 identity and fresh idempotency key', async () => {
+  const api = base();
+  api.preview
+    .mockResolvedValueOnce({
+      previewId: 'preview-v1', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 0, totalVnd: 142500,
+      responsibilityPolicy: { versionId: 'booking-v1', contentHash: 'hash-v1', effectiveAt: '2026-12-01T00:00:00.000Z' }
+    })
+    .mockResolvedValue({
+      previewId: 'preview-v2', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 0, totalVnd: 142500,
+      responsibilityPolicy: { versionId: 'booking-v2', contentHash: 'hash-v2', effectiveAt: '2026-12-08T00:00:00.000Z' }
+    });
+  api.checkout
+    .mockRejectedValueOnce({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' })
+    .mockResolvedValueOnce({ status: 'PAID', paid: true });
+
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const cashButton = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  const checkbox = screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' });
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+
+  expect(await screen.findByText('Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.')).toBeVisible();
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  expect(checkbox).not.toBeChecked();
+
+  // Re-confirm with V2 policy identity.
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+  expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(api.checkout).toHaveBeenCalledTimes(2);
+  expect(api.checkout.mock.calls[0][0]).toEqual({
+    previewId: 'preview-v1', acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v1', responsibilityPolicyContentHash: 'hash-v1'
+  });
+  expect(api.checkout.mock.calls[1][0]).toEqual({
+    previewId: 'preview-v2', acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v2', responsibilityPolicyContentHash: 'hash-v2'
+  });
+  expect(api.checkout.mock.calls[1][1]).not.toBe(api.checkout.mock.calls[0][1]);
+});
+
+test('ST-BKG-56: 409 RESPONSIBILITY_POLICY_CHANGED blocks paying at stale preview total and shows updated total and time slot before re-consent', async () => {
+  const api = base();
+  let resolveRefreshedPreview;
+  api.slots
+    .mockResolvedValueOnce({ slots: ['09:00', '10:00'] })
+    .mockResolvedValue({ slots: ['10:00', '11:00'] });
+  api.preview
+    .mockResolvedValueOnce({
+      previewId: 'preview-stale-v1', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 40000, totalVnd: 182500,
+      responsibilityPolicy: { versionId: 'booking-v1', contentHash: 'hash-v1', effectiveAt: '2026-12-01T00:00:00.000Z' }
+    })
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRefreshedPreview = resolve; }));
+  api.checkout
+    .mockRejectedValueOnce({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' })
+    .mockResolvedValueOnce({ status: 'PAID', paid: true });
+
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const cashButton = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  expect(screen.getByText('182.500 đ')).toBeVisible();
+
+  const checkbox = screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' });
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+
+  // While the refreshed preview is still loading, stale preview is cleared and payment cannot be triggered.
+  await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(resolveRefreshedPreview).toBeDefined());
+  expect(cashButton).toBeDisabled();
+  expect(checkbox).toBeDisabled();
+  expect(checkbox).not.toBeChecked();
+
+  // Resolve refreshed preview with updated total (210.000 đ), shifted slot (10:00), and V2 policy.
+  await act(async () => {
+    resolveRefreshedPreview({
+      previewId: 'preview-fresh-v2', subtotalVnd: 180000, tierDiscountVnd: 10000, pickupFeeVnd: 40000, totalVnd: 210000,
+      responsibilityPolicy: { versionId: 'booking-v2', contentHash: 'hash-v2', effectiveAt: '2026-12-08T00:00:00.000Z' }
+    });
+  });
+
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  expect(checkbox).toBeEnabled();
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByText('210.000 đ')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại. Tổng tiền mới là 210.000 đ (trước đó 182.500 đ), khung giờ mới là 10:00 (trước đó 09:00).'
+  );
+
+  // Staff cannot submit without re-ticking after seeing the updated price/slot.
+  fireEvent.click(cashButton);
+  expect(api.checkout).toHaveBeenCalledTimes(1);
+
+  // Re-tick and submit -> uses fresh previewId and V2 policy identity, never stale preview-stale-v1.
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+  expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(api.checkout).toHaveBeenCalledTimes(2);
+  expect(api.checkout.mock.calls[1][0]).toEqual({
+    previewId: 'preview-fresh-v2',
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v2',
+    responsibilityPolicyContentHash: 'hash-v2'
+  });
 });

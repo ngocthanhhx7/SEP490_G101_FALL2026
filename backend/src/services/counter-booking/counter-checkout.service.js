@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { hasAnyFixtureAccount, isFixtureAccount, FIXTURE_PAYMENT_SIMULATED_CODE, hasSimulatedPaymentData } from '../fixture-isolation.service.js';
 import { digest, exact, fail, id } from '../../validators/pet-care.validator.js';
 import { counterBookingInput } from '../../validators/counter-booking.validator.js';
+import { responsibilityPolicyContentHashInput, responsibilityPolicyVersionIdInput } from '../../validators/booking-checkout.validator.js';
 import { COUNTER_PAYOS_CASH_SWITCH } from '../../constants/payment-reconciliation.js';
 import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
 import { isGroomingDate } from '../../utils/grooming-slot-time.js';
@@ -904,13 +905,26 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       } catch (error) { if (error !== rollback) throw error; }
       const record = await DecisionSnapshot.create({ ownerId: input.customerId, kind: 'COUNTER_BOOKING', requestHash: digest(input),
         expiresAt: new Date(clock() + PREVIEW_MS), snapshot: { staffId, input, totals } });
-      return { ...totals, previewId: String(record._id), expiresAt: record.expiresAt };
+      const policy = await responsibility.current('booking', null, now());
+      return {
+        ...totals,
+        previewId: String(record._id),
+        expiresAt: record.expiresAt,
+        responsibilityPolicy: policy
+          ? { versionId: policy.versionId, contentHash: policy.contentHash, effectiveAt: policy.effectiveAt }
+          : null
+      };
     },
     async checkout(actor, body, key) {
       const staffId = staffOnly(actor);
-      exact(body, ['previewId', 'acceptResponsibilityPolicy'], ['previewId', 'acceptResponsibilityPolicy']);
+      exact(body, ['previewId', 'acceptResponsibilityPolicy', 'responsibilityPolicyVersionId', 'responsibilityPolicyContentHash'],
+        ['previewId', 'acceptResponsibilityPolicy']);
       const previewId = id(body.previewId);
       if (body.acceptResponsibilityPolicy !== true) fail('RESPONSIBILITY_POLICY_REQUIRED', 'Trường này là bắt buộc.', 422);
+      const policyVersionId = body.responsibilityPolicyVersionId === undefined
+        ? undefined : responsibilityPolicyVersionIdInput(body.responsibilityPolicyVersionId);
+      const policyContentHash = body.responsibilityPolicyContentHash === undefined
+        ? undefined : responsibilityPolicyContentHashInput(body.responsibilityPolicyContentHash);
       if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Idempotency key required');
       const receiptId = digest([staffId, 'COUNTER_BOOKING', key]), fingerprint = digest(body);
       await assertFinanceSourceStorage(connection);
@@ -927,14 +941,10 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
             const claim = 'counter-preview:' + previewId;
             if (await Command.exists({ _id: claim }).session(session)) fail('QUOTE_ALREADY_USED', 'Counter preview already confirmed', 409);
             const paidAt = now();
-            const policy = await responsibility.current('booking', session, paidAt);
-            if (!policy) fail('RESPONSIBILITY_POLICY_UNAVAILABLE', 'Chính sách trách nhiệm chưa được xuất bản.', 409);
-            const responsibilityConsent = {
-              versionId: policy.versionId,
-              contentHash: policy.contentHash,
-              effectiveAt: policy.effectiveAt,
-              consentedAt: paidAt
-            };
+            const responsibilityConsent = await responsibility.confirmBookingResponsibility(
+              { versionId: policyVersionId, contentHash: policyContentHash, requireContentHash: true },
+              session, paidAt
+            );
             await cashReconciliation.claimCashFallbacks(preview.input, staffId, receiptId, paidAt, session);
             if (preview.input.paymentMethod === 'COUNTER_VIETQR') {
               if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Counter VietQR is unavailable', 503);

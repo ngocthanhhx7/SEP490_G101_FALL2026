@@ -25,7 +25,8 @@ import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import {
   ADDRESS_NOT_SERVED, BOOKING_VISIT_LIMIT, BOOKING_VISIT_LIMIT_MESSAGE, BOOKING_VISITS_OVERLAP,
   CARE_INSTRUCTIONS_CONSENT_REQUIRED, CARE_INSTRUCTIONS_PROFILE_CHANGED,
-  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW, STAFF_PROPOSES_REPLACEMENT
+  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW,
+  RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE, STAFF_PROPOSES_REPLACEMENT
 } from '../../constants/booking-messages.js';
 import './service-booking.css';
 
@@ -87,8 +88,8 @@ function errorText(error, petName = 'bé') {
     MATCH_ALREADY_USED: 'Yêu cầu này đã tạo đơn. Vui lòng kiểm tra đơn của bạn.',
     MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
     ADDRESS_OUT_OF_SERVICE_AREA: ADDRESS_NOT_SERVED,
-    RESPONSIBILITY_POLICY_UNAVAILABLE: 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.',
-    RESPONSIBILITY_POLICY_CHANGED: 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.',
+    RESPONSIBILITY_POLICY_UNAVAILABLE,
+    RESPONSIBILITY_POLICY_CHANGED,
     VALIDATION_FAILED: 'Kiểm tra thời lượng, ngày giờ, địa chỉ và số buổi trước khi tiếp tục.' })[error.code]
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }

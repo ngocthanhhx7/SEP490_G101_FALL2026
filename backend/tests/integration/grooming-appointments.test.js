@@ -1043,12 +1043,6 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     const postCounter = path => request(base).post(`/api/v1/counter-bookings${path}`)
       .set('x-test-role', 'ADMIN').set('Origin', base).set('X-CSRF-Token', 'synthetic-csrf');
     const ownerPetId = String(pets.Bo._id);
-    const preview = (await postCounter('/previews').send({
-      customerId: actors.CUSTOMER.userId, date: TODAY, slot: '10:00', paymentMethod: 'COUNTER_CASH',
-      lines: [{ serviceId: sid('hair-trimming'), location: 'FACILITY', petIds: [ownerPetId] }],
-      pickup: { enabled: false }, answers: [{ petId: ownerPetId, biteOrScratch: 'NO', skinCondition: 'NO' }]
-    }).expect(200)).body.data;
-    expect(preview.totalVnd).toBe(200_000);
     const { publicPolicyVersionModel } = await import('../../src/models/public-policy-version.model.js');
     const PolicyVersion = publicPolicyVersionModel(connection);
     await PolicyVersion.createCollection().catch(() => {});
@@ -1062,8 +1056,22 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       } },
       { upsert: true }
     );
+    const preview = (await postCounter('/previews').send({
+      customerId: actors.CUSTOMER.userId, date: TODAY, slot: '10:00', paymentMethod: 'COUNTER_CASH',
+      lines: [{ serviceId: sid('hair-trimming'), location: 'FACILITY', petIds: [ownerPetId] }],
+      pickup: { enabled: false }, answers: [{ petId: ownerPetId, biteOrScratch: 'NO', skinCondition: 'NO' }]
+    }).expect(200)).body.data;
+    expect(preview.totalVnd).toBe(200_000);
+    expect(preview.responsibilityPolicy).toMatchObject({
+      versionId: 'synthetic-counter-policy-v1', contentHash: 'synthetic-hash-v1'
+    });
     const checkout = (await postCounter('').set('Idempotency-Key', 'uc96-job05-spa-prepayment')
-      .send({ previewId: preview.previewId, acceptResponsibilityPolicy: true }).expect(201)).body.data;
+      .send({
+        previewId: preview.previewId,
+        acceptResponsibilityPolicy: true,
+        responsibilityPolicyVersionId: preview.responsibilityPolicy.versionId,
+        responsibilityPolicyContentHash: preview.responsibilityPolicy.contentHash
+      }).expect(201)).body.data;
     expect(checkout).toMatchObject({ status: 'PAID', paid: true, totalVnd: 200_000, groomingAmountVnd: 200_000 });
     const filter = { _id: new mongoose.Types.ObjectId(checkout.appointmentId) };
     const prepaid = await db.collection('groomingappointments').findOne(filter);
