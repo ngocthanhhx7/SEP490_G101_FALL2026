@@ -30,6 +30,20 @@ export function resolveInitialSplitName(source) {
   return splitFullName(source?.displayName);
 }
 
+export function getDisplayInitials(displayName) {
+  if (typeof displayName !== 'string') return '?';
+  const parts = displayName.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  // Prefer words starting with a Unicode letter so parenthetical tags like "(Demo)" do not pollute initials.
+  const letterWords = parts.filter(part => /^\p{L}/u.test(part));
+  const source = letterWords.length ? letterWords : parts;
+  const initials = source
+    .slice(-2)
+    .map(part => part.match(/\p{L}/u)?.[0]?.toLocaleUpperCase('vi-VN') ?? '')
+    .join('');
+  return initials || '?';
+}
+
 export function validateStructuredName(input, { maxTotal = 50, lettersOnly = false } = {}) {
   const rawFamily = typeof input?.familyAndMiddleName === 'string' ? input.familyAndMiddleName : '';
   const rawGiven = typeof input?.givenName === 'string' ? input.givenName : '';

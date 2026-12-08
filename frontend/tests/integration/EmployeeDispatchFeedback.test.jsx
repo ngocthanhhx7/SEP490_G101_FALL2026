@@ -90,7 +90,7 @@ test('reopening a visit clears its proposal and command feedback while keeping p
   expect(screen.getByText('Đã gửi đề xuất lịch mới, đang chờ khách xác nhận.')).toBeVisible();
   const reopened = await openVisit('B');
   expect(reopened.queryByText('Đã xác nhận.')).not.toBeInTheDocument();
-  expect(reopened.getByRole('button', { name: 'Thử tìm lại' })).toBeVisible();
+  expect(reopened.getByRole('button', { name: 'Gửi mời tự động' })).toBeVisible();
   expect(screen.queryByText('Đã gửi đề xuất lịch mới, đang chờ khách xác nhận.')).not.toBeInTheDocument();
 });
 

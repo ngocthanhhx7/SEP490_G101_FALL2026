@@ -3,14 +3,17 @@ import { useLocation } from 'react-router-dom';
 import { Button } from '../../components/ui/index.js';
 import {
   RANKING_STATUS_LABELS,
+  canProposeDispatchRecovery,
   dispatchActionLabel,
   employmentLabel,
-  formatScore
+  formatScore,
+  summarizeBlockedReasons
 } from '../../utils/dispatch-format.js';
-import { DispatchCandidateTable } from './dispatch-detail/DispatchCandidateTable.jsx';
+import { DispatchBlockedList, DispatchCandidateTable } from './dispatch-detail/DispatchCandidateTable.jsx';
 import { DispatchScoreDetailPanel } from './dispatch-detail/DispatchScoreDetailPanel.jsx';
 import { DispatchDirectAssignConfirm } from './dispatch-detail/DispatchDirectAssignConfirm.jsx';
 import { DispatchRanking } from './DispatchRanking.jsx';
+import { DispatchRecoveryPanel } from './DispatchRecoveryPanel.jsx';
 import './dispatch-detail/dispatch-detail.css';
 
 function useIsStackedDetail() {
@@ -31,7 +34,7 @@ function useIsStackedDetail() {
   return stacked;
 }
 
-export function DispatchSitterPicker({ row, api, command, selectedSitter, onProposed, additional = false, onPreviewChange }) {
+export function DispatchSitterPicker({ row, workAreas = [], api, command, selectedSitter, onProposed, additional = false, onPreviewChange }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -39,6 +42,7 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
   const [inspectedId, setInspectedId] = useState(row.requestedSitterId || selectedSitter || '');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [confirmDirectOpen, setConfirmDirectOpen] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const stacked = useIsStackedDetail();
   const generation = useRef(0);
   const scrollRef = useRef(null);
@@ -63,6 +67,7 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
     setError('');
     setConfirmDirectOpen(false);
     setMobileDetailOpen(false);
+    setRecoveryOpen(false);
     onPreviewChangeRef.current?.(null);
     try {
       const response = await api.candidates(row.id, { startAt: row.startAt, mode: row.requestedSitterId ? 'REPLACEMENT' : 'MANUAL' });
@@ -105,6 +110,10 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
       ? result.items.filter(item => item.sitterId !== designatedSitter.sitterId)
       : result.items)
     : [];
+  const eligibleCount = displayItems.length + (designatedSitter ? 1 : 0);
+  const noEligibleCandidates = Boolean(result) && eligibleCount === 0;
+  const canProposeRecovery = !additional && canProposeDispatchRecovery(row, api);
+  const blockedSummary = summarizeBlockedReasons(result?.blocked ?? [], result?.diagnostics);
   const hasSelection = Boolean(result?.items.some(item => item.sitterId === selected) || designatedSitter?.sitterId === selected);
   const inspectedCandidate = inspectedId && designatedSitter?.sitterId === inspectedId
     ? designatedSitter
@@ -160,17 +169,19 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
 
   return <section className="ddw-picker dispatch-picker" aria-label="Chọn người chăm sóc cho lịch hiện tại">
     <div className="ddw-picker__scroll" ref={scrollRef}>
-      <div className="ddw-picker__banner">
-        <p>
-          <strong>{additional ? 'Mời thêm người chăm sóc' : 'Chỉ định cho lịch hiện tại'}:</strong>{' '}
-          {additional
-            ? 'Chọn người không còn lời mời đang chờ cho buổi này. Người toàn thời gian đủ giờ làm sẽ được giao thẳng và các lời mời còn mở sẽ đóng.'
-            : 'Giữ nguyên giờ khách đã đặt. Người toàn thời gian trong giờ đăng ký sẽ nhận ca ngay; trường hợp khác sẽ nhận lời mời.'}
-        </p>
-        {row.requestedSitterId && (
-          <p>Khách đã chỉ định người chăm sóc. Chọn người khác sẽ gửi đề xuất để khách xác nhận trước khi mời nhận ca.</p>
-        )}
-      </div>
+      {!noEligibleCandidates && (
+        <div className="ddw-picker__banner">
+          <p>
+            <strong>{additional ? 'Mời thêm người chăm sóc:' : 'Quy tắc giao ca:'}</strong>{' '}
+            {additional
+              ? 'Chọn người chưa có lời mời đang chờ cho buổi này. Người toàn thời gian trong giờ sẽ được giao trực tiếp.'
+              : 'Toàn thời gian trong giờ: giao trực tiếp; trường hợp khác: gửi lời mời.'}
+          </p>
+          {row.requestedSitterId && (
+            <p>Khách đã chỉ định người chăm sóc. Chọn người khác sẽ gửi đề xuất để khách xác nhận trước.</p>
+          )}
+        </div>
+      )}
 
       {!additional && (row.dispatchRanking || row.latestOffers?.length > 0) && (
         <DispatchRanking ranking={row.dispatchRanking} latestOffers={row.latestOffers ?? []} />
@@ -179,18 +190,64 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
       {loading && <p role="status">Đang kiểm tra lịch, năng lực và hợp đồng…</p>}
       {error && <p role="alert">{error}</p>}
 
-      {result && <>
+      {result && noEligibleCandidates && (
+        <>
+          <div className="ddw-empty-eligible" role="status">
+            <div className="ddw-empty-eligible__content">
+              <h3>Chưa có người chăm sóc đủ điều kiện cho khung giờ này</h3>
+              <p>{blockedSummary || 'Chưa có người chăm sóc đáp ứng đủ điều kiện nhận ca ở khung giờ và khu vực này.'}</p>
+            </div>
+            <div className="ddw-empty-eligible__actions">
+              {canProposeRecovery && !row.boarding && !recoveryOpen && (
+                <Button variant="primary" disabled={disabled} onClick={() => setRecoveryOpen(true)}>
+                  Đề xuất lịch hoặc người thay thế
+                </Button>
+              )}
+              <Button variant="secondary" disabled={disabled || loading} onClick={find}>
+                Tải lại danh sách
+              </Button>
+            </div>
+            {canProposeRecovery && row.boarding && (
+              <p className="ddw-candidate-sub">Ca lưu trú cần xem lại toàn bộ kỳ lưu trú trước khi đổi lịch.</p>
+            )}
+          </div>
+
+          {canProposeRecovery && recoveryOpen && !row.boarding && (
+            <DispatchRecoveryPanel
+              key={`empty-recovery:${row.id}:${row.version}`}
+              row={row}
+              workAreas={workAreas}
+              api={api}
+              command={command}
+              selectedSitter={selectedSitter}
+              onProposed={onProposed}
+              defaultExpanded
+            />
+          )}
+
+          <DispatchBlockedList blocked={result.blocked ?? []} prefix={prefix} defaultOpen />
+        </>
+      )}
+
+      {result && !noEligibleCandidates && <>
         <div className="ddw-picker__stats">
           <span>
-            <strong>{displayItems.length + (designatedSitter ? 1 : 0)}</strong> người đủ điều kiện xét giao hoặc mời ·{' '}
+            <strong>{eligibleCount}</strong> người đủ điều kiện xét giao hoặc mời ·{' '}
             <strong>{result.blocked?.length ?? 0}</strong> người cần bổ sung điều kiện
           </span>
-          {evalSummary && (
-            <span className="ddw-badge ddw-badge--muted">
-              {RANKING_STATUS_LABELS[evalSummary.rankingStatus] ?? evalSummary.rankingStatus}
-              {evalSummary.policyVersion ? ` · Chính sách v${evalSummary.policyVersion}` : ''}
-            </span>
-          )}
+          <div className="ddw-picker__stats-actions">
+            {evalSummary && (
+              <span className="ddw-badge ddw-badge--muted">
+                {RANKING_STATUS_LABELS[evalSummary.rankingStatus] ?? evalSummary.rankingStatus}
+                {evalSummary.policyVersion ? ` · Chính sách v${evalSummary.policyVersion}` : ''}
+              </span>
+            )}
+            {!stacked && (
+              <Button variant="secondary" className="ddw-reload-inline" disabled={disabled || loading} onClick={find}>
+                Tải lại danh sách
+              </Button>
+            )}
+          </div>
         </div>
 
         {stacked && mobileDetailOpen && inspectedCandidate ? (
@@ -199,7 +256,10 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
               candidate={inspectedCandidate}
               evaluation={evalSummary}
               hasRequestedSitter={Boolean(row.requestedSitterId)}
+              selected={inspectedCandidate.sitterId === selected}
+              disabled={disabled}
               compact
+              onSelect={handleSelect}
               onBackToList={() => setMobileDetailOpen(false)}
             />
           </div>
@@ -213,6 +273,7 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
                 requestedSitterId={row.requestedSitterId}
                 selected={selected}
                 inspectedId={inspectedCandidate?.sitterId ?? ''}
+                stacked={stacked}
                 disabled={disabled}
                 loading={loading}
                 prefix={prefix}
@@ -228,6 +289,9 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
                   candidate={inspectedCandidate}
                   evaluation={evalSummary}
                   hasRequestedSitter={Boolean(row.requestedSitterId)}
+                  selected={Boolean(inspectedCandidate && inspectedCandidate.sitterId === selected)}
+                  disabled={disabled}
+                  onSelect={handleSelect}
                 />
               </div>
             )}
@@ -238,7 +302,9 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
 
     <div className="ddw-footer dispatch-picker-actions">
       <div className="ddw-footer__selection">
-        {selectedCandidate ? (
+        {noEligibleCandidates ? (
+          <span className="ddw-candidate-sub">Không có người chăm sóc đủ điều kiện ở khung giờ này.</span>
+        ) : selectedCandidate ? (
           <span>
             Đang chọn: <strong>{selectedCandidate.displayName ?? 'Người chăm sóc'}</strong>{' '}
             · {employmentLabel(selectedCandidate)} · {dispatchActionLabel(selectedCandidate, proposesReplacement)}
@@ -252,9 +318,11 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
       </div>
       <div className="ddw-footer__actions">
         {!result && (
-          <Button variant="secondary" disabled={disabled || loading} onClick={find}>Kiểm tra lại danh sách</Button>
+          <Button variant="secondary" disabled={disabled || loading} onClick={find}>Tải lại danh sách</Button>
         )}
-        <Button disabled={disabled || loading || !hasSelection} onClick={handlePrimaryClick}>{ctaLabel}</Button>
+        {!noEligibleCandidates && (
+          <Button disabled={disabled || loading || !hasSelection} onClick={handlePrimaryClick}>{ctaLabel}</Button>
+        )}
       </div>
     </div>
 
@@ -262,6 +330,7 @@ export function DispatchSitterPicker({ row, api, command, selectedSitter, onProp
       open={confirmDirectOpen}
       candidate={selectedCandidate}
       row={row}
+      workAreas={workAreas}
       busy={disabled}
       onCancel={() => setConfirmDirectOpen(false)}
       onConfirm={() => {

@@ -1,16 +1,8 @@
 import { Button } from '../../../components/ui/index.js';
-import { formatSafeTime } from '../../../utils/dispatch-format.js';
+import { canProposeDispatchRecovery, formatDispatchDateTime } from '../../../utils/dispatch-format.js';
 import { DispatchRanking } from '../DispatchRanking.jsx';
 import { DispatchRecoveryPanel } from '../DispatchRecoveryPanel.jsx';
 import { DispatchSitterPicker } from '../DispatchSitterPicker.jsx';
-
-const timeFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-});
 
 export function DispatchHistoryTab({
   active,
@@ -25,8 +17,7 @@ export function DispatchHistoryTab({
   onPreviewChange
 }) {
   const overdue = active?.reviewCode === 'SHIFT_START_REACHED';
-  const earliestDeadline = formatSafeTime(
-    timeFormatter,
+  const earliestDeadline = formatDispatchDateTime(
     active?.pendingInvitation?.earliestDeadline ?? active?.pendingInvitation?.deadline
   );
   return <div className="ddw-history">
@@ -48,6 +39,7 @@ export function DispatchHistoryTab({
       <DispatchSitterPicker
         key={`additional:${active.id}:${active.version}`}
         row={active}
+        workAreas={workAreas}
         api={api}
         command={command}
         selectedSitter={selectedSitter}
@@ -65,7 +57,7 @@ export function DispatchHistoryTab({
       onRetry={selectedDetails?.retry}
     />
 
-    {active?.dispatchState === 'NEEDS_STAFF' && !active?.pendingInvitation && api?.candidates && (
+    {canProposeDispatchRecovery(active, api) && (
       <DispatchRecoveryPanel
         key={`${active.id}:${active.version}`}
         row={active}

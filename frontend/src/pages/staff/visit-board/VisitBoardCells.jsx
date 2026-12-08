@@ -46,6 +46,7 @@ export function VisitBoardStatus({ row }) {
 export const canReassign = row => row.state === 'ASSIGNED' && !!row.sitterId && !row.withdrawalRequiresCustomerConfirmation;
 export function ReassignLink({ row, returnTo }) {
   const to = `/staff/visits/${row.id}/reassign`;
-  return useInRouterContext() ? <Link className="ops-link visit-board__reassign" to={to} state={{ returnTo }}>Giao lại</Link>
-    : <a className="ops-link visit-board__reassign" href={to}>Giao lại</a>;
+  const className = 'pwc-button pwc-button--secondary visit-board__action-btn visit-board__reassign';
+  return useInRouterContext() ? <Link className={className} to={to} state={{ returnTo }}>Giao lại</Link>
+    : <a className={className} href={to}>Giao lại</a>;
 }
