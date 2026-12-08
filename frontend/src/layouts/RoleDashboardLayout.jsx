@@ -344,7 +344,7 @@ export function RoleDashboardLayout({
 
   const page = children ?? outlet;
 
-  if (role === 'CUSTOMER') return <div className="pwc-public-root pwc-customer-account">
+  if (role === 'CUSTOMER') return <div className="pwc-public-root pwc-customer-account pwc-customer-typography">
     <a className="pwc-role-shell__skip" href="#pwc-role-main">Đến nội dung chính</a>
     <PublicHeader notificationTo={notificationTo} />
     <div className="pwc-customer-account__body">

@@ -6,7 +6,7 @@ import { primaryRole, roleLanding } from '../utils/role-access.js';
 import { PublicFooter } from '../components/public/PublicFooter.jsx';
 import { PublicHeader } from '../components/public/PublicHeader.jsx';
 
-export function PublicSiteLayout({ policyReading = false }) {
+export function PublicSiteLayout({ policyReading = false, customerTypography = true }) {
   const session = useSession();
   const location = useLocation();
   const navigationType = useNavigationType();
@@ -46,8 +46,11 @@ export function PublicSiteLayout({ policyReading = false }) {
   if (!policyReading && location.pathname !== '/sign-in' && !sitterHelp && session.status === 'authenticated' && primaryRole(session.user) && primaryRole(session.user) !== 'CUSTOMER') {
     return <Navigate to={roleLanding(session.user)} replace />;
   }
+  const classes = ['pwc-public-root'];
+  if (policyReading) classes.push('pwc-public-root--policy');
+  if (customerTypography && (!role || role === 'CUSTOMER')) classes.push('pwc-customer-typography');
   return (
-    <div className={policyReading ? 'pwc-public-root pwc-public-root--policy' : 'pwc-public-root'}>
+    <div className={classes.join(' ')}>
       <a className="pwc-skip-link" href="#pwc-public-main">
         Bỏ qua đến nội dung chính
       </a>

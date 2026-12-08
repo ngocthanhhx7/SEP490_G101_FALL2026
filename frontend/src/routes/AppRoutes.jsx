@@ -630,7 +630,7 @@ function AccountWorkspace() {
 
 function ApplicationStatusLayout() {
   const { user } = useSession();
-  return primaryRole(user) === 'PET_SITTER' ? <Workspace role="PET_SITTER" /> : <PublicSiteLayout />;
+  return primaryRole(user) === 'PET_SITTER' ? <Workspace role="PET_SITTER" /> : <PublicSiteLayout customerTypography={false} />;
 }
 
 function AccountHome({ mobile }) {

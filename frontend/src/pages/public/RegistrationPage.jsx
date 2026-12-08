@@ -65,7 +65,7 @@ export function RegistrationPage({ initialSitter = false, registrationApi, appli
   useEffect(() => {
     if (authenticated && !sitter && !showRegistrationSuccess) navigate('/', { replace: true });
   }, [authenticated, sitter, showRegistrationSuccess, navigate]);
-  return <div className="pwc-registration-hub">
+  return <div className="pwc-registration-hub" data-sitter-application={sitter || undefined}>
     <div className="pwc-registration-shell">
       {!showRegistrationSuccess && <>
         <header className="pwc-auth-welcome">
