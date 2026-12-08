@@ -5,9 +5,20 @@ const SHOP_CATEGORIES = ['Vệ sinh', 'Làm đẹp'];
 const SHOP_LABEL = 'Đặt lịch tại cửa hàng';
 export const MISSING_HOME_DURATION_MESSAGE = 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.';
 
+// Must match SERVICE_CATEGORY_TRIM_CHARS in backend/src/utils/shop-grooming.js
+// (all 25 ECMA-262 WhiteSpace + LineTerminator code points including NBSP/BOM/Zs, excluding U+0000).
+export const SERVICE_CATEGORY_TRIM_CHARS =
+  '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+const ESCAPED_TRIM_CHARS = SERVICE_CATEGORY_TRIM_CHARS.replace(/[\\\]^-]/g, '\\$&');
+const SERVICE_CATEGORY_TRIM_RE = new RegExp(`^[${ESCAPED_TRIM_CHARS}]+|[${ESCAPED_TRIM_CHARS}]+$`, 'g');
+
+export const normalizeServiceCategory = value =>
+  (typeof value === 'string' ? value.replace(SERVICE_CATEGORY_TRIM_RE, '') : '');
+
 export const isShopGrooming = service => {
   const locations = Array.isArray(service?.details?.locations) ? service.details.locations : [];
-  const category = typeof service?.details?.category === 'string' ? service.details.category.trim() : '';
+  const category = normalizeServiceCategory(service?.details?.category);
   return (locations.includes('FACILITY') && SHOP_CATEGORIES.includes(category))
     || (locations.length === 1 && locations[0] === 'FACILITY' && !category);
 };

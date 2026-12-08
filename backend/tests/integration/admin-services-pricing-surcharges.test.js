@@ -23,6 +23,7 @@ import { servicePolicyVersionModel } from '../../src/models/service-policy-versi
 import { servicePriceVersionModel } from '../../src/models/service-price-version.model.js';
 import { pricingModels } from '../../src/models/pricing.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
+import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 import { systemSettingVersionModel } from '../../src/models/system-setting-version.model.js';
 
 let replica;
@@ -626,6 +627,19 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
       { _id: new Types.ObjectId(admin.userId), displayName: 'Quản trị Quầy', roles: ['ADMIN'], state: 'ACTIVE' },
       { _id: new Types.ObjectId(customerId), displayName: 'Khách Spa', roles: ['CUSTOMER'], state: 'ACTIVE' }
     ]);
+    await publicPolicyVersionModel(connection).create({
+      slug: 'booking',
+      versionId: 'booking-v1-it-uc22-03',
+      status: 'APPROVED',
+      title: 'Chính sách trách nhiệm đặt lịch',
+      purpose: 'Fixture chính sách trách nhiệm cho kiểm thử đặt quầy spa',
+      effectiveAt: new Date(nowMs - 86400_000),
+      approvedAt: new Date(nowMs - 86400_000),
+      approvedBy: 'synthetic',
+      sourceRef: 'synthetic-it-uc22-03',
+      contentHash: 'hash-booking-v1-it-uc22-03',
+      sections: []
+    });
     const groomingPricing = createGroomingPricing({ connection, clock, shopServices: groomingShopServices });
     let bookedSpaCalls = 0;
     let visitBookingCalls = 0;
@@ -682,7 +696,12 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
 
     // Committing counter checkout persists exactly one spa appointment, one payment receipt, one notification, and zero visit bookings or extra holds.
     bookedSpaCalls = 0;
-    const counterCommitted = await counterCheckout.checkout(admin, { previewId: counterPreview.previewId }, 'counter-spa-checkout-it-uc22-03');
+    const counterCommitted = await counterCheckout.checkout(admin, {
+      previewId: counterPreview.previewId,
+      acceptResponsibilityPolicy: true,
+      responsibilityPolicyVersionId: counterPreview.responsibilityPolicy.versionId,
+      responsibilityPolicyContentHash: counterPreview.responsibilityPolicy.contentHash
+    }, 'counter-spa-checkout-it-uc22-03');
     expect(counterCommitted).toMatchObject({
       status: 'PAID',
       paid: true,

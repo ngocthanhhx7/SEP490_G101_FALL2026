@@ -1,4 +1,12 @@
-import { bookingActions, groomingPath, homeLocations, isShopGrooming, isShopOnly } from '../../src/utils/shop-grooming.js';
+import {
+  SERVICE_CATEGORY_TRIM_CHARS,
+  bookingActions,
+  groomingPath,
+  homeLocations,
+  isShopGrooming,
+  isShopOnly,
+  normalizeServiceCategory
+} from '../../src/utils/shop-grooming.js';
 
 const shopOnly = { id: 'bath-1', details: { category: 'Vệ sinh', locations: ['FACILITY'] } };
 const shopAndHome = { id: 'nail 2', details: { category: 'Vệ sinh', locations: ['HOME', 'FACILITY'] } };
@@ -92,14 +100,26 @@ describe('IT-FE06-UC22-03: Admin-created FACILITY-only service without category 
     expect(bookingActions(homeCareMulti)).toEqual([{ kind: 'HOME', to: '/booking/multi-2', label: 'Đặt dịch vụ này' }]);
   });
 
-  test('matches backend rule for padded whitespace, blank, null and empty category values', () => {
+  test('matches backend rule for padded whitespace, BOM, Zs, blank, null, empty and NUL category values', () => {
     expect(isShopGrooming({ id: 'p1', details: { category: ' Vệ sinh ', locations: ['FACILITY'] } })).toBe(true);
     expect(isShopGrooming({ id: 'p2', details: { category: 'Làm đẹp ', locations: ['FACILITY', 'HOME'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p2b', details: { category: '\uFEFFVệ sinh\uFEFF', locations: ['FACILITY'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p2c', details: { category: '\u2028\u3000Làm đẹp\u2029\uFEFF', locations: ['FACILITY', 'HOME'] } })).toBe(true);
     expect(isShopGrooming({ id: 'p3', details: { category: '   ', locations: ['FACILITY'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p3b', details: { category: '\uFEFF', locations: ['FACILITY'] } })).toBe(true);
     expect(isShopGrooming({ id: 'p4', details: { category: '', locations: ['FACILITY'] } })).toBe(true);
     expect(isShopGrooming({ id: 'p5', details: { category: null, locations: ['FACILITY'] } })).toBe(true);
     expect(isShopGrooming({ id: 'p6', details: { category: '   ', locations: ['FACILITY', 'HOME'] } })).toBe(false);
+    expect(isShopGrooming({ id: 'p6b', details: { category: '\uFEFF', locations: ['FACILITY', 'HOME'] } })).toBe(false);
+    expect(isShopGrooming({ id: 'p6c', details: { category: '\uFEFF\u00a0\uFEFF', locations: ['HOME', 'FACILITY'] } })).toBe(false);
     expect(isShopGrooming({ id: 'p7', details: { category: ' Chăm sóc ', locations: ['FACILITY'] } })).toBe(false);
     expect(isShopGrooming({ id: 'p8', details: { category: ' Vệ sinh ', locations: ['HOME'] } })).toBe(false);
+    expect(isShopGrooming({ id: 'p9', details: { category: '\u0000Vệ sinh\u0000', locations: ['FACILITY'] } })).toBe(false);
+    expect(isShopGrooming({ id: 'p10', details: { category: '\u0000', locations: ['FACILITY'] } })).toBe(false);
+    expect(normalizeServiceCategory('\uFEFFVệ sinh\uFEFF')).toBe('Vệ sinh');
+    expect(normalizeServiceCategory('\uFEFF\u00a0\u2028\u2029\u3000')).toBe('');
+    expect(normalizeServiceCategory('\u0000')).toBe('\u0000');
+    expect(SERVICE_CATEGORY_TRIM_CHARS).toContain('\ufeff');
+    expect(SERVICE_CATEGORY_TRIM_CHARS).not.toContain('\u0000');
   });
 });

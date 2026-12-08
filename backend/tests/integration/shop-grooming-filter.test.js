@@ -26,9 +26,13 @@ const actorId = new Types.ObjectId();
 const CASES = [
   { code: 'spa-padded-ve-sinh', category: ' Vệ sinh ', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: 'Vệ sinh' },
   { code: 'spa-padded-lam-dep-multi', category: 'Làm đẹp ', locations: ['FACILITY', 'HOME'], expectedSpa: true, expectedPublicCategory: 'Làm đẹp' },
+  { code: 'spa-bom-ve-sinh', category: '\uFEFFVệ sinh\uFEFF', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: 'Vệ sinh' },
+  { code: 'spa-bom-lam-dep-multi', category: '\uFEFFLàm đẹp\uFEFF', locations: ['FACILITY', 'HOME'], expectedSpa: true, expectedPublicCategory: 'Làm đẹp' },
+  { code: 'spa-zs-line-sep-ve-sinh', category: '\u2028\u3000Vệ sinh\u2029\u2003', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: 'Vệ sinh' },
   { code: 'spa-blank-spaces', category: '   ', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
   { code: 'spa-blank-tab-newline', category: '\t\n ', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
   { code: 'spa-blank-nbsp', category: '\u00a0', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
+  { code: 'spa-blank-bom', category: '\uFEFF', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
   { code: 'spa-missing-category', category: undefined, locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
   { code: 'spa-null-category', category: null, locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
   { code: 'spa-empty-category', category: '', locations: ['FACILITY'], expectedSpa: true, expectedPublicCategory: undefined },
@@ -37,9 +41,13 @@ const CASES = [
   { code: 'legacy-cham-soc-padded', category: ' Chăm sóc ', locations: ['FACILITY'], expectedSpa: false, expectedPublicCategory: 'Chăm sóc' },
   { code: 'multi-missing-category', category: undefined, locations: ['FACILITY', 'HOME'], expectedSpa: false, expectedPublicCategory: undefined },
   { code: 'multi-blank-category', category: '   ', locations: ['HOME', 'FACILITY'], expectedSpa: false, expectedPublicCategory: undefined },
+  { code: 'multi-bom-only', category: '\uFEFF', locations: ['FACILITY', 'HOME'], expectedSpa: false, expectedPublicCategory: undefined },
+  { code: 'multi-bom-whitespace-only', category: '\uFEFF\u00a0\u2028\u3000\uFEFF', locations: ['HOME', 'FACILITY'], expectedSpa: false, expectedPublicCategory: undefined },
   { code: 'multi-null-outdoor', category: null, locations: ['FACILITY', 'OUTDOOR'], expectedSpa: false, expectedPublicCategory: undefined },
   { code: 'home-only-grooming', category: ' Vệ sinh ', locations: ['HOME'], expectedSpa: false, expectedPublicCategory: 'Vệ sinh' },
-  { code: 'outdoor-only-empty', category: '', locations: ['OUTDOOR'], expectedSpa: false, expectedPublicCategory: undefined }
+  { code: 'outdoor-only-empty', category: '', locations: ['OUTDOOR'], expectedSpa: false, expectedPublicCategory: undefined },
+  { code: 'nul-padded-ve-sinh', category: '\u0000Vệ sinh\u0000', locations: ['FACILITY'], expectedSpa: false, expectedPublicCategory: '\u0000Vệ sinh\u0000' },
+  { code: 'nul-only-facility', category: '\u0000', locations: ['FACILITY'], expectedSpa: false, expectedPublicCategory: '\u0000' }
 ];
 
 let replica;
@@ -247,11 +255,69 @@ describe('MongoDB SHOP_GROOMING_SERVICE_FILTER parity with JS helpers and public
       return contract.shopHoursAllowed;
     }
 
-    for (const code of ['spa-padded-ve-sinh', 'spa-padded-lam-dep-multi', 'spa-blank-spaces', 'spa-missing-category', 'spa-null-category', 'spa-empty-category']) {
+    for (const code of ['spa-padded-ve-sinh', 'spa-padded-lam-dep-multi', 'spa-bom-ve-sinh', 'spa-bom-lam-dep-multi', 'spa-zs-line-sep-ve-sinh', 'spa-blank-spaces', 'spa-blank-bom', 'spa-missing-category', 'spa-null-category', 'spa-empty-category']) {
       expect(await checkShopHoursAllowed(code)).toBe(true);
     }
-    for (const code of ['legacy-luu-tru', 'legacy-cham-soc-padded', 'multi-missing-category', 'multi-blank-category', 'home-only-grooming']) {
+    for (const code of ['legacy-luu-tru', 'legacy-cham-soc-padded', 'multi-missing-category', 'multi-blank-category', 'multi-bom-only', 'multi-bom-whitespace-only', 'home-only-grooming', 'nul-padded-ve-sinh', 'nul-only-facility']) {
       expect(await checkShopHoursAllowed(code)).toBe(false);
+    }
+  });
+
+  test('provisionServicePresentation normalizes stored presentation.category using the shared trim set', async () => {
+    const docs = await Service.find({}).select('code presentation').lean();
+    const byCode = new Map(docs.map(doc => [doc.code, doc]));
+    for (const item of CASES) {
+      const doc = byCode.get(item.code);
+      expect(doc.presentation?.category).toBe(item.expectedPublicCategory);
+    }
+  });
+
+  test('raw unnormalized MongoDB presentation.category documents (BOM, Zs, whitespace, NUL) match identically across Mongo $trim, list/resolve, publicList and JS helpers', async () => {
+    // Re-write raw unnormalized strings directly into MongoDB to exercise SHOP_GROOMING_SERVICE_FILTER $trim on legacy data.
+    for (const item of CASES) {
+      const _id = serviceIdsByCode.get(item.code);
+      if (item.category === undefined) {
+        await Service.collection.updateOne({ _id }, { $unset: { 'presentation.category': '' } });
+      } else {
+        await Service.collection.updateOne({ _id }, { $set: { 'presentation.category': item.category } });
+      }
+    }
+
+    const rawDocs = await Service.find({}).select('code presentation').lean();
+    const matchedDocs = await Service.find(SHOP_GROOMING_SERVICE_FILTER).select('code presentation').lean();
+    const matchedCodes = new Set(matchedDocs.map(doc => doc.code));
+    const expectedSpa = CASES.filter(item => item.expectedSpa);
+    const expectedNonSpa = CASES.filter(item => !item.expectedSpa);
+    const expectedSpaCodes = new Set(expectedSpa.map(item => item.code));
+
+    expect(matchedCodes).toEqual(expectedSpaCodes);
+    for (const doc of rawDocs) {
+      const expected = expectedSpaCodes.has(doc.code);
+      expect(isShopGroomingService(doc)).toBe(expected);
+      expect(isShopGroomingPresentation(doc.presentation)).toBe(expected);
+      expect(matchedCodes.has(doc.code)).toBe(expected);
+    }
+
+    const listed = await shopServices.list();
+    expect(new Set(listed.map(row => row.code))).toEqual(expectedSpaCodes);
+
+    const resolved = await shopServices.resolve(expectedSpa.map(item => String(serviceIdsByCode.get(item.code))));
+    expect(resolved.size).toBe(expectedSpa.length);
+    for (const item of expectedNonSpa) {
+      await expect(shopServices.resolve([String(serviceIdsByCode.get(item.code))]))
+        .rejects.toMatchObject({ status: 409, code: 'SERVICE_UNAVAILABLE' });
+    }
+
+    const { services } = await catalog.publicList();
+    const byCode = new Map(services.map(row => [row.code, row]));
+    for (const item of CASES) {
+      const row = byCode.get(item.code);
+      if (item.expectedPublicCategory === undefined) {
+        expect(row.details).not.toHaveProperty('category');
+      } else {
+        expect(row.details.category).toBe(item.expectedPublicCategory);
+      }
+      expect(isShopGroomingService(row)).toBe(item.expectedSpa);
     }
   });
 
