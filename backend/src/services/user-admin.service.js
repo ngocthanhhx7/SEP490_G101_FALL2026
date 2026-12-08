@@ -280,7 +280,7 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
       if (action === 'LOCK') {
         const currentTarget = await User.findOne({ _id: targetId, synthetic: { $ne: true } }).session(session);
         if (!currentTarget) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
-        if (!self && Array.isArray(currentTarget.roles) && currentTarget.roles.some(r => r === 'PET_SITTER' || r === 'ADMIN')) {
+        if (Array.isArray(currentTarget.roles) && currentTarget.roles.some(r => r === 'PET_SITTER' || r === 'ADMIN')) {
           throw new AppError(409, 'ROLE_LOCK_FORBIDDEN', 'This account role cannot be locked from account administration');
         }
         if (Array.isArray(currentTarget.roles) && currentTarget.roles.includes('CUSTOMER') && typeof connection.db?.collection === 'function') {

@@ -4,7 +4,7 @@ import { digest, exact, fail, id } from '../../validators/pet-care.validator.js'
 import { counterBookingInput } from '../../validators/counter-booking.validator.js';
 import { responsibilityPolicyContentHashInput, responsibilityPolicyVersionIdInput } from '../../validators/booking-checkout.validator.js';
 import { COUNTER_PAYOS_CASH_SWITCH } from '../../constants/payment-reconciliation.js';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { isShopGroomingService } from '../../utils/shop-grooming.js';
 import { isGroomingDate } from '../../utils/grooming-slot-time.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
@@ -80,7 +80,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       const parent = await Service.findById(line.serviceId).session(session).lean();
       if (!parent?.presentation?.locations?.includes(line.location)) fail('SERVICE_UNAVAILABLE', 'Service location unavailable', 409);
       if (parent.code === 'pet-transport') fail('SERVICE_UNAVAILABLE', 'Old transport service is not for sale', 409);
-      const spa = line.location === 'FACILITY' && GROOMING_CATEGORIES.includes(parent.presentation.category);
+      const spa = line.location === 'FACILITY' && isShopGroomingService(parent);
       for (const petId of line.petIds) {
         const key = [line.serviceId, petId, line.location].join(':');
         if (selections.has(key)) fail('VALIDATION_FAILED', 'Duplicate service for the same pet and location');

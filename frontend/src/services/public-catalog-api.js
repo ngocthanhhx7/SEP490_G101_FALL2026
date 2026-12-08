@@ -1,4 +1,5 @@
 import { ApiError, createApiClient } from './api-client.js';
+import { normalizeServiceCategory } from '../utils/shop-grooming.js';
 
 const PET_SPECIES = new Set(['DOG', 'CAT']);
 
@@ -127,7 +128,7 @@ function normalizeService(service) {
     const hasDurationNumber = value.durationMinutes !== undefined && value.durationMinutes !== null;
     const hasExplicitNullDuration = value.durationMinutes === null;
     if (
-      (hasCategory && (!nonEmptyString(value.category) || value.category.length > 80)) ||
+      (hasCategory && (!normalizeServiceCategory(value.category) || value.category.length > 80)) ||
       (hasLocations && (
         !Array.isArray(value.locations) ||
         value.locations.length > 3 ||

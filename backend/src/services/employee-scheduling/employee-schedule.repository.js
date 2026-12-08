@@ -1,6 +1,6 @@
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { Types } from 'mongoose';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { SHOP_GROOMING_SERVICE_FILTER } from '../../utils/shop-grooming.js';
 import { AppError } from '../../utils/app-error.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
@@ -66,7 +66,7 @@ export function createEmployeeScheduleRepository({ connection, clock = Date.now,
       { session, projection: { serviceIds: 1 } });
     const serviceIds = (capability?.serviceIds ?? []).filter(value => Types.ObjectId.isValid(value)).map(value => oid(String(value)));
     return serviceIds.length && await col('services').findOne({
-      _id: { $in: serviceIds }, 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES }
+      _id: { $in: serviceIds }, ...SHOP_GROOMING_SERVICE_FILTER
     }, { session, projection: { _id: 1 } });
   }
   async function runGuard({ sitterId, authEpoch }, work) {
