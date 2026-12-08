@@ -164,6 +164,8 @@ describe('Needs action reasons (R3 10.1.1)', () => {
     expect(await ids('lê văn')).toEqual([a.visitId]);
     expect(await ids('bk-0051')).toEqual([a.visitId]);
     expect(await ids(b.bookingId.slice(-6))).toEqual([b.visitId]);
+    expect(await ids(`#${b.bookingId.slice(-8).toUpperCase()}`)).toEqual([b.visitId]);
+    expect(await ids(b.bookingId.slice(-8).toUpperCase())).toEqual([b.visitId]);
     expect(await ids(b.bookingId)).toEqual([b.visitId]);
     expect(await ids('không có')).toEqual([]);
     expect((await list({ search: 'thanh tâm' })).items[0].bookingId).toBe(a.bookingId);
@@ -244,6 +246,8 @@ describe('Needs action reasons (R3 10.1.1)', () => {
     expect((await list({ areaCode: 'DISTRICT_DONG_DA', reason: 'BOOKING_CHANGE_PENDING' })).items.map(item => item.id)).toEqual([changeId]);
     expect((await list({ areaCode: 'DISTRICT_CAU_GIAY', reason: 'BOOKING_CHANGE_PENDING' })).items).toEqual([]);
     expect((await list({ search: 'bk-5740' })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ search: `#${v1.bookingId.slice(-8).toUpperCase()}` })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ search: v1.bookingId.slice(-8).toUpperCase() })).items.map(item => item.id)).toEqual([changeId]);
     expect((await list({ search: 'ngô minh' })).items.map(item => item.id)).toEqual([changeId]);
     expect((await list({ search: 'lê văn minh' })).items.map(item => item.id)).toEqual([changeId]);
   });

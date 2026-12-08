@@ -120,14 +120,21 @@ export function visitPersonLabel(visit, status) {
 export function visitMovedLabel(visit) {
   const previousMs = validMs(visit?.previousStartAt);
   const currentMs = validMs(visit?.startAt);
-  if (previousMs === null || currentMs === null || previousMs === currentMs) return null;
+  if (previousMs === null || currentMs === null) return null;
+  const previousEndMs = validMs(visit?.previousEndAt);
+  const currentEndMs = validMs(visit?.endAt);
+  const startChanged = previousMs !== currentMs;
+  const endChanged = previousEndMs !== null && currentEndMs !== null && previousEndMs !== currentEndMs;
+  if (!startChanged && !endChanged) return null;
   const previousKey = vietnamDateKey(previousMs);
   const currentKey = vietnamDateKey(currentMs);
-  const previousTime = vietnamTime(previousMs);
+  const previousRange = previousEndMs !== null
+    ? `${vietnamTime(previousMs)} – ${vietnamTime(previousEndMs)}`
+    : vietnamTime(previousMs);
   if (previousKey && currentKey && previousKey !== currentKey) {
-    return `Đã đổi giờ từ ${previousTime} ${vietnamShortDate(previousKey)}`;
+    return `Đã đổi giờ từ ${previousRange} ${vietnamShortDate(previousKey)}`;
   }
-  return `Đã đổi giờ từ ${previousTime}`;
+  return `Đã đổi giờ từ ${previousRange}`;
 }
 
 export function groupVisitsByVietnamDay(visits, { now = Date.now(), bookingCancelled = false, awaitingPayment = false } = {}) {

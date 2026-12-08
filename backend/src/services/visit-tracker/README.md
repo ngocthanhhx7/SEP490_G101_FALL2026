@@ -10,7 +10,12 @@ booking checkout.
 
 UC-87/GBR-48 and UC-72: an owner may read up to ten recent published
 role-scoped customer-to-sitter reviews in an approved assigned sitter profile,
-including Staff-closed visits. The projection contains stars, date and comment
-only, never reviewer identity or private verification metadata. The directory
-offers the same bounded anonymous ratings to Customers with a current assigned
-visit in their own booking; it does not broaden profile access.
+including Staff-closed visits, along with `completedVisitsCount` and `hasAvatar`
+on `sitter`. The owner may stream the assigned sitter's private avatar via
+`GET /api/v1/bookings/:bookingId/visits/:visitId/sitter-avatar` (`image/jpeg`,
+`Cache-Control: private, no-store`, `404` for other customers, Staff/Admin,
+or cancelled/unassigned visits); no public URL is ever returned. The projection
+contains stars, date and comment only, never reviewer identity or private
+verification metadata. The directory offers the same bounded anonymous ratings
+to Customers with a current assigned visit in their own booking; it does not
+broaden profile access.

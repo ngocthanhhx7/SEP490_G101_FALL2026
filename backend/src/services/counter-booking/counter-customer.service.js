@@ -4,6 +4,7 @@ import { userModel } from '../../models/user.model.js';
 import { identityModels } from '../../models/identity.model.js';
 import { resolveStructuredPersonName } from '../../utils/person-name.js';
 import { normalizeVietnamPhone } from '../sms-template.service.js';
+import { releaseSecondaryClaims } from '../secondary-contact-claims.service.js';
 
 const conflict = () => new AppError(409, 'CONTACT_ALREADY_LINKED', 'Phone is already linked to an account');
 const invalid = () => new AppError(422, 'VALIDATION_FAILED', 'Invalid counter customer details');
@@ -79,6 +80,8 @@ export function createCounterCustomerService({ connection, contacts, contactCryp
           }], { session });
           await Contact.create([{ userId: user._id, channel: 'PHONE', lookupKey,
             canonicalCiphertext: contactCrypto.encrypt(canonical), state: 'UNVERIFIED' }], { session });
+          // The counter account now owns the number, so sign-up second-contact claims on it end.
+          await releaseSecondaryClaims(Contact, { channel: 'PHONE', lookupKey }, session);
           return { customer: customerView(user) };
         }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
       } catch (error) {

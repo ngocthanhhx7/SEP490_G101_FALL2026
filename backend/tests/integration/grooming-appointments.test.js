@@ -1043,14 +1043,35 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     const postCounter = path => request(base).post(`/api/v1/counter-bookings${path}`)
       .set('x-test-role', 'ADMIN').set('Origin', base).set('X-CSRF-Token', 'synthetic-csrf');
     const ownerPetId = String(pets.Bo._id);
+    const { publicPolicyVersionModel } = await import('../../src/models/public-policy-version.model.js');
+    const PolicyVersion = publicPolicyVersionModel(connection);
+    await PolicyVersion.createCollection().catch(() => {});
+    await PolicyVersion.updateOne(
+      { slug: 'booking', versionId: 'synthetic-counter-policy-v1' },
+      { $setOnInsert: {
+        slug: 'booking', versionId: 'synthetic-counter-policy-v1', status: 'APPROVED',
+        title: 'Synthetic responsibility policy', purpose: 'Synthetic fixture',
+        effectiveAt: new Date(currentNow - 86400000), approvedAt: new Date(currentNow - 86400000),
+        approvedBy: 'synthetic', sourceRef: 'synthetic-counter-fixture', contentHash: 'synthetic-hash-v1', sections: []
+      } },
+      { upsert: true }
+    );
     const preview = (await postCounter('/previews').send({
       customerId: actors.CUSTOMER.userId, date: TODAY, slot: '10:00', paymentMethod: 'COUNTER_CASH',
       lines: [{ serviceId: sid('hair-trimming'), location: 'FACILITY', petIds: [ownerPetId] }],
       pickup: { enabled: false }, answers: [{ petId: ownerPetId, biteOrScratch: 'NO', skinCondition: 'NO' }]
     }).expect(200)).body.data;
     expect(preview.totalVnd).toBe(200_000);
+    expect(preview.responsibilityPolicy).toMatchObject({
+      versionId: 'synthetic-counter-policy-v1', contentHash: 'synthetic-hash-v1'
+    });
     const checkout = (await postCounter('').set('Idempotency-Key', 'uc96-job05-spa-prepayment')
-      .send({ previewId: preview.previewId }).expect(201)).body.data;
+      .send({
+        previewId: preview.previewId,
+        acceptResponsibilityPolicy: true,
+        responsibilityPolicyVersionId: preview.responsibilityPolicy.versionId,
+        responsibilityPolicyContentHash: preview.responsibilityPolicy.contentHash
+      }).expect(201)).body.data;
     expect(checkout).toMatchObject({ status: 'PAID', paid: true, totalVnd: 200_000, groomingAmountVnd: 200_000 });
     const filter = { _id: new mongoose.Types.ObjectId(checkout.appointmentId) };
     const prepaid = await db.collection('groomingappointments').findOne(filter);
@@ -3207,4 +3228,133 @@ test('late check-in rejects the same pet home visit in the effective service win
   expect(result.status).toBe(409);
   expect(result.body.error.code).toBe('VISIT_SCHEDULE_OVERLAP');
   expect((await db.collection('groomingappointments').findOne({ _id: appointment._id })).status).toBe('BOOKED');
+});
+
+test('IT-N13 (IT-PSD-03): part-time pet sitter receives empty shop shifts even when a legacy SHOP window exists', async () => {
+  const partTimer = await sitter();
+  await payroll.EmploymentContract.updateMany(
+    { employeeId: partTimer },
+    { $set: { employmentType: 'PART_TIME' } }
+  );
+  const actorKey = `SITTER_${String(partTimer)}`;
+  dynamicActors.set(actorKey, { userId: String(partTimer), roles: ['PET_SITTER'], state: 'ACTIVE' });
+  const work = (await call('get', `/sitter/work?date=${TODAY}`, actorKey).expect(200)).body.data;
+  expect(work.shifts).toEqual([]);
+  expect(work.totalAssignedPets).toBe(0);
+});
+
+test('ST-GRM-12: shop cancels an entire two-pet future appointment at no charge, with 0 no-show, 1 customer notification, and releases slots', async () => {
+  await sitter();
+  await sitter();
+  const tomorrow = addDays(TODAY, 1);
+  const startAt = at(tomorrow, '10:00').toISOString();
+  const booked = (await bookFor([
+    row(pets.Milo, ['pet-bathing']),
+    row(pets.Bo, ['hair-trimming'])
+  ], { startAt }).expect(201)).body.data;
+
+  // Empty reason must be rejected with 422.
+  const missingReason = await call('post', `/staff/appointments/${booked.id}/cancel`, 'STAFF')
+    .send({ reason: '   ', expectedVersion: 0 });
+  expect(missingReason.status).toBe(422);
+
+  // Cancel entire appointment without requiring customerContacted checkbox.
+  const cancelled = (await call('post', `/staff/appointments/${booked.id}/cancel`, 'STAFF')
+    .send({ reason: 'Cửa hàng thiếu nhân viên grooming ca sáng', expectedVersion: 0 })
+    .expect(200)).body.data;
+  expect(cancelled).toMatchObject({
+    appointmentId: booked.id,
+    appointmentCancelled: true,
+    refundRecordedVnd: 0
+  });
+  expect(cancelled.cancelledPetIds).toHaveLength(2);
+
+  const stored = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(booked.id) });
+  expect(stored.status).toBe('CANCELLED');
+  expect(stored.noShow).toBeUndefined();
+  expect(stored.cancellation).toMatchObject({
+    byRole: 'STAFF',
+    reason: 'Cửa hàng thiếu nhân viên grooming ca sáng'
+  });
+  expect(stored.pets).toHaveLength(2);
+  for (const pet of stored.pets) {
+    expect(pet.status).toBe('CANCELLED_NO_CHARGE');
+    expect(pet.cancellation).toMatchObject({ reason: 'Cửa hàng thiếu nhân viên grooming ca sáng' });
+  }
+  const notifs = await db.collection('notifications').find({
+    recipientId: actors.CUSTOMER.userId,
+    eventType: 'GroomingAppointmentCancelledByShop',
+    'metadata.appointmentId': booked.id
+  }).toArray();
+  expect(notifs).toHaveLength(1);
+  expect(await db.collection('refunds').countDocuments({ appointmentId: stored._id })).toBe(0);
+
+  // Both pet slots and sitter slots are released: rebooking the same slot succeeds.
+  await bookFor([
+    row(pets.Milo, ['pet-bathing']),
+    row(pets.Bo, ['hair-trimming'])
+  ], { startAt, key: 'rebook-after-shop-cancel' }).expect(201);
+});
+
+test('ST-GRM-12: shop cancels a prepaid two-pet appointment with pickup before departure and refunds every pet plus pickup fee; rejects checked-in appointment', async () => {
+  const s1 = await sitter();
+  await sitter();
+  const tomorrow = addDays(TODAY, 1);
+  const startAt = at(tomorrow, '14:00').toISOString();
+  const booked = (await bookFor([
+    row(pets.Milo, ['pet-bathing']),
+    row(pets.Bo, ['hair-trimming'])
+  ], { startAt, key: 'shop-cancel-prepaid-two-pets' }).expect(201)).body.data;
+  const apptId = new mongoose.Types.ObjectId(booked.id);
+  const before = await db.collection('groomingappointments').findOne({ _id: apptId });
+  const pickupFee = 35_000;
+  const totalWithPickup = before.pricing.totalVnd + pickupFee;
+  await db.collection('groomingappointments').updateOne({ _id: apptId }, {
+    $set: {
+      createdChannel: 'COUNTER',
+      counterPaymentState: 'PAID',
+      'pricing.pickupFeeVnd': pickupFee,
+      'pricing.totalVnd': totalWithPickup,
+      pickup: {
+        addressId: oid(), addressText: '12 Kim Mã, Ba Đình', distanceMeters: 3000,
+        tier: { fromKm: 0, toKm: 5 }, feeVnd: pickupFee, policyVersion: 1
+      },
+      prepaid: {
+        receiptId: 'synthetic-prepaid-receipt', amountVnd: totalWithPickup,
+        method: 'COUNTER_CASH', receivedBy: oid(), paidAt: new Date(currentNow)
+      }
+    }
+  });
+
+  // Missing pickupTransportState when appointment has pickup -> 422.
+  await call('post', `/staff/appointments/${booked.id}/cancel`, 'STAFF')
+    .send({ reason: 'Thiếu nhân viên', expectedVersion: 0 }).expect(422);
+
+  const cancelled = (await call('post', `/staff/appointments/${booked.id}/cancel`, 'STAFF')
+    .send({ reason: 'Thiếu nhân viên', expectedVersion: 0, pickupTransportState: 'NOT_DEPARTED' })
+    .expect(200)).body.data;
+  expect(cancelled.appointmentCancelled).toBe(true);
+  expect(cancelled.refundRecordedVnd).toBe(totalWithPickup);
+  expect(cancelled.refundIds).toHaveLength(3);
+  const refunds = await db.collection('refunds').find({ appointmentId: apptId }).toArray();
+  expect(refunds).toHaveLength(3);
+  expect(refunds.reduce((sum, item) => sum + item.amountVnd, 0)).toBe(totalWithPickup);
+  expect(refunds.filter(item => item.kind === 'PET')).toHaveLength(2);
+  expect(refunds.filter(item => item.kind === 'PICKUP')).toHaveLength(1);
+
+  // Single-pet appointment checked in -> whole-appointment shop cancel is rejected (canShopCancel = false).
+  const onePet = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00'), key: 'shop-cancel-checked-in' }).expect(201)).body.data;
+  const oneDoc = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(onePet.id) });
+  const photo = 'e'.repeat(64);
+  await db.collection('privateimages').insertOne({ _id: photo, ownerId: new mongoose.Types.ObjectId(actors.STAFF.userId), state: 'READY' });
+  await call('post', `/staff/appointments/${onePet.id}/check-in`, 'STAFF').send({
+    expectedVersion: 0,
+    pets: [{ petId: String(oneDoc.pets[0]._id), photoIds: [photo], condition: 'Ổn định', sitterId: String(s1) }]
+  }).expect(200);
+  const detail = (await call('get', `/staff/appointments/${onePet.id}`, 'STAFF').expect(200)).body.data;
+  expect(detail.canShopCancel).toBe(false);
+  const rejected = await call('post', `/staff/appointments/${onePet.id}/cancel`, 'STAFF')
+    .send({ reason: 'Thiếu nhân viên', expectedVersion: 1 });
+  expect(rejected.status).toBe(409);
+  expect(rejected.body.error.code).toBe('GROOMING_NOT_CANCELLABLE');
 });

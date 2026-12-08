@@ -3,6 +3,7 @@ import { bookingStatus, bookingDate, bookingNoticeVisitIndex, bookingNoticeMinut
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarCheck, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
+import { useSession } from '../../contexts/SessionContext.jsx';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
@@ -11,10 +12,12 @@ import { VisitTravel } from '../../components/common/VisitTravel.jsx';
 import { BookingSitterRatings } from '../customer/BookingSitterRatings.jsx';
 import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx';
 import { ADDRESS_NOT_SERVED, GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
-import { Button, Dialog } from '../../components/ui/index.js';
+import { MSG15 } from '../../constants/common-messages.js';
+import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import { BookingPaymentSummary } from './BookingPaymentSummary.jsx';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './booking-checkout.css';
 
 const MSG19 = 'Vui lòng kiểm tra lại thời gian đặt lịch.';
@@ -291,6 +294,7 @@ function markPaidToastShown(bookingId) {
 }
 
 function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions, openCheckout, paymentView }) {
+  const session = useSession({ optional: true });
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const paymentQuery = params.get('payment');
@@ -435,9 +439,22 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
     }
   }, [bookingData, bookingId, paymentReturn, clearPaymentParam]);
   if (resource.status === 'loading') return <p role="status">Đang tải đơn…</p>;
-  if (resource.status !== 'success') return <div role="alert"><p>{Details
-    ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
-    : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
+  if (resource.status !== 'success') {
+    const denied = resource.status === 'forbidden'
+      || ((resource.httpStatus === 404 || resource.httpStatus === 403) && session.status === 'authenticated');
+    if (denied) {
+      return <section className="pwc-booking-access-denied" role="alert" aria-live="assertive" data-message-code="MSG15">
+        <Notice
+          state="forbidden"
+          title={MSG15}
+          action={<Link className="pwc-button pwc-button--secondary" to="/account/bookings">Quay lại danh sách đơn chăm sóc</Link>}
+        />
+      </section>;
+    }
+    return <div role="alert"><p>{Details
+      ? apiErrorFeedback({ status: resource.httpStatus, code: resource.code }, 'Chưa tải được đơn.')
+      : 'Chưa tải được đơn.'}</p><button type="button" onClick={resource.retry}>Tải lại đơn</button></div>;
+  }
   const booking = bookingData, remainingMs = Math.max(0, Date.parse(booking.paymentDeadlineAt) - nowMs) || 0;
   const remainingSeconds = Math.ceil(remainingMs / 1000);
   const remainingLabel = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
@@ -474,7 +491,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       <Details booking={booking} visitActions={{ ...visitActions, paymentAction }} />
       {booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
       {paymentDeadline && booking.paymentMode === 'PREPAY' && <p>Hạn trả trước: {paymentDeadline}</p>}
-    </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference">Mã tra cứu: {booking.id}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
+    </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference" title={booking.id}>Mã tra cứu: {bookingDisplayCode(booking)}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
     <p>Tổng tiền: <strong>{money(booking.totalVnd)}</strong></p>
     {booking.paymentState && <p>Thanh toán: <strong>{({ PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' })[booking.paymentState] ?? 'Đang cập nhật xác nhận'}</strong></p>}
     {paymentDeadline && <p>Hạn thanh toán: {paymentDeadline}</p>}

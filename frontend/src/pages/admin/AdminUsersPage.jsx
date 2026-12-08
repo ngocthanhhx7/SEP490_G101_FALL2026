@@ -18,8 +18,9 @@ import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.j
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
 import { adminAccountAvatarContentPath } from '../../services/avatar-api.js';
-import { Eye, LockKeyhole, UnlockKeyhole, UserCog } from 'lucide-react';
+import { Eye, LockKeyhole, UnlockKeyhole, UserCog, UserPlus } from 'lucide-react';
 import { AdminAccountNameForm } from './AdminAccountNameForm.jsx';
+import { CreateStaffAccountDialog } from './CreateStaffAccountDialog.jsx';
 import { UserRolesDialog } from './UserRolesDialog.jsx';
 
 const ROLE_LABELS = {
@@ -35,6 +36,8 @@ const STATE_LABELS = {
   SUSPENDED: 'Tạm ngưng'
 };
 const GENDER_LABELS = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', UNDISCLOSED: 'Không tiết lộ' };
+const LOCK_FORBIDDEN_ROLES = new Set(['PET_SITTER', 'ADMIN']);
+const canManageLock = (user) => !Array.isArray(user?.roles) || !user.roles.some((role) => LOCK_FORBIDDEN_ROLES.has(role));
 
 function initials(name = '') {
   return (
@@ -64,6 +67,8 @@ function apiErrorMessage(error, action) {
     return 'Tài khoản hiện tại không có quyền thực hiện thao tác này.';
   if (error?.status === 404)
     return 'Không tìm thấy tài khoản hoặc thông tin không còn khả dụng.';
+  if (error?.code === 'ROLE_LOCK_FORBIDDEN')
+    return 'Không thể khóa tài khoản Người chăm sóc hoặc Quản trị viên.';
   if (error?.status === 409)
     return 'Tài khoản vừa được cập nhật ở nơi khác. Hãy tải lại danh sách trước khi thử lại.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') {
@@ -333,7 +338,7 @@ function AccountDetail({
             </dl>
           </div>
           {onRoles && <Button variant="secondary" className="admin-detail-action" disabled={actionsDisabled} onClick={() => onRoles(user)}>Đổi vai trò</Button>}
-          {user.state === 'ACTIVE' && (
+          {canManageLock(user) && user.state === 'ACTIVE' && (
             <Button
               variant="danger"
               className="admin-detail-action"
@@ -343,7 +348,7 @@ function AccountDetail({
               Khóa tài khoản
             </Button>
           )}
-          {user.state === 'LOCKED' && (
+          {canManageLock(user) && user.state === 'LOCKED' && (
             <Button
               variant="secondary"
               className="admin-detail-action"
@@ -370,10 +375,21 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   const MainContent = embedded ? 'section' : 'main';
   const mainRef = useRef(null);
   const detailOpenerRef = useRef(null);
+  const detailFocusFrameRef = useRef(null);
+  const detailFocusCleanupRef = useRef(null);
   const decisionFeedbackRef = useRef(null);
+  const cancelDetailFocusRestore = useCallback(() => {
+    if (detailFocusFrameRef.current !== null) {
+      window.cancelAnimationFrame(detailFocusFrameRef.current);
+      detailFocusFrameRef.current = null;
+    }
+    detailFocusCleanupRef.current?.();
+    detailFocusCleanupRef.current = null;
+  }, []);
   useEffect(() => {
     mainRef.current?.focus({ preventScroll: true });
-  }, []);
+    return cancelDetailFocusRestore;
+  }, [cancelDetailFocusRestore]);
   const request = useMemo(
     () =>
       apiRequest ??
@@ -391,6 +407,8 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   const [decision, setDecision] = useState(null);
   const [roleUser, setRoleUser] = useState(null);
   const [roleResult, setRoleResult] = useState('');
+  const [createStaffOpen, setCreateStaffOpen] = useState(false);
+  const [createdStaffName, setCreatedStaffName] = useState('');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
   const [commandPending, setCommandPending] = useState(false);
@@ -428,6 +446,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
 
   function applyFilters(event) {
     event.preventDefault();
+    cancelDetailFocusRestore();
     setFilters({ ...filters, search: searchInput.trim() });
     setCursor('');
     setCursorHistory([]);
@@ -435,6 +454,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function changeFilter(key, value) {
+    cancelDetailFocusRestore();
     const next = { ...filters, [key]: value };
     setFilters(next);
     setCursor('');
@@ -443,6 +463,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function openDecision(action, user) {
+    cancelDetailFocusRestore();
     setDecision({ action, user });
     setReason('');
     setReasonError('');
@@ -452,13 +473,29 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function openDetail(userId, opener = document.activeElement) {
+    cancelDetailFocusRestore();
     detailOpenerRef.current = opener;
     setSelectedId(userId);
   }
 
   function closeDetail() {
+    cancelDetailFocusRestore();
     setSelectedId('');
-    window.requestAnimationFrame(() => {
+    const abortRestore = () => cancelDetailFocusRestore();
+    document.addEventListener('pointerdown', abortRestore, true);
+    document.addEventListener('keydown', abortRestore, true);
+    document.addEventListener('focusin', abortRestore, true);
+    detailFocusCleanupRef.current = () => {
+      document.removeEventListener('pointerdown', abortRestore, true);
+      document.removeEventListener('keydown', abortRestore, true);
+      document.removeEventListener('focusin', abortRestore, true);
+    };
+    detailFocusFrameRef.current = window.requestAnimationFrame(() => {
+      detailFocusFrameRef.current = null;
+      detailFocusCleanupRef.current?.();
+      detailFocusCleanupRef.current = null;
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
       const opener = detailOpenerRef.current;
       (opener?.isConnected ? opener : mainRef.current)?.focus({ preventScroll: true });
     });
@@ -636,8 +673,13 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
             </section>
 
             {embedded && <WorkspaceAnalytics key={analyticsRevision} kind="users" />}
-            {(roleResult || decisionResult?.state || decisionPending) && (
+            {(createdStaffName || roleResult || decisionResult?.state || decisionPending) && (
               <div ref={decisionFeedbackRef} tabIndex={-1}>
+                {createdStaffName && (
+                  <Notice state="success" title="Đã tạo tài khoản nhân viên">
+                    Tài khoản cho {createdStaffName} đã được tạo với email và số điện thoại chờ xác nhận qua OTP.
+                  </Notice>
+                )}
                 {roleResult && <Notice state="success" title="Đã cập nhật vai trò">Máy chủ đã xác nhận thay đổi vai trò cho {roleResult}. Các phiên cũ của tài khoản đã bị thu hồi.</Notice>}
                 {decisionResult?.state && (
                   <Notice
@@ -706,11 +748,16 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                     <span className="admin-eyebrow">DANH BẠ</span>
                     <h2 id="accounts-title">Tài khoản người dùng</h2>
                   </div>
-                  <span className="admin-page-count">
-                    {list.status === 'success'
-                      ? `${users.length} tài khoản trên trang`
-                      : 'Danh sách tài khoản'}
-                  </span>
+                  <div className="workspace-heading-actions">
+                    <span className="admin-page-count">
+                      {list.status === 'success'
+                        ? `${users.length} tài khoản trên trang`
+                        : 'Danh sách tài khoản'}
+                    </span>
+                    <Button onClick={() => { setCreatedStaffName(''); setCreateStaffOpen(true); }}>
+                      <UserPlus size={16} aria-hidden="true" />+ Tạo tài khoản nhân viên
+                    </Button>
+                  </div>
                 </div>
                 <form className="admin-filters" onSubmit={applyFilters}>
                   <div className="admin-search-field">
@@ -876,8 +923,8 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                                 {embedded ? <RowActionMenu label={`Thao tác ${user.displayName}`} actions={[
                                   { label: 'Xem chi tiết', icon: Eye, onClick: () => openDetail(user.id) },
                                   ...(user.id !== currentAdmin?.id ? [{ label: 'Đổi vai trò', icon: UserCog, disabled: actionsDisabled, onClick: () => { setRoleResult(''); setRoleUser(user); } }] : []),
-                                  ...(user.state === 'ACTIVE' ? [{ label: 'Khóa tài khoản', icon: LockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('LOCK', user) }]
-                                    : user.state === 'LOCKED' ? [{ label: 'Mở khóa tài khoản', icon: UnlockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('UNLOCK', user) }] : [])
+                                  ...(canManageLock(user) && user.state === 'ACTIVE' ? [{ label: 'Khóa tài khoản', icon: LockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('LOCK', user) }]
+                                    : canManageLock(user) && user.state === 'LOCKED' ? [{ label: 'Mở khóa tài khoản', icon: UnlockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('UNLOCK', user) }] : [])
                                 ]} /> : <Button
                                   variant="ghost"
                                   className="admin-view-button"
@@ -923,6 +970,14 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
         onClose={closeDetail} onDecision={openDecision} onNameSaved={list.retry}
         onRoles={selectedUser?.id !== currentAdmin?.id ? user => { setRoleResult(''); setRoleUser(user); } : undefined}
         actionsDisabled={actionsDisabled} />}
+      {createStaffOpen && <CreateStaffAccountDialog request={request}
+        onClose={() => setCreateStaffOpen(false)}
+        onCreated={account => {
+          setCreateStaffOpen(false);
+          setCreatedStaffName(account.displayName);
+          setAnalyticsRevision(value => value + 1);
+          list.retry();
+        }} />}
       {roleUser && <UserRolesDialog key={roleUser.id + ':' + roleUser.version} user={roleUser} request={request}
         onClose={() => setRoleUser(null)} onReload={() => { setRoleUser(null); list.retry(); if (selectedId) detail.retry(); }}
         onChanged={user => {

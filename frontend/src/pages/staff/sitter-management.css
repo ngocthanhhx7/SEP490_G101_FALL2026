@@ -234,8 +234,9 @@
   color: var(--sm-part-time-ink);
 }
 
+.staff-sitter-table td strong.staff-sitter-count--alert,
 .staff-sitter-count--alert {
-  color: var(--pwc-error);
+  color: var(--pwc-error, #a52232);
   font-weight: 800;
 }
 

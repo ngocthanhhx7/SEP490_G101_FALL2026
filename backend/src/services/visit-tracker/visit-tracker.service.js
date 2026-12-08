@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { visitServiceDisplayName } from '../employee-scheduling/dispatch-visit-presentation.js';
+import { avatarModel } from '../../models/avatar.model.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
@@ -120,6 +121,7 @@ function buildCareSummary(workflow, asOf) {
 
 export function createVisitTrackerService({ connection, clock = Date.now, travelEnabled = false, incidentEnabled = false }) {
   const col = name => connection.db.collection(name);
+  const avatarCollection = () => (typeof connection?.model === 'function' ? avatarModel(connection).collection : col('profileavatars'));
   const uow = createUnitOfWork(connection);
 
   async function firstChecklist(booking, visit, asOf, session) {
@@ -161,6 +163,22 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
         direction: 'CUSTOMER_TO_SITTER', rating: { $in: [1, 2, 3, 4, 5] } } },
       { $group: { _id: null, rating: { $avg: '$rating' }, reviewCount: { $sum: 1 } } }
     ], { session, ...timeLimit }).toArray();
+    const visitsCol = col('visits');
+    const completedVisitsCount = typeof visitsCol?.countDocuments === 'function'
+      ? await visitsCol.countDocuments(
+        { sitterId: { $in: [id, String(id)] }, state: 'COMPLETED' },
+        { session, ...timeLimit }
+      )
+      : 0;
+    const avatarsCol = avatarCollection();
+    const avatarRow = typeof avatarsCol?.findOne === 'function'
+      ? await avatarsCol.findOne(
+        { _id: `user:${id}`, present: true },
+        { session, ...timeLimit, projection: { _id: 1, version: 1 } }
+      )
+      : null;
+    const avatarPresent = Boolean(avatarRow);
+    const avatarVersion = Number.isSafeInteger(avatarRow?.version) ? avatarRow.version : null;
     let profile;
     if (showProfile && sitter.state === 'ACTIVE' && sitter.roles?.includes('PET_SITTER') && sitter.synthetic !== true
       && await col('sitterstatuses').findOne({ userId: id, status: 'ACTIVE' }, { session, ...timeLimit, projection: { _id: 1 } })) {
@@ -176,11 +194,43 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
           comment: typeof row.comment === 'string' ? row.comment : '' }));
       }
     }
-    return { name: sitter.displayName, rating: result?.rating ?? null, reviewCount: result?.reviewCount ?? 0,
-      ...(profile?.bio && { profile }) };
+    return {
+      name: sitter.displayName,
+      rating: result?.rating ?? null,
+      reviewCount: result?.reviewCount ?? 0,
+      completedVisitsCount,
+      hasAvatar: avatarPresent,
+      avatarVersion,
+      ...(profile?.bio && { profile })
+    };
   }
 
   return {
+    async readSitterAvatar(actor, { bookingId, visitId }) {
+      if (!actor?.roles?.includes('CUSTOMER') || ![actor.userId, bookingId, visitId].every(validId)) notFound();
+      const customerId = new Types.ObjectId(actor.userId);
+      return uow.run(async session => {
+        const booking = await col('bookings').findOne({ _id: new Types.ObjectId(bookingId), customerId, counterProfileHidden: { $ne: true } },
+          { session, ...timeLimit, projection: { visitIds: 1 } });
+        if (!booking) notFound();
+        const visit = await col('visits').findOne({
+          _id: new Types.ObjectId(visitId),
+          bookingId: booking._id,
+          state: { $in: ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'STAFF_CLOSED'] }
+        }, { session, ...timeLimit, projection: { _id: 1, sitterId: 1 } });
+        const ids = booking.visitIds?.length ? booking.visitIds.map(String) : (await col('visits').find({
+          bookingId: booking._id, state: { $ne: 'SUPERSEDED' }
+        }, { session, ...timeLimit, projection: { _id: 1 } }).sort({ sequence: 1, _id: 1 }).limit(60).toArray()).map(row => String(row._id));
+        if (!visit || !ids.includes(visitId.toLowerCase()) || !validId(String(visit.sitterId ?? ''))) notFound();
+        const sitterOid = new Types.ObjectId(String(visit.sitterId));
+        const avatar = await avatarCollection().findOne(
+          { _id: `user:${sitterOid}`, present: true },
+          { session, ...timeLimit, projection: { body: 1 } }
+        );
+        if (!avatar?.body?.length) notFound();
+        return Buffer.isBuffer(avatar.body) ? avatar.body : Buffer.from(avatar.body.buffer);
+      });
+    },
     async read(actor, { bookingId, visitId }) {
       if (!actor?.roles?.includes('CUSTOMER') || ![actor.userId, bookingId, visitId].every(validId)) notFound();
       const customerId = new Types.ObjectId(actor.userId);

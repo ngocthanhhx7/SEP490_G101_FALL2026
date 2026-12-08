@@ -1,4 +1,5 @@
 import { HANDOVER_WINDOW_MS } from '../care/visit-handover-policy.service.js';
+import { stripBookingCodePrefix } from '../../utils/booking-code.js';
 import { NEEDS_ACTION_REASONS } from '../../validators/needs-action.validator.js';
 
 export const VISIT_BOARD_FIELDS = { _id: 1, bookingId: 1, customerId: 1, sitterId: 1, state: 1, version: 1,
@@ -46,7 +47,7 @@ export function visitReasonStages(now) {
     eq({ $ifNull: ['$withdrawalRequest.assignedAt', null] }, { $ifNull: ['$assignedAt', null] }));
   return [
     { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: '__booking',
-      pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1 } }] } },
+      pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1, createdAt: 1, 'checkoutSnapshot.consentAt': 1 } }] } },
     { $set: { __booking: { $first: '$__booking' } } },
     { $lookup: { from: 'employeevisitoffers', localField: '_id', foreignField: 'visitId',
       let: { unassigned, noProposal: missing('$customerScheduleConsent') }, as: '__openStaffOffers', pipeline: [
@@ -89,9 +90,14 @@ export function visitNeedsCountStages(now) {
 
 function searchStages(search) {
   const expression = { $regex: regex(search), $options: 'i' };
+  const stripped = stripBookingCodePrefix(search);
   const matches = [{ '__customer.displayName': expression }, { '__sitter.displayName': expression },
     { '__booking.bookingCode': expression }, { '__booking.code': expression }];
-  if (/^[a-f0-9]{4,24}$/iu.test(search)) matches.push({ __bookingId: { $regex: regex(search) + '$', $options: 'i' } });
+  if (stripped && stripped !== search) {
+    const strippedExpr = { $regex: regex(stripped), $options: 'i' };
+    matches.push({ '__booking.bookingCode': strippedExpr }, { '__booking.code': strippedExpr });
+  }
+  if (/^[a-f0-9]{4,24}$/iu.test(stripped)) matches.push({ __bookingId: { $regex: regex(stripped) + '$', $options: 'i' } });
   return [
     { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: '__customer', pipeline: [{ $project: { displayName: 1 } }] } },
     { $lookup: { from: 'users', localField: 'sitterId', foreignField: '_id', as: '__sitter', pipeline: [{ $project: { displayName: 1 } }] } },
@@ -145,7 +151,7 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
     stages.push({ $match: { $or: after } });
   }
   stages.push({ $sort: needs ? { __at: 1, __order: 1, startAt: 1, _id: 1 } : { startAt: direction, _id: direction } },
-    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1 } });
+    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1, __booking: 1 } });
   return stages;
 }
 
@@ -233,9 +239,14 @@ export function bookingChangeNeedsCountStages(now) {
 
 function bookingChangeSearchStages(search) {
   const expression = { $regex: regex(search), $options: 'i' };
+  const stripped = stripBookingCodePrefix(search);
   const matches = [{ '__customer.displayName': expression }, { '__sitter.displayName': expression },
     { '__booking.bookingCode': expression }, { '__booking.code': expression }];
-  if (/^[a-f0-9]{4,24}$/iu.test(search)) matches.push({ __bookingId: { $regex: regex(search) + '$', $options: 'i' } });
+  if (stripped && stripped !== search) {
+    const strippedExpr = { $regex: regex(stripped), $options: 'i' };
+    matches.push({ '__booking.bookingCode': strippedExpr }, { '__booking.code': strippedExpr });
+  }
+  if (/^[a-f0-9]{4,24}$/iu.test(stripped)) matches.push({ __bookingId: { $regex: regex(stripped) + '$', $options: 'i' } });
   return [
     { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: '__booking',
       pipeline: [{ $project: { bookingCode: 1, code: 1 } }] } },

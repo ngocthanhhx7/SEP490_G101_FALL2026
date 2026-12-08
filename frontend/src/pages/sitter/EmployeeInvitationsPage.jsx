@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Check, ChevronRight, ClipboardList, RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
@@ -9,6 +9,12 @@ import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
 import { OperationsTable, OperationsBadge } from '../../components/common/OperationsWorkspace.jsx';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { sitterAreaLabel } from '../../utils/sitter-area-label.js';
+import {
+  formatOfferRemaining,
+  hasPreviouslyCaredPet,
+  isOfferUrgent,
+  PREVIOUSLY_CARED_PET_LABEL
+} from '../../utils/sitter-offer-format.js';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
 import { AssignedCare } from './AssignedCare.jsx';
 import { VisitWithdrawalDialog } from './VisitWithdrawalDialog.jsx';
@@ -88,6 +94,25 @@ export function EmployeeInvitationsPage({
   const resource = useApiResource(load),
     assignments = useApiResource(assignmentsLoad),
     history = useApiResource(historyLoad);
+  const [clockSync, setClockSync] = useState(null);
+  const [tick, setTick] = useState(0);
+  const serverNowRaw = resource.data?.serverNow ?? resource.meta?.serverNow ?? null;
+  useEffect(() => {
+    const parsed = Date.parse(serverNowRaw ?? '');
+    if (!Number.isFinite(parsed)) {
+      setClockSync(null);
+      return;
+    }
+    setClockSync({ raw: serverNowRaw, capturedAt: Date.now() });
+  }, [serverNowRaw]);
+  useEffect(() => {
+    const timer = globalThis.setInterval(() => setTick(value => value + 1), 15000);
+    return () => globalThis.clearInterval(timer);
+  }, []);
+  const parsedServerNow = Date.parse(serverNowRaw ?? '');
+  const nowMs = tick >= 0 && Number.isFinite(parsedServerNow)
+    ? (clockSync?.raw === serverNowRaw ? parsedServerNow + Math.max(0, Date.now() - clockSync.capturedAt) : parsedServerNow)
+    : Date.now();
   const linkedLoad = useCallback(({ signal }) => /^[a-f0-9]{24}$/i.test(initialVisitId ?? '')
     ? api.execution(initialVisitId, { signal }) : Promise.resolve({ data: null }), [api, initialVisitId]);
   const linked = useApiResource(linkedLoad);
@@ -204,7 +229,12 @@ export function EmployeeInvitationsPage({
   const baseColumns = [{
     key: 'service',
     label: 'Ca chăm sóc',
-    render: row => <strong>{title(row)}</strong>
+    render: row => <div className="sitter-offer-card__service">
+      <strong>{title(row)}</strong>
+      {hasPreviouslyCaredPet(row.pets) && (
+        <span className="sitter-offer-card__cared-badge">{PREVIOUSLY_CARED_PET_LABEL}</span>
+      )}
+    </div>
   }, {
     key: 'time',
     label: 'Ngày giờ',
@@ -238,10 +268,20 @@ export function EmployeeInvitationsPage({
     {['success', 'empty'].includes(resource.status) && !offerRows.length && <CompactEmpty icon={ClipboardList} title="Chưa có lời mời đang chờ">
       Lời mời mới sẽ xuất hiện ở đây khi bạn được mời nhận ca.
     </CompactEmpty>}
-    {resource.status === 'success' && offerRows.length > 0 && <OperationsTable label="Lời mời đang chờ" rows={offerRows} empty="Chưa có lời mời đang chờ phản hồi." columns={[...baseColumns, {
+    {resource.status === 'success' && offerRows.length > 0 && <OperationsTable label="Lời mời đang chờ" rows={offerRows} empty="Chưa có lời mời đang chờ phản hồi."
+      rowClassName={row => isOfferUrgent(row, nowMs) ? 'sitter-offer-row--urgent' : ''}
+      rowProps={row => isOfferUrgent(row, nowMs) ? { 'data-urgent': 'true' } : undefined}
+      columns={[...baseColumns, {
       key: 'deadline',
       label: 'Hạn phản hồi',
-      render: row => time(row.deadline)
+      render: row => {
+        const remainingText = formatOfferRemaining(row.deadline, nowMs);
+        const urgent = isOfferUrgent(row, nowMs);
+        return <div className="sitter-offer-card__deadline">
+          <span>{time(row.deadline)}</span>
+          {remainingText && <small className={urgent ? 'sitter-offer-card__remaining sitter-offer-card__remaining--urgent' : 'sitter-offer-card__remaining'}>{remainingText}</small>}
+        </div>;
+      }
     }, {
       key: 'actions',
       label: 'Thao tác',
@@ -285,7 +325,8 @@ export function EmployeeInvitationsPage({
           {active.state === 'ASSIGNED' && <VisitTravel api={api} visitId={active.id} employee startAt={active.startAt} endAt={active.endAt} />}
           {['ASSIGNED', 'IN_PROGRESS'].includes(active.state) && <AssignedCare api={api} visitId={active.id} />}
           {api.execution && <VisitExecution key={active.id} api={api} visitId={active.id} onChanged={assignments.retry} />}
-        </> : <>{active.state === 'PENDING' && <p>Hạn phản hồi: {time(active.deadline)}</p>}
+        </> : <>{active.state === 'PENDING' && <p>Hạn phản hồi: {time(active.deadline)}{formatOfferRemaining(active.deadline, nowMs) ? ` · ${formatOfferRemaining(active.deadline, nowMs)}` : ''}</p>}
+          {hasPreviouslyCaredPet(active.pets) && <p><span className="sitter-offer-card__cared-badge">{PREVIOUSLY_CARED_PET_LABEL}</span></p>}
           {active.state === 'DECLINED' && active.declineReasonCode && <p>Lý do từ chối: {VISIT_WITHDRAWAL_REASON_LABELS[active.declineReasonCode] ?? active.declineReasonCode}{active.declineNote ? ` — ${active.declineNote}` : ''}</p>}
           {offerActions(active, 'dialog')}</>}
       </>}

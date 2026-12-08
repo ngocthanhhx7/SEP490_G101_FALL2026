@@ -28,6 +28,10 @@ values are reflected. Existing 422 codes and domain guards remain authoritative.
 
 `sitter-capability.validator.js` bounds verified skill DTOs; `sitter-origin.validator.js` checks an employee day pin and same-day future interval. Authorization, contracts and concurrency stay in services.
 
-`sitter-application-assessment.validator.js` validates both revisions, the four explicit booleans, zoned interview call time and interview outcome.
+`sitter-application-assessment.validator.js` validates both revisions, the four explicit booleans, zoned interview call time, interview outcome and optional `interviewNote` (`normalizeInterviewNote`, trimming whitespace to `null` and capping at 2000 characters; shared with decision handling).
 
 `service-workflow.validator.js` bounds step/slot/field definitions, rejects unknown client fields, enforces publish branch coverage and prohibits unsafe skip rules. Applicability uses only enumerated values.
+
+`customer-registration.validator.js` checks the Customer registration OTP request and verification (UC-01, three-phase form): name parts (MSG01/MSG12), birth date (MSG01, `BIRTH_DATE_INVALID` incl. before 1900, `BIRTH_DATE_FUTURE` in Vietnam time), gender, email (MSG02), phone (MSG03: ten digits starting with 0, or the same number with +84), the second contact on the other channel, the OTP format and policy consent. It reports every wrong field at once as codes under `error.fieldErrors`; contact ownership (MSG05) stays in the OTP service.
+
+`sitter-application-intake.validator.js` checks the Pet Sitter application fields before the service runs its own guards, and reports every wrong field at once with the Vietnamese text shown under it (MSG01/MSG02/MSG03, dates, identity, limits). The age (MSG39), ownership (MSG37/MSG40) and files (MSG49) stay in the service.

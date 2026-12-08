@@ -63,3 +63,40 @@ test('disabled catalog cannot contain publicly visible services', () => {
     services: []
   });
 });
+
+test('IT-N28: catalog adapter keeps locations and durationMinutes even when a new Admin service has no category', () => {
+  const result = normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        locations: ['HOME'],
+        durationMinutes: 45,
+        preparation: [],
+        exclusions: [],
+        faq: []
+      }
+    }]
+  });
+  expect(result.services[0].details).toMatchObject({
+    locations: ['HOME'],
+    durationMinutes: 45
+  });
+});
+
+test('ST3-35: catalog adapter accepts legacy service with empty locations without crashing', () => {
+  const result = normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        category: 'Chăm sóc',
+        locations: [],
+        preparation: [],
+        exclusions: [],
+        faq: []
+      }
+    }]
+  });
+  expect(result.services[0].details.locations).toEqual([]);
+});

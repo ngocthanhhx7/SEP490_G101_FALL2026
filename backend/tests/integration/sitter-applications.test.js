@@ -889,3 +889,178 @@ test('stores split familyAndMiddleName and givenName on application submit and c
     givenName: 'Quân',
   });
 });
+
+test('IT-N44: Admin saves interview note at INTERVIEW without callAt or outcome; state stays INTERVIEW and approval remains gated', async () => {
+  const instance = app();
+  const submitted = await submit(instance, applicationBody({ contactValue: 'itn44-note@example.test' }), 'itn44-submit-01').expect(201);
+  const id = submitted.body.data.id;
+  const admin = await login('ADMIN');
+  const headers = key => ({
+    Cookie: admin.cookie, 'X-CSRF-Token': admin.csrf, Origin: 'http://127.0.0.1', Host: '127.0.0.1', 'Idempotency-Key': key
+  });
+
+  // Start review (version 0 -> 1)
+  await request(instance).post(`/api/v1/applications/${id}/review`).set(headers('itn44-review')).send({ expectedVersion: 0 }).expect(200);
+
+  // Saving interviewNote while still UNDER_REVIEW is rejected
+  await request(instance).patch(`/api/v1/applications/${id}/assessment`).set(headers('itn44-note-early'))
+    .send({ ...assessmentInput(1, 0), interviewNote: 'Ghi chú sớm' }).expect(409);
+
+  // Save checklist and move to INTERVIEW (version 1 -> 2, assessmentVersion = 1)
+  await saveAssessment(instance, admin, id, assessmentInput(1, 0));
+  await request(instance).post(`/api/v1/applications/${id}/interview`).set(headers('itn44-interview')).send({ expectedVersion: 1 }).expect(200);
+
+  // Exceeding 2000 chars is rejected with 422
+  await request(instance).patch(`/api/v1/applications/${id}/assessment`).set(headers('itn44-note-long'))
+    .send({ ...assessmentInput(2, 1), interviewNote: 'a'.repeat(2001) }).expect(422);
+
+  // Save only interviewNote at INTERVIEW (callAt = null, outcome = null) -> succeeds and stays INTERVIEW
+  const saved = await request(instance).patch(`/api/v1/applications/${id}/assessment`).set(headers('itn44-note-save'))
+    .send({ ...assessmentInput(2, 1), callAt: null, outcome: null, interviewNote: '  Ứng viên hẹn gọi lại chiều mai.  ' }).expect(200);
+  expect(saved.body.data).toMatchObject({ id, state: 'INTERVIEW', version: 2, assessmentVersion: 2 });
+
+  const detail = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(detail.body.data).toMatchObject({
+    state: 'INTERVIEW',
+    version: 2,
+    interviewNote: 'Ứng viên hẹn gọi lại chiều mai.',
+    assessment: expect.objectContaining({ callAt: null, outcome: null, version: 2 })
+  });
+
+  // Approval is still blocked because callAt and PASSED outcome are not yet saved
+  const blocked = await request(instance).post(`/api/v1/applications/${id}/decisions`).set(headers('itn44-approve-early'))
+    .send({ expectedVersion: 2, action: 'APPROVE', reason: 'Thử duyệt sớm' }).expect(409);
+  expect(blocked.body.error.code).toBe('APPLICATION_INTERVIEW_REQUIRED');
+
+  // Complete interview & signed contract, then approve without sending interviewNote -> saved note is preserved
+  await saveAssessment(instance, admin, id, assessmentInput(2, 2, {
+    callAt: new Date(clockNow).toISOString(), outcome: 'PASSED'
+  }));
+  await signedContract(instance, admin, id);
+  await request(instance).post(`/api/v1/applications/${id}/decisions`).set(headers('itn44-approve-final'))
+    .send({ expectedVersion: 2, action: 'APPROVE', reason: 'Đủ điều kiện duyệt' }).expect(200);
+  const afterApprove = await request(instance).get(`/api/v1/applications/${id}`).set('Cookie', admin.cookie).expect(200);
+  expect(afterApprove.body.data).toMatchObject({
+    state: 'APPROVED',
+    interviewNote: 'Ứng viên hẹn gọi lại chiều mai.'
+  });
+});
+
+test('POST /decisions normalizes null and whitespace-only interviewNote to null without 422', async () => {
+  const instance = app();
+  const admin = await login('ADMIN');
+  const headers = key => ({
+    Cookie: admin.cookie, 'X-CSRF-Token': admin.csrf, Origin: 'http://127.0.0.1', Host: '127.0.0.1', 'Idempotency-Key': key
+  });
+
+  // Case 1: interviewNote: null clears previously saved note instead of returning 422
+  const first = await submit(instance, applicationBody({ email: 'decide-null@example.test', phone: '0912345601', identityNumber: '012345678911' }), 'decide-null-sub').expect(201);
+  const firstId = first.body.data.id;
+  await advanceToInterview(instance, admin, firstId);
+  await saveAssessment(instance, admin, firstId, { ...assessmentInput(2, 2, { callAt: new Date(clockNow).toISOString(), outcome: 'PASSED' }), interviewNote: 'Ghi chú tạm' });
+  await request(instance).post(`/api/v1/applications/${firstId}/decisions`).set(headers('decide-too-long'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Không phù hợp khung giờ', interviewNote: 'x'.repeat(2001) }).expect(422);
+  await request(instance).post(`/api/v1/applications/${firstId}/decisions`).set(headers('decide-null-note'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Không phù hợp khung giờ', interviewNote: null }).expect(200);
+  const firstDetail = await request(instance).get(`/api/v1/applications/${firstId}`).set('Cookie', admin.cookie).expect(200);
+  expect(firstDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: null });
+
+  // Case 2: whitespace-only interviewNote normalizes to null instead of returning 422
+  const second = await submit(instance, applicationBody({ email: 'decide-ws@example.test', phone: '0912345602', identityNumber: '012345678912' }), 'decide-ws-sub').expect(201);
+  const secondId = second.body.data.id;
+  await advanceToInterview(instance, admin, secondId);
+  await saveAssessment(instance, admin, secondId, { ...assessmentInput(2, 2, { callAt: new Date(clockNow).toISOString(), outcome: 'PASSED' }), interviewNote: 'Ghi chú cũ' });
+  await request(instance).post(`/api/v1/applications/${secondId}/decisions`).set(headers('decide-ws-note'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Chưa đáp ứng khu vực', interviewNote: '   \t\n  ' }).expect(200);
+  const secondDetail = await request(instance).get(`/api/v1/applications/${secondId}`).set('Cookie', admin.cookie).expect(200);
+  expect(secondDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: null });
+});
+
+test('POST /decisions idempotency fingerprint distinguishes KEEP (omitted), CLEAR (null/blank), and SET interviewNote', async () => {
+  const instance = app();
+  const admin = await login('ADMIN');
+  const headers = key => ({
+    Cookie: admin.cookie, 'X-CSRF-Token': admin.csrf, Origin: 'http://127.0.0.1', Host: '127.0.0.1', 'Idempotency-Key': key
+  });
+
+  // 1. KEEP -> retry same payload (200 replayed) vs CLEAR null/blank (409) vs SET (409)
+  const keepApp = await submit(instance, applicationBody({ email: 'decide-fp-keep@example.test', phone: '0912345611', identityNumber: '012345678921' }), 'decide-fp-keep-sub').expect(201);
+  const keepId = keepApp.body.data.id;
+  await advanceToInterview(instance, admin, keepId);
+  await saveAssessment(instance, admin, keepId, { ...assessmentInput(2, 2, { callAt: new Date(clockNow).toISOString(), outcome: 'PASSED' }), interviewNote: 'Ghi chú giữ nguyên' });
+
+  const keepPayload = { expectedVersion: 2, action: 'REJECT', reason: 'Không đạt tiêu chí khu vực' };
+  const keepFirst = await request(instance).post(`/api/v1/applications/${keepId}/decisions`).set(headers('decide-fp-keep-key'))
+    .send(keepPayload).expect(200);
+  expect(keepFirst.body.data).toMatchObject({ state: 'REJECTED', replayed: false });
+
+  const keepReplay = await request(instance).post(`/api/v1/applications/${keepId}/decisions`).set(headers('decide-fp-keep-key'))
+    .send(keepPayload).expect(200);
+  expect(keepReplay.body.data).toMatchObject({ state: 'REJECTED', version: keepFirst.body.data.version, replayed: true });
+
+  const keepToClear = await request(instance).post(`/api/v1/applications/${keepId}/decisions`).set(headers('decide-fp-keep-key'))
+    .send({ ...keepPayload, interviewNote: null }).expect(409);
+  expect(keepToClear.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const keepToBlank = await request(instance).post(`/api/v1/applications/${keepId}/decisions`).set(headers('decide-fp-keep-key'))
+    .send({ ...keepPayload, interviewNote: '   ' }).expect(409);
+  expect(keepToBlank.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const keepToSet = await request(instance).post(`/api/v1/applications/${keepId}/decisions`).set(headers('decide-fp-keep-key'))
+    .send({ ...keepPayload, interviewNote: 'Ghi chú giữ nguyên' }).expect(409);
+  expect(keepToSet.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const keepDetail = await request(instance).get(`/api/v1/applications/${keepId}`).set('Cookie', admin.cookie).expect(200);
+  expect(keepDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: 'Ghi chú giữ nguyên' });
+
+  // 2. CLEAR (null) -> retry same payload (200 replayed) vs KEEP omitted (409)
+  const clearApp = await submit(instance, applicationBody({ email: 'decide-fp-clear@example.test', phone: '0912345612', identityNumber: '012345678922' }), 'decide-fp-clear-sub').expect(201);
+  const clearId = clearApp.body.data.id;
+  await advanceToInterview(instance, admin, clearId);
+  await saveAssessment(instance, admin, clearId, { ...assessmentInput(2, 2, { callAt: new Date(clockNow).toISOString(), outcome: 'PASSED' }), interviewNote: 'Ghi chú sẽ xoá' });
+
+  const clearPayload = { expectedVersion: 2, action: 'REJECT', reason: 'Không đạt tiêu chí khu vực', interviewNote: null };
+  const clearFirst = await request(instance).post(`/api/v1/applications/${clearId}/decisions`).set(headers('decide-fp-clear-key'))
+    .send(clearPayload).expect(200);
+  expect(clearFirst.body.data).toMatchObject({ state: 'REJECTED', replayed: false });
+
+  const clearReplay = await request(instance).post(`/api/v1/applications/${clearId}/decisions`).set(headers('decide-fp-clear-key'))
+    .send(clearPayload).expect(200);
+  expect(clearReplay.body.data).toMatchObject({ state: 'REJECTED', version: clearFirst.body.data.version, replayed: true });
+
+  const clearToKeep = await request(instance).post(`/api/v1/applications/${clearId}/decisions`).set(headers('decide-fp-clear-key'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Không đạt tiêu chí khu vực' }).expect(409);
+  expect(clearToKeep.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const clearDetail = await request(instance).get(`/api/v1/applications/${clearId}`).set('Cookie', admin.cookie).expect(200);
+  expect(clearDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: null });
+
+  // 3. SET -> retry same text (200 replayed) vs different text (409) vs KEEP/CLEAR (409)
+  const setApp = await submit(instance, applicationBody({ email: 'decide-fp-set@example.test', phone: '0912345613', identityNumber: '012345678923' }), 'decide-fp-set-sub').expect(201);
+  const setId = setApp.body.data.id;
+  await advanceToInterview(instance, admin, setId);
+
+  const setPayload = { expectedVersion: 2, action: 'REJECT', reason: 'Cần bổ sung kinh nghiệm', interviewNote: 'Ghi chú quyết định A' };
+  const setFirst = await request(instance).post(`/api/v1/applications/${setId}/decisions`).set(headers('decide-fp-set-key'))
+    .send(setPayload).expect(200);
+  expect(setFirst.body.data).toMatchObject({ state: 'REJECTED', replayed: false });
+
+  const setReplay = await request(instance).post(`/api/v1/applications/${setId}/decisions`).set(headers('decide-fp-set-key'))
+    .send({ ...setPayload, interviewNote: '  Ghi chú quyết định A  ' }).expect(200);
+  expect(setReplay.body.data).toMatchObject({ state: 'REJECTED', version: setFirst.body.data.version, replayed: true });
+
+  const setDifferent = await request(instance).post(`/api/v1/applications/${setId}/decisions`).set(headers('decide-fp-set-key'))
+    .send({ ...setPayload, interviewNote: 'Ghi chú quyết định B' }).expect(409);
+  expect(setDifferent.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const setToKeep = await request(instance).post(`/api/v1/applications/${setId}/decisions`).set(headers('decide-fp-set-key'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Cần bổ sung kinh nghiệm' }).expect(409);
+  expect(setToKeep.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const setToClear = await request(instance).post(`/api/v1/applications/${setId}/decisions`).set(headers('decide-fp-set-key'))
+    .send({ ...setPayload, interviewNote: null }).expect(409);
+  expect(setToClear.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+  const setDetail = await request(instance).get(`/api/v1/applications/${setId}`).set('Cookie', admin.cookie).expect(200);
+  expect(setDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: 'Ghi chú quyết định A' });
+});

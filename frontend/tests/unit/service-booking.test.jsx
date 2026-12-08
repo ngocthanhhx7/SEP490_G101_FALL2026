@@ -86,7 +86,7 @@ test.each([
   ['middle', 3, 1]
 ])('UC25 ignores a deferred pickup quote after removing the %s visit', async (_position, count, removedIndex) => {
   const api = fixture();
-  const facility = { ...service, details: { ...service.details, locations: ['FACILITY'] } };
+  const facility = { ...service, details: { ...service.details, category: 'Chăm sóc', locations: ['FACILITY'] } };
   api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'PWC cơ sở', sitters: [] } });
   api.addresses.mockResolvedValue({ data: [{
     id: 'address', label: 'Địa chỉ A', served: true, pointConfirmedAt: '2026-11-01T00:00:00Z'
@@ -557,7 +557,7 @@ test('A1 / GBR-09: non-HOME services show 2h hint, block under 2 hours with MSG1
     facilityApi.checkoutOptions.mockResolvedValue({ data: { facilityAddress: '123 Cửa hàng', sitters: [] } });
     const facilityService = {
       id: 'health-check', name: 'Kiểm tra sức khỏe cơ bản', code: 'basic-health-check', species: ['DOG'],
-      price: { unitLabel: 'lượt' }, details: { locations: ['FACILITY'], durationMinutes: 30 }
+      price: { unitLabel: 'lượt' }, details: { category: 'Chăm sóc', locations: ['FACILITY'], durationMinutes: 30 }
     };
     render(<MemoryRouter><BookingFlow service={facilityService} api={facilityApi} onBooked={jest.fn()} /></MemoryRouter>);
     fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
@@ -727,7 +727,7 @@ test('MSG68 returns to the top of the form and names the pet with a saved confli
 
 test.each(['exceeded', 'error'])('facility checkout can continue without pickup after pickup status %s', async status => {
   const api = fixture();
-  const facility = { ...service, details: { ...service.details, locations: ['FACILITY'] } };
+  const facility = { ...service, details: { ...service.details, category: 'Chăm sóc', locations: ['FACILITY'] } };
   api.checkoutOptions.mockResolvedValue({ data: { facilityAddress: 'PWC cơ sở', sitters: [] } });
   api.addresses.mockResolvedValue({ data: [{ id: 'address', label: 'Nhà', served: true,
     pointConfirmedAt: '2026-11-01T00:00:00Z' }] });
@@ -1049,3 +1049,44 @@ test.each([['km', 'Khoảng cách mỗi lượt (km)', '2.5'], ['ngày', 'Số n
     expect(field).toHaveValue(Number(quantity));
     expect(screen.getByText(/45 phút mỗi buổi/,{selector:'p'})).toBeVisible();
   });
+
+test('IT-N11 (IT-CBK-02): availability 422 ADDRESS_OUT_OF_SERVICE_AREA returns to address field with red MSG18 and stops checkout', async () => {
+  const api = fixture();
+  const onBooked = jest.fn();
+  api.availability.mockRejectedValueOnce({ code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+  render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={onBooked} /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText('Milo · 4 kg'));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'address' } });
+  fireEvent.change(screen.getByLabelText('Buổi 1 (giờ Việt Nam)'), { target: { value: '2098-11-03T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+
+  const addressSelect = await screen.findByLabelText('Địa chỉ đã xác nhận');
+  await waitFor(() => expect(addressSelect).toHaveAttribute('aria-invalid', 'true'));
+  expect(addressSelect).toHaveAttribute('aria-describedby', 'booking-address-error');
+  expect(addressSelect).toHaveValue('');
+  const inlineError = document.getElementById('booking-address-error');
+  expect(inlineError).toBeVisible();
+  expect(inlineError).toHaveClass('booking-error');
+  expect(inlineError).toHaveTextContent('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(screen.queryByRole('heading', { name: 'Sắp xếp người chăm sóc' })).toBeNull();
+  expect(api.confirm).not.toHaveBeenCalled();
+  expect(onBooked).not.toHaveBeenCalled();
+});
+
+test('IT-N11 (IT-CBK-02): confirm 422 ADDRESS_OUT_OF_SERVICE_AREA returns to address field with red MSG18 and stops payment', async () => {
+  const api = fixture();
+  const onBooked = jest.fn();
+  api.confirm.mockRejectedValueOnce({ code: 'ADDRESS_OUT_OF_SERVICE_AREA', status: 422 });
+  await chooseSchedule(api, onBooked);
+  await reviewAndConfirm();
+
+  const addressSelect = await screen.findByLabelText('Địa chỉ đã xác nhận');
+  await waitFor(() => expect(addressSelect).toHaveAttribute('aria-invalid', 'true'));
+  expect(addressSelect).toHaveAttribute('aria-describedby', 'booking-address-error');
+  expect(addressSelect).toHaveValue('');
+  const inlineError = document.getElementById('booking-address-error');
+  expect(inlineError).toBeVisible();
+  expect(inlineError).toHaveClass('booking-error');
+  expect(inlineError).toHaveTextContent('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(onBooked).not.toHaveBeenCalled();
+});

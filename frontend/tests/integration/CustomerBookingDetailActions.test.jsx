@@ -531,4 +531,20 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       else delete document.visibilityState;
     }
   });
+
+  test('IT-N02 renders full-page MSG15 without booking chrome or data when signed-in customer receives 404', async () => {
+    mountCustomer({
+      [`/checkout/bookings/${bookingId}`]: () => ({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: 'RESOURCE_NOT_FOUND', message: 'Booking unavailable' } })
+      })
+    });
+
+    expect(await screen.findByText('Bạn không có quyền mở trang này.')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Chi tiết đơn chăm sóc' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Thanh toán lịch đặt' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lịch đã đặt, người chăm sóc/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/BK-/)).not.toBeInTheDocument();
+  });
 });

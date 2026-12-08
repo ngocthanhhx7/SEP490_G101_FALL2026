@@ -12,12 +12,15 @@ All endpoints require an active authenticated Staff/Admin session and return
 | --- | --- |
 | `GET /api/v1/sitter-management` | Cursor page, filtered total, area labels |
 | `GET /api/v1/sitter-management/reports` | Current population counts, area distribution, period visit states |
+| `GET /api/v1/sitter-management/shift-schedule` | Read-only Mon–Sun weekly working hours and approved days off for active sitters (UC-80) |
 | `GET /api/v1/sitter-management/:userId` | Operational profile, application summary, capabilities, current contracts, schedule and permitted audit |
 | `GET /api/v1/sitter-management/:userId/activity` | Cursor page of assigned visits in the period; no customer address/contact/care notes |
 
-List and reports filters: `search` (literal name or active contract `employeeCode`), `status` (ACTIVE/SUSPENDED/MISSING),
+List filters: `search` (literal name or active contract `employeeCode`),
 `area` (operational code), `employmentType` (FULL_TIME/PART_TIME/MISSING),
 `profileState` (APPROVED/SUBMITTED/REJECTED/MISSING), `source` (ALL/REAL/DEMO).
+`GET /api/v1/sitter-management` lists only active pet sitters (`state: ACTIVE` and `status: ACTIVE`, R3 UC-74); passing `status` other than `ACTIVE` returns `422 VALIDATION_FAILED`.
+`GET /api/v1/sitter-management/reports` retains optional `status` (`ACTIVE`/`SUSPENDED`/`MISSING`) for summary reporting.
 Rows in Admin list, Staff list and sitter detail include `code`: the active contract's `employeeCode` or `null` when missing (never an account ID suffix).
 Reports and activity accept `days=7|30|90`, default30, using Vietnam calendar days
 through the current day. List/activity accept `limit=1..50`, default20, and signed
@@ -44,10 +47,11 @@ All reads use bounded snapshot queries. Existing collection names are preserved.
 
 ## Staff directory (UC-74)
 
-`GET /api/v1/sitter-management?view=staffList` requires Staff or Admin. It
-restricts results to active accounts with an active sitter status. The Staff
-page sends `status=ACTIVE`, `limit=20` and the chosen `sort`. Calls without
-`view`, including the Admin list, retain the existing defaults and DTO.
+`GET /api/v1/sitter-management?view=staffList` requires Staff or Admin. Both
+the default directory and `view=staffList` restrict results to active accounts
+with an active sitter status. The Staff page sends `status=ACTIVE`, `limit=20`
+and the chosen `sort`. Calls without `view`, including the Admin list, retain
+the Admin list DTO while listing active pet sitters only.
 
 - `sort=rating|lateCheckIns|withdrawals`, default `rating`. Values sort
   descending, unknown values last, followed by name and ID for ties.
@@ -117,3 +121,15 @@ theo quyết định ngày 28/11/2026. Cập nhật lưu lịch sử và không 
 Staff/Admin. Luồng nộp và duyệt hồ sơ công khai cũ vẫn phục vụ các hồ sơ đã
 được đưa vào luồng đó. Gửi lại cùng khóa và nội dung trả biên nhận ban đầu
 khi Sitter vẫn đủ quyền.
+
+## Shift Schedule (UC-80)
+
+`GET /api/v1/sitter-management/shift-schedule` requires Staff or Admin and is
+read-only. Optional query parameters: `workLocation` (`HOME` or `SHOP`) and
+`weekStart` (`YYYY-MM-DD`, defaults to the current week's Monday in
+`Asia/Ho_Chi_Minh`). Returns `asOf`, `weekStart`, `weekEnd`, `workLocation`,
+`days` (7 entries from Monday to Sunday), and `items` (active sitters with
+`id`, `code`, `displayName`, `employmentType`, `workingWindows` resolved per
+calendar day from the latest availability revision with `effectiveFrom <= day`
+in `Asia/Ho_Chi_Minh` at `00:00 +07:00` and normalized with explicit
+`HOME`/`SHOP` `workLocation`, and `approvedDaysOff` within that week).

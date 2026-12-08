@@ -1,13 +1,12 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import { createProductPricingEligibility } from '../product-sales/product-pricing-eligibility.service.js';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { isShopGroomingService } from '../../utils/shop-grooming.js';
 
 // The public catalog and pet-care management are the authoritative sources.
 // Counter booking never stores its own copies of service price or customer pets.
 export function createCounterDirectoryService({ connection, customers, petCare, catalog }) {
   const tiers = createProductPricingEligibility({ connection });
-  const grooming = new Set(GROOMING_CATEGORIES);
 
   async function detail(customer) {
     if (!customer?.id || !Types.ObjectId.isValid(customer.id)) {
@@ -65,7 +64,7 @@ export function createCounterDirectoryService({ connection, customers, petCare, 
       return { available: data.available, services: rows.map(row => ({
         id: row.id, name: row.name, locations: row.details.locations,
         priceVnd: row.price?.amountVnd ?? null, unitLabel: row.price?.unitLabel ?? null,
-        spa: row.details.locations.includes('FACILITY') && grooming.has(row.details.category)
+        spa: isShopGroomingService(row)
       })) };
     }
   });

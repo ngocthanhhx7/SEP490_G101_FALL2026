@@ -5,7 +5,7 @@ import { servicePolicyVersionModel } from '../../models/service-policy-version.m
 import { servicePriceVersionModel } from '../../models/service-price-version.model.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 import { pricingModels } from '../../models/pricing.model.js';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { SHOP_GROOMING_SERVICE_FILTER } from '../../utils/shop-grooming.js';
 import { fail } from '../../validators/pet-care.validator.js';
 
 // Select effective versions inside Mongo instead of transferring unbounded history.
@@ -15,7 +15,7 @@ const effectiveRows = (Model, filter, session, byVersion = false) => Model.aggre
 ]).session(session).option({ maxTimeMS: 5000, allowDiskUse: false });
 const indexed = rows => new Map(rows.map(row => [String(row.serviceId), row]));
 
-// Shop services are the services whose presentation offers FACILITY and sits in a grooming category.
+// Shop services match SHOP_GROOMING_SERVICE_FILTER (FACILITY in a grooming category, or FACILITY-only without a category).
 // A service that is not currently bookable (no active version, published policy, price or APPROVED pricing policy) is listed with bookable:false.
 export function createGroomingShopServices({ connection, clock = Date.now }) {
   const Service = serviceModel(connection), Version = serviceVersionModel(connection), Policy = servicePolicyVersionModel(connection);
@@ -23,7 +23,7 @@ export function createGroomingShopServices({ connection, clock = Date.now }) {
 
   async function list({ session = null } = {}) {
     const now = new Date(clock());
-    const services = await Service.find({ 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES } })
+    const services = await Service.find(SHOP_GROOMING_SERVICE_FILTER)
       .select('code presentation').sort({ code: 1 }).limit(51).maxTimeMS(5000).session(session).lean();
     if (services.length > 50) fail('GROOMING_CATALOG_REVIEW_REQUIRED', 'Shop service catalog exceeds review budget', 503);
     if (!services.length) return [];

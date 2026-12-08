@@ -15,10 +15,12 @@ export function sitterManagementQuery(query = {}, kind = 'list') {
     source: ['ALL', 'REAL', 'DEMO'], employmentType: ['', 'FULL_TIME', 'PART_TIME', 'MISSING'],
     profileState: ['', 'APPROVED', 'SUBMITTED', 'REJECTED', 'MISSING'] })) if (!values.includes(result[key])) invalid();
   if (result.area && !/^[A-Z][A-Z0-9_]{0,79}$/.test(result.area)) invalid();
-  if (result.view === 'staffList') {
-    if ((result.status && result.status !== 'ACTIVE')
-      || (result.sort && !['rating', 'withdrawals', 'lateCheckIns'].includes(result.sort))) invalid();
+  if (kind === 'list') {
+    if (result.status && result.status !== 'ACTIVE') invalid();
     result.status = 'ACTIVE';
+  }
+  if (result.view === 'staffList') {
+    if (result.sort && !['rating', 'withdrawals', 'lateCheckIns'].includes(result.sort)) invalid();
     result.sort ||= 'rating';
   } else if (result.view || result.sort) invalid();
   return { ...result, days: Number(result.days), limit: Number(result.limit) };

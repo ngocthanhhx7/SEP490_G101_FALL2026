@@ -60,18 +60,59 @@ test('management endpoints protect all data and cache headers; customer director
   const publicList = await request(app).get('/api/v1/sitters').set(headers(customer)).expect(200);
   expect(JSON.stringify(publicList.body)).not.toContain('private-contact');
 });
-test('list includes unpublished/unconfigured sitters, scoped cursor pagination and source filtering', async () => {
-  const first = (await request(app).get(root + '?limit=20').set(headers(admin)).expect(200)).body.data;
-  expect(first.total).toBe(24); expect(first.items).toHaveLength(20); expect(first.nextCursor).toBeTruthy();
-  const second = (await request(app).get(root + '?limit=20&cursor=' + first.nextCursor).set(headers(admin)).expect(200)).body.data;
-  expect(second.items).toHaveLength(4); expect(new Set([...first.items, ...second.items].map(r => r.id)).size).toBe(24);
-  await request(app).get(root + '?limit=20&source=REAL&cursor=' + first.nextCursor).set(headers(admin)).expect(422);
-  await request(app).get(root + '?limit=20&cursor=' + first.nextCursor).set(headers(staff)).expect(422);
-  expect((await request(app).get(root + '?source=REAL&area=DISTRICT_TAY_HO&employmentType=PART_TIME').set(headers(admin))).body.data.total).toBe(1);
-  expect((await request(app).get(root + '?source=DEMO').set(headers(admin))).body.data.total).toBe(23);
-  expect((await request(app).get(root + '?search=%5B').set(headers(admin))).body.data.total).toBe(0);
-  for (const query of ['limit=0', 'limit=100', 'days=8', 'search[$ne]=', 'status=wrong', 'source=other', 'area[$ne]=', 'unknown=1']) {
-    await request(app).get(root + '?' + query).set(headers(admin)).expect(422);
+test('list includes active unpublished/unconfigured sitters, scoped cursor pagination and source filtering', async () => {
+  const demoUsers = await col('users').find({ fixtureKey: /^coursework-demo:/ }).project({ _id: 1 }).toArray();
+  const demoIds = demoUsers.map(u => u._id);
+  await col('sitterstatuses').insertMany(demoIds.map(userId => ({ userId, status: 'ACTIVE', version: 0, changedAt: new Date() })));
+  try {
+    const first = (await request(app).get(root + '?limit=20').set(headers(admin)).expect(200)).body.data;
+    expect(first.total).toBe(24); expect(first.items).toHaveLength(20); expect(first.nextCursor).toBeTruthy();
+    const second = (await request(app).get(root + '?limit=20&cursor=' + first.nextCursor).set(headers(admin)).expect(200)).body.data;
+    expect(second.items).toHaveLength(4); expect(new Set([...first.items, ...second.items].map(r => r.id)).size).toBe(24);
+    await request(app).get(root + '?limit=20&source=REAL&cursor=' + first.nextCursor).set(headers(admin)).expect(422);
+    await request(app).get(root + '?limit=20&cursor=' + first.nextCursor).set(headers(staff)).expect(422);
+    expect((await request(app).get(root + '?source=REAL&area=DISTRICT_TAY_HO&employmentType=PART_TIME').set(headers(admin))).body.data.total).toBe(1);
+    expect((await request(app).get(root + '?source=DEMO').set(headers(admin))).body.data.total).toBe(23);
+    expect((await request(app).get(root + '?search=%5B').set(headers(admin))).body.data.total).toBe(0);
+    for (const query of ['limit=0', 'limit=100', 'days=8', 'search[$ne]=', 'status=wrong', 'status=SUSPENDED', 'status=MISSING', 'source=other', 'area[$ne]=', 'unknown=1']) {
+      await request(app).get(root + '?' + query).set(headers(admin)).expect(422);
+    }
+  } finally {
+    await col('sitterstatuses').deleteMany({ userId: { $in: demoIds } });
+  }
+});
+
+test('IT-N47: directory lists active pet sitters only and excludes suspended or non-active accounts while reports still count suspended', async () => {
+  const suspendedId = new mongoose.Types.ObjectId();
+  const lockedId = new mongoose.Types.ObjectId();
+  const now = new Date();
+  await col('users').insertMany([
+    { _id: suspendedId, displayName: 'Sitter Tạm Ngưng', roles: ['PET_SITTER'], state: 'ACTIVE', createdAt: now, synthetic: false },
+    { _id: lockedId, displayName: 'Sitter Bị Khoá', roles: ['PET_SITTER'], state: 'LOCKED', createdAt: now, synthetic: false }
+  ]);
+  await col('sitterstatuses').insertMany([
+    { userId: suspendedId, status: 'SUSPENDED', version: 1, changedAt: now },
+    { userId: lockedId, status: 'ACTIVE', version: 0, changedAt: now }
+  ]);
+  try {
+    const adminList = (await request(app).get(root + '?limit=50').set(headers(admin)).expect(200)).body.data;
+    expect(adminList.total).toBe(1);
+    expect(adminList.items.every(item => item.status === 'ACTIVE' && item.accountState === 'ACTIVE')).toBe(true);
+    expect(adminList.items.some(item => [String(suspendedId), String(lockedId)].includes(item.id))).toBe(false);
+
+    const searchSuspended = (await request(app).get(root + '?search=' + encodeURIComponent('Sitter Tạm Ngưng')).set(headers(admin)).expect(200)).body.data;
+    expect(searchSuspended.total).toBe(0);
+    expect(searchSuspended.items).toEqual([]);
+
+    await request(app).get(root + '?status=SUSPENDED').set(headers(admin)).expect(422);
+    await request(app).get(root + '?status=MISSING').set(headers(admin)).expect(422);
+
+    const report = (await request(app).get(root + '/reports?days=7').set(headers(admin)).expect(200)).body.data;
+    expect(report.counts.suspended).toBe(1);
+    expect(report.counts.active).toBe(1);
+  } finally {
+    await col('sitterstatuses').deleteMany({ userId: { $in: [suspendedId, lockedId] } });
+    await col('users').deleteMany({ _id: { $in: [suspendedId, lockedId] } });
   }
 });
 test('reports count full filtered population, current contracts, Vietnam period and assigned work only', async () => {

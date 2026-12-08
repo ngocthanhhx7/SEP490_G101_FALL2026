@@ -12,5 +12,16 @@ export function createVisitTrackerRouter({ connection, sessionService, clock, tr
     next();
   }, requireSession(sessionService, { clock }),
   controllerAction(200, req => tracker.read(req.auth, req.params)));
+  router.get('/bookings/:bookingId/visits/:visitId/sitter-avatar', (_req, res, next) => {
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.vary('Cookie');
+    next();
+  }, requireSession(sessionService, { clock }), async (req, res, next) => {
+    try {
+      res.type('image/jpeg').send(await tracker.readSitterAvatar(req.auth, req.params));
+    } catch (error) {
+      next(error);
+    }
+  });
   return router;
 }

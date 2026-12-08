@@ -54,9 +54,11 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     ? api.dispatchDetails(selected, { signal }) : Promise.resolve({ data: null }), [api, selected]);
   const selectedDetails = useApiResource(loadSelected);
   const [proposal, setProposal] = useState(null);
+  const [blockedVisitOpening, setBlockedVisitOpening] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const dismissToast = useCallback(() => setToastMessage(''), []);
   const command = useSchedulingCommand(result => {
+    setBlockedVisitOpening(false);
     const offer = result?.data;
     const invitation = offer?.invitations?.[0];
     setToastMessage(offer?.state === 'PENDING' && offer?.sitterName && invitation?.deadline
@@ -64,8 +66,21 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     setAddingInvitation(false);
     queue.retry();
     setRefreshTick(tick => tick + 1);
-    if (selected) selectedDetails.retry();
+    if (offer?.state === 'ASSIGNED') closeVisit();
+    else if (selected) selectedDetails.retry();
   });
+  function openVisit(visitId) {
+    if (command.busy || command.pending) {
+      setBlockedVisitOpening(true);
+      return;
+    }
+    setBlockedVisitOpening(false);
+    command.clearMessage();
+    setToastMessage(null);
+    setProposal(null);
+    setAddingInvitation(false);
+    setSelected(visitId);
+  }
   const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
   const rows = queue.data?.items ?? [],
     active = selectedDetails.data?.id === selected ? selectedDetails.data : rows.find((row) => row.id === selected),
@@ -111,19 +126,22 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         : <p role="status">{commandMessage}</p>)}
       {selected && !active && selectedDetails.status === 'loading' && <p role="status">Đang tải chi tiết ca…</p>}
       {selected && !active && ['error', 'forbidden', 'pending'].includes(selectedDetails.status) && <p role="alert">
-        Chưa tải được ca này. <button onClick={selectedDetails.retry}>Thử lại</button>{' '}
-        <button onClick={closeVisit}>Đóng</button>
+        Chưa tải được ca này. <Button variant="secondary" onClick={selectedDetails.retry}>Thử lại</Button>{' '}
+        <Button variant="secondary" onClick={closeVisit}>Đóng</Button>
+      </p>}
+      {!active && blockedVisitOpening && (command.busy || command.pending) && <p role="alert">
+        Yêu cầu trước chưa có xác nhận. Kiểm tra lại yêu cầu đó trước khi mở ca khác.
       </p>}
       {!active && command.pending && (
         <Button disabled={command.busy} onClick={command.retry}>
-          Kiểm tra lại yêu cầu
+          Kiểm tra lại cùng yêu cầu
         </Button>
       )}
       {reassignedNotice && <Notice state="success" title="Đã đổi người chăm sóc">{reassignedNotice}</Notice>}
       {proposal && <p role="status">Đã gửi đề xuất lịch mới, đang chờ khách xác nhận.</p>}
       {queue.status === 'loading' && <p role="status">Đang tải ca…</p>}
       <VisitBoard initialFilters={initialFilters} onReassign={onReassign} initialHandoverVisitId={initialHandoverVisitId} initialWorkflowId={initialWorkflowId} api={api} tab={tab} onTab={setTab} todayTotal={today?.summary?.total} workAreas={queue.data?.workAreas}
-        openableIds={queue.data && new Set(rows.map((row) => row.id))} onOpenDispatch={setSelected} onChanged={queue.retry}
+        openableIds={queue.data && new Set(rows.map((row) => row.id))} onOpenDispatch={openVisit} onChanged={queue.retry}
         initialWithdrawalId={initialWithdrawalId} initialClosureId={initialClosureId} canVerifyClosure={canVerifyClosure} refreshKey={refreshTick} />
       {['error', 'forbidden', 'pending'].includes(queue.status) && (
         <p role="alert">

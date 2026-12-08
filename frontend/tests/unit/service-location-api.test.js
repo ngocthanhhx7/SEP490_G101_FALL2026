@@ -27,3 +27,12 @@ test('valid acknowledgement allows order changes and pending remains uncertain',
   expect((await api.update(id, body)).pending).toBe(true);
   expect(request).toHaveBeenCalledWith('/services/admin/' + id + '/locations', { method: 'PUT', body });
 });
+test('durationMinutes acknowledgement must match when durationMinutes is included in update payload', async () => {
+  const withDuration = { ...body, durationMinutes: 45 };
+  const request = jest.fn()
+    .mockResolvedValueOnce({ status: 200, data: { serviceId: id, version: 3, locations: ['FACILITY', 'HOME'], durationMinutes: 45 } })
+    .mockResolvedValueOnce({ status: 200, data: { serviceId: id, version: 3, locations: ['FACILITY', 'HOME'], durationMinutes: 60 } });
+  const api = createServiceLocationApi(request);
+  expect((await api.update(id, withDuration)).data.durationMinutes).toBe(45);
+  await expect(api.update(id, withDuration)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+});

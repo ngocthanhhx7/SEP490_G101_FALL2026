@@ -64,6 +64,12 @@ export function createGroomingStaffApi(request, { privateImages = null, getCsrfT
       });
       return response.data;
     },
+    async cancelAppointment(id, body) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/cancel', {
+        method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()
+      });
+      return response.data;
+    },
     async markNoShow(id, body = {}) {
       const response = await request(base + '/' + encodeURIComponent(id) + '/no-show', {
         method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()

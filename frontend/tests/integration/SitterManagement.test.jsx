@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import process from 'node:process';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll } from '@jest/globals';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -30,10 +33,10 @@ function fixture() {
     changeStatus: jest.fn().mockResolvedValue({ data: { status: 'SUSPENDED', version: 3 } })
   };
 }
-function mount(api, detail = false, payrollApi) {
+function mount(api, detail = false) {
   render(<MemoryRouter initialEntries={[detail ? '/admin/sitters/' + id : '/admin/sitters']}><Routes>
     <Route path="/admin/sitters" element={<SitterManagementPage api={api} />} />
-    <Route path="/admin/sitters/:userId" element={<SitterManagementDetailPage api={api} payrollApi={payrollApi} />} />
+    <Route path="/admin/sitters/:userId" element={<SitterManagementDetailPage api={api} />} />
   </Routes></MemoryRouter>);
 }
 test('operational table, truthful source counts, filters, cursor reset and detail navigation', async () => {
@@ -47,6 +50,19 @@ test('operational table, truthful source counts, filters, cursor reset and detai
   await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: '', source: 'REAL' }), expect.anything()));
   fireEvent.click(await screen.findByText('Nguyễn Hà (Demo)'));
   await screen.findByText('Kinh nghiệm mẫu'); expect(api.get).toHaveBeenCalledWith(id, expect.anything());
+});
+
+test('IT-N47: Admin pet sitter list hides suspended status filter and does not add out-of-spec application links', async () => {
+  const api = fixture();
+  mount(api);
+  await screen.findByText('Nguyễn Hà (Demo)');
+  expect(screen.queryByLabelText('Hoạt động')).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Tạm ngưng' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /hồ sơ ứng tuyển/i })).not.toBeInTheDocument();
+  expect(api.list).toHaveBeenCalledWith(
+    expect.not.objectContaining({ status: 'SUSPENDED' }),
+    expect.anything()
+  );
 });
 test('profile tabs show contracts, time windows, ratings without invented history and scoped activity', async () => {
   const api = fixture(); mount(api, true);
@@ -88,7 +104,7 @@ test('Staff projection hides Admin commands and application link', async () => {
   expect(screen.queryByRole('button', { name: 'Tạm ngưng' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Hồ sơ ứng tuyển' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
-  expect(screen.queryByRole('button', { name: 'Xác minh hợp đồng đã ký' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Soạn hợp đồng thay thế trong Quản lý lương' })).not.toBeInTheDocument();
 });
 test('API adapter rejects malformed projections and status pending responses', async () => {
   const request = jest.fn().mockResolvedValue({ data: { asOf, items: [], total: -1 } }); const api = createSitterManagementApi(request);
@@ -97,77 +113,14 @@ test('API adapter rejects malformed projections and status pending responses', a
   await expect(api.changeStatus({ applicationId: appId, idempotencyKey: 'stable-key' })).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 });
 
-test('Admin records a contract for the selected sitter with the server version and retries the same uncertain command', async () => {
-  const api = fixture(), data = (await api.get()).data;
-  data.contracts = []; data.contractVersion = 3; api.get.mockResolvedValue({ data });
-  const payroll = { contract: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValueOnce({ id: appId, version: 4 }) };
-  mount(api, true, payroll);
+test('Admin profile links to the replacement-contract drawer in payroll instead of recording contracts inline', async () => {
+  const api = fixture(); mount(api, true);
   await screen.findByText('Kinh nghiệm mẫu');
   fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Xác minh hợp đồng đã ký' }));
-  expect(screen.getByLabelText('Mã nhân viên')).toHaveValue(id);
-  expect(screen.getByLabelText('Mã nhân viên')).toHaveAttribute('readonly');
-  expect(screen.getByLabelText('Phiên bản hợp đồng hiện tại')).toHaveValue(3);
-  const form = screen.getByText('Lưu hợp đồng đã xác minh').closest('form');
-  for (const [name, value] of Object.entries({ weeklyMinutes: '2400', signedAt: '2026-10-01', effectiveAt: '2026-10-30',
-    contractReference: 'synthetic-signed', workplaceRegion: '1', workplaceReference: 'Synthetic verified workplace' }))
-    fireEvent.change(form.elements[name], { target: { value } });
-  fireEvent.submit(form);
-  await screen.findByText('Chưa lưu hợp đồng');
-  expect(screen.getByLabelText('Ngày ký')).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lại cùng yêu cầu' }));
-  await waitFor(() => expect(payroll.contract).toHaveBeenCalledTimes(2));
-  expect(payroll.contract.mock.calls[0]).toEqual(payroll.contract.mock.calls[1]);
-  expect(payroll.contract.mock.calls[0][0]).toMatchObject({ employeeId: id, expectedVersion: 3 });
-  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(3));
-});
-
-test('ST-ONB-04 starts with the applicant preference and still lets the Admin record a different type', async () => {
-  const api = fixture(), data = (await api.get()).data;
-  api.get.mockResolvedValue({ data: { ...data, employmentType: 'FULL_TIME', application: { ...data.application, employmentType: 'PART_TIME' } } });
-  mount(api, true, { contract: jest.fn() });
-  await screen.findByText('Kinh nghiệm mẫu');
-  fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Xác minh hợp đồng đã ký' }));
-  const type = screen.getByLabelText('Hình thức làm việc');
-  expect(type).toHaveValue('PART_TIME');
-  expect(screen.getByLabelText('Lương gross/tháng (VND)')).toHaveValue('3000000');
-  fireEvent.change(type, { target: { value: 'FULL_TIME' } });
-  expect(screen.getByLabelText('Lương gross/tháng (VND)')).toHaveValue('10000000');
-});
-
-test('ST-ONB-14 shows MSG87 under end date and prior start-date conflict at top of contract form', async () => {
-  const api = fixture();
-  const payroll = {
-    contract: jest.fn().mockRejectedValueOnce({
-      status: 422,
-      code: 'VALIDATION_FAILED',
-      reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR',
-      sitterName: 'Nguyễn Hà (Demo)',
-      effectiveAt: '2026-11-26T00:00:00+07:00'
-    })
-  };
-  mount(api, true, payroll);
-  await screen.findByText('Kinh nghiệm mẫu');
-  fireEvent.click(screen.getByRole('button', { name: 'Năng lực và hợp đồng' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Xác minh hợp đồng đã ký' }));
-  const form = screen.getByText('Lưu hợp đồng đã xác minh').closest('form');
-  for (const [name, value] of Object.entries({
-    weeklyMinutes: '2400', signedAt: '2026-11-20', effectiveAt: '2026-11-26', endsAt: '2026-11-25',
-    contractReference: 'synthetic-reversed', workplaceRegion: '1', workplaceReference: 'Cầu Giấy'
-  })) {
-    fireEvent.change(form.elements[name], { target: { value } });
-  }
-  fireEvent.submit(form);
-  expect(await screen.findByText('Ngày kết thúc phải sau ngày bắt đầu.')).toBeVisible();
-  expect(payroll.contract).not.toHaveBeenCalled();
-
-  fireEvent.change(form.elements.endsAt, { target: { value: '2026-12-26' } });
-  expect(screen.queryByText('Ngày kết thúc phải sau ngày bắt đầu.')).not.toBeInTheDocument();
-  fireEvent.submit(form);
-  expect(await screen.findByText(
-    'Nguyễn Hà (Demo) đã có hợp đồng từ ngày 26/11/2026. Hợp đồng mới phải bắt đầu sau ngày đó.'
-  )).toBeVisible();
+  const link = screen.getByRole('link', { name: 'Soạn hợp đồng thay thế trong Quản lý lương' });
+  expect(link).toHaveAttribute('href', `/admin/payroll?section=contracts&employeeId=${id}`);
+  expect(screen.queryByRole('button', { name: 'Xác minh hợp đồng đã ký' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 test('selected sitter reaches invitation command and cannot replace customer directed choice', async () => {
@@ -325,6 +278,31 @@ test('UC-74 enables withdrawal sorting and highlights only counts of two or more
   expect(screen.getByText(
     'Rút buổi: số buổi người đó rút hoặc xin rút trong 30 ngày gần nhất, mỗi buổi tính một lần. Đến muộn: số buổi check-in trễ hơn 5 phút trong 30 ngày gần nhất. Số từ 2 trở lên được tô đỏ.'
   )).toBeVisible();
+});
+
+test('IT-N48: marks both withdrawals and late check-ins of 2+ as alert while keeping 1 normal and overrides table strong color via --pwc-error', async () => {
+  const api = fixture();
+  const items = [
+    { ...staffRow, id: '1'.repeat(24), displayName: 'Sitter Một Lần', code: 'NV-ALERT-1', withdrawals: 1, lateCheckIns: 1 },
+    { ...staffRow, id: '2'.repeat(24), displayName: 'Sitter Hai Lần', code: 'NV-ALERT-2', withdrawals: 2, lateCheckIns: 2 }
+  ];
+  api.list.mockResolvedValue({ data: { ...staffData, items, total: 2, withdrawalsAvailable: true } });
+  mountStaff(api);
+
+  const row1 = await screen.findByRole('row', { name: /NV-ALERT-1/ });
+  const row2 = screen.getByRole('row', { name: /NV-ALERT-2/ });
+  for (const label of ['Rút buổi', 'Đến muộn']) {
+    const cell1 = row1.querySelector(`td[data-label="${label}"] strong`);
+    const cell2 = row2.querySelector(`td[data-label="${label}"] strong`);
+    expect(cell1).toHaveTextContent('1');
+    expect(cell1).not.toHaveClass('staff-sitter-count--alert');
+    expect(cell2).toHaveTextContent('2');
+    expect(cell2).toHaveClass('staff-sitter-count--alert');
+  }
+
+  const cssPath = resolve(process.cwd(), 'src/pages/staff/sitter-management.css');
+  const css = readFileSync(cssPath, 'utf8');
+  expect(css).toMatch(/\.staff-sitter-table\s+td\s+strong\.staff-sitter-count--alert[\s\S]*?color:\s*var\(--pwc-error/);
 });
 
 test('UC-74 API adapter accepts nullable employeeCode and rejects non-string non-null code', async () => {

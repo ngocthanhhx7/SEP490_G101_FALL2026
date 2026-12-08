@@ -1,4 +1,5 @@
 import { Schema } from 'mongoose';
+import { CONTACT_STATES } from '../constants/contact-states.js';
 
 export function identityModels(connection) {
   const contactSchema = new Schema({
@@ -6,7 +7,7 @@ export function identityModels(connection) {
     channel: { type: String, enum: ['EMAIL', 'PHONE'], required: true },
     canonicalCiphertext: { type: String, required: true, select: false },
     lookupKey: { type: String, required: true, select: false },
-    state: { type: String, enum: ['UNVERIFIED', 'VERIFIED', 'REPLACED'], required: true },
+    state: { type: String, enum: CONTACT_STATES, required: true },
     verifiedAt: { type: Date, required() { return this.state === 'VERIFIED'; }, default: undefined }
   }, { timestamps: true, versionKey: false, strict: 'throw', bufferCommands: false });
   contactSchema.index({ channel: 1, lookupKey: 1 }, {
@@ -17,6 +18,11 @@ export function identityModels(connection) {
   contactSchema.index({ channel: 1, lookupKey: 1 }, {
     name: 'contact_active_unique', unique: true,
     partialFilterExpression: { state: { $in: ['UNVERIFIED', 'VERIFIED'] } }
+  });
+  // Sign-up second-contact claims: newest claim on a value (first login) and releasing claims on a value.
+  contactSchema.index({ channel: 1, lookupKey: 1, createdAt: -1, _id: -1 }, {
+    name: 'contact_secondary_claims',
+    partialFilterExpression: { state: 'SECONDARY_UNVERIFIED' }
   });
 
   const otpChallengeSchema = new Schema({

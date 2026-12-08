@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Camera, Check, Clock3, HeartHandshake, Info, LifeBuoy, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { BookingVisitReport } from '../../../components/common/BookingVisitReport.jsx';
@@ -286,7 +286,12 @@ function CareUpdates({ tasks, startAt }) {
 function PublishedProfile({ load }) {
   const readProfile = useCallback(async ({ signal }) => {
     const fresh = await load(signal);
-    return { data: fresh.actions?.profile ? fresh.sitter?.profile ?? null : null };
+    const profile = fresh.actions?.profile ? fresh.sitter?.profile ?? null : null;
+    return {
+      data: profile
+        ? { ...profile, completedVisitsCount: fresh.sitter?.completedVisitsCount }
+        : null
+    };
   }, [load]);
   const result = useApiResource(readProfile);
   if (result.status === 'loading') return <p role="status">Đang tải hồ sơ…</p>;
@@ -306,6 +311,9 @@ function PublishedProfile({ load }) {
         </p>
       )}
       {result.data.experience && <p><strong>Kinh nghiệm:</strong> {result.data.experience}</p>}
+      {Number.isSafeInteger(result.data.completedVisitsCount) && (
+        <p><strong>Số buổi đã làm:</strong> {result.data.completedVisitsCount} buổi</p>
+      )}
       <section className="visit-tracker-recent-ratings" aria-label="Đánh giá gần đây">
         <h3>Đánh giá gần đây</h3>
         {result.data.recentRatings?.length ? <ul>{result.data.recentRatings.map((row, index) =>
@@ -322,6 +330,7 @@ function PublishedProfile({ load }) {
 function Tracker({ bookingId, visitId }) {
   const location = useLocation();
   const [profileOpen, setProfileOpen] = useState(location.state?.openSitterProfile === true);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [activeTab, setActiveTab] = useState('progress');
   const tabRefs = useRef([]);
   const read = useMemo(() => createVisitTrackerApi(), []);
@@ -333,6 +342,14 @@ function Tracker({ bookingId, visitId }) {
   const load = useCallback((signal) => read(bookingId, visitId, { signal }), [read, bookingId, visitId]);
   const { data, error, lastSuccessAt, isTerminal, retry } = useVisitTracker(load);
   const back = '/account/bookings/' + encodeURIComponent(bookingId);
+
+  useEffect(() => {
+    if (location.state?.openSitterProfile === true) setProfileOpen(true);
+  }, [location.state?.openSitterProfile]);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [bookingId, visitId, data?.sitter?.hasAvatar, data?.sitter?.avatarVersion]);
 
   if (!data) {
     return (
@@ -641,20 +658,32 @@ function Tracker({ bookingId, visitId }) {
             <Panel title="Người chăm sóc">
               {sitter && (
                 <div className="visit-tracker-person">
-                  <span aria-hidden="true">
-                    {sitter.name
-                      .trim()
-                      .split(/\s+/u)
-                      .filter((_, index, words) => index === 0 || index === words.length - 1)
-                      .map((word) => word[0])
-                      .join('')
-                      .toUpperCase()}
-                  </span>
+                  {sitter.hasAvatar && !avatarFailed ? (
+                    <span className="visit-tracker-person__avatar-frame">
+                      <img
+                        className="visit-tracker-person__avatar"
+                        src={`/api/v1/bookings/${encodeURIComponent(booking.id)}/visits/${encodeURIComponent(visit.id)}/sitter-avatar${Number.isSafeInteger(sitter.avatarVersion) ? `?v=${sitter.avatarVersion}` : ''}`}
+                        alt={`Ảnh đại diện ${sitter.name}`}
+                        onError={() => setAvatarFailed(true)}
+                      />
+                    </span>
+                  ) : (
+                    <span role="img" aria-label={`Ảnh đại diện ${sitter.name}`}>
+                      {sitter.name
+                        .trim()
+                        .split(/\s+/u)
+                        .filter((_, index, words) => index === 0 || index === words.length - 1)
+                        .map((word) => word[0])
+                        .join('')
+                        .toUpperCase()}
+                    </span>
+                  )}
                   <div>
                     <strong>{sitter.name}</strong>
                     <p>
                       {Number.isFinite(sitter.rating) ? '★ ' + ratingFormat.format(sitter.rating) + ' trên 5' : 'Chưa có đánh giá'}
                       {sitter.reviewCount > 0 && ' · ' + sitter.reviewCount + ' đánh giá'}
+                      {Number.isSafeInteger(sitter.completedVisitsCount) && ` · ${sitter.completedVisitsCount} buổi đã làm`}
                     </p>
                   </div>
                 </div>

@@ -93,6 +93,8 @@ export function createGroomingStaffResolution({
     const pickupEligibleAt = doc.pickup ? groomingPickupAvailableAt(doc.slot.startAt) : null;
     const canShowNoShowAction = notArrived(doc);
     const canMarkNoShow = canShowNoShowAction && currentNow.getTime() >= eligibleAt.getTime();
+    const canShopCancel = canShowNoShowAction && doc.slot.localDate >= todayDate
+      && (doc.pets ?? []).some(pet => pet.status === 'BOOKED');
     const canShowPickupAction = Boolean(doc.pickup) && doc.status === 'BOOKED' && !doc.checkIn?.at
       && !doc.pickup.pickedUpAt && !pendingCounter(doc);
     const canMarkPickedUp = canShowPickupAction && pickupEligibleAt !== null
@@ -147,6 +149,7 @@ export function createGroomingStaffResolution({
       noShowEligibleAt: eligibleAt.toISOString(),
       canShowNoShowAction,
       canMarkNoShow,
+      canShopCancel,
       serverNow: currentNow.toISOString(),
       ...(ctx?.userNames && customerKey ? { customerName: ctx.userNames.get(customerKey) ?? null } : {}),
       ...(ctx?.customerPhones && customerKey ? { customerPhone: ctx.customerPhones.get(customerKey) ?? null } : {}),
@@ -981,6 +984,135 @@ export function createGroomingStaffResolution({
     });
   }
 
+  // Cancel the entire grooming appointment by the shop due to sitter shortage
+  // (UC-59 step 1.3, GBR-40, UC-60 step 3.1):
+  //  - allowed only while the customer has not arrived (no check-in, no pet started/assigned)
+  //    and the booked date is today or a later day;
+  //  - requires a non-empty reason and expectedVersion (no separate customerContacted checkbox);
+  //  - cancels every remaining BOOKED pet and the appointment atomically at no charge,
+  //    does not count as a no-show, releases pet/employee slots, records per-pet refunds
+  //    (plus pickup fee refund if cancelled before departure) for prepaid appointments,
+  //    and sends one in-app notification to the customer.
+  async function cancelAppointment(actor, appointmentId, input = {}) {
+    if (typeof input.reason !== 'string' || !input.reason.trim() || input.reason.trim().length > 1000
+      || !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0)
+      fail('VALIDATION_FAILED', 'Trường này là bắt buộc.', 422);
+    return unit.run(async session => {
+      await authorize(actor, session);
+      const doc = await load(appointmentId, session);
+      if (pendingCounter(doc))
+        fail('COUNTER_CHECKOUT_CANCEL_REQUIRED',
+          'Cancel or reconcile the pending counter checkout receipt before resolving grooming pets');
+      if (!notArrived(doc))
+        fail('GROOMING_NOT_CANCELLABLE', 'Chỉ có thể huỷ cả lịch khi khách chưa đến và chưa bắt đầu làm.');
+      const activeIndices = [];
+      doc.pets.forEach((pet, index) => {
+        if (pet.status === 'BOOKED') activeIndices.push(index);
+      });
+      if (!activeIndices.length) fail('GROOMING_NOT_CANCELLABLE', 'Lịch hẹn không còn thú nào có thể huỷ.');
+      const at = now();
+      if (doc.slot.localDate < groomingLocalDate(at))
+        fail('GROOMING_CANCEL_PAST_DATE', 'Chỉ có thể huỷ lịch hẹn trong hôm nay hoặc ngày sau.');
+      if ((doc.version ?? 0) !== input.expectedVersion) fail('VERSION_CONFLICT', 'Grooming appointment changed');
+      if (doc.pickup && !['NOT_DEPARTED', 'DEPARTED'].includes(input.pickupTransportState))
+        fail('PICKUP_STATUS_REQUIRED', 'Confirm whether the pickup vehicle has departed', 422);
+      if (doc.pickup && input.pickupTransportState === 'NOT_DEPARTED' && (doc.pickup.dispatchedAt || doc.pickup.pickedUpAt))
+        fail('PICKUP_ALREADY_STARTED', 'Recorded pickup departure prevents a fee refund');
+      const { prices, pickupFee } = groomingPetRefundPrices(doc);
+      const paid = doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'PAID'
+        ? doc.prepaid?.amountVnd ?? doc.payment?.amountVnd ?? 0 : doc.payment?.amountVnd ?? 0;
+      if (!money(paid)) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Cannot reconcile payment');
+      if (paid && prices.reduce((sum, value) => sum + value, 0) + pickupFee > paid)
+        fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Paid amount does not cover the price snapshot');
+      const records = [];
+      for (const index of activeIndices) {
+        const value = paid ? prices[index] : 0;
+        if (value > 0) {
+          records.push({
+            id: `grooming-cancel:${appointmentId}:${String(doc.pets[index]._id)}`,
+            value,
+            kind: 'PET',
+            petId: doc.pets[index]._id
+          });
+        }
+      }
+      const feeRefund = paid && doc.pickup && input.pickupTransportState === 'NOT_DEPARTED' ? pickupFee : 0;
+      if (feeRefund > 0) {
+        records.push({ id: `grooming-cancel:${appointmentId}:pickup`, value: feeRefund, kind: 'PICKUP', petId: null });
+      }
+      const refundTotal = records.reduce((sum, item) => sum + item.value, 0);
+      const prior = await col('refunds').find({
+        appointmentId: doc._id,
+        sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES },
+        state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+      }, { session, projection: { amountVnd: 1 } }).toArray();
+      if (prior.reduce((sum, item) => sum + item.amountVnd, 0) + refundTotal > paid)
+        fail('REFUND_CAP_EXCEEDED', 'Recorded refunds cannot exceed the amount paid');
+      if (doc.customerId) {
+        await col('users').updateOne({ _id: doc.customerId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
+      }
+      const petRecordIds = [...new Set(activeIndices.map(index => String(doc.pets[index].petId)).filter(validId))].sort();
+      for (const petRecordId of petRecordIds) {
+        await col('pets').updateOne({ _id: oid(petRecordId) }, { $inc: { bookingGuard: 1 } }, { session });
+      }
+      const sitterIds = [...new Set(activeIndices
+        .map(index => doc.pets[index].reservedSitterId)
+        .filter(Boolean)
+        .map(value => String(value)))].sort();
+      for (const sitterId of sitterIds) {
+        await PayrollMonthGuard.findOneAndUpdate({ _id: `employee:${sitterId}` },
+          { $inc: { version: 1 } }, { upsert: true, session });
+      }
+      const reason = input.reason.trim();
+      const update = {
+        status: 'CANCELLED',
+        closedAt: at,
+        cancellation: { at, byRole: 'STAFF', byUserId: oid(actor.userId), reason },
+        ...(doc.pickup ? { pickupTransportDecision: { at, byStaffId: oid(actor.userId), state: input.pickupTransportState } } : {})
+      };
+      for (const index of activeIndices) {
+        update[`pets.${index}.status`] = GROOMING_RELEASED_PET_STATUS;
+        update[`pets.${index}.cancellation`] = { at, byStaffId: oid(actor.userId), reason };
+      }
+      const changed = await col('groomingappointments').updateOne({
+        _id: doc._id, status: 'BOOKED', version: input.expectedVersion
+      }, { $set: update, $inc: { version: 1 } }, { session });
+      if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Appointment changed');
+      for (const record of records) {
+        await col('refunds').insertOne({
+          _id: record.id, appointmentId: doc._id, customerId: doc.customerId,
+          sourceType: 'GROOMING_CANCELLATION', sourceRef: { type: 'GROOMING_CANCELLATION', id: record.id },
+          currency: 'VND', amountVnd: record.value, state: 'RECORDED',
+          disposition: 'ACCOUNTING_REFUND', kind: record.kind, ...(record.petId ? { petId: oid(record.petId) } : {}),
+          reason, decidedBy: actor.userId, recordedAt: at, version: 0
+        }, { session });
+      }
+      if (doc.customerId) {
+        const recipientId = String(doc.customerId), recipientRole = 'CUSTOMER';
+        const eventId = digest(['GroomingAppointmentCancelledByShop', appointmentId]);
+        const paymentNote = refundTotal > 0
+          ? ' Khoản hoàn đã được ghi nhận và Paw World sẽ chuyển khoản ngoài ứng dụng.'
+          : ' Khách hàng không phải thanh toán cho lịch hẹn đã huỷ.';
+        await col('notifications').updateOne({ _id: digest([eventId, recipientId, recipientRole]) },
+          { $setOnInsert: { eventId, recipientId, role: recipientRole, eventType: 'GroomingAppointmentCancelledByShop',
+            title: 'Cửa hàng đã huỷ lịch spa',
+            message: `Cửa hàng đã huỷ lịch hẹn spa ${doc.code} lúc ${doc.slot.startLocalTime}; không thu phí và không tính là không đến.${paymentNote}`,
+            channel: 'IN_APP', deepLink: '/account/bookings',
+            metadata: { appointmentId }, createdAt: at, readAt: null } },
+          { session, upsert: true });
+      }
+      return {
+        appointmentId,
+        version: input.expectedVersion + 1,
+        appointmentCancelled: true,
+        cancelledPetIds: activeIndices.map(index => String(doc.pets[index]._id)),
+        refundRecordedVnd: refundTotal,
+        refundIds: records.map(record => record.id),
+        transferMethod: 'OUTSIDE_PWC'
+      };
+    });
+  }
+
   // Record customer no-show (UC-59, GBR-40, GBR-51, GBR-53):
   //  - allowed only when Not arrived (BOOKED, no check-in, not picked up, no pet started/assigned);
   //  - allowed from 30 minutes after slot.startAt onward;
@@ -1133,5 +1265,5 @@ export function createGroomingStaffResolution({
     };
   }
 
-  return { list, read, findByCode, refunds, markPickedUp, checkIn, candidates, assign, readPhoto, cancelPet, markNoShow, listPetNotes };
+  return { list, read, findByCode, refunds, markPickedUp, checkIn, candidates, assign, readPhoto, cancelPet, cancelAppointment, markNoShow, listPetNotes };
 }

@@ -58,7 +58,9 @@ existing admin catalog response; User pagination remains server cursor based.
 `AdminUsersPage embedded` omits its standalone chrome inside the shared shell.
 `AdminAccountNameForm` edits personnel names in the account detail dialog and
 uses the server version the Admin saw. The dialog reloads details and the
-directory after a confirmed save.
+directory after a confirmed save. `CreateStaffAccountDialog` opens from
+`AdminUsersPage` to create `STAFF` and `SALE_STAFF` accounts (`POST /api/v1/users/staff`)
+with unverified email and phone contacts (each verified on first OTP login).
 
 P10 owns the account directory and its account detail dialog. The user list uses
 server filters, signed cursor pagination, masked verified contacts, and lazy
@@ -91,8 +93,10 @@ uses recorded audit timestamps, never inferred completion of missing stages.
 Email queue state is visible separately from the application state.
 
 The Admin review page saves four checks before interview. During interview it
-records the call time in Vietnam and the outcome. The approval button requires
-saved checks, a passed interview with a call time, and contract verification.
+records the call time in Vietnam, the outcome and the optional `interviewNote`
+("Ghi chú"), keeping the application at `INTERVIEW` with MSG51 until an explicit
+decision is submitted. The approval button requires saved checks, a passed
+interview with a call time, and contract verification.
 
 `ProductOrderManagementPage` is the `/admin/product-orders` screen for Admin and Sale Staff to process shop orders:
 tabs with counts (to prepare, awaiting pickup, in transit, returning, all), selectable through the `tab` query parameter,
@@ -140,11 +144,15 @@ the related transport.
 `ServiceWorkflowBuilder.jsx` renders a dedicated two-pane workflow editor inside `workflow-editor-dialog` (with `workflow-builder/` components: `WorkflowStepNavigator`, `WorkflowStepEditor`, `PhotoSlotEditor`, `WorkflowFieldEditor`, `WorkflowActionBar`, `WorkflowPreview`, `WorkflowVersionHistory`, `WorkflowConfirmModal`, and `service-workflow-builder.css`), preserving `useSchedulingCommand`, `expectedVersion`, `Idempotency-Key`, pending retry, keyboard ordering, photo/field IDs, confirmation modals for publication/retirement/step-deletion/unsaved-close, and mobile two-screen PWA editing while leaving other workspace dialogs and Pet Sitter execution styles unchanged. Transport lives in `service-workflow-api` and pure validation helpers live in `utils/service-workflow-validation.js`.
 
 `BookingPolicyPage` provides Admin control of the booking notice and maximum
-Vietnam calendar-day span for new website care bookings. `AuditLogPage` lets
-Admins find recorded opens of home access notes by visit. Transport is in
-`services/operations-admin-api.js`. See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
+Vietnam calendar-day span for new website care bookings. `AuditLogPage` (menu
+item `Nhật ký truy cập`) lets Admins inspect newest-first, read-only Home Access
+Notes access history filtered by free-text search (booking code, customer name,
+accessor name), inclusive Vietnam dates (last 7 days by default), and role
+(`PET_SITTER`/`STAFF`), displaying MSG136 when empty, while retaining the
+`Hủy lịch và rút buổi` view. Transport is in `services/operations-admin-api.js`.
+See [storage and rollout](../../../../doc/database/operations-booking-policy.md).
 
-`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation.
+`ServiceLocationsEditor` opens from the service row action menu, reads the current catalog version, saves allowed locations with a reason, and reconciles uncertain writes through a fresh read before allowing another mutation. `ServiceSurchargeEditor` opens from the Admin row action menu ("Phụ phí bảng giá") to read and update versioned weight and pet-trait surcharge rules for a priced service via `/api/v1/pricing/services/:serviceId/policy` and `/rules`.
 
 `OperationalReportsPage` implements UC-89 at `/admin/reports` for Admin desktop.
 It uses the four report tabs, inclusive Vietnam dates, source totals, and

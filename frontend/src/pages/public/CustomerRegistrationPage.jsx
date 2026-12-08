@@ -1,23 +1,51 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Mail, Phone } from 'lucide-react';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { otpFeedback } from '../../utils/otp-feedback.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { useRegistrationPolicies } from '../../contexts/PublicPolicyContext.jsx';
-import { customerRegistrationApi, normalizeRegistrationContact } from '../../services/customer-registration-api.js';
+import { customerRegistrationApi, normalizeRegistrationContact, normalizeSignUpPhone } from '../../services/customer-registration-api.js';
+import { CONTACT_ALREADY_LINKED, REGISTRATION_FIELD_MESSAGES as FIELD_MESSAGES } from '../../constants/registration-messages.js';
 import { validateStructuredName } from '../../utils/person-name.js';
-import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
+import { parseBirthDateInput } from '../../utils/birth-date.js';
+import { RegistrationStepper } from './registration/RegistrationStepper.jsx';
+import { CustomerBasicInfoStep, GENDER_OPTIONS } from './registration/CustomerBasicInfoStep.jsx';
+import { CustomerContactStep } from './registration/CustomerContactStep.jsx';
+import { CustomerOtpStep } from './registration/CustomerOtpStep.jsx';
 import './customer-registration.css';
 
 const OTP_LIFETIME_SECONDS = 300;
 const RESEND_SECONDS = 60;
-const MSG12_FULL_NAME = 'Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.';
+const MSG12_FULL_NAME = FIELD_MESSAGES.MSG12;
 const CONTROL_OR_NON_LETTER = /[\u0000-\u001f\u007f]|[^\p{L} ]/u;
+const PHASES = ['basic', 'contact', 'otp'];
+const STEP_LABELS = ['Thông tin cơ bản', 'Liên hệ', 'Xác thực'];
+const GENDER_VALUES = GENDER_OPTIONS.map(([value]) => value);
+const PHASE_FIRST_FIELD = { basic: 'familyAndMiddleName', contact: 'email', otp: 'code' };
+const FIELD_PHASE = {
+  familyAndMiddleName: 'basic', fullName: 'basic', givenName: 'basic', birthDate: 'basic', gender: 'basic',
+  email: 'contact', phone: 'contact', code: 'otp', agreement: 'otp'
+};
+const FIELD_ORDER = Object.keys(FIELD_PHASE);
+const PHASE_COPY = {
+  basic: { title: 'Thông tin cơ bản', intro: 'Cho PawWorld biết bạn là ai. Bạn sẽ đăng nhập bằng mã OTP, không cần mật khẩu.' },
+  contact: { title: 'Thông tin liên hệ', intro: 'Nhập cả email và số điện thoại, rồi chọn kênh nhận mã OTP.' },
+};
 
-function formatTimer(seconds) {
-  const safeSeconds = Math.max(0, seconds);
-  return `${String(Math.floor(safeSeconds / 60)).padStart(2, '0')}:${String(safeSeconds % 60).padStart(2, '0')}`;
+const CONTACT_FIELDS = { EMAIL: 'email', PHONE: 'phone' };
+
+function normalizeSignUpContact(channel, value) {
+  return channel === 'PHONE' ? normalizeSignUpPhone(value) : normalizeRegistrationContact('EMAIL', value);
+}
+
+/** The server's field error codes (error.fieldErrors) as the text shown under each field. */
+function serverFieldErrors(error) {
+  const fieldErrors = error?.fieldErrors && typeof error.fieldErrors === 'object' ? error.fieldErrors : {};
+  const next = {};
+  for (const [field, code] of Object.entries(fieldErrors)) {
+    if (Object.hasOwn(FIELD_PHASE, field) && Object.hasOwn(FIELD_MESSAGES, code)) next[field] = FIELD_MESSAGES[code];
+  }
+  return next;
 }
 
 function messageForError(error) {
@@ -47,6 +75,11 @@ function messageForError(error) {
   return apiErrorFeedback(error, 'Không thể hoàn tất đăng ký lúc này. Vui lòng thử lại sau.');
 }
 
+function errorNotice(error, title) {
+  const forbidden = error?.code === 'FORBIDDEN';
+  return { state: forbidden ? 'forbidden' : 'error', title: forbidden ? 'Không thể tiếp tục' : title, message: messageForError(error) };
+}
+
 export function CustomerRegistrationSuccess({ displayName, intent = 'CUSTOMER' }) {
   useEffect(() => {
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function' && !window.navigator?.userAgent?.includes('jsdom')) {
@@ -68,10 +101,9 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const navigate = useNavigate();
   const location = useLocation();
   const policies = useRegistrationPolicies();
-  const [familyAndMiddleName, setFamilyAndMiddleName] = useState('');
-  const [givenName, setGivenName] = useState('');
+  const [basic, setBasic] = useState({ familyAndMiddleName: '', givenName: '', birthDate: '', gender: '' });
+  const [contacts, setContacts] = useState({ email: '', phone: '' });
   const [channel, setChannel] = useState('EMAIL');
-  const [contact, setContact] = useState('');
   const [code, setCode] = useState('');
   const [agreement, setAgreement] = useState(false);
   const [agreementKey, setAgreementKey] = useState('');
@@ -82,12 +114,10 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState(null);
   const [completed, setCompleted] = useState(null);
-  const [phase, setPhase] = useState('details');
-  const familyNameRef = useRef(null);
-  const givenNameRef = useRef(null);
-  const contactRef = useRef(null);
-  const codeRef = useRef(null);
-  const agreementRef = useRef(null);
+  const [phase, setPhase] = useState('basic');
+  const [focusRequest, setFocusRequest] = useState(0);
+  const fieldRefs = useRef({});
+  const pendingFocusRef = useRef(null);
   const refreshedAfterRegisterRef = useRef(false);
 
   useEffect(() => { onPhaseChange?.(phase); }, [phase, onPhaseChange]);
@@ -107,108 +137,169 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
     return () => window.clearInterval(timer);
   }, [challenge]);
 
-  const sameChallenge = challenge?.channel === channel && challenge?.contact === contact;
+  // Focus runs after the target phase has rendered its fields.
+  useEffect(() => {
+    const name = pendingFocusRef.current;
+    if (!focusRequest || !name) return;
+    pendingFocusRef.current = null;
+    fieldRefs.current[name]?.focus();
+  }, [focusRequest]);
+
+  const channelContact = channel === 'EMAIL' ? contacts.email : contacts.phone;
+  const normalizedChannelContact = normalizeSignUpContact(channel, channelContact);
+  const secondaryChannel = channel === 'EMAIL' ? 'PHONE' : 'EMAIL';
+  const sameChallenge = Boolean(challenge) && challenge.channel === channel && challenge.contact === normalizedChannelContact;
   const secondsRemaining = sameChallenge ? Math.ceil((challenge.expiresAt - now) / 1000) : 0;
   const resendRemaining = sameChallenge ? Math.ceil((challenge.resendAt - now) / 1000) : 0;
   const canResend = !busy && (!sameChallenge || resendRemaining <= 0);
+  const agreementValid = agreement && agreementKey === policies.key;
+  const codeComplete = /^\d{6}$/.test(code);
+  const currentIndex = PHASES.indexOf(phase);
 
-  function clearNotice() {
-    setNotice(null);
+  const fieldRef = name => element => { fieldRefs.current[name] = element; };
+
+  function requestFocus(name) {
+    pendingFocusRef.current = name;
+    setFocusRequest(value => value + 1);
+  }
+
+  function goToPhase(next) {
+    setPhase(next);
     setErrors({});
+    setNotice(null);
+    requestFocus(PHASE_FIRST_FIELD[next]);
   }
 
-  function changeContact(next) {
-    setContact(next);
-    setChallenge(null);
-    setContactVisible(false);
-    setCode('');
-    clearNotice();
+  function showErrors(nextErrors) {
+    setErrors(nextErrors);
+    setNotice(null);
+    const field = FIELD_ORDER.find(name => nextErrors[name]);
+    if (!field) return;
+    setPhase(FIELD_PHASE[field]);
+    requestFocus(field === 'fullName' ? 'familyAndMiddleName' : field);
   }
 
-  function focusInvalid(nextErrors) {
-    const first = nextErrors.familyAndMiddleName || nextErrors.fullName
-      ? familyNameRef
-      : nextErrors.givenName
-        ? givenNameRef
-        : nextErrors.contact
-          ? contactRef
-          : nextErrors.code
-            ? codeRef
-            : nextErrors.agreement
-              ? agreementRef
-              : null;
-    first?.current?.focus();
+  function clearFieldError(name) {
+    setNotice(null);
+    setErrors(previous => {
+      if (!previous[name] && !(previous.fullName && (name === 'familyAndMiddleName' || name === 'givenName'))) return previous;
+      const next = { ...previous, [name]: undefined };
+      if (name === 'familyAndMiddleName' || name === 'givenName') next.fullName = undefined;
+      return next;
+    });
   }
 
-  function validateContact() {
+  function updateBasic(name, value) {
+    setBasic(previous => ({ ...previous, [name]: value }));
+    clearFieldError(name);
+  }
+
+  function updateContact(name, value) {
+    setContacts(previous => ({ ...previous, [name]: value }));
+    clearFieldError(name);
+  }
+
+  function validateBasic() {
     const nameResult = validateStructuredName(
-      { familyAndMiddleName, givenName },
+      { familyAndMiddleName: basic.familyAndMiddleName, givenName: basic.givenName },
       { maxTotal: 50, lettersOnly: true }
     );
     const nextErrors = {};
     if (nameResult.errors.familyAndMiddleName) {
-      nextErrors.familyAndMiddleName = nameResult.familyAndMiddleName
-        ? MSG12_FULL_NAME
-        : nameResult.errors.familyAndMiddleName;
+      nextErrors.familyAndMiddleName = nameResult.familyAndMiddleName ? MSG12_FULL_NAME : FIELD_MESSAGES.MSG01;
     }
     if (nameResult.errors.givenName) {
       if (!nameResult.givenName) {
-        nextErrors.givenName = nameResult.errors.givenName;
-      } else if (CONTROL_OR_NON_LETTER.test(givenName.normalize('NFC').replace(/[\s\u00a0]+/gu, ' ').trim())) {
+        nextErrors.givenName = FIELD_MESSAGES.MSG01;
+      } else if (CONTROL_OR_NON_LETTER.test(basic.givenName.normalize('NFC').replace(/[\s ]+/gu, ' ').trim())) {
         nextErrors.givenName = MSG12_FULL_NAME;
       } else {
         nextErrors.fullName = MSG12_FULL_NAME;
       }
     }
-    const normalizedContact = normalizeRegistrationContact(channel, contact);
-    if (!normalizedContact) nextErrors.contact = channel === 'EMAIL'
-      ? 'Nhập địa chỉ email hợp lệ.' : 'Nhập số điện thoại hợp lệ, ví dụ 0912345678.';
-    return { nextErrors, normalizedContact, nameResult };
+    const birth = parseBirthDateInput(basic.birthDate);
+    if (birth.error) nextErrors.birthDate = birth.error;
+    if (!basic.gender) nextErrors.gender = FIELD_MESSAGES.MSG01;
+    else if (!GENDER_VALUES.includes(basic.gender)) nextErrors.gender = FIELD_MESSAGES.GENDER_INVALID;
+    return { nextErrors, nameResult, birthDate: birth.value };
+  }
+
+  function validateContacts() {
+    const email = normalizeSignUpContact('EMAIL', contacts.email);
+    const phone = normalizeSignUpContact('PHONE', contacts.phone);
+    const nextErrors = {};
+    if (!contacts.email.trim()) nextErrors.email = FIELD_MESSAGES.MSG01;
+    else if (!email) nextErrors.email = FIELD_MESSAGES.MSG02;
+    if (!contacts.phone.trim()) nextErrors.phone = FIELD_MESSAGES.MSG01;
+    else if (!phone) nextErrors.phone = FIELD_MESSAGES.MSG03;
+    return { nextErrors, email, phone };
+  }
+
+  function continueFromBasic(event) {
+    event.preventDefault();
+    const { nextErrors } = validateBasic();
+    if (Object.keys(nextErrors).length) { showErrors(nextErrors); return; }
+    goToPhase('contact');
   }
 
   async function requestOtp() {
-    if (busy || !policies.current().ready) return;
-    const { nextErrors, normalizedContact } = validateContact();
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      setNotice(null);
-      focusInvalid(nextErrors);
-      return;
-    }
-    if (!canResend) return;
+    if (busy || !policies.current().ready || !normalizedChannelContact) return;
+    if (sameChallenge && resendRemaining > 0) return;
+    const field = channel === 'EMAIL' ? 'email' : 'phone';
     setBusy(true);
     setNotice(null);
     try {
-      const result = await api.requestOtp({ channel, contact: normalizedContact });
+      // The other contact is checked too (format and MSG05) before any code is sent.
+      const secondaryContact = normalizeSignUpContact(secondaryChannel, secondaryChannel === 'EMAIL' ? contacts.email : contacts.phone);
+      const result = await api.requestOtp({
+        channel, contact: normalizedChannelContact,
+        ...(secondaryContact ? { secondaryContact: { channel: secondaryChannel, contact: secondaryContact } } : {})
+      });
       const startedAt = Date.now();
-      setContact(normalizedContact);
       setChallenge({
         challengeId: result.challengeId,
         channel,
-        contact: normalizedContact,
+        contact: normalizedChannelContact,
         maskedContact: result.maskedContact,
         expiresAt: startedAt + Math.min(result.expiresInSeconds || OTP_LIFETIME_SECONDS, OTP_LIFETIME_SECONDS) * 1000,
         resendAt: startedAt + Math.max(result.resendAfterSeconds || RESEND_SECONDS, RESEND_SECONDS) * 1000,
       });
       setNow(startedAt);
-      setPhase('otp');
       setContactVisible(false);
       setCode('');
       setErrors({});
+      setPhase('otp');
+      requestFocus('code');
       setNotice({ state: 'pending', title: 'Đang chờ xác nhận gửi mã',
         message: 'Yêu cầu đã được tiếp nhận. Trạng thái gửi email/tin nhắn chưa được xác nhận; mã có hiệu lực 5 phút nếu nhà cung cấp tiếp nhận.' });
     } catch (error) {
+      const fieldErrors = serverFieldErrors(error);
       if (error?.code === 'CONTACT_ALREADY_LINKED' || error?.code === 'CONTACT_UNAVAILABLE') {
-        setErrors({ contact: 'CONTACT_ALREADY_LINKED' });
-        setNotice(null);
-        contactRef.current?.focus();
+        showErrors(Object.keys(fieldErrors).length ? fieldErrors : { [field]: CONTACT_ALREADY_LINKED });
+      } else if (Object.keys(fieldErrors).length) {
+        showErrors(fieldErrors);
       } else {
-        setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
-          title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa gửi được mã', message: messageForError(error) });
+        setNotice(errorNotice(error, 'Chưa gửi được mã'));
       }
     } finally {
       setBusy(false);
     }
+  }
+
+  function continueFromContact(event) {
+    event.preventDefault();
+    if (busy) return;
+    const basicCheck = validateBasic();
+    const contactCheck = validateContacts();
+    const nextErrors = { ...basicCheck.nextErrors, ...contactCheck.nextErrors };
+    if (Object.keys(nextErrors).length) { showErrors(nextErrors); return; }
+    if (sameChallenge && secondsRemaining > 0) { goToPhase('otp'); return; }
+    if (!policies.current().ready) {
+      setNotice({ state: 'error', title: 'Chính sách chưa sẵn sàng',
+        message: 'Cần Điều khoản và Chính sách quyền riêng tư được phê duyệt, có hiệu lực trước khi gửi mã đăng ký.' });
+      return;
+    }
+    requestOtp();
   }
 
   async function submitRegistration(event) {
@@ -220,32 +311,40 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         message: 'Đăng ký sẽ mở khi Điều khoản dịch vụ và Chính sách quyền riêng tư có hiệu lực.' });
       return;
     }
-    const { nextErrors, normalizedContact, nameResult } = validateContact();
-    if (!sameChallenge || !challenge) nextErrors.challenge = 'Hãy yêu cầu mã OTP trước khi đăng ký.';
-    if (!/^\d{6}$/.test(code)) nextErrors.code = 'Nhập mã OTP gồm đúng 6 chữ số.';
-    if (!agreement || agreementKey !== currentPolicies.key) nextErrors.agreement = 'Bạn cần xác nhận đồng ý để tiếp tục.';
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
-      setNotice(null);
-      focusInvalid(nextErrors);
-      return;
-    }
+    const basicCheck = validateBasic();
+    const contactCheck = validateContacts();
+    const nextErrors = { ...basicCheck.nextErrors, ...contactCheck.nextErrors };
+    if (!sameChallenge) nextErrors.challenge = 'Hãy yêu cầu mã OTP trước khi đăng ký.';
+    if (!code) nextErrors.code = FIELD_MESSAGES.MSG01;
+    else if (!/^\d{6}$/.test(code)) nextErrors.code = FIELD_MESSAGES.OTP_FORMAT;
+    if (!agreement || agreementKey !== currentPolicies.key) nextErrors.agreement = FIELD_MESSAGES.MSG01;
+    if (Object.keys(nextErrors).length) { showErrors(nextErrors); return; }
     if (secondsRemaining <= 0) {
       setNotice({ state: 'error', title: 'Mã OTP đã hết hạn', message: 'Gửi mã mới để tiếp tục xác minh.' });
       return;
     }
+    const { nameResult } = basicCheck;
+    const registrationProfile = {
+      birthDate: basicCheck.birthDate,
+      gender: basic.gender,
+      secondaryContact: {
+        channel: secondaryChannel,
+        contact: secondaryChannel === 'EMAIL' ? contactCheck.email : contactCheck.phone,
+      },
+    };
     setBusy(true);
     setNotice(null);
     try {
       const result = await api.verifyAndRegister({
         challengeId: challenge.challengeId,
         channel,
-        contact: normalizedContact,
+        contact: normalizedChannelContact,
         code,
         familyAndMiddleName: nameResult.familyAndMiddleName,
         givenName: nameResult.givenName,
         displayName: nameResult.fullName,
         policyVersions: currentPolicies.versions,
+        ...registrationProfile,
       });
       const registeredName = result.user?.displayName || nameResult.fullName;
       refreshedAfterRegisterRef.current = false;
@@ -262,164 +361,90 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
         familyAndMiddleName: nameResult.familyAndMiddleName,
         givenName: nameResult.givenName,
         displayName: nameResult.fullName,
-        contact: normalizedContact,
+        contact: normalizedChannelContact,
+        registrationProfile,
         user: result.user
       });
     } catch (error) {
-      const serverNameErrors = {};
-      if (error?.fieldErrors?.familyAndMiddleName === 'MSG12') serverNameErrors.familyAndMiddleName = MSG12_FULL_NAME;
-      if (error?.fieldErrors?.givenName === 'MSG12') serverNameErrors.givenName = MSG12_FULL_NAME;
-      if (error?.fieldErrors?.fullName === 'MSG12') serverNameErrors.fullName = MSG12_FULL_NAME;
-      if (Object.keys(serverNameErrors).length) {
-        setErrors(serverNameErrors);
-        setNotice(null);
-        focusInvalid(serverNameErrors);
+      // Field errors go under their field, on the step that owns it.
+      const fieldErrors = serverFieldErrors(error);
+      if (Object.keys(fieldErrors).length) {
+        showErrors(fieldErrors);
       } else {
-        setNotice({ state: error?.code === 'FORBIDDEN' ? 'forbidden' : 'error',
-          title: error?.code === 'FORBIDDEN' ? 'Không thể tiếp tục' : 'Chưa hoàn tất đăng ký', message: messageForError(error) });
+        setNotice(errorNotice(error, 'Chưa hoàn tất đăng ký'));
       }
     } finally {
       setBusy(false);
     }
   }
 
-  const contactType = channel === 'EMAIL' ? 'email' : 'tel';
-  const contactLabel = channel === 'EMAIL' ? 'Email' : 'Số điện thoại';
-  function continueRegistration(event) {
-    event.preventDefault();
-    if (!policies.current().ready) {
-      setNotice({ state: 'error', title: 'Chính sách chưa sẵn sàng', message: 'Cần Điều khoản và Chính sách quyền riêng tư được phê duyệt, có hiệu lực trước khi đăng ký.' });
-      return;
-    }
-    const { nextErrors } = validateContact();
-    if (!agreement || agreementKey !== policies.current().key) nextErrors.agreement = 'Bạn cần xác nhận đồng ý để tiếp tục.';
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) { focusInvalid(nextErrors); return; }
-    requestOtp();
-  }
-
   if (completed) {
     return <CustomerRegistrationSuccess displayName={completed} intent={intent} />;
   }
+
+  const contactNoun = channel === 'EMAIL' ? 'email' : 'số điện thoại';
+  const copy = phase === 'otp'
+    ? { title: 'Xác thực OTP', intro: `Nhập mã vừa gửi tới ${contactNoun} của bạn và xác nhận chính sách để hoàn tất.` }
+    : PHASE_COPY[phase];
+  const submitHandler = phase === 'basic' ? continueFromBasic : phase === 'contact' ? continueFromContact : submitRegistration;
+  const canComplete = codeComplete && agreementValid && policies.ready;
+  const completeHint = !codeComplete && !agreementValid
+    ? 'Nhập đủ 6 chữ số mã OTP và đánh dấu đồng ý chính sách để hoàn tất.'
+    : !codeComplete ? 'Nhập đủ 6 chữ số mã OTP để hoàn tất.'
+      : !agreementValid ? 'Đánh dấu đồng ý chính sách để hoàn tất.'
+        : !policies.ready ? 'Đang chờ tải chính sách áp dụng.' : '';
+  const submitLabel = busy
+    ? (phase === 'contact' ? 'Đang gửi mã…' : 'Đang xử lý…')
+    : phase === 'basic' ? 'Tiếp tục'
+      : phase === 'contact' ? (sameChallenge && secondsRemaining > 0 ? 'Tiếp tục' : 'Gửi mã OTP')
+        : 'Hoàn tất đăng ký';
 
   return <section className="customer-registration" aria-labelledby="registration-title">
     <div className="registration-card">
       <span className="registration-tape registration-tape--top" aria-hidden="true" />
       <span className="registration-tape registration-tape--bottom" aria-hidden="true" />
+      <RegistrationStepper steps={STEP_LABELS} current={currentIndex} label="Các bước đăng ký" disabled={busy}
+        canSelect={index => index < currentIndex || (index === 2 && sameChallenge)}
+        onSelect={index => goToPhase(PHASES[index])} />
       <header className="registration-header">
         <p className="registration-eyebrow">PawWorld · {intent === 'PET_SITTER' ? 'Ứng tuyển Pet Sitter' : 'Khách hàng'}</p>
-        <h2 id="registration-title">{phase === 'otp' ? `Xác minh ${contactLabel.toLowerCase()} của bạn` : 'Đăng ký tài khoản mới'}</h2>
-        <p className="registration-intro">{phase === 'otp' ? 'Chỉ một bước nữa để bắt đầu đồng hành cùng PawWorld.' : 'Điền thông tin bên dưới để bắt đầu. Bạn sẽ đăng nhập bằng mã OTP.'}</p>
+        <h2 id="registration-title">{copy.title}</h2>
+        <p className="registration-intro">{copy.intro}</p>
       </header>
 
-      <form className="registration-form" noValidate onSubmit={phase === 'details' ? continueRegistration : submitRegistration}>
-        <div className="registration-details-grid">
-        <div className="registration-name-group">
-        <div className="registration-name-row">
-          <div className="registration-field">
-            <label htmlFor="registration-family-name">Họ và tên đệm</label>
-            <input ref={familyNameRef} id="registration-family-name" name="familyAndMiddleName" autoComplete="family-name" required
-              value={familyAndMiddleName} maxLength={50} placeholder="Nguyễn Văn" disabled={busy} readOnly={Boolean(challenge)}
-              aria-invalid={Boolean(errors.familyAndMiddleName || errors.fullName)} aria-describedby={errors.familyAndMiddleName ? 'registration-family-name-error' : errors.fullName ? 'registration-name-error' : undefined}
-              onChange={event => { setFamilyAndMiddleName(event.target.value); clearNotice(); }} />
-            {errors.familyAndMiddleName && <span id="registration-family-name-error" className="registration-field-error">{errors.familyAndMiddleName}</span>}
-          </div>
-          <div className="registration-field">
-            <label htmlFor="registration-given-name">Tên</label>
-            <input ref={givenNameRef} id="registration-given-name" name="givenName" autoComplete="given-name" required
-              value={givenName} maxLength={50} placeholder="An" disabled={busy} readOnly={Boolean(challenge)}
-              aria-invalid={Boolean(errors.givenName || errors.fullName)} aria-describedby={errors.givenName ? 'registration-given-name-error' : errors.fullName ? 'registration-name-error' : undefined}
-              onChange={event => { setGivenName(event.target.value); clearNotice(); }} />
-            {errors.givenName && <span id="registration-given-name-error" className="registration-field-error">{errors.givenName}</span>}
-          </div>
-        </div>
-        {errors.fullName && <span id="registration-name-error" className="registration-field-error">{errors.fullName}</span>}
-        </div>
-
-        <fieldset className="registration-contact-fieldset">
-          <legend>Thông tin liên hệ đăng ký</legend>
-          {phase === 'details' && <div className="registration-channel-picker" role="group" aria-label="Nhận mã qua">
-            <span>Nhận mã qua</span>
-            <div>
-              <button type="button" aria-pressed={channel === 'EMAIL'} disabled={busy} onClick={() => {
-                if (channel !== 'EMAIL') { setChannel('EMAIL'); changeContact(''); }
-              }}><Mail size={17} aria-hidden="true" />Email</button>
-              <button type="button" aria-pressed={channel === 'PHONE'} disabled={busy} onClick={() => {
-                if (channel !== 'PHONE') { setChannel('PHONE'); changeContact(''); }
-              }}><Phone size={17} aria-hidden="true" />Số điện thoại</button>
-            </div>
-          </div>}
-          {phase === 'otp'
-            ? <div className="registration-contact-readonly">
-              <input type="text" aria-label={contactLabel} value={contactVisible ? contact : challenge?.maskedContact ?? ''} readOnly />
-              <button type="button" className="registration-contact-visibility" aria-label={contactVisible ? `Ẩn ${contactLabel.toLowerCase()}` : `Hiện ${contactLabel.toLowerCase()}`}
-                aria-pressed={contactVisible} onClick={() => setContactVisible(value => !value)}>
-                {contactVisible ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
-              </button>
-            </div>
-            : <input ref={contactRef} id="registration-contact" name="contact" type={contactType}
-              autoComplete={channel === 'EMAIL' ? 'email' : 'tel'} inputMode={channel === 'PHONE' ? 'tel' : undefined}
-              value={contact} disabled={busy} required placeholder={channel === 'EMAIL' ? 'hello@pawworld.com' : '+84 912 345 678'}
-              aria-label={contactLabel} aria-invalid={Boolean(errors.contact)}
-              aria-describedby={errors.contact ? 'registration-contact-error' : 'registration-contact-hint'}
-              onChange={event => changeContact(event.target.value)} />}
-          {errors.contact && <span id="registration-contact-error" className="registration-field-error" role="alert">
-            {errors.contact === 'CONTACT_ALREADY_LINKED'
-              ? <>{channel === 'EMAIL' ? 'Email này đã được tài khoản khác sử dụng.' : 'Số điện thoại này đã được tài khoản khác sử dụng.'}{' '}<Link to="/sign-in">Đăng nhập</Link></>
-              : errors.contact}
-          </span>}
-          {!errors.contact && <span id="registration-contact-hint" className="registration-hint">
-            {channel === 'EMAIL' ? 'Mã sẽ được gửi đến email này.' : 'Nhập số Việt Nam hoặc số quốc tế có mã vùng.'}
-          </span>}
-          {challenge && <button className="registration-text-button" type="button" disabled={busy} onClick={() => {
-            setChallenge(null); setContactVisible(false); setCode(''); setPhase('details'); clearNotice();
-          }}>Thay đổi thông tin liên hệ</button>}
-        </fieldset>
-        </div>
-
-        {phase === 'otp' && <section className="registration-otp" aria-labelledby="registration-otp-title">
-          <div className="registration-otp-heading">
-            <h2 id="registration-otp-title">Mã xác thực OTP (6 chữ số)</h2>
-            {sameChallenge && <span className="registration-countdown" aria-label={`Mã còn hiệu lực ${formatTimer(secondsRemaining)}`}>
-              <span aria-hidden="true">◷</span> Hiệu lực trong {formatTimer(secondsRemaining)}
-            </span>}
-          </div>
-          <div className="registration-otp-row">
-            <input ref={codeRef} id="registration-code" name="code" type="text" inputMode="numeric"
-              autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} disabled={busy}
-              placeholder="000000" aria-label="Mã OTP gồm 6 chữ số"
-              aria-invalid={Boolean(errors.code)} aria-describedby={errors.code ? 'registration-code-error' : 'registration-code-hint'}
-              onChange={event => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); clearNotice(); }} />
-            <button className="registration-send" type="button" aria-busy={busy}
-              onClick={requestOtp} disabled={busy || !canResend || !policies.ready}>{busy ? 'Đang gửi…' : sameChallenge && resendRemaining > 0
-                ? `Gửi lại sau ${formatTimer(resendRemaining)}` : sameChallenge ? 'Gửi lại mã OTP' : 'Gửi mã OTP'}</button>
-          </div>
-          {errors.code && <span id="registration-code-error" className="registration-field-error">{errors.code}</span>}
-          {!errors.code && <span id="registration-code-hint" className="registration-hint">
-            🔒 Mã OTP dùng một lần, hết hạn sau 5 phút. Tối đa 5 mã mỗi giờ; hãy chờ ít nhất 60 giây giữa các lần gửi.
-          </span>}
-          {errors.challenge && <span className="registration-field-error" role="alert">{errors.challenge}</span>}
-          {secondsRemaining <= 0 && sameChallenge && <span className="registration-hint">Mã đã hết hạn. Bạn có thể yêu cầu mã mới.</span>}
-        </section>}
-
-        <div className="registration-consent">
-          <input ref={agreementRef} id="registration-agreement" type="checkbox" checked={agreement} disabled={busy || !policies.ready}
-            aria-invalid={Boolean(errors.agreement)} aria-describedby={errors.agreement ? 'registration-agreement-error' : undefined}
-            onChange={event => { setAgreement(event.target.checked); setAgreementKey(policies.current().key); clearNotice(); }} />
-          <label htmlFor="registration-agreement">Tôi đồng ý với các chính sách áp dụng của Paw World Care.</label>
-          <PolicyContextLinks context="registration" />
-          {!policies.ready && <p role="status">{policies.status === 'loading' ? 'Đang tải các chính sách áp dụng…' : policies.status === 'error' ? <>Chưa tải được chính sách. <button type="button" onClick={policies.retry}>Thử lại</button></> : 'Đăng ký sẽ mở khi hai chính sách được phê duyệt và có hiệu lực.'}</p>}
-          {errors.agreement && <span id="registration-agreement-error" className="registration-field-error">{errors.agreement}</span>}
-        </div>
+      <form className="registration-form" noValidate onSubmit={submitHandler}>
+        {phase === 'basic' && <CustomerBasicInfoStep values={basic} errors={errors} busy={busy} fieldRef={fieldRef} onChange={updateBasic} />}
+        {phase === 'contact' && <CustomerContactStep values={contacts} channel={channel} errors={errors} busy={busy}
+          policies={policies} fieldRef={fieldRef} onChange={updateContact}
+          onChannelChange={value => { setChannel(value); setNotice(null); }} />}
+        {phase === 'otp' && <CustomerOtpStep channel={channel} contact={normalizedChannelContact ?? channelContact}
+          maskedContact={challenge?.maskedContact} contactVisible={contactVisible} onToggleContact={() => setContactVisible(value => !value)}
+          code={code} onCodeChange={value => { setCode(value); clearFieldError('code'); }}
+          secondsRemaining={secondsRemaining} resendRemaining={resendRemaining} hasChallenge={sameChallenge}
+          canResend={canResend} onResend={requestOtp}
+          agreement={agreement} onAgreementChange={checked => { setAgreement(checked); setAgreementKey(policies.current().key); clearFieldError('agreement'); }}
+          policies={policies} errors={errors} busy={busy} fieldRef={fieldRef} />}
 
         {notice && <div className={`registration-notice registration-notice--${notice.state}`}
           role={notice.state === 'error' || notice.state === 'forbidden' ? 'alert' : 'status'}>
           <strong>{notice.title}</strong><span>{notice.message}</span>
         </div>}
 
-        <button className="registration-submit" type="submit" disabled={busy || !policies.ready} aria-busy={busy}>
-          {busy ? 'Đang xử lý…' : phase === 'details' ? 'Đăng ký' : 'Xác thực & hoàn tất đăng ký'} <span aria-hidden="true">→</span>
-        </button>
+        <div className={`registration-actions${phase === 'basic' ? ' registration-actions--single' : ''}`}>
+          {phase === 'contact' && <button className="registration-back" type="button" disabled={busy} onClick={() => goToPhase('basic')}>
+            <span aria-hidden="true">←</span> Quay lại
+          </button>}
+          {phase === 'otp' && <button className="registration-back" type="button" disabled={busy} onClick={() => goToPhase('contact')}>
+            Đổi thông tin liên hệ
+          </button>}
+          <button className="registration-submit" type="submit" aria-busy={busy}
+            disabled={busy || (phase === 'contact' && !policies.ready && !(sameChallenge && secondsRemaining > 0))
+              || (phase === 'otp' && !canComplete)}
+            aria-describedby={phase === 'otp' && completeHint ? 'registration-complete-hint' : undefined}>
+            {submitLabel} <span aria-hidden="true">→</span>
+          </button>
+        </div>
+        {phase === 'otp' && completeHint && <p id="registration-complete-hint" className="registration-hint registration-actions-hint">{completeHint}</p>}
       </form>
 
       <footer className="registration-footer">

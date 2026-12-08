@@ -1,4 +1,5 @@
 import { ApiError, createApiClient } from './api-client.js';
+import { normalizeServiceCategory } from '../utils/shop-grooming.js';
 
 const PET_SPECIES = new Set(['DOG', 'CAT']);
 
@@ -122,9 +123,24 @@ function normalizeService(service) {
       )
     )
       invalidResponse();
+    const hasCategory = value.category !== undefined;
+    const hasLocations = value.locations !== undefined;
+    const hasDurationNumber = value.durationMinutes !== undefined && value.durationMinutes !== null;
+    const hasExplicitNullDuration = value.durationMinutes === null;
+    if (
+      (hasCategory && (!normalizeServiceCategory(value.category) || value.category.length > 80)) ||
+      (hasLocations && (
+        !Array.isArray(value.locations) ||
+        value.locations.length > 3 ||
+        value.locations.some(x => !['FACILITY', 'HOME', 'OUTDOOR'].includes(x)) ||
+        new Set(value.locations).size !== value.locations.length
+      )) ||
+      (hasDurationNumber && (!Number.isSafeInteger(value.durationMinutes) || value.durationMinutes < 1 || value.durationMinutes > 1440))
+    ) invalidResponse();
     details = {
-      ...(value.category !== undefined ? { category: value.category, locations: value.locations,
-        ...(value.durationMinutes !== undefined ? { durationMinutes: value.durationMinutes } : {}) } : {}),
+      ...(hasCategory ? { category: value.category } : {}),
+      ...(hasLocations ? { locations: [...value.locations] } : {}),
+      ...(hasDurationNumber ? { durationMinutes: value.durationMinutes } : hasExplicitNullDuration ? { durationMinutes: null } : {}),
       preparation: [...value.preparation],
       exclusions: [...value.exclusions],
       faq: value.faq.map((item) => ({
@@ -132,9 +148,6 @@ function normalizeService(service) {
         answer: item.answer
       }))
     };
-    if (value.category !== undefined && (!nonEmptyString(value.category) || value.category.length > 80 ||
-      !Array.isArray(value.locations) || !value.locations.length || value.locations.some(x => !['FACILITY', 'HOME', 'OUTDOOR'].includes(x)) ||
-      (value.durationMinutes !== undefined && (!Number.isSafeInteger(value.durationMinutes) || value.durationMinutes < 1 || value.durationMinutes > 1440)))) invalidResponse();
   }
 
   return Object.freeze({

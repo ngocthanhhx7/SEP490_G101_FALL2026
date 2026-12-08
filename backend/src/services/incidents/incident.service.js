@@ -3,6 +3,7 @@ import { hasRole } from '../../utils/roles.js';
 import { AppError } from '../../utils/app-error.js';
 import { workflowTasks } from '../care/workflow-snapshot.service.js';
 import { visitInitialNetVnd } from '../booking-proposals/booking-cancellation.service.js';
+import { eligibleStaffCancelReasons } from '../../validators/booking-cancellation.validator.js';
 
 export const INCIDENT_STATES = Object.freeze([
   'OPEN',
@@ -512,6 +513,8 @@ function safeCase(record, actor, visit, extras = {}) {
           }
         : null
   };
+  if (extras.reporter !== undefined) result.reporter = extras.reporter;
+  else if (record.reporter !== undefined) result.reporter = record.reporter;
   if (operational(actor)) {
     result.involvedActorRefs = Array.isArray(record.involvedActorRefs)
       ? record.involvedActorRefs.map(safeId).filter(Boolean)
@@ -566,12 +569,12 @@ function safeCase(record, actor, visit, extras = {}) {
     else if (record.booking !== undefined) result.booking = record.booking;
     if (extras.visit !== undefined) result.visit = extras.visit;
     else if (record.visit !== undefined) result.visit = record.visit;
-    if (extras.reporter !== undefined) result.reporter = extras.reporter;
-    else if (record.reporter !== undefined) result.reporter = record.reporter;
     if (Number.isSafeInteger(extras.openDays)) result.openDays = extras.openDays;
     else if (Number.isSafeInteger(record.openDays)) result.openDays = record.openDays;
     if (typeof extras.overdueOver3Days === 'boolean') result.overdueOver3Days = extras.overdueOver3Days;
     else if (typeof record.overdueOver3Days === 'boolean') result.overdueOver3Days = record.overdueOver3Days;
+    if (extras.canCancelVisit !== undefined) result.canCancelVisit = extras.canCancelVisit;
+    if (extras.visitCancelled !== undefined) result.visitCancelled = extras.visitCancelled;
     if (extras.billing !== undefined) result.billing = extras.billing;
     if (extras.visitBilling !== undefined) result.visitBilling = extras.visitBilling;
     if (hasRole(actor.roles, 'ADMIN') && record.financialDecision)
@@ -1041,9 +1044,56 @@ export function createIncidentService({
         } else {
           extras.sitter = null;
         }
+        const customerId = customerIdOf(visit) ?? safeId(record.customerId, 'customerId');
+        if (customerId) {
+          const customerName = typeof tx.getUserName === 'function' ? await tx.getUserName(customerId) : null;
+          extras.customer = { id: customerId, displayName: customerName };
+        } else {
+          extras.customer = null;
+        }
+        extras.visit = {
+          id: idOf(visit.id ?? visit._id),
+          version: Number.isSafeInteger(visit.version) ? visit.version : 0,
+          state: visit.state ?? null,
+          startAt: visit.startAt instanceof Date ? visit.startAt.toISOString() : (visit.startAt ?? null),
+          endAt: visit.endAt instanceof Date ? visit.endAt.toISOString() : (visit.endAt ?? null),
+          checkInAt: visit.checkInAt instanceof Date ? visit.checkInAt.toISOString() : (visit.checkInAt ?? null),
+          serviceName: visit.snapshots?.serviceName ?? null
+        };
+        extras.visitCancelled = visit.state === 'CANCELLED';
+        extras.canCancelVisit = eligibleStaffCancelReasons({
+          visit,
+          booking: visit.booking ?? null,
+          incident: record,
+          now: nowValue(clock)
+        }).length > 0;
         if (record.proposal?.createdBy && typeof tx.getUserName === 'function') {
           extras.proposerName = await tx.getUserName(record.proposal.createdBy);
         }
+      }
+      const reportedEvent = Array.isArray(record.timeline)
+        ? record.timeline.find(entry => entry?.type === 'INCIDENT_REPORTED')
+        : null;
+      const reporterId = safeId(reportedEvent?.actorId, 'reporterId');
+      const reporterRole = ['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN'].includes(reportedEvent?.actorRole)
+        ? reportedEvent.actorRole
+        : (reporterId && reporterId === sitterIdOf(visit)
+            ? 'PET_SITTER'
+            : reporterId && reporterId === customerIdOf(visit)
+              ? 'CUSTOMER'
+              : null);
+      if (reporterId || reporterRole) {
+        let reporterName = null;
+        if (reporterId) {
+          if (extras.sitter?.id === reporterId) reporterName = extras.sitter.displayName ?? null;
+          else if (extras.customer?.id === reporterId) reporterName = extras.customer.displayName ?? null;
+          else if (typeof tx.getUserName === 'function') reporterName = await tx.getUserName(reporterId);
+        }
+        extras.reporter = {
+          id: reporterId || null,
+          displayName: reporterName,
+          role: reporterRole
+        };
       }
       return safeCase(record, input.actor, visit, extras);
     });

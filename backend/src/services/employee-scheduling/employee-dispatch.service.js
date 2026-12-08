@@ -5,6 +5,7 @@ import { createVisitWithdrawalService, hasPendingWithdrawal } from './visit-with
 import { handoverPending, urgentReplacement } from '../care/visit-handover-policy.service.js';
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
+import { DEMO_WORK_AREAS } from '../../constants/demo-work-areas.js';
 import { createSitterOfferService } from '../sitter-offer.service.js';
 import { fail, id, digest, exact, instant } from '../../validators/pet-care.validator.js';
 import { invitationInput, schedulingKey } from '../../validators/employee-scheduling.validator.js';
@@ -21,6 +22,8 @@ const STAFF_REVIEW_CODES = ['NO_ELIGIBLE_SITTER', 'DIRECTED_SCHEDULE_REVIEW_REQU
   'TRAVEL_REVIEW_REQUIRED', 'DAY_ORIGIN_MISSING', 'DISPATCH_SEARCH_LIMIT', 'SHIFT_START_REACHED'];
 // Another writer changed the visit first; the next run reads it again.
 const RETRY_ONLY_CODES = ['VERSION_CONFLICT', 'IDEMPOTENCY_CONFLICT'];
+const DEMO_AREA_LABELS = new Map(DEMO_WORK_AREAS.map(({ code, label }) => [code, label]));
+const resolveAreaLabel = (areaMap, code) => areaMap.get(code) ?? DEMO_AREA_LABELS.get(code) ?? code;
 const oid = value => new Types.ObjectId(value);
 
 function responseDeadline(offeredAt, startAt) {
@@ -201,21 +204,66 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     const codes = [...new Set(rows.map(row => row.areaCode).filter(Boolean))];
     return col('serviceareas').find({ _id: { $in: codes } }, { projection: { label: 1 }, maxTimeMS: 2000 }).limit(50).toArray();
   }
+  async function previouslyCaredPetIds(sitterId, rows) {
+    if (!/^[a-f0-9]{24}$/i.test(String(sitterId ?? ''))) return new Set();
+    const petIds = [...new Set(
+      rows.flatMap(row => Array.isArray(row?.pets) ? row.pets : [])
+        .map(pet => pet?.id)
+        .filter(value => value !== undefined && value !== null && String(value).trim())
+        .map(String)
+    )];
+    if (!petIds.length) return new Set();
+    const petValues = [...petIds, ...petIds.filter(value => /^[a-f0-9]{24}$/i.test(value)).map(oid)];
+    const completed = await col('visits').find({
+      sitterId: oid(sitterId),
+      $and: [
+        { $or: [{ state: 'COMPLETED' }, { state: 'STAFF_CLOSED', 'closureVerification.outcome': 'SERVICE_PERFORMED' }] },
+        { $or: [{ petIds: { $in: petValues } }, { 'snapshots.pets.id': { $in: petIds } }] }
+      ]
+    }, { projection: { petIds: 1, 'snapshots.pets.id': 1 }, maxTimeMS: 2000 }).limit(500).toArray();
+    const cared = new Set();
+    for (const visit of completed) {
+      for (const value of visit.petIds ?? []) cared.add(String(value));
+      for (const pet of visit.snapshots?.pets ?? []) if (pet?.id !== undefined && pet?.id !== null) cared.add(String(pet.id));
+    }
+    return cared;
+  }
+  async function decorateOffers(sitterId, rows) {
+    if (!rows.length) return [];
+    const [areas, caredPetIds] = await Promise.all([areaNames(rows), previouslyCaredPetIds(sitterId, rows)]);
+    const areaMap = new Map(areas.map(area => [area._id, area.label]));
+    return rows.map(row => ({
+      ...offerView(row),
+      areaLabel: resolveAreaLabel(areaMap, row.areaCode),
+      pets: (row.pets ?? []).map(pet => ({
+        ...pet,
+        ...(pet?.id !== undefined && caredPetIds.has(String(pet.id)) ? { previouslyCared: true } : {})
+      }))
+    }));
+  }
   const offers = createSitterOfferService({ clock, repository: {
     async listOffers({ sitterId, limit, cursor, state }) {
       if (cursor) id(cursor);
       const rows = await models.EmployeeVisitOffer.find({ sitterId, ...(cursor ? { _id: { $lt: cursor } } : {}), ...(state ? { state: state === 'HISTORY' ? { $ne: 'PENDING' } : state } : {}) })
         .sort({ _id: -1 }).limit(limit + 1).lean();
-      const areas = await areaNames(rows);
-      return { items: rows.slice(0, limit).map(row => ({ ...offerView(row), areaLabel: areas.find(area => area._id === row.areaCode)?.label ?? row.areaCode })), nextCursor: rows.length > limit ? String(rows[limit - 1]._id) : null };
+      return {
+        items: await decorateOffers(sitterId, rows.slice(0, limit)),
+        nextCursor: rows.length > limit ? String(rows[limit - 1]._id) : null
+      };
     },
-    async getOffer({ offerId, sitterId }) { id(offerId); return offerView(await models.EmployeeVisitOffer.findOne({ _id: offerId, sitterId }).lean()); },
+    async getOffer({ offerId, sitterId }) {
+      id(offerId);
+      const row = await models.EmployeeVisitOffer.findOne({ _id: offerId, sitterId }).lean();
+      if (!row) return null;
+      return (await decorateOffers(sitterId, [row]))[0];
+    },
     async listAssignedVisits({ sitterId, limit, cursor, state }) {
       if (cursor) id(cursor);
       const rows = await col('visits').find({ sitterId: oid(sitterId), state: state ?? { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'] },
         ...(cursor ? { _id: { $lt: oid(cursor) } } : {}) }).sort({ _id: -1 }).limit(limit + 1).toArray();
       const areas = await areaNames(rows);
-      return { items: rows.slice(0, limit).map(row => ({ areaLabel: areas.find(area => area._id === row.areaCode)?.label ?? row.areaCode, id: String(row._id), sitterId, state: row.state, version: row.version,
+      const areaMap = new Map(areas.map(area => [area._id, area.label]));
+      return { items: rows.slice(0, limit).map(row => ({ areaLabel: resolveAreaLabel(areaMap, row.areaCode), id: String(row._id), sitterId, state: row.state, version: row.version,
         canWithdraw: row.state === 'ASSIGNED' && !row.checkInAt && !hasPendingWithdrawal(row),
         handoverRequired: row.handoverRequired, handoverAccepted: row.handoverAccepted,
         startAt: row.startAt, endAt: row.endAt, serviceName: row.snapshots.serviceName, serviceAddress: row.snapshots.serviceAddress, areaCode: row.areaCode, pets: row.snapshots.pets })),

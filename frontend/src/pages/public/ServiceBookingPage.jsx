@@ -10,7 +10,7 @@ import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { canBookOnline, groomingPath, homeLocations, onlineLocations, isShopGrooming } from '../../utils/shop-grooming.js';
-import { Button, Dialog } from '../../components/ui/index.js';
+import { Button, Dialog, Select } from '../../components/ui/index.js';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
@@ -25,7 +25,8 @@ import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import {
   ADDRESS_NOT_SERVED, BOOKING_VISIT_LIMIT, BOOKING_VISIT_LIMIT_MESSAGE, BOOKING_VISITS_OVERLAP,
   CARE_INSTRUCTIONS_CONSENT_REQUIRED, CARE_INSTRUCTIONS_PROFILE_CHANGED,
-  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW, STAFF_PROPOSES_REPLACEMENT
+  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW,
+  RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE, STAFF_PROPOSES_REPLACEMENT
 } from '../../constants/booking-messages.js';
 import './service-booking.css';
 
@@ -87,8 +88,8 @@ function errorText(error, petName = 'bé') {
     MATCH_ALREADY_USED: 'Yêu cầu này đã tạo đơn. Vui lòng kiểm tra đơn của bạn.',
     MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
     ADDRESS_OUT_OF_SERVICE_AREA: ADDRESS_NOT_SERVED,
-    RESPONSIBILITY_POLICY_UNAVAILABLE: 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.',
-    RESPONSIBILITY_POLICY_CHANGED: 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.',
+    RESPONSIBILITY_POLICY_UNAVAILABLE,
+    RESPONSIBILITY_POLICY_CHANGED,
     VALIDATION_FAILED: 'Kiểm tra thời lượng, ngày giờ, địa chỉ và số buổi trước khi tiếp tục.' })[error.code]
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }
@@ -423,7 +424,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
     setStep(0);
     setPreview(null);
     setUncertain(false);
-    if (failure.code === 'CHECKOUT_ADDRESS_UNAVAILABLE') {
+    if (['CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
       setActiveVisit(visitIndex);
       setAddressId('');
       setAddressError(errorText(failure));
@@ -491,7 +492,8 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       } else if (failure.code === 'VISIT_SCHEDULE_OVERLAP') {
         returnToDraft(failure, values.length);
         setBookingConflict(PET_ALREADY_BOOKED(failure.fieldErrors?.petName ?? 'Bé'));
-      } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+      } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND',
+        'CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
         returnToDraft(failure, values.length);
       } else {
         setAvailable({ sitters: [] });
@@ -639,7 +641,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         : await api.confirm(command.current.body, command.current.key);
       onBooked(value);
     } catch (failure) {
-      if (['CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_ADDRESS_UNAVAILABLE'].includes(failure.code)) {
+      if (['CHECKOUT_QUOTE_EXPIRED', 'CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
         returnToDraft(failure);
         return;
       }
@@ -1119,11 +1121,21 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
   const session = useSession(), { serviceId } = useParams(), [params] = useSearchParams();
   const mobile = usePhoneApp();
   const navigate = useNavigate();
-  const catalog = useApiResource(loadCatalog), service = catalog.data?.services?.find(row => row.id === serviceId);
+  const [pickedServiceId, setPickedServiceId] = useState('');
+  const catalog = useApiResource(loadCatalog);
+  const catalogServices = useMemo(() => catalog.data?.services ?? [], [catalog.data]);
+  const bookableServices = useMemo(
+    () => catalogServices.filter(row => canBookOnline(row) || (isShopGrooming(row) && row.groomingBookingEnabled !== false)),
+    [catalogServices]
+  );
+  const effectiveServiceId = serviceId || pickedServiceId || bookableServices.find(canBookOnline)?.id || bookableServices[0]?.id || '';
+  const service = catalogServices.find(row => row.id === effectiveServiceId);
   const api = useMemo(() => createServiceBasketApi({ getCsrfToken: session.getCsrfToken }), [session.getCsrfToken]);
   if (catalog.status === 'loading') return <main className="pwc-page"><p role="status">Đang tải dịch vụ…</p></main>;
   if (!service) return <main className="pwc-page"><h1>Dịch vụ chưa khả dụng</h1>
-    <p role="alert" className="booking-error">Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.</p>
+    <p role="alert" className="booking-error">{serviceId
+      ? 'Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.'
+      : 'Hiện chưa có dịch vụ khả dụng để đặt trực tuyến.'}</p>
     <Link className="pwc-action-link" data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
   if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
@@ -1134,7 +1146,31 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
       <p role="alert" className="booking-error">Đặt online chỉ áp dụng cho dịch vụ có địa điểm chăm sóc đã công bố. Dịch vụ tắm và làm đẹp tại cửa hàng dùng luồng đặt lịch riêng.</p>
       <Link className="pwc-action-link" to="/services">Về danh mục</Link></main>;
   const visual = serviceVisual(service);
-  return <main className="pwc-page service-booking"><Link className="pwc-service-page-back pwc-action-link" data-page-back to={'/services/' + service.id}>← Chi tiết dịch vụ</Link>
+  return <main className="pwc-page service-booking">
+    <Link className="pwc-service-page-back pwc-action-link" data-page-back to={serviceId ? '/services/' + service.id : '/services'}>
+      {serviceId ? '← Chi tiết dịch vụ' : '← Danh mục dịch vụ'}
+    </Link>
+    {!serviceId && bookableServices.length > 0 && (
+      <div className="booking-service-picker">
+        <Select
+          label="Chọn dịch vụ"
+          value={effectiveServiceId}
+          onChange={event => {
+            const nextId = event.target.value;
+            const next = catalogServices.find(row => row.id === nextId);
+            if (next && isShopGrooming(next) && !canBookOnline(next)) {
+              navigate(groomingPath(next));
+              return;
+            }
+            setPickedServiceId(nextId);
+          }}
+        >
+          {bookableServices.map(row => (
+            <option key={row.id} value={row.id}>{row.name} — {formatCatalogPrice(row.price)}</option>
+          ))}
+        </Select>
+      </div>
+    )}
     <header className="booking-service"><img src={visual.src} alt={visual.alt} /><div><p>Đặt dịch vụ</p><h1>{service.name}</h1><p><strong>Giá cơ bản:</strong> {formatCatalogPrice(service.price)}</p><p className="booking-service__price-note">Giá thực tế phụ thuộc vào thú cưng, số buổi và các ưu đãi áp dụng.</p></div></header>
     {session.status === 'authenticated' && hasRole(session.user, 'CUSTOMER') ? params.get('booking') ? <BookingConfirmation api={api} />
       : <BookingFlow key={session.user.id + service.id} service={service} api={api} requireResponsibilityPolicy fixedVisitDuration requireCareConfirmation singlePetLayout mobile={mobile} onBooked={booking => {

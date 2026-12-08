@@ -88,6 +88,7 @@ export function groomingRuntimeModule({
   router.get('/staff/appointments/:id/pets/:petId/notes', staff, staffController.petNotes);
   router.post('/staff/appointments/:id/pets/:petId/assign', staff, csrf, staffController.assign);
   router.post('/staff/appointments/:id/pets/:petId/cancel', staff, csrf, staffController.cancel);
+  router.post('/staff/appointments/:id/cancel', staff, csrf, staffController.cancelAppointment);
   router.post('/staff/appointments/:id/no-show', staff, csrf, staffController.noShow);
   router.get('/staff/appointments/:id/hand-back-summary', staff, staffController.handBackSummary);
   router.post('/staff/appointments/:id/payments/cash', staff, csrf, staffController.recordCashPayment);

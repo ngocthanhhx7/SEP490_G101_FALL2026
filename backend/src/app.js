@@ -82,7 +82,7 @@ export function createApp({
       limit: config.rateLimitMax,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
-      skip: (req) => req.path === '/health',
+      skip: (req) => req.path === '/health' || (req.method === 'GET' && /^\/api\/v1\/products\/[0-9a-f]{24}\/photos\/[0-9a-f]{64}$/i.test(req.path)),
       handler: (req, res) =>
         res
           .status(429)
@@ -129,7 +129,7 @@ export function createApp({
   const sitterManagement = auth && typeof connection?.model === 'function'
     ? sitterManagementModule({ ...context, sessionService: auth.sessionService }) : null;
   const payroll = payrollRuntimeModule(context);
-  const checkout = bookingCheckoutRuntimeModule(context);
+  const checkout = bookingCheckoutRuntimeModule({ ...context, settlePaidBooking: financeSources?.settlePaidBooking });
   app.locals.bookingPaymentExpiry = checkout?.paymentExpiry ?? null;
   const employeeScheduling = employeeSchedulingRuntimeModule(context);
   const bookingChange = auth && checkout && employeeScheduling

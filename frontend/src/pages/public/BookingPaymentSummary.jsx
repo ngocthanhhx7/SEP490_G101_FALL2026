@@ -1,5 +1,6 @@
 import { CreditCard, ShieldCheck } from 'lucide-react';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './booking-payment-summary.css';
 
 const knownMoney = value => Number.isSafeInteger(value) && value >= 0;
@@ -45,7 +46,7 @@ export function BookingPaymentSummary({ booking, paymentAction, paymentDeadline,
   const mismatch = knownMoney(price.totalVnd) && knownMoney(booking.totalVnd) && price.totalVnd !== booking.totalVnd;
   return <div className="uc49-payment">
     <div className="uc49-payment__reference">
-      <p>Mã lịch đặt: <strong>{booking.bookingCode || booking.id}</strong></p>
+      <p>Mã lịch đặt: <strong title={booking.id}>{bookingDisplayCode(booking)}</strong></p>
       <span className="uc49-payment__status" data-state={booking.state}>{bookingStatus(booking.state)[0]}</span>
     </div>
     <div className="uc49-payment__grid">

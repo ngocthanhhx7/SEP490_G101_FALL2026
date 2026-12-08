@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_PET_STATUS_LABELS, GROOMING_PICKUP_LEAD_MINUTES,
-  GROOMING_REFUND_STATUS_LABELS, GROOMING_STAFF_STATUS_LABELS
+  GROOMING_REFUND_STATUS_LABELS, GROOMING_STAFF_STATUS_LABELS, msg163
 } from '../../constants/grooming-messages.js';
 import { bookingMoney } from '../../utils/booking-presentation.js';
 import {
@@ -25,6 +25,25 @@ export function canShowNoShow(doc) {
   if (typeof doc.canShowNoShowAction === 'boolean') return doc.canShowNoShowAction;
   return doc.status === 'BOOKED' && !doc.checkInAt && !doc.pickedUpAt
     && (doc.pets ?? []).every(pet => ['BOOKED', 'CANCELLED_NO_CHARGE'].includes(pet.status) && !pet.assignedSitterId);
+}
+
+function vietnamIsoDate(instant) {
+  const ms = Date.parse(instant ?? '');
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+}
+
+export function canShowShopCancel(doc) {
+  if (!doc) return false;
+  if (typeof doc.canShopCancel === 'boolean') return doc.canShopCancel;
+  if (!canShowNoShow(doc)) return false;
+  const hasBookedPet = (doc.pets ?? []).some(pet => pet.status === 'BOOKED');
+  if (!hasBookedPet) return false;
+  if (doc.localDate && doc.serverNow) {
+    const today = vietnamIsoDate(doc.serverNow);
+    if (today && doc.localDate < today) return false;
+  }
+  return true;
 }
 
 export function canMarkNoShowNow(doc) {
@@ -153,19 +172,26 @@ function statusSummaryCopy(statusKey, doc) {
 }
 
 export function StaffGroomingDetailPanel({
-  record, api, activeRefunds, busy, action, choices, sitterId, called, reason, pickupState,
-  canMarkNoShowApi, canMarkPickedUpApi, canCheckInApi,
-  onChoose, onSelectCancelPet, onSitterChange, onCalledChange, onReasonChange,
+  record, api, activeRefunds, busy, action, choices, sitterId, called, reason, reasonError = '', pickupState,
+  canMarkNoShowApi, canShopCancelApi = true, canMarkPickedUpApi, canCheckInApi, paymentCancelled = false, onClearCancel,
+  onChoose, onSitterChange, onCalledChange, onReasonChange,
   onPickupStateChange, onSaveAction, onCloseAction, onMarkNoShow, onMarkPickedUp,
   onCheckInSuccess, onCheckInError, onHandBackUpdated, onHandBackError, onRetryRefunds, onCounterCorrected
 }) {
+  const shopCancelReasonRef = useRef(null);
+  useEffect(() => {
+    if (action?.type === 'shop-cancel' && reasonError) {
+      shopCancelReasonRef.current?.focus();
+    }
+  }, [action?.type, reasonError]);
   const displayStatus = resolveDisplayStatus(record);
   const statusLabel = GROOMING_STAFF_STATUS_LABELS[displayStatus] ?? 'Chưa xác định';
   const pets = record.pets ?? [];
   const petCount = record.petCount ?? pets.length;
-  const cancellablePets = pets.filter(pet => ['BOOKED', 'CHECKED_IN'].includes(pet.status) && !pet.assignedSitterId);
+  const bookedPets = pets.filter(pet => pet.status === 'BOOKED');
   const showNoShow = canShowNoShow(record) && canMarkNoShowApi;
   const allowNoShow = showNoShow && canMarkNoShowNow(record);
+  const showShopCancel = canShowShopCancel(record) && canShopCancelApi;
   const showPickupBtn = canShowPickup(record) && canMarkPickedUpApi;
   const allowPickup = showPickupBtn && canMarkPickedUpNow(record);
   const showCheckInForm = displayStatus === 'NOT_ARRIVED' && canCheckInApi && Boolean(record.canCheckIn);
@@ -237,19 +263,19 @@ export function StaffGroomingDetailPanel({
           {pickupInfo.pickedUpAt ? ` · Đã đón lúc ${formatVietnamTime(pickupInfo.pickedUpAt)}` : ''}
         </p>
         {showPickupBtn && <div className="staff-grooming__pickup-actions">
-          <button
+          {allowPickup && <button
             type="button"
             className="staff-grooming__primary-btn"
-            disabled={busy || !refundsReady || !allowPickup}
+            disabled={busy || !refundsReady}
             onClick={() => onMarkPickedUp(record)}>
             Đã đón
-          </button>
+          </button>}
           <span className="staff-grooming-resolution__hint">
             {allowPickup
               ? 'Ghi nhận thú đã được đón từ nhà khách để chuẩn bị check-in.'
               : pickupHm
-                ? `Bấm được từ ${pickupHm} (2 giờ trước giờ hẹn).`
-                : 'Chỉ bấm được từ 2 giờ trước giờ hẹn.'}
+                ? `Ghi nhận đón từ ${pickupHm} (2 giờ trước giờ hẹn).`
+                : 'Chỉ ghi nhận đón từ 2 giờ trước giờ hẹn.'}
           </span>
         </div>}
       </div>}
@@ -304,7 +330,7 @@ export function StaffGroomingDetailPanel({
           </div>
         </div>}
 
-      {(showNoShow || cancellablePets.length > 0) && <div className="staff-grooming__noshow-box">
+      {(showNoShow || showShopCancel) && <div className="staff-grooming__noshow-box">
         <h3>Khách chưa đến</h3>
         <div className="staff-grooming__noshow-actions">
           {showNoShow && <button
@@ -314,11 +340,11 @@ export function StaffGroomingDetailPanel({
             onClick={() => onMarkNoShow(record)}>
             Ghi khách không đến
           </button>}
-          {cancellablePets.length > 0 && <button
+          {showShopCancel && <button
             type="button"
             className="staff-grooming__secondary-btn"
             disabled={busy || !refundsReady}
-            onClick={() => onChoose('cancel', cancellablePets[0], { fromShopCancel: true })}>
+            onClick={() => onChoose('shop-cancel', null)}>
             Cửa hàng huỷ lịch
           </button>}
         </div>
@@ -455,6 +481,8 @@ export function StaffGroomingDetailPanel({
         record={record}
         api={api}
         busy={busy}
+        paymentCancelled={paymentCancelled}
+        onClearCancel={onClearCancel}
         onUpdated={onHandBackUpdated}
         onError={onHandBackError}
       />}
@@ -514,18 +542,53 @@ export function StaffGroomingDetailPanel({
       </div>
     </div>}
 
-    {action?.type === 'cancel' && <div className="staff-grooming__action-box day-off-review__actions">
-      <h3>Hủy miễn phí cho {action.pet.name}</h3>
-      {action.fromShopCancel && cancellablePets.length > 1 && <label>Chọn thú cần hủy
-        <select
-          value={action.pet.id}
-          onChange={event => {
-            const nextPet = cancellablePets.find(item => item.id === event.target.value);
-            if (nextPet) onSelectCancelPet(nextPet);
-          }}>
-          {cancellablePets.map(pet => <option key={pet.id} value={pet.id}>{pet.name}</option>)}
+    {action?.type === 'shop-cancel' && <div className="staff-grooming__action-box day-off-review__actions">
+      <h3>Cửa hàng huỷ lịch</h3>
+      <p className="staff-grooming__unpaid-warning">{msg163(record.customerName || record.code, slotTimeLabel)}</p>
+      {bookedPets.length > 1 && (
+        <p className="staff-grooming-resolution__hint">
+          Huỷ toàn bộ lịch hẹn ({bookedPets.length} thú: {bookedPets.map(pet => pet.name).join(', ')}).
+        </p>
+      )}
+      <label htmlFor="staff-grooming-shop-cancel-reason">Lý do hủy
+        <textarea
+          ref={shopCancelReasonRef}
+          id="staff-grooming-shop-cancel-reason"
+          value={reason}
+          maxLength={1000}
+          rows={3}
+          aria-required="true"
+          aria-invalid={reasonError ? 'true' : undefined}
+          aria-describedby={reasonError ? 'staff-grooming-shop-cancel-reason-error' : undefined}
+          onChange={event => onReasonChange(event.target.value)}
+        />
+      </label>
+      {reasonError && (
+        <p id="staff-grooming-shop-cancel-reason-error" className="staff-grooming__field-error" role="alert">
+          {reasonError}
+        </p>
+      )}
+      {record.hasPickup && <label>Trạng thái đón thú
+        <select value={pickupState} onChange={event => onPickupStateChange(event.target.value)}>
+          <option value="">Chọn trạng thái đã xác minh</option>
+          <option value="NOT_DEPARTED">Chưa xuất phát, chưa đón thú — hoàn phí đón</option>
+          <option value="DEPARTED">Đã xuất phát hoặc đã đón — giữ phí đón</option>
         </select>
       </label>}
+      <div>
+        <button
+          type="button"
+          className="staff-grooming__primary-btn"
+          disabled={busy || !refundsReady || (record.hasPickup && !pickupState)}
+          onClick={onSaveAction}>
+          Xác nhận huỷ lịch
+        </button>
+        <button type="button" className="staff-grooming__secondary-btn" onClick={onCloseAction}>Đóng</button>
+      </div>
+    </div>}
+
+    {action?.type === 'cancel' && <div className="staff-grooming__action-box day-off-review__actions">
+      <h3>{`Hủy miễn phí cho ${action.pet.name}`}</h3>
       <label className="staff-grooming__checkbox-label">
         <input type="checkbox" checked={called} onChange={event => onCalledChange(event.target.checked)} />
         <span>Tôi xác nhận đã gọi cho khách hàng</span>

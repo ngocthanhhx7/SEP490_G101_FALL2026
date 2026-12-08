@@ -83,13 +83,14 @@ export function createSitterManagementService({ connection, cursorSecret, contac
         employmentType: { $ifNull: [{ $first: '$contracts.employmentType' }, 'MISSING'] } } }
     ];
   }
-  function pipeline(query, now) {
+  function pipeline(query, now, { activeOnly = false } = {}) {
     const match = { roles: 'PET_SITTER', synthetic: { $ne: true } };
-    if (query.view === 'staffList') match.state = 'ACTIVE';
+    if (activeOnly || query.view === 'staffList') match.state = 'ACTIVE';
     if (query.source === 'DEMO') match.fixtureKey = { $type: 'string', $ne: '' };
     if (query.source === 'REAL') match.$or = [{ fixtureKey: { $exists: false } }, { fixtureKey: null }, { fixtureKey: '' }];
     const filter = {};
     for (const key of ['status', 'employmentType', 'profileState']) if (query[key]) filter[key] = query[key];
+    if (activeOnly || query.view === 'staffList') filter.status = 'ACTIVE';
     if (query.area) filter.areas = query.area;
     if (query.search) {
       const pattern = { $regex: query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
@@ -306,7 +307,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
     if (query.view === 'staffList') return staffList(actor, query, now);
     const scope = context(actor, query, 'list');
     return snapshot(async session => {
-      const base = pipeline(query, now), pageMatch = [];
+      const base = pipeline(query, now, { activeOnly: true }), pageMatch = [];
       if (query.cursor) pageMatch.push({ $match: { _id: { $gt: oid(cursors.decode(query.cursor, scope).id) } } });
       const [result] = await aggregate('users', [...base, { $facet: {
         count: [{ $count: 'value' }], page: [...pageMatch, { $sort: { _id: 1 } }, { $limit: query.limit + 1 }]

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { COMMON_MESSAGES } from '../../constants/common-messages.js';
 import {
-  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142, MSG143, msg174
+  GROOMING_STAFF_STATUS_LABELS, GROOMING_STAFF_TABS, MSG142, MSG143, MSG164, msg174
 } from '../../constants/grooming-messages.js';
 import {
   formatStaffVnd, formatVietnamDateLong, formatVietnamDateShort, formatVietnamTime,
@@ -53,6 +54,7 @@ export function StaffGroomingResolutionPage({ api }) {
   const [choices, setChoices] = useState([]);
   const [sitterId, setSitterId] = useState('');
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState('');
   const [called, setCalled] = useState(false);
   const [pickupState, setPickupState] = useState('');
   const [refunds, setRefunds] = useState({ key: null, status: 'idle', items: [] });
@@ -66,6 +68,15 @@ export function StaffGroomingResolutionPage({ api }) {
   const [listRevision, setListRevision] = useState(0);
   const generation = useRef(0);
   const activeCode = params.get('code') ?? '';
+  const paymentCancelled = params.get('cancel') === 'true'
+    || ['CANCELLED', 'FAILED'].includes((params.get('status') ?? '').toUpperCase());
+  const clearCancelParams = useCallback(() => {
+    if (!params.get('cancel') && !params.get('status')) return;
+    const next = new globalThis.URLSearchParams(params);
+    next.delete('cancel');
+    next.delete('status');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   const supportsList = typeof api?.list === 'function';
   const basePicked = activeCode
     ? (record?.code === activeCode ? record : null)
@@ -191,7 +202,7 @@ export function StaffGroomingResolutionPage({ api }) {
     const token = ++generation.current;
     const currentId = selectedRecord.id;
     setAction({ type: actionName, pet, ...extra });
-    setChoices([]); setSitterId(''); setCalled(false); setReason(''); setPickupState(''); setError(''); setSuccess('');
+    setChoices([]); setSitterId(''); setCalled(false); setReason(''); setReasonError(''); setPickupState(''); setError(''); setSuccess('');
     if (actionName === 'assign') {
       try {
         const people = await api.candidates(currentId, pet.id);
@@ -292,32 +303,54 @@ export function StaffGroomingResolutionPage({ api }) {
   async function save() {
     if (!action || busy || !selectedRecord || !detailReady || activeRefunds.status !== 'success') return;
     const id = selectedRecord.id, version = selectedRecord.version, token = generation.current, selectedAction = action;
-    setBusy(true); setError(''); setSuccess('');
+    if (selectedAction.type === 'shop-cancel' && !reason.trim()) {
+      setReasonError(COMMON_MESSAGES.MSG01);
+      return;
+    }
+    setBusy(true); setError(''); setSuccess(''); setReasonError('');
     try {
-      const result = selectedAction.type === 'assign'
-        ? await api.assign(id, selectedAction.pet.id, sitterId, version)
-        : await api.cancel(id, selectedAction.pet.id, {
+      let result;
+      if (selectedAction.type === 'assign') {
+        result = await api.assign(id, selectedAction.pet.id, sitterId, version);
+      } else if (selectedAction.type === 'shop-cancel') {
+        result = await api.cancelAppointment(id, {
+          reason: reason.trim(),
+          expectedVersion: version,
+          ...(selectedRecord.hasPickup ? { pickupTransportState: pickupState } : {})
+        });
+      } else {
+        result = await api.cancel(id, selectedAction.pet.id, {
           customerContacted: called, reason: reason.trim(),
           expectedVersion: version,
           ...(selectedRecord.hasPickup ? { pickupTransportState: pickupState } : {})
         });
+      }
       if (token !== generation.current) return;
-      setSuccess(selectedAction.type === 'assign'
-        ? 'Đã phân công Pet Sitter đủ kỹ năng grooming cho thú được check-in.'
-        : `Đã hủy miễn phí cho thú. Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`);
+      if (selectedAction.type === 'assign') {
+        setSuccess('Đã phân công Pet Sitter đủ kỹ năng grooming cho thú được check-in.');
+      } else if (selectedAction.type === 'shop-cancel') {
+        const refundNote = result?.refundRecordedVnd > 0
+          ? ` Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`
+          : '';
+        setSuccess(`${MSG164}${refundNote}`);
+      } else {
+        setSuccess(`Đã hủy miễn phí cho thú. Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ; kế toán Paw World chuyển khoản ngoài hệ thống.`);
+      }
       setAction(null);
       await refreshAfterMutation(id, token);
     } catch (failure) {
       if (token !== generation.current) return;
       setError(failure?.code === 'VERSION_CONFLICT' ? 'Lịch đã thay đổi. Tìm lại lịch trước khi thao tác.'
         : failure?.code === 'GROOMING_PET_ALREADY_STARTED' ? 'Không thể đổi người chăm sóc khi bé đã bắt đầu làm.'
-          : failure?.code === 'PICKUP_STATUS_REQUIRED' ? 'Cần xác nhận xe đón đã xuất phát hay chưa.'
-            : failure?.code === 'COUNTER_CHECKOUT_CANCEL_REQUIRED'
-              ? 'Lịch này còn giao dịch VietQR tại quầy đang chờ thanh toán. Staff cần hủy hoặc đối soát giao dịch trong màn Đặt dịch vụ tại quầy trước khi xử lý lịch spa.'
-              : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
-                : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
-                  ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
-                  : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
+          : failure?.code === 'GROOMING_CANCEL_PAST_DATE' ? 'Chỉ có thể huỷ lịch hẹn trong hôm nay hoặc ngày sau.'
+            : failure?.code === 'GROOMING_NOT_CANCELLABLE' ? 'Chỉ có thể huỷ cả lịch khi khách chưa đến.'
+              : failure?.code === 'PICKUP_STATUS_REQUIRED' ? 'Cần xác nhận xe đón đã xuất phát hay chưa.'
+                : failure?.code === 'COUNTER_CHECKOUT_CANCEL_REQUIRED'
+                  ? 'Lịch này còn giao dịch VietQR tại quầy đang chờ thanh toán. Staff cần hủy hoặc đối soát giao dịch trong màn Đặt dịch vụ tại quầy trước khi xử lý lịch spa.'
+                  : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
+                    : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
+                      ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
+                      : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
     } finally { setBusy(false); }
   }
 
@@ -514,18 +547,20 @@ export function StaffGroomingResolutionPage({ api }) {
           sitterId={sitterId}
           called={called}
           reason={reason}
+          reasonError={reasonError}
           pickupState={pickupState}
           canMarkNoShowApi={typeof api?.markNoShow === 'function'}
           canMarkPickedUpApi={typeof api?.markPickedUp === 'function'}
           canCheckInApi={typeof api?.checkIn === 'function'}
+          paymentCancelled={Boolean(paymentCancelled && (!activeCode || selectedRecord?.code === activeCode))}
+          onClearCancel={clearCancelParams}
           onChoose={choose}
-          onSelectCancelPet={pet => setAction(current => current ? { ...current, pet } : current)}
           onSitterChange={setSitterId}
           onCalledChange={setCalled}
-          onReasonChange={setReason}
+          onReasonChange={value => { setReason(value); if (reasonError && value.trim()) setReasonError(''); }}
           onPickupStateChange={setPickupState}
           onSaveAction={save}
-          onCloseAction={() => setAction(null)}
+          onCloseAction={() => { setAction(null); setReasonError(''); }}
           onMarkNoShow={handleMarkNoShow}
           onMarkPickedUp={handleMarkPickedUp}
           onCheckInSuccess={handleCheckInSuccess}

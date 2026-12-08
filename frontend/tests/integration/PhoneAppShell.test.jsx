@@ -150,6 +150,11 @@ test('a product list never uses itself as the Back destination', async () => {
   expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/account');
 });
 
+test('booking picker Back opens the service catalog, matching desktop', async () => {
+  show({ role: 'CUSTOMER', path: '/booking' });
+  expect(await screen.findByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/services');
+});
+
 test('booking Back opens the selected service, with the catalog as fallback for an invalid ID', async () => {
   const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
   const booking = show({ role: 'CUSTOMER', path: '/booking/' + id });

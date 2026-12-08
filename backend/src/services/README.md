@@ -32,6 +32,12 @@ The save transaction rechecks eligibility and returns the existing
 creating a LOGIN challenge. Unknown/replaced contacts return
 `409 REGISTRATION_REQUIRED` without OTP persistence or delivery. Verification
 still rechecks authoritative contact/account state before issuing a session.
+A value the customer gave as the second contact at sign-up is a `SECONDARY_UNVERIFIED`
+Contact (see `constants/contact-states.js`): it owns nothing and blocks no one; the first
+LOGIN with it, when no account owns the value, signs in to that customer and makes it
+VERIFIED. Registration, contact change and approved-sitter provisioning end other claims
+on a value they prove. `customer-registration.service.js` stores birth date, gender and
+the second contact with the new Customer.
 
 `single-account-role.service.js` owns bounded existing-user inspection, the
 explicitly confirmed operator migration and validator-only recovery. It never
@@ -110,7 +116,10 @@ the photo; Admin has a separate authenticated reader for hidden products.
 `user-admin.service.js` owns role decisions, transactionally rechecks the acting
 Admin, prevents self role changes and preserves Pet Sitter review boundaries.
 Changes increment authEpoch/version, revoke sessions and audit old/new roles.
-The same service handles `POST /api/v1/users/:id/name-corrections`. An Admin
+The same service handles `POST /api/v1/users/:id/name-corrections` and
+`POST /api/v1/users/staff`. Admin staff creation creates `STAFF` or `SALE_STAFF`
+with `UNVERIFIED` email and phone contacts (each verified independently on first
+OTP login per GBR-27) and enforces global contact uniqueness with per-field errors. An Admin
 with CSRF protection can submit `fullName` and `expectedVersion` for Pet Sitter,
 Staff or Sale Staff. Saving checks the target's current role and version in the
 transaction and replaces the displayed name without revoking the target's session.

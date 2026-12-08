@@ -1,6 +1,7 @@
 import { Button } from '../../../components/ui/index.js';
 import { OperationsBadge, OperationsTable } from '../../../components/common/OperationsWorkspace.jsx';
 import { REASON_LABELS, actionFor, formatReasonTime } from '../../../utils/visit-board-format.js';
+import { staffCancelReasonsForRow } from '../../../utils/staff-visit-cancellation.js';
 import { ContactCell } from './ContactCell.jsx';
 import { ReassignLink, VisitBoardCustomer, VisitBoardSummary, canReassign } from './VisitBoardCells.jsx';
 
@@ -28,11 +29,24 @@ export const OUTSIDE_QUEUE_NOTE = 'Buổi nằm ngoài 50 ca đầu của hàng 
 function ActionCell({ row, api, openableIds, onAction, returnTo }) {
   const action = actionFor(row), reassign = canReassign(row) && row.reasons.some(reason => REASSIGN_REASONS.includes(reason.code));
   const extraWithdrawal = action?.kind !== 'withdrawal' && row.reasons.some(reason => reason.code === 'WITHDRAWAL_UNDER_12H');
-  if (!action) return reassign ? <ReassignLink row={row} returnTo={returnTo} /> : '—';
+  const canCancel = typeof api?.cancelVisit === 'function' && staffCancelReasonsForRow(row).length > 0;
+  const cancelButton = canCancel ? (
+    <button type="button" className="visit-board__cancel-btn" onClick={() => onAction(row, { kind: 'cancel', label: 'Huỷ buổi' })}>
+      Huỷ buổi
+    </button>
+  ) : null;
+  if (!action) {
+    if (!reassign && !cancelButton) return '—';
+    return <div className="visit-board__actions">
+      {reassign && <ReassignLink row={row} returnTo={returnTo} />}
+      {cancelButton}
+    </div>;
+  }
   if (action.kind === 'call') return <div className="visit-board__actions">
     <ContactCell row={row} label={action.label} party={action.party} api={api} />
     {extraWithdrawal && <button type="button" onClick={() => onAction(row, { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' })}>Xử lý yêu cầu rút</button>}
     {reassign && <ReassignLink row={row} returnTo={returnTo} />}
+    {cancelButton}
   </div>;
   // The dispatch dialog only opens for the rows the page loaded, so a visit beyond them is locked with the reason.
   const locked = action.kind === 'dispatch' && !api.dispatchDetails && openableIds && !openableIds.has(row.id);
@@ -42,6 +56,7 @@ function ActionCell({ row, api, openableIds, onAction, returnTo }) {
     {locked && <small id={noteId} className="visit-board__locked">{OUTSIDE_QUEUE_NOTE}</small>}
     {extraWithdrawal && <button type="button" onClick={() => onAction(row, { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' })}>Xử lý yêu cầu rút</button>}
     {reassign && <ReassignLink row={row} returnTo={returnTo} />}
+    {cancelButton}
   </div>;
 }
 

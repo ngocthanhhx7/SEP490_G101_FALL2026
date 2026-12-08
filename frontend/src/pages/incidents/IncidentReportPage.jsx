@@ -3,17 +3,13 @@ import { useParams } from 'react-router-dom';
 import { Button, Dialog, Notice, Select } from '../../components/ui/index.js';
 import { incidentApi } from '../../services/incident-api.js';
 import { PRIVATE_IMAGE_MAX_BYTES, privateImageApi } from '../../services/private-image-api.js';
+import {
+  INCIDENT_REPORT_CATEGORIES,
+  INCIDENT_SEVERITY_OPTIONS,
+  INCIDENT_URGENCY_OPTIONS
+} from '../../constants/incident-fields.js';
 import './incidents.css';
 
-const SEVERITIES = [['LOW', 'Thấp'], ['MEDIUM', 'Trung bình'], ['HIGH', 'Cao'], ['CRITICAL', 'Nghiêm trọng']];
-const URGENCIES = [['ROUTINE', 'Thông thường'], ['URGENT', 'Khẩn'], ['EMERGENCY', 'Khẩn cấp']];
-const CATEGORIES = [
-  ['HEALTH_OBSERVATION', 'Thú cưng ốm hoặc bị thương'],
-  ['ACCESS', 'Không vào được nhà'],
-  ['PROPERTY', 'Hư hỏng đồ đạc'],
-  ['MISSING_PET', 'Thú cưng bị lạc'],
-  ['OTHER', 'Khác']
-];
 const MAX_PHOTOS = 5;
 const PHOTO_TYPES = new Set(['image/jpeg', 'image/png']);
 const MSG01 = 'Trường này là bắt buộc.';
@@ -206,10 +202,10 @@ export function IncidentReportPage({
       )}
       <form className="incident-card incident-form" onSubmit={submit} noValidate aria-busy={status.state === 'saving'}>
         <Select label="Mức khẩn cấp" name="urgency" value={form.urgency} onChange={update} disabled={disabled}>
-          {URGENCIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {INCIDENT_URGENCY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>
         <Select label="Mức độ" name="severity" value={form.severity} onChange={update} disabled={disabled}>
-          {SEVERITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {INCIDENT_SEVERITY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </Select>
         <div className="incident-field-group">
           <Select
@@ -221,7 +217,7 @@ export function IncidentReportPage({
             error={fieldErrors.category || undefined}
           >
             <option value="">Chọn loại sự cố</option>
-            {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {INCIDENT_REPORT_CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
         </div>
         <label className="incident-field">

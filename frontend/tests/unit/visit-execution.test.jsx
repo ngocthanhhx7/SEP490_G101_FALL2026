@@ -562,3 +562,62 @@ test('selected pet filter persists across 1s clock ticks and draft edits', async
     jest.useRealTimers();
   }
 });
+
+test('check-in and check-out photo pickers render Vietnamese controls, keep attributes, and support focus jump', async () => {
+  const assignedApi = {
+    execution: jest.fn().mockResolvedValue({
+      data: { visitId: 'visit', version: 1, state: 'ASSIGNED', checklistItemIds: ['service-scope'], checklist: [] }
+    }),
+    uploadEvidence: jest.fn()
+  };
+  const { unmount } = render(<VisitExecution api={assignedApi} visitId="visit" />);
+  const checkInInput = await screen.findByLabelText('Ảnh tại ca chăm sóc');
+  expect(checkInInput).toHaveAttribute('id', 'visit-check-in-photo');
+  expect(checkInInput).toHaveAttribute('accept', 'image/jpeg,image/png');
+  expect(checkInInput).toHaveAttribute('capture', 'environment');
+  expect(checkInInput).toHaveAttribute('aria-label', 'Ảnh tại ca chăm sóc');
+  expect(screen.getByRole('button', { name: 'Chọn ảnh' })).toBeEnabled();
+  expect(screen.getByText('Chưa chọn ảnh nào')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Đi tới mục này' }));
+  expect(checkInInput).toHaveFocus();
+
+  const clickSpy = jest.spyOn(checkInInput, 'click').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn ảnh' }));
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  clickSpy.mockRestore();
+
+  fireEvent.change(checkInInput, {
+    target: { files: [new globalThis.File(['synthetic'], 'checkin-milo.png', { type: 'image/png' })] }
+  });
+  expect(screen.getByRole('button', { name: 'Đổi ảnh' })).toBeVisible();
+  expect(screen.getByText('checkin-milo.png')).toBeVisible();
+  expect(screen.queryByText('Chưa chọn ảnh nào')).not.toBeInTheDocument();
+
+  unmount();
+
+  const inProgressApi = {
+    execution: jest.fn().mockResolvedValue({
+      data: {
+        visitId: 'visit',
+        version: 2,
+        state: 'IN_PROGRESS',
+        checklistSaved: true,
+        checklistItemIds: ['service-scope'],
+        checklist: [{ itemId: 'service-scope', status: 'DONE' }]
+      }
+    }),
+    uploadEvidence: jest.fn()
+  };
+  render(<VisitExecution api={inProgressApi} visitId="visit" />);
+  const checkOutInput = await screen.findByLabelText('Ảnh tại ca chăm sóc');
+  expect(checkOutInput).toHaveAttribute('accept', 'image/jpeg,image/png');
+  expect(checkOutInput).toHaveAttribute('capture', 'environment');
+  expect(screen.getByRole('button', { name: 'Chọn ảnh' })).toBeEnabled();
+  expect(screen.getByText('Chưa chọn ảnh nào')).toBeVisible();
+  fireEvent.change(checkOutInput, {
+    target: { files: [new globalThis.File(['synthetic'], 'checkout-milo.jpg', { type: 'image/jpeg' })] }
+  });
+  expect(screen.getByRole('button', { name: 'Đổi ảnh' })).toBeVisible();
+  expect(screen.getByText('checkout-milo.jpg')).toBeVisible();
+});
