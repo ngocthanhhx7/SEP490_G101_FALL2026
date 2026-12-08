@@ -113,7 +113,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
     } catch (error) {
       setNotice({ state: error?.status === 403 ? 'forbidden' : 'error', message: error?.code === 'VERSION_CONFLICT'
         ? 'Thẩm định đã thay đổi. Tải lại hồ sơ trước khi lưu.'
-        : error?.status === 422 ? 'Kiểm tra lại thời gian gọi và kết quả phỏng vấn.'
+        : error?.status === 422 ? 'Kiểm tra lại thời gian gọi, kết quả phỏng vấn và ghi chú.'
           : 'Chưa xác nhận được kết quả lưu thẩm định. Vui lòng thử lại.' });
     } finally { setBusy(false); }
   }

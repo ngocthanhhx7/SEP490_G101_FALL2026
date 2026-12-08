@@ -197,4 +197,10 @@ test('IT-N44: Admin can save interview note alone at INTERVIEW with MSG51 toast 
   expect(screen.getByLabelText('Ghi chú')).toHaveValue('Hẹn gọi lại 15h chiều mai');
   expect(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' })).toBeDisabled();
   expect(api.decide).not.toHaveBeenCalled();
+
+  // 422 assessment save error mentions call time, interview outcome and note
+  api.saveAssessment.mockRejectedValueOnce({ status: 422, code: 'VALIDATION_FAILED' });
+  fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Cập nhật ghi chú lỗi 422' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thẩm định' }));
+  expect(await screen.findByText('Kiểm tra lại thời gian gọi, kết quả phỏng vấn và ghi chú.')).toBeVisible();
 });

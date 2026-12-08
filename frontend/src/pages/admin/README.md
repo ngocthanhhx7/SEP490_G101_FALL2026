@@ -93,8 +93,10 @@ uses recorded audit timestamps, never inferred completion of missing stages.
 Email queue state is visible separately from the application state.
 
 The Admin review page saves four checks before interview. During interview it
-records the call time in Vietnam and the outcome. The approval button requires
-saved checks, a passed interview with a call time, and contract verification.
+records the call time in Vietnam, the outcome and the optional `interviewNote`
+("Ghi chú"), keeping the application at `INTERVIEW` with MSG51 until an explicit
+decision is submitted. The approval button requires saved checks, a passed
+interview with a call time, and contract verification.
 
 `ProductOrderManagementPage` is the `/admin/product-orders` screen for Admin and Sale Staff to process shop orders:
 tabs with counts (to prepare, awaiting pickup, in transit, returning, all), selectable through the `tab` query parameter,

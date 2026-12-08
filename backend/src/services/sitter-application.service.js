@@ -14,7 +14,7 @@ import { createDomainNotifications } from './notifications/domain-notifications.
 import { fixtureOperatorFilter, hasAnyFixtureAccount, isFixtureKey } from './fixture-isolation.service.js';
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
-import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
+import { normalizeInterviewNote, validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
 import { SITTER_FIELD_MESSAGES, validateSitterApplicationFields } from '../validators/sitter-application-intake.validator.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -724,8 +724,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     if (!['APPROVE', 'REJECT'].includes(action) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) invalid();
     const reason = safeText(body.reason, { min: 3, max: 1000, field: 'reason' });
     const hasInterviewNote = Object.hasOwn(body, 'interviewNote') && body.interviewNote !== undefined;
-    const interviewNote = !hasInterviewNote || body.interviewNote === '' ? null
-      : safeText(body.interviewNote, { max: 2000, field: 'interviewNote' });
+    const interviewNote = hasInterviewNote ? normalizeInterviewNote(body.interviewNote) : null;
     if (!Types.ObjectId.isValid(applicationId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const id = new Types.ObjectId(applicationId);
     const key = validateIdempotencyKey(idempotencyKey);

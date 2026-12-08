@@ -375,10 +375,21 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   const MainContent = embedded ? 'section' : 'main';
   const mainRef = useRef(null);
   const detailOpenerRef = useRef(null);
+  const detailFocusFrameRef = useRef(null);
+  const detailFocusCleanupRef = useRef(null);
   const decisionFeedbackRef = useRef(null);
+  const cancelDetailFocusRestore = useCallback(() => {
+    if (detailFocusFrameRef.current !== null) {
+      window.cancelAnimationFrame(detailFocusFrameRef.current);
+      detailFocusFrameRef.current = null;
+    }
+    detailFocusCleanupRef.current?.();
+    detailFocusCleanupRef.current = null;
+  }, []);
   useEffect(() => {
     mainRef.current?.focus({ preventScroll: true });
-  }, []);
+    return cancelDetailFocusRestore;
+  }, [cancelDetailFocusRestore]);
   const request = useMemo(
     () =>
       apiRequest ??
@@ -435,6 +446,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
 
   function applyFilters(event) {
     event.preventDefault();
+    cancelDetailFocusRestore();
     setFilters({ ...filters, search: searchInput.trim() });
     setCursor('');
     setCursorHistory([]);
@@ -442,6 +454,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function changeFilter(key, value) {
+    cancelDetailFocusRestore();
     const next = { ...filters, [key]: value };
     setFilters(next);
     setCursor('');
@@ -450,6 +463,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function openDecision(action, user) {
+    cancelDetailFocusRestore();
     setDecision({ action, user });
     setReason('');
     setReasonError('');
@@ -459,13 +473,29 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function openDetail(userId, opener = document.activeElement) {
+    cancelDetailFocusRestore();
     detailOpenerRef.current = opener;
     setSelectedId(userId);
   }
 
   function closeDetail() {
+    cancelDetailFocusRestore();
     setSelectedId('');
-    window.requestAnimationFrame(() => {
+    const abortRestore = () => cancelDetailFocusRestore();
+    document.addEventListener('pointerdown', abortRestore, true);
+    document.addEventListener('keydown', abortRestore, true);
+    document.addEventListener('focusin', abortRestore, true);
+    detailFocusCleanupRef.current = () => {
+      document.removeEventListener('pointerdown', abortRestore, true);
+      document.removeEventListener('keydown', abortRestore, true);
+      document.removeEventListener('focusin', abortRestore, true);
+    };
+    detailFocusFrameRef.current = window.requestAnimationFrame(() => {
+      detailFocusFrameRef.current = null;
+      detailFocusCleanupRef.current?.();
+      detailFocusCleanupRef.current = null;
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
       const opener = detailOpenerRef.current;
       (opener?.isConnected ? opener : mainRef.current)?.focus({ preventScroll: true });
     });

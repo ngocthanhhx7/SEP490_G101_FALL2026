@@ -15,7 +15,7 @@ function callTime(value) {
   return time;
 }
 
-function normalizeInterviewNote(value) {
+export function normalizeInterviewNote(value) {
   if (value === null) return null;
   if (typeof value !== 'string' || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) {
     fail('VALIDATION_FAILED', 'Interview note must be valid text');

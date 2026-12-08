@@ -945,3 +945,33 @@ test('IT-N44: Admin saves interview note at INTERVIEW without callAt or outcome;
     interviewNote: 'Ứng viên hẹn gọi lại chiều mai.'
   });
 });
+
+test('POST /decisions normalizes null and whitespace-only interviewNote to null without 422', async () => {
+  const instance = app();
+  const admin = await login('ADMIN');
+  const headers = key => ({
+    Cookie: admin.cookie, 'X-CSRF-Token': admin.csrf, Origin: 'http://127.0.0.1', Host: '127.0.0.1', 'Idempotency-Key': key
+  });
+
+  // Case 1: interviewNote: null clears previously saved note instead of returning 422
+  const first = await submit(instance, applicationBody({ email: 'decide-null@example.test', phone: '0912345601', identityNumber: '012345678911' }), 'decide-null-sub').expect(201);
+  const firstId = first.body.data.id;
+  await advanceToInterview(instance, admin, firstId);
+  await saveAssessment(instance, admin, firstId, { ...assessmentInput(2, 2, { callAt: new Date(clockNow).toISOString(), outcome: 'PASSED' }), interviewNote: 'Ghi chú tạm' });
+  await request(instance).post(`/api/v1/applications/${firstId}/decisions`).set(headers('decide-too-long'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Không phù hợp khung giờ', interviewNote: 'x'.repeat(2001) }).expect(422);
+  await request(instance).post(`/api/v1/applications/${firstId}/decisions`).set(headers('decide-null-note'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Không phù hợp khung giờ', interviewNote: null }).expect(200);
+  const firstDetail = await request(instance).get(`/api/v1/applications/${firstId}`).set('Cookie', admin.cookie).expect(200);
+  expect(firstDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: null });
+
+  // Case 2: whitespace-only interviewNote normalizes to null instead of returning 422
+  const second = await submit(instance, applicationBody({ email: 'decide-ws@example.test', phone: '0912345602', identityNumber: '012345678912' }), 'decide-ws-sub').expect(201);
+  const secondId = second.body.data.id;
+  await advanceToInterview(instance, admin, secondId);
+  await saveAssessment(instance, admin, secondId, { ...assessmentInput(2, 2, { callAt: new Date(clockNow).toISOString(), outcome: 'PASSED' }), interviewNote: 'Ghi chú cũ' });
+  await request(instance).post(`/api/v1/applications/${secondId}/decisions`).set(headers('decide-ws-note'))
+    .send({ expectedVersion: 2, action: 'REJECT', reason: 'Chưa đáp ứng khu vực', interviewNote: '   \t\n  ' }).expect(200);
+  const secondDetail = await request(instance).get(`/api/v1/applications/${secondId}`).set('Cookie', admin.cookie).expect(200);
+  expect(secondDetail.body.data).toMatchObject({ state: 'REJECTED', interviewNote: null });
+});

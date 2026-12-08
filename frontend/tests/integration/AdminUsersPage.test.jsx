@@ -373,3 +373,47 @@ test('IT-N36 hides lock/unlock actions for ADMIN and PET_SITTER in detail dialog
   const customerDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
   expect(await customerDialog.findByRole('button', { name: 'Khóa tài khoản' })).toBeVisible();
 });
+
+test('closeDetail cancels pending focus restoration when a row action menu opens before the next animation frame', async () => {
+  const scheduled = [];
+  const rafSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    const id = scheduled.length + 1;
+    scheduled.push({ id, callback, cancelled: false });
+    return id;
+  });
+  const cafSpy = jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => {
+    const entry = scheduled.find(item => item.id === id);
+    if (entry) entry.cancelled = true;
+  });
+  try {
+    const customer = { ...userRecord, id: '65f000000000000000000095', displayName: 'Khách hàng thử', roles: ['CUSTOMER'], state: 'ACTIVE' };
+    const apiRequest = jest.fn(async path => {
+      if (path.startsWith('/users?')) return { status: 200, data: { users: [customer], nextCursor: null } };
+      return { status: 200, data: customer };
+    });
+    render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: admin }) }}>
+      <AdminUsersPage embedded apiRequest={apiRequest} />
+    </SessionProvider></MemoryRouter>);
+    const opener = await screen.findByRole('button', { name: 'Mở hồ sơ Khách hàng thử' });
+    opener.focus();
+    fireEvent.click(opener);
+    const detailDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+    expect(await detailDialog.findByText('Khách hàng thử')).toBeVisible();
+
+    // Close detail (queues rAF focus restore), then immediately open row action menu before rAF fires.
+    fireEvent.click(detailDialog.getByRole('button', { name: 'Đóng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Thao tác Khách hàng thử' }));
+    const menu = await screen.findByRole('menu', { name: 'Thao tác Khách hàng thử' });
+
+    // Even if queued animation frames are drained now, the menu stays open and focused.
+    for (const entry of scheduled) {
+      if (!entry.cancelled) entry.callback(0);
+    }
+    expect(menu).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Khóa tài khoản' })).toBeInTheDocument();
+  } finally {
+    rafSpy.mockRestore();
+    cafSpy.mockRestore();
+  }
+});
