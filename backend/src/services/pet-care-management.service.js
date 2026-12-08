@@ -83,9 +83,10 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     const idSet = new Set(resourceIds.map(String));
     const options = { ...(session ? { session } : {}), maxTimeMS: 2000 };
     const visitFilter = {
+      ...customerFilter,
       ...(kind === 'pet'
         ? { petIds: { $in: variants } }
-        : { ...customerFilter, $or: [{ addressId: { $in: variants } }, { 'snapshots.pickup.addressId': { $in: variants } }] }),
+        : { $or: [{ addressId: { $in: variants } }, { 'snapshots.pickup.addressId': { $in: variants } }] }),
       state: { $nin: FINISHED_VISIT_STATES }
     };
     const groomingFilter = {

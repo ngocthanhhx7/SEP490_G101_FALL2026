@@ -9,7 +9,7 @@ function fixture({visitState,empty=false}={}) {
  let committed={pets:empty?[]:[{_id:PET,ownerId:OWNER,state:'ACTIVE',version:0,...input()},
   {_id:'444444444444444444444444',ownerId:OTHER,state:'ACTIVE',version:0,...input(),name:'Pet khác chủ'},
   {_id:'555555555555555555555555',ownerId:OWNER,state:'ARCHIVED',version:0,...input()}],commands:new Map(),
-  visits:visitState?[{_id:'synthetic-visit',petIds:[PET],state:visitState}]:[]};
+  visits:visitState?[{_id:'synthetic-visit',customerId:OWNER,petIds:[PET],state:visitState}]:[]};
  function matches(row,filter) {return Boolean(row)&&Object.entries(filter).every(([key,value])=>{
   if(value&&typeof value==='object') {
    if('$in' in value)return (Array.isArray(row[key])?row[key]:[row[key]]).some(v=>value.$in.some(x=>String(v)===String(x)));
