@@ -39,14 +39,15 @@ export function normalizeRegistrationContact(channel, value) {
 }
 
 /**
- * Sign-up phone (MSG03): ten digits starting with 0; spaces, dots, hyphens and
- * brackets are ignored and +84 is the same number. Returns E.164 (+84…) or null.
+ * Sign-up phone (MSG03): a mobile number of ten digits starting with 03, 05, 07, 08
+ * or 09, the numbers SMS OTP can reach (same rule as the backend); spaces, dots,
+ * hyphens and brackets are ignored and +84 is the same number. Returns E.164 (+84…) or null.
  */
 export function normalizeSignUpPhone(value) {
   if (typeof value !== 'string') return null;
   const compact = value.trim().replace(/[\s.()-]/g, '');
-  if (/^0[1-9]\d{8}$/.test(compact)) return `+84${compact.slice(1)}`;
-  return /^\+84[1-9]\d{8}$/.test(compact) ? compact : null;
+  if (/^0[35789]\d{8}$/.test(compact)) return `+84${compact.slice(1)}`;
+  return /^\+84[35789]\d{8}$/.test(compact) ? compact : null;
 }
 
 export function createCustomerRegistrationApi({ fetchImpl = (...args) => fetch(...args) } = {}) {

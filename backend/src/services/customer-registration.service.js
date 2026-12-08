@@ -2,7 +2,8 @@ import { AppError } from '../utils/app-error.js';
 import { normalizePersonNamePart, resolveStructuredPersonName } from '../utils/person-name.js';
 import { identityModels } from '../models/identity.model.js';
 import { userModel as createUserModel } from '../models/user.model.js';
-import { OWNING_CONTACT_STATES, SECONDARY_UNVERIFIED } from '../constants/contact-states.js';
+import { OWNING_CONTACT_STATES } from '../constants/contact-states.js';
+import { createSecondaryClaim, releaseSecondaryClaims } from './secondary-contact-claims.service.js';
 import {
   CONTACT_FIELDS,
   parseRegistrationBirthDate,
@@ -120,16 +121,20 @@ export function createCustomerRegistrationHandler({ connection, User, models = i
         verifiedAt: new Date(now),
       }], { session: mongoSession });
       // The registering customer now owns the value, so earlier sign-up claims on it end.
-      await models.Contact.updateMany({ channel, lookupKey: contactLookup, state: SECONDARY_UNVERIFIED },
-        { $set: { state: 'REPLACED' } }, { session: mongoSession });
+      await releaseSecondaryClaims(models.Contact, { channel, lookupKey: contactLookup }, mongoSession);
       if (secondaryContact) {
-        await models.Contact.create([{
-          userId: user._id,
-          channel: secondaryContact.channel,
-          canonicalCiphertext: contactCrypto.encrypt(secondaryContact.canonicalValue),
-          lookupKey: secondaryContact.contactLookup,
-          state: SECONDARY_UNVERIFIED,
-        }], { session: mongoSession });
+        try {
+          await createSecondaryClaim(models.Contact, {
+            userId: user._id,
+            channel: secondaryContact.channel,
+            lookupKey: secondaryContact.contactLookup,
+            canonicalCiphertext: contactCrypto.encrypt(secondaryContact.canonicalValue)
+          }, mongoSession);
+        } catch (error) {
+          // Someone came to own the second value after the check above.
+          if (isContactUniqueConflict(error)) throw contactTaken([CONTACT_FIELDS[secondaryContact.channel]]);
+          throw error;
+        }
       }
       const issuedSession = await sessionService.issueInTransaction(user, mongoSession, { rememberDevice: false });
       return Object.freeze({ session: issuedSession });

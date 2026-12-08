@@ -14,7 +14,9 @@ const SECOND_PHONE = { channel: 'PHONE', contact: '+84912345678' };
 const SECOND_EMAIL = { channel: 'EMAIL', contact: 'hello@pawworld.com' };
 
 function renderRegistration(api = {}, { policies = syntheticPolicies, intent, onVerified } = {}) {
-  const sessionAdapter = { resolve: jest.fn().mockResolvedValue({ status: 'guest' }) };
+  // The page only calls refresh(). A session check that stays pending cannot update SessionProvider
+  // after a synchronous test has returned, which React reports as an update outside act(...).
+  const sessionAdapter = { resolve: jest.fn(() => new Promise(() => {})) };
   const view = render(<MemoryRouter initialEntries={['/register']}>
     <SessionProvider adapter={sessionAdapter}><PublicPolicyProvider policies={policies}>
       <Routes><Route path="/register" element={<CustomerRegistrationPage api={api} intent={intent} onVerified={onVerified} />} /></Routes>
@@ -166,14 +168,14 @@ test('phase 2 requires both a valid email and phone before sending any OTP', () 
   expect(screen.getByRole('group', { name: 'Nhận mã OTP qua' })).toHaveAccessibleDescription(
     'Số điện thoại vẫn được lưu và sẽ được xác minh vào lần đầu bạn đăng nhập bằng số điện thoại.'
   );
-  expect(screen.getByText('10 số, bắt đầu bằng 0. Ví dụ: 0912 345 678.')).toBeVisible();
+  expect(screen.getByText('Số di động 10 số, đầu 03, 05, 07, 08 hoặc 09. Ví dụ: 0912 345 678.')).toBeVisible();
   clickSendOtp();
   expect(screen.getAllByText(MSG01)).toHaveLength(2);
   expect(screen.getByRole('textbox', { name: 'Email' })).toHaveFocus();
 
   const phone = screen.getByRole('textbox', { name: 'Số điện thoại' });
-  // MSG03: ten digits starting with 0 (or the same number with +84); other countries are refused.
-  for (const value of ['12345', '091234567', '+12025550123', '0012345678']) {
+  // MSG03: a ten-digit mobile number (03, 05, 07, 08, 09) or the same number with +84; landlines and other countries are refused.
+  for (const value of ['12345', '091234567', '+12025550123', '0012345678', '0212345678', '+84612345678']) {
     fillContact({ email: 'hello@pawworld.com', phone: value });
     clickSendOtp();
     expect(screen.getByText(MSG03)).toHaveAttribute('id', phone.getAttribute('aria-describedby'));

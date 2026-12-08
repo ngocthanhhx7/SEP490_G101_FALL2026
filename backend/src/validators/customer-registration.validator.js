@@ -41,16 +41,17 @@ export function parseRegistrationEmail(value) {
 }
 
 /**
- * Phone: a Vietnamese number of 10 digits starting with 0 (MSG03). Spaces, dots,
- * hyphens and brackets are ignored; the +84 form the web client sends is the same
- * number. The stored value is E.164 (+84 and nine digits).
+ * Phone: a Vietnamese mobile number of 10 digits starting with 03, 05, 07, 08 or 09
+ * (MSG03), the numbers SMS OTP can reach; the counter and the SMS sender accept the
+ * same prefixes. Spaces, dots, hyphens and brackets are ignored; the +84 form the web
+ * client sends is the same number. The stored value is E.164 (+84 and nine digits).
  */
 export function parseRegistrationPhone(value) {
   if (isBlank(value)) return { error: 'MSG01' };
   if (typeof value !== 'string' || value.length > 32) return { error: 'MSG03' };
   const compact = value.trim().replace(/[\s.()-]/g, '');
-  if (/^0[1-9]\d{8}$/.test(compact)) return { value: `+84${compact.slice(1)}` };
-  if (/^\+84[1-9]\d{8}$/.test(compact)) return { value: compact };
+  if (/^0[35789]\d{8}$/.test(compact)) return { value: `+84${compact.slice(1)}` };
+  if (/^\+84[35789]\d{8}$/.test(compact)) return { value: compact };
   return { error: 'MSG03' };
 }
 

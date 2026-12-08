@@ -62,7 +62,7 @@
 .pwc-registration-hub .registration-field input[aria-invalid='true'],
 .pwc-registration-hub .registration-field select[aria-invalid='true'] { border-color: #a52232; }
 .pwc-registration-hub .registration-field input:focus,
-.pwc-registration-hub .registration-field select:focus { border-color: #d39a00; box-shadow: 0 0 0 3px rgb(250 204 21 / 25%); outline: 0; }
+.pwc-registration-hub .registration-field select:focus { border-color: #d39a00; box-shadow: 0 0 0 3px rgb(250 204 21 / 25%); }
 .registration-contact-readonly { position: relative; }
 .pwc-registration-hub .registration-contact-readonly > input {
   width: 100%;

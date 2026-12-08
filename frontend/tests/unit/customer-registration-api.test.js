@@ -70,11 +70,13 @@ test('rejects malformed envelopes and maps network failure safely', async () => 
     .rejects.toMatchObject({ code: 'NETWORK_ERROR' });
 });
 
-test('sign-up phone follows MSG03: ten digits starting with 0, or the same number with +84', () => {
+test('sign-up phone follows MSG03: a ten-digit mobile number (03, 05, 07, 08, 09), or the same number with +84', () => {
   expect(normalizeSignUpPhone('0912 345 678')).toBe('+84912345678');
   expect(normalizeSignUpPhone('091.234.5678')).toBe('+84912345678');
   expect(normalizeSignUpPhone('+84 912 345 678')).toBe('+84912345678');
-  for (const value of ['+1 (202) 555-0123', '84912345678', '091234567', '0012345678', '', null]) {
+  for (const prefix of ['03', '05', '07', '08']) expect(normalizeSignUpPhone(`${prefix}12345678`)).toBe(`+84${prefix.slice(1)}12345678`);
+  for (const value of ['+1 (202) 555-0123', '84912345678', '091234567', '0012345678', '0212345678', '0412345678',
+    '0612345678', '+84212345678', '', null]) {
     expect(normalizeSignUpPhone(value)).toBeNull();
   }
 });

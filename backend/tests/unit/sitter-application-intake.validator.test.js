@@ -38,6 +38,7 @@ describe('validateSitterApplicationFields', () => {
   test('uses the SRS messages for email (MSG02) and phone (MSG03)', () => {
     expect(errorsOf(body({ email: 'an@', phone: '+12025550123' })).fieldErrors).toEqual({ email: M.MSG02, phone: M.MSG03 });
     expect(errorsOf(body({ phone: '09123456' })).fieldErrors).toEqual({ phone: M.MSG03 });
+    expect(errorsOf(body({ phone: '0212345678' })).fieldErrors).toEqual({ phone: M.MSG03 });
   });
 
   test.each([

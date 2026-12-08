@@ -47,7 +47,7 @@ export function CustomerContactStep({ values, channel, errors, busy, policies, f
           onChange={event => onChange('phone', event.target.value)} />
         {errors.phone
           ? <ContactError id="registration-phone-error" field="phone" message={errors.phone} />
-          : <span id="registration-phone-hint" className="registration-hint">10 số, bắt đầu bằng 0. Ví dụ: 0912 345 678.</span>}
+          : <span id="registration-phone-hint" className="registration-hint">Số di động 10 số, đầu 03, 05, 07, 08 hoặc 09. Ví dụ: 0912 345 678.</span>}
       </div>
     </div>
 

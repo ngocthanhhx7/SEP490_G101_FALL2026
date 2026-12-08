@@ -10,6 +10,7 @@ import { createApplicationOnboardingService } from './applications/application-o
 import { isFixtureAccount } from './fixture-isolation.service.js';
 import { OWNING_CONTACT_STATES, SECONDARY_UNVERIFIED } from '../constants/contact-states.js';
 import { CONTACT_FIELDS } from '../validators/customer-registration.validator.js';
+import { releaseOwnSecondaryClaim, releaseSecondaryClaims as releaseClaims } from './secondary-contact-claims.service.js';
 
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -68,9 +69,9 @@ export function createOtpService({ connection, User, models = identityModels(con
   const codeDigest = ({ challengeId, contactLookup, purpose, code }) => createHmac('sha256', hmacKey)
     .update(`otp\0${challengeId}\0${contactLookup}\0${purpose}\0${code}`).digest('hex');
   const owningStates = { $in: [...OWNING_CONTACT_STATES] };
-  // A second contact given at sign-up stops being claimed once someone else owns the value.
-  const releaseSecondaryClaims = (filter, session) => models.Contact.updateMany(
-    { ...filter, state: SECONDARY_UNVERIFIED }, { $set: { state: 'REPLACED' } }, { session });
+  // A second contact given at sign-up stops being claimed once someone owns the value.
+  const releaseSecondaryClaims = ({ channel, lookupKey }, session) =>
+    releaseClaims(models.Contact, { channel, lookupKey }, session);
 
   // The newest sign-up claim on a value nobody owns, with its customer's state.
   async function secondaryClaim({ channel, lookupKey, session = null }) {
@@ -387,6 +388,7 @@ export function createOtpService({ connection, User, models = identityModels(con
               _id: pending._id, state: 'UNVERIFIED'
             }, { $set: { state: 'VERIFIED', verifiedAt: new Date(now) } },
             { session: mongoSession, returnDocument: 'after', runValidators: true }).lean();
+            if (contactRecord) await releaseSecondaryClaims({ channel, lookupKey: contactLookup }, mongoSession);
           }
         }
         if (!contactRecord) {
@@ -466,12 +468,16 @@ export function createOtpService({ connection, User, models = identityModels(con
         }
         if (existing) return { failure: 'CONTACT_UNAVAILABLE' };
         const previousContacts = await models.Contact.find({ userId: owner._id, channel, state: 'VERIFIED' })
-          .select('_id').session(mongoSession).lean();
+          .select('_id +lookupKey').session(mongoSession).lean();
         await models.Contact.updateMany({ userId: owner._id, channel, state: 'VERIFIED' }, {
           $set: { state: 'REPLACED' }
         }, { session: mongoSession });
-        // The account's own unproven sign-up contact on this channel and other customers' claims on the new value end here.
-        await releaseSecondaryClaims({ $or: [{ userId: owner._id, channel }, { channel, lookupKey: contactLookup }] }, mongoSession);
+        // The account's own unproven sign-up contact on this channel ends, and so do other customers' claims on the
+        // new value and on the values this account proved before: someone verified them after those claims were made.
+        await releaseOwnSecondaryClaim(models.Contact, { userId: owner._id, channel }, mongoSession);
+        for (const lookupKey of new Set([contactLookup, ...previousContacts.map(contact => contact.lookupKey)])) {
+          await releaseSecondaryClaims({ channel, lookupKey }, mongoSession);
+        }
         const [createdContact] = await models.Contact.create([{
           userId: owner._id, channel, canonicalCiphertext: contactCrypto.encrypt(canonicalValue),
           lookupKey: contactLookup, state: 'VERIFIED', verifiedAt: new Date(now)
@@ -490,7 +496,7 @@ export function createOtpService({ connection, User, models = identityModels(con
       return { result: Object.freeze({ status: 'VERIFIED', authenticated: false }) };
       }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
     } catch (error) {
-      if (purpose === 'CONTACT_CHANGE' && error?.code === 11000) {
+      if (['CONTACT_CHANGE', 'LOGIN'].includes(purpose) && error?.code === 11000) {
         await models.OtpChallenge.updateOne({ challengeId, usedAt: null }, { $set: { usedAt: new Date(clock()) } });
         throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Contact verification could not be completed');
       }

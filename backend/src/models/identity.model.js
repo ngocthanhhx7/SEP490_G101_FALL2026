@@ -19,6 +19,11 @@ export function identityModels(connection) {
     name: 'contact_active_unique', unique: true,
     partialFilterExpression: { state: { $in: ['UNVERIFIED', 'VERIFIED'] } }
   });
+  // Sign-up second-contact claims: newest claim on a value (first login) and releasing claims on a value.
+  contactSchema.index({ channel: 1, lookupKey: 1, createdAt: -1, _id: -1 }, {
+    name: 'contact_secondary_claims',
+    partialFilterExpression: { state: 'SECONDARY_UNVERIFIED' }
+  });
 
   const otpChallengeSchema = new Schema({
     challengeId: { type: String, required: true },
