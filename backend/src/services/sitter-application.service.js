@@ -725,11 +725,12 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const reason = safeText(body.reason, { min: 3, max: 1000, field: 'reason' });
     const hasInterviewNote = Object.hasOwn(body, 'interviewNote') && body.interviewNote !== undefined;
     const interviewNote = hasInterviewNote ? normalizeInterviewNote(body.interviewNote) : null;
+    const interviewNoteAction = !hasInterviewNote ? 'KEEP' : (interviewNote === null ? 'CLEAR' : 'SET');
     if (!Types.ObjectId.isValid(applicationId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const id = new Types.ObjectId(applicationId);
     const key = validateIdempotencyKey(idempotencyKey);
     const idempotencyDigest = hash(lookupSecret, `application-decision\0${actor.userId}\0${id}\0${key}`);
-    const payloadDigest = hashPayload(lookupSecret, { action, reason, interviewNote, expectedVersion });
+    const payloadDigest = hashPayload(lookupSecret, { action, reason, interviewNoteAction, interviewNote, expectedVersion });
     const now = clock();
     const existing = await Audit.findOne({ resourceId: id, idempotencyDigest }).select('+idempotencyDigest +payloadDigest').lean();
     if (existing) {
