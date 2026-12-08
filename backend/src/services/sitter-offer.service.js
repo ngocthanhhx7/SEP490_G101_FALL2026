@@ -186,6 +186,7 @@ export function createSitterOfferService({ repository, clock = Date.now } = {}) 
         endAt: instant(item.endAt, 'endAt'),
         serviceName: text(item.serviceName, 'serviceName'),
         areaCode: text(item.areaCode, 'areaCode', 80),
+        areaLabel: text(item.areaLabel ?? item.areaCode, 'areaLabel', 160),
         ...(['ASSIGNED', 'IN_PROGRESS'].includes(item.state) && item.serviceAddress !== undefined
           ? { serviceAddress: text(item.serviceAddress, 'serviceAddress', 500) } : {}),
         pets: safePetSummary(item.pets ?? item.petSummary),
