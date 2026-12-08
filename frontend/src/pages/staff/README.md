@@ -29,6 +29,15 @@ application review page. Status commands reuse its versioned audited backend API
 invitation creation still rechecks authoritative eligibility, payment and the
 Customer's directed choice. No page assigns work by itself.
 
+After a confirmed direct assignment, the dispatch dialog closes without reloading
+the now-assigned visit's dispatch endpoint; the page keeps the success notice.
+Opening a dispatch dialog clears feedback and proposal presentation from the
+previous opening. Pending commands retain their operation key and must be
+reconciled before another visit can be opened.
+If a native dialog close returns Staff to the board while a command is still
+pending, trying to open another visit shows an alert beside the retry action.
+The alert disappears after reconciliation; retry uses the original operation key.
+
 `DispatchRecoveryPanel` owns alternative-time candidate previews and customer
 proposal presentation after escalation. `DispatchDiagnostics` shows aggregate
 eligibility failures. Transport remains in `services/employee-scheduling-api.js`;
