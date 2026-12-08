@@ -527,3 +527,19 @@ test('existing profile edit still preserves hidden-group text and reveals an inv
   expect(note).not.toBeVisible();fireEvent.invalid(note);
   await waitFor(()=>expect(note).toBeVisible());expect(note).toHaveValue('Ghi chú mẫu');
 });
+
+test('GBR-10 displays Not served label on saved addresses whose service area was paused', async () => {
+  const rows = [
+    { id: 'c'.repeat(24), label: 'Nhà đang phục vụ', location: '12 Phố Huế', areaCode: 'HN-TEST', areaLabel: 'Quận Hai Bà Trưng', served: true, version: 0 },
+    { id: 'd'.repeat(24), label: 'Nhà tạm dừng', location: '99 Đường Tạm Dừng', areaCode: 'HN-PAUSED', areaLabel: null, served: false, version: 0 }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Nhà đang phục vụ', exact: true })).toBeVisible();
+  expect(screen.getByText('Khu vực phục vụ: Quận Hai Bà Trưng')).toBeVisible();
+  const pausedHeading = screen.getByRole('heading', { name: 'Nhà tạm dừng', exact: true });
+  const pausedCard = pausedHeading.closest('li');
+  expect(within(pausedCard).getByText('Khu vực phục vụ: Ngoài khu vực phục vụ')).toBeVisible();
+  expect(within(pausedCard).getByText('Ngoài khu vực phục vụ')).toBeVisible();
+});

@@ -161,15 +161,23 @@ function CustomerAddressPage({ api: suppliedApi }) {
       Lưu địa chỉ để dùng lại khi đặt dịch vụ tại nhà.
     </Notice>}
     {catalog && !catalog.workAreas.length && <Notice state="warning" title="Chưa có khu vực phục vụ">Chưa thể lưu địa chỉ cho lịch mới. Vui lòng thử lại sau.</Notice>}
-    <ul className="customer-care__list">{visible.map(row => <li key={row.id}>
-      <h2><MapPin size={18} aria-hidden="true" />{'\u00a0\u00a0'}{row.label}</h2>
-      <p>Địa chỉ: {row.location}</p>
-      <p>Người liên hệ: {row.contactName || 'Chưa cung cấp'}</p>
-      <p>Số điện thoại: {row.contactPhone || 'Chưa cung cấp'}</p>
-      <p>Ghi chú: {row.privateAccessNotes || 'Không có'}</p>
-      <div className="customer-care__actions"><Button variant="secondary" onClick={() => edit(row)} disabled={busy || uncertain}><Pencil size={16} />Sửa hồ sơ</Button>
-        <Button variant="ghost" onClick={() => { setArchive(row); setError(''); }} disabled={busy || uncertain}><Archive size={16} />Xóa {noun}</Button></div>
-    </li>)}</ul>
+    <ul className="customer-care__list">{visible.map(row => {
+      const areaLabel = row.areaLabel || catalog.workAreas.find(area => area.code === row.areaCode)?.label || '';
+      const notServed = row.served === false;
+      return <li key={row.id}>
+        <div className="customer-care__card-head">
+          <h2><MapPin size={18} aria-hidden="true" />{'\u00a0\u00a0'}{row.label}</h2>
+          {notServed && <span className="customer-care__badge customer-care__badge--unserved">Ngoài khu vực phục vụ</span>}
+        </div>
+        <p>Địa chỉ: {row.location}</p>
+        <p>Khu vực phục vụ: {notServed ? 'Ngoài khu vực phục vụ' : (areaLabel || 'Chưa xác định')}</p>
+        <p>Người liên hệ: {row.contactName || 'Chưa cung cấp'}</p>
+        <p>Số điện thoại: {row.contactPhone || 'Chưa cung cấp'}</p>
+        <p>Ghi chú: {row.privateAccessNotes || 'Không có'}</p>
+        <div className="customer-care__actions"><Button variant="secondary" onClick={() => edit(row)} disabled={busy || uncertain}><Pencil size={16} />Sửa hồ sơ</Button>
+          <Button variant="ghost" onClick={() => { setArchive(row); setError(''); }} disabled={busy || uncertain}><Archive size={16} />Xóa {noun}</Button></div>
+      </li>;
+    })}</ul>
     {editor && <Dialog open title={editor.id ? 'Cập nhật địa chỉ' : 'Thêm địa chỉ'} className="customer-care__dialog" onClose={close} dismissible={!busy && !uncertain}>
       {addressEditor}
     </Dialog>}

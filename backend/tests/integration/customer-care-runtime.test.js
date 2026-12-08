@@ -262,3 +262,31 @@ test('missing notification storage is unavailable rather than an empty inbox', a
     await connection.models.Notification.createIndexes();
   }
 });
+
+test('GBR-10 saved address management shares live service-area served status with booking addresses when an area is paused', async () => {
+  const { ServiceArea } = connection.models;
+  const created = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, 'paused-area-address-01'))
+    .send({ ...address, label: 'Paused area home', location: 'Synthetic paused area street' }).expect(201);
+  const createdId = created.body.data.id;
+  try {
+    await ServiceArea.deleteMany({});
+    await ServiceArea.insertMany([
+      { _id: 'coverage-policy', level: 'CONTROL', label: 'Policy', enabled: true, sourceVersion: 'test', guardVersion: 0 },
+      { _id: address.areaCode, level: 'DISTRICT', label: 'Quận Hai Bà Trưng', enabled: true, sourceVersion: 'test' }
+    ]);
+
+    const openManage = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    const openBooking = await request(app).get('/api/v1/pet-care/addresses').set(headers(owner)).expect(200);
+    expect(openManage.body.data.find(row => row.id === createdId)).toMatchObject({ served: true, areaLabel: 'Quận Hai Bà Trưng' });
+    expect(openBooking.body.data.find(row => String(row._id) === createdId)).toMatchObject({ served: true, areaLabel: 'Quận Hai Bà Trưng' });
+
+    await ServiceArea.updateOne({ _id: address.areaCode }, { $set: { enabled: false } });
+    const pausedManage = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    const pausedBooking = await request(app).get('/api/v1/pet-care/addresses').set(headers(owner)).expect(200);
+    expect(pausedManage.body.data.find(row => row.id === createdId)).toMatchObject({ served: false, areaLabel: null });
+    expect(pausedBooking.body.data.find(row => String(row._id) === createdId)).toMatchObject({ served: false, areaLabel: null });
+  } finally {
+    await ServiceArea.deleteMany({});
+    await connection.models.CustomerAddress.deleteOne({ _id: createdId });
+  }
+});

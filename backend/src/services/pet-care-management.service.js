@@ -50,6 +50,10 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     contactName: doc.contactName ?? '', contactPhone: doc.contactPhone ?? '',
     areaCode: doc.areaCode, coordinates: doc.point?.coordinates, pointConfirmedAt: doc.pointConfirmedAt,
     privateAccessNotes: doc.privateAccessNotes ?? '', version: doc.version, state: doc.state });
+  const addressCoverageStatus = (row, served) => ({
+    areaLabel: served.get(row.areaCode) ?? null,
+    served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
+  });
   async function addressValues(body, requireContact = false) {
     point(body.coordinates); text(body.label); text(body.location, 500); text(body.areaCode, 80);
     const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
@@ -121,8 +125,9 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         .select(management ? '+location +point +privateAccessNotes +contactName +contactPhone' : 'label areaCode version pointConfirmedAt')
         .sort({ _id: 1 })
         .limit(100)
-        .lean().then(rows => management ? rows.map(addressView) : rows.map(row => ({
-          ...row, areaLabel: served.get(row.areaCode), served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
+        .lean().then(rows => rows.map(row => ({
+          ...(management ? addressView(row) : row),
+          ...addressCoverageStatus(row, served)
         })));
     },
     async createPet(ownerId, body, key, counterCart) {
