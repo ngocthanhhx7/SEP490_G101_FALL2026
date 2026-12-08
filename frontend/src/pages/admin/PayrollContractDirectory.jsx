@@ -21,9 +21,10 @@ const historyOf = row => (Array.isArray(row.history) ? row.history : []);
 // Earlier and upcoming signings of the same pet sitter, folded so that each sitter takes one row.
 function ContractHistory({ row }) {
   const history = historyOf(row);
-  if (!history.length) return <span className="ops-muted">Chỉ 1 lần ký</span>;
+  // Counts the other contracts listed; superseded records are not listed, so this is not the signing number.
+  if (!history.length) return <span className="payroll-contract-history__none">Không có hợp đồng khác</span>;
   return <details className="payroll-contract-history">
-    <summary aria-label={`Xem ${history.length} hợp đồng khác của ${row.employeeName}`}>{history.length + 1} lần ký</summary>
+    <summary aria-label={`Xem ${history.length} hợp đồng khác của ${row.employeeName}`}>Xem {history.length} hợp đồng khác</summary>
     <ol>{history.map(item => <li key={item.id}>
       <strong>Lần {item.version}</strong> · {types[item.employmentType]} · {money(item.monthlyBaseVnd)}
       <br /><span>{term(item)}</span> · <span>{statusText[item.status] ?? statusText.ENDED}</span>

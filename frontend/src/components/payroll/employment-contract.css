@@ -39,3 +39,4 @@
   html, body { background: #fff !important; }
   .pwc-print-document .employment-contract-print h1, .pwc-print-document .employment-contract-print h2 { font-family: 'Times New Roman', serif !important; }
 }
+.employment-contract-editor .contract-field-hint { color: #5b5168; font-size: 0.875rem; }

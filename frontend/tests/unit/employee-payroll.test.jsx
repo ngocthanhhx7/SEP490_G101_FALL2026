@@ -614,13 +614,13 @@ test('contract list shows one row per pet sitter with earlier signings folded un
   const row = within(table).getByText('Đặng Văn An').closest('tr');
   expect(within(row).getByText('01/12/2026 – 31/12/2026')).toBeInTheDocument();
   expect(within(row).getByText('HĐ mới từ 01/01/2027')).toBeInTheDocument();
-  const summary = within(row).getByText('3 lần ký');
+  const summary = within(row).getByText('Xem 2 hợp đồng khác');
   expect(summary.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(summary);
   const items = within(row).getAllByRole('listitem').map(item => item.textContent);
   expect(items[0]).toMatch(/^Lần 3 · Toàn thời gian.*01\/01\/2027 – 31\/12\/2027 · Đã ký, chờ hiệu lực$/);
   expect(items[1]).toMatch(/^Lần 1 · Bán thời gian.*06\/11\/2026 – 08\/11\/2026 · Đã kết thúc$/);
-  expect(within(within(table).getByText('Trần Một Lần').closest('tr')).getByText('Chỉ 1 lần ký')).toBeInTheDocument();
+  expect(within(within(table).getByText('Trần Một Lần').closest('tr')).getByText('Không có hợp đồng khác')).toBeInTheDocument();
 });
 
 test('replacement form unlocks employer contacts, signing date and pay day, keeps gross read-only and suggests the previous term', async () => {
@@ -638,6 +638,7 @@ test('replacement form unlocks employer contacts, signing date and pay day, keep
   expect(screen.getByLabelText('Ngày trả lương định kỳ')).not.toHaveAttribute('readonly');
   expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveValue('Ngày 10 hàng tháng');
   expect(screen.getByLabelText('Lương gross theo công việc/tháng (VND)')).toHaveAttribute('readonly');
+  expect(screen.getByText(/Lấy theo chính sách lương đã duyệt cho loại hợp đồng \(GBR-31\)/)).toBeVisible();
   for (const label of ['Điện thoại bên sử dụng lao động', 'Email bên sử dụng lao động (nếu không có, ghi Không có)', 'Ngày ký ghi trên bản in'])
     expect(screen.getByLabelText(label).tagName).toBe('INPUT');
   fill('Điện thoại bên sử dụng lao động', '0933333333');
