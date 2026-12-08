@@ -40,7 +40,7 @@ test('ST-ONB-17 EmploymentContractEditor keeps monthlyBaseVnd read-only from pay
   const allowanceInput = screen.getByLabelText('Phụ cấp cố định/tháng (VND)');
   expect(allowanceInput).not.toHaveAttribute('readonly');
   expect(allowanceInput).toHaveValue(0);
-  expect(allowanceInput).toHaveAttribute('min', '0');
+  expect(allowanceInput).not.toHaveAttribute('min');
 
   // Switch contract type to FULL_TIME -> read-only base pay switches automatically to policy full-time value
   fireEvent.change(screen.getByLabelText('Hình thức làm việc'), { target: { value: 'FULL_TIME' } });

@@ -31,7 +31,85 @@ function contractGender(value) {
     ? genders.find(gender => gender.toLowerCase() === value.normalize('NFC').trim().toLowerCase()) ?? '' : '';
 }
 function contractErrorText(reason) {
-  return ({REQUIRED_TEXT:'Nhập nội dung từ 1 đến 2.000 ký tự, không có ký tự điều khiển.',REQUIRED:'Vui lòng bổ sung thông tin.',WHOLE_NUMBER:'Chọn giá trị hợp lệ hoặc nhập số nguyên trong giới hạn.',INVALID:'Chọn một giá trị hợp lệ.',INVALID_GENDER:'Chọn Nam, Nữ hoặc Khác theo giấy tờ; không nhập văn bản tự do.',CALENDAR_DATE:'Nhập ngày có thực theo lịch.',SIGN_BEFORE_EFFECTIVE:'Ngày ký phải bằng hoặc trước ngày bắt đầu hiệu lực.',ADULT_REQUIRED:'Mẫu này chỉ áp dụng cho người từ đủ 18 tuổi.',IDENTITY_DATE:'Ngày cấp phải sau ngày sinh và không ở tương lai.',EFFECTIVE_DATE:'Ngày hiệu lực phải từ 01/01/2026.',IDENTITY_NUMBER:'Nhập 8–20 chữ/số theo giấy tờ, không có khoảng trắng bên trong.',FIXED_TERM_RANGE:'Ngày kết thúc phải sau ngày hiệu lực và trong 36 tháng.',INDEFINITE_NO_END:'Hợp đồng không xác định thời hạn không có ngày kết thúc.',BELOW_MINIMUM_WAGE:'Lương thấp hơn ngưỡng tối thiểu theo vùng và thời giờ làm việc đã chọn.',POLICY_MISMATCH:'Lương cơ bản hằng tháng phải khớp chính sách lương đã duyệt cho loại hợp đồng này.',SIGNING_DATE:'Ngày ký thực tế phải khớp bản in, từ ngày chốt nội dung đến ngày hiệu lực và không ở tương lai.',REQUIRED_SIGNATURES:'Chỉ xác nhận sau khi đối chiếu chữ ký của cả hai bên.',ARCHIVE_REQUIRED:'Nhập vị trí lưu bản gốc, tối đa 160 ký tự.',UNEXPECTED_FIELDS:'Biểu mẫu chứa trường không được hỗ trợ. Tải lại trang sau khi giữ lại thông tin cần thiết.'})[reason]??'Kiểm tra lại thông tin mục này.';
+  return ({
+    REQUIRED_TEXT: 'Trường này là bắt buộc.',
+    REQUIRED: 'Trường này là bắt buộc.',
+    WHOLE_NUMBER: 'Chọn giá trị hợp lệ hoặc nhập số nguyên trong giới hạn.',
+    INVALID: 'Chọn một giá trị hợp lệ.',
+    INVALID_GENDER: 'Chọn Nam, Nữ hoặc Khác theo giấy tờ; không nhập văn bản tự do.',
+    CALENDAR_DATE: 'Nhập ngày có thực theo lịch.',
+    SIGN_BEFORE_EFFECTIVE: 'Ngày ký phải bằng hoặc trước ngày bắt đầu hiệu lực.',
+    ADULT_REQUIRED: 'Mẫu này chỉ áp dụng cho người từ đủ 18 tuổi.',
+    IDENTITY_DATE: 'Ngày cấp phải sau ngày sinh và không ở tương lai.',
+    EFFECTIVE_DATE: 'Ngày hiệu lực phải từ 01/01/2026.',
+    IDENTITY_NUMBER: 'Nhập 8–20 chữ/số theo giấy tờ, không có khoảng trắng bên trong.',
+    FIXED_TERM_RANGE: 'Thời hạn hợp đồng phải từ 1 đến 36 tháng.',
+    INDEFINITE_NO_END: 'Hợp đồng không xác định thời hạn không có ngày kết thúc.',
+    BELOW_MINIMUM_WAGE: 'Lương thấp hơn ngưỡng tối thiểu theo vùng và thời giờ làm việc đã chọn.',
+    POLICY_MISMATCH: 'Lương cơ bản hằng tháng phải khớp chính sách lương đã duyệt cho loại hợp đồng này.',
+    SIGNING_DATE: 'Ngày ký thực tế phải khớp bản in, từ ngày chốt nội dung đến ngày hiệu lực và không ở tương lai.',
+    REQUIRED_SIGNATURES: 'Chỉ xác nhận sau khi đối chiếu chữ ký của cả hai bên.',
+    ARCHIVE_REQUIRED: 'Nhập vị trí lưu bản gốc, tối đa 160 ký tự.',
+    UNEXPECTED_FIELDS: 'Biểu mẫu chứa trường không được hỗ trợ. Tải lại trang sau khi giữ lại thông tin cần thiết.'
+  })[reason] ?? 'Kiểm tra lại thông tin mục này.';
+}
+
+function validateContractDraft(form, months, kind) {
+  const data = new window.FormData(form);
+  const errors = {};
+  const terms = {};
+  const monthsControl = form.elements.namedItem('termMonths');
+  const rawMonths = String(months ?? '').trim();
+  if (monthsControl?.validity?.badInput) {
+    errors.endsOn = 'FIXED_TERM_RANGE';
+  } else if (!rawMonths) {
+    errors.endsOn = 'REQUIRED';
+  } else if (!/^\d+$/.test(rawMonths) || Number(rawMonths) < 1 || Number(rawMonths) > 36) {
+    errors.endsOn = 'FIXED_TERM_RANGE';
+  }
+  for (const [key, , type = 'text'] of fields) {
+    const raw = data.get(key);
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) {
+      errors[key] = 'REQUIRED';
+      continue;
+    }
+    if (key === 'gender') {
+      const normalized = contractGender(trimmed);
+      if (!normalized) errors.gender = 'INVALID_GENDER';
+      else terms.gender = normalized;
+      continue;
+    }
+    if (displayDates.has(key)) {
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : parseDayOffDate(trimmed);
+      if (!parsed) errors[key] = 'CALENDAR_DATE';
+      else terms[key] = parsed;
+      continue;
+    }
+    if (type === 'date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) errors[key] = 'CALENDAR_DATE';
+      else terms[key] = trimmed;
+      continue;
+    }
+    if (type === 'number') {
+      const min = key === 'monthlyAllowanceVnd' ? 0 : 1;
+      if (!/^\d+$/.test(trimmed) || Number(trimmed) < min || Number(trimmed) > 1000000000) errors[key] = 'WHOLE_NUMBER';
+      else terms[key] = Number(trimmed);
+      continue;
+    }
+    terms[key] = raw;
+  }
+  const rawRegion = String(data.get('workplaceRegion') ?? '').trim();
+  if (!rawRegion) errors.workplaceRegion = 'REQUIRED';
+  else if (!/^[1-4]$/.test(rawRegion)) errors.workplaceRegion = 'WHOLE_NUMBER';
+  else terms.workplaceRegion = Number(rawRegion);
+  terms.employmentType = kind;
+  terms.termType = 'FIXED';
+  if (!errors.endsOn && !errors.effectiveOn) {
+    terms.endsOn = endAfterMonths(terms.effectiveOn, Number(rawMonths));
+    if (!terms.endsOn) errors.endsOn = 'FIXED_TERM_RANGE';
+  }
+  return { errors, terms };
 }
 // Shared by the onboarding contract (application in INTERVIEW) and replacement contracts of approved pet sitters (UC-21).
 // A replacement response carries `subject` (editable, version, workAreas…) which overrides the application fields.
@@ -80,7 +158,7 @@ export function EmploymentContractEditor({ application, api: suppliedApi, onVeri
   return <>{resource.data?.latestContract&&<CurrentContractSummary contract={resource.data.latestContract}/>}<section className="employment-contract-editor"><h3>{heading}</h3>
     <p>Mã hồ sơ, số hợp đồng, mã nhân viên và phiên bản do hệ thống tạo. Kiểm tra các giá trị mặc định và thông tin nguồn trước khi chốt bản in.</p>
     {notice&&<p ref={Object.keys(fieldErrors).length?undefined:feedback} tabIndex={-1} role="status">{notice}</p>}
-    {Object.keys(fieldErrors).length>0&&<div ref={feedback} tabIndex={-1} role="alert" className="contract-validation-summary"><strong>Cần kiểm tra thông tin hợp đồng</strong><ul>{Object.entries(fieldErrors).map(([key,reason])=><li key={key}><a href={'#contract-'+key} onClick={event=>{const control=event.currentTarget.ownerDocument.getElementById('contract-'+key);if(control){event.preventDefault();control.focus();}}}>{fields.find(([name])=>name===key)?.[1]??({workplaceRegion:'Vùng lương nơi hoạt động',endsOn:'Ngày kết thúc',signedOn:'Ngày hai bên đã ký',archiveReference:'Vị trí lưu bản gốc',bothPartiesSigned:'Xác nhận chữ ký'}[key]??'Thông tin hợp đồng')}</a>: {errorText(reason)}</li>)}</ul></div>}{pending&&<button type="button" disabled={busy} onClick={()=>execute()}>Kiểm tra lại cùng yêu cầu hợp đồng</button>}
+    {Object.keys(fieldErrors).length>0&&<div ref={feedback} tabIndex={-1} role="alert" className="contract-validation-summary"><strong>Cần kiểm tra thông tin hợp đồng</strong><ul>{Object.entries(fieldErrors).map(([key,reason])=><li key={key}><a href={'#contract-'+key} onClick={event=>{const control=event.currentTarget.ownerDocument.getElementById('contract-'+key);if(control){event.preventDefault();control.focus();}}}>{fields.find(([name])=>name===key)?.[1]??({workplaceRegion:'Vùng lương nơi hoạt động',endsOn:'Thời hạn (tháng)',signedOn:'Ngày hai bên đã ký',archiveReference:'Vị trí lưu bản gốc',bothPartiesSigned:'Xác nhận chữ ký'}[key]??'Thông tin hợp đồng')}</a>: {errorText(reason)}</li>)}</ul></div>}{pending&&<button type="button" disabled={busy} onClick={()=>execute()}>Kiểm tra lại cùng yêu cầu hợp đồng</button>}
     {resource.status==='loading'&&<p>Đang đọc hợp đồng…</p>}{['error','forbidden'].includes(resource.status)&&<p role="alert">Không đọc được hợp đồng. <button type="button" onClick={resource.retry}>Tải lại hợp đồng</button></p>}
     {current&&<p>Số {current.reference} · {current.employeeCode} · {({DRAFT:'Bản nháp',ISSUED:'Đã chốt bản in, chờ ký',SIGNED:'Đã xác minh hai bên ký',ACTIVATED:activatedLabel})[current.state]}</p>}
     {current?.replacesReference&&<p>Thay thế hợp đồng số {current.replacesReference} kể từ ngày hiệu lực của hợp đồng này.</p>}
@@ -89,22 +167,22 @@ export function EmploymentContractEditor({ application, api: suppliedApi, onVeri
       Nội dung bản đã ký bên dưới được giữ nguyên để đối chiếu lịch sử.
     </p>}
     {invalidUnsignedGender&&<p role="alert">Giới tính trong bản này không hợp lệ. Tạo bản sửa hợp đồng và chọn lại theo giấy tờ trước khi chốt, in hoặc xác nhận ký.</p>}
-    {resource.data && !editing && canEdit && !['SIGNED','ACTIVATED'].includes(current?.state)&&<button type="button" disabled={blocked} onClick={()=>{setKind(current?.terms.employmentType??subject.employmentType??'FULL_TIME');setMonths(current?monthsForTerm(current.terms.effectiveOn,current.terms.endsOn):suggestedMonths());setEditing(true);}}> {current?'Tạo bản sửa hợp đồng':'Soạn hợp đồng'}</button>}
-    {editing&&<form onSubmit={event=>{event.preventDefault();const data=new window.FormData(event.currentTarget),terms=Object.fromEntries(fields.map(([key,,type])=>[key,type==='number'?Number(data.get(key)):data.get(key)]));for(const key of displayDates){const value=/^\d{4}-\d{2}-\d{2}$/.test(terms[key])?terms[key]:parseDayOffDate(terms[key]);if(!value){setFieldErrors({[key]:'CALENDAR_DATE'});setNotice('Nhập ngày theo giấy tờ.');return;}terms[key]=value;}if(!contractGender(terms.gender)){setFieldErrors({gender:'INVALID_GENDER'});setNotice('Chưa lưu được. Chọn giới tính theo giấy tờ; thông tin đã nhập vẫn được giữ.');return;}terms.gender=contractGender(terms.gender);const missing=fields.find(([key])=>!String(terms[key]??'').trim())?.[0];if(missing){setFieldErrors({[missing]:'REQUIRED'});setNotice('Thông tin nguồn còn thiếu. Cần bổ sung trước khi lưu hợp đồng.');return;}terms.employmentType=kind;terms.termType='FIXED';terms.workplaceRegion=Number(data.get('workplaceRegion'));terms.endsOn=endAfterMonths(terms.effectiveOn, Number(months));if(!terms.endsOn){setFieldErrors({endsOn:'FIXED_TERM_RANGE'});setNotice('Nhập thời hạn từ 1 đến 36 tháng.');return;}const body={[versionField]:subject.version,expectedRevision:current?.revision??0,terms};execute(key=>api.save(application.id,body,key));}}>
+    {resource.data && !editing && canEdit && !['SIGNED','ACTIVATED'].includes(current?.state)&&<button type="button" disabled={blocked} onClick={()=>{setKind(current?.terms.employmentType??subject.employmentType??'FULL_TIME');setMonths(current?monthsForTerm(current.terms.effectiveOn,current.terms.endsOn):suggestedMonths());setFieldErrors({});setNotice('');setEditing(true);}}> {current?'Tạo bản sửa hợp đồng':'Soạn hợp đồng'}</button>}
+    {editing&&<form noValidate onSubmit={event=>{event.preventDefault();const { errors, terms } = validateContractDraft(event.currentTarget, months, kind);if (Object.keys(errors).length) { setFieldErrors(errors); setNotice('Chưa lưu được. Sửa các mục được đánh dấu bên dưới; thông tin bạn đã nhập vẫn được giữ.'); return; }const body={[versionField]:subject.version,expectedRevision:current?.revision??0,terms};execute(key=>api.save(application.id,body,key));}}>
       <fieldset disabled={blocked}><legend>Thông tin để lập bản ký</legend><p>{prefillNote} Kiểm tra lại trước khi chốt; tên người đại diện và liên hệ Admin chỉ là gợi ý, cần đúng người và bên ký hợp đồng.</p>{resource.data?.prefill?.warnings?.map(warning=><p role="status" key={warning}>{warning}</p>)}<label>Hình thức làm việc<select value={kind} onChange={event=>setKind(event.target.value)}><option value="FULL_TIME">Toàn thời gian</option><option value="PART_TIME">Bán thời gian</option></select></label>
-      <label>Thời hạn (tháng)<input type="number" min="1" max="36" step="1" required value={months} onChange={event=>setMonths(event.target.value)} /></label>
+      <label>Thời hạn (tháng)<input id="contract-endsOn" name="termMonths" aria-label="Thời hạn (tháng)" type="number" step="any" aria-invalid={!!fieldErrors.endsOn} aria-describedby={fieldErrors.endsOn?'contract-error-endsOn':undefined} value={months} onChange={event=>setMonths(event.target.value)} />{fieldErrors.endsOn&&<small id="contract-error-endsOn" className="contract-field-error">{errorText(fieldErrors.endsOn)}</small>}</label>
       {fields.map(([key,label,type='text'])=>{const value=key==='gender'?contractGender(current?.terms.gender??resource.data?.prefill?.terms?.gender):key==='monthlyBaseVnd'?policyBaseVnd??'':key==='workplaceReference'?(current?.terms.workplaceReference??(registeredAreas.length===1?registeredAreas[0]:registeredAreas.length?'':initialValue(key)??'')):initialValue(key)??'';
-        return <label key={key+(key==='monthlyBaseVnd'?kind:'')}>{label}{key==='workplaceReference'&&registeredAreas.length>1?<select id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} name={key} required defaultValue={registeredAreas.includes(value)?value:''}><option value="">Chọn xã/phường đã đăng ký</option>{registeredAreas.map(area=><option key={area} value={area}>{area}</option>)}</select>:key==='gender'&&!value?<select id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} name={key} required defaultValue=""><option value="">Chọn theo giấy tờ</option>{genders.map(gender=><option key={gender} value={gender}>{gender}</option>)}</select>:key==='residence'&&!value?<input id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} name={key} required maxLength={2000} defaultValue="" />:lockedFields.has(key)&&!unlocked.has(key)?<><output id={'contract-'+key} className="contract-readonly-value" tabIndex={-1} aria-label={label} aria-invalid={!!fieldErrors[key]}>{displayDates.has(key)?formatDayOffDate(value)==='—'?value:formatDayOffDate(value):value||'Chưa có thông tin'}</output><input type="hidden" name={key} value={displayDates.has(key)&&formatDayOffDate(value)!=="—"?formatDayOffDate(value):value}/></>:type==='textblock'?<textarea id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} required maxLength={2000} readOnly={!unlocked.has(key)} defaultValue={value}/>:<input id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} type={type} required readOnly={key==='monthlyBaseVnd'} maxLength={2000} min={type==='number'?key==='monthlyAllowanceVnd'?0:1:undefined} step={type==='number'?1:undefined} defaultValue={type==='date'?value:displayDates.has(key)&&formatDayOffDate(value)!=='—'?formatDayOffDate(value):value}/>} {key==='monthlyBaseVnd'&&<small className="contract-field-hint">Lấy theo chính sách lương đã duyệt cho loại hợp đồng (GBR-31), không nhập tay. Muốn đổi mức lương, cập nhật chính sách lương rồi soạn lại hợp đồng.</small>} {fieldErrors[key]&&<small id={'contract-error-'+key} className="contract-field-error">{errorText(fieldErrors[key])}</small>}</label>})}
+        return <label key={key+(key==='monthlyBaseVnd'?kind:'')}>{label}{key==='workplaceReference'&&registeredAreas.length>1?<select id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} defaultValue={registeredAreas.includes(value)?value:''}><option value="">Chọn xã/phường đã đăng ký</option>{registeredAreas.map(area=><option key={area} value={area}>{area}</option>)}</select>:key==='gender'&&!value?<select id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} defaultValue=""><option value="">Chọn theo giấy tờ</option>{genders.map(gender=><option key={gender} value={gender}>{gender}</option>)}</select>:key==='residence'&&!value?<input id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} maxLength={2000} defaultValue="" />:lockedFields.has(key)&&!unlocked.has(key)?<><output id={'contract-'+key} className="contract-readonly-value" tabIndex={-1} aria-label={label} aria-invalid={!!fieldErrors[key]}>{displayDates.has(key)?formatDayOffDate(value)==='—'?value:formatDayOffDate(value):value||'Chưa có thông tin'}</output><input type="hidden" name={key} value={displayDates.has(key)&&formatDayOffDate(value)!=="—"?formatDayOffDate(value):value}/></>:type==='textblock'?<textarea id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} maxLength={2000} readOnly={!unlocked.has(key)} defaultValue={value}/>:<input id={'contract-'+key} aria-label={label} aria-invalid={!!fieldErrors[key]} aria-describedby={fieldErrors[key]?'contract-error-'+key:undefined} name={key} type={type} readOnly={key==='monthlyBaseVnd'} maxLength={2000} step={type==='number'?'any':undefined} defaultValue={type==='date'?value:displayDates.has(key)&&formatDayOffDate(value)!=='—'?formatDayOffDate(value):value}/>} {key==='monthlyBaseVnd'&&<small className="contract-field-hint">Lấy theo chính sách lương đã duyệt cho loại hợp đồng, không nhập tay. Muốn đổi mức lương, cập nhật chính sách lương rồi soạn lại hợp đồng.</small>} {fieldErrors[key]&&<small id={'contract-error-'+key} className="contract-field-error">{errorText(fieldErrors[key])}</small>}</label>})}
       {policyBaseVnd === null && <p role="alert">Chưa có chính sách lương đã duyệt cho loại hợp đồng này.</p>}
       <p>Ngày kết thúc được tính từ ngày hiệu lực theo số tháng đã nhập.</p>
-      <label>Vùng lương nơi hoạt động<select id="contract-workplaceRegion" aria-invalid={!!fieldErrors.workplaceRegion} name="workplaceRegion" required defaultValue={current?.terms.workplaceRegion??resource.data?.prefill?.terms?.workplaceRegion??''}><option value="">Chọn vùng theo phường/xã thực tế</option>{[1,2,3,4].map(value=><option key={value} value={value}>Vùng {value}</option>)}</select></label>
+      <label>Vùng lương nơi hoạt động<select id="contract-workplaceRegion" aria-label="Vùng lương nơi hoạt động" aria-invalid={!!fieldErrors.workplaceRegion} aria-describedby={fieldErrors.workplaceRegion?'contract-error-workplaceRegion':undefined} name="workplaceRegion" defaultValue={current?.terms.workplaceRegion??resource.data?.prefill?.terms?.workplaceRegion??''}><option value="">Chọn vùng theo phường/xã thực tế</option>{[1,2,3,4].map(value=><option key={value} value={value}>Vùng {value}</option>)}</select>{fieldErrors.workplaceRegion&&<small id="contract-error-workplaceRegion" className="contract-field-error">{errorText(fieldErrors.workplaceRegion)}</small>}</label>
       <p>Tối thiểu {kind==='FULL_TIME'?40:20} giờ/tuần. Pet sitter tự đăng ký ngày và khung giờ sau khi ký hợp đồng, được duyệt; không ấn định lịch cụ thể trong hợp đồng.</p>
       <button type="submit">Lưu bản nháp hợp đồng</button><button type="button" onClick={()=>setEditing(false)}>Hủy sửa</button></fieldset></form>}
     {current?.archiveReference && <p>Hồ sơ bản gốc đã đối chiếu: {current.archiveReference}</p>}
     {current&&!editing&&<><EmploymentContractPrint document={current}/><PrintDocument><EmploymentContractPrint document={current}/></PrintDocument>
       {current.state==='DRAFT'&&<button type="button" disabled={blocked||invalidUnsignedGender} onClick={()=>{const body={action:'ISSUE',termsHash:current.termsHash};execute(key=>api.decide(application.id,current.id,body,key));}}>Chốt nội dung bản in để ký</button>}
       {['DRAFT','ISSUED','SIGNED','ACTIVATED'].includes(current.state)&&<button type="button" className="contract-print-button" disabled={blocked||invalidUnsignedGender} onClick={()=>window.print()}>{current.state==='DRAFT'?'In bản nháp / Lưu PDF':'In hợp đồng / Lưu PDF'}</button>}
-      {current.state==='ISSUED'&&<form onSubmit={event=>{event.preventDefault();if(invalidUnsignedGender)return;const data=new window.FormData(event.currentTarget),body={action:'SIGN',termsHash:current.termsHash,signedOn:data.get('signedOn'),archiveReference:data.get('archiveReference'),bothPartiesSigned:data.get('bothPartiesSigned')==='on'};execute(key=>api.decide(application.id,current.id,body,key));}}><fieldset disabled={blocked||invalidUnsignedGender}><legend>Xác minh bản giấy đã ký</legend><label>Ngày hai bên đã ký<input id="contract-signedOn" aria-invalid={!!fieldErrors.signedOn} required type="date" name="signedOn"/></label><label>Vị trí lưu bản gốc / hồ sơ ký<input id="contract-archiveReference" aria-invalid={!!fieldErrors.archiveReference} required name="archiveReference" maxLength={160}/></label><label className="contract-check"><input id="contract-bothPartiesSigned" aria-invalid={!!fieldErrors.bothPartiesSigned} required type="checkbox" name="bothPartiesSigned"/>Tôi đã đối chiếu đúng số, phiên bản và nội dung; cả hai bên đã ký, mỗi bên giữ một bản.</label><button type="submit">Xác nhận hợp đồng hai bên đã ký</button></fieldset></form>}
+      {current.state==='ISSUED'&&<form noValidate onSubmit={event=>{event.preventDefault();if(invalidUnsignedGender)return;const data=new window.FormData(event.currentTarget),signedOn=String(data.get('signedOn')??'').trim(),archiveReference=String(data.get('archiveReference')??'').trim(),bothPartiesSigned=data.get('bothPartiesSigned')==='on',errors={};if(!signedOn)errors.signedOn='REQUIRED';if(!archiveReference)errors.archiveReference='REQUIRED';if(!bothPartiesSigned)errors.bothPartiesSigned='REQUIRED_SIGNATURES';if(Object.keys(errors).length){setFieldErrors(errors);setNotice('Chưa lưu được. Sửa các mục được đánh dấu bên dưới; thông tin bạn đã nhập vẫn được giữ.');return;}const body={action:'SIGN',termsHash:current.termsHash,signedOn,archiveReference,bothPartiesSigned};execute(key=>api.decide(application.id,current.id,body,key));}}><fieldset disabled={blocked||invalidUnsignedGender}><legend>Xác minh bản giấy đã ký</legend><label>Ngày hai bên đã ký<input id="contract-signedOn" aria-label="Ngày hai bên đã ký" aria-invalid={!!fieldErrors.signedOn} aria-describedby={fieldErrors.signedOn?'contract-error-signedOn':undefined} type="date" name="signedOn"/>{fieldErrors.signedOn&&<small id="contract-error-signedOn" className="contract-field-error">{errorText(fieldErrors.signedOn)}</small>}</label><label>Vị trí lưu bản gốc / hồ sơ ký<input id="contract-archiveReference" aria-label="Vị trí lưu bản gốc / hồ sơ ký" aria-invalid={!!fieldErrors.archiveReference} aria-describedby={fieldErrors.archiveReference?'contract-error-archiveReference':undefined} name="archiveReference" maxLength={160}/>{fieldErrors.archiveReference&&<small id="contract-error-archiveReference" className="contract-field-error">{errorText(fieldErrors.archiveReference)}</small>}</label><label className="contract-check"><input id="contract-bothPartiesSigned" aria-invalid={!!fieldErrors.bothPartiesSigned} aria-describedby={fieldErrors.bothPartiesSigned?'contract-error-bothPartiesSigned':undefined} type="checkbox" name="bothPartiesSigned"/>Tôi đã đối chiếu đúng số, phiên bản và nội dung; cả hai bên đã ký, mỗi bên giữ một bản.</label>{fieldErrors.bothPartiesSigned&&<small id="contract-error-bothPartiesSigned" className="contract-field-error">{errorText(fieldErrors.bothPartiesSigned)}</small>}<button type="submit">Xác nhận hợp đồng hai bên đã ký</button></fieldset></form>}
     </>}
   </section></>;
 }

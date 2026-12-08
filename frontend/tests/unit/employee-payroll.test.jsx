@@ -644,7 +644,8 @@ test('replacement form unlocks employer contacts, signing date and pay day, keep
   expect(screen.getByLabelText('Ngày trả lương định kỳ')).not.toHaveAttribute('readonly');
   expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveValue('Ngày 10 hàng tháng');
   expect(screen.getByLabelText('Lương gross theo công việc/tháng (VND)')).toHaveAttribute('readonly');
-  expect(screen.getByText(/Lấy theo chính sách lương đã duyệt cho loại hợp đồng \(GBR-31\)/)).toBeVisible();
+  expect(screen.getByText('Lấy theo chính sách lương đã duyệt cho loại hợp đồng, không nhập tay. Muốn đổi mức lương, cập nhật chính sách lương rồi soạn lại hợp đồng.')).toBeVisible();
+  expect(screen.queryByText(/GBR-31/)).not.toBeInTheDocument();
   for (const label of ['Điện thoại bên sử dụng lao động', 'Email bên sử dụng lao động (nếu không có, ghi Không có)', 'Ngày ký ghi trên bản in'])
     expect(screen.getByLabelText(label).tagName).toBe('INPUT');
   fill('Điện thoại bên sử dụng lao động', '0933333333');

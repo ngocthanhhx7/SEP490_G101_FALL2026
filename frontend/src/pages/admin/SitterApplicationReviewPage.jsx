@@ -14,6 +14,30 @@ const reviewChecks = [
   ['validIdentity', 'CCCD hợp lệ'], ['adult', 'Đủ 18 tuổi'],
   ['portrait', 'Có ảnh chân dung'], ['petExperience', 'Có kinh nghiệm với thú cưng']
 ];
+const CONTACT_CHANNEL_LABELS = { EMAIL: 'Email', PHONE: 'Số điện thoại' };
+const SERVICE_CATALOG_LABELS = {
+  'pet-bathing': 'Tắm và vệ sinh thú cưng',
+  'hair-trimming': 'Cắt tỉa lông',
+  'nail-trimming': 'Cắt móng',
+  'ear-eye-cleaning': 'Vệ sinh tai/mắt',
+  'coat-brushing': 'Chải lông, gỡ rối',
+  'pet-boarding': 'Nhà nghỉ thú cưng',
+  'home-care': 'Chăm sóc tại gia',
+  'home-visit': 'Chăm sóc tại gia',
+  'dog-walking': 'Dắt chó đi dạo',
+  'pet-massage': 'Massage thư giãn',
+  'pet-transport': 'Đưa đón thú cưng',
+  'post-operative-care': 'Chăm sóc sau phẫu thuật',
+  'basic-health-check': 'Kiểm tra sức khỏe cơ bản',
+  'basic-training': 'Huấn luyện hành vi cơ bản',
+  'vet-escort': 'Đưa đón khám thú y'
+};
+function requestedServiceLabel(value) {
+  if (typeof value !== 'string') return value ?? '';
+  const trimmed = value.trim();
+  const normalized = trimmed.toLowerCase().replace(/_/g, '-');
+  return SERVICE_CATALOG_LABELS[trimmed] ?? SERVICE_CATALOG_LABELS[normalized] ?? trimmed;
+}
 const checklistRequired = 'Xác nhận đủ bốn mục kiểm tra hồ sơ.';
 const interviewRequired = 'Ghi thời gian gọi và chọn kết quả Đạt để duyệt hồ sơ.';
 const ASSESSMENT_SAVED_MESSAGE = 'Thay đổi của bạn đã được lưu.';
@@ -204,7 +228,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
       </ol>
       <section className="sitter-app-detail" aria-label="Thông tin hồ sơ">
         <div className="sitter-app-detail__title"><div><h2>{resource.data.displayName}</h2>
-          <p>{resource.data.contact.value} · {resource.data.contact.channel}</p></div>
+          <p>{resource.data.contact.value}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
           <StateLabel state={resource.data.state} /></div>
         <dl>
           <div><dt>Ngày nộp</dt><dd>{dateText(resource.data.createdAt)}</dd></div>
@@ -212,7 +236,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           <div><dt>Đủ 18 tuổi</dt><dd>{resource.data.ageEligible ? 'Có' : 'Không'}</dd></div>
           <div><dt>Kinh nghiệm</dt><dd>{resource.data.experience}</dd></div>
           <div><dt>Hình thức làm việc mong muốn</dt><dd>{({ FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' })[resource.data.employmentType] ?? 'Chưa cung cấp (hồ sơ cũ)'}</dd></div>
-          <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.join(' · ')}</dd></div>
+          <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.map(requestedServiceLabel).join(' · ')}</dd></div>
           <div><dt>Khu vực mong muốn</dt><dd>{resource.data.workAreas.join(' · ')}</dd></div>
           <div><dt>Lý do quyết định</dt><dd>{resource.data.decisionReason || 'Chưa có'}</dd></div>
           <div><dt>Nộp lại từ</dt><dd>{dateText(resource.data.reapplyAt)}</dd></div>

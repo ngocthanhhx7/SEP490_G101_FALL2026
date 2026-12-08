@@ -23,7 +23,8 @@ describe('Admin sitter application review', () => {
     render(<MemoryRouter initialEntries={[`/admin/applications/${application.id}`]}>
       <Routes><Route path="/admin/applications/:applicationId" element={<SitterApplicationReviewPage api={api} />} /></Routes>
     </MemoryRouter>);
-    await screen.findByText('sitter@example.test · EMAIL');
+    await screen.findByText('sitter@example.test · Email');
+    expect(screen.queryByText(/EMAIL/)).not.toBeInTheDocument();
     expect(screen.getByText('Bán thời gian')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối hồ sơ' }));
     expect(await screen.findByText('Nhập lý do từ chối, tối thiểu 3 ký tự.')).toBeInTheDocument();
@@ -76,7 +77,7 @@ test('approval requires a decision reason and describes upgrading the verified a
   render(<MemoryRouter initialEntries={[`/admin/applications/${application.id}`]}>
     <Routes><Route path="/admin/applications/:applicationId" element={<SitterApplicationReviewPage api={api} />} /></Routes>
   </MemoryRouter>);
-  await screen.findByText('applicant@example.test · EMAIL');
+  await screen.findByText('applicant@example.test · Email');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' }));
   expect(await screen.findByText('Nhập lý do duyệt, tối thiểu 3 ký tự.')).toBeVisible();
@@ -143,6 +144,19 @@ test('an older interview opens for editing and requires a saved call time and pa
   await waitFor(() => expect(approval()).toBeEnabled());
   expect(api.saveAssessment).toHaveBeenLastCalledWith(expect.objectContaining({ expectedVersion: 2, expectedAssessmentVersion: 1,
     checklist: checked, callAt: '2026-11-27T09:00:00+07:00', outcome: 'PASSED' }));
+});
+
+test('maps requested service codes and contact channel labels to Vietnamese text', async () => {
+  const application = { id: 'b'.repeat(24), displayName: 'Nguyễn Thị Lan',
+    contact: { channel: 'PHONE', value: '+84912345601' }, ageEligible: true,
+    employmentType: 'FULL_TIME', experience: 'Có 3 năm kinh nghiệm chăm sóc chó mèo.',
+    requestedServices: ['home-care', 'dog-walking'], workAreas: ['Quận Ba Đình'],
+    documents: [], state: 'PENDING', version: 0 };
+  const api = { get: jest.fn(async () => ({ data: application })) };
+  render(<MemoryRouter><SitterApplicationReviewPage api={api} applicationId={application.id} /></MemoryRouter>);
+  await screen.findByText('+84912345601 · Số điện thoại');
+  expect(screen.getByText('Chăm sóc tại gia · Dắt chó đi dạo')).toBeVisible();
+  expect(screen.queryByText(/home-care|dog-walking|PHONE|EMAIL/)).not.toBeInTheDocument();
 });
 
 test('IT-N44: Admin can save interview note alone at INTERVIEW with MSG51 toast while application stays INTERVIEW', async () => {
