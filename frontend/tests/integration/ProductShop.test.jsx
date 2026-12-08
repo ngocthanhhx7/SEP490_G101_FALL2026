@@ -237,6 +237,7 @@ describe('Product Details', () => {
     expect(policyLink).toHaveAttribute('href', '/policies/purchase');
     expect(policyLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-policy-link');
     expect(screen.getByRole('heading', { name: 'Chính sách mua hàng' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
   });
   test('UC56 does not invent a sold count from legacy details without that field', async () => {

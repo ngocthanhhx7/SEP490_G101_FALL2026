@@ -46,6 +46,7 @@ import { createProductRatingController } from '../controllers/product-rating.con
 import { createProductRatingService } from '../services/product-sales/product-rating.service.js';
 import { loadR2Config } from '../config/r2.js';
 import { createPrivateImageService } from '../services/private-image.service.js';
+import { errorPayload } from '../utils/app-error.js';
 
 const noStore = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); };
 
@@ -72,7 +73,14 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
     createProductCustomerPriceController(createProductCustomerPriceService({ catalog: catalogService, eligibility })));
   catalogRouter.get('/:productId/ratings', ratings.listPublic);
   catalogRouter.get('/:productId', catalog.read);
-  catalogRouter.get('/:productId/photos/:digest', photos.read);
+  const publicPhotoRate = rateLimit({
+    windowMs: 60000,
+    limit: 600,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res) => res.status(429).json(errorPayload(req, 'RATE_LIMITED', 'Too many requests'))
+  });
+  catalogRouter.get('/:productId/photos/:digest', publicPhotoRate, photos.read);
 
   const cart = createProductCartController(createProductCartService({ connection, eligibility }));
   const cartRouter = Router();
