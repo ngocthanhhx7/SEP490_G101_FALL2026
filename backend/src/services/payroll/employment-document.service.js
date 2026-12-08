@@ -107,10 +107,12 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
       let signedAt;
       if (body.action === 'SIGN') {
         const fields = {};
-        try { signedAt = contractDate(body.signedOn); } catch { fields.signedOn = 'CALENDAR_DATE'; }
+        if (typeof body.signedOn !== 'string' || !body.signedOn.trim()) fields.signedOn = 'REQUIRED';
+        else { try { signedAt = contractDate(body.signedOn); } catch { fields.signedOn = 'CALENDAR_DATE'; } }
         if (signedAt > clock()) fields.signedOn = 'SIGNING_DATE';
         if (body.bothPartiesSigned !== true) fields.bothPartiesSigned = 'REQUIRED_SIGNATURES';
-        if (typeof body.archiveReference !== 'string' || !body.archiveReference.trim() || body.archiveReference.length > 160 || /[\x00-\x1f\x7f]/.test(body.archiveReference)) fields.archiveReference = 'ARCHIVE_REQUIRED';
+        if (typeof body.archiveReference !== 'string' || !body.archiveReference.trim()) fields.archiveReference = 'REQUIRED';
+        else if (body.archiveReference.length > 160 || /[\x00-\x1f\x7f]/.test(body.archiveReference)) fields.archiveReference = 'ARCHIVE_REQUIRED';
         if (Object.keys(fields).length) contractFieldError(fields);
       } else if (body.signedOn || body.archiveReference || body.bothPartiesSigned !== undefined) fail('VALIDATION_FAILED', 'Unexpected signing data');
       return command(actor, applicationId, { documentId, ...body }, key, async (application, session) => {

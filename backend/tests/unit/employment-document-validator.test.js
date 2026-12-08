@@ -24,3 +24,32 @@ test.each(['Name', 'Male', 'Nam/Nữ', '', null, 1, { value: 'Nam' }])('rejects 
 test.each([['Nam','Nam'],['Nữ','Nữ'],['Khác','Khác'],[' nam ','Nam'],['NỮ','Nữ'],['Nu\u031b\u0303','Nữ']])('canonicalizes supported gender %s to %s', (gender,expected)=>{
  expect(employmentTermsInput(employmentTerms({gender}),now).gender).toBe(expected);
 });
+
+test('rejects whitespace-only required fields with Vietnamese MSG01 message', () => {
+ const error = rejected({ signingPlace: '   ', effectiveOn: '   ' });
+ expect(error).toMatchObject({
+   status: 422,
+   code: 'CONTRACT_INFORMATION_REQUIRED',
+   message: 'Trường này là bắt buộc.',
+   details: { fields: { signingPlace: 'REQUIRED_TEXT', effectiveOn: 'REQUIRED_TEXT' } }
+ });
+});
+
+test.each([
+ ['same day (0 months)', '2026-11-06'],
+ ['before start (negative)', '2026-10-06'],
+ ['under 1 month', '2026-11-20'],
+ ['over 36 months (37 months)', '2029-12-06']
+])('rejects fixed term %s with Vietnamese range message', (_label, endsOn) => {
+ const error = rejected({ termType: 'FIXED', effectiveOn: '2026-11-06', endsOn });
+ expect(error).toMatchObject({
+   status: 422,
+   code: 'VALIDATION_FAILED',
+   message: 'Thời hạn hợp đồng phải từ 1 đến 36 tháng.',
+   details: { fields: { endsOn: 'FIXED_TERM_RANGE' } }
+ });
+});
+
+test.each([['1 month', '2026-12-06'], ['36 months', '2029-11-06']])('accepts boundary fixed term %s', (_label, endsOn) => {
+ expect(employmentTermsInput(employmentTerms({ termType: 'FIXED', effectiveOn: '2026-11-06', endsOn }), now).endsOn).toBe(endsOn);
+});

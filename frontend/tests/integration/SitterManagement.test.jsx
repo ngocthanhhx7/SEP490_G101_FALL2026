@@ -79,9 +79,10 @@ test.each([['2026-12-26', '26/12/2026'], [undefined, '27/12/2026']])(
   'ST-ONB-23 displays the correct sitter contract end day with endsOn %s', async (endsOn, expected) => {
     const api = fixture();
     const { data } = await api.get();
-    Object.assign(data.contracts[0], { endsOn, endsAt: '2026-12-26T17:00:00.000Z' });
+    Object.assign(data.contracts[0], { effectiveAt: '2026-12-07T17:00:00.000Z', endsOn, endsAt: '2026-12-26T17:00:00.000Z' });
     mount(api, true);
     fireEvent.click(await screen.findByRole('button', { name: 'Năng lực và hợp đồng' }));
+    expect(screen.getByText('Hiệu lực từ').nextElementSibling).toHaveTextContent('08/12/2026');
     expect(screen.getByText('Kết thúc').nextElementSibling).toHaveTextContent(expected);
   }
 );
