@@ -93,6 +93,9 @@ describe('Product List', () => {
     fireEvent.click(add);
     await waitFor(() => expect(add).toBeDisabled());
     expect(await screen.findByText(/Kiểm tra giỏ hàng hoặc tải lại/)).toBeVisible();
+    const errorCartLink = screen.getByRole('link', { name: 'Xem giỏ hàng' });
+    expect(errorCartLink).toHaveClass('pwc-action-link');
+    expect(errorCartLink).toHaveAttribute('href', '/customer/cart');
     expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
     expect(api.addToCart).toHaveBeenCalledTimes(2);
   });
@@ -236,6 +239,7 @@ describe('Product Details', () => {
     const policyLink = screen.getByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' });
     expect(policyLink).toHaveAttribute('href', '/policies/purchase');
     expect(policyLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-policy-link');
+    expect(screen.getByRole('link', { name: 'Quay lại Sản phẩm' })).toHaveClass('pwc-action-link');
     expect(screen.getByRole('heading', { name: 'Chính sách mua hàng' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
@@ -371,6 +375,8 @@ describe('Shopping Cart', () => {
       removeCartLines: jest.fn().mockResolvedValue(cartOf([rows[1]])) });
     show(api, '/customer/cart');
     const all = await screen.findByRole('checkbox', { name: 'Chọn tất cả' });
+    expect(screen.getByRole('link', { name: 'Tiếp tục mua sắm' })).toHaveClass('pwc-action-link');
+    expect(screen.getByRole('link', { name: 'Pate' })).not.toHaveClass('pwc-action-link');
     expect(all).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Xóa đã chọn (0)' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /^Chọn Thức ăn/ }));

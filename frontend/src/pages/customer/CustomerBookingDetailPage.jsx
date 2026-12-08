@@ -165,7 +165,7 @@ function CustomerBookingDetail({ bookingId }) {
     return canTrack || canChange || canComplain;
   });
   const visitActions = {
-    headerAction: detailVisits.length >= 2 && <Link className="booking-details__schedule-link"
+    headerAction: detailVisits.length >= 2 && <Link className="booking-details__schedule-link pwc-action-link"
       to={'/account/bookings/' + encodeURIComponent(bookingId) + '/visits'}>Xem cả {detailVisits.length} buổi</Link>,
     readEvidence: images.read,
     complaintForVisit: visit => {

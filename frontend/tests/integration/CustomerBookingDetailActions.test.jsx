@@ -122,6 +122,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     expect(within(table).getByRole('columnheader', { name: 'Thao tác' })).toBeVisible();
     const scheduleLink = screen.getByRole('link', { name: 'Xem cả 2 buổi' });
     expect(scheduleLink).toHaveAttribute('href', `/account/bookings/${bookingId}/visits`);
+    expect(scheduleLink).toHaveClass('pwc-action-link');
 
     const rows = within(table).getAllByRole('row');
     const activeCells = within(rows[1]).getAllByRole('cell');
@@ -430,6 +431,8 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     // Only one Maps link on the page, located inside Thông tin lịch đặt Địa chỉ row.
     const allMapsLinks = screen.getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
     expect(allMapsLinks).toHaveLength(1);
+    expect(allMapsLinks[0]).toHaveClass('pwc-action-link');
+    expect(allMapsLinks[0]).toHaveAttribute('target', '_blank');
     const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
     const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
     expect(within(addressCell).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');

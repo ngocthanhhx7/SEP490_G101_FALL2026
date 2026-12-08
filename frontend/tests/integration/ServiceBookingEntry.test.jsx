@@ -93,6 +93,10 @@ describe('IT-N01 customer booking entry points and /booking service selector', (
     );
 
     const picker = await screen.findByLabelText('Chọn dịch vụ');
+    const back = screen.getByRole('link', { name: /Danh mục dịch vụ/ });
+    expect(back).toHaveClass('pwc-action-link');
+    expect(back).toHaveAttribute('href', '/services');
+    expect(back).toHaveAttribute('data-page-back');
     expect(picker).toHaveValue('walk-1');
     expect(screen.getByRole('heading', { name: 'Dắt chó đi dạo' })).toBeVisible();
 

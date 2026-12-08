@@ -500,6 +500,9 @@ test('UC-27 Booking Details omits refresh button, bottom maps link, bottom careS
   );
   expect(await screen.findByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveAttribute('href', '/account/bookings/booking-paid-active');
+  expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveClass('pwc-action-link');
+  expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('pwc-action-link');
+  expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveAttribute('target', '_blank');
   expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toHaveTextContent('Cập nhật trạng thái');
   expect(screen.getByText('Bắt đầu: 02/12/2026 10:01')).toBeVisible();
   expect(screen.getByText('Hoàn tất: 02/12/2026 10:30')).toBeVisible();

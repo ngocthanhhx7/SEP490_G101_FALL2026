@@ -39,8 +39,12 @@ test('guest home includes the seven UC-06 sections and published service actions
   expect(card).toHaveTextContent(/Chó.*Dịch vụ chăm sóc thú cưng.*Tại nhà.*30 phút.*80[.\s]000/);
   expect(within(card).getByRole('link', { name: 'Đặt ngay' })).toHaveAttribute('href', '/booking/walking');
   expect(within(browse).getByRole('link', { name: 'Xem tất cả dịch vụ' })).toHaveAttribute('href', '/services');
+  expect(within(browse).getByRole('link', { name: 'Xem tất cả dịch vụ' })).toHaveClass('pwc-action-link');
+  expect(within(card).getByRole('link', { name: walking.name })).not.toHaveClass('pwc-action-link');
   fireEvent.click(within(browse).getByRole('button', { name: 'Sản phẩm' }));
   expect(screen.getByRole('link', { name: 'Xem tất cả sản phẩm' })).toHaveAttribute('href', '/products');
+  expect(screen.getByRole('link', { name: 'Xem tất cả sản phẩm' })).toHaveClass('pwc-action-link');
+  expect(await screen.findByRole('link', { name: 'Khám phá cửa hàng' })).toHaveClass('pwc-action-link');
   expect(screen.getByRole('link', { name: 'Khám phá sản phẩm' })).toHaveAttribute('href', '/products');
   expect(screen.getByRole('link', { name: 'Tìm hiểu về chúng tôi' })).toHaveAttribute('href', '/about');
   const stories = screen.getByRole('region', { name: 'Chia sẻ từ cộng đồng PawWorld' });
@@ -50,6 +54,7 @@ test('guest home includes the seven UC-06 sections and published service actions
   for (const [name, path] of [['Liên hệ', '/contact'], ['Điều khoản sử dụng', '/policies/terms'],
     ['Vùng phục vụ', '/service-areas'], ['Chính sách dịch vụ', '/service-policies'], ['Chính sách mua hàng', '/policies/purchase'], ['Tất cả chính sách', '/policies'], ['Chính sách bảo mật', '/policies/privacy'], ['Trở thành Pet Sitter', '/sitter/apply']]) {
     expect(within(footer).getByRole('link', { name })).toHaveAttribute('href', path);
+    expect(within(footer).getByRole('link', { name })).not.toHaveClass('pwc-action-link');
   }
   fireEvent.click(screen.getByRole('link', { name: 'Đặt dịch vụ ngay' }));
   expect(screen.getByText('/services')).toBeVisible();
@@ -68,10 +73,13 @@ test('guest loading, network retry and empty catalog have separate states', asyn
 
 test('customer shows tracking before catalog when a visit is in progress', async () => {
   const row = { id: 'visit', bookingId: 'booking', serviceName: 'Buổi đang diễn ra', state: 'IN_PROGRESS', startsAt: '2026-11-20T10:00:00Z' };
-  const api = { read: jest.fn().mockResolvedValue({ data: { items: [row], metrics: [] } }) };
+  const api = { read: jest.fn().mockResolvedValue({ data: { items: [row], metrics: [{ key: 'awaitingPaymentBookings', value: 2 }] } }) };
   render(<MemoryRouter><MobileCareHome api={api} loadCatalog={async () => catalog} /></MemoryRouter>);
   const track = await screen.findByRole('link', { name: 'Theo dõi buổi chăm sóc' });
   expect(track).toHaveAttribute('href', '/account/bookings/booking/visits/visit');
+  const paymentLink = screen.getByRole('link', { name: '2 đơn đang chờ thanh toán' });
+  expect(paymentLink).toHaveClass('pwc-action-link');
+  expect(paymentLink).toHaveAttribute('href', '/account/bookings?group=payment');
   const service = await screen.findByRole('link', { name: /Dắt chó đi dạo/ });
   expect(track.compareDocumentPosition(service) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

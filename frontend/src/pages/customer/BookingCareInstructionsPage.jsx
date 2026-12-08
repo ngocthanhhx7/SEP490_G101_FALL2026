@@ -293,7 +293,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
 
   return (
     <main className="booking-care-page" aria-labelledby="care-instructions-title">
-      <Link className="booking-care-page__back" data-page-back to={`/account/bookings/${encodeURIComponent(bookingId)}`}>
+      <Link className="booking-care-page__back pwc-action-link" data-page-back to={`/account/bookings/${encodeURIComponent(bookingId)}`}>
         <ArrowLeft size={17} /> Quay lại chi tiết lịch đặt
       </Link>
       <header className="booking-care-page__header">
