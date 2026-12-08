@@ -373,3 +373,41 @@ test('UC-12/UC-13 lists active booking and grooming references and blocks archiv
     await connection.models.CustomerAddress.deleteOne({ _id: guardAddrId });
   }
 });
+
+test('UC-14/UC-15 persists optional careRequirements on pet create and update', async () => {
+  const created = await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'care-req-create-01'))
+    .send({
+      ...pet,
+      name: 'Care Req Pet',
+      careProfile: {
+        ...pet.careProfile,
+        careRequirements: { status: 'KNOWN', value: 'Chải lông nhẹ sau bữa ăn.' }
+      }
+    }).expect(201);
+  const createdId = created.body.data.id;
+  try {
+    const listed = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(listed.body.data.find(row => row.id === createdId)?.careProfile?.careRequirements).toEqual({
+      status: 'KNOWN',
+      value: 'Chải lông nhẹ sau bữa ăn.'
+    });
+
+    await request(app).patch(`/api/v1/pet-care/pets/${createdId}`).set(headers(owner, 'care-req-update-01'))
+      .send({
+        ...pet,
+        name: 'Care Req Pet',
+        expectedVersion: 0,
+        careProfile: {
+          ...pet.careProfile,
+          careRequirements: { status: 'KNOWN', value: 'Lau chân sau khi đi dạo.' }
+        }
+      }).expect(200);
+    const updated = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(updated.body.data.find(row => row.id === createdId)?.careProfile?.careRequirements).toEqual({
+      status: 'KNOWN',
+      value: 'Lau chân sau khi đi dạo.'
+    });
+  } finally {
+    await connection.models.Pet.deleteOne({ _id: createdId });
+  }
+});

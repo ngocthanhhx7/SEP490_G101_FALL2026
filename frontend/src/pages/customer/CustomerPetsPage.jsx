@@ -95,7 +95,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       setFieldErrors(nextErrors);
       const firstKey = Object.keys(nextErrors)[0];
       const targetGroup = ['name', 'breedCode', 'weightKg', 'ageMonths'].includes(firstKey) ? 'basic'
-        : ['feeding', 'handling'].includes(firstKey) ? 'daily'
+        : ['feeding', 'handling', 'careRequirements'].includes(firstKey) ? 'daily'
           : ['health', 'allergies', 'medication', 'vaccination'].includes(firstKey) ? 'health'
             : ['emergencyContact', 'veterinaryContact'].includes(firstKey) ? 'contacts' : null;
       if (targetGroup) setRequestedGroup({ group: targetGroup, seq: Date.now() });

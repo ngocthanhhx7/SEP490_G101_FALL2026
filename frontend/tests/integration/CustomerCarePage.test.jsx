@@ -591,3 +591,32 @@ test('UC-13 shows Has a booking badge, disables pet removal with note, and uses 
   fireEvent.click(within(mayCard).getByRole('button', { name: 'Xóa thú cưng Mây' }));
   expect(screen.getByRole('alertdialog', { name: 'Xoá Mây? Thao tác này không thể hoàn tác.' })).toBeVisible();
 });
+
+test('UC-14/UC-15 collects and edits optional Care requirements in wizard and edit form', async () => {
+  const api = setup('pets');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm thú cưng' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm thú cưng' }));
+  fireEvent.change(screen.getByLabelText('Tên thú cưng', { exact: false }), { target: { value: 'Bông' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Để ảnh sau, tiếp tục' }));
+  fireEvent.change(screen.getByLabelText('Giống', { exact: false }), { target: { value: 'dog-test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.change(screen.getByLabelText('Cân nặng gần nhất (kg)', { exact: false }), { target: { value: '6.0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Yêu cầu chăm sóc'), { target: { value: 'KNOWN' } });
+  fireEvent.change(screen.getByLabelText('Chi tiết yêu cầu chăm sóc'), { target: { value: 'Chải lông sau khi đi dạo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('button', { name: /Bổ sung sau nhé/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mình đã xem lại thông tin của bé/ }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Hồ sơ thú cưng từng bước' }));
+
+  await screen.findByRole('heading', { name: /Đã lưu thú cưng/ });
+  expect(api.save).toHaveBeenCalledWith('pets', undefined, expect.objectContaining({
+    careProfile: expect.objectContaining({
+      careRequirements: { status: 'KNOWN', value: 'Chải lông sau khi đi dạo' }
+    })
+  }), expect.any(String));
+});

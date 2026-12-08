@@ -45,7 +45,10 @@ export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
       species: pet.species ?? null,
       feeding: existing ? existing.feeding ?? '' : knownProfileText(pet.careProfile?.feeding),
       medicine: existing ? existing.medicine ?? '' : knownProfileText(pet.careProfile?.medication),
-      behavior: existing ? existing.behavior ?? '' : knownProfileText(pet.careProfile?.handling)
+      behavior: existing ? existing.behavior ?? '' : knownProfileText(pet.careProfile?.handling),
+      careRequirements: existing?.careRequirements !== undefined
+        ? existing.careRequirements ?? ''
+        : knownProfileText(pet.careProfile?.careRequirements)
     };
   });
 
@@ -327,7 +330,10 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
                 ...(pet.careProfile ?? {}),
                 feeding: profileField(supplied.feeding),
                 medication: profileField(supplied.medicine),
-                handling: profileField(supplied.behavior)
+                handling: profileField(supplied.behavior),
+                ...(supplied.careRequirements !== undefined
+                  ? { careRequirements: profileField(supplied.careRequirements) }
+                  : {})
               }
             };
           });
@@ -337,7 +343,8 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
             name: pet.name ?? 'Thú cưng',
             feeding: knownProfileText(pet.careProfile?.feeding),
             medicine: knownProfileText(pet.careProfile?.medication),
-            behavior: knownProfileText(pet.careProfile?.handling)
+            behavior: knownProfileText(pet.careProfile?.handling),
+            careRequirements: knownProfileText(pet.careProfile?.careRequirements)
           }));
 
           const normalizedTasks = buildNormalizedTasks(target, input.tasks);

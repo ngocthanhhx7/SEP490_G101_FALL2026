@@ -83,7 +83,7 @@ export function parseVisitCareInstructionsInput(body) {
   const seenPets = new Set();
   const pets = body.pets.map((row, index) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) invalid(`pets.${index} is invalid`);
-    const petAllowed = new Set(['petId', 'feeding', 'medicine', 'behavior']);
+    const petAllowed = new Set(['petId', 'feeding', 'medicine', 'behavior', 'careRequirements']);
     if (Object.keys(row).some(key => !petAllowed.has(key))) invalid(`pets.${index} has unsupported fields`);
     const petId = parseCareObjectId(row.petId, `pets.${index}.petId`);
     if (seenPets.has(petId)) invalid(`Duplicate petId ${petId}`);
@@ -92,7 +92,10 @@ export function parseVisitCareInstructionsInput(body) {
       petId,
       feeding: cleanText(row.feeding, `pets.${index}.feeding`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false),
       medicine: cleanText(row.medicine, `pets.${index}.medicine`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false),
-      behavior: cleanText(row.behavior, `pets.${index}.behavior`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false)
+      behavior: cleanText(row.behavior, `pets.${index}.behavior`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false),
+      ...(Object.hasOwn(row, 'careRequirements')
+        ? { careRequirements: cleanText(row.careRequirements, `pets.${index}.careRequirements`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false) }
+        : {})
     };
   });
 

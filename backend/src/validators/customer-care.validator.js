@@ -1,6 +1,6 @@
 import { exact, fail, number } from './pet-care.validator.js';
 
-export const CARE_PROFILE_KEYS = ['feeding', 'handling', 'health', 'allergies', 'medication', 'vaccination', 'emergencyContact', 'veterinaryContact'];
+export const CARE_PROFILE_KEYS = ['feeding', 'handling', 'careRequirements', 'health', 'allergies', 'medication', 'vaccination', 'emergencyContact', 'veterinaryContact'];
 
 export function addressContactInput(body, { requirePhone = false, requireName = false } = {}) {
   const result = {};

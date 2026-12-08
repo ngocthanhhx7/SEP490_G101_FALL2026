@@ -33,7 +33,7 @@ export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArch
 
     <div className="pet-profile-sections">
       <section className="pet-profile-panel pet-profile-daily" aria-labelledby="pet-daily-title"><header><h2 id="pet-daily-title"><Utensils size={21} />Chăm sóc hằng ngày</h2><Button variant="ghost" aria-label="Sửa chăm sóc hằng ngày" disabled={disabled} onClick={() => onEdit('daily')}><Pencil size={17} /></Button></header>
-        <p className="pet-profile-hint">Bữa ăn và cách làm quen để người chăm sóc chuẩn bị tốt hơn.</p><CareNotes pet={pet} fields={['feeding', 'handling']} />
+        <p className="pet-profile-hint">Bữa ăn, thói quen và yêu cầu chăm sóc để người chăm sóc chuẩn bị tốt hơn.</p><CareNotes pet={pet} fields={['feeding', 'handling', 'careRequirements']} />
       </section>
 
       <section className="pet-profile-panel pet-profile-health" aria-labelledby="pet-health-title"><header><h2 id="pet-health-title"><HeartPulse size={21} />Sức khỏe và an toàn</h2><Button variant="ghost" aria-label="Sửa sức khỏe và an toàn" disabled={disabled} onClick={() => onEdit('health')}><Pencil size={17} /></Button></header>

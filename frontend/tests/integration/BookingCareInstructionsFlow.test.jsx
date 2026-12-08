@@ -54,7 +54,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
         confirmedAt: '2026-11-27T01:00:00.000Z',
         acknowledgedAt: null,
         requiresAcknowledgement: false,
-        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền' }],
+        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền', careRequirements: 'Chải lông nhẹ' }],
         tasks: [
           { itemId: 'service-scope', label: 'Cho ăn và vệ sinh', required: true, locked: true },
           { itemId: 'pet-condition', label: 'Ghi nhận tình trạng', required: true, locked: true }
@@ -76,7 +76,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
         confirmedAt: '2026-11-27T01:00:00.000Z',
         acknowledgedAt: null,
         requiresAcknowledgement: false,
-        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền' }],
+        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền', careRequirements: 'Chải lông nhẹ' }],
         tasks: [
           { itemId: 'service-scope', label: 'Cho ăn và vệ sinh', required: true, locked: true },
           { itemId: 'pet-condition', label: 'Ghi nhận tình trạng', required: true, locked: true }
@@ -98,7 +98,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
         confirmedAt: '2026-11-27T01:00:00.000Z',
         acknowledgedAt: null,
         requiresAcknowledgement: false,
-        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền' }],
+        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền', careRequirements: 'Chải lông nhẹ' }],
         tasks: [
           { itemId: 'service-scope', label: 'Cho ăn và vệ sinh', required: true, locked: true },
           { itemId: 'pet-condition', label: 'Ghi nhận tình trạng', required: true, locked: true }
@@ -125,6 +125,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
   const feedingBox = await screen.findByLabelText('Cho ăn (Milo)');
   expect(feedingBox).toHaveValue('Ăn hạt');
+  expect(screen.getByLabelText('Yêu cầu chăm sóc (Milo)')).toHaveValue('Chải lông nhẹ');
   expect(screen.getByText('Đã huỷ')).toBeInTheDocument();
 
   fireEvent.change(feedingBox, { target: { value: 'Bản nháp không lưu' } });
