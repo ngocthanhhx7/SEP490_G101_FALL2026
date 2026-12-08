@@ -620,6 +620,7 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
     });
 
     await provisionFinanceSources(connection);
+    await connection.db.createCollection('groomingappointments').catch(() => {});
     const User = userModel(connection);
     await User.create([
       { _id: new Types.ObjectId(admin.userId), displayName: 'Quản trị Quầy', roles: ['ADMIN'], state: 'ACTIVE' },
@@ -635,7 +636,17 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
       checkout: { create: async () => { visitBookingCalls += 1; throw new Error('Should not create regular visit booking for spa service'); } },
       grooming: {
         pricing: groomingPricing,
-        booking: { book: async (_cid, payload) => { bookedSpaCalls += 1; return { id: String(new Types.ObjectId()), payload, pricing: { totalVnd: 144000 } }; } },
+        booking: {
+          book: async (cid, payload, _key, internal) => {
+            bookedSpaCalls += 1;
+            const appointmentId = new Types.ObjectId();
+            await connection.db.collection('groomingappointments').insertOne(
+              { _id: appointmentId, customerId: new Types.ObjectId(cid), status: 'BOOKED', totalVnd: 144000, receiptId: internal?.counter?.receiptId ?? null },
+              { session: internal?.session }
+            );
+            return { id: String(appointmentId), payload, pricing: { totalVnd: 144000 } };
+          }
+        },
         slots: { list: async () => ({ slots: [] }) }
       },
       pickup: { quote: async () => ({ amountVnd: 0 }) }
@@ -651,7 +662,7 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
       pickup: { enabled: false }
     })).rejects.toMatchObject({ status: 422, message: 'Shop grooming uses one appointment' });
 
-    // Valid spa counter preview succeeds with grooming pricing (base 120,000 + 20% for 14 kg dog = 144,000 VND) and 0 visit bookings.
+    // Valid spa counter preview succeeds with grooming pricing (base 120,000 + 20% for 14 kg dog = 144,000 VND) and leaves no persisted records after rollback.
     const counterPreview = await counterCheckout.preview(admin, {
       customerId,
       date: '2026-12-08',
@@ -662,8 +673,35 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
       pickup: { enabled: false }
     });
     expect(counterPreview.totalVnd).toBe(144000);
-    expect(bookedSpaCalls).toBe(1);
+    // Preview runs inside a retriable MongoDB transaction, so the mock may be invoked more than once on transient retry.
+    expect(bookedSpaCalls).toBeGreaterThanOrEqual(1);
     expect(visitBookingCalls).toBe(0);
+    expect(await connection.db.collection('groomingappointments').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('payments').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('notifications').countDocuments({})).toBe(0);
+
+    // Committing counter checkout persists exactly one spa appointment, one payment receipt, one notification, and zero visit bookings or extra holds.
+    bookedSpaCalls = 0;
+    const counterCommitted = await counterCheckout.checkout(admin, { previewId: counterPreview.previewId }, 'counter-spa-checkout-it-uc22-03');
+    expect(counterCommitted).toMatchObject({
+      status: 'PAID',
+      paid: true,
+      totalVnd: 144000,
+      appointmentId: expect.any(String),
+      bookingIds: []
+    });
+    expect(bookedSpaCalls).toBeGreaterThanOrEqual(1);
+    expect(visitBookingCalls).toBe(0);
+    const savedAppointments = await connection.db.collection('groomingappointments').find({}).toArray();
+    expect(savedAppointments).toHaveLength(1);
+    expect(String(savedAppointments[0]._id)).toBe(counterCommitted.appointmentId);
+    const savedPayments = await connection.db.collection('payments').find({}).toArray();
+    expect(savedPayments).toHaveLength(1);
+    expect(String(savedPayments[0].groomingAppointmentId)).toBe(counterCommitted.appointmentId);
+    expect(savedPayments[0]).toMatchObject({ bookingId: null, state: 'COUNTER_VERIFIED', counterTotalVnd: 144000 });
+    expect(await connection.db.collection('notifications').countDocuments({})).toBe(1);
+    expect(await connection.db.collection('bookings').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('visits').countDocuments({})).toBe(0);
 
     // 6. Seeded non-spa FACILITY services (pet-boarding: Lưu trú, basic-health-check: Chăm sóc) stay out of spa.
     await provisionDemoCatalog({ connection, clock });

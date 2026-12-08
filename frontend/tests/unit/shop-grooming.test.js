@@ -91,4 +91,15 @@ describe('IT-FE06-UC22-03: Admin-created FACILITY-only service without category 
     expect(bookingActions(multiNoCategory)).toEqual([{ kind: 'HOME', to: '/booking/multi-1', label: 'Đặt dịch vụ này' }]);
     expect(bookingActions(homeCareMulti)).toEqual([{ kind: 'HOME', to: '/booking/multi-2', label: 'Đặt dịch vụ này' }]);
   });
+
+  test('matches backend rule for padded whitespace, blank, null and empty category values', () => {
+    expect(isShopGrooming({ id: 'p1', details: { category: ' Vệ sinh ', locations: ['FACILITY'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p2', details: { category: 'Làm đẹp ', locations: ['FACILITY', 'HOME'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p3', details: { category: '   ', locations: ['FACILITY'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p4', details: { category: '', locations: ['FACILITY'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p5', details: { category: null, locations: ['FACILITY'] } })).toBe(true);
+    expect(isShopGrooming({ id: 'p6', details: { category: '   ', locations: ['FACILITY', 'HOME'] } })).toBe(false);
+    expect(isShopGrooming({ id: 'p7', details: { category: ' Chăm sóc ', locations: ['FACILITY'] } })).toBe(false);
+    expect(isShopGrooming({ id: 'p8', details: { category: ' Vệ sinh ', locations: ['HOME'] } })).toBe(false);
+  });
 });

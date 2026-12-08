@@ -15,7 +15,7 @@ const effectiveRows = (Model, filter, session, byVersion = false) => Model.aggre
 ]).session(session).option({ maxTimeMS: 5000, allowDiskUse: false });
 const indexed = rows => new Map(rows.map(row => [String(row.serviceId), row]));
 
-// Shop services are the services whose presentation offers FACILITY and sits in a grooming category.
+// Shop services match SHOP_GROOMING_SERVICE_FILTER (FACILITY in a grooming category, or FACILITY-only without a category).
 // A service that is not currently bookable (no active version, published policy, price or APPROVED pricing policy) is listed with bookable:false.
 export function createGroomingShopServices({ connection, clock = Date.now }) {
   const Service = serviceModel(connection), Version = serviceVersionModel(connection), Policy = servicePolicyVersionModel(connection);
