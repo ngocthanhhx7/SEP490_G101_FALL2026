@@ -203,13 +203,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
         if (onlineCheckout && !counter) assertSingleBookingService(selections);
-        let responsibilityConsent;
+        let responsibilityConsent = counter?.responsibilityConsent ?? undefined;
         if (responsibility && !counter) {
-          const policy = await responsibility.current('booking', session, at);
-          if (!policy) fail('RESPONSIBILITY_POLICY_UNAVAILABLE', 'Chính sách trách nhiệm chưa được xuất bản.', 409);
-          if (policy.versionId !== input.responsibilityPolicyVersionId)
-            fail('RESPONSIBILITY_POLICY_CHANGED', 'Vui lòng đọc và xác nhận phiên bản hiện hành của Chính sách trách nhiệm.', 409);
-          responsibilityConsent = { versionId: policy.versionId, contentHash: policy.contentHash, effectiveAt: policy.effectiveAt, consentedAt: at };
+          responsibilityConsent = await responsibility.confirmBookingResponsibility(
+            { versionId: input.responsibilityPolicyVersionId }, session, at
+          );
         }
         if (result.tier) {
           const currentTier = await tierEligibility.read(actor.userId, { session, includeReason: true });

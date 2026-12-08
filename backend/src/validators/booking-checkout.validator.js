@@ -2,11 +2,22 @@ import { MAX_BOOKING_VISITS } from '../constants/booking-policy.js';
 import { exact, id, instant, fail } from './pet-care.validator.js';
 import { pickupSelection } from './pickup.validator.js';
 
+export function responsibilityPolicyVersionIdInput(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value))
+    fail('VALIDATION_FAILED', 'Invalid responsibility policy version');
+  return value;
+}
+
+export function responsibilityPolicyContentHashInput(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value))
+    fail('VALIDATION_FAILED', 'Invalid responsibility policy content hash');
+  return value;
+}
+
 export function bookingCheckoutInput(value) {
   exact(value, ['quoteId', 'visits', 'acceptServicePolicies', 'responsibilityPolicyVersionId', 'careInstructionsConsent'], ['quoteId', 'visits', 'acceptServicePolicies']);
   const policyVersion = value.responsibilityPolicyVersionId;
-  if (policyVersion !== undefined && (typeof policyVersion !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(policyVersion)))
-    fail('VALIDATION_FAILED', 'Invalid responsibility policy version');
+  if (policyVersion !== undefined) responsibilityPolicyVersionIdInput(policyVersion);
   const careConsent = value.careInstructionsConsent;
   if (careConsent !== undefined) {
     exact(careConsent, ['petId', 'petVersion'], ['petId', 'petVersion']);

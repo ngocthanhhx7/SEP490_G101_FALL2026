@@ -13,4 +13,6 @@ export const STAFF_PROPOSES_REPLACEMENT = 'Nhân viên sẽ đề xuất ngườ
 export const VISIT_AWAITING_PAYMENT = 'Chờ thanh toán trước';
 export const CARE_INSTRUCTIONS_CONSENT_REQUIRED = 'Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.';
 export const CARE_INSTRUCTIONS_PROFILE_CHANGED = 'Hồ sơ của bé đã thay đổi. Hãy kiểm tra và xác nhận lại hướng dẫn chăm sóc.';
+export const RESPONSIBILITY_POLICY_UNAVAILABLE = 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.';
+export const RESPONSIBILITY_POLICY_CHANGED = 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.';
 export const BOOKING_PAYOS_UNAVAILABLE = 'Chưa thể mở trang thanh toán lúc này. Vui lòng thử lại sau vài phút.';
