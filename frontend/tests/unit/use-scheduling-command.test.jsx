@@ -30,6 +30,28 @@ describe('FE-SCHED-CMD-01 useSchedulingCommand', () => {
     expect(work.mock.calls[1][0]).toBe(key);
   });
 
+  test('clears completed feedback without replaying a completed operation', async () => {
+    const work = jest.fn().mockResolvedValue({ data: {} });
+    const { result } = renderHook(() => useSchedulingCommand());
+    await act(async () => result.current.execute(work));
+    act(() => result.current.clearMessage());
+    expect(result.current.message).toBeNull();
+    await act(async () => result.current.retry());
+    expect(work).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not clear uncertain feedback or its original retry key', async () => {
+    const work = jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValueOnce({ data: {} });
+    const { result } = renderHook(() => useSchedulingCommand());
+    await act(async () => result.current.execute(work));
+    const key = work.mock.calls[0][0];
+    act(() => result.current.clearMessage());
+    expect(result.current.message).toContain('Chưa nhận được xác nhận');
+    expect(result.current.pending).toBe(true);
+    await act(async () => result.current.retry());
+    expect(work.mock.calls[1][0]).toBe(key);
+  });
+
   test('UTCID04 retains work and key after an uncertain network failure', async () => {
     const work = jest.fn().mockRejectedValueOnce({ code: 'NETWORK_ERROR' }).mockResolvedValueOnce({ ok: true });
     const { result } = renderHook(() => useSchedulingCommand());
