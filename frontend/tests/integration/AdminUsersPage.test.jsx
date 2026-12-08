@@ -308,3 +308,112 @@ test('customer and Staff sessions cannot open the Admin route', async () => {
     view.unmount();
   }
 });
+
+test('IT-N36 hides lock/unlock actions for ADMIN and PET_SITTER in detail dialog and row menu while keeping role change', async () => {
+  const selfAdmin = { ...userRecord, id: admin.id, displayName: 'Quản trị hiện tại', roles: ['ADMIN'], state: 'ACTIVE' };
+  const otherAdmin = { ...userRecord, id: '65f000000000000000000098', displayName: 'Quản trị khác', roles: ['ADMIN'], state: 'ACTIVE' };
+  const sitter = { ...userRecord, id: '65f000000000000000000097', displayName: 'Người chăm thú', roles: ['PET_SITTER'], state: 'ACTIVE' };
+  const lockedSitter = { ...userRecord, id: '65f000000000000000000096', displayName: 'Người chăm thú đã khóa', roles: ['PET_SITTER'], state: 'LOCKED' };
+  const customer = { ...userRecord, id: '65f000000000000000000095', displayName: 'Khách hàng thử', roles: ['CUSTOMER'], state: 'ACTIVE' };
+  const all = [selfAdmin, otherAdmin, sitter, lockedSitter, customer];
+  const byId = new Map(all.map(u => [u.id, u]));
+  const apiRequest = jest.fn(async path => {
+    if (path.startsWith('/users?')) return { status: 200, data: { users: all, nextCursor: null } };
+    const id = path.split('/').pop();
+    return { status: 200, data: byId.get(id) };
+  });
+
+  render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: admin }) }}>
+    <AdminUsersPage embedded apiRequest={apiRequest} />
+  </SessionProvider></MemoryRouter>);
+
+  // Row menu for self Admin: no lock/unlock, no role change
+  fireEvent.click(await screen.findByRole('button', { name: 'Thao tác Quản trị hiện tại' }));
+  const selfMenu = within(await screen.findByRole('menu', { name: 'Thao tác Quản trị hiện tại' }));
+  expect(selfMenu.getByRole('menuitem', { name: 'Xem chi tiết' })).toBeInTheDocument();
+  expect(selfMenu.queryByRole('menuitem', { name: 'Khóa tài khoản' })).not.toBeInTheDocument();
+  expect(selfMenu.queryByRole('menuitem', { name: 'Đổi vai trò' })).not.toBeInTheDocument();
+  fireEvent.keyDown(document, { key: 'Escape' });
+
+  // Row menu for other Admin: no lock/unlock, keeps role change
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác Quản trị khác' }));
+  const otherMenu = within(await screen.findByRole('menu', { name: 'Thao tác Quản trị khác' }));
+  expect(otherMenu.getByRole('menuitem', { name: 'Đổi vai trò' })).toBeInTheDocument();
+  expect(otherMenu.queryByRole('menuitem', { name: 'Khóa tài khoản' })).not.toBeInTheDocument();
+
+  // Detail dialog for other Admin: no lock button, keeps role change button
+  fireEvent.click(otherMenu.getByRole('menuitem', { name: 'Xem chi tiết' }));
+  const adminDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  expect(await adminDialog.findByRole('button', { name: 'Đổi vai trò' })).toBeVisible();
+  expect(adminDialog.queryByRole('button', { name: 'Khóa tài khoản' })).not.toBeInTheDocument();
+  expect(adminDialog.queryByRole('button', { name: 'Mở khóa tài khoản' })).not.toBeInTheDocument();
+  fireEvent.click(adminDialog.getByRole('button', { name: 'Đóng' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument());
+
+  // Detail dialog for active & locked Pet Sitter: no lock/unlock button
+  fireEvent.click(screen.getByRole('button', { name: 'Mở hồ sơ Người chăm thú' }));
+  const sitterDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  expect(await sitterDialog.findByText('Người chăm thú')).toBeVisible();
+  expect(sitterDialog.queryByRole('button', { name: 'Khóa tài khoản' })).not.toBeInTheDocument();
+  fireEvent.click(sitterDialog.getByRole('button', { name: 'Đóng' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: 'Mở hồ sơ Người chăm thú đã khóa' }));
+  const lockedSitterDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  expect(await lockedSitterDialog.findByText('Người chăm thú đã khóa')).toBeVisible();
+  expect(lockedSitterDialog.queryByRole('button', { name: 'Mở khóa tài khoản' })).not.toBeInTheDocument();
+  fireEvent.click(lockedSitterDialog.getByRole('button', { name: 'Đóng' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument());
+
+  // Customer still shows lock action in row menu and detail dialog
+  fireEvent.click(screen.getByRole('button', { name: 'Thao tác Khách hàng thử' }));
+  const customerMenu = within(await screen.findByRole('menu', { name: 'Thao tác Khách hàng thử' }));
+  expect(customerMenu.getByRole('menuitem', { name: 'Khóa tài khoản' })).toBeInTheDocument();
+  fireEvent.click(customerMenu.getByRole('menuitem', { name: 'Xem chi tiết' }));
+  const customerDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+  expect(await customerDialog.findByRole('button', { name: 'Khóa tài khoản' })).toBeVisible();
+});
+
+test('closeDetail cancels pending focus restoration when a row action menu opens before the next animation frame', async () => {
+  const scheduled = [];
+  const rafSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    const id = scheduled.length + 1;
+    scheduled.push({ id, callback, cancelled: false });
+    return id;
+  });
+  const cafSpy = jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => {
+    const entry = scheduled.find(item => item.id === id);
+    if (entry) entry.cancelled = true;
+  });
+  try {
+    const customer = { ...userRecord, id: '65f000000000000000000095', displayName: 'Khách hàng thử', roles: ['CUSTOMER'], state: 'ACTIVE' };
+    const apiRequest = jest.fn(async path => {
+      if (path.startsWith('/users?')) return { status: 200, data: { users: [customer], nextCursor: null } };
+      return { status: 200, data: customer };
+    });
+    render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: admin }) }}>
+      <AdminUsersPage embedded apiRequest={apiRequest} />
+    </SessionProvider></MemoryRouter>);
+    const opener = await screen.findByRole('button', { name: 'Mở hồ sơ Khách hàng thử' });
+    opener.focus();
+    fireEvent.click(opener);
+    const detailDialog = within(await screen.findByRole('dialog', { name: 'Chi tiết tài khoản' }));
+    expect(await detailDialog.findByText('Khách hàng thử')).toBeVisible();
+
+    // Close detail (queues rAF focus restore), then immediately open row action menu before rAF fires.
+    fireEvent.click(detailDialog.getByRole('button', { name: 'Đóng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chi tiết tài khoản' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Thao tác Khách hàng thử' }));
+    const menu = await screen.findByRole('menu', { name: 'Thao tác Khách hàng thử' });
+
+    // Even if queued animation frames are drained now, the menu stays open and focused.
+    for (const entry of scheduled) {
+      if (!entry.cancelled) entry.callback(0);
+    }
+    expect(menu).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Khóa tài khoản' })).toBeInTheDocument();
+  } finally {
+    rafSpy.mockRestore();
+    cafSpy.mockRestore();
+  }
+});

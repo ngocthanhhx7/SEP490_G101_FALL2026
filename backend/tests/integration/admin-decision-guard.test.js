@@ -37,12 +37,28 @@ test.each(['LOCKED', 'DEMOTED', 'SYNTHETIC'])('rejects stale administrator snaps
   expect((await User.findById(target._id)).state).toBe('ACTIVE');
   expect(await Audit.countDocuments()).toBe(0); expect(revocations).toBe(0);
 });
-test('self-lock increments target version once and prevents stale self-unlock', async () => {
+test('IT-N36 rejects LOCK for ADMIN (including self) and PET_SITTER, while still allowing UNLOCK for previously locked accounts', async () => {
   const { admin, actor } = await fixture();
-  expect(await service.decide({ userId: String(admin._id), body, actor })).toMatchObject({ state: 'LOCKED', version: 1, authEpoch: 1 });
-  await expect(service.decide({ userId: String(admin._id), actor, body: { ...body, action: 'UNLOCK', expectedVersion: 1 } }))
-    .rejects.toMatchObject({ status: 403 });
-  expect(await Audit.countDocuments()).toBe(1);
+  const otherAdmin = await User.create({ displayName: 'Synthetic other admin', roles: ['ADMIN'], state: 'ACTIVE' });
+  const sitter = await User.create({ displayName: 'Synthetic sitter', roles: ['PET_SITTER'], state: 'ACTIVE' });
+  const lockedAdmin = await User.create({ displayName: 'Synthetic locked admin', roles: ['ADMIN'], state: 'LOCKED' });
+  const lockedSitter = await User.create({ displayName: 'Synthetic locked sitter', roles: ['PET_SITTER'], state: 'LOCKED' });
+
+  for (const target of [admin, otherAdmin, sitter]) {
+    await expect(service.decide({ userId: String(target._id), body, actor }))
+      .rejects.toMatchObject({ status: 409, code: 'ROLE_LOCK_FORBIDDEN' });
+    expect((await User.findById(target._id)).state).toBe('ACTIVE');
+  }
+  expect(await Audit.countDocuments()).toBe(0);
+  expect(revocations).toBe(0);
+
+  expect(await service.decide({
+    userId: String(lockedAdmin._id), actor, body: { ...body, action: 'UNLOCK', expectedVersion: 0 }
+  })).toMatchObject({ state: 'ACTIVE', version: 1 });
+  expect(await service.decide({
+    userId: String(lockedSitter._id), actor, body: { ...body, action: 'UNLOCK', expectedVersion: 0 }
+  })).toMatchObject({ state: 'ACTIVE', version: 1 });
+  expect(await Audit.countDocuments()).toBe(2);
 });
 test('conflicting target version rolls back the actor guard and session/audit writes', async () => {
   const { admin, target, actor } = await fixture();
