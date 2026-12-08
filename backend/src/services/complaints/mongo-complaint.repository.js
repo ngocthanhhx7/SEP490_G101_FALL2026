@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
+import { stripBookingCodePrefix } from '../../utils/booking-code.js';
 import { AppError } from '../../utils/app-error.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -324,8 +325,18 @@ export function createMongoComplaintRepository({ connection, finance, cursorSecr
     }
     if (filter.q) {
       const needle = { $regex: escapeRegex(filter.q), $options: 'i' };
-      stages.push({ $match: { $or: [{ displayCode: needle }, { rowId: needle }, { 'joinedBooking.code': needle },
-        { 'joinedBooking.bookingCode': needle }, { 'joinedOrder.code': needle }, { displayBookingId: needle }, { customerName: needle }] } });
+      const stripped = stripBookingCodePrefix(filter.q);
+      const searchOr = [{ displayCode: needle }, { rowId: needle }, { 'joinedBooking.code': needle },
+        { 'joinedBooking.bookingCode': needle }, { 'joinedOrder.code': needle }, { displayBookingId: needle }, { customerName: needle }];
+      if (stripped && stripped !== filter.q) {
+        const strippedNeedle = { $regex: escapeRegex(stripped), $options: 'i' };
+        searchOr.push(
+          { 'joinedBooking.code': strippedNeedle },
+          { 'joinedBooking.bookingCode': strippedNeedle },
+          { displayBookingId: /^[a-f0-9]{4,24}$/iu.test(stripped) ? { $regex: `${escapeRegex(stripped)}$`, $options: 'i' } : strippedNeedle }
+        );
+      }
+      stages.push({ $match: { $or: searchOr } });
     }
     const context = { actorId: actor.userId, role: actor.roles[0], filter, limit };
     const page = pageStages({ filter, cursor, context, codec, limit });

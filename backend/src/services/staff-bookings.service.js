@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { stripBookingCodePrefix } from '../utils/booking-code.js';
 import { createScopedCursor } from '../utils/scoped-cursor.js';
 import { hasRole } from '../utils/roles.js';
 import { fail, id } from '../validators/pet-care.validator.js';
@@ -113,7 +114,8 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
 
         if (parsed.search) {
           const pattern = escapeRegex(parsed.search);
-          const strippedCode = parsed.search.replace(/^#/u, '').trim();
+          const strippedCode = stripBookingCodePrefix(parsed.search);
+          const strippedPattern = strippedCode ? escapeRegex(strippedCode) : '';
           const phoneUsers = parsed.phone && typeof phones?.userIdsByPhone === 'function'
             ? await phones.userIdsByPhone(parsed.phone)
             : [];
@@ -141,6 +143,12 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
             { code: { $regex: pattern, $options: 'i' } },
             { '_searchUser.0': { $exists: true } }
           ];
+          if (strippedPattern && strippedPattern !== pattern) {
+            searchOr.push(
+              { bookingCode: { $regex: strippedPattern, $options: 'i' } },
+              { code: { $regex: strippedPattern, $options: 'i' } }
+            );
+          }
           if (/^[a-f0-9]{24}$/i.test(strippedCode)) {
             searchOr.push({ _id: new Types.ObjectId(strippedCode) });
           } else if (/^[a-f0-9]{6,23}$/i.test(strippedCode)) {

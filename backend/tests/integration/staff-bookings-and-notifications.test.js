@@ -252,6 +252,15 @@ describe('IT-N03: GET /api/v1/staff/bookings', () => {
       .expect(200);
     expect(byCode.body.data.items.map(item => item.id)).toEqual([String(b2Id)]);
 
+    const shortCode = String(b1Id).slice(-8).toUpperCase();
+    for (const queryCode of [`#${shortCode}`, shortCode, shortCode.toLowerCase()]) {
+      const byDerivedCode = await request(app)
+        .get('/api/v1/staff/bookings?search=' + encodeURIComponent(queryCode))
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(byDerivedCode.body.data.items.map(item => item.id)).toEqual([String(b1Id)]);
+    }
+
     const byDateRange = await request(app)
       .get('/api/v1/staff/bookings?from=2026-12-11&to=2026-12-12')
       .set(cookieFor(staffUser))

@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { ACCESS_NOTE_VIEWED, VISIT_CHANGE_AUDIT_TYPES } from '../../constants/access-note-audit.js';
 import { AppError } from '../../utils/app-error.js';
-import { displayBookingCode, mongoDisplayBookingCodeExpr } from '../../utils/booking-code.js';
+import { displayBookingCode, mongoDisplayBookingCodeExpr, stripBookingCodePrefix } from '../../utils/booking-code.js';
 import { accessNoteAuditQuery } from '../../validators/access-note-audit.validator.js';
 
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
@@ -101,7 +101,7 @@ export function createAccessNoteAuditService({ repository }) {
 
       if (search) {
         const escaped = escapeRegex(search);
-        const stripped = search.replace(/^#/u, '').trim();
+        const stripped = stripBookingCodePrefix(search);
         const escapedStripped = stripped ? escapeRegex(stripped) : '';
         const searchOr = [
           { displayBookingCode: { $regex: escaped, $options: 'i' } },

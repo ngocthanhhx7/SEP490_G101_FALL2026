@@ -7,6 +7,10 @@ function shortHashCode(id) {
   return raw ? `#${raw.slice(-8).toUpperCase()}` : null;
 }
 
+export function stripBookingCodePrefix(value) {
+  return typeof value === 'string' ? value.trim().replace(/^#/u, '').trim() : '';
+}
+
 export function displayBookingCode(booking) {
   if (!booking) return null;
   return nonEmptyCode(booking.bookingCode)
