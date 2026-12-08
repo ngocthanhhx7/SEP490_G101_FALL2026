@@ -290,3 +290,86 @@ test('GBR-10 saved address management shares live service-area served status wit
     await connection.models.CustomerAddress.deleteOne({ _id: createdId });
   }
 });
+
+test('UC-12/UC-13 lists active booking and grooming references and blocks archiving until finished', async () => {
+  const createdPet = await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'active-guard-pet-01'))
+    .send({ ...pet, name: 'Active Guard Pet' }).expect(201);
+  const createdAddr = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, 'active-guard-addr-01'))
+    .send({ ...address, label: 'Active Guard Home', location: 'Synthetic active guard street' }).expect(201);
+  const guardPetId = createdPet.body.data.id;
+  const guardAddrId = createdAddr.body.data.id;
+  const bookingObjectId = new mongoose.Types.ObjectId();
+  const visitObjectId = new mongoose.Types.ObjectId();
+  const groomingObjectId = new mongoose.Types.ObjectId();
+
+  try {
+    await connection.db.collection('bookings').insertOne({
+      _id: bookingObjectId,
+      customerId: new mongoose.Types.ObjectId(owner.user.id),
+      state: 'ASSIGNED',
+      paymentState: 'PAID'
+    });
+    await connection.db.collection('visits').insertOne({
+      _id: visitObjectId,
+      bookingId: bookingObjectId,
+      customerId: new mongoose.Types.ObjectId(owner.user.id),
+      addressId: new mongoose.Types.ObjectId(guardAddrId),
+      petIds: [new mongoose.Types.ObjectId(guardPetId)],
+      state: 'ASSIGNED'
+    });
+
+    const petsWithVisit = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(petsWithVisit.body.data.find(row => row.id === guardPetId)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(bookingObjectId), code: null }]
+    });
+    const addrsWithVisit = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    expect(addrsWithVisit.body.data.find(row => row.id === guardAddrId)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(bookingObjectId), code: null }]
+    });
+    await request(app).post(`/api/v1/pet-care/pets/${guardPetId}/archives`).set(headers(owner, 'archive-visit-pet'))
+      .send({ expectedVersion: 0 }).expect(409);
+    await request(app).post(`/api/v1/pet-care/addresses/${guardAddrId}/archives`).set(headers(owner, 'archive-visit-addr'))
+      .send({ expectedVersion: 0 }).expect(409);
+
+    await connection.db.collection('visits').updateOne({ _id: visitObjectId }, { $set: { state: 'COMPLETED' } });
+    await connection.db.collection('bookings').updateOne({ _id: bookingObjectId }, { $set: { state: 'COMPLETED' } });
+
+    await connection.db.collection('groomingappointments').insertOne({
+      _id: groomingObjectId,
+      code: 'GR-1001',
+      customerId: new mongoose.Types.ObjectId(owner.user.id),
+      status: 'BOOKED',
+      pets: [{ petId: new mongoose.Types.ObjectId(guardPetId), status: 'BOOKED' }],
+      pickup: { addressId: new mongoose.Types.ObjectId(guardAddrId) }
+    });
+
+    const petsWithGrooming = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(petsWithGrooming.body.data.find(row => row.id === guardPetId)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(groomingObjectId), code: 'GR-1001' }]
+    });
+    const addrsWithGrooming = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    expect(addrsWithGrooming.body.data.find(row => row.id === guardAddrId)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(groomingObjectId), code: 'GR-1001' }]
+    });
+    await request(app).post(`/api/v1/pet-care/pets/${guardPetId}/archives`).set(headers(owner, 'archive-groom-pet'))
+      .send({ expectedVersion: 0 }).expect(409);
+    await request(app).post(`/api/v1/pet-care/addresses/${guardAddrId}/archives`).set(headers(owner, 'archive-groom-addr'))
+      .send({ expectedVersion: 0 }).expect(409);
+
+    await connection.db.collection('groomingappointments').updateOne({ _id: groomingObjectId }, { $set: { status: 'HANDED_BACK_PAID' } });
+    await request(app).post(`/api/v1/pet-care/pets/${guardPetId}/archives`).set(headers(owner, 'archive-free-pet'))
+      .send({ expectedVersion: 0 }).expect(200);
+    await request(app).post(`/api/v1/pet-care/addresses/${guardAddrId}/archives`).set(headers(owner, 'archive-free-addr'))
+      .send({ expectedVersion: 0 }).expect(200);
+  } finally {
+    await connection.db.collection('visits').deleteOne({ _id: visitObjectId });
+    await connection.db.collection('bookings').deleteOne({ _id: bookingObjectId });
+    await connection.db.collection('groomingappointments').deleteOne({ _id: groomingObjectId });
+    await connection.models.Pet.deleteOne({ _id: guardPetId });
+    await connection.models.CustomerAddress.deleteOne({ _id: guardAddrId });
+  }
+});

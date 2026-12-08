@@ -8,6 +8,7 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './customer-care.css';
 
 const newAddress = () => ({ label: '', location: '', areaCode: '', coordinates: ['', ''], pointConfirmed: false, privateAccessNotes: '', contactName: '', contactPhone: '' });
@@ -164,25 +165,35 @@ function CustomerAddressPage({ api: suppliedApi }) {
     <ul className="customer-care__list">{visible.map(row => {
       const areaLabel = row.areaLabel || catalog.workAreas.find(area => area.code === row.areaCode)?.label || '';
       const notServed = row.served === false;
+      const activeBookings = Array.isArray(row.activeBookings) ? row.activeBookings : [];
+      const inActiveBooking = row.hasActiveBooking === true || activeBookings.length > 0;
+      const bookingCodes = activeBookings
+        .map(item => bookingDisplayCode({ id: item?.id, bookingCode: item?.code }))
+        .filter(Boolean);
       return <li key={row.id}>
         <div className="customer-care__card-head">
           <h2><MapPin size={18} aria-hidden="true" />{'\u00a0\u00a0'}{row.label}</h2>
-          {notServed && <span className="customer-care__badge customer-care__badge--unserved">Ngoài khu vực phục vụ</span>}
+          <div className="customer-care__badges">
+            {notServed && <span className="customer-care__badge customer-care__badge--unserved">Ngoài khu vực phục vụ</span>}
+            {inActiveBooking && <span className="customer-care__badge customer-care__badge--booking">Đang dùng trong lịch đặt</span>}
+          </div>
         </div>
+        {inActiveBooking && bookingCodes.length > 0 && <p className="customer-care__booking-codes">Mã lịch đặt chưa kết thúc: <strong>{bookingCodes.join(', ')}</strong></p>}
         <p>Địa chỉ: {row.location}</p>
         <p>Khu vực phục vụ: {notServed ? 'Ngoài khu vực phục vụ' : (areaLabel || 'Chưa xác định')}</p>
         <p>Người liên hệ: {row.contactName || 'Chưa cung cấp'}</p>
         <p>Số điện thoại: {row.contactPhone || 'Chưa cung cấp'}</p>
         <p>Ghi chú: {row.privateAccessNotes || 'Không có'}</p>
         <div className="customer-care__actions"><Button variant="secondary" onClick={() => edit(row)} disabled={busy || uncertain}><Pencil size={16} />Sửa hồ sơ</Button>
-          <Button variant="ghost" onClick={() => { setArchive(row); setError(''); }} disabled={busy || uncertain}><Archive size={16} />Xóa {noun}</Button></div>
+          <Button variant="ghost" onClick={() => { setArchive(row); setError(''); }} disabled={busy || uncertain || inActiveBooking}><Archive size={16} />Xóa {noun}</Button></div>
+        {inActiveBooking && <p className="customer-care__delete-note">Không thể xóa địa chỉ đang dùng trong lịch đặt chưa kết thúc.</p>}
       </li>;
     })}</ul>
     {editor && <Dialog open title={editor.id ? 'Cập nhật địa chỉ' : 'Thêm địa chỉ'} className="customer-care__dialog" onClose={close} dismissible={!busy && !uncertain}>
       {addressEditor}
     </Dialog>}
-    <Dialog open={Boolean(archive)} title={`Xóa ${noun} này?`} onClose={() => { if (!busy && !uncertain) setArchive(null); }} dismissible={!busy && !uncertain}>
-      <p>Không thể xóa khi còn buổi chăm chưa kết thúc. Hồ sơ đã xóa không dùng cho lịch mới; lịch sử đã đặt được giữ nguyên.</p>
+    <Dialog open={Boolean(archive)} title={archive ? `Xoá ${archive.label}? Thao tác này không thể hoàn tác.` : ''} onClose={() => { if (!busy && !uncertain) setArchive(null); }} dismissible={!busy && !uncertain}>
+      <p>Địa chỉ đã xóa sẽ không dùng cho lịch đặt mới; lịch sử các đơn trước đây vẫn được giữ nguyên.</p>
       <Button variant="danger" disabled={busy || uncertain} onClick={() => start({ type: 'archive', id: archive.id, version: archive.version })}>Xác nhận xóa</Button>
       {archive && error && <Notice state="error" title={error} />}
       {archive && uncertain && <Notice state="pending" title="Chưa xác định kết quả"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}

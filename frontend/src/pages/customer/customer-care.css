@@ -6,8 +6,12 @@
 .customer-care__list { display: grid; gap: 16px; list-style: none; padding: 0; margin: 24px 0; }
 .customer-care__list > li { background: var(--pwc-surface); border: 1px solid var(--pwc-border); border-radius: 12px; padding: 20px; min-width: 0; overflow-wrap: anywhere; }
 .customer-care__card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.customer-care__badges { display: flex; flex-wrap: wrap; gap: 8px; }
 .customer-care__badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
 .customer-care__badge--unserved { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+.customer-care__badge--booking { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.customer-care__booking-codes { margin: 4px 0 10px; font-size: 14px; color: #78350f; }
+.customer-care__delete-note { margin: 8px 0 0; font-size: 13px; color: var(--pwc-ink-muted); }
 .customer-care__list .customer-care__actions { justify-content: flex-start; }
 .customer-care__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: calc(20px / 3); padding-top: 24px; border-top: 1px solid var(--pwc-border); }
 .customer-care__form > *, .customer-care__form fieldset { min-width: 0; }

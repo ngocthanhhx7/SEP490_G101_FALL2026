@@ -15,6 +15,7 @@ function CareNotes({ pet, fields }) {
 export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArchive, onPhotoSaved, onPhotoBusyChange }) {
   const [photoOpen, setPhotoOpen] = useState(false);
   const species = pet.species === 'DOG' ? 'Chó' : 'Mèo';
+  const hasBooking = pet.hasActiveBooking === true || (Array.isArray(pet.activeBookings) && pet.activeBookings.length > 0);
   return <div className="pet-profile-details">
     <section className="pet-profile-hero" aria-label={`Tổng quan của ${pet.name}`}>
       <div className="pet-profile-photo"><ProfileAvatar petId={pet.id} label={`Ảnh của ${pet.name}`} fallback={species} className="pet-profile-portrait" />
@@ -22,6 +23,7 @@ export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArch
       </div>
       <div className="pet-profile-identity"><h1 id="customer-pets-title">{pet.name}</h1>
         <p className="pet-profile-species">{species} · {breed}</p>
+        {hasBooking && <span className="pet-profile-booking-badge">Đang có lịch đặt</span>}
         <dl className="pet-profile-facts"><div><dt>Giới tính</dt><dd>{{ MALE: 'Đực', FEMALE: 'Cái' }[pet.sex] ?? 'Chưa biết'}</dd></div><div><dt>Cân nặng</dt><dd>{pet.weightKg} kg</dd></div><div><dt>Tuổi ước tính</dt><dd>{pet.ageMonths !== undefined ? `${pet.ageMonths} tháng tuổi` : 'Chưa cung cấp'}</dd></div></dl>
         <p className={`pet-profile-confirmation ${pet.careNeedsConfirmed ? 'is-confirmed' : ''}`}>{pet.careNeedsConfirmed ? <CheckCircle2 size={16} /> : <ShieldCheck size={16} />}{pet.careNeedsConfirmed ? 'Đã xác nhận nhu cầu chăm sóc' : 'Cần xác nhận nhu cầu chăm sóc'}</p>
       </div>
@@ -44,7 +46,10 @@ export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArch
       </section>
     </div>
     <p className="pet-profile-disclaimer"><ShieldCheck size={18} />Thông tin chưa biết không được hiểu là không có dị ứng, thuốc hoặc rủi ro. Hãy cập nhật hồ sơ khi có thay đổi.</p>
-    <div className="pet-profile-bottom"><Button variant="ghost" className="pet-profile-archive" disabled={disabled} onClick={onArchive}><Archive size={17} />Xóa hồ sơ thú cưng</Button></div>
+    <div className="pet-profile-bottom">
+      {hasBooking && <p className="pet-profile-delete-note">Không thể xóa khi thú cưng đang có lịch đặt chưa kết thúc.</p>}
+      <Button variant="ghost" className="pet-profile-archive" disabled={disabled || hasBooking} onClick={onArchive}><Archive size={17} />Xóa hồ sơ thú cưng</Button>
+    </div>
 
     <Dialog open={photoOpen} title={`Ảnh của ${pet.name}`} className="pet-profile-photo-dialog" dismissible={!disabled} onClose={() => { if (!disabled) setPhotoOpen(false); }}>
       <div onCancel={event => event.stopPropagation()}>{photoOpen && <AvatarEditor petId={pet.id} label={`Ảnh của ${pet.name}`} fallback={species} onSaved={onPhotoSaved} onBusyChange={onPhotoBusyChange} />}</div>

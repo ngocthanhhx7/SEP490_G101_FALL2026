@@ -543,3 +543,51 @@ test('GBR-10 displays Not served label on saved addresses whose service area was
   expect(within(pausedCard).getByText('Khu vực phục vụ: Ngoài khu vực phục vụ')).toBeVisible();
   expect(within(pausedCard).getByText('Ngoài khu vực phục vụ')).toBeVisible();
 });
+
+test('UC-12 shows booking codes, disables address removal while booked, and uses MSG73 for removable addresses', async () => {
+  const rows = [
+    {
+      id: 'c'.repeat(24), label: 'Nhà đang đặt', location: '12 Phố Huế', areaCode: 'HN-TEST',
+      areaLabel: 'Quận Hai Bà Trưng', served: true, version: 0,
+      hasActiveBooking: true,
+      activeBookings: [
+        { id: '112233445566778899aabbcc', code: null },
+        { id: 'aabbccddeeff001122334455', code: 'GR-1001' }
+      ]
+    },
+    {
+      id: 'd'.repeat(24), label: 'Nhà trống', location: '34 Phố Mới', areaCode: 'HN-TEST',
+      areaLabel: 'Quận Hai Bà Trưng', served: true, version: 0,
+      hasActiveBooking: false, activeBookings: []
+    }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), archive: jest.fn() };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+
+  const busyCard = (await screen.findByRole('heading', { name: 'Nhà đang đặt', exact: true })).closest('li');
+  expect(within(busyCard).getByText(/#99AABBCC, GR-1001/)).toBeVisible();
+  expect(within(busyCard).getByRole('button', { name: 'Xóa địa chỉ' })).toBeDisabled();
+  expect(within(busyCard).getByText('Không thể xóa địa chỉ đang dùng trong lịch đặt chưa kết thúc.')).toBeVisible();
+
+  const freeCard = screen.getByRole('heading', { name: 'Nhà trống', exact: true }).closest('li');
+  fireEvent.click(within(freeCard).getByRole('button', { name: 'Xóa địa chỉ' }));
+  expect(screen.getByRole('dialog', { name: 'Xoá Nhà trống? Thao tác này không thể hoàn tác.' })).toBeVisible();
+});
+
+test('UC-13 shows Has a booking badge, disables pet removal with note, and uses MSG73 when removable', async () => {
+  const rows = [
+    { id: 'b'.repeat(24), name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0, hasActiveBooking: true, activeBookings: [{ id: '112233445566778899aabbcc', code: null }] },
+    { id: 'e'.repeat(24), name: 'Mây', species: 'CAT', breedCode: 'cat-test', weightKg: 3.5, version: 0, hasActiveBooking: false, activeBookings: [] }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), archive: jest.fn() };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+
+  const miloCard = (await screen.findByRole('heading', { name: 'Milo' })).closest('li');
+  expect(within(miloCard).getByText('Đang có lịch đặt')).toBeVisible();
+  expect(within(miloCard).getByRole('button', { name: 'Xóa thú cưng Milo' })).toBeDisabled();
+  expect(within(miloCard).getByText('Không thể xóa khi thú cưng đang có lịch đặt chưa kết thúc.')).toBeVisible();
+
+  const mayCard = screen.getByRole('heading', { name: 'Mây' }).closest('li');
+  fireEvent.click(within(mayCard).getByRole('button', { name: 'Xóa thú cưng Mây' }));
+  expect(screen.getByRole('alertdialog', { name: 'Xoá Mây? Thao tác này không thể hoàn tác.' })).toBeVisible();
+});
