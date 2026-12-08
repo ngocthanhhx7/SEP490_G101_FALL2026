@@ -125,7 +125,7 @@ export function createAccessNoteAuditService({ repository }) {
               from: 'visits',
               let: { visitOid: toObjectIdExpr('$visitId') },
               pipeline: [
-                { $match: { $expr: { $and: [{ $ne: ['$$visitOid', null] }, { $eq: ['$_id', '$$visitOid'] }] } } },
+                { $match: { _id: { $ne: null }, $expr: { $eq: ['$_id', '$$visitOid'] } } },
                 { $limit: 1 },
                 { $project: { bookingId: 1, startAt: 1, endAt: 1, 'snapshots.serviceName': 1, 'snapshots.pets.name': 1 } }
               ],
@@ -138,7 +138,7 @@ export function createAccessNoteAuditService({ repository }) {
               from: 'bookings',
               let: { bookingOid: toObjectIdExpr('$joinedVisit.bookingId') },
               pipeline: [
-                { $match: { $expr: { $and: [{ $ne: ['$$bookingOid', null] }, { $eq: ['$_id', '$$bookingOid'] }] } } },
+                { $match: { _id: { $ne: null }, $expr: { $eq: ['$_id', '$$bookingOid'] } } },
                 { $limit: 1 },
                 { $project: { bookingCode: 1, code: 1, customerId: 1 } }
               ],
@@ -151,7 +151,7 @@ export function createAccessNoteAuditService({ repository }) {
               from: 'users',
               let: { actorOid: toObjectIdExpr('$actorId') },
               pipeline: [
-                { $match: { $expr: { $and: [{ $ne: ['$$actorOid', null] }, { $eq: ['$_id', '$$actorOid'] }] } } },
+                { $match: { _id: { $ne: null }, $expr: { $eq: ['$_id', '$$actorOid'] } } },
                 { $limit: 1 },
                 { $project: { displayName: 1 } }
               ],
@@ -163,7 +163,7 @@ export function createAccessNoteAuditService({ repository }) {
               from: 'users',
               let: { customerOid: toObjectIdExpr('$joinedBooking.customerId') },
               pipeline: [
-                { $match: { $expr: { $and: [{ $ne: ['$$customerOid', null] }, { $eq: ['$_id', '$$customerOid'] }] } } },
+                { $match: { _id: { $ne: null }, $expr: { $eq: ['$_id', '$$customerOid'] } } },
                 { $limit: 1 },
                 { $project: { displayName: 1 } }
               ],

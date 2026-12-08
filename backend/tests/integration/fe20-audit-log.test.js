@@ -716,4 +716,157 @@ describe('FE-20 UC-90 - View Audit Log', () => {
     await request(app).patch(`/api/v1/employee-scheduling/access-note-audit/${id}`).set(headers).send({ actorName: 'Sửa' }).expect(404);
     await request(app).delete(`/api/v1/employee-scheduling/access-note-audit/${id}`).set(headers).expect(404);
   });
+
+  test('uses _id_ index across all 4 $lookup joins without matching null/invalid IDs on 2,000 events with matches at the oldest tail', async () => {
+    await connection.collection('users').insertOne({ _id: null, displayName: 'Khách Null', roles: ['CUSTOMER'], state: 'ACTIVE' });
+    await connection.collection('bookings').insertOne({ _id: null, bookingCode: 'NULL-CODE', customerId: null, state: 'ASSIGNED' });
+    await connection.collection('visits').insertOne({ _id: null, bookingId: null, state: 'ASSIGNED', snapshots: { serviceName: 'Null', pets: [] } });
+
+    try {
+      const targetVisit = await seedAssignedVisit({
+        customer: customerA,
+        sitter: sitterA,
+        startAt: new Date(nowMs + 20 * 60000)
+      });
+      const targetDisplayCode = `#${String(targetVisit.bookingId).slice(-8).toUpperCase()}`;
+
+      const nullBookingVisitId = oid();
+      await connection.collection('visits').insertOne({
+        _id: nullBookingVisitId,
+        bookingId: null,
+        sitterId: sitterB._id,
+        state: 'ASSIGNED',
+        snapshots: { serviceName: 'Chăm sóc tại nhà', pets: [] }
+      });
+      const noiseBookingDocs = [];
+      const noiseVisitDocs = [];
+      for (let i = 0; i < 300; i += 1) {
+        const bId = oid();
+        const vId = oid();
+        noiseBookingDocs.push({ _id: bId, customerId: customerB._id, state: 'ASSIGNED', createdAt: new Date(nowMs - 86400000) });
+        noiseVisitDocs.push({
+          _id: vId,
+          bookingId: bId,
+          sitterId: sitterB._id,
+          state: 'ASSIGNED',
+          startAt: new Date(nowMs + 30 * 60000),
+          endAt: new Date(nowMs + 90 * 60000),
+          snapshots: { serviceName: 'Chăm sóc tại nhà', pets: [] }
+        });
+      }
+      await connection.collection('bookings').insertMany(noiseBookingDocs);
+      await connection.collection('visits').insertMany(noiseVisitDocs);
+
+      const baseMs = Date.parse('2026-11-01T00:00:00.000Z');
+      const eventDocs = [];
+      for (let i = 0; i < 25; i += 1) {
+        eventDocs.push({
+          type: 'VisitAccessNotesViewed',
+          actorId: sitterA.userId,
+          actorRole: 'PET_SITTER',
+          visitId: String(targetVisit.visitId),
+          at: new Date(baseMs + i * 1000)
+        });
+      }
+      const nullEdgeCases = [
+        { visitId: null, actorId: sitterA.userId },
+        { visitId: '', actorId: sitterA.userId },
+        { visitId: 'invalid-visit-id', actorId: sitterA.userId },
+        { visitId: String(oid()), actorId: sitterA.userId },
+        { visitId: String(nullBookingVisitId), actorId: null },
+        { visitId: String(nullBookingVisitId), actorId: 'invalid-actor-id' },
+        { visitId: String(noiseVisitDocs[0]._id), actorId: null },
+        { visitId: String(noiseVisitDocs[1]._id), actorId: '' },
+        { visitId: null, actorId: null },
+        { visitId: String(oid()), actorId: null }
+      ];
+      for (let i = 0; i < nullEdgeCases.length; i += 1) {
+        eventDocs.push({
+          type: 'VisitAccessNotesViewed',
+          ...nullEdgeCases[i],
+          actorRole: 'PET_SITTER',
+          at: new Date(baseMs + (25 + i) * 1000)
+        });
+      }
+      for (let i = 0; i < 1965; i += 1) {
+        eventDocs.push({
+          type: 'VisitAccessNotesViewed',
+          actorId: sitterB.userId,
+          actorRole: 'PET_SITTER',
+          visitId: String(noiseVisitDocs[i % noiseVisitDocs.length]._id),
+          at: new Date(baseMs + (35 + i) * 1000)
+        });
+      }
+      await connection.collection('employeescheduleevents').insertMany(eventDocs);
+
+      // Must never join null/invalid IDs to _id: null documents
+      const nullBookingSearch = await request(app)
+        .get('/api/v1/employee-scheduling/access-note-audit')
+        .query({ search: 'NULL-CODE' })
+        .set('x-test-actor', admin.userId)
+        .expect(200);
+      expect(nullBookingSearch.body.data).toEqual({ items: [], nextCursor: null });
+
+      const nullCustomerSearch = await request(app)
+        .get('/api/v1/employee-scheduling/access-note-audit')
+        .query({ search: 'Khách Null' })
+        .set('x-test-actor', admin.userId)
+        .expect(200);
+      expect(nullCustomerSearch.body.data).toEqual({ items: [], nextCursor: null });
+
+      // Must return all 25 matching rows at the oldest tail with stable cursor pagination (10 + 10 + 5)
+      const collected = [];
+      let cursor = '';
+      const pageSizes = [];
+      for (let i = 0; i < 5; i += 1) {
+        const res = await request(app)
+          .get('/api/v1/employee-scheduling/access-note-audit')
+          .query({ search: targetDisplayCode, limit: 10, ...(cursor ? { cursor } : {}) })
+          .set('x-test-actor', admin.userId)
+          .expect(200);
+        pageSizes.push(res.body.data.items.length);
+        collected.push(...res.body.data.items);
+        cursor = res.body.data.nextCursor;
+        if (!cursor) break;
+      }
+      expect(pageSizes).toEqual([10, 10, 5]);
+      expect(cursor).toBeNull();
+      expect(new Set(collected.map(row => row.id)).size).toBe(25);
+      expect(collected.every(row => row.booking?.code === targetDisplayCode)).toBe(true);
+
+      // Capture exact search aggregation pipeline and assert all 4 $lookup stages use _id_ index with 0 collection scans
+      const EmployeeScheduleEvent = connection.models.EmployeeScheduleEvent;
+      let capturedPipeline = null;
+      const origAggregate = EmployeeScheduleEvent.aggregate.bind(EmployeeScheduleEvent);
+      EmployeeScheduleEvent.aggregate = (pipeline, ...rest) => {
+        if (!capturedPipeline) capturedPipeline = pipeline;
+        return origAggregate(pipeline, ...rest);
+      };
+      try {
+        await request(app)
+          .get('/api/v1/employee-scheduling/access-note-audit')
+          .query({ search: targetDisplayCode, limit: 25 })
+          .set('x-test-actor', admin.userId)
+          .expect(200);
+      } finally {
+        EmployeeScheduleEvent.aggregate = origAggregate;
+      }
+      expect(Array.isArray(capturedPipeline)).toBe(true);
+
+      const explain = await connection.collection('employeescheduleevents')
+        .aggregate(capturedPipeline, { maxTimeMS: 10000, allowDiskUse: false })
+        .explain('executionStats');
+      const lookupStages = (explain.stages ?? []).filter(stage => stage.$lookup);
+      expect(lookupStages).toHaveLength(4);
+      for (const stage of lookupStages) {
+        expect(stage.collectionScans).toBe(0);
+        expect(stage.indexesUsed).toEqual(['_id_']);
+        expect(stage.totalDocsExamined).toBeLessThanOrEqual(2000);
+      }
+    } finally {
+      await connection.collection('users').deleteOne({ _id: null });
+      await connection.collection('bookings').deleteOne({ _id: null });
+      await connection.collection('visits').deleteOne({ _id: null });
+    }
+  });
 });
