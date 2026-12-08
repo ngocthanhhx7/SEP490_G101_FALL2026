@@ -4,6 +4,7 @@ export function EmploymentContractPrint({ document }) {
   return <article className="employment-contract-print" aria-label="Bản hợp đồng lao động">
     <header><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><p>Độc lập – Tự do – Hạnh phúc</p><h1>HỢP ĐỒNG LAO ĐỘNG</h1><p>Số: {document.reference} · Mã nhân viên: {document.employeeCode}</p></header>
     {document.state === 'DRAFT' && <p className="contract-watermark">BẢN NHÁP – CHƯA CHỐT ĐỂ KÝ</p>}
+    {document.replacesReference && <p>Hợp đồng này thay thế hợp đồng số {document.replacesReference} kể từ ngày hiệu lực ghi tại Điều 1.</p>}
     <p>Căn cứ Bộ luật Lao động số 45/2019/QH14, các văn bản sửa đổi, hướng dẫn đang có hiệu lực và nhu cầu, thỏa thuận tự nguyện của hai bên.</p>
     <h2>Bên A – Người sử dụng lao động</h2><p><strong>{t.employerName}</strong> · Mã đăng ký/MST: {t.registrationNumber}.</p>
     <p>Địa chỉ: {t.employerAddress}. Điện thoại: {t.employerPhone}. Email: {t.employerEmail}. Đại diện: {t.representativeName}, chức danh: {t.representativeTitle}. Căn cứ thẩm quyền ký: {t.authorityBasis}.</p>

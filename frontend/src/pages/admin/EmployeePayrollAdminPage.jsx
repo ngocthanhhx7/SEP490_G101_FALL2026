@@ -4,9 +4,9 @@ import {
   OperationsBadge,
 } from '../../components/common/OperationsWorkspace.jsx';
 import { Dialog, Notice } from '../../components/ui/index.js';
-import { CONTRACT_END_AFTER_START_MESSAGE, formatContractStartDateConflict } from '../../utils/contract-error-feedback.js';
 import { AutomaticPayrollForm } from '../../components/payroll/AutomaticPayrollForm.jsx';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { usePayrollWorkspace } from '../../hooks/usePayrollWorkspace.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { AdminPayStatement, adminPayrollPeriodLabel } from '../../components/payroll/AdminPayStatement.jsx';
@@ -22,11 +22,17 @@ import {
   PayrollAdjustmentForm,
   PayrollAdjustmentDecision,
 } from '../../components/payroll/PayrollAdjustmentForms.jsx';
-import { EmployeeContractForm } from '../../components/payroll/EmployeeContractForm.jsx';
+import { EmploymentContractEditor } from '../../components/payroll/EmploymentContractEditor.jsx';
 import { PayrollContractDirectory } from './PayrollContractDirectory.jsx';
 import './employee-payroll-admin.css';
 
 const emptyFilters = { employeeId: '', month: '', status: '' };
+const PAYROLL_SECTIONS = ['all', 'statements', 'advances', 'adjustments', 'contracts'];
+// A replacement contract may update the particulars that change over time; name, birth date, nationality and the
+// identity number stay locked to the signed record (the identity is checked against the approved application).
+// The monthly gross stays read-only: it comes from the approved pay policy for the contract type (GBR-31).
+const RENEWAL_EDITABLE_FIELDS = ['employerPhone', 'employerEmail', 'employeePhone', 'employeeEmail', 'residence', 'jobTitle', 'duties',
+  'workplace', 'plannedSigningOn', 'paySchedule'];
 const queryFilters = filters => Object.fromEntries(Object.entries(filters).filter(([,value]) => value));
 const displayAmount = value => Number.isSafeInteger(value) && value >= 0 ? money(value) : 'Chưa có dữ liệu';
 const statusOptions = {
@@ -119,13 +125,22 @@ function DecisionForm({ row, kind, state, api }) {
   );
 }
 
-export function EmployeePayrollAdminPage({ api, employeeApi }) {
-  const loadEmployee = useCallback((id, options) => employeeApi.get(id, options), [employeeApi]);
+export function EmployeePayrollAdminPage({ api }) {
   const [advancePages, setAdvancePages] = useState([null]),
     [statementPages, setStatementPages] = useState([null]);
   const [adjustmentPages, setAdjustmentPages] = useState([null]);
   const [history, setHistory] = useState(false);
-  const [activeSection, setActiveSection] = useState('all');
+  // Deep link from the sitter profile: /admin/payroll?section=contracts&employeeId=<id> opens that sitter's contract drawer.
+  const [deepLink] = useState(() => {
+    const params = new globalThis.URLSearchParams(globalThis.location?.search ?? '');
+    const employeeId = params.get('employeeId');
+    return params.get('section') === 'contracts' && /^[a-f0-9]{24}$/i.test(employeeId ?? '') ? { employeeId } : null;
+  });
+  // The chosen section is kept in ?section= so a reload stays on it.
+  const [activeSection, setActiveSection] = useState(() => {
+    const section = new globalThis.URLSearchParams(globalThis.location?.search ?? '').get('section');
+    return deepLink ? 'contracts' : PAYROLL_SECTIONS.includes(section) ? section : 'all';
+  });
   const [filters, setFilters] = useState({ statements: emptyFilters, advances: emptyFilters, adjustments: emptyFilters });
   const showSection = kind => activeSection === 'all' || activeSection === kind;
   const changeFilters = (kind, value) => {
@@ -193,48 +208,38 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
   const balances = useApiResource(loadBalances);
   const balancesReady = balances.status==='success'&&balances.data?.employeeId===advancedEmployee&&balances.data?.month===advancedStart.slice(0,7)&&Array.isArray(balances.data?.items);
   const dueAdvances = balancesReady ? balances.data.items.filter(row=>row.remainingVnd>0) : [];
-  const contractBody = useRef(null);
-  const [contractLocked, setContractLocked] = useState(false),
-    [contractRevision, setContractRevision] = useState(0);
   const [contractListRevision, setContractListRevision] = useState(0);
-  const [contractNotice, setContractNotice] = useState(null);
-  const [contractFieldErrors, setContractFieldErrors] = useState({});
-  const saveContract = async (body) => {
-    contractBody.current ??= body;
-    setContractNotice(null);
-    setContractFieldErrors({});
-    const saved = await state.command('contract', contractBody.current, async (key) => {
-      try {
-        return await api.contract(contractBody.current, key);
-      } catch (error) {
-        const uncertain =
-          !error.status ||
-          error.status >= 500 ||
-          ['TIMEOUT', 'NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code);
-        setContractLocked(uncertain);
-        if (!uncertain) {
-          contractBody.current = null;
-          if (error.code === 'VERSION_CONFLICT') setContractRevision((value) => value + 1);
-        }
-        if (error.fieldErrors?.endsAt) {
-          setContractFieldErrors({ endsAt: CONTRACT_END_AFTER_START_MESSAGE });
-        } else {
-          const startConflict = formatContractStartDateConflict(error);
-          if (startConflict) setContractNotice(startConflict);
-        }
-        throw error;
-      }
-    });
-    if (saved) {
-      contractBody.current = null;
-      setContractLocked(false);
-      setContractNotice(null);
-      setContractFieldErrors({});
-      setContractRevision((value) => value + 1);
-      setContractListRevision((value) => value + 1);
-    }
-    return saved;
+  const [contractDrawer, setContractDrawer] = useState(() => (deepLink ? { employeeId: deepLink.employeeId, name: null } : null));
+  const [contractDrawerOpen, setContractDrawerOpen] = useState(Boolean(deepLink));
+  const [contractRecorded, setContractRecorded] = useState(null);
+  const renewalApi = api.renewal;
+
+  const openContractDrawer = (row) => {
+    // Unsaved typing is per sitter; a server-side draft survives and is reopened from the list.
+    setContractDrawer(current => (current?.employeeId === row.employeeId ? current : { employeeId: row.employeeId, name: row.employeeName }));
+    setContractRecorded(null);
+    setContractDrawerOpen(true);
   };
+  const closeContractDrawer = () => setContractDrawerOpen(false);
+  useEffect(() => {
+    const { location, history: browserHistory } = globalThis;
+    if (!location || !browserHistory?.replaceState) return;
+    const params = new globalThis.URLSearchParams(location.search);
+    if (activeSection === 'all') params.delete('section'); else params.set('section', activeSection);
+    // The sitter deep link opens the drawer once; a reload after closing it should not reopen it.
+    if (!contractDrawerOpen) params.delete('employeeId');
+    const search = params.toString();
+    const next = location.pathname + (search ? '?' + search : '') + location.hash;
+    if (next !== location.pathname + location.search + location.hash) browserHistory.replaceState(browserHistory.state, '', next);
+  }, [activeSection, contractDrawerOpen]);
+  const contractRecordedFor = (saved) => {
+    setContractRecorded({ name: contractDrawer?.name, reference: saved.reference });
+    setContractDrawerOpen(false);
+    setContractDrawer(null);
+    setContractListRevision((value) => value + 1);
+  };
+  const contractDrawerTitle = contractDrawer?.name ? `Hợp đồng mới — ${contractDrawer.name}` : 'Hợp đồng mới cho nhân sự';
+
   const prepare = async (event) => {
     event.preventDefault();
     const form = event.currentTarget,
@@ -300,40 +305,40 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
         </button>
       </header>
       <PayrollLoadState state={state} />
-      <OperationsMetrics
-        items={[
-          { label: 'Tổng phiếu đã lập', value: summary?.total },
-          { label: 'Phiếu chờ duyệt', value: summary?.prepared },
-          { label: 'Đã duyệt, chờ chi', value: summary ? money(summary.awaitingPaymentVnd) : null },
-          { label: 'Tạm ứng chờ duyệt', value: summary?.pendingAdvances },
-        ]}
-        caption="Báo cáo toàn bộ phiếu hiện có. Chờ chi chỉ gồm phiếu đã duyệt, chưa ghi nhận trả; không phải số dư ngân hàng."
-      />
+      <div hidden={activeSection === 'contracts'}>
+        <OperationsMetrics
+          items={[
+            { label: 'Tổng phiếu đã lập', value: summary?.total },
+            { label: 'Phiếu chờ duyệt', value: summary?.prepared },
+            { label: 'Đã duyệt, chờ chi', value: summary ? money(summary.awaitingPaymentVnd) : null },
+            { label: 'Tạm ứng chờ duyệt', value: summary?.pendingAdvances },
+          ]}
+          caption="Báo cáo toàn bộ phiếu hiện có. Chờ chi chỉ gồm phiếu đã duyệt, chưa ghi nhận trả; không phải số dư ngân hàng."
+        />
+      </div>
       <nav className="payroll-admin-tabs" aria-label="Nghiệp vụ lương">
-        {[[ 'all','Tất cả'],['statements','Phiếu lương'],['advances','Tạm ứng'],['adjustments','Điều chỉnh'],['contracts','Hợp đồng']].map(([id,label])=><button key={id} type="button" aria-pressed={activeSection===id} onClick={()=>setActiveSection(id)} disabled={state.busy||!!uncertain||!!advancedLocked}>{label}</button>)}
+        {[[ 'all','Toàn bộ mục'],['statements','Phiếu lương'],['advances','Tạm ứng'],['adjustments','Điều chỉnh'],['contracts','Hợp đồng']].map(([id,label])=><button key={id} type="button" aria-pressed={activeSection===id} onClick={()=>setActiveSection(id)} disabled={state.busy||!!uncertain||!!advancedLocked}>{label}</button>)}
       </nav>
       {employeeList.status==='error'&&<p role="alert">Chưa tải được danh sách nhân viên. <button type="button" onClick={employeeList.retry}>Tải lại danh sách</button></p>}
       <details className="ops-builder" hidden={!showSection('statements')}>
         <summary>Lập phiếu lương từ hợp đồng và dữ liệu công</summary>
         <AutomaticPayrollForm onSaved={()=>{setStatementPages([null]);setFilters(current=>({...current,statements:emptyFilters}));state.refresh();}} />
       </details>
-      <p hidden={!showSection('contracts')}>Hợp đồng tuyển mới được soạn, in và xác minh ngay trong hồ sơ ứng viên trước khi hoàn tất duyệt.</p>
-      <section className="ops-builder payroll-contract-workspace" hidden={!showSection('contracts')}>
-        <PayrollContractDirectory api={api} revision={contractListRevision} />
-        <details open>
-          <summary>Xác minh hợp đồng cũ / thay đổi hợp đồng</summary>
-          {contractNotice && <Notice state="error" title="Chưa lưu hợp đồng">{contractNotice}</Notice>}
-          <EmployeeContractForm
-            key={contractRevision}
-            payPolicy={state.data?.payPolicy}
-            busy={state.busy}
-            locked={contractLocked}
-            fieldErrors={contractFieldErrors}
-            onClearFieldError={field => setContractFieldErrors(current => ({ ...current, [field]: undefined }))}
-            onSave={saveContract}
-            loadEmployee={employeeApi ? loadEmployee : undefined}
-          />
-        </details>
+      <section className="ops-section payroll-contract-workspace" hidden={!showSection('contracts')}>
+        <Notice state="info" title="Hợp đồng đầu tiên và hợp đồng thay thế" className="payroll-contract-guide">
+          Hợp đồng đầu tiên được soạn, in và xác minh trong hồ sơ ứng viên trước khi hoàn tất duyệt. Để thay đổi điều khoản, bấm “Thay đổi HĐ” trên dòng của nhân sự: hệ thống cấp số hợp đồng mới, bạn chốt bản in, cho hai bên ký rồi xác nhận.
+        </Notice>
+        {contractRecorded && (
+          <Notice state="success" title="Đã ghi nhận hợp đồng mới">
+            Hợp đồng {contractRecorded.reference}{contractRecorded.name ? ` của ${contractRecorded.name}` : ''} đã được ghi nhận và áp dụng từ ngày hiệu lực.
+          </Notice>
+        )}
+        <PayrollContractDirectory
+          api={api}
+          revision={contractListRevision}
+          onSelectEmployee={row => openContractDrawer(row)}
+          busy={state.busy}
+        />
       </section>
       <section className="ops-builder" hidden={!showSection('statements')}>
         <details>
@@ -586,6 +591,46 @@ export function EmployeePayrollAdminPage({ api, employeeApi }) {
           busy={state.busy}
         />
       </section>
+      {/* Native <dialog> (showModal) owns focus containment, background inertness, Escape and focus restoration. */}
+      <Dialog
+        open={contractDrawerOpen}
+        onClose={closeContractDrawer}
+        title={contractDrawerTitle}
+        hideHeader
+        className="payroll-contract-drawer"
+      >
+        <header className="payroll-contract-drawer__header">
+          <div>
+            <h2 id="payroll-contract-drawer-title">{contractDrawerTitle}</h2>
+            <p className="ops-muted">
+              Soạn hợp đồng thay thế từ hợp đồng mới nhất của nhân sự (kể cả khi bấm từ một dòng hợp đồng cũ), chốt bản in, cho hai bên ký rồi xác nhận. Hợp đồng mới thay thế hợp đồng hiện tại từ ngày hiệu lực.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="payroll-contract-drawer__close"
+            aria-label="Đóng khung hợp đồng"
+            onClick={closeContractDrawer}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="payroll-contract-drawer__body">
+          {contractDrawer && renewalApi && (
+            <EmploymentContractEditor
+              key={contractDrawer.employeeId}
+              application={{ id: contractDrawer.employeeId, displayName: contractDrawer.name ?? '' }}
+              api={renewalApi}
+              heading="Hợp đồng thay thế"
+              prefillNote="Thông tin được điền từ hợp đồng đã ký gần nhất (hoặc hồ sơ ứng viên đã duyệt nếu chưa có bản ký trong hệ thống)."
+              versionField="expectedContractVersion"
+              activatedLabel="Đã ghi nhận, áp dụng từ ngày hiệu lực"
+              onRecorded={contractRecordedFor}
+              editableFields={RENEWAL_EDITABLE_FIELDS}
+            />
+          )}
+        </div>
+      </Dialog>
       {selectedRow && (
         <Dialog
           open

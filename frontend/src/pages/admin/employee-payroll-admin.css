@@ -245,6 +245,19 @@
   font: inherit;
 }
 
+.payroll-workspace.payroll-admin-page :is(input:not([type="checkbox"]), textarea)[readonly],
+.payroll-admin-dialog :is(input:not([type="checkbox"]), textarea)[readonly] {
+  background: var(--pwc-lavender-soft);
+  color: var(--pwc-ink-muted);
+  cursor: default;
+}
+
+.payroll-workspace.payroll-admin-page :is(input:not([type="checkbox"]), select, textarea)[aria-invalid="true"],
+.payroll-admin-dialog :is(input:not([type="checkbox"]), select, textarea)[aria-invalid="true"] {
+  border-color: var(--pwc-error);
+  background: #fff9fa;
+}
+
 .payroll-admin-page input[type="checkbox"],
 .payroll-admin-dialog input[type="checkbox"] {
   accent-color: var(--pwc-ink);
@@ -266,6 +279,15 @@
 .payroll-admin-dialog form button[type="submit"]:enabled:hover {
   border-color: var(--pwc-sun-hover);
   background: var(--pwc-sun-hover);
+}
+
+.payroll-workspace.payroll-admin-page form button[type="submit"]:disabled,
+.payroll-admin-dialog form button[type="submit"]:disabled {
+  background: var(--pwc-disabled-surface);
+  border-color: var(--pwc-border);
+  color: var(--pwc-disabled-ink);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .payroll-workspace.payroll-admin-page form button[type="button"],
@@ -307,12 +329,29 @@
 
 .payroll-contract-workspace {
   display: grid;
-  gap: var(--pwc-space-6);
+  gap: var(--pwc-space-4);
   align-items: start;
 }
 
 .payroll-contract-workspace > * {
   min-width: 0;
+}
+
+.payroll-contract-guide {
+  padding: 0.85rem 1.05rem;
+  border-width: 1px;
+  border-color: #dfd4ec;
+  border-radius: 0.9rem;
+}
+
+.payroll-contract-guide h3 {
+  margin-bottom: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.payroll-contract-guide div {
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
 
 .payroll-workspace .payroll-contract-workspace > .payroll-contract-directory {
@@ -321,27 +360,34 @@
   padding: 0;
 }
 
-.payroll-contract-workspace .employee-contract-fields {
-  min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+.payroll-contract-directory__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pwc-space-3);
+  margin-bottom: var(--pwc-space-3);
+}
+
+.payroll-contract-directory__header h2 {
+  color: var(--pa-ink-strong);
+  font-size: 1.25rem;
+  font-weight: 800;
+  margin: 0 0 0.25rem;
+}
+
+.payroll-contract-directory__header .ops-muted {
+  margin: 0;
 }
 
 .payroll-admin-page .payroll-contract-directory .ops-table {
-  min-width: 440px;
+  min-width: 680px;
 }
 
-.payroll-admin-page .payroll-contract-directory .ops-table :is(th, td) {
-  padding-inline: 0.55rem;
-}
-
-@media (min-width: 1200px) {
-  .payroll-contract-workspace {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  }
-
-  .payroll-workspace.payroll-admin-page .payroll-contract-workspace > details {
-    border-inline-start: 1px solid var(--pa-divider);
-    padding-inline-start: var(--pwc-space-4);
+@media (min-width: 761px) {
+  .payroll-admin-page table[aria-label="Hợp đồng người chăm sóc"] :is(th, td):nth-child(3) {
+    text-align: right;
+    white-space: nowrap;
   }
 }
 
@@ -355,6 +401,33 @@
   margin: var(--pwc-space-3) 0;
 }
 
+.payroll-contract-directory__filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.payroll-workspace.payroll-admin-page form button[type="submit"].payroll-contract-directory__search-btn {
+  min-height: var(--pwc-target);
+  padding: 0.55rem 1.15rem;
+  border: 1.5px solid var(--pwc-ink);
+  border-radius: 999px;
+  background: var(--pwc-surface);
+  color: var(--pwc-ink);
+  font: 800 0.875rem/1.3 var(--pwc-font-body);
+}
+
+.payroll-workspace.payroll-admin-page form button[type="submit"].payroll-contract-directory__search-btn:enabled:hover {
+  background: var(--pwc-lavender-soft);
+  border-color: var(--pwc-ink);
+}
+
+.payroll-workspace.payroll-admin-page form button[type="button"].payroll-contract-directory__clear-btn {
+  border-color: var(--pa-input-border);
+  color: var(--pwc-ink-muted);
+}
+
 .payroll-contract-directory__tabs button,
 .payroll-contract-directory__pages button {
   min-height: var(--pwc-target);
@@ -365,6 +438,7 @@
   color: var(--pa-link);
   font: inherit;
   font-weight: 700;
+  cursor: pointer;
 }
 
 .payroll-contract-directory__tabs button[aria-selected="true"] {
@@ -375,15 +449,107 @@
 
 .payroll-contract-directory__pages button:disabled {
   opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .payroll-contract-directory__filters label:first-child {
-  flex: 1 1 15rem;
+  flex: 1 1 16rem;
 }
 
+.payroll-contract-directory__filters label:nth-child(2) {
+  flex: 0 1 14rem;
+}
+
+/* Beats the generic `.payroll-workspace details` margin so the cell starts on the first line. */
+.payroll-contract-directory .payroll-contract-history, .payroll-contract-directory .payroll-contract-history__none { display: block; margin: 0; line-height: inherit; }
+.payroll-contract-history li.is-current { font-weight: 600; }
+.payroll-contract-history li em { font-style: normal; color: var(--pa-link); }
+/* The summary text starts on the first line like the other cells; the 44 px target extends below it. */
+.payroll-contract-history summary { display: block; min-height: 44px; padding: 0; cursor: pointer; font: 800 0.875rem/1.5 var(--pwc-font-body); color: var(--pa-link); list-style: none; }
+.payroll-contract-directory .ops-table td { vertical-align: top; }
+.payroll-contract-history summary::-webkit-details-marker { display: none; }
+.payroll-contract-history summary::after { content: ' ▾'; }
+.payroll-contract-history[open] summary::after { content: ' ▴'; }
+.payroll-contract-history summary:focus-visible { outline: 2px solid var(--pwc-primary, #4b2a86); outline-offset: 2px; border-radius: 4px; }
+.payroll-contract-history__none { color: var(--pwc-ink-muted, #5b5168); font-size: 0.875rem; line-height: 1.5; }
+.payroll-contract-history ol { margin: .25rem 0 0; padding-left: 1.1rem; display: grid; gap: .45rem; font-size: .875rem; }
+.payroll-contract-history li span { color: var(--pwc-ink-muted, #5b5168); }
 .payroll-contract-directory td small {
   display: block;
   color: var(--pwc-ink-muted);
+}
+
+/* Contract Drawer: native <dialog> (showModal) docked to the right edge. */
+.pwc-dialog.payroll-contract-drawer {
+  width: min(48rem, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-inline-start: 1px solid var(--pa-card-border);
+  border-radius: 0;
+  background: var(--pwc-surface);
+  box-shadow: var(--pa-dialog-shadow);
+  color: var(--pa-ink-strong);
+  overflow-wrap: normal;
+}
+
+.pwc-dialog.payroll-contract-drawer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.pwc-dialog.payroll-contract-drawer::backdrop {
+  background: var(--pa-backdrop, rgb(22 17 38 / 30%));
+}
+
+.payroll-contract-drawer__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pwc-space-3);
+  padding: 1.15rem 1.4rem;
+  border-bottom: 1px solid var(--pa-divider);
+  background: var(--pwc-surface);
+}
+
+.payroll-contract-drawer__header h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--pa-ink-strong);
+}
+
+.payroll-contract-drawer__header .ops-muted {
+  margin: 0;
+  font-size: 0.84rem;
+}
+
+.payroll-workspace.payroll-admin-page .payroll-contract-drawer__close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--pwc-target);
+  min-height: var(--pwc-target);
+  padding: 0 0.65rem;
+  border: 1.5px solid var(--pa-input-border);
+  border-radius: 999px;
+  background: var(--pwc-surface);
+  color: var(--pwc-ink);
+  font: 700 0.875rem/1.3 var(--pwc-font-body);
+  cursor: pointer;
+}
+
+.payroll-contract-drawer__body {
+  overflow-y: auto;
+  padding: 1.1rem 1.4rem 0;
+  display: grid;
+  gap: 0.9rem;
+  align-content: start;
 }
 
 @media (max-width: 640px) {
@@ -416,18 +582,23 @@
   .payroll-admin-page .ops-metrics dd { overflow-wrap: anywhere; font-size: 1.1rem; }
   .payroll-workspace.payroll-admin-page .ops-builder, .payroll-workspace.payroll-admin-page .ops-section { padding: .8rem; min-width: 0; }
   .payroll-admin-page .payroll-admin-tabs button { flex: 1 1 5.3rem; padding: .5rem .35rem; }
-  .payroll-admin-page .payroll-records .ops-table-scroll { border: 0; overflow: visible; }
-  .payroll-admin-page .payroll-records .ops-table { display: block; width: 100%; min-width: 0; border: 0; }
-  .payroll-admin-page .payroll-records .ops-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .payroll-admin-page .payroll-records .ops-table tbody { display: grid; gap: .75rem; }
-  .payroll-admin-page .payroll-records .ops-table tr { display: block; border: 1px solid var(--pa-card-border); border-radius: .7rem; padding: .4rem .65rem; min-width: 0; }
-  .payroll-admin-page .payroll-records .ops-table td { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: .3rem .6rem; padding: .45rem 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-  .payroll-admin-page .payroll-records .ops-table td::before { content: attr(data-column); font-weight: 600; color: var(--pwc-ink-muted); }
-  .payroll-admin-page .payroll-records .ops-table td small { grid-column: 2; }
-  .payroll-admin-page .payroll-records .ops-table td:last-child, .payroll-admin-page .payroll-records .ops-table td.ops-empty { display: block; }
-  .payroll-admin-page .payroll-records .ops-table td:last-child::before { display: none; }
-  .payroll-workspace.payroll-admin-page .payroll-records .ops-table td button { width: 100%; border: 1px solid var(--pa-input-border); border-radius: .6rem; min-height: 44px; white-space: normal; }
-  .payroll-admin-page .payroll-records .ops-badge { white-space: normal; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table-scroll { border: 0; overflow: visible; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table { display: block; width: 100%; min-width: 0; border: 0; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table tbody { display: grid; gap: .75rem; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table tr { display: block; border: 1px solid var(--pa-card-border); border-radius: .7rem; padding: .4rem .65rem; min-width: 0; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: .3rem .6rem; padding: .45rem 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td::before { content: attr(data-column); font-weight: 600; color: var(--pwc-ink-muted); }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td small { grid-column: 2; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td:last-child, .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td.ops-empty { display: block; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td:last-child::before { display: none; }
+  .payroll-workspace.payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-table td button { width: 100%; border: 1px solid var(--pa-input-border); border-radius: .6rem; min-height: 44px; white-space: normal; }
+  .payroll-admin-page :is(.payroll-records, .payroll-contract-directory) .ops-badge { white-space: normal; }
+  .payroll-contract-directory__filter-actions { width: 100%; }
+  .payroll-contract-directory__filter-actions button { flex: 1 1 auto; }
+  .pwc-dialog.payroll-contract-drawer { width: 100vw; }
+  .payroll-contract-drawer__header,
+  .payroll-contract-drawer__body { padding-inline: 0.9rem; }
   .pwc-dialog.payroll-admin-dialog { width: min(calc(100% - 1.25rem), 38rem); max-width: calc(100% - 1.25rem); padding: .85rem; box-sizing: border-box; }
   .payroll-admin-dialog .payroll-form, .payroll-admin-page .payroll-form { grid-template-columns: minmax(0,1fr); }
   .payroll-admin-dialog button:not(.pwc-dialog-header button), .payroll-admin-page .automatic-payroll button { width: 100%; min-height: 44px; white-space: normal; }

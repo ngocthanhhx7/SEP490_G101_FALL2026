@@ -19,9 +19,16 @@ Template v2 shows only the approved minimum 40/20 weekly hours and self-registra
 The contract editor prefers saved terms, then private profile prefill, then safe generic defaults. Admin can edit suggestions; resource refresh does not overwrite mounted uncontrolled inputs. Prefill hints never sign/issue/save by themselves and are not stored in browser storage.
 Applicant document particulars entered during registration prefill the corresponding contract fields. Admin still checks the source document before issuing a printable contract; saved and signed revisions keep their own immutable terms.
 
-`EmployeeContractForm` starts from the applicant's work preference in sitter
-details and after employee lookup in Payroll Admin. The Admin can select the
-type of the signed contract before saving.
+`EmploymentContractEditor` is shared by the onboarding contract (application in
+INTERVIEW) and replacement contracts (UC-21) opened from Payroll → Hợp đồng. A
+replacement response carries `subject` (version, editable, work areas) and the
+editor sends it as `expectedContractVersion`. Confirming both signatures of a
+replacement records the next contract version on the server; there is no manual
+contract entry form. The sitter profile links to Payroll instead of recording.
+CurrentContractSummary shows the latest recorded contract read-only above the
+replacement form (number, status, dates, pay, hours, where the signed paper is
+kept). The full signed text appears only when the contract was signed through
+the system; older recorded contracts say that no signed copy is stored.
 
 Field validation reports safe field names/reasons only (no entered values). The
 editor retains inputs, links errors to their controls and allows a watermarked

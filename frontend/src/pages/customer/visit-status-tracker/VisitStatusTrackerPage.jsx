@@ -349,7 +349,7 @@ function Tracker({ bookingId, visitId }) {
 
   useEffect(() => {
     setAvatarFailed(false);
-  }, [bookingId, visitId]);
+  }, [bookingId, visitId, data?.sitter?.hasAvatar, data?.sitter?.avatarVersion]);
 
   if (!data) {
     return (
@@ -662,7 +662,7 @@ function Tracker({ bookingId, visitId }) {
                     <span className="visit-tracker-person__avatar-frame">
                       <img
                         className="visit-tracker-person__avatar"
-                        src={`/api/v1/bookings/${encodeURIComponent(booking.id)}/visits/${encodeURIComponent(visit.id)}/sitter-avatar`}
+                        src={`/api/v1/bookings/${encodeURIComponent(booking.id)}/visits/${encodeURIComponent(visit.id)}/sitter-avatar${Number.isSafeInteger(sitter.avatarVersion) ? `?v=${sitter.avatarVersion}` : ''}`}
                         alt={`Ảnh đại diện ${sitter.name}`}
                         onError={() => setAvatarFailed(true)}
                       />

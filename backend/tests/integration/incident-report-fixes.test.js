@@ -154,6 +154,34 @@ test('ST-CAS-01: Pet sitter incident with uploaded private photo notifies Staff 
     ])
   );
   expect(recipients.some((r) => r.recipientId === String(sitterId))).toBe(false);
+
+  const app = makeApp({});
+  const staffDetail = await request(app)
+    .get(`/api/v1/cases/${caseId}`)
+    .set('x-test-actor', 'staff')
+    .expect(200);
+  expect(staffDetail.body.data).toMatchObject({
+    category: 'HEALTH_OBSERVATION',
+    severity: 'HIGH',
+    urgency: 'URGENT',
+    reporter: { id: String(sitterId), displayName: 'Sitter Test', role: 'PET_SITTER' }
+  });
+
+  const customerDetail = await request(app)
+    .get(`/api/v1/cases/${caseId}`)
+    .set('x-test-actor', 'customer')
+    .expect(200);
+  expect(customerDetail.body.data).toMatchObject({
+    category: 'HEALTH_OBSERVATION',
+    severity: 'HIGH',
+    urgency: 'URGENT',
+    reporter: { id: String(sitterId), displayName: 'Sitter Test', role: 'PET_SITTER' }
+  });
+  expect(customerDetail.body.data).not.toHaveProperty('staffNotes');
+  expect(customerDetail.body.data).not.toHaveProperty('billing');
+  expect(customerDetail.body.data).not.toHaveProperty('proposal');
+  expect(customerDetail.body.data).not.toHaveProperty('moneyDecision');
+  expect(customerDetail.body.data).not.toHaveProperty('suspensionProposal');
 });
 
 test('UC-47 returns 404 if a customer attempts to report an incident for another customer’s visit', async () => {

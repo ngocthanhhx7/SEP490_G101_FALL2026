@@ -10,7 +10,7 @@ import { sitterLabel, managementDate } from '../../utils/sitter-management-forma
 import '../../styles/workspaces.css';
 import './sitter-management.css';
 
-const initial = { search: '', status: '', area: '', employmentType: '', source: 'ALL', profileState: '' };
+const initial = { search: '', area: '', employmentType: '', source: 'ALL', profileState: '' };
 export function ManagementState({ resource, title }) {
   if (resource.status === 'success') return null;
   return <Notice state={resource.status === 'empty' ? 'pending' : resource.status} title={resource.status === 'loading' ? 'Đang tải ' + title : 'Chưa tải được ' + title}
@@ -35,8 +35,6 @@ function AdminSitterManagementPage({ api }) {
     </header>
     <form className="sitter-management-filters" onSubmit={event => { event.preventDefault(); apply(draft); }}>
       <Input label="Tìm người chăm sóc" type="search" maxLength={100} value={draft.search} onChange={e => setDraft({ ...draft, search: e.target.value })} />
-      <Select label="Hoạt động" value={draft.status} onChange={e => setDraft({ ...draft, status: e.target.value })}>
-        <option value="">Tất cả trạng thái</option>{['ACTIVE', 'SUSPENDED', 'MISSING'].map(s => <option key={s} value={s}>{sitterLabel(s)}</option>)}</Select>
       <Select label="Khu vực" value={draft.area} onChange={e => setDraft({ ...draft, area: e.target.value })}><option value="">Tất cả khu vực</option>
         {(data?.areas ?? []).map(a => <option key={a.code} value={a.code}>{a.label}</option>)}</Select>
       <Select label="Hợp đồng hiệu lực" value={draft.employmentType} onChange={e => setDraft({ ...draft, employmentType: e.target.value })}><option value="">Tất cả</option>

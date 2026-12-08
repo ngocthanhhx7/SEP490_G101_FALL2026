@@ -9,28 +9,15 @@ import { incidentApi } from '../../services/incident-api.js';
 import { createPrivateImageApi, PRIVATE_IMAGE_MAX_BYTES } from '../../services/private-image-api.js';
 import { bookingMoney } from '../../utils/booking-presentation.js';
 import { INCIDENT_ACCESS_CANCEL_REASONS, staffCancellationResultMessage } from '../../utils/staff-visit-cancellation.js';
+import {
+  INCIDENT_CATEGORY_LABELS,
+  INCIDENT_REPORTER_ROLE_LABELS,
+  INCIDENT_SEVERITY_LABELS,
+  INCIDENT_STATE_LABELS,
+  INCIDENT_URGENCY_LABELS
+} from '../../constants/incident-fields.js';
 import './incidents.css';
 
-const LABELS = {
-  OPEN: 'Đang mở',
-  UNDER_REVIEW: 'Đang xử lý',
-  RESOLVED: 'Đã xử lý',
-  CLOSED: 'Đã đóng',
-  LOW: 'Thấp',
-  MEDIUM: 'Trung bình',
-  HIGH: 'Cao',
-  CRITICAL: 'Nghiêm trọng',
-  ROUTINE: 'Thông thường',
-  URGENT: 'Khẩn',
-  EMERGENCY: 'Khẩn cấp',
-  SAFETY: 'An toàn',
-  HEALTH_OBSERVATION: 'Quan sát sức khỏe',
-  MISSING_PET: 'Thất lạc thú cưng',
-  ACCESS: 'Không vào được nhà',
-  PROPERTY: 'Hư hại tài sản',
-  BEHAVIOUR: 'Hành vi thú cưng',
-  OTHER: 'Khác'
-};
 const TIMELINE_LABELS = {
   INCIDENT_REPORTED: 'Báo cáo sự cố',
   STAFF_ACTION: 'Bước xử lý',
@@ -42,7 +29,18 @@ const TIMELINE_LABELS = {
 };
 const REQUIRED_MSG = 'Trường này là bắt buộc.';
 const IMAGE_TYPES = ['image/png', 'image/jpeg'];
-const label = value => LABELS[value] || value || 'Chưa xác định';
+const stateLabel = value => INCIDENT_STATE_LABELS[value] || value || 'Chưa xác định';
+const categoryLabel = value => INCIDENT_CATEGORY_LABELS[value] || value || 'Chưa xác định';
+const urgencyLabel = value => INCIDENT_URGENCY_LABELS[value] || value || 'Chưa xác định';
+const severityLabel = value => INCIDENT_SEVERITY_LABELS[value] || value || 'Chưa xác định';
+
+function formatReporter(reporter) {
+  if (!reporter) return 'Chưa xác định';
+  const name = typeof reporter.displayName === 'string' ? reporter.displayName.trim() : '';
+  const role = INCIDENT_REPORTER_ROLE_LABELS[reporter.role] || '';
+  if (name && role) return `${name} (${role})`;
+  return name || role || 'Chưa xác định';
+}
 const msg44 = remainingVnd => Number.isSafeInteger(remainingVnd)
   ? `Số tiền không được vượt quá ${bookingMoney(remainingVnd)}, phần còn lại sau các khoản hoàn đã ghi nhận của lịch đặt.`
   : 'Số tiền vượt quá phần còn lại sau các khoản hoàn đã ghi nhận của lịch đặt.';
@@ -320,17 +318,24 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
     <header className="incident-page__header">
       <p className="incident-page__eyebrow">{item.code || item.id} · VISIT {item.visitId}</p>
       <h1 id="incident-details-title">Chi tiết và xử lý sự cố</h1>
-      <p>Trạng thái: <strong>{label(item.state)}</strong> · Mức khẩn cấp: <strong>{label(item.urgency || item.severity)}</strong></p>
+      <p>
+        Trạng thái: <strong>{stateLabel(item.state)}</strong>
+        {' · '}Mức khẩn cấp: <strong>{urgencyLabel(item.urgency)}</strong>
+        {' · '}Mức độ: <strong>{severityLabel(item.severity)}</strong>
+      </p>
     </header>
 
     {command.state !== 'idle' && command.message && (
       <Notice state={command.state} title="Trạng thái yêu cầu">{command.message}</Notice>
     )}
 
-    <section className="incident-card">
-      <h2>Báo cáo sự cố</h2>
+    <section className="incident-card" aria-labelledby="incident-report-summary-title">
+      <h2 id="incident-report-summary-title">Báo cáo sự cố</h2>
       <dl className="incident-facts">
-        <div><dt>Loại</dt><dd>{label(item.category)}</dd></div>
+        <div><dt>Loại</dt><dd>{categoryLabel(item.category)}</dd></div>
+        <div><dt>Mức khẩn cấp</dt><dd>{urgencyLabel(item.urgency)}</dd></div>
+        <div><dt>Mức độ</dt><dd>{severityLabel(item.severity)}</dd></div>
+        <div><dt>Người báo cáo</dt><dd>{formatReporter(item.reporter)}</dd></div>
         <div><dt>Thời điểm</dt><dd>{formatDate(item.createdAt)}</dd></div>
         <div><dt>Mô tả</dt><dd>{item.description}</dd></div>
         <div><dt>Việc đã làm ngay</dt><dd>{item.immediateAction || 'Chưa có'}</dd></div>
