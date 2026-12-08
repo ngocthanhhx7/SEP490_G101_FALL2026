@@ -156,6 +156,7 @@ test('replacement contract goes draft -> printed -> signed and records the next 
   expect(next.prefill.terms).toMatchObject({ employerName: 'Công ty Synthetic', monthlyAllowanceVnd: '700000' });
   expect(next.prefill.terms).not.toHaveProperty('plannedSigningOn');
   expect(next.prefill.terms).not.toHaveProperty('effectiveOn');
+  expect(next.prefill.previousTerm).toEqual({ effectiveOn: '2026-11-15', endsOn: '2027-11-15' });
 
   // A later contract recorded without a signed copy still prefills from the newest signed contract, not the application.
   await payroll.recordContract(admin, { employeeId: String(sitterId), expectedVersion: 2, employmentType: 'FULL_TIME', salaryBasis: 'GROSS',

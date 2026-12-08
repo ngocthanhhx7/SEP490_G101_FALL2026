@@ -119,6 +119,8 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
         if (FRESH_FIELDS.has(key) || typeof terms[key] !== 'string' || !terms[key].trim()) continue;
         result.terms[key] = terms[key]; sources[key] = 'PREVIOUS_SIGNED_CONTRACT';
       }
+      // The term of the previous signing, so the form can suggest the same number of months for the new one.
+      if (terms.termType === 'FIXED' && terms.effectiveOn && terms.endsOn) result.previousTerm = { effectiveOn: terms.effectiveOn, endsOn: terms.endsOn };
       if (!signed) result.warnings.push(`Hợp đồng hiện tại chưa có bản ký lưu trong hệ thống. Thông tin được điền từ hợp đồng đã ký số ${basis.reference}; đối chiếu lại trước khi chốt bản in.`);
     } else {
       result = await prefillService.get(actor, application);

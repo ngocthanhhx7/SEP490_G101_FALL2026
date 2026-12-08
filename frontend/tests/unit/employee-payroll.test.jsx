@@ -364,7 +364,7 @@ test('ST-ONB-23 shows UC-21 contract tabs, filters and refreshes counts in Admin
   expect(await screen.findByText('Synthetic Sitter UC-21')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Đang hiệu lực (21)' }));
   await waitFor(() => expect(api.listContracts).toHaveBeenLastCalledWith(expect.objectContaining({ tab: 'ACTIVE', page: 1 })));
-  expect(await screen.findByText('26/12/2026')).toBeInTheDocument();
+  expect(await screen.findByText('01/01/2020 – 26/12/2026')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Tất cả (23)' }));
   await waitFor(() => expect(api.listContracts).toHaveBeenLastCalledWith(expect.objectContaining({ tab: 'ALL', page: 1 })));
   fireEvent.click(await screen.findByRole('button', { name: 'Trang sau' }));
@@ -597,6 +597,57 @@ test('a replacement contract lets the Admin update contact, residence and job pa
   await waitFor(() => expect(api.renewal.save).toHaveBeenCalledTimes(1));
   expect(api.renewal.save.mock.calls[0][1].terms).toMatchObject({ residence: 'Tây Hồ, Hà Nội', employeePhone: '0922222222',
     employeeName: 'Đặng Văn An', identityNumber: '001095000001' });
+});
+
+test('contract list shows one row per pet sitter with earlier signings folded under Lịch sử', async () => {
+  const api = apiFixture();
+  const history = [
+    { id: 'h3', version: 3, employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, effectiveOn: '2027-01-01', endsOn: '2027-12-31', status: 'UPCOMING' },
+    { id: 'h1', version: 1, employmentType: 'PART_TIME', monthlyBaseVnd: 3000000, effectiveOn: '2026-11-06', endsOn: '2026-11-08', status: 'ENDED' }
+  ];
+  api.listContracts.mockResolvedValue(directory([{ ...anRow, version: 2, endsOn: '2026-12-31', history },
+    { ...anRow, id: 'c2', employeeId: 'd'.repeat(24), employeeName: 'Trần Một Lần', history: [] }]));
+  render(<EmployeePayrollAdminPage api={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Hợp đồng', exact: true }));
+  const table = await screen.findByRole('table', { name: 'Hợp đồng người chăm sóc' });
+  expect(within(table).getAllByRole('button', { name: /^Thay đổi hợp đồng của/ })).toHaveLength(2);
+  const row = within(table).getByText('Đặng Văn An').closest('tr');
+  expect(within(row).getByText('01/12/2026 – 31/12/2026')).toBeInTheDocument();
+  expect(within(row).getByText('HĐ mới từ 01/01/2027')).toBeInTheDocument();
+  const summary = within(row).getByText('3 lần ký');
+  expect(summary.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(summary);
+  const items = within(row).getAllByRole('listitem').map(item => item.textContent);
+  expect(items[0]).toMatch(/^Lần 3 · Toàn thời gian.*01\/01\/2027 – 31\/12\/2027 · Đã ký, chờ hiệu lực$/);
+  expect(items[1]).toMatch(/^Lần 1 · Bán thời gian.*06\/11\/2026 – 08\/11\/2026 · Đã kết thúc$/);
+  expect(within(within(table).getByText('Trần Một Lần').closest('tr')).getByText('Chỉ 1 lần ký')).toBeInTheDocument();
+});
+
+test('replacement form unlocks employer contacts, signing date and pay day, keeps gross read-only and suggests the previous term', async () => {
+  const api = apiFixture();
+  api.listContracts.mockResolvedValue(directory([anRow]));
+  api.renewal.get.mockResolvedValue(renewalView({
+    latestContract: { version: 2, superseded: false, employmentType: 'FULL_TIME', effectiveOn: '2026-12-01', endsOn: '2027-06-01', contractReference: 'HDLD-2026-000012' },
+    prefill: { terms: { ...signedTerms, paySchedule: 'Ngày 10 hàng tháng' }, sources: {}, warnings: [] }
+  }));
+  api.renewal.save.mockResolvedValue({ ...issuedDocument, state: 'DRAFT' });
+  render(<EmployeePayrollAdminPage api={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Thay đổi hợp đồng của Đặng Văn An' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Soạn hợp đồng' }));
+  expect(screen.getByLabelText('Thời hạn (tháng)')).toHaveValue(6);
+  expect(screen.getByLabelText('Ngày trả lương định kỳ')).not.toHaveAttribute('readonly');
+  expect(screen.getByLabelText('Ngày trả lương định kỳ')).toHaveValue('Ngày 10 hàng tháng');
+  expect(screen.getByLabelText('Lương gross theo công việc/tháng (VND)')).toHaveAttribute('readonly');
+  for (const label of ['Điện thoại bên sử dụng lao động', 'Email bên sử dụng lao động (nếu không có, ghi Không có)', 'Ngày ký ghi trên bản in'])
+    expect(screen.getByLabelText(label).tagName).toBe('INPUT');
+  fill('Điện thoại bên sử dụng lao động', '0933333333');
+  fill('Ngày ký ghi trên bản in', '2026-12-15');
+  fill('Ngày trả lương định kỳ', 'Ngày 5 hàng tháng');
+  fill('Ngày bắt đầu hiệu lực', '2026-12-20');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp hợp đồng' }));
+  await waitFor(() => expect(api.renewal.save).toHaveBeenCalledTimes(1));
+  expect(api.renewal.save.mock.calls[0][1].terms).toMatchObject({ employerPhone: '0933333333', plannedSigningOn: '2026-12-15',
+    paySchedule: 'Ngày 5 hàng tháng', effectiveOn: '2026-12-20', endsOn: '2027-06-20', monthlyBaseVnd: 10000000 });
 });
 
 test('sitter profile deep link opens the replacement drawer on the contracts tab', async () => {

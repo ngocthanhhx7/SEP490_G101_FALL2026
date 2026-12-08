@@ -460,6 +460,9 @@
   flex: 0 1 14rem;
 }
 
+.payroll-contract-history summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--pwc-primary, #4b2a86); }
+.payroll-contract-history ol { margin: .25rem 0 0; padding-left: 1.1rem; display: grid; gap: .45rem; font-size: .875rem; }
+.payroll-contract-history li span { color: var(--pwc-ink-muted, #5b5168); }
 .payroll-contract-directory td small {
   display: block;
   color: var(--pwc-ink-muted);

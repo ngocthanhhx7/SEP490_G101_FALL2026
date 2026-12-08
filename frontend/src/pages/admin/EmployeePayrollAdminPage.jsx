@@ -30,7 +30,9 @@ const emptyFilters = { employeeId: '', month: '', status: '' };
 const PAYROLL_SECTIONS = ['all', 'statements', 'advances', 'adjustments', 'contracts'];
 // A replacement contract may update the particulars that change over time; name, birth date, nationality and the
 // identity number stay locked to the signed record (the identity is checked against the approved application).
-const RENEWAL_EDITABLE_FIELDS = ['employeePhone', 'employeeEmail', 'residence', 'jobTitle', 'duties', 'workplace'];
+// The monthly gross stays read-only: it comes from the approved pay policy for the contract type (GBR-31).
+const RENEWAL_EDITABLE_FIELDS = ['employerPhone', 'employerEmail', 'employeePhone', 'employeeEmail', 'residence', 'jobTitle', 'duties',
+  'workplace', 'plannedSigningOn', 'paySchedule'];
 const queryFilters = filters => Object.fromEntries(Object.entries(filters).filter(([,value]) => value));
 const displayAmount = value => Number.isSafeInteger(value) && value >= 0 ? money(value) : 'Chưa có dữ liệu';
 const statusOptions = {

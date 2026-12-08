@@ -14,38 +14,51 @@ function contractStatusBadge(status) {
   if (status === 'UPCOMING') return <OperationsBadge tone="warning">Đã ký, chờ hiệu lực</OperationsBadge>;
   return <OperationsBadge tone="neutral">Đã kết thúc</OperationsBadge>;
 }
+const statusText = { ACTIVE: 'Đang hiệu lực', UPCOMING: 'Đã ký, chờ hiệu lực', ENDED: 'Đã kết thúc' };
+const term = row => `${displayDate(row.effectiveOn)} – ${row.endsOn ? displayDate(row.endsOn) : 'Không thời hạn'}`;
+const historyOf = row => (Array.isArray(row.history) ? row.history : []);
 
-function buildColumns(tab, onSelectEmployee, busy) {
-  const baseColumns = [
+// Earlier and upcoming signings of the same pet sitter, folded so that each sitter takes one row.
+function ContractHistory({ row }) {
+  const history = historyOf(row);
+  if (!history.length) return <span className="ops-muted">Chỉ 1 lần ký</span>;
+  return <details className="payroll-contract-history">
+    <summary aria-label={`Xem ${history.length} hợp đồng khác của ${row.employeeName}`}>{history.length + 1} lần ký</summary>
+    <ol>{history.map(item => <li key={item.id}>
+      <strong>Lần {item.version}</strong> · {types[item.employmentType]} · {money(item.monthlyBaseVnd)}
+      <br /><span>{term(item)}</span> · <span>{statusText[item.status] ?? statusText.ENDED}</span>
+    </li>)}</ol>
+  </details>;
+}
+
+function buildColumns(onSelectEmployee, busy) {
+  const columns = [
     {
       key: 'employeeName',
       label: 'Người chăm sóc',
       render: row => {
         const employeeCode = typeof row.employeeCode === 'string' ? row.employeeCode.trim() : '';
-        return (
-          <>
-            {row.employeeName} <small>{employeeCode || 'Chưa có mã'}</small>
-            {tab !== 'ALL' && row.status === 'UPCOMING' && (
-              <OperationsBadge tone="warning">Đã ký, chờ hiệu lực</OperationsBadge>
-            )}
-          </>
-        );
+        return <>{row.employeeName} <small>{employeeCode || 'Chưa có mã'}</small></>;
       },
     },
-    { key: 'employmentType', label: 'Loại hợp đồng', render: row => types[row.employmentType] },
-    { key: 'monthlyBaseVnd', label: 'Lương tháng', render: row => money(row.monthlyBaseVnd) },
-    { key: 'effectiveOn', label: 'Từ ngày', render: row => displayDate(row.effectiveOn) },
-    { key: 'endsOn', label: 'Đến ngày', render: row => displayDate(row.endsOn) },
-  ];
-  if (tab === 'ALL') {
-    baseColumns.push({
+    {
+      key: 'contract',
+      label: 'Hợp đồng hiện tại',
+      render: row => <>{types[row.employmentType]} <small>{money(row.monthlyBaseVnd)}/tháng · Lần {row.version ?? 1}</small></>,
+    },
+    { key: 'term', label: 'Thời hạn', render: row => term(row) },
+    {
       key: 'status',
       label: 'Trạng thái',
-      render: row => contractStatusBadge(row.status),
-    });
-  }
+      render: row => {
+        const upcoming = row.status === 'ACTIVE' && historyOf(row).find(item => item.status === 'UPCOMING');
+        return <>{contractStatusBadge(row.status)}{upcoming && <small>HĐ mới từ {displayDate(upcoming.effectiveOn)}</small>}</>;
+      },
+    },
+    { key: 'history', label: 'Lịch sử', render: row => <ContractHistory row={row} /> },
+  ];
   if (onSelectEmployee) {
-    baseColumns.push({
+    columns.push({
       key: 'action',
       label: 'Thao tác',
       render: row => (
@@ -55,7 +68,7 @@ function buildColumns(tab, onSelectEmployee, busy) {
       ),
     });
   }
-  return baseColumns;
+  return columns;
 }
 
 export function PayrollContractDirectory({
@@ -101,7 +114,7 @@ function ContractResults({
   const lastPage = Math.max(1, Math.ceil(statusCount / (resource.data?.pageSize ?? 20)));
   const updateQuery = change => setQuery(current => ({ ...current, page: 1, ...change }));
   const hasFilters = Boolean(searchInput.trim() || search || employmentType);
-  const columns = buildColumns(tab, onSelectEmployee, busy);
+  const columns = buildColumns(onSelectEmployee, busy);
   const selectTab = (event, index) => {
     const offsets = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: tabs.length - 1 - index };
     if (!Object.hasOwn(offsets, event.key)) return;
@@ -115,7 +128,7 @@ function ContractResults({
     <div className="payroll-contract-directory__header">
       <div>
         <h2 id={id + '-heading'}>Danh sách hợp đồng</h2>
-        <p className="ops-muted">Theo dõi hợp đồng đang hiệu lực, đã kết thúc và chọn nhân sự để soạn hợp đồng thay thế.</p>
+        <p className="ops-muted">Mỗi người chăm sóc một dòng, hiển thị hợp đồng đang hiệu lực (hoặc hợp đồng gần nhất). Mở “Lịch sử” để xem các lần ký trước.</p>
       </div>
     </div>
     <div className="payroll-contract-directory__tabs" role="tablist" aria-label="Trạng thái hợp đồng">
@@ -160,7 +173,7 @@ function ContractResults({
       {resource.status !== 'loading' && resource.status !== 'success' && <Notice state="error" title="Chưa tải được hợp đồng"
         action={<button type="button" onClick={resource.retry}>Thử tải lại hợp đồng</button>} />}
       {resource.status === 'success' && <>
-        <OperationsTable label="Hợp đồng người chăm sóc" columns={columns} rows={resource.data.items} empty="Không có hợp đồng phù hợp." />
+        <OperationsTable label="Hợp đồng người chăm sóc" columns={columns} rows={resource.data.items} rowKey={row => row.employeeId} empty="Không có người chăm sóc phù hợp." />
         {(lastPage > 1 || page > 1) && <nav aria-label="Phân trang hợp đồng" className="payroll-contract-directory__pages">
           <button type="button" disabled={page <= 1} onClick={() => updateQuery({ page: page - 1 })}>Trang trước</button>
           <span>Trang {page} / {Math.max(page, lastPage)}</span>
