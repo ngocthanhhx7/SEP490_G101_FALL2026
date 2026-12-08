@@ -13,14 +13,19 @@ export function avatarModule({ connection, requireAuthenticated, csrf }) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); next();
   }, requireAuthenticated);
   router.get('/admin/users/:userId/content', requireRoles('ADMIN'), controller.adminAccountContent);
-  for (const path of ['/me', '/pets/:petId']) {
-    router.get(path, controller.metadata);
-    router.get(path + '/content', controller.content);
+  for (const [path, kind] of [
+    ['/me', 'avatar'],
+    ['/pets/:petId', 'avatar'],
+    ['/pets/:petId/vaccination-book', 'vaccination-book']
+  ]) {
+    const actions = kind === 'avatar' ? controller : controller.forKind(kind);
+    router.get(path, actions.metadata);
+    router.get(path + '/content', actions.content);
     router.put(path, csrf, createAdmissionMiddleware({ admission, work: async (req, res) => {
       await new Promise((resolve, reject) => express.raw({ type: ['image/png', 'image/jpeg'], limit: '5mb' })(req, res, error => error ? reject(error) : resolve()));
-      return controller.change(req, res);
+      return actions.change(req, res);
     } }));
-    router.delete(path, csrf, controller.change);
+    router.delete(path, csrf, actions.change);
   }
   return { name: 'profile-avatars', mount: '/api/v1/avatars', router };
 }

@@ -21,6 +21,12 @@
 .pet-profile-contacts .pet-profile-notes { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .pet-profile-notes { display:grid; gap:12px; margin:0; }
 .pet-profile-vaccination-summary { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px; }.pet-profile-notes>div { padding:14px; background:#f5f3fc; border-radius:10px; min-width:0; }.pet-profile-notes dt { font-size:.85rem; color:#6f647f; line-height:1.5; margin-bottom:7px; }.pet-profile-notes dd { font-size:.95rem; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }.pet-profile-notes>.needs-note { padding:12px 14px; }.pet-profile-notes>.needs-note dd { color:#736984; }
+.pet-profile-vaccination-book { display:flex; align-items:center; gap:16px; padding:16px; margin-top:16px; border:1px solid #e0d8ee; border-radius:12px; background:#faf8ff; flex-wrap:wrap; }
+.pet-profile-vaccination-book__thumb { width:96px; height:96px; border-radius:12px; background:#eee9f8; font-size:.82rem; text-align:center; }
+.pet-profile-vaccination-book > div { display:grid; gap:6px; flex:1; min-width:180px; }
+.pet-profile-vaccination-book h3 { margin:0; font-size:.95rem; }
+.pet-profile-vaccination-book p { margin:0; font-size:.85rem; color:#6f647f; line-height:1.5; }
+.pet-profile-vaccination-book .pwc-button { justify-self:start; }
 .pet-profile-import { display:grid; grid-template-columns:24px minmax(0,1fr); gap:10px; padding:16px; margin-top:18px; border:1px solid #e0d8ee; border-radius:12px; background:#f0edfb; }.pet-profile-import h3 { margin:0 0 5px; font-size:.95rem; line-height:1.5; }.pet-profile-import p { margin:0; color:#6f647f; font-size:.85rem; line-height:1.6; }.pet-profile-import>.pwc-button { grid-column:1/-1; min-height:44px; background:white; }
 .pet-profile-disclaimer { display:flex; align-items:start; gap:9px; font-size:.85rem; line-height:1.7; color:#736984; margin:20px 0; }.pet-profile-disclaimer svg { flex-shrink:0; margin-top:2px; }
 .pet-profile-bottom { display:flex; align-items:center; justify-content:flex-end; gap:12px; flex-wrap:wrap; padding-top:8px; }.pet-profile-delete-note { margin:0; font-size:.85rem; color:#736984; }.pet-profile-bottom>.pet-profile-archive { color:#8a3a45; gap:8px; min-height:44px; }

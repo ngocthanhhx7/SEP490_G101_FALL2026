@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
 import { Input, Select } from '../../components/ui/index.js';
 import { PET_CARE_GROUPS, PET_CONFIRM_REQUIRED_MESSAGE, validateVaccinationDate, vietnamTodayDate } from '../../utils/customer-pet-profile.js';
 import { PetCareFields } from './PetCareFields.jsx';
 
-export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup = 'basic', errors = {}, requestedGroup = null }) {
+export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup = 'basic', errors = {}, requestedGroup = null, petId = null, onVaccinationPhotoSaved, onVaccinationPhotoBusyChange }) {
   const [group, setGroup] = useState(initialGroup), [invalidMessage, setInvalidMessage] = useState('');
   const invalidPending = useRef(false);
   useEffect(() => {
@@ -40,16 +41,22 @@ export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup
     </div>{PET_CARE_GROUPS.map((section,index) => {
       const groupKey = ['daily', 'health', 'contacts'][index];
       return <section className="pet-editor-section" key={section.title} data-pet-group={groupKey} hidden={group !== groupKey}><h3>{section.title}</h3><p>{section.hint}</p>
-        {groupKey === 'health' && <div className="pet-editor-grid pet-vaccination-summary">
-          <Select label="Tình trạng tiêm chủng" value={draft.vaccinationStatus ?? 'UNKNOWN'} disabled={disabled}
-            onChange={e => field('vaccinationStatus', e.target.value)}>
-            <option value="UNKNOWN">Không rõ</option>
-            <option value="COMPLETE">Đủ mũi</option>
-            <option value="NOT_COMPLETE">Chưa đủ mũi</option>
-          </Select>
-          <Input label="Ngày tiêm gần nhất" type="date" max={vietnamTodayDate()} value={draft.lastVaccinationDate ?? ''} disabled={disabled}
-            error={errors.lastVaccinationDate || validateVaccinationDate(draft.lastVaccinationDate)} onChange={e => field('lastVaccinationDate', e.target.value)} />
-        </div>}
+        {groupKey === 'health' && <>
+          <div className="pet-editor-grid pet-vaccination-summary">
+            <Select label="Tình trạng tiêm chủng" value={draft.vaccinationStatus ?? 'UNKNOWN'} disabled={disabled}
+              onChange={e => field('vaccinationStatus', e.target.value)}>
+              <option value="UNKNOWN">Không rõ</option>
+              <option value="COMPLETE">Đủ mũi</option>
+              <option value="NOT_COMPLETE">Chưa đủ mũi</option>
+            </Select>
+            <Input label="Ngày tiêm gần nhất" type="date" max={vietnamTodayDate()} value={draft.lastVaccinationDate ?? ''} disabled={disabled}
+              error={errors.lastVaccinationDate || validateVaccinationDate(draft.lastVaccinationDate)} onChange={e => field('lastVaccinationDate', e.target.value)} />
+          </div>
+          {petId && <div className="pet-vaccination-book-editor">
+            <AvatarEditor petId={petId} kind="vaccination-book" label="Ảnh sổ tiêm" fallback="Sổ tiêm"
+              onSaved={onVaccinationPhotoSaved} onBusyChange={onVaccinationPhotoBusyChange} />
+          </div>}
+        </>}
         <PetCareFields fields={section.fields} draft={draft} change={next => { setInvalidMessage(''); change(next); }} disabled={disabled} errors={errors} />
       </section>;
     })}

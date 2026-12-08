@@ -675,3 +675,11 @@ test('UC-14/UC-15 blocks future vaccination dates in both last date and vaccine 
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
   expect(api.save).not.toHaveBeenCalled();
 });
+
+test('UC-14/UC-15 provides a dedicated vaccination book photo section alongside AI record import', async () => {
+  setupOwnedProfile();
+  expect(await screen.findByRole('heading', { name: 'Ảnh sổ tiêm' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Đọc sổ bằng AI' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Quản lý ảnh sổ tiêm' }));
+  expect(await screen.findByText('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+});

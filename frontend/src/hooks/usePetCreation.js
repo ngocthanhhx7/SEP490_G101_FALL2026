@@ -1,14 +1,30 @@
 import { useRef, useState } from 'react';
-import { avatarPath, AVATAR_CHANGED } from '../services/avatar-api.js';
+import { avatarPath, vaccinationBookPath, AVATAR_CHANGED } from '../services/avatar-api.js';
 import { customerPetBody } from '../utils/customer-pet-profile.js';
 
 const uncertain = error => !error.status || [408, 425, 429].includes(error.status) || error.status >= 500 || (error.status >= 200 && error.status < 300);
-// Pet creation and its optional photo are separate existing commands. Retain each
-// acknowledgement/key independently so a photo retry can never create another pet.
+// Pet creation and its optional photos (avatar + vaccination book) are separate
+// existing commands. Retain each acknowledgement/key independently so a photo
+// retry can never create another pet or overwrite the pet avatar.
 export function usePetCreation({ api, photoApi, onSaved }) {
   const [state, setState] = useState('idle'), [message, setMessage] = useState(''), [created, setCreated] = useState(null);
-  const createAttempt = useRef(null), photoAttempt = useRef(null), pet = useRef(null), lock = useRef(false), unconfirmed = useRef(false);
-  async function save(draft, file) {
+  const createAttempt = useRef(null), photoAttempt = useRef(null), vaccinationAttempt = useRef(null);
+  const pet = useRef(null), photoDone = useRef(false), vaccinationDone = useRef(false);
+  const lock = useRef(false), unconfirmed = useRef(false);
+  async function uploadPrivatePhoto(path, targetFile, attemptRef, doneRef) {
+    if (!targetFile || doneRef.current) return;
+    if (!attemptRef.current) {
+      const meta = await photoApi.get(path);
+      if (meta.data.present) throw Object.assign(new Error('Photo exists'), { status: 409 });
+      attemptRef.current = { file: targetFile, version: meta.data.version, key: globalThis.crypto.randomUUID() };
+    }
+    const result = await photoApi.save(path, attemptRef.current);
+    if (result.pending || result.data?.version !== attemptRef.current.version + 1 || result.data?.present !== true) throw Object.assign(new Error('Uncertain photo'), { status: 202 });
+    doneRef.current = true;
+    attemptRef.current = null;
+    window.dispatchEvent(new window.CustomEvent(AVATAR_CHANGED, { detail: { path } }));
+  }
+  async function save(draft, file, vaccinationBookFile = null) {
     if (lock.current) return;
     lock.current = true; setState('saving'); setMessage('');
     let phase = 'pet';
@@ -21,31 +37,21 @@ export function usePetCreation({ api, photoApi, onSaved }) {
         pet.current = result.data; setCreated(result.data); unconfirmed.current = false;
       }
       phase = 'photo';
-      if (file) {
-        const path = avatarPath(pet.current.id);
-        if (!photoAttempt.current) {
-          const meta = await photoApi.get(path);
-          // Newly-created pets should have no photo. Do not overwrite a photo
-          // changed in another tab without the existing profile editor's review.
-          if (meta.data.present) throw Object.assign(new Error('Photo exists'), { status: 409 });
-          photoAttempt.current = { file, version: meta.data.version, key: globalThis.crypto.randomUUID() };
-        }
-        const result = await photoApi.save(path, photoAttempt.current);
-        if (result.pending || result.data?.version !== photoAttempt.current.version + 1 || result.data?.present !== true) throw Object.assign(new Error('Uncertain photo'), { status: 202 });
-        window.dispatchEvent(new window.CustomEvent(AVATAR_CHANGED, { detail: { path } }));
-      }
-      setState('done'); onSaved(pet.current, Boolean(file));
+      await uploadPrivatePhoto(avatarPath(pet.current.id), file, photoAttempt, photoDone);
+      phase = 'vaccinationBook';
+      await uploadPrivatePhoto(vaccinationBookPath(pet.current.id), vaccinationBookFile, vaccinationAttempt, vaccinationDone);
+      setState('done'); onSaved(pet.current, Boolean(file || vaccinationBookFile));
     } catch (error) {
-      // A later auth/validation denial cannot establish whether an earlier
-      // timed-out command committed. Keep its key/body until an acknowledgement.
-      // Metadata reads cannot upload a photo. If that read fails, the already
-      // saved pet may finish without a photo; only an attempted write is uncertain.
-      const pending = Boolean(phase === 'pet' || photoAttempt.current) && (uncertain(error) || unconfirmed.current);
+      const activeAttempt = phase === 'pet' ? createAttempt : phase === 'photo' ? photoAttempt : vaccinationAttempt;
+      const pending = Boolean(phase === 'pet' || activeAttempt.current) && (uncertain(error) || unconfirmed.current);
       if (pending) unconfirmed.current = true;
       setState(pending ? 'pending' : 'error');
       if (phase === 'pet') {
         if (!pending) createAttempt.current = null;
         setMessage(pending ? 'Chưa nhận được xác nhận tạo hồ sơ. Thử lại cùng yêu cầu để tránh tạo trùng bé.' : 'Chưa lưu được hồ sơ. Kiểm tra thông tin và phiên đăng nhập rồi thử lại.');
+      } else if (phase === 'vaccinationBook') {
+        if (!pending) vaccinationAttempt.current = null;
+        setMessage(pending ? 'Hồ sơ đã được lưu; ảnh sổ tiêm chưa có xác nhận. Thử lại cùng yêu cầu để đối chiếu.' : 'Hồ sơ đã được lưu nhưng ảnh sổ tiêm chưa hoàn tất. Bạn có thể thử lại hoặc cập nhật sau trong hồ sơ.');
       } else {
         if (!pending) photoAttempt.current = null;
         setMessage(pending ? 'Hồ sơ đã được lưu; ảnh chưa có xác nhận. Thử lại cùng yêu cầu để đối chiếu ảnh.' : 'Hồ sơ đã được lưu nhưng ảnh chưa hoàn tất. Bạn có thể thử lại ảnh hoặc cập nhật ảnh sau trong hồ sơ.');

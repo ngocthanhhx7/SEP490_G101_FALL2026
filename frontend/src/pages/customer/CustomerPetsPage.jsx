@@ -153,7 +153,12 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       {editor?.id && draft && catalog && <form ref={editFormRef} className="pet-editor-form" noValidate onSubmit={save} onInvalidCapture={event => { const section = event.target.closest('details'); if (section) section.open = true; }} aria-label="Hồ sơ thú cưng">
         <div className="pet-editor-scroll">
         <PetRecordImport initiallyOpen={editor.openImport} disabled={busy || uncertain || photoBusy} onBusyChange={setImportBusy} onApply={entries => handleDraftChange({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, ...entries } })} />
-        <CustomerPetForm initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup} />
+        <CustomerPetForm initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup}
+          petId={editor.id} onVaccinationPhotoBusyChange={setPhotoBusy}
+          onVaccinationPhotoSaved={meta => {
+            if (!meta?.replayed) setEditor(current => current ? { ...current, version: current.version + 1 } : current);
+            resource.retry();
+          }} />
         {error && <Notice state="error" title={error}>{stale && <Button variant="secondary" onClick={() => { setReloadAfterDiscard(true); setDiscard(true); }}>Tải lại hồ sơ</Button>}</Notice>}
         {uncertain && <Notice state="pending" title="Chưa xác định kết quả lưu"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}
         </div><div className="pet-editor-footer"><Button type="button" variant="secondary" onClick={requestClose} disabled={busy || uncertain || photoBusy || importBusy}>Hủy</Button><Button type="submit" loading={busy} disabled={uncertain || importBusy} onClick={() => { submitClickedRef.current = true; }}>Lưu thú cưng</Button></div>

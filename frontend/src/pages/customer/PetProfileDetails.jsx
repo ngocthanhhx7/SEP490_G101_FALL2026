@@ -16,6 +16,7 @@ function CareNotes({ pet, fields }) {
 
 export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArchive, onPhotoSaved, onPhotoBusyChange }) {
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [vaccinationPhotoOpen, setVaccinationPhotoOpen] = useState(false);
   const species = pet.species === 'DOG' ? 'Chó' : 'Mèo';
   const hasBooking = pet.hasActiveBooking === true || (Array.isArray(pet.activeBookings) && pet.activeBookings.length > 0);
   return <div className="pet-profile-details">
@@ -51,6 +52,14 @@ export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArch
           </div>
         </dl>
         <CareNotes pet={pet} fields={['health', 'allergies', 'medication', 'vaccination']} />
+        <div className="pet-profile-vaccination-book">
+          <ProfileAvatar petId={pet.id} kind="vaccination-book" label={`Ảnh sổ tiêm của ${pet.name}`} fallback="Sổ tiêm" className="pet-profile-vaccination-book__thumb" />
+          <div>
+            <h3>Ảnh sổ tiêm</h3>
+            <p>Lưu riêng tư trong hồ sơ thú cưng, chỉ tài khoản của bạn xem được.</p>
+            <Button variant="secondary" disabled={disabled} onClick={() => setVaccinationPhotoOpen(true)}>Quản lý ảnh sổ tiêm</Button>
+          </div>
+        </div>
         <div className="pet-profile-import"><ClipboardPlus size={24} /><div><h3>Đọc sổ từ ảnh hoặc PDF</h3><p>Đưa thông tin vào bản nháp để bạn kiểm tra trước khi lưu.</p></div><Button variant="secondary" disabled={disabled} onClick={() => onEdit('health', true)}>Đọc sổ bằng AI</Button></div>
       </section>
 
@@ -66,6 +75,9 @@ export function PetProfileDetails({ pet, breed, traits, disabled, onEdit, onArch
 
     <Dialog open={photoOpen} title={`Ảnh của ${pet.name}`} className="pet-profile-photo-dialog" dismissible={!disabled} onClose={() => { if (!disabled) setPhotoOpen(false); }}>
       <div onCancel={event => event.stopPropagation()}>{photoOpen && <AvatarEditor petId={pet.id} label={`Ảnh của ${pet.name}`} fallback={species} onSaved={onPhotoSaved} onBusyChange={onPhotoBusyChange} />}</div>
+    </Dialog>
+    <Dialog open={vaccinationPhotoOpen} title={`Ảnh sổ tiêm của ${pet.name}`} className="pet-profile-photo-dialog" dismissible={!disabled} onClose={() => { if (!disabled) setVaccinationPhotoOpen(false); }}>
+      <div onCancel={event => event.stopPropagation()}>{vaccinationPhotoOpen && <AvatarEditor petId={pet.id} kind="vaccination-book" label={`Ảnh sổ tiêm của ${pet.name}`} fallback="Sổ tiêm" onSaved={onPhotoSaved} onBusyChange={onPhotoBusyChange} />}</div>
     </Dialog>
   </div>;
 }
