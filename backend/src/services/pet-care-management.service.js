@@ -17,6 +17,11 @@ import {
 
 const FINISHED_VISIT_STATES = ['COMPLETED', 'CANCELLED', 'STAFF_CLOSED', 'SUPERSEDED'];
 const FINISHED_BOOKING_STATES = new Set(['COMPLETED', 'CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED']);
+// Active-booking presence & code lookup caps (not history pagination or candidate ranking):
+// archive() only needs to confirm at least 1 unfinished booking exists; list views map active
+// codes onto up to 100 owned pets/addresses without unbounded scans under maxTimeMS: 2000.
+const ACTIVE_BOOKING_CHECK_LIMIT = 1;
+const ACTIVE_BOOKING_LOOKUP_LIMIT = 200;
 
 const idVariants = ids => [...new Set(ids.map(String))].flatMap(value =>
   Types.ObjectId.isValid(value) ? [new Types.ObjectId(value), value] : [value]);
@@ -72,10 +77,14 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     areaLabel: served.get(row.areaCode) ?? null,
     served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
   });
-  async function queryCollection(db, name, filter, options) {
+  async function queryCollection(db, name, filter, { limit, ...options }) {
     const collection = db.collection(name);
     if (typeof collection?.find === 'function') {
-      return collection.find(filter, options).toArray();
+      const cursor = collection.find(filter, options);
+      if (Number.isSafeInteger(limit) && limit > 0 && typeof cursor.limit === 'function') {
+        cursor.limit(limit);
+      }
+      return cursor.toArray();
     }
     if (options.session && typeof collection?.findOne === 'function') {
       const row = await collection.findOne(filter, options);
@@ -83,23 +92,27 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     }
     return [];
   }
-  async function findActiveBookingsByResource(kind, resourceIds, session = null) {
+  async function findActiveBookingsByResource(kind, ownerId, resourceIds, { session = null, singleCheck = false } = {}) {
     const result = new Map(resourceIds.map(value => [String(value), new Map()]));
     const db = repository.connection?.db;
     if (!resourceIds.length || typeof db?.collection !== 'function') return result;
     const variants = idVariants(resourceIds);
+    const ownerVariants = ownerId ? idVariants([ownerId]) : [];
+    const customerFilter = ownerVariants.length ? { customerId: { $in: ownerVariants } } : {};
     const idSet = new Set(resourceIds.map(String));
+    const rowLimit = singleCheck ? ACTIVE_BOOKING_CHECK_LIMIT : ACTIVE_BOOKING_LOOKUP_LIMIT;
     const options = { ...(session ? { session } : {}), maxTimeMS: 2000 };
     const visitFilter = {
       ...(kind === 'pet'
         ? { petIds: { $in: variants } }
-        : { $or: [{ addressId: { $in: variants } }, { 'snapshots.pickup.addressId': { $in: variants } }] }),
+        : { ...customerFilter, $or: [{ addressId: { $in: variants } }, { 'snapshots.pickup.addressId': { $in: variants } }] }),
       state: { $nin: FINISHED_VISIT_STATES }
     };
     const visitProjection = kind === 'pet'
       ? { bookingId: 1, petIds: 1 }
       : { bookingId: 1, addressId: 1, 'snapshots.pickup.addressId': 1 };
     const groomingFilter = {
+      ...customerFilter,
       status: { $in: [...GROOMING_BLOCKING_APPOINTMENT_STATUSES] },
       ...(kind === 'pet'
         ? { pets: { $elemMatch: { petId: { $in: variants }, status: { $ne: GROOMING_RELEASED_PET_STATUS } } } }
@@ -108,14 +121,14 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     const groomingProjection = kind === 'pet'
       ? { code: 1, 'pets.petId': 1, 'pets.status': 1 }
       : { code: 1, 'pickup.addressId': 1 };
-    const visits = await queryCollection(db, 'visits', visitFilter, { ...options, projection: visitProjection });
+    const visits = await queryCollection(db, 'visits', visitFilter, { ...options, projection: visitProjection, limit: rowLimit });
     const bookingIds = [...new Set(visits.map(row => row.bookingId).filter(Boolean).map(String))];
     const bookings = bookingIds.length
       ? await queryCollection(
           db,
           'bookings',
           { _id: { $in: idVariants(bookingIds) } },
-          { ...options, projection: { state: 1, bookingCode: 1, code: 1 } }
+          { ...options, projection: { state: 1, bookingCode: 1, code: 1 }, limit: bookingIds.length }
         )
       : [];
     const bookingById = new Map(bookings.map(row => [String(row._id), row]));
@@ -131,11 +144,14 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         if (idSet.has(matchedId)) result.get(matchedId).set(entry.id, entry);
       }
     }
+    if (singleCheck && resourceIds.some(value => (result.get(String(value))?.size ?? 0) > 0)) {
+      return result;
+    }
     const appointments = await queryCollection(
       db,
       'groomingappointments',
       groomingFilter,
-      { ...options, projection: groomingProjection }
+      { ...options, projection: groomingProjection, limit: rowLimit }
     );
     for (const appt of appointments) {
       const entry = { id: String(appt._id), code: appt.code ?? null };
@@ -214,7 +230,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         .sort({ _id: 1 })
         .limit(100)
         .lean();
-      const activeMap = await findActiveBookingsByResource('pet', rows.map(row => String(row._id)));
+      const activeMap = await findActiveBookingsByResource('pet', ownerId, rows.map(row => String(row._id)));
       return rows.map(row => ({ ...petView(row), ...activeBookingMeta(activeMap, row._id) }));
     },
     async listAddresses(ownerId, management = false, includeCounter = false) {
@@ -229,7 +245,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       if (!management) {
         return rows.map(row => ({ ...row, ...addressCoverageStatus(row, served) }));
       }
-      const activeMap = await findActiveBookingsByResource('address', rows.map(row => String(row._id)));
+      const activeMap = await findActiveBookingsByResource('address', ownerId, rows.map(row => String(row._id)));
       return rows.map(row => ({
         ...addressView(row),
         ...addressCoverageStatus(row, served),
@@ -346,7 +362,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         if (!doc) fail('VERSION_CONFLICT', 'Owned active record unavailable or changed', 409);
         // The archive write and checkout's bookingGuard share this document,
         // serializing archive versus booking before the dependency check.
-        const activeMap = await findActiveBookingsByResource(kind, [String(doc._id)], session);
+        const activeMap = await findActiveBookingsByResource(kind, ownerId, [String(doc._id)], { session, singleCheck: true });
         if ((activeMap.get(String(doc._id))?.size ?? 0) > 0) {
           fail('ACTIVE_BOOKING_CONFLICT', 'Record is used by an unfinished booking', 409);
         }

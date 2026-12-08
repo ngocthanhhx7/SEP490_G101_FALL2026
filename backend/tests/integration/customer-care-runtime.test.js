@@ -11,12 +11,14 @@ import { createCounterPickupService } from '../../src/services/counter-booking/c
 import { createCounterDirectoryService } from '../../src/services/counter-booking/counter-directory.service.js';
 import { createPetCareManagement } from '../../src/services/pet-care-management.service.js';
 import { createNotificationService } from '../../src/services/notifications/notification.service.js';
+import { financeSourceIndexes } from '../../src/services/settlements/source-provisioning.js';
+import { groomingModels } from '../../src/models/grooming-appointment.model.js';
 
 let replica, connection, app, owner, other, staff, config, petId, addressId;
 const base = { Host: '127.0.0.1', Origin: 'http://127.0.0.1' };
 const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
   OTP_HMAC_SECRET: 'c'.repeat(48), CONTACT_LOOKUP_SECRET: 'd'.repeat(48), CONTACT_ENCRYPTION_KEY: 'e'.repeat(32),
-  BOOKING_CHECKOUT_ENABLED: 'true', EMPLOYEE_SCHEDULING_ENABLED: 'true' };
+  BOOKING_CHECKOUT_ENABLED: 'true', EMPLOYEE_SCHEDULING_ENABLED: 'true', RATE_LIMIT_MAX: '500' };
 const pet = { name: 'Synthetic dog', species: 'DOG', breedCode: 'test-dog', weightKg: 4.2, traits: [], careNeedsConfirmed: true,
   ageMonths: 12, sex: 'UNKNOWN', careProfile: { allergies: { status: 'UNKNOWN' }, feeding: { status: 'KNOWN', value: 'Synthetic meal instructions' } } };
 const address = { label: 'Synthetic home', location: 'Synthetic street, Hanoi', areaCode: 'DISTRICT_HAI_BA_TRUNG',
@@ -510,5 +512,120 @@ test('UC-14/UC-15 rejects future vaccination dates on create and update without 
     });
   } finally {
     await connection.models.Pet.deleteOne({ _id: createdId });
+  }
+});
+
+test('UC-12 active-booking address lookup filters by customerId, uses IXSCAN on visits and groomingappointments, and bounds archive check to limit 1', async () => {
+  const collectStages = node => {
+    if (!node || typeof node !== 'object') return [];
+    const own = node.stage ? [{ stage: node.stage, indexName: node.indexName ?? null }] : [];
+    return [
+      ...own,
+      ...collectStages(node.inputStage),
+      ...(Array.isArray(node.inputStages) ? node.inputStages.flatMap(collectStages) : [])
+    ];
+  };
+  for (const [name, keys, options] of financeSourceIndexes.filter(([name]) => name === 'visits')) {
+    await connection.db.collection(name).createIndex(keys, options);
+  }
+  const { GroomingAppointment } = groomingModels(connection);
+  await GroomingAppointment.createCollection();
+  await GroomingAppointment.createIndexes();
+
+  const createdAddr = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, 'index-explain-addr-01'))
+    .send({ ...address, label: 'Indexed Guard Home', location: 'Synthetic indexed street' }).expect(201);
+  const addrId = createdAddr.body.data.id;
+  const ownerOid = new mongoose.Types.ObjectId(owner.user.id);
+  const otherOid = new mongoose.Types.ObjectId(other.user.id);
+  const addrOid = new mongoose.Types.ObjectId(addrId);
+  const otherVisitId = new mongoose.Types.ObjectId();
+  const otherGroomingId = new mongoose.Types.ObjectId();
+  const ownerVisitId = new mongoose.Types.ObjectId();
+  const ownerBookingId = new mongoose.Types.ObjectId();
+  const ownerGroomingId = new mongoose.Types.ObjectId();
+
+  try {
+    // Another customer's unfinished visit & grooming appointment referencing addrOid must NOT block owner
+    await connection.db.collection('visits').insertOne({
+      _id: otherVisitId,
+      bookingId: new mongoose.Types.ObjectId(),
+      customerId: otherOid,
+      addressId: addrOid,
+      state: 'ASSIGNED'
+    });
+    await connection.db.collection('groomingappointments').insertOne({
+      _id: otherGroomingId,
+      code: 'GR-OTHER-01',
+      requestReceipt: { key: 'synthetic-other-01' },
+      customerId: otherOid,
+      status: 'BOOKED',
+      pickup: { addressId: addrOid },
+      pets: []
+    });
+
+    const isolatedList = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    expect(isolatedList.body.data.find(row => row.id === addrId)).toMatchObject({ hasActiveBooking: false, activeBookings: [] });
+
+    // Owner's own unfinished visit & grooming appointment
+    await connection.db.collection('bookings').insertOne({
+      _id: ownerBookingId,
+      customerId: ownerOid,
+      state: 'ASSIGNED',
+      paymentState: 'PAID'
+    });
+    await connection.db.collection('visits').insertOne({
+      _id: ownerVisitId,
+      bookingId: ownerBookingId,
+      customerId: ownerOid,
+      addressId: addrOid,
+      state: 'SCHEDULED'
+    });
+    await connection.db.collection('groomingappointments').insertOne({
+      _id: ownerGroomingId,
+      code: 'GR-OWNER-01',
+      requestReceipt: { key: 'synthetic-owner-01' },
+      customerId: ownerOid,
+      status: 'BOOKED',
+      pickup: { addressId: addrOid },
+      pets: []
+    });
+
+    const visitsExplain = await connection.db.collection('visits').find(
+      {
+        customerId: { $in: [ownerOid, owner.user.id] },
+        $or: [{ addressId: { $in: [addrOid, addrId] } }, { 'snapshots.pickup.addressId': { $in: [addrOid, addrId] } }],
+        state: { $nin: ['COMPLETED', 'CANCELLED', 'STAFF_CLOSED', 'SUPERSEDED'] }
+      },
+      { projection: { bookingId: 1, addressId: 1, 'snapshots.pickup.addressId': 1 }, maxTimeMS: 2000 }
+    ).limit(1).explain('executionStats');
+    const visitStages = collectStages(visitsExplain.queryPlanner.winningPlan);
+    expect(visitStages.some(s => s.stage === 'COLLSCAN')).toBe(false);
+    expect(visitStages.some(s => s.stage === 'IXSCAN' && s.indexName === 'visit_customer_state')).toBe(true);
+    expect(visitStages.some(s => s.stage === 'LIMIT')).toBe(true);
+    expect(visitsExplain.executionStats.nReturned).toBe(1);
+
+    const groomingExplain = await connection.db.collection('groomingappointments').find(
+      {
+        customerId: { $in: [ownerOid, owner.user.id] },
+        status: { $in: ['BOOKED', 'CHECKED_IN'] },
+        'pickup.addressId': { $in: [addrOid, addrId] }
+      },
+      { projection: { code: 1, 'pickup.addressId': 1 }, maxTimeMS: 2000 }
+    ).limit(1).explain('executionStats');
+    const groomingStages = collectStages(groomingExplain.queryPlanner.winningPlan);
+    expect(groomingStages.some(s => s.stage === 'COLLSCAN')).toBe(false);
+    expect(groomingStages.some(s => s.stage === 'IXSCAN' && s.indexName === 'customerId_1_status_1_noShow.at_-1')).toBe(true);
+    expect(groomingStages.some(s => s.stage === 'LIMIT')).toBe(true);
+    expect(groomingExplain.executionStats.nReturned).toBe(1);
+
+    const ownerList = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    expect(ownerList.body.data.find(row => row.id === addrId)).toMatchObject({ hasActiveBooking: true });
+    await request(app).post(`/api/v1/pet-care/addresses/${addrId}/archives`).set(headers(owner, 'index-archive-blocked'))
+      .send({ expectedVersion: 0 }).expect(409);
+  } finally {
+    await connection.db.collection('visits').deleteMany({ _id: { $in: [otherVisitId, ownerVisitId] } });
+    await connection.db.collection('bookings').deleteOne({ _id: ownerBookingId });
+    await connection.db.collection('groomingappointments').deleteMany({ _id: { $in: [otherGroomingId, ownerGroomingId] } });
+    await connection.models.CustomerAddress.deleteOne({ _id: addrId });
   }
 });
