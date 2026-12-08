@@ -629,3 +629,121 @@ test('UC-12 active-booking address lookup filters by customerId, uses IXSCAN on 
     await connection.models.CustomerAddress.deleteOne({ _id: addrId });
   }
 });
+
+test('UC-12/UC-13 per-resource active booking lookup is not truncated after 200 visits of another pet or address and archive ignores leading finished-booking visits', async () => {
+  const ownerOid = new mongoose.Types.ObjectId(owner.user.id);
+  const petARes = await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'reg-200-pet-a'))
+    .send({ ...pet, name: 'Pet A Heavy' }).expect(201);
+  const petBRes = await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'reg-200-pet-b'))
+    .send({ ...pet, name: 'Pet B Trailing' }).expect(201);
+  const addrARes = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, 'reg-200-addr-a'))
+    .send({ ...address, label: 'Addr A Heavy', location: '101 Heavy Street, Hanoi', contactPhone: '0911111101' }).expect(201);
+  const addrBRes = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, 'reg-200-addr-b'))
+    .send({ ...address, label: 'Addr B Trailing', location: '202 Trailing Street, Hanoi', contactPhone: '0911111102' }).expect(201);
+  const addrFreeRes = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, 'reg-200-addr-free'))
+    .send({ ...address, label: 'Addr Free', location: '303 Free Street, Hanoi', contactPhone: '0911111103' }).expect(201);
+
+  const petAOid = new mongoose.Types.ObjectId(petARes.body.data.id);
+  const petBOid = new mongoose.Types.ObjectId(petBRes.body.data.id);
+  const addrAOid = new mongoose.Types.ObjectId(addrARes.body.data.id);
+  const addrBOid = new mongoose.Types.ObjectId(addrBRes.body.data.id);
+  const addrFreeOid = new mongoose.Types.ObjectId(addrFreeRes.body.data.id);
+  const bookingDoneId = new mongoose.Types.ObjectId();
+  const bookingAId = new mongoose.Types.ObjectId();
+  const bookingBId = new mongoose.Types.ObjectId();
+  const visitIds = [];
+
+  try {
+    await connection.db.collection('bookings').insertMany([
+      { _id: bookingDoneId, customerId: ownerOid, state: 'COMPLETED', bookingCode: 'BK-STALE-DONE' },
+      { _id: bookingAId, customerId: ownerOid, state: 'ASSIGNED', bookingCode: 'BK-HEAVY-A' },
+      { _id: bookingBId, customerId: ownerOid, state: 'ASSIGNED', bookingCode: 'BK-TRAIL-B' }
+    ]);
+
+    const visitDocs = [];
+    // Leading stale visit for pet B / addr B whose parent booking is already COMPLETED (must not mask the active visit below)
+    const staleVisitId = new mongoose.Types.ObjectId();
+    visitIds.push(staleVisitId);
+    visitDocs.push({
+      _id: staleVisitId,
+      bookingId: bookingDoneId,
+      customerId: ownerOid,
+      petIds: [petBOid],
+      addressId: addrBOid,
+      state: 'ASSIGNED'
+    });
+    // 200 ASSIGNED visits for pet A and address A
+    for (let i = 0; i < 200; i++) {
+      const id = new mongoose.Types.ObjectId();
+      visitIds.push(id);
+      visitDocs.push({
+        _id: id,
+        bookingId: bookingAId,
+        customerId: ownerOid,
+        petIds: [petAOid],
+        addressId: addrAOid,
+        state: 'ASSIGNED'
+      });
+    }
+    // 1 ASSIGNED visit for pet B and address B inserted AFTER the 200 visits of A
+    const trailingVisitId = new mongoose.Types.ObjectId();
+    visitIds.push(trailingVisitId);
+    visitDocs.push({
+      _id: trailingVisitId,
+      bookingId: bookingBId,
+      customerId: ownerOid,
+      petIds: [petBOid],
+      addressId: addrBOid,
+      state: 'ASSIGNED'
+    });
+    await connection.db.collection('visits').insertMany(visitDocs);
+
+    // (a) Pet B after 200 ASSIGNED visits of Pet A still reports hasActiveBooking = true
+    const petList = await request(app).get('/api/v1/pet-care/pets').set(headers(owner)).expect(200);
+    expect(petList.body.data.find(row => row.id === petARes.body.data.id)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(bookingAId), code: 'BK-HEAVY-A' }]
+    });
+    expect(petList.body.data.find(row => row.id === petBRes.body.data.id)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(bookingBId), code: 'BK-TRAIL-B' }]
+    });
+
+    // (b) Address B after 200 ASSIGNED visits of Address A still reports hasActiveBooking = true with its code
+    const addrList = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    expect(addrList.body.data.find(row => row.id === addrARes.body.data.id)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(bookingAId), code: 'BK-HEAVY-A' }]
+    });
+    expect(addrList.body.data.find(row => row.id === addrBRes.body.data.id)).toMatchObject({
+      hasActiveBooking: true,
+      activeBookings: [{ id: String(bookingBId), code: 'BK-TRAIL-B' }]
+    });
+    expect(addrList.body.data.find(row => row.id === addrFreeRes.body.data.id)).toMatchObject({
+      hasActiveBooking: false,
+      activeBookings: []
+    });
+
+    // (c) Archive rejects both pet B and address B even though their first visit belongs to COMPLETED bookingDoneId
+    const petArchiveDenied = await request(app).post(`/api/v1/pet-care/pets/${petBRes.body.data.id}/archives`)
+      .set(headers(owner, 'reg-archive-pet-b-denied')).send({ expectedVersion: 0 }).expect(409);
+    expect(petArchiveDenied.body.error.code).toBe('ACTIVE_BOOKING_CONFLICT');
+    const addrArchiveDenied = await request(app).post(`/api/v1/pet-care/addresses/${addrBRes.body.data.id}/archives`)
+      .set(headers(owner, 'reg-archive-addr-b-denied')).send({ expectedVersion: 0 }).expect(409);
+    expect(addrArchiveDenied.body.error.code).toBe('ACTIVE_BOOKING_CONFLICT');
+
+    // (d) Archive succeeds when no active visit remains (and when only a finished-booking visit remains)
+    await request(app).post(`/api/v1/pet-care/addresses/${addrFreeRes.body.data.id}/archives`)
+      .set(headers(owner, 'reg-archive-addr-free-ok')).send({ expectedVersion: 0 }).expect(200);
+    await connection.db.collection('bookings').updateOne({ _id: bookingBId }, { $set: { state: 'COMPLETED' } });
+    await request(app).post(`/api/v1/pet-care/pets/${petBRes.body.data.id}/archives`)
+      .set(headers(owner, 'reg-archive-pet-b-ok')).send({ expectedVersion: 0 }).expect(200);
+    await request(app).post(`/api/v1/pet-care/addresses/${addrBRes.body.data.id}/archives`)
+      .set(headers(owner, 'reg-archive-addr-b-ok')).send({ expectedVersion: 0 }).expect(200);
+  } finally {
+    await connection.db.collection('visits').deleteMany({ _id: { $in: visitIds } });
+    await connection.db.collection('bookings').deleteMany({ _id: { $in: [bookingDoneId, bookingAId, bookingBId] } });
+    await connection.models.Pet.deleteMany({ _id: { $in: [petAOid, petBOid] } });
+    await connection.models.CustomerAddress.deleteMany({ _id: { $in: [addrAOid, addrBOid, addrFreeOid] } });
+  }
+});

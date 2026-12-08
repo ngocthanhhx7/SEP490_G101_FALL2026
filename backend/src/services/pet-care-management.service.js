@@ -16,12 +16,8 @@ import {
 } from '../constants/grooming.js';
 
 const FINISHED_VISIT_STATES = ['COMPLETED', 'CANCELLED', 'STAFF_CLOSED', 'SUPERSEDED'];
-const FINISHED_BOOKING_STATES = new Set(['COMPLETED', 'CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED']);
-// Active-booking presence & code lookup caps (not history pagination or candidate ranking):
-// archive() only needs to confirm at least 1 unfinished booking exists; list views map active
-// codes onto up to 100 owned pets/addresses without unbounded scans under maxTimeMS: 2000.
-const ACTIVE_BOOKING_CHECK_LIMIT = 1;
-const ACTIVE_BOOKING_LOOKUP_LIMIT = 200;
+const FINISHED_BOOKING_STATES_LIST = ['COMPLETED', 'CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED'];
+const FINISHED_BOOKING_STATES = new Set(FINISHED_BOOKING_STATES_LIST);
 
 const idVariants = ids => [...new Set(ids.map(String))].flatMap(value =>
   Types.ObjectId.isValid(value) ? [new Types.ObjectId(value), value] : [value]);
@@ -77,21 +73,6 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     areaLabel: served.get(row.areaCode) ?? null,
     served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
   });
-  async function queryCollection(db, name, filter, { limit, ...options }) {
-    const collection = db.collection(name);
-    if (typeof collection?.find === 'function') {
-      const cursor = collection.find(filter, options);
-      if (Number.isSafeInteger(limit) && limit > 0 && typeof cursor.limit === 'function') {
-        cursor.limit(limit);
-      }
-      return cursor.toArray();
-    }
-    if (options.session && typeof collection?.findOne === 'function') {
-      const row = await collection.findOne(filter, options);
-      return row ? [row] : [];
-    }
-    return [];
-  }
   async function findActiveBookingsByResource(kind, ownerId, resourceIds, { session = null, singleCheck = false } = {}) {
     const result = new Map(resourceIds.map(value => [String(value), new Map()]));
     const db = repository.connection?.db;
@@ -100,7 +81,6 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     const ownerVariants = ownerId ? idVariants([ownerId]) : [];
     const customerFilter = ownerVariants.length ? { customerId: { $in: ownerVariants } } : {};
     const idSet = new Set(resourceIds.map(String));
-    const rowLimit = singleCheck ? ACTIVE_BOOKING_CHECK_LIMIT : ACTIVE_BOOKING_LOOKUP_LIMIT;
     const options = { ...(session ? { session } : {}), maxTimeMS: 2000 };
     const visitFilter = {
       ...(kind === 'pet'
@@ -108,9 +88,6 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         : { ...customerFilter, $or: [{ addressId: { $in: variants } }, { 'snapshots.pickup.addressId': { $in: variants } }] }),
       state: { $nin: FINISHED_VISIT_STATES }
     };
-    const visitProjection = kind === 'pet'
-      ? { bookingId: 1, petIds: 1 }
-      : { bookingId: 1, addressId: 1, 'snapshots.pickup.addressId': 1 };
     const groomingFilter = {
       ...customerFilter,
       status: { $in: [...GROOMING_BLOCKING_APPOINTMENT_STATUSES] },
@@ -118,48 +95,98 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         ? { pets: { $elemMatch: { petId: { $in: variants }, status: { $ne: GROOMING_RELEASED_PET_STATUS } } } }
         : { 'pickup.addressId': { $in: variants } })
     };
-    const groomingProjection = kind === 'pet'
-      ? { code: 1, 'pets.petId': 1, 'pets.status': 1 }
-      : { code: 1, 'pickup.addressId': 1 };
-    const visits = await queryCollection(db, 'visits', visitFilter, { ...options, projection: visitProjection, limit: rowLimit });
-    const bookingIds = [...new Set(visits.map(row => row.bookingId).filter(Boolean).map(String))];
-    const bookings = bookingIds.length
-      ? await queryCollection(
-          db,
-          'bookings',
-          { _id: { $in: idVariants(bookingIds) } },
-          { ...options, projection: { state: 1, bookingCode: 1, code: 1 }, limit: bookingIds.length }
-        )
-      : [];
-    const bookingById = new Map(bookings.map(row => [String(row._id), row]));
-    for (const visit of visits) {
-      const bookingKey = visit.bookingId ? String(visit.bookingId) : null;
-      const booking = bookingKey ? bookingById.get(bookingKey) : null;
-      if (booking && FINISHED_BOOKING_STATES.has(booking.state)) continue;
-      const entry = { id: bookingKey ?? String(visit._id), code: booking?.bookingCode ?? booking?.code ?? null };
-      const matchedIds = kind === 'pet'
-        ? (visit.petIds ?? []).map(String)
-        : [visit.addressId, visit.snapshots?.pickup?.addressId].filter(Boolean).map(String);
-      for (const matchedId of matchedIds) {
-        if (idSet.has(matchedId)) result.get(matchedId).set(entry.id, entry);
+    const visitsCollection = db.collection('visits');
+    const groomingCollection = db.collection('groomingappointments');
+    if (singleCheck) {
+      if (typeof visitsCollection?.aggregate === 'function') {
+        const matched = await visitsCollection.aggregate([
+          { $match: visitFilter },
+          {
+            $lookup: {
+              from: 'bookings',
+              localField: 'bookingId',
+              foreignField: '_id',
+              pipeline: [{ $project: { state: 1 } }],
+              as: 'booking'
+            }
+          },
+          { $match: { 'booking.state': { $nin: FINISHED_BOOKING_STATES_LIST } } },
+          { $limit: 1 },
+          { $project: { _id: 1, bookingId: 1 } }
+        ], options).toArray();
+        if (matched.length > 0) {
+          const entry = { id: String(matched[0].bookingId ?? matched[0]._id), code: null };
+          result.get(String(resourceIds[0])).set(entry.id, entry);
+          return result;
+        }
+      } else if (options.session && typeof visitsCollection?.findOne === 'function') {
+        const visit = await visitsCollection.findOne(visitFilter, options);
+        if (visit) {
+          const bookingsCol = db.collection('bookings');
+          const booking = visit.bookingId && typeof bookingsCol?.findOne === 'function'
+            ? await bookingsCol.findOne({ _id: visit.bookingId }, options)
+            : null;
+          if (!booking || !FINISHED_BOOKING_STATES.has(booking.state)) {
+            const entry = { id: String(visit.bookingId ?? visit._id), code: booking?.bookingCode ?? booking?.code ?? null };
+            result.get(String(resourceIds[0])).set(entry.id, entry);
+            return result;
+          }
+        }
       }
-    }
-    if (singleCheck && resourceIds.some(value => (result.get(String(value))?.size ?? 0) > 0)) {
+      if (typeof groomingCollection?.findOne === 'function') {
+        const appt = await groomingCollection.findOne(groomingFilter, { ...options, projection: { _id: 1, code: 1 } });
+        if (appt) {
+          result.get(String(resourceIds[0])).set(String(appt._id), { id: String(appt._id), code: appt.code ?? null });
+        }
+      }
       return result;
     }
-    const appointments = await queryCollection(
-      db,
-      'groomingappointments',
-      groomingFilter,
-      { ...options, projection: groomingProjection, limit: rowLimit }
-    );
-    for (const appt of appointments) {
-      const entry = { id: String(appt._id), code: appt.code ?? null };
-      const matchedIds = kind === 'pet'
-        ? (appt.pets ?? []).filter(pet => pet.status !== GROOMING_RELEASED_PET_STATUS).map(pet => String(pet.petId))
-        : appt.pickup?.addressId ? [String(appt.pickup.addressId)] : [];
-      for (const matchedId of matchedIds) {
-        if (idSet.has(matchedId)) result.get(matchedId).set(entry.id, entry);
+
+    if (typeof visitsCollection?.aggregate === 'function') {
+      const resourceExpr = kind === 'pet' ? '$petIds' : ['$addressId', '$snapshots.pickup.addressId'];
+      const rows = await visitsCollection.aggregate([
+        { $match: visitFilter },
+        { $project: { bookingKey: { $ifNull: ['$bookingId', '$_id'] }, bookingId: 1, resourceIds: resourceExpr } },
+        { $unwind: '$resourceIds' },
+        { $match: { resourceIds: { $in: variants } } },
+        { $group: { _id: { resourceId: '$resourceIds', bookingKey: '$bookingKey' }, bookingId: { $first: '$bookingId' } } },
+        {
+          $lookup: {
+            from: 'bookings',
+            localField: 'bookingId',
+            foreignField: '_id',
+            pipeline: [{ $project: { state: 1, bookingCode: 1, code: 1 } }],
+            as: 'booking'
+          }
+        },
+        { $match: { 'booking.state': { $nin: FINISHED_BOOKING_STATES_LIST } } },
+        { $project: { _id: 0, resourceId: '$_id.resourceId', bookingKey: '$_id.bookingKey', booking: { $arrayElemAt: ['$booking', 0] } } }
+      ], options).toArray();
+      for (const row of rows) {
+        const matchedId = String(row.resourceId);
+        if (!idSet.has(matchedId)) continue;
+        const entry = {
+          id: String(row.bookingKey),
+          code: row.booking?.bookingCode ?? row.booking?.code ?? null
+        };
+        result.get(matchedId).set(entry.id, entry);
+      }
+    }
+    if (typeof groomingCollection?.find === 'function') {
+      const groomingProjection = kind === 'pet'
+        ? { code: 1, 'pets.petId': 1, 'pets.status': 1 }
+        : { code: 1, 'pickup.addressId': 1 };
+      const appointments = await groomingCollection
+        .find(groomingFilter, { ...options, projection: groomingProjection })
+        .toArray();
+      for (const appt of appointments) {
+        const entry = { id: String(appt._id), code: appt.code ?? null };
+        const matchedIds = kind === 'pet'
+          ? (appt.pets ?? []).filter(pet => pet.status !== GROOMING_RELEASED_PET_STATUS).map(pet => String(pet.petId))
+          : appt.pickup?.addressId ? [String(appt.pickup.addressId)] : [];
+        for (const matchedId of matchedIds) {
+          if (idSet.has(matchedId)) result.get(matchedId).set(entry.id, entry);
+        }
       }
     }
     return result;
