@@ -3,7 +3,7 @@ import { payrollModels } from '../../models/payroll.model.js';
 import { employmentDocumentModels } from '../../models/employment-document.model.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { serviceModel } from '../../models/service.model.js';
-import { GROOMING_CATEGORIES } from '../../constants/grooming.js';
+import { SHOP_GROOMING_SERVICE_FILTER } from '../../utils/shop-grooming.js';
 import { provisionGroomingStorage } from './grooming-storage.service.js';
 import { resolveOrCreateEmployeeCode } from '../payroll/employee-code.service.js';
 
@@ -22,7 +22,7 @@ export async function provisionGroomingDemo({ connection, clock = Date.now }) {
   const now = new Date(clock()), db = connection.db;
   const User = userModel(connection), { EmploymentContract } = payrollModels(connection);
   const { EmployeeAvailability, EmployeeAvailabilityRevision } = employeeSchedulingModels(connection);
-  const shop = await serviceModel(connection).find({ 'presentation.locations': 'FACILITY', 'presentation.category': { $in: GROOMING_CATEGORIES } }).select('_id').lean();
+  const shop = await serviceModel(connection).find(SHOP_GROOMING_SERVICE_FILTER).select('_id').lean();
   if (!shop.length) throw new Error('Provision the demo service catalog first');
   await provisionGroomingStorage(connection);
   for (const model of [...Object.values(employeeSchedulingModels(connection)), ...Object.values(payrollModels(connection)),

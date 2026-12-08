@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { catalogVersionRecord } from '../utils/catalog-version-record.js';
 import { AppError } from '../utils/app-error.js';
+import { normalizeServiceCategory } from '../utils/shop-grooming.js';
 import { GROOMING_SLOT_MINUTES } from '../constants/grooming.js';
 import { workflowHash } from './care/workflow-snapshot.service.js';
 
@@ -596,17 +597,20 @@ export function createServiceCatalogService({
     const presentations = serviceDetails.filter(service => service.presentation)
       .map(service => ({ ...service.presentation, serviceId: service._id }));
     const detailMap = new Map(
-      presentations.map((item) => [
-        item.serviceId.toString(),
-        {
-          locations: item.locations ?? [],
-          preparation: item.preparation,
-          ...(item.category ? { category: item.category } : {}),
-          ...(item.durationMinutes ? { durationMinutes: item.durationMinutes } : {}),
-          exclusions: item.exclusions,
-          faq: item.faq.map(({ question, answer }) => ({ question, answer }))
-        }
-      ])
+      presentations.map((item) => {
+        const category = normalizeServiceCategory(item.category);
+        return [
+          item.serviceId.toString(),
+          {
+            locations: item.locations ?? [],
+            preparation: item.preparation,
+            ...(category ? { category } : {}),
+            ...(item.durationMinutes ? { durationMinutes: item.durationMinutes } : {}),
+            exclusions: item.exclusions,
+            faq: item.faq.map(({ question, answer }) => ({ question, answer }))
+          }
+        ];
+      })
     );
     // Select the effective policy before testing PUBLISHED: a withdrawal must
     // not resurrect an older published version. Fetch once for the whole list.
