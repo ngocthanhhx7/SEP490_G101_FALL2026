@@ -22,6 +22,7 @@ export function usePetCreation({ api, photoApi, onSaved }) {
     if (result.pending || result.data?.version !== attemptRef.current.version + 1 || result.data?.present !== true) throw Object.assign(new Error('Uncertain photo'), { status: 202 });
     doneRef.current = true;
     attemptRef.current = null;
+    unconfirmed.current = false;
     window.dispatchEvent(new window.CustomEvent(AVATAR_CHANGED, { detail: { path } }));
   }
   async function save(draft, file, vaccinationBookFile = null) {
