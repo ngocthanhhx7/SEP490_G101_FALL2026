@@ -330,6 +330,66 @@ describe('P14 customer profile service against isolated MongoDB', () => {
       expect(staffProfile.body.data).not.toHaveProperty('tier');
     });
   });
+
+  describe('UC-11 emergency contact validation and persistence', () => {
+    test('saves valid emergency contact, validates partial or malformed input, and clears when emptied', async () => {
+      const path = '/api/v1/me/profile';
+
+      const partial = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'Nguyễn Minh', phone: '', relationship: '' }, expectedVersion: 0 })
+        .expect(422);
+      expect(partial.body.error.fieldErrors).toEqual({
+        'emergencyContact.phone': 'MSG01',
+        'emergencyContact.relationship': 'MSG01'
+      });
+
+      const badPhone = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'Nguyễn Minh', phone: '+84912345678', relationship: 'SPOUSE' }, expectedVersion: 0 })
+        .expect(422);
+      expect(badPhone.body.error.fieldErrors).toEqual({ 'emergencyContact.phone': 'MSG03' });
+
+      const badName = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'A1', phone: '0912345678', relationship: 'PARENT' }, expectedVersion: 0 })
+        .expect(422);
+      expect(badName.body.error.fieldErrors).toEqual({ 'emergencyContact.name': 'MSG12' });
+
+      const badRel = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'UNKNOWN_REL' }, expectedVersion: 0 })
+        .expect(422);
+      expect(badRel.body.error.fieldErrors).toEqual({ 'emergencyContact.relationship': 'INVALID' });
+
+      const saved = await request(app).patch(path).set(customerRequest())
+        .send({
+          familyAndMiddleName: 'Nguyễn Thị',
+          givenName: 'Linh',
+          emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'SPOUSE' },
+          expectedVersion: 0
+        })
+        .expect(200);
+      expect(saved.body.data).toMatchObject({
+        displayName: 'Nguyễn Thị Linh',
+        emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'SPOUSE' },
+        version: 1
+      });
+
+      const unchanged = await request(app).patch(path).set(customerRequest())
+        .send({
+          emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'SPOUSE' },
+          expectedVersion: 1
+        })
+        .expect(200);
+      expect(unchanged.body.data.version).toBe(1);
+
+      const cleared = await request(app).patch(path).set(customerRequest())
+        .send({
+          emergencyContact: { name: '', phone: '', relationship: '' },
+          expectedVersion: 1
+        })
+        .expect(200);
+      expect(cleared.body.data.emergencyContact).toBeNull();
+      expect(cleared.body.data.version).toBe(2);
+    });
+  });
 });
 
 
