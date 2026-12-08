@@ -32,14 +32,25 @@ export function CustomerPetsPage({ api: suppliedApi }) {
   const [photoBusy, setPhotoBusy] = useState(false), [stale, setStale] = useState(false), [reloadAfterDiscard, setReloadAfterDiscard] = useState(false);
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(''), [created, setCreated] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({}), [requestedGroup, setRequestedGroup] = useState(null);
+  const [cachedCatalog, setCachedCatalog] = useState(null);
   const editFormRef = useRef(null), submitClickedRef = useRef(false);
+  useEffect(() => {
+    if (!resource.data) return;
+    setCachedCatalog(resource.data);
+    setEditor(current => {
+      if (!current?.id) return current;
+      const latest = resource.data.items?.find(row => row.id === current.id);
+      return latest && latest.version > current.version ? { ...current, version: latest.version } : current;
+    });
+  }, [resource.data]);
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => { setSaved(''); setCreated(null); }, 5000);
     return () => window.clearTimeout(timer);
   }, [saved]);
   const attempt = useRef(null), locked = useRef(false), initial = useRef('');
-  const catalog = resource.data, items = catalog?.items ?? [], pet = petId ? items.find(row => row.id === petId) : null;
+  const catalog = resource.data ?? cachedCatalog, items = catalog?.items ?? [], pet = petId ? items.find(row => row.id === petId) : null;
+  const refreshing = resource.status === 'loading' && Boolean(catalog);
   const breed = row => catalog?.breeds.find(b => b.code === row.breedCode)?.name ?? row.breedCode;
   const close = () => { setEditor(null); setDraft(null); setDiscard(false); setReloadAfterDiscard(false); setStale(false); setError(''); setFieldErrors({}); setRequestedGroup(null); submitClickedRef.current = false; };
   function edit(row, group = 'basic', openImport = false) {
@@ -100,7 +111,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
     event.preventDefault();
     const viaUserSubmit = submitClickedRef.current || Boolean(event.nativeEvent?.submitter);
     submitClickedRef.current = false;
-    if (busy || uncertain || importBusy || photoBusy) return;
+    if (busy || uncertain || importBusy || photoBusy || refreshing) return;
     const nextErrors = validateCustomerPetFields(draft, {
       fields: ['name', 'breedCode', 'weightKg', 'ageMonths', 'lastVaccinationDate'],
       careFields: Object.keys(PET_CARE_LABELS)
@@ -130,7 +141,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       {!petId && <Button onClick={() => edit()} disabled={!catalog || busy || uncertain}><Plus size={18} />Thêm thú cưng</Button>}
     </header>}
     {saved && <Notice state="success" title={saved}>{created && <Link to={`/account/pets/${created}`}>Thêm ảnh và xem hồ sơ vừa tạo <ArrowRight size={15} /></Link>}</Notice>}
-    {resource.status === 'loading' && <div className="pet-loading" role="status">Đang tải hồ sơ thú cưng…</div>}
+    {resource.status === 'loading' && !catalog && <div className="pet-loading" role="status">Đang tải hồ sơ thú cưng…</div>}
     {['error', 'forbidden', 'pending'].includes(resource.status) && <Notice state={resource.status} title="Chưa tải được thú cưng" action={<Button onClick={resource.retry}>Tải lại</Button>}>{problem({ code: resource.code })}</Notice>}
     {catalog && !items.length && !petId && <div className="pet-empty"><PawPrint size={40} /><h2>Thêm người bạn nhỏ đầu tiên</h2><p>Bắt đầu bằng tên, giống và cân nặng. Ảnh và những thói quen khác có thể bổ sung sau.</p><Button onClick={() => edit()}><Plus size={18} />Tạo hồ sơ thú cưng</Button></div>}
     {catalog && petId && !pet && <Notice state="empty" title="Không tìm thấy hồ sơ đang hoạt động" />}
@@ -153,15 +164,17 @@ export function CustomerPetsPage({ api: suppliedApi }) {
       {editor?.id && draft && catalog && <form ref={editFormRef} className="pet-editor-form" noValidate onSubmit={save} onInvalidCapture={event => { const section = event.target.closest('details'); if (section) section.open = true; }} aria-label="Hồ sơ thú cưng">
         <div className="pet-editor-scroll">
         <PetRecordImport initiallyOpen={editor.openImport} disabled={busy || uncertain || photoBusy} onBusyChange={setImportBusy} onApply={entries => handleDraftChange({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, ...entries } })} />
-        <CustomerPetForm initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup}
-          petId={editor.id} onVaccinationPhotoBusyChange={setPhotoBusy}
-          onVaccinationPhotoSaved={meta => {
-            if (!meta?.replayed) setEditor(current => current ? { ...current, version: current.version + 1 } : current);
-            resource.retry();
-          }} />
+        <div onCancel={event => event.stopPropagation()}>
+          <CustomerPetForm initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup}
+            petId={editor.id} onVaccinationPhotoBusyChange={setPhotoBusy}
+            onVaccinationPhotoSaved={meta => {
+              if (!meta?.reloaded) setEditor(current => current ? { ...current, version: current.version + 1 } : current);
+              resource.retry();
+            }} />
+        </div>
         {error && <Notice state="error" title={error}>{stale && <Button variant="secondary" onClick={() => { setReloadAfterDiscard(true); setDiscard(true); }}>Tải lại hồ sơ</Button>}</Notice>}
         {uncertain && <Notice state="pending" title="Chưa xác định kết quả lưu"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}
-        </div><div className="pet-editor-footer"><Button type="button" variant="secondary" onClick={requestClose} disabled={busy || uncertain || photoBusy || importBusy}>Hủy</Button><Button type="submit" loading={busy} disabled={uncertain || importBusy} onClick={() => { submitClickedRef.current = true; }}>Lưu thú cưng</Button></div>
+        </div><div className="pet-editor-footer"><Button type="button" variant="secondary" onClick={requestClose} disabled={busy || uncertain || photoBusy || importBusy}>Hủy</Button><Button type="submit" loading={busy} disabled={uncertain || importBusy || photoBusy || refreshing} onClick={() => { submitClickedRef.current = true; }}>Lưu thú cưng</Button></div>
       </form>}
     </Dialog>
     <Dialog open={discard} title="Bỏ thay đổi chưa lưu?" dismissible={!busy} onClose={() => { setDiscard(false); setReloadAfterDiscard(false); }}><p>Thông tin bạn vừa sửa sẽ chưa được lưu vào hồ sơ.</p><Button variant="secondary" onClick={() => { setDiscard(false); setReloadAfterDiscard(false); }}>Tiếp tục chỉnh sửa</Button><Button variant="danger" onClick={() => { const reload = reloadAfterDiscard; close(); if (reload) resource.retry(); }}>{reloadAfterDiscard ? 'Tải lại và bỏ bản sửa' : 'Bỏ thay đổi'}</Button></Dialog>

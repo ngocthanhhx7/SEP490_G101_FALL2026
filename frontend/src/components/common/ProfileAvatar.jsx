@@ -83,7 +83,10 @@ function AvatarEditorContent({ petId, kind, label, fallback, api, onSaved, onBus
       const result = await api.get(path, controller.signal); if (!active.current) return;
       setMeta(result.data); setConflict(false); announce();
       if (attempt.current && result.data.version === attempt.current.version) setNotice('Máy chủ chưa xác nhận thay đổi. Thử lại cùng yêu cầu để đối chiếu.');
-      else { attempt.current = null; setUncertain(false); clear(); setNotice('Đã tải lại ảnh hiện tại.'); }
+      else {
+        attempt.current = null; setUncertain(false); clear(); setNotice('Đã tải lại ảnh hiện tại.');
+        onSaved?.({ ...result.data, reloaded: true });
+      }
     } catch { if (active.current) setNotice('Chưa tải lại được ảnh. Vui lòng thử lại.'); }
     finally { lock.current = false; if (active.current) setBusy(false); }
   }

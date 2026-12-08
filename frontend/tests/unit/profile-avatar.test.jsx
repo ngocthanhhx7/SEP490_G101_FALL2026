@@ -89,3 +89,29 @@ test('ProfileAvatar checks metadata before requesting content on default avatarA
     contentSpy.mockRestore();
   }
 });
+
+test('reloading avatar after an uncertain write notifies onSaved only once server state has advanced', async () => {
+  const api = {
+    get: jest.fn()
+      .mockResolvedValueOnce({ data: { version: 0, present: false } })
+      .mockResolvedValueOnce({ data: { version: 0, present: false } })
+      .mockResolvedValueOnce({ data: { version: 1, present: true } }),
+    content: jest.fn().mockResolvedValue(content()),
+    save: jest.fn().mockRejectedValueOnce({ status: 504 })
+  };
+  const onSaved = jest.fn();
+  render(<AvatarEditor api={api} kind="vaccination-book" label="Ảnh sổ tiêm" onSaved={onSaved} prepareImage={async file => file} />);
+  const input = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+  await waitFor(() => expect(input).not.toBeDisabled());
+  fireEvent.change(input, { target: { files: [new globalThis.File(['img'], 'book.png', { type: 'image/png' })] } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+  await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại ảnh' }));
+  await screen.findByText(/Máy chủ chưa xác nhận thay đổi/);
+  expect(onSaved).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại ảnh' }));
+  await screen.findByText('Đã tải lại ảnh hiện tại.');
+  expect(onSaved).toHaveBeenCalledWith({ version: 1, present: true, reloaded: true });
+});

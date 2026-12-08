@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { CustomerCarePage } from '../../src/pages/customer/CustomerCarePage.jsx';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
+import * as avatarImage from '../../src/services/avatar-image.js';
 
 jest.mock('../../src/components/common/VietmapView.jsx', () => ({ VietmapView: ({ onSelect }) => <button type="button" onClick={() => onSelect([105.85, 21.03])}>Synthetic map pin</button> }));
 beforeAll(() => { window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); }; });
@@ -682,4 +683,166 @@ test('UC-14/UC-15 provides a dedicated vaccination book photo section alongside 
   expect(screen.getByRole('button', { name: 'Đọc sổ bằng AI' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Quản lý ảnh sổ tiêm' }));
   expect(await screen.findByText('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+});
+
+test('saving vaccination photo inside edit modal preserves mounted form, active tab, toast, import state, and blocks Escape from closing parent dialog', async () => {
+  const petId = 'b'.repeat(24);
+  let petVersion = 0;
+  let avatarMeta = { version: 0, present: false };
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic-book');
+  URL.revokeObjectURL = jest.fn();
+  const prepareSpy = jest.spyOn(avatarImage, 'prepareVaccinationBookImage').mockImplementation(async file => file);
+  const okJson = body => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => ({ ...body, meta: { schemaVersion: 1 } }) });
+  const okJpeg = () => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'image/jpeg' }), blob: async () => new globalThis.Blob(['jpg'], { type: 'image/jpeg' }) });
+  globalThis.fetch = jest.fn(async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/pet-record-import')) return okJson({ data: { enabled: true } });
+    if (target.endsWith('/vaccination-book/content')) return okJpeg();
+    if (target.includes('/vaccination-book') && options.method === 'PUT') {
+      avatarMeta = { version: avatarMeta.version + 1, present: true };
+      petVersion += 1;
+      return okJson({ data: avatarMeta });
+    }
+    if (target.includes('/vaccination-book')) return okJson({ data: avatarMeta });
+    return okJson({ data: { version: 0, present: false } });
+  });
+  let resolveReload;
+  const api = {
+    load: jest.fn()
+      .mockResolvedValueOnce({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0, careNeedsConfirmed: true }] } })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveReload = resolve; })),
+    save: jest.fn(async (_kind, id, body) => ({ data: { id, version: body.expectedVersion + 1 } }))
+  };
+  let view;
+  try {
+    view = render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } }), getCsrfToken: () => 'synthetic-csrf' }}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+    const editDialog = document.querySelector('dialog.pet-editor-dialog');
+    expect(editDialog).toHaveAttribute('open');
+    const importDetails = editDialog.querySelector('details');
+    if (importDetails) importDetails.open = true;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+    const input = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+    await waitFor(() => expect(input).not.toBeDisabled());
+    fireEvent.change(input, { target: { files: [new globalThis.File(['book'], 'book.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+
+    await screen.findByText('Đã lưu ảnh sổ tiêm.');
+    // Even while background reload is still pending, modal form stays mounted on Sức khỏe tab and import details stays open
+    expect(screen.getByRole('button', { name: 'Sức khỏe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    if (importDetails) expect(importDetails.open).toBe(true);
+
+    await act(async () => {
+      resolveReload({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: petVersion, careNeedsConfirmed: true }] } });
+    });
+    expect(screen.getByText('Đã lưu ảnh sổ tiêm.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sức khỏe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    // Escape (cancel event) on nested delete-photo dialog must not close the outer edit-pet modal
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh sổ tiêm' }));
+    const innerDeleteDialog = screen.getByRole('alertdialog');
+    fireEvent(innerDeleteDialog, new window.Event('cancel', { bubbles: true, cancelable: true }));
+    expect(innerDeleteDialog).not.toHaveAttribute('open');
+    expect(editDialog).toHaveAttribute('open');
+    expect(screen.getByText('Bỏ thay đổi chưa lưu?').closest('dialog')).not.toHaveAttribute('open');
+  } finally {
+    view?.unmount();
+    prepareSpy.mockRestore();
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
+});
+
+test('syncs editor.version after 504 + idempotent replay and after 504 + reload so saving pet avoids 409', async () => {
+  const petId = 'b'.repeat(24);
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic-book');
+  URL.revokeObjectURL = jest.fn();
+  const prepareSpy = jest.spyOn(avatarImage, 'prepareVaccinationBookImage').mockImplementation(async file => file);
+  const okJson = body => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => ({ ...body, meta: { schemaVersion: 1 } }) });
+  const fail504 = () => ({ ok: false, status: 504, headers: new Headers({ 'Content-Type': 'application/json' }), text: async () => JSON.stringify({ error: { code: 'GATEWAY_TIMEOUT' } }), json: async () => ({ error: { code: 'GATEWAY_TIMEOUT' } }) });
+  const okJpeg = () => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'image/jpeg' }), blob: async () => new globalThis.Blob(['jpg'], { type: 'image/jpeg' }) });
+
+  try {
+    // Path A: 504 on first PUT (server wrote & bumped pet version 0 -> 1), then idempotent replay returns replayed: true
+    let serverPetVersion = 0;
+    let putCalls = 0;
+    globalThis.fetch = jest.fn(async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('/pet-record-import')) return okJson({ data: { enabled: false } });
+      if (target.endsWith('/vaccination-book/content')) return okJpeg();
+      if (target.includes('/vaccination-book') && options.method === 'PUT') {
+        putCalls += 1;
+        if (putCalls === 1) { serverPetVersion = 1; return fail504(); }
+        return okJson({ data: { version: 1, present: true, replayed: true } });
+      }
+      return okJson({ data: { version: 0, present: false } });
+    });
+    const apiA = {
+      load: jest.fn(async () => ({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: serverPetVersion, careNeedsConfirmed: true }] } })),
+      save: jest.fn(async (_kind, id, body) => ({ data: { id, version: body.expectedVersion + 1 } }))
+    };
+    const viewA = render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } }), getCsrfToken: () => 'synthetic-csrf' }}><CustomerCarePage kind="pets" api={apiA} /></SessionProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+    const inputA = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+    await waitFor(() => expect(inputA).not.toBeDisabled());
+    fireEvent.change(inputA, { target: { files: [new globalThis.File(['book'], 'book.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' }));
+    await screen.findByText('Đã lưu ảnh sổ tiêm.');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thú cưng' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+    await waitFor(() => expect(apiA.save).toHaveBeenCalledWith('pets', petId, expect.objectContaining({ expectedVersion: 1 }), expect.any(String)));
+    viewA.unmount();
+
+    // Path B: 504 on first PUT (server wrote & bumped pet version 0 -> 1), then user clicks "Tải lại ảnh"
+    serverPetVersion = 0;
+    let avatarVersion = 0;
+    globalThis.fetch = jest.fn(async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('/pet-record-import')) return okJson({ data: { enabled: false } });
+      if (target.endsWith('/vaccination-book/content')) return okJpeg();
+      if (target.includes('/vaccination-book') && options.method === 'PUT') {
+        serverPetVersion = 1;
+        avatarVersion = 1;
+        return fail504();
+      }
+      if (target.includes('/vaccination-book')) return okJson({ data: { version: avatarVersion, present: avatarVersion > 0 } });
+      return okJson({ data: { version: 0, present: false } });
+    });
+    const apiB = {
+      load: jest.fn(async () => ({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: serverPetVersion, careNeedsConfirmed: true }] } })),
+      save: jest.fn(async (_kind, id, body) => ({ data: { id, version: body.expectedVersion + 1 } }))
+    };
+    const viewB = render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } }), getCsrfToken: () => 'synthetic-csrf' }}><CustomerCarePage kind="pets" api={apiB} /></SessionProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+    const inputB = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+    await waitFor(() => expect(inputB).not.toBeDisabled());
+    fireEvent.change(inputB, { target: { files: [new globalThis.File(['book'], 'book.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+    await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại ảnh' }));
+    await screen.findByText('Đã tải lại ảnh hiện tại.');
+    await waitFor(() => expect(apiB.load).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thú cưng' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+    await waitFor(() => expect(apiB.save).toHaveBeenCalledWith('pets', petId, expect.objectContaining({ expectedVersion: 1 }), expect.any(String)));
+    viewB.unmount();
+  } finally {
+    prepareSpy.mockRestore();
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
 });
