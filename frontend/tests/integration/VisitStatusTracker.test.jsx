@@ -486,3 +486,44 @@ test('ST3-11 clicking Xem hồ sơ người chăm sóc inside Care Report opens 
   expect(screen.getByText(/★ 4,8 trên 5/)).toBeVisible();
   expect(screen.getByText(/15 đánh giá/)).toBeVisible();
 });
+
+test('IT-N46: appends avatarVersion query to sitter-avatar URL and retries image when version changes', async () => {
+  const v1 = {
+    ...done,
+    visit: { ...done.visit, status: 'IN_PROGRESS' },
+    sitter: { name: 'Lê Văn Minh', rating: 4.8, reviewCount: 15, completedVisitsCount: 12, hasAvatar: true, avatarVersion: 1 }
+  };
+  const v2 = {
+    ...v1,
+    sitter: { ...v1.sitter, avatarVersion: 2 }
+  };
+  let call = 0;
+  globalThis.fetch = jest.fn(async url => {
+    if (url === tracker) {
+      call += 1;
+      return envelope(call === 1 ? v1 : v2);
+    }
+    return { ok: false, status: 404, json: async () => ({ error: { code: 'RESOURCE_NOT_FOUND' } }) };
+  });
+
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <SessionProvider adapter={adapter}>
+        <AppRoutes />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+
+  const img1 = await screen.findByRole('img', { name: 'Ảnh đại diện Lê Văn Minh' });
+  expect(img1).toHaveAttribute('src', `/api/v1/bookings/${bookingId}/visits/${visitId}/sitter-avatar?v=1`);
+
+  fireEvent.error(img1);
+  expect(screen.queryByRole('img', { name: 'Ảnh đại diện Lê Văn Minh' }).tagName).toBe('SPAN');
+
+  fireEvent(document, new window.Event('visibilitychange'));
+  await waitFor(() => {
+    const img2 = screen.getByRole('img', { name: 'Ảnh đại diện Lê Văn Minh' });
+    expect(img2.tagName).toBe('IMG');
+    expect(img2).toHaveAttribute('src', `/api/v1/bookings/${bookingId}/visits/${visitId}/sitter-avatar?v=2`);
+  });
+});
