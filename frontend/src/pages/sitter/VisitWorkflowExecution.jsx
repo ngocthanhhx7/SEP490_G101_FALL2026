@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Check, ListChecks, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Camera, Check, ListChecks, ShieldAlert } from 'lucide-react';
 import { Button } from '../../components/ui/index.js';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
 import { workflowStatusLabels } from '../../components/common/CareWorkflowReport.jsx';
@@ -53,6 +53,8 @@ function TaskForm({
   earlierBlocker
 }) {
   const blockNoteRef = useRef(null);
+  const photoInputRef = useRef(null);
+  const photoInputId = useId();
   const terminal = readOnly || ['COMPLETED', 'SKIPPED', 'BLOCKED', 'NEEDS_REVIEW'].includes(task.status);
   const busy = locked || command.busy || (command.pending && commandTaskKey !== task.taskKey);
   const isThisTaskPending = command.pending && commandTaskKey === task.taskKey;
@@ -254,34 +256,54 @@ function TaskForm({
                   ))}
                 </select>
               </label>
-              <label>
-                Chụp hoặc chọn ảnh
-                <input
-                  key={`${task.taskKey}:${draft.slot}`}
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  capture="environment"
-                  onChange={(event) => {
-                    const selected = event.target.files?.[0] ?? null;
-                    if (
-                      selected &&
-                      (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                        selected.size < 1 ||
-                        selected.size > 5242880)
-                    ) {
-                      onError('Chọn JPG/PNG tối đa 5 MB.');
-                      onUpdateDraft(task.taskKey, (prev) => ({ ...prev, file: null }));
-                    } else {
-                      onError('');
-                      onUpdateDraft(task.taskKey, (prev) => ({
-                        ...prev,
-                        file: selected,
-                        dirty: Boolean(selected) || prev.dirty
-                      }));
-                    }
-                  }}
-                />
-              </label>
+              <div className="sitter-file-picker">
+                <label className="sitter-file-picker__label" htmlFor={photoInputId}>
+                  <Camera size={18} aria-hidden="true" />
+                  <span>Chụp hoặc chọn ảnh</span>
+                </label>
+                <div className="sitter-file-picker__control">
+                  <input
+                    id={photoInputId}
+                    ref={photoInputRef}
+                    key={`${task.taskKey}:${draft.slot}`}
+                    className="sitter-file-picker__input"
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    capture="environment"
+                    aria-label="Chụp hoặc chọn ảnh"
+                    onChange={(event) => {
+                      const selected = event.target.files?.[0] ?? null;
+                      if (
+                        selected &&
+                        (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                          selected.size < 1 ||
+                          selected.size > 5242880)
+                      ) {
+                        onError('Chọn JPG/PNG tối đa 5 MB.');
+                        onUpdateDraft(task.taskKey, (prev) => ({ ...prev, file: null }));
+                      } else {
+                        onError('');
+                        onUpdateDraft(task.taskKey, (prev) => ({
+                          ...prev,
+                          file: selected,
+                          dirty: Boolean(selected) || prev.dirty
+                        }));
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => photoInputRef.current?.click()}
+                  >
+                    {draft.file ? 'Đổi ảnh' : 'Chọn ảnh'}
+                  </Button>
+                  <span className="sitter-file-picker__filename">
+                    {draft.file ? draft.file.name : 'Chưa chọn ảnh nào'}
+                  </span>
+                </div>
+              </div>
               <p className="care-workflow-hint">
                 JPG/PNG, tối đa 5 MB và 4 megapixel. Camera tùy thiết bị; không tự xác minh giờ chụp hoặc GPS.
               </p>
@@ -291,6 +313,7 @@ function TaskForm({
                   label="Ảnh nhiệm vụ đã chọn"
                   onRemove={() => {
                     onError('');
+                    if (photoInputRef.current) photoInputRef.current.value = '';
                     onUpdateDraft(task.taskKey, (prev) => ({ ...prev, file: null }));
                   }}
                   disabled={busy}

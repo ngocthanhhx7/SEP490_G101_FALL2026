@@ -753,6 +753,13 @@
   gap: .5rem;
 }
 
+.staff-grooming__field-error {
+  margin: .25rem 0 0;
+  color: #b91c1c;
+  font-size: .875rem;
+  font-weight: 500;
+}
+
 .staff-grooming__refunds-section {
   display: grid;
   gap: .65rem;

@@ -8,15 +8,22 @@ import { createPricingRepository } from '../../src/services/pricing/pricing.repo
 import { createPricingService } from '../../src/services/pricing/pricing.service.js';
 import { createPricingManagement } from '../../src/services/pricing/pricing-management.service.js';
 import { createCounterDirectoryService } from '../../src/services/counter-booking/counter-directory.service.js';
+import { createCounterCheckout } from '../../src/services/counter-booking/counter-checkout.service.js';
+import { createPublicServicePricing } from '../../src/services/pricing/public-service-pricing.service.js';
 import { createGroomingShopServices } from '../../src/services/grooming/grooming-shop-services.service.js';
+import { createGroomingPricing } from '../../src/services/grooming/grooming-pricing.service.js';
+import { onlineVisitLocations } from '../../src/services/service-presentation.service.js';
 import { createServiceExistence } from '../../src/services/service-existence.service.js';
 import { provisionDemoCatalog } from '../../src/services/demo-catalog-provisioning.service.js';
+import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
+import { userModel } from '../../src/models/user.model.js';
 import { serviceModel } from '../../src/models/service.model.js';
 import { serviceVersionModel } from '../../src/models/service-version.model.js';
 import { servicePolicyVersionModel } from '../../src/models/service-policy-version.model.js';
 import { servicePriceVersionModel } from '../../src/models/service-price-version.model.js';
 import { pricingModels } from '../../src/models/pricing.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
+import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 import { systemSettingVersionModel } from '../../src/models/system-setting-version.model.js';
 
 let replica;
@@ -512,15 +519,15 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
     expect(resolvedAfterFill.get(bathing.id)).toMatchObject({ bookable: true, durationMinutes: 60 });
   });
 
-  test('PR #797 review: creating a FACILITY-only service without durationMinutes auto-fills 60 minutes and is bookable', async () => {
-    const petId = await createTestPet({ name: 'Miu' });
+  test('IT-FE06-UC22-03: creating a FACILITY-only service without category auto-fills 60 minutes, enters shop grooming online/counter/size-pricing, and preserves non-spa and multi-location services', async () => {
+    const petId = await createTestPet({ name: 'Miu', weightKg: 14 });
     const created = await catalog.create({
       actor: admin,
       body: {
         code: 'shop-new-care',
-        name: 'Chăm sóc tại cửa hàng mới',
+        name: 'Tắm dưỡng lông tại cửa hàng mới',
         description: 'Dịch vụ mới tạo từ form chỉ tại cửa hàng.',
-        scope: 'Thực hiện tại cửa hàng theo quy trình chuẩn',
+        scope: 'Tắm và dưỡng lông tại cửa hàng theo quy trình chuẩn',
         species: ['DOG', 'CAT'],
         locations: ['FACILITY'],
         state: 'ACTIVE',
@@ -540,7 +547,7 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
         reason: 'Xuất bản điều khoản'
       }
     });
-    await prices.createVersion({
+    const basePrice = await prices.createVersion({
       serviceId: created.id,
       actor: admin,
       body: {
@@ -552,20 +559,224 @@ describe('Group 1 regressions: IT-N28, ST3-35, ST3-33', () => {
       }
     });
 
+    // Add a weight-based surcharge rule (DOG > 10 kg -> +20%) to verify grooming size pricing picks up the new shop service.
+    const currentPolicy = await pricingManagement.readPolicy(created.id);
+    await pricingManagement.updateRules(admin, created.id, {
+      expectedVersion: currentPolicy.latestVersion,
+      effectiveAt: new Date(nowMs - 500).toISOString(),
+      reason: 'Cấu hình phụ phí cân nặng cho dịch vụ spa mới',
+      rules: [
+        {
+          code: 'DOG_OVER_10KG',
+          label: 'Chó trên 10 kg',
+          explanation: 'Phụ phí cân nặng cho chó trên 10 kg.',
+          exclusiveGroup: 'WEIGHT',
+          scope: 'PET',
+          bps: 2000,
+          flatVnd: 0,
+          when: { species: 'DOG', minWeightKg: 10, minInclusive: false }
+        }
+      ]
+    });
+
+    // 1. Public catalog keeps category absent (no fake category) and auto-fills durationMinutes: 60.
     const listed = (await catalog.publicList()).services.find(row => row.id === created.id);
     expect(listed?.details).toMatchObject({ locations: ['FACILITY'], durationMinutes: 60 });
+    expect(listed?.details?.category).toBeUndefined();
 
-    const quote = await pricing.basket(customerId, {
+    // 2. Grooming shop services list & resolve include the new FACILITY-only service.
+    const shopList = await groomingShopServices.list();
+    expect(shopList.find(row => row.id === created.id)).toMatchObject({
+      id: created.id,
+      bookable: true,
+      durationMinutes: 60,
+      fromPriceVnd: 120000
+    });
+    const resolved = await groomingShopServices.resolve([created.id]);
+    expect(resolved.get(created.id)).toMatchObject({ bookable: true, durationMinutes: 60 });
+
+    // 3. Grooming size-based public pricing recognizes the new FACILITY-only service and computes weight brackets.
+    const readPublicPricing = createPublicServicePricing({ connection, clock });
+    const publicPricing = await readPublicPricing(listed, new Date(nowMs), basePrice);
+    expect(publicPricing.approvedPricing?.groomingSizes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ species: 'DOG', minKg: 0, maxKg: 10, amountVnd: 120000 }),
+      expect.objectContaining({ species: 'DOG', minKg: 10, maxKg: null, amountVnd: 144000 })
+    ]));
+
+    // 4. General online visit flow rejects it (hands off to /grooming-booking instead of home visit).
+    await expect(pricing.basket(customerId, {
       items: [{ serviceId: created.id, petIds: [petId], durationMinutes: 60, visitCount: 1 }]
-    }, { onlineBooking: true });
-    expect(quote.totalVnd).toBe(120000);
+    }, { onlineBooking: true })).rejects.toMatchObject({
+      status: 422,
+      code: 'ONLINE_BOOKING_SERVICE_UNSUPPORTED'
+    });
 
+    // 5. Counter directory marks it as spa: true, and counter checkout routes it as a spa appointment (not a visit booking).
     const counter = await counterDirectory.services();
     expect(counter.services.find(row => row.id === created.id)).toMatchObject({
       id: created.id,
       locations: ['FACILITY'],
-      priceVnd: 120000
+      priceVnd: 120000,
+      spa: true
     });
+
+    await provisionFinanceSources(connection);
+    await connection.db.createCollection('groomingappointments').catch(() => {});
+    const User = userModel(connection);
+    await User.create([
+      { _id: new Types.ObjectId(admin.userId), displayName: 'Quản trị Quầy', roles: ['ADMIN'], state: 'ACTIVE' },
+      { _id: new Types.ObjectId(customerId), displayName: 'Khách Spa', roles: ['CUSTOMER'], state: 'ACTIVE' }
+    ]);
+    await publicPolicyVersionModel(connection).create({
+      slug: 'booking',
+      versionId: 'booking-v1-it-uc22-03',
+      status: 'APPROVED',
+      title: 'Chính sách trách nhiệm đặt lịch',
+      purpose: 'Fixture chính sách trách nhiệm cho kiểm thử đặt quầy spa',
+      effectiveAt: new Date(nowMs - 86400_000),
+      approvedAt: new Date(nowMs - 86400_000),
+      approvedBy: 'synthetic',
+      sourceRef: 'synthetic-it-uc22-03',
+      contentHash: 'hash-booking-v1-it-uc22-03',
+      sections: []
+    });
+    const groomingPricing = createGroomingPricing({ connection, clock, shopServices: groomingShopServices });
+    let bookedSpaCalls = 0;
+    let visitBookingCalls = 0;
+    const counterCheckout = createCounterCheckout({
+      connection,
+      clock,
+      pricing,
+      checkout: { create: async () => { visitBookingCalls += 1; throw new Error('Should not create regular visit booking for spa service'); } },
+      grooming: {
+        pricing: groomingPricing,
+        booking: {
+          book: async (cid, payload, _key, internal) => {
+            bookedSpaCalls += 1;
+            const appointmentId = new Types.ObjectId();
+            await connection.db.collection('groomingappointments').insertOne(
+              { _id: appointmentId, customerId: new Types.ObjectId(cid), status: 'BOOKED', totalVnd: 144000, receiptId: internal?.counter?.receiptId ?? null },
+              { session: internal?.session }
+            );
+            return { id: String(appointmentId), payload, pricing: { totalVnd: 144000 } };
+          }
+        },
+        slots: { list: async () => ({ slots: [] }) }
+      },
+      pickup: { quote: async () => ({ amountVnd: 0 }) }
+    });
+    // Sending visit fields for the new FACILITY-only service is rejected because counter checkout treats it as spa.
+    await expect(counterCheckout.preview(admin, {
+      customerId,
+      date: '2026-12-08',
+      slot: '10:00',
+      paymentMethod: 'COUNTER_CASH',
+      lines: [{ serviceId: created.id, location: 'FACILITY', petIds: [petId], visitCount: 1, starts: [new Date(nowMs + 7200_000).toISOString()] }],
+      answers: [],
+      pickup: { enabled: false }
+    })).rejects.toMatchObject({ status: 422, message: 'Shop grooming uses one appointment' });
+
+    // Valid spa counter preview succeeds with grooming pricing (base 120,000 + 20% for 14 kg dog = 144,000 VND) and leaves no persisted records after rollback.
+    const counterPreview = await counterCheckout.preview(admin, {
+      customerId,
+      date: '2026-12-08',
+      slot: '10:00',
+      paymentMethod: 'COUNTER_CASH',
+      lines: [{ serviceId: created.id, location: 'FACILITY', petIds: [petId] }],
+      answers: [{ petId, biteOrScratch: 'NO', skinCondition: 'NO' }],
+      pickup: { enabled: false }
+    });
+    expect(counterPreview.totalVnd).toBe(144000);
+    // Preview runs inside a retriable MongoDB transaction, so the mock may be invoked more than once on transient retry.
+    expect(bookedSpaCalls).toBeGreaterThanOrEqual(1);
+    expect(visitBookingCalls).toBe(0);
+    expect(await connection.db.collection('groomingappointments').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('payments').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('notifications').countDocuments({})).toBe(0);
+
+    // Committing counter checkout persists exactly one spa appointment, one payment receipt, one notification, and zero visit bookings or extra holds.
+    bookedSpaCalls = 0;
+    const counterCommitted = await counterCheckout.checkout(admin, {
+      previewId: counterPreview.previewId,
+      acceptResponsibilityPolicy: true,
+      responsibilityPolicyVersionId: counterPreview.responsibilityPolicy.versionId,
+      responsibilityPolicyContentHash: counterPreview.responsibilityPolicy.contentHash
+    }, 'counter-spa-checkout-it-uc22-03');
+    expect(counterCommitted).toMatchObject({
+      status: 'PAID',
+      paid: true,
+      totalVnd: 144000,
+      appointmentId: expect.any(String),
+      bookingIds: []
+    });
+    expect(bookedSpaCalls).toBeGreaterThanOrEqual(1);
+    expect(visitBookingCalls).toBe(0);
+    const savedAppointments = await connection.db.collection('groomingappointments').find({}).toArray();
+    expect(savedAppointments).toHaveLength(1);
+    expect(String(savedAppointments[0]._id)).toBe(counterCommitted.appointmentId);
+    const savedPayments = await connection.db.collection('payments').find({}).toArray();
+    expect(savedPayments).toHaveLength(1);
+    expect(String(savedPayments[0].groomingAppointmentId)).toBe(counterCommitted.appointmentId);
+    expect(savedPayments[0]).toMatchObject({ bookingId: null, state: 'COUNTER_VERIFIED', counterTotalVnd: 144000 });
+    expect(await connection.db.collection('notifications').countDocuments({})).toBe(1);
+    expect(await connection.db.collection('bookings').countDocuments({})).toBe(0);
+    expect(await connection.db.collection('visits').countDocuments({})).toBe(0);
+
+    // 6. Seeded non-spa FACILITY services (pet-boarding: Lưu trú, basic-health-check: Chăm sóc) stay out of spa.
+    await provisionDemoCatalog({ connection, clock });
+    const updatedShopList = await groomingShopServices.list();
+    expect(updatedShopList.find(row => row.code === 'pet-boarding')).toBeUndefined();
+    expect(updatedShopList.find(row => row.code === 'basic-health-check')).toBeUndefined();
+    const updatedCounter = await counterDirectory.services();
+    const boardingCounter = updatedCounter.services.find(row => row.name === 'Nhà nghỉ thú cưng');
+    const healthCounter = updatedCounter.services.find(row => row.name === 'Kiểm tra sức khỏe cơ bản');
+    expect(boardingCounter?.spa).toBe(false);
+    expect(healthCounter?.spa).toBe(false);
+    expect(onlineVisitLocations({ locations: ['FACILITY'], category: 'Lưu trú' })).toEqual(['FACILITY']);
+    expect(onlineVisitLocations({ locations: ['FACILITY'], category: 'Chăm sóc' })).toEqual(['FACILITY']);
+
+    // 7. Multi-location service without grooming category (HOME + FACILITY) remains a visit service (not spa).
+    const multiService = await catalog.create({
+      actor: admin,
+      body: {
+        code: 'multi-care-non-spa',
+        name: 'Chăm sóc đa điểm',
+        description: 'Làm tại nhà hoặc tại địa chỉ cửa hàng.',
+        scope: 'Chăm sóc thú cưng theo buổi',
+        species: ['DOG'],
+        locations: ['HOME', 'FACILITY'],
+        durationMinutes: 60,
+        state: 'ACTIVE',
+        effectiveAt: new Date(nowMs - 1000).toISOString(),
+        reason: 'Tạo dịch vụ đa điểm'
+      }
+    });
+    await catalog.setPolicy({
+      serviceId: multiService.id,
+      actor: admin,
+      body: {
+        expectedVersion: 0,
+        state: 'PUBLISHED',
+        title: 'Điều khoản',
+        body: 'Điều khoản chăm sóc.',
+        effectiveAt: new Date(nowMs - 1000).toISOString(),
+        reason: 'Xuất bản'
+      }
+    });
+    await prices.createVersion({
+      serviceId: multiService.id,
+      actor: admin,
+      body: {
+        expectedVersion: 0,
+        amountVnd: 110000,
+        unitLabel: 'buổi',
+        effectiveAt: new Date(nowMs - 1000).toISOString(),
+        reason: 'Đặt giá'
+      }
+    });
+    expect((await groomingShopServices.list()).find(row => row.id === multiService.id)).toBeUndefined();
+    expect((await counterDirectory.services()).services.find(row => row.id === multiService.id)?.spa).toBe(false);
+    expect(onlineVisitLocations({ locations: ['HOME', 'FACILITY'] })).toEqual(['HOME', 'FACILITY']);
   });
 
   test('PR #797 review: expanding a FACILITY-only service to HOME via /locations requires durationMinutes and saves confirmed value', async () => {

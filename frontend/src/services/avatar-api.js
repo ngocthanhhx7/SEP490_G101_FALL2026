@@ -1,6 +1,7 @@
 import { ApiError, createApiClient, SESSION_INVALIDATED_EVENT } from './api-client.js';
 import { apiSessionAdapter } from './session-adapter.js';
 export const avatarPath = petId => petId ? `/avatars/pets/${encodeURIComponent(petId)}` : '/avatars/me';
+export const vaccinationBookPath = petId => `/avatars/pets/${encodeURIComponent(petId)}/vaccination-book`;
 export const adminAccountAvatarContentPath = userId => `/api/v1/avatars/admin/users/${encodeURIComponent(userId)}/content`;
 export function createAvatarApi(options = {}) {
   const request = createApiClient({ fetchImpl: (...args) => globalThis.fetch(...args), getCsrfToken: () => apiSessionAdapter.getCsrfToken(), ...options });
@@ -10,7 +11,7 @@ export function createAvatarApi(options = {}) {
     return result;
   };
   async function content(path, signal) {
-    if (!/^\/avatars\/(me|pets\/[a-f0-9]{24})$/i.test(path)) throw new ApiError('INVALID_API_PATH');
+    if (!/^\/avatars\/(me|pets\/[a-f0-9]{24}(?:\/vaccination-book)?)$/i.test(path)) throw new ApiError('INVALID_API_PATH');
     const controller = new AbortController(), abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort();
     let timedOut = false; const timer = setTimeout(() => { timedOut = true; abort(); }, options.timeoutMs ?? 15000);

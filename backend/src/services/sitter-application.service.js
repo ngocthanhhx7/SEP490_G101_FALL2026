@@ -14,7 +14,8 @@ import { createDomainNotifications } from './notifications/domain-notifications.
 import { fixtureOperatorFilter, hasAnyFixtureAccount, isFixtureKey } from './fixture-isolation.service.js';
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
-import { validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
+import { normalizeInterviewNote, validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
+import { SITTER_FIELD_MESSAGES, validateSitterApplicationFields } from '../validators/sitter-application-intake.validator.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * DAY_MS;
@@ -289,6 +290,10 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         'gender', 'residence', 'identityNumber', 'identityIssuedOn', 'identityIssuedBy', 'experience', 'requestedServices', 'workAreas', 'documents', 'policyVersions', 'employmentType', 'email', 'phone'].includes(key))) invalid();
     const dualContact = guestSubmission || body.email !== undefined || body.phone !== undefined;
     if (guestSubmission && (!applicant?.userId || actor?.userId)) throw new AppError(403, 'FORBIDDEN', 'Guest intake required');
+    const now = clock();
+    if (!Number.isFinite(now)) throw new TypeError('clock must return a timestamp');
+    // Every field the applicant fills in, at once (MSG01/MSG02/MSG03); the checks below stay as the last guard.
+    const checked = validateSitterApplicationFields(body, { now, dualContact });
     const employmentType = body.employmentType;
     if (employmentType !== undefined && !['FULL_TIME', 'PART_TIME'].includes(employmentType)) invalid('employmentType is invalid');
     const hasFamily = Object.hasOwn(body, 'familyAndMiddleName');
@@ -304,7 +309,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const contactChannel = dualContact ? 'EMAIL' : body.contactChannel;
     const contactValue = canonicalizeContact(contactChannel, dualContact ? body.email : body.contactValue);
     const contact = contactCrypto.lookup(contactChannel, contactValue);
-    const phone = dualContact ? contactCrypto.lookup('PHONE', canonicalizeContact('PHONE', normalizeVietnamPhone(body.phone) ?? body.phone)) : null;
+    const phone = dualContact ? contactCrypto.lookup('PHONE', canonicalizeContact('PHONE', checked.phone)) : null;
     const contactKeys = [contact.lookupKey, ...(phone ? [phone.lookupKey] : [])];
     const identityValue = canonicalIdentity(body.identityNumber);
     const identityLookupKey = hash(lookupSecret, `applicant-identity\0${identityValue}`);
@@ -312,10 +317,12 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const requestedServices = stringList(body.requestedServices, 'requestedServices');
     const workAreas = stringList(body.workAreas, 'workAreas');
     const documents = normalizeDocuments(body.documents);
-    const now = clock();
-    if (!Number.isFinite(now)) throw new TypeError('clock must return a timestamp');
     const ageEligible = isAdult(body.dateOfBirth, now);
-    if (!ageEligible) throw new AppError(422, 'AGE_REQUIREMENT_NOT_MET', 'Applicant must be at least 18 years old');
+    if (!ageEligible) {
+      throw new AppError(422, 'AGE_REQUIREMENT_NOT_MET', 'Applicant must be at least 18 years old', {
+        fieldErrors: { dateOfBirth: SITTER_FIELD_MESSAGES.MSG39 }
+      });
+    }
     const particulars = applicantParticulars(body, now, identityValue);
     const key = validateIdempotencyKey(idempotencyKey);
     const submissionKeyDigest = hash(lookupSecret, `application-submit\0${contact.lookupKey}\0${key}`);
@@ -620,11 +627,15 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
   async function saveAssessment({ applicationId, body, idempotencyKey, actor, correlationId }) {
     assertAdmin(actor);
     if (!Types.ObjectId.isValid(applicationId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
-    const { expectedVersion, expectedAssessmentVersion, ...assessment } = validateApplicationAssessment(body);
+    const { expectedVersion, expectedAssessmentVersion, hasInterviewNote, interviewNote, ...assessment } = validateApplicationAssessment(body);
     const id = new Types.ObjectId(applicationId), key = validateIdempotencyKey(idempotencyKey);
     const idempotencyDigest = hash(lookupSecret, `application-assessment\0${actor.userId}\0${id}\0${key}`);
-    const payloadDigest = hashPayload(lookupSecret, { expectedVersion, expectedAssessmentVersion, ...assessment });
-    const allowedStates = assessment.callAt || assessment.outcome ? ['INTERVIEW'] : ['UNDER_REVIEW', 'INTERVIEW'];
+    const payloadDigest = hashPayload(lookupSecret, {
+      expectedVersion, expectedAssessmentVersion, ...assessment,
+      ...(hasInterviewNote ? { interviewNote } : {})
+    });
+    const allowedStates = assessment.callAt || assessment.outcome || (hasInterviewNote && interviewNote !== null)
+      ? ['INTERVIEW'] : ['UNDER_REVIEW', 'INTERVIEW'];
     const version = expectedAssessmentVersion + 1;
     async function replay(session) {
       const row = await Audit.findOne({ resourceId: id, idempotencyDigest }).select('+payloadDigest').session(session ?? null).lean();
@@ -646,7 +657,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         const saved = await Applicant.findOneAndUpdate({
           _id: id, state: current.state, version: expectedVersion,
           'assessment.version': expectedAssessmentVersion || { $exists: false }
-        }, { $set: { assessment: { ...assessment, version } } }, { session, returnDocument: 'after' });
+        }, { $set: { assessment: { ...assessment, version }, ...(hasInterviewNote ? { interviewNote } : {}) } }, { session, returnDocument: 'after' });
         if (!saved) throw new AppError(409, 'VERSION_CONFLICT', 'Application assessment changed');
         await Audit.create([{
           actorId: actor.userId, actorRoles: actor.roles, action: 'APPLICATION_ASSESSMENT_SAVED', resourceId: id,
@@ -712,13 +723,14 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     const { action, expectedVersion } = body;
     if (!['APPROVE', 'REJECT'].includes(action) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) invalid();
     const reason = safeText(body.reason, { min: 3, max: 1000, field: 'reason' });
-    const interviewNote = body.interviewNote === undefined || body.interviewNote === '' ? null
-      : safeText(body.interviewNote, { max: 2000, field: 'interviewNote' });
+    const hasInterviewNote = Object.hasOwn(body, 'interviewNote') && body.interviewNote !== undefined;
+    const interviewNote = hasInterviewNote ? normalizeInterviewNote(body.interviewNote) : null;
+    const interviewNoteAction = !hasInterviewNote ? 'KEEP' : (interviewNote === null ? 'CLEAR' : 'SET');
     if (!Types.ObjectId.isValid(applicationId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const id = new Types.ObjectId(applicationId);
     const key = validateIdempotencyKey(idempotencyKey);
     const idempotencyDigest = hash(lookupSecret, `application-decision\0${actor.userId}\0${id}\0${key}`);
-    const payloadDigest = hashPayload(lookupSecret, { action, reason, interviewNote, expectedVersion });
+    const payloadDigest = hashPayload(lookupSecret, { action, reason, interviewNoteAction, interviewNote, expectedVersion });
     const now = clock();
     const existing = await Audit.findOne({ resourceId: id, idempotencyDigest }).select('+idempotencyDigest +payloadDigest').lean();
     if (existing) {
@@ -774,7 +786,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         const rejectedAt = action === 'REJECT' ? new Date(now) : null;
         const reapplyAt = rejectedAt ? new Date(now + REAPPLY_DELAY_MS) : null;
         const application = await Applicant.findOneAndUpdate({ _id: id, state: { $in: ACTIVE_STATES }, version: expectedVersion }, {
-          $set: { state, interviewNote, decisionReason: reason, rejectedAt, reapplyAt,
+          $set: { state, interviewNote: hasInterviewNote ? interviewNote : (current.interviewNote ?? null), decisionReason: reason, rejectedAt, reapplyAt,
             provisionedUserId: user?._id ?? null },
           $unset: { activePendingContactKey: 1, activePendingContactKeys: 1, activePendingIdentityKey: 1, activePendingOwnerUserId: 1 },
           $inc: { version: 1 }

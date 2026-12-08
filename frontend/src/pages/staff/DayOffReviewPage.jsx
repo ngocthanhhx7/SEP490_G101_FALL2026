@@ -171,7 +171,7 @@ export function DayOffReviewPage({ api }) {
           {detail.data.state === 'APPROVED' && <> · Người thay thế: {pet.replacementSitterName || 'Chưa xác nhận'}</>}
         </li>)}</ul>
         {item.checkedIn && ' (đã check-in)'}
-        {' '}<Link to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Staff xử lý spa</Link>
+        {' '}<Link className="pwc-action-link" to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Staff xử lý spa</Link>
       </li>)}</ul> : <p>Không có lịch grooming bị ảnh hưởng.</p>}
       {detail.data.state === 'APPROVED' && detail.data.grooming.length > 0 &&
         <p>Staff cần theo dõi những thú này khi check-in: bố trí Pet Sitter có kỹ năng grooming, hoặc gọi khách rồi tự hủy miễn phí từng thú chưa có người nhận. Phần việc này không diễn ra tự động khi duyệt đơn nghỉ.</p>}

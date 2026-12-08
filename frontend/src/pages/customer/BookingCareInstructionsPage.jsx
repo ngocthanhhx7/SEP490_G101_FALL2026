@@ -41,7 +41,8 @@ function buildDraftFromVisit(visit) {
       name: pet.name,
       feeding: pet.feeding ?? '',
       medicine: pet.medicine ?? '',
-      behavior: pet.behavior ?? ''
+      behavior: pet.behavior ?? '',
+      careRequirements: pet.careRequirements ?? ''
     })),
     tasks: (visit?.tasks ?? []).map(task => ({
       itemId: task.itemId ?? null,
@@ -225,7 +226,8 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
           petId: pet.petId,
           feeding: pet.feeding,
           medicine: pet.medicine,
-          behavior: pet.behavior
+          behavior: pet.behavior,
+          careRequirements: pet.careRequirements
         })),
         tasks: draft.tasks.map(task => ({
           ...(task.itemId ? { itemId: task.itemId } : {}),
@@ -291,7 +293,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
 
   return (
     <main className="booking-care-page" aria-labelledby="care-instructions-title">
-      <Link className="booking-care-page__back" data-page-back to={`/account/bookings/${encodeURIComponent(bookingId)}`}>
+      <Link className="booking-care-page__back pwc-action-link" data-page-back to={`/account/bookings/${encodeURIComponent(bookingId)}`}>
         <ArrowLeft size={17} /> Quay lại chi tiết lịch đặt
       </Link>
       <header className="booking-care-page__header">
@@ -427,6 +429,17 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                         disabled={readOnly || saving}
                         value={pet.behavior}
                         onChange={event => updatePet(pet.petId, 'behavior', event.target.value)}
+                      />
+                    </div>
+                    <div className="booking-care-page__field">
+                      <label htmlFor={`care-requirements-${pet.petId}`}>Yêu cầu chăm sóc ({pet.name})</label>
+                      <textarea
+                        id={`care-requirements-${pet.petId}`}
+                        rows={2}
+                        maxLength={1000}
+                        disabled={readOnly || saving}
+                        value={pet.careRequirements}
+                        onChange={event => updatePet(pet.petId, 'careRequirements', event.target.value)}
                       />
                     </div>
                   </div>

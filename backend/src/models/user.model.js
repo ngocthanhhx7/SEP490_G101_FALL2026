@@ -4,6 +4,8 @@ import { ACCOUNT_ROLES } from '../constants/account-roles.js';
 import { singleAccountRoleOptions } from './user-role.storage.js';
 
 export function userModel(connection) {
+  // versionKey: false on sub-schemas: Mongoose resets __v on tracked documents when a transaction is retried,
+  // which strict: 'throw' would reject (a write-conflict retry of a sign-up then failed with 500).
   const policyConsentSchema = new Schema({
     slug: { type: String, enum: ['terms', 'privacy'], required: true },
     versionId: { type: String, required: true, maxlength: 80 },
@@ -11,12 +13,12 @@ export function userModel(connection) {
     effectiveAt: { type: Date, required: true },
     consentedAt: { type: Date, required: true },
     sourceRef: { type: String, required: true, maxlength: 500 },
-  }, { _id: false, strict: 'throw' });
+  }, { _id: false, versionKey: false, strict: 'throw' });
   const emergencyContactSchema = new Schema({
     name: { type: String, required: true, maxlength: 100 },
     phone: { type: String, required: true, maxlength: 30 },
     relationship: { type: String, required: true, maxlength: 40 },
-  }, { _id: false, strict: 'throw' });
+  }, { _id: false, versionKey: false, strict: 'throw' });
   const schema = new Schema({
     contractGuard: concurrencyGuardField(),
     addressGuard: concurrencyGuardField(),

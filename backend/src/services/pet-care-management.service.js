@@ -8,7 +8,19 @@ import {
 } from '../validators/pet-care.validator.js';
 import { addressContactInput, careProfileInput } from '../validators/customer-care.validator.js';
 import { randomUUID } from 'node:crypto';
+import { Types } from 'mongoose';
 import { userModel } from '../models/user.model.js';
+import {
+  GROOMING_BLOCKING_APPOINTMENT_STATUSES,
+  GROOMING_RELEASED_PET_STATUS
+} from '../constants/grooming.js';
+
+const FINISHED_VISIT_STATES = ['COMPLETED', 'CANCELLED', 'STAFF_CLOSED', 'SUPERSEDED'];
+const FINISHED_BOOKING_STATES_LIST = ['COMPLETED', 'CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED'];
+const FINISHED_BOOKING_STATES = new Set(FINISHED_BOOKING_STATES_LIST);
+
+const idVariants = ids => [...new Set(ids.map(String))].flatMap(value =>
+  Types.ObjectId.isValid(value) ? [new Types.ObjectId(value), value] : [value]);
 
 const text = (value, max = 100) => {
   if (
@@ -45,11 +57,145 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       finally { await session.endSession(); }
     }
   }
-  const petView = doc => ({ ...doc, id: String(doc._id), _id: undefined, ownerId: undefined });
+  const petView = doc => ({
+    ...doc,
+    id: String(doc._id),
+    _id: undefined,
+    ownerId: undefined,
+    vaccinationStatus: doc.vaccinationStatus ?? 'UNKNOWN',
+    lastVaccinationDate: doc.lastVaccinationDate ?? null
+  });
   const addressView = doc => ({ id: String(doc._id), label: doc.label, location: doc.location,
     contactName: doc.contactName ?? '', contactPhone: doc.contactPhone ?? '',
     areaCode: doc.areaCode, coordinates: doc.point?.coordinates, pointConfirmedAt: doc.pointConfirmedAt,
     privateAccessNotes: doc.privateAccessNotes ?? '', version: doc.version, state: doc.state });
+  const addressCoverageStatus = (row, served) => ({
+    areaLabel: served.get(row.areaCode) ?? null,
+    served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
+  });
+  async function findActiveBookingsByResource(kind, ownerId, resourceIds, { session = null, singleCheck = false } = {}) {
+    const result = new Map(resourceIds.map(value => [String(value), new Map()]));
+    const db = repository.connection?.db;
+    if (!resourceIds.length || typeof db?.collection !== 'function') return result;
+    const variants = idVariants(resourceIds);
+    const ownerVariants = ownerId ? idVariants([ownerId]) : [];
+    const customerFilter = ownerVariants.length ? { customerId: { $in: ownerVariants } } : {};
+    const idSet = new Set(resourceIds.map(String));
+    const options = { ...(session ? { session } : {}), maxTimeMS: 2000 };
+    const visitFilter = {
+      ...customerFilter,
+      ...(kind === 'pet'
+        ? { petIds: { $in: variants } }
+        : { $or: [{ addressId: { $in: variants } }, { 'snapshots.pickup.addressId': { $in: variants } }] }),
+      state: { $nin: FINISHED_VISIT_STATES }
+    };
+    const groomingFilter = {
+      ...customerFilter,
+      status: { $in: [...GROOMING_BLOCKING_APPOINTMENT_STATUSES] },
+      ...(kind === 'pet'
+        ? { pets: { $elemMatch: { petId: { $in: variants }, status: { $ne: GROOMING_RELEASED_PET_STATUS } } } }
+        : { 'pickup.addressId': { $in: variants } })
+    };
+    const visitsCollection = db.collection('visits');
+    const groomingCollection = db.collection('groomingappointments');
+    if (singleCheck) {
+      if (typeof visitsCollection?.aggregate === 'function') {
+        const matched = await visitsCollection.aggregate([
+          { $match: visitFilter },
+          {
+            $lookup: {
+              from: 'bookings',
+              localField: 'bookingId',
+              foreignField: '_id',
+              pipeline: [{ $project: { state: 1 } }],
+              as: 'booking'
+            }
+          },
+          { $match: { 'booking.state': { $nin: FINISHED_BOOKING_STATES_LIST } } },
+          { $limit: 1 },
+          { $project: { _id: 1, bookingId: 1 } }
+        ], options).toArray();
+        if (matched.length > 0) {
+          const entry = { id: String(matched[0].bookingId ?? matched[0]._id), code: null };
+          result.get(String(resourceIds[0])).set(entry.id, entry);
+          return result;
+        }
+      } else if (options.session && typeof visitsCollection?.findOne === 'function') {
+        const visit = await visitsCollection.findOne(visitFilter, options);
+        if (visit) {
+          const bookingsCol = db.collection('bookings');
+          const booking = visit.bookingId && typeof bookingsCol?.findOne === 'function'
+            ? await bookingsCol.findOne({ _id: visit.bookingId }, options)
+            : null;
+          if (!booking || !FINISHED_BOOKING_STATES.has(booking.state)) {
+            const entry = { id: String(visit.bookingId ?? visit._id), code: booking?.bookingCode ?? booking?.code ?? null };
+            result.get(String(resourceIds[0])).set(entry.id, entry);
+            return result;
+          }
+        }
+      }
+      if (typeof groomingCollection?.findOne === 'function') {
+        const appt = await groomingCollection.findOne(groomingFilter, { ...options, projection: { _id: 1, code: 1 } });
+        if (appt) {
+          result.get(String(resourceIds[0])).set(String(appt._id), { id: String(appt._id), code: appt.code ?? null });
+        }
+      }
+      return result;
+    }
+
+    if (typeof visitsCollection?.aggregate === 'function') {
+      const resourceExpr = kind === 'pet' ? '$petIds' : ['$addressId', '$snapshots.pickup.addressId'];
+      const rows = await visitsCollection.aggregate([
+        { $match: visitFilter },
+        { $project: { bookingKey: { $ifNull: ['$bookingId', '$_id'] }, bookingId: 1, resourceIds: resourceExpr } },
+        { $unwind: '$resourceIds' },
+        { $match: { resourceIds: { $in: variants } } },
+        { $group: { _id: { resourceId: '$resourceIds', bookingKey: '$bookingKey' }, bookingId: { $first: '$bookingId' } } },
+        {
+          $lookup: {
+            from: 'bookings',
+            localField: 'bookingId',
+            foreignField: '_id',
+            pipeline: [{ $project: { state: 1, bookingCode: 1, code: 1 } }],
+            as: 'booking'
+          }
+        },
+        { $match: { 'booking.state': { $nin: FINISHED_BOOKING_STATES_LIST } } },
+        { $project: { _id: 0, resourceId: '$_id.resourceId', bookingKey: '$_id.bookingKey', booking: { $arrayElemAt: ['$booking', 0] } } }
+      ], options).toArray();
+      for (const row of rows) {
+        const matchedId = String(row.resourceId);
+        if (!idSet.has(matchedId)) continue;
+        const entry = {
+          id: String(row.bookingKey),
+          code: row.booking?.bookingCode ?? row.booking?.code ?? null
+        };
+        result.get(matchedId).set(entry.id, entry);
+      }
+    }
+    if (typeof groomingCollection?.find === 'function') {
+      const groomingProjection = kind === 'pet'
+        ? { code: 1, 'pets.petId': 1, 'pets.status': 1 }
+        : { code: 1, 'pickup.addressId': 1 };
+      const appointments = await groomingCollection
+        .find(groomingFilter, { ...options, projection: groomingProjection })
+        .toArray();
+      for (const appt of appointments) {
+        const entry = { id: String(appt._id), code: appt.code ?? null };
+        const matchedIds = kind === 'pet'
+          ? (appt.pets ?? []).filter(pet => pet.status !== GROOMING_RELEASED_PET_STATUS).map(pet => String(pet.petId))
+          : appt.pickup?.addressId ? [String(appt.pickup.addressId)] : [];
+        for (const matchedId of matchedIds) {
+          if (idSet.has(matchedId)) result.get(matchedId).set(entry.id, entry);
+        }
+      }
+    }
+    return result;
+  }
+  const activeBookingMeta = (activeMap, resourceId) => {
+    const activeBookings = [...(activeMap.get(String(resourceId))?.values() ?? [])];
+    return { hasActiveBooking: activeBookings.length > 0, activeBookings };
+  };
   async function addressValues(body, requireContact = false) {
     point(body.coordinates); text(body.label); text(body.location, 500); text(body.areaCode, 80);
     const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
@@ -73,7 +219,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     ]);
     if (!breed || count !== traits.length) fail('VALIDATION_FAILED', 'Unknown breed or trait');
     return { name: body.name.trim(), species: body.species, breedCode: body.breedCode, weightKg: body.weightKg,
-      traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body) };
+      traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body, { now: clock() }) };
   }
   async function assertNewAddress(ownerId, values, session) {
     // Serialize creates per owner so concurrent transactions cannot both pass the duplicate check.
@@ -88,7 +234,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     if (candidates.some(row => normalize(row.location) === normalize(values.location)))
       fail('ADDRESS_ALREADY_SAVED', 'Địa chỉ này đã được lưu', 409);
   }
-  const petKeys = ['name', 'species', 'breedCode', 'weightKg', 'traits', 'careNeedsConfirmed', 'ageMonths', 'sex', 'careProfile'];
+  const petKeys = ['name', 'species', 'breedCode', 'weightKg', 'traits', 'careNeedsConfirmed', 'ageMonths', 'sex', 'vaccinationStatus', 'lastVaccinationDate', 'careProfile'];
   const addressKeys = ['label', 'location', 'coordinates', 'areaCode', 'pointConfirmed', 'privateAccessNotes', 'contactName', 'contactPhone'];
   return {
     async catalog() {
@@ -108,22 +254,31 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       return { breeds, traits, workAreas: activeCoverage.filter(row => row.level !== 'PROVINCE' && row.enabled !== false).map(({ code, label }) => ({ code, label })) };
     },
     async listPets(ownerId) {
-      return models.Pet.find({ ownerId, state: 'ACTIVE' })
+      const rows = await models.Pet.find({ ownerId, state: 'ACTIVE' })
         .sort({ _id: 1 })
         .limit(100)
-        .lean().then(rows => rows.map(petView));
+        .lean();
+      const activeMap = await findActiveBookingsByResource('pet', ownerId, rows.map(row => String(row._id)));
+      return rows.map(row => ({ ...petView(row), ...activeBookingMeta(activeMap, row._id) }));
     },
     async listAddresses(ownerId, management = false, includeCounter = false) {
       const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
       const served = new Map(activeCoverage.filter(row => row.enabled !== false).map(row => [row.code, row.label]));
-      return models.CustomerAddress.find({ ownerId, state: 'ACTIVE',
+      const rows = await models.CustomerAddress.find({ ownerId, state: 'ACTIVE',
         ...(includeCounter ? {} : { profileHidden: { $ne: true } }) })
         .select(management ? '+location +point +privateAccessNotes +contactName +contactPhone' : 'label areaCode version pointConfirmedAt')
         .sort({ _id: 1 })
         .limit(100)
-        .lean().then(rows => management ? rows.map(addressView) : rows.map(row => ({
-          ...row, areaLabel: served.get(row.areaCode), served: served.has(row.areaCode) && Boolean(row.pointConfirmedAt)
-        })));
+        .lean();
+      if (!management) {
+        return rows.map(row => ({ ...row, ...addressCoverageStatus(row, served) }));
+      }
+      const activeMap = await findActiveBookingsByResource('address', ownerId, rows.map(row => String(row._id)));
+      return rows.map(row => ({
+        ...addressView(row),
+        ...addressCoverageStatus(row, served),
+        ...activeBookingMeta(activeMap, row._id)
+      }));
     },
     async createPet(ownerId, body, key, counterCart) {
       if (key) {
@@ -235,11 +390,10 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
         if (!doc) fail('VERSION_CONFLICT', 'Owned active record unavailable or changed', 409);
         // The archive write and checkout's bookingGuard share this document,
         // serializing archive versus booking before the dependency check.
-        const linkedVisit = await repository.connection.db.collection('visits').findOne({
-          ...(kind === 'pet' ? { petIds: { $in: [doc._id, String(doc._id)] } } : { addressId: { $in: [doc._id, String(doc._id)] } }),
-          state: { $nin: ['COMPLETED', 'CANCELLED', 'STAFF_CLOSED', 'SUPERSEDED'] }
-        }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
-        if (linkedVisit) fail('ACTIVE_BOOKING_CONFLICT', 'Record is used by an unfinished visit', 409);
+        const activeMap = await findActiveBookingsByResource(kind, ownerId, [String(doc._id)], { session, singleCheck: true });
+        if ((activeMap.get(String(doc._id))?.size ?? 0) > 0) {
+          fail('ACTIVE_BOOKING_CONFLICT', 'Record is used by an unfinished booking', 409);
+        }
         return { id: String(doc._id), version: doc.version };
       });
     }

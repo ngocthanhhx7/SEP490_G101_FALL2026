@@ -25,7 +25,8 @@ import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import {
   ADDRESS_NOT_SERVED, BOOKING_VISIT_LIMIT, BOOKING_VISIT_LIMIT_MESSAGE, BOOKING_VISITS_OVERLAP,
   CARE_INSTRUCTIONS_CONSENT_REQUIRED, CARE_INSTRUCTIONS_PROFILE_CHANGED,
-  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW, STAFF_PROPOSES_REPLACEMENT
+  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW,
+  RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE, STAFF_PROPOSES_REPLACEMENT
 } from '../../constants/booking-messages.js';
 import './service-booking.css';
 
@@ -87,8 +88,8 @@ function errorText(error, petName = 'bé') {
     MATCH_ALREADY_USED: 'Yêu cầu này đã tạo đơn. Vui lòng kiểm tra đơn của bạn.',
     MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
     ADDRESS_OUT_OF_SERVICE_AREA: ADDRESS_NOT_SERVED,
-    RESPONSIBILITY_POLICY_UNAVAILABLE: 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.',
-    RESPONSIBILITY_POLICY_CHANGED: 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.',
+    RESPONSIBILITY_POLICY_UNAVAILABLE,
+    RESPONSIBILITY_POLICY_CHANGED,
     VALIDATION_FAILED: 'Kiểm tra thời lượng, ngày giờ, địa chỉ và số buổi trước khi tiếp tục.' })[error.code]
     || apiErrorFeedback(error, 'Chưa hoàn tất được thao tác. Vui lòng thử lại.');
 }
@@ -1135,18 +1136,18 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
     <p role="alert" className="booking-error">{serviceId
       ? 'Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.'
       : 'Hiện chưa có dịch vụ khả dụng để đặt trực tuyến.'}</p>
-    <Link data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
+    <Link className="pwc-action-link" data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
   if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
-    ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link to={'/services/' + service.id}>Xem dịch vụ</Link></main>
+    ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link className="pwc-action-link" to={'/services/' + service.id}>Xem dịch vụ</Link></main>
     : <Navigate to={groomingPath(service)} replace />;
   if (!params.get('booking') && !canBookOnline(service))
     return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
       <p role="alert" className="booking-error">Đặt online chỉ áp dụng cho dịch vụ có địa điểm chăm sóc đã công bố. Dịch vụ tắm và làm đẹp tại cửa hàng dùng luồng đặt lịch riêng.</p>
-      <Link to="/services">Về danh mục</Link></main>;
+      <Link className="pwc-action-link" to="/services">Về danh mục</Link></main>;
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking">
-    <Link className="pwc-service-page-back" data-page-back to={serviceId ? '/services/' + service.id : '/services'}>
+    <Link className="pwc-service-page-back pwc-action-link" data-page-back to={serviceId ? '/services/' + service.id : '/services'}>
       {serviceId ? '← Chi tiết dịch vụ' : '← Danh mục dịch vụ'}
     </Link>
     {!serviceId && bookableServices.length > 0 && (

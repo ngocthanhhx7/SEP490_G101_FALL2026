@@ -387,7 +387,8 @@ test.each([
   render(<MemoryRouter initialEntries={[route]}>
     <BookingConfirmation api={api} bookingId={booking.id} />
   </MemoryRouter>);
-  await screen.findByText(`Mã tra cứu: ${booking.id}`);
+  await screen.findByText(`Mã tra cứu: #${booking.id.slice(-8).toUpperCase()}`);
+  expect(screen.getByText(`Mã tra cứu: #${booking.id.slice(-8).toUpperCase()}`)).toHaveAttribute('title', booking.id);
   expect(screen.queryByText('Lịch đặt đã được lưu. Vui lòng thanh toán trong 15 phút để xác nhận.')).toBeNull();
 });
 
@@ -499,6 +500,9 @@ test('UC-27 Booking Details omits refresh button, bottom maps link, bottom careS
   );
   expect(await screen.findByText('Thanh toán đã được payOS xác nhận. Lịch đặt đã được xác nhận.')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveAttribute('href', '/account/bookings/booking-paid-active');
+  expect(screen.getByRole('link', { name: 'Chi tiết lịch đặt' })).toHaveClass('pwc-action-link');
+  expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('pwc-action-link');
+  expect(screen.getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveAttribute('target', '_blank');
   expect(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' })).toHaveTextContent('Cập nhật trạng thái');
   expect(screen.getByText('Bắt đầu: 02/12/2026 10:01')).toBeVisible();
   expect(screen.getByText('Hoàn tất: 02/12/2026 10:30')).toBeVisible();
@@ -793,4 +797,26 @@ test('IT-N02 BookingCheckout renders full-page MSG15 without booking chrome or r
   expect(screen.queryByRole('heading', { name: 'Thanh toán lịch đặt' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Tải lại đơn' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Mã tra cứu/)).not.toBeInTheDocument();
+});
+
+test('BookingPaymentSummary displays unified #XXXXXXXX booking code with full id in title', async () => {
+  const api = apiFixture();
+  const bookingId = '6b047c55e0b45d5aa4513c88';
+  api.booking.mockResolvedValue({
+    id: bookingId,
+    state: 'AWAITING_PAYMENT',
+    paymentMode: 'PREPAY',
+    paymentState: 'UNPAID',
+    paymentDeadlineAt: '2099-01-01T00:00:00Z',
+    totalVnd: 150000,
+    visits: [],
+    details: { terms: [], visits: [], price: { visitCount: 1, totalVnd: 150000 }, refunds: [] }
+  });
+  render(
+    <MemoryRouter initialEntries={[`/account/bookings/${bookingId}?view=payment`]}>
+      <BookingConfirmation api={api} bookingId={bookingId} />
+    </MemoryRouter>
+  );
+  const code = await screen.findByText('#A4513C88');
+  expect(code).toHaveAttribute('title', bookingId);
 });

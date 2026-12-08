@@ -81,5 +81,8 @@ export function useSchedulingCommand(onSuccess) {
       setMessage(uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.' : errors[error.code] || 'Chưa thể thực hiện. Kiểm tra dữ liệu và tải lại.');
     } finally { locked.current = false; setBusy(false); }
   };
-  return { execute, retry: () => execute(), busy, pending, message };
+  const clearMessage = () => {
+    if (!locked.current && !pending) setMessage(null);
+  };
+  return { execute, retry: () => execute(), busy, pending, message, clearMessage };
 }

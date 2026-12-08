@@ -246,3 +246,59 @@ test('shows the tier card with a fallback sentence when no approved tier policy 
   expect(section.querySelectorAll('[data-tier-code]')).toHaveLength(0);
   expect(section.querySelectorAll('button')).toHaveLength(0);
 });
+
+test('UC-11 validates emergency contact as an optional group and saves with MSG51', async () => {
+  let current = initialProfile;
+  const apiRequest = jest.fn(async (_path, options = {}) => {
+    if (options.method === 'PATCH') {
+      current = { ...current, ...options.body, version: current.version + 1 };
+      return { data: current, meta: { schemaVersion: 1 } };
+    }
+    return { data: current, meta: { schemaVersion: 1 } };
+  });
+  renderProfile(apiRequest);
+
+  const nameInput = await screen.findByRole('textbox', { name: 'Họ tên người liên hệ' });
+  const phoneInput = screen.getByRole('textbox', { name: 'Số điện thoại' });
+  const relSelect = screen.getByRole('combobox', { name: 'Quan hệ với bạn' });
+
+  fireEvent.change(nameInput, { target: { value: 'Nguyễn An' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(screen.getAllByText('Trường này là bắt buộc.')).toHaveLength(2);
+  expect(apiRequest.mock.calls.filter(([, opts]) => opts?.method === 'PATCH')).toHaveLength(0);
+
+  fireEvent.change(phoneInput, { target: { value: '12345' } });
+  fireEvent.change(relSelect, { target: { value: 'SPOUSE' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(screen.getByText('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).')).toBeVisible();
+
+  fireEvent.change(phoneInput, { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
+    method: 'PATCH',
+    body: {
+      emergencyContact: { name: 'Nguyễn An', phone: '0912345678', relationship: 'SPOUSE' },
+      expectedVersion: 0
+    }
+  }));
+  expect(await screen.findByText('Thay đổi của bạn đã được lưu.')).toBeVisible();
+});
+
+test('UC-11 displays legacy FAMILY emergency contact option and hides emergency contact for staff roles', async () => {
+  const view = renderProfile(async () => ({
+    data: { ...initialProfile, emergencyContact: { name: 'Trần Bình', phone: '0987654321', relationship: 'FAMILY' } },
+    meta: { schemaVersion: 1 }
+  }));
+  const relSelect = await screen.findByRole('combobox', { name: 'Quan hệ với bạn' });
+  expect(relSelect).toHaveValue('FAMILY');
+  expect(screen.getByRole('option', { name: 'Người thân' })).toBeInTheDocument();
+  view.unmount();
+
+  renderProfile(
+    async () => ({ data: initialProfile, meta: { schemaVersion: 1 } }),
+    { status: 'authenticated', user: { roles: ['STAFF'] } }
+  );
+  expect(await screen.findByRole('textbox', { name: 'Họ tên' })).toBeVisible();
+  expect(screen.queryByRole('textbox', { name: 'Họ tên người liên hệ' })).not.toBeInTheDocument();
+});

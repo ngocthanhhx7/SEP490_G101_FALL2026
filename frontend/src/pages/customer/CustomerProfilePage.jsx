@@ -2,17 +2,55 @@ import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, Phone, ShieldCheck } from 'lucide-react';
-import { Button, Input, Notice } from '../../components/ui/index.js';
+import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { primaryRole, roleLabel } from '../../utils/role-access.js';
-import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
+import { normalizeNamePart, resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 import { formatVnd } from '../../utils/product-format.js';
 import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
+import { MSG01 } from '../../constants/common-messages.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerProfileAdapter } from '../../services/customer-profile-adapter.js';
 import './customer-profile.css';
+
+const MSG03_PHONE = 'Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).';
+const MSG12_NAME = 'Họ tên phải có từ 2 đến 50 chữ cái và khoảng trắng.';
+const MSG51_SAVED = 'Thay đổi của bạn đã được lưu.';
+const EMERGENCY_RELATIONSHIP_OPTIONS = [
+  { value: 'SPOUSE', label: 'Vợ/Chồng' },
+  { value: 'PARENT', label: 'Bố/Mẹ' },
+  { value: 'CHILD', label: 'Con' },
+  { value: 'SIBLING', label: 'Anh/Chị/Em' },
+  { value: 'FRIEND', label: 'Bạn bè' },
+  { value: 'OTHER', label: 'Khác' }
+];
+const EMERGENCY_RELATIONSHIP_CODES = new Set([...EMERGENCY_RELATIONSHIP_OPTIONS.map(item => item.value), 'FAMILY']);
+
+function validateEmergencyContact(contact) {
+  const rawName = typeof contact?.name === 'string' ? contact.name : '';
+  const rawPhone = typeof contact?.phone === 'string' ? contact.phone.trim() : '';
+  const rawRelationship = typeof contact?.relationship === 'string' ? contact.relationship.trim() : '';
+  if (!rawName.trim() && !rawPhone && !rawRelationship) {
+    return { valid: true, value: null, errors: {} };
+  }
+  const errors = {};
+  const normalizedName = normalizeNamePart(rawName);
+  if (!rawName.trim()) errors.name = MSG01;
+  else if (/[\u0000-\u001f\u007f]/.test(rawName) || /[^\p{L} ]/u.test(normalizedName) || normalizedName.length < 2 || normalizedName.length > 50) {
+    errors.name = MSG12_NAME;
+  }
+  if (!rawPhone) errors.phone = MSG01;
+  else if (!/^0\d{9}$/.test(rawPhone)) errors.phone = MSG03_PHONE;
+  if (!rawRelationship) errors.relationship = MSG01;
+  else if (!EMERGENCY_RELATIONSHIP_CODES.has(rawRelationship)) errors.relationship = 'Vui lòng chọn quan hệ hợp lệ.';
+  return {
+    valid: Object.keys(errors).length === 0,
+    value: Object.keys(errors).length === 0 ? { name: normalizedName, phone: rawPhone, relationship: rawRelationship } : null,
+    errors
+  };
+}
 
 function requestMessage(error) {
   if (error?.status === 401) return 'Phiên đã hết hạn. Vui lòng đăng nhập lại rồi tiếp tục.';
@@ -68,10 +106,28 @@ export function CustomerProfilePage({ apiRequest }) {
   const profile = useApiResource(loadProfile);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [personal, setPersonal] = useState({});
+  const [emergencySubmitted, setEmergencySubmitted] = useState(false);
+  const [serverEmergencyErrors, setServerEmergencyErrors] = useState({});
   const emailContact = profile.data?.contacts?.find(contact => contact.channel === 'EMAIL');
   const initialSplit = useMemo(() => resolveInitialSplitName(profile.data), [profile.data]);
   const family = personal.familyAndMiddleName ?? initialSplit.familyAndMiddleName;
   const given = personal.givenName ?? initialSplit.givenName;
+  const savedEmergency = profile.data?.emergencyContact;
+  const emergency = useMemo(() => ({
+    name: personal.emergencyContact?.name ?? savedEmergency?.name ?? '',
+    phone: personal.emergencyContact?.phone ?? savedEmergency?.phone ?? '',
+    relationship: personal.emergencyContact?.relationship ?? savedEmergency?.relationship ?? ''
+  }), [personal.emergencyContact, savedEmergency]);
+  const emergencyChanged = Object.hasOwn(personal, 'emergencyContact');
+  const emergencyValidation = useMemo(() => validateEmergencyContact(emergency), [emergency]);
+  const emergencyErrors = emergencySubmitted
+    ? { ...emergencyValidation.errors, ...serverEmergencyErrors }
+    : serverEmergencyErrors;
+  const relationshipOptions = useMemo(() => (
+    emergency.relationship === 'FAMILY'
+      ? [...EMERGENCY_RELATIONSHIP_OPTIONS, { value: 'FAMILY', label: 'Người thân' }]
+      : EMERGENCY_RELATIONSHIP_OPTIONS
+  ), [emergency.relationship]);
   const hasPersonalDraft = Object.keys(personal).length > 0;
   const namesChanged = Object.hasOwn(personal, 'familyAndMiddleName') || Object.hasOwn(personal, 'givenName');
   const nameValidation = useMemo(
@@ -87,8 +143,16 @@ export function CustomerProfilePage({ apiRequest }) {
   async function submit(event) {
     event.preventDefault();
     if (profile.status !== 'success' || savePending || !canSave) return;
+    if (role === 'CUSTOMER' && emergencyChanged) {
+      setEmergencySubmitted(true);
+      if (!emergencyValidation.valid) {
+        setSaveError('');
+        return;
+      }
+    }
     setSavePending(true);
     setSaveError('');
+    setServerEmergencyErrors({});
     setSavePendingNotice(false);
     setSaved(false);
     try {
@@ -98,12 +162,16 @@ export function CustomerProfilePage({ apiRequest }) {
         setSaveError('Ngày sinh phải có định dạng DD/MM/YYYY.');
         return;
       }
+      const { emergencyContact: _draftEmergency, ...restPersonal } = personal;
       const fields = {
-        ...personal,
+        ...restPersonal,
         ...(Object.hasOwn(personal, 'birthDate') && { birthDate }),
         ...(namesChanged && {
           familyAndMiddleName: nameValidation.familyAndMiddleName,
           givenName: nameValidation.givenName
+        }),
+        ...(role === 'CUSTOMER' && emergencyChanged && {
+          emergencyContact: emergencyValidation.value
         })
       };
       const result = await profileAdapter.update({ ...fields, expectedVersion: profile.data.version });
@@ -113,11 +181,26 @@ export function CustomerProfilePage({ apiRequest }) {
       } else {
         setSaved(true);
         setPersonal({});
+        setEmergencySubmitted(false);
+        setServerEmergencyErrors({});
         profile.retry();
         session.updateDisplayName(result.data);
       }
     } catch (error) {
-      setSaveError(requestMessage(error));
+      const fe = error?.fieldErrors ?? {};
+      const nextEmergencyErrors = {};
+      if (fe['emergencyContact.name'] === 'MSG01') nextEmergencyErrors.name = MSG01;
+      else if (fe['emergencyContact.name'] === 'MSG12') nextEmergencyErrors.name = MSG12_NAME;
+      if (fe['emergencyContact.phone'] === 'MSG01') nextEmergencyErrors.phone = MSG01;
+      else if (fe['emergencyContact.phone'] === 'MSG03') nextEmergencyErrors.phone = MSG03_PHONE;
+      if (fe['emergencyContact.relationship'] === 'MSG01') nextEmergencyErrors.relationship = MSG01;
+      else if (fe['emergencyContact.relationship']) nextEmergencyErrors.relationship = 'Vui lòng chọn quan hệ hợp lệ.';
+      if (Object.keys(nextEmergencyErrors).length > 0) {
+        setServerEmergencyErrors(nextEmergencyErrors);
+        setEmergencySubmitted(true);
+      } else {
+        setSaveError(requestMessage(error));
+      }
       if (error?.status === 401) session.invalidate();
     } finally {
       setSavePending(false);
@@ -130,6 +213,21 @@ export function CustomerProfilePage({ apiRequest }) {
     setSaveError('');
   }
 
+  function editEmergency(field, value) {
+    setPersonal(previous => ({
+      ...previous,
+      emergencyContact: {
+        name: previous.emergencyContact?.name ?? savedEmergency?.name ?? '',
+        phone: previous.emergencyContact?.phone ?? savedEmergency?.phone ?? '',
+        relationship: previous.emergencyContact?.relationship ?? savedEmergency?.relationship ?? '',
+        [field]: value
+      }
+    }));
+    setServerEmergencyErrors(previous => (previous[field] ? { ...previous, [field]: '' } : previous));
+    setSaved(false);
+    setSaveError('');
+  }
+
   return <section className="customer-profile" aria-labelledby="customer-profile-title">
     {operational && <Link className="customer-profile-back" to="/account">← Tài khoản</Link>}
     <div className="customer-profile-heading">
@@ -138,7 +236,7 @@ export function CustomerProfilePage({ apiRequest }) {
     </div>
 
     {saved && <Notice state="success" title="Đã lưu thay đổi">
-      Thông tin cá nhân đã được lưu.
+      {MSG51_SAVED}
     </Notice>}
     {profile.status === 'loading' && <div className="customer-profile-loading" role="status" aria-label="Đang tải hồ sơ">
       <span /><span /><span />
@@ -183,6 +281,24 @@ export function CustomerProfilePage({ apiRequest }) {
             </select>
           </label>
           <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>
+          {role === 'CUSTOMER' && <fieldset className="customer-profile-emergency">
+            <legend>Người liên hệ khẩn cấp</legend>
+            <p className="customer-profile-hint">Không bắt buộc. Nếu điền một trong ba mục, bạn cần điền đủ cả ba mục.</p>
+            <div className="customer-profile-emergency-grid">
+              <Input label="Họ tên người liên hệ" value={emergency.name} maxLength={50}
+                onChange={event => editEmergency('name', event.target.value)}
+                error={emergencyErrors.name} />
+              <Input label="Số điện thoại" type="tel" inputMode="numeric" placeholder="0xxxxxxxxx" maxLength={10}
+                value={emergency.phone} onChange={event => editEmergency('phone', event.target.value)}
+                error={emergencyErrors.phone} />
+              <Select label="Quan hệ với bạn" value={emergency.relationship}
+                onChange={event => editEmergency('relationship', event.target.value)}
+                error={emergencyErrors.relationship}>
+                <option value="">Chọn quan hệ</option>
+                {relationshipOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </Select>
+            </div>
+          </fieldset>}
           <Button type="submit" loading={savePending} loadingLabel="Đang lưu…"
             disabled={avatarBusy || !canSave}>
             Lưu thay đổi

@@ -45,10 +45,29 @@ function versionNotFound() {
   return new AppError(404, 'POLICY_VERSION_NOT_FOUND', 'Policy version not found');
 }
 
+export const RESPONSIBILITY_POLICY_ERRORS = Object.freeze({
+  UNAVAILABLE: Object.freeze({
+    status: 409,
+    code: 'RESPONSIBILITY_POLICY_UNAVAILABLE',
+    message: 'Chính sách trách nhiệm chưa được xuất bản.'
+  }),
+  CHANGED: Object.freeze({
+    status: 409,
+    code: 'RESPONSIBILITY_POLICY_CHANGED',
+    message: 'Vui lòng đọc và xác nhận phiên bản hiện hành của Chính sách trách nhiệm.'
+  })
+});
+
 export function createPublicPolicyCatalog({ PolicyVersion, clock = Date.now }) {
   function storage() {
     if (!PolicyVersion) throw new AppError(503, 'POLICY_CATALOG_UNAVAILABLE', 'Policy storage unavailable');
     return PolicyVersion;
+  }
+
+  async function currentPolicy(slug, session = null, at = new Date(clock())) {
+    const candidates = await storage().find({ ...currentAt(at), slug })
+      .sort({ effectiveAt: -1, _id: 1 }).limit(2).session(session).maxTimeMS(2000).lean();
+    return unambiguousLatest(candidates);
   }
 
   return {
@@ -70,10 +89,31 @@ export function createPublicPolicyCatalog({ PolicyVersion, clock = Date.now }) {
       });
     },
 
-    async current(slug, session = null, at = new Date(clock())) {
-      const candidates = await storage().find({ ...currentAt(at), slug })
-        .sort({ effectiveAt: -1, _id: 1 }).limit(2).session(session).maxTimeMS(2000).lean();
-      return unambiguousLatest(candidates);
+    current: currentPolicy,
+
+    async confirmBookingResponsibility({ versionId, contentHash, requireContentHash = false } = {}, session = null, at = new Date(clock())) {
+      const policy = await currentPolicy('booking', session, at);
+      if (!policy) {
+        throw new AppError(
+          RESPONSIBILITY_POLICY_ERRORS.UNAVAILABLE.status,
+          RESPONSIBILITY_POLICY_ERRORS.UNAVAILABLE.code,
+          RESPONSIBILITY_POLICY_ERRORS.UNAVAILABLE.message
+        );
+      }
+      const hashMismatch = (requireContentHash || contentHash !== undefined) && policy.contentHash !== contentHash;
+      if (policy.versionId !== versionId || hashMismatch) {
+        throw new AppError(
+          RESPONSIBILITY_POLICY_ERRORS.CHANGED.status,
+          RESPONSIBILITY_POLICY_ERRORS.CHANGED.code,
+          RESPONSIBILITY_POLICY_ERRORS.CHANGED.message
+        );
+      }
+      return {
+        versionId: policy.versionId,
+        contentHash: policy.contentHash,
+        effectiveAt: policy.effectiveAt,
+        consentedAt: at
+      };
     },
 
     async readVersion(slug, versionId) {

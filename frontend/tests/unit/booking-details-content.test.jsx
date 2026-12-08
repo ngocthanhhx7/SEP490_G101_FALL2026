@@ -333,4 +333,19 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
     expect(emptyAddressCell).toHaveTextContent('—');
     expect(within(emptyAddressCell).queryByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toBeNull();
   });
+
+  test('renders unified display booking code in Mã tra cứu (derived #XXXXXXXX and explicit bookingCode)', () => {
+    const derivedBooking = makeBooking();
+    const { container, unmount } = render(<BookingDetailsContent booking={derivedBooking} />);
+    const derivedCode = container.querySelector('.booking-details__reference code');
+    expect(derivedCode).toHaveTextContent('#A4513C99');
+    expect(derivedCode).toHaveAttribute('title', derivedBooking.id);
+    unmount();
+
+    const explicitBooking = { ...makeBooking(), bookingCode: 'PWC-DET-01' };
+    const { container: explicitContainer } = render(<BookingDetailsContent booking={explicitBooking} />);
+    const explicitCode = explicitContainer.querySelector('.booking-details__reference code');
+    expect(explicitCode).toHaveTextContent('PWC-DET-01');
+    expect(explicitCode).toHaveAttribute('title', explicitBooking.id);
+  });
 });

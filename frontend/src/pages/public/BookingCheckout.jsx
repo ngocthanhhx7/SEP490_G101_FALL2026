@@ -17,6 +17,7 @@ import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PickupSelectionField, pickupReady, pickupInput, pickupPrice, PICKUP_UNAVAILABLE } from '../../components/common/PickupSelectionField.jsx';
 import { BookingPaymentAction } from '../../components/common/BookingPaymentAction.jsx';
 import { BookingPaymentSummary } from './BookingPaymentSummary.jsx';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './booking-checkout.css';
 
 const MSG19 = 'Vui lòng kiểm tra lại thời gian đặt lịch.';
@@ -490,12 +491,12 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       <Details booking={booking} visitActions={{ ...visitActions, paymentAction }} />
       {booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
       {paymentDeadline && booking.paymentMode === 'PREPAY' && <p>Hạn trả trước: {paymentDeadline}</p>}
-    </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference">Mã tra cứu: {booking.id}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
+    </> : <><h2>{[...new Set(booking.visits.map(row => row.serviceName).filter(Boolean))].join(', ') || 'Lịch chăm sóc thú cưng'}</h2><p className="pwc-booking-reference" title={booking.id}>Mã tra cứu: {bookingDisplayCode(booking)}</p><p className="pwc-booking-current-status">{bookingStatus(booking.state)[0]}</p><p>{bookingStatus(booking.state)[1]}</p>{booking.createdAt && <p>Ngày đặt: {bookingDate(booking.createdAt)}</p>}
     <p>Tổng tiền: <strong>{money(booking.totalVnd)}</strong></p>
     {booking.paymentState && <p>Thanh toán: <strong>{({ PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' })[booking.paymentState] ?? 'Đang cập nhật xác nhận'}</strong></p>}
     {paymentDeadline && <p>Hạn thanh toán: {paymentDeadline}</p>}
     <h3>Lịch chăm sóc đã đặt</h3>{visitActions?.beforeList}<ul>{booking.visits.map((row, index) => <li key={row.id}><p>Buổi {index + 1}{row.petNames?.length ? ` · ${row.petNames.join(', ')}` : ''}</p><strong>{row.serviceName}</strong> · {new Date(row.startAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}<br />{locations[row.location]}: {row.serviceAddress}
-      {googleMapsDirections(row.serviceAddress) && <p><a href={googleMapsDirections(row.serviceAddress)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>}
+      {googleMapsDirections(row.serviceAddress) && <p><a className="pwc-action-link" href={googleMapsDirections(row.serviceAddress)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Chỉ đường bằng Google Maps</a></p>}
       {visitActions?.forVisit?.(row)}</li>)}</ul></>}
     <BookingSitterRatings key={booking.id} api={api} booking={booking} />
     {!showDetails && (booking.careShifts || []).map(row => <div key={row.id}><h4>{row.serviceName}</h4>{row.sitterName && <p>Người chăm sóc: <strong>{row.sitterName}</strong></p>}<p>{({ ASSIGNED: 'Người chăm sóc đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn tất ca' })[row.state] ?? row.state}</p>
@@ -507,7 +508,7 @@ function BookingConfirmationDetail({ bookingId, api, load, Details, visitActions
       <p key={row.id}><Link to={`/account/schedule-proposals/${row.id}`}>Xem đề xuất lịch chăm sóc</Link></p>)}
     {!showDetails && paymentAction}
     {!showDetails && <button type="button" className="pwc-booking-refresh" title="Cập nhật trạng thái đơn" aria-label="Cập nhật trạng thái đơn" aria-busy={resource.status === 'loading'} disabled={resource.status === 'loading'} onClick={resource.retry}><RefreshCw size={18} aria-hidden="true" /><span>Cập nhật trạng thái</span></button>}
-    {booking.paymentState === 'PAID' && !onBookingDetailsPage && <Link to={detailPath}>Chi tiết lịch đặt</Link>}
+    {booking.paymentState === 'PAID' && !onBookingDetailsPage && <Link className="pwc-action-link" to={detailPath}>Chi tiết lịch đặt</Link>}
     </>}
   </section>;
 }

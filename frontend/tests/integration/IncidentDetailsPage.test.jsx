@@ -1,5 +1,5 @@
 import { beforeAll, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { IncidentDetailsPage } from '../../src/pages/incidents/IncidentDetailsPage.jsx';
@@ -24,6 +24,7 @@ const baseIncident = {
   evidenceRefs: [],
   timeline: [],
   createdAt: '2026-11-26T02:00:00.000Z',
+  reporter: { id: 'c'.repeat(24), displayName: 'Lê Văn Sitter', role: 'PET_SITTER' },
   sitter: { id: 'c'.repeat(24), displayName: 'Lê Văn Sitter' },
   booking: { id: 'd'.repeat(24), code: 'BK-001' },
   billing: { status: 'AVAILABLE', basisAmountVnd: 300000, approvedTotalVnd: 100000, remainingVnd: 200000 },
@@ -135,4 +136,62 @@ test('Customer sees approved amount only when RESOLVED; Pet Sitter sees result w
   renderPage({ get: jest.fn(async () => ({ data: resolvedForSitter })), readEvidence: jest.fn() }, 'PET_SITTER');
   expect(await screen.findByText('Đã hỗ trợ kiểm tra sức khoẻ.')).toBeVisible();
   expect(screen.queryByText(/Số tiền hoàn được duyệt/)).not.toBeInTheDocument();
+});
+
+test('ST-CAS-01: IncidentDetailsPage shows category, urgency, severity, and reporter in Báo cáo sự cố for Staff, Admin, and Customer without exposing internal data to Customer', async () => {
+  const { unmount } = renderPage({ get: jest.fn(async () => ({ data: baseIncident })), readEvidence: jest.fn() }, 'STAFF');
+  const reportCard = await screen.findByRole('region', { name: 'Báo cáo sự cố' });
+  expect(within(reportCard).getByText('Thú cưng ốm hoặc bị thương')).toBeVisible();
+  expect(within(reportCard).queryByText('Quan sát sức khỏe')).not.toBeInTheDocument();
+  expect(within(reportCard).getByText('Khẩn')).toBeVisible();
+  expect(within(reportCard).getByText('Cao')).toBeVisible();
+  expect(within(reportCard).getByText('Lê Văn Sitter (Người chăm sóc)')).toBeVisible();
+  expect(within(reportCard).getByText('Thú cưng bỏ ăn.')).toBeVisible();
+  unmount();
+
+  const adminView = renderPage({ get: jest.fn(async () => ({ data: baseIncident })), readEvidence: jest.fn() }, 'ADMIN');
+  const adminReportCard = await screen.findByRole('region', { name: 'Báo cáo sự cố' });
+  expect(within(adminReportCard).getByText('Thú cưng ốm hoặc bị thương')).toBeVisible();
+  expect(within(adminReportCard).getByText('Khẩn')).toBeVisible();
+  expect(within(adminReportCard).getByText('Cao')).toBeVisible();
+  expect(within(adminReportCard).getByText('Lê Văn Sitter (Người chăm sóc)')).toBeVisible();
+  adminView.unmount();
+
+  const customerIncident = {
+    ...baseIncident,
+    state: 'UNDER_REVIEW',
+    staffNotes: undefined,
+    billing: undefined,
+    proposal: undefined,
+    moneyDecision: undefined,
+    suspensionProposal: undefined,
+    customerResult: null,
+    approvedAmountVnd: null
+  };
+  renderPage({ get: jest.fn(async () => ({ data: customerIncident })), readEvidence: jest.fn() }, 'CUSTOMER');
+  const customerReportCard = await screen.findByRole('region', { name: 'Báo cáo sự cố' });
+  expect(within(customerReportCard).getByText('Thú cưng ốm hoặc bị thương')).toBeVisible();
+  expect(within(customerReportCard).getByText('Khẩn')).toBeVisible();
+  expect(within(customerReportCard).getByText('Cao')).toBeVisible();
+  expect(within(customerReportCard).getByText('Lê Văn Sitter (Người chăm sóc)')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Hoá đơn' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Xử lý sự cố' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Đề xuất hoàn tiền đang chờ Admin duyệt/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Đề xuất Admin tạm ngưng/)).not.toBeInTheDocument();
+});
+
+test.each([
+  ['LOW', 'Thấp', 'ROUTINE', 'Thông thường', 'ACCESS', 'Không vào được nhà'],
+  ['MEDIUM', 'Trung bình', 'URGENT', 'Khẩn', 'PROPERTY', 'Hư hỏng đồ đạc'],
+  ['HIGH', 'Cao', 'URGENT', 'Khẩn', 'MISSING_PET', 'Thú cưng bị lạc'],
+  ['CRITICAL', 'Nghiêm trọng', 'EMERGENCY', 'Khẩn cấp', 'OTHER', 'Khác'],
+  ['LOW', 'Thấp', 'ROUTINE', 'Thông thường', 'SAFETY', 'An toàn'],
+  ['MEDIUM', 'Trung bình', 'ROUTINE', 'Thông thường', 'BEHAVIOUR', 'Hành vi thú cưng']
+])('ST-CAS-01: renders Vietnamese labels for %s / %s / %s', async (severity, severityLabel, urgency, urgencyLabel, category, categoryLabel) => {
+  const incident = { ...baseIncident, severity, urgency, category };
+  renderPage({ get: jest.fn(async () => ({ data: incident })), readEvidence: jest.fn() }, 'STAFF');
+  const reportCard = await screen.findByRole('region', { name: 'Báo cáo sự cố' });
+  expect(within(reportCard).getByText(severityLabel)).toBeVisible();
+  expect(within(reportCard).getByText(urgencyLabel)).toBeVisible();
+  expect(within(reportCard).getByText(categoryLabel)).toBeVisible();
 });

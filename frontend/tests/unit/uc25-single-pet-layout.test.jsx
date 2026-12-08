@@ -88,7 +88,7 @@ test.each([false, true])('UC25 facility pickup fee is rechecked without silently
   api.pickupQuote = jest.fn().mockResolvedValueOnce({ allowed: true, distanceKm: 3, feeVnd: 20000, policyVersion: 1 })
     .mockResolvedValueOnce({ allowed: true, distanceKm: 3, feeVnd: 30000, policyVersion: 2 });
   api.confirm.mockRejectedValueOnce({ status: 409, code: 'PICKUP_QUOTE_CHANGED', lineFields: { 0: { pickup: 'PICKUP_QUOTE_CHANGED' } } });
-  show(api, mobile, onBooked, { ...service, details: { ...service.details, locations: ['FACILITY'] } });
+  show(api, mobile, onBooked, { ...service, details: { ...service.details, category: 'Chăm sóc', locations: ['FACILITY'] } });
   await choosePet('Milo · Chó · 8 kg');
   addVisit('03/11/2098', '09:15');
   expect(screen.getByRole('link', { name: /Thêm hoặc sửa địa chỉ/ })).toBeVisible();

@@ -18,11 +18,12 @@ export function BookingVisitReport({
   readEvidence,
   complaintAction = null,
   buttonLabel = 'Xem báo cáo và ảnh',
+  defaultOpen = false,
   sitterProfileTo = null,
   sitterProfileState = undefined,
   onViewSitterProfile = null
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(defaultOpen));
   const canShowComplaint = Boolean(
     complaintAction?.to
     && (complaintAction.eligible === true || complaintAction.reason === 'COMPLAINT_ALREADY_OPEN')

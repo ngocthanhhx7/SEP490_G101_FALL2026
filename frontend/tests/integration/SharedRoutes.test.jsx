@@ -9,7 +9,29 @@ jest.mock('../../src/services/sitter-application-api.js', () => ({
   sitterApplicationApi: { loadIntake: jest.fn(async () => ({ data: { uploadsAvailable: true, application: null } })) }
 }));
 
+jest.mock('../../src/services/customer-registration-api.js', () => ({
+  ...jest.requireActual('../../src/services/customer-registration-api.js'),
+  customerRegistrationApi: {
+    requestOtp: jest.fn(async () => ({ challengeId: 'synthetic-challenge', expiresInSeconds: 300, resendAfterSeconds: 60, maskedContact: 'h****@example.test' })),
+    verifyAndRegister: jest.fn()
+  }
+}));
+
 const unresolved = { resolve: () => new Promise(() => {}) };
+function fillRegistrationUntilContact() {
+  fireEvent.change(screen.getByLabelText('Họ và tên đệm'), { target: { value: 'Nguyễn Văn' } });
+  fireEvent.change(screen.getByLabelText('Tên'), { target: { value: 'A' } });
+  fireEvent.change(screen.getByLabelText('Ngày sinh'), { target: { value: '05/09/1995' } });
+  fireEvent.change(screen.getByLabelText('Giới tính'), { target: { value: 'OTHER' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'hello@example.test' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0912345678' } });
+}
+async function reachRegistrationOtpPhase() {
+  fillRegistrationUntilContact();
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi mã OTP' }));
+  await screen.findByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' });
+}
 function show(path, props = {}) {
   return render(<MemoryRouter initialEntries={[path]}><App sessionAdapter={unresolved} {...props} /></MemoryRouter>);
 }
@@ -82,12 +104,14 @@ test.each([
 
 test('default registration cannot accept unpublished policies or send registration', () => {
   show('/register');
-  expect(screen.getByRole('checkbox')).toBeDisabled();
-  expect(screen.queryByRole('button', { name: 'Gửi mã OTP qua email' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Đăng ký', exact: true })).toBeDisabled();
-  fireEvent.submit(screen.getByRole('button', { name: 'Đăng ký', exact: true }).closest('form'));
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  fillRegistrationUntilContact();
+  expect(screen.getByRole('status')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Gửi mã OTP' })).toBeDisabled();
+  fireEvent.submit(screen.getByRole('button', { name: 'Gửi mã OTP' }).closest('form'));
   expect(screen.getByRole('alert')).toHaveTextContent('Chính sách chưa sẵn sàng');
-  expect(screen.getByRole('link', { name: 'Điều khoản sử dụng tài khoản' })).toHaveAttribute('href', '/policies/terms');
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' })).not.toBeInTheDocument();
 });
 
 test.each(['/admin/services', '/admin/service-prices', '/admin/system-settings', '/admin/sitter-applications',
@@ -109,10 +133,11 @@ test('policy metadata must be approved, effective, unexpired and unambiguous', (
   expect(registrationPolicyReadiness([...approved, { ...approved[0], versionId: 'other' }], now).ready).toBe(false);
 });
 
-test('a newly published version requires consent again instead of reusing the old checkbox', () => {
+test('a newly published version requires consent again instead of reusing the old checkbox', async () => {
   const policies = ['terms', 'privacy'].map(slug => ({ slug, versionId: `${slug}-v1`, status: 'APPROVED',
     effectiveAt: '2020-01-01T00:00:00Z', approvedAt: '2020-01-01T00:00:00Z' }));
   const view = show('/register', { registrationPolicies: policies });
+  await reachRegistrationOtpPhase();
   fireEvent.click(screen.getByRole('checkbox'));
   expect(screen.getByRole('checkbox')).toBeChecked();
   view.rerender(<MemoryRouter initialEntries={['/register']}><App sessionAdapter={unresolved}
@@ -120,15 +145,16 @@ test('a newly published version requires consent again instead of reusing the ol
   expect(screen.getByRole('checkbox')).not.toBeChecked();
 });
 
-test('policy expiry is checked on forced submit even without a metadata refresh', () => {
+test('policy expiry is checked on forced submit even without a metadata refresh', async () => {
   const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-14T00:00:00Z'));
   try {
     const policies = ['terms', 'privacy'].map(slug => ({ slug, versionId: `${slug}-v1`, status: 'APPROVED',
       effectiveAt: '2020-01-01T00:00:00Z', approvedAt: '2020-01-01T00:00:00Z', expiresAt: '2026-10-14T00:01:00Z' }));
     show('/register', { registrationPolicies: policies });
+    await reachRegistrationOtpPhase();
     expect(screen.getByRole('checkbox')).toBeEnabled();
     clock.mockReturnValue(Date.parse('2026-10-14T00:01:00Z'));
-    fireEvent.submit(screen.getByRole('button', { name: 'Đăng ký', exact: true }).closest('form'));
+    fireEvent.submit(screen.getByRole('button', { name: 'Hoàn tất đăng ký' }).closest('form'));
     expect(screen.getByRole('alert')).toHaveTextContent('Chính sách chưa sẵn sàng');
   } finally { clock.mockRestore(); }
 });
@@ -177,7 +203,7 @@ test.each(['/register', '/sitter/apply'])('guest registration entry %s keeps Paw
   }
 
   fireEvent.click(screen.getByRole('button', { name: 'Khách hàng', exact: true }));
-  expect(await screen.findByRole('list', { name: 'Các bước đăng ký' })).toBeVisible();
+  expect(await screen.findByRole('navigation', { name: 'Các bước đăng ký' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Khách hàng', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.queryByRole('heading', { name: 'Kể chúng mình nghe về bạn' })).not.toBeInTheDocument();
 

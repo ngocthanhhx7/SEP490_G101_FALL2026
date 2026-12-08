@@ -91,6 +91,9 @@ test('rejects invalid dd/mm/yyyy calendar dates without submitting or showing st
   const { api } = renderPanel({ previewAffectedVisits });
   await screen.findByText('Chưa có yêu cầu ngày nghỉ');
   expect(await screen.findByText(/Chăm thú/)).toBeVisible();
+  const visitLink = screen.getByRole('link', { name: 'Xem buổi / rút ca' });
+  expect(visitLink).toHaveClass('pwc-action-link');
+  expect(visitLink).toHaveAttribute('href', `/sitter/visits/${VISIT_ID}`);
   fireEvent.change(screen.getByLabelText(/Ngày bắt đầu/), { target: { value: '31/02/2027' } });
   expect(screen.getByText(/Nhập khoảng ngày hợp lệ theo định dạng dd\/mm\/yyyy/)).toBeVisible();
   expect(screen.queryByText(/Chăm thú/)).not.toBeInTheDocument();

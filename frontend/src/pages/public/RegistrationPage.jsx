@@ -65,7 +65,7 @@ export function RegistrationPage({ initialSitter = false, registrationApi, appli
   useEffect(() => {
     if (authenticated && !sitter && !showRegistrationSuccess) navigate('/', { replace: true });
   }, [authenticated, sitter, showRegistrationSuccess, navigate]);
-  return <div className="pwc-registration-hub">
+  return <div className="pwc-registration-hub" data-sitter-application={sitter || undefined}>
     <div className="pwc-registration-shell">
       {!showRegistrationSuccess && <>
         <header className="pwc-auth-welcome">
@@ -82,13 +82,10 @@ export function RegistrationPage({ initialSitter = false, registrationApi, appli
           <button type="button" aria-pressed={sitter} onClick={() => setParams({ role: 'sitter' })}>Pet Sitter</button>
         </div>
         <p className="pwc-registration-role-helper" aria-live="polite">{roleHelper}</p>
-        {sitter ? <ol className="pwc-registration-steps pwc-registration-steps--sitter" aria-label="Các bước ứng tuyển">
+        {sitter && <ol className="pwc-registration-steps pwc-registration-steps--sitter" aria-label="Các bước ứng tuyển">
           <li className="is-current"><span>1</span>Nộp hồ sơ</li>
           <li><span>2</span>Xét duyệt và phỏng vấn</li>
           <li><span>3</span>Cấp tài khoản khi được duyệt</li>
-        </ol> : <ol className="pwc-registration-steps" aria-label="Các bước đăng ký">
-          <li className={authenticated || phase === 'otp' ? 'is-done' : 'is-current'}><span>1</span><span className="pwc-registration-step-label">Thông tin tài khoản</span></li>
-          <li className={authenticated ? 'is-done' : phase === 'otp' ? 'is-current' : ''}><span>2</span><span className="pwc-registration-step-label">Xác minh liên hệ</span></li>
         </ol>}
       </>}
       {sitter ? <SitterApplicationEntry api={applicationApi} session={session} />

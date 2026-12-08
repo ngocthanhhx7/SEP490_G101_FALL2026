@@ -146,9 +146,15 @@ export function createSitterApplicationAdminApi({
         method: 'POST', body: { expectedVersion }, idempotencyKey: keyFactory(), signal
       });
     },
-    saveAssessment({ applicationId, expectedVersion, expectedAssessmentVersion, checklist, callAt, outcome, idempotencyKey = keyFactory(), signal }) {
+    saveAssessment({ applicationId, expectedVersion, expectedAssessmentVersion, checklist, callAt, outcome, interviewNote, idempotencyKey = keyFactory(), signal }) {
       return request(`/applications/${encodeURIComponent(applicationId)}/assessment`, {
-        method: 'PATCH', body: { expectedVersion, expectedAssessmentVersion, checklist, callAt, outcome }, idempotencyKey, signal
+        method: 'PATCH',
+        body: {
+          expectedVersion, expectedAssessmentVersion, checklist, callAt, outcome,
+          ...(interviewNote !== undefined ? { interviewNote } : {})
+        },
+        idempotencyKey,
+        signal
       });
     },
     decide({ applicationId, action, reason, interviewNote, expectedVersion, signal }) {

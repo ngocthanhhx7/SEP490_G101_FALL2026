@@ -2,7 +2,7 @@ import { APPLICATION_DOCUMENT_LABELS } from '../../constants/application-documen
 import { EmploymentContractEditor } from '../../components/payroll/EmploymentContractEditor.jsx';
 import { useCallback, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Button, Notice } from '../../components/ui/index.js';
+import { Button, Notice, Toast } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterApplicationAdminApi } from '../../services/sitter-application-api.js';
 import { StateLabel } from './SitterApplicationsPage.jsx';
@@ -14,8 +14,33 @@ const reviewChecks = [
   ['validIdentity', 'CCCD hợp lệ'], ['adult', 'Đủ 18 tuổi'],
   ['portrait', 'Có ảnh chân dung'], ['petExperience', 'Có kinh nghiệm với thú cưng']
 ];
+const CONTACT_CHANNEL_LABELS = { EMAIL: 'Email', PHONE: 'Số điện thoại' };
+const SERVICE_CATALOG_LABELS = {
+  'pet-bathing': 'Tắm và vệ sinh thú cưng',
+  'hair-trimming': 'Cắt tỉa lông',
+  'nail-trimming': 'Cắt móng',
+  'ear-eye-cleaning': 'Vệ sinh tai/mắt',
+  'coat-brushing': 'Chải lông, gỡ rối',
+  'pet-boarding': 'Nhà nghỉ thú cưng',
+  'home-care': 'Chăm sóc tại gia',
+  'home-visit': 'Chăm sóc tại gia',
+  'dog-walking': 'Dắt chó đi dạo',
+  'pet-massage': 'Massage thư giãn',
+  'pet-transport': 'Đưa đón thú cưng',
+  'post-operative-care': 'Chăm sóc sau phẫu thuật',
+  'basic-health-check': 'Kiểm tra sức khỏe cơ bản',
+  'basic-training': 'Huấn luyện hành vi cơ bản',
+  'vet-escort': 'Đưa đón khám thú y'
+};
+function requestedServiceLabel(value) {
+  if (typeof value !== 'string') return value ?? '';
+  const trimmed = value.trim();
+  const normalized = trimmed.toLowerCase().replace(/_/g, '-');
+  return SERVICE_CATALOG_LABELS[trimmed] ?? SERVICE_CATALOG_LABELS[normalized] ?? trimmed;
+}
 const checklistRequired = 'Xác nhận đủ bốn mục kiểm tra hồ sơ.';
 const interviewRequired = 'Ghi thời gian gọi và chọn kết quả Đạt để duyệt hồ sơ.';
+const ASSESSMENT_SAVED_MESSAGE = 'Thay đổi của bạn đã được lưu.';
 
 function AssessmentFields({ values, showInterview, disabled, onChange }) {
   return <fieldset className="sitter-app-assessment" disabled={disabled}>
@@ -37,6 +62,11 @@ function AssessmentFields({ values, showInterview, disabled, onChange }) {
           <option value="UNREACHABLE">Không liên lạc được</option>
         </select>
       </label>
+      <label className="sitter-app-admin__search" htmlFor="sitter-interview-note">
+        <span>Ghi chú</span>
+        <textarea id="sitter-interview-note" rows="3" maxLength="2000" value={values.interviewNote}
+          onChange={event => onChange({ interviewNote: event.target.value })} />
+      </label>
     </div>}
   </fieldset>;
 }
@@ -55,10 +85,10 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   const [assessmentDraft, setAssessmentDraft] = useState(null);
   const assessmentAttempt = useRef(null);
   const [reason, setReason] = useState('');
-  const [interviewNote, setInterviewNote] = useState('');
   const [sitterStatusReason, setSitterStatusReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [toastMessage, setToastMessage] = useState('');
   const [document, setDocument] = useState(null);
 
   const application = resource.data;
@@ -72,11 +102,13 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   const savedFields = {
     checklist: Object.fromEntries(reviewChecks.map(([key]) => [key, savedAssessment?.checklist?.[key] === true])),
     callAt: savedAssessment?.callAt ? vietnamDateTime(new Date(savedAssessment.callAt)) : '',
-    outcome: savedAssessment?.outcome ?? ''
+    outcome: savedAssessment?.outcome ?? '',
+    interviewNote: application?.interviewNote ?? ''
   };
   const assessment = assessmentDraft?.scope === assessmentScope ? assessmentDraft.values : savedFields;
   const updatedChecks = reviewChecks.some(([key]) => assessment.checklist[key] !== savedFields.checklist[key]);
-  const assessmentDirty = updatedChecks || assessment.callAt !== savedFields.callAt || assessment.outcome !== savedFields.outcome;
+  const noteUpdated = application?.state === 'INTERVIEW' && assessment.interviewNote !== savedFields.interviewNote;
+  const assessmentDirty = updatedChecks || assessment.callAt !== savedFields.callAt || assessment.outcome !== savedFields.outcome || noteUpdated;
   const checksComplete = Object.values(savedFields.checklist).every(Boolean);
   const interviewPassed = Boolean(savedFields.callAt) && savedFields.outcome === 'PASSED';
   const assessmentEditable = ['UNDER_REVIEW', 'INTERVIEW'].includes(application?.state);
@@ -89,22 +121,23 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
     if (busy || !assessmentDirty) return;
     const payload = { applicationId, expectedVersion: version, expectedAssessmentVersion: assessmentVersion,
       checklist: assessment.checklist, callAt: assessment.callAt ? `${assessment.callAt}:00+07:00` : null,
-      outcome: assessment.outcome || null };
+      outcome: assessment.outcome || null,
+      ...(application?.state === 'INTERVIEW' ? { interviewNote: assessment.interviewNote.trim() || null } : {}) };
     const fingerprint = JSON.stringify(payload);
     if (assessmentAttempt.current?.fingerprint !== fingerprint) {
       assessmentAttempt.current = { fingerprint, key: globalThis.crypto.randomUUID() };
     }
-    setBusy(true); setNotice(null);
+    setBusy(true); setNotice(null); setToastMessage('');
     try {
       await api.saveAssessment({ ...payload, idempotencyKey: assessmentAttempt.current.key });
       assessmentAttempt.current = null;
       setAssessmentDraft(null);
-      setNotice({ state: 'success', message: 'Đã lưu thẩm định hồ sơ.' });
+      setToastMessage(ASSESSMENT_SAVED_MESSAGE);
       resource.retry();
     } catch (error) {
       setNotice({ state: error?.status === 403 ? 'forbidden' : 'error', message: error?.code === 'VERSION_CONFLICT'
         ? 'Thẩm định đã thay đổi. Tải lại hồ sơ trước khi lưu.'
-        : error?.status === 422 ? 'Kiểm tra lại thời gian gọi và kết quả phỏng vấn.'
+        : error?.status === 422 ? 'Kiểm tra lại thời gian gọi, kết quả phỏng vấn và ghi chú.'
           : 'Chưa xác nhận được kết quả lưu thẩm định. Vui lòng thử lại.' });
     } finally { setBusy(false); }
   }
@@ -132,7 +165,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
     setBusy(true); setNotice(null);
     try {
       const result = await api.decide({ applicationId, action, reason: reason.trim(),
-        interviewNote: interviewNote.trim(), expectedVersion: resource.data.version });
+        interviewNote: assessment.interviewNote.trim(), expectedVersion: resource.data.version });
       setNotice({ state: result.data?.state === 'REJECTED' ? 'pending' : 'success',
         message: result.data?.state === 'REJECTED'
           ? `Đã từ chối hồ sơ. Ứng viên có thể xem lý do và thời hạn nộp lại từ ${dateText(result.data.reapplyAt)} trong hồ sơ của mình. Kết quả email thông báo được hiển thị bên dưới.`
@@ -172,6 +205,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   }
 
   return <main className="sitter-app-admin" aria-labelledby="sitter-review-title">
+    <Toast message={toastMessage} onClose={() => setToastMessage('')} />
     <Link to="/admin/sitter-applications">← Danh sách hồ sơ ứng tuyển</Link>
     <header className="sitter-app-admin__header"><div>
       <p className="sitter-app-admin__eyebrow">Paw World Care · Thẩm định</p>
@@ -194,7 +228,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
       </ol>
       <section className="sitter-app-detail" aria-label="Thông tin hồ sơ">
         <div className="sitter-app-detail__title"><div><h2>{resource.data.displayName}</h2>
-          <p>{resource.data.contact.value} · {resource.data.contact.channel}</p></div>
+          <p>{resource.data.contact.value}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
           <StateLabel state={resource.data.state} /></div>
         <dl>
           <div><dt>Ngày nộp</dt><dd>{dateText(resource.data.createdAt)}</dd></div>
@@ -202,7 +236,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           <div><dt>Đủ 18 tuổi</dt><dd>{resource.data.ageEligible ? 'Có' : 'Không'}</dd></div>
           <div><dt>Kinh nghiệm</dt><dd>{resource.data.experience}</dd></div>
           <div><dt>Hình thức làm việc mong muốn</dt><dd>{({ FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' })[resource.data.employmentType] ?? 'Chưa cung cấp (hồ sơ cũ)'}</dd></div>
-          <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.join(' · ')}</dd></div>
+          <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.map(requestedServiceLabel).join(' · ')}</dd></div>
           <div><dt>Khu vực mong muốn</dt><dd>{resource.data.workAreas.join(' · ')}</dd></div>
           <div><dt>Lý do quyết định</dt><dd>{resource.data.decisionReason || 'Chưa có'}</dd></div>
           <div><dt>Nộp lại từ</dt><dd>{dateText(resource.data.reapplyAt)}</dd></div>
@@ -230,11 +264,6 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
             onClick={() => startReview(true)}>Chuyển sang phỏng vấn</Button>}
           {resource.data.state !== 'INTERVIEW' && <Notice state="pending" title="Hoàn tất từng bước xét duyệt">Bắt đầu thẩm định, kiểm tra giấy tờ rồi chuyển hồ sơ sang phỏng vấn. Chỉ quyết định sau khi đã đến bước phỏng vấn. Mỗi lần chuyển trạng thái đều tạo email thông báo cho ứng viên.</Notice>}
           {resource.data.state === 'INTERVIEW' && <>
-          <label className="sitter-app-admin__search" htmlFor="sitter-interview-note">
-            <span>Ghi chú phỏng vấn nội bộ</span>
-            <textarea id="sitter-interview-note" rows="3" maxLength="2000" value={interviewNote}
-              onChange={event => setInterviewNote(event.target.value)} />
-          </label>
           <label className="sitter-app-admin__search" htmlFor="sitter-decision-reason">
             <span>Lý do quyết định</span>
             <textarea id="sitter-decision-reason" rows="3" maxLength="1000" value={reason}

@@ -156,7 +156,8 @@ describe('real isolated MongoDB 8.0.34 replica-set smoke', () => {
         .send({ challengeId: registrationChallenge.body.data.challengeId, channel: 'EMAIL',
           contact: registrationContact, purpose: 'REGISTER', code: delivered.code,
           displayName: 'Runtime Registration Customer',
-          policyVersions: { terms: 'terms-runtime-v1', privacy: 'privacy-runtime-v1' } }).expect(200);
+          policyVersions: { terms: 'terms-runtime-v1', privacy: 'privacy-runtime-v1' },
+          birthDate: '1990-01-31', gender: 'UNDISCLOSED', secondaryContact: { channel: 'PHONE', contact: '0912000111' } }).expect(200);
       expect(registration.body.data).toMatchObject({
         verified: true,
         authenticated: true,

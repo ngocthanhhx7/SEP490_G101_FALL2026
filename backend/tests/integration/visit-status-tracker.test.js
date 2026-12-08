@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import express from 'express';
 import mongoose from 'mongoose';
+import sharp from 'sharp';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import request from 'supertest';
 import { customerReadRuntime } from '../../src/routes/customer-read-runtime.js';
 import { errorHandler, notFound, requestId } from '../../src/middlewares/http.js';
+import { avatarModel } from '../../src/models/avatar.model.js';
 import { financeSourceModels } from '../../src/models/finance-source.model.js';
+import { createAvatarService } from '../../src/services/avatar.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const booking = oid(), owner = oid(), outsider = oid(), sitter = oid(), service = oid();
@@ -471,44 +474,86 @@ test('UC-78 projects careSummary counts, notes, structured fields, skip reasons,
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('"stage":"SORT"');
 });
 
-test('ST3-11: returns sitter completedVisitsCount and serves owner-scoped sitter avatar bytes only to the booking customer', async () => {
-  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
-  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE' } });
+test('ST3-11 / IT-N46: serves sitter avatar uploaded via avatar service (profileavatars) to assigned visit customer and refreshes on update', async () => {
+  await avatarModel(connection).createCollection().catch(() => {});
+  const avatars = createAvatarService({ connection });
+  const sitterActor = { userId: String(sitter), roles: ['PET_SITTER'], state: 'ACTIVE' };
+  const makePng = background => sharp({ create: { width: 32, height: 32, channels: 3, background } }).png().toBuffer();
+  const firstUpload = await makePng({ r: 120, g: 80, b: 180 });
+  const secondUpload = await makePng({ r: 40, g: 150, b: 120 });
+
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE', version: 0 } });
   await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
   await col('sitterpublicprofiles').updateOne(
     { userId: sitter },
     { $set: { state: 'APPROVED', bio: 'Yêu thú cưng', experience: '5 năm kinh nghiệm', areas: ['Hà Nội'] } },
     { upsert: true }
   );
-  await col('avatars').updateOne(
-    { _id: `user:${sitter}` },
-    { $set: { present: true, version: 1, body: jpegBytes } },
-    { upsert: true }
-  );
+
   try {
-    const res = await read(complete).expect(200);
-    expect(res.body.data.sitter.completedVisitsCount).toBeGreaterThanOrEqual(1);
-    expect(res.body.data.sitter.hasAvatar).toBe(true);
-    expect(res.body.data.sitter.profile).toMatchObject({
+    await avatars.change({
+      actor: sitterActor,
+      body: firstUpload,
+      contentType: 'image/png',
+      expectedVersion: 0,
+      idempotencyKey: 'sitter-avatar-upload-01'
+    });
+    const selfBytes1 = await avatars.get({ actor: sitterActor, content: true });
+
+    const res1 = await read(complete).expect(200);
+    expect(res1.body.data.sitter.completedVisitsCount).toBeGreaterThanOrEqual(1);
+    expect(res1.body.data.sitter.hasAvatar).toBe(true);
+    expect(res1.body.data.sitter.avatarVersion).toBe(1);
+    expect(res1.body.data.sitter.profile).toMatchObject({
       bio: 'Yêu thú cưng',
       experience: '5 năm kinh nghiệm'
     });
 
     const avatarPath = `/api/v1/bookings/${booking}/visits/${complete}/sitter-avatar`;
-    const avatarRes = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
-    expect(avatarRes.headers['content-type']).toMatch(/^image\/jpeg/i);
-    expect(avatarRes.headers['cache-control']).toBe('private, no-store');
-    expect(avatarRes.headers['x-content-type-options']).toBe('nosniff');
-    expect(avatarRes.headers['referrer-policy']).toBe('no-referrer');
-    expect(Buffer.from(avatarRes.body)).toEqual(jpegBytes);
-    expect(res.text).not.toMatch(/https?:\/\/|avatarUrl|publicUrl|readUrl/i);
+    const avatarRes1 = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
+    expect(avatarRes1.headers['content-type']).toMatch(/^image\/jpeg/i);
+    expect(avatarRes1.headers['cache-control']).toBe('private, no-store');
+    expect(avatarRes1.headers['x-content-type-options']).toBe('nosniff');
+    expect(avatarRes1.headers['referrer-policy']).toBe('no-referrer');
+    expect(Buffer.from(avatarRes1.body)).toEqual(selfBytes1);
+    expect(res1.text).not.toMatch(/https?:\/\/|avatarUrl|publicUrl|readUrl/i);
 
+    // Sitter replaces photo -> customer receives the new bytes and bumped avatarVersion
+    await avatars.change({
+      actor: sitterActor,
+      body: secondUpload,
+      contentType: 'image/png',
+      expectedVersion: 1,
+      idempotencyKey: 'sitter-avatar-upload-02'
+    });
+    const selfBytes2 = await avatars.get({ actor: sitterActor, content: true });
+    expect(selfBytes2).not.toEqual(selfBytes1);
+
+    const res2 = await read(complete).expect(200);
+    expect(res2.body.data.sitter.hasAvatar).toBe(true);
+    expect(res2.body.data.sitter.avatarVersion).toBe(2);
+    const avatarRes2 = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
+    expect(Buffer.from(avatarRes2.body)).toEqual(selfBytes2);
+
+    // Access control: guest, unrelated customer, staff, cancelled visit remain denied
     await request(app).get(avatarPath).expect(401);
     await request(app).get(avatarPath).set('x-test-actor', 'outsider').expect(404);
     await request(app).get(avatarPath).set('x-test-actor', 'staff').expect(404);
     await request(app).get(`/api/v1/bookings/${booking}/visits/${cancelled}/sitter-avatar`).set('x-test-actor', 'owner').expect(404);
+
+    // Sitter removes photo -> hasAvatar becomes false and customer gets 404
+    await avatars.change({
+      actor: sitterActor,
+      expectedVersion: 2,
+      idempotencyKey: 'sitter-avatar-remove-03',
+      remove: true
+    });
+    const res3 = await read(complete).expect(200);
+    expect(res3.body.data.sitter.hasAvatar).toBe(false);
+    expect(res3.body.data.sitter.avatarVersion).toBeNull();
+    await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(404);
   } finally {
-    await col('avatars').deleteOne({ _id: `user:${sitter}` });
+    await col('profileavatars').deleteOne({ _id: `user:${sitter}` });
     await col('sitterpublicprofiles').deleteOne({ userId: sitter });
   }
 });

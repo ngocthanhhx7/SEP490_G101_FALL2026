@@ -29,6 +29,15 @@ application review page. Status commands reuse its versioned audited backend API
 invitation creation still rechecks authoritative eligibility, payment and the
 Customer's directed choice. No page assigns work by itself.
 
+After a confirmed direct assignment, the dispatch dialog closes without reloading
+the now-assigned visit's dispatch endpoint; the page keeps the success notice.
+Opening a dispatch dialog clears feedback and proposal presentation from the
+previous opening. Pending commands retain their operation key and must be
+reconciled before another visit can be opened.
+If a native dialog close returns Staff to the board while a command is still
+pending, trying to open another visit shows an alert beside the retry action.
+The alert disappears after reconciliation; retry uses the original operation key.
+
 `DispatchRecoveryPanel` owns alternative-time candidate previews and customer
 proposal presentation after escalation. `DispatchDiagnostics` shows aggregate
 eligibility failures. Transport remains in `services/employee-scheduling-api.js`;
@@ -41,7 +50,8 @@ Dispatch now separates a bounded intervention table, the Vietnam-day visit table
 
 Dispatch details render inside `dispatch-detail/` with dedicated responsive styles in `dispatch-detail.css` (desktop split view, mobile compact cards, zero select/accordion chevrons). `DispatchCandidateList.jsx` remains shared for `StaffReassignPage.jsx`. No eligibility or invitation contract changes are made by presentation.
 
-`StaffBookingDetailPage.jsx` displays the shared read-only booking detail through the Staff/Admin booking detail API.
+`StaffBookingsPage.jsx` renders the UC-32 Staff Booking List at `/staff/bookings` using `services/staff-bookings-api.js` (`GET /api/v1/staff/bookings`), with customer/phone/booking-code search, Vietnam-timezone date range, status filter, payment deadline / close reason display, cursor pagination, and `Xem` links to `/staff/bookings/:bookingId`.
+`StaffBookingDetailPage.jsx` displays the shared read-only booking detail through the Staff/Admin booking detail API and supports `?reportVisit=<visitId>` to open the visit's care report dialog directly (used by `ComplaintManagementPage.jsx`'s "Xem báo cáo chăm sóc" link).
 
 `visit-board/` holds the Staff visit board used by `EmployeeDispatchPage.jsx`: `VisitBoard.jsx` owns the three tabs (Cần xử lý, Buổi hôm nay, Tất cả buổi), the search box and the area and reason filters; `NeedsActionTable.jsx` and `AllVisitsTable.jsx` render the two lists from `GET /employee-scheduling/visit-board`; `ContactCell.jsx` asks for a phone number only when Staff press Gọi. Pending booking change requests (`BOOKING_CHANGE_PENDING`) and withdrawal requests (`WITHDRAWAL_UNDER_12H`) appear directly as rows in `NeedsActionTable.jsx`, opening `StaffBookingChangeDialog.jsx` ("Xem yêu cầu") and `WithdrawalReviewDialog.jsx` ("Xử lý yêu cầu rút"). Closing a visit reuses `CloseVisitDialog.jsx`. `AllVisitsTable.jsx` shows pending invitation counts (`Đang chờ phản hồi (N lời mời)`) and a `Xem điều phối` button on `SCHEDULED` rows to open `DispatchDetailWorkspace`. A failing board API shows an alert in the Cần xử lý area. Transport is in `services/needs-action-api.js` and labels are pure helpers in `utils/visit-board-format.js`.
 

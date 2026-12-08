@@ -412,7 +412,10 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     purpose: 'REGISTER',
     code: '123456',
     displayName: '  Nguyễn   Văn A  ',
-    policyVersions: { terms: 'terms-v1', privacy: 'privacy-v1' }
+    policyVersions: { terms: 'terms-v1', privacy: 'privacy-v1' },
+    birthDate: '1995-09-05',
+    gender: 'MALE',
+    secondaryContact: { channel: 'PHONE', contact: '+84912345678' }
   };
 
   const session = {
@@ -492,7 +495,8 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     const phoneRegistration = {
       ...registrationVerification,
       channel: 'PHONE',
-      contact: '+84912345678'
+      contact: '+84912345678',
+      secondaryContact: { channel: 'EMAIL', contact: 'new-customer@example.test' }
     };
     const { controller, otpService, response, req, sessionService } = setup(phoneRegistration);
     otpService.verify.mockResolvedValue({ status: 'VERIFIED', authenticated: true, session });

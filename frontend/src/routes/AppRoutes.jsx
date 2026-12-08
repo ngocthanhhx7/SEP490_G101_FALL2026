@@ -113,7 +113,7 @@ import { InventoryManagementPage } from '../pages/admin/InventoryManagementPage.
 import { createStockListApi } from '../services/stock-list-api.js';
 import { createStockAdjustmentApi } from '../services/stock-adjustment-api.js';
 import { FaultyProductClaimsPage } from '../pages/admin/FaultyProductClaimsPage.jsx';
-import { StaffVisitBoardPage } from '../pages/admin/StaffVisitBoardPage.jsx';
+import { StaffBookingsPage } from '../pages/staff/StaffBookingsPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
 import { AdminProductRatingsPage } from '../pages/admin/AdminProductRatingsPage.jsx';
 import { createProductRatingAdminApi } from '../services/product-rating-admin-api.js';
@@ -197,8 +197,7 @@ function CounterBookingRoute() {
 function SitterManagementRoute({ detail = false }) {
   const { getCsrfToken, user } = useSession();
   const api = useMemo(() => createSitterManagementApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
-  const payrollApi = useMemo(() => createEmployeePayrollApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
-  return detail ? <SitterManagementDetailPage key={user?.id} api={api} payrollApi={payrollApi} /> : <SitterManagementPage key={user?.id} api={api} />;
+  return detail ? <SitterManagementDetailPage key={user?.id} api={api} /> : <SitterManagementPage key={user?.id} api={api} />;
 }
 
 function ShiftScheduleRoute() {
@@ -294,8 +293,7 @@ function SitterGroomingWorkRoute() {
 function EmployeePayrollRoute({ admin = false }) {
   const { getCsrfToken, user } = useSession();
   const api = useMemo(() => createEmployeePayrollApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
-  const employeeApi = useMemo(() => createSitterManagementApi(createApiClient({ getCsrfToken })), [getCsrfToken]);
-  return admin ? <EmployeePayrollAdminPage key={user?.id} api={api} employeeApi={employeeApi} /> : <EmployeePayrollPage key={user?.id} api={api} />;
+  return admin ? <EmployeePayrollAdminPage key={user?.id} api={api} /> : <EmployeePayrollPage key={user?.id} api={api} />;
 }
 
 
@@ -632,7 +630,7 @@ function AccountWorkspace() {
 
 function ApplicationStatusLayout() {
   const { user } = useSession();
-  return primaryRole(user) === 'PET_SITTER' ? <Workspace role="PET_SITTER" /> : <PublicSiteLayout />;
+  return primaryRole(user) === 'PET_SITTER' ? <Workspace role="PET_SITTER" /> : <PublicSiteLayout customerTypography={false} />;
 }
 
 function AccountHome({ mobile }) {
@@ -784,7 +782,7 @@ export function AppRoutes({
         <Route element={<AccountWorkspace />}>
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
-          <Route path="staff/bookings" element={<StaffVisitBoardPage initialKind="BOOKING" />} />
+          <Route path="staff/bookings" element={<StaffBookingsPage />} />
           <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
           <Route path="staff/shift-schedule" element={<ShiftScheduleRoute />} />
           <Route path="staff/grooming" element={<StaffGroomingRoute />} />

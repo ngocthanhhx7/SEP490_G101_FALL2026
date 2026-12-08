@@ -36,6 +36,8 @@ const STATE_LABELS = {
   SUSPENDED: 'Tạm ngưng'
 };
 const GENDER_LABELS = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', UNDISCLOSED: 'Không tiết lộ' };
+const LOCK_FORBIDDEN_ROLES = new Set(['PET_SITTER', 'ADMIN']);
+const canManageLock = (user) => !Array.isArray(user?.roles) || !user.roles.some((role) => LOCK_FORBIDDEN_ROLES.has(role));
 
 function initials(name = '') {
   return (
@@ -65,6 +67,8 @@ function apiErrorMessage(error, action) {
     return 'Tài khoản hiện tại không có quyền thực hiện thao tác này.';
   if (error?.status === 404)
     return 'Không tìm thấy tài khoản hoặc thông tin không còn khả dụng.';
+  if (error?.code === 'ROLE_LOCK_FORBIDDEN')
+    return 'Không thể khóa tài khoản Người chăm sóc hoặc Quản trị viên.';
   if (error?.status === 409)
     return 'Tài khoản vừa được cập nhật ở nơi khác. Hãy tải lại danh sách trước khi thử lại.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') {
@@ -334,7 +338,7 @@ function AccountDetail({
             </dl>
           </div>
           {onRoles && <Button variant="secondary" className="admin-detail-action" disabled={actionsDisabled} onClick={() => onRoles(user)}>Đổi vai trò</Button>}
-          {user.state === 'ACTIVE' && (
+          {canManageLock(user) && user.state === 'ACTIVE' && (
             <Button
               variant="danger"
               className="admin-detail-action"
@@ -344,7 +348,7 @@ function AccountDetail({
               Khóa tài khoản
             </Button>
           )}
-          {user.state === 'LOCKED' && (
+          {canManageLock(user) && user.state === 'LOCKED' && (
             <Button
               variant="secondary"
               className="admin-detail-action"
@@ -371,10 +375,21 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   const MainContent = embedded ? 'section' : 'main';
   const mainRef = useRef(null);
   const detailOpenerRef = useRef(null);
+  const detailFocusFrameRef = useRef(null);
+  const detailFocusCleanupRef = useRef(null);
   const decisionFeedbackRef = useRef(null);
+  const cancelDetailFocusRestore = useCallback(() => {
+    if (detailFocusFrameRef.current !== null) {
+      window.cancelAnimationFrame(detailFocusFrameRef.current);
+      detailFocusFrameRef.current = null;
+    }
+    detailFocusCleanupRef.current?.();
+    detailFocusCleanupRef.current = null;
+  }, []);
   useEffect(() => {
     mainRef.current?.focus({ preventScroll: true });
-  }, []);
+    return cancelDetailFocusRestore;
+  }, [cancelDetailFocusRestore]);
   const request = useMemo(
     () =>
       apiRequest ??
@@ -431,6 +446,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
 
   function applyFilters(event) {
     event.preventDefault();
+    cancelDetailFocusRestore();
     setFilters({ ...filters, search: searchInput.trim() });
     setCursor('');
     setCursorHistory([]);
@@ -438,6 +454,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function changeFilter(key, value) {
+    cancelDetailFocusRestore();
     const next = { ...filters, [key]: value };
     setFilters(next);
     setCursor('');
@@ -446,6 +463,7 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function openDecision(action, user) {
+    cancelDetailFocusRestore();
     setDecision({ action, user });
     setReason('');
     setReasonError('');
@@ -455,13 +473,29 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   }
 
   function openDetail(userId, opener = document.activeElement) {
+    cancelDetailFocusRestore();
     detailOpenerRef.current = opener;
     setSelectedId(userId);
   }
 
   function closeDetail() {
+    cancelDetailFocusRestore();
     setSelectedId('');
-    window.requestAnimationFrame(() => {
+    const abortRestore = () => cancelDetailFocusRestore();
+    document.addEventListener('pointerdown', abortRestore, true);
+    document.addEventListener('keydown', abortRestore, true);
+    document.addEventListener('focusin', abortRestore, true);
+    detailFocusCleanupRef.current = () => {
+      document.removeEventListener('pointerdown', abortRestore, true);
+      document.removeEventListener('keydown', abortRestore, true);
+      document.removeEventListener('focusin', abortRestore, true);
+    };
+    detailFocusFrameRef.current = window.requestAnimationFrame(() => {
+      detailFocusFrameRef.current = null;
+      detailFocusCleanupRef.current?.();
+      detailFocusCleanupRef.current = null;
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
       const opener = detailOpenerRef.current;
       (opener?.isConnected ? opener : mainRef.current)?.focus({ preventScroll: true });
     });
@@ -889,8 +923,8 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                                 {embedded ? <RowActionMenu label={`Thao tác ${user.displayName}`} actions={[
                                   { label: 'Xem chi tiết', icon: Eye, onClick: () => openDetail(user.id) },
                                   ...(user.id !== currentAdmin?.id ? [{ label: 'Đổi vai trò', icon: UserCog, disabled: actionsDisabled, onClick: () => { setRoleResult(''); setRoleUser(user); } }] : []),
-                                  ...(user.state === 'ACTIVE' ? [{ label: 'Khóa tài khoản', icon: LockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('LOCK', user) }]
-                                    : user.state === 'LOCKED' ? [{ label: 'Mở khóa tài khoản', icon: UnlockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('UNLOCK', user) }] : [])
+                                  ...(canManageLock(user) && user.state === 'ACTIVE' ? [{ label: 'Khóa tài khoản', icon: LockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('LOCK', user) }]
+                                    : canManageLock(user) && user.state === 'LOCKED' ? [{ label: 'Mở khóa tài khoản', icon: UnlockKeyhole, disabled: actionsDisabled, onClick: () => openDecision('UNLOCK', user) }] : [])
                                 ]} /> : <Button
                                   variant="ghost"
                                   className="admin-view-button"

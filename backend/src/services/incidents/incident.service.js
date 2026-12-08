@@ -513,6 +513,8 @@ function safeCase(record, actor, visit, extras = {}) {
           }
         : null
   };
+  if (extras.reporter !== undefined) result.reporter = extras.reporter;
+  else if (record.reporter !== undefined) result.reporter = record.reporter;
   if (operational(actor)) {
     result.involvedActorRefs = Array.isArray(record.involvedActorRefs)
       ? record.involvedActorRefs.map(safeId).filter(Boolean)
@@ -567,8 +569,6 @@ function safeCase(record, actor, visit, extras = {}) {
     else if (record.booking !== undefined) result.booking = record.booking;
     if (extras.visit !== undefined) result.visit = extras.visit;
     else if (record.visit !== undefined) result.visit = record.visit;
-    if (extras.reporter !== undefined) result.reporter = extras.reporter;
-    else if (record.reporter !== undefined) result.reporter = record.reporter;
     if (Number.isSafeInteger(extras.openDays)) result.openDays = extras.openDays;
     else if (Number.isSafeInteger(record.openDays)) result.openDays = record.openDays;
     if (typeof extras.overdueOver3Days === 'boolean') result.overdueOver3Days = extras.overdueOver3Days;
@@ -1070,6 +1070,30 @@ export function createIncidentService({
         if (record.proposal?.createdBy && typeof tx.getUserName === 'function') {
           extras.proposerName = await tx.getUserName(record.proposal.createdBy);
         }
+      }
+      const reportedEvent = Array.isArray(record.timeline)
+        ? record.timeline.find(entry => entry?.type === 'INCIDENT_REPORTED')
+        : null;
+      const reporterId = safeId(reportedEvent?.actorId, 'reporterId');
+      const reporterRole = ['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN'].includes(reportedEvent?.actorRole)
+        ? reportedEvent.actorRole
+        : (reporterId && reporterId === sitterIdOf(visit)
+            ? 'PET_SITTER'
+            : reporterId && reporterId === customerIdOf(visit)
+              ? 'CUSTOMER'
+              : null);
+      if (reporterId || reporterRole) {
+        let reporterName = null;
+        if (reporterId) {
+          if (extras.sitter?.id === reporterId) reporterName = extras.sitter.displayName ?? null;
+          else if (extras.customer?.id === reporterId) reporterName = extras.customer.displayName ?? null;
+          else if (typeof tx.getUserName === 'function') reporterName = await tx.getUserName(reporterId);
+        }
+        extras.reporter = {
+          id: reporterId || null,
+          displayName: reporterName,
+          role: reporterRole
+        };
       }
       return safeCase(record, input.actor, visit, extras);
     });

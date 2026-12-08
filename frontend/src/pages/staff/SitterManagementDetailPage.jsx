@@ -6,8 +6,6 @@ import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterLabel, managementDate, weekdayLabel } from '../../utils/sitter-management-format.js';
 import { ManagementState, SitterStatus } from './SitterManagementPage.jsx';
-import { EmployeeContractForm } from '../../components/payroll/EmployeeContractForm.jsx';
-import { CONTRACT_END_AFTER_START_MESSAGE, formatContractStartDateConflict } from '../../utils/contract-error-feedback.js';
 import { formatVietnamDate } from '../../utils/calendar-date.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './sitter-management.css';
@@ -31,58 +29,9 @@ function WorkHistory({ api, userId }) {
   </section>;
 }
 
-function ContractDialog({ data, api, onClose, onSaved }) {
-  const [busy, setBusy] = useState(false), [message, setMessage] = useState(null), [fieldErrors, setFieldErrors] = useState({});
-  const [locked, setLocked] = useState(false);
-  const operation = useRef(null), inFlight = useRef(false);
-  const loadOverview = useCallback(async ({ signal }) => {
-    if (!api?.overview) return { data: null };
-    try { return { data: await api.overview({ signal }) }; } catch { return { data: null }; }
-  }, [api]);
-  const overview = useApiResource(loadOverview);
-  async function save(body) {
-    if (inFlight.current) return false;
-    inFlight.current = true; setBusy(true); setMessage(null); setFieldErrors({});
-    if (!operation.current) operation.current = { body, key: `payroll:${globalThis.crypto.randomUUID()}` };
-    try {
-      const result = await api.contract(operation.current.body, operation.current.key);
-      if (!result?.id || result.version !== operation.current.body.expectedVersion + 1) throw { code: 'INVALID_RESPONSE' };
-      onSaved();
-      return true;
-    } catch (error) {
-      const uncertain = !error.status || error.status >= 500 || ['TIMEOUT', 'NETWORK_ERROR', 'INVALID_RESPONSE'].includes(error.code);
-      setLocked(uncertain);
-      if (!uncertain) operation.current = null;
-      if (error.fieldErrors?.endsAt) {
-        setFieldErrors({ endsAt: CONTRACT_END_AFTER_START_MESSAGE });
-        return false;
-      }
-      const startConflict = formatContractStartDateConflict(error, data.displayName);
-      setMessage(startConflict
-        ?? (error.code === 'VERSION_CONFLICT' ? 'Hợp đồng đã thay đổi. Đóng và tải lại hồ sơ để lấy phiên bản mới.'
-          : error.code === 'BELOW_MINIMUM_WAGE' ? 'Thời lượng làm việc vượt mức được hỗ trợ bởi lương hợp đồng. Kiểm tra thời lượng và vùng lương.'
-            : error.status === 422 ? 'Thông tin hợp đồng chưa hợp lệ. Kiểm tra ngày, thời lượng và căn cứ hợp đồng.'
-              : error.status === 403 ? 'Phiên hiện tại không có quyền xác minh hợp đồng.'
-                : uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu hoặc đóng và tải lại hồ sơ trước khi tạo yêu cầu mới.'
-                  : 'Chưa lưu được hợp đồng. Kiểm tra trạng thái nhân viên và chính sách lương.'));
-      return false;
-    } finally { inFlight.current = false; setBusy(false); }
-  }
-  return <Dialog open title="Xác minh hợp đồng đã ký" onClose={onClose} dismissible={!busy} className="workspace-dialog">
-    <p>{data.displayName}</p>
-    <p>Ghi nhận thông tin từ hợp đồng đã ký. Hợp đồng chỉ có hiệu lực trong khoảng thời gian đã xác minh.</p>
-    {message && <Notice state="error" title="Chưa lưu hợp đồng">{message}</Notice>}
-    <EmployeeContractForm employeeId={data.id} expectedVersion={data.contractVersion} preferredEmploymentType={data.application?.employmentType}
-      payPolicy={overview.data?.payPolicy}
-      busy={busy} locked={locked} fieldErrors={fieldErrors}
-      onClearFieldError={field => setFieldErrors(current => ({ ...current, [field]: undefined }))} onSave={save} />
-  </Dialog>;
-}
-
-function ProfileContent({ data, api, payrollApi, refresh }) {
+function ProfileContent({ data, api, refresh }) {
   const location = useLocation();
   const initialTab = new globalThis.URLSearchParams(location.search).get('tab');
-  const [contractOpen, setContractOpen] = useState(false);
   const [tab, setTab] = useState(['capability', 'schedule'].includes(initialTab) ? initialTab : 'overview'), [decision, setDecision] = useState(null), [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(null), operation = useRef(null);
   const areaName = code => data.areaCatalog?.find(a => a.code === code)?.label ?? code;
@@ -134,12 +83,14 @@ function ProfileContent({ data, api, payrollApi, refresh }) {
       <div><dt>Đặc điểm được hỗ trợ</dt><dd>{data.capabilities.allowedTraits.map(code => petTraitLabel(code, data.traitCatalog)).join(', ') || 'Chưa thiết lập'}</dd></div></dl> : <p>Chưa có năng lực nhận việc.</p>}</section>
       <section><h2>Hợp đồng</h2><p>{data.upcomingContract ? 'Đã ký, chờ ngày hiệu lực' : <SitterStatus value={data.employmentType} />}</p>{data.contracts.map((c, i) => <dl key={i} className="sitter-profile-facts">
         <div><dt>Hình thức làm việc</dt><dd>{sitterLabel(c.employmentType)}</dd></div><div><dt>Thời lượng mỗi tuần</dt><dd>{c.weeklyMinutes / 60} giờ</dd></div>
-        <div><dt>Hiệu lực từ</dt><dd>{managementDate(c.effectiveAt)}</dd></div><div><dt>Kết thúc</dt><dd>{formatVietnamDate(c.endsOn ?? c.endsAt) ?? 'Chưa có ngày kết thúc'}</dd></div><div><dt>Phiên bản</dt><dd>{c.version}</dd></div>
+        <div><dt>Hiệu lực từ</dt><dd>{formatVietnamDate(c.effectiveAt) ?? 'Chưa có'}</dd></div><div><dt>Kết thúc</dt><dd>{formatVietnamDate(c.endsOn ?? c.endsAt) ?? 'Chưa có ngày kết thúc'}</dd></div><div><dt>Phiên bản</dt><dd>{c.version}</dd></div>
       </dl>)}{data.upcomingContract && <Notice state="pending" title="Hợp đồng đã ký, sắp có hiệu lực">
-        {sitterLabel(data.upcomingContract.employmentType)} · Hiệu lực từ {managementDate(data.upcomingContract.effectiveAt)}.
+        {sitterLabel(data.upcomingContract.employmentType)} · Hiệu lực từ {formatVietnamDate(data.upcomingContract.effectiveAt) ?? 'Chưa có'}.
         Có thể chuẩn bị khu vực, lịch làm và xác minh năng lực; chưa được nhận ca trước ngày hiệu lực.
       </Notice>}{!data.contracts.length && !data.upcomingContract && <p>Chưa có hợp đồng hiệu lực.</p>}
-        {data.permissions.manageContract && payrollApi && <Button variant="secondary" onClick={() => setContractOpen(true)}><FileCheck2 size={16} />Xác minh hợp đồng đã ký</Button>}
+        {/* Contracts are drafted, printed and confirmed as signed only in Payroll (UC-21). */}
+        {data.permissions.manageContract && <Button as={Link} variant="secondary" to={`/admin/payroll?section=contracts&employeeId=${encodeURIComponent(data.id)}`}>
+          <FileCheck2 size={16} />Soạn hợp đồng thay thế trong Quản lý lương</Button>}
         </section></div>}
     {tab === 'schedule' && <section><h2>Lịch làm việc đã đăng ký</h2>{data.availability ? <>
       <dl className="sitter-profile-facts"><div><dt>Trạng thái lịch</dt><dd><SitterStatus value={data.availability.state} /></dd></div>
@@ -152,7 +103,6 @@ function ProfileContent({ data, api, payrollApi, refresh }) {
     {tab === 'audit' && <section><h2>Lịch sử quản lý gần nhất</h2><div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Thời điểm</th><th>Thao tác</th><th>Phiên bản kết quả</th></tr></thead>
       <tbody>{data.audit.length ? data.audit.map(a => <tr key={a.id}><td>{managementDate(a.at)}</td><td>{sitterLabel(a.action)}</td><td>{a.version ?? 'Chưa có'}</td></tr>)
         : <tr><td colSpan={3}>Chưa có thao tác quản lý.</td></tr>}</tbody></table></div></section>}
-    {contractOpen && <ContractDialog data={data} api={payrollApi} onClose={() => setContractOpen(false)} onSaved={() => { setContractOpen(false); refresh(); }} />}
     <Dialog open={Boolean(decision)} dismissible={!busy} className="workspace-dialog" intent={decision === 'SUSPEND' ? 'destructive' : 'default'}
       title={decision === 'SUSPEND' ? 'Tạm ngưng người chăm sóc' : 'Khôi phục người chăm sóc'} onClose={() => { if (!busy) { setDecision(null); operation.current = null; } }}
       footer={<Button type="submit" form="sitter-status-command" loading={busy}>{operation.current ? 'Thử lại cùng thao tác' : 'Xác nhận'}</Button>}>
@@ -163,7 +113,7 @@ function ProfileContent({ data, api, payrollApi, refresh }) {
   </>;
 }
 
-export function SitterManagementDetailPage({ api, payrollApi }) {
+export function SitterManagementDetailPage({ api }) {
   const { userId } = useParams(), location = useLocation();
   const load = useCallback(options => api.get(userId, options), [api, userId]);
   const resource = useApiResource(load), data = resource.data;
@@ -172,6 +122,6 @@ export function SitterManagementDetailPage({ api, payrollApi }) {
     <header className="workspace-page-heading"><div><h1>{data?.displayName ?? 'Hồ sơ người chăm sóc'}</h1>{data && <p>Mã nhân viên: {employeeCode || 'Chưa có mã'}</p>}</div>
       <button type="button" className="workspace-icon-button" aria-label="Tải lại hồ sơ" title="Tải lại hồ sơ" onClick={resource.retry}><RefreshCw size={17} /></button></header>
     <ManagementState resource={resource} title="hồ sơ" />
-    {resource.status === 'success' && <ProfileContent key={data.id + ':' + data.asOf} data={data} api={api} payrollApi={payrollApi} refresh={resource.retry} />}
+    {resource.status === 'success' && <ProfileContent key={data.id + ':' + data.asOf} data={data} api={api} refresh={resource.retry} />}
   </div>;
 }
