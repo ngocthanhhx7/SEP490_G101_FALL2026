@@ -5,40 +5,23 @@ import { OperationsTable } from '../../components/common/OperationsWorkspace.jsx
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { incidentApi } from '../../services/incident-api.js';
 import { bookingDate } from '../../utils/booking-presentation.js';
+import {
+  INCIDENT_CATEGORY_LABELS,
+  INCIDENT_REPORT_CATEGORIES,
+  INCIDENT_REPORTER_ROLE_LABELS,
+  INCIDENT_STATE_LABELS
+} from '../../constants/incident-fields.js';
 import './incidents.css';
 
 const STATE_LABELS = {
-  OPEN: 'Đang mở',
-  UNDER_REVIEW: 'Đang xử lý',
-  RESOLVED: 'Đã xử lý',
+  ...INCIDENT_STATE_LABELS,
   CLOSED: 'Đã xử lý'
 };
 
 // R3 15.1.1 / 15.2.1: five report types in the type filter dropdown.
-const FILTER_CATEGORIES = [
-  ['HEALTH_OBSERVATION', 'Thú cưng ốm hoặc bị thương'],
-  ['ACCESS', 'Không vào được nhà'],
-  ['PROPERTY', 'Hư hỏng đồ đạc'],
-  ['MISSING_PET', 'Thú cưng bị lạc'],
-  ['OTHER', 'Khác']
-];
-
-const CATEGORY_LABELS = {
-  HEALTH_OBSERVATION: 'Thú cưng ốm hoặc bị thương',
-  ACCESS: 'Không vào được nhà',
-  PROPERTY: 'Hư hỏng đồ đạc',
-  MISSING_PET: 'Thú cưng bị lạc',
-  SAFETY: 'An toàn',
-  BEHAVIOUR: 'Hành vi thú cưng',
-  OTHER: 'Khác'
-};
-
-const REPORTER_ROLE_LABELS = {
-  CUSTOMER: 'Khách hàng',
-  PET_SITTER: 'Người chăm sóc',
-  STAFF: 'Nhân viên',
-  ADMIN: 'Quản trị viên'
-};
+const FILTER_CATEGORIES = INCIDENT_REPORT_CATEGORIES;
+const CATEGORY_LABELS = INCIDENT_CATEGORY_LABELS;
+const REPORTER_ROLE_LABELS = INCIDENT_REPORTER_ROLE_LABELS;
 
 const TABS = [
   { id: 'OPEN', label: 'Đang mở', countKey: 'open' },
