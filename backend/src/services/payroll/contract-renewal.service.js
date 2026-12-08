@@ -55,6 +55,16 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
     employeeCode: row.employeeCode, targetVersion: row.targetVersion, replacesReference: row.replacesReference ?? null,
     archiveReference: row.archiveReference ?? null, state: row.state, templateVersion: row.templateVersion, termsHash: row.termsHash,
     terms: decrypt(row), signedAt: row.signedAt ?? null, createdAt: row.createdAt });
+  const SNAPSHOT_FIELDS = ['_id', 'employeeId', 'revision', 'reference', 'employeeCode', 'targetVersion', 'replacesReference', 'archiveReference',
+    'state', 'templateVersion', 'termsHash', 'encryptedTerms', 'signedAt', 'createdAt'];
+  const snapshotOf = row => Object.fromEntries(SNAPSHOT_FIELDS.filter(key => row[key] !== undefined).map(key => [key, row[key]]));
+  const commandIdFor = (actor, employeeId, key) => hash([actor.userId, 'contract-renewal', employeeId, key]);
+  const validKey = key => { if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Operation key required'); };
+  // A retry returns the result of the original command; the same key with another payload is refused.
+  const replay = async (prior, fingerprint, session = null) => {
+    if (prior.fingerprint !== fingerprint) fail('IDEMPOTENCY_CONFLICT', 'Operation key reused', 409);
+    return view(prior.snapshot ?? await Document.findById(prior.documentId).select('+encryptedTerms +archiveReference').session(session).lean());
+  };
 
   async function loadSubject(employeeId, session = null) {
     const user = await connection.collection('users').findOne({ _id: oid(employeeId), roles: 'PET_SITTER', synthetic: { $ne: true } },
@@ -67,20 +77,17 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
   }
 
   async function command(actor, employeeId, body, key, work) {
-    if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Operation key required');
-    const commandId = hash([actor.userId, 'contract-renewal', employeeId, key]), fingerprint = hash(body);
+    validKey(key);
+    const commandId = commandIdFor(actor, employeeId, key), fingerprint = hash(body);
     for (let attempt = 0; ; attempt++) try {
       return await uow.run(async session => {
         const current = await connection.collection('users').findOneAndUpdate({ _id: oid(actor.userId), roles: 'ADMIN', state: 'ACTIVE', synthetic: { $ne: true },
           ...(actor.authEpoch !== undefined ? { authEpoch: actor.authEpoch } : {}) }, { $inc: { contractGuard: 1 } }, { session, returnDocument: 'after' });
         if (!current) fail('FORBIDDEN', 'Current Admin required', 403);
         const prior = await Command.findById(commandId).session(session).lean();
-        if (prior) {
-          if (prior.fingerprint !== fingerprint) fail('IDEMPOTENCY_CONFLICT', 'Operation key reused', 409);
-          return view(await Document.findById(prior.documentId).select('+encryptedTerms +archiveReference').session(session).lean());
-        }
+        if (prior) return replay(prior, fingerprint, session);
         const row = await work(session);
-        await Command.create([{ _id: commandId, fingerprint, documentId: row._id }], { session });
+        await Command.create([{ _id: commandId, fingerprint, documentId: row._id, snapshot: snapshotOf(row) }], { session });
         return view(row);
       });
     } catch (error) { if (error.code !== 11000 || attempt >= 2) throw error; }
@@ -214,15 +221,21 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
       if (typeof body.archiveReference !== 'string' || !body.archiveReference.trim() || body.archiveReference.length > 160 || /[\x00-\x1f\x7f]/.test(body.archiveReference))
         fields.archiveReference = 'ARCHIVE_REQUIRED';
       if (Object.keys(fields).length) contractFieldError(fields);
+      validKey(key);
+      const archiveReference = body.archiveReference.trim();
+      const commandId = commandIdFor(actor, employeeId, key);
+      const fingerprint = hash({ documentId, action: 'SIGN', termsHash: body.termsHash, signedOn: body.signedOn, archiveReference, bothPartiesSigned: true });
+      const prior = await Command.findById(commandId).lean();
+      if (prior) return replay(prior, fingerprint);
       const row = await Document.findOne({ _id: documentId, employeeId: oid(employeeId), kind: 'RENEWAL' }).select('+encryptedTerms +archiveReference').lean();
-      // ACTIVATED with the same hash is a retry of a recorded signing; the payroll command replays its result.
+      // ACTIVATED with the same hash is a concurrent retry of the same key; the command record below decides its result.
       if (!row || !['ISSUED', 'ACTIVATED'].includes(row.state) || row.termsHash !== body.termsHash) fail('VERSION_CONFLICT', 'Current contract revision required', 409);
       const terms = decrypt(row);
       if (!normalizeContractGender(terms.gender)) contractFieldError({ gender: 'INVALID_GENDER' });
       const issuedOn = row.issuedAt ? contractDate(vietnamDate(row.issuedAt)) : null;
       if (body.signedOn !== terms.plannedSigningOn || (issuedOn && signedAt < issuedOn) || signedAt > contractDate(terms.effectiveOn))
         contractFieldError({ signedOn: 'SIGNING_DATE' });
-      const verifiedAt = at(), archiveReference = body.archiveReference.trim();
+      const verifiedAt = at();
       await recordSignedReplacement(actor, {
         employeeId, expectedVersion: row.targetVersion - 1, employmentType: terms.employmentType, salaryBasis: 'GROSS',
         monthlyBaseVnd: terms.monthlyBaseVnd, monthlyAllowanceVnd: terms.monthlyAllowanceVnd, payCycle: 'MONTHLY', weeklyMinutes: terms.weeklyMinutes,
@@ -235,9 +248,15 @@ export function createContractRenewalService({ connection, crypto, lookupSecret,
           const result = await Document.updateOne({ _id: row._id, kind: 'RENEWAL', state: 'ISSUED', termsHash: body.termsHash },
             { $set: { state: 'ACTIVATED', signedAt, verifiedAt, verifiedBy: oid(actor.userId), archiveReference, contractId: record._id } }, { session });
           if (result.matchedCount !== 1) fail('VERSION_CONFLICT', 'Current contract revision required', 409);
+          const signedRow = await Document.findById(row._id).select('+encryptedTerms +archiveReference').session(session).lean();
+          await Command.create([{ _id: commandId, fingerprint, documentId: row._id, snapshot: snapshotOf(signedRow) }], { session });
         }
       });
-      return view(await Document.findById(row._id).select('+encryptedTerms +archiveReference').lean());
+      // The command record is written in the transaction that recorded the contract. When the payroll command
+      // replayed instead (a concurrent request with the same key), that record belongs to the winning payload.
+      const recorded = await Command.findById(commandId).lean();
+      if (!recorded) fail('VERSION_CONFLICT', 'Current contract revision required', 409);
+      return replay(recorded, fingerprint);
     }
   };
 }

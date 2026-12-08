@@ -108,6 +108,13 @@ test('replacement contract goes draft -> printed -> signed and records the next 
   expect(edited).toMatchObject({ id: draft.id, reference: draft.reference, revision: draft.revision + 1, state: 'DRAFT' });
   await http('post', path).set('Idempotency-Key', 'renewal-draft-stale')
     .send({ expectedContractVersion: 1, expectedRevision: draft.revision, terms: terms() }).expect(409);
+  // A -> B -> replay A: the retry returns the original result A, not the document as B left it.
+  const replayedDraft = (await http('post', path).set('Idempotency-Key', 'renewal-draft-001')
+    .send({ expectedContractVersion: 1, expectedRevision: 0, terms: terms() })).body.data;
+  expect(replayedDraft).toEqual(draft);
+  expect(replayedDraft).toMatchObject({ revision: draft.revision, terms: { monthlyAllowanceVnd: 500000 } });
+  await http('post', path).set('Idempotency-Key', 'renewal-draft-001')
+    .send({ expectedContractVersion: 1, expectedRevision: 0, terms: terms({ monthlyAllowanceVnd: 600000 }) }).expect(409);
 
   const decisions = `${path}/${draft.id}/decisions`;
   const issued = (await http('post', decisions).set('Idempotency-Key', 'renewal-issue-001')
@@ -118,8 +125,16 @@ test('replacement contract goes draft -> printed -> signed and records the next 
 
   const signed = (await http('post', decisions).set('Idempotency-Key', 'renewal-sign-001').send(signBody).expect(200)).body.data;
   expect(signed).toMatchObject({ state: 'ACTIVATED', archiveReference: 'Tủ hồ sơ A1' });
+  // Same key and the same normalized payload replays the original result; any other signing payload is refused.
   const replay = (await http('post', decisions).set('Idempotency-Key', 'renewal-sign-001').send(signBody).expect(200)).body.data;
-  expect(replay).toMatchObject({ id: signed.id, state: 'ACTIVATED' });
+  expect(replay).toEqual(signed);
+  const padded = (await http('post', decisions).set('Idempotency-Key', 'renewal-sign-001')
+    .send({ ...signBody, archiveReference: '  Tủ hồ sơ A1 ' }).expect(200)).body.data;
+  expect(padded).toEqual(signed);
+  await http('post', decisions).set('Idempotency-Key', 'renewal-sign-001').send({ ...signBody, archiveReference: 'Tủ hồ sơ B2' }).expect(409);
+  await http('post', decisions).set('Idempotency-Key', 'renewal-issue-001').send(signBody).expect(409);
+  const archived = await connection.collection('employmentdocuments').findOne({ _id: new mongoose.Types.ObjectId(signed.id) });
+  expect(archived.archiveReference).toBe('Tủ hồ sơ A1');
 
   const contracts = await payroll.models.EmploymentContract.find({ employeeId: sitterId }).sort({ version: 1 }).select('+contractReference').lean();
   expect(contracts).toHaveLength(2);

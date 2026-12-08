@@ -13,7 +13,9 @@ export function employmentDocumentModels(connection) {
   document.index({ applicationId: 1, revision: 1 }, { unique: true });
   document.index({ reference: 1 }, { unique: true });
   const counter = new Schema({ _id: String, value: Number }, options);
-  const command = new Schema({ _id: String, fingerprint: String, documentId: Schema.Types.ObjectId }, options);
+  // `snapshot` keeps the stored document exactly as the command left it, so a retry replays that result even after
+  // later edits of the same document (terms stay encrypted). Older commands have no snapshot.
+  const command = new Schema({ _id: String, fingerprint: String, documentId: Schema.Types.ObjectId, snapshot: Schema.Types.Mixed }, options);
   return { EmploymentDocument: connection.models.EmploymentDocument ?? connection.model('EmploymentDocument', document),
     EmploymentDocumentCounter: connection.models.EmploymentDocumentCounter ?? connection.model('EmploymentDocumentCounter', counter),
     EmploymentDocumentCommand: connection.models.EmploymentDocumentCommand ?? connection.model('EmploymentDocumentCommand', command) };
