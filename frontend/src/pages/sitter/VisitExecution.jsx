@@ -657,33 +657,50 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                 {checkInBlockedByInstructions && (
                   <p role="alert">Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.</p>
                 )}
-                <label>
-                  <Camera size={18} aria-hidden="true" />
-                  Ảnh tại ca chăm sóc
-                  <input
-                    id="visit-check-in-photo"
-                    ref={input}
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    capture="environment"
-                    onChange={(event) => {
-                      const selected = event.target.files?.[0] ?? null;
-                      upload.current = null;
-                      if (
-                        selected &&
-                        (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                          selected.size < 1 ||
-                          selected.size > 5 * 1024 * 1024)
-                      ) {
-                        setFile(null);
-                        setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
-                        return;
-                      }
-                      setFileError('');
-                      setFile(selected);
-                    }}
-                  />
-                </label>
+                <div className="sitter-file-picker">
+                  <label className="sitter-file-picker__label" htmlFor="visit-check-in-photo">
+                    <Camera size={18} aria-hidden="true" />
+                    <span>Ảnh tại ca chăm sóc</span>
+                  </label>
+                  <div className="sitter-file-picker__control">
+                    <input
+                      id="visit-check-in-photo"
+                      ref={input}
+                      className="sitter-file-picker__input"
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      capture="environment"
+                      aria-label="Ảnh tại ca chăm sóc"
+                      onChange={(event) => {
+                        const selected = event.target.files?.[0] ?? null;
+                        upload.current = null;
+                        if (
+                          selected &&
+                          (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                            selected.size < 1 ||
+                            selected.size > 5 * 1024 * 1024)
+                        ) {
+                          setFile(null);
+                          setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
+                          return;
+                        }
+                        setFileError('');
+                        setFile(selected);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={locked}
+                      onClick={() => input.current?.click()}
+                    >
+                      {file ? 'Đổi ảnh' : 'Chọn ảnh'}
+                    </Button>
+                    <span className="sitter-file-picker__filename">
+                      {file ? file.name : 'Chưa chọn ảnh nào'}
+                    </span>
+                  </div>
+                </div>
                 <p className="visit-execution__hint">
                   JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
                 </p>
@@ -935,32 +952,50 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                     </p>
                   )}
                   {!checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
-                  <label>
-                    <Camera size={18} aria-hidden="true" />
-                    Ảnh tại ca chăm sóc
-                    <input
-                      ref={input}
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      capture="environment"
-                      onChange={(event) => {
-                        const selected = event.target.files?.[0] ?? null;
-                        upload.current = null;
-                        if (
-                          selected &&
-                          (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                            selected.size < 1 ||
-                            selected.size > 5 * 1024 * 1024)
-                        ) {
-                          setFile(null);
-                          setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
-                          return;
-                        }
-                        setFileError('');
-                        setFile(selected);
-                      }}
-                    />
-                  </label>
+                  <div className="sitter-file-picker">
+                    <label className="sitter-file-picker__label" htmlFor="visit-check-out-photo">
+                      <Camera size={18} aria-hidden="true" />
+                      <span>Ảnh tại ca chăm sóc</span>
+                    </label>
+                    <div className="sitter-file-picker__control">
+                      <input
+                        id="visit-check-out-photo"
+                        ref={input}
+                        className="sitter-file-picker__input"
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        capture="environment"
+                        aria-label="Ảnh tại ca chăm sóc"
+                        onChange={(event) => {
+                          const selected = event.target.files?.[0] ?? null;
+                          upload.current = null;
+                          if (
+                            selected &&
+                            (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                              selected.size < 1 ||
+                              selected.size > 5 * 1024 * 1024)
+                          ) {
+                            setFile(null);
+                            setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
+                            return;
+                          }
+                          setFileError('');
+                          setFile(selected);
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={locked}
+                        onClick={() => input.current?.click()}
+                      >
+                        {file ? 'Đổi ảnh' : 'Chọn ảnh'}
+                      </Button>
+                      <span className="sitter-file-picker__filename">
+                        {file ? file.name : 'Chưa chọn ảnh nào'}
+                      </span>
+                    </div>
+                  </div>
                   <p className="visit-execution__hint">
                     JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
                   </p>

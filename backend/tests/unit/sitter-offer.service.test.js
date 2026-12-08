@@ -100,11 +100,28 @@ describe('sitter offer projections and commands', () => {
     await expect(service.list({ ...actor, roles: ['CUSTOMER'] })).rejects.toMatchObject({ status: 403 });
   });
 
-  test('accepts assignment-state filters for the assigned schedule', async () => {
-    const repo = repository({ assignments: [{ id: VISIT, visitId: VISIT, sitterId: SITTER, state: 'ASSIGNED', version: 1,
-      startAt: '2026-10-16T02:00:00.000Z', endAt: '2026-10-16T03:00:00.000Z', serviceName: 'Chăm sóc chó', areaCode: 'Q1', pets: [] }] });
+  test('accepts assignment-state filters for the assigned schedule and preserves areaLabel', async () => {
+    const repo = repository({
+      assignments: [
+        {
+          id: VISIT, visitId: VISIT, sitterId: SITTER, state: 'ASSIGNED', version: 1,
+          startAt: '2026-10-16T02:00:00.000Z', endAt: '2026-10-16T03:00:00.000Z',
+          serviceName: 'Chăm sóc chó', areaCode: 'DISTRICT_HAI_BA_TRUNG', areaLabel: 'Khu vực Hai Bà Trưng', pets: []
+        },
+        {
+          id: 'visit-2', visitId: 'visit-2', sitterId: SITTER, state: 'ASSIGNED', version: 1,
+          startAt: '2026-10-16T04:00:00.000Z', endAt: '2026-10-16T05:00:00.000Z',
+          serviceName: 'Chăm sóc mèo', areaCode: 'Q1', pets: []
+        }
+      ]
+    });
     const service = createSitterOfferService({ repository: repo, clock: () => now });
-    await expect(service.assignments(actor, { state: 'ASSIGNED' })).resolves.toMatchObject({ items: [{ visitId: VISIT }] });
+    await expect(service.assignments(actor, { state: 'ASSIGNED' })).resolves.toMatchObject({
+      items: [
+        { visitId: VISIT, areaCode: 'DISTRICT_HAI_BA_TRUNG', areaLabel: 'Khu vực Hai Bà Trưng' },
+        { visitId: 'visit-2', areaCode: 'Q1', areaLabel: 'Q1' }
+      ]
+    });
   });
 
   test('accept rechecks eligibility and slot inside the repository command', async () => {
