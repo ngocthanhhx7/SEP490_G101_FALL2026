@@ -29,7 +29,7 @@
 .complaint-management .complaint-management__header h1 {
   margin: 0 0 0.55rem;
   color: var(--cm-ink-strong);
-  font: 400 var(--pwc-text-heading)/1.2 var(--pwc-font-display);
+  font: 800 var(--pwc-text-heading)/1.2 var(--pwc-font-body);
 }
 
 .complaint-management__header {

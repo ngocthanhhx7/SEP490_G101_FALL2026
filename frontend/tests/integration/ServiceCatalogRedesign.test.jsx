@@ -235,12 +235,12 @@ test.each([['desktop', renderDesktop], ['mobile', renderMobile]])(
 );
 
 describe('Service catalog desktop redesign states', () => {
-  test('renders breadcrumb, category chips from data, missing duration, unpublished price and image fallback', async () => {
+  test('omits breadcrumb on list page, renders category chips from data, missing duration, unpublished price and image fallback', async () => {
     const services = buildServices();
     renderDesktop('/services', () => Promise.resolve({ data: { available: true, services } }));
 
     expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
-    expect(screen.getByRole('navigation', { name: 'Đường dẫn' })).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Đường dẫn' })).not.toBeInTheDocument();
     expect(screen.getByText('7 dịch vụ')).toBeVisible();
 
     const chipsNav = screen.getByRole('group', { name: 'Nhóm dịch vụ' });

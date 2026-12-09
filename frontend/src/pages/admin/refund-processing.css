@@ -8,7 +8,7 @@
 .refund-processing__header { margin-block-end: 1.25rem; }
 .refund-processing__header h1 {
   margin: 0 0 .55rem;
-  font: 400 var(--pwc-text-heading)/1.2 var(--pwc-font-display);
+  font: 800 var(--pwc-text-heading)/1.2 var(--pwc-font-body);
 }
 .refund-processing > .pwc-notice { margin-block-end: 1rem; }
 .refund-processing__tabs, .refund-processing__links, .refund-processing__paging, .refund-processing__actions {

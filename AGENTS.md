@@ -30,7 +30,7 @@
 
 ## UI rules (all agents)
 
-- Chỉ dùng font `FC DK Cool Crayon` cho tiêu đề trang trí trên giao diện hướng đến khách hàng, gồm trang thương hiệu công khai và khu vực Customer. Màn quản lý của mọi vai trò (Admin, Staff, Sale Staff, Pet Sitter và vai trò vận hành mới), kể cả trang dùng chung, hộp thoại và trạng thái lỗi, dùng Nunito hoặc font sans-serif của giao diện. Dùng token `--pwc-font-display` để nhận font theo phạm vi giao diện. Chỉ khai báo font trang trí tại token của khu vực khách hàng.
+- Chỉ dùng font `FC DK Cool Crayon` cho tiêu đề trang trí trên giao diện thương hiệu hướng đến khách hàng (như trang chủ công khai và khu vực Customer). **Cấm tuyệt đối** dùng `FC DK Cool Crayon` hoặc biến trang trí trên màn hình quản lý / vận hành của bất kỳ vai trò nào (`Admin`, `Staff`, `Sale Staff`, `Pet Sitter` và mọi vai trò vận hành mới), kể cả trang dùng chung (`/account/*`, `/incidents`, `/notifications`), hộp thoại, trạng thái lỗi/rỗng và các tiêu đề chức năng. Chỉ khai báo `'FC DK Cool Crayon'` tại `--pwc-font-display` trong `.pwc-customer-typography`; không hardcode tên font này ở CSS thành phần hay trang khác, và mọi màn quản lý phải dùng `var(--pwc-font-body)` (Nunito / sans-serif).
 
 - `<select>`: tắt mũi tên native bằng CSS scoped (`appearance: none` kèm `-webkit-`, `-moz-`, `::-ms-expand { display: none }`). Không vẽ mũi tên thay thế. Giữ `<select>` thật, nhãn, viền focus, thao tác bàn phím, chiều cao tối thiểu 44 px. Ví dụ: `.staff-grooming__pay-fields select` trong `frontend/src/pages/staff/staff-grooming-resolution.css`.
 

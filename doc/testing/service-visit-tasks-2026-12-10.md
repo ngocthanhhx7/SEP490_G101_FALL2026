@@ -37,6 +37,10 @@ boolean. `SERVICE_TASK_LIMITS` giữ giới hạn backend; frontend có hằng t
 ứng. Server sinh `service-task-<n>` duy nhất trong từng `ServiceVersion`.
 Sửa danh mục tạo phiên bản mới; Mongoose khoá cả mảng và trường con.
 Danh mục công khai chỉ xuất `label` và `required`.
+Trang chi tiết dịch vụ (bố cục catalog mới) hiện mục "Việc trong mỗi buổi" ngay
+sau phạm vi dịch vụ khi dịch vụ có việc, có nơi thực hiện ngoài cửa hàng và
+chưa có bước `EXECUTION` trong quy trình chăm sóc; có bước đó thì phần quy
+trình chăm sóc thay thế, không có việc thì không hiện mục này.
 
 Checkout chốt `snapshots.serviceTasks` từ phiên bản được kiểm tra tại thời
 điểm đặt. Checklist gồm việc dịch vụ theo thứ tự, `pet-condition`, rồi việc

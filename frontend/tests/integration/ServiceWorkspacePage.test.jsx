@@ -235,3 +235,34 @@ test('Hộp xem dịch vụ hiển thị việc và nhãn bắt buộc', async (
   expect(within(dialog).getByText('Chải lông').closest('li')).toHaveTextContent('Bắt buộc');
   expect(within(dialog).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
 });
+
+test('combo editor shows live 1/2/5/10-visit preview, warns and blocks 10/10 single-visit cap, and allows 0/0', async () => {
+  const request = setup();
+  await action('Ưu đãi nhiều buổi');
+  const dialog = screen.getByRole('dialog');
+  const preview = await within(dialog).findByLabelText('Xem trước mức giảm theo số buổi');
+  expect(within(preview).getByText('1 buổi').nextSibling).toHaveTextContent('1%');
+  expect(within(preview).getByText('2 buổi').nextSibling).toHaveTextContent('2%');
+  expect(within(preview).getByText('5 buổi').nextSibling).toHaveTextContent('5%');
+  expect(within(preview).getByText('10 buổi').nextSibling).toHaveTextContent('10%');
+
+  const perVisitInput = within(dialog).getByLabelText('Giảm mỗi lượt (%)');
+  const maxInput = within(dialog).getByLabelText('Giảm tối đa (%)');
+  fireEvent.change(perVisitInput, { target: { value: '10' } });
+  fireEvent.change(maxInput, { target: { value: '10' } });
+  expect(await within(dialog).findByText(/khách đặt 1 buổi đã đạt mức giảm tối đa/i)).toBeVisible();
+  expect(within(preview).getByText('1 buổi').nextSibling).toHaveTextContent('10%');
+
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Thử lưu mức trần ở 1 buổi' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
+  expect(await within(dialog).findByText(/Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa/)).toBeVisible();
+  expect(request.mock.calls.filter(([, opt]) => opt?.method === 'POST')).toHaveLength(0);
+
+  fireEvent.change(perVisitInput, { target: { value: '0' } });
+  fireEvent.change(maxInput, { target: { value: '0' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/pricing/services/1/combo',
+    expect.objectContaining({ method: 'POST', body: expect.objectContaining({ comboPerVisitBps: 0, comboMaxBps: 0 }) })
+  ));
+});

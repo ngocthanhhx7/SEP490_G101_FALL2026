@@ -21,9 +21,9 @@
 .service-area-admin > header h1 {
   margin: 0 0 var(--pwc-space-2);
   color: var(--sa-ink-strong);
-  font-family: var(--pwc-font-display);
-  font-size: clamp(1.85rem, 3.4vw, 2.4rem);
-  font-weight: 400;
+  font-family: var(--pwc-font-body);
+  font-size: clamp(1.65rem, 3vw, 2.15rem);
+  font-weight: 800;
   line-height: 1.2;
 }
 

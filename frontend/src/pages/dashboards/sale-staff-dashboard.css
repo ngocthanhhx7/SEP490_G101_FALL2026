@@ -1,8 +1,9 @@
 .pwc-workspace-shell .pwc-sales-dashboard__heading h1 {
   margin: 0 0 8px;
   color: #0e0e2c;
-  font-family: var(--pwc-font-display);
-  font-size: clamp(2rem, 4vw, 3rem);
+  font-family: var(--pwc-font-body);
+  font-weight: 800;
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
   line-height: 1.2;
 }
 

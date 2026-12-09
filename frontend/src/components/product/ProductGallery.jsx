@@ -11,9 +11,9 @@ export function ProductGallery({ product }) {
   const [chosen, setChosen] = useState(null);
   const [failed, setFailed] = useState([]);
   const selected = photos.includes(chosen) ? chosen : photos[0];
-  if (photos.length < 2) return <ProductPhoto product={product} size="hero" />;
+  if (photos.length < 2) return <ProductPhoto product={product} size="hero" priority />;
   return <div className="pwc-gallery">
-    <ProductPhoto product={{ ...product, photos: [selected] }} size="hero" />
+    <ProductPhoto product={{ ...product, photos: [selected] }} size="hero" priority />
     <ul className="pwc-gallery-thumbs" aria-label="Ảnh sản phẩm">
       {photos.map((photo, index) => <li key={photo}>
         <button type="button" className="pwc-gallery-thumb" aria-pressed={photo === selected}

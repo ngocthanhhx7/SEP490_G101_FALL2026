@@ -1,5 +1,5 @@
 .sitter-assignments { max-width: var(--pwc-content-width); margin: auto; padding: var(--pwc-space-6); color: var(--pwc-ink); }
-.sitter-assignments h1 { font-family: var(--pwc-font-display); font-size: var(--pwc-text-heading); font-weight: 400; }
+.sitter-assignments h1 { font-family: var(--pwc-font-body); font-size: var(--pwc-text-heading); font-weight: 800; }
 .sitter-assignments h2 { font-size: var(--pwc-text-large); }
 .sitter-assignments__header { display: grid; gap: var(--pwc-space-2); margin-bottom: var(--pwc-space-6); }
 .sitter-assignments__header h1, .sitter-assignments__header p { margin: 0; }

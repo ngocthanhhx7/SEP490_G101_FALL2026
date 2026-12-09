@@ -35,6 +35,14 @@ function checkRatingSummary(summary) {
       || summary.average < 1 || summary.average > 5))) invalid();
   return summary;
 }
+function checkRatingDistribution(distribution) {
+  if (distribution === undefined) return null;
+  if (!distribution || typeof distribution !== 'object' || Array.isArray(distribution)) invalid();
+  for (const star of [1, 2, 3, 4, 5]) {
+    if (!money(distribution[star] ?? 0)) invalid();
+  }
+  return distribution;
+}
 function checkCart(cart) {
   if (!cart || !Array.isArray(cart.lines) || !money(cart.lineCount) || !money(cart.subtotal) || !money(cart.total)
     || !money(cart.deliveryFee) || typeof cart.hasUnavailable !== 'boolean'
@@ -67,11 +75,16 @@ export function createProductSalesApi(options) {
   const request = createApiClient(options);
   const id = encodeURIComponent;
   return {
-    async listProducts({ search, category, petType, page, limit } = {}, { signal } = {}) {
+    async listProducts({ search, category, petType, minPrice, maxPrice, inStock, minRating, sort, page, limit } = {}, { signal } = {}) {
       const params = new globalThis.URLSearchParams();
       if (search) params.set('search', search);
       if (category) params.set('category', category);
       if (petType) params.set('petType', petType);
+      if (minPrice !== undefined && minPrice !== '') params.set('minPrice', String(minPrice));
+      if (maxPrice !== undefined && maxPrice !== '') params.set('maxPrice', String(maxPrice));
+      if (inStock !== undefined && inStock !== '') params.set('inStock', String(inStock));
+      if (minRating !== undefined && minRating !== '') params.set('minRating', String(minRating));
+      if (sort && sort !== 'default') params.set('sort', sort);
       if (page !== undefined) params.set('page', page);
       if (limit !== undefined) params.set('limit', limit);
       const query = params.toString();
@@ -94,10 +107,11 @@ export function createProductSalesApi(options) {
       const response = await request(`/products/${id(productId)}/ratings?page=${page}&limit=${limit}`, { signal });
       if (!response.data || !Array.isArray(response.data.items)) invalid();
       const summary = checkRatingSummary(response.data.summary);
+      const distribution = checkRatingDistribution(response.data.distribution);
       const items = response.data.items.map(checkPublicRating);
       return {
         ...response,
-        data: { summary, items },
+        data: { summary, ...(distribution ? { distribution } : {}), items },
         meta: { ...response.meta, page: readPagination(response.data) }
       };
     },

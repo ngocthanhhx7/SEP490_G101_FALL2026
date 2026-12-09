@@ -64,9 +64,9 @@
 
 .staff-sitter-list .workspace-page-heading h1 {
   color: var(--sm-ink-strong);
-  font-family: var(--pwc-font-display);
-  font-size: clamp(1.85rem, 3.4vw, 2.4rem);
-  font-weight: 400;
+  font-family: var(--pwc-font-body);
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  font-weight: 800;
   line-height: 1.2;
 }
 

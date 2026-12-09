@@ -205,6 +205,9 @@ export function createPricingManagement({ repository, clock = Date.now }) {
       number(body.expectedVersion, 1, 1000000, true); instant(body.effectiveAt); text(body.reason, 2000);
       number(body.comboPerVisitBps, 0, 1000, true); number(body.comboMaxBps, 0, 1000, true);
       if (body.comboPerVisitBps > body.comboMaxBps) fail('VALIDATION_FAILED', 'Discount per visit exceeds maximum');
+      if (body.comboPerVisitBps > 0 && body.comboPerVisitBps >= body.comboMaxBps) {
+        fail('VALIDATION_FAILED', 'Per-visit discount must be lower than maximum cap');
+      }
       return repository.connection.transaction(async session => {
         const previous = await models.PricingPolicy.findOne({ serviceId }).sort({ version: -1 }).session(session).lean();
         if (!previous || previous.version !== body.expectedVersion) fail('VERSION_CONFLICT', 'Reload pricing policy', 409);
