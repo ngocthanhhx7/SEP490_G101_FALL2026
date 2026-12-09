@@ -66,7 +66,7 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
   fireEvent.change(skipReason(), { target: { value: reason } });
   fireEvent.click(save());
   expect(await screen.findByText('Checklist đã được lưu.')).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Đang chăm sóc' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Đang làm' })).toBeVisible();
   expect(screen.getByLabelText('Thực hiện nội dung dịch vụ')).toBeDisabled();
   expect(skipReason()).toBeDisabled();
   expect(skipReason()).toHaveValue(reason);
@@ -97,6 +97,7 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
   await waitFor(() => expect(api.executeVisit).toHaveBeenNthCalledWith(3, 'visit', 'check-outs', {
     expectedVersion: 7, mediaId: 'b'.repeat(64), customerNote: 'Milo uống nước và ăn đủ.'
   }, expect.any(String)));
+  expect(await screen.findByRole('heading', { name: 'Đã xong' })).toBeVisible();
 });
 
 test('ST-BKG-08 preserves an unsaved customer note across checklist save and saves it separately', async () => {

@@ -130,7 +130,7 @@ test('ST-ONB-11 rejects oversized image, non-image file and >4MP image with MSG4
 
   const portraitInput = screen.getByLabelText(/Ảnh chân dung/);
   fireEvent.change(portraitInput, { target: { files: [validImage('huge.jpg', 'image/jpeg', 6 * 1024 * 1024)] } });
-  expect(screen.getByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+  expect(screen.getByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.')).toBeVisible();
   expect(portraitInput.value).toBe('');
   expect(screen.queryByText('huge.jpg')).not.toBeInTheDocument();
 
@@ -138,7 +138,7 @@ test('ST-ONB-11 rejects oversized image, non-image file and >4MP image with MSG4
     type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });
   fireEvent.change(portraitInput, { target: { files: [docxFile] } });
-  expect(screen.getByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+  expect(screen.getByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.')).toBeVisible();
   expect(portraitInput.value).toBe('');
   expect(screen.queryByText('cv.docx')).not.toBeInTheDocument();
 
@@ -149,7 +149,7 @@ test('ST-ONB-11 rejects oversized image, non-image file and >4MP image with MSG4
   Object.defineProperty(img, 'naturalHeight', { value: 2000 });
   fireEvent.load(img);
   await waitFor(() => {
-    expect(screen.getByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và tối đa 4 megapixel.')).toBeVisible();
+    expect(screen.getByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.')).toBeVisible();
   });
   expect(screen.queryByText('wide.png')).not.toBeInTheDocument();
   expect(api.submit).not.toHaveBeenCalled();
