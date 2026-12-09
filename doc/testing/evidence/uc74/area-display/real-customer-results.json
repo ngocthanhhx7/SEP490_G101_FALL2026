@@ -1,0 +1,82 @@
+{
+  "source": "f8039194",
+  "backend": "real existing local Express/Mongo demo via Vite preview proxy; normal Customer session; no writes",
+  "catalogCount": 21,
+  "rows": [
+    {
+      "width": 1440,
+      "role": "CUSTOMER",
+      "collapsed": {
+        "asset": "/assets/index-DIYUMzGG.js",
+        "width": 1440,
+        "scroll": 1425,
+        "areas": [
+          {
+            "text": "Khu vực:\nKhu vực Hai Bà Trưng"
+          },
+          {
+            "text": "Khu vực:\nKhu vực Hai Bà Trưng"
+          }
+        ],
+        "ratings": [
+          "★★★★★\n★★★★★\n 4.4 / 5 (5 đánh giá)\n\nXem đánh giá (5)",
+          "★★★★★\n★★★★★\n 4.4 / 5 (5 đánh giá)\n\nXem đánh giá (5)"
+        ]
+      },
+      "expanded": null,
+      "collapseAgain": null,
+      "ratingDisclosure": true,
+      "search": true
+    },
+    {
+      "width": 390,
+      "role": "CUSTOMER",
+      "collapsed": {
+        "asset": "/assets/index-DIYUMzGG.js",
+        "width": 390,
+        "scroll": 390,
+        "areas": [
+          {
+            "text": "Khu vực:\nKhu vực Hai Bà Trưng"
+          },
+          {
+            "text": "Khu vực:\nKhu vực Hai Bà Trưng"
+          }
+        ],
+        "ratings": [
+          "★★★★★\n★★★★★\n 4.4 / 5 (5 đánh giá)\n\nXem đánh giá (5)",
+          "★★★★★\n★★★★★\n 4.4 / 5 (5 đánh giá)\n\nXem đánh giá (5)"
+        ]
+      },
+      "expanded": null,
+      "collapseAgain": null,
+      "ratingDisclosure": true,
+      "search": true
+    },
+    {
+      "width": 320,
+      "role": "CUSTOMER",
+      "collapsed": {
+        "asset": "/assets/index-DIYUMzGG.js",
+        "width": 320,
+        "scroll": 320,
+        "areas": [
+          {
+            "text": "Khu vực:\nKhu vực Hai Bà Trưng"
+          },
+          {
+            "text": "Khu vực:\nKhu vực Hai Bà Trưng"
+          }
+        ],
+        "ratings": [
+          "★★★★★\n★★★★★\n 4.4 / 5 (5 đánh giá)\n\nXem đánh giá (5)",
+          "★★★★★\n★★★★★\n 4.4 / 5 (5 đánh giá)\n\nXem đánh giá (5)"
+        ]
+      },
+      "expanded": null,
+      "collapseAgain": null,
+      "ratingDisclosure": true,
+      "search": true
+    }
+  ]
+}
