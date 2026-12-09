@@ -1,12 +1,19 @@
 import { ApiError } from './api-client.js';
 
-export async function listStaffBookings(request, { signal, cursor, search, from, to, state, limit = 20 } = {}) {
+export async function listStaffBookings(request, {
+  signal, cursor, search, from, to, state, workflow, location, channel, paymentState, sortBy, limit = 20
+} = {}) {
   const query = new globalThis.URLSearchParams({ limit: String(limit) });
   if (cursor) query.set('cursor', cursor);
   if (search) query.set('search', search);
   if (from) query.set('from', from);
   if (to) query.set('to', to);
   if (state) query.set('state', state);
+  if (workflow && workflow !== 'ALL') query.set('workflow', workflow);
+  if (location && location !== 'ALL') query.set('location', location);
+  if (channel && channel !== 'ALL') query.set('channel', channel);
+  if (paymentState && paymentState !== 'ALL') query.set('paymentState', paymentState);
+  if (sortBy) query.set('sortBy', sortBy);
 
   const result = await request('/staff/bookings?' + query, { signal });
   const items = Array.isArray(result.data) ? result.data : result.data?.items;

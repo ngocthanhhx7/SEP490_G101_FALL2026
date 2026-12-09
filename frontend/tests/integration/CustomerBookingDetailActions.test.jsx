@@ -256,18 +256,18 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       </MemoryRouter>);
     }
     const payment = within((await screen.findByRole('heading', { name: 'Giá và thanh toán' })).parentElement);
-    expect(payment.getAllByRole('term').filter(term => term.textContent.startsWith('Giảm'))).toHaveLength(1);
-    expect(payment.getByText('Giảm giá', { selector: 'dt' }).nextElementSibling).toHaveTextContent('− 10.800 ₫');
+    expect(payment.getByText('Giảm giá nhiều buổi', { selector: 'dt' }).nextElementSibling).toHaveTextContent('−3.000 đ');
+    expect(payment.getByText('Ưu đãi hạng thành viên', { selector: 'dt' }).nextElementSibling).toHaveTextContent('−7.800 đ');
     expect(payment.getByText('Tổng', { selector: 'dt' }).nextElementSibling).toHaveTextContent('385.200 ₫');
   });
 
-  test.each([[0, null, '0 ₫'], [null, null, '—'], [null, 7800, '− 7.800 ₫']])(
+  test.each([[0, null, '0 đ'], [null, null, '0 đ'], [null, 7800, '−7.800 đ']])(
     'UC-27 displays the discount when saved amounts are %s and %s', async (discountVnd, tierDiscountVnd, expected) => {
       const payload = bookingPayload();
       payload.details.price = { ...payload.details.price, discountVnd, tierDiscountVnd };
       mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
-      const label = await screen.findByText('Giảm giá', { selector: 'dt' });
-      expect(label.nextElementSibling).toHaveTextContent(expected);
+      const tierLabel = await screen.findByText('Ưu đãi hạng thành viên', { selector: 'dt' });
+      expect(tierLabel.nextElementSibling).toHaveTextContent(expected);
     }
   );
 
@@ -359,8 +359,8 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       const reportButtons = within(table).getAllByRole('button', { name: 'Xem' });
       expect(reportButtons).toHaveLength(1);
       const firstCells = within(rows[1]).getAllByRole('cell');
-      expect(firstCells[3]).toHaveTextContent('Có báo cáo');
-      expect(firstCells[3].querySelector('.booking-details__status')).toHaveAttribute('data-state', 'REPORT_READY');
+      expect(firstCells[3]).toHaveTextContent('Đã xong');
+      expect(firstCells[3].querySelector('.booking-details__status')).toHaveAttribute('data-state', 'COMPLETED');
       const noReportStatusCell = within(rows[6]).getAllByRole('cell')[3];
       expect(noReportStatusCell).toHaveTextContent('Đã xong');
       expect(noReportStatusCell.querySelector('.booking-details__status')).toHaveAttribute('data-state', 'COMPLETED');

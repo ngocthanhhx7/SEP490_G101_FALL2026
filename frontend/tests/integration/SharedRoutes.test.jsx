@@ -82,19 +82,24 @@ test.each([
   if (role === 'ADMIN') {
     fireEvent.click(navigation.getByRole('button', { name: 'Vận hành dịch vụ' }));
     for (const [label, path] of [
+      ['Đặt dịch vụ tại quầy', '/sale-staff/counter-booking'],
+      ['Tất cả lịch đặt', '/staff/bookings'],
+      ['Lịch tại cửa hàng', '/staff/grooming'],
       ['Điều phối ca', '/staff/dispatch'],
-      ['Lịch spa', '/staff/grooming'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
     }
+    fireEvent.click(navigation.getByRole('button', { name: 'Tài chính' }));
+    expect(navigation.getByRole('link', { name: 'Hóa đơn & chứng từ' })).toHaveAttribute('href', '/admin/billing-documents');
     fireEvent.click(navigation.getByRole('button', { name: 'Nhân sự & người dùng' }));
     expect(navigation.getByRole('link', { name: 'Duyệt đơn nghỉ' })).toHaveAttribute('href', '/staff/day-off-requests');
   } else {
     for (const [label, path] of [
       ['Điều phối ca', '/staff/dispatch'],
       ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
-      ['Lịch spa', '/staff/grooming'],
+      ['Lịch tại cửa hàng', '/staff/grooming'],
+      ['Hóa đơn & chứng từ', '/admin/billing-documents'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);

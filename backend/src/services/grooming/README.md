@@ -56,3 +56,8 @@ eligibility. This change does not claim these future actions are operational.
 Released pets and terminal appointments cease occupying time through the canonical
 appointment states; no second counter must be repaired. The initial receipt remains
 unchanged for an old command replay even if the appointment later evolves.
+
+Additional financial, schedule, and audit capabilities in this module:
+- `GET /api/v1/grooming/staff/facility-schedule` merges `GROOMING` appointments and `FACILITY` `VISIT_BASED` bookings read-only for the `Lịch tại cửa hàng` dashboard without collapsing underlying collections.
+- `grooming-surcharge.service.js` fails closed (`PRICING_POLICY_UNAVAILABLE`) when a pinned pricing policy/version is missing instead of substituting newer rules, and check-in persists surcharge consent evidence (`surchargeReason`, `surchargeConsentMethod`, `surchargeBeforeVnd`, `surchargeAfterVnd`, policy/price versions, actor) and writes `SURCHARGE_CONFIRMED` / `CASH_PAYMENT_RECORDED` audit events.
+- Customer appointment views include `payable`, `shopPayments`, `refunds`, and honest `invoiceStatus` (`NOT_DUE` / `PENDING_PROVIDER_CONFIG`). See `doc/api/billing-documents-and-service-booking-v1.md`.

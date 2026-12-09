@@ -8,7 +8,7 @@ const CANCEL_LEAD_MS = GROOMING_CANCEL_MIN_LEAD_MINUTES * 60000;
 
 // Reads upcoming shop grooming appointments and manages customer cancellation
 // (R3 7.2.1, GBR-40, MSG157-MSG159). Fails silently when shop grooming is disabled (404).
-export function useUpcomingGrooming({ enabled = true, getCsrfToken, createApi = createGroomingBookingApi, api: injectedApi = null, limit = 20 } = {}) {
+export function useUpcomingGrooming({ enabled = true, upcoming = true, getCsrfToken, createApi = createGroomingBookingApi, api: injectedApi = null, limit = 20 } = {}) {
   const api = useMemo(() => injectedApi ?? createApi({ getCsrfToken: getCsrfToken ?? (() => null) }), [injectedApi, createApi, getCsrfToken]);
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState(enabled ? 'loading' : 'idle');
@@ -38,7 +38,7 @@ export function useUpcomingGrooming({ enabled = true, getCsrfToken, createApi = 
     const controller = new AbortController();
     let active = true;
     setStatus('loading');
-    api.listAppointments({ upcoming: true, limit, signal: controller.signal }).then(data => {
+    api.listAppointments({ upcoming, limit, signal: controller.signal }).then(data => {
       if (!active) return;
       if (typeof data.serverNow === 'string' && Number.isFinite(Date.parse(data.serverNow))) {
         clockOffsetRef.current = Date.parse(data.serverNow) - Date.now();
@@ -59,7 +59,7 @@ export function useUpcomingGrooming({ enabled = true, getCsrfToken, createApi = 
       active = false;
       controller.abort();
     };
-  }, [api, enabled, injectedApi, limit, reloadTick]);
+  }, [api, enabled, upcoming, injectedApi, limit, reloadTick]);
 
   const requestCancel = useCallback(appointment => {
     if (!appointment || busyRef.current) return;

@@ -1,0 +1,829 @@
+import { Types } from 'mongoose';
+import { hasRole } from '../../utils/roles.js';
+import { digest, fail } from '../../validators/pet-care.validator.js';
+import {
+  parseBillingDocumentParams,
+  parseBillingListQuery,
+  parsePrintAuditBody
+} from '../../validators/billing-documents.validator.js';
+import { calculateGroomingPayable } from '../grooming/grooming-payable.service.js';
+
+const oid = value => new Types.ObjectId(String(value));
+const money = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const isoOrNull = value => {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+};
+
+const INVOICE_UNCONFIGURED_MESSAGE = 'Chưa cấu hình hồ sơ thuế pháp nhân và nhà cung cấp hóa đơn điện tử hợp lệ. Chứng từ hiển thị là phiếu xác nhận thanh toán, không thay thế hóa đơn thuế theo Nghị định 254/2026/NĐ-CP.';
+const LEGAL_DISCLAIMER = 'PHIẾU XÁC NHẬN THANH TOÁN — KHÔNG PHẢI HÓA ĐƠN ĐIỆN TỬ / HÓA ĐƠN THUẾ';
+
+function requireActiveActor(actor) {
+  if (!actor || actor.state !== 'ACTIVE' || actor.synthetic === true || typeof actor.userId !== 'string') {
+    fail('UNAUTHENTICATED', 'Authentication required', 401);
+  }
+}
+
+function canReadBillingHub(actor) {
+  return ['ADMIN', 'STAFF', 'SALE_STAFF'].some(role => hasRole(actor.roles, role));
+}
+
+function buildInvoiceInfo(status) {
+  return {
+    status,
+    providerConfigured: false,
+    taxProfileConfigured: false,
+    message: status === 'PENDING_PROVIDER_CONFIG'
+      ? INVOICE_UNCONFIGURED_MESSAGE
+      : 'Giao dịch chưa đến thời điểm lập hóa đơn hoặc đã hủy không phát sinh doanh thu.'
+  };
+}
+
+function bookingReceiptCode(booking) {
+  return booking.bookingCode ?? booking.code ?? `BK-${String(booking._id).slice(-8).toUpperCase()}`;
+}
+
+export function createBillingDocumentsService({ connection, clock = Date.now }) {
+  const col = name => connection.db.collection(name);
+  const now = () => new Date(clock());
+
+  async function safeFind(name, filter, options = {}) {
+    const exists = await connection.db.listCollections({ name }, { nameOnly: true }).toArray();
+    if (!exists.length) return [];
+    return col(name).find(filter, { maxTimeMS: 3000, ...options }).toArray();
+  }
+
+  async function batchUsers(userIds) {
+    const valid = [...new Set(userIds.filter(Boolean).map(String))].filter(v => Types.ObjectId.isValid(v));
+    if (!valid.length) return new Map();
+    const rows = await safeFind('users', { _id: { $in: valid.map(oid) } }, { projection: { displayName: 1 } });
+    return new Map(rows.map(row => [String(row._id), row.displayName ?? null]));
+  }
+
+  function bookingPaymentStatus(booking, collectedVnd, hasReconciliation) {
+    if (hasReconciliation) return 'RECONCILIATION_REQUIRED';
+    if (booking.paymentState === 'PAID') return 'PAID';
+    if (booking.state === 'AWAITING_PAYMENT') return 'AWAITING_PAYMENT';
+    if (['CANCELLED', 'PAYMENT_EXPIRED'].includes(booking.state) && collectedVnd === 0) return 'NO_CHARGE';
+    return collectedVnd > 0 ? 'PARTIAL' : 'UNPAID';
+  }
+
+  function computeGroomingBillingSummary(doc, payable, hasRecon) {
+    const agreedSurchargeSum = (doc.pets ?? [])
+      .filter(pet => pet.surchargeConsent === true && money(pet.surchargeVnd) > 0)
+      .reduce((sum, pet) => sum + money(pet.surchargeVnd), 0);
+    const hasReadyPayable = payable.valid && payable.readyPetCount > 0;
+    const totalServiceValueVnd = hasReadyPayable && payable.grossTotalVnd > 0
+      ? payable.grossTotalVnd
+      : money(doc.pricing?.totalVnd) + agreedSurchargeSum;
+    const prepaidCollected = doc.createdChannel === 'COUNTER' && doc.prepaid && doc.counterPaymentState !== 'AWAITING_PAYMENT'
+      ? money(doc.prepaid.amountVnd)
+      : 0;
+    const shopPaidFromArray = Array.isArray(doc.shopPayments) && doc.shopPayments.length > 0
+      ? doc.shopPayments.reduce((sum, entry) => sum + money(entry.amountVnd), 0)
+      : null;
+    const totalCollectedVnd = hasReadyPayable
+      ? (payable.prepaidAppliedVnd + payable.paidVnd)
+      : (prepaidCollected > 0
+        ? prepaidCollected + (shopPaidFromArray ?? 0)
+        : (shopPaidFromArray ?? money(doc.payment?.amountVnd)));
+    const isClosedNoCharge = ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(doc.status);
+    const remainingDueVnd = hasReadyPayable
+      ? payable.remainingDueVnd
+      : (isClosedNoCharge ? 0 : Math.max(0, totalServiceValueVnd - totalCollectedVnd));
+
+    let paymentStatus = 'UNPAID';
+    if (hasRecon) {
+      paymentStatus = 'RECONCILIATION_REQUIRED';
+    } else if (doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT') {
+      paymentStatus = 'AWAITING_PAYMENT';
+    } else if (isClosedNoCharge && totalCollectedVnd === 0) {
+      paymentStatus = 'NO_CHARGE';
+    } else if (remainingDueVnd === 0 && totalCollectedVnd > 0) {
+      paymentStatus = 'PAID';
+    } else if (totalCollectedVnd > 0) {
+      paymentStatus = 'PARTIAL';
+    }
+
+    return {
+      totalServiceValueVnd,
+      totalCollectedVnd,
+      remainingDueVnd,
+      tipVnd: payable.valid ? payable.tipVnd : 0,
+      paymentStatus
+    };
+  }
+
+  function productPaymentStatus(order, hasReconciliation) {
+    if (hasReconciliation) return 'RECONCILIATION_REQUIRED';
+    if (order.paid) return 'PAID';
+    if (order.status === 'CANCELLED') return 'NO_CHARGE';
+    if (order.status === 'AWAITING_PAYMENT') return 'AWAITING_PAYMENT';
+    return 'UNPAID';
+  }
+
+  async function list(actor, query = {}) {
+    requireActiveActor(actor);
+    if (!canReadBillingHub(actor)) fail('FORBIDDEN', 'Billing access denied', 403);
+    const parsed = parseBillingListQuery(query);
+
+    const isAdmin = hasRole(actor.roles, 'ADMIN');
+    const isStaff = hasRole(actor.roles, 'STAFF');
+    const isSaleStaff = hasRole(actor.roles, 'SALE_STAFF');
+    const onlyCounterScope = !isAdmin && !isStaff && isSaleStaff;
+    const allowProductOrders = isAdmin || isSaleStaff;
+    const allowServices = isAdmin || isStaff || isSaleStaff;
+
+    const fromDate = parsed.from ? new Date(`${parsed.from}T00:00:00+07:00`) : null;
+    const toDate = parsed.to ? new Date(new Date(`${parsed.to}T00:00:00+07:00`).getTime() + 86400000) : null;
+    const dateRange = fromDate || toDate
+      ? { ...(fromDate ? { $gte: fromDate } : {}), ...(toDate ? { $lt: toDate } : {}) }
+      : null;
+
+    const channelClause = onlyCounterScope || parsed.channel === 'COUNTER'
+      ? { createdChannel: 'COUNTER' }
+      : parsed.channel === 'ONLINE'
+        ? { createdChannel: { $ne: 'COUNTER' } }
+        : {};
+    const productChannelClause = onlyCounterScope || parsed.channel === 'COUNTER'
+      ? { channel: 'COUNTER' }
+      : parsed.channel === 'ONLINE'
+        ? { channel: { $ne: 'COUNTER' } }
+        : {};
+
+    const fetchLimit = 80;
+    const [bookings, groomingDocs, productOrders] = await Promise.all([
+      allowServices && (parsed.sourceType === 'ALL' || parsed.sourceType === 'BOOKING')
+        ? safeFind('bookings', {
+          counterProfileHidden: { $ne: true },
+          ...channelClause,
+          ...(dateRange ? { createdAt: dateRange } : {})
+        }, {
+          projection: {
+            _id: 1, bookingCode: 1, code: 1, customerId: 1, state: 1, paymentState: 1, paymentMode: 1,
+            createdChannel: 1, createdAt: 1, paidAt: 1, 'paymentSnapshot.amountVnd': 1,
+            'checkoutSnapshot.customerVisits.location': 1,
+            'checkoutSnapshot.customerVisits.snapshots.serviceName': 1
+          },
+          sort: { _id: -1 },
+          limit: fetchLimit
+        })
+        : Promise.resolve([]),
+      allowServices && (parsed.sourceType === 'ALL' || parsed.sourceType === 'GROOMING')
+        ? safeFind('groomingappointments', {
+          counterProfileHidden: { $ne: true },
+          ...channelClause,
+          ...(dateRange ? { bookedAt: dateRange } : {})
+        }, {
+          sort: { bookedAt: -1, _id: -1 },
+          limit: fetchLimit
+        })
+        : Promise.resolve([]),
+      allowProductOrders && (parsed.sourceType === 'ALL' || parsed.sourceType === 'PRODUCT_ORDER')
+        ? safeFind('productorders', {
+          ...productChannelClause,
+          ...(dateRange ? { createdAt: dateRange } : {})
+        }, {
+          projection: {
+            _id: 1, code: 1, channel: 1, receiveMethod: 1, customerId: 1, counterCustomerName: 1, status: 1,
+            paid: 1, paymentMethod: 1, total: 1, createdAt: 1, completedAt: 1,
+            'payment.paidAt': 1, 'payment.receipts': 1, 'cashPayment.receivedAt': 1
+          },
+          sort: { _id: -1 },
+          limit: fetchLimit
+        })
+        : Promise.resolve([])
+    ]);
+
+    const bookingIds = bookings.map(b => b._id);
+    const groomingIds = groomingDocs.map(g => g._id);
+    const [bookingPayments, groomingPayments, bookingRefunds, groomingRefunds, userNames] = await Promise.all([
+      bookingIds.length
+        ? safeFind('payments', {
+          $or: [{ bookingId: { $in: bookingIds } }, { 'bookingAllocations.bookingId': { $in: bookingIds } }],
+          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
+        }, { projection: { bookingId: 1, bookingAllocations: 1, state: 1, receiptMoney: 1, receivedAt: 1, verifiedAt: 1 } })
+        : Promise.resolve([]),
+      groomingIds.length
+        ? safeFind('payments', {
+          groomingAppointmentId: { $in: groomingIds },
+          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
+        }, { projection: { groomingAppointmentId: 1, state: 1, receiptMoney: 1 } })
+        : Promise.resolve([]),
+      bookingIds.length
+        ? safeFind('refunds', {
+          bookingId: { $in: bookingIds },
+          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+        }, { projection: { bookingId: 1, amountVnd: 1 } })
+        : Promise.resolve([]),
+      groomingIds.length
+        ? safeFind('refunds', {
+          appointmentId: { $in: groomingIds },
+          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+        }, { projection: { appointmentId: 1, amountVnd: 1 } })
+        : Promise.resolve([]),
+      batchUsers([
+        ...bookings.map(b => b.customerId),
+        ...groomingDocs.map(g => g.customerId),
+        ...productOrders.map(o => o.customerId)
+      ])
+    ]);
+
+    const paidByBooking = new Map();
+    const reconByBooking = new Map();
+    for (const p of bookingPayments) {
+      if (p.state === 'RECONCILIATION_REQUIRED') {
+        const targets = new Set();
+        if (p.bookingId) targets.add(String(p.bookingId));
+        if (Array.isArray(p.bookingAllocations)) {
+          for (const alloc of p.bookingAllocations) {
+            if (alloc?.bookingId) targets.add(String(alloc.bookingId));
+          }
+        }
+        for (const k of targets) {
+          reconByBooking.set(k, (reconByBooking.get(k) ?? 0) + 1);
+        }
+        continue;
+      }
+      if (Array.isArray(p.bookingAllocations) && p.bookingAllocations.length > 0) {
+        for (const alloc of p.bookingAllocations) {
+          const k = String(alloc.bookingId);
+          paidByBooking.set(k, (paidByBooking.get(k) ?? 0) + money(alloc.amountVnd));
+        }
+      } else if (p.bookingId) {
+        const k = String(p.bookingId);
+        paidByBooking.set(k, (paidByBooking.get(k) ?? 0) + money(p.receiptMoney?.amountVnd));
+      }
+    }
+
+    const reconByGrooming = new Map();
+    for (const p of groomingPayments) {
+      if (p.state === 'RECONCILIATION_REQUIRED' && p.groomingAppointmentId) {
+        const k = String(p.groomingAppointmentId);
+        reconByGrooming.set(k, (reconByGrooming.get(k) ?? 0) + 1);
+      }
+    }
+
+    const refundedByBooking = new Map();
+    for (const r of bookingRefunds) {
+      const k = String(r.bookingId);
+      refundedByBooking.set(k, (refundedByBooking.get(k) ?? 0) + money(r.amountVnd));
+    }
+    const refundedByGrooming = new Map();
+    for (const r of groomingRefunds) {
+      const k = String(r.appointmentId);
+      refundedByGrooming.set(k, (refundedByGrooming.get(k) ?? 0) + money(r.amountVnd));
+    }
+
+    const rows = [
+      ...bookings.map(b => {
+        const key = String(b._id);
+        const code = bookingReceiptCode(b);
+        const visits = b.checkoutSnapshot?.customerVisits ?? [];
+        const locations = [...new Set(visits.map(v => v.location).filter(Boolean))];
+        const serviceNames = [...new Set(visits.map(v => v.snapshots?.serviceName).filter(Boolean))];
+        const totalValue = money(b.paymentSnapshot?.amountVnd);
+        const collected = paidByBooking.get(key) ?? (b.paymentState === 'PAID' ? totalValue : 0);
+        const refunded = refundedByBooking.get(key) ?? 0;
+        const reconCount = reconByBooking.get(key) ?? 0;
+        const paymentStatus = bookingPaymentStatus(b, collected, reconCount > 0);
+        const invoiceStatus = b.paymentState === 'PAID' || b.state === 'COMPLETED' ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+        return {
+          sourceType: 'BOOKING',
+          sourceId: key,
+          referenceCode: code,
+          receiptNumber: `PT-${code}`,
+          customerName: b.customerId ? (userNames.get(String(b.customerId)) ?? null) : null,
+          title: serviceNames.join(', ') || 'Dịch vụ chăm sóc thú cưng',
+          bookingChannel: b.createdChannel ?? 'ONLINE',
+          serviceLocation: locations.length === 1 ? locations[0] : (locations.length > 1 ? 'MIXED' : 'HOME'),
+          executionWorkflow: 'VISIT_BASED',
+          totalServiceValueVnd: totalValue,
+          collectedVnd: collected,
+          refundedVnd: refunded,
+          remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : Math.max(0, totalValue - collected),
+          tipVnd: 0,
+          paymentStatus,
+          reconciliationCount: reconCount,
+          invoiceStatus,
+          occurredAt: isoOrNull(b.paidAt ?? b.createdAt)
+        };
+      }),
+      ...groomingDocs.map(g => {
+        const key = String(g._id);
+        const payable = calculateGroomingPayable(g);
+        const reconCount = reconByGrooming.get(key) ?? 0;
+        const summary = computeGroomingBillingSummary(g, payable, reconCount > 0);
+        const refunded = refundedByGrooming.get(key) ?? 0;
+        const invoiceStatus = summary.paymentStatus === 'PAID' || summary.paymentStatus === 'PARTIAL' || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(g.status)
+          ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+        const serviceNames = [...new Set((g.pets ?? []).flatMap(p => (p.services ?? []).map(s => s.name)).filter(Boolean))];
+        return {
+          sourceType: 'GROOMING',
+          sourceId: key,
+          referenceCode: g.code,
+          receiptNumber: `PT-${g.code}`,
+          customerName: g.customerId ? (userNames.get(String(g.customerId)) ?? null) : null,
+          title: serviceNames.join(', ') || 'Spa / Grooming tại cửa hàng',
+          bookingChannel: g.createdChannel ?? 'ONLINE',
+          serviceLocation: 'FACILITY',
+          executionWorkflow: 'GROOMING',
+          totalServiceValueVnd: summary.totalServiceValueVnd,
+          collectedVnd: summary.totalCollectedVnd,
+          refundedVnd: refunded,
+          remainingDueVnd: summary.remainingDueVnd,
+          tipVnd: summary.tipVnd,
+          paymentStatus: summary.paymentStatus,
+          reconciliationCount: reconCount,
+          invoiceStatus,
+          occurredAt: isoOrNull(g.handedBackAt ?? g.payment?.paidAt ?? g.prepaid?.paidAt ?? g.bookedAt)
+        };
+      }),
+      ...productOrders.map(o => {
+        const key = String(o._id);
+        const receipts = o.payment?.receipts ?? [];
+        const reconCount = receipts.filter(r => r.state === 'RECONCILIATION_REQUIRED').length;
+        const totalValue = money(o.total);
+        const collected = o.paid ? totalValue : 0;
+        const paymentStatus = productPaymentStatus(o, reconCount > 0);
+        const invoiceStatus = o.paid || ['DELIVERED', 'PICKED_UP', 'COMPLETED'].includes(o.status)
+          ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+        return {
+          sourceType: 'PRODUCT_ORDER',
+          sourceId: key,
+          referenceCode: o.code,
+          receiptNumber: `PT-${o.code}`,
+          customerName: o.counterCustomerName || (o.customerId ? (userNames.get(String(o.customerId)) ?? null) : null) || 'Khách lẻ tại quầy',
+          title: 'Đơn hàng sản phẩm',
+          bookingChannel: o.channel === 'COUNTER' ? 'COUNTER' : 'ONLINE',
+          serviceLocation: o.channel === 'COUNTER' || o.receiveMethod === 'PICKUP' ? 'FACILITY' : 'HOME',
+          executionWorkflow: 'PRODUCT_SALE',
+          totalServiceValueVnd: totalValue,
+          collectedVnd: collected,
+          refundedVnd: 0,
+          remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : totalValue,
+          tipVnd: 0,
+          paymentStatus,
+          reconciliationCount: reconCount,
+          invoiceStatus,
+          occurredAt: isoOrNull(o.cashPayment?.receivedAt ?? o.payment?.paidAt ?? o.createdAt)
+        };
+      })
+    ];
+
+    const searchLower = parsed.search.toLowerCase();
+    const filtered = rows
+      .filter(row => {
+        if (parsed.paymentState !== 'ALL' && row.paymentStatus !== parsed.paymentState) return false;
+        if (parsed.invoiceState !== 'ALL' && row.invoiceStatus !== parsed.invoiceState) return false;
+        if (searchLower) {
+          const hay = [row.referenceCode, row.receiptNumber, row.customerName, row.title].filter(Boolean).join(' ').toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Date.parse(b.occurredAt ?? 0) - Date.parse(a.occurredAt ?? 0));
+
+    const summary = filtered.reduce((acc, row) => ({
+      totalCollectedVnd: acc.totalCollectedVnd + row.collectedVnd,
+      totalRefundedVnd: acc.totalRefundedVnd + row.refundedVnd,
+      netCollectedVnd: acc.netCollectedVnd + (row.collectedVnd - row.refundedVnd),
+      reconciliationCount: acc.reconciliationCount + (row.reconciliationCount > 0 ? 1 : 0),
+      pendingInvoiceCount: acc.pendingInvoiceCount + (row.invoiceStatus === 'PENDING_PROVIDER_CONFIG' ? 1 : 0),
+      eInvoiceProviderConfigured: false,
+      taxProfileConfigured: false
+    }), {
+      totalCollectedVnd: 0,
+      totalRefundedVnd: 0,
+      netCollectedVnd: 0,
+      reconciliationCount: 0,
+      pendingInvoiceCount: 0,
+      eInvoiceProviderConfigured: false,
+      taxProfileConfigured: false
+    });
+
+    return {
+      summary,
+      items: filtered.slice(0, parsed.limit)
+    };
+  }
+
+  async function read(actor, rawSourceType, rawSourceId) {
+    requireActiveActor(actor);
+    const { sourceType, sourceId } = parseBillingDocumentParams({ sourceType: rawSourceType, sourceId: rawSourceId });
+    const isAdmin = hasRole(actor.roles, 'ADMIN');
+    const isStaff = hasRole(actor.roles, 'STAFF');
+    const isSaleStaff = hasRole(actor.roles, 'SALE_STAFF');
+    const isCustomer = hasRole(actor.roles, 'CUSTOMER');
+    if (!isAdmin && !isStaff && !isSaleStaff && !isCustomer) {
+      fail('FORBIDDEN', 'Billing document access denied', 403);
+    }
+
+    if (sourceType === 'BOOKING') {
+      const booking = await col('bookings').findOne({ _id: oid(sourceId), counterProfileHidden: { $ne: true } });
+      if (!booking) fail('RESOURCE_NOT_FOUND', 'Document not found', 404);
+      if (isCustomer && !isAdmin && !isStaff && !isSaleStaff && String(booking.customerId) !== actor.userId) {
+        fail('RESOURCE_NOT_FOUND', 'Document not found', 404);
+      }
+      if (!isAdmin && !isStaff && isSaleStaff && booking.createdChannel !== 'COUNTER') {
+        fail('FORBIDDEN', 'Counter sales role can only view counter documents', 403);
+      }
+      const [payments, refunds] = await Promise.all([
+        safeFind('payments', {
+          $or: [{ bookingId: booking._id }, { 'bookingAllocations.bookingId': booking._id }],
+          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
+        }, { sort: { verifiedAt: -1, receivedAt: -1, _id: -1 }, limit: 20 }),
+        safeFind('refunds', {
+          bookingId: booking._id,
+          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+        }, { sort: { recordedAt: -1, _id: -1 }, limit: 30 })
+      ]);
+      const userNames = await batchUsers([
+        booking.customerId,
+        ...payments.map(p => p.receivedBy)
+      ]);
+      const quote = booking.checkoutSnapshot?.quote ?? {};
+      const visits = booking.checkoutSnapshot?.customerVisits ?? [];
+      const baseVnd = money(quote.baseVnd);
+      const surchargeVnd = money(quote.surchargeVnd);
+      const grossVnd = baseVnd + surchargeVnd;
+      const comboDiscountVnd = money(quote.discountVnd);
+      const tierDiscountVnd = money(quote.tierDiscountVnd);
+      const pickupFeeVnd = money(quote.pickupFeeVnd);
+      const orderFeeVnd = money(quote.orderFeeVnd);
+      const totalVnd = money(quote.totalVnd) || money(booking.paymentSnapshot?.amountVnd);
+      const code = bookingReceiptCode(booking);
+      const mappedPayments = payments.map(p => {
+        const alloc = Array.isArray(p.bookingAllocations)
+          ? p.bookingAllocations.find(entry => String(entry.bookingId) === String(booking._id))
+          : null;
+        const allocatedAmount = alloc ? money(alloc.amountVnd) : money(p.receiptMoney?.amountVnd);
+        return {
+          paymentId: String(p._id),
+          method: p.provider === 'COUNTER_CASH' ? 'CASH' : (p.provider ?? 'VIETQR'),
+          state: p.state,
+          amountVnd: allocatedAmount,
+          ...(Number.isSafeInteger(p.counterTotalVnd) && p.counterTotalVnd !== allocatedAmount
+            ? { allocatedFromBasketTotalVnd: p.counterTotalVnd } : {}),
+          cashGivenVnd: Number.isSafeInteger(p.cashGivenVnd) ? p.cashGivenVnd : null,
+          changeVnd: Number.isSafeInteger(p.changeVnd) ? p.changeVnd : null,
+          tipVnd: 0,
+          paidAt: isoOrNull(p.verifiedAt ?? p.receivedAt),
+          receivedByName: p.receivedBy ? (userNames.get(String(p.receivedBy)) ?? null) : null,
+          transactionReference: p.providerTransactionReference ?? null
+        };
+      });
+      const totalCollectedVnd = mappedPayments
+        .filter(p => p.state !== 'RECONCILIATION_REQUIRED')
+        .reduce((sum, p) => sum + p.amountVnd, 0) || (booking.paymentState === 'PAID' ? totalVnd : 0);
+      if (!mappedPayments.length && booking.paymentState === 'PAID' && totalVnd > 0) {
+        mappedPayments.push({
+          paymentId: booking.counterReceiptId ?? `paid:${booking._id}`,
+          method: booking.createdChannel === 'COUNTER' ? 'COUNTER_CASH' : (booking.paymentMode ?? 'PREPAID'),
+          state: booking.createdChannel === 'COUNTER' ? 'COUNTER_VERIFIED' : 'VERIFIED',
+          amountVnd: totalVnd,
+          cashGivenVnd: null,
+          changeVnd: null,
+          tipVnd: 0,
+          paidAt: isoOrNull(booking.paidAt ?? booking.createdAt),
+          receivedByName: null,
+          transactionReference: null
+        });
+      }
+      const totalRefundedVnd = refunds.reduce((sum, r) => sum + money(r.amountVnd), 0);
+      const hasRecon = mappedPayments.some(p => p.state === 'RECONCILIATION_REQUIRED');
+      const paymentStatus = bookingPaymentStatus(booking, totalCollectedVnd, hasRecon);
+      const invoiceStatus = booking.paymentState === 'PAID' || booking.state === 'COMPLETED' ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+      const locations = [...new Set(visits.map(v => v.location).filter(Boolean))];
+      return {
+        documentType: 'PAYMENT_RECEIPT',
+        legalDisclaimer: LEGAL_DISCLAIMER,
+        receiptNumber: `PT-${code}`,
+        sourceType: 'BOOKING',
+        sourceId: String(booking._id),
+        referenceCode: code,
+        bookingChannel: booking.createdChannel ?? 'ONLINE',
+        serviceLocation: locations.length === 1 ? locations[0] : (locations.length > 1 ? 'MIXED' : 'HOME'),
+        executionWorkflow: 'VISIT_BASED',
+        customer: {
+          name: booking.customerId ? (userNames.get(String(booking.customerId)) ?? 'Khách hàng') : 'Khách hàng',
+          isCounterProfile: booking.createdChannel === 'COUNTER'
+        },
+        pets: [...new Set(visits.flatMap(v => (v.snapshots?.pets ?? []).map(p => p?.name).filter(Boolean)))],
+        scheduleSummary: {
+          visitCount: visits.length || booking.originalVisitCount || 0,
+          firstStartAt: isoOrNull(visits[0]?.startAt),
+          serviceNames: [...new Set(visits.map(v => v.snapshots?.serviceName).filter(Boolean))]
+        },
+        lineItems: {
+          baseVnd,
+          surchargeVnd,
+          grossVnd,
+          comboBps: Number.isSafeInteger(quote.comboBps) ? quote.comboBps : 0,
+          comboDiscountVnd,
+          tierCode: quote.tier?.code ?? null,
+          tierDiscountBps: Number.isSafeInteger(quote.tier?.discountBps) ? quote.tier.discountBps : 0,
+          tierDiscountVnd,
+          pickupFeeVnd,
+          orderFeeVnd,
+          postCheckInSurchargeVnd: 0,
+          agreedSurcharges: [],
+          totalVnd
+        },
+        payments: mappedPayments,
+        refunds: refunds.map(r => ({
+          id: String(r._id),
+          amountVnd: money(r.amountVnd),
+          state: r.state ?? 'RECORDED',
+          sourceType: r.sourceType ?? null,
+          reason: r.reason ?? null,
+          recordedAt: isoOrNull(r.recordedAt)
+        })),
+        summary: {
+          totalServiceValueVnd: totalVnd,
+          totalCollectedVnd,
+          totalRefundedVnd,
+          remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : Math.max(0, totalVnd - totalCollectedVnd),
+          tipVnd: 0,
+          paymentStatus
+        },
+        invoice: buildInvoiceInfo(invoiceStatus)
+      };
+    }
+
+    if (sourceType === 'GROOMING') {
+      const doc = await col('groomingappointments').findOne({ _id: oid(sourceId), counterProfileHidden: { $ne: true } });
+      if (!doc) fail('RESOURCE_NOT_FOUND', 'Document not found', 404);
+      if (isCustomer && !isAdmin && !isStaff && !isSaleStaff && String(doc.customerId) !== actor.userId) {
+        fail('RESOURCE_NOT_FOUND', 'Document not found', 404);
+      }
+      if (!isAdmin && !isStaff && isSaleStaff && doc.createdChannel !== 'COUNTER') {
+        fail('FORBIDDEN', 'Counter sales role can only view counter documents', 403);
+      }
+      const payable = calculateGroomingPayable(doc);
+      const [payments, refunds] = await Promise.all([
+        safeFind('payments', {
+          $or: [{ groomingAppointmentId: doc._id }, ...(doc.counterCheckoutId ? [{ counterReceiptId: doc.counterCheckoutId }] : [])],
+          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
+        }, { sort: { verifiedAt: -1, receivedAt: -1, _id: -1 }, limit: 20 }),
+        safeFind('refunds', {
+          appointmentId: doc._id,
+          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+        }, { sort: { recordedAt: -1, _id: -1 }, limit: 30 })
+      ]);
+      const userNames = await batchUsers([
+        doc.customerId,
+        doc.prepaid?.receivedBy,
+        ...(doc.shopPayments ?? []).map(p => p.receivedBy)
+      ]);
+      const paymentLines = [];
+      if (doc.createdChannel === 'COUNTER' && doc.prepaid) {
+        paymentLines.push({
+          paymentId: doc.prepaid.receiptId ?? doc.counterCheckoutId ?? `prepaid:${doc._id}`,
+          method: doc.prepaid.method === 'COUNTER_CASH' ? 'CASH' : 'VIETQR',
+          state: 'COUNTER_VERIFIED',
+          amountVnd: money(doc.prepaid.amountVnd),
+          cashGivenVnd: null,
+          changeVnd: null,
+          tipVnd: 0,
+          paidAt: isoOrNull(doc.prepaid.paidAt),
+          receivedByName: doc.prepaid.receivedBy ? (userNames.get(String(doc.prepaid.receivedBy)) ?? null) : null,
+          transactionReference: payments.find(p => p.counterReceiptId === doc.counterCheckoutId)?.providerTransactionReference ?? null,
+          label: 'Trả trước tại quầy'
+        });
+      }
+      for (const sp of doc.shopPayments ?? []) {
+        paymentLines.push({
+          paymentId: sp.paymentId,
+          method: sp.method,
+          state: 'VERIFIED',
+          amountVnd: money(sp.amountVnd),
+          cashGivenVnd: Number.isSafeInteger(sp.cashGivenVnd) ? sp.cashGivenVnd : null,
+          changeVnd: Number.isSafeInteger(sp.changeVnd) ? sp.changeVnd : null,
+          tipVnd: money(sp.tipVnd),
+          paidAt: isoOrNull(sp.paidAt),
+          receivedByName: sp.receivedBy ? (userNames.get(String(sp.receivedBy)) ?? null) : null,
+          transactionReference: sp.providerTransactionReference ?? null,
+          label: 'Thanh toán tại cửa hàng'
+        });
+      }
+      if (!paymentLines.length && doc.payment?.amountVnd > 0) {
+        paymentLines.push({
+          paymentId: `legacy:${doc._id}`,
+          method: doc.payment.method ?? 'CASH',
+          state: 'VERIFIED',
+          amountVnd: money(doc.payment.amountVnd),
+          cashGivenVnd: Number.isSafeInteger(doc.payment.cashGivenVnd) ? doc.payment.cashGivenVnd : null,
+          changeVnd: Number.isSafeInteger(doc.payment.changeVnd) ? doc.payment.changeVnd : null,
+          tipVnd: money(doc.payment.tipVnd),
+          paidAt: isoOrNull(doc.payment.paidAt),
+          receivedByName: doc.payment.receivedBy ? (userNames.get(String(doc.payment.receivedBy)) ?? null) : null,
+          transactionReference: null,
+          label: 'Thanh toán tại cửa hàng'
+        });
+      }
+      const agreedSurcharges = (doc.pets ?? [])
+        .filter(pet => pet.surchargeConsent === true && money(pet.surchargeVnd) > 0)
+        .map(pet => ({
+          petName: pet.petSnapshot?.name ?? 'Thú cưng',
+          label: pet.surchargeLabel ?? pet.surchargeRuleCode ?? 'Phụ phí phát sinh',
+          amountVnd: money(pet.surchargeVnd),
+          reason: pet.surchargeReason ?? null,
+          policyVersion: pet.surchargePolicyVersion ?? null,
+          consentMethod: pet.surchargeConsentMethod ?? null,
+          consentedAt: isoOrNull(pet.surchargeConsentAt)
+        }));
+      const hasRecon = payments.some(p => p.state === 'RECONCILIATION_REQUIRED');
+      const groomingSummary = computeGroomingBillingSummary(doc, payable, hasRecon);
+      const totalRefundedVnd = refunds.reduce((sum, r) => sum + money(r.amountVnd), 0);
+      const invoiceStatus = groomingSummary.paymentStatus === 'PAID' || groomingSummary.paymentStatus === 'PARTIAL' || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(doc.status)
+        ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+      return {
+        documentType: 'PAYMENT_RECEIPT',
+        legalDisclaimer: LEGAL_DISCLAIMER,
+        receiptNumber: `PT-${doc.code}`,
+        sourceType: 'GROOMING',
+        sourceId: String(doc._id),
+        referenceCode: doc.code,
+        bookingChannel: doc.createdChannel ?? 'ONLINE',
+        serviceLocation: 'FACILITY',
+        executionWorkflow: 'GROOMING',
+        customer: {
+          name: doc.customerId ? (userNames.get(String(doc.customerId)) ?? 'Khách hàng') : 'Khách hàng',
+          isCounterProfile: doc.createdChannel === 'COUNTER'
+        },
+        pets: (doc.pets ?? []).map(p => p.petSnapshot?.name).filter(Boolean),
+        scheduleSummary: {
+          visitCount: 1,
+          firstStartAt: isoOrNull(doc.slot?.startAt),
+          serviceNames: [...new Set((doc.pets ?? []).flatMap(p => (p.services ?? []).map(s => s.name)).filter(Boolean))]
+        },
+        lineItems: {
+          baseVnd: payable.valid && payable.serviceSubtotalVnd > 0 ? payable.serviceSubtotalVnd : money(doc.pricing?.subtotalVnd),
+          surchargeVnd: 0,
+          grossVnd: payable.valid && payable.serviceSubtotalVnd > 0 ? payable.serviceSubtotalVnd : money(doc.pricing?.subtotalVnd),
+          comboBps: 0,
+          comboDiscountVnd: 0,
+          tierCode: doc.tier?.code ?? null,
+          tierDiscountBps: doc.tier?.discountBlockedReason ? 0 : (doc.tier?.discountBps ?? 0),
+          tierDiscountVnd: payable.valid ? payable.tierDiscountVnd : money(doc.pricing?.tierDiscountVnd),
+          pickupFeeVnd: payable.valid ? payable.pickupFeeVnd : money(doc.pricing?.pickupFeeVnd),
+          orderFeeVnd: 0,
+          postCheckInSurchargeVnd: payable.valid ? payable.surchargeVnd : agreedSurcharges.reduce((s, x) => s + x.amountVnd, 0),
+          agreedSurcharges,
+          totalVnd: groomingSummary.totalServiceValueVnd
+        },
+        payments: paymentLines,
+        refunds: refunds.map(r => ({
+          id: String(r._id),
+          amountVnd: money(r.amountVnd),
+          state: r.state ?? 'RECORDED',
+          sourceType: r.sourceType ?? null,
+          reason: r.reason ?? null,
+          recordedAt: isoOrNull(r.recordedAt)
+        })),
+        summary: {
+          totalServiceValueVnd: groomingSummary.totalServiceValueVnd,
+          totalCollectedVnd: groomingSummary.totalCollectedVnd,
+          totalRefundedVnd,
+          remainingDueVnd: groomingSummary.remainingDueVnd,
+          tipVnd: groomingSummary.tipVnd,
+          paymentStatus: groomingSummary.paymentStatus
+        },
+        invoice: buildInvoiceInfo(invoiceStatus)
+      };
+    }
+
+    // PRODUCT_ORDER
+    if (!isAdmin && !isSaleStaff && !isCustomer) {
+      fail('FORBIDDEN', 'Role cannot access product order receipts', 403);
+    }
+    const order = await col('productorders').findOne({ _id: oid(sourceId) });
+    if (!order) fail('RESOURCE_NOT_FOUND', 'Document not found', 404);
+    if (isCustomer && !isAdmin && !isSaleStaff && String(order.customerId) !== actor.userId) {
+      fail('RESOURCE_NOT_FOUND', 'Document not found', 404);
+    }
+    if (!isAdmin && isSaleStaff && order.channel !== 'COUNTER') {
+      fail('FORBIDDEN', 'Counter sales role can only view counter documents', 403);
+    }
+    const userNames = await batchUsers([order.customerId, order.cashPayment?.receivedBy, order.counterCreatedBy]);
+    const receipts = order.payment?.receipts ?? [];
+    const paymentLines = [];
+    if (order.cashPayment) {
+      paymentLines.push({
+        paymentId: `order-cash:${order._id}`,
+        method: 'CASH',
+        state: 'VERIFIED',
+        amountVnd: money(order.cashPayment.amount),
+        cashGivenVnd: null,
+        changeVnd: null,
+        tipVnd: 0,
+        paidAt: isoOrNull(order.cashPayment.receivedAt),
+        receivedByName: order.cashPayment.receivedBy ? (userNames.get(String(order.cashPayment.receivedBy)) ?? null) : null,
+        transactionReference: null
+      });
+    } else if (order.paid) {
+      const verified = receipts.find(r => r.state === 'VERIFIED');
+      paymentLines.push({
+        paymentId: verified?.eventId ?? `order-pay:${order._id}`,
+        method: order.paymentMethod ?? 'PREPAID',
+        state: 'VERIFIED',
+        amountVnd: money(order.total),
+        cashGivenVnd: null,
+        changeVnd: null,
+        tipVnd: 0,
+        paidAt: isoOrNull(order.payment?.paidAt ?? verified?.receivedAt),
+        receivedByName: null,
+        transactionReference: verified?.transactionReference ?? null
+      });
+    }
+    const hasRecon = receipts.some(r => r.state === 'RECONCILIATION_REQUIRED');
+    const paymentStatus = productPaymentStatus(order, hasRecon);
+    const invoiceStatus = order.paid || ['DELIVERED', 'PICKED_UP', 'COMPLETED'].includes(order.status)
+      ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+    return {
+      documentType: 'PAYMENT_RECEIPT',
+      legalDisclaimer: LEGAL_DISCLAIMER,
+      receiptNumber: `PT-${order.code}`,
+      sourceType: 'PRODUCT_ORDER',
+      sourceId: String(order._id),
+      referenceCode: order.code,
+      bookingChannel: order.channel === 'COUNTER' ? 'COUNTER' : 'ONLINE',
+      serviceLocation: order.channel === 'COUNTER' || order.receiveMethod === 'PICKUP' ? 'FACILITY' : 'HOME',
+      executionWorkflow: 'PRODUCT_SALE',
+      customer: {
+        name: order.counterCustomerName || (order.customerId ? (userNames.get(String(order.customerId)) ?? 'Khách hàng') : 'Khách lẻ tại quầy'),
+        isCounterProfile: order.channel === 'COUNTER'
+      },
+      pets: [],
+      scheduleSummary: { visitCount: 0, firstStartAt: isoOrNull(order.createdAt), serviceNames: ['Mua sản phẩm'] },
+      lineItems: {
+        baseVnd: money(order.subtotal),
+        surchargeVnd: 0,
+        grossVnd: money(order.subtotal),
+        comboBps: 0,
+        comboDiscountVnd: 0,
+        tierCode: order.tierCode ?? null,
+        tierDiscountBps: 0,
+        tierDiscountVnd: money(order.tierDiscount),
+        pickupFeeVnd: money(order.shippingFee),
+        orderFeeVnd: 0,
+        postCheckInSurchargeVnd: 0,
+        agreedSurcharges: [],
+        items: (order.lines ?? []).map(l => ({
+          name: l.productName ?? l.name ?? 'Sản phẩm',
+          quantity: l.quantity ?? 1,
+          unitPriceVnd: money(l.unitPrice ?? l.sellingPrice),
+          lineTotalVnd: money(l.lineTotal)
+        })),
+        totalVnd: money(order.total)
+      },
+      payments: paymentLines,
+      refunds: [],
+      summary: {
+        totalServiceValueVnd: money(order.total),
+        totalCollectedVnd: order.paid ? money(order.total) : 0,
+        totalRefundedVnd: 0,
+        remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : money(order.total),
+        tipVnd: 0,
+        paymentStatus
+      },
+      invoice: buildInvoiceInfo(invoiceStatus)
+    };
+  }
+
+  async function recordPrintAudit(actor, rawSourceType, rawSourceId, body = {}) {
+    const doc = await read(actor, rawSourceType, rawSourceId);
+    const { paperSize } = parsePrintAuditBody(body);
+    const at = now();
+    const minuteBucket = Math.floor(at.getTime() / 60000);
+    const eventId = `doc-print:${digest([actor.userId, doc.sourceType, doc.sourceId, paperSize, String(minuteBucket)])}`;
+    const eventsExists = await connection.db.listCollections({ name: 'financesourceevents' }, { nameOnly: true }).toArray();
+    if (eventsExists.length) {
+      await col('financesourceevents').updateOne(
+        { _id: eventId },
+        {
+          $setOnInsert: {
+            _id: eventId,
+            type: 'BILLING_DOCUMENT_PRINTED',
+            bookingId: doc.sourceType === 'BOOKING' || doc.sourceType === 'GROOMING' ? doc.sourceId : null,
+            actorId: actor.userId,
+            resourceId: `${doc.receiptNumber}:${paperSize}`,
+            at
+          }
+        },
+        { upsert: true }
+      );
+    }
+    return {
+      recorded: true,
+      eventId,
+      receiptNumber: doc.receiptNumber,
+      paperSize,
+      at: at.toISOString()
+    };
+  }
+
+  return Object.freeze({ list, read, recordPrintAudit });
+}

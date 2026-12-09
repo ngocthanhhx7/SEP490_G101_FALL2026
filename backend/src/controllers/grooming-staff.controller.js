@@ -7,6 +7,8 @@ export function createGroomingStaffController(service, handBack = null) {
       req.query.code !== undefined
         ? await service.findByCode(req.auth, req.query.code)
         : await service.list(req.auth, req.query)),
+    facilitySchedule: async (req, res) => send(req, res,
+      await service.listFacilitySchedule(req.auth, req.query)),
     read: async (req, res) => send(req, res, await service.read(req.auth, req.params.id)),
     refunds: async (req, res) => send(req, res, await service.refunds(req.auth, req.params.id)),
     pickedUp: async (req, res) => send(req, res,

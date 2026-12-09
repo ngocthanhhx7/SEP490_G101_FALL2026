@@ -127,3 +127,5 @@ compact visit picker on mobile. It shows the selected service, time and sitter,
 and lists eligible same-pet later visits before confirmation. The server
 validates the two-hour cutoff, versions and ownership; an uncertain save must
 be refreshed before another confirmation.
+
+`CustomerBookingsPage.jsx` loads all shop grooming appointments (`upcoming: false`) alongside visit-based bookings, filters grooming items consistently with the active group filter (`all`/`upcoming`/`ongoing`/`payment`/`history`), and opens `CustomerGroomingDetailDialog` (`Thanh toán`, `Tiến độ`, `Chứng từ` with `<PriceBreakdown />`, surcharge approval evidence, payment/refund history, honest e-invoice state, and `<PaymentReceiptModal />`).

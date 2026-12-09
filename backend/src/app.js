@@ -42,6 +42,7 @@ import { mapsRuntimeModule } from './routes/maps.routes.js';
 import { productSalesRuntimeModules } from './routes/product-sales.routes.js';
 import { groomingRuntimeModule } from './routes/grooming.routes.js';
 import { counterBookingRuntimeModule } from './routes/counter-booking.routes.js';
+import { billingDocumentsRuntimeModule } from './routes/billing-documents.routes.js';
 import { customerReadRuntime } from './routes/customer-read-runtime.js';
 import { storageProfile, assertProfileModels } from './config/storage-profile.js';
 import { selectReferenceCatalogSource, assertReferenceCatalogModels } from './models/reference-catalog-source.js';
@@ -167,6 +168,10 @@ export function createApp({
     catalog: catalogModules.find(module => module.name === 'service-catalog')?.catalog,
     bookingCheckout: checkout?.service, grooming
   });
+  const billingDocuments = billingDocumentsRuntimeModule({
+    ...context,
+    sessionService: auth?.sessionService
+  });
   if (counterBooking?.checkout) {
     const onlinePaymentExpiry = app.locals.bookingPaymentExpiry;
     app.locals.bookingPaymentExpiry = { async runBatch() {
@@ -222,6 +227,7 @@ export function createApp({
     ...productSales,
     ...(grooming ? [grooming] : []),
     ...(counterBooking ? [counterBooking] : []),
+    ...(billingDocuments ? [billingDocuments] : []),
     ...(settlement ? [settlement] : []),
     ...(dashboards && !auth ? [dashboards] : []),
     ...(adminSettlement ? [adminSettlement] : []),

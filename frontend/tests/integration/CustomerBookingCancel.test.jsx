@@ -233,8 +233,9 @@ test('ST-BKG-30 & ST-BKG-31 shows only unstarted visits in dialog, previews MSG2
 
   // MSG28 shown and recorded refund rendered on Booking Details
   expect(await screen.findByText('Đã huỷ. Người chăm sóc thú cưng của bạn đã được thông báo.')).toBeVisible();
-  expect(await screen.findByText('Hoàn tiền đã ghi nhận')).toBeVisible();
-  expect(screen.getByText(/114\.000/)).toBeVisible();
+  const refundsHeading = await screen.findByText('Hoàn tiền đã ghi nhận');
+  expect(refundsHeading).toBeVisible();
+  expect(refundsHeading.closest('.booking-details__refunds')).toHaveTextContent(/114\.000/);
   expect(cancelCalls).toHaveLength(1);
   expect(cancelCalls[0].body).toEqual({ scope: 'VISIT', visitId: visitUpcoming1Id, reason: 'Thay đổi kế hoạch' });
   expect(cancelCalls[0].csrf).toBe('synthetic-csrf');

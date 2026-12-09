@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import { createProductPricingEligibility } from '../product-sales/product-pricing-eligibility.service.js';
-import { isShopGroomingService } from '../../utils/shop-grooming.js';
+import { isShopGroomingService, normalizeServiceCategory } from '../../utils/shop-grooming.js';
 
 // The public catalog and pet-care management are the authoritative sources.
 // Counter booking never stores its own copies of service price or customer pets.
@@ -61,11 +61,19 @@ export function createCounterDirectoryService({ connection, customers, petCare, 
     async services() {
       const data = await catalog.publicList();
       const rows = (data.services ?? []).filter(row => row.details?.locations?.length);
-      return { available: data.available, services: rows.map(row => ({
-        id: row.id, name: row.name, locations: row.details.locations,
-        priceVnd: row.price?.amountVnd ?? null, unitLabel: row.price?.unitLabel ?? null,
-        spa: isShopGroomingService(row)
-      })) };
+      return { available: data.available, services: rows.map(row => {
+        const spa = isShopGroomingService(row);
+        return {
+          id: row.id,
+          name: row.name,
+          category: normalizeServiceCategory(row.details?.category) || (spa ? 'Vệ sinh / Làm đẹp' : 'Chăm sóc'),
+          locations: row.details.locations,
+          priceVnd: row.price?.amountVnd ?? null,
+          unitLabel: row.price?.unitLabel ?? null,
+          spa,
+          executionWorkflow: spa ? 'GROOMING' : 'VISIT_BASED'
+        };
+      }) };
     }
   });
 }

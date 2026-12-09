@@ -14,6 +14,17 @@ export function createGroomingStaffApi(request, { privateImages = null, getCsrfT
       const response = await request(query ? `${base}?${query}` : base);
       return response.data;
     },
+    async facilitySchedule({ date, workflow, stage, search, limit } = {}) {
+      const params = new globalThis.URLSearchParams();
+      if (date) params.set('date', date);
+      if (workflow && workflow !== 'ALL') params.set('workflow', workflow);
+      if (stage && stage !== 'ALL') params.set('stage', stage);
+      if (search) params.set('search', search);
+      if (limit !== undefined) params.set('limit', String(limit));
+      const query = params.toString();
+      const response = await request('/grooming/staff/facility-schedule' + (query ? `?${query}` : ''));
+      return response.data;
+    },
     async search(code) {
       const response = await request(base + '?' + new globalThis.URLSearchParams({ code }));
       return response.data;

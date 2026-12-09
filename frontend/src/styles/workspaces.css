@@ -91,8 +91,8 @@
 .workspace-action-menu button:hover { background: #f0eaf8; }
 .workspace-action-menu button:disabled { color: #777; cursor: default; }
 .workspace-floating-actions { position: fixed; z-index: 100; width: 208px; padding: 6px; background: #fff; border: 1px solid #dce0e6; border-radius: 6px; box-shadow: 0 6px 24px #26103c24; }
-.workspace-floating-actions button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 4px; color: var(--pwc-ink); background: #fff; font: 14px var(--pwc-font-body); text-align: left; cursor: pointer; }
-.workspace-floating-actions button:hover, .workspace-floating-actions button:focus { background: #f0eaf8; }
+.workspace-floating-actions button, .workspace-floating-actions a { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 4px; color: var(--pwc-ink); background: #fff; font: 14px var(--pwc-font-body); text-align: left; text-decoration: none; box-sizing: border-box; cursor: pointer; }
+.workspace-floating-actions button:hover, .workspace-floating-actions button:focus, .workspace-floating-actions a:hover, .workspace-floating-actions a:focus { background: #f0eaf8; }
 .workspace-floating-actions button:disabled { color: #777; cursor: default; }
 .admin-page--embedded { min-height: 0; background: transparent; }
 .admin-page--embedded .admin-frame { display: block; min-height: 0; }

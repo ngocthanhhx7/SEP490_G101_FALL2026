@@ -1,0 +1,313 @@
+.pwc-receipt-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  font-family: var(--pwc-font-body, 'Nunito', sans-serif);
+}
+
+.pwc-receipt-modal {
+  background: #ffffff;
+  color: #111827;
+  border-radius: 16px;
+  width: min(760px, 100%);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+.pwc-receipt-modal__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.pwc-receipt-modal__header h2 {
+  margin: 0;
+  font-family: var(--pwc-font-body, 'Nunito', sans-serif);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.pwc-receipt-modal__sub {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: #4b5563;
+}
+
+.pwc-receipt-modal__close {
+  min-height: 44px;
+  min-width: 72px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #111827;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pwc-receipt-modal__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.pwc-receipt-modal__tab {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pwc-receipt-modal__tab.is-active {
+  border-color: #6d28d9;
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.pwc-receipt-modal__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  background: #f3f4f6;
+}
+
+.pwc-receipt-modal__state {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #374151;
+}
+
+.pwc-receipt-modal__state--error {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.pwc-receipt-modal__preview {
+  margin: 0 auto;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  padding: 20px;
+}
+
+.pwc-receipt-modal__preview--thermal-80mm {
+  max-width: 340px;
+  padding: 16px 14px;
+}
+
+.pwc-receipt-modal__preview--a4 {
+  max-width: 680px;
+}
+
+.pwc-receipt-sheet__head {
+  text-align: center;
+  border-bottom: 1px dashed #9ca3af;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.pwc-receipt-sheet__head strong {
+  display: block;
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  color: #4c1d95;
+}
+
+.pwc-receipt-sheet__head h1 {
+  margin: 4px 0 6px;
+  font-family: var(--pwc-font-body, 'Nunito', sans-serif);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.pwc-receipt-sheet__disclaimer {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #78350f;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.pwc-receipt-sheet__meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 14px;
+  margin: 0 0 14px;
+  font-size: 0.86rem;
+}
+
+.pwc-receipt-sheet--thermal .pwc-receipt-sheet__meta {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.pwc-receipt-sheet__meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pwc-receipt-sheet__meta dt {
+  color: #6b7280;
+  font-size: 0.78rem;
+}
+
+.pwc-receipt-sheet__meta dd {
+  margin: 0;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.pwc-receipt-sheet__products,
+.pwc-receipt-sheet__payments,
+.pwc-receipt-sheet__invoice {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #d1d5db;
+}
+
+.pwc-receipt-sheet h3 {
+  margin: 0 0 8px;
+  font-family: var(--pwc-font-body, 'Nunito', sans-serif);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.pwc-receipt-sheet__products ul,
+.pwc-receipt-sheet__payments ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pwc-receipt-sheet__products li,
+.pwc-receipt-sheet__payments li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+
+.pwc-receipt-sheet__payments li div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pwc-receipt-sheet__payments li span {
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+
+.pwc-receipt-sheet__payments li strong,
+.pwc-receipt-sheet__products li strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pwc-receipt-sheet__empty {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #6b7280;
+}
+
+.pwc-receipt-sheet__invoice {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+}
+
+.pwc-receipt-sheet__invoice p {
+  margin: 4px 0 0;
+}
+
+.pwc-receipt-sheet__invoice-note {
+  color: #475569;
+}
+
+.pwc-receipt-sheet__foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #9ca3af;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+
+.pwc-receipt-sheet__foot p {
+  margin: 3px 0;
+}
+
+.pwc-receipt-modal__note {
+  margin: 0;
+  padding: 8px 20px;
+  font-size: 0.82rem;
+  color: #b45309;
+  background: #fffbeb;
+}
+
+.pwc-receipt-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid #e5e7eb;
+  background: #ffffff;
+}
+
+.pwc-receipt-modal__btn-secondary,
+.pwc-receipt-modal__btn-primary {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pwc-receipt-modal__btn-secondary {
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
+}
+
+.pwc-receipt-modal__btn-primary {
+  border: 1px solid #6d28d9;
+  background: #6d28d9;
+  color: #ffffff;
+}
+
+.pwc-receipt-modal__btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

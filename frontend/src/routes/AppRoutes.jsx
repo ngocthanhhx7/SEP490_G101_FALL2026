@@ -102,6 +102,8 @@ import { CounterSalePage } from '../pages/admin/CounterSalePage.jsx';
 import { createCounterSaleApi } from '../services/counter-sale-api.js';
 import { CounterBookingPage } from '../pages/admin/CounterBookingPage.jsx';
 import { createCounterBookingApi } from '../services/counter-booking-api.js';
+import { BillingDocumentsPage } from '../pages/admin/BillingDocumentsPage.jsx';
+import { createBillingDocumentsApi } from '../services/billing-documents-api.js';
 import { createProductOrderManagementApi } from '../services/product-order-management-api.js';
 import { ProductManagementPage } from '../pages/admin/ProductManagementPage.jsx';
 import { createProductManagementApi } from '../services/product-management-api.js';
@@ -192,6 +194,12 @@ function CounterBookingRoute() {
   const { getCsrfToken, user } = useSession();
   const api = useMemo(() => createCounterBookingApi({ getCsrfToken }), [getCsrfToken]);
   return <CounterBookingPage key={user?.id} api={api} />;
+}
+
+function BillingDocumentsRoute() {
+  const { getCsrfToken, user } = useSession();
+  const api = useMemo(() => createBillingDocumentsApi({ getCsrfToken }), [getCsrfToken]);
+  return <BillingDocumentsPage key={user?.id} api={api} />;
 }
 
 function SitterManagementRoute({ detail = false }) {
@@ -346,20 +354,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['xep hang', 'goi y', 'diem sitter', 'matching']
   },
   {
-    label: 'Điều phối ca',
-    to: '/staff/dispatch',
+    label: 'Đặt dịch vụ tại quầy',
+    to: '/sale-staff/counter-booking',
     group: 'Vận hành dịch vụ',
     groupId: 'operations',
     groupIcon: 'operations',
-    keywords: ['lich cham soc', 'phan cong', 'ca lam', 'dispatch']
-  },
-  {
-    label: 'Lịch spa',
-    to: '/staff/grooming',
-    group: 'Vận hành dịch vụ',
-    groupId: 'operations',
-    groupIcon: 'operations',
-    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang', 'lich spa']
+    keywords: ['dich vu', 'dat lich tai quay', 'pos dich vu', 'dat dich vu']
   },
   {
     label: 'Tất cả lịch đặt',
@@ -368,6 +368,22 @@ const ADMIN_NAVIGATION = [
     groupId: 'operations',
     groupIcon: 'operations',
     keywords: ['booking', 'lich dat', 'don cham soc']
+  },
+  {
+    label: 'Lịch tại cửa hàng',
+    to: '/staff/grooming',
+    group: 'Vận hành dịch vụ',
+    groupId: 'operations',
+    groupIcon: 'operations',
+    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang', 'lich spa', 'lich tai cua hang']
+  },
+  {
+    label: 'Điều phối ca',
+    to: '/staff/dispatch',
+    group: 'Vận hành dịch vụ',
+    groupId: 'operations',
+    groupIcon: 'operations',
+    keywords: ['lich cham soc', 'phan cong', 'ca lam', 'dispatch']
   },
   {
     label: 'Sự cố',
@@ -461,14 +477,6 @@ const ADMIN_NAVIGATION = [
     keywords: ['pos', 'thu ngan', 'hoa don', 'ban hang tai quay']
   },
   {
-    label: 'Đặt dịch vụ tại quầy',
-    to: '/sale-staff/counter-booking',
-    group: 'Bán hàng',
-    groupId: 'sales',
-    groupIcon: 'sales',
-    keywords: ['dich vu', 'dat lich tai quay', 'pos dich vu']
-  },
-  {
     label: 'Sản phẩm',
     to: '/admin/products',
     group: 'Sản phẩm & kho',
@@ -515,6 +523,14 @@ const ADMIN_NAVIGATION = [
     groupId: 'finance',
     groupIcon: 'finance',
     keywords: ['refund', 'tra tien', 'doi soat']
+  },
+  {
+    label: 'Hóa đơn & chứng từ',
+    to: '/admin/billing-documents',
+    group: 'Tài chính',
+    groupId: 'finance',
+    groupIcon: 'finance',
+    keywords: ['hoa don', 'chung tu', 'phieu thu', 'billing', 'invoice']
   },
   {
     label: 'Báo cáo',
@@ -571,8 +587,9 @@ const navigationByRole = {
   ],
   SALE_STAFF: [
     ['Tổng quan', '/sale-staff/dashboard', 'Bán hàng'],
+    ['Đặt dịch vụ tại quầy', '/sale-staff/counter-booking', 'Vận hành dịch vụ'],
+    ['Hóa đơn & chứng từ', '/admin/billing-documents', 'Tài chính'],
     ['Bán tại quầy', '/admin/counter-sale', 'Bán hàng'],
-    ['Đặt dịch vụ tại quầy', '/sale-staff/counter-booking', 'Bán hàng'],
     ['Đơn hàng', '/admin/product-orders', 'Bán hàng'],
     ['Khiếu nại sản phẩm', '/admin/faulty-product-claims', 'Bán hàng'],
     ['Nhập hàng', '/admin/goods-receipts', 'Bán hàng'],
@@ -582,7 +599,8 @@ const navigationByRole = {
     ['Tổng quan', '/staff', 'Công việc'],
     ['Điều phối ca', '/staff/dispatch', 'Công việc'],
     ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
-    ['Lịch spa', '/staff/grooming', 'Công việc'],
+    ['Lịch tại cửa hàng', '/staff/grooming', 'Công việc'],
+    ['Hóa đơn & chứng từ', '/admin/billing-documents', 'Tài chính'],
     ['Lịch ca', '/staff/shift-schedule', 'Công việc'],
     ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
     ['Sự cố', '/incidents', 'Công việc'],
@@ -704,6 +722,11 @@ export function AppRoutes({
       <Route element={<RequireSession roles={['SALE_STAFF']} />}>
         <Route element={<Workspace role="SALE_STAFF" />}>
           <Route path="sale-staff/dashboard" element={<SaleStaffDashboardPage />} />
+        </Route>
+      </Route>
+      <Route element={<RequireSession roles={['ADMIN', 'STAFF', 'SALE_STAFF']} />}>
+        <Route element={<AccountWorkspace />}>
+          <Route path="admin/billing-documents" element={<BillingDocumentsRoute />} />
         </Route>
       </Route>
       <Route element={<RequireSession roles={['ADMIN', 'SALE_STAFF']} />}>

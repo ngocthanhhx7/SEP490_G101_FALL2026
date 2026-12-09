@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, Plus, Search, X } from 'lucide-react';
 import { Button, Dialog, Notice } from '../../components/ui/index.js';
+import { PriceBreakdown } from '../../components/common/PriceBreakdown.jsx';
+import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 import {
   GROOMING_DEBT_BLOCKS_BOOKING, RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE
 } from '../../constants/booking-messages.js';
@@ -224,6 +226,9 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [phone, setPhone] = useState(initialPhone);
   const [customer, setCustomer] = useState(null);
   const [customerMissing, setCustomerMissing] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [completedReceipt, setCompletedReceipt] = useState(null);
+  const [receiptModalTarget, setReceiptModalTarget] = useState(null);
   const [newCustomerFamilyName, setNewCustomerFamilyName] = useState('');
   const [newCustomerGivenName, setNewCustomerGivenName] = useState('');
   const [phoneError, setPhoneError] = useState('');
@@ -559,6 +564,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         ...(policy?.contentHash ? { responsibilityPolicyContentHash: policy.contentHash } : {})
       }, requestKey.current);
       if (result?.status === 'PAID' || result?.paid === true) {
+        setCompletedReceipt(result);
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
         setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setCashFallback(null);
         setResponsibilityAccepted(false); setResponsibilityError('');
@@ -606,6 +612,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     try {
       const result = await api.paymentStatus(pendingReceipt);
       if (result.status === 'PAID') {
+        setCompletedReceipt(result);
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
         setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
         setPendingReceipt(null); setVietQrPayment(null);
@@ -651,20 +658,101 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     finally { setBusy(false); }
   }
 
-  const filteredServices = services.filter(service => service.name.toLocaleLowerCase('vi')
-    .includes(search.toLocaleLowerCase('vi')));
+  const serviceCategories = useMemo(() => {
+    const names = [...new Set(services.map(s => s.category).filter(Boolean))];
+    return ['ALL', ...names];
+  }, [services]);
+  const filteredServices = services.filter(service => {
+    const matchesSearch = service.name.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi'));
+    const matchesCategory = categoryFilter === 'ALL' || service.category === categoryFilter;
+    return matchesSearch && matchesCategory;
+  });
   const subtotal = quote?.subtotalVnd ?? quote?.subtotal ?? null;
   const discount = quote?.tierDiscountVnd ?? quote?.tierDiscount ?? null;
   const pickupFee = quote?.pickupFeeVnd ?? (pickupEnabled ? pickupQuote?.feeVnd : 0);
   const total = quote?.totalVnd;
+  const stepCustomerDone = Boolean(customer?.id);
+  const stepServiceDone = cart.length > 0;
+  const stepScheduleDone = cart.length > 0 && (spaPets.length === 0 || (Boolean(date) && Boolean(time) && slotVerified));
+  const stepCheckoutDone = Boolean(completedReceipt);
+  const resolvedBaseVnd = quote?.baseVnd ?? quote?.subtotalVnd ?? 0;
+  const resolvedSurchargeVnd = quote?.surchargeVnd ?? 0;
+  const breakdownInput = quote ? {
+    baseVnd: resolvedBaseVnd,
+    surchargeVnd: resolvedSurchargeVnd,
+    grossVnd: quote.grossVnd ?? (resolvedBaseVnd + resolvedSurchargeVnd),
+    comboDiscountVnd: quote.comboDiscountVnd ?? 0,
+    tierCode: customer?.tier?.code ?? customer?.tierCode ?? null,
+    tierDiscountVnd: discount ?? 0,
+    pickupFeeVnd: pickupEnabled && pickupQuote?.allowed ? (pickupFee ?? 0) : (quote.pickupFeeVnd ?? 0),
+    orderFeeVnd: quote.orderFeeVnd ?? 0,
+    totalVnd: total ?? 0
+  } : null;
+  const completedReceiptTargets = completedReceipt ? [
+    ...((completedReceipt.allocations ?? []).map(a => ({
+      sourceType: a.kind === 'GROOMING' ? 'GROOMING' : 'BOOKING',
+      sourceId: a.id,
+      label: a.code || (a.kind === 'GROOMING' ? 'Lịch spa' : 'Lịch chăm sóc')
+    }))),
+    ...(!(completedReceipt.allocations?.length) && Array.isArray(completedReceipt.bookingIds)
+      ? completedReceipt.bookingIds.map((bid, idx) => ({
+        sourceType: 'BOOKING',
+        sourceId: bid,
+        label: completedReceipt.bookingCodes?.[idx] || `Lịch #${idx + 1}`
+      })) : []),
+    ...(!(completedReceipt.allocations?.length) && completedReceipt.appointmentId
+      ? [{
+        sourceType: 'GROOMING',
+        sourceId: completedReceipt.appointmentId,
+        label: completedReceipt.appointmentCode || 'Lịch spa tại cửa hàng'
+      }] : [])
+  ] : [];
   return <section className="pwc-shop counter-booking-page" aria-labelledby="counter-booking-title">
     <header className="cb-page-heading">
       <h1 id="counter-booking-title">Đặt dịch vụ tại quầy</h1>
-      <p className="pwc-shop-lead">Tìm khách theo số điện thoại, đặt dịch vụ tại nhà hoặc tại cửa hàng và thu tiền.</p>
+      <p className="pwc-shop-lead">Tìm khách theo số điện thoại hoặc tiếp nhận khách mới tại quầy, chọn dịch vụ và thu tiền minh bạch.</p>
+      <ol className="cb-stepper" aria-label="Tiến trình đặt dịch vụ tại quầy">
+        <li className={stepCustomerDone ? 'is-done' : 'is-active'}>
+          <span>1</span>
+          <strong>Khách hàng</strong>
+        </li>
+        <li className={stepServiceDone ? 'is-done' : stepCustomerDone ? 'is-active' : ''}>
+          <span>2</span>
+          <strong>Dịch vụ</strong>
+        </li>
+        <li className={stepScheduleDone ? 'is-done' : stepServiceDone ? 'is-active' : ''}>
+          <span>3</span>
+          <strong>Lịch hẹn</strong>
+        </li>
+        <li className={stepCheckoutDone ? 'is-done' : stepScheduleDone ? 'is-active' : ''}>
+          <span>4</span>
+          <strong>Xác nhận &amp; thu tiền</strong>
+        </li>
+      </ol>
     </header>
     <div className="cb-main-grid">
       <section className="cb-panel cb-customer-panel" aria-labelledby="cb-customer-heading">
         <h2 id="cb-customer-heading">Khách hàng</h2>
+        <div className="cb-intake-tabs" role="tablist" aria-label="Hình thức tiếp nhận khách">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!customerMissing}
+            className={`cb-intake-tab ${!customerMissing ? 'is-active' : ''}`}
+            onClick={() => { setCustomerMissing(false); }}
+          >
+            Khách đã có hồ sơ
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={customerMissing}
+            className={`cb-intake-tab ${customerMissing ? 'is-active' : ''}`}
+            onClick={() => { setCustomer(null); setCustomerMissing(true); }}
+          >
+            Khách hàng mới (tại quầy)
+          </button>
+        </div>
         <form className="cb-customer-search" onSubmit={lookupCustomer} noValidate>
           <label htmlFor="cb-phone">Số điện thoại</label>
           <div><input ref={phoneInputRef} id="cb-phone" className="pwc-shop-field" type="tel" autoComplete="tel" inputMode="tel" placeholder="Nhập số điện thoại"
@@ -679,6 +767,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </div>}
         {customerMissing && <form className="cb-new-customer" onSubmit={createCustomer} noValidate>
           <p role="status">Chưa có khách hàng dùng số này. Nhập họ và tên đệm cùng tên để tạo hồ sơ khách.</p>
+          <p className="cb-intake-guidance">Khách không cần đăng nhập website hoặc có Gmail để đặt dịch vụ tại quầy. Việc xác minh tài khoản trực tuyến được thực hiện riêng nếu khách có nhu cầu sau.</p>
           <div className="cb-new-customer-names">
             <div className="cb-new-customer-field">
               <label htmlFor="cb-new-customer-family-name">Họ và tên đệm</label>
@@ -719,15 +808,34 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         <label className="pwc-shop-search cb-service-search"><Search size={19} aria-hidden="true" />
           <span className="cb-visually-hidden">Nhập tên dịch vụ</span>
           <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Nhập tên dịch vụ" /></label>
+        {serviceCategories.length > 2 && (
+          <div className="cb-category-pills" role="group" aria-label="Nhóm dịch vụ">
+            {serviceCategories.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                className={`cb-category-pill ${categoryFilter === cat ? 'is-active' : ''}`}
+                onClick={() => setCategoryFilter(cat)}
+              >
+                {cat === 'ALL' ? 'Tất cả' : cat}
+              </button>
+            ))}
+          </div>
+        )}
+        {!chosenPets.length && (
+          <p className="cb-prereq-note">Chọn khách hàng và đánh dấu ít nhất 1 thú cưng ở bước Khách hàng để bật nút thêm dịch vụ.</p>
+        )}
         <div className="cb-service-table">
           <div className="cb-service-table-head"><span>Dịch vụ</span><span>Giá từ</span><span /></div>
           {filteredServices.map(service => {
             const key = petSelectionKey(service.id, chosenPets);
             const included = cart.some(line => line.key === key);
+            const unitSuffix = service.unitLabel ? `/${service.unitLabel}` : (service.spa ? '/lần' : '/buổi');
             return <div className="cb-service-row" key={service.id}>
               <div><strong>{service.name}</strong><div className="cb-service-tags">{service.locations.map(location =>
-                <span className="cb-chip" key={location}>{COUNTER_BOOKING_LOCATION_LABELS[location]}</span>)}</div></div>
-              <b>{counterBookingCurrency(service.priceVnd)}</b>
+                <span className="cb-chip" key={location}>{COUNTER_BOOKING_LOCATION_LABELS[location]}</span>)}
+                <span className="cb-chip cb-chip--workflow">{service.spa ? 'Spa cửa hàng' : 'Theo buổi'}</span></div></div>
+              <b>{counterBookingCurrency(service.priceVnd)}<small className="cb-unit-suffix">{Number.isSafeInteger(service.priceVnd) ? unitSuffix : ''}</small></b>
               <button className={included ? 'cb-added-button' : 'cb-add-button'} type="button"
                 disabled={included || !chosenPets.length || cart.length >= 20}
                 onClick={() => addService(service)}>{included ? 'Đã thêm' : '+ Thêm'}</button>
@@ -744,9 +852,19 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
               disabled={busy} ariaLabel="Chọn ngày làm dịch vụ"
               onChange={next => { setDate(next); requestKey.current = null; }} /></div>
           <div className="cb-slot-list" role="group" aria-label="Khung giờ tại cửa hàng">
-            {slots.map(slot => <button key={slot} type="button" className={time === slot ? 'is-selected' : ''}
-              aria-pressed={time === slot} onClick={() => { setTime(slot); requestKey.current = null; }}>{slot}</button>)}
-            {!slots.length && <p className="cb-empty-small">Chưa có khung giờ khả dụng.</p>}
+            {(!chosenPets.length || !spaPets.length) ? (
+              <p className="cb-empty-small">
+                {chosenPets.length === 0
+                  ? 'Chọn khách hàng, thú cưng và thêm dịch vụ để chọn lịch hẹn phù hợp.'
+                  : 'Chỉ cần chọn khung giờ cửa hàng khi giỏ có dịch vụ spa / tại cửa hàng.'}
+              </p>
+            ) : (
+              <>
+                {slots.map(slot => <button key={slot} type="button" className={time === slot ? 'is-selected' : ''}
+                  aria-pressed={time === slot} onClick={() => { setTime(slot); requestKey.current = null; }}>{slot}</button>)}
+                {!slots.length && <p className="cb-empty-small">Chưa có khung giờ khả dụng.</p>}
+              </>
+            )}
           </div>
           {spaPets.length > 0 && !slotVerified && <p className="cb-slot-unverified">Chưa xác minh được khung giờ với máy chủ, chưa thể đặt lịch.</p>}
           {spaPets.map(row => <fieldset key={row.petId} disabled={busy} className="cb-cart-line-detail">
@@ -807,13 +925,24 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
               {Number(pickupQuote.distanceKm).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km</b></div>}
           </>}
         </fieldset>}
-        <div className="cb-checkout-summary">
-          <div><span>Tạm tính</span><b>{counterBookingCurrency(subtotal)}</b></div>
-          <div><span>Giảm giá hạng {counterBookingTierLabel(customer?.tier?.code ?? customer?.tierCode)}</span>
-            <b>{discount === null ? '—' : '− ' + counterBookingCurrency(discount)}</b></div>
-          {pickupEnabled && pickupQuote?.allowed && <div><span>Phí đón (cả hai chiều)</span><b>{counterBookingCurrency(pickupFee)}</b></div>}
-          <div className="cb-total"><span>Tổng tiền</span><strong>{counterBookingCurrency(total)}</strong></div>
-        </div>
+        {breakdownInput ? (
+          <div className="cb-checkout-breakdown">
+            <PriceBreakdown
+              compact
+              breakdown={breakdownInput}
+              totalLabel="Tổng tiền"
+              footnote="Rà soát kỹ giá cơ bản, phụ phí dự kiến, ưu đãi và phí đón trả trước khi thu tiền. Phụ phí phát sinh sau kiểm tra thú cưng (nếu có) cần được khách xác nhận riêng."
+            />
+          </div>
+        ) : (
+          <div className="cb-checkout-summary">
+            <div><span>Tạm tính</span><b>{counterBookingCurrency(subtotal)}</b></div>
+            <div><span>Giảm giá hạng {counterBookingTierLabel(customer?.tier?.code ?? customer?.tierCode)}</span>
+              <b>{discount === null ? '—' : '− ' + counterBookingCurrency(discount)}</b></div>
+            {pickupEnabled && pickupQuote?.allowed && <div><span>Phí đón (cả hai chiều)</span><b>{counterBookingCurrency(pickupFee)}</b></div>}
+            <div className="cb-total"><span>Tổng tiền</span><strong>{counterBookingCurrency(total)}</strong></div>
+          </div>
+        )}
         {quoteError && <p role="alert" className="cb-feedback cb-feedback-error">{quoteError}</p>}
         <div className="cb-responsibility-consent">
           <label className="cb-responsibility-label">
@@ -859,6 +988,26 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
         </button>
         <p className="cb-checkout-footnote">Phụ thu phát sinh khi nhận thú (nếu có) trả khi nhận lại thú cưng.</p>
         {checkoutMessage && <p className="cb-feedback cb-checkout-feedback" role="status">{checkoutMessage}</p>}
+        {completedReceipt && (
+          <div className="cb-completion-card" role="region" aria-label="Kết quả đặt dịch vụ và chứng từ">
+            <strong>Hoàn tất tiếp nhận &amp; ghi nhận thanh toán</strong>
+            <p>Khách không cần đăng nhập vẫn có thể nhận phiếu xác nhận thanh toán tại quầy (khổ 80 mm hoặc A4).</p>
+            {completedReceiptTargets.length > 0 && (
+              <div className="cb-completion-actions">
+                {completedReceiptTargets.map(target => (
+                  <button
+                    key={`${target.sourceType}:${target.sourceId}`}
+                    type="button"
+                    className="pwc-shop-outline-button cb-receipt-open-btn"
+                    onClick={() => setReceiptModalTarget(target)}
+                  >
+                    Xem &amp; In phiếu thu · {target.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {cashFallback?.expired && <p className="cb-feedback cb-checkout-feedback" role="status">{CASH_FALLBACK_EXPIRED}</p>}
         {cashFallback?.received && !cashFallback.expired && <p className="cb-feedback cb-checkout-feedback" role="status">
           Đã nhận chuyển khoản VietQR cho mã cũ. Nếu thu tiền mặt, khoản chuyển khoản sẽ được ghi hoàn cho kế toán.
@@ -877,5 +1026,11 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     {petError && <p className="cb-feedback cb-feedback-error" role="alert">{petError}</p>}
     {addressTarget && customer && <CounterAddressDialog api={api} customerId={customer.id}
       onSaved={savedAddress} onClose={() => setAddressTarget(null)} />}
+    <PaymentReceiptModal
+      open={Boolean(receiptModalTarget)}
+      onClose={() => setReceiptModalTarget(null)}
+      sourceType={receiptModalTarget?.sourceType}
+      sourceId={receiptModalTarget?.sourceId}
+    />
   </section>;
 }
