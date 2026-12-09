@@ -1,5 +1,5 @@
 .visit-board { max-width: var(--pwc-content-width); margin: auto; padding: var(--pwc-space-6); color: var(--pwc-ink); font-family: var(--pwc-font-body); }
-.visit-board h1 { font-family: var(--pwc-font-display); font-weight: 400; font-size: var(--pwc-text-heading); }
+.visit-board h1 { font-family: var(--pwc-font-body); font-weight: 800; font-size: var(--pwc-text-heading); }
 .visit-board h2 { font-size: var(--pwc-text-large); }
 .visit-board-eyebrow { color: var(--pwc-ink-muted); font-size: var(--pwc-text-small); }
 .visit-board-skip { position: absolute; left: -10000px; }

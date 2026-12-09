@@ -1,7 +1,7 @@
 ﻿.notifications-page { width: min(100%, 54rem); margin-inline: auto; padding: clamp(1rem, 3vw, 2rem); color: var(--pwc-ink); }
 .notifications-page__header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--pwc-space-4); margin-bottom: var(--pwc-space-6); }
 .notifications-page__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pwc-space-2); }
-.notifications-page__header h1 { margin: 0; font-family: var(--pwc-font-display); font-size: var(--pwc-text-heading); line-height: 1.2; }
+.notifications-page__header h1 { margin: 0; font-family: var(--pwc-font-body); font-weight: 800; font-size: var(--pwc-text-heading); line-height: 1.2; }
 .notifications-page__header p { margin: var(--pwc-space-2) 0 0; color: var(--pwc-ink-muted); }
 .notifications-page__eyebrow { margin: 0 !important; color: var(--pwc-ink-muted) !important; font-size: var(--pwc-text-small); font-weight: 800; letter-spacing: .05em; }
 .notifications-page__list { display: grid; gap: var(--pwc-space-3); margin: 0; padding: 0; list-style: none; }

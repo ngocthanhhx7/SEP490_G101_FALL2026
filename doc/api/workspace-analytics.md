@@ -30,7 +30,9 @@ comboMaxBps,reason}]}` with up to 50 recent policy versions.
 `POST /pricing/services/:serviceId/combo` requires Admin and valid session CSRF.
 The body requires `expectedVersion`, ISO `effectiveAt`, `reason`, integer
 `comboPerVisitBps` and `comboMaxBps` (0 through 1000). Per-visit discount cannot
-exceed the cap. The latest policy must already be approved. This command clones
+exceed the cap; when `comboPerVisitBps > 0`, it must be strictly less than
+`comboMaxBps` so multi-visit discounts scale across visits (`0` / `0` disables
+combo discounts). The latest policy must already be approved. This command clones
 its full deterministic rules, records the approving Admin and creates a new
 version. It returns 201 `{serviceId,version}`. Conflicting edits return 409;
 invalid fields return 422. Existing quotes/bookings keep their snapshots.

@@ -53,3 +53,14 @@ test('home care demo does not sell medication administration as a surcharge', ()
   expect(policy.comboPerVisitBps).toBe(100);
   expect(policy.comboMaxBps).toBe(1000);
 });
+
+test('surcharges exceeding maxSurchargeBps fail with SURCHARGE_REVIEW_REQUIRED (409)', () => {
+  const policy = demoPricingPolicy(item('pet-bathing'));
+  expect(() => calculateQuote({
+    baseAmountVnd: item('pet-bathing').amountVnd,
+    priceVersion: 1,
+    policy: { ...policy, maxSurchargeBps: 2500 },
+    pets: [{ ...pet, weightKg: 30, traits: ['long-coat'] }],
+    durationMinutes: 60
+  })).toThrow(/exceed automatic quote cap/i);
+});

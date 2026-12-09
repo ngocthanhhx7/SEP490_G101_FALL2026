@@ -13,6 +13,13 @@ describe('parseProductQuery', () => {
     expect(parseProductQuery({ search: '   ' })).toEqual({ limit: 20, page: 1 });
   });
 
+  test('accepts price range, stock, rating and sort query parameters', () => {
+    expect(parseProductQuery({ minPrice: '50000', maxPrice: '250000', inStock: 'true', minRating: '4', sort: 'price_asc' }))
+      .toEqual({ minPrice: 50000, maxPrice: 250000, inStock: true, minRating: 4, sort: 'price_asc', limit: 20, page: 1 });
+    expect(parseProductQuery({ inStock: 'false', sort: 'rating_desc' }))
+      .toEqual({ inStock: false, sort: 'rating_desc', limit: 20, page: 1 });
+  });
+
   test('rejects unknown keys, enums, arrays and out-of-range limits', () => {
     expect(code(() => parseProductQuery({ category: 'TOYS' }))).toBe('VALIDATION_FAILED');
     expect(code(() => parseProductQuery({ petType: 'BIRD' }))).toBe('VALIDATION_FAILED');
@@ -20,6 +27,10 @@ describe('parseProductQuery', () => {
     expect(code(() => parseProductQuery({ limit: '0' }))).toBe('VALIDATION_FAILED');
     expect(code(() => parseProductQuery({ limit: '51' }))).toBe('VALIDATION_FAILED');
     expect(code(() => parseProductQuery({ sort: 'price' }))).toBe('VALIDATION_FAILED');
+    expect(code(() => parseProductQuery({ minPrice: '200000', maxPrice: '100000' }))).toBe('VALIDATION_FAILED');
+    expect(code(() => parseProductQuery({ minPrice: '-1' }))).toBe('VALIDATION_FAILED');
+    expect(code(() => parseProductQuery({ inStock: 'yes' }))).toBe('VALIDATION_FAILED');
+    expect(code(() => parseProductQuery({ minRating: '6' }))).toBe('VALIDATION_FAILED');
   });
 });
 

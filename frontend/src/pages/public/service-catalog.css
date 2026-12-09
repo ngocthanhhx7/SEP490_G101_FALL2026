@@ -1,60 +1,8 @@
-/* Service Catalog page styles + preserved ServiceFacts / ServiceBasket / back-link rules */
+/* Service Catalog page styles aligned with public-catalog-system.css */
 .pwc-svc-page--desktop {
   width: 100%;
-  background: #faf9f6;
+  background: var(--pwc-cat-bg, #faf8f5);
   padding: 28px 0 64px;
-}
-
-.pwc-svc-container {
-  width: min(100% - 48px, 1344px);
-  margin-inline: auto;
-}
-
-.pwc-svc-breadcrumb {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  color: #625b6a;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.pwc-svc-breadcrumb a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  color: #673b91;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.pwc-svc-breadcrumb a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.pwc-svc-hero {
-  margin-bottom: 20px;
-}
-
-.pwc-svc-hero h1 {
-  margin: 0;
-  color: #2c0050;
-  font-size: clamp(28px, 3vw, 36px);
-  font-weight: 900;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-.pwc-svc-lead {
-  margin: 8px 0 0;
-  max-width: 62ch;
-  color: #625b6a;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 22px;
 }
 
 .pwc-svc-discovery {
@@ -65,7 +13,7 @@
 
 .pwc-svc-workspace {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -480,6 +428,7 @@
   .pwc-svc-container {
     width: calc(100% - 32px);
   }
+
   .pwc-svc-workspace {
     grid-template-columns: minmax(0, 1fr);
   }

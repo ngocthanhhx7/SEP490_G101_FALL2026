@@ -21,7 +21,9 @@ import { isFixtureKey, loadFixtureUserIds } from '../fixture-isolation.service.j
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const toOid = (value) => (value instanceof Types.ObjectId ? value : new Types.ObjectId(String(value)));
 
-// Computes { average, count } from SHOWN ratings only for each requested product ID.
+const emptyDistribution = () => ({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+
+// Computes { average, count, distribution } from SHOWN ratings only for each requested product ID.
 export async function readProductRatingSummaries(ProductRating, productIds) {
   const summaries = new Map();
   if (!ProductRating || typeof ProductRating.aggregate !== 'function' || !Array.isArray(productIds) || productIds.length === 0) {
@@ -30,12 +32,30 @@ export async function readProductRatingSummaries(ProductRating, productIds) {
   const uniqueIds = [...new Set(productIds.map((id) => String(id).toLowerCase()))].map(toOid);
   const rows = await ProductRating.aggregate([
     { $match: { productId: { $in: uniqueIds }, status: 'SHOWN' } },
-    { $group: { _id: '$productId', count: { $sum: 1 }, sum: { $sum: '$rating' } } }
+    {
+      $group: {
+        _id: '$productId',
+        count: { $sum: 1 },
+        sum: { $sum: '$rating' },
+        s1: { $sum: { $cond: [{ $eq: ['$rating', 1] }, 1, 0] } },
+        s2: { $sum: { $cond: [{ $eq: ['$rating', 2] }, 1, 0] } },
+        s3: { $sum: { $cond: [{ $eq: ['$rating', 3] }, 1, 0] } },
+        s4: { $sum: { $cond: [{ $eq: ['$rating', 4] }, 1, 0] } },
+        s5: { $sum: { $cond: [{ $eq: ['$rating', 5] }, 1, 0] } }
+      }
+    }
   ]);
   for (const row of rows) {
     summaries.set(String(row._id).toLowerCase(), {
       average: roundRatingAverage(row.sum, row.count),
-      count: row.count
+      count: row.count,
+      distribution: {
+        1: row.s1 ?? 0,
+        2: row.s2 ?? 0,
+        3: row.s3 ?? 0,
+        4: row.s4 ?? 0,
+        5: row.s5 ?? 0
+      }
     });
   }
   return summaries;
@@ -201,9 +221,15 @@ export function createProductRatingService({ connection, clock = Date.now }) {
         readProductRatingSummaries(ProductRating, [oidProduct])
       ]);
       const fixtureUserIds = await loadFixtureUserIds(connection, docs.map((doc) => doc.customerId));
-      const summary = summaries.get(productId.toLowerCase()) ?? { average: null, count: 0 };
+      const found = summaries.get(productId.toLowerCase());
+      const summary = {
+        average: found?.average ?? null,
+        count: found?.count ?? 0
+      };
+      const distribution = found?.distribution ?? emptyDistribution();
       return {
         summary,
+        distribution,
         items: docs.map((doc) => toPublicRatingView(doc, fixtureUserIds)),
         page,
         limit,

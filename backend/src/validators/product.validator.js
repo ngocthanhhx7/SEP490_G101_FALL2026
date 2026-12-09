@@ -1,8 +1,14 @@
 import { AppError } from '../utils/app-error.js';
-import { PRODUCT_CATEGORIES, PRODUCT_PET_TYPES, PRODUCT_LIMITS } from '../constants/product-fields.js';
+import {
+  PRODUCT_CATEGORIES,
+  PRODUCT_PET_TYPES,
+  PRODUCT_LIMITS,
+  PRODUCT_MANAGEMENT_LIMITS
+} from '../constants/product-fields.js';
 import { parsePageQuery } from './pagination.validator.js';
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
+export const PRODUCT_SORT_OPTIONS = Object.freeze(['default', 'price_asc', 'price_desc', 'rating_desc', 'newest']);
 
 const invalid = (message) => new AppError(422, 'VALIDATION_FAILED', message);
 
@@ -26,9 +32,18 @@ export function requireOnlyKeys(input, allowed, required = []) {
   }
 }
 
+function parseNonNegativePrice(value, field) {
+  if (typeof value !== 'string' || !/^\d{1,9}$/u.test(value)) throw invalid(`${field} is invalid`);
+  const amount = Number(value);
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > PRODUCT_MANAGEMENT_LIMITS.priceMax) {
+    throw invalid(`${field} is invalid`);
+  }
+  return amount;
+}
+
 // Query strings arrive as strings; anything else (arrays, objects) is rejected.
 export function parseProductQuery(query = {}) {
-  const allowed = ['search', 'category', 'petType', 'limit', 'page'];
+  const allowed = ['search', 'category', 'petType', 'minPrice', 'maxPrice', 'inStock', 'minRating', 'sort', 'limit', 'page'];
   if (Object.keys(query).some((key) => !allowed.includes(key))) throw invalid('Query is invalid');
   const out = parsePageQuery(query);
   if (query.search !== undefined) {
@@ -46,6 +61,27 @@ export function parseProductQuery(query = {}) {
   if (query.petType !== undefined) {
     if (!PRODUCT_PET_TYPES.includes(query.petType)) throw invalid('petType is invalid');
     out.petType = query.petType;
+  }
+  if (query.minPrice !== undefined) {
+    out.minPrice = parseNonNegativePrice(query.minPrice, 'minPrice');
+  }
+  if (query.maxPrice !== undefined) {
+    out.maxPrice = parseNonNegativePrice(query.maxPrice, 'maxPrice');
+  }
+  if (out.minPrice !== undefined && out.maxPrice !== undefined && out.minPrice > out.maxPrice) {
+    throw invalid('price range is invalid');
+  }
+  if (query.inStock !== undefined) {
+    if (query.inStock !== 'true' && query.inStock !== 'false') throw invalid('inStock is invalid');
+    out.inStock = query.inStock === 'true';
+  }
+  if (query.minRating !== undefined) {
+    if (typeof query.minRating !== 'string' || !/^[1-5]$/u.test(query.minRating)) throw invalid('minRating is invalid');
+    out.minRating = Number(query.minRating);
+  }
+  if (query.sort !== undefined) {
+    if (!PRODUCT_SORT_OPTIONS.includes(query.sort)) throw invalid('sort is invalid');
+    out.sort = query.sort;
   }
   if (query.limit !== undefined) {
     const limit = Number(query.limit);
