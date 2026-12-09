@@ -227,6 +227,22 @@ describe('create (AC-30)', () => {
     }
   });
 
+  test('+84 followed by 0 is refused before the 0 is put back, also when short enough to look like ten digits', async () => {
+    for (const phone of ['+84012345678', '+84 (012) 345 678', '+84 0936 452 11']) {
+      expect(fieldsOf(await create(valid({ name: 'Synthetic Plus Zero', phone })).expect(422))).toEqual({ phone: 'INVALID' });
+    }
+    expect(await models.Supplier.countDocuments({ phone: { $regex: '^00' } })).toBe(0);
+    const { id } = await made({ name: 'Synthetic Plus Zero', email: '' });
+    expect(fieldsOf(await admin.patch(`${SUPPLIERS}/${id}`).send({ version: 0, phone: '+84 (012) 345 678' }).expect(422))).toEqual({ phone: 'INVALID' });
+    let version = 0;
+    for (const [phone, saved] of [['+84 936 452 119', '0936452119'], ['+84 (28) 3812 3458', '02838123458'], ['(024) 3825 1235', '02438251235']]) {
+      const res = await admin.patch(`${SUPPLIERS}/${id}`).send({ version, phone }).expect(200);
+      expect(res.body.data.phone).toBe(saved);
+      expect((await models.Supplier.findById(id).lean()).phone).toBe(saved);
+      version = res.body.data.version;
+    }
+  });
+
   test('IT-FE25-UC69-06 rejects an invalid email', async () => {
     for (const email of ['not-an-email', 'a@b', '@example.test', 'a b@example.test', `${'x'.repeat(250)}@example.test`, 7]) {
       expect(fieldsOf(await create(valid({ name: 'Synthetic Bad Email', email })).expect(422))).toEqual({ email: 'INVALID' });
@@ -320,6 +336,7 @@ describe('edit (AC-30)', () => {
     const patch = (body) => admin.patch(`${SUPPLIERS}/${id}`).send({ version: 0, ...body });
     expect(fieldsOf(await patch({ name: '  ' }).expect(422))).toEqual({ name: 'REQUIRED' });
     expect(fieldsOf(await patch({ phone: '84936452118' }).expect(422))).toEqual({ phone: 'INVALID' });
+    for (const phone of ['+84012345678', '+84 (012) 345 678']) expect(fieldsOf(await patch({ phone }).expect(422))).toEqual({ phone: 'INVALID' });
     expect(fieldsOf(await patch({ email: 'nope' }).expect(422))).toEqual({ email: 'INVALID' });
     expect(fieldsOf(await patch({ name: '', phone: 'x', email: 'y' }).expect(422))).toEqual({ name: 'REQUIRED', phone: 'INVALID', email: 'INVALID' });
     expect((await models.Supplier.findById(id).lean()).version).toBe(0);
@@ -394,6 +411,61 @@ describe('edit (AC-30)', () => {
     const winner = results.find((res) => res.status === 200).body.data.contactName;
     expect(stored.contactName).toBe(winner);
     expect((await admin.patch(`${SUPPLIERS}/${id}`).send({ version: 0, contactName: 'Synthetic Stale' }).expect(409)).body.error.code).toBe('VERSION_CONFLICT');
+  });
+});
+
+describe('suppliers saved before invisible characters were left out of the name key', () => {
+  // The key exactly as the writer before this change computed it (utils/supplier-name.js at 1e8d4921): invisible characters stayed in.
+  const OLD_TONE_ON_FIRST = /([ou])([̣̀́̃̉])([aey])(?![̛̂̆])/gu;
+  const oldNameKey = (name) => String(name).normalize('NFC').replace(/\s+/gu, ' ').trim().toLowerCase()
+    .normalize('NFD').replace(OLD_TONE_ON_FIRST, '$1$3$2').normalize('NFC');
+  // A supplier as that writer saved it: the name as sent, with its old key.
+  const oldWriterSupplier = async (name, over = {}) => {
+    const doc = { name, nameKey: oldNameKey(name), contactName: '', phone: '0911000100', email: '', productIds: [], status: 'ACTIVE', version: 0,
+      createdAt: new Date(), updatedAt: new Date(), ...over };
+    const { insertedId } = await models.Supplier.collection.insertOne(doc);
+    return String(insertedId);
+  };
+  const stored = (id) => models.Supplier.findById(id).lean();
+
+  test('MSG116: a name that compares the same as an old-key supplier, working or stopped, is not created or taken by a rename', async () => {
+    await oldWriterSupplier('Công ty​ Thức Ăn B');
+    await oldWriterSupplier('Nhà­ Phân Phối C', { status: 'STOPPED' });
+    for (const name of ['Công ty Thức Ăn B', 'công ty thức ăn b', 'Nhà Phân Phối C']) {
+      expect((await create(valid({ name })).expect(409)).body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    }
+    const other = await made({ name: 'Synthetic Other' });
+    const rename = await admin.patch(`${SUPPLIERS}/${other.id}`).send({ version: 0, name: 'Nhà Phân Phối C' }).expect(409);
+    expect(rename.body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    expect(await models.Supplier.countDocuments()).toBe(3);
+    await made({ name: 'Công ty Thức Ăn D' });
+  });
+
+  test('an old-key supplier stays editable: the form sending its name back moves it to the current key, an edit without the name keeps it', async () => {
+    const id = await oldWriterSupplier('Công ty​ Thức Ăn B');
+    await admin.patch(`${SUPPLIERS}/${id}`).send({ version: 0, phone: '0911000101' }).expect(200);
+    expect(await stored(id)).toMatchObject({ name: 'Công ty​ Thức Ăn B', nameKey: oldNameKey('Công ty​ Thức Ăn B'), phone: '0911000101' });
+    expect((await create(valid({ name: 'Công ty Thức Ăn B' })).expect(409)).body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    const res = await admin.patch(`${SUPPLIERS}/${id}`).send({ version: 1, name: 'Công ty​ Thức Ăn B', phone: '0911 000 102' }).expect(200);
+    expect(res.body.data).toMatchObject({ name: 'Công ty Thức Ăn B', phone: '0911000102', version: 2 });
+    expect((await stored(id)).nameKey).toBe('công ty thức ăn b');
+    expect((await create(valid({ name: 'Công ty Thức Ăn B' })).expect(409)).body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+  });
+
+  test('two suppliers the old writer allowed and that now compare the same: both stay, and both can still be edited', async () => {
+    const oldKey = await oldWriterSupplier('Công ty​ Thức Ăn B', { status: 'STOPPED' });
+    const plain = await oldWriterSupplier('Công ty Thức Ăn B', { phone: '0911000200' });
+    const edit = await admin.patch(`${SUPPLIERS}/${oldKey}`).send({ version: 0, name: 'Công ty Thức Ăn B', phone: '0911000103' }).expect(200);
+    expect(edit.body.data).toMatchObject({ phone: '0911000103', status: 'STOPPED', version: 1 });
+    expect(await stored(oldKey)).toMatchObject({ name: 'Công ty​ Thức Ăn B', nameKey: oldNameKey('Công ty​ Thức Ăn B') });
+    await admin.patch(`${SUPPLIERS}/${plain}`).send({ version: 0, name: 'Công ty Thức Ăn B', email: 'plain@example.test' }).expect(200);
+    await admin.patch(`${SUPPLIERS}/${oldKey}`).send({ version: 1, name: 'Công ty Thức Ăn B' }).expect(200);
+    expect((await stored(oldKey)).version).toBe(2);
+    await admin.patch(`${SUPPLIERS}/${oldKey}`).send({ version: 2, name: 'Công ty Thức Ăn B Cũ' }).expect(200);
+    expect(await stored(oldKey)).toMatchObject({ name: 'Công ty Thức Ăn B Cũ', nameKey: 'công ty thức ăn b cũ' });
+    const back = await admin.patch(`${SUPPLIERS}/${oldKey}`).send({ version: 3, name: 'Công ty Thức Ăn B' }).expect(409);
+    expect(back.body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    expect(await models.Supplier.countDocuments()).toBe(2);
   });
 });
 

@@ -39,7 +39,10 @@ export function parseSupplierPhone(raw) {
   if (typeof raw !== 'string') return { error: 'INVALID' };
   const compact = raw.trim().replace(/[\s.()-]/gu, '');
   if (!compact) return { value: '' };
-  const domestic = compact.startsWith('+84') ? `0${compact.slice(3)}` : compact;
+  // +84 takes the place of the leading 0, so a number written +84 0… is refused before the 0 is put back.
+  const international = compact.startsWith('+84') ? compact.slice(3) : null;
+  if (international?.startsWith('0')) return { error: 'INVALID' };
+  const domestic = international === null ? compact : `0${international}`;
   return TEN_DIGITS.test(domestic) || LANDLINE.test(domestic) ? { value: domestic } : { error: 'INVALID' };
 }
 

@@ -78,7 +78,7 @@ describe('parseSupplierPhone (MSG03)', () => {
   });
 
   test('84 without +, +84 followed by 0, other eleven-digit numbers, wrong lengths and other characters are INVALID', () => {
-    for (const raw of ['84936452118', '+840936452118', '+84', '+85936452118', '936452118', '09364521180', '03438251234', '024382512345',
+    for (const raw of ['84936452118', '+840936452118', '+84012345678', '+84 (012) 345 678', '+84 0936 452 11', '+84', '+85936452118', '936452118', '09364521180', '03438251234', '024382512345',
       '1936452118', '0936 452 11a', 'abc', '0936/452/118', '0936,452,118', 5, true, {}, []]) {
       expect(parseSupplierPhone(raw)).toEqual({ error: 'INVALID' });
     }

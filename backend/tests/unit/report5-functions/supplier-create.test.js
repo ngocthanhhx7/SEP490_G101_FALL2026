@@ -9,6 +9,8 @@ function fixture() {
   const actor = { userId: OWNER, state: 'ACTIVE', roles: ['ADMIN'] };
   const supplier = { _id: SUPPLIER, name: 'Nhà cung cấp tổng hợp', contactName: 'Liên hệ mẫu', phone: '0912345678', email: '', productIds: [], status: 'ACTIVE', version: 1 };
   const Supplier = { create: jest.fn(async data => ({ toObject: () => ({ ...data, _id: SUPPLIER }) })),
+    // No supplier saved with an old name key (one whose name holds an invisible character).
+    find: jest.fn(() => query([])),
     findById: jest.fn(() => query(supplier)), findOneAndUpdate: jest.fn((filter, update) => {
       if (filter.status && supplier.status !== filter.status) return query(null);
       Object.assign(supplier, update.$set); supplier.version++; return query(supplier);
