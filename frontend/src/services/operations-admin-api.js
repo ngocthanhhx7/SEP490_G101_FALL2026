@@ -12,6 +12,36 @@ export function createOperationsAdminApi(request) {
       if (cursor) query.set('cursor', cursor);
       if (kind) query.set('kind', kind);
       return request(`/employee-scheduling/access-note-audit${query.size ? '?' + query : ''}`, { signal });
+    },
+    auditEvents(params = {}, { signal } = {}) {
+      const query = new globalThis.URLSearchParams();
+      for (const key of [
+        'category',
+        'module',
+        'action',
+        'resource',
+        'outcome',
+        'role',
+        'actorType',
+        'actorId',
+        'search',
+        'from',
+        'to',
+        'limit',
+        'cursor'
+      ]) {
+        const value = params[key];
+        if (value !== undefined && value !== null && value !== '') {
+          query.set(key, String(value));
+        }
+      }
+      return request(`/admin/audit-events${query.size ? '?' + query : ''}`, { signal });
+    },
+    auditEventDetail(eventId, { signal } = {}) {
+      return request(`/admin/audit-events/${encodeURIComponent(eventId)}`, { signal });
+    },
+    auditEventFacets({ signal } = {}) {
+      return request('/admin/audit-events/facets', { signal });
     }
   };
 }

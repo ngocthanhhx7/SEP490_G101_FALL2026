@@ -67,9 +67,17 @@ export function BookingPolicyPage({ api }) {
   }
 
   return <section className="admin-operations" aria-labelledby="booking-policy-title">
-    <header>
-      <h1 id="booking-policy-title">Cấu hình chính sách đặt lịch</h1>
-      <p>Giới hạn áp dụng khi khách tạo lịch chăm sóc mới trên website.</p>
+    <header className="admin-audit__event">
+      <div>
+        <h1 id="booking-policy-title">Cấu hình chính sách đặt lịch</h1>
+        <p>Giới hạn áp dụng khi khách tạo lịch chăm sóc mới trên website.</p>
+      </div>
+      <Link
+        className="pwc-button pwc-button--secondary"
+        to="/admin/audit-log?module=SYSTEM&resource=booking-policy"
+      >
+        Xem lịch sử thay đổi
+      </Link>
     </header>
     {feedback && <Notice state={feedback.state} title={feedback.text} />}
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải chính sách" />}
@@ -99,11 +107,19 @@ export function BookingPolicyPage({ api }) {
         </section>
       </div>
       <section className="admin-operations__card">
-        <h2>Phiên bản gần đây</h2>
+        <div className="admin-audit__event">
+          <h2>Phiên bản gần đây</h2>
+          <Link
+            className="pwc-button pwc-button--secondary"
+            to="/admin/audit-log?module=SYSTEM&resource=booking-policy"
+          >
+            Tra cứu chi tiết trong Nhật ký thao tác
+          </Link>
+        </div>
         {resource.data.history.length ? <ol className="admin-operations__rows" aria-label="Lịch sử phiên bản">
           {resource.data.history.map(item => <li key={item.version}>
             <div><strong>Phiên bản {item.version}</strong><p>{item.noticeHours} giờ đặt trước · Tối đa {item.maxSpanDays} ngày</p></div>
-            <div><p>{item.reason}</p><small>{bookingDate(item.effectiveAt)} · Quản trị viên {item.changedBy}</small></div>
+            <div><p>{item.reason}</p><small>Hiệu lực {bookingDate(item.effectiveAt)}</small></div>
           </li>)}
         </ol> : <p>Chưa có phiên bản thay đổi.</p>}
       </section>
