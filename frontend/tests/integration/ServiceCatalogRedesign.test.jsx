@@ -403,7 +403,7 @@ describe('Service catalog mobile PWA redesign', () => {
       expect(screen.getByTestId('where')).toHaveTextContent('/services/svc-nail-01');
     });
 
-    const backLink = screen.getByRole('link', { name: 'Quay lại' });
+    const backLink = within(document.querySelector('.pwc-mobile-header')).getByRole('link', { name: 'Quay lại' });
     expect(backLink.getAttribute('href')).toMatch(/^\/services\?/);
     expect(backLink.getAttribute('href')).toContain('species=CAT');
     expect(backLink.getAttribute('href')).toContain('category=L');
@@ -434,7 +434,7 @@ describe('Service detail navigation restores the catalog position', () => {
           .getByRole('link', { name: 'Xem chi tiết dịch vụ' }));
       }
       expect(window.sessionStorage.getItem('pwc:svc:scroll:' + initialPath)).toBe('840');
-      fireEvent.click(await screen.findByRole('link', { name: 'Quay lại' }));
+      fireEvent.click(await within(document.querySelector('.pwc-mobile-header')).findByRole('link', { name: 'Quay lại' }));
       await screen.findByRole('heading', { name: 'Cắt móng' });
       await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 840));
       expect(screen.getByTestId('where')).toHaveTextContent(initialPath);
