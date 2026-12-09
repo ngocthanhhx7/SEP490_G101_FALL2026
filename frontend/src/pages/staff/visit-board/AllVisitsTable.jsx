@@ -37,10 +37,10 @@ export function AllVisitsTable({ api, filters, workAreas, onWorkflow, onOpenDisp
           const locked = canDispatch && !api.dispatchDetails && openableIds && !openableIds.has(row.id);
           const noteId = `all-outside-queue-${row.id}`;
           return <div className="visit-board__actions">
-            {canDispatch && <button type="button" disabled={locked} aria-describedby={locked ? noteId : undefined}
-              onClick={() => onOpenDispatch(row.id)}>Xem điều phối</button>}
+            {canDispatch && <Button variant="secondary" className="visit-board__action-btn" disabled={locked} aria-describedby={locked ? noteId : undefined}
+              onClick={() => onOpenDispatch(row.id)}>Xem điều phối</Button>}
             {locked && <small id={noteId} className="visit-board__locked">{OUTSIDE_QUEUE_NOTE}</small>}
-            {api.visitWorkflow && <Button variant="ghost" onClick={() => onWorkflow?.(row.id)}>Xem quy trình</Button>}
+            {api.visitWorkflow && <Button variant="ghost" className="visit-board__action-btn" onClick={() => onWorkflow?.(row.id)}>Xem quy trình</Button>}
             {canReassign(row) && <ReassignLink row={row} returnTo={returnTo} />}
           </div>;
         } }] : [])

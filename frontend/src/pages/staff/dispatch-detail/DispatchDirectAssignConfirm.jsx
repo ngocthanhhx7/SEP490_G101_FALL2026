@@ -3,18 +3,12 @@ import { Button } from '../../../components/ui/index.js';
 import {
   RANKING_STATUS_LABELS,
   employmentLabel,
-  formatSafeTime,
+  formatDispatchTimeRange,
+  formatLocationLabel,
+  formatPetSummary,
   formatScore,
   unavailableReasonLabel
 } from '../../../utils/dispatch-format.js';
-
-const timeFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  hour: '2-digit',
-  minute: '2-digit',
-  day: '2-digit',
-  month: '2-digit'
-});
 
 const FOCUSABLE_SELECTOR = [
   'button:not(:disabled)',
@@ -25,7 +19,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])'
 ].join(', ');
 
-function DirectAssignConfirmDialog({ candidate, row, busy, onCancel, onConfirm }) {
+function DirectAssignConfirmDialog({ candidate, row, workAreas = [], busy, onCancel, onConfirm }) {
   const dialogRef = useRef(null);
   const busyRef = useRef(busy);
   const onCancelRef = useRef(onCancel);
@@ -98,9 +92,11 @@ function DirectAssignConfirmDialog({ candidate, row, busy, onCancel, onConfirm }
 
   const ranking = candidate.ranking;
   const isScored = ranking?.status === 'SCORED';
-  const startLabel = formatSafeTime(timeFormatter, row?.startAt);
-  const endLabel = formatSafeTime(timeFormatter, row?.endAt);
-  const timeRange = startLabel && endLabel ? `${startLabel} – ${endLabel}` : (startLabel || endLabel);
+  const timeRange = formatDispatchTimeRange(row?.startAt, row?.endAt);
+  const petSummary = formatPetSummary(row);
+  const locationLabel = formatLocationLabel(row?.location);
+  const areaText = row?.areaCode ? (workAreas.find(area => area.code === row.areaCode)?.label ?? row.areaCode) : '';
+  const placeSummary = [row?.serviceAddress, locationLabel, areaText].filter(Boolean).join(' · ');
 
   return <dialog
     ref={dialogRef}
@@ -115,7 +111,7 @@ function DirectAssignConfirmDialog({ candidate, row, busy, onCancel, onConfirm }
     <div className="ddw-confirm-card">
       <h3 id="ddw-direct-confirm-title">Xác nhận giao buổi trực tiếp</h3>
       <p>
-        Hệ thống sẽ giao thẳng buổi chăm sóc này cho nhân viên đã chọn mà không gửi lời mời chờ phản hồi.
+        Hệ thống sẽ giao thẳng buổi chăm sóc này cho người chăm sóc đã chọn mà không gửi lời mời chờ phản hồi.
         Nếu đang có lời mời mở ở buổi này, các lời mời đó sẽ tự động đóng.
       </p>
       <dl>
@@ -127,9 +123,21 @@ function DirectAssignConfirmDialog({ candidate, row, busy, onCancel, onConfirm }
           <dt>Hợp đồng & khung giờ</dt>
           <dd>{employmentLabel(candidate)} · Trong giờ đăng ký</dd>
         </div>
-        {row?.serviceName && <div>
+        {row?.customerName && <div>
+          <dt>Khách hàng</dt>
+          <dd>{row.customerName}</dd>
+        </div>}
+        {petSummary && <div>
+          <dt>Thú cưng</dt>
+          <dd>{petSummary}</dd>
+        </div>}
+        {(row?.serviceDisplayName || row?.serviceName) && <div>
           <dt>Dịch vụ</dt>
           <dd>{row.serviceDisplayName || row.serviceName}</dd>
+        </div>}
+        {placeSummary && <div>
+          <dt>Địa điểm</dt>
+          <dd>{placeSummary}</dd>
         </div>}
         {timeRange && <div>
           <dt>Thời gian</dt>
@@ -152,11 +160,12 @@ function DirectAssignConfirmDialog({ candidate, row, busy, onCancel, onConfirm }
   </dialog>;
 }
 
-export function DispatchDirectAssignConfirm({ open, candidate, row, busy, onCancel, onConfirm }) {
+export function DispatchDirectAssignConfirm({ open, candidate, row, workAreas = [], busy, onCancel, onConfirm }) {
   if (!open || !candidate) return null;
   return <DirectAssignConfirmDialog
     candidate={candidate}
     row={row}
+    workAreas={workAreas}
     busy={busy}
     onCancel={onCancel}
     onConfirm={onConfirm}

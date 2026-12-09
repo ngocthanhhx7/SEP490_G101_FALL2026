@@ -8,6 +8,9 @@
 .pwc-projection dd { margin: .25rem 0 1rem; font-weight: 700; }
 .pwc-projection__items { display: grid; gap: 1rem; padding: 0; list-style: none; }
 .pwc-projection__items h2 { font-size: var(--pwc-text-large); }
+.pwc-projection__areas { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem; margin-block: 1em; min-width: 0; }
+.pwc-projection__areas > .staff-sitter-areas { min-width: 0; max-width: 100%; }
+.pwc-projection__areas .staff-sitter-areas button.staff-sitter-areas__more { min-height: var(--pwc-target, 44px); }
 .pwc-projection__pagination { display: flex; flex-wrap: wrap; gap: 1rem; }
 .pwc-projection :focus-visible { outline: var(--pwc-focus-width) solid var(--pwc-focus); outline-offset: var(--pwc-focus-offset); }
 @media (max-width: 30rem) { .pwc-projection__filters { display: grid; } .pwc-projection input { width: 100%; } }

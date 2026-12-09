@@ -177,7 +177,7 @@ test('Staff sees automatic search in Tất cả buổi and only intervenes on a 
   expect(screen.queryByRole('button', { name: 'Xác nhận kế hoạch' })).not.toBeInTheDocument();
   expect(api.plans).not.toHaveBeenCalled(); expect(api.finalize).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Giao người' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Thử tìm lại' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi mời tự động' }));
   await waitFor(() => expect(api.invite).toHaveBeenCalledWith('review', 3, expect.any(String), undefined));
 });
 
@@ -271,7 +271,7 @@ test('overdue system visit proposes precise area and future time without invitin
   api.propose = jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { id: 'proposal' } });
   render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
   expect(await screen.findByText('Ca quá hạn')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Thử tìm lại' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Gửi mời tự động' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', {name:'Đổi lịch với khách'}));
   fireEvent.click(screen.getByText('Đề xuất lịch hoặc người thay thế'));
   fireEvent.change(screen.getByLabelText(/Bắt đầu đề xuất/), { target: { value: '2026-11-10T09:00' } });

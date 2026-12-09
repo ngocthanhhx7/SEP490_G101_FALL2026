@@ -22,6 +22,7 @@
 
 .pwc-page.pwc-service-details-page h2 { font-size: clamp(1.45rem, 2.65vw, 2.15rem); letter-spacing: -.023em; }
 .pwc-page.pwc-service-details-page h3 { font-size: 1.075rem; line-height: 1.35; }
+.pwc-service-detail-back { margin-bottom: 1.25rem; }
 .pwc-page.pwc-service-details-page p { line-height: 1.6; }
 .pwc-service-details-page a:not(.pwc-button) { color: var(--pwc-ink); text-underline-offset: .2em; }
 

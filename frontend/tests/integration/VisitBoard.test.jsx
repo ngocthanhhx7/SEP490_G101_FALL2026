@@ -141,7 +141,9 @@ describe('Cần xử lý table', () => {
     render(<Harness api={board()} />);
     const table = within(await screen.findByRole('region', { name: 'Buổi cần xử lý' }));
     expect(table.getByText('Còn 19 giờ')).not.toHaveClass('visit-board__late');
+    expect(table.getByText('Gấp')).toBeInTheDocument();
     expect(table.getByText('Còn 5 giờ')).toBeInTheDocument();
+    expect(table.getByRole('button', { name: 'Giao người' })).toHaveClass('pwc-button', 'visit-board__action-btn');
     expect(table.getByRole('link', { name: '…b8c942' })).toHaveAttribute('href', '/staff/bookings/6720a1b2c3d4e5f6a7b8c942');
   });
 

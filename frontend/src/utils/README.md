@@ -31,7 +31,9 @@ Reusable pure formatting and data helpers belong here, including `catalog-format
 
 `navigation-search.js` owns pure diacritic-insensitive navigation filtering, keyword matching, active path resolution, and sequential group organization for collapsible workspace shells without importing React or services.
 
-`person-name.js` owns pure Option 2 name normalization, composition (`familyAndMiddleName` + `givenName`), legacy single-string display-name splitting for pre-fill, and client-side structured name validation matching backend rules.
+`person-name.js` owns pure Option 2 name normalization, composition (`familyAndMiddleName` + `givenName`), legacy single-string display-name splitting for pre-fill, `getDisplayInitials` (extracting letter-only avatar initials while ignoring parenthetical tags like `(Demo)`), and client-side structured name validation matching backend rules.
+
+`dispatch-format.js` owns pure dispatch labels, `canProposeDispatchRecovery` (shared between the recovery tab and empty picker state), `formatDispatchDateTime`, `formatDispatchTimeRange`, `formatPetSummary`, `formatLocationLabel`, `summarizeBlockedReasons`, and `summarizeCandidateStrengths` (using display-only thresholds in `STRENGTH_DISPLAY_THRESHOLDS` grounded in verified history without affecting ranking).
 
 `birth-date.js` owns pure DD/MM/YYYY birth-date typing format and parsing (real calendar date from 1900, not after today in Asia/Ho_Chi_Minh) for registration without calling APIs. Messages: empty MSG01, wrong format or impossible day "Ngày sinh không hợp lệ.", after today "Ngày sinh không được sau ngày hôm nay."
 

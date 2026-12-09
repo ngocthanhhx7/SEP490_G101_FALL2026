@@ -88,6 +88,44 @@ test.each([undefined, 'false', 'true'])('dispatch reports travel capability for 
     .expect(flag === 'true' ? 200 : 404);
 });
 
+test.each(['candidates', 'reassignment'])('UC-31 %s allows 30 reads per Staff across visits, then sends 429 with Retry-After', async endpoint => {
+  const firstStaff = actor('STAFF'), secondStaff = actor('STAFF'), holder = actor('PET_SITTER');
+  const users = [firstStaff, secondStaff, holder];
+  for (const value of users) {
+    await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(value.userId), ...value });
+  }
+  const rows = [await visit(), await visit({ start: '2026-11-03T02:00:00Z' })];
+  try {
+    if (endpoint === 'reassignment') {
+      for (const row of rows) {
+        await connection.collection('visits').updateOne({ _id: row._id }, {
+          $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(holder.userId) }
+        });
+        await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+      }
+    }
+    const read = (row, who) => request(app).get(`${module.mount}/visits/${row._id}/${endpoint}`)
+      .set('x-test-actor', who.userId)
+      .query(endpoint === 'candidates' ? { startAt: row.startAt.toISOString(), mode: 'MANUAL' } : {});
+    let lastAllowed;
+    for (let index = 0; index < 30; index++) {
+      lastAllowed = await read(rows[index % rows.length], firstStaff).expect(200);
+    }
+    expect(lastAllowed.headers.ratelimit).toContain('r=0');
+    const blocked = await read(rows[0], firstStaff).expect(429);
+    const retryAfter = Number(blocked.headers['retry-after']);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+    expect(blocked.headers['ratelimit-policy']).toMatch(/q=30;\s*w=60/);
+    await read(rows[1], secondStaff).expect(200);
+  } finally {
+    await connection.collection('users').deleteMany({ _id: { $in: users.map(value => new mongoose.Types.ObjectId(value.userId)) } });
+    await connection.collection('visits').deleteMany({ _id: { $in: rows.map(row => row._id) } });
+    await connection.collection('bookings').deleteMany({ _id: { $in: rows.map(row => row.bookingId) } });
+    await connection.collection('pets').deleteMany({ _id: { $in: rows.flatMap(row => row.petIds) } });
+  }
+});
+
 test('reads only the exact invitation owned by the signed-in sitter', async () => {
   const assigned = await employee(), other = await employee();
   const visitId = oid(), declined = oid(), pending = oid();

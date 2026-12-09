@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button, Input, Select } from '../../components/ui/index.js';
-import { dispatchReason } from '../../utils/dispatch-format.js';
+import { dispatchReason, isDispatchCandidateConflict } from '../../utils/dispatch-format.js';
 
 export function DispatchDiagnostics({ value }) {
   if (!value) return null;
@@ -8,16 +8,17 @@ export function DispatchDiagnostics({ value }) {
     <ul>{Object.entries(value.rejected ?? {}).map(([code, count]) => <li key={code}>{dispatchReason(code)}: {count}</li>)}</ul></div>;
 }
 
-export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selectedSitter, onProposed }) {
-  const [expanded, setExpanded] = useState(false);
+export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selectedSitter, onProposed, defaultExpanded = false }) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [startAt, setStartAt] = useState(''), [areaCode, setAreaCode] = useState(row.areaCode);
   const [result, setResult] = useState(null), [sitterId, setSitterId] = useState('');
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const generation = useRef(0);
   const disabled = command.busy || command.pending;
-  const change = update => { generation.current++; setLoading(false); setResult(null); setSitterId(''); setError(''); update(); };
+  const change = update => { generation.current++; setLoading(false); setResult(null); setSitterId(''); setError(''); setActionError(''); update(); };
   async function find(event) {
-    event.preventDefault(); const current = ++generation.current;
+    event?.preventDefault(); const current = ++generation.current;
     setLoading(true); setResult(null); setError(''); setSitterId('');
     try {
       const response = await api.candidates(row.id, { startAt: `${startAt}:00+07:00`, areaCode, ...(row.requestedSitterId ? { mode: 'REPLACEMENT' } : {}) });
@@ -25,7 +26,7 @@ export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selec
       setResult(response.data);
       const preferred = row.requestedSitterId || selectedSitter;
       setSitterId(response.data.items.find(item => item.sitterId === preferred)?.sitterId ?? '');
-    } catch (failure) { if (generation.current === current) setError(failure.status === 429 ? 'Đã kiểm tra nhiều lần. Vui lòng chờ một phút.' : 'Chưa kiểm tra được ứng viên. Hãy thử lại.'); }
+    } catch (failure) { if (generation.current === current) setError(failure.status === 429 ? 'Đã kiểm tra nhiều lần. Vui lòng chờ một phút.' : 'Chưa kiểm tra được người chăm sóc. Hãy thử lại.'); }
     finally { if (generation.current === current) setLoading(false); }
   }
   if (row.boarding) return <p>Ca lưu trú cần xem lại toàn bộ kỳ lưu trú trước khi đổi lịch.</p>;
@@ -52,16 +53,30 @@ export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selec
         <Button type="submit" disabled={disabled || loading}>{loading ? 'Đang kiểm tra…' : 'Kiểm tra người phù hợp'}</Button>
       </form>
       {error && <p role="alert">{error}</p>}
+      {actionError && <p role="alert">{actionError}</p>}
       <DispatchDiagnostics value={result?.diagnostics} />
-      {result && !result.items.length && <p>Chưa có nhân viên phù hợp. Kiểm tra khu vực, lịch và năng lực trước khi đề xuất lại.</p>}
+      {result && !result.items.length && <p>Chưa có người chăm sóc phù hợp. Kiểm tra khu vực, lịch và năng lực trước khi đề xuất lại.</p>}
       {result?.items.length > 0 && <>
         <Select className="ddw-select" label="Người chăm sóc cho lịch đề xuất" value={sitterId} disabled={disabled} onChange={event => setSitterId(event.target.value)}>
           <option value="">Chọn người chăm sóc</option>{result.items.map(item => <option key={item.sitterId} value={item.sitterId}>{item.displayName}</option>)}
         </Select>
-        <p>Đủ điều kiện tại thời điểm kiểm tra; hệ thống kiểm tra lại khi khách xác nhận và nhân viên nhận ca.</p>
+        <p>Đủ điều kiện tại thời điểm kiểm tra; hệ thống kiểm tra lại khi khách xác nhận và người chăm sóc nhận ca.</p>
         <Button disabled={disabled || !sitterId} onClick={() => {
           const body = { expectedVersion: row.version, startAt: result.startAt, areaCode: result.areaCode, sitterId };
-          command.execute(async key => { const response = await api.propose(row.id, body, key); onProposed(response.data); return response; });
+          setActionError('');
+          command.execute(async key => {
+            try {
+              const response = await api.propose(row.id, body, key);
+              onProposed(response.data);
+              return response;
+            } catch (failure) {
+              if (isDispatchCandidateConflict(failure)) {
+                setActionError(dispatchReason(failure.code));
+                await find();
+              }
+              throw failure;
+            }
+          });
         }}>Gửi đề xuất cho khách</Button>
       </>}
     </>}

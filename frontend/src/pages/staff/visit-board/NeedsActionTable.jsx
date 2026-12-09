@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react';
 import { Button } from '../../../components/ui/index.js';
 import { OperationsBadge, OperationsTable } from '../../../components/common/OperationsWorkspace.jsx';
 import { REASON_LABELS, actionFor, formatReasonTime } from '../../../utils/visit-board-format.js';
@@ -7,6 +8,7 @@ import { ReassignLink, VisitBoardCustomer, VisitBoardSummary, canReassign } from
 
 // R3 10.1.1: "Reassign or Cancel" for the visits whose pet sitter did not show, withdrew late or has not confirmed the handover.
 const REASSIGN_REASONS = ['WITHDRAWAL_UNDER_12H', 'NOT_CHECKED_IN_30M', 'HANDOVER_NOT_CONFIRMED_1H'];
+const isUrgentRow = row => Boolean(row.unassignedOverdue || row.reasons?.some(reason => reason.late || reason.code === 'NO_SITTER_24H'));
 
 function ReasonCell({ row }) {
   const [main, ...others] = row.reasons;
@@ -21,7 +23,23 @@ function ReasonCell({ row }) {
 
 function TimeCell({ row }) {
   const main = row.reasons[0];
-  return <span className={main.late ? 'visit-board__late' : undefined}>{formatReasonTime(main)}</span>;
+  const isUrgent = !main.late && (row.unassignedOverdue || row.reasons.some(reason => reason.code === 'NO_SITTER_24H'));
+  if (main.late) {
+    return <span className="visit-board__time-alert">
+      <AlertTriangle size={14} aria-hidden="true" />
+      <span className="visit-board__late">{formatReasonTime(main)}</span>
+    </span>;
+  }
+  if (isUrgent) {
+    return <div className="visit-board__time-urgent">
+      <span className="visit-board__urgent-tag">
+        <AlertTriangle size={13} aria-hidden="true" />
+        Gấp
+      </span>
+      <span>{formatReasonTime(main)}</span>
+    </div>;
+  }
+  return <span>{formatReasonTime(main)}</span>;
 }
 
 export const OUTSIDE_QUEUE_NOTE = 'Buổi nằm ngoài 50 ca đầu của hàng đợi. Xử lý các ca sớm hơn rồi tải lại.';
@@ -31,9 +49,9 @@ function ActionCell({ row, api, openableIds, onAction, returnTo }) {
   const extraWithdrawal = action?.kind !== 'withdrawal' && row.reasons.some(reason => reason.code === 'WITHDRAWAL_UNDER_12H');
   const canCancel = typeof api?.cancelVisit === 'function' && staffCancelReasonsForRow(row).length > 0;
   const cancelButton = canCancel ? (
-    <button type="button" className="visit-board__cancel-btn" onClick={() => onAction(row, { kind: 'cancel', label: 'Huỷ buổi' })}>
+    <Button variant="ghost" className="visit-board__action-btn visit-board__cancel-btn" onClick={() => onAction(row, { kind: 'cancel', label: 'Huỷ buổi' })}>
       Huỷ buổi
-    </button>
+    </Button>
   ) : null;
   if (!action) {
     if (!reassign && !cancelButton) return '—';
@@ -44,7 +62,7 @@ function ActionCell({ row, api, openableIds, onAction, returnTo }) {
   }
   if (action.kind === 'call') return <div className="visit-board__actions">
     <ContactCell row={row} label={action.label} party={action.party} api={api} />
-    {extraWithdrawal && <button type="button" onClick={() => onAction(row, { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' })}>Xử lý yêu cầu rút</button>}
+    {extraWithdrawal && <Button variant="secondary" className="visit-board__action-btn" onClick={() => onAction(row, { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' })}>Xử lý yêu cầu rút</Button>}
     {reassign && <ReassignLink row={row} returnTo={returnTo} />}
     {cancelButton}
   </div>;
@@ -52,9 +70,9 @@ function ActionCell({ row, api, openableIds, onAction, returnTo }) {
   const locked = action.kind === 'dispatch' && !api.dispatchDetails && openableIds && !openableIds.has(row.id);
   const noteId = `outside-queue-${row.id}`;
   return <div className="visit-board__actions">
-    <button type="button" disabled={locked} aria-describedby={locked ? noteId : undefined} onClick={() => onAction(row, action)}>{action.label}</button>
+    <Button variant="secondary" className="visit-board__action-btn" disabled={locked} aria-describedby={locked ? noteId : undefined} onClick={() => onAction(row, action)}>{action.label}</Button>
     {locked && <small id={noteId} className="visit-board__locked">{OUTSIDE_QUEUE_NOTE}</small>}
-    {extraWithdrawal && <button type="button" onClick={() => onAction(row, { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' })}>Xử lý yêu cầu rút</button>}
+    {extraWithdrawal && <Button variant="secondary" className="visit-board__action-btn" onClick={() => onAction(row, { kind: 'withdrawal', label: 'Xử lý yêu cầu rút' })}>Xử lý yêu cầu rút</Button>}
     {reassign && <ReassignLink row={row} returnTo={returnTo} />}
     {cancelButton}
   </div>;
@@ -68,14 +86,15 @@ export function NeedsActionTable({ list, rows, filtering, api, workAreas, openab
   }
   return <>
     <OperationsTable label="Buổi cần xử lý" rows={rows}
+      rowClassName={row => (isUrgentRow(row) ? 'visit-board__row--urgent' : undefined)}
       empty={filtering ? 'Không có buổi nào khớp.' : 'Không có buổi nào cần xử lý.'}
       columns={[
         { key: 'visit', label: 'Buổi chăm sóc', render: row => <VisitBoardSummary row={row} /> },
         { key: 'customer', label: 'Khách hàng', render: row => <VisitBoardCustomer row={row} /> },
         { key: 'reason', label: 'Lý do', render: row => <ReasonCell row={row} /> },
         { key: 'time', label: 'Thời gian', render: row => <TimeCell row={row} /> },
-        { key: 'area', label: 'Khu vực', render: row => workAreas.find(area => area.code === row.areaCode)?.label ?? 'Chưa rõ khu vực' },
-        { key: 'sitter', label: 'Người chăm sóc', render: row => row.sitterName ?? (row.state === 'SCHEDULED' || row.itemKind === 'BOOKING_CHANGE' ? 'Chưa phân công' : '—') },
+        { key: 'area', label: 'Khu vực', render: row => <span className="visit-board__area">{workAreas.find(area => area.code === row.areaCode)?.label ?? 'Chưa rõ khu vực'}</span> },
+        { key: 'sitter', label: 'Người chăm sóc', render: row => row.sitterName ?? (row.state === 'SCHEDULED' || row.itemKind === 'BOOKING_CHANGE' ? <span className="visit-board__unassigned">Chưa phân công</span> : '—') },
         { key: 'action', label: 'Thao tác', render: row => <ActionCell row={row} api={api} openableIds={openableIds} onAction={onAction} returnTo={returnTo} /> }
       ]} />
     {list.data?.counts?.needsActionLimited && <p className="ops-muted">Đang hiển thị các buổi gần giờ nhất ở mỗi lý do. Xử lý rồi tải lại để xem tiếp.</p>}
