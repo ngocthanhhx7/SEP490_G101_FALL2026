@@ -628,4 +628,88 @@ describe('Centralized Admin Audit Trail Integration', () => {
     expect(JSON.stringify(listRes.body)).not.toContain(secretHomeNote);
     expect(JSON.stringify(listRes.body)).not.toContain('canonicalCiphertext');
   });
+
+  test('pushes fin_evt type filter for outcome=FAILED and module=DISPATCH_CARE past 30+ newer BookingCreated rows and only decrypts paginated page actors', async () => {
+    const actors = await Promise.all(
+      Array.from({ length: 40 }, (_, idx) => createUserWithEmail({
+        displayName: `Phân giải trang ${idx}`,
+        role: idx % 2 === 0 ? 'STAFF' : 'ADMIN',
+        email: `paged.actor.${idx}@example.com`
+      }))
+    );
+
+    const finDocs = [];
+    for (let i = 0; i < 35; i += 1) {
+      finDocs.push({
+        _id: `bk-create-${i}`,
+        type: 'BookingCreated',
+        bookingId: String(oid()),
+        actorId: String(actors[i % 20]._id),
+        at: new Date(baseMs - i * 1000)
+      });
+    }
+    finDocs.push(
+      {
+        _id: 'pay-fail-old',
+        type: 'PaymentAttemptFailed',
+        bookingId: String(oid()),
+        actorId: null,
+        at: new Date(baseMs - 60_000)
+      },
+      {
+        _id: 'care-plan-old',
+        type: 'CarePlanFinalized',
+        bookingId: String(oid()),
+        actorId: String(actors[35]._id),
+        at: new Date(baseMs - 90_000)
+      }
+    );
+    await connection.collection('financesourceevents').insertMany(finDocs);
+
+    await connection.collection('useradminaudits').insertMany(
+      actors.map((u, idx) => ({
+        _id: oid(),
+        actorId: u._id,
+        action: 'USER_LOCKED',
+        resourceType: 'user',
+        resourceId: customerUser._id,
+        reason: `Giới hạn giải mã trang ${idx}`,
+        occurredAt: new Date(baseMs - (idx + 1) * 2000)
+      }))
+    );
+
+    const failedRes = await request(app)
+      .get('/api/v1/admin/audit-events')
+      .query({ outcome: 'FAILED', limit: '25' })
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+    expect(failedRes.body.data.items.map(i => i.action)).toEqual(['PaymentAttemptFailed']);
+
+    const dispatchRes = await request(app)
+      .get('/api/v1/admin/audit-events')
+      .query({ module: 'DISPATCH_CARE', limit: '25' })
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+    expect(dispatchRes.body.data.items.map(i => i.action)).toEqual(['CarePlanFinalized']);
+
+    let decryptCalls = 0;
+    const spiedCrypto = {
+      ...contactCrypto,
+      decrypt(ciphertext) {
+        decryptCalls += 1;
+        return contactCrypto.decrypt(ciphertext);
+      }
+    };
+    const pagedService = createAdminAuditService({
+      connection,
+      contactCrypto: spiedCrypto,
+      cursorSecret: TEST_CONFIG.auth.tokenSecret
+    });
+    const paged = await pagedService.list(
+      { userId: adminUser.userId, state: 'ACTIVE', roles: ['ADMIN'], synthetic: false },
+      { limit: '5' }
+    );
+    expect(paged.items).toHaveLength(5);
+    expect(decryptCalls).toBeLessThanOrEqual(5);
+  });
 });

@@ -210,17 +210,33 @@ export function createAdminAuditService({
       })
       .sort(compareAuditEvents);
 
-    const resolvedActors = await actorResolver.resolveActors(
+    const prelimActors = await actorResolver.resolveActors(
       rawMerged.map(evt => evt.actorRequest),
-      { includeEmail: true }
+      { includeEmail: false }
     );
 
-    const enriched = rawMerged
-      .map((evt, index) => formatAuditDto(evt, resolvedActors[index]))
-      .filter(evt => matchesActorFilters(evt, filters));
+    const filteredPairs = rawMerged
+      .map((rawEvent, index) => ({
+        rawEvent,
+        dto: formatAuditDto(rawEvent, prelimActors[index])
+      }))
+      .filter(({ dto }) => matchesActorFilters(dto, filters));
 
-    const hasMore = enriched.length > filters.limit;
-    const items = enriched.slice(0, filters.limit);
+    const hasMore = filteredPairs.length > filters.limit;
+    const pagePairs = filteredPairs.slice(0, filters.limit);
+
+    // Decrypt contacts ONLY for the final paginated page rows (<= filters.limit).
+    const pageActors = pagePairs.length
+      ? await actorResolver.resolveActors(
+        pagePairs.map(pair => pair.rawEvent.actorRequest),
+        { includeEmail: true }
+      )
+      : [];
+
+    const items = pagePairs.map((pair, index) => ({
+      ...pair.dto,
+      actor: pageActors[index]
+    }));
     const last = items.at(-1);
 
     const nextCursor = hasMore && last

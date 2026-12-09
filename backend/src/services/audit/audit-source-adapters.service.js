@@ -1263,6 +1263,26 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
   };
 
   // 9. Finance & booking source events (financesourceevents)
+  const FIN_INCLUDED_TYPES = Object.freeze([
+    'BookingCreated',
+    'CarePlanFinalized',
+    'PaymentVerified',
+    'PaymentAttemptFailed',
+    'PaymentReconciliationRequired',
+    'BookingPaymentExpired',
+    'INCIDENT_REFUND_DECIDED'
+  ]);
+
+  function matchingFinTypes(filters) {
+    return FIN_INCLUDED_TYPES.filter(type => {
+      const meta = actionMeta(type, 'FINANCE');
+      if (filters.module && meta.module !== filters.module) return false;
+      if (filters.outcome && (meta.defaultOutcome ?? 'SUCCESS') !== filters.outcome) return false;
+      if (filters.action && type !== filters.action) return false;
+      return true;
+    });
+  }
+
   const finEventAdapter = {
     key: 'fin_evt',
     label: AUDIT_SOURCES.fin_evt.label,
@@ -1271,6 +1291,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && !['FINANCE', 'DISPATCH_CARE'].includes(filters.module)) return false;
       if (filters.category && !matchesCategoryFilter(filters.category, 'CHANGE')) return false;
+      if ((filters.module || filters.outcome) && matchingFinTypes(filters).length === 0) return false;
       return true;
     },
     async formatDocs(docs) {
@@ -1337,7 +1358,18 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         sourceKey: 'fin_evt',
         stringId: true
       });
-      if (filters.action) conditions.push({ type: filters.action });
+      if (filters.module || filters.outcome) {
+        const allowedTypes = matchingFinTypes(filters);
+        if (!allowedTypes.length) return [];
+        conditions.push({ type: { $in: allowedTypes } });
+      } else if (filters.action) {
+        conditions.push({ type: filters.action });
+      }
+      if (filters.actorType === 'INTEGRATION') {
+        conditions.push({ $or: [{ actorId: null }, { actorId: { $exists: false } }] });
+      } else if (filters.actorType === 'USER') {
+        conditions.push({ actorId: { $ne: null } });
+      }
       if (filters.actorId) conditions.push({ actorId: filters.actorId });
       if (filters.search) {
         const or = [];
@@ -1478,6 +1510,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (compensationProfile !== 'LEGACY_PARTNER') return false;
       if (filters.resource) return false;
       if (filters.module && filters.module !== 'FINANCE') return false;
+      if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
       if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
       return true;
     },
@@ -1530,7 +1563,18 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         cursorBound,
         sourceKey: 'settle_evt'
       });
-      if (filters.action) conditions.push({ type: filters.action });
+      if (filters.module || filters.outcome) {
+        const allowedTypes = matchingFinTypes(filters);
+        if (!allowedTypes.length) return [];
+        conditions.push({ type: { $in: allowedTypes } });
+      } else if (filters.action) {
+        conditions.push({ type: filters.action });
+      }
+      if (filters.actorType === 'INTEGRATION') {
+        conditions.push({ $or: [{ actorId: null }, { actorId: { $exists: false } }] });
+      } else if (filters.actorType === 'USER') {
+        conditions.push({ actorId: { $ne: null } });
+      }
       if (filters.actorId) conditions.push({ actorId: filters.actorId });
       if (filters.search) {
         const or = [];
