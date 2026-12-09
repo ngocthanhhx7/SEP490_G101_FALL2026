@@ -40,7 +40,7 @@
 - Customer grooming reads include `payable`, `shopPayments`, `refunds`, and `invoiceStatus`, and `listAppointments` supports `upcoming=false` so customers can review completed history and receipts alongside upcoming visits.
 
 ### 2.4 Unified Staff All-Bookings & Itemized Detail (`/api/v1/staff/bookings`)
-- `GET /api/v1/staff/bookings` accepts optional `workflow`, `location`, `channel`, `paymentState`, `sortBy` (`SCHEDULE | CREATED_AT`) to merge `VISIT_BASED` bookings and `GROOMING` appointments cleanly.
+- `GET /api/v1/staff/bookings` accepts optional `workflow`, `location`, `channel`, `paymentState` (`PAID | PARTIAL | UNPAID | AWAITING_PAYMENT | NO_CHARGE`), and `sortBy` (`startAt | createdAt`) to merge `VISIT_BASED` bookings and `GROOMING` appointments cleanly.
 - `GET /api/v1/staff/bookings/:id` and `booking-details.service.js` return itemized `baseVnd`, `surchargeVnd`, `grossVnd`, `discountVnd`, `tierDiscountVnd`, `pickupFeeVnd`, `orderFeeVnd`, `createdChannel`, visit `assignedAt`/`acceptedAt`, and deduplicated allocated `payments[]` (never double-counting basket totals across split counter bookings).
 
 ## 3. Compliance & E-Invoice Provider Gate

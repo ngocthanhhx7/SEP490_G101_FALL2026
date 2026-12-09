@@ -8,10 +8,10 @@ import { PriceBreakdown, formatMoneyVnd } from '../common/PriceBreakdown.jsx';
 import './customer-grooming-detail.css';
 
 const CONSENT_METHOD_LABELS = {
-  AT_COUNTER: 'Tại quầy',
-  PHONE_CALL: 'Gọi điện',
-  ZALO_OR_SMS: 'Zalo / SMS',
-  ONLINE_PORTAL: 'Trực tuyến'
+  COUNTER_IN_PERSON: 'Trực tiếp tại quầy',
+  COUNTER_PAPER: 'Phiếu ký tại quầy',
+  PHONE_VERIFIED: 'Gọi điện / tin nhắn xác nhận',
+  CUSTOMER_ONLINE: 'Khách xác nhận trực tuyến'
 };
 
 const PAYMENT_METHOD_LABELS = {
@@ -87,28 +87,45 @@ export function CustomerGroomingDetailDialog({ appointment, open, onClose }) {
     amountVnd: pet.surchargeVnd
   }));
   const fallbackPostSurcharge = agreedSurchargePets.reduce((sum, pet) => sum + pet.surchargeVnd, 0);
-  const postCheckInSurchargeVnd = Number.isSafeInteger(appointment.payable?.surchargeVnd)
-    ? appointment.payable.surchargeVnd
+  const payable = appointment.payable ?? null;
+  const hasReadyPayable = Boolean(payable && (payable.readyPetCount > 0 || payable.grossTotalVnd > 0));
+  const postCheckInSurchargeVnd = hasReadyPayable && Number.isSafeInteger(payable.surchargeVnd)
+    ? payable.surchargeVnd
     : fallbackPostSurcharge;
-  const finalTotalVnd = Number.isSafeInteger(appointment.payable?.finalPayableVnd)
-    ? appointment.payable.finalPayableVnd
+  const finalTotalVnd = hasReadyPayable && Number.isSafeInteger(payable.grossTotalVnd)
+    ? payable.grossTotalVnd
     : Math.max(0, baseSubtotalVnd - tierDiscountVnd + pickupFeeVnd + postCheckInSurchargeVnd);
-  const collectedVnd = Number.isSafeInteger(appointment.payable?.collectedVnd)
-    ? appointment.payable.collectedVnd
-    : (Number.isSafeInteger(appointment.prepaid?.amountVnd) ? appointment.prepaid.amountVnd : null);
-  const refundedVnd = Number.isSafeInteger(appointment.payable?.refundedVnd)
-    ? appointment.payable.refundedVnd
-    : null;
-  const remainingDueVnd = Number.isSafeInteger(appointment.payable?.remainingDueVnd)
-    ? appointment.payable.remainingDueVnd
-    : null;
 
   const shopPayments = appointment.shopPayments ?? [];
   const refunds = appointment.refunds ?? [];
+  const prepaidAmountVnd = Number.isSafeInteger(appointment.prepaid?.amountVnd) ? appointment.prepaid.amountVnd : 0;
+  const shopPaidFromEntriesVnd = shopPayments.reduce(
+    (sum, item) => sum + (Number.isSafeInteger(item.amountVnd) ? item.amountVnd : 0),
+    0
+  );
+  const collectedVnd = hasReadyPayable
+    ? ((payable.prepaidAppliedVnd ?? 0) + (payable.paidVnd ?? 0))
+    : (prepaidAmountVnd + shopPaidFromEntriesVnd);
+  const refundedVnd = refunds
+    .filter(item => !item.state || ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'].includes(item.state))
+    .reduce((sum, item) => sum + (Number.isSafeInteger(item.amountVnd) ? item.amountVnd : 0), 0);
+  const remainingDueVnd = hasReadyPayable && Number.isSafeInteger(payable.remainingDueVnd)
+    ? payable.remainingDueVnd
+    : (['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(appointment.status)
+      ? 0
+      : Math.max(0, finalTotalVnd - collectedVnd));
+  const tipVnd = Number.isSafeInteger(payable?.gratuityVnd)
+    ? payable.gratuityVnd
+    : (Number.isSafeInteger(payable?.tipVnd)
+      ? payable.tipVnd
+      : (Number.isSafeInteger(appointment.tip?.amountVnd)
+        ? appointment.tip.amountVnd
+        : shopPayments.reduce((sum, item) => sum + (Number.isSafeInteger(item.gratuityVnd) ? item.gratuityVnd : (item.tipVnd ?? 0)), 0)));
+
   const timestamps = [
     ['Đặt lịch', formatDateTimeVn(appointment.bookedAt)],
     ['Đón thú', formatDateTimeVn(appointment.pickup?.pickedUpAt)],
-    ['Check-in tại cửa hàng', formatDateTimeVn(appointment.checkInAt)],
+    ['Check-in tại cửa hàng', formatDateTimeVn(appointment.checkedInAt || appointment.checkInAt)],
     ['Bàn giao thú', formatDateTimeVn(appointment.handedBackAt)],
     ['Trả thú về nhà', formatDateTimeVn(appointment.pickup?.deliveredAt)],
     ['Huỷ lịch', formatDateTimeVn(appointment.cancelledAt)]
@@ -178,7 +195,7 @@ export function CustomerGroomingDetailDialog({ appointment, open, onClose }) {
                 collectedVnd={collectedVnd}
                 refundedVnd={refundedVnd}
                 remainingDueVnd={remainingDueVnd}
-                tipVnd={appointment.tip?.amountVnd ?? 0}
+                tipVnd={tipVnd}
                 footnote="Các khoản phụ phí sau kiểm tra chỉ được tính khi bạn đã xác nhận đồng ý và bé hoàn tất dịch vụ."
               />
 
@@ -217,7 +234,7 @@ export function CustomerGroomingDetailDialog({ appointment, open, onClose }) {
                 ) : (
                   <ul className="pwc-grooming-detail__list">
                     {shopPayments.map((payment, idx) => (
-                      <li key={payment.paymentId || idx}>
+                      <li key={payment.entryId || payment.paymentId || idx}>
                         <div>
                           <strong>{formatMoneyVnd(payment.amountVnd)}</strong> · {PAYMENT_METHOD_LABELS[payment.method] ?? payment.method}
                         </div>

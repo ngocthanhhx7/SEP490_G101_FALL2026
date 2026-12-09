@@ -396,7 +396,7 @@ test('UC-59: Đã đón button respects 2-hour lead, shows MSG174, check-in vali
     expectedVersion: 1,
     pets: [{
       petId, photoIds: [photoId], condition: 'Lông rối ở đuôi',
-      sitterId, surchargeRuleCode: 'tangled-coat', surchargeConsent: true, surchargeConsentMethod: 'AT_COUNTER'
+      sitterId, surchargeRuleCode: 'tangled-coat', surchargeConsent: true, surchargeConsentMethod: 'COUNTER_IN_PERSON'
     }]
   }));
   expect(await screen.findByRole('status')).toHaveTextContent('Đã check-in và giao các bé cho người chăm sóc.');

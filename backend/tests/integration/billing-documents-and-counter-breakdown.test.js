@@ -671,9 +671,9 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
       .get(`/api/v1/grooming/appointments/${groomingId}`)
       .set(as(customerSess, { csrf: false }))
       .expect(200);
-    expect(custViewAfterPay.body.data.paymentStatus).toBe('PAID');
+    expect(custViewAfterPay.body.data.billingStatus).toBe('PAID');
     expect(custViewAfterPay.body.data.invoiceStatus).toBe('PENDING_PROVIDER_CONFIG');
-    expect(custViewAfterPay.body.data.payable.tipVnd).toBe(10000);
+    expect(custViewAfterPay.body.data.payable.gratuityVnd).toBe(10000);
     expect(custViewAfterPay.body.data.shopPayments).toHaveLength(1);
     expect(custViewAfterPay.body.data.pets[0].surchargeReason).toBe('Lông rối vùng bụng cần chải gỡ kỹ');
 

@@ -48,6 +48,7 @@ export function toGroomingAppointmentView(doc, hotline = null, extra = {}) {
   const payable = calculateGroomingPayable(doc);
   const paymentStatus = deriveCustomerGroomingPaymentStatus(doc, payable);
   const invoiceEligible = paymentStatus === 'PAID' || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(doc.status);
+  const { tipVnd: rawPayableTipVnd, ...customerPayable } = payable;
   return {
     id: String(doc._id), code: doc.code, status: doc.status,
     createdChannel: doc.createdChannel ?? 'ONLINE',
@@ -75,14 +76,14 @@ export function toGroomingAppointmentView(doc, hotline = null, extra = {}) {
       ...(pet.handedBackAt ? { handedBackAt: pet.handedBackAt instanceof Date ? pet.handedBackAt.toISOString() : pet.handedBackAt } : {})
     })),
     pricing: { subtotalVnd: doc.pricing.subtotalVnd, tierDiscountVnd: doc.pricing.tierDiscountVnd, totalVnd: doc.pricing.totalVnd, currency: doc.pricing.currency },
-    ...(payable.valid ? { payable } : {}),
-    paymentStatus,
+    ...(payable.valid ? { payable: { ...customerPayable, gratuityVnd: rawPayableTipVnd } } : {}),
+    billingStatus: paymentStatus,
     invoiceStatus: invoiceEligible ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE',
     shopPayments: (doc.shopPayments ?? []).map(item => ({
-      paymentId: item.paymentId,
+      entryId: item.paymentId,
       method: item.method,
       amountVnd: item.amountVnd,
-      tipVnd: item.tipVnd ?? 0,
+      gratuityVnd: item.tipVnd ?? 0,
       paidAt: item.paidAt instanceof Date ? item.paidAt.toISOString() : item.paidAt,
       ...(item.payosOrderCode ? { payosOrderCode: item.payosOrderCode } : {}),
       ...(item.providerTransactionReference ? { providerTransactionReference: item.providerTransactionReference } : {})
@@ -95,7 +96,7 @@ export function toGroomingAppointmentView(doc, hotline = null, extra = {}) {
     shop: { address: doc.shop.address, hotline },
     depositRequired: false,
     bookedAt: doc.bookedAt.toISOString(),
-    ...(doc.checkIn?.at ? { checkInAt: doc.checkIn.at instanceof Date ? doc.checkIn.at.toISOString() : doc.checkIn.at } : {}),
+    ...(doc.checkIn?.at ? { checkedInAt: doc.checkIn.at instanceof Date ? doc.checkIn.at.toISOString() : doc.checkIn.at } : {}),
     ...(doc.handedBackAt ? { handedBackAt: doc.handedBackAt instanceof Date ? doc.handedBackAt.toISOString() : doc.handedBackAt } : {}),
     ...(doc.closedAt ? { closedAt: doc.closedAt instanceof Date ? doc.closedAt.toISOString() : doc.closedAt } : {}),
     ...(doc.cancellation?.at ? { cancellation: { at: doc.cancellation.at.toISOString(), byRole: doc.cancellation.byRole } } : {})

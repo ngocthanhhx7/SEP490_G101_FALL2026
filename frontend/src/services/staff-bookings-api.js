@@ -13,7 +13,7 @@ export async function listStaffBookings(request, {
   if (location && location !== 'ALL') query.set('location', location);
   if (channel && channel !== 'ALL') query.set('channel', channel);
   if (paymentState && paymentState !== 'ALL') query.set('paymentState', paymentState);
-  if (sortBy && sortBy !== 'SCHEDULE') query.set('sortBy', sortBy);
+  if (sortBy) query.set('sortBy', sortBy);
 
   const result = await request('/staff/bookings?' + query, { signal });
   const items = Array.isArray(result.data) ? result.data : result.data?.items;

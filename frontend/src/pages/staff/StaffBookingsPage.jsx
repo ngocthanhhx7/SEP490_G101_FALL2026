@@ -52,13 +52,14 @@ const CHANNEL_OPTIONS = [
 const PAYMENT_STATE_OPTIONS = [
   ['', 'Tất cả thanh toán'],
   ['PAID', 'Đã thu đủ'],
-  ['PARTIALLY_PAID', 'Thu một phần'],
+  ['PARTIAL', 'Thu một phần'],
   ['UNPAID', 'Chờ thu tiền'],
-  ['REFUND_PENDING', 'Chờ hoàn tiền']
+  ['AWAITING_PAYMENT', 'Chờ thanh toán (VietQR)'],
+  ['NO_CHARGE', 'Không phát sinh']
 ];
 const SORT_OPTIONS = [
-  ['SCHEDULE', 'Giờ hẹn'],
-  ['CREATED_AT', 'Ngày tạo đơn']
+  ['startAt', 'Giờ hẹn'],
+  ['createdAt', 'Ngày tạo đơn']
 ];
 
 const WORKFLOW_LABELS = Object.freeze({
@@ -132,7 +133,7 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
   const location = VALID_LOCATIONS.has(params.get('location') ?? '') ? params.get('location') : '';
   const channel = VALID_CHANNELS.has(params.get('channel') ?? '') ? params.get('channel') : '';
   const paymentState = VALID_PAYMENT_STATES.has(params.get('paymentState') ?? '') ? params.get('paymentState') : '';
-  const sortBy = VALID_SORTS.has(params.get('sortBy') ?? '') ? params.get('sortBy') : 'SCHEDULE';
+  const sortBy = VALID_SORTS.has(params.get('sortBy') ?? '') ? params.get('sortBy') : 'startAt';
 
   const [draft, setDraft] = useState({ search, from, to, state, workflow, location, channel, paymentState, sortBy });
   const [dateError, setDateError] = useState('');
@@ -165,7 +166,7 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
     if (next.location) nextParams.set('location', next.location);
     if (next.channel) nextParams.set('channel', next.channel);
     if (next.paymentState) nextParams.set('paymentState', next.paymentState);
-    if (next.sortBy && next.sortBy !== 'SCHEDULE') nextParams.set('sortBy', next.sortBy);
+    if (next.sortBy && next.sortBy !== 'startAt') nextParams.set('sortBy', next.sortBy);
     setCursors([null]);
     setParams(nextParams);
   }
@@ -178,7 +179,7 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
   function handleReset() {
     const empty = {
       search: '', from: '', to: '', state: '',
-      workflow: '', location: '', channel: '', paymentState: '', sortBy: 'SCHEDULE'
+      workflow: '', location: '', channel: '', paymentState: '', sortBy: 'startAt'
     };
     setDraft(empty);
     setDateError('');
@@ -187,9 +188,9 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
   }
 
   const hasActiveFilter = Boolean(
-    search || from || to || state || workflow || location || channel || paymentState || sortBy !== 'SCHEDULE'
+    search || from || to || state || workflow || location || channel || paymentState || sortBy !== 'startAt'
   );
-  const sortLabel = sortBy === 'CREATED_AT' ? 'ngày tạo đơn' : 'giờ hẹn';
+  const sortLabel = sortBy === 'createdAt' ? 'ngày tạo đơn' : 'giờ hẹn';
 
   return (
     <section className="staff-bookings" aria-labelledby="staff-bookings-title">

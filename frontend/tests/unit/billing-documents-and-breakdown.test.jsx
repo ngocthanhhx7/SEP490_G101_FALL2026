@@ -194,7 +194,7 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
     expect(api.read).toHaveBeenCalledWith('GROOMING', 'g'.repeat(24), expect.any(Object));
   });
 
-  test('CustomerGroomingDetailDialog renders Payment, Progress, and Documents tabs with surcharge evidence', async () => {
+  test('CustomerGroomingDetailDialog renders Payment, Progress, and Documents tabs with real calculateGroomingPayable shape', async () => {
     const appointment = {
       id: 'g'.repeat(24),
       code: 'GR-0901',
@@ -204,10 +204,16 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
       pricing: { subtotalVnd: 200000, tierDiscountVnd: 10000, pickupFeeVnd: 20000, totalVnd: 210000 },
       tier: { code: 'SILVER', discountBps: 500 },
       payable: {
+        valid: true,
+        readyPetCount: 1,
+        serviceSubtotalVnd: 200000,
         surchargeVnd: 30000,
-        finalPayableVnd: 240000,
-        collectedVnd: 240000,
-        refundedVnd: 0,
+        tierDiscountVnd: 10000,
+        pickupFeeVnd: 20000,
+        gratuityVnd: 15000,
+        grossTotalVnd: 240000,
+        prepaidAppliedVnd: 210000,
+        paidVnd: 30000,
         remainingDueVnd: 0
       },
       pets: [
@@ -220,7 +226,7 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
           surchargeVnd: 30000,
           surchargeLabel: 'Gỡ rối lông dày',
           surchargeConsent: true,
-          surchargeConsentMethod: 'AT_COUNTER',
+          surchargeConsentMethod: 'COUNTER_IN_PERSON',
           surchargeBeforeVnd: 200000,
           surchargeAfterVnd: 230000,
           surchargeReason: 'Lông rối nhiều ở cổ',
@@ -228,26 +234,62 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
         }
       ],
       shopPayments: [
-        { paymentId: 'p1', method: 'COUNTER_CASH', amountVnd: 210000, paidAt: '2026-12-09T02:00:00.000Z', transactionRef: 'CASH-1' },
-        { paymentId: 'p2', method: 'VIETQR', amountVnd: 30000, paidAt: '2026-12-09T04:10:00.000Z', transactionRef: 'VQR-2' }
+        { entryId: 'p1', method: 'COUNTER_CASH', amountVnd: 210000, gratuityVnd: 0, paidAt: '2026-12-09T02:00:00.000Z', providerTransactionReference: 'CASH-1' },
+        { entryId: 'p2', method: 'VIETQR', amountVnd: 30000, gratuityVnd: 15000, paidAt: '2026-12-09T04:10:00.000Z', providerTransactionReference: 'VQR-2' }
       ],
       refunds: [],
-      invoiceStatus: 'PENDING_PROVIDER_CONFIG'
+      invoiceStatus: 'PENDING_PROVIDER_CONFIG',
+      checkedInAt: '2026-12-09T03:02:00.000Z'
     };
 
     render(<CustomerGroomingDetailDialog open appointment={appointment} onClose={jest.fn()} />);
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getAllByText('240.000 đ').length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByText('15.000 đ')).toBeVisible();
     expect(within(dialog).getByText(/Lông rối nhiều ở cổ/)).toBeVisible();
     expect(within(dialog).getByText('200.000 đ → 230.000 đ', { exact: false })).toBeVisible();
+    expect(within(dialog).getByText(/Trực tiếp tại quầy/)).toBeVisible();
 
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Tiến độ' }));
     expect(within(dialog).getByText('Milo')).toBeVisible();
     expect(within(dialog).getByText(/Lê Minh Tuấn/)).toBeVisible();
+    expect(within(dialog).getByText('Check-in tại cửa hàng:')).toBeVisible();
 
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Chứng từ' }));
     expect(within(dialog).getByRole('button', { name: 'Xem & In phiếu thu' })).toBeVisible();
     expect(within(dialog).getByText(/chưa kích hoạt kết nối nhà cung cấp hóa đơn điện tử/i)).toBeVisible();
+  });
+
+  test('CustomerGroomingDetailDialog shows non-zero remaining due for unpaid BOOKED grooming when readyPetCount is 0', () => {
+    const unpaidBooked = {
+      id: 'h'.repeat(24),
+      code: 'GR-0902',
+      status: 'BOOKED',
+      slot: { localDate: '2026-12-10', startLocalTime: '09:00', startAt: '2026-12-10T02:00:00.000Z' },
+      pricing: { subtotalVnd: 150000, tierDiscountVnd: 0, pickupFeeVnd: 0, totalVnd: 150000 },
+      payable: {
+        valid: true,
+        readyPetCount: 0,
+        serviceSubtotalVnd: 0,
+        surchargeVnd: 0,
+        tierDiscountVnd: 0,
+        pickupFeeVnd: 0,
+        gratuityVnd: 0,
+        grossTotalVnd: 0,
+        prepaidAppliedVnd: 0,
+        paidVnd: 0,
+        remainingDueVnd: 0
+      },
+      pets: [{ petId: 'p'.repeat(24), name: 'Miu', status: 'BOOKED', services: [{ name: 'Tắm' }] }],
+      shopPayments: [],
+      refunds: [],
+      invoiceStatus: 'NOT_DUE'
+    };
+
+    render(<CustomerGroomingDetailDialog open appointment={unpaidBooked} onClose={jest.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Còn phải thanh toán')).toBeVisible();
+    expect(within(dialog).getAllByText('150.000 đ').length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -9,10 +9,10 @@ import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNo
 const MAX_CHECK_IN_PHOTOS = 10;
 
 const SURCHARGE_CONSENT_METHODS = [
-  ['AT_COUNTER', 'Xác nhận trực tiếp tại quầy'],
-  ['PHONE_CALL', 'Gọi điện xác nhận với khách'],
-  ['ZALO_OR_SMS', 'Tin nhắn Zalo / SMS'],
-  ['ONLINE_PORTAL', 'Khách xác nhận trực tuyến']
+  ['COUNTER_IN_PERSON', 'Xác nhận trực tiếp tại quầy'],
+  ['COUNTER_PAPER', 'Phiếu xác nhận ký tại quầy'],
+  ['PHONE_VERIFIED', 'Gọi điện / tin nhắn xác nhận với khách'],
+  ['CUSTOMER_ONLINE', 'Khách xác nhận trực tuyến']
 ];
 
 function emptyDraft() {
@@ -25,7 +25,7 @@ function emptyDraft() {
     differs: false,
     surchargeRuleCode: '',
     surchargeReason: '',
-    surchargeConsentMethod: 'AT_COUNTER',
+    surchargeConsentMethod: 'COUNTER_IN_PERSON',
     surchargeConsent: null
   };
 }

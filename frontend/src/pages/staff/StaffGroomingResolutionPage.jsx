@@ -44,9 +44,10 @@ const FACILITY_WORKFLOW_LABELS = Object.freeze({
 });
 const FACILITY_PAYMENT_LABELS = Object.freeze({
   PAID: 'Đã thu đủ',
-  PARTIALLY_PAID: 'Thu một phần',
+  PARTIAL: 'Thu một phần',
   UNPAID: 'Chờ thu tiền',
-  REFUND_PENDING: 'Chờ hoàn tiền'
+  AWAITING_PAYMENT: 'Chờ VietQR',
+  NO_CHARGE: 'Không phát sinh'
 });
 
 function formatCounterCancelRequiredError(canCounterBooking) {
@@ -621,9 +622,9 @@ export function StaffGroomingResolutionPage({ api }) {
                 </header>
                 <ul className="staff-grooming__lane-items">
                   {lane.items.map(item => (
-                    <li key={`${item.sourceType}-${item.id}`} className={`staff-grooming__lane-card staff-grooming__lane-card--${item.stage}`}>
+                    <li key={`${item.executionWorkflow || item.sourceType || 'FACILITY'}-${item.id}`} className={`staff-grooming__lane-card staff-grooming__lane-card--${item.stage}`}>
                       <div className="staff-grooming__lane-card-top">
-                        <time dateTime={item.startAt}>{item.localTime || formatVietnamTime(item.startAt)}</time>
+                        <time dateTime={item.startAt}>{item.startLocalTime || item.localTime || formatVietnamTime(item.startAt)}</time>
                         <span className="staff-grooming__workflow-pill">
                           {FACILITY_WORKFLOW_LABELS[item.executionWorkflow] ?? item.executionWorkflow}
                         </span>
@@ -635,10 +636,10 @@ export function StaffGroomingResolutionPage({ api }) {
                       </p>
                       <p className="staff-grooming-resolution__meta">
                         {item.serviceNames?.join(', ') || item.statusLabel || FACILITY_STAGE_LABELS[item.stage]}
-                        {item.paymentState ? ` · ${FACILITY_PAYMENT_LABELS[item.paymentState] ?? item.paymentState}` : ''}
+                        {(item.paymentStatus || item.paymentState) ? ` · ${FACILITY_PAYMENT_LABELS[item.paymentStatus || item.paymentState] ?? (item.paymentStatus || item.paymentState)}` : ''}
                       </p>
                       <div className="staff-grooming__lane-actions">
-                        {item.sourceType === 'GROOMING' ? (
+                        {(item.executionWorkflow === 'GROOMING' || item.sourceType === 'GROOMING') ? (
                           <button
                             type="button"
                             className="staff-grooming__secondary-btn"

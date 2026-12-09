@@ -1413,13 +1413,17 @@ export function createGroomingStaffResolution({
     const groomingItems = groomingDocs.map(doc => {
       const mapped = view(doc, groomingCtx);
       const payable = mapped.payable;
+      const prepaidAmountVnd = Number.isSafeInteger(doc.prepaid?.amountVnd) ? doc.prepaid.amountVnd : 0;
+      const isBookedOrActiveCounterPaid = ['BOOKED', 'CHECKED_IN'].includes(doc.status)
+        && doc.createdChannel === 'COUNTER'
+        && (doc.counterPaymentState === 'PAID' || prepaidAmountVnd > 0);
       const paymentStatus = (doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT')
         ? 'AWAITING_PAYMENT'
         : mapped.displayStatus === 'NOT_PAID' || (payable?.remainingDueVnd ?? 0) > 0
           ? (payable && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
           : (mapped.displayStatus === 'CLOSED_NO_CHARGE' || mapped.displayStatus === 'CANCELLED' || mapped.displayStatus === 'NO_SHOW')
             ? 'NO_CHARGE'
-            : ((payable?.prepaidAppliedVnd ?? 0) + (payable?.paidVnd ?? 0) > 0 ? 'PAID' : 'UNPAID');
+            : ((isBookedOrActiveCounterPaid || (payable?.prepaidAppliedVnd ?? 0) + (payable?.paidVnd ?? 0) > 0) ? 'PAID' : 'UNPAID');
       const primarySitter = mapped.pets.find(p => p.assignedSitterId || p.reservedSitterId);
       const sitterId = primarySitter?.assignedSitterId ?? primarySitter?.reservedSitterId ?? null;
       const sitterName = primarySitter?.assignedSitterName ?? primarySitter?.reservedSitterName ?? 'Chưa phân công';
