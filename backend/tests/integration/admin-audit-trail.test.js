@@ -746,4 +746,204 @@ describe('Centralized Admin Audit Trail Integration', () => {
     );
     expect(integrationOnly.items).toHaveLength(0);
   });
+
+  test('finds older SYSTEM event in sched_evt past 220 newer Admin events on the same day (PR #845 regression)', async () => {
+    const adminDocs = Array.from({ length: 220 }, (_, idx) => ({
+      _id: oid(),
+      type: 'VisitCancelledByStaff',
+      actorId: adminUser.userId,
+      actorRole: 'ADMIN',
+      visitId: String(oid()),
+      at: new Date(baseMs - idx * 1000)
+    }));
+    const systemDoc = {
+      _id: oid(),
+      type: 'VisitWithdrawalRejected',
+      actorId: 'SYSTEM',
+      visitId: String(oid()),
+      at: new Date(baseMs - 300_000)
+    };
+    await connection.collection('employeescheduleevents').insertMany([...adminDocs, systemDoc]);
+
+    const res = await request(app)
+      .get('/api/v1/admin/audit-events')
+      .query({ actorType: 'SYSTEM', limit: '25' })
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+
+    expect(res.body.data.items.map(i => i.eventId)).toEqual([`sched_evt:${systemDoc._id}`]);
+    const detail = await request(app)
+      .get(`/api/v1/admin/audit-events/sched_evt:${systemDoc._id}`)
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+    expect(detail.body.data.event.actor.type).toBe('SYSTEM');
+  });
+
+  test('scans across multiple batches when earlier sys_setting Admin rows match migration hint regex', async () => {
+    const adminSettingDocs = Array.from({ length: 220 }, (_, idx) => ({
+      _id: oid(),
+      key: 'FAULTY_PRODUCT_REPORT_DAYS',
+      version: idx + 1,
+      valueDays: 7,
+      effectiveAt: new Date(baseMs - idx * 1000),
+      recordedAt: new Date(baseMs - idx * 1000),
+      changedBy: adminUser._id,
+      reason: `Điều chỉnh sau đợt migration số ${idx}`
+    }));
+    const migrationActorId = oid();
+    const realMigrationDoc = {
+      _id: oid(),
+      key: 'SERVICE_CATALOG_VISIBLE',
+      version: 1,
+      enabled: true,
+      effectiveAt: new Date(baseMs - 300_000),
+      recordedAt: new Date(baseMs - 300_000),
+      changedBy: migrationActorId,
+      reason: 'Owner-authorized initial catalog provisioning; actorId identifies the system migration run, not a user account'
+    };
+    await connection.collection('systemsettingversions').insertMany([...adminSettingDocs, realMigrationDoc]);
+
+    const res = await request(app)
+      .get('/api/v1/admin/audit-events')
+      .query({ actorType: 'SYSTEM', module: 'SYSTEM', limit: '25' })
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+
+    expect(res.body.data.items.map(i => i.eventId)).toEqual([`sys_setting:${realMigrationDoc._id}`]);
+    expect(res.body.data.items[0].actor.subtype).toBe('MIGRATION');
+  });
+
+  test('finds older SYSTEM and INTEGRATION events in fin_evt past 220 newer USER BookingCreated rows', async () => {
+    const userBookings = Array.from({ length: 220 }, (_, idx) => ({
+      _id: `fin-user-${idx}`,
+      type: 'BookingCreated',
+      bookingId: String(oid()),
+      actorId: customerUser.userId,
+      at: new Date(baseMs - idx * 1000)
+    }));
+    await connection.collection('financesourceevents').insertMany([
+      ...userBookings,
+      {
+        _id: 'fin-sys-expired',
+        type: 'BookingPaymentExpired',
+        bookingId: String(oid()),
+        actorId: null,
+        at: new Date(baseMs - 300_000)
+      },
+      {
+        _id: 'fin-int-verified',
+        type: 'PaymentVerified',
+        bookingId: String(oid()),
+        actorId: null,
+        at: new Date(baseMs - 310_000)
+      }
+    ]);
+
+    const sysRes = await request(app)
+      .get('/api/v1/admin/audit-events')
+      .query({ actorType: 'SYSTEM', module: 'FINANCE' })
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+    expect(sysRes.body.data.items.map(i => i.eventId)).toEqual(['fin_evt:fin-sys-expired']);
+
+    const intRes = await request(app)
+      .get('/api/v1/admin/audit-events')
+      .query({ actorType: 'INTEGRATION' })
+      .set('x-test-actor', adminUser.userId)
+      .expect(200);
+    expect(intRes.body.data.items.map(i => i.eventId)).toEqual(['fin_evt:fin-int-verified']);
+  });
+
+  test('paginates actorType=UNKNOWN past 220 newer active-user rows with zero decryptCalls and deterministic cursor', async () => {
+    const deletedA = oid();
+    const deletedB = oid();
+    const activeRows = Array.from({ length: 220 }, (_, idx) => ({
+      _id: oid(),
+      actorId: adminUser._id,
+      action: 'USER_LOCKED',
+      resourceType: 'user',
+      resourceId: customerUser._id,
+      reason: `Active admin row ${idx}`,
+      occurredAt: new Date(baseMs - idx * 1000)
+    }));
+    const unknownOlderRows = [
+      {
+        _id: oid(),
+        actorId: deletedA,
+        action: 'USER_UNLOCKED',
+        resourceType: 'user',
+        resourceId: customerUser._id,
+        reason: 'Deleted actor 1',
+        occurredAt: new Date(baseMs - 300_000)
+      },
+      {
+        _id: oid(),
+        actorId: deletedB,
+        action: 'USER_LOCKED',
+        resourceType: 'user',
+        resourceId: customerUser._id,
+        reason: 'Deleted actor 2',
+        occurredAt: new Date(baseMs - 305_000)
+      }
+    ];
+    await connection.collection('useradminaudits').insertMany([...activeRows, ...unknownOlderRows]);
+
+    let decryptCalls = 0;
+    const spiedCrypto = {
+      ...contactCrypto,
+      decrypt(ciphertext) {
+        decryptCalls += 1;
+        return contactCrypto.decrypt(ciphertext);
+      }
+    };
+    const unknownService = createAdminAuditService({
+      connection,
+      contactCrypto: spiedCrypto,
+      cursorSecret: TEST_CONFIG.auth.tokenSecret
+    });
+
+    const page1 = await unknownService.list(
+      { userId: adminUser.userId, state: 'ACTIVE', roles: ['ADMIN'], synthetic: false },
+      { actorType: 'UNKNOWN', limit: '1' }
+    );
+    expect(page1.items).toHaveLength(1);
+    expect(page1.items[0].source.recordId).toBe(String(unknownOlderRows[0]._id));
+    expect(page1.nextCursor).toBeTruthy();
+
+    const page2 = await unknownService.list(
+      { userId: adminUser.userId, state: 'ACTIVE', roles: ['ADMIN'], synthetic: false },
+      { actorType: 'UNKNOWN', limit: '1', cursor: page1.nextCursor }
+    );
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0].source.recordId).toBe(String(unknownOlderRows[1]._id));
+    expect(page2.nextCursor).toBeNull();
+    expect(decryptCalls).toBe(0);
+  });
+
+  test('reports SOURCE_SCAN_LIMIT warning when scan ceiling is reached before exhaustion', async () => {
+    const adminSettingDocs = Array.from({ length: 120 }, (_, idx) => ({
+      _id: oid(),
+      key: 'FAULTY_PRODUCT_REPORT_DAYS',
+      version: idx + 1,
+      valueDays: 7,
+      effectiveAt: new Date(baseMs - idx * 1000),
+      recordedAt: new Date(baseMs - idx * 1000),
+      changedBy: adminUser._id,
+      reason: `Batch limit migration hint ${idx}`
+    }));
+    await connection.collection('systemsettingversions').insertMany(adminSettingDocs);
+
+    const boundedService = createAdminAuditService({
+      connection,
+      contactCrypto,
+      cursorSecret: TEST_CONFIG.auth.tokenSecret,
+      scanOptions: { maxScanBatches: 1 }
+    });
+    const res = await boundedService.list(
+      { userId: adminUser.userId, state: 'ACTIVE', roles: ['ADMIN'], synthetic: false },
+      { actorType: 'SYSTEM', module: 'SYSTEM', limit: '25' }
+    );
+    expect(res.items).toHaveLength(0);
+    expect(res.partialFailures.some(f => f.source === 'sys_setting' && f.code === 'SOURCE_SCAN_LIMIT')).toBe(true);
+  });
 });

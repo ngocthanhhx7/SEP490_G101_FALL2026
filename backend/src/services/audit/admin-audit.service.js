@@ -147,12 +147,37 @@ function matchesActorFilters(event, filters) {
   return true;
 }
 
+function isStrictlyAfterCursor(evt, cursorBound) {
+  if (!cursorBound) return true;
+  const evtMs = evt.occurredAt ? Date.parse(evt.occurredAt) : 0;
+  if (evtMs < cursorBound.occurredAtMs) return true;
+  if (evtMs > cursorBound.occurredAtMs) return false;
+  return evt.eventId < cursorBound.eventId;
+}
+
+function deduplicateAuditPairs(pairs) {
+  const seenEventIds = new Set();
+  const seenDedupKeys = new Set();
+  const out = [];
+  for (const pair of pairs) {
+    const evt = pair?.rawEvent;
+    if (!evt || !evt.eventId) continue;
+    if (seenEventIds.has(evt.eventId)) continue;
+    if (evt.dedupKey && seenDedupKeys.has(evt.dedupKey)) continue;
+    seenEventIds.add(evt.eventId);
+    if (evt.dedupKey) seenDedupKeys.add(evt.dedupKey);
+    out.push(pair);
+  }
+  return out;
+}
+
 export function createAdminAuditService({
   connection,
   contactCrypto = null,
   cursorSecret,
   compensationProfile = 'EMPLOYEE',
-  adapters: customAdapters = null
+  adapters: customAdapters = null,
+  scanOptions = {}
 }) {
   if (!connection?.db) {
     throw new TypeError('MongoDB connection is required for admin audit service');
@@ -162,6 +187,88 @@ export function createAdminAuditService({
   const actorResolver = createAuditActorResolver({ db, contactCrypto });
   const adapters = customAdapters ?? createAuditSourceAdapters({ db, compensationProfile });
   const adaptersByKey = new Map(adapters.map(adapter => [adapter.key, adapter]));
+  const maxScanBatches = Number.isSafeInteger(scanOptions?.maxScanBatches) && scanOptions.maxScanBatches > 0
+    ? scanOptions.maxScanBatches
+    : 25;
+  const scanTimeBudgetMs = Number.isSafeInteger(scanOptions?.scanTimeBudgetMs) && scanOptions.scanTimeBudgetMs > 0
+    ? scanOptions.scanTimeBudgetMs
+    : 4000;
+
+  async function fetchMatchedFromAdapter(adapter, {
+    filters,
+    cursorBound,
+    searchContext,
+    targetCount,
+    deadlineMs
+  }) {
+    const hasPostFilter = Boolean(filters.actorType || filters.role || filters.search);
+    const batchLimit = hasPostFilter
+      ? Math.min(200, Math.max(filters.limit * 4, 100))
+      : targetCount;
+    const collected = [];
+    let localCursor = cursorBound;
+    let batches = 0;
+
+    while (collected.length < targetCount) {
+      if (batches >= maxScanBatches || Date.now() >= deadlineMs) {
+        return {
+          pairs: collected,
+          scanLimitReached: true
+        };
+      }
+      batches += 1;
+
+      const rawBatch = await adapter.fetchPage({
+        filters,
+        cursorBound: localCursor,
+        limit: filters.limit,
+        batchLimit,
+        searchContext
+      });
+      if (!Array.isArray(rawBatch) || rawBatch.length === 0) break;
+
+      const afterCursorBatch = cursorBound
+        ? rawBatch.filter(evt => isStrictlyAfterCursor(evt, cursorBound))
+        : rawBatch;
+
+      if (afterCursorBatch.length > 0) {
+        const prelimActors = await actorResolver.resolveActors(
+          afterCursorBatch.map(evt => evt.actorRequest),
+          { includeEmail: false }
+        );
+        for (let i = 0; i < afterCursorBatch.length; i += 1) {
+          const rawEvent = afterCursorBatch[i];
+          const dto = formatAuditDto(rawEvent, prelimActors[i]);
+          if (matchesActorFilters(dto, filters)) {
+            collected.push({ rawEvent, dto });
+            if (collected.length >= targetCount) break;
+          }
+        }
+      }
+
+      if (rawBatch.length < batchLimit) break;
+
+      const lastRaw = rawBatch.at(-1);
+      const nextCursor = {
+        occurredAtMs: Date.parse(lastRaw?.recordedAt ?? lastRaw?.occurredAt) || 0,
+        eventId: lastRaw?.eventId ?? '',
+        sourceKey: lastRaw?.source?.sourceKey ?? adapter.key,
+        recordId: lastRaw?.source?.recordId ?? ''
+      };
+      if (
+        !nextCursor.recordId
+        || (localCursor
+          && nextCursor.occurredAtMs === localCursor.occurredAtMs
+          && nextCursor.recordId === localCursor.recordId
+          && nextCursor.sourceKey === localCursor.sourceKey)
+      ) {
+        break;
+      }
+      localCursor = nextCursor;
+    }
+
+    return { pairs: collected, scanLimitReached: false };
+  }
 
   async function list(actor, query = {}) {
     requireActiveAdmin(actor);
@@ -175,17 +282,30 @@ export function createAdminAuditService({
 
     const eligibleAdapters = adapters.filter(adapter => adapter.supports(filters));
     const partialFailures = [];
+    const targetCount = filters.limit + 1;
+    const deadlineMs = Date.now() + scanTimeBudgetMs;
 
     const batchResults = await Promise.all(
       eligibleAdapters.map(async adapter => {
         try {
-          const rows = await adapter.fetchPage({
+          const outcome = await fetchMatchedFromAdapter(adapter, {
             filters,
             cursorBound,
-            limit: filters.limit,
-            searchContext
+            searchContext,
+            targetCount,
+            deadlineMs
           });
-          return Array.isArray(rows) ? rows : [];
+          if (outcome.scanLimitReached) {
+            partialFailures.push({
+              source: adapter.key,
+              label: adapter.label,
+              module: adapter.defaultModule,
+              code: 'SOURCE_SCAN_LIMIT',
+              message: `Đã đạt ngưỡng quét tối đa cho ${adapter.label}; hãy thu hẹp khoảng thời gian để tra cứu sâu hơn.`,
+              reason: 'ScanBudgetReached'
+            });
+          }
+          return outcome.pairs;
         } catch (error) {
           partialFailures.push({
             source: adapter.key,
@@ -200,30 +320,12 @@ export function createAdminAuditService({
       })
     );
 
-    const rawMerged = deduplicateAuditEvents(batchResults.flat())
-      .filter(evt => {
-        if (!cursorBound) return true;
-        const evtMs = evt.occurredAt ? Date.parse(evt.occurredAt) : 0;
-        if (evtMs < cursorBound.occurredAtMs) return true;
-        if (evtMs > cursorBound.occurredAtMs) return false;
-        return evt.eventId < cursorBound.eventId;
-      })
-      .sort(compareAuditEvents);
+    const mergedPairs = deduplicateAuditPairs(batchResults.flat())
+      .filter(({ rawEvent }) => isStrictlyAfterCursor(rawEvent, cursorBound))
+      .sort((left, right) => compareAuditEvents(left.rawEvent, right.rawEvent));
 
-    const prelimActors = await actorResolver.resolveActors(
-      rawMerged.map(evt => evt.actorRequest),
-      { includeEmail: false }
-    );
-
-    const filteredPairs = rawMerged
-      .map((rawEvent, index) => ({
-        rawEvent,
-        dto: formatAuditDto(rawEvent, prelimActors[index])
-      }))
-      .filter(({ dto }) => matchesActorFilters(dto, filters));
-
-    const hasMore = filteredPairs.length > filters.limit;
-    const pagePairs = filteredPairs.slice(0, filters.limit);
+    const hasMore = mergedPairs.length > filters.limit;
+    const pagePairs = mergedPairs.slice(0, filters.limit);
 
     // Decrypt contacts ONLY for the final paginated page rows (<= filters.limit).
     const pageActors = pagePairs.length
