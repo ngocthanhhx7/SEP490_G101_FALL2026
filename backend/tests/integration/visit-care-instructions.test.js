@@ -731,3 +731,50 @@ test('UC-40 prefills feeding, behavior and careRequirements from pet profile for
     .expect(200);
   expect(saved.body.data.visits[0].pets[0].careRequirements).toBe('Lau tai nhẹ sau khi chơi.');
 });
+
+test('UC-36 GET /visits/:id/care returns breedName from Pet and PetBreed without altering snapshot version', async () => {
+  const { digest } = await import('../../src/validators/pet-care.validator.js');
+  const { createReferenceCatalogFacade } = await import('../../src/services/reference-catalog.service.js');
+  const { PetBreed } = createReferenceCatalogFacade({ connection }).models;
+  const startAt = new Date(nowMs + 3 * 3600000);
+  const endAt = new Date(startAt.getTime() + 3600000);
+  const { visits, petId } = await seedBookingWithVisits([{ startAt, endAt, state: 'ASSIGNED' }]);
+  const sitterOid = new mongoose.Types.ObjectId(sitterSession.user.id);
+  const customerOid = new mongoose.Types.ObjectId(customerSession.user.id);
+  const missingBreedPetId = oid();
+
+  await PetBreed.updateOne(
+    { code: 'POODLE_TEST_840' },
+    { $setOnInsert: { code: 'POODLE_TEST_840', name: 'Poodle tiêu chuẩn', species: 'DOG', active: true, source: 'synthetic' } },
+    { upsert: true }
+  );
+  await col('pets').insertMany([
+    { _id: new mongoose.Types.ObjectId(petId), ownerId: customerOid, name: 'Milo', species: 'DOG', breedCode: 'POODLE_TEST_840', weightKg: 8, state: 'ACTIVE', version: 0 },
+    { _id: missingBreedPetId, ownerId: customerOid, name: 'Bơ', species: 'CAT', breedCode: 'MISSING_BREED_CODE', weightKg: 4, state: 'ACTIVE', version: 0 }
+  ]);
+  await col('visits').updateOne(
+    { _id: visits[0]._id },
+    {
+      $set: {
+        sitterId: sitterOid,
+        'snapshots.care.pets': [
+          ...visits[0].snapshots.care.pets,
+          { id: String(missingBreedPetId), name: 'Bơ', species: 'CAT', weightKg: 4, traits: [], version: 0, careProfile: {} },
+          { id: 'legacy-pet-id', name: 'Cún cũ', species: 'DOG', weightKg: 5, traits: [], version: 0, careProfile: {} }
+        ]
+      }
+    }
+  );
+  const storedVisit = await col('visits').findOne({ _id: visits[0]._id });
+
+  const response = await request(app)
+    .get(`/api/v1/employee-scheduling/visits/${visits[0]._id}/care`)
+    .set(authHeaders(sitterSession))
+    .expect(200);
+
+  expect(response.body.data.version).toBe(digest(storedVisit.snapshots.care));
+  expect(response.body.data.pets).toHaveLength(3);
+  expect(response.body.data.pets[0]).toMatchObject({ name: 'Milo', breedName: 'Poodle tiêu chuẩn' });
+  expect(response.body.data.pets[1]).toMatchObject({ name: 'Bơ', breedName: null });
+  expect(response.body.data.pets[2]).toMatchObject({ name: 'Cún cũ', breedName: null });
+});

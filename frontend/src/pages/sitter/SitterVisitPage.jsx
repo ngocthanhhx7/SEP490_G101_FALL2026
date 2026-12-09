@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, MapPin, PawPrint } from 'lucide-react';
+import { AlertTriangle, BookOpen, MapPin, PawPrint } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
-import { vietnamDate } from '../../utils/calendar-date.js';
+import { formatVietnamTime, formatVietnamTimeRange, vietnamDate } from '../../utils/calendar-date.js';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
 import { AssignedCare } from './AssignedCare.jsx';
@@ -27,7 +27,7 @@ export function SitterVisitPage({ api, visitId }) {
   const [withdrawal, setWithdrawal] = useState(false);
   const [executionReloadKey, setExecutionReloadKey] = useState(0);
   const [careData, setCareData] = useState({ pendingAck: false, requiresNewAck: false, pets: [] });
-  const [executionSummary, setExecutionSummary] = useState({ pets: [] });
+  const [executionSummary, setExecutionSummary] = useState({ state: null, pets: [], nextStep: undefined });
   const [careManuallyOpen, setCareManuallyOpen] = useState(null);
   const [clockSync, setClockSync] = useState(null);
   const [clockTick, setClockTick] = useState(0);
@@ -56,14 +56,22 @@ export function SitterVisitPage({ api, visitId }) {
     setCareData((prev) =>
       prev.pendingAck === next.pendingAck &&
       prev.requiresNewAck === next.requiresNewAck &&
-      prev.pets.length === next.pets.length
+      JSON.stringify(prev.pets) === JSON.stringify(next.pets)
         ? prev
         : next
     );
   }, []);
 
   const handleExecutionSummary = useCallback((next) => {
-    setExecutionSummary((prev) => (prev.pets.length === next.pets.length ? prev : next));
+    setExecutionSummary((prev) =>
+      prev.state === next.state &&
+      prev.pets.length === next.pets.length &&
+      prev.nextStep?.text === next.nextStep?.text &&
+      prev.nextStep?.stage === next.nextStep?.stage &&
+      prev.nextStep?.taskKey === next.nextStep?.taskKey
+        ? prev
+        : next
+    );
   }, []);
 
   function handleWithdrawal({ mode, startAt, reviewRequired }) {
@@ -116,6 +124,7 @@ export function SitterVisitPage({ api, visitId }) {
     : 'Chưa rõ dịch vụ';
 
   const isPreCheckIn = row.state === 'ASSIGNED';
+  const showAddressInHeader = ['ASSIGNED', 'IN_PROGRESS'].includes(row.state);
   const showAssignedCare = ['ASSIGNED', 'IN_PROGRESS'].includes(row.state) && !row.handoverPending;
   const careIsOpen = isPreCheckIn || careData.requiresNewAck || (careManuallyOpen ?? false);
   const parsedServerNow = Date.parse(serverNowRaw ?? '');
@@ -133,6 +142,34 @@ export function SitterVisitPage({ api, visitId }) {
   const checkInTooEarly = Number.isFinite(checkInOpensAtMs) && nowMs < checkInOpensAtMs;
   const checkInExpired = Number.isFinite(checkInClosesAtMs) && nowMs > checkInClosesAtMs;
   const canOpenCheckIn = isPreCheckIn && row.handoverPending !== true && !careData.pendingAck && !checkInTooEarly && !checkInExpired;
+  const withdrawalClosedByStart = Number.isFinite(parsedStartAt) && nowMs >= parsedStartAt;
+
+  let checkInDisabledReason = '';
+  if (isPreCheckIn && !canOpenCheckIn) {
+    if (row.handoverPending === true) {
+      checkInDisabledReason = 'Hãy xác nhận bàn giao ở thông báo bên dưới trước khi check-in.';
+    } else if (careData.pendingAck) {
+      checkInDisabledReason = careData.requiresNewAck
+        ? 'Hãy đọc và xác nhận hướng dẫn chăm sóc mới trước khi check-in.'
+        : 'Hãy đọc và bấm Xác nhận đã đọc hồ sơ trước khi check-in.';
+    } else if (checkInExpired) {
+      checkInDisabledReason = 'Đã quá thời gian check-in. Liên hệ hỗ trợ công việc.';
+    } else if (checkInTooEarly) {
+      const opensAtLabel = formatVietnamTime(checkInOpensAtMs);
+      checkInDisabledReason = opensAtLabel ? `Có thể check-in từ ${opensAtLabel}.` : 'Chưa đến giờ check-in.';
+    }
+  }
+
+  const visitTimeText = formatVietnamTimeRange(row.startAt, row.endAt);
+  const contextParts = [
+    row.customerDisplayName?.trim() ? `Khách: ${row.customerDisplayName.trim()}` : null,
+    row.serviceAreaLabel?.trim() ? `Khu vực: ${row.serviceAreaLabel.trim()}` : null
+  ].filter(Boolean);
+  const detailedPets = careData.pets;
+  const inProgressNextStep =
+    row.state === 'IN_PROGRESS' && executionSummary.state === 'IN_PROGRESS'
+      ? executionSummary.nextStep?.text || 'Chưa đủ thông tin để xác định bước tiếp theo.'
+      : '';
 
   function openCheckInStep() {
     const step = globalThis.document?.getElementById('visit-check-in-step');
@@ -156,7 +193,7 @@ export function SitterVisitPage({ api, visitId }) {
             target="_blank"
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
-            className="pwc-button pwc-button--secondary sitter-workspace-btn"
+            className="pwc-button pwc-button--secondary sitter-workspace-btn sitter-visit-address__directions"
           >
             Chỉ đường bằng Google Maps
           </a>
@@ -175,51 +212,113 @@ export function SitterVisitPage({ api, visitId }) {
                 {STATE_LABELS[row.state] ?? row.state}
               </span>
               {place && <span className="sitter-visit-card__place">{place}</span>}
-              {petNames.length > 0 && (
+              {!detailedPets.length && petNames.length > 0 && (
                 <span className="sitter-visit-card__pet">
                   <PawPrint size={14} aria-hidden="true" />
                   {petNames.join(', ')}
                 </span>
               )}
             </div>
-            <p className="sitter-workspace__visit-time">
-              {new Date(row.startAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} · Giờ Việt Nam
-            </p>
+            {visitTimeText && (
+              <p className="sitter-workspace__visit-time">{visitTimeText} · Giờ Việt Nam</p>
+            )}
+            {contextParts.length > 0 && (
+              <p className="sitter-workspace__visit-context">{contextParts.join(' · ')}</p>
+            )}
+            {detailedPets.length > 0 && (
+              <div className="sitter-workspace__pets-summary" aria-label="Thông tin thú cưng">
+                {detailedPets.map((pet, index) => {
+                  const speciesLabel = ({ DOG: 'Chó', CAT: 'Mèo' })[pet.species] ?? null;
+                  const weightLabel =
+                    typeof pet.weightKg === 'number' && Number.isFinite(pet.weightKg) && pet.weightKg > 0
+                      ? `${pet.weightKg} kg`
+                      : null;
+                  const summaryLabel = [pet.name, speciesLabel, pet.breedName || null, weightLabel]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const alerts = [
+                    { key: 'allergies', title: 'Dị ứng', allergy: true },
+                    { key: 'health', title: 'Sức khỏe', allergy: false },
+                    { key: 'handling', title: 'Hành vi', allergy: false }
+                  ]
+                    .filter(({ key }) => pet.careProfile?.[key]?.status === 'KNOWN' && pet.careProfile[key].value?.trim())
+                    .map(({ key, title, allergy }) => ({
+                      key,
+                      allergy,
+                      text: `${title}: ${pet.careProfile[key].value.trim()}`
+                    }));
+                  return (
+                    <div key={pet.id ?? pet.name ?? index} className="sitter-workspace__pet-summary">
+                      <span className="sitter-visit-card__pet">
+                        <PawPrint size={14} aria-hidden="true" />
+                        {summaryLabel}
+                      </span>
+                      {alerts.map((alertItem) => (
+                        <span
+                          key={alertItem.key}
+                          className={`sitter-workspace__pet-alert${alertItem.allergy ? ' sitter-workspace__pet-alert--allergy' : ''}`}
+                        >
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          {alertItem.text}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div className="sitter-workspace__controls">
-            {isPreCheckIn && (
-              <Button variant="primary" disabled={!canOpenCheckIn} onClick={openCheckInStep}>
-                Check-in
-              </Button>
-            )}
-            {showAssignedCare && !isPreCheckIn && (
-              <Button
-                variant={careData.requiresNewAck ? 'primary' : 'secondary'}
-                aria-expanded={careIsOpen}
-                onClick={() => setCareManuallyOpen((val) => !(val ?? careData.requiresNewAck))}
-              >
-                <BookOpen size={16} aria-hidden="true" />
-                {careData.requiresNewAck ? 'Xem hướng dẫn mới' : 'Hướng dẫn & địa điểm'}
-              </Button>
-            )}
-            {canReportIncident && (
+          <div className="sitter-workspace__controls-wrap">
+            <div className="sitter-workspace__controls">
+              {isPreCheckIn && (
+                <Button
+                  variant="primary"
+                  disabled={!canOpenCheckIn}
+                  aria-describedby={!canOpenCheckIn && checkInDisabledReason ? 'sitter-check-in-reason' : undefined}
+                  onClick={openCheckInStep}
+                >
+                  Check-in
+                </Button>
+              )}
+              {showAssignedCare && !isPreCheckIn && (
+                <Button
+                  variant={careData.requiresNewAck ? 'primary' : 'secondary'}
+                  aria-expanded={careIsOpen}
+                  onClick={() => setCareManuallyOpen((val) => !(val ?? careData.requiresNewAck))}
+                >
+                  <BookOpen size={16} aria-hidden="true" />
+                  {careData.requiresNewAck ? 'Xem hướng dẫn mới' : 'Hướng dẫn & địa điểm'}
+                </Button>
+              )}
+              {canReportIncident && (
+                <Link
+                  className="pwc-button pwc-button--secondary sitter-workspace-btn"
+                  to={'/visits/' + encodeURIComponent(visitId) + '/incidents/new'}
+                >
+                  Báo sự cố
+                </Link>
+              )}
               <Link
-                className="pwc-button pwc-button--secondary sitter-workspace-btn"
-                to={'/visits/' + encodeURIComponent(visitId) + '/incidents/new'}
+                className="pwc-button pwc-button--ghost sitter-workspace-btn"
+                to="/contact"
+                state={{ helpFrom: '/sitter/visits/' + visitId }}
               >
-                Báo sự cố
+                Hỗ trợ công việc
               </Link>
+            </div>
+            {checkInDisabledReason && (
+              <p id="sitter-check-in-reason" className="sitter-workspace__action-hint" role="status">
+                {checkInDisabledReason}
+              </p>
             )}
-            <Link
-              className="pwc-button pwc-button--ghost sitter-workspace-btn"
-              to="/contact"
-              state={{ helpFrom: '/sitter/visits/' + visitId }}
-            >
-              Hỗ trợ công việc
-            </Link>
+            {inProgressNextStep && (
+              <p className="sitter-workspace__action-hint" role="status">
+                Bước tiếp theo: {inProgressNextStep}
+              </p>
+            )}
           </div>
         </div>
-        {isPreCheckIn && addressBlock}
+        {showAddressInHeader && addressBlock}
       </header>
 
       {row.withdrawalPending && <Notice state="success" title={VISIT_WITHDRAWAL_MESSAGES.MSG56} />}
@@ -241,7 +340,6 @@ export function SitterVisitPage({ api, visitId }) {
           visitId={visitId}
           controlledOpen={careIsOpen}
           onCareData={handleCareData}
-          addressSection={!isPreCheckIn ? addressBlock : null}
           onAcknowledged={() => setExecutionReloadKey((value) => value + 1)}
         />
       )}
@@ -263,11 +361,29 @@ export function SitterVisitPage({ api, visitId }) {
         />
       )}
 
-      {row.state === 'ASSIGNED' && !row.withdrawalPending && (
+      {row.state === 'ASSIGNED' && (
         <div className="sitter-workspace__secondary-footer">
-          <Button variant="ghost" onClick={() => setWithdrawal(true)}>
-            Kiểm tra điều kiện rút khỏi buổi
-          </Button>
+          {row.withdrawalPending ? (
+            <Button variant="ghost" disabled>
+              Đã gửi yêu cầu
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                disabled={withdrawalClosedByStart}
+                aria-describedby={withdrawalClosedByStart ? 'sitter-withdrawal-closed-reason' : undefined}
+                onClick={() => setWithdrawal(true)}
+              >
+                Rút khỏi buổi
+              </Button>
+              {withdrawalClosedByStart && (
+                <p id="sitter-withdrawal-closed-reason" className="sitter-workspace__action-hint" role="status">
+                  Đã đến giờ bắt đầu buổi, không thể rút. Cần hỗ trợ, hãy dùng Báo sự cố hoặc Hỗ trợ công việc.
+                </p>
+              )}
+            </>
+          )}
         </div>
       )}
       {withdrawal && (

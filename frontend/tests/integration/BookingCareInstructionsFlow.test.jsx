@@ -204,7 +204,7 @@ test('a finished workflow still needs the saved customer checklist before checko
   };
   withSession(<VisitExecution api={api} visitId={VISIT_1} />);
   const field = await screen.findByLabelText(task.label);
-  const attachPhoto = () => fireEvent.change(screen.getByLabelText(/Ảnh tại ca chăm sóc/i), {
+  const attachPhoto = () => fireEvent.change(screen.getByLabelText(/Chụp hoặc chọn ảnh/i), {
     target: { files: [new globalThis.File(['synthetic'], 'out.jpg', { type: 'image/jpeg' })] }
   });
   attachPhoto();
@@ -331,7 +331,7 @@ test('sitter sees unread MSG80 and Check-in disabled until clicking Tôi đã đ
   expect(screen.getByText('Pate gà mới')).toBeInTheDocument();
 
   // Attach a valid photo: Check-in button MUST remain disabled while unread
-  const fileInput = screen.getByLabelText(/Ảnh tại ca chăm sóc/i);
+  const fileInput = screen.getByLabelText(/Chụp hoặc chọn ảnh/i);
   const photo = new globalThis.File([new Uint8Array([0xff, 0xd8, 0xff])], 'checkin.jpg', { type: 'image/jpeg' });
   fireEvent.change(fileInput, { target: { files: [photo] } });
   const checkInBtn = screen.getByRole('button', { name: /Check-in bắt đầu ca/i });
@@ -343,7 +343,7 @@ test('sitter sees unread MSG80 and Check-in disabled until clicking Tôi đã đ
   await waitFor(() => expect(screen.queryByText('chưa đọc')).not.toBeInTheDocument());
 
   // Re-attach photo on refreshed VisitExecution and verify Check-in button is now enabled
-  const refreshedFileInput = screen.getByLabelText(/Ảnh tại ca chăm sóc/i);
+  const refreshedFileInput = screen.getByLabelText(/Chụp hoặc chọn ảnh/i);
   fireEvent.change(refreshedFileInput, { target: { files: [photo] } });
   expect(screen.getByRole('button', { name: /Check-in bắt đầu ca/i })).toBeEnabled();
 });

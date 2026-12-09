@@ -1,7 +1,9 @@
 # Care instructions and handover
 
 `assigned-care.service.js` reads immutable checkout care snapshots for the
-current active assigned employee. It stores an acknowledgement bound to employee
+current active assigned employee. When projecting `pets`, it enriches each
+entry in memory with `breedName` resolved from `Pet` and `PetBreed` without
+altering `visit.snapshots.care` or its snapshot version digest. It stores an acknowledgement bound to employee
 and snapshot hash; private access notes require that acknowledgement, an active
 booking/assignment, confirmed replacement handover and the window from one hour
 before the visit until check-out. The scheduled end alone does not revoke access.

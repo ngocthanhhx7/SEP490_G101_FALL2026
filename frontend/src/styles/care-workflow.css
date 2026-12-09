@@ -114,8 +114,10 @@
 }
 
 .care-workflow-pet-chip {
-  min-height: 36px;
-  padding: 0.35rem 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.85rem;
   border: 1.5px solid #d5c8e6;
   border-radius: 999px;
   background: #faf7ff;
@@ -446,6 +448,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+  min-height: 44px;
   font-weight: 700;
   color: #2c164d;
   cursor: pointer;
@@ -457,10 +460,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.65rem 0.75rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
   border: 1.5px solid #c9b8df;
   border-radius: 0.65rem;
   background: #ffffff;
+}
+
+.sitter-file-picker__control .pwc-button {
+  min-height: 44px;
 }
 
 .sitter-file-picker__control input.sitter-file-picker__input[type='file'] {
