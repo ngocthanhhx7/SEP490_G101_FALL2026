@@ -439,7 +439,15 @@ function TaskForm({
       )}
       {command.message && commandTaskKey === task.taskKey && (
         <Notice
-          state={isThisTaskPending ? 'warning' : 'info'}
+          state={
+            command.messageTone === 'error'
+              ? 'error'
+              : command.messageTone === 'success'
+                ? 'success'
+                : isThisTaskPending || command.messageTone === 'pending'
+                  ? 'warning'
+                  : 'info'
+          }
           title={command.message}
           action={
             isThisTaskPending ? (

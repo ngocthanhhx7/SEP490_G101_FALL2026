@@ -287,7 +287,7 @@ export function SitterVisitPage({ api, visitId }) {
                   onClick={() => setCareManuallyOpen((val) => !(val ?? careData.requiresNewAck))}
                 >
                   <BookOpen size={16} aria-hidden="true" />
-                  {careData.requiresNewAck ? 'Xem hướng dẫn mới' : 'Hướng dẫn & địa điểm'}
+                  {careData.requiresNewAck ? 'Xem hướng dẫn mới' : 'Hướng dẫn chăm sóc'}
                 </Button>
               )}
               {canReportIncident && (

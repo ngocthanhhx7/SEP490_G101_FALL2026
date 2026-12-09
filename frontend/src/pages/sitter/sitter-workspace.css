@@ -85,6 +85,10 @@
   padding: 1.15rem; margin-block-end: 1rem;
   box-shadow: 0 6px 20px rgb(51 28 92 / 5%);
 }
+.employee-scheduling > header.sitter-workspace__visit-summary {
+  display: grid;
+  align-items: stretch;
+}
 .sitter-workspace__visit-head {
   display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .85rem;
 }
@@ -150,8 +154,6 @@
 .sitter-offer-decline__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 768px) {
   .employee-scheduling > header.sitter-workspace__visit-summary {
-    display: grid;
-    align-items: stretch;
     padding: .95rem;
   }
   .sitter-workspace__visit-head { width: 100%; min-width: 0; }

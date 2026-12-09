@@ -47,9 +47,9 @@ function renderFullPetProfile(pet, traitCatalog) {
           <div key={key}>
             <dt>{label}</dt>
             <dd>
-              {pet.careProfile[key]?.status === 'KNOWN'
-                ? pet.careProfile[key].value
-                : pet.careProfile[key]?.status === 'UNKNOWN'
+              {pet.careProfile?.[key]?.status === 'KNOWN'
+                ? pet.careProfile?.[key]?.value
+                : pet.careProfile?.[key]?.status === 'UNKNOWN'
                   ? 'Chưa biết'
                   : 'Chưa cung cấp'}
             </dd>
@@ -353,7 +353,15 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
         )}
         {command.message && (
           <Notice
-            state={command.pending ? 'warning' : 'info'}
+            state={
+              command.messageTone === 'error'
+                ? 'error'
+                : command.messageTone === 'success'
+                  ? 'success'
+                  : command.pending || command.messageTone === 'pending'
+                    ? 'warning'
+                    : 'info'
+            }
             title={command.message}
             action={
               command.pending ? (

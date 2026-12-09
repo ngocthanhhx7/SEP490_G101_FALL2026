@@ -681,7 +681,15 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       )}
       {!toastMessage && command.message && (
         <Notice
-          state={command.pending ? 'warning' : 'info'}
+          state={
+            command.messageTone === 'error'
+              ? 'error'
+              : command.messageTone === 'success'
+                ? 'success'
+                : command.pending || command.messageTone === 'pending'
+                  ? 'warning'
+                  : 'info'
+          }
           title={command.message}
           action={
             command.pending ? (

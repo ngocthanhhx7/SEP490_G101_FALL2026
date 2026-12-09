@@ -140,7 +140,7 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
 
     expect(await screen.findByText('12 Bà Triệu, Hai Bà Trưng, Hà Nội')).toBeVisible();
     expect(await screen.findByText('Bước tiếp theo: Thực hiện: Vệ sinh khay ăn (còn 1 bước chăm sóc)')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Hướng dẫn & địa điểm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hướng dẫn chăm sóc' }));
     expect(await screen.findByRole('region', { name: 'Hướng dẫn chăm sóc' })).toBeVisible();
     expect(screen.getAllByText('12 Bà Triệu, Hai Bà Trưng, Hà Nội')).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveLength(1);
@@ -452,5 +452,75 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
     const sentBtn = await screen.findByRole('button', { name: 'Đã gửi yêu cầu' });
     expect(sentBtn).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Rút khỏi buổi' })).not.toBeInTheDocument();
+  });
+
+  test('renders full pet profile safely without crashing when careProfile is missing on a pet snapshot', async () => {
+    const api = {
+      assignedVisitSummary: jest.fn().mockResolvedValue({
+        data: {
+          visitId: VISIT_ID,
+          state: 'ASSIGNED',
+          startAt: '2026-12-10T02:00:00.000Z',
+          endAt: '2026-12-10T03:00:00.000Z',
+          location: 'HOME',
+          serviceName: 'Chăm sóc tại nhà',
+          serviceAddress: '12 Bà Triệu',
+          handoverPending: false
+        }
+      }),
+      care: jest.fn().mockResolvedValue(
+        buildCareResponse({
+          pets: [
+            {
+              id: 'pet-no-profile',
+              name: 'Bông',
+              species: 'CAT',
+              breedName: 'Mèo Anh lông ngắn',
+              weightKg: 4,
+              ageMonths: 12,
+              sex: 'FEMALE',
+              traits: []
+            }
+          ]
+        })
+      ),
+      execution: jest.fn().mockResolvedValue({ data: null }),
+      travel: jest.fn().mockResolvedValue({ data: { available: false } })
+    };
+
+    renderVisit(api);
+    const expandBtn = await screen.findByRole('button', { name: 'Xem hồ sơ thú cưng đầy đủ' });
+    fireEvent.click(expandBtn);
+
+    expect(await screen.findByRole('heading', { level: 4, name: 'Bông' })).toBeVisible();
+    expect(screen.getAllByText('Chưa cung cấp')).toHaveLength(9);
+  });
+
+  test('renders error Notice with alert role and error state class when care acknowledgement fails', async () => {
+    const api = {
+      assignedVisitSummary: jest.fn().mockResolvedValue({
+        data: {
+          visitId: VISIT_ID,
+          state: 'ASSIGNED',
+          startAt: '2026-12-10T02:00:00.000Z',
+          endAt: '2026-12-10T03:00:00.000Z',
+          location: 'HOME',
+          serviceName: 'Chăm sóc tại nhà',
+          serviceAddress: '12 Bà Triệu',
+          handoverPending: false
+        }
+      }),
+      care: jest.fn().mockResolvedValue(buildCareResponse({ acknowledged: false })),
+      acknowledgeCare: jest.fn().mockRejectedValue({ code: 'VERSION_CONFLICT', status: 409 }),
+      execution: jest.fn().mockResolvedValue({ data: null }),
+      travel: jest.fn().mockResolvedValue({ data: { available: false } })
+    };
+
+    renderVisit(api);
+    const ackBtn = await screen.findByRole('button', { name: 'Xác nhận đã đọc hồ sơ' });
+    fireEvent.click(ackBtn);
+
+    const alertNotice = await screen.findByRole('alert', { name: 'Dữ liệu đã thay đổi. Hãy tải lại.' });
+    expect(alertNotice).toHaveClass('pwc-notice--error');
   });
 });
