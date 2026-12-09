@@ -40,24 +40,73 @@ function buildInvoiceInfo(status) {
   };
 }
 
+const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const DEFAULT_BATCH_SIZE = 200;
+const DEFAULT_MAX_SCAN_BATCHES = 25;
+const DEFAULT_SCAN_BUDGET_MS = 4000;
+
 function bookingReceiptCode(booking) {
   return booking.bookingCode ?? booking.code ?? `BK-${String(booking._id).slice(-8).toUpperCase()}`;
 }
 
-export function createBillingDocumentsService({ connection, clock = Date.now }) {
+function compareBillingRows(a, b) {
+  const bMs = b.occurredAt ? Date.parse(b.occurredAt) : 0;
+  const aMs = a.occurredAt ? Date.parse(a.occurredAt) : 0;
+  if (bMs !== aMs) return bMs - aMs;
+  if (b.sourceId === a.sourceId) return 0;
+  return b.sourceId > a.sourceId ? 1 : -1;
+}
+
+function pushTopBillingRow(topItems, row, limit) {
+  if (topItems.length < limit) {
+    topItems.push(row);
+    topItems.sort(compareBillingRows);
+    return;
+  }
+  const tail = topItems[topItems.length - 1];
+  if (compareBillingRows(row, tail) < 0) {
+    topItems[topItems.length - 1] = row;
+    topItems.sort(compareBillingRows);
+  }
+}
+
+export function createBillingDocumentsService({ connection, clock = Date.now, scanOptions = {} }) {
   const col = name => connection.db.collection(name);
   const now = () => new Date(clock());
+  const batchSize = Number.isSafeInteger(scanOptions?.batchSize) && scanOptions.batchSize > 0
+    ? Math.min(500, scanOptions.batchSize)
+    : DEFAULT_BATCH_SIZE;
+  const maxScanBatches = Number.isSafeInteger(scanOptions?.maxScanBatches) && scanOptions.maxScanBatches > 0
+    ? scanOptions.maxScanBatches
+    : DEFAULT_MAX_SCAN_BATCHES;
+  const scanTimeBudgetMs = Number.isSafeInteger(scanOptions?.scanTimeBudgetMs) && scanOptions.scanTimeBudgetMs > 0
+    ? scanOptions.scanTimeBudgetMs
+    : DEFAULT_SCAN_BUDGET_MS;
 
-  async function safeFind(name, filter, options = {}) {
-    const exists = await connection.db.listCollections({ name }, { nameOnly: true }).toArray();
-    if (!exists.length) return [];
+  function createCollectionChecker() {
+    const cache = new Map();
+    return async name => {
+      if (cache.has(name)) return cache.get(name);
+      const exists = (await connection.db.listCollections({ name }, { nameOnly: true }).toArray()).length > 0;
+      cache.set(name, exists);
+      return exists;
+    };
+  }
+
+  async function safeFind(name, filter, options = {}, hasCollection = null) {
+    if (hasCollection) {
+      if (!(await hasCollection(name))) return [];
+    } else {
+      const exists = await connection.db.listCollections({ name }, { nameOnly: true }).toArray();
+      if (!exists.length) return [];
+    }
     return col(name).find(filter, { maxTimeMS: 3000, ...options }).toArray();
   }
 
-  async function batchUsers(userIds) {
+  async function batchUsers(userIds, hasCollection = null) {
     const valid = [...new Set(userIds.filter(Boolean).map(String))].filter(v => Types.ObjectId.isValid(v));
     if (!valid.length) return new Map();
-    const rows = await safeFind('users', { _id: { $in: valid.map(oid) } }, { projection: { displayName: 1 } });
+    const rows = await safeFind('users', { _id: { $in: valid.map(oid) } }, { projection: { displayName: 1 } }, hasCollection);
     return new Map(rows.map(row => [String(row._id), row.displayName ?? null]));
   }
 
@@ -127,6 +176,7 @@ export function createBillingDocumentsService({ connection, clock = Date.now }) 
     requireActiveActor(actor);
     if (!canReadBillingHub(actor)) fail('FORBIDDEN', 'Billing access denied', 403);
     const parsed = parseBillingListQuery(query);
+    const hasCollection = createCollectionChecker();
 
     const isAdmin = hasRole(actor.roles, 'ADMIN');
     const isStaff = hasRole(actor.roles, 'STAFF');
@@ -145,267 +195,417 @@ export function createBillingDocumentsService({ connection, clock = Date.now }) 
       ? { createdChannel: 'COUNTER' }
       : parsed.channel === 'ONLINE'
         ? { createdChannel: { $ne: 'COUNTER' } }
-        : {};
+        : null;
     const productChannelClause = onlyCounterScope || parsed.channel === 'COUNTER'
       ? { channel: 'COUNTER' }
       : parsed.channel === 'ONLINE'
         ? { channel: { $ne: 'COUNTER' } }
-        : {};
+        : null;
 
-    const fetchLimit = 80;
-    const [bookings, groomingDocs, productOrders] = await Promise.all([
-      allowServices && (parsed.sourceType === 'ALL' || parsed.sourceType === 'BOOKING')
-        ? safeFind('bookings', {
-          counterProfileHidden: { $ne: true },
-          ...channelClause,
-          ...(dateRange ? { createdAt: dateRange } : {})
-        }, {
-          projection: {
-            _id: 1, bookingCode: 1, code: 1, customerId: 1, state: 1, paymentState: 1, paymentMode: 1,
-            createdChannel: 1, createdAt: 1, paidAt: 1, 'paymentSnapshot.amountVnd': 1,
-            'checkoutSnapshot.customerVisits.location': 1,
-            'checkoutSnapshot.customerVisits.snapshots.serviceName': 1
-          },
-          sort: { _id: -1 },
-          limit: fetchLimit
-        })
-        : Promise.resolve([]),
-      allowServices && (parsed.sourceType === 'ALL' || parsed.sourceType === 'GROOMING')
-        ? safeFind('groomingappointments', {
-          counterProfileHidden: { $ne: true },
-          ...channelClause,
-          ...(dateRange ? { bookedAt: dateRange } : {})
-        }, {
-          sort: { bookedAt: -1, _id: -1 },
-          limit: fetchLimit
-        })
-        : Promise.resolve([]),
-      allowProductOrders && (parsed.sourceType === 'ALL' || parsed.sourceType === 'PRODUCT_ORDER')
-        ? safeFind('productorders', {
-          ...productChannelClause,
-          ...(dateRange ? { createdAt: dateRange } : {})
-        }, {
-          projection: {
-            _id: 1, code: 1, channel: 1, receiveMethod: 1, customerId: 1, counterCustomerName: 1, status: 1,
-            paid: 1, paymentMethod: 1, total: 1, createdAt: 1, completedAt: 1,
-            'payment.paidAt': 1, 'payment.receipts': 1, 'cashPayment.receivedAt': 1
-          },
-          sort: { _id: -1 },
-          limit: fetchLimit
-        })
+    const searchTrim = parsed.search;
+    const searchLower = searchTrim.toLowerCase();
+    const matchesAllReceiptPrefixes = Boolean(searchLower) && 'pt-'.includes(searchLower);
+    const codeSearch = searchTrim.replace(/^(?:pt-|t-)/iu, '');
+    const textRe = searchTrim ? new RegExp(escapeRegex(searchTrim), 'iu') : null;
+    const codeRe = codeSearch ? new RegExp(escapeRegex(codeSearch), 'iu') : null;
+
+    let truncated = false;
+    const truncatedSources = [];
+
+    // Pre-resolve reconciliation targets & search-matched user IDs once per query when needed.
+    const [reconRows, matchedUsers] = await Promise.all([
+      parsed.paymentState === 'RECONCILIATION_REQUIRED' && allowServices && ['ALL', 'BOOKING', 'GROOMING'].includes(parsed.sourceType)
+        ? safeFind(
+          'payments',
+          { state: 'RECONCILIATION_REQUIRED' },
+          { projection: { bookingId: 1, bookingAllocations: 1, groomingAppointmentId: 1 }, limit: 2000 },
+          hasCollection
+        )
+        : Promise.resolve(null),
+      textRe
+        ? safeFind('users', { displayName: textRe }, { projection: { _id: 1 }, limit: 1000 }, hasCollection)
         : Promise.resolve([])
     ]);
+    if (Array.isArray(reconRows) && reconRows.length >= 2000) truncated = true;
+    const matchedUserIds = matchedUsers.map(u => u._id);
 
-    const bookingIds = bookings.map(b => b._id);
-    const groomingIds = groomingDocs.map(g => g._id);
-    const [bookingPayments, groomingPayments, bookingRefunds, groomingRefunds, userNames] = await Promise.all([
-      bookingIds.length
-        ? safeFind('payments', {
-          $or: [{ bookingId: { $in: bookingIds } }, { 'bookingAllocations.bookingId': { $in: bookingIds } }],
-          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
-        }, { projection: { bookingId: 1, bookingAllocations: 1, state: 1, receiptMoney: 1, receivedAt: 1, verifiedAt: 1 } })
-        : Promise.resolve([]),
-      groomingIds.length
-        ? safeFind('payments', {
-          groomingAppointmentId: { $in: groomingIds },
-          state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
-        }, { projection: { groomingAppointmentId: 1, state: 1, receiptMoney: 1 } })
-        : Promise.resolve([]),
-      bookingIds.length
-        ? safeFind('refunds', {
-          bookingId: { $in: bookingIds },
-          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
-        }, { projection: { bookingId: 1, amountVnd: 1 } })
-        : Promise.resolve([]),
-      groomingIds.length
-        ? safeFind('refunds', {
-          appointmentId: { $in: groomingIds },
-          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
-        }, { projection: { appointmentId: 1, amountVnd: 1 } })
-        : Promise.resolve([]),
-      batchUsers([
-        ...bookings.map(b => b.customerId),
-        ...groomingDocs.map(g => g.customerId),
-        ...productOrders.map(o => o.customerId)
-      ])
-    ]);
-
-    const paidByBooking = new Map();
-    const reconByBooking = new Map();
-    for (const p of bookingPayments) {
-      if (p.state === 'RECONCILIATION_REQUIRED') {
-        const targets = new Set();
-        if (p.bookingId) targets.add(String(p.bookingId));
+    let reconBookingIds = null;
+    let reconGroomingIds = null;
+    if (Array.isArray(reconRows)) {
+      const bSet = new Map();
+      const gSet = new Map();
+      for (const p of reconRows) {
+        if (p.bookingId) bSet.set(String(p.bookingId), p.bookingId);
         if (Array.isArray(p.bookingAllocations)) {
           for (const alloc of p.bookingAllocations) {
-            if (alloc?.bookingId) targets.add(String(alloc.bookingId));
+            if (alloc?.bookingId) bSet.set(String(alloc.bookingId), alloc.bookingId);
           }
         }
-        for (const k of targets) {
-          reconByBooking.set(k, (reconByBooking.get(k) ?? 0) + 1);
-        }
-        continue;
+        if (p.groomingAppointmentId) gSet.set(String(p.groomingAppointmentId), p.groomingAppointmentId);
       }
-      if (Array.isArray(p.bookingAllocations) && p.bookingAllocations.length > 0) {
-        for (const alloc of p.bookingAllocations) {
-          const k = String(alloc.bookingId);
-          paidByBooking.set(k, (paidByBooking.get(k) ?? 0) + money(alloc.amountVnd));
-        }
-      } else if (p.bookingId) {
-        const k = String(p.bookingId);
-        paidByBooking.set(k, (paidByBooking.get(k) ?? 0) + money(p.receiptMoney?.amountVnd));
-      }
+      reconBookingIds = [...bSet.values()];
+      reconGroomingIds = [...gSet.values()];
     }
 
-    const reconByGrooming = new Map();
-    for (const p of groomingPayments) {
-      if (p.state === 'RECONCILIATION_REQUIRED' && p.groomingAppointmentId) {
-        const k = String(p.groomingAppointmentId);
-        reconByGrooming.set(k, (reconByGrooming.get(k) ?? 0) + 1);
-      }
-    }
-
-    const refundedByBooking = new Map();
-    for (const r of bookingRefunds) {
-      const k = String(r.bookingId);
-      refundedByBooking.set(k, (refundedByBooking.get(k) ?? 0) + money(r.amountVnd));
-    }
-    const refundedByGrooming = new Map();
-    for (const r of groomingRefunds) {
-      const k = String(r.appointmentId);
-      refundedByGrooming.set(k, (refundedByGrooming.get(k) ?? 0) + money(r.amountVnd));
-    }
-
-    const rows = [
-      ...bookings.map(b => {
-        const key = String(b._id);
-        const code = bookingReceiptCode(b);
-        const visits = b.checkoutSnapshot?.customerVisits ?? [];
-        const locations = [...new Set(visits.map(v => v.location).filter(Boolean))];
-        const serviceNames = [...new Set(visits.map(v => v.snapshots?.serviceName).filter(Boolean))];
-        const totalValue = money(b.paymentSnapshot?.amountVnd);
-        const collected = paidByBooking.get(key) ?? (b.paymentState === 'PAID' ? totalValue : 0);
-        const refunded = refundedByBooking.get(key) ?? 0;
-        const reconCount = reconByBooking.get(key) ?? 0;
-        const paymentStatus = bookingPaymentStatus(b, collected, reconCount > 0);
-        const invoiceStatus = b.paymentState === 'PAID' || b.state === 'COMPLETED' ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
-        return {
-          sourceType: 'BOOKING',
-          sourceId: key,
-          referenceCode: code,
-          receiptNumber: `PT-${code}`,
-          customerName: b.customerId ? (userNames.get(String(b.customerId)) ?? null) : null,
-          title: serviceNames.join(', ') || 'Dịch vụ chăm sóc thú cưng',
-          bookingChannel: b.createdChannel ?? 'ONLINE',
-          serviceLocation: locations.length === 1 ? locations[0] : (locations.length > 1 ? 'MIXED' : 'HOME'),
-          executionWorkflow: 'VISIT_BASED',
-          totalServiceValueVnd: totalValue,
-          collectedVnd: collected,
-          refundedVnd: refunded,
-          remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : Math.max(0, totalValue - collected),
-          tipVnd: 0,
-          paymentStatus,
-          reconciliationCount: reconCount,
-          invoiceStatus,
-          occurredAt: isoOrNull(b.paidAt ?? b.createdAt)
-        };
-      }),
-      ...groomingDocs.map(g => {
-        const key = String(g._id);
-        const payable = calculateGroomingPayable(g);
-        const reconCount = reconByGrooming.get(key) ?? 0;
-        const summary = computeGroomingBillingSummary(g, payable, reconCount > 0);
-        const refunded = refundedByGrooming.get(key) ?? 0;
-        const invoiceStatus = summary.paymentStatus === 'PAID' || summary.paymentStatus === 'PARTIAL' || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(g.status)
-          ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
-        const serviceNames = [...new Set((g.pets ?? []).flatMap(p => (p.services ?? []).map(s => s.name)).filter(Boolean))];
-        return {
-          sourceType: 'GROOMING',
-          sourceId: key,
-          referenceCode: g.code,
-          receiptNumber: `PT-${g.code}`,
-          customerName: g.customerId ? (userNames.get(String(g.customerId)) ?? null) : null,
-          title: serviceNames.join(', ') || 'Spa / Grooming tại cửa hàng',
-          bookingChannel: g.createdChannel ?? 'ONLINE',
-          serviceLocation: 'FACILITY',
-          executionWorkflow: 'GROOMING',
-          totalServiceValueVnd: summary.totalServiceValueVnd,
-          collectedVnd: summary.totalCollectedVnd,
-          refundedVnd: refunded,
-          remainingDueVnd: summary.remainingDueVnd,
-          tipVnd: summary.tipVnd,
-          paymentStatus: summary.paymentStatus,
-          reconciliationCount: reconCount,
-          invoiceStatus,
-          occurredAt: isoOrNull(g.handedBackAt ?? g.payment?.paidAt ?? g.prepaid?.paidAt ?? g.bookedAt)
-        };
-      }),
-      ...productOrders.map(o => {
-        const key = String(o._id);
-        const receipts = o.payment?.receipts ?? [];
-        const reconCount = receipts.filter(r => r.state === 'RECONCILIATION_REQUIRED').length;
-        const totalValue = money(o.total);
-        const collected = o.paid ? totalValue : 0;
-        const paymentStatus = productPaymentStatus(o, reconCount > 0);
-        const invoiceStatus = o.paid || ['DELIVERED', 'PICKED_UP', 'COMPLETED'].includes(o.status)
-          ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
-        return {
-          sourceType: 'PRODUCT_ORDER',
-          sourceId: key,
-          referenceCode: o.code,
-          receiptNumber: `PT-${o.code}`,
-          customerName: o.counterCustomerName || (o.customerId ? (userNames.get(String(o.customerId)) ?? null) : null) || 'Khách lẻ tại quầy',
-          title: 'Đơn hàng sản phẩm',
-          bookingChannel: o.channel === 'COUNTER' ? 'COUNTER' : 'ONLINE',
-          serviceLocation: o.channel === 'COUNTER' || o.receiveMethod === 'PICKUP' ? 'FACILITY' : 'HOME',
-          executionWorkflow: 'PRODUCT_SALE',
-          totalServiceValueVnd: totalValue,
-          collectedVnd: collected,
-          refundedVnd: 0,
-          remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : totalValue,
-          tipVnd: 0,
-          paymentStatus,
-          reconciliationCount: reconCount,
-          invoiceStatus,
-          occurredAt: isoOrNull(o.cashPayment?.receivedAt ?? o.payment?.paidAt ?? o.createdAt)
-        };
-      })
-    ];
-
-    const searchLower = parsed.search.toLowerCase();
-    const filtered = rows
-      .filter(row => {
-        if (parsed.paymentState !== 'ALL' && row.paymentStatus !== parsed.paymentState) return false;
-        if (parsed.invoiceState !== 'ALL' && row.invoiceStatus !== parsed.invoiceState) return false;
-        if (searchLower) {
-          const hay = [row.referenceCode, row.receiptNumber, row.customerName, row.title].filter(Boolean).join(' ').toLowerCase();
-          if (!hay.includes(searchLower)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => Date.parse(b.occurredAt ?? 0) - Date.parse(a.occurredAt ?? 0));
-
-    const summary = filtered.reduce((acc, row) => ({
-      totalCollectedVnd: acc.totalCollectedVnd + row.collectedVnd,
-      totalRefundedVnd: acc.totalRefundedVnd + row.refundedVnd,
-      netCollectedVnd: acc.netCollectedVnd + (row.collectedVnd - row.refundedVnd),
-      reconciliationCount: acc.reconciliationCount + (row.reconciliationCount > 0 ? 1 : 0),
-      pendingInvoiceCount: acc.pendingInvoiceCount + (row.invoiceStatus === 'PENDING_PROVIDER_CONFIG' ? 1 : 0),
-      eInvoiceProviderConfigured: false,
-      taxProfileConfigured: false
-    }), {
+    const summary = {
       totalCollectedVnd: 0,
       totalRefundedVnd: 0,
       netCollectedVnd: 0,
       reconciliationCount: 0,
       pendingInvoiceCount: 0,
+      matchedCount: 0,
       eInvoiceProviderConfigured: false,
       taxProfileConfigured: false
-    });
+    };
+    const topItems = [];
+    const deadlineMs = Date.now() + scanTimeBudgetMs;
+
+    function recordRow(row) {
+      if (parsed.paymentState !== 'ALL' && row.paymentStatus !== parsed.paymentState) return;
+      if (parsed.invoiceState !== 'ALL' && row.invoiceStatus !== parsed.invoiceState) return;
+      if (searchLower) {
+        const hay = [row.referenceCode, row.receiptNumber, row.customerName, row.title].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(searchLower)) return;
+      }
+      summary.matchedCount += 1;
+      summary.totalCollectedVnd += row.collectedVnd;
+      summary.totalRefundedVnd += row.refundedVnd;
+      summary.netCollectedVnd += row.collectedVnd - row.refundedVnd;
+      if (row.reconciliationCount > 0) summary.reconciliationCount += 1;
+      if (row.invoiceStatus === 'PENDING_PROVIDER_CONFIG') summary.pendingInvoiceCount += 1;
+      pushTopBillingRow(topItems, row, parsed.limit);
+    }
+
+    async function scanInBatches(collectionName, sourceLabel, clauses, findOptions, onBatch) {
+      if (!(await hasCollection(collectionName))) return;
+      let cursorId = null;
+      let batches = 0;
+      while (true) {
+        if (batches >= maxScanBatches || Date.now() >= deadlineMs) {
+          truncated = true;
+          truncatedSources.push(sourceLabel);
+          break;
+        }
+        batches += 1;
+        const stepClauses = cursorId ? [...clauses, { _id: { $lt: cursorId } }] : clauses;
+        const filter = stepClauses.length === 0 ? {} : (stepClauses.length === 1 ? stepClauses[0] : { $and: stepClauses });
+        const batch = await col(collectionName)
+          .find(filter, { ...findOptions, sort: { _id: -1 }, limit: batchSize, maxTimeMS: 3000 })
+          .toArray();
+        if (!batch.length) break;
+        await onBatch(batch);
+        if (batch.length < batchSize) break;
+        cursorId = batch[batch.length - 1]._id;
+      }
+    }
+
+    const scanTasks = [];
+
+    if (allowServices && (parsed.sourceType === 'ALL' || parsed.sourceType === 'BOOKING')
+      && !(reconBookingIds && reconBookingIds.length === 0)) {
+      const clauses = [{ counterProfileHidden: { $ne: true } }];
+      if (channelClause) clauses.push(channelClause);
+      if (dateRange) clauses.push({ createdAt: dateRange });
+      if (reconBookingIds) {
+        clauses.push({ _id: { $in: reconBookingIds } });
+      } else if (parsed.paymentState === 'PAID') {
+        clauses.push({ paymentState: 'PAID' });
+      } else if (parsed.paymentState === 'AWAITING_PAYMENT') {
+        clauses.push({ paymentState: { $ne: 'PAID' }, state: 'AWAITING_PAYMENT' });
+      } else if (parsed.paymentState === 'NO_CHARGE') {
+        clauses.push({ paymentState: { $ne: 'PAID' }, state: { $in: ['CANCELLED', 'PAYMENT_EXPIRED'] } });
+      } else if (parsed.paymentState === 'PARTIAL') {
+        clauses.push({ paymentState: { $ne: 'PAID' }, state: { $nin: ['AWAITING_PAYMENT'] } });
+      } else if (parsed.paymentState === 'UNPAID') {
+        clauses.push({ paymentState: { $ne: 'PAID' }, state: { $nin: ['AWAITING_PAYMENT', 'CANCELLED', 'PAYMENT_EXPIRED'] } });
+      }
+      if (parsed.invoiceState === 'PENDING_PROVIDER_CONFIG') {
+        clauses.push({ $or: [{ paymentState: 'PAID' }, { state: 'COMPLETED' }] });
+      } else if (parsed.invoiceState === 'NOT_DUE') {
+        clauses.push({ paymentState: { $ne: 'PAID' }, state: { $ne: 'COMPLETED' } });
+      }
+      if (textRe && codeRe && !matchesAllReceiptPrefixes && matchedUsers.length < 1000 && !'dịch vụ chăm sóc thú cưng'.includes(searchLower)) {
+        const searchOr = [
+          { bookingCode: codeRe },
+          { code: codeRe },
+          { 'checkoutSnapshot.customerVisits.snapshots.serviceName': textRe }
+        ];
+        if (matchedUserIds.length) searchOr.push({ customerId: { $in: matchedUserIds } });
+        if (Types.ObjectId.isValid(codeSearch)) searchOr.push({ _id: oid(codeSearch) });
+        if ('pt-bk-'.includes(searchLower) || /^(?:pt-bk-|t-bk-|-bk-|bk-|k-|-)?[0-9a-f]{1,8}$/iu.test(searchTrim)) {
+          searchOr.push({ bookingCode: null, code: null });
+        }
+        clauses.push({ $or: searchOr });
+      }
+
+      scanTasks.push(scanInBatches('bookings', 'BOOKING', clauses, {
+        projection: {
+          _id: 1, bookingCode: 1, code: 1, customerId: 1, state: 1, paymentState: 1, paymentMode: 1,
+          createdChannel: 1, createdAt: 1, paidAt: 1, 'paymentSnapshot.amountVnd': 1,
+          'checkoutSnapshot.customerVisits.location': 1,
+          'checkoutSnapshot.customerVisits.snapshots.serviceName': 1
+        }
+      }, async bookings => {
+        const bookingIds = bookings.map(b => b._id);
+        const [bookingPayments, bookingRefunds, userNames] = await Promise.all([
+          safeFind('payments', {
+            $or: [{ bookingId: { $in: bookingIds } }, { 'bookingAllocations.bookingId': { $in: bookingIds } }],
+            state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
+          }, { projection: { bookingId: 1, bookingAllocations: 1, state: 1, receiptMoney: 1 } }, hasCollection),
+          safeFind('refunds', {
+            bookingId: { $in: bookingIds },
+            state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+          }, { projection: { bookingId: 1, amountVnd: 1 } }, hasCollection),
+          batchUsers(bookings.map(b => b.customerId), hasCollection)
+        ]);
+
+        const paidByBooking = new Map();
+        const reconByBooking = new Map();
+        for (const p of bookingPayments) {
+          if (p.state === 'RECONCILIATION_REQUIRED') {
+            const targets = new Set();
+            if (p.bookingId) targets.add(String(p.bookingId));
+            if (Array.isArray(p.bookingAllocations)) {
+              for (const alloc of p.bookingAllocations) {
+                if (alloc?.bookingId) targets.add(String(alloc.bookingId));
+              }
+            }
+            for (const k of targets) reconByBooking.set(k, (reconByBooking.get(k) ?? 0) + 1);
+            continue;
+          }
+          if (Array.isArray(p.bookingAllocations) && p.bookingAllocations.length > 0) {
+            for (const alloc of p.bookingAllocations) {
+              const k = String(alloc.bookingId);
+              paidByBooking.set(k, (paidByBooking.get(k) ?? 0) + money(alloc.amountVnd));
+            }
+          } else if (p.bookingId) {
+            const k = String(p.bookingId);
+            paidByBooking.set(k, (paidByBooking.get(k) ?? 0) + money(p.receiptMoney?.amountVnd));
+          }
+        }
+        const refundedByBooking = new Map();
+        for (const r of bookingRefunds) {
+          const k = String(r.bookingId);
+          refundedByBooking.set(k, (refundedByBooking.get(k) ?? 0) + money(r.amountVnd));
+        }
+
+        for (const b of bookings) {
+          const key = String(b._id);
+          const code = bookingReceiptCode(b);
+          const visits = b.checkoutSnapshot?.customerVisits ?? [];
+          const locations = [...new Set(visits.map(v => v.location).filter(Boolean))];
+          const serviceNames = [...new Set(visits.map(v => v.snapshots?.serviceName).filter(Boolean))];
+          const totalValue = money(b.paymentSnapshot?.amountVnd);
+          const collected = paidByBooking.get(key) ?? (b.paymentState === 'PAID' ? totalValue : 0);
+          const refunded = refundedByBooking.get(key) ?? 0;
+          const reconCount = reconByBooking.get(key) ?? 0;
+          const paymentStatus = bookingPaymentStatus(b, collected, reconCount > 0);
+          const invoiceStatus = b.paymentState === 'PAID' || b.state === 'COMPLETED' ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+          recordRow({
+            sourceType: 'BOOKING',
+            sourceId: key,
+            referenceCode: code,
+            receiptNumber: `PT-${code}`,
+            customerName: b.customerId ? (userNames.get(String(b.customerId)) ?? null) : null,
+            title: serviceNames.join(', ') || 'Dịch vụ chăm sóc thú cưng',
+            bookingChannel: b.createdChannel ?? 'ONLINE',
+            serviceLocation: locations.length === 1 ? locations[0] : (locations.length > 1 ? 'MIXED' : 'HOME'),
+            executionWorkflow: 'VISIT_BASED',
+            totalServiceValueVnd: totalValue,
+            collectedVnd: collected,
+            refundedVnd: refunded,
+            remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : Math.max(0, totalValue - collected),
+            tipVnd: 0,
+            paymentStatus,
+            reconciliationCount: reconCount,
+            invoiceStatus,
+            occurredAt: isoOrNull(b.paidAt ?? b.createdAt)
+          });
+        }
+      }));
+    }
+
+    if (allowServices && (parsed.sourceType === 'ALL' || parsed.sourceType === 'GROOMING')
+      && !(reconGroomingIds && reconGroomingIds.length === 0)) {
+      const clauses = [{ counterProfileHidden: { $ne: true } }];
+      if (channelClause) clauses.push(channelClause);
+      if (dateRange) clauses.push({ bookedAt: dateRange });
+      if (reconGroomingIds) {
+        clauses.push({ _id: { $in: reconGroomingIds } });
+      } else if (parsed.paymentState === 'AWAITING_PAYMENT') {
+        clauses.push({ createdChannel: 'COUNTER', counterPaymentState: 'AWAITING_PAYMENT' });
+      } else if (parsed.paymentState === 'NO_CHARGE') {
+        clauses.push({ status: { $in: ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'] } });
+      } else if (parsed.paymentState === 'PAID' || parsed.paymentState === 'PARTIAL') {
+        const paidOr = [
+          { 'prepaid.amountVnd': { $gt: 0 } },
+          { 'shopPayments.0': { $exists: true } },
+          { 'payment.amountVnd': { $gt: 0 } }
+        ];
+        if (parsed.paymentState === 'PAID') paidOr.push({ status: 'HANDED_BACK_PAID' });
+        clauses.push({ $or: paidOr });
+      }
+      if (parsed.invoiceState === 'PENDING_PROVIDER_CONFIG') {
+        clauses.push({
+          $or: [
+            { 'prepaid.amountVnd': { $gt: 0 } },
+            { 'shopPayments.0': { $exists: true } },
+            { 'payment.amountVnd': { $gt: 0 } },
+            { status: { $in: ['HANDED_BACK_PAID', 'NOT_PAID'] } }
+          ]
+        });
+      }
+      if (textRe && codeRe && !matchesAllReceiptPrefixes && matchedUsers.length < 1000 && !'spa / grooming tại cửa hàng'.includes(searchLower)) {
+        const searchOr = [
+          { code: codeRe },
+          { 'pets.services.name': textRe }
+        ];
+        if (matchedUserIds.length) searchOr.push({ customerId: { $in: matchedUserIds } });
+        clauses.push({ $or: searchOr });
+      }
+
+      scanTasks.push(scanInBatches('groomingappointments', 'GROOMING', clauses, {}, async groomingDocs => {
+        const groomingIds = groomingDocs.map(g => g._id);
+        const [groomingPayments, groomingRefunds, userNames] = await Promise.all([
+          safeFind('payments', {
+            groomingAppointmentId: { $in: groomingIds },
+            state: 'RECONCILIATION_REQUIRED'
+          }, { projection: { groomingAppointmentId: 1 } }, hasCollection),
+          safeFind('refunds', {
+            appointmentId: { $in: groomingIds },
+            state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+          }, { projection: { appointmentId: 1, amountVnd: 1 } }, hasCollection),
+          batchUsers(groomingDocs.map(g => g.customerId), hasCollection)
+        ]);
+        const reconByGrooming = new Map();
+        for (const p of groomingPayments) {
+          if (p.groomingAppointmentId) {
+            const k = String(p.groomingAppointmentId);
+            reconByGrooming.set(k, (reconByGrooming.get(k) ?? 0) + 1);
+          }
+        }
+        const refundedByGrooming = new Map();
+        for (const r of groomingRefunds) {
+          const k = String(r.appointmentId);
+          refundedByGrooming.set(k, (refundedByGrooming.get(k) ?? 0) + money(r.amountVnd));
+        }
+
+        for (const g of groomingDocs) {
+          const key = String(g._id);
+          const payable = calculateGroomingPayable(g);
+          const reconCount = reconByGrooming.get(key) ?? 0;
+          const summaryMetrics = computeGroomingBillingSummary(g, payable, reconCount > 0);
+          const refunded = refundedByGrooming.get(key) ?? 0;
+          const invoiceStatus = summaryMetrics.paymentStatus === 'PAID' || summaryMetrics.paymentStatus === 'PARTIAL'
+            || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(g.status)
+            ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+          const serviceNames = [...new Set((g.pets ?? []).flatMap(p => (p.services ?? []).map(s => s.name)).filter(Boolean))];
+          recordRow({
+            sourceType: 'GROOMING',
+            sourceId: key,
+            referenceCode: g.code,
+            receiptNumber: `PT-${g.code}`,
+            customerName: g.customerId ? (userNames.get(String(g.customerId)) ?? null) : null,
+            title: serviceNames.join(', ') || 'Spa / Grooming tại cửa hàng',
+            bookingChannel: g.createdChannel ?? 'ONLINE',
+            serviceLocation: 'FACILITY',
+            executionWorkflow: 'GROOMING',
+            totalServiceValueVnd: summaryMetrics.totalServiceValueVnd,
+            collectedVnd: summaryMetrics.totalCollectedVnd,
+            refundedVnd: refunded,
+            remainingDueVnd: summaryMetrics.remainingDueVnd,
+            tipVnd: summaryMetrics.tipVnd,
+            paymentStatus: summaryMetrics.paymentStatus,
+            reconciliationCount: reconCount,
+            invoiceStatus,
+            occurredAt: isoOrNull(g.handedBackAt ?? g.payment?.paidAt ?? g.prepaid?.paidAt ?? g.bookedAt)
+          });
+        }
+      }));
+    }
+
+    if (allowProductOrders && (parsed.sourceType === 'ALL' || parsed.sourceType === 'PRODUCT_ORDER')
+      && parsed.paymentState !== 'PARTIAL') {
+      const clauses = [];
+      if (productChannelClause) clauses.push(productChannelClause);
+      if (dateRange) clauses.push({ createdAt: dateRange });
+      if (parsed.paymentState === 'RECONCILIATION_REQUIRED') {
+        clauses.push({ 'payment.receipts.state': 'RECONCILIATION_REQUIRED' });
+      } else if (parsed.paymentState === 'PAID') {
+        clauses.push({ paid: true });
+      } else if (parsed.paymentState === 'NO_CHARGE') {
+        clauses.push({ paid: { $ne: true }, status: 'CANCELLED' });
+      } else if (parsed.paymentState === 'AWAITING_PAYMENT') {
+        clauses.push({ paid: { $ne: true }, status: 'AWAITING_PAYMENT' });
+      } else if (parsed.paymentState === 'UNPAID') {
+        clauses.push({ paid: { $ne: true }, status: { $nin: ['CANCELLED', 'AWAITING_PAYMENT'] } });
+      }
+      if (parsed.invoiceState === 'PENDING_PROVIDER_CONFIG') {
+        clauses.push({ $or: [{ paid: true }, { status: { $in: ['DELIVERED', 'PICKED_UP', 'COMPLETED'] } }] });
+      } else if (parsed.invoiceState === 'NOT_DUE') {
+        clauses.push({ paid: { $ne: true }, status: { $nin: ['DELIVERED', 'PICKED_UP', 'COMPLETED'] } });
+      }
+      if (textRe && codeRe && !matchesAllReceiptPrefixes && matchedUsers.length < 1000 && !'đơn hàng sản phẩm'.includes(searchLower) && !'khách lẻ tại quầy'.includes(searchLower)) {
+        const searchOr = [
+          { code: codeRe },
+          { counterCustomerName: textRe }
+        ];
+        if (matchedUserIds.length) searchOr.push({ customerId: { $in: matchedUserIds } });
+        clauses.push({ $or: searchOr });
+      }
+
+      scanTasks.push(scanInBatches('productorders', 'PRODUCT_ORDER', clauses, {
+        projection: {
+          _id: 1, code: 1, channel: 1, receiveMethod: 1, customerId: 1, counterCustomerName: 1, status: 1,
+          paid: 1, paymentMethod: 1, total: 1, createdAt: 1, completedAt: 1,
+          'payment.paidAt': 1, 'payment.receipts': 1, 'cashPayment.receivedAt': 1
+        }
+      }, async productOrders => {
+        const userNames = await batchUsers(productOrders.map(o => o.customerId), hasCollection);
+        for (const o of productOrders) {
+          const key = String(o._id);
+          const receipts = o.payment?.receipts ?? [];
+          const reconCount = receipts.filter(r => r.state === 'RECONCILIATION_REQUIRED').length;
+          const totalValue = money(o.total);
+          const collected = o.paid ? totalValue : 0;
+          const paymentStatus = productPaymentStatus(o, reconCount > 0);
+          const invoiceStatus = o.paid || ['DELIVERED', 'PICKED_UP', 'COMPLETED'].includes(o.status)
+            ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE';
+          recordRow({
+            sourceType: 'PRODUCT_ORDER',
+            sourceId: key,
+            referenceCode: o.code,
+            receiptNumber: `PT-${o.code}`,
+            customerName: o.counterCustomerName || (o.customerId ? (userNames.get(String(o.customerId)) ?? null) : null) || 'Khách lẻ tại quầy',
+            title: 'Đơn hàng sản phẩm',
+            bookingChannel: o.channel === 'COUNTER' ? 'COUNTER' : 'ONLINE',
+            serviceLocation: o.channel === 'COUNTER' || o.receiveMethod === 'PICKUP' ? 'FACILITY' : 'HOME',
+            executionWorkflow: 'PRODUCT_SALE',
+            totalServiceValueVnd: totalValue,
+            collectedVnd: collected,
+            refundedVnd: 0,
+            remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : totalValue,
+            tipVnd: 0,
+            paymentStatus,
+            reconciliationCount: reconCount,
+            invoiceStatus,
+            occurredAt: isoOrNull(o.cashPayment?.receivedAt ?? o.payment?.paidAt ?? o.createdAt)
+          });
+        }
+      }));
+    }
+
+    await Promise.all(scanTasks);
+    topItems.sort(compareBillingRows);
 
     return {
-      summary,
-      items: filtered.slice(0, parsed.limit)
+      summary: {
+        ...summary,
+        displayedCount: topItems.length,
+        truncated,
+        truncatedSources
+      },
+      items: topItems
     };
   }
 
