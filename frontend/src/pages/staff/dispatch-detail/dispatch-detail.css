@@ -360,7 +360,7 @@ dialog.pwc-dialog.ddw-dialog[open] {
   gap: 14px;
 }
 
-.ddw-body:has(> .ddw-picker) {
+.ddw-body:has(> .ddw-picker:not([hidden])) {
   overflow: hidden;
   padding-bottom: 0;
 }
@@ -386,6 +386,10 @@ dialog.pwc-dialog.ddw-dialog[open] {
   padding: 0;
   border: 0;
   gap: 0;
+}
+
+.ddw-root .ddw-picker.dispatch-picker[hidden] {
+  display: none;
 }
 
 .ddw-picker__scroll {
@@ -1180,7 +1184,7 @@ dialog.pwc-dialog.ddw-confirm-dialog::backdrop {
     padding: 8px 12px;
     gap: 8px;
   }
-  .ddw-body:has(> .ddw-picker) {
+  .ddw-body:has(> .ddw-picker:not([hidden])) {
     padding-bottom: 0;
   }
   .ddw-body > [role='status'] {

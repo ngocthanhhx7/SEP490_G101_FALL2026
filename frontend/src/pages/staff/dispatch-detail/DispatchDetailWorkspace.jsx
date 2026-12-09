@@ -198,6 +198,20 @@ export function DispatchDetailWorkspace({
           </div>
         )}
 
+        {!active.pendingInvitation && !overdue && active.dispatchState === 'NEEDS_STAFF' && api.candidates && (
+          <DispatchSitterPicker
+            key={`${active.id}:${active.startAt}:${active.requestedSitterId ? 'REPLACEMENT' : 'MANUAL'}`}
+            active={tab === 'picker'}
+            row={active}
+            workAreas={workAreas}
+            api={api}
+            command={command}
+            selectedSitter={selectedSitter}
+            onProposed={onProposed}
+            onPreviewChange={setPreviewData}
+          />
+        )}
+
         {tab === 'picker' && (
           active.pendingInvitation ? (
             <div className="ddw-panel">
@@ -217,16 +231,7 @@ export function DispatchDetailWorkspace({
               </div>
             </div>
           ) : active.dispatchState === 'NEEDS_STAFF' && api.candidates ? (
-            <DispatchSitterPicker
-              key={`${active.id}:${active.version}`}
-              row={active}
-              workAreas={workAreas}
-              api={api}
-              command={command}
-              selectedSitter={selectedSitter}
-              onProposed={onProposed}
-              onPreviewChange={setPreviewData}
-            />
+            null
           ) : active.dispatchState === 'NEEDS_STAFF' ? (
             <div className="ddw-panel">
               <Button

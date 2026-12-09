@@ -184,7 +184,7 @@ export function DispatchCandidateTable({
           Lọc & sắp xếp{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
         </Button>
         <Button variant="secondary" disabled={disabled || loading} onClick={onReload}>
-          Tải lại danh sách
+          Kiểm tra lại danh sách
         </Button>
       </div>
     )}

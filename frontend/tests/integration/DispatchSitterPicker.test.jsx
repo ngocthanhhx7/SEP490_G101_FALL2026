@@ -1,8 +1,148 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DispatchSitterPicker } from '../../src/pages/staff/DispatchSitterPicker.jsx';
+import { DispatchRecoveryPanel } from '../../src/pages/staff/DispatchRecoveryPanel.jsx';
 const id = 'a'.repeat(24), blocked = 'b'.repeat(24);
 const row = { id: 'c'.repeat(24), startAt: '2026-11-10T02:39:00Z', version: 3 };
+
+test.each([false, true])('837: mutation during a second 429 queues a refresh only for rejection=%s', async rejected => {
+  jest.useFakeTimers();
+  try {
+    const data = { items: [{ sitterId: id, displayName: 'Còn trong danh sách' }] };
+    const api = { candidates: jest.fn().mockResolvedValueOnce({ data })
+      .mockRejectedValueOnce({ status: 429, retryAfterSeconds: 2 })
+      .mockRejectedValueOnce({ status: 429, retryAfterSeconds: 2 })
+      .mockResolvedValue({ data }),
+    invite: rejected ? jest.fn().mockRejectedValue({ status: 409, code: 'SITTER_WITHDREW' }) : jest.fn().mockResolvedValue({ data: {} }) };
+    const command = { execute: fn => fn('stable-key').catch(() => {}) };
+    render(<MemoryRouter><DispatchSitterPicker row={row} api={api} command={command} /></MemoryRouter>);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('radio', { name: /Còn trong danh sách/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Kiểm tra lại danh sách' })[0]);
+    await act(async () => {});
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(api.candidates).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
+    await act(async () => {});
+    expect(api.candidates).toHaveBeenCalledTimes(3);
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(api.candidates).toHaveBeenCalledTimes(rejected ? 4 : 3);
+    if (rejected) expect(screen.getByRole('alert')).toHaveTextContent('Người chăm sóc này vừa rút khỏi buổi.');
+  } finally { jest.useRealTimers(); }
+});
+
+test.each([false, true])('837: recovery proposal refreshes its time-keyed preview only for rejection=%s', async rejected => {
+  const api = { candidates: jest.fn().mockResolvedValue({ data: {
+    items: [{ sitterId: id, displayName: 'Phù hợp lịch mới' }], startAt: '2026-11-11T02:00:00Z', areaCode: 'TEST-AREA'
+  } }), propose: rejected ? jest.fn().mockRejectedValue({ status: 409, code: 'VERSION_CONFLICT' }) : jest.fn().mockResolvedValue({ data: { id: 'proposal' } }) };
+  const command = { execute: fn => fn('stable-key').catch(() => {}) };
+  const onProposed = jest.fn();
+  render(<MemoryRouter><DispatchRecoveryPanel row={{ ...row, areaCode: 'TEST-AREA' }} api={api} command={command} onProposed={onProposed} defaultExpanded /></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText(/Bắt đầu đề xuất/), { target: { value: '2026-11-11T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra người phù hợp' }));
+  await screen.findByRole('option', { name: 'Phù hợp lịch mới' });
+  fireEvent.change(screen.getByLabelText('Người chăm sóc cho lịch đề xuất'), { target: { value: id } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi đề xuất cho khách' }));
+  if (rejected) await waitFor(() => expect(api.candidates).toHaveBeenCalledTimes(2));
+  else {
+    await waitFor(() => expect(onProposed).toHaveBeenCalledWith({ id: 'proposal' }));
+    expect(api.candidates).toHaveBeenCalledTimes(1);
+  }
+  expect(api.candidates).toHaveBeenLastCalledWith(row.id, { startAt: '2026-11-11T09:00:00+07:00', areaCode: 'TEST-AREA' });
+  if (rejected) expect(screen.getByRole('alert')).toHaveTextContent('Dữ liệu đã thay đổi.');
+});
+
+test.each([false, true])('837: 429 retains existing list=%s, counts down and retries only once', async hasList => {
+  jest.useFakeTimers();
+  try {
+    const data = { items: [{ sitterId: id, displayName: 'Danh sách đã kiểm tra' }] };
+    const limited = { status: 429, retryAfterSeconds: 3 };
+    const api = { candidates: jest.fn().mockRejectedValue(limited) };
+    if (hasList) api.candidates.mockResolvedValueOnce({ data });
+    render(<MemoryRouter><DispatchSitterPicker row={row} api={api} command={{}} /></MemoryRouter>);
+    await act(async () => {});
+    if (hasList) {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Kiểm tra lại danh sách' })[0]);
+      await act(async () => {});
+      expect(screen.getByRole('radio', { name: /Danh sách đã kiểm tra/ })).toBeVisible();
+    }
+    const notice = screen.getByText(/thử lại sau 3 giây/i);
+    expect(notice).toBeVisible();
+    if (hasList) {
+      expect(notice).toHaveTextContent(/^Danh sách cập nhật lúc \d{2}:\d{2} · Chưa kiểm tra lại được, thử lại sau 3 giây$/);
+      expect(screen.getAllByText(/Danh sách cập nhật lúc|thử lại sau/i)).toHaveLength(1);
+    } else expect(notice).toHaveTextContent('Đã kiểm tra nhiều lần. Thử lại sau 3 giây');
+    screen.getAllByRole('button', { name: 'Kiểm tra lại danh sách' }).forEach(button => expect(button).toBeDisabled());
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(screen.getByText(/thử lại sau 2 giây/i)).toBeVisible();
+    const calls = api.candidates.mock.calls.length;
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(api.candidates).toHaveBeenCalledTimes(calls + 1);
+    // A second 429 may show a new wait, but must not start an endless retry loop.
+    await act(async () => jest.advanceTimersByTime(10000));
+    expect(api.candidates).toHaveBeenCalledTimes(calls + 1);
+  } finally { jest.useRealTimers(); }
+});
+
+test('837: successful automatic retry updates list and timestamp', async () => {
+  jest.useFakeTimers();
+  try {
+    const api = { candidates: jest.fn()
+      .mockRejectedValueOnce({ status: 429, retryAfterSeconds: 2 })
+      .mockResolvedValue({ data: { items: [{ sitterId: id, displayName: 'Đã tải lại' }] } }) };
+    render(<MemoryRouter><DispatchSitterPicker row={row} api={api} command={{}} /></MemoryRouter>);
+    await act(async () => {});
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(api.candidates).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('radio', { name: /Đã tải lại/ })).toBeVisible();
+    expect(screen.queryByText(/thử lại sau/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Danh sách cập nhật lúc/)).toBeVisible();
+  } finally { jest.useRealTimers(); }
+});
+
+test('837: changing visit cancels old wait; unmount cancels the new wait', async () => {
+  jest.useFakeTimers();
+  try {
+    const api = { candidates: jest.fn().mockRejectedValue({ status: 429, retryAfterSeconds: 5 }) };
+    const view = current => <MemoryRouter><DispatchSitterPicker row={current} api={api} command={{}} /></MemoryRouter>;
+    const { rerender, unmount } = render(view(row));
+    await act(async () => {});
+    rerender(view({ ...row, id: 'd'.repeat(24) }));
+    await act(async () => {});
+    expect(api.candidates).toHaveBeenCalledTimes(2);
+    unmount();
+    await act(async () => jest.advanceTimersByTime(10000));
+    expect(api.candidates).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
+});
+
+test.each(['ACTION_CHANGED', 'VERSION_CONFLICT', 'SITTER_ALREADY_INVITED', 'SITTER_WITHDREW',
+  'SITTER_NOT_ELIGIBLE', 'CONTRACT_REQUIRED', 'SERVICE_CAPABILITY_REQUIRED', 'PET_CAPABILITY_MISMATCH',
+  'WORK_AREA_MISMATCH', 'DAY_OFF', 'SLOT_UNAVAILABLE', 'TRAVEL_TIME_CONFLICT'])
+('837: invitation %s refreshes while keeping the rejection reason', async code => {
+  const api = { candidates: jest.fn().mockResolvedValue({ data: { items: [{ sitterId: id, displayName: 'Nhân viên thử' }] } }),
+    invite: jest.fn().mockRejectedValue({ code, status: 409 }) };
+  const command = { execute: fn => fn('stable-key').catch(() => {}) };
+  render(<MemoryRouter><DispatchSitterPicker row={row} api={api} command={command} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('radio', { name: /Nhân viên thử/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
+  await waitFor(() => expect(api.candidates).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Cần kiểm tra điều kiện nhận ca');
+  if (code === 'SITTER_WITHDREW') expect(screen.getByRole('alert')).toHaveTextContent('Người chăm sóc này vừa rút khỏi buổi.');
+  if (code === 'VERSION_CONFLICT') expect(screen.getByRole('alert')).toHaveTextContent('Dữ liệu đã thay đổi.');
+});
+
+test('837: rejected replacement proposal refreshes and keeps its reason', async () => {
+  const api = { candidates: jest.fn().mockResolvedValue({ data: { items: [{ sitterId: id, displayName: 'Người thay thế' }] } }),
+    propose: jest.fn().mockRejectedValue({ code: 'SITTER_WITHDREW', status: 409 }) };
+  const command = { execute: fn => fn('stable-key').catch(() => {}) };
+  render(<MemoryRouter><DispatchSitterPicker row={{ ...row, requestedSitterId: blocked }} api={api} command={command} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('radio', { name: /Người thay thế/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi đề xuất đổi người cho khách' }));
+  await waitFor(() => expect(api.candidates).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('alert')).toHaveTextContent('Người chăm sóc này vừa rút khỏi buổi.');
+});
 function fixture(items = [{ sitterId: id, displayName: 'Sitter mới' }], extra = {}, rowOverrides = {}) {
   const api = {
     candidates: jest.fn().mockResolvedValue({
@@ -18,6 +158,46 @@ function fixture(items = [{ sitterId: id, displayName: 'Sitter mới' }], extra 
   render(<MemoryRouter initialEntries={['/admin/dispatch']}><DispatchSitterPicker row={{ ...row, ...rowOverrides }} api={api} command={command} /></MemoryRouter>);
   return { api, command };
 }
+
+test('837: successful invitation completes without another candidates request', async () => {
+  const { api, command } = fixture();
+  fireEvent.click(await screen.findByRole('radio', { name: /Sitter mới/ }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
+    await command.execute.mock.results[0].value;
+  });
+  expect(api.invite).toHaveBeenCalledTimes(1);
+  expect(api.candidates).toHaveBeenCalledTimes(1);
+});
+
+test('837: successful embedded recovery proposal does not refresh either candidate list', async () => {
+  const api = { candidates: jest.fn().mockResolvedValueOnce({ data: { items: [], blocked: [] } })
+    .mockResolvedValue({ data: { items: [{ sitterId: id, displayName: 'Phù hợp lịch mới' }], startAt: '2026-11-11T02:00:00Z', areaCode: 'TEST-AREA' } }),
+  propose: jest.fn().mockResolvedValue({ data: { id: 'proposal' } }) };
+  const command = { execute: jest.fn(fn => fn('stable-key')) }, onProposed = jest.fn();
+  render(<MemoryRouter><DispatchSitterPicker row={{ ...row, dispatchState: 'NEEDS_STAFF', areaCode: 'TEST-AREA' }} api={api} command={command} onProposed={onProposed} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đề xuất lịch hoặc người thay thế' }));
+  fireEvent.change(screen.getByLabelText(/Bắt đầu đề xuất/), { target: { value: '2026-11-11T09:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra người phù hợp' }));
+  await screen.findByRole('option', { name: 'Phù hợp lịch mới' });
+  fireEvent.change(screen.getByLabelText('Người chăm sóc cho lịch đề xuất'), { target: { value: id } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi đề xuất cho khách' }));
+    await command.execute.mock.results[0].value;
+  });
+  expect(onProposed).toHaveBeenCalledWith({ id: 'proposal' });
+  expect(api.candidates).toHaveBeenCalledTimes(2);
+});
+
+test('837: failed candidate read uses the same retry wording as its button', async () => {
+  const api = { candidates: jest.fn().mockRejectedValueOnce({ status: 503 })
+    .mockResolvedValue({ data: { items: [{ sitterId: id, displayName: 'Tải lại thành công' }] } }) };
+  render(<MemoryRouter><DispatchSitterPicker row={row} api={api} command={{}} /></MemoryRouter>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Chưa kiểm tra được người chăm sóc. Hãy kiểm tra lại danh sách.');
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lại danh sách' }));
+  expect(await screen.findByRole('radio', { name: /Tải lại thành công/ })).toBeVisible();
+  expect(api.candidates).toHaveBeenCalledTimes(2);
+});
 test('shows a newcomer, explains blocked profiles and sends an invitation only after selection', async () => {
   const { api } = fixture();
   const invite = screen.getByRole('button', { name: 'Gửi lời mời' }); expect(invite).toBeDisabled();
@@ -31,6 +211,7 @@ test('shows a newcomer, explains blocked profiles and sends an invitation only a
   fireEvent.click(screen.getByRole('button', { name: 'Chưa đủ điều kiện (1)' }));
   expect(screen.queryByText(/Chưa có năng lực dịch vụ đã xác minh/)).not.toBeInTheDocument();
   fireEvent.click(invite); await waitFor(() => expect(api.invite).toHaveBeenCalledWith(row.id, row.version, 'stable-operation-key', id, 'INVITE'));
+  expect(api.candidates).toHaveBeenCalledTimes(1);
 });
 test('keeps the workload order supplied by the candidates API', async () => {
   fixture([
@@ -103,6 +284,7 @@ test('a replacement sends a customer proposal and never directly invites the alt
     { expectedVersion: row.version, startAt: row.startAt, sitterId: id }, 'replacement-operation-key'));
   expect(api.invite).not.toHaveBeenCalled();
   expect(onProposed).toHaveBeenCalledWith({ id: 'proposal' });
+  expect(api.candidates).toHaveBeenCalledTimes(1);
 });
 
 test('manual full-time candidate requires explicit confirmation before DIRECT_ASSIGN commit', async () => {
@@ -118,6 +300,7 @@ test('manual full-time candidate requires explicit confirmation before DIRECT_AS
   fireEvent.click(screen.getByRole('button', { name: 'Giao buổi' }));
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Xác nhận giao buổi' }));
   await waitFor(() => expect(api.invite).toHaveBeenCalledWith(row.id, row.version, 'stable-operation-key', id, 'DIRECT_ASSIGN'));
+  expect(api.candidates).toHaveBeenCalledTimes(1);
 });
 
 test('manual part-time and outside-hours candidates retain invitation action', async () => {
