@@ -106,7 +106,7 @@ export function VisitBoard({ initialFilters, onReassign, api, tab, onTab, todayT
     </div>
     {hasBoard && tab === 'all' && handoverVisitId && <Button variant="secondary" onClick={() => setHandoverVisitId(null)}>Xem tất cả buổi</Button>}
     {hasBoard && tab !== 'today' && !(tab === 'all' && handoverVisitId) && <div className="ops-toolbar visit-board__filters">
-      <input type="search" aria-label="Tìm buổi" placeholder="Tìm theo tên khách, người chăm sóc, mã lịch đặt" value={text} maxLength={50}
+      <input type="search" aria-label="Tìm buổi" placeholder="Tìm khách, người chăm sóc, mã lịch" value={text} maxLength={50}
         onChange={event => setText(event.target.value)} />
       <select aria-label="Khu vực phục vụ" value={areaCode} onChange={event => setAreaCode(event.target.value)}>
         <option value="">Tất cả khu vực phục vụ</option>

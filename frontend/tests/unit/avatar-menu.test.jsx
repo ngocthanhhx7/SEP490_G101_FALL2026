@@ -88,10 +88,15 @@ test('touch tap pins the menu and a second tap closes it', () => {
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('fallback initials come from the real display name and no fake image is rendered', () => {
-  renderMenu();
+test('fallback initials come from the real display name and skip non-letter tags like (Demo)', () => {
+  const { unmount } = renderMenu();
   expect(screen.getByText('NA')).toBeVisible();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  unmount();
+
+  render(<MemoryRouter><AvatarMenu user={{ id: 'demo-staff', displayName: 'Nhân viên Điều phối (Demo)', roles: ['STAFF'] }} role="STAFF" /></MemoryRouter>);
+  expect(screen.getByText('ĐP')).toBeVisible();
+  expect(screen.queryByText('P(')).not.toBeInTheDocument();
 });
 
 test('logout closes before calling the session action; unavailable actions stay pending', async () => {

@@ -5,20 +5,11 @@ import {
   MODE_LABELS,
   RANKING_STATUS_LABELS,
   dispatchReason,
-  formatSafeTime,
+  formatDispatchDateTime,
   formatScore,
   simulateWeightedScores,
   unavailableReasonLabel
 } from '../../../utils/dispatch-format.js';
-
-const timeFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  hour: '2-digit',
-  minute: '2-digit',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric'
-});
 
 const DEFAULT_WEIGHTS = { fit: 30, travel: 25, quality: 20, reliability: 15, workload: 10 };
 
@@ -35,6 +26,7 @@ export function DispatchAnalysisTab({ active, previewData }) {
   }), [evaluation]);
 
   const [simWeights, setSimWeights] = useState(baseWeights);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const pool = useMemo(() => {
     const list = [...(previewData?.items ?? [])];
     if (previewData?.designatedSitter) list.unshift(previewData.designatedSitter);
@@ -42,8 +34,8 @@ export function DispatchAnalysisTab({ active, previewData }) {
   }, [previewData]);
   const hasScored = pool.some(item => item.ranking?.status === 'SCORED' && item.ranking?.breakdown?.length === 5);
   const simulation = useMemo(() => simulateWeightedScores(pool, simWeights), [pool, simWeights]);
-  const dispatchReviewAtText = formatSafeTime(timeFormatter, active?.dispatchReviewAt);
-  const evaluatedAtText = formatSafeTime(timeFormatter, evaluation?.evaluatedAt);
+  const dispatchReviewAtText = formatDispatchDateTime(active?.dispatchReviewAt);
+  const evaluatedAtText = formatDispatchDateTime(evaluation?.evaluatedAt);
 
   return <div className="ddw-analysis">
     <section className="ddw-compare-grid" aria-label="So sánh kết quả kiểm tra điều kiện">
@@ -54,7 +46,7 @@ export function DispatchAnalysisTab({ active, previewData }) {
         </div>
         {autoDiag ? <>
           <p>
-            <strong>{autoDiag.eligible ?? 0} / {autoDiag.registered ?? 0}</strong> nhân viên đủ điều kiện tại lần chạy tự động
+            <strong>{autoDiag.eligible ?? 0} / {autoDiag.registered ?? 0}</strong> người chăm sóc đủ điều kiện tại lần chạy tự động
             {dispatchReviewAtText ? ` (${dispatchReviewAtText})` : ''}.
           </p>
           <p className="ddw-candidate-sub">
@@ -73,15 +65,20 @@ export function DispatchAnalysisTab({ active, previewData }) {
       <div className="ddw-panel">
         <div className="ddw-score-panel__head">
           <h3>Kiểm tra hiện tại ({MODE_LABELS[evaluation?.mode] ?? 'Thủ công'})</h3>
-          <span className="ddw-badge">{RANKING_STATUS_LABELS[evaluation?.rankingStatus] ?? 'Đang sẵn sàng'}</span>
+          <div className="ddw-header__title">
+            {active?.version !== undefined && (
+              <span className="ddw-badge ddw-badge--muted" title="Phiên bản ca nội bộ">v{active.version}</span>
+            )}
+            <span className="ddw-badge">{RANKING_STATUS_LABELS[evaluation?.rankingStatus] ?? 'Đang sẵn sàng'}</span>
+          </div>
         </div>
         {manualDiag ? <>
           <p>
-            <strong>{manualDiag.eligible ?? 0} / {manualDiag.registered ?? 0}</strong> nhân viên đủ điều kiện chọn giao hoặc mời
+            <strong>{manualDiag.eligible ?? 0} / {manualDiag.registered ?? 0}</strong> người chăm sóc đủ điều kiện chọn giao hoặc mời
             {evaluatedAtText ? ` (lúc ${evaluatedAtText})` : ''}.
           </p>
           <p className="ddw-candidate-sub">
-            Chế độ chỉ định thủ công cho phép chọn nhân viên bán thời gian trong giờ, hoặc mời nhân viên toàn thời gian ngoài giờ nếu chưa đủ dữ liệu điểm xuất phát/tuyến đường. Những người thiếu dữ liệu tuyến đường vẫn giữ trạng thái chưa tính được điểm thay vì tự gán 0.
+            Chế độ chỉ định thủ công cho phép chọn người chăm sóc bán thời gian trong giờ, hoặc mời người chăm sóc toàn thời gian ngoài giờ nếu chưa đủ dữ liệu điểm xuất phát/tuyến đường. Những người thiếu dữ liệu tuyến đường vẫn giữ trạng thái chưa tính được điểm thay vì tự gán 0.
           </p>
           {Object.keys(manualDiag.rejected ?? {}).length > 0 && (
             <ul>
@@ -94,8 +91,8 @@ export function DispatchAnalysisTab({ active, previewData }) {
       </div>
     </section>
 
-    <section className="ddw-panel" aria-label="Quy trình kiểm tra và tính điểm 2 bước">
-      <h3>Kiến trúc quyết định 2 bước (Authority Backend)</h3>
+    <section className="ddw-panel" aria-label="Quy trình kiểm tra và tính điểm 3 bước">
+      <h3>Quy trình quyết định 3 bước</h3>
       <div className="ddw-pipeline">
         <div className="ddw-pipeline-step">
           <strong>1. Cổng điều kiện nhận ca</strong>
@@ -117,61 +114,73 @@ export function DispatchAnalysisTab({ active, previewData }) {
       )}
     </section>
 
-    <section className="ddw-panel" aria-label="Mô phỏng trọng số chỉ xem trước">
-      <div className="ddw-score-panel__head">
-        <div>
-          <h3>Mô phỏng trọng số thử nghiệm (chỉ xem trước tại giao diện, không lưu chính sách)</h3>
+    <section className="ddw-panel" aria-label="Nâng cao">
+      <button
+        type="button"
+        className="ddw-btn-toggle ddw-calc-toggle"
+        aria-expanded={advancedOpen}
+        onClick={() => setAdvancedOpen(value => !value)}
+      >
+        <span>Nâng cao: Mô phỏng trọng số thử nghiệm</span>
+        <span className="ddw-badge ddw-badge--muted" aria-hidden="true">{advancedOpen ? 'Thu gọn' : 'Mở rộng'}</span>
+      </button>
+      {advancedOpen && (
+        <div className="ddw-advanced-body" aria-label="Mô phỏng trọng số chỉ xem trước">
+          <div className="ddw-score-panel__head">
+            <div>
+              <p className="ddw-candidate-sub">
+                Thay đổi trọng số tạm thời dựa trên giá trị chuẩn hóa do hệ thống tính để kiểm chứng độ nhạy xếp hạng (không lưu chính sách). Tổng 5 trọng số phải bằng 100%.
+              </p>
+            </div>
+            <Button variant="secondary" onClick={() => setSimWeights(baseWeights)}>Khôi phục mặc định</Button>
+          </div>
+          <div className="ddw-sim-weights">
+            {Object.entries(FACTOR_METADATA).map(([key, meta]) => (
+              <label key={key}>
+                <span>{meta.shortLabel} (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={simWeights[key]}
+                  onChange={event => setSimWeights(prev => ({ ...prev, [key]: Number(event.target.value) || 0 }))}
+                />
+              </label>
+            ))}
+          </div>
           <p className="ddw-candidate-sub">
-            Thay đổi trọng số tạm thời dựa trên giá trị chuẩn hóa do backend tính để kiểm chứng độ nhạy xếp hạng. Tổng 5 trọng số phải bằng 100%.
+            Tổng trọng số hiện tại: <strong>{simulation.totalWeight}%</strong>{' '}
+            {simulation.validTotal ? '(Hợp lệ)' : '— cần tổng đúng bằng 100% để mô phỏng điểm'}
           </p>
-        </div>
-        <Button variant="secondary" onClick={() => setSimWeights(baseWeights)}>Khôi phục mặc định</Button>
-      </div>
-      <div className="ddw-sim-weights">
-        {Object.entries(FACTOR_METADATA).map(([key, meta]) => (
-          <label key={key}>
-            <span>{meta.shortLabel} (%)</span>
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="1"
-              value={simWeights[key]}
-              onChange={event => setSimWeights(prev => ({ ...prev, [key]: Number(event.target.value) || 0 }))}
-            />
-          </label>
-        ))}
-      </div>
-      <p className="ddw-candidate-sub">
-        Tổng trọng số hiện tại: <strong>{simulation.totalWeight}%</strong>{' '}
-        {simulation.validTotal ? '(Hợp lệ)' : '— cần tổng đúng bằng 100% để mô phỏng điểm'}
-      </p>
-      {!hasScored ? (
-        <p className="ddw-candidate-sub">
-          Chưa có ứng viên nào ở trạng thái Đã tính điểm trong đợt kiểm tra hiện tại, nên bảng mô phỏng giữ nguyên trạng thái chưa tính điểm.
-        </p>
-      ) : (
-        <div className="ddw-table-wrap">
-          <table className="ddw-table">
-            <thead>
-              <tr>
-                <th scope="col">Người chăm sóc</th>
-                <th scope="col">Điểm thật (Backend)</th>
-                <th scope="col">Điểm mô phỏng</th>
-                <th scope="col">Hạng mô phỏng</th>
-              </tr>
-            </thead>
-            <tbody>
-              {simulation.items.map(row => (
-                <tr key={row.sitterId}>
-                  <td><strong>{row.displayName ?? 'Người chăm sóc'}</strong></td>
-                  <td>{row.status === 'SCORED' ? `${formatScore(row.originalScore)} (#${row.originalRank ?? '—'})` : RANKING_STATUS_LABELS[row.status] ?? 'Chưa tính được'}</td>
-                  <td>{row.simulatedScore !== null ? `${formatScore(row.simulatedScore)} / 100` : 'Chưa tính được'}</td>
-                  <td>{row.simulatedRank ? `#${row.simulatedRank}` : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {!hasScored ? (
+            <p className="ddw-candidate-sub">
+              Chưa có người chăm sóc nào ở trạng thái Đã tính điểm trong đợt kiểm tra hiện tại, nên bảng mô phỏng giữ nguyên trạng thái chưa tính điểm.
+            </p>
+          ) : (
+            <div className="ddw-table-wrap">
+              <table className="ddw-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Người chăm sóc</th>
+                    <th scope="col">Điểm thật</th>
+                    <th scope="col">Điểm mô phỏng</th>
+                    <th scope="col">Hạng mô phỏng</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {simulation.items.map(row => (
+                    <tr key={row.sitterId}>
+                      <td><strong>{row.displayName ?? 'Người chăm sóc'}</strong></td>
+                      <td>{row.status === 'SCORED' ? `${formatScore(row.originalScore)} (#${row.originalRank ?? '—'})` : RANKING_STATUS_LABELS[row.status] ?? 'Chưa tính được'}</td>
+                      <td>{row.simulatedScore !== null ? `${formatScore(row.simulatedScore)} / 100` : 'Chưa tính được'}</td>
+                      <td>{row.simulatedRank ? `#${row.simulatedRank}` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </section>

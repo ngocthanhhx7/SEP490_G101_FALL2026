@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatSafeTime } from '../../utils/dispatch-format.js';
+import { formatDispatchDateTime } from '../../utils/dispatch-format.js';
 
 const factorLabel = {
   fit: 'Phù hợp dịch vụ',
@@ -18,11 +18,10 @@ const offerLabel = {
 };
 
 const points = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
-const dateTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 const offerStatusText = offer => {
   const label = offerLabel[offer?.state];
   if (offer?.state === 'PENDING') {
-    const deadlineText = formatSafeTime(dateTime, offer.deadline);
+    const deadlineText = formatDispatchDateTime(offer.deadline);
     if (deadlineText) return `${label} đến ${deadlineText}`;
   }
   return label;
@@ -34,7 +33,7 @@ export function DispatchRanking({ ranking, latestOffers = [], loading, failed, o
   const automatic = new Map(latestOffers.filter(offer => offer.offeredAt === ranking?.at && invited.has(offer.sitterId))
     .map(offer => [offer.sitterId, offer]));
   const additional = [...new Map(latestOffers.filter(offer => !automatic.has(offer.sitterId)).map(offer => [offer.sitterId, offer])).values()];
-  const rankingAtText = formatSafeTime(dateTime, ranking?.at);
+  const rankingAtText = formatDispatchDateTime(ranking?.at);
   return <section className="dispatch-ranking ddw-panel" aria-label="Điểm và lời mời điều phối">
     {ranking && <>
       <div className="ddw-score-panel__head">

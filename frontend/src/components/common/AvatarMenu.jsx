@@ -2,6 +2,7 @@ import { ProfileAvatar } from './ProfileAvatar.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { roleLanding } from '../../utils/role-access.js';
+import { getDisplayInitials } from '../../utils/person-name.js';
 import './avatar-menu.css';
 
 const ROLE_LABELS = Object.freeze({
@@ -11,11 +12,6 @@ const ROLE_LABELS = Object.freeze({
   SALE_STAFF: { role: 'Nhân viên bán hàng', account: 'Tài khoản nhân viên', notifications: 'Thông báo công việc' },
   ADMIN: { role: 'Quản trị viên', account: 'Tài khoản của tôi', notifications: 'Thông báo' },
 });
-
-function getInitials(displayName) {
-  const parts = displayName.trim().split(/\s+/).filter(Boolean);
-  return parts.slice(-2).map((part) => Array.from(part)[0]?.toLocaleUpperCase()).join('') || '?';
-}
 
 export function AvatarMenu({ user, role, onLogout, notificationTo, customerNavigation = false, iconOnly = false }) {
   const location = useLocation();
@@ -129,7 +125,7 @@ export function AvatarMenu({ user, role, onLogout, notificationTo, customerNavig
     <button ref={triggerRef} className="pwc-avatar-menu__trigger" type="button"
       aria-label={displayName ? 'Tài khoản của ' + displayName : 'Tài khoản'}
       aria-expanded={isOpen} aria-pressed={pinned} aria-controls={panelId} onClick={togglePinned}>
-      <ProfileAvatar fallback={iconOnly ? <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="7" r="3.5" /><path d="M4 21v-3c0-3 3.6-5 8-5s8 2 8 5v3H4Z" /></svg> : getInitials(displayName)} />
+      <ProfileAvatar fallback={iconOnly ? <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="7" r="3.5" /><path d="M4 21v-3c0-3 3.6-5 8-5s8 2 8 5v3H4Z" /></svg> : getDisplayInitials(displayName)} />
       <span className="pwc-avatar-menu__trigger-name">{accountName}</span>
     </button>
 

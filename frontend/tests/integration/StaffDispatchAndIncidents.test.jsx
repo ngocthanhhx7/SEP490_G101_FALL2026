@@ -66,7 +66,7 @@ describe('Group 2 — Visit Board late highlight (IT-N34), Assign Sitter ranking
     expect(allCell.closest('tr')).toHaveClass('visit-board__row--late');
   });
 
-  test('IT-ASN-01 (IT-N12): DispatchSitterPicker shows latest automatic ranking above eligible list and opens blocked list by default', async () => {
+  test('IT-ASN-01 (IT-N12): DispatchSitterPicker shows latest automatic ranking above eligible list and collapses blocked list when eligible candidates exist', async () => {
     const sitter1 = '1'.repeat(24);
     const blocked1 = '2'.repeat(24);
     const row = {
@@ -114,7 +114,9 @@ describe('Group 2 — Visit Board late highlight (IT-N34), Assign Sitter ranking
 
     expect(await screen.findByText('Xếp hạng tự động gần nhất')).toBeVisible();
     expect(screen.getByText(/88,5 \/ 100/)).toBeVisible();
-    // Blocked sitter and reason are visible immediately without clicking toggle
+    // Blocked list starts collapsed when eligible candidates exist and expands on toggle
+    expect(screen.queryByText('Phạm Bận Lịch')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chưa đủ điều kiện (1)' }));
     expect(screen.getByText('Phạm Bận Lịch')).toBeVisible();
     expect(screen.getByText(/Trùng lịch/i)).toBeVisible();
   });

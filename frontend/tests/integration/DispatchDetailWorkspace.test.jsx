@@ -125,6 +125,9 @@ test('shows 0/17 auto vs 13/17 manual divergence, switches tabs via keyboard, an
   expect(within(analysis).getByText(/0 \/ 17/)).toBeInTheDocument();
   expect(within(analysis).getByText(/13 \/ 17/)).toBeInTheDocument();
 
+  // Weight simulator is collapsed under "Nâng cao" by default
+  expect(within(dialog).queryByLabelText('Mô phỏng trọng số chỉ xem trước')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: /Nâng cao: Mô phỏng trọng số thử nghiệm/ }));
   const simulator = within(dialog).getByLabelText('Mô phỏng trọng số chỉ xem trước');
   expect(within(simulator).getByText(/Tổng trọng số hiện tại:/)).toBeInTheDocument();
   const fitInput = within(simulator).getByLabelText(/Phù hợp dịch vụ/);
@@ -200,9 +203,36 @@ test('handles malformed timestamps safely across score detail, analysis, and his
   render(<MemoryRouter><DispatchDetailWorkspace {...base} api={malformedApi} /></MemoryRouter>);
   const dialog = screen.getByRole('dialog');
   expect(await within(dialog).findByLabelText(/Chi tiết điểm của Nguyễn Minh An/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: /Cách tính điểm/ }));
   fireEvent.click(within(dialog).getAllByRole('button', { name: 'Công thức & dữ liệu' })[0]);
   fireEvent.click(within(dialog).getByRole('tab', { name: 'Phân tích điều phối' }));
   expect(within(dialog).getByText(/Kiểm tra tự động đã ghi nhận/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('tab', { name: 'Lịch sử điều phối' }));
   expect(within(dialog).getByText(/Xếp hạng tự động gần nhất/)).toBeInTheDocument();
+});
+
+test('shows petNames, location, unified time format in dialog summary and customer/pet in direct assign confirm', async () => {
+  const defaults = makeProps();
+  const props = makeProps({
+    active: {
+      ...defaults.active,
+      serviceName: 'Chăm sóc thú cưng tại nhà',
+      petNames: ['Milo'],
+      location: 'HOME',
+      startAt: '2026-12-10T02:00:00Z',
+      endAt: '2026-12-10T03:00:00Z'
+    }
+  });
+  render(<MemoryRouter><DispatchDetailWorkspace {...props} /></MemoryRouter>);
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('Thứ Năm, 10/12/2026 · 09:00–10:00')).toBeVisible();
+  expect(within(dialog).getByText('Milo')).toBeVisible();
+  expect(within(dialog).getByText(/Tại nhà · Huyện Thạch Thất/)).toBeVisible();
+  expect(within(dialog).queryByText('v4')).not.toBeInTheDocument();
+
+  fireEvent.click(await within(dialog).findByRole('radio', { name: /Nguyễn Minh An/ }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Giao buổi', exact: true }));
+  const confirmModal = screen.getByRole('alertdialog');
+  expect(within(confirmModal).getByText('Dat Doan')).toBeVisible();
+  expect(within(confirmModal).getByText('Milo')).toBeVisible();
 });

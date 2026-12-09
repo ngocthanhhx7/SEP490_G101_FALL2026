@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from '../../../components/ui/index.js';
 import { BOARD_ERROR_MESSAGES, formatPhone } from '../../../utils/visit-board-format.js';
 
 // "Call": the number is asked for only now, shown for this row, and never written into the list.
@@ -19,7 +20,9 @@ export function ContactCell({ row, label, party, api }) {
       : <span className="ops-muted">Chưa có số điện thoại đã xác minh</span>;
   }
   return <>
-    <button type="button" disabled={state.status === 'loading'} onClick={reveal}>{state.status === 'loading' ? 'Đang lấy số…' : label}</button>
+    <Button variant="secondary" className="visit-board__action-btn" disabled={state.status === 'loading'} onClick={reveal}>
+      {state.status === 'loading' ? 'Đang lấy số…' : label}
+    </Button>
     {state.status === 'error' && <small role="alert" className="visit-board__error">{state.message}</small>}
   </>;
 }

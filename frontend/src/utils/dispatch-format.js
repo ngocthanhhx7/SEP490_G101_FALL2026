@@ -34,14 +34,14 @@ const UNAVAILABLE_REASONS = {
   SCHEDULE_DATA_INVALID: 'Dữ liệu khối lịch trong ngày chưa hợp lệ để chèn tự động',
   VISIT_CONFLICT: 'Trùng với khối lịch đã xác nhận trong ngày',
   MATCHING_PROFILE_MISSING: 'Chưa đủ hồ sơ ghép cặp hoạt động hoặc hợp đồng đang hiệu lực để chấm điểm',
-  MATCHING_SEARCH_LIMIT: 'Số hồ sơ khu vực vượt giới hạn tìm kiếm 200 ứng viên',
+  MATCHING_SEARCH_LIMIT: 'Số hồ sơ khu vực vượt giới hạn tìm kiếm 200 người chăm sóc',
   VISIT_CONTEXT_INCOMPLETE: 'Buổi chăm sóc thiếu tọa độ ghim hoặc thông tin thú cưng để tính tuyến và độ phù hợp',
   STATISTICS_LIMIT: 'Số liệu lịch sử chăm sóc vượt giới hạn truy vấn',
   STATISTICS_INVALID: 'Thiếu dữ liệu thống kê đã đối soát hợp lệ để chấm điểm',
   RANKING_POLICY_UNAVAILABLE: 'Chưa có phiên bản chính sách trọng số xếp hạng đang hiệu lực',
   RANKER_TIMEOUT: 'Bộ chấm điểm quá thời gian phản hồi 3 giây nên chuyển sang danh sách dự phòng theo tải tuần',
   RANKER_UNAVAILABLE: 'Bộ chấm điểm tạm thời không khả dụng nên chuyển sang thứ tự dự phòng',
-  RANKER_INVALID_OUTPUT: 'Kết quả trả về từ bộ chấm điểm không khớp tập ứng viên hợp lệ nên dùng thứ tự dự phòng',
+  RANKER_INVALID_OUTPUT: 'Kết quả trả về từ bộ chấm điểm không khớp tập người chăm sóc hợp lệ nên dùng thứ tự dự phòng',
   RANKER_NOT_CONFIGURED: 'Môi trường hiện tại chưa bật bộ chấm điểm gợi ý (chế độ chỉ định theo điều kiện và tải tuần)',
   RANKER_SCORES_UNAVAILABLE: 'Bộ xếp hạng chỉ trả thứ tự, chưa trả bảng điểm thành phần chi tiết'
 };
@@ -175,7 +175,7 @@ export function formatFactorInputs(key, inputs) {
     }
     case 'reliability':
       return [
-        `Trong ${winRel} ngày: ${inputs.completed ?? 0} buổi hoàn thành · ${inputs.faults ?? 0} lỗi do sitter`,
+        `Trong ${winRel} ngày: ${inputs.completed ?? 0} buổi hoàn thành · ${inputs.faults ?? 0} lỗi do người chăm sóc`,
         `Đúng giờ: ${inputs.onTime ?? 0} · Trễ: ${inputs.late ?? 0}`
       ];
     case 'workload':
@@ -255,4 +255,176 @@ export function formatSafeTime(formatter, value, fallback = '') {
   if (!value) return fallback;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? fallback : formatter.format(date);
+}
+
+const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+const weekdayFormatter = new Intl.DateTimeFormat('vi-VN', { timeZone: VN_TIME_ZONE, weekday: 'long' });
+const datePartsFormatter = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: VN_TIME_ZONE,
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+});
+
+function vnDateParts(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = Object.fromEntries(
+    datePartsFormatter.formatToParts(date).filter(p => p.type !== 'literal').map(p => [p.type, p.value])
+  );
+  const rawWeekday = weekdayFormatter.format(date);
+  const weekday = rawWeekday.replace(/^thứ\s+/i, 'Thứ ').replace(/^chủ\s+nhật$/i, 'Chủ nhật');
+  return {
+    weekday,
+    dayKey: `${parts.day}/${parts.month}/${parts.year}`,
+    time: `${parts.hour}:${parts.minute}`
+  };
+}
+
+export function formatDispatchDateTime(value, fallback = '') {
+  const parts = vnDateParts(value);
+  return parts ? `${parts.time} · ${parts.dayKey}` : fallback;
+}
+
+export function formatDispatchTimeRange(startAt, endAt) {
+  const start = vnDateParts(startAt);
+  const end = vnDateParts(endAt);
+  if (start && end) {
+    if (start.dayKey === end.dayKey) {
+      return `${start.weekday}, ${start.dayKey} · ${start.time}–${end.time}`;
+    }
+    return `${start.weekday}, ${start.dayKey} ${start.time} – ${end.weekday}, ${end.dayKey} ${end.time}`;
+  }
+  const single = start ?? end;
+  return single ? `${single.weekday}, ${single.dayKey} · ${single.time}` : '';
+}
+
+const LOCATION_LABELS = Object.freeze({
+  HOME: 'Tại nhà',
+  FACILITY: 'Tại trung tâm',
+  OUTDOOR: 'Ngoài trời'
+});
+
+const SPECIES_LABELS = Object.freeze({
+  DOG: 'Chó',
+  CAT: 'Mèo'
+});
+
+export function formatLocationLabel(location) {
+  return Object.hasOwn(LOCATION_LABELS, location) ? LOCATION_LABELS[location] : null;
+}
+
+export function formatPetSummary(visit) {
+  if (Array.isArray(visit?.pets) && visit.pets.length > 0) {
+    const formatted = visit.pets
+      .map(pet => {
+        if (!pet) return '';
+        const name = typeof pet.name === 'string' ? pet.name.trim() : '';
+        const species = Object.hasOwn(SPECIES_LABELS, pet.species) ? SPECIES_LABELS[pet.species] : '';
+        const weight = Number.isFinite(Number(pet.weightKg)) ? `${Number(pet.weightKg)} kg` : '';
+        const detail = [species, weight].filter(Boolean).join(' ');
+        if (name && detail) return `${name} (${detail})`;
+        return name || detail;
+      })
+      .filter(Boolean);
+    if (formatted.length > 0) return formatted.join(', ');
+  }
+  if (Array.isArray(visit?.petNames) && visit.petNames.length > 0) {
+    const names = visit.petNames.map(n => (typeof n === 'string' ? n.trim() : '')).filter(Boolean);
+    if (names.length > 0) return names.join(', ');
+  }
+  return '';
+}
+
+export function summarizeBlockedReasons(blocked = [], diagnostics = null) {
+  const counts = {};
+  if (diagnostics?.rejected && Object.keys(diagnostics.rejected).length > 0) {
+    for (const [code, count] of Object.entries(diagnostics.rejected)) {
+      if (Number(count) > 0) counts[code] = Number(count);
+    }
+  } else {
+    for (const item of blocked) {
+      if (!item?.reason) continue;
+      counts[item.reason] = (counts[item.reason] ?? 0) + 1;
+    }
+  }
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0) || blocked.length;
+  if (!total) return '';
+  const parts = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([code, count]) => `${count} ${dispatchReason(code).toLocaleLowerCase('vi-VN')}`);
+  return `${total} người chưa đạt: ${parts.join(', ')}.`;
+}
+
+// Ngưỡng hiển thị chỉ dùng để chọn câu mô tả tóm tắt trên giao diện, không ảnh hưởng xếp hạng.
+export const STRENGTH_DISPLAY_THRESHOLDS = Object.freeze({
+  TRAVEL_STRONG: 0.7,
+  TRAVEL_WEAK: 0.45,
+  QUALITY_STRONG: 0.75,
+  QUALITY_WEAK: 0.5,
+  RELIABILITY_STRONG: 0.85,
+  WORKLOAD_COMFORTABLE: 0.75,
+  WORKLOAD_BUSY: 0.35
+});
+
+export function canProposeDispatchRecovery(row, api) {
+  return Boolean(
+    row?.dispatchState === 'NEEDS_STAFF' &&
+    !row?.pendingInvitation &&
+    api?.candidates
+  );
+}
+
+export function summarizeCandidateStrengths(candidate) {
+  const ranking = candidate?.ranking;
+  if (!ranking || ranking.status !== 'SCORED' || !Array.isArray(ranking.breakdown)) {
+    return [];
+  }
+  const byKey = Object.fromEntries(ranking.breakdown.map(item => [item.key, item]));
+  const inputs = ranking.inputs ?? {};
+  const hasRealQuality = (inputs.ratingCount ?? 0) > 0;
+  const hasRealReliability = (inputs.completed ?? 0) > 0;
+  const strengths = [];
+  const notes = [];
+
+  if ((byKey.travel?.normalized ?? 0) >= STRENGTH_DISPLAY_THRESHOLDS.TRAVEL_STRONG) {
+    strengths.push('Gần điểm chăm sóc');
+  } else if (byKey.travel && (byKey.travel.normalized ?? 0) < STRENGTH_DISPLAY_THRESHOLDS.TRAVEL_WEAK) {
+    notes.push('Di chuyển khá xa');
+  }
+
+  if (hasRealQuality) {
+    if ((byKey.quality?.normalized ?? 0) >= STRENGTH_DISPLAY_THRESHOLDS.QUALITY_STRONG) {
+      strengths.push('Đánh giá tốt');
+    } else if (byKey.quality && (byKey.quality.normalized ?? 0) < STRENGTH_DISPLAY_THRESHOLDS.QUALITY_WEAK) {
+      notes.push('Điểm đánh giá còn thấp');
+    }
+  }
+
+  if (hasRealReliability && (byKey.reliability?.normalized ?? 0) >= STRENGTH_DISPLAY_THRESHOLDS.RELIABILITY_STRONG) {
+    strengths.push('Đúng giờ, ít lỗi');
+  }
+
+  if ((byKey.workload?.normalized ?? 0) >= STRENGTH_DISPLAY_THRESHOLDS.WORKLOAD_COMFORTABLE) {
+    strengths.push('Quỹ giờ trong ngày còn nhiều');
+  } else if (byKey.workload && (byKey.workload.normalized ?? 0) < STRENGTH_DISPLAY_THRESHOLDS.WORKLOAD_BUSY) {
+    notes.push('Lịch trong ngày khá kín');
+  }
+
+  if ((byKey.fit?.points ?? 0) > 0) {
+    strengths.push('Đã từng chăm dịch vụ/thú cưng tương tự');
+  } else if (byKey.fit) {
+    notes.push('Chưa có lượt làm trước đây cùng dịch vụ hoặc thú cưng');
+  }
+
+  if (ranking.confidence === 'LIMITED_HISTORY') {
+    notes.push(CONFIDENCE_LABELS.LIMITED_HISTORY);
+  }
+
+  const maxStrengths = notes.length > 0 ? 2 : 3;
+  return [...strengths.slice(0, maxStrengths), ...notes.slice(0, 2)].slice(0, 3);
 }

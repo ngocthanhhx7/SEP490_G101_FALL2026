@@ -1,5 +1,6 @@
 import {
   composeFullName,
+  getDisplayInitials,
   normalizeNamePart,
   resolveInitialSplitName,
   splitFullName,
@@ -74,4 +75,13 @@ test('validateStructuredName validates required fields, total max length, and le
     errors: {},
     valid: true,
   });
+});
+
+test('getDisplayInitials extracts only letter initials and ignores parenthetical suffixes like (Demo)', () => {
+  expect(getDisplayInitials('Nguyễn An')).toBe('NA');
+  expect(getDisplayInitials('Nhân viên Điều phối (Demo)')).toBe('ĐP');
+  expect(getDisplayInitials('Nguyễn Minh Châu (Demo)')).toBe('MC');
+  expect(getDisplayInitials('(Demo)')).toBe('D');
+  expect(getDisplayInitials('   ')).toBe('?');
+  expect(getDisplayInitials('123')).toBe('?');
 });
