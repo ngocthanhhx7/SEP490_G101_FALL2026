@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { AdminSystemSettingsPage } from '../../src/pages/admin/AdminSystemSettingsPage.jsx';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 
@@ -35,13 +36,15 @@ function renderPage(apiRequest, role = 'ADMIN') {
     })
   };
   return render(
-    <SessionProvider adapter={adapter}>
-      <AdminSystemSettingsPage apiRequest={apiRequest} />
-    </SessionProvider>
+    <MemoryRouter>
+      <SessionProvider adapter={adapter}>
+        <AdminSystemSettingsPage apiRequest={apiRequest} />
+      </SessionProvider>
+    </MemoryRouter>
   );
 }
 
-test('Admin updates catalog visibility and faulty report days on Cấu hình chung tab', async () => {
+test('Admin updates catalog visibility and faulty report days on Cấu hình chung tab and sees contextual audit links instead of standalone history tab', async () => {
   const apiRequest = jest.fn(async (path, options = {}) => {
     if (path === '/system-settings/service-catalog' && !options.method) return { data: overview, status: 200 };
     if (path === '/system-settings/service-catalog/visibility' && options.method === 'POST') {
@@ -55,8 +58,17 @@ test('Admin updates catalog visibility and faulty report days on Cấu hình chu
   renderPage(apiRequest);
 
   expect(await screen.findByRole('heading', { name: 'Cài đặt hệ thống' })).toBeVisible();
+  expect(screen.queryByText(/HỆ THỐNG · CẤU HÌNH/)).not.toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Cấu hình chung' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tab', { name: 'Phí đón thú' })).toBeVisible();
+  expect(screen.queryByRole('tab', { name: /Lịch sử thay đổi/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Xem lịch sử cấu hình' })).toHaveAttribute('href', '/admin/audit-log?module=SYSTEM');
+
+  const contextualLinks = screen.getAllByRole('link', { name: 'Xem lịch sử thay đổi' });
+  expect(contextualLinks.map(el => el.getAttribute('href'))).toEqual([
+    '/admin/audit-log?module=SYSTEM&resource=service-catalog-visibility',
+    '/admin/audit-log?module=SYSTEM&resource=faulty-product-report-days'
+  ]);
   expect(screen.getByText('Từ chối số lẻ; không tự làm tròn')).toBeVisible();
 
   // Inline reason validation blocks short reason
@@ -166,7 +178,7 @@ test('Admin manages auto-synced pickup tiers and handles 503 storage validator e
   expect(await screen.findByText(/Kho lưu trữ cấu hình chưa sẵn sàng/)).toBeVisible();
 });
 
-test('Staff can view history tab with filters and sees no edit controls or pickup tab', async () => {
+test('Staff sees read-only general config without edit controls, pickup tab, or admin audit links', async () => {
   renderPage(jest.fn(async path => {
     if (path === '/system-settings/service-catalog') return { data: overview, status: 200 };
     throw new Error(`Unexpected request: ${path}`);
@@ -174,15 +186,7 @@ test('Staff can view history tab with filters and sees no edit controls or picku
 
   expect(await screen.findByRole('heading', { name: 'Cài đặt hệ thống' })).toBeVisible();
   expect(screen.queryByRole('tab', { name: 'Phí đón thú' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: /Lịch sử thay đổi/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Lưu phiên bản cài đặt' })).not.toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole('tab', { name: /Lịch sử thay đổi/ }));
-  expect(await screen.findByText('Đã bật danh mục')).toBeVisible();
-  expect(screen.getByText('Thời hạn báo lỗi: 7 ngày')).toBeVisible();
-  expect(screen.getAllByText((_, element) =>
-    element.tagName === 'SMALL' && element.textContent.includes('Actor ID 507f1f77bcf86cd799439001'))).toHaveLength(2);
-
-  fireEvent.click(screen.getByRole('button', { name: 'Báo sản phẩm lỗi' }));
-  expect(screen.queryByText('Đã bật danh mục')).not.toBeInTheDocument();
-  expect(screen.getByText('Thời hạn báo lỗi: 7 ngày')).toBeVisible();
+  expect(screen.queryByRole('link', { name: /Xem lịch sử/ })).not.toBeInTheDocument();
 });

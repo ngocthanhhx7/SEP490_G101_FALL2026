@@ -3,193 +3,244 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuditLogPage } from '../../src/pages/admin/AuditLogPage.jsx';
 import { addCalendarDays, vietnamDate } from '../../src/utils/calendar-date.js';
 
-test('renders R3 read-only audit log table with 7-day default, role, customer, and free-text filters', async () => {
-  const today = vietnamDate();
-  const sevenDaysAgo = addCalendarDays(today, -6);
-  const visitId = '507f1f77bcf86cd799439001';
-  const bookingId = '507f1f77bcf86cd799439002';
-  const rows = [
-    {
-      id: 'audit-2',
-      visitId,
-      actorId: '507f1f77bcf86cd799439004',
-      actorName: 'Điều phối Hạnh',
-      actorRole: 'STAFF',
-      openedAt: '2026-11-30T01:15:00Z',
-      visit: {
-        serviceName: 'Chăm sóc tại nhà',
-        petNames: ['Bông'],
-        startAt: '2026-11-30T02:00:00Z',
-        endAt: '2026-11-30T03:00:00Z'
-      },
-      booking: { id: bookingId, code: 'PWC-AUDIT-02' },
-      customer: { id: '507f1f77bcf86cd799439010', displayName: 'Trần Quốc Bảo' }
+const SAMPLE_EVENTS = [
+  {
+    eventId: 'sys_setting:6ae4944bb629a97d2cbc016c',
+    module: 'SYSTEM',
+    action: 'FAULTY_PRODUCT_REPORT_DAYS_CHANGED',
+    actionLabel: 'Đổi thời hạn báo sản phẩm lỗi',
+    category: 'CHANGE',
+    occurredAt: '2026-12-02T14:54:00.000Z',
+    recordedAt: '2026-12-02T14:54:00.000Z',
+    effectiveAt: '2026-12-02T14:54:00.000Z',
+    scheduledFuture: false,
+    actor: {
+      type: 'USER',
+      userId: '507f1f77bcf86cd799439001',
+      displayName: 'Nguyễn Văn A',
+      email: 'admin@example.com',
+      emailVerified: true,
+      emailChangedSinceEvent: false,
+      accountState: 'ACTIVE',
+      roleAtEvent: 'ADMIN',
+      identitySource: 'CURRENT'
     },
-    {
-      id: 'audit-1',
-      visitId,
-      actorId: '507f1f77bcf86cd799439003',
-      actorName: 'Nguyễn Văn An',
-      actorRole: 'PET_SITTER',
-      openedAt: '2026-11-29T23:32:19Z',
-      visit: {
-        serviceName: 'Chăm sóc tại nhà',
-        petNames: ['Bông'],
-        startAt: '2026-11-30T00:00:00Z',
-        endAt: '2026-11-30T01:00:00Z'
-      },
-      booking: { id: bookingId, code: 'PWC-AUDIT-01' },
-      customer: { id: '507f1f77bcf86cd799439011', displayName: 'Nguyễn Thị Lan' }
+    target: {
+      type: 'SYSTEM_SETTING',
+      id: '6ae4944bb629a97d2cbc016c',
+      displayCode: 'faulty-product-report-days',
+      displayName: 'Thời hạn báo sản phẩm lỗi',
+      resourceCode: 'faulty-product-report-days',
+      version: 2
+    },
+    changes: [{ field: 'valueDays', before: 6, after: 7 }],
+    reason: 'Cập nhật thời hạn báo sản phẩm lỗi',
+    outcome: 'SUCCESS',
+    source: {
+      type: 'systemsettingversions',
+      sourceKey: 'sys_setting',
+      recordId: '6ae4944bb629a97d2cbc016c',
+      version: 2,
+      previousVersion: 1
     }
-  ];
-  const list = jest.fn().mockResolvedValue({ data: { items: rows, nextCursor: null } });
+  },
+  {
+    eventId: 'sched_evt:6ae4944bb629a97d2cbc0222',
+    module: 'DISPATCH_CARE',
+    action: 'VisitAccessNotesViewed',
+    actionLabel: 'Mở ghi chú vào nhà',
+    category: 'ACCESS',
+    occurredAt: '2026-12-02T02:15:30.000Z',
+    recordedAt: '2026-12-02T02:15:30.000Z',
+    effectiveAt: '2026-12-02T02:15:30.000Z',
+    scheduledFuture: false,
+    actor: {
+      type: 'USER',
+      userId: '507f1f77bcf86cd799439003',
+      displayName: 'Lê Minh Tuấn',
+      email: 'sitter@example.com',
+      emailVerified: true,
+      emailChangedSinceEvent: false,
+      accountState: 'ACTIVE',
+      roleAtEvent: 'PET_SITTER',
+      identitySource: 'HISTORICAL'
+    },
+    target: {
+      type: 'BOOKING',
+      id: '507f1f77bcf86cd799439002',
+      displayCode: 'PWC-AUDIT-01',
+      displayName: 'Chăm sóc tại nhà',
+      customerName: 'Nguyễn Thị Lan',
+      petNames: ['Milo']
+    },
+    changes: [],
+    reason: 'Truy cập thông tin phục vụ buổi chăm sóc theo phân quyền (không lưu nội dung bí mật).',
+    sensitiveNotice: 'Nội dung ghi chú vào nhà được bảo vệ và không lưu hoặc hiển thị trong nhật ký.',
+    outcome: 'SUCCESS',
+    source: {
+      type: 'employeescheduleevents',
+      sourceKey: 'sched_evt',
+      recordId: '6ae4944bb629a97d2cbc0222'
+    }
+  }
+];
 
-  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit: list }} /></MemoryRouter>);
+function createMockApi(overrides = {}) {
+  return {
+    auditEvents: jest.fn().mockResolvedValue({
+      data: { items: SAMPLE_EVENTS, nextCursor: null, partialFailures: [] }
+    }),
+    auditEventDetail: jest.fn().mockImplementation(async eventId => ({
+      data: { event: SAMPLE_EVENTS.find(e => e.eventId === eventId) ?? SAMPLE_EVENTS[0] }
+    })),
+    auditEventFacets: jest.fn().mockResolvedValue({
+      data: {
+        actionsByModule: {
+          SYSTEM: [{ code: 'FAULTY_PRODUCT_REPORT_DAYS_CHANGED', label: 'Đổi thời hạn báo sản phẩm lỗi', category: 'CHANGE' }]
+        }
+      }
+    }),
+    ...overrides
+  };
+}
 
-  expect(screen.getByRole('heading', { level: 1, name: 'Nhật ký truy cập' })).toBeVisible();
-  expect(screen.queryByLabelText('Mã buổi chăm sóc')).not.toBeInTheDocument();
+test('renders centralized Audit Console with 30-day default, email display, no raw ObjectId in main view, and zero path breadcrumbs', async () => {
+  const today = vietnamDate();
+  const thirtyDaysAgo = addCalendarDays(today, -29);
+  const api = createMockApi();
 
-  const table = await screen.findByRole('table', { name: 'Bảng nhật ký truy cập ghi chú vào nhà' });
+  render(
+    <MemoryRouter>
+      <AuditLogPage api={api} />
+    </MemoryRouter>
+  );
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Nhật ký thao tác' })).toBeVisible();
+  expect(screen.queryByText(/Hệ thống \/ Nhật ký/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Sản phẩm & kho \/ /i)).not.toBeInTheDocument();
+
+  const table = await screen.findByRole('table', { name: 'Bảng nhật ký thao tác' });
   const bodyRows = within(table).getAllByRole('row').slice(1);
   expect(bodyRows).toHaveLength(2);
-  expect(within(bodyRows[0]).getByText('Điều phối Hạnh')).toBeVisible();
-  expect(within(bodyRows[0]).getByText('Nhân viên')).toBeVisible();
-  expect(within(bodyRows[0]).getByText('Trần Quốc Bảo')).toBeVisible();
-  expect(within(bodyRows[0]).getByRole('link', { name: 'PWC-AUDIT-02' })).toHaveAttribute('href', '/staff/bookings/' + bookingId);
 
-  expect(within(bodyRows[1]).getByText('Nguyễn Văn An')).toBeVisible();
-  expect(within(bodyRows[1]).getByText('Người chăm sóc')).toBeVisible();
-  expect(within(bodyRows[1]).getByText('Nguyễn Thị Lan')).toBeVisible();
-  expect(within(bodyRows[1]).getByText(/06:32:19/)).toHaveAttribute('datetime', rows[1].openedAt);
+  expect(within(bodyRows[0]).getByText('Nguyễn Văn A')).toBeVisible();
+  expect(within(bodyRows[0]).getByText('admin@example.com')).toBeVisible();
+  expect(within(bodyRows[0]).getByText('Đổi thời hạn báo sản phẩm lỗi')).toBeVisible();
+  expect(within(bodyRows[0]).getByText('Thành công')).toBeVisible();
 
-  expect(list).toHaveBeenCalledWith(expect.objectContaining({
-    from: sevenDaysAgo,
-    to: today,
-    search: '',
-    role: '',
-    cursor: ''
-  }));
+  // Raw 24-hex ObjectId must NOT be displayed in the main table
+  expect(within(table).queryByText('6ae4944bb629a97d2cbc016c')).not.toBeInTheDocument();
+  expect(within(table).queryByText('507f1f77bcf86cd799439001')).not.toBeInTheDocument();
 
-  const form = screen.getByLabelText('Tìm kiếm').closest('form');
-  expect(form).toHaveAttribute('novalidate');
-  expect(screen.queryByRole('button', { name: /xóa bản ghi|chỉnh sửa/i })).not.toBeInTheDocument();
-
-  fireEvent.change(screen.getByPlaceholderText('Tìm theo mã lịch đặt, tên khách hoặc tên người mở'), {
-    target: { value: 'PWC-AUDIT-01' }
-  });
-  fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-11-01' } });
-  fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-11-30' } });
-  fireEvent.change(screen.getByLabelText('Vai trò'), { target: { value: 'PET_SITTER' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
-
-  await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
-    search: 'PWC-AUDIT-01',
-    from: '2026-11-01',
-    to: '2026-11-30',
-    role: 'PET_SITTER',
-    cursor: ''
-  })));
+  expect(api.auditEvents).toHaveBeenCalledWith(
+    expect.objectContaining({
+      from: thirtyDaysAgo,
+      to: today,
+      limit: 25
+    }),
+    expect.any(Object)
+  );
 });
 
-test('shows MSG136 Vietnamese text when no records match and validates date order without native popups', async () => {
-  const list = jest.fn().mockResolvedValue({ data: { items: [], nextCursor: null } });
-  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit: list }} /></MemoryRouter>);
+test('opens Detail Drawer with before/after comparison, keeps technical IDs collapsed, and preserves filters on close', async () => {
+  const api = createMockApi();
+  render(
+    <MemoryRouter>
+      <AuditLogPage api={api} />
+    </MemoryRouter>
+  );
 
-  expect(await screen.findByText('Không tìm thấy bản ghi nào.')).toBeVisible();
-  expect(screen.queryByText(/MSG136/)).not.toBeInTheDocument();
+  await screen.findByRole('table', { name: 'Bảng nhật ký thao tác' });
 
-  const initialCalls = list.mock.calls.length;
-  fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-11-20' } });
-  fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-11-10' } });
+  // Apply search filter
+  fireEvent.change(screen.getByLabelText('Tìm kiếm'), { target: { value: 'admin@example.com' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
+
+  await waitFor(() => expect(api.auditEvents).toHaveBeenLastCalledWith(
+    expect.objectContaining({ search: 'admin@example.com' }),
+    expect.any(Object)
+  ));
+
+  // Open detail drawer
+  const detailBtn = screen.getByRole('button', { name: 'Xem chi tiết Đổi thời hạn báo sản phẩm lỗi' });
+  fireEvent.click(detailBtn);
+
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('6 ngày')).toBeVisible();
+  expect(within(dialog).getByText('7 ngày')).toBeVisible();
+  expect(within(dialog).getByText('Cập nhật thời hạn báo sản phẩm lỗi')).toBeVisible();
+  expect(within(dialog).getByText('Thông tin kỹ thuật')).toBeVisible();
+
+  // Close drawer -> filter stays intact
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.getByLabelText('Tìm kiếm')).toHaveValue('admin@example.com');
+});
+
+test('hydrates contextual deep-link query params, supports tabs, and renders empty/no-results/partial-error/forbidden states', async () => {
+  const api = createMockApi({
+    auditEvents: jest.fn().mockResolvedValue({
+      data: {
+        items: [],
+        nextCursor: null,
+        partialFailures: [{ source: 'fin_evt', label: 'Sự kiện tài chính và hoàn tiền' }]
+      }
+    })
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/admin/audit-log?module=SYSTEM&resource=faulty-product-report-days']}>
+      <AuditLogPage api={api} />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('Một số nguồn dữ liệu tạm thời chưa tải được')).toBeVisible();
+  expect(screen.getByText('Không có thao tác phù hợp trong khoảng thời gian đã chọn.')).toBeVisible();
+  expect(screen.getByText('Nhóm cấu hình: Thời hạn báo sản phẩm lỗi')).toBeVisible();
+  expect(api.auditEvents).toHaveBeenCalledWith(
+    expect.objectContaining({
+      module: 'SYSTEM',
+      resource: 'faulty-product-report-days'
+    }),
+    expect.any(Object)
+  );
+
+  // Switch tab
+  fireEvent.click(screen.getByRole('tab', { name: 'Truy cập & bảo mật' }));
+  await waitFor(() => expect(api.auditEvents).toHaveBeenLastCalledWith(
+    expect.objectContaining({ category: 'ACCESS_SECURITY' }),
+    expect.any(Object)
+  ));
+
+  // Forbidden state
+  const forbiddenApi = createMockApi({
+    auditEvents: jest.fn().mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }))
+  });
+  render(
+    <MemoryRouter>
+      <AuditLogPage api={forbiddenApi} />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('Chỉ quản trị viên được xem nhật ký thao tác')).toBeVisible();
+});
+
+test('validates custom date order without native popups and prevents edit/delete actions', async () => {
+  const api = createMockApi();
+  render(
+    <MemoryRouter>
+      <AuditLogPage api={api} />
+    </MemoryRouter>
+  );
+
+  await screen.findByRole('table', { name: 'Bảng nhật ký thao tác' });
+  expect(screen.queryByRole('button', { name: /xóa bản ghi|chỉnh sửa/i })).not.toBeInTheDocument();
+
+  const initialCount = api.auditEvents.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Bộ lọc nâng cao' }));
+  fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-12-20' } });
+  fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-10' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
 
   expect(await screen.findByText('Ngày bắt đầu không được sau ngày kết thúc.')).toBeVisible();
-  expect(list).toHaveBeenCalledTimes(initialCalls);
-});
-
-test('keeps the audit event readable when visit or account records are gone', async () => {
-  const list = jest.fn().mockResolvedValue({
-    data: {
-      items: [{
-        id: 'audit-older',
-        visitId: '507f1f77bcf86cd799439001',
-        actorId: '507f1f77bcf86cd799439003',
-        actorName: null,
-        actorRole: 'PET_SITTER',
-        openedAt: '2026-11-29T23:32:19Z',
-        visit: null,
-        booking: null,
-        customer: null
-      }],
-      nextCursor: null
-    }
-  });
-  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit: list }} /></MemoryRouter>);
-  expect(await screen.findByText('Chi tiết buổi này hiện không còn khả dụng.')).toBeVisible();
-  expect(screen.getByText('Tài khoản chưa có tên')).toBeVisible();
-  expect(screen.queryByRole('link', { name: /PWC-/ })).not.toBeInTheDocument();
-});
-
-test('shows withdrawal decisions and cancellations in the visit changes view', async () => {
-  const visitId = '507f1f77bcf86cd799439001';
-  const accessNoteAudit = jest.fn(async ({ kind }) => ({
-    data: {
-      items: kind === 'visitChanges'
-        ? ['VisitWithdrawalApproved', 'VisitCancelled'].map(type => ({
-          id: type,
-          type,
-          visitId,
-          actorId: '507f1f77bcf86cd799439003',
-          actorName: 'Người xử lý',
-          openedAt: '2026-11-29T23:32:19Z'
-        }))
-        : []
-    }
-  }));
-  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit }} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: 'Hủy lịch và rút buổi' }));
-  expect(await screen.findByRole('heading', { name: 'Đã duyệt yêu cầu rút buổi' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Đã hủy buổi chăm sóc' })).toBeVisible();
-  expect(accessNoteAudit).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'visitChanges' }));
-});
-
-test('renders derived #XXXXXXXX display booking code link and submits #XXXXXXXX search cleanly', async () => {
-  const bookingId = '507f1f77bcf86cd7994390ab';
-  const expectedCode = '#994390AB';
-  const list = jest.fn().mockResolvedValue({
-    data: {
-      items: [{
-        id: 'audit-derived',
-        visitId: '507f1f77bcf86cd799439001',
-        actorId: '507f1f77bcf86cd799439003',
-        actorName: 'Lê Minh Tuấn',
-        actorRole: 'PET_SITTER',
-        openedAt: '2026-11-30T01:15:00Z',
-        visit: {
-          serviceName: 'Chăm sóc tại nhà',
-          petNames: ['Milo'],
-          startAt: '2026-11-30T02:00:00Z',
-          endAt: '2026-11-30T03:00:00Z'
-        },
-        booking: { id: bookingId, code: null },
-        customer: { id: '507f1f77bcf86cd799439010', displayName: 'Nguyễn Thị Lan' }
-      }],
-      nextCursor: null
-    }
-  });
-
-  render(<MemoryRouter><AuditLogPage api={{ accessNoteAudit: list }} /></MemoryRouter>);
-
-  const link = await screen.findByRole('link', { name: expectedCode });
-  expect(link).toHaveAttribute('href', `/staff/bookings/${bookingId}`);
-
-  fireEvent.change(screen.getByPlaceholderText('Tìm theo mã lịch đặt, tên khách hoặc tên người mở'), {
-    target: { value: expectedCode }
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }));
-
-  await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
-    search: expectedCode,
-    cursor: ''
-  })));
+  expect(api.auditEvents).toHaveBeenCalledTimes(initialCount);
 });

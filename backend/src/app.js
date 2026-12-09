@@ -19,6 +19,7 @@ import { errorPayload } from './utils/app-error.js';
 import { healthModule } from './routes/health.routes.js';
 import { authenticationModule } from './routes/auth.module.js';
 import { userAdminModule } from './routes/user-admin.routes.js';
+import { adminAuditRuntimeModule } from './routes/admin-audit.routes.js';
 import { registerModules } from './routes/module-registry.js';
 import { createProviderPortOverrides } from './config/provider-ports.js';
 import { publicPolicyModule } from './routes/public-policy.routes.js';
@@ -122,6 +123,9 @@ export function createApp({
   const petRecordImport = petRecordImportRuntimeModule(context);
   const applicationStatus = applicationStatusModule(context);
   const userAdmin = config.auth?.enabled ? userAdminModule(context) : null;
+  const adminAudit = config.auth?.enabled && typeof connection?.db === 'object'
+    ? adminAuditRuntimeModule({ ...context, sessionService: auth?.sessionService, compensationProfile })
+    : null;
   const privateImages = privateImageRuntimeModule(context);
   const applicantDocuments = applicantDocumentRuntimeModule(context);
   const publicProfiles = auth && typeof connection?.model === 'function'
@@ -205,6 +209,7 @@ export function createApp({
     ...(petRecordImport ? [petRecordImport] : []),
     ...(applicationStatus ? [applicationStatus] : []),
     ...(userAdmin ? [userAdmin] : []),
+    ...(adminAudit ? [adminAudit] : []),
     ...(privateImages ? [privateImages] : []),
     ...(applicantDocuments ? [applicantDocuments] : []),
     ...(sitterApplications ? [sitterApplications] : []),
