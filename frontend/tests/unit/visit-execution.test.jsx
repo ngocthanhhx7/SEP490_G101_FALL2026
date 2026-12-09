@@ -16,10 +16,10 @@ test('lost check-in acknowledgement retries the same version and image without u
   const api = { execution: jest.fn().mockResolvedValue({ data: row }), uploadEvidence: jest.fn().mockResolvedValue({ id: 'a'.repeat(64), state: 'READY' }),
     executeVisit: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { visitId: 'visit', version: 3, state: 'IN_PROGRESS' } }) };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
   fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   const retry = await screen.findByRole('button', { name: 'Kiểm tra lại thao tác ca' });
-  expect(screen.getByLabelText('Ảnh tại ca chăm sóc')).toBeDisabled();
+  expect(screen.getByLabelText('Chụp hoặc chọn ảnh')).toBeDisabled();
   fireEvent.click(retry);
   await waitFor(() => expect(api.executeVisit).toHaveBeenCalledTimes(2));
   expect(api.executeVisit.mock.calls[0]).toEqual(api.executeVisit.mock.calls[1]);
@@ -74,11 +74,11 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
   expect(checkOut()).toBeDisabled();
 
   view.rerender(renderVisit('reopened'));
-  expect(await screen.findByText('Đã lưu checklist')).toBeVisible();
+  expect(await screen.findByText('Đã lưu nội dung chăm sóc')).toBeVisible();
   expect(screen.getByLabelText('Thực hiện nội dung dịch vụ')).toBeDisabled();
   const note = await screen.findByLabelText('Ghi chú cho khách');
   expect(note).toBeEnabled();
-  const addPhoto = () => fireEvent.change(screen.getByLabelText('Ảnh tại ca chăm sóc'), { target: {
+  const addPhoto = () => fireEvent.change(screen.getByLabelText('Chụp hoặc chọn ảnh'), { target: {
     files: [new globalThis.File(['synthetic'], 'out.png', { type: 'image/png' })]
   } });
   addPhoto();
@@ -193,7 +193,7 @@ test('leaving the visit during upload prevents a later care command', async () =
   const api = { execution: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 0, state: 'ASSIGNED', checklistItemIds: [], checklist: [] } }),
     uploadEvidence: jest.fn(() => new Promise(resolve => { finishUpload = resolve; })), executeVisit: jest.fn() };
   const { unmount } = render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
   fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   await waitFor(() => expect(api.uploadEvidence).toHaveBeenCalledTimes(1));
   unmount();
@@ -207,7 +207,7 @@ test('check-out stays disabled until the checklist is saved on the server', asyn
   const api = { execution: jest.fn().mockResolvedValue({ data: row }), uploadEvidence: jest.fn(), executeVisit: jest.fn() };
   render(<VisitExecution api={api} visitId="visit" />);
   fireEvent.change(await screen.findByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'DONE' } });
-  fireEvent.change(screen.getByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
+  fireEvent.change(screen.getByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
   expect(screen.getByRole('button', { name: 'Check-out hoàn tất ca' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' })).toBeEnabled();
   expect(api.uploadEvidence).not.toHaveBeenCalled();
@@ -218,7 +218,7 @@ test('server clock blocks early check-in before upload and opens at its exact bo
     startAt:'2026-11-12T14:00:00Z',endAt:'2026-11-12T14:15:00Z',checkInOpensAt:'2026-11-12T13:30:00Z',checkInClosesAt:'2026-11-12T14:15:00Z'};
   const api={execution:jest.fn().mockResolvedValue({data:row}),uploadEvidence:jest.fn(),executeVisit:jest.fn()};
   render(<VisitExecution api={api} visitId="visit"/>);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'),{target:{files:[new globalThis.File(['sample'],'care.png',{type:'image/png'})]}});
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'),{target:{files:[new globalThis.File(['sample'],'care.png',{type:'image/png'})]}});
   const button=screen.getByRole('button',{name:'Check-in bắt đầu ca'});
   expect(button).toBeDisabled();fireEvent.click(button);expect(api.uploadEvidence).not.toHaveBeenCalled();
   expect(screen.getByText(/Chưa đến giờ check-in/)).toHaveTextContent('12/11/2026');
@@ -228,7 +228,7 @@ test('server clock blocks early check-in before upload and opens at its exact bo
 test('selected evidence has a removable preview and revokes its private blob URL',async()=>{
   const api={execution:jest.fn().mockResolvedValue({data:{visitId:'visit',version:0,state:'ASSIGNED',checklistItemIds:[],checklist:[]}}),uploadEvidence:jest.fn()};
   render(<VisitExecution api={api} visitId="visit"/>);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'),{target:{files:[new globalThis.File(['sample'],'care.png',{type:'image/png'})]}});
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'),{target:{files:[new globalThis.File(['sample'],'care.png',{type:'image/png'})]}});
   fireEvent.click(await screen.findByRole('button',{name:'Xem trước Ảnh bằng chứng đã chọn'}));
   expect(screen.getByRole('dialog',{name:'Ảnh bằng chứng đã chọn'})).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'Đóng'}));
@@ -256,7 +256,7 @@ test('ST-BKG-42 shows MSG82 toast with saved Vietnam check-in time after check-i
     executeVisit: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 3, state: 'IN_PROGRESS' } })
   };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
   fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(await screen.findByText('Bạn đã check-in lúc 09:05.')).toBeVisible();
 });
@@ -272,7 +272,7 @@ test('ST-BKG-42 preserves MSG82 toast when parent page unmounts and remounts Vis
   let remount;
   const { rerender } = render(<VisitExecution key="1" api={api} visitId="visit-remount" onChanged={() => remount()} />);
   remount = () => rerender(<VisitExecution key="2" api={api} visitId="visit-remount" onChanged={() => {}} />);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
   fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(await screen.findByText('Bạn đã check-in lúc 09:15.')).toBeVisible();
 });
@@ -286,7 +286,7 @@ test('ST-BKG-42 does not show toast when follow-up execution reload fails', asyn
     executeVisit: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 3, state: 'IN_PROGRESS' } })
   };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
   fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(await screen.findByText(/Chưa tải được tiến độ ca/)).toBeVisible();
   expect(screen.queryByText(/Bạn đã check-in lúc/)).not.toBeInTheDocument();
@@ -303,7 +303,7 @@ test('ST-BKG-44 shows MSG83 toast with saved Vietnam check-out time after check-
     executeVisit: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 4, state: 'COMPLETED' } })
   };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'out.png', { type: 'image/png' })] } });
+  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'out.png', { type: 'image/png' })] } });
   fireEvent.click(screen.getByRole('button', { name: 'Check-out hoàn tất ca' }));
   expect(await screen.findByText('Bạn đã check-out lúc 10:35. Báo cáo chăm sóc đã được gửi cho khách.')).toBeVisible();
 });
@@ -329,7 +329,7 @@ test('ST3-31 keeps check-out disabled until customer note is written and shows M
 
   // Whitespace-only note + photo still keeps Check-out disabled and shows MSG01.
   fireEvent.change(noteInput, { target: { value: '   ' } });
-  fireEvent.change(screen.getByLabelText('Ảnh tại ca chăm sóc'), { target: { files: [new globalThis.File(['sample'], 'out.png', { type: 'image/png' })] } });
+  fireEvent.change(screen.getByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'out.png', { type: 'image/png' })] } });
   expect(checkOutBtn).toBeDisabled();
   errorEl = document.getElementById('visit-customer-note-error');
   expect(errorEl).toBeVisible();
@@ -571,11 +571,11 @@ test('check-in and check-out photo pickers render Vietnamese controls, keep attr
     uploadEvidence: jest.fn()
   };
   const { unmount } = render(<VisitExecution api={assignedApi} visitId="visit" />);
-  const checkInInput = await screen.findByLabelText('Ảnh tại ca chăm sóc');
+  const checkInInput = await screen.findByLabelText('Chụp hoặc chọn ảnh');
   expect(checkInInput).toHaveAttribute('id', 'visit-check-in-photo');
   expect(checkInInput).toHaveAttribute('accept', 'image/jpeg,image/png');
   expect(checkInInput).toHaveAttribute('capture', 'environment');
-  expect(checkInInput).toHaveAttribute('aria-label', 'Ảnh tại ca chăm sóc');
+  expect(checkInInput).toHaveAttribute('aria-label', 'Chụp hoặc chọn ảnh');
   expect(screen.getByRole('button', { name: 'Chọn ảnh' })).toBeEnabled();
   expect(screen.getByText('Chưa chọn ảnh nào')).toBeVisible();
 
@@ -610,7 +610,7 @@ test('check-in and check-out photo pickers render Vietnamese controls, keep attr
     uploadEvidence: jest.fn()
   };
   render(<VisitExecution api={inProgressApi} visitId="visit" />);
-  const checkOutInput = await screen.findByLabelText('Ảnh tại ca chăm sóc');
+  const checkOutInput = await screen.findByLabelText('Chụp hoặc chọn ảnh');
   expect(checkOutInput).toHaveAttribute('accept', 'image/jpeg,image/png');
   expect(checkOutInput).toHaveAttribute('capture', 'environment');
   expect(screen.getByRole('button', { name: 'Chọn ảnh' })).toBeEnabled();

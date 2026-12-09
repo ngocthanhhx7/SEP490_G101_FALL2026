@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
 import { Button, Notice } from '../../components/ui/index.js';
+import { formatVietnamTimeDate } from '../../utils/calendar-date.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './assigned-care.css';
 
@@ -20,20 +21,21 @@ const labels = {
 };
 
 function formatDateTime(value) {
-  if (!value) return 'Chưa có';
-  const parsed = new Date(value);
-  if (!Number.isFinite(parsed.getTime())) return 'Chưa có';
-  return parsed.toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Ho_Chi_Minh' });
+  return formatVietnamTimeDate(value) ?? 'Chưa có';
 }
 
 function renderFullPetProfile(pet, traitCatalog) {
+  const speciesLabel = ({ DOG: 'Chó', CAT: 'Mèo' })[pet.species] ?? null;
+  const profileMeta = [
+    speciesLabel,
+    pet.breedName || null,
+    typeof pet.weightKg === 'number' && Number.isFinite(pet.weightKg) && pet.weightKg > 0 ? `${pet.weightKg} kg` : null,
+    pet.ageMonths === null || pet.ageMonths === undefined ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`
+  ].filter(Boolean).join(' · ');
   return (
     <div key={pet.id} className="assigned-care__pet-block">
       <h4>{pet.name}</h4>
-      <p>
-        {pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}
-      </p>
+      <p>{profileMeta}</p>
       <p>
         Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}
         {pet.traits?.length
@@ -45,9 +47,9 @@ function renderFullPetProfile(pet, traitCatalog) {
           <div key={key}>
             <dt>{label}</dt>
             <dd>
-              {pet.careProfile[key]?.status === 'KNOWN'
-                ? pet.careProfile[key].value
-                : pet.careProfile[key]?.status === 'UNKNOWN'
+              {pet.careProfile?.[key]?.status === 'KNOWN'
+                ? pet.careProfile?.[key]?.value
+                : pet.careProfile?.[key]?.status === 'UNKNOWN'
                   ? 'Chưa biết'
                   : 'Chưa cung cấp'}
             </dd>
@@ -228,13 +230,26 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   );
   if (care.code === 'HANDOVER_REQUIRED') {
     return (
-      <div>
-        <p role="alert">Bạn cần xác nhận bàn giao trước khi xem ghi chú.</p>
-        {handoverLink}
-      </div>
+      <Notice
+        state="warning"
+        title="Bạn cần xác nhận bàn giao trước khi xem ghi chú."
+        action={handoverLink}
+      />
     );
   }
-  if (!careData) return <p role="alert">Hồ sơ chưa khả dụng cho ca này.</p>;
+  if (!careData) {
+    return (
+      <Notice
+        state="error"
+        title="Hồ sơ chưa khả dụng cho ca này."
+        action={
+          <Button variant="secondary" onClick={care.retry}>
+            Tải lại hồ sơ
+          </Button>
+        }
+      />
+    );
+  }
 
   const instructionPets = ci?.pets?.length ? ci.pets : null;
   const instructionTasks = ci?.tasks?.length ? ci.tasks : null;
@@ -336,11 +351,26 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
             </Button>
           )
         )}
-        {command.message && <p role="status">{command.message}</p>}
-        {command.pending && (
-          <Button disabled={command.busy} onClick={command.retry}>
-            Kiểm tra lại xác nhận
-          </Button>
+        {command.message && (
+          <Notice
+            state={
+              command.messageTone === 'error'
+                ? 'error'
+                : command.messageTone === 'success'
+                  ? 'success'
+                  : command.pending || command.messageTone === 'pending'
+                    ? 'warning'
+                    : 'info'
+            }
+            title={command.message}
+            action={
+              command.pending ? (
+                <Button disabled={command.busy} onClick={command.retry}>
+                  Kiểm tra lại xác nhận
+                </Button>
+              ) : undefined
+            }
+          />
         )}
       </div>
 
@@ -378,12 +408,13 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
           </Button>
         )}
         {error === 'HANDOVER_REQUIRED' ? (
-          <div>
-            <p role="alert">Bạn cần xác nhận bàn giao trước khi xem ghi chú.</p>
-            {handoverLink}
-          </div>
+          <Notice
+            state="warning"
+            title="Bạn cần xác nhận bàn giao trước khi xem ghi chú."
+            action={handoverLink}
+          />
         ) : (
-          error && <p role="alert">{error}</p>
+          error && <Notice state="error" title={error} />
         )}
       </div>
     </section>

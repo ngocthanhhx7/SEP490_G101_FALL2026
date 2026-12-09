@@ -46,3 +46,5 @@ no supported location cannot enter general online booking. FACILITY grooming
 (Vệ sinh/Làm đẹp) retains UC-58; this does not change UC-96 counter booking.
 The backend remains authoritative for published location, duration, pickup
 eligibility and approved prices. The scope revision is subject to PR review.
+
+`calendar-date.js` also provides pure Vietnam-timezone (`Asia/Ho_Chi_Minh`) time and range formatters (`formatVietnamTime`, `formatVietnamTimeDate`, `formatVietnamTimeRange`) used across sitter visit and care views without network or state side effects.

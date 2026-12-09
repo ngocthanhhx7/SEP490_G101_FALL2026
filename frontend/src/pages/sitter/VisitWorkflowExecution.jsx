@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Camera, Check, ListChecks, ShieldAlert } from 'lucide-react';
-import { Button } from '../../components/ui/index.js';
+import { Button, Notice } from '../../components/ui/index.js';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
 import { workflowStatusLabels } from '../../components/common/CareWorkflowReport.jsx';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
@@ -433,15 +433,30 @@ function TaskForm({
       )}
 
       {error && (
-        <p className="care-workflow-error" role="alert">
+        <Notice state="error" title="Chưa thể lưu bước">
           {error}
-        </p>
+        </Notice>
       )}
-      {command.message && commandTaskKey === task.taskKey && <p role="status">{command.message}</p>}
-      {isThisTaskPending && (
-        <Button disabled={command.busy} onClick={command.retry}>
-          Kiểm tra lại cùng thao tác
-        </Button>
+      {command.message && commandTaskKey === task.taskKey && (
+        <Notice
+          state={
+            command.messageTone === 'error'
+              ? 'error'
+              : command.messageTone === 'success'
+                ? 'success'
+                : isThisTaskPending || command.messageTone === 'pending'
+                  ? 'warning'
+                  : 'info'
+          }
+          title={command.message}
+          action={
+            isThisTaskPending ? (
+              <Button disabled={command.busy} onClick={command.retry}>
+                Kiểm tra lại cùng thao tác
+              </Button>
+            ) : undefined
+          }
+        />
       )}
     </div>
   );

@@ -215,10 +215,12 @@
 .pwc-phone-app .pwc-mobile-header > strong { color: var(--pwc-compact-ink); font-size: 1.125rem; }
 .pwc-phone-app .pwc-phone-tabs a[aria-current="page"] { color: var(--pwc-compact-accent); }
 .pwc-phone-app .pwc-phone-content :is(.pwc-button--primary, .pwc-shop-primary-button) {
+  min-height: 48px;
+}
+.pwc-phone-app .pwc-phone-content :is(.pwc-button--primary, .pwc-shop-primary-button):not(:disabled):not([aria-disabled="true"]) {
   background: var(--pwc-compact-cta);
   border-color: transparent;
   color: #29201f;
-  min-height: 48px;
 }
 .pwc-phone-app :is(.notifications-page, .customer-bookings, .customer-care, .incident-page) { color: var(--pwc-compact-ink); }
 .pwc-phone-app .notifications-page__header:has([data-duplicate-title]) { margin-block-end: .75rem; }
