@@ -119,3 +119,49 @@
   .workspace-table-toolbar > * { flex: 1 1 100%; }
   .workspace-quick-links a { flex: 1 1 auto; }
 }
+.pwc-combo-preview {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #dfd6ea;
+  border-radius: 8px;
+  background: #f9f6fd;
+}
+.pwc-combo-preview__title {
+  margin: 0;
+  font: 800 13px/1.35 var(--pwc-font-body);
+  color: var(--pwc-ink);
+}
+.pwc-combo-preview__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.pwc-combo-preview__grid > div {
+  padding: 8px 10px;
+  border: 1px solid #e4dceb;
+  border-radius: 6px;
+  background: #fff;
+  text-align: center;
+}
+.pwc-combo-preview__grid dt {
+  margin: 0;
+  font-size: 12px;
+  color: #667080;
+}
+.pwc-combo-preview__grid dd {
+  margin: 2px 0 0;
+  font: 800 15px/1.3 var(--pwc-font-body);
+  color: var(--pwc-ink);
+  font-variant-numeric: tabular-nums;
+}
+.pwc-combo-preview__note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #625b6e;
+}
+@media (max-width: 520px) {
+  .pwc-combo-preview__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

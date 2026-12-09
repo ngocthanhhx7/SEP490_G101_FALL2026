@@ -4,7 +4,7 @@ import { ServiceListPage } from '../../src/pages/public/ServiceListPage.jsx';
 
 jest.mock('../../src/pages/public/ServiceBasket.jsx', () => ({ ServiceBasket: () => null }));
 
-const services = Array.from({ length: 26 }, (_, index) => ({
+const services = Array.from({ length: 38 }, (_, index) => ({
   id: `service-${index + 1}`,
   code: `service-${index + 1}`,
   name: `Dịch vụ ${String(index + 1).padStart(2, '0')}`,
@@ -36,7 +36,7 @@ test('switching service pages scrolls to the top after rendering the new results
     expect(screen.getByRole('heading', { name: 'Dịch vụ 01' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
-    expect(screen.getByRole('heading', { name: 'Dịch vụ 13' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Dịch vụ 19' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Dịch vụ 01' })).not.toBeInTheDocument();
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll).toHaveBeenLastCalledWith(0, 0);
@@ -45,7 +45,7 @@ test('switching service pages scrolls to the top after rendering the new results
     expect(scroll).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Trang cuối' }));
-    expect(screen.getByRole('heading', { name: 'Dịch vụ 26' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Dịch vụ 38' })).toBeInTheDocument();
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(scroll).toHaveBeenLastCalledWith(0, 0);
 
@@ -64,12 +64,12 @@ test('normalizing an out-of-range page does not scroll until the displayed page 
     render(<MemoryRouter initialEntries={['/services?page=99']}>
       <ServiceListPage loadCatalog={async () => ({ data: { available: true, services } })} />
     </MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Dịch vụ 26' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Dịch vụ 38' })).toBeVisible();
     expect(scroll).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Trang 3' }));
     expect(scroll).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Trước' }));
-    expect(screen.getByRole('heading', { name: 'Dịch vụ 13' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Dịch vụ 19' })).toBeVisible();
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll).toHaveBeenLastCalledWith(0, 0);
   } finally {
@@ -100,12 +100,12 @@ test('desktop page changes retain all filters and Back restores the filtered pag
     expect(screen.getByTestId('catalog-url')).toHaveTextContent(filteredPage);
     expect(scroll).toHaveBeenLastCalledWith(0, 0);
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 720 });
-    const card = screen.getByRole('heading', { name: 'Dịch vụ 13' }).closest('article');
+    const card = screen.getByRole('heading', { name: 'Dịch vụ 19' }).closest('article');
     fireEvent.click(within(card).getByRole('link', { name: 'Xem chi tiết' }));
     expect(screen.getByRole('heading', { name: 'Service details' })).toBeVisible();
     expect(window.sessionStorage.getItem('pwc:svc:scroll:' + filteredPage)).toBe('720');
     fireEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
-    await screen.findByRole('heading', { name: 'Dịch vụ 13' });
+    await screen.findByRole('heading', { name: 'Dịch vụ 19' });
     expect(screen.getByTestId('catalog-url')).toHaveTextContent(filteredPage);
     expect(screen.getByRole('button', { name: 'Trang 2' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('heading', { name: 'Dịch vụ 01' })).not.toBeInTheDocument();
