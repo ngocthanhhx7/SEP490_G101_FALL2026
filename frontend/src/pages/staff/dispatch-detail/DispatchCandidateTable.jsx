@@ -315,7 +315,7 @@ export function DispatchCandidateTable({
                 key={item.sitterId}
                 className={[
                   isSelected && 'ddw-row--selected',
-                  !isSelected && isInspected && 'ddw-row--inspected'
+                  !isStackedView && !isSelected && isInspected && 'ddw-row--inspected'
                 ].filter(Boolean).join(' ')}
                 onClick={event => {
                   if (event.target.closest('button, input, a, label')) return;
@@ -353,8 +353,8 @@ export function DispatchCandidateTable({
                   <span>{actionText}</span>
                 </td>
                 <td>
-                  <Button variant="secondary" aria-pressed={isInspected} onClick={() => onInspect(item.sitterId)}>
-                    {isInspected ? 'Đang xem' : 'Xem chi tiết'}
+                  <Button variant="secondary" aria-pressed={!isStackedView ? isInspected : undefined} onClick={() => onInspect(item.sitterId)}>
+                    {!isStackedView && isInspected ? 'Đang xem' : 'Xem chi tiết'}
                   </Button>
                 </td>
               </tr>;

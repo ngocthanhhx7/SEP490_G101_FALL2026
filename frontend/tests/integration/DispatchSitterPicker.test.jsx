@@ -296,6 +296,37 @@ test('explains fit = 0 clearly when an eligible candidate has no prior matching 
   expect(within(panel).getByText('Đã đạt điều kiện dịch vụ & thú cưng; điểm 0 vì chưa có lượt hoàn thành trước đây.')).toBeVisible();
 });
 
+test('900-1080 px: desktop table without side panel never reports "Đang xem" and opens the detail on click', async () => {
+  const originalMatchMedia = window.matchMedia;
+  window.matchMedia = jest.fn().mockImplementation(query => ({
+    // Simulate a 1000 px viewport: stacked detail (<= 1080) but not the compact card list (<= 899).
+    matches: query.includes('1080px'),
+    media: query,
+    onchange: null,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+    addListener: jest.fn(),
+    removeListener: jest.fn(),
+    dispatchEvent: jest.fn()
+  }));
+  try {
+    fixture([
+      { sitterId: id, displayName: 'Nguyễn Thu Hà', employmentType: 'FULL_TIME', canAssignDirectly: true },
+      { sitterId: blocked, displayName: 'Trần Minh Đức', employmentType: 'PART_TIME', canAssignDirectly: false }
+    ]);
+    const table = await screen.findByRole('table');
+    const detailBtns = within(table).getAllByRole('button', { name: 'Xem chi tiết' });
+    expect(detailBtns).toHaveLength(2);
+    expect(within(table).queryByRole('button', { name: 'Đang xem' })).not.toBeInTheDocument();
+    detailBtns.forEach(button => expect(button).not.toHaveAttribute('aria-pressed'));
+
+    fireEvent.click(detailBtns[1]);
+    expect(screen.getByLabelText(/Chi tiết điểm của Trần Minh Đức/)).toBeInTheDocument();
+  } finally {
+    window.matchMedia = originalMatchMedia;
+  }
+});
+
 test('stacked mobile view always labels card actions "Xem chi tiết" and detail sheet selects with "Chọn người này" -> "Đã chọn"', async () => {
   const originalMatchMedia = window.matchMedia;
   window.matchMedia = jest.fn().mockImplementation(query => ({

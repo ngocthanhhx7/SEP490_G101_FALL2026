@@ -64,6 +64,12 @@ dialog.pwc-dialog.ddw-dialog[open] {
   max-width: 100%;
 }
 
+.ddw-root select::-ms-expand,
+.ddw-select::-ms-expand,
+.dispatch-recovery select::-ms-expand {
+  display: none;
+}
+
 .ddw-root select:focus-visible,
 .dispatch-recovery select:focus-visible {
   outline: 3px solid var(--pwc-focus, #3f2a6b);
@@ -271,15 +277,28 @@ dialog.pwc-dialog.ddw-dialog[open] {
   margin-top: 2px;
 }
 
+/* A real button, not an underlined link: same look as .ddw-btn-toggle, 44 px touch target. */
 .ddw-summary-reason__toggle {
-  background: transparent;
-  border: 0;
-  padding: 2px 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #cfc4e2;
+  border-radius: 8px;
+  background: #ffffff;
   color: #583188;
-  font: 700 0.8rem/1.3 var(--pwc-font-body, 'Nunito', sans-serif);
+  font: 700 0.8125rem/1.2 var(--pwc-font-body, 'Nunito', sans-serif);
+  text-decoration: none;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+}
+
+.ddw-summary-reason__toggle:hover {
+  background: #f4effb;
+}
+
+.ddw-summary-reason__toggle:focus-visible {
+  outline: 3px solid var(--pwc-focus, #3f2a6b);
+  outline-offset: 2px;
 }
 
 .ddw-divergence-callout {
@@ -1144,7 +1163,7 @@ dialog.pwc-dialog.ddw-confirm-dialog::backdrop {
   }
   .ddw-header__actions .pwc-button,
   .ddw-header__actions .ddw-link-btn {
-    min-height: 36px;
+    min-height: 44px;
     padding: 6px 10px;
     font-size: 0.8125rem;
   }
@@ -1197,7 +1216,7 @@ dialog.pwc-dialog.ddw-confirm-dialog::backdrop {
     gap: 6px;
   }
   .ddw-divergence-callout .pwc-button {
-    min-height: 32px;
+    min-height: 44px;
     padding: 4px 10px;
     font-size: 0.78rem;
   }
@@ -1252,5 +1271,22 @@ dialog.pwc-dialog.ddw-confirm-dialog::backdrop {
   }
   .ddw-footer__actions > button {
     flex: 1 1 auto;
+  }
+}
+
+/* Mobile: every action inside the dispatch dialog keeps a 44 px touch target
+   (desktop keeps the compact sizes above). Placed last so it wins at equal specificity. */
+@media (max-width: 899px) {
+  .ddw-root .pwc-button,
+  .ddw-link-btn,
+  .ddw-link-btn--compact,
+  .ddw-root .pwc-button.ddw-reload-inline,
+  .ddw-root .pwc-button.ddw-select-person-btn,
+  .ddw-btn-toggle,
+  .ddw-blocked-toggle,
+  .ddw-calc-toggle,
+  .ddw-root input[type='search'].ddw-search-input,
+  .ddw-sim-weights input[type='number'] {
+    min-height: 44px;
   }
 }
