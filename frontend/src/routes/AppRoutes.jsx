@@ -533,12 +533,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['cai dat', 'phi don thu', 'hien thi dich vu', 'bao loi', 'thiet lap']
   },
   {
-    label: 'Nhật ký truy cập',
+    label: 'Nhật ký thao tác',
     to: '/admin/audit-log',
     group: 'Hệ thống',
     groupId: 'system',
     groupIcon: 'system',
-    keywords: ['audit', 'truy cap', 'nhat ky', 'lich su he thong', 'log']
+    keywords: ['audit', 'truy cap', 'thao tac', 'nhat ky', 'lich su he thong', 'kiem toan', 'log']
   }
 ];
 

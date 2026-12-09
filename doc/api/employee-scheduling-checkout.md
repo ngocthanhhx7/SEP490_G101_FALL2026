@@ -211,7 +211,10 @@ row returns `actorRole`, `actorName`, `customer` (`{ id, displayName }`),
 `booking` (`{ id, code }` with explicit code or `#<last8Upper>`), `visit`, and
 `openedAt`, and never returns Home Access Notes content; no update or delete
 endpoint exists. Admin can also read withdrawal/cancellation audit rows via
-`GET /access-note-audit?kind=visitChanges`.
+`GET /access-note-audit?kind=visitChanges`. Both endpoints remain preserved for
+UC-90 backwards compatibility alongside the centralized Admin audit endpoints
+(`GET /api/v1/admin/audit-events`, `/facets`, `/:eventId`; see
+[admin-audit-trail.md](admin-audit-trail.md)).
 
 Staff can send an explicit invitation after escalation or add a new eligible sitter during a pending system-selected round.
 An additional invitation preserves the existing deadlines and rejects a sitter already invited for the same visit.

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, History, Plus, Trash2 } from 'lucide-react';
 import { BrandLogo, Button, Input, Notice, Select, Toast } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -9,7 +10,6 @@ import {
   formatLocalDateTimeInput,
   formatVietnamDateTime,
   mapSystemSettingsError,
-  mergeSettingsHistory,
   normalizePickupTiers,
   removePickupTierRow,
   updatePickupTierField,
@@ -17,13 +17,6 @@ import {
   validatePickupTiers
 } from '../../utils/system-settings-format.js';
 import './admin-system-settings.css';
-
-const HISTORY_FILTERS = Object.freeze([
-  { id: 'all', label: 'Tất cả' },
-  { id: 'catalog', label: 'Hiển thị dịch vụ' },
-  { id: 'faulty-days', label: 'Báo sản phẩm lỗi' },
-  { id: 'pickup', label: 'Phí đón thú', adminOnly: true }
-]);
 
 function PickupSettingsForm({ data, apiRequest, onSaved, onSuccessToast }) {
   const reasonId = useId();
@@ -125,9 +118,18 @@ function PickupSettingsForm({ data, apiRequest, onSaved, onSuccessToast }) {
             Thiết lập mức phí theo từng bậc khoảng cách áp dụng cho đơn đặt lịch mới.
           </p>
         </div>
-        <span className={'admin-settings-state ' + (data.current ? 'is-enabled' : 'is-disabled')}>
-          {data.current ? `Phiên bản ${data.current.version}` : 'Chưa kích hoạt'}
-        </span>
+        <div className="admin-settings-heading-actions">
+          <Link
+            className="pwc-button pwc-button--secondary admin-settings-history-link"
+            to="/admin/audit-log?module=SYSTEM&resource=pickup-fees"
+          >
+            <History size={15} aria-hidden="true" />
+            <span>Xem lịch sử thay đổi</span>
+          </Link>
+          <span className={'admin-settings-state ' + (data.current ? 'is-enabled' : 'is-disabled')}>
+            {data.current ? `Phiên bản ${data.current.version}` : 'Chưa kích hoạt'}
+          </span>
+        </div>
       </div>
 
       <p className="admin-settings-effective">
@@ -348,8 +350,9 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
   const faultyDaysInputId = useId();
   const tabRefs = useRef([]);
 
-  const [activeTab, setActiveTab] = useState('general');
-  const [historyFilter, setHistoryFilter] = useState('all');
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'pickup' && isAdmin ? 'pickup' : 'general';
+  const [activeTab, setActiveTab] = useState(initialTab);
 
   const [enabled, setEnabled] = useState('');
   const [effectiveAt, setEffectiveAt] = useState(() => formatLocalDateTimeInput());
@@ -386,6 +389,12 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
   }, [currentFaultyDays?.days, currentFaultyDays?.version]);
 
   useEffect(() => {
+    if (initialTab === 'pickup' && isAdmin) {
+      setPickupRequested(true);
+    }
+  }, [initialTab, isAdmin]);
+
+  useEffect(() => {
     if (!isAdmin || !pickupRequested) return undefined;
     const controller = new AbortController();
     setPickupState(prev => ({ status: 'loading', data: prev.data }));
@@ -413,7 +422,7 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
 
   const openTab = useCallback(tabId => {
     setActiveTab(tabId);
-    if (isAdmin && (tabId === 'pickup' || tabId === 'history')) {
+    if (isAdmin && tabId === 'pickup') {
       setPickupRequested(true);
     }
   }, [isAdmin]);
@@ -422,13 +431,6 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
     setPickupRequested(true);
     setPickupRevision(value => value + 1);
   }, []);
-
-  const reloadAll = useCallback(() => {
-    resource.retry();
-    if (isAdmin && pickupRequested) {
-      setPickupRevision(value => value + 1);
-    }
-  }, [resource, isAdmin, pickupRequested]);
 
   const saveFaultyDays = async (event) => {
     event.preventDefault();
@@ -513,23 +515,10 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
     }
   };
 
-  const historyItems = useMemo(() => mergeSettingsHistory({
-    catalogHistory: overview?.history ?? [],
-    faultyDaysHistory: overview?.faultyProductReportDaysHistory ?? [],
-    pickupVersions: pickupState.data?.versions ?? []
-  }), [overview?.history, overview?.faultyProductReportDaysHistory, pickupState.data?.versions]);
-
-  const filteredHistory = useMemo(() => (
-    historyFilter === 'all'
-      ? historyItems
-      : historyItems.filter(item => item.category === historyFilter)
-  ), [historyItems, historyFilter]);
-
   const tabs = useMemo(() => [
     { id: 'general', label: 'Cấu hình chung' },
-    ...(isAdmin ? [{ id: 'pickup', label: 'Phí đón thú' }] : []),
-    { id: 'history', label: 'Lịch sử thay đổi', count: historyItems.length }
-  ], [isAdmin, historyItems.length]);
+    ...(isAdmin ? [{ id: 'pickup', label: 'Phí đón thú' }] : [])
+  ], [isAdmin]);
 
   const handleTabKeyDown = (event, index) => {
     let targetIndex = null;
@@ -571,12 +560,24 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
       <a className="admin-settings-skip" href="#settings-content">Bỏ qua đến nội dung</a>
 
       <header className="admin-settings-header">
-        <BrandLogo className="admin-settings-logo" />
-        <p className="admin-settings-eyebrow">HỆ THỐNG · CẤU HÌNH HỆ THỐNG</p>
-        <h1>Cài đặt hệ thống</h1>
-        <p className="admin-settings-subtitle">
-          Quản lý cấu hình và chính sách vận hành của hệ thống.
-        </p>
+        <div className="admin-settings-header__row">
+          <div>
+            <BrandLogo className="admin-settings-logo" />
+            <h1>Cài đặt hệ thống</h1>
+            <p className="admin-settings-subtitle">
+              Quản lý cấu hình và chính sách vận hành của hệ thống.
+            </p>
+          </div>
+          {isAdmin && (
+            <Link
+              className="pwc-button pwc-button--secondary admin-settings-history-link"
+              to="/admin/audit-log?module=SYSTEM"
+            >
+              <History size={16} aria-hidden="true" />
+              <span>Xem lịch sử cấu hình</span>
+            </Link>
+          )}
+        </div>
       </header>
 
       <Toast message={toastMessage} onClose={() => setToastMessage('')} />
@@ -630,9 +631,20 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
                     Quản lý hiển thị danh mục và tiếp nhận lịch đặt mới.
                   </p>
                 </div>
-                <span className={'admin-settings-state ' + (current?.enabled ? 'is-enabled' : 'is-disabled')}>
-                  {current?.enabled ? 'Đang bật' : 'Đang tắt'}
-                </span>
+                <div className="admin-settings-heading-actions">
+                  {isAdmin && (
+                    <Link
+                      className="pwc-button pwc-button--secondary admin-settings-history-link"
+                      to="/admin/audit-log?module=SYSTEM&resource=service-catalog-visibility"
+                    >
+                      <History size={15} aria-hidden="true" />
+                      <span>Xem lịch sử thay đổi</span>
+                    </Link>
+                  )}
+                  <span className={'admin-settings-state ' + (current?.enabled ? 'is-enabled' : 'is-disabled')}>
+                    {current?.enabled ? 'Đang bật' : 'Đang tắt'}
+                  </span>
+                </div>
               </div>
 
               {resource.status === 'loading' && (
@@ -773,6 +785,15 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
                       Đang áp dụng: <strong className="pwc-numeric">{currentFaultyDays?.days ?? 7} ngày</strong>
                     </p>
                   </div>
+                  {isAdmin && (
+                    <Link
+                      className="pwc-button pwc-button--secondary admin-settings-history-link"
+                      to="/admin/audit-log?module=SYSTEM&resource=faulty-product-report-days"
+                    >
+                      <History size={15} aria-hidden="true" />
+                      <span>Xem lịch sử thay đổi</span>
+                    </Link>
+                  )}
                 </div>
                 <p className="admin-settings-help">
                   Thời hạn khách được báo sản phẩm lỗi hoặc giao sai tính từ ngày giao hàng hoặc nhận tại cửa hàng (mặc định 7 ngày).
@@ -887,88 +908,6 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
           </section>
         )}
 
-        {activeTab === 'history' && (
-          <section
-            id="panel-history"
-            role="tabpanel"
-            aria-labelledby="tab-history"
-            className="admin-settings-card admin-settings-card--wide"
-          >
-            <div className="admin-settings-card-heading">
-              <div>
-                <p className="admin-settings-eyebrow">KIỂM TOÁN</p>
-                <h2 id="settings-history-heading">Lịch sử thay đổi</h2>
-                <p className="admin-settings-card-subtitle">
-                  Theo dõi các phiên bản cấu hình đã lưu kèm thời điểm hiệu lực và người thao tác.
-                </p>
-              </div>
-              <Button variant="secondary" onClick={reloadAll}>
-                <RefreshCw size={15} aria-hidden="true" />
-                Tải lại
-              </Button>
-            </div>
-
-            <div className="admin-settings-filter-chips" role="group" aria-label="Lọc lịch sử theo nhóm cấu hình">
-              {HISTORY_FILTERS.filter(item => !item.adminOnly || isAdmin).map(filter => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  aria-pressed={historyFilter === filter.id}
-                  className={'admin-settings-chip' + (historyFilter === filter.id ? ' is-active' : '')}
-                  onClick={() => setHistoryFilter(filter.id)}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
-
-            {isAdmin && pickupState.status === 'error' && (
-              <Notice
-                state="warning"
-                title="Không tải được lịch sử phí đón thú"
-                className="admin-settings-inline-notice"
-                action={<Button variant="secondary" onClick={retryPickup}>Tải lại phí đón</Button>}
-              >
-                Các thay đổi hiển thị dịch vụ và thời hạn báo lỗi vẫn đang được hiển thị bên dưới.
-              </Notice>
-            )}
-
-            {resource.status === 'loading' && (
-              <Notice state="loading" title="Đang tải lịch sử thay đổi" className="admin-settings-inline-notice" />
-            )}
-
-            {resource.status === 'success' && filteredHistory.length === 0 ? (
-              <Notice state="empty" title="Chưa có thay đổi" className="admin-settings-inline-notice">
-                {historyFilter === 'all'
-                  ? 'Danh mục vẫn đang tắt theo mặc định.'
-                  : 'Chưa có phiên bản thay đổi nào cho nhóm cấu hình đã chọn.'}
-              </Notice>
-            ) : (
-              <ol className="admin-settings-history-list">
-                {filteredHistory.map(item => (
-                  <li key={item.id}>
-                    <div className="admin-settings-history-top">
-                      <div className="admin-settings-history-badges">
-                        <span className={'admin-settings-category-pill is-' + item.category}>
-                          {item.categoryLabel}
-                        </span>
-                        <strong>{item.title}</strong>
-                      </div>
-                      <span className="admin-settings-version-pill pwc-numeric">
-                        Phiên bản {item.version}
-                      </span>
-                    </div>
-                    {item.summary && <p className="admin-settings-history-summary">{item.summary}</p>}
-                    <p>{item.reason}</p>
-                    <small>
-                      Hiệu lực {formatVietnamDateTime(item.effectiveAt)} · Actor ID {item.changedBy}
-                    </small>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-        )}
       </div>
     </main>
   );
