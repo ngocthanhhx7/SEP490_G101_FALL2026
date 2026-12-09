@@ -1,6 +1,21 @@
 import { PRODUCT_MESSAGES, PRODUCT_ERROR_MESSAGE_KEYS } from '../constants/product-messages.js';
 import { PRODUCT_FORM_LIMITS } from '../constants/product-management.js';
 
+export const LOW_STOCK_THRESHOLD = 5;
+
+export function productStockStatus(product) {
+  if (!product || typeof product.available !== 'number' || !Number.isFinite(product.available)) {
+    return { tone: 'unknown', label: 'Chưa thể kiểm tra tình trạng hàng', detail: '' };
+  }
+  if (!product.inStock || product.available <= 0) {
+    return { tone: 'out', label: 'Hết hàng', detail: 'Tạm thời hết hàng' };
+  }
+  if (product.available <= LOW_STOCK_THRESHOLD) {
+    return { tone: 'low', label: `Chỉ còn ${product.available.toLocaleString('vi-VN')} sản phẩm`, detail: 'Số lượng còn ít' };
+  }
+  return { tone: 'in', label: 'Còn hàng', detail: 'Sẵn sàng giao hoặc nhận tại cửa hàng' };
+}
+
 export function formatVnd(amount) {
   if (!Number.isSafeInteger(amount)) return '';
   return `${new Intl.NumberFormat('vi-VN').format(amount)} đ`;

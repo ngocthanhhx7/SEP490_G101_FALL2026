@@ -49,29 +49,18 @@ function show(api, path, user = customer) {
 }
 
 describe('Product List', () => {
-  test('UC55 expands only clipped descriptions without navigating away and removes the list photo-credits link', async () => {
+  test('UC55 displays category/pet tag on product card without inline description toggles or photo-credits link', async () => {
     const long = 'Mô tả dài của sản phẩm. '.repeat(8);
-    const height = jest.spyOn(globalThis.HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(38);
-    const scroll = jest.spyOn(globalThis.HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function () {
-      return this.classList.contains('pwc-product-description__text') && this.textContent === long ? 90 : 38;
-    });
-    try {
-      const api = fakeApi({ listProducts: jest.fn().mockResolvedValue({ data: [
-        product({ description: long }),
-        product({ id: 'p2', name: 'Pate', description: 'Mô tả ngắn.' })
-      ] }) });
-      show(api, '/products', null);
-      const toggle = await screen.findByRole('button', { name: /Xem mô tả đầy đủ/ });
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByText('Mô tả ngắn.').closest('button')).toBeNull();
-      fireEvent.click(within(toggle).getByText(long.trim()));
-      expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      expect(within(toggle).getByText('Thu gọn')).toBeVisible();
-      fireEvent.click(toggle);
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
-      expect(api.getProduct).not.toHaveBeenCalled();
-    } finally { height.mockRestore(); scroll.mockRestore(); }
+    const api = fakeApi({ listProducts: jest.fn().mockResolvedValue({ data: [
+      product({ description: long }),
+      product({ id: 'p2', name: 'Pate', category: 'ACCESSORY', petType: 'CAT', description: 'Mô tả ngắn.' })
+    ] }) });
+    show(api, '/products', null);
+    expect(await screen.findByText('Thức ăn · Chó')).toBeVisible();
+    expect(screen.getByText('Phụ kiện · Mèo')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Xem mô tả đầy đủ/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
+    expect(api.getProduct).not.toHaveBeenCalled();
   });
   test('quick add on the card requires login for guests and preserves the selected product', async () => {
     const api = fakeApi(); show(api, '/products', null);
@@ -231,15 +220,17 @@ describe('Product Details', () => {
     expect(await screen.findByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
     expect(screen.queryByRole('link', { name: 'Quay lại chi tiết sản phẩm' })).not.toBeInTheDocument();
   });
-  test('UC56 displays authoritative stock and sold quantity, and links to the existing purchase policy', async () => {
+  test('UC56 displays customer-friendly stock status and sold quantity, and links to the existing purchase policy', async () => {
     const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 35, soldQuantity: 128 }) }) });
     show(api, '/products/p1', null);
     expect(await screen.findByText('Đã bán: 128')).toBeVisible();
-    expect(screen.getByText('35')).toBeVisible();
+    expect(screen.getByText('Còn hàng')).toBeVisible();
+    expect(screen.getByText('Sẵn sàng giao hoặc nhận tại cửa hàng')).toBeVisible();
+    expect(screen.queryByText(/Khả dụng:/)).not.toBeInTheDocument();
     const policyLink = screen.getByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' });
     expect(policyLink).toHaveAttribute('href', '/policies/purchase');
     expect(policyLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-policy-link');
-    expect(screen.getByRole('link', { name: 'Quay lại Sản phẩm' })).toHaveClass('pwc-action-link');
+    expect(screen.getByRole('link', { name: 'Tất cả sản phẩm' })).toHaveClass('pwc-action-link');
     expect(screen.getByRole('heading', { name: 'Chính sách mua hàng' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
@@ -296,7 +287,7 @@ describe('Product Details', () => {
     const increase = screen.getByRole('button', { name: 'Tăng số lượng' });
     for (let value = 1; value < available; value++) fireEvent.click(increase);
     expect(quantity()).toHaveTextContent(String(available));
-    expect(screen.queryByText(/Chỉ còn/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Vui lòng giảm số lượng/)).not.toBeInTheDocument();
     fireEvent.click(increase);
     expect(screen.getByText('Chỉ còn ' + available + ' sản phẩm. Vui lòng giảm số lượng.')).toBeVisible();
     expect(quantity()).toHaveTextContent(String(available));
@@ -305,7 +296,7 @@ describe('Product Details', () => {
     expect(api.addToCart).not.toHaveBeenCalled();
     // The warning is about the old number, so it goes once the customer lowers it.
     fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }));
-    expect(screen.queryByText(/Chỉ còn/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Vui lòng giảm số lượng/)).not.toBeInTheDocument();
     expect(quantity()).toHaveTextContent(String(available - 1));
   });
 
@@ -752,5 +743,55 @@ describe('My Orders', () => {
     expect(detail).toHaveTextContent('Đã giao hàng');
     expect(detail).toHaveTextContent('Đã thanh toán');
     expect(within(detail).getByText('12 Nguyễn Trãi, Thanh Xuân, Hà Nội')).toBeVisible();
+  });
+});
+
+describe('Catalog Redesign Regressions', () => {
+  test('ProductListPage sends pre-pagination price, stock, minRating, sort filters and supports removable filter chips', async () => {
+    const api = fakeApi();
+    show(api, '/products', null);
+    await screen.findByRole('link', { name: /^Thức ăn hạt cho chó/ });
+    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'price_asc' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chỉ hiện còn hàng' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Từ 4 sao trở lên' }));
+    fireEvent.click(screen.getByRole('button', { name: '100k – 300k' }));
+    await waitFor(() => expect(api.listProducts).toHaveBeenLastCalledWith(expect.objectContaining({
+      minPrice: '100000', maxPrice: '300000', inStock: true, minRating: '4', sort: 'price_asc'
+    }), expect.any(Object)));
+    expect(screen.getByRole('button', { name: /Bỏ lọc Chỉ còn hàng/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Bỏ lọc Từ 4 sao/ })).toBeVisible();
+  });
+
+  test('ProductDetailsPage preserves selected quantity across /sign-in redirect and restores clamped ?qty= on return', async () => {
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 3 }) }) });
+    show(api, '/products/p1', null);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/sign-in|/products/p1?qty=3|');
+
+    show(api, '/products/p1?qty=5', customer);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Số lượng' })).toHaveTextContent('3'));
+  });
+
+  test('ProductDetailsPage renders verified 5-star breakdown and hides 1-page review pagination', async () => {
+    const api = fakeApi({
+      getProduct: jest.fn().mockResolvedValue({ data: product({ ratingAverage: 4.7, ratingCount: 3 }) }),
+      listProductRatings: jest.fn().mockResolvedValue({
+        data: {
+          summary: { average: 4.7, count: 3 },
+          distribution: { 5: 2, 4: 1, 3: 0, 2: 0, 1: 0 },
+          items: [{ id: 'r1', reviewerName: 'Lan', rating: 5, comment: 'Rất tốt', submittedAt: '2026-11-01T00:00:00.000Z' }]
+        },
+        meta: { page: { page: 1, limit: 10, total: 3 } }
+      })
+    });
+    show(api, '/products/p1', null);
+    const breakdown = await screen.findByLabelText('Phân bố đánh giá theo số sao');
+    expect(within(breakdown).getByText('5 sao')).toBeVisible();
+    expect(within(breakdown).getByText('2')).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: /Phân trang/ })).not.toBeInTheDocument();
   });
 });

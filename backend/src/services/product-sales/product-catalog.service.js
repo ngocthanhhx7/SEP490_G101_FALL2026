@@ -26,19 +26,95 @@ export function toProductSummary(doc, ratingSummary = { average: null, count: 0 
   };
 }
 
+const SORT_SPEC = Object.freeze({
+  default: { code: 1, _id: 1 },
+  price_asc: { sellingPrice: 1, code: 1, _id: 1 },
+  price_desc: { sellingPrice: -1, code: 1, _id: 1 },
+  rating_desc: { _ratingAverage: -1, _ratingCount: -1, code: 1, _id: 1 },
+  newest: { createdAt: -1, code: 1, _id: 1 }
+});
+
 // Public read model: only Shown products are ever returned.
 export function createProductCatalogService({ connection }) {
   const { Product, ProductRating, ProductOrder } = productSalesModels(connection);
   return Object.freeze({
     async list(query) {
-      const { search, category, petType, limit, page } = parseProductQuery(query);
+      const { search, category, petType, minPrice, maxPrice, inStock, minRating, sort = 'default', limit, page } = parseProductQuery(query);
       const filter = { visible: true, deletedAt: null };
       if (category) filter.category = category;
       if (petType) filter.petType = petType;
       if (search) filter.name = { $regex: escapeRegex(search), $options: 'i' };
-      // Code is globally unique; keep filtered shapes unchanged after skew benchmarks.
-      const sort = search || category || petType ? { code: 1, _id: 1 } : { code: 1 };
-      const result = await paginate(Product, { filter, sort, page, limit });
+      if (minPrice !== undefined || maxPrice !== undefined) {
+        filter.sellingPrice = {};
+        if (minPrice !== undefined) filter.sellingPrice.$gte = minPrice;
+        if (maxPrice !== undefined) filter.sellingPrice.$lte = maxPrice;
+      }
+      if (inStock === true) {
+        filter.$expr = { $gt: [{ $subtract: ['$stockOnHand', '$quantityHeld'] }, 0] };
+      } else if (inStock === false) {
+        filter.$expr = { $lte: [{ $subtract: ['$stockOnHand', '$quantityHeld'] }, 0] };
+      }
+
+      const needsRatingPipeline = minRating !== undefined || sort === 'rating_desc';
+      let result;
+      if (!needsRatingPipeline) {
+        const hasFilters = Boolean(search || category || petType || minPrice !== undefined || maxPrice !== undefined || inStock !== undefined);
+        const mongoSort = sort === 'default' && !hasFilters ? { code: 1 } : SORT_SPEC[sort];
+        result = await paginate(Product, { filter, sort: mongoSort, page, limit });
+      } else {
+        const ratingCollection = ProductRating.collection.name;
+        const pipeline = [
+          { $match: filter },
+          {
+            $lookup: {
+              from: ratingCollection,
+              let: { pid: '$_id' },
+              pipeline: [
+                { $match: { $expr: { $and: [{ $eq: ['$productId', '$$pid'] }, { $eq: ['$status', 'SHOWN'] }] } } },
+                { $group: { _id: null, count: { $sum: 1 }, sum: { $sum: '$rating' } } }
+              ],
+              as: '_ratingStats'
+            }
+          },
+          {
+            $addFields: {
+              _ratingCount: { $ifNull: [{ $arrayElemAt: ['$_ratingStats.count', 0] }, 0] },
+              _ratingSum: { $ifNull: [{ $arrayElemAt: ['$_ratingStats.sum', 0] }, 0] }
+            }
+          },
+          {
+            $addFields: {
+              _ratingAverage: {
+                $cond: [
+                  { $gt: ['$_ratingCount', 0] },
+                  { $divide: [{ $round: [{ $multiply: [{ $divide: ['$_ratingSum', '$_ratingCount'] }, 10] }, 0] }, 10] },
+                  null
+                ]
+              }
+            }
+          },
+          ...(minRating !== undefined ? [{ $match: { _ratingCount: { $gt: 0 }, _ratingAverage: { $gte: minRating } } }] : []),
+          { $sort: SORT_SPEC[sort] },
+          {
+            $facet: {
+              items: [
+                { $skip: (page - 1) * limit },
+                { $limit: limit },
+                { $project: { _ratingStats: 0, _ratingCount: 0, _ratingSum: 0, _ratingAverage: 0 } }
+              ],
+              meta: [{ $count: 'total' }]
+            }
+          }
+        ];
+        const [agg] = await Product.aggregate(pipeline);
+        result = {
+          items: agg?.items ?? [],
+          page,
+          limit,
+          total: agg?.meta?.[0]?.total ?? 0
+        };
+      }
+
       const summaries = await readProductRatingSummaries(ProductRating, result.items.map((doc) => doc._id));
       return {
         ...result,

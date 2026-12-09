@@ -1,5 +1,5 @@
 .pwc-projection { color: var(--pwc-ink); max-width: var(--pwc-content-width); min-width: 0; }
-.pwc-projection h1 { font-family: var(--pwc-font-display); font-weight: 400; }
+.pwc-projection h1 { font-family: var(--pwc-font-body); font-weight: 800; }
 .pwc-projection__filters { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-block: 1.5rem; }
 .pwc-projection__filters label { display: grid; gap: .5rem; min-width: 0; }
 .pwc-projection input { box-sizing: border-box; min-height: var(--pwc-target); max-width: 100%; border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-control); padding: .5rem; font: inherit; color: inherit; }

@@ -7,7 +7,7 @@
   color: var(--pwc-ink);
 }
 .sitter-availability__header { display: grid; gap: var(--pwc-space-2); }
-.sitter-availability__header h1 { margin: 0; font-family: var(--pwc-font-display); font-size: var(--pwc-text-heading); line-height: 1.15; }
+.sitter-availability__header h1 { margin: 0; font-family: var(--pwc-font-body); font-weight: 800; font-size: var(--pwc-text-heading); line-height: 1.15; }
 .sitter-availability__header p, .sitter-availability__panel-heading p { margin: 0; color: var(--pwc-ink-muted); }
 .sitter-availability__eyebrow { font-weight: 700; color: var(--pwc-ink); }
 .sitter-availability__panel {
