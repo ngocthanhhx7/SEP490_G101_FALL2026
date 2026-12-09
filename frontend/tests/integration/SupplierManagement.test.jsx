@@ -697,4 +697,46 @@ describe('Supplier Management UX fixes (FE-1..FE-9)', () => {
       phone: '02838123456'
     })));
   });
+
+  test('FE-10 rejects +840 phones on create and edit without calling API, while normalizing valid +84 and landline phones', async () => {
+    const phoneError = 'Vui lòng nhập số điện thoại hợp lệ: di động 10 số, máy bàn 11 số bắt đầu bằng 02, hoặc dạng +84.';
+    const api = fakeApi();
+    show(api);
+
+    // Create: reject +84012345678 and +84 (012) 345 678 without calling createSupplier.
+    fireEvent.click(await screen.findByRole('button', { name: '+ Thêm nhà cung cấp' }));
+    fillNew({ name: 'Cơ sở Phúc Lộc', phone: '+84012345678' });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nhà cung cấp' }));
+    expect(await screen.findByText(phoneError)).toBeVisible();
+    expect(screen.getByLabelText('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.createSupplier).not.toHaveBeenCalled();
+
+    type('Số điện thoại', '+84 (012) 345 678');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nhà cung cấp' }));
+    expect(await screen.findByText(phoneError)).toBeVisible();
+    expect(api.createSupplier).not.toHaveBeenCalled();
+
+    // Control create: +84 936 452 118 normalizes to 0936452118.
+    type('Số điện thoại', '+84 936 452 118');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nhà cung cấp' }));
+    await waitFor(() => expect(api.createSupplier).toHaveBeenCalledWith(expect.objectContaining({
+      phone: '0936452118'
+    })));
+
+    // Edit: open existing supplier and reject +84 (012) 345 678 without calling updateSupplier.
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa nhà cung cấp Công ty TNHH Thức ăn thú cưng Minh An' }));
+    await screen.findByDisplayValue('Công ty TNHH Thức ăn thú cưng Minh An');
+    type('Số điện thoại', '+84 (012) 345 678');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(await screen.findByText(phoneError)).toBeVisible();
+    expect(screen.getByLabelText('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.updateSupplier).not.toHaveBeenCalled();
+
+    // Control edit: (028) 3812 3456 normalizes to 02838123456.
+    type('Số điện thoại', '(028) 3812 3456');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    await waitFor(() => expect(api.updateSupplier).toHaveBeenCalledWith('s1', expect.objectContaining({
+      phone: '02838123456'
+    })));
+  });
 });

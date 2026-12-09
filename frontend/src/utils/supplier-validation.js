@@ -27,7 +27,10 @@ export function parseSupplierPhoneInput(raw) {
   if (typeof raw !== 'string') return { error: 'INVALID' };
   let normalized = raw.trim().replace(/[\s.()-]/gu, '');
   if (!normalized) return { value: '' };
-  if (normalized.startsWith('+84')) normalized = `0${normalized.slice(3)}`;
+  if (normalized.startsWith('+84')) {
+    if (normalized.startsWith('+840')) return { error: 'INVALID' };
+    normalized = `0${normalized.slice(3)}`;
+  }
   return PHONE.test(normalized) ? { value: normalized } : { error: 'INVALID' };
 }
 
