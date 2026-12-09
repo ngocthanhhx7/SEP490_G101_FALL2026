@@ -53,6 +53,27 @@ const services = [
 ];
 const catalog = { available: true, services };
 
+test('Trang dịch vụ hiện việc đã cấu hình khi chưa có bước EXECUTION', async () => {
+  const service = { ...services[1], tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi cùng bé', required: false }] };
+  renderAt('/services/cat-care-1', { available: true, services: [service] });
+  const tasks = await screen.findByRole('region', { name: 'Việc trong mỗi buổi' });
+  expect(within(tasks).getByText('Chải lông').closest('li')).toHaveTextContent('Bắt buộc');
+  expect(within(tasks).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
+  expect(within(tasks).queryByText('Danh sách công việc tiêu chuẩn chưa được công bố.')).not.toBeInTheDocument();
+});
+
+test('Trang dịch vụ giữ câu dự phòng khi chưa có việc và bước EXECUTION', async () => {
+  renderAt('/services/cat-care-1');
+  expect(await screen.findByText('Danh sách công việc tiêu chuẩn chưa được công bố.')).toBeVisible();
+});
+
+test('Trang dịch vụ ưu tiên bước EXECUTION khi đồng thời có việc dịch vụ', async () => {
+  renderAt('/services/dog-walk-1', { available: true, services: [{ ...services[0], tasks: [{ label: 'Việc dịch vụ dự phòng', required: true }] }] });
+  const tasks = await screen.findByRole('region', { name: 'Việc trong mỗi buổi' });
+  expect(within(tasks).getByText('Kiểm tra dây dắt')).toBeVisible();
+  expect(within(tasks).queryByText('Việc dịch vụ dự phòng')).not.toBeInTheDocument();
+});
+
 test('service details show its published care steps and source separately from booking', async () => {
   renderAt('/services/dog-walk-1');
   const workflow = await screen.findByRole('region', { name: 'Quy trình chăm sóc của dịch vụ' });
@@ -76,7 +97,7 @@ beforeEach(() => {
   }
 });
 
-function renderAt(path) {
+function renderAt(path, selectedCatalog = catalog) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -91,7 +112,7 @@ function renderAt(path) {
             path="/services"
             element={
               <ServiceListPage
-                loadCatalog={() => Promise.resolve({ data: catalog })}
+                loadCatalog={() => Promise.resolve({ data: selectedCatalog })}
               />
             }
           />
@@ -99,7 +120,7 @@ function renderAt(path) {
             path="/services/:serviceId"
             element={
               <ServiceDetailsPage
-                loadCatalog={() => Promise.resolve({ data: catalog })}
+                loadCatalog={() => Promise.resolve({ data: selectedCatalog })}
               />
             }
           />

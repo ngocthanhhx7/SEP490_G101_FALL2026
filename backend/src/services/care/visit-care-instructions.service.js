@@ -5,7 +5,8 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import {
   parseCareObjectId,
-  parseVisitCareInstructionsInput
+  parseVisitCareInstructionsInput,
+  CARE_INSTRUCTIONS_LIMITS
 } from '../../validators/visit-care-instructions.validator.js';
 
 export const CARE_INSTRUCTIONS_CUTOFF_MS = 2 * 60 * 60 * 1000;
@@ -28,6 +29,34 @@ function knownProfileText(entry) {
 
 function profileField(value) {
   return value ? { status: 'KNOWN', value } : { status: 'NOT_PROVIDED' };
+}
+
+export function lockedTaskIds(visit) {
+  return visit.snapshots?.serviceTasks?.length
+    ? [...visit.snapshots.serviceTasks.map(task => task.itemId), 'pet-condition']
+    : LOCKED_DEFAULT_TASK_IDS;
+}
+
+function lockedTasks(visit) {
+  const serviceTasks = visit.snapshots?.serviceTasks;
+  if (serviceTasks?.length) {
+    return [...serviceTasks.map(({ itemId, label, required }) => ({ itemId, label, required, locked: true })),
+      { itemId: 'pet-condition', label: DEFAULT_TASK_LABELS['pet-condition'], required: true, locked: true }];
+  }
+  const existingItems = new Map((visit.snapshots?.checklistItems ?? []).map(item => [item.itemId, item.label]));
+  return lockedTaskIds(visit).map(itemId => ({
+    itemId,
+    label: existingItems.get(itemId) || (itemId === 'service-scope' ? visit.snapshots?.serviceScope : null) || DEFAULT_TASK_LABELS[itemId],
+    required: true,
+    locked: true
+  }));
+}
+
+function validateReservedTaskIds(visit, tasks) {
+  const lockedIds = new Set(lockedTaskIds(visit));
+  if (tasks.some(task => (task.itemId?.startsWith('service-') || task.itemId === 'pet-condition') && !lockedIds.has(task.itemId))) {
+    fail(422, 'VALIDATION_FAILED', 'Mã việc mặc định không thuộc buổi chăm sóc.');
+  }
 }
 
 export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
@@ -53,31 +82,23 @@ export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
   });
 
   const baseItems = Array.isArray(visit.snapshots?.checklistItems) ? visit.snapshots.checklistItems : [];
-  const baseRequiredIds = new Set(Array.isArray(visit.snapshots?.checklistItemIds) ? visit.snapshots.checklistItemIds : LOCKED_DEFAULT_TASK_IDS);
+  const lockedIds = new Set(lockedTaskIds(visit));
+  const baseRequiredIds = new Set(Array.isArray(visit.snapshots?.checklistItemIds) ? visit.snapshots.checklistItemIds : lockedTaskIds(visit));
   const rawTasks = Array.isArray(saved?.tasks) && saved.tasks.length > 0
     ? saved.tasks
-    : (baseItems.length > 0
-      ? baseItems.map(item => ({
-        itemId: item.itemId,
-        label: item.label ?? DEFAULT_TASK_LABELS[item.itemId] ?? item.itemId,
-        required: item.required !== undefined ? item.required === true : baseRequiredIds.has(item.itemId),
-        locked: LOCKED_DEFAULT_TASK_IDS.includes(item.itemId)
-      }))
-      : LOCKED_DEFAULT_TASK_IDS.map(itemId => ({
-        itemId,
-        label: itemId === 'service-scope'
-          ? (visit.snapshots?.serviceScope || DEFAULT_TASK_LABELS[itemId])
-          : DEFAULT_TASK_LABELS[itemId],
-        required: true,
-        locked: true
-      })));
+    : baseItems.map(item => ({
+      itemId: item.itemId,
+      label: item.label ?? DEFAULT_TASK_LABELS[item.itemId] ?? item.itemId,
+      required: item.required !== undefined ? item.required === true : baseRequiredIds.has(item.itemId)
+    }));
 
-  const tasks = rawTasks.map(task => ({
+  // Tên và cờ bắt buộc của việc dịch vụ luôn lấy từ bản sao chốt lúc đặt.
+  const tasks = [...lockedTasks(visit), ...rawTasks.filter(task => !lockedIds.has(task.itemId)).map(task => ({
     itemId: task.itemId,
     label: task.label,
-    required: LOCKED_DEFAULT_TASK_IDS.includes(task.itemId) ? true : task.required === true,
-    locked: LOCKED_DEFAULT_TASK_IDS.includes(task.itemId)
-  }));
+    required: task.required === true,
+    locked: false
+  }))];
 
   const version = Number.isInteger(visit.currentInstructionVersion)
     ? visit.currentInstructionVersion
@@ -106,26 +127,13 @@ export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
 }
 
 function buildNormalizedTasks(visit, inputTasks) {
-  const existingItems = new Map(
-    (visit.snapshots?.checklistItems ?? []).map(item => [item.itemId, item.label])
-  );
-  const lockedTasks = LOCKED_DEFAULT_TASK_IDS.map(itemId => {
-    const fallback = itemId === 'service-scope'
-      ? (visit.snapshots?.serviceScope || DEFAULT_TASK_LABELS[itemId])
-      : DEFAULT_TASK_LABELS[itemId];
-    return {
-      itemId,
-      label: existingItems.get(itemId) || fallback,
-      required: true,
-      locked: true
-    };
-  });
-
-  const usedIds = new Set(LOCKED_DEFAULT_TASK_IDS);
+  validateReservedTaskIds(visit, inputTasks);
+  const lockedIds = new Set(lockedTaskIds(visit));
+  const usedIds = new Set(lockedIds);
   let customCounter = 1;
   const customTasks = [];
   for (const row of inputTasks) {
-    if (row.itemId && LOCKED_DEFAULT_TASK_IDS.includes(row.itemId)) continue;
+    if (lockedIds.has(row.itemId)) continue;
     let itemId = row.itemId && !usedIds.has(row.itemId) ? row.itemId : null;
     while (!itemId || usedIds.has(itemId)) {
       itemId = `custom-task-${customCounter++}`;
@@ -138,7 +146,11 @@ function buildNormalizedTasks(visit, inputTasks) {
       locked: false
     });
   }
-  return [...lockedTasks, ...customTasks];
+  const tasks = [...lockedTasks(visit), ...customTasks];
+  if (tasks.length > CARE_INSTRUCTIONS_LIMITS.maxTasks) {
+    fail(422, 'VALIDATION_FAILED', `Tối đa ${CARE_INSTRUCTIONS_LIMITS.maxTasks} việc trong một buổi.`);
+  }
+  return tasks;
 }
 
 function isVisitLocked(visit, nowMs) {
@@ -165,7 +177,8 @@ function sameCarePets(left, right) {
 
 // Published workflow tasks keep their immutable definition and their own results.
 export function additionalCareChecklist(visit) {
-  return (visit.careInstructions?.tasks ?? []).filter(item => !LOCKED_DEFAULT_TASK_IDS.includes(item.itemId));
+  const lockedIds = new Set(lockedTaskIds(visit));
+  return (visit.careInstructions?.tasks ?? []).filter(item => !lockedIds.has(item.itemId));
 }
 
 export function createVisitCareInstructionsService({ connection, clock = Date.now }) {
@@ -284,6 +297,10 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
         if (input.pets.some(pet => !selectedPetIds.has(pet.petId))) {
           fail(422, 'CARE_PET_MISMATCH', 'Pet does not belong to the selected visit');
         }
+        validateReservedTaskIds(selected, input.tasks);
+        // Khi áp dụng sang buổi khác, chỉ sao chép việc khách thêm; mỗi buổi giữ việc dịch vụ riêng.
+        const selectedLockedIds = new Set(lockedTaskIds(selected));
+        const customInputTasks = input.tasks.filter(task => !selectedLockedIds.has(task.itemId));
 
         const withinTwoHours = isWithinCutoff(selected, nowMs);
         const laterEligible = visits.filter(visit =>
@@ -347,7 +364,7 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
             careRequirements: knownProfileText(pet.careProfile?.careRequirements)
           }));
 
-          const normalizedTasks = buildNormalizedTasks(target, input.tasks);
+          const normalizedTasks = buildNormalizedTasks(target, customInputTasks);
           const checklistItems = normalizedTasks.map(({ itemId, label, required }) => ({ itemId, label, required }));
           const checklistItemIds = normalizedTasks.filter(item => item.required).map(item => item.itemId);
 

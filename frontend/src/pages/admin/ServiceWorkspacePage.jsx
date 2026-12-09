@@ -4,7 +4,8 @@ import { SERVICE_LOCATIONS } from '../../constants/service-locations.js';
 import { ServiceWorkflowBuilder } from './ServiceWorkflowBuilder.jsx';
 import { Pagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin, SlidersHorizontal } from 'lucide-react';
+import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { MAX_SERVICE_TASKS, MAX_SERVICE_TASK_LABEL_LENGTH } from '../../constants/service-tasks.js';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -12,6 +13,7 @@ import { createApiClient } from '../../services/api-client.js';
 import { Button, Dialog, Input, Notice, Select } from '../../components/ui/index.js';
 import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.jsx';
 import '../../styles/workspaces.css';
+import './service-visit-tasks.css';
 
 const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
 const states = { ACTIVE: 'Đang cung cấp', INACTIVE: 'Tạm ngừng', DRAFT: 'Bản nháp', ARCHIVED: 'Đã lưu trữ' };
@@ -25,7 +27,7 @@ const localTime = () => { const now = new Date(); return new Date(now.getTime() 
 const money = value => Number.isSafeInteger(value) ? value.toLocaleString('vi-VN') + ' ₫' : 'Chưa có giá';
 const date = value => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 const blank = () => ({
-  code: '', name: '', description: '', scope: '', species: ['DOG', 'CAT'],
+  code: '', name: '', description: '', scope: '', tasks: [], species: ['DOG', 'CAT'],
   locations: [], durationMinutes: '', state: 'ACTIVE', effectiveAt: localTime(), reason: ''
 });
 function feedbackText(error) {
@@ -38,6 +40,7 @@ function feedbackText(error) {
 function ServiceEditor({ service, mode, request, onSaved, onClose }) {
   const [form, setForm] = useState(() => service ? {
     name: service.name, description: service.description, scope: service.scope,
+    tasks: (service.tasks ?? []).map(({ label, required }) => ({ label, required })),
     species: [...service.species],
     locations: [...(service.locations ?? [])],
     durationMinutes: Number.isSafeInteger(service.durationMinutes) ? String(service.durationMinutes) : '',
@@ -50,6 +53,10 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
   const field = (key, value) => {
     setForm(previous => ({ ...previous, [key]: value }));
     setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
+  };
+  const updateTasks = tasks => {
+    field('tasks', tasks);
+    setFieldErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('tasks.'))));
   };
   async function save(event) {
     event.preventDefault();
@@ -69,6 +76,11 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
       const scope = form.scope.trim();
       if (!scope) nextErrors.scope = REQUIRED_MESSAGE;
       else if (scope.length < 3 || scope.length > 2000) nextErrors.scope = 'Phạm vi chăm sóc từ 3 đến 2000 ký tự.';
+      if (form.tasks.length > MAX_SERVICE_TASKS) nextErrors.tasks = `Tối đa ${MAX_SERVICE_TASKS} việc trong mỗi buổi.`;
+      form.tasks.forEach((task, index) => {
+        if (!task.label.trim()) nextErrors[`tasks.${index}.label`] = REQUIRED_MESSAGE;
+        else if (task.label.trim().length > MAX_SERVICE_TASK_LABEL_LENGTH) nextErrors[`tasks.${index}.label`] = `Tên việc tối đa ${MAX_SERVICE_TASK_LABEL_LENGTH} ký tự.`;
+      });
       if (!form.species.length) nextErrors.species = REQUIRED_MESSAGE;
       if (!form.locations.length) nextErrors.locations = REQUIRED_MESSAGE;
       if (needsDuration) {
@@ -92,7 +104,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
     try {
       const body = mode === 'archive'
         ? {
-            name: form.name, description: form.description, scope: form.scope,
+            name: form.name, description: form.description, scope: form.scope, tasks: form.tasks,
             species: form.species, state: 'ARCHIVED',
             effectiveAt: new Date(form.effectiveAt).toISOString(),
             reason, expectedVersion: service.version
@@ -100,13 +112,17 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
         : {
             ...(service ? { expectedVersion: service.version } : { code: form.code.trim() }),
             name: form.name.trim(), description: form.description.trim(), scope: form.scope.trim(),
+            tasks: form.tasks.map(task => ({ label: task.label.trim(), required: task.required })),
             species: form.species, locations: form.locations,
             ...(needsDuration ? { durationMinutes: Number(form.durationMinutes) } : {}),
             state: form.state, effectiveAt: new Date(form.effectiveAt).toISOString(), reason
           };
       const result = await request('/services/admin' + (service ? '/' + service.id : ''), { method: service ? 'PUT' : 'POST', body });
       if (result.pending) setError('Yêu cầu đang xử lý. Tải lại để xác nhận.'); else onSaved();
-    } catch (failure) { setError(feedbackText(failure)); } finally { setBusy(false); }
+    } catch (failure) {
+      setFieldErrors(failure.fieldErrors ?? failure.details?.fieldErrors ?? {});
+      setError(feedbackText(failure));
+    } finally { setBusy(false); }
   }
   return <form className="workspace-form" noValidate onSubmit={save}>
     {mode === 'archive' ? <p>Dịch vụ <strong>{service.name}</strong> sẽ ngừng nhận booking mới. Lịch sử và các booking hiện có được giữ lại.</p> : <>
@@ -121,7 +137,23 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
             value={form.scope} onChange={e => field('scope', e.target.value)} />
         </label>
         {fieldErrors.scope && <p className="pwc-field-error" role="alert">{fieldErrors.scope}</p>}
+        <p className="service-visit-tasks__hint">Khi dịch vụ chưa có việc trong mỗi buổi, phạm vi chăm sóc là việc đầu tiên của checklist.</p>
       </div>
+      <fieldset className="service-visit-tasks" disabled={busy}>
+        <legend>Việc trong mỗi buổi</legend>
+        {form.tasks.map((task, index) => <div className="service-visit-tasks__row" key={index}>
+          <Input label={`Tên việc ${index + 1}`} required maxLength={MAX_SERVICE_TASK_LABEL_LENGTH}
+            value={task.label} error={fieldErrors[`tasks.${index}.label`]}
+            onChange={event => updateTasks(form.tasks.map((item, position) => position === index ? { ...item, label: event.target.value } : item))} />
+          <label className="service-visit-tasks__required"><input type="checkbox" checked={task.required}
+            onChange={event => updateTasks(form.tasks.map((item, position) => position === index ? { ...item, required: event.target.checked } : item))} />Bắt buộc</label>
+          <Button variant="ghost" aria-label={`Xoá việc ${index + 1}`}
+            onClick={() => updateTasks(form.tasks.filter((_, position) => position !== index))}><Trash2 size={18} aria-hidden="true" /></Button>
+        </div>)}
+        {fieldErrors.tasks && <p className="pwc-field-error" role="alert">{fieldErrors.tasks}</p>}
+        <Button variant="secondary" disabled={form.tasks.length >= MAX_SERVICE_TASKS}
+          onClick={() => updateTasks([...form.tasks, { label: '', required: false }])}>+ Thêm việc</Button>
+      </fieldset>
       <div className="pwc-field">
         <fieldset aria-invalid={fieldErrors.species ? true : undefined}><legend>Loài áp dụng <span aria-hidden="true">*</span></legend>
           {[['DOG', 'Chó'], ['CAT', 'Mèo']].map(([value, label]) => <label key={value}><input type="checkbox" checked={form.species.includes(value)}
@@ -337,6 +369,9 @@ export function ServiceWorkspacePage({ apiRequest }) {
         {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Nơi thực hiện</h4><p>{SERVICE_LOCATIONS.filter(item => dialog.service.locations?.includes(item.value)).map(item => item.label).join(', ') || 'Chưa cấu hình'}</p>
           {Number.isSafeInteger(dialog.service.durationMinutes) && <><h4>Thời lượng mỗi buổi</h4><p>{dialog.service.durationMinutes} phút</p></>}
           <h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
+          <h4>Việc trong mỗi buổi</h4>
+          {dialog.service.tasks?.length ? <ul>{dialog.service.tasks.map((task, index) => <li key={index}>{task.label}{task.required && <strong> · Bắt buộc</strong>}</li>)}</ul>
+            : <p>Chưa có việc trong mỗi buổi.</p>}
           <h4>{dialog.service.policy?.title ?? 'Chưa xuất bản chính sách'}</h4><p>{dialog.service.policy?.body}</p><p>Giá hiệu lực: {money(dialog.service.price?.amountVnd)}</p>
           <Button variant="secondary" onClick={() => open('workflow', dialog.service)}>Xem quy trình chăm sóc</Button></div>}
       </div>}

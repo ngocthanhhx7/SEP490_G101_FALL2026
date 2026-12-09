@@ -1,5 +1,6 @@
 import { ApiError, createApiClient } from './api-client.js';
 import { normalizeServiceCategory } from '../utils/shop-grooming.js';
+import { MAX_SERVICE_TASKS, MAX_SERVICE_TASK_LABEL_LENGTH } from '../constants/service-tasks.js';
 
 const PET_SPECIES = new Set(['DOG', 'CAT']);
 
@@ -78,6 +79,10 @@ function normalizeService(service) {
     new Set(service.species).size !== service.species.length
   )
     invalidResponse();
+
+  const tasks = service.tasks ?? [];
+  if (!Array.isArray(tasks) || tasks.length > MAX_SERVICE_TASKS || tasks.some(task =>
+    !task || !nonEmptyString(task.label) || task.label.trim().length > MAX_SERVICE_TASK_LABEL_LENGTH || typeof task.required !== 'boolean')) invalidResponse();
 
   const price = service.price;
   if (
@@ -160,6 +165,7 @@ function normalizeService(service) {
     name: service.name.trim(),
     description: service.description.trim(),
     scope: service.scope.trim(),
+    tasks: Object.freeze(tasks.map(task => Object.freeze({ label: task.label.trim(), required: task.required }))),
     species: Object.freeze([...service.species]),
     price: Object.freeze({
       amountVnd: price.amountVnd,

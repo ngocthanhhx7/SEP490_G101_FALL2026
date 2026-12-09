@@ -16,6 +16,20 @@ const validService = {
   }
 };
 
+test('DTO danh mục giữ label/required của việc và tương thích phiên bản cũ', () => {
+  const normalize = service => normalizePublicCatalog({ available: true, services: [service] }).services[0];
+  expect(normalize(validService).tasks).toEqual([]);
+  expect(normalize({ ...validService, tasks: [{ taskId: 'service-task-1', label: ' Chải lông ', required: false }] }).tasks)
+    .toEqual([{ label: 'Chải lông', required: false }]);
+});
+
+test.each([
+  {}, [{ label: '', required: true }], [{ label: 'a'.repeat(201), required: true }],
+  [{ label: 'Chải lông', required: 'true' }], Array.from({ length: 16 }, () => ({ label: 'Chải lông', required: true }))
+].map(tasks => [tasks]))('DTO danh mục từ chối danh sách việc không hợp lệ: %j', tasks => {
+  expect(() => normalizePublicCatalog({ available: true, services: [{ ...validService, tasks }] })).toThrow('INVALID_RESPONSE');
+});
+
 test('catalog adapter keeps only public service fields and formats server price with its unit', () => {
   const result = normalizePublicCatalog({
     available: true,

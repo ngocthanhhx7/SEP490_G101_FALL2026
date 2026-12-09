@@ -251,7 +251,9 @@ function ServiceDetails({ service, services }) {
         <h2 id="pwc-detail-tasks-title">Việc trong mỗi buổi</h2>
         {service.careWorkflow?.steps.some(step => step.phase === 'EXECUTION') ?
           <ul>{service.careWorkflow.steps.filter(step => step.phase === 'EXECUTION').map((step, index) =>
-            <li key={index}>{step.title}</li>)}</ul> : <p>Danh sách công việc tiêu chuẩn chưa được công bố.</p>}
+            <li key={index}>{step.title}</li>)}</ul> : service.tasks?.length ?
+          <ul>{service.tasks.map((task, index) => <li key={index}>{task.label}{task.required && <strong> · Bắt buộc</strong>}</li>)}</ul>
+          : <p>Danh sách công việc tiêu chuẩn chưa được công bố.</p>}
       </section>}
       {isShopGrooming(service) && <section className="pwc-detail-section" aria-labelledby="pwc-shop-services-title">
         <h2 id="pwc-shop-services-title">Dịch vụ tại cửa hàng</h2>

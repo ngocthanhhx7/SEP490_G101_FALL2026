@@ -186,6 +186,135 @@ async function seedEvidence(sitterId, mediaId) {
   });
 }
 
+const serviceTaskSnapshot = [
+  { itemId: 'service-task-1', label: 'Chải lông', required: true },
+  { itemId: 'service-task-2', label: 'Chơi bóng', required: false }
+];
+const petConditionTask = { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true };
+
+test('UC-44 khách không xoá hoặc sửa việc dịch vụ và mỗi lần lưu giữ nguyên bản sao', async () => {
+  const startAt = new Date(nowMs + 3 * 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([{ startAt, endAt: new Date(+startAt + 3600000) }]);
+  const visitId = visits[0]._id;
+  await seedVisitServiceTasks(visitId);
+  const endpoint = `/api/v1/checkout/bookings/${booking._id}/visits/${visitId}/care-instructions`;
+  const expectedLocked = [...serviceTaskSnapshot, petConditionTask].map(task => ({ ...task, locked: true }));
+  const initial = await request(app).get(`/api/v1/checkout/bookings/${booking._id}/care-instructions`)
+    .set(authHeaders(customerSession)).expect(200);
+  expect(initial.body.data.visits[0].tasks).toEqual(expectedLocked);
+  const body = { expectedVersion: 0, pets: [{ petId }], tasks: [
+    { itemId: 'service-task-1', label: 'Tên bị khách đổi', required: false },
+    { itemId: 'service-task-2', label: 'Cho uống thuốc', required: true },
+    { itemId: 'pet-condition', label: 'Bỏ ghi nhận', required: false },
+    { label: 'Lau đồ chơi', required: false }
+  ] };
+  const first = await request(app).put(endpoint).set(authHeaders(customerSession)).send(body).expect(200);
+  expect(first.body.data.visits[0].tasks.slice(0, 3)).toEqual(expectedLocked);
+  const second = await request(app).put(endpoint).set(authHeaders(customerSession))
+    .send({ ...body, expectedVersion: first.body.data.visits[0].version, tasks: [] }).expect(200);
+  expect(second.body.data.visits[0].tasks).toEqual(expectedLocked);
+  const stored = await col('visits').findOne({ _id: visitId });
+  expect(stored.snapshots.serviceTasks).toEqual(serviceTaskSnapshot);
+  expect(stored.snapshots.checklistItems).toEqual([...serviceTaskSnapshot, petConditionTask]);
+  expect(stored.snapshots.checklistItemIds).toEqual(['service-task-1', 'pet-condition']);
+});
+
+test.each(['service-task-99', 'service-xyz', 'service-scope'])('UC-44 từ chối mã việc giả %s trước khi ghi dữ liệu', async itemId => {
+  const startAt = new Date(nowMs + 3 * 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([{ startAt, endAt: new Date(+startAt + 3600000) }]);
+  await seedVisitServiceTasks(visits[0]._id);
+  const response = await request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${visits[0]._id}/care-instructions`)
+    .set(authHeaders(customerSession)).send({ expectedVersion: 0, pets: [{ petId }],
+      tasks: [{ itemId, label: 'Cho uống thuốc', required: false }] }).expect(422);
+  expect(response.body.error.code).toBe('VALIDATION_FAILED');
+  expect((await col('visits').findOne({ _id: visits[0]._id })).version).toBe(0);
+});
+
+test('UC-44 giới hạn 30 tính cả việc khoá được tự khôi phục', async () => {
+  const startAt = new Date(nowMs + 3 * 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([{ startAt, endAt: new Date(+startAt + 3600000) }]);
+  await seedVisitServiceTasks(visits[0]._id);
+  const endpoint = `/api/v1/checkout/bookings/${booking._id}/visits/${visits[0]._id}/care-instructions`;
+  const tasks = Array.from({ length: 28 }, (_, index) => ({ label: `Việc khách ${index + 1}`, required: false }));
+  const rejected = await request(app).put(endpoint).set(authHeaders(customerSession))
+    .send({ expectedVersion: 0, pets: [{ petId }], tasks }).expect(422);
+  expect(rejected.body.error.code).toBe('VALIDATION_FAILED');
+  const accepted = await request(app).put(endpoint).set(authHeaders(customerSession))
+    .send({ expectedVersion: 0, pets: [{ petId }], tasks: tasks.slice(0, 27) }).expect(200);
+  expect(accepted.body.data.visits[0].tasks).toHaveLength(30);
+});
+
+test('UC-44 áp dụng buổi sau giữ việc riêng của từng phiên bản dịch vụ', async () => {
+  const first = new Date(nowMs + 3 * 3600000);
+  const later = new Date(nowMs + 24 * 3600000);
+  const { booking, visits, petId } = await seedBookingWithVisits([
+    { startAt: first, endAt: new Date(+first + 3600000) },
+    { startAt: later, endAt: new Date(+later + 3600000) }
+  ]);
+  await seedVisitServiceTasks(visits[0]._id);
+  const laterTasks = [{ itemId: 'service-task-1', label: 'Lau chân', required: false }];
+  await col('visits').updateOne({ _id: visits[1]._id }, { $set: {
+    'snapshots.serviceTasks': laterTasks,
+    'snapshots.checklistItems': [...laterTasks, petConditionTask],
+    'snapshots.checklistItemIds': ['pet-condition']
+  } });
+  const response = await request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${visits[0]._id}/care-instructions`)
+    .set(authHeaders(customerSession)).send({ expectedVersion: 0, pets: [{ petId }],
+      tasks: [...serviceTaskSnapshot, petConditionTask, { label: 'Lau đồ chơi', required: false }],
+      applyToLater: true, targetVersions: [{ visitId: String(visits[1]._id), version: 0 }] }).expect(200);
+  expect(response.body.data.updatedVisitIds).toHaveLength(2);
+  const savedFirst = await col('visits').findOne({ _id: visits[0]._id });
+  const savedLater = await col('visits').findOne({ _id: visits[1]._id });
+  expect(savedFirst.snapshots.serviceTasks).toEqual(serviceTaskSnapshot);
+  expect(savedLater.snapshots.serviceTasks).toEqual(laterTasks);
+  expect(savedFirst.careInstructions.tasks.slice(0, 2)).toEqual(serviceTaskSnapshot.map(task => ({ ...task, locked: true })));
+  expect(savedLater.careInstructions.tasks).toEqual([
+    { ...laterTasks[0], locked: true }, { ...petConditionTask, locked: true },
+    { itemId: 'custom-task-1', label: 'Lau đồ chơi', required: false, locked: false }
+  ]);
+});
+
+test.each(['legacy', 'versioned'])('UC-44 sitter thực hiện đúng việc bắt buộc và tách việc khách trong buổi %s', async mode => {
+  const startAt = new Date(nowMs - 20 * 60000);
+  const sitterId = new mongoose.Types.ObjectId(sitterSession.user.id);
+  const { visits } = await seedBookingWithVisits([{ sitterId, state: 'IN_PROGRESS', startAt, endAt: new Date(nowMs + 40 * 60000) }]);
+  const visitId = visits[0]._id;
+  await seedVisitServiceTasks(visitId);
+  await col('visits').updateOne({ _id: visitId }, { $set: {
+    checkInAt: startAt,
+    careInstructions: { version: 1, tasks: [...serviceTaskSnapshot, petConditionTask,
+      { itemId: 'custom-task-1', label: 'Lau đồ chơi', required: true }] }
+  } });
+  const versioned = mode === 'versioned';
+  if (versioned) await seedWorkflow(visitId);
+  const execution = await request(app).get(`/api/v1/visits/${visitId}/execution`).set(authHeaders(sitterSession)).expect(200);
+  expect(execution.body.data.checklistItemIds).toEqual(versioned ? ['custom-task-1'] : ['service-task-1', 'pet-condition']);
+  if (versioned) expect(execution.body.data.checklistItems.map(task => task.itemId)).toEqual(['custom-task-1']);
+  const partialItems = versioned ? [] : [{ itemId: 'service-task-2', status: 'DONE' }, { itemId: 'pet-condition', status: 'DONE' }];
+  const failedSave = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-partial'))
+    .send({ expectedVersion: 0, items: partialItems }).expect(422);
+  expect(failedSave.body.error.code).toBe('CHECKLIST_INVALID');
+  const mediaId = '4'.repeat(64);
+  await seedEvidence(sitterSession.user.id, mediaId);
+  const failedCheckout = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-blocked'))
+    .send({ expectedVersion: 0, mediaId, customerNote: 'Bé ăn uống bình thường.' }).expect(409);
+  expect(failedCheckout.body.error.code).toBe('CHECKLIST_REQUIRED');
+  const requiredIds = versioned ? ['custom-task-1'] : ['service-task-1', 'pet-condition'];
+  const saved = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-complete'))
+    .send({ expectedVersion: 0, items: requiredIds.map(itemId => ({ itemId, status: 'DONE' })), customerNote: 'Bé ăn uống bình thường.' }).expect(200);
+  const completed = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-checkout'))
+    .send({ expectedVersion: saved.body.data.version, mediaId }).expect(200);
+  expect(completed.body.data.state).toBe('COMPLETED');
+});
+
+async function seedVisitServiceTasks(visitId) {
+  await col('visits').updateOne({ _id: visitId }, { $set: {
+    'snapshots.serviceTasks': serviceTaskSnapshot,
+    'snapshots.checklistItems': [...serviceTaskSnapshot, petConditionTask],
+    'snapshots.checklistItemIds': ['service-task-1', 'pet-condition']
+  } });
+}
+
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
   env.MONGO_URI = replica.getUri();

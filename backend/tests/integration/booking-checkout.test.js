@@ -28,6 +28,7 @@ import { createEmployeeDispatchService } from '../../src/services/employee-sched
 import { createBookingCarePlanService } from '../../src/services/booking-proposals/booking-care-plan.service.js';
 import { createCounterPickupService } from '../../src/services/counter-booking/counter-pickup.service.js';
 import { demoBookingWindow } from '../../src/constants/demo-booking-window.js';
+import { createServiceCatalogService } from '../../src/services/service-catalog.service.js';
 
 const responsibilityPolicyVersionId = 'synthetic-booking-v1';
 const oid = () => new mongoose.Types.ObjectId();
@@ -87,6 +88,60 @@ afterAll(async () => { await connection?.close(); await replica?.stop(); }, 3000
 beforeEach(async () => {
   await connection.collection('visits').deleteMany({});
   await connection.collection('bookings').deleteMany({});
+});
+
+test('UC-44 checkout giữ hành vi cũ khi phiên bản dịch vụ chưa có trường tasks', async () => {
+  const serviceId = services.find(service => service.code === 'home-care')._id;
+  await connection.collection('serviceversions').updateMany({ serviceId }, { $unset: { tasks: '' } });
+  const q = await quote('home-care', 1);
+  const result = await checkout.confirm(owner, input(q), 'legacy-without-tasks');
+  const saved = await connection.collection('visits').findOne({ bookingId: new mongoose.Types.ObjectId(result.id) });
+  expect(saved.snapshots).not.toHaveProperty('serviceTasks');
+  expect(saved.snapshots.checklistItemIds).toEqual(['service-scope', 'pet-condition']);
+  expect(saved.snapshots.checklistItems).toEqual([
+    { itemId: 'service-scope', label: saved.snapshots.serviceScope },
+    { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }
+  ]);
+});
+
+test('UC-44 checkout chốt việc dịch vụ theo phiên bản và Admin sửa không đổi buổi đã đặt', async () => {
+  const serviceId = services.find(service => service.code === 'home-care')._id;
+  const previous = await connection.models.ServiceVersion.findOne({ serviceId }).sort({ version: -1 }).lean();
+  const catalog = createServiceCatalogService({ connection, Service: connection.models.Service,
+    ServiceVersion: connection.models.ServiceVersion, PolicyVersion: connection.models.ServicePolicyVersion,
+    priceProvider: { getActivePrice: async () => null }, catalogSettings: { isEnabledAt: async () => true }, clock: () => +at });
+  const body = { name: previous.name, description: previous.description, scope: previous.scope,
+    species: previous.species, state: previous.state, reason: 'Cấu hình việc cho buổi thử nghiệm' };
+  try {
+    await catalog.update({ serviceId: String(serviceId), actor: { userId: owner.userId }, body: {
+      ...body, expectedVersion: previous.version, effectiveAt: new Date(+at - 500).toISOString(),
+      tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi bóng', required: false }]
+    } });
+    const q = await quote('home-care', 1);
+    const result = await checkout.confirm(owner, input(q), 'service-tasks-snapshot');
+    const bookingId = new mongoose.Types.ObjectId(result.id);
+    const saved = await connection.collection('visits').findOne({ bookingId });
+    const serviceTasks = [
+      { itemId: 'service-task-1', label: 'Chải lông', required: true },
+      { itemId: 'service-task-2', label: 'Chơi bóng', required: false }
+    ];
+    expect(saved.snapshots.serviceTasks).toEqual(serviceTasks);
+    expect(saved.snapshots.checklistItems).toEqual([...serviceTasks,
+      { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true }]);
+    expect(saved.snapshots.checklistItemIds).toEqual(['service-task-1', 'pet-condition']);
+    expect(saved.snapshots.checklistItems.some(task => task.itemId === 'service-scope')).toBe(false);
+    const booking = await connection.collection('bookings').findOne({ _id: bookingId });
+    expect(booking.checkoutSnapshot.customerVisits[0].snapshots.serviceTasks).toEqual(serviceTasks);
+    await catalog.update({ serviceId: String(serviceId), actor: { userId: owner.userId }, body: {
+      ...body, expectedVersion: previous.version + 1, effectiveAt: new Date(+at - 250).toISOString(),
+      tasks: [{ label: 'Lau chân', required: false }]
+    } });
+    expect((await connection.collection('visits').findOne({ _id: saved._id })).snapshots).toEqual(saved.snapshots);
+    expect((await connection.collection('bookings').findOne({ _id: bookingId })).checkoutSnapshot).toEqual(booking.checkoutSnapshot);
+  } finally {
+    // Các bài khác tiếp tục dùng phiên bản danh mục tổng hợp ban đầu.
+    await connection.collection('serviceversions').deleteMany({ serviceId, version: { $gt: previous.version } });
+  }
 });
 
 test('checkout orders a reversed request chronologically in its response, saved snapshot and care shifts', async () => {

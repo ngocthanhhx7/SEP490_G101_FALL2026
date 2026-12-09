@@ -30,9 +30,9 @@ test('checklist requires a reason for skipped work and sends only the current vi
   const api = { execution: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 5, state: 'IN_PROGRESS', checklistItemIds: ['pet-condition'], checklist: [] } }),
     executeVisit: jest.fn().mockResolvedValue({ data: {} }) };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'SKIPPED' } });
+  fireEvent.change(await screen.findByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'SKIPPED' } });
   expect(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Lý do không thực hiện: Kiểm tra tình trạng thú cưng'), { target: { value: 'Cần bác sĩ kiểm tra theo yêu cầu chủ nuôi' } });
+  fireEvent.change(screen.getByLabelText('Lý do không thực hiện: Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'Cần bác sĩ kiểm tra theo yêu cầu chủ nuôi' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' }));
   await waitFor(() => expect(api.executeVisit).toHaveBeenCalledWith('visit', 'checklists', { expectedVersion: 5,
     items: [{ itemId: 'pet-condition', status: 'SKIPPED', reason: 'Cần bác sĩ kiểm tra theo yêu cầu chủ nuôi' }] }, expect.any(String)));
@@ -59,10 +59,10 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
   expect(save()).toBeDisabled();
   fireEvent.change(service, { target: { value: 'DONE' } });
   expect(save()).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'SKIPPED' } });
+  fireEvent.change(screen.getByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'SKIPPED' } });
   expect(save()).toBeDisabled();
   const reason = 'Đã kiểm tra trước đó';
-  const skipReason = () => screen.getByLabelText('Lý do không thực hiện: Kiểm tra tình trạng thú cưng');
+  const skipReason = () => screen.getByLabelText('Lý do không thực hiện: Ghi nhận tình trạng thú cưng sau chăm sóc');
   fireEvent.change(skipReason(), { target: { value: reason } });
   fireEvent.click(save());
   expect(await screen.findByText('Checklist đã được lưu.')).toBeVisible();
@@ -111,7 +111,7 @@ test('ST-BKG-08 preserves an unsaved customer note across checklist save and sav
   const note = await screen.findByLabelText('Ghi chú cho khách');
   expect(note).toHaveValue('Ghi chú đã lưu');
   fireEvent.change(note, { target: { value: 'Milo uống đủ nước.' } });
-  fireEvent.change(screen.getByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'DONE' } });
+  fireEvent.change(screen.getByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'DONE' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' }));
   expect(await screen.findByText('Checklist đã được lưu.')).toBeVisible();
   expect(api.executeVisit).toHaveBeenNthCalledWith(1, 'visit', 'checklists', { expectedVersion: 5,
@@ -206,7 +206,7 @@ test('check-out stays disabled until the checklist is saved on the server', asyn
   const row = { visitId: 'visit', version: 2, state: 'IN_PROGRESS', checklistItemIds: ['pet-condition'], checklist: [] };
   const api = { execution: jest.fn().mockResolvedValue({ data: row }), uploadEvidence: jest.fn(), executeVisit: jest.fn() };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'DONE' } });
+  fireEvent.change(await screen.findByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'DONE' } });
   fireEvent.change(screen.getByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
   expect(screen.getByRole('button', { name: 'Check-out hoàn tất ca' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' })).toBeEnabled();

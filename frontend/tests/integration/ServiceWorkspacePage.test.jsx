@@ -154,3 +154,63 @@ test('Staff cannot find a service location mutation action', async () => {
   fireEvent.click((await screen.findAllByRole('button', { name: /^Thao tác Dịch vụ/ }))[0]);
   expect(screen.queryByRole('menuitem', { name: 'Nơi thực hiện' })).not.toBeInTheDocument();
 });
+
+test('Admin thêm, xoá, đánh dấu bắt buộc và gửi tên việc đã trim khi tạo dịch vụ', async () => {
+  const request = setup();
+  await screen.findByText('Hiển thị 1–10 trên 13 dịch vụ');
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo dịch vụ' }));
+  const dialog = screen.getByRole('dialog');
+  for (const [label, value] of [['Mã dịch vụ', 'new-care'], ['Tên dịch vụ', 'Chăm sóc mới'], ['Phạm vi chăm sóc', 'Chăm sóc tại cửa hàng'], ['Lý do thay đổi', 'Thêm dịch vụ mới']]) {
+    fireEvent.change(within(dialog).getByLabelText(new RegExp(label)), { target: { value } });
+  }
+  fireEvent.click(within(dialog).getByLabelText('Tại cửa hàng / trung tâm'));
+  fireEvent.click(within(dialog).getByRole('button', { name: '+ Thêm việc' }));
+  fireEvent.change(within(dialog).getByLabelText(/Tên việc 1/), { target: { value: '  Chải lông  ' } });
+  fireEvent.click(within(dialog).getByLabelText('Bắt buộc'));
+  fireEvent.click(within(dialog).getByRole('button', { name: '+ Thêm việc' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xoá việc 2' }));
+  expect(within(dialog).queryByLabelText(/Tên việc 2/)).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo dịch vụ' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/services/admin', expect.objectContaining({ method: 'POST',
+    body: expect.objectContaining({ tasks: [{ label: 'Chải lông', required: true }] }) })));
+});
+
+test('Admin chỉ thêm tối đa 15 việc và tên trống hiển thị MSG01 tại ô nhập', async () => {
+  const request = setup([{ ...services[0], durationMinutes: 60 }]);
+  await action('Chỉnh sửa');
+  const dialog = screen.getByRole('dialog');
+  const add = within(dialog).getByRole('button', { name: '+ Thêm việc' });
+  for (let index = 0; index < 15; index++) fireEvent.click(add);
+  expect(add).toBeDisabled();
+  expect(within(dialog).getAllByLabelText(/Tên việc /)).toHaveLength(15);
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Bổ sung việc' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+  const input = within(dialog).getByLabelText(/Tên việc 1 \*/);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(document.getElementById(input.getAttribute('aria-describedby'))).toHaveTextContent('Trường này là bắt buộc.');
+  expect(request.mock.calls.some(([, options]) => options?.method)).toBe(false);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xoá việc 15' }));
+  expect(add).toBeEnabled();
+});
+
+test('Admin chỉnh sửa việc đã có và thấy lỗi thuốc ở đúng dòng', async () => {
+  const request = setup([{ ...services[0], durationMinutes: 60, tasks: [{ taskId: 'service-task-1', label: 'Chải lông', required: false }] }]);
+  await action('Chỉnh sửa');
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText(/Tên việc 1/), { target: { value: 'Cho uống thuốc' } });
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Cập nhật việc' } });
+  request.mockRejectedValueOnce({ status: 422, code: 'MEDICATION_TASK_NOT_ALLOWED', fieldErrors: { 'tasks.0.label': 'Không được thêm việc cho thú cưng dùng thuốc.' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await within(dialog).findByText('Không được thêm việc cho thú cưng dùng thuốc.')).toBeVisible();
+  expect(within(dialog).getByLabelText(/Tên việc 1/)).toHaveAttribute('aria-invalid', 'true');
+  expect(request).toHaveBeenLastCalledWith('/services/admin/1', expect.objectContaining({ method: 'PUT',
+    body: expect.objectContaining({ tasks: [{ label: 'Cho uống thuốc', required: false }], expectedVersion: 2 }) }));
+});
+
+test('Hộp xem dịch vụ hiển thị việc và nhãn bắt buộc', async () => {
+  setup([{ ...services[0], tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi cùng bé', required: false }] }]);
+  await action('Xem chi tiết');
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('Chải lông').closest('li')).toHaveTextContent('Bắt buộc');
+  expect(within(dialog).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
+});
