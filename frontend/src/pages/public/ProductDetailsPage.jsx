@@ -131,10 +131,10 @@ export function ProductDetailsPage() {
   }
 
   const back = <CatalogBackLink fallback="/products" label="Tất cả sản phẩm" className="pwc-cat-back pwc-action-link" />;
-  if (resource.status === 'loading') return <section className="pwc-shop pwc-product-detail-page">{back}<Notice state="loading" title="Đang tải sản phẩm…" /></section>;
+  if (resource.status === 'loading') return <section className="pwc-cat-surface pwc-shop pwc-product-detail-page">{back}<Notice state="loading" title="Đang tải sản phẩm…" /></section>;
   if (!product) {
     const missing = resource.httpStatus === 404 || resource.status === 'empty';
-    return <section className="pwc-shop pwc-product-detail-page">{back}<Notice state={missing ? 'empty' : 'error'}
+    return <section className="pwc-cat-surface pwc-shop pwc-product-detail-page">{back}<Notice state={missing ? 'empty' : 'error'}
       title={missing ? 'Không tìm thấy sản phẩm' : 'Chưa tải được sản phẩm'}
       action={missing ? undefined : <Button variant="secondary" onClick={resource.retry}>Thử lại</Button>}>
       {missing ? 'Sản phẩm không tồn tại hoặc không còn được bán.' : 'Kiểm tra kết nối rồi thử lại.'}
@@ -142,7 +142,7 @@ export function ProductDetailsPage() {
   }
   const stockStatus = productStockStatus(product);
 
-  return <section className="pwc-shop pwc-product-detail-page" aria-labelledby="product-title">
+  return <section className="pwc-cat-surface pwc-shop pwc-product-detail-page" aria-labelledby="product-title">
     {back}
     <div className="pwc-shop-split pwc-shop-split--detail">
       <div className="pwc-shop-panel"><ProductGallery key={product.id} product={product} /></div>

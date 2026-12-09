@@ -26,7 +26,7 @@ import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import '../../styles/public-catalog-system.css';
 import './service-catalog.css';
 
-const DESKTOP_PAGE_SIZE = 12;
+const DESKTOP_PAGE_SIZE = 18;
 const MOBILE_PAGE_STEP = 6;
 
 const validSpecies = new Set(SPECIES_OPTIONS.map((item) => item.value));

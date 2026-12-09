@@ -166,13 +166,30 @@ function VersionEditor({ service, mode, request, onSaved }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const rows = mode === 'combo' ? resource.data?.policies ?? [] : resource.data?.prices ?? [];
   const latest = rows.find(row => row.version === resource.data?.latestVersion);
+  const toBps = value => (/^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN);
+  const comboPerVisitBps = perVisit === '' ? (latest?.comboPerVisitBps ?? 0) : toBps(perVisit);
+  const comboMaxBps = maximum === '' ? (latest?.comboMaxBps ?? 0) : toBps(maximum);
+  const validComboInputs = Number.isSafeInteger(comboPerVisitBps) && comboPerVisitBps >= 0 && comboPerVisitBps <= 1000
+    && Number.isSafeInteger(comboMaxBps) && comboMaxBps >= 0 && comboMaxBps <= 1000;
+  const comboExceedsMax = mode === 'combo' && validComboInputs && comboPerVisitBps > comboMaxBps;
+  const comboReachesCapInOneVisit = mode === 'combo' && validComboInputs && comboPerVisitBps > 0 && comboPerVisitBps >= comboMaxBps;
+  const comboPreview = [1, 2, 5, 10].map(visits => ({
+    visits,
+    pct: validComboInputs ? (Math.min(visits * comboPerVisitBps, comboMaxBps) / 100).toLocaleString('vi-VN') + '%' : '—'
+  }));
   async function save(event) {
     event.preventDefault(); if (busy || resource.status !== 'success') return;
-    const toBps = value => /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN;
-    const comboPerVisitBps = perVisit === '' ? latest?.comboPerVisitBps : toBps(perVisit);
-    const comboMaxBps = maximum === '' ? latest?.comboMaxBps : toBps(maximum);
-    if (mode === 'combo' ? !Number.isSafeInteger(comboPerVisitBps) || !Number.isSafeInteger(comboMaxBps)
-      : !/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(Number(amount))) { setError('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.'); return; }
+    if (mode === 'combo') {
+      if (!validComboInputs) { setError('Nhập tỷ lệ hợp lệ từ 0% đến 10%, tối đa 2 chữ số thập phân.'); return; }
+      if (comboExceedsMax) { setError('Mức giảm mỗi lượt không được lớn hơn mức giảm tối đa.'); return; }
+      if (comboReachesCapInOneVisit) {
+        setError('Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa để ưu đãi tăng dần theo số buổi (nhập 0 và 0 để tắt ưu đãi).');
+        return;
+      }
+    } else if (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(Number(amount))) {
+      setError('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const body = { expectedVersion: resource.data.latestVersion, effectiveAt: new Date(effectiveAt).toISOString(), reason,
@@ -190,7 +207,25 @@ function VersionEditor({ service, mode, request, onSaved }) {
       <form className="workspace-form" onSubmit={save}><h3>{mode === 'combo' ? 'Điều chỉnh ưu đãi nhiều buổi' : 'Cập nhật giá'}</h3>
         {mode === 'combo' ? <><Input label="Giảm mỗi lượt (%)" type="number" min="0" max="10" step="0.01" value={perVisit || (perVisit === '0' ? '0' : '')} placeholder={String((latest?.comboPerVisitBps ?? 0) / 100)} onChange={e => setPerVisit(e.target.value)} />
           <Input label="Giảm tối đa (%)" type="number" min="0" max="10" step="0.01" value={maximum} placeholder={String((latest?.comboMaxBps ?? 0) / 100)} onChange={e => setMaximum(e.target.value)} />
-          <p>Áp dụng trên tiền dịch vụ trước phụ phí. Booking đã tạo giữ giá và ưu đãi đã xác nhận.</p></>
+          <div className="pwc-combo-preview" aria-label="Xem trước mức giảm theo số buổi">
+            <p className="pwc-combo-preview__title">Xem trước mức giảm theo số buổi</p>
+            <dl className="pwc-combo-preview__grid">
+              {comboPreview.map(item => (
+                <div key={item.visits}>
+                  <dt>{item.visits} buổi</dt>
+                  <dd>{item.pct}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="pwc-combo-preview__note">Công thức: min(số buổi × giảm mỗi lượt, giảm tối đa) trên tiền dịch vụ trước phụ phí (áp dụng từ buổi đầu tiên). Booking đã tạo giữ giá và ưu đãi đã xác nhận.</p>
+          </div>
+          {(comboExceedsMax || comboReachesCapInOneVisit) && (
+            <Notice state="warning" title="Mức giảm mỗi lượt cần nhỏ hơn trần tối đa">
+              {comboExceedsMax
+                ? 'Mức giảm mỗi lượt đang vượt quá mức giảm tối đa.'
+                : 'Nếu giữ mức này, khách đặt 1 buổi đã đạt mức giảm tối đa. Hãy đặt giảm mỗi lượt nhỏ hơn trần tối đa (hoặc nhập 0 và 0 để tắt).'}
+            </Notice>
+          )}</>
           : <><Input label="Giá (VND)" required inputMode="numeric" pattern="(0|[1-9][0-9]*)" value={amount} onChange={e => setAmount(e.target.value)} />
             <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unit} onChange={e => setUnit(e.target.value)} /></>}
         <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />

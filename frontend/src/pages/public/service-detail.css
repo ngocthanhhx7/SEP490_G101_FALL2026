@@ -12,7 +12,7 @@
 
 .pwc-page.pwc-service-details-page :is(h1, h2, h3, h4) {
   font-family: var(--pwc-font-body);
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-weight: 800;
   line-height: 1.2;
 }
@@ -49,7 +49,7 @@
 }
 
 .pwc-service-details-page a:not(.pwc-button) {
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   text-underline-offset: 0.2em;
 }
 
@@ -81,7 +81,7 @@
   margin-bottom: 0.65rem;
   border-radius: 999px;
   background: var(--detail-panel);
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -128,7 +128,7 @@
 .pwc-detail-facts svg {
   width: 1rem;
   height: 1rem;
-  color: var(--pwc-cat-secondary, #8053a6);
+  color: var(--pwc-cat-accent, #8053a6);
 }
 
 .pwc-detail-rate {
@@ -156,7 +156,7 @@
 }
 
 .pwc-detail-rate-main strong {
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-size: clamp(1.5rem, 2.8vw, 2.1rem);
   font-weight: 800;
   line-height: 1.18;
@@ -191,7 +191,7 @@
   border: 0;
   border-radius: 0.55rem;
   background: transparent;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font: inherit;
   font-size: 0.85rem;
   font-weight: 700;
@@ -265,7 +265,7 @@
   gap: 0.55rem;
   padding: 0.75rem;
   font-weight: 700;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
 }
 
 .pwc-hero-visual-caption {
@@ -309,14 +309,14 @@
   height: 38px;
   border-radius: 11px;
   background: var(--detail-panel);
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   flex: none;
 }
 
 .pwc-svc-trust-card strong {
   display: block;
   font-size: 0.94rem;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
 }
 
 .pwc-svc-trust-card p {
@@ -377,7 +377,7 @@
 .pwc-svc-sticky-head strong {
   display: block;
   font-size: 0.98rem;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
 }
 
 .pwc-svc-sticky-price {
@@ -385,7 +385,7 @@
   margin-top: 0.15rem;
   font-size: 1.05rem;
   font-weight: 800;
-  color: var(--pwc-cat-secondary, #8053a6);
+  color: var(--pwc-cat-accent, #8053a6);
   font-variant-numeric: tabular-nums;
 }
 
@@ -407,7 +407,7 @@
 }
 
 .pwc-svc-sticky-meta svg {
-  color: var(--pwc-cat-secondary, #8053a6);
+  color: var(--pwc-cat-accent, #8053a6);
 }
 
 .pwc-svc-sticky-jumps {
@@ -493,7 +493,7 @@
   height: 32px;
   border-radius: 10px;
   background: #ffffff;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   border: 1px solid rgb(53 16 79 / 0.1);
 }
 
@@ -580,7 +580,7 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: var(--pwc-cat-primary, #35104f);
+  background: var(--pwc-cat-brand, #35104f);
   color: #ffffff;
 }
 
@@ -590,7 +590,7 @@
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--pwc-cat-secondary, #8053a6);
+  color: var(--pwc-cat-accent, #8053a6);
 }
 
 .pwc-care-phase-card ol {
@@ -632,7 +632,7 @@
   height: 22px;
   border-radius: 50%;
   background: var(--detail-panel);
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-size: 0.76rem;
   font-weight: 800;
   flex: none;
@@ -653,7 +653,7 @@
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
   background: #f3edf9;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-size: 0.78rem;
   font-weight: 700;
 }
@@ -678,7 +678,7 @@
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: var(--pwc-cat-secondary, #8053a6);
+  color: var(--pwc-cat-accent, #8053a6);
   margin-bottom: 0.25rem;
 }
 
@@ -691,7 +691,7 @@
 .pwc-pricing-summary-grid > div:first-child dd {
   font-size: 1.12rem;
   font-weight: 800;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-variant-numeric: tabular-nums;
 }
 
@@ -721,7 +721,7 @@
   height: 30px;
   border-radius: 9px;
   background: var(--detail-panel);
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
 }
 
 .pwc-detail-price-rows {
@@ -753,7 +753,7 @@
 .pwc-detail-price-rows dd {
   margin: 0;
   font-weight: 800;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -839,7 +839,7 @@
 }
 
 .pwc-booking-step-icon {
-  color: var(--pwc-cat-secondary, #8053a6);
+  color: var(--pwc-cat-accent, #8053a6);
 }
 
 .pwc-detail-booking-steps p {
@@ -872,7 +872,7 @@
 
 .pwc-shop-services-pills a[aria-current="page"] {
   background: var(--detail-panel);
-  border-color: var(--pwc-cat-primary, #35104f);
+  border-color: var(--pwc-cat-brand, #35104f);
 }
 
 .pwc-faq-list {
@@ -968,7 +968,7 @@
 }
 
 .pwc-other-service-card.is-current {
-  border-color: var(--pwc-cat-primary, #35104f);
+  border-color: var(--pwc-cat-brand, #35104f);
   background: #faf6ff;
 }
 
@@ -1013,7 +1013,7 @@
   margin-top: 0.2rem;
   font-size: 0.92rem;
   font-weight: 800;
-  color: var(--pwc-cat-primary, #35104f);
+  color: var(--pwc-cat-brand, #35104f);
   font-variant-numeric: tabular-nums;
 }
 
