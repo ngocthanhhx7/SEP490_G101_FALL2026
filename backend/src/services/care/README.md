@@ -4,9 +4,11 @@
 current active assigned employee. When projecting `pets`, it enriches each
 entry in memory with `breedName` resolved from `Pet` and `PetBreed` without
 altering `visit.snapshots.care` or its snapshot version digest. It stores an acknowledgement bound to employee
-and snapshot hash; private access notes require that acknowledgement, an active
-booking/assignment, confirmed replacement handover and the window from one hour
-before the visit until check-out. The scheduled end alone does not revoke access.
+and snapshot hash. Home access notes open only to the Pet Sitter assigned to an
+`ASSIGNED` or `IN_PROGRESS` visit of an active booking, after a replacement has
+confirmed the handover, from one hour before the visit until check-out. The
+acknowledgement is not required to read the notes; it still gates check-in.
+The scheduled end alone does not revoke access.
 It does not rebuild legacy visits from mutable owner profiles. Owner
 declarations remain unverified medical information. This read/acknowledgement
 runtime does not replace the legacy instruction-revision adapter below.

@@ -318,6 +318,16 @@ test.each(['legacy', 'versioned'])('ST-BKG-26 full flow: customer edits, sitter 
     .expect(200);
   expect(execBefore.body.data.careInstructionsPendingAck).toBe(true);
 
+  // Ghi chú vào nhà mở trong giờ dù chưa xác nhận đọc hướng dẫn mới.
+  const accessBeforeAck = await request(app)
+    .get(`/api/v1/employee-scheduling/visits/${visitId}/access-notes`)
+    .set(authHeaders(sitterSession))
+    .expect(200);
+  expect(accessBeforeAck.body.data.privateAccessNotes).toBe('Mật khẩu cửa mới 2468');
+  expect(await col('employeescheduleevents').countDocuments({
+    type: 'VisitAccessNotesViewed', visitId
+  })).toBe(1);
+
   // Backend blocks check-in with CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED
   const checkInMedia = '1'.repeat(64);
   const checkOutMedia = '2'.repeat(64);

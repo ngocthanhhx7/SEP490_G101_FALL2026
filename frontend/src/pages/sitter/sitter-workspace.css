@@ -121,6 +121,15 @@
 .employee-scheduling p.sitter-visit-address__text { overflow-wrap: break-word; }
 .sitter-visit-address__text svg { flex: 0 0 auto; margin-top: .2rem; color: #583188; }
 .sitter-visit-address .sitter-visit-address__directions { min-height: 44px; overflow-wrap: normal; word-break: normal; }
+.sitter-visit-access {
+  display: grid; justify-items: start; gap: .65rem; width: 100%; min-width: 0;
+  box-sizing: border-box; padding: 1rem; border: 1px solid #d8c7e6; border-radius: .75rem;
+  background: #faf7fd; color: #281f35; font-family: inherit; overflow-wrap: anywhere;
+}
+.sitter-workspace .sitter-visit-access h2 { margin: 0; font: inherit; font-weight: 800; font-size: 1.1rem; }
+.sitter-visit-access p { margin: 0; font-size: 1rem; max-width: 100%; }
+.sitter-visit-access .pwc-button { min-height: 44px; max-width: 100%; white-space: normal; }
+.sitter-visit-access .sitter-visit-access__note { white-space: pre-wrap; user-select: text; color: #281f35; font-size: 1rem; }
 .sitter-workspace__secondary-footer { margin-top: 1rem; display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
 
 .sitter-payroll .sitter-availability__jump { margin-block: .75rem; }
