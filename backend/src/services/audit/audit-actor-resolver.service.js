@@ -1,9 +1,12 @@
 import { Types } from 'mongoose';
+import {
+  AUDIT_MIGRATION_HINT_PATTERN,
+  AUDIT_SYSTEM_STRING_ACTORS
+} from '../../constants/admin-audit.js';
 import { canonicalizeContact } from '../contact-crypto.service.js';
 
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
-const SYSTEM_STRING_ACTORS = new Set(['SYSTEM', 'AUTO', 'WORKER', 'CRON', 'SCHEDULER']);
-const MIGRATION_HINT_PATTERN = /\b(migration|provisioning|actorId identifies the system migration)\b/i;
+const SYSTEM_STRING_ACTORS = new Set(AUDIT_SYSTEM_STRING_ACTORS);
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -176,7 +179,7 @@ export function createAuditActorResolver({ db, contactCrypto = null }) {
       const user = oid ? usersById.get(String(oid)) : null;
 
       if (!user) {
-        if (req?.actorKind === 'MIGRATION' || MIGRATION_HINT_PATTERN.test(req?.reason ?? '')) {
+        if (req?.actorKind === 'MIGRATION' || AUDIT_MIGRATION_HINT_PATTERN.test(req?.reason ?? '')) {
           return {
             type: 'SYSTEM',
             subtype: 'MIGRATION',

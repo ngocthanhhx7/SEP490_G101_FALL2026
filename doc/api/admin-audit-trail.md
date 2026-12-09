@@ -48,6 +48,7 @@ Baseline verified on `develop` at commit `0c5314409eab8a04d4d63e6c4454327bc799a7
 ## 4. Actor Identity & Privacy
 
 - Batch lookup on `users` and `contacts` (AES-256-GCM decrypted on demand for matched page actors only; never logged or stored plaintext in audit collections).
+- Adapter pushdown & bounded multi-batch scanning: `actorType`, `role`, `module`, `outcome`, and `action` filters are pushed down to Mongo queries where indexed/typed, and post-filtered sources continue scanning with source-local cursors across bounded batches (`maxScanBatches = 25`, `scanTimeBudgetMs = 4000`) until `limit + 1` matches are found or the source is exhausted (reporting non-fatal `SOURCE_SCAN_LIMIT` in `partialFailures` if a bounded scan hits its ceiling).
 - Email search canonicalizes input (`EMAIL`) and computes `HMAC-SHA256` `lookupKey` via `contactCrypto.lookup` to query `contacts` with `IXSCAN` — never decrypts the full `contacts` collection.
 - `account_contact_audit_events` is batch-checked for `CONTACT_REPLACED` (`channel: 'EMAIL'`) occurring after `event.occurredAt` to flag `emailChangedSinceEvent: true`.
 - Missing historical `actorRole` remains `null` (`UNKNOWN` in UI) — never fabricated as `PET_SITTER`.

@@ -183,3 +183,8 @@ export const AUDIT_SENSITIVE_FIELD_PATTERNS = Object.freeze([
   'password',
   'secret'
 ]);
+
+export const AUDIT_SYSTEM_STRING_ACTORS = Object.freeze(['SYSTEM', 'AUTO', 'WORKER', 'CRON', 'SCHEDULER']);
+export const AUDIT_MIGRATION_HINT_PATTERN = /\b(migration|provisioning|actorId identifies the system migration)\b/i;
+export const AUDIT_SYSTEM_STRING_REGEX = /^\s*(SYSTEM|AUTO|WORKER|CRON|SCHEDULER)?\s*$/i;
+export const AUDIT_SYSTEM_NONEMPTY_STRING_REGEX = /^\s*(SYSTEM|AUTO|WORKER|CRON|SCHEDULER)\s*$/i;

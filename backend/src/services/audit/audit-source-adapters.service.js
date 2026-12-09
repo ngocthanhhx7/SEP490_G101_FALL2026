@@ -2,8 +2,11 @@ import { Types } from 'mongoose';
 import {
   AUDIT_ACTION_CATALOG,
   AUDIT_CATEGORY_TABS,
+  AUDIT_MIGRATION_HINT_PATTERN,
   AUDIT_RESOURCES,
-  AUDIT_SOURCES
+  AUDIT_SOURCES,
+  AUDIT_SYSTEM_NONEMPTY_STRING_REGEX,
+  AUDIT_SYSTEM_STRING_REGEX
 } from '../../constants/admin-audit.js';
 import { displayBookingCode, stripBookingCodePrefix } from '../../utils/booking-code.js';
 
@@ -184,6 +187,36 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
     return hasPostFilter(filters) ? Math.min(FILTERED_BATCH_CAP, Math.max(limit * 8, 120)) : limit + 1;
   }
 
+  function resolveFetchLimit({ filters, limit, batchLimit }) {
+    return Number.isSafeInteger(batchLimit) && batchLimit > 0
+      ? batchLimit
+      : adapterLimit(filters, limit);
+  }
+
+  function pushActorTypeConditions({ conditions, actorField, actorType, hasReasonField = false }) {
+    if (!actorType) return;
+    if (actorType === 'SYSTEM') {
+      conditions.push({
+        $or: [
+          { [actorField]: null },
+          { [actorField]: { $exists: false } },
+          { [actorField]: AUDIT_SYSTEM_STRING_REGEX },
+          ...(hasReasonField ? [{ reason: AUDIT_MIGRATION_HINT_PATTERN }] : [])
+        ]
+      });
+      return;
+    }
+    if (actorType === 'USER' || actorType === 'UNKNOWN') {
+      conditions.push({
+        $and: [
+          { [actorField]: { $ne: null } },
+          { [actorField]: { $ne: '' } },
+          { [actorField]: { $not: AUDIT_SYSTEM_STRING_REGEX } }
+        ]
+      });
+    }
+  }
+
   // 1. System settings (systemsettingversions)
   const sysSettingAdapter = {
     key: 'sys_setting',
@@ -193,6 +226,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.module && filters.module !== 'SYSTEM') return false;
       if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -257,7 +292,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'recordedAt',
         fromAt: filters.fromAt,
@@ -275,6 +310,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         if (!key) return [];
         conditions.push({ key });
       }
+      pushActorTypeConditions({ conditions, actorField: 'changedBy', actorType: filters.actorType, hasReasonField: true });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -304,7 +340,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           maxTimeMS: MAX_TIME_MS
         })
         .sort({ recordedAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -336,6 +372,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && filters.module !== 'ACCOUNTS') return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       if (filters.category && !matchesCategoryFilter(filters.category, 'CHANGE') && !matchesCategoryFilter(filters.category, 'SECURITY')) {
         return false;
       }
@@ -392,7 +430,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'occurredAt',
         fromAt: filters.fromAt,
@@ -407,6 +445,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       } else if (filters.category === 'ACCESS') {
         return [];
       }
+      pushActorTypeConditions({ conditions, actorField: 'actorId', actorType: filters.actorType, hasReasonField: true });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -426,7 +465,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       const rows = await db.collection(AUDIT_SOURCES.user_audit.collection)
         .find(conditions.length ? { $and: conditions } : {}, { maxTimeMS: MAX_TIME_MS })
         .sort({ occurredAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -450,6 +489,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.module && filters.module !== 'ACCOUNTS') return false;
       if (!matchesCategoryFilter(filters.category, 'SECURITY')) return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -496,7 +537,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'occurredAt',
         fromAt: filters.fromAt,
@@ -506,6 +547,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         stringId: true
       });
       if (filters.action) conditions.push({ type: filters.action });
+      pushActorTypeConditions({ conditions, actorField: 'actorRef.userId', actorType: filters.actorType });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -521,7 +563,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           maxTimeMS: MAX_TIME_MS
         })
         .sort({ occurredAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -547,6 +589,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         if (filters.module && filters.module !== 'SERVICES') return false;
         if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
         if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+        if (filters.actorType === 'INTEGRATION') return false;
+        if (filters.role && filters.role !== 'UNKNOWN') return false;
         return true;
       },
       async formatDocs(docs) {
@@ -614,7 +658,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           };
         });
       },
-      async fetchPage({ filters, cursorBound, limit, searchContext }) {
+      async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
         const actorField = isWorkflow ? 'actorId' : 'changedBy';
         const conditions = buildTimeFilter({
           timeField: 'recordedAt',
@@ -636,6 +680,12 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
             return [];
           }
         }
+        pushActorTypeConditions({
+          conditions,
+          actorField,
+          actorType: filters.actorType,
+          hasReasonField: !isWorkflow
+        });
         if (filters.actorId) {
           const oid = toOid(filters.actorId);
           if (!oid) return [];
@@ -661,7 +711,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         const rows = await db.collection(collection)
           .find(conditions.length ? { $and: conditions } : {}, { maxTimeMS: MAX_TIME_MS })
           .sort({ recordedAt: -1, _id: -1 })
-          .limit(adapterLimit(filters, limit))
+          .limit(resolveFetchLimit({ filters, limit, batchLimit }))
           .toArray();
         return this.formatDocs(rows);
       },
@@ -744,6 +794,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && !['DISPATCH_CARE', 'HR_SITTER'].includes(filters.module)) return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -833,7 +884,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'at',
         fromAt: filters.fromAt,
@@ -853,6 +904,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (!allowedTypes.length) return [];
       conditions.push({ type: { $in: allowedTypes } });
 
+      pushActorTypeConditions({ conditions, actorField: 'actorId', actorType: filters.actorType });
       if (filters.actorId) conditions.push({ actorId: filters.actorId });
       if (filters.role && filters.role !== 'UNKNOWN') {
         conditions.push({ actorRole: filters.role });
@@ -910,7 +962,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           maxTimeMS: MAX_TIME_MS
         })
         .sort({ at: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -940,6 +992,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.module && filters.module !== 'INVENTORY') return false;
       if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -986,7 +1040,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'createdAt',
         fromAt: filters.fromAt,
@@ -999,6 +1053,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         else if (filters.action === 'STOCK_ADJUSTMENT_DECREASED') conditions.push({ type: 'DECREASE' });
         else return [];
       }
+      pushActorTypeConditions({ conditions, actorField: 'recorderId', actorType: filters.actorType });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -1024,7 +1079,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           maxTimeMS: MAX_TIME_MS
         })
         .sort({ createdAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -1048,6 +1103,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.module && filters.module !== 'INVENTORY') return false;
       if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -1091,7 +1148,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'createdAt',
         fromAt: filters.fromAt,
@@ -1100,6 +1157,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         sourceKey: 'goods_rcpt'
       });
       if (filters.action && filters.action !== 'GOODS_RECEIPT_RECORDED') return [];
+      pushActorTypeConditions({ conditions, actorField: 'recorderId', actorType: filters.actorType });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -1124,7 +1182,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           maxTimeMS: MAX_TIME_MS
         })
         .sort({ createdAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -1156,6 +1214,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && filters.module !== 'HR_SITTER') return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -1202,7 +1261,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'occurredAt',
         fromAt: filters.fromAt,
@@ -1217,6 +1276,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           .map(([act]) => act);
         conditions.push({ action: { $in: matchingActions } });
       }
+      pushActorTypeConditions({ conditions, actorField: 'actorId', actorType: filters.actorType });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -1245,7 +1305,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
           maxTimeMS: MAX_TIME_MS
         })
         .sort({ occurredAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -1273,12 +1333,19 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
     'INCIDENT_REFUND_DECIDED'
   ]);
 
+  const FIN_INTEGRATION_TYPES = Object.freeze([
+    'PaymentVerified',
+    'PaymentAttemptFailed',
+    'PaymentReconciliationRequired'
+  ]);
+
   function matchingFinTypes(filters) {
     return FIN_INCLUDED_TYPES.filter(type => {
       const meta = actionMeta(type, 'FINANCE');
       if (filters.module && meta.module !== filters.module) return false;
       if (filters.outcome && (meta.defaultOutcome ?? 'SUCCESS') !== filters.outcome) return false;
       if (filters.action && type !== filters.action) return false;
+      if (filters.actorType === 'INTEGRATION' && !FIN_INTEGRATION_TYPES.includes(type)) return false;
       return true;
     });
   }
@@ -1291,7 +1358,10 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && !['FINANCE', 'DISPATCH_CARE'].includes(filters.module)) return false;
       if (filters.category && !matchesCategoryFilter(filters.category, 'CHANGE')) return false;
-      if ((filters.module || filters.outcome) && matchingFinTypes(filters).length === 0) return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
+      if ((filters.module || filters.outcome || filters.actorType === 'INTEGRATION') && matchingFinTypes(filters).length === 0) {
+        return false;
+      }
       return true;
     },
     async formatDocs(docs) {
@@ -1349,7 +1419,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'at',
         fromAt: filters.fromAt,
@@ -1358,7 +1428,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         sourceKey: 'fin_evt',
         stringId: true
       });
-      if (filters.module || filters.outcome) {
+      if (filters.module || filters.outcome || filters.actorType === 'INTEGRATION') {
         const allowedTypes = matchingFinTypes(filters);
         if (!allowedTypes.length) return [];
         conditions.push({ type: { $in: allowedTypes } });
@@ -1366,9 +1436,21 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         conditions.push({ type: filters.action });
       }
       if (filters.actorType === 'INTEGRATION') {
-        conditions.push({ $or: [{ actorId: null }, { actorId: { $exists: false } }] });
-      } else if (filters.actorType === 'USER') {
-        conditions.push({ actorId: { $ne: null } });
+        conditions.push({ $or: [{ actorId: null }, { actorId: { $exists: false } }, { actorId: '' }] });
+      } else if (filters.actorType === 'SYSTEM') {
+        conditions.push({
+          $or: [
+            {
+              $and: [
+                { type: { $nin: FIN_INTEGRATION_TYPES } },
+                { $or: [{ actorId: null }, { actorId: { $exists: false } }, { actorId: '' }] }
+              ]
+            },
+            { actorId: AUDIT_SYSTEM_NONEMPTY_STRING_REGEX }
+          ]
+        });
+      } else {
+        pushActorTypeConditions({ conditions, actorField: 'actorId', actorType: filters.actorType });
       }
       if (filters.actorId) conditions.push({ actorId: filters.actorId });
       if (filters.search) {
@@ -1393,7 +1475,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       const rows = await db.collection(AUDIT_SOURCES.fin_evt.collection)
         .find(conditions.length ? { $and: conditions } : {}, { maxTimeMS: MAX_TIME_MS })
         .sort({ at: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -1414,6 +1496,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && filters.module !== 'PAYROLL') return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       return true;
     },
     async formatDocs(docs) {
@@ -1455,7 +1539,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'at',
         fromAt: filters.fromAt,
@@ -1468,6 +1552,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       else if (filters.category === 'SECURITY') return [];
       else if (filters.category === 'CHANGE') conditions.push({ type: { $ne: 'CONTRACT_READ' } });
 
+      pushActorTypeConditions({ conditions, actorField: 'actorId', actorType: filters.actorType, hasReasonField: true });
       if (filters.actorId) {
         const oid = toOid(filters.actorId);
         if (!oid) return [];
@@ -1487,7 +1572,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       const rows = await db.collection(AUDIT_SOURCES.payroll_evt.collection)
         .find(conditions.length ? { $and: conditions } : {}, { maxTimeMS: MAX_TIME_MS })
         .sort({ at: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
@@ -1512,6 +1597,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.module && filters.module !== 'FINANCE') return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
       if (filters.actorType === 'INTEGRATION') return false;
+      if (filters.role && filters.role !== 'UNKNOWN') return false;
       if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
       return true;
     },
@@ -1556,7 +1642,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         };
       });
     },
-    async fetchPage({ filters, cursorBound, limit, searchContext }) {
+    async fetchPage({ filters, cursorBound, limit, batchLimit, searchContext }) {
       const conditions = buildTimeFilter({
         timeField: 'occurredAt',
         fromAt: filters.fromAt,
@@ -1565,9 +1651,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         sourceKey: 'settle_evt'
       });
       if (filters.action) conditions.push({ type: filters.action });
-      if (filters.actorType === 'USER') {
-        conditions.push({ actorId: { $ne: null } });
-      }
+      pushActorTypeConditions({ conditions, actorField: 'actorId', actorType: filters.actorType });
       if (filters.actorId) conditions.push({ actorId: filters.actorId });
       if (filters.search) {
         const or = [];
@@ -1582,7 +1666,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       const rows = await db.collection(AUDIT_SOURCES.settle_evt.collection)
         .find(conditions.length ? { $and: conditions } : {}, { maxTimeMS: MAX_TIME_MS })
         .sort({ occurredAt: -1, _id: -1 })
-        .limit(adapterLimit(filters, limit))
+        .limit(resolveFetchLimit({ filters, limit, batchLimit }))
         .toArray();
       return this.formatDocs(rows);
     },
