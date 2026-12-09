@@ -14,10 +14,10 @@ nghiệp vụ, backend, schema, collection hoặc VPS.
 ## Kiểm tra tự động
 
 - Lint, Vite build, architecture: PASS (build có cảnh báo kích thước chunk).
-- Lượt Jest 9 suite: 124/128 test đạt; 4 test mobile cần xác định nút
-  trong header thay vì query cả DOM (Jest không áp dụng CSS ẩn Back).
-- Sau sửa selector, chạy lại ServiceCatalogRedesign và ServiceBackLink:
-  2/2 suite, 17/17 test PASS. Không tuyên bố đây là một lượt 9 suite sạch.
+- Chạy lại trên commit `7aec5b2e`: 9/9 Jest suite, 137/137 test PASS
+  (ServiceBackLink, PublicServicePages, ServiceBookingEntry,
+  ServiceCatalogRedesign, ShopGroomingEntryPoints, PhoneAppShell,
+  RoleAccessFlow, service-booking, MobileCatalogHome).
 - Các test bao phủ route Back, fallback, lọc danh mục, khôi phục vị trí
   cuộn theo cơ chế hiện có, booking entry và hồi quy mobile shell.
 
@@ -31,9 +31,26 @@ nghiệp vụ, backend, schema, collection hoặc VPS.
 [Kết quả browser](browser-results.json): 3/3 viewport đạt, chỉ một
 nút Back hiển thị, trả đúng danh mục có query, kiểm tra bằng Chrome
 thật (viewport emulation, DOM click). Sử dụng API demo local đang chạy.
-UC25 đã qua kiểm thử tự động nhưng lượt Chrome chưa nghiệm thu được vì
-route yêu cầu phiên Customer; không tính UC25 browser hoặc toàn bộ
-E2E là PASS. Không thực hiện giao dịch hoặc thay đổi dữ liệu nghiệp vụ.
+
+| Màn UC25 | Desktop 1440×900 | Mobile 390×844 | Mobile 320×844 |
+| --- | --- | --- | --- |
+| `/booking` | [Ảnh](UC25-picker-1440.png) | [Ảnh](UC25-picker-390.png) | [Ảnh](UC25-picker-320.png) |
+| `/booking/:serviceId` | [Ảnh](UC25-selected-1440.png) | [Ảnh](UC25-selected-390.png) | [Ảnh](UC25-selected-320.png) |
+
+[Kết quả UC25](uc25-browser-results.json): Chrome chạy build trên commit
+`7aec5b2e` với backend demo Express/Mongo cô lập đang chạy, phiên Customer
+đăng nhập qua giao diện (API `/me` xác nhận role CUSTOMER). Cả 3 viewport PASS:
+
+- Danh mục có query → chi tiết → đặt dịch vụ → Back về chi tiết → Back về danh mục đúng query.
+- Mở trực tiếp `/booking` (idx 0) → Back về `/services`.
+- Mở trực tiếp `/booking/:serviceId` (idx 0) → Back về chi tiết → danh mục, không lặp.
+- Một nút Back hiển thị, cao 44 px desktop và 48 px ở header mobile; không tràn ngang document.
+
+Giới hạn: Chrome viewport emulation và DOM click, không phải thiết bị vật lý.
+Không gửi đơn mới, không thanh toán, không thay đổi dữ liệu nghiệp vụ; không
+tuyên bố full E2E đặt lịch/thanh toán. Lưu ý không chặn của reviewer về hai
+entry trùng nhau sau khi đặt lịch rồi Back từ M12 chưa được xử lý trong đợt
+bổ sung evidence này.
 
 Rà soát GitHub trước commit: develop trùng base trên; PR mở #839 không
 trùng các file sửa. MobileAppShell là file dùng chung, thay đổi giới hạn
