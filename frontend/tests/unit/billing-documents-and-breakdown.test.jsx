@@ -196,6 +196,14 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
     const modals = await screen.findAllByRole('dialog');
     expect(within(modals[0]).getAllByText('PT-GR-0901').length).toBeGreaterThanOrEqual(1);
     expect(api.read).toHaveBeenCalledWith('GROOMING', 'g'.repeat(24), expect.any(Object));
+
+    api.list.mockResolvedValueOnce({
+      items: [],
+      summary: { totalCollectedVnd: 0, totalRefundedVnd: 0, netCollectedVnd: 0, reconciliationCount: 0, pendingInvoiceCount: 0, matchedCount: 0, truncated: true }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới dữ liệu' }));
+    expect(await screen.findByText(/Không có chứng từ nào khớp với bộ lọc hiện tại/)).toBeVisible();
+    expect(screen.getByText(/Phạm vi quét lịch sử đã chạm ngưỡng tối đa/)).toBeVisible();
   });
 
   test('CustomerGroomingDetailDialog renders Payment, Progress, and Documents tabs with real calculateGroomingPayable shape', async () => {

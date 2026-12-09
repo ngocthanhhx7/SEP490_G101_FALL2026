@@ -204,7 +204,8 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
 
     const searchTrim = parsed.search;
     const searchLower = searchTrim.toLowerCase();
-    const codeSearch = searchTrim.replace(/^PT-/iu, '');
+    const matchesAllReceiptPrefixes = Boolean(searchLower) && 'pt-'.includes(searchLower);
+    const codeSearch = searchTrim.replace(/^(?:pt-|t-)/iu, '');
     const textRe = searchTrim ? new RegExp(escapeRegex(searchTrim), 'iu') : null;
     const codeRe = codeSearch ? new RegExp(escapeRegex(codeSearch), 'iu') : null;
 
@@ -323,7 +324,7 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
       } else if (parsed.invoiceState === 'NOT_DUE') {
         clauses.push({ paymentState: { $ne: 'PAID' }, state: { $ne: 'COMPLETED' } });
       }
-      if (textRe && matchedUsers.length < 1000 && !'dịch vụ chăm sóc thú cưng'.includes(searchLower)) {
+      if (textRe && codeRe && !matchesAllReceiptPrefixes && matchedUsers.length < 1000 && !'dịch vụ chăm sóc thú cưng'.includes(searchLower)) {
         const searchOr = [
           { bookingCode: codeRe },
           { code: codeRe },
@@ -331,7 +332,7 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
         ];
         if (matchedUserIds.length) searchOr.push({ customerId: { $in: matchedUserIds } });
         if (Types.ObjectId.isValid(codeSearch)) searchOr.push({ _id: oid(codeSearch) });
-        if (/^((pt-)?bk-?)?[0-9a-f]{0,8}$/iu.test(searchTrim)) {
+        if ('pt-bk-'.includes(searchLower) || /^(?:pt-bk-|t-bk-|-bk-|bk-|k-|-)?[0-9a-f]{1,8}$/iu.test(searchTrim)) {
           searchOr.push({ bookingCode: null, code: null });
         }
         clauses.push({ $or: searchOr });
@@ -454,7 +455,7 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
           ]
         });
       }
-      if (textRe && matchedUsers.length < 1000 && !'spa / grooming tại cửa hàng'.includes(searchLower)) {
+      if (textRe && codeRe && !matchesAllReceiptPrefixes && matchedUsers.length < 1000 && !'spa / grooming tại cửa hàng'.includes(searchLower)) {
         const searchOr = [
           { code: codeRe },
           { 'pets.services.name': textRe }
@@ -544,7 +545,7 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
       } else if (parsed.invoiceState === 'NOT_DUE') {
         clauses.push({ paid: { $ne: true }, status: { $nin: ['DELIVERED', 'PICKED_UP', 'COMPLETED'] } });
       }
-      if (textRe && matchedUsers.length < 1000 && !'đơn hàng sản phẩm'.includes(searchLower) && !'khách lẻ tại quầy'.includes(searchLower)) {
+      if (textRe && codeRe && !matchesAllReceiptPrefixes && matchedUsers.length < 1000 && !'đơn hàng sản phẩm'.includes(searchLower) && !'khách lẻ tại quầy'.includes(searchLower)) {
         const searchOr = [
           { code: codeRe },
           { counterCustomerName: textRe }

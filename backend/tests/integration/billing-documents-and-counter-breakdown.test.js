@@ -1044,6 +1044,34 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
     expect(searchOrderRes.body.data.items).toHaveLength(1);
     expect(searchOrderRes.body.data.summary.totalCollectedVnd).toBe(350000);
 
+    // Search by PT- prefix, PT substring, T- prefix cut, and K-<hex> _id-derived substring must not return false negatives
+    const searchPtPrefixRes = await request(app)
+      .get(`/api/v1/billing-documents?search=${encodeURIComponent('PT-')}&paymentState=PAID&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchPtPrefixRes.body.data.summary.matchedCount).toBe(3);
+    expect(searchPtPrefixRes.body.data.summary.totalCollectedVnd).toBe(700000);
+
+    const searchPtOnlyRes = await request(app)
+      .get(`/api/v1/billing-documents?search=PT&paymentState=PAID&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchPtOnlyRes.body.data.summary.matchedCount).toBe(3);
+
+    const searchTPrefixRes = await request(app)
+      .get(`/api/v1/billing-documents?search=T-GR-HIST-001&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchTPrefixRes.body.data.items).toHaveLength(1);
+
+    const kSuffix = `K-${String(olderBookingId).slice(-8).toUpperCase()}`;
+    const searchKSuffixRes = await request(app)
+      .get(`/api/v1/billing-documents?search=${encodeURIComponent(kSuffix)}&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchKSuffixRes.body.data.items).toHaveLength(1);
+    expect(searchKSuffixRes.body.data.items[0].referenceCode).toBe(olderBookingCode);
+
     // Filter paymentState=PAID returns all 3 older PAID docs across all 3 collections with exact summary
     const paidFilterRes = await request(app)
       .get(`/api/v1/billing-documents?paymentState=PAID&from=${TODAY}&to=${TODAY}`)
