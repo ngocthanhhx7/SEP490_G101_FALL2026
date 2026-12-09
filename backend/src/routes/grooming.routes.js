@@ -79,6 +79,7 @@ export function groomingRuntimeModule({
   const sitterController = createGroomingSitterController(sitterService);
 
   router.get('/staff/appointments', staff, staffController.search);
+  router.get('/staff/facility-schedule', staff, staffController.facilitySchedule);
   router.get('/staff/appointments/:id', staff, staffController.read);
   router.get('/staff/appointments/:id/refunds', staff, staffController.refunds);
   router.get('/staff/appointments/:id/photos/:photoId', staff, readPhoto);

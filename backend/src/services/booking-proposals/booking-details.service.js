@@ -34,6 +34,8 @@ function savedTerms(visit, names, areaNames) {
       weightKg: typeof pet.weightKg === 'number' && Number.isFinite(pet.weightKg) && pet.weightKg > 0 ? pet.weightKg : null
     })),
     location: visit.location ?? null,
+    baseVnd: base,
+    surchargeVnd: surcharge,
     visitPriceVnd: base === null || surcharge === null ? null : money(base + surcharge),
     requestedSitterName: personName(names, visit.requestedSitterId),
     careRequirements: [
@@ -101,6 +103,16 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
       state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
     }, { projection: { visitId: 1, sourceType: 1, state: 1, amountVnd: 1, lateFeeVnd: 1, comboDiscountAdjustmentVnd: 1, reason: 1, recordedAt: 1 }, maxTimeMS: 2000 })
       .sort({ recordedAt: -1, _id: -1 }).limit(60).toArray();
+    const paymentRows = await connection.db.collection('payments').find({
+      $or: [{ bookingId: booking._id }, { 'bookingAllocations.bookingId': booking._id }],
+      state: { $in: ['VERIFIED', 'COUNTER_VERIFIED', 'RECONCILIATION_REQUIRED'] }
+    }, {
+      projection: {
+        _id: 1, provider: 1, state: 1, receiptMoney: 1, bookingAllocations: 1,
+        counterTotalVnd: 1, counterReceiptId: 1, providerTransactionReference: 1, receivedAt: 1, verifiedAt: 1
+      },
+      maxTimeMS: 2000
+    }).sort({ verifiedAt: -1, receivedAt: -1, _id: -1 }).limit(20).toArray();
     const changeIds = [...new Set(visits.map(visit => visit.bookingChangeRequestId).filter(Boolean).map(String))]
       .filter(validOid).map(oid);
     const unassignedVisitIds = visits.filter(visit => visit.state === 'SCHEDULED' && !visit.sitterId).map(visit => visit._id);
@@ -178,9 +190,33 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
       }
       return {};
     };
+    const payments = paymentRows.map(row => {
+      const allocation = Array.isArray(row.bookingAllocations)
+        ? row.bookingAllocations.find(entry => String(entry.bookingId) === String(booking._id))
+        : null;
+      const amountVnd = money(allocation?.amountVnd) ?? money(row.receiptMoney?.amountVnd) ?? 0;
+      return {
+        id: String(row._id),
+        provider: row.provider ?? null,
+        state: row.state ?? null,
+        amountVnd,
+        ...(Number.isSafeInteger(row.counterTotalVnd) && row.counterTotalVnd !== amountVnd
+          ? { basketTotalVnd: row.counterTotalVnd } : {}),
+        ...(row.counterReceiptId ? { counterReceiptId: row.counterReceiptId } : {}),
+        ...(row.providerTransactionReference ? { transactionReference: row.providerTransactionReference } : {}),
+        paidAt: row.verifiedAt ?? row.receivedAt ?? null
+      };
+    });
+    const invoiceStatus = (booking.paymentState === 'PAID' || booking.state === 'COMPLETED')
+      ? 'PENDING_PROVIDER_CONFIG'
+      : 'NOT_DUE';
     return {
       ...(bookingCode ? { bookingCode } : {}),
       ...(includeCustomerName ? { customerName: personName(names, booking.customerId) } : {}),
+      createdChannel: booking.createdChannel ?? 'ONLINE',
+      executionWorkflow: 'VISIT_BASED',
+      bookingLocations: [...new Set(original.map(visit => visit.location).filter(Boolean))],
+      invoiceStatus,
       details: {
         consentAt: booking.checkoutSnapshot?.consentAt ?? null,
         servicePolicies: savedPolicies(booking),
@@ -197,6 +233,8 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
             includeCustomerNote: true
           }),
           location: visit.location ?? originalLocations.get(String(visit.customerVisitId ?? visit._id)) ?? null,
+          ...(visit.assignedAt ? { assignedAt: visit.assignedAt } : {}),
+          ...(visit.acceptedAt ? { acceptedAt: visit.acceptedAt } : {}),
           ...previousSlotFor(visit),
           ...(pendingOfferVisitIds.has(String(visit._id)) ? { hasPendingOffer: true } : {}),
           ...(visit.location === 'FACILITY' && visit.snapshots?.pickup ? { pickup: {
@@ -209,6 +247,7 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
           ...(visit.cancellationReason ? { cancellationReason: visit.cancellationReason } : {})
         })),
         price: savedPrice(booking, original),
+        payments,
         refunds: refundRows.map(row => ({
           id: String(row._id),
           visitId: row.visitId ? String(row.visitId) : null,

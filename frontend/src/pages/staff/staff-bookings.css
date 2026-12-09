@@ -22,9 +22,36 @@
   color: var(--pwc-text-muted, #5c6370);
 }
 
+.staff-bookings__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.staff-bookings__cta-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 0.95rem;
+  border-radius: 10px;
+  background: #4c2a85;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+
+.staff-bookings__cta-link:hover,
+.staff-bookings__cta-link:focus-visible {
+  background: #3d1f6d;
+  color: #ffffff;
+}
+
 .staff-bookings__filters {
   display: grid;
-  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(150px, 1fr)) auto;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 0.75rem;
   align-items: end;
   padding: 1rem;
@@ -173,21 +200,33 @@
   font-weight: 500;
 }
 
-.staff-bookings__view-link {
+.staff-bookings__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.staff-bookings__view-link,
+.staff-bookings__receipt-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--pwc-border-strong, #cbd2dc);
   border-radius: 8px;
+  background: #ffffff;
   color: var(--pwc-primary, #175cd3);
   font-weight: 600;
+  font-size: 0.88rem;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.staff-bookings__view-link:hover {
+.staff-bookings__view-link:hover,
+.staff-bookings__receipt-btn:hover {
   background: var(--pwc-surface-subtle, #f2f4f7);
 }
 

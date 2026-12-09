@@ -68,20 +68,19 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
     const contexts = [];
     for (const service of pet.services ?? []) {
       const serviceId = new Types.ObjectId(String(service.serviceId));
+      const pinnedPolicy = Number.isSafeInteger(service.policyVersion);
+      const pinnedPrice = Number.isSafeInteger(service.priceVersion);
       const [policy, price] = await Promise.all([
-        (Number.isSafeInteger(service.policyVersion)
+        pinnedPolicy
           ? PricingPolicy.findOne({ serviceId, version: service.policyVersion, status: 'APPROVED' })
+            .session(session).lean()
           : PricingPolicy.findOne({ serviceId, status: 'APPROVED', approvedAt: { $lte: at, $ne: null }, effectiveAt: { $lte: at } })
-            .sort({ version: -1 })
-        ).session(session).lean().then(found => found ?? PricingPolicy.findOne({
-          serviceId, status: 'APPROVED', approvedAt: { $lte: at, $ne: null }, effectiveAt: { $lte: at }
-        }).sort({ version: -1 }).session(session).lean()),
-        (Number.isSafeInteger(service.priceVersion)
+            .sort({ version: -1 }).session(session).lean(),
+        pinnedPrice
           ? PriceVersion.findOne({ serviceId, version: service.priceVersion })
+            .session(session).lean()
           : PriceVersion.findOne({ serviceId, effectiveAt: { $lte: at } }).sort({ effectiveAt: -1, version: -1 })
-        ).session(session).lean().then(found => found ?? PriceVersion.findOne({
-          serviceId, effectiveAt: { $lte: at }
-        }).sort({ effectiveAt: -1, version: -1 }).session(session).lean())
+            .session(session).lean()
       ]);
       if (!policy || !price) continue;
       contexts.push({ service, policy, price });
@@ -218,7 +217,9 @@ export function createGroomingSurchargeService({ connection, clock = Date.now })
       surchargeRuleCode: appliedCodes[0],
       surchargeRuleCodes: appliedCodes,
       surchargeLabel: labels.join(' + ').slice(0, 240),
-      surchargeVnd: amountVnd
+      surchargeVnd: amountVnd,
+      policyVersion: contexts.find(item => item.policy?.version !== undefined)?.policy?.version ?? null,
+      priceVersion: contexts.find(item => item.price?.version !== undefined)?.price?.version ?? null
     };
   }
 

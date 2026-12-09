@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import {
-  GROOMING_PET_STATUS_LABELS, MSG01, MSG32, MSG139, MSG140, MSG161, msg161, msg175
-} from '../../constants/grooming-messages.js';
+import { GROOMING_PET_STATUS_LABELS, MSG01, MSG32, MSG139, MSG140, MSG161, msg161, msg175 } from '../../constants/grooming-messages.js';
 import { formatStaffVnd, formatVietnamShortDateTime, formatVietnamTime } from '../../utils/grooming-staff-format.js';
+import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 
 function parseVndDigits(raw) {
   const cleaned = String(raw ?? '').replace(/[^\d]/g, '');
@@ -439,6 +438,7 @@ export function StaffGroomingHandBackPanel({
               {isReady && pet.surchargeVnd > 0 && (
                 <div className="staff-grooming-resolution__meta">
                   Phụ phí ({pet.surchargeLabel || 'theo bảng giá'}): +{formatStaffVnd(pet.surchargeVnd)}
+                  {pet.surchargeReason ? ` — ${pet.surchargeReason}` : ''}
                 </div>
               )}
               {!isReady && <div className="staff-grooming-resolution__meta">Không tính tiền cho bé này</div>}
@@ -707,5 +707,28 @@ export function StaffGroomingHandBackPanel({
           Đã trả
         </button>}
     </div>}
+
+    <div className="staff-grooming__handback-actions">
+      <HandBackReceiptTrigger appointmentId={record?.id} />
+    </div>
   </section>;
+}
+
+function HandBackReceiptTrigger({ appointmentId }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button
+      type="button"
+      className="staff-grooming__secondary-btn"
+      onClick={() => setOpen(true)}>
+      Xem &amp; In phiếu thu (80 mm / A4)
+    </button>
+    <PaymentReceiptModal
+      open={open}
+      onClose={() => setOpen(false)}
+      sourceType="GROOMING"
+      sourceId={appointmentId}
+      title="Phiếu xác nhận thanh toán tại cửa hàng"
+    />
+  </>;
 }

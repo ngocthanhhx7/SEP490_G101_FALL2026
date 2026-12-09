@@ -13,6 +13,14 @@ import { CounterProfileCorrection } from './CounterProfileCorrection.jsx';
 import { StaffGroomingCheckInForm } from './StaffGroomingCheckInForm.jsx';
 import { StaffGroomingHandBackPanel } from './StaffGroomingHandBackPanel.jsx';
 import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNotesHistory.jsx';
+import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
+
+const SURCHARGE_METHOD_LABELS = {
+  AT_COUNTER: 'Tại quầy',
+  PHONE_CALL: 'Gọi điện',
+  ZALO_OR_SMS: 'Zalo / SMS',
+  ONLINE_PORTAL: 'Trực tuyến'
+};
 
 export function resolveDisplayStatus(doc) {
   if (doc?.displayStatus) return doc.displayStatus;
@@ -179,6 +187,10 @@ export function StaffGroomingDetailPanel({
   onCheckInSuccess, onCheckInError, onHandBackUpdated, onHandBackError, onRetryRefunds, onCounterCorrected
 }) {
   const shopCancelReasonRef = useRef(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  useEffect(() => {
+    setReceiptOpen(false);
+  }, [record?.id]);
   useEffect(() => {
     if (action?.type === 'shop-cancel' && reasonError) {
       shopCancelReasonRef.current?.focus();
@@ -208,7 +220,7 @@ export function StaffGroomingDetailPanel({
   const refundsReady = activeRefunds.status === 'success';
   const pickupInfo = record.pickup ?? (record.hasPickup ? { pickedUpAt: record.pickedUpAt ?? null } : null);
 
-  return <section className="staff-grooming__detail-card" aria-label="Chi tiết lịch spa">
+  return <section className="staff-grooming__detail-card" aria-label="Chi tiết lịch tại cửa hàng">
     <div className="staff-grooming__detail-header">
       <div className="staff-grooming__detail-title-group">
         <p className="staff-grooming__detail-meta">
@@ -220,9 +232,17 @@ export function StaffGroomingDetailPanel({
         </p>
         <h2>{record.customerName ? record.customerName : `${record.code} — ${statusLabel}`}</h2>
       </div>
-      <span className={`staff-grooming-status staff-grooming-status--${displayStatus}`}>
-        {statusLabel}
-      </span>
+      <div className="staff-grooming__detail-header-actions">
+        <button
+          type="button"
+          className="staff-grooming__secondary-btn"
+          onClick={() => setReceiptOpen(true)}>
+          Xem &amp; In phiếu thu
+        </button>
+        <span className={`staff-grooming-status staff-grooming-status--${displayStatus}`}>
+          {statusLabel}
+        </span>
+      </div>
     </div>
 
     <dl className="staff-grooming__summary-strip">
@@ -394,10 +414,22 @@ export function StaffGroomingDetailPanel({
               <strong>Tình trạng thực tế:</strong>{' '}
               {[pet.checkInCondition, pet.confirmedDifficulty].filter(Boolean).join(' · ')}
             </p>}
-            {Number.isSafeInteger(pet.surchargeVnd) && pet.surchargeVnd > 0 && <p className="staff-grooming__surcharge-note">
-              <strong>Phụ phí:</strong> {pet.surchargeLabel ? `${pet.surchargeLabel} · ` : ''}{formatStaffVnd(pet.surchargeVnd)}
-              {pet.surchargeConsent === true ? ' (Khách đã đồng ý)' : pet.surchargeConsent === false ? ' (Khách không đồng ý)' : ''}
-            </p>}
+            {Number.isSafeInteger(pet.surchargeVnd) && pet.surchargeVnd > 0 && <div className="staff-grooming__surcharge-note">
+              <p>
+                <strong>Phụ phí:</strong> {pet.surchargeLabel ? `${pet.surchargeLabel} · ` : ''}+{formatStaffVnd(pet.surchargeVnd)}
+                {pet.surchargeConsent === true ? ' (Khách đã đồng ý)' : pet.surchargeConsent === false ? ' (Khách không đồng ý)' : ''}
+              </p>
+              {(Number.isSafeInteger(pet.surchargeBeforeVnd) && Number.isSafeInteger(pet.surchargeAfterVnd)) && (
+                <p className="staff-grooming-resolution__meta">
+                  Giá bé: {formatStaffVnd(pet.surchargeBeforeVnd)} → {formatStaffVnd(pet.surchargeAfterVnd)}
+                  {pet.surchargeConsentMethod ? ` · Xác nhận: ${SURCHARGE_METHOD_LABELS[pet.surchargeConsentMethod] ?? pet.surchargeConsentMethod}` : ''}
+                  {pet.surchargeConsentAt ? ` · ${formatVietnamShortDateTime(pet.surchargeConsentAt)}` : ''}
+                </p>
+              )}
+              {pet.surchargeReason && (
+                <p className="staff-grooming-resolution__meta">Lý do: {pet.surchargeReason}</p>
+              )}
+            </div>}
             <PetGroomingNotesHistory
               appointmentId={record.id}
               petId={pet.id}
@@ -656,5 +688,13 @@ export function StaffGroomingDetailPanel({
         Khoản hoàn chỉ được ghi nhận để kế toán Paw World chuyển tiền bên ngoài PWC, không hoàn tự động.
       </p>
     </div>
+
+    {record?.id && <PaymentReceiptModal
+      open={receiptOpen}
+      onClose={() => setReceiptOpen(false)}
+      sourceType="GROOMING"
+      sourceId={record.id}
+      title={`Phiếu xác nhận thanh toán ${record.code}`}
+    />}
   </section>;
 }

@@ -68,6 +68,6 @@ test('UC-78 keeps the Staff visit table free of customer tracking actions', asyn
   show('STAFF');
   const table = within(await screen.findByRole('table', { name: 'Các buổi chăm sóc' }));
   expect(table.getAllByRole('columnheader').map(header => header.textContent))
-    .toEqual(['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo']);
+    .toEqual(['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo', 'Địa điểm']);
   expect(table.queryByRole('link', { name: 'Theo dõi buổi' })).toBeNull();
 });

@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { BookingVisitReport } from './BookingVisitReport.jsx';
 import { CareProgressSteps } from './CareProgressSteps.jsx';
+import { PaymentReceiptModal } from './PaymentReceiptModal.jsx';
+import { PriceBreakdown } from './PriceBreakdown.jsx';
 import { VISIT_AWAITING_PAYMENT } from '../../constants/booking-messages.js';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
@@ -26,8 +29,19 @@ const unique = values => [...new Set(values.filter(Boolean))];
 const summary = values => unique(values).join(' · ') || '—';
 const amount = value => Number.isSafeInteger(value) ? bookingMoney(value) : '—';
 const visitStatus = {
-  SCHEDULED: 'Đang tìm người', OFFERED: 'Đang mời', ASSIGNED: 'Đã nhận',
+  SCHEDULED: 'Đang tìm người', OFFERED: 'Đang mời', ASSIGNED: 'Người chăm sóc đã nhận ca',
   ARRIVED: 'Đã đến', IN_PROGRESS: 'Đang làm', COMPLETED: 'Đã xong', STAFF_CLOSED: 'Đã đóng', CANCELLED: 'Đã huỷ', SUPERSEDED: 'Đã thay thế'
+};
+const paymentMethodLabels = {
+  CASH: 'Tiền mặt',
+  COUNTER_CASH: 'Tiền mặt tại quầy',
+  VIETQR: 'VietQR',
+  PAYOS: 'payOS / VietQR',
+  BANK_TRANSFER: 'Chuyển khoản'
+};
+const channelLabels = {
+  COUNTER: 'Đặt tại quầy',
+  ONLINE: 'Khách đặt Online'
 };
 const visitLocations = { HOME: 'Tại nhà', FACILITY: 'Tại cửa hàng', OUTDOOR: 'Ngoài trời' };
 const paymentStatus = { PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' };
@@ -60,29 +74,59 @@ function Placeholder({ children }) {
 }
 
 function BookingCareProgress({ booking, visits }) {
+  const [pickedVisitId, setPickedVisitId] = useState(null);
   if (booking.paymentState !== 'PAID' || ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED', 'CANCELLED'].includes(booking.state)) return null;
   const currentVisits = visits.filter(visit => visit.state !== 'SUPERSEDED');
   const active = currentVisits.find(visit => !finishedVisitStates.has(visit.state) && !visit.checkOutAt
     && (visit.checkInAt || visit.state === 'IN_PROGRESS'));
   const next = currentVisits.find(visit => !finishedVisitStates.has(visit.state));
-  const selected = active ?? next ?? currentVisits.at(-1);
+  const defaultVisit = active ?? next ?? currentVisits.at(-1);
+  const selected = currentVisits.find(visit => visit.id === pickedVisitId) ?? defaultVisit;
   if (!selected) return null;
 
-  const complete = !next;
+  const complete = finishedVisitStates.has(selected.state) || Boolean(selected.checkOutAt) || !next;
   const checkedIn = Boolean(selected.checkInAt) || ['IN_PROGRESS', 'CHECKED_IN'].includes(selected.state);
   const hasSitter = checkedIn || ['ASSIGNED', 'ARRIVED'].includes(selected.state) || Boolean(selected.sitterName);
   const completedCount = complete ? progressSteps.length : checkedIn ? 3 : hasSitter ? 2 : 1;
   const current = complete ? progressSteps.length : completedCount;
+  const stepTimestamps = [
+    booking.details?.consentAt ? `Đặt: ${time(booking.details.consentAt)} ${date(booking.details.consentAt)}` : null,
+    selected.acceptedAt || selected.assignedAt
+      ? `Nhận ca: ${time(selected.acceptedAt || selected.assignedAt)} ${date(selected.acceptedAt || selected.assignedAt)}`
+      : null,
+    selected.checkInAt ? `Check-in: ${time(selected.checkInAt)} ${date(selected.checkInAt)}` : null,
+    selected.checkOutAt ? `Hoàn tất: ${time(selected.checkOutAt)} ${date(selected.checkOutAt)}` : null
+  ].filter(Boolean);
+
   return <section className="booking-details__progress" aria-label="Buổi đang theo dõi">
-    <h3>Buổi {currentVisits.indexOf(selected) + 1}/{currentVisits.length} · {date(selected.startAt)}</h3>
+    <div className="booking-details__progress-head">
+      <h3>Buổi {currentVisits.indexOf(selected) + 1}/{currentVisits.length} · {date(selected.startAt)}</h3>
+      {currentVisits.length > 1 && (
+        <div className="booking-details__visit-pills" role="group" aria-label="Chọn buổi để xem tiến độ">
+          {currentVisits.map((visit, idx) => (
+            <button
+              key={visit.id}
+              type="button"
+              aria-pressed={selected.id === visit.id}
+              className={`booking-details__visit-pill ${selected.id === visit.id ? 'booking-details__visit-pill--active' : ''}`}
+              onClick={() => setPickedVisitId(visit.id)}>
+              Buổi {idx + 1} ({visitDay(visit.startAt)})
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
     <CareProgressSteps steps={progressSteps} current={current} completedCount={completedCount} complete={complete} />
+    {stepTimestamps.length > 0 && (
+      <p className="booking-details__step-timestamps">{stepTimestamps.join(' · ')}</p>
+    )}
   </section>;
 }
 
 export function BookingDetailsContent({ booking, visitActions, initialReportVisitId = null }) {
-  const { terms, visits, price, consentAt, servicePolicies, refunds = [] } = booking.details;
-  const savedDiscounts = [price.discountVnd, price.tierDiscountVnd].filter(Number.isSafeInteger);
-  const discount = savedDiscounts.length ? savedDiscounts.reduce((total, value) => total + value, 0) : null;
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const { terms, visits, price, consentAt, servicePolicies, refunds = [], payments = [] } = booking.details;
   const prepay = booking.paymentMode === 'PREPAY';
   const postpay = booking.paymentMode === 'POSTPAY';
   const payment = prepay
@@ -118,13 +162,53 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
   const title = serviceNames === '—' ? 'Lịch chăm sóc thú cưng' : serviceNames + (pets.length && !pets.every(pet => serviceNames.toLocaleLowerCase('vi').includes(pet.toLocaleLowerCase('vi'))) ? ' cho ' + pets.join(', ') : '');
   const days = unique(terms.map(row => row.startAt).filter(value => value && Number.isFinite(Date.parse(value))).sort().map(date));
   const requestedSitters = unique(terms.map(row => row.requestedSitterName));
+  const assignedSitters = unique(visits.filter(row => row.state !== 'SUPERSEDED').map(row => row.sitterName));
   const careRequirements = unique(terms.flatMap(row => row.careRequirements ?? []));
   const bookingEnded = ['CANCELLED', 'PAYMENT_EXPIRED'].includes(booking.state);
+  const displayCode = bookingDisplayCode(booking);
+  const rawVisitPricesSum = (price.visitPricesVnd?.length === 1 && price.visitCount > 1)
+    ? (Number.isSafeInteger(price.visitPricesVnd[0]) ? price.visitPricesVnd[0] * price.visitCount : 0)
+    : (price.visitPricesVnd ?? []).reduce((acc, value) => acc + (Number.isSafeInteger(value) ? value : 0), 0);
+  const grossVnd = Number.isSafeInteger(price.grossVnd)
+    ? price.grossVnd
+    : ((Number.isSafeInteger(price.baseVnd) || Number.isSafeInteger(price.surchargeVnd))
+      ? (price.baseVnd ?? 0) + (price.surchargeVnd ?? 0)
+      : rawVisitPricesSum);
+  const baseVnd = Number.isSafeInteger(price.baseVnd)
+    ? price.baseVnd
+    : Math.max(0, grossVnd - (Number.isSafeInteger(price.surchargeVnd) ? price.surchargeVnd : 0));
+  const surchargeVnd = Number.isSafeInteger(price.surchargeVnd) ? price.surchargeVnd : 0;
+  const comboDiscountVnd = Number.isSafeInteger(price.discountVnd) ? price.discountVnd : 0;
+  const tierDiscountVnd = Number.isSafeInteger(price.tierDiscountVnd) ? price.tierDiscountVnd : 0;
+  const pickupFeeVnd = Number.isSafeInteger(price.pickupFeeVnd) ? price.pickupFeeVnd : 0;
+  const orderFeeVnd = Number.isSafeInteger(price.orderFeeVnd) ? price.orderFeeVnd : 0;
+  const collectedVnd = payments.length
+    ? payments.reduce((sum, item) => sum + (Number.isSafeInteger(item.amountVnd) ? item.amountVnd : 0), 0)
+    : (booking.paymentState === 'PAID' && Number.isSafeInteger(price.totalVnd) ? price.totalVnd : null);
+  const refundedVnd = refunds.length
+    ? refunds.reduce((sum, item) => sum + (Number.isSafeInteger(item.amountVnd) ? item.amountVnd : 0), 0)
+    : null;
+
+  async function copyReference() {
+    try {
+      await globalThis.navigator?.clipboard?.writeText?.(displayCode);
+      setCopiedCode(true);
+    } catch {
+      setCopiedCode(false);
+    }
+  }
+
   return <div className="booking-details">
     <header className="booking-details__header">
       <div>
         <h2>{title}</h2>
-        <details className="booking-details__reference"><summary>Mã tra cứu</summary><code title={booking.id}>{bookingDisplayCode(booking)}</code></details>
+        <div className="booking-details__reference">
+          <span>Mã tra cứu:</span>{' '}
+          <code title={booking.id}>{displayCode}</code>
+          <button type="button" className="booking-details__copy-btn" onClick={copyReference}>
+            {copiedCode ? 'Đã sao chép' : 'Sao chép mã'}
+          </button>
+        </div>
         {booking.customerName && <p>Khách hàng · <strong>{booking.customerName}</strong></p>}
       </div>
       <span className="booking-details__status" data-state={booking.state}>{bookingStatus(booking.state)[0]}</span>
@@ -134,6 +218,9 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
       <section className="booking-details__card booking-details__terms">
         <h3>Thông tin lịch đặt</h3>
         <dl>
+          {booking.createdChannel && (
+            <Row label="Kênh đặt">{channelLabels[booking.createdChannel] ?? booking.createdChannel}</Row>
+          )}
           <Row label="Dịch vụ">{summary(terms.map(row => row.serviceName &&
             [row.serviceName, row.durationMinutes && `${row.durationMinutes} phút`].filter(Boolean).join(', ')))}</Row>
           <Row label="Thú cưng">{summary(terms.flatMap(row => row.petNames))}</Row>
@@ -155,6 +242,7 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
           <Row label="Ngày">{days.length > 1 ? `${days[0]} – ${days.at(-1)}` : days[0] ?? '—'}</Row>
           <Row label="Giờ chăm sóc">{summary(terms.map(row => row.startAt && time(row.startAt)))}</Row>
           <Row label="Người chăm sóc mong muốn">{requestedSitters.length ? requestedSitters.join(' · ') : <Placeholder>Không chọn trước</Placeholder>}</Row>
+          <Row label="Người chăm sóc được phân công">{assignedSitters.length ? assignedSitters.join(' · ') : <Placeholder>{bookingEnded ? 'Không áp dụng' : 'Chưa phân công'}</Placeholder>}</Row>
           <Row label="Yêu cầu chăm sóc">{careRequirements.length ? careRequirements.join(' · ') : <Placeholder>Không có yêu cầu</Placeholder>}</Row>
           <Row label="Xác nhận điều kiện">{consentAt
             ? `Xác nhận đặt lịch lúc ${time(consentAt)} ngày ${date(consentAt)}`
@@ -174,13 +262,50 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
         <dl>
           <Row label="Số buổi">{price.visitCount ?? '—'}</Row>
           <Row label="Giá một buổi">{summary(price.visitPricesVnd.map(amount))}</Row>
-          <Row label="Giảm giá">{discount > 0 ? `− ${amount(discount)}` : amount(discount)}</Row>
           <Row label="Tổng"><strong className="booking-details__total">{amount(price.totalVnd)}</strong></Row>
           <Row label="Thanh toán">
             <span className="booking-details__payment-status" data-payment-state={paymentBadgeState}>{payment}</span>
           </Row>
           {postpay && <Row label="Hoá đơn">Chưa có dữ liệu</Row>}
         </dl>
+        <PriceBreakdown
+          compact
+          breakdown={{
+            baseVnd,
+            surchargeVnd,
+            grossVnd,
+            comboDiscountVnd,
+            tierDiscountVnd,
+            pickupFeeVnd,
+            orderFeeVnd,
+            totalVnd: price.totalVnd
+          }}
+          collectedVnd={collectedVnd}
+          refundedVnd={refundedVnd}
+          footnote="Giá một buổi có thể đã bao gồm phụ phí theo thú cưng được chi tiết ở bảng trên."
+        />
+        {booking.id && (
+          <div className="booking-details__receipt-actions">
+            <button
+              type="button"
+              className="booking-details__receipt-btn"
+              onClick={() => setReceiptOpen(true)}>
+              Xem &amp; In phiếu thu
+            </button>
+          </div>
+        )}
+        {payments.length > 0 && <div className="booking-details__payments">
+          <h4>Các lần thu tiền được phân bổ</h4>
+          <ul>
+            {payments.map((entry, idx) => (
+              <li key={entry.id ?? entry.transactionRef ?? idx}>
+                <strong>{amount(entry.amountVnd)}</strong> · {paymentMethodLabels[entry.method] ?? entry.method ?? 'Thanh toán'}
+                {entry.transactionRef ? ` · ${entry.transactionRef}` : ''}
+                {entry.paidAt ? ` · ${time(entry.paidAt)} ${date(entry.paidAt)}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>}
         {visitActions?.paymentAction}
         {postpay && <p className="booking-details__note">Bạn trả tiền sau khi chăm sóc xong. Hoá đơn được gửi khi buổi cuối kết thúc, hạn trả là 48 giờ sau khi hoá đơn được chốt.</p>}
         {refunds.length > 0 && <div className="booking-details__refunds">
@@ -203,7 +328,7 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
         {visitActions?.beforeList}
         {visits.length > 0 ? <div className="booking-details__table" tabIndex={0} role="region" aria-label="Bảng các buổi chăm sóc">
           <table aria-label="Các buổi chăm sóc">
-            <thead><tr>{['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo', ...(visitActions?.forVisit && visitActions.showColumn !== false ? [visitActions.columnLabel ?? 'Khiếu nại'] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <thead><tr>{['Ngày', 'Giờ', 'Người chăm sóc', 'Trạng thái', 'Báo cáo', 'Địa điểm', ...(visitActions?.forVisit && visitActions.showColumn !== false ? [visitActions.columnLabel ?? 'Khiếu nại'] : [])].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
             <tbody>{visits.map(visit => {
               const reportReady = hasVisitReport(visit);
               const visitState = visit.state === 'SCHEDULED' && booking.state === 'AWAITING_PAYMENT' ? 'AWAITING_PAYMENT' : visit.state;
@@ -215,9 +340,22 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
                 {visitDay(visit.startAt)}
               </time></td>
               <td>{time(visit.startAt)} – {time(visit.endAt)}{visit.endAt && date(visit.startAt) !== date(visit.endAt) && ` (${date(visit.endAt)})`}</td>
-              <td>{visit.sitterName || <Placeholder>{visitInactive ? 'Không áp dụng' : 'Chưa phân công'}</Placeholder>}</td>
-              <td><span className="booking-details__status" data-state={reportReady ? 'REPORT_READY' : visitState}>{reportReady ? 'Có báo cáo' : visitStatusLabel ?? 'Đang cập nhật'}</span>
-                {visitLocationLabel && <p className="booking-details__visit-location">{visitLocationLabel}</p>}
+              <td>
+                <span>{visit.sitterName || <Placeholder>{visitInactive ? 'Không áp dụng' : 'Chưa phân công'}</Placeholder>}</span>
+                {(visit.acceptedAt || visit.assignedAt) && (
+                  <small className="booking-details__visit-time">
+                    Nhận ca: {time(visit.acceptedAt || visit.assignedAt)} {date(visit.acceptedAt || visit.assignedAt)}
+                  </small>
+                )}
+              </td>
+              <td><span className="booking-details__status" data-state={visitState}>{visitStatusLabel ?? 'Đang cập nhật'}</span>
+                {(visit.checkInAt || visit.checkOutAt) && (
+                  <small className="booking-details__visit-time">
+                    {visit.checkInAt ? `Check-in ${time(visit.checkInAt)}` : ''}
+                    {visit.checkInAt && visit.checkOutAt ? ' · ' : ''}
+                    {visit.checkOutAt ? `Xong ${time(visit.checkOutAt)}` : ''}
+                  </small>
+                )}
                 {visit.pickup && <div>
                   <p>Đón và trả tận nhà · {visit.pickup.addressText} · {(visit.pickup.distanceMeters / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km · {amount(visit.pickup.feeVnd)}</p>
                   {visit.pickup.pickedUpAt && <p>Đã đón</p>}
@@ -235,6 +373,7 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
                     ? { openSitterProfile: true }
                     : undefined} />
                 : <Placeholder>{visitInactive ? 'Không áp dụng' : 'Chưa có báo cáo'}</Placeholder>}</td>
+              <td>{visitLocationLabel ? <span className="booking-details__visit-location">{visitLocationLabel}</span> : null}</td>
               {visitActions?.forVisit && visitActions.showColumn !== false && <td>{visitActions.forVisit(visit)}</td>}
             </tr>;
             })}</tbody>
@@ -242,5 +381,12 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
         </div> : <p>Chưa có dữ liệu buổi chăm sóc.</p>}
       </section>
     </div>
+    {booking.id && <PaymentReceiptModal
+      open={receiptOpen}
+      onClose={() => setReceiptOpen(false)}
+      sourceType="BOOKING"
+      sourceId={booking.id}
+      title={`Phiếu xác nhận thanh toán ${displayCode}`}
+    />}
   </div>;
 }

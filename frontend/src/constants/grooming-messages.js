@@ -21,8 +21,8 @@ export const GROOMING_STAFF_STATUS_LABELS = Object.freeze({
   CHECKED_IN: 'Đã đến',
   IN_PROGRESS: 'Đang làm',
   READY_FOR_HANDBACK: 'Sẵn sàng trả',
-  HANDED_BACK_PAID: 'Đã trả',
-  NOT_PAID: 'Chưa trả',
+  HANDED_BACK_PAID: 'Đã trả thú & thu tiền',
+  NOT_PAID: 'Chờ thu tiền',
   CLOSED_NO_CHARGE: 'Đóng không thu tiền',
   NO_SHOW: GROOMING_STATUS_LABELS.NO_SHOW,
   CANCELLED: GROOMING_STATUS_LABELS.CANCELLED
@@ -32,7 +32,7 @@ export const GROOMING_STAFF_TABS = Object.freeze([
   ['today', 'Hôm nay'],
   ['in_progress', 'Đang làm'],
   ['ready', 'Sẵn sàng trả'],
-  ['unpaid', 'Chưa trả']
+  ['unpaid', 'Còn tiền chưa thu']
 ]);
 
 export const GROOMING_PET_STATUS_LABELS = Object.freeze({

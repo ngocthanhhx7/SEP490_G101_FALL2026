@@ -3,7 +3,8 @@ import { stripBookingCodePrefix } from '../utils/booking-code.js';
 import { createScopedCursor } from '../utils/scoped-cursor.js';
 import { hasRole } from '../utils/roles.js';
 import { fail, id } from '../validators/pet-care.validator.js';
-import { parseStaffBookingsQuery } from '../validators/staff-bookings.validator.js';
+import { parseStaffBookingsQuery, STAFF_BOOKING_STATES } from '../validators/staff-bookings.validator.js';
+import { calculateGroomingPayable } from './grooming/grooming-payable.service.js';
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -64,8 +65,27 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
         ...(parsed.search ? { search: parsed.search } : {}),
         ...(parsed.state ? { state: parsed.state } : {}),
         ...(parsed.from ? { from: parsed.from } : {}),
-        ...(parsed.to ? { to: parsed.to } : {})
+        ...(parsed.to ? { to: parsed.to } : {}),
+        ...(parsed.workflow !== 'ALL' ? { workflow: parsed.workflow } : {}),
+        ...(parsed.location ? { location: parsed.location } : {}),
+        ...(parsed.channel ? { channel: parsed.channel } : {}),
+        ...(parsed.paymentState ? { paymentState: parsed.paymentState } : {}),
+        ...(parsed.sortBy !== 'createdAt' ? { sortBy: parsed.sortBy } : {})
       };
+
+      const groomingCols = parsed.workflow !== 'VISIT_BASED'
+        ? await connection.db.listCollections({ name: 'groomingappointments' }, { nameOnly: true }).toArray()
+        : [];
+      const hasGroomingDocs = groomingCols.length > 0 && Boolean(
+        await connection.db.collection('groomingappointments')
+          .findOne({ counterProfileHidden: { $ne: true } }, { projection: { _id: 1 }, maxTimeMS: 1000 })
+      );
+      const useUnifiedMode = hasGroomingDocs || parsed.workflow !== 'ALL'
+        || Boolean(parsed.location || parsed.channel || parsed.paymentState) || parsed.sortBy !== 'createdAt';
+
+      if (useUnifiedMode) {
+        return listUnifiedBookings({ connection, cursor, parsed, context, phones });
+      }
 
       const andClauses = [{ counterProfileHidden: { $ne: true } }];
       if (parsed.state) andClauses.push({ state: parsed.state });
@@ -308,6 +328,15 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
             .filter(Boolean)
         )];
 
+        const locations = [...new Set(sourceVisits.map(v => v.location).filter(Boolean))];
+        const serviceLocation = locations.length === 1 ? locations[0] : (locations.length > 1 ? 'MIXED' : 'HOME');
+        const paymentStatus = row.paymentState === 'PAID'
+          ? 'PAID'
+          : row.state === 'AWAITING_PAYMENT'
+            ? 'AWAITING_PAYMENT'
+            : ['CANCELLED', 'PAYMENT_EXPIRED'].includes(row.state) ? 'NO_CHARGE' : 'UNPAID';
+        const totalVnd = Number.isSafeInteger(row.paymentSnapshot?.amountVnd) ? row.paymentSnapshot.amountVnd : null;
+
         return {
           id: key,
           bookingCode: row.bookingCode ?? row.code ?? null,
@@ -322,6 +351,14 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
           state: row.state,
           paymentMode: row.paymentMode ?? null,
           paymentState: row.paymentState ?? null,
+          paymentStatus,
+          invoiceStatus: row.paymentState === 'PAID' || row.state === 'COMPLETED' ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE',
+          totalVnd,
+          remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : (totalVnd ?? 0),
+          executionWorkflow: 'VISIT_BASED',
+          serviceLocation,
+          bookingChannel: row.createdChannel ?? 'ONLINE',
+          detailUrl: `/staff/bookings/${encodeURIComponent(key)}`,
           paymentDeadlineAt: isoOrNull(row.paymentDeadlineAt),
           closeReason: deriveCloseReason(row, liveVisits),
           createdAt: isoOrNull(row.createdAt)
@@ -333,5 +370,266 @@ export function createStaffBookingsService({ connection, cursorSecret, phones = 
         nextCursor: rows.length > parsed.limit ? cursor.encode({ id: String(page.at(-1)._id) }, context) : null
       };
     }
+  };
+}
+
+async function listUnifiedBookings({ connection, cursor, parsed, context, phones }) {
+  const fetchCap = Math.min(150, parsed.limit * 3 + 20);
+  const decodedCursor = parsed.cursor ? cursor.decode(parsed.cursor, context) : null;
+  const phoneUsers = parsed.phone && typeof phones?.userIdsByPhone === 'function'
+    ? await phones.userIdsByPhone(parsed.phone)
+    : [];
+
+  let matchedUserIds = [];
+  if (parsed.search) {
+    const pattern = escapeRegex(parsed.search);
+    const matchingUsers = await connection.db.collection('users')
+      .find({ displayName: { $regex: pattern, $options: 'i' } }, { projection: { _id: 1 }, maxTimeMS: 2000 })
+      .limit(100)
+      .toArray();
+    matchedUserIds = [...new Set([...matchingUsers.map(u => String(u._id)), ...phoneUsers.map(String)])]
+      .filter(Types.ObjectId.isValid)
+      .map(v => new Types.ObjectId(v));
+  }
+
+  const bookingFilter = { counterProfileHidden: { $ne: true } };
+  if (parsed.state) {
+    if (!STAFF_BOOKING_STATES.includes(parsed.state)) bookingFilter._id = { $exists: false };
+    else bookingFilter.state = parsed.state;
+  }
+  if (parsed.channel === 'COUNTER') bookingFilter.createdChannel = 'COUNTER';
+  else if (parsed.channel === 'ONLINE') bookingFilter.createdChannel = { $ne: 'COUNTER' };
+  if (parsed.search) {
+    const pattern = escapeRegex(parsed.search);
+    const strippedCode = stripBookingCodePrefix(parsed.search);
+    const strippedPattern = strippedCode ? escapeRegex(strippedCode) : '';
+    const or = [
+      { bookingCode: { $regex: pattern, $options: 'i' } },
+      { code: { $regex: pattern, $options: 'i' } }
+    ];
+    if (strippedPattern && strippedPattern !== pattern) {
+      or.push({ bookingCode: { $regex: strippedPattern, $options: 'i' } }, { code: { $regex: strippedPattern, $options: 'i' } });
+    }
+    if (/^[a-f0-9]{24}$/i.test(strippedCode)) or.push({ _id: new Types.ObjectId(strippedCode) });
+    if (matchedUserIds.length) or.push({ customerId: { $in: matchedUserIds } });
+    bookingFilter.$or = or;
+  }
+
+  const groomingAllowed = parsed.workflow !== 'VISIT_BASED' && (!parsed.location || parsed.location === 'FACILITY');
+  const groomingFilter = { counterProfileHidden: { $ne: true } };
+  if (parsed.state) groomingFilter.status = parsed.state;
+  if (parsed.channel === 'COUNTER') groomingFilter.createdChannel = 'COUNTER';
+  else if (parsed.channel === 'ONLINE') groomingFilter.createdChannel = { $ne: 'COUNTER' };
+  if (parsed.from || parsed.to) {
+    groomingFilter['slot.localDate'] = {
+      ...(parsed.from ? { $gte: parsed.from } : {}),
+      ...(parsed.to ? { $lte: parsed.to } : {})
+    };
+  }
+  if (parsed.search) {
+    const pattern = escapeRegex(parsed.search);
+    const or = [{ code: { $regex: pattern, $options: 'i' } }];
+    if (/^[a-f0-9]{24}$/i.test(parsed.search.trim())) or.push({ _id: new Types.ObjectId(parsed.search.trim()) });
+    if (matchedUserIds.length) or.push({ customerId: { $in: matchedUserIds } });
+    groomingFilter.$or = or;
+  }
+
+  const [bookingRows, groomingRows] = await Promise.all([
+    parsed.workflow === 'GROOMING'
+      ? Promise.resolve([])
+      : connection.db.collection('bookings').find(bookingFilter, {
+        projection: {
+          _id: 1, bookingCode: 1, code: 1, customerId: 1, visitIds: 1, state: 1, createdAt: 1,
+          createdChannel: 1, paymentState: 1, paymentMode: 1, paymentDeadlineAt: 1,
+          'paymentSnapshot.amountVnd': 1, cancellationReason: 1, closeReason: 1,
+          'checkoutSnapshot.customerVisits.startAt': 1, 'checkoutSnapshot.customerVisits.endAt': 1,
+          'checkoutSnapshot.customerVisits.location': 1,
+          'checkoutSnapshot.customerVisits.snapshots.serviceName': 1,
+          'checkoutSnapshot.customerVisits.snapshots.careMinutes': 1,
+          'checkoutSnapshot.customerVisits.snapshots.pets.name': 1,
+          'checkoutSnapshot.customerVisits.snapshots.care.pets.name': 1
+        },
+        maxTimeMS: 5000
+      }).sort({ _id: -1 }).limit(fetchCap).toArray(),
+    groomingAllowed
+      ? connection.db.collection('groomingappointments').find(groomingFilter, { maxTimeMS: 5000 })
+        .sort({ bookedAt: -1, _id: -1 }).limit(fetchCap).toArray()
+      : Promise.resolve([])
+  ]);
+
+  const bookingIds = bookingRows.map(r => r._id);
+  const customerIds = [...new Set([
+    ...bookingRows.map(r => r.customerId),
+    ...groomingRows.map(r => r.customerId)
+  ].filter(Boolean).map(String))].filter(Types.ObjectId.isValid).map(v => new Types.ObjectId(v));
+
+  const [visits, users] = await Promise.all([
+    bookingIds.length
+      ? connection.db.collection('visits').find(
+        { bookingId: { $in: bookingIds }, state: { $ne: 'SUPERSEDED' } },
+        {
+          projection: {
+            bookingId: 1, state: 1, location: 1, startAt: 1, endAt: 1, cancellationReason: 1, cancellationFeeVnd: 1,
+            'snapshots.serviceName': 1, 'snapshots.careMinutes': 1, 'snapshots.pets.name': 1, 'snapshots.care.pets.name': 1
+          },
+          maxTimeMS: 3000
+        }
+      ).sort({ startAt: 1, _id: 1 }).toArray()
+      : Promise.resolve([]),
+    customerIds.length
+      ? connection.db.collection('users').find({ _id: { $in: customerIds } }, { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray()
+      : Promise.resolve([])
+  ]);
+
+  const visitsByBooking = new Map();
+  for (const visit of visits) {
+    const key = String(visit.bookingId);
+    if (!visitsByBooking.has(key)) visitsByBooking.set(key, []);
+    visitsByBooking.get(key).push(visit);
+  }
+  const customerNames = new Map(users.map(u => [String(u._id), u.displayName ?? null]));
+
+  const fromMs = parsed.from ? Date.parse(`${parsed.from}T00:00:00+07:00`) : null;
+  const toMs = parsed.to ? Date.parse(`${parsed.to}T00:00:00+07:00`) + 86400000 : null;
+
+  const mappedBookings = bookingRows.map(row => {
+    const key = String(row._id);
+    const liveVisits = visitsByBooking.get(key) ?? [];
+    const snapshotVisits = row.checkoutSnapshot?.customerVisits ?? [];
+    const sourceVisits = liveVisits.length > 0 ? liveVisits : snapshotVisits;
+    const sortedStarts = sourceVisits.map(v => isoOrNull(v.startAt)).filter(Boolean).sort();
+    const locations = [...new Set(sourceVisits.map(v => v.location).filter(Boolean))];
+    const serviceLocation = locations.length === 1 ? locations[0] : (locations.length > 1 ? 'MIXED' : 'HOME');
+    const services = [...new Set([...snapshotVisits, ...liveVisits].map(v => v.snapshots?.serviceName).filter(Boolean))];
+    const durations = [...new Set([...snapshotVisits, ...liveVisits].map(v => v.snapshots?.careMinutes).filter(v => Number.isSafeInteger(v) && v > 0))];
+    const petNames = [...new Set([...snapshotVisits, ...liveVisits]
+      .flatMap(v => (v.snapshots?.pets?.length ? v.snapshots.pets : v.snapshots?.care?.pets) ?? [])
+      .map(p => p?.name?.trim()).filter(Boolean))];
+    const paymentStatus = row.paymentState === 'PAID'
+      ? 'PAID'
+      : row.state === 'AWAITING_PAYMENT'
+        ? 'AWAITING_PAYMENT'
+        : ['CANCELLED', 'PAYMENT_EXPIRED'].includes(row.state) ? 'NO_CHARGE' : 'UNPAID';
+    const totalVnd = Number.isSafeInteger(row.paymentSnapshot?.amountVnd) ? row.paymentSnapshot.amountVnd : null;
+    const createdIso = isoOrNull(row.createdAt);
+    return {
+      id: key,
+      _kind: 'VISIT_BASED',
+      _locations: locations.length ? locations : ['HOME'],
+      bookingCode: row.bookingCode ?? row.code ?? null,
+      customerName: row.customerId ? (customerNames.get(String(row.customerId)) ?? null) : null,
+      serviceName: services.join(', '),
+      durationMinutes: durations[0] ?? null,
+      petNames,
+      visitCount: liveVisits.length || snapshotVisits.length || row.visitIds?.length || 0,
+      firstVisitAt: sortedStarts[0] ?? null,
+      lastVisitAt: sortedStarts.at(-1) ?? null,
+      visitTimes: sortedStarts.slice(0, 60),
+      state: row.state,
+      paymentMode: row.paymentMode ?? null,
+      paymentState: row.paymentState ?? null,
+      paymentStatus,
+      invoiceStatus: row.paymentState === 'PAID' || row.state === 'COMPLETED' ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE',
+      totalVnd,
+      remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : (totalVnd ?? 0),
+      executionWorkflow: 'VISIT_BASED',
+      serviceLocation,
+      bookingChannel: row.createdChannel ?? 'ONLINE',
+      detailUrl: `/staff/bookings/${encodeURIComponent(key)}`,
+      paymentDeadlineAt: isoOrNull(row.paymentDeadlineAt),
+      closeReason: deriveCloseReason(row, liveVisits),
+      createdAt: createdIso,
+      _sortMs: parsed.sortBy === 'startAt'
+        ? (sortedStarts[0] ? Date.parse(sortedStarts[0]) : 0)
+        : (createdIso ? Date.parse(createdIso) : 0)
+    };
+  });
+
+  const mappedGrooming = groomingRows.map(doc => {
+    const key = String(doc._id);
+    const payable = calculateGroomingPayable(doc);
+    const services = [...new Set((doc.pets ?? []).flatMap(p => (p.services ?? []).map(s => s.name)).filter(Boolean))];
+    const petNames = (doc.pets ?? []).map(p => p.petSnapshot?.name).filter(Boolean);
+    const startIso = isoOrNull(doc.slot?.startAt);
+    const endIso = isoOrNull(doc.slot?.endAt);
+    const createdIso = isoOrNull(doc.bookedAt ?? doc.createdAt);
+    const prepaidAmountVnd = Number.isSafeInteger(doc.prepaid?.amountVnd) ? doc.prepaid.amountVnd : 0;
+    const isBookedOrActiveCounterPaid = ['BOOKED', 'CHECKED_IN'].includes(doc.status)
+      && doc.createdChannel === 'COUNTER'
+      && (doc.counterPaymentState === 'PAID' || prepaidAmountVnd > 0);
+    const paymentStatus = doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT'
+      ? 'AWAITING_PAYMENT'
+      : ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(doc.status) && (!payable.valid || (payable.prepaidAppliedVnd + payable.paidVnd) === 0)
+        ? 'NO_CHARGE'
+        : doc.status === 'NOT_PAID' || (payable.valid && payable.remainingDueVnd > 0)
+          ? (payable.valid && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
+          : (isBookedOrActiveCounterPaid || (payable.valid && (payable.prepaidAppliedVnd + payable.paidVnd > 0)) ? 'PAID' : 'UNPAID');
+    const totalVnd = payable.valid && payable.grossTotalVnd > 0 ? payable.grossTotalVnd : (doc.pricing?.totalVnd ?? null);
+    const remainingDueVnd = payable.valid ? payable.remainingDueVnd : 0;
+    return {
+      id: key,
+      _kind: 'GROOMING',
+      _locations: ['FACILITY'],
+      bookingCode: doc.code ?? null,
+      customerName: doc.customerId ? (customerNames.get(String(doc.customerId)) ?? null) : null,
+      serviceName: services.join(', ') || 'Spa / Grooming tại cửa hàng',
+      durationMinutes: Math.max(60, ...(doc.pets ?? []).map(p => p.durationMinutes || 60)),
+      petNames,
+      visitCount: 1,
+      firstVisitAt: startIso,
+      lastVisitAt: endIso,
+      visitTimes: startIso ? [startIso] : [],
+      state: doc.status,
+      paymentMode: doc.createdChannel === 'COUNTER' ? 'PREPAY' : 'POSTPAY',
+      paymentState: paymentStatus === 'PAID' ? 'PAID' : 'UNPAID',
+      paymentStatus,
+      invoiceStatus: paymentStatus === 'PAID' || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(doc.status) ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE',
+      totalVnd,
+      remainingDueVnd,
+      executionWorkflow: 'GROOMING',
+      serviceLocation: 'FACILITY',
+      bookingChannel: doc.createdChannel ?? 'ONLINE',
+      detailUrl: `/staff/grooming?code=${encodeURIComponent(doc.code ?? '')}`,
+      paymentDeadlineAt: isoOrNull(doc.counterPaymentDeadlineAt),
+      closeReason: doc.cancellation?.reason ?? doc.unpaidReason ?? null,
+      createdAt: createdIso,
+      _sortMs: parsed.sortBy === 'startAt'
+        ? (startIso ? Date.parse(startIso) : 0)
+        : (createdIso ? Date.parse(createdIso) : 0)
+    };
+  });
+
+  const combined = [...mappedBookings, ...mappedGrooming].filter(item => {
+    if (parsed.location && !item._locations.includes(parsed.location)) return false;
+    if (parsed.paymentState && item.paymentStatus !== parsed.paymentState) return false;
+    if (fromMs !== null || toMs !== null) {
+      const hasInRange = item.visitTimes.some(ts => {
+        const ms = Date.parse(ts);
+        return (fromMs === null || ms >= fromMs) && (toMs === null || ms < toMs);
+      });
+      if (!hasInRange) return false;
+    }
+    return true;
+  });
+
+  combined.sort((a, b) => (b._sortMs - a._sortMs) || b.id.localeCompare(a.id));
+
+  const afterCursor = decodedCursor
+    ? combined.filter(item => item._sortMs < decodedCursor.sortMs
+      || (item._sortMs === decodedCursor.sortMs && item.id < decodedCursor.id))
+    : combined;
+
+  const page = afterCursor.slice(0, parsed.limit).map(item => {
+    const clean = { ...item };
+    delete clean._kind;
+    delete clean._locations;
+    delete clean._sortMs;
+    return clean;
+  });
+  const hasMore = afterCursor.length > parsed.limit;
+  const last = afterCursor[parsed.limit - 1];
+  return {
+    items: page,
+    nextCursor: hasMore && last ? cursor.encode({ id: last.id, sortMs: last._sortMs }, context) : null
   };
 }

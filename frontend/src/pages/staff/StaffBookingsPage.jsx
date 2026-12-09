@@ -1,13 +1,18 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Eye, ReceiptText } from 'lucide-react';
+import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
+import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { Button, Notice } from '../../components/ui/index.js';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
+import { GROOMING_STAFF_STATUS_LABELS } from '../../constants/grooming-messages.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { listStaffBookings } from '../../services/staff-bookings-api.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
-import { bookingStatus } from '../../utils/booking-presentation.js';
+import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
+import { hasRole } from '../../utils/role-access.js';
 import './staff-bookings.css';
 
 const VN_ZONE = { timeZone: 'Asia/Ho_Chi_Minh' };
@@ -28,6 +33,62 @@ const STATUS_OPTIONS = [
 ];
 
 const VALID_STATES = new Set(STATUS_OPTIONS.map(([value]) => value).filter(Boolean));
+const WORKFLOW_OPTIONS = [
+  ['', 'Tất cả quy trình'],
+  ['VISIT_BASED', 'Theo buổi chăm sóc'],
+  ['GROOMING', 'Grooming tại cửa hàng']
+];
+const LOCATION_OPTIONS = [
+  ['', 'Tất cả địa điểm'],
+  ['HOME', 'Tại nhà'],
+  ['FACILITY', 'Tại cửa hàng'],
+  ['OUTDOOR', 'Ngoài trời']
+];
+const CHANNEL_OPTIONS = [
+  ['', 'Tất cả kênh đặt'],
+  ['ONLINE', 'Khách đặt Online'],
+  ['COUNTER', 'Đặt tại quầy']
+];
+const PAYMENT_STATE_OPTIONS = [
+  ['', 'Tất cả thanh toán'],
+  ['PAID', 'Đã thu đủ'],
+  ['PARTIALLY_PAID', 'Thu một phần'],
+  ['UNPAID', 'Chờ thu tiền'],
+  ['REFUND_PENDING', 'Chờ hoàn tiền']
+];
+const SORT_OPTIONS = [
+  ['SCHEDULE', 'Giờ hẹn'],
+  ['CREATED_AT', 'Ngày tạo đơn']
+];
+
+const WORKFLOW_LABELS = Object.freeze({
+  VISIT_BASED: 'Theo buổi',
+  GROOMING: 'Grooming'
+});
+const LOCATION_LABELS = Object.freeze({
+  HOME: 'Tại nhà',
+  FACILITY: 'Tại cửa hàng',
+  OUTDOOR: 'Ngoài trời'
+});
+const CHANNEL_LABELS = Object.freeze({
+  ONLINE: 'Online',
+  COUNTER: 'Tại quầy'
+});
+const PAYMENT_STATE_LABELS = Object.freeze({
+  PAID: 'Đã thu đủ',
+  PARTIAL: 'Thu một phần',
+  PARTIALLY_PAID: 'Thu một phần',
+  UNPAID: 'Chờ thu',
+  AWAITING_PAYMENT: 'Chờ thu',
+  NO_CHARGE: 'Không phát sinh',
+  REFUND_PENDING: 'Chờ hoàn'
+});
+
+const VALID_WORKFLOWS = new Set(WORKFLOW_OPTIONS.map(([v]) => v).filter(Boolean));
+const VALID_LOCATIONS = new Set(LOCATION_OPTIONS.map(([v]) => v).filter(Boolean));
+const VALID_CHANNELS = new Set(CHANNEL_OPTIONS.map(([v]) => v).filter(Boolean));
+const VALID_PAYMENT_STATES = new Set(PAYMENT_STATE_OPTIONS.map(([v]) => v).filter(Boolean));
+const VALID_SORTS = new Set(SORT_OPTIONS.map(([v]) => v));
 
 function formatDay(value) {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
@@ -57,7 +118,9 @@ function formatSchedule(item) {
 }
 
 export function StaffBookingsPage({ request: suppliedRequest } = {}) {
-  const { getCsrfToken } = useSession();
+  const { user, getCsrfToken } = useSession();
+  const canCounterBooking = hasRole(user, 'ADMIN') || hasRole(user, 'SALE_STAFF');
+  const counterBookingPath = '/sale-staff/counter-booking';
   const request = useMemo(() => suppliedRequest ?? createApiClient({ getCsrfToken }), [suppliedRequest, getCsrfToken]);
   const [params, setParams] = useSearchParams();
 
@@ -65,15 +128,23 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   const state = VALID_STATES.has(params.get('state') ?? '') ? params.get('state') : '';
+  const workflow = VALID_WORKFLOWS.has(params.get('workflow') ?? '') ? params.get('workflow') : '';
+  const location = VALID_LOCATIONS.has(params.get('location') ?? '') ? params.get('location') : '';
+  const channel = VALID_CHANNELS.has(params.get('channel') ?? '') ? params.get('channel') : '';
+  const paymentState = VALID_PAYMENT_STATES.has(params.get('paymentState') ?? '') ? params.get('paymentState') : '';
+  const sortBy = VALID_SORTS.has(params.get('sortBy') ?? '') ? params.get('sortBy') : 'SCHEDULE';
 
-  const [draft, setDraft] = useState({ search, from, to, state });
+  const [draft, setDraft] = useState({ search, from, to, state, workflow, location, channel, paymentState, sortBy });
   const [dateError, setDateError] = useState('');
   const [cursors, setCursors] = useState([null]);
+  const [receiptTarget, setReceiptTarget] = useState(null);
   const cursor = cursors.at(-1);
 
   const load = useCallback(
-    ({ signal }) => listStaffBookings(request, { signal, cursor, search, from, to, state }),
-    [request, cursor, search, from, to, state]
+    ({ signal }) => listStaffBookings(request, {
+      signal, cursor, search, from, to, state, workflow, location, channel, paymentState, sortBy
+    }),
+    [request, cursor, search, from, to, state, workflow, location, channel, paymentState, sortBy]
   );
   const resource = useApiResource(load);
   const items = resource.data ?? [];
@@ -90,6 +161,11 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
     if (next.from) nextParams.set('from', next.from);
     if (next.to) nextParams.set('to', next.to);
     if (next.state) nextParams.set('state', next.state);
+    if (next.workflow) nextParams.set('workflow', next.workflow);
+    if (next.location) nextParams.set('location', next.location);
+    if (next.channel) nextParams.set('channel', next.channel);
+    if (next.paymentState) nextParams.set('paymentState', next.paymentState);
+    if (next.sortBy && next.sortBy !== 'SCHEDULE') nextParams.set('sortBy', next.sortBy);
     setCursors([null]);
     setParams(nextParams);
   }
@@ -100,23 +176,38 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
   }
 
   function handleReset() {
-    const empty = { search: '', from: '', to: '', state: '' };
+    const empty = {
+      search: '', from: '', to: '', state: '',
+      workflow: '', location: '', channel: '', paymentState: '', sortBy: 'SCHEDULE'
+    };
     setDraft(empty);
     setDateError('');
     setCursors([null]);
     setParams(new globalThis.URLSearchParams());
   }
 
-  const hasActiveFilter = Boolean(search || from || to || state);
+  const hasActiveFilter = Boolean(
+    search || from || to || state || workflow || location || channel || paymentState || sortBy !== 'SCHEDULE'
+  );
+  const sortLabel = sortBy === 'CREATED_AT' ? 'ngày tạo đơn' : 'giờ hẹn';
 
   return (
     <section className="staff-bookings" aria-labelledby="staff-bookings-title">
       <header className="staff-bookings__header">
         <div>
-          <h1 id="staff-bookings-title">Lịch đặt</h1>
-          <p>Tra cứu toàn bộ lịch chăm sóc của khách hàng theo mã lịch đặt, khách hàng, ngày chăm sóc và trạng thái.</p>
+          <h1 id="staff-bookings-title">Tất cả lịch đặt</h1>
+          <p>
+            Tra cứu thống nhất lịch chăm sóc theo buổi và lịch grooming tại cửa hàng (đang sắp theo <strong>{sortLabel}</strong>).
+          </p>
         </div>
-        <Button variant="secondary" onClick={resource.retry}>Tải lại</Button>
+        <div className="staff-bookings__header-actions">
+          {canCounterBooking && (
+            <Link className="staff-bookings__cta-link" to={counterBookingPath}>
+              + Đặt dịch vụ
+            </Link>
+          )}
+          <Button variant="secondary" onClick={resource.retry}>Tải lại</Button>
+        </div>
       </header>
 
       <form className="staff-bookings__filters" onSubmit={handleSubmit} noValidate>
@@ -167,6 +258,91 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
             ))}
           </select>
         </div>
+        <div className="staff-bookings__field">
+          <label htmlFor="staff-bookings-workflow">Quy trình</label>
+          <select
+            id="staff-bookings-workflow"
+            className="staff-bookings__select"
+            value={draft.workflow}
+            onChange={event => {
+              const next = { ...draft, workflow: event.target.value };
+              setDraft(next);
+              applyFilters(next);
+            }}
+          >
+            {WORKFLOW_OPTIONS.map(([value, label]) => (
+              <option key={value || 'ALL'} value={value}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="staff-bookings__field">
+          <label htmlFor="staff-bookings-location">Địa điểm</label>
+          <select
+            id="staff-bookings-location"
+            className="staff-bookings__select"
+            value={draft.location}
+            onChange={event => {
+              const next = { ...draft, location: event.target.value };
+              setDraft(next);
+              applyFilters(next);
+            }}
+          >
+            {LOCATION_OPTIONS.map(([value, label]) => (
+              <option key={value || 'ALL'} value={value}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="staff-bookings__field">
+          <label htmlFor="staff-bookings-channel">Kênh đặt</label>
+          <select
+            id="staff-bookings-channel"
+            className="staff-bookings__select"
+            value={draft.channel}
+            onChange={event => {
+              const next = { ...draft, channel: event.target.value };
+              setDraft(next);
+              applyFilters(next);
+            }}
+          >
+            {CHANNEL_OPTIONS.map(([value, label]) => (
+              <option key={value || 'ALL'} value={value}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="staff-bookings__field">
+          <label htmlFor="staff-bookings-payment-state">Thanh toán</label>
+          <select
+            id="staff-bookings-payment-state"
+            className="staff-bookings__select"
+            value={draft.paymentState}
+            onChange={event => {
+              const next = { ...draft, paymentState: event.target.value };
+              setDraft(next);
+              applyFilters(next);
+            }}
+          >
+            {PAYMENT_STATE_OPTIONS.map(([value, label]) => (
+              <option key={value || 'ALL'} value={value}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="staff-bookings__field">
+          <label htmlFor="staff-bookings-sort">Sắp xếp theo</label>
+          <select
+            id="staff-bookings-sort"
+            className="staff-bookings__select"
+            value={draft.sortBy}
+            onChange={event => {
+              const next = { ...draft, sortBy: event.target.value };
+              setDraft(next);
+              applyFilters(next);
+            }}
+          >
+            {SORT_OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </div>
         <div className="staff-bookings__actions">
           <Button type="submit">Tìm kiếm</Button>
           {hasActiveFilter && <Button type="button" variant="ghost" onClick={handleReset}>Đặt lại</Button>}
@@ -201,31 +377,49 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
                   <th scope="col">Khách hàng</th>
                   <th scope="col">Dịch vụ</th>
                   <th scope="col">Thú cưng</th>
+                  <th scope="col">Địa điểm &amp; Kênh</th>
                   <th scope="col">Ngày và giờ buổi</th>
                   <th scope="col">Số buổi</th>
-                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Tiến độ</th>
+                  <th scope="col">Thanh toán</th>
                   <th scope="col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map(item => {
                   const code = item.bookingCode || `#${item.id.slice(-8).toUpperCase()}`;
+                  const isGrooming = item.sourceType === 'GROOMING' || item.executionWorkflow === 'GROOMING';
+                  const workflowText = WORKFLOW_LABELS[item.executionWorkflow] || (isGrooming ? 'Grooming' : 'Theo buổi');
                   const serviceLabel = [
-                    item.serviceName || 'Chăm sóc thú cưng',
+                    item.serviceName || (isGrooming ? 'Grooming tại cửa hàng' : 'Chăm sóc thú cưng'),
                     Number.isSafeInteger(item.durationMinutes) && item.durationMinutes > 0 ? `${item.durationMinutes} phút` : null
                   ].filter(Boolean).join(' · ');
                   const schedule = formatSchedule(item);
                   const deadlineText = item.state === 'AWAITING_PAYMENT' ? formatPaymentDeadline(item.paymentDeadlineAt) : null;
-                  const statusText = bookingStatus(item.state)[0];
+                  const statusText = isGrooming
+                    ? (GROOMING_STAFF_STATUS_LABELS[item.state] ?? bookingStatus(item.state)[0])
+                    : bookingStatus(item.state)[0];
+                  const locationText = LOCATION_LABELS[item.serviceLocation] || 'Tại nhà';
+                  const channelText = CHANNEL_LABELS[item.createdChannel || item.bookingChannel] || 'Online';
+                  const payLabel = PAYMENT_STATE_LABELS[item.paymentStatus || item.paymentState] || '—';
 
                   return (
-                    <tr key={item.id}>
+                    <tr key={`${item.sourceType || 'BOOKING'}-${item.id}`}>
                       <td data-label="Mã lịch đặt">
-                        <span className="staff-bookings__code">{code}</span>
+                        <div className="staff-bookings__cell-stack">
+                          <span className="staff-bookings__code">{code}</span>
+                          <small className="staff-bookings__meta">{workflowText}</small>
+                        </div>
                       </td>
                       <td data-label="Khách hàng">{item.customerName || '—'}</td>
                       <td data-label="Dịch vụ">{serviceLabel}</td>
                       <td data-label="Thú cưng">{item.petNames?.length ? item.petNames.join(', ') : '—'}</td>
+                      <td data-label="Địa điểm & Kênh">
+                        <div className="staff-bookings__cell-stack">
+                          <span>{locationText}</span>
+                          <small className="staff-bookings__meta">{channelText}</small>
+                        </div>
+                      </td>
                       <td data-label="Ngày và giờ buổi">
                         <div className="staff-bookings__cell-stack">
                           <span>{schedule.dateRange}</span>
@@ -233,19 +427,52 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
                         </div>
                       </td>
                       <td data-label="Số buổi">{item.visitCount ?? '—'}</td>
-                      <td data-label="Trạng thái">
+                      <td data-label="Tiến độ">
                         <div className="staff-bookings__cell-stack">
-                          <span className={`staff-bookings__status staff-bookings__status--${item.state.toLowerCase()}`}>
+                          <span className={`staff-bookings__status staff-bookings__status--${String(item.state).toLowerCase()}`}>
                             {statusText}
                           </span>
                           {deadlineText && <small className="staff-bookings__meta staff-bookings__deadline">{deadlineText}</small>}
                           {item.closeReason && <small className="staff-bookings__meta">{item.closeReason}</small>}
                         </div>
                       </td>
+                      <td data-label="Thanh toán">
+                        <div className="staff-bookings__cell-stack">
+                          <span>{payLabel}</span>
+                          {Number.isSafeInteger(item.totalVnd) && item.totalVnd > 0 && (
+                            <small className="staff-bookings__meta">{bookingMoney(item.totalVnd)}</small>
+                          )}
+                        </div>
+                      </td>
                       <td data-label="Thao tác">
-                        <Link className="staff-bookings__view-link" to={`/staff/bookings/${encodeURIComponent(item.id)}`}>
-                          Xem
-                        </Link>
+                        <div className="staff-bookings__row-actions">
+                          <RowActionMenu
+                            label={`Thao tác ${code}`}
+                            actions={[
+                              isGrooming
+                                ? {
+                                  label: 'Xem chi tiết',
+                                  icon: Eye,
+                                  to: `/staff/grooming?code=${encodeURIComponent(code)}`
+                                }
+                                : {
+                                  label: 'Xem chi tiết',
+                                  icon: Eye,
+                                  to: `/staff/bookings/${encodeURIComponent(item.id)}`,
+                                  state: { from: '/staff/bookings', fromLabel: 'Tất cả lịch đặt' }
+                                },
+                              {
+                                label: 'Xem & In phiếu thu',
+                                icon: ReceiptText,
+                                onClick: () => setReceiptTarget({
+                                  sourceType: isGrooming ? 'GROOMING' : 'BOOKING',
+                                  sourceId: item.id,
+                                  title: `Phiếu thu ${code}`
+                                })
+                              }
+                            ]}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -265,6 +492,13 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
           )}
         </>
       )}
+      <PaymentReceiptModal
+        open={Boolean(receiptTarget)}
+        onClose={() => setReceiptTarget(null)}
+        sourceType={receiptTarget?.sourceType}
+        sourceId={receiptTarget?.sourceId}
+        title={receiptTarget?.title}
+      />
     </section>
   );
 }

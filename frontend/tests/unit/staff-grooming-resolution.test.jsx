@@ -181,12 +181,12 @@ test('UC-59 GBR-40: clicking rows opens detail, enables No-show after 30 minutes
   };
   render(<MemoryRouter initialEntries={['/staff/grooming']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
 
-  const table = await screen.findByRole('table', { name: 'Danh sách lịch spa' });
+  const table = await screen.findByRole('table', { name: 'Danh sách lịch tại cửa hàng' });
   expect(within(table).getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Giờ', 'Khách hàng', 'Số thú', 'Trạng thái']);
   expect(within(table).getByText('Không đến')).toBeVisible();
 
   // First row (readyDoc) is selected by default; detail shows pickup box, customer declaration, and enabled no-show button.
-  const detail = screen.getByRole('region', { name: 'Chi tiết lịch spa' });
+  const detail = screen.getByRole('region', { name: 'Chi tiết lịch tại cửa hàng' });
   expect(within(detail).getByRole('heading', { name: 'Hoàng Anh Tuấn' })).toBeVisible();
   expect(within(detail).getByText('25 Láng Hạ, Đống Đa')).toBeVisible();
   expect(within(detail).getByText(/không cắn hay cào/)).toBeVisible();
@@ -279,14 +279,14 @@ test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, 
   };
   render(<MemoryRouter initialEntries={['/staff/grooming']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
 
-  expect(await screen.findByRole('heading', { name: 'Lịch spa tại cửa hàng' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Lịch tại cửa hàng' })).toBeVisible();
   expect(screen.getByRole('tab', { name: /Hôm nay\s*6/ })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tab', { name: /Đang làm\s*1/ })).toBeVisible();
   expect(screen.getByRole('tab', { name: /Sẵn sàng trả\s*1/ })).toBeVisible();
-  expect(screen.getByRole('tab', { name: /Chưa trả\s*2/ })).toBeVisible();
+  expect(screen.getByRole('tab', { name: /Còn tiền chưa thu\s*2/ })).toBeVisible();
 
   // Checked-in detail displays 4-metric strip and per-pet check-in cards.
-  const detail = screen.getByRole('region', { name: 'Chi tiết lịch spa' });
+  const detail = screen.getByRole('region', { name: 'Chi tiết lịch tại cửa hàng' });
   expect(await within(detail).findByRole('heading', { name: 'Trần Văn Minh' })).toBeVisible();
   expect(within(detail).getByText('0912 345 128')).toBeVisible();
   expect(within(detail).getByText('520.000 đ')).toBeVisible();
@@ -299,14 +299,14 @@ test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, 
   fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2026-12-05' } });
   await waitFor(() => expect(api.list).toHaveBeenCalledWith({ tab: 'today', date: '2026-12-05' }));
 
-  // Switch to Chưa trả tab -> shows unpaid appointment from another day (01/12/2026) with remaining amount.
-  fireEvent.click(screen.getByRole('tab', { name: /Chưa trả\s*2/ }));
+  // Switch to Còn tiền chưa thu tab -> shows unpaid appointment from another day (01/12/2026) with remaining amount.
+  fireEvent.click(screen.getByRole('tab', { name: /Còn tiền chưa thu\s*2/ }));
   await waitFor(() => expect(api.list).toHaveBeenCalledWith({ tab: 'unpaid', date: '2026-12-05' }));
-  const table = screen.getByRole('table', { name: 'Danh sách lịch spa' });
+  const table = screen.getByRole('table', { name: 'Danh sách lịch tại cửa hàng' });
   expect(await within(table).findByText('Nguyễn Thị Mai')).toBeVisible();
   expect(within(table).getByText('01/12/2026')).toBeVisible();
   expect(within(table).getByText('Còn 220.000 đ')).toBeVisible();
-  expect(within(table).getByText('Chưa trả')).toBeVisible();
+  expect(within(table).getByText('Chờ thu tiền')).toBeVisible();
   expect(within(detail).getByText(/Đã trả thú — còn tiền chưa thu/)).toBeVisible();
   expect(document.body.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
@@ -396,7 +396,7 @@ test('UC-59: Đã đón button respects 2-hour lead, shows MSG174, check-in vali
     expectedVersion: 1,
     pets: [{
       petId, photoIds: [photoId], condition: 'Lông rối ở đuôi',
-      sitterId, surchargeRuleCode: 'tangled-coat', surchargeConsent: true
+      sitterId, surchargeRuleCode: 'tangled-coat', surchargeConsent: true, surchargeConsentMethod: 'AT_COUNTER'
     }]
   }));
   expect(await screen.findByRole('status')).toHaveTextContent('Đã check-in và giao các bé cho người chăm sóc.');
@@ -594,12 +594,12 @@ test('ST3-42 (ST-GRM-16): Đã đón button is hidden more than 2 hours before s
     </MemoryRouter>
   );
 
-  const detail = await screen.findByRole('region', { name: 'Chi tiết lịch spa' });
+  const detail = await screen.findByRole('region', { name: 'Chi tiết lịch tại cửa hàng' });
   expect(within(detail).getByRole('heading', { name: 'Nguyễn Bảo An' })).toBeVisible();
   expect(within(detail).queryByRole('button', { name: 'Đã đón' })).toBeNull();
   expect(within(detail).getByText(/13:00.*2 giờ trước giờ hẹn/)).toBeVisible();
 
-  const table = screen.getByRole('table', { name: 'Danh sách lịch spa' });
+  const table = screen.getByRole('table', { name: 'Danh sách lịch tại cửa hàng' });
   fireEvent.click(within(table).getByText('Phạm Gia Huy').closest('tr'));
   expect(await within(detail).findByRole('heading', { name: 'Phạm Gia Huy' })).toBeVisible();
   await waitFor(() => expect(within(detail).getByRole('button', { name: 'Đã đón' })).toBeEnabled());

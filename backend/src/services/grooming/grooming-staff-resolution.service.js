@@ -192,6 +192,13 @@ export function createGroomingStaffResolution({
           surchargeLabel: pet.surchargeLabel ?? null,
           surchargeVnd: Number.isSafeInteger(pet.surchargeVnd) ? pet.surchargeVnd : null,
           surchargeConsent: typeof pet.surchargeConsent === 'boolean' ? pet.surchargeConsent : null,
+          surchargePolicyVersion: Number.isSafeInteger(pet.surchargePolicyVersion) ? pet.surchargePolicyVersion : null,
+          surchargePriceVersion: Number.isSafeInteger(pet.surchargePriceVersion) ? pet.surchargePriceVersion : null,
+          surchargeBeforeVnd: Number.isSafeInteger(pet.surchargeBeforeVnd) ? pet.surchargeBeforeVnd : null,
+          surchargeAfterVnd: Number.isSafeInteger(pet.surchargeAfterVnd) ? pet.surchargeAfterVnd : null,
+          surchargeReason: pet.surchargeReason ?? null,
+          surchargeConsentMethod: pet.surchargeConsentMethod ?? null,
+          surchargeConsentAt: pet.surchargeConsentAt ?? null,
           checkInPhotos: (pet.checkInPhotos ?? []).map(item => extractPhotoId(item?.storageRef)).filter(Boolean),
           checkInCondition: pet.checkInCondition ?? null,
           confirmedDifficulty: pet.confirmedDifficulty ?? null,
@@ -697,7 +704,7 @@ export function createGroomingStaffResolution({
         };
 
       for (const entry of checkedInEntries) {
-        const { index } = bookedPetIndices.get(entry.petId);
+        const { index, pet } = bookedPetIndices.get(entry.petId);
         const win = windowsByPetId.get(entry.petId);
         update[`pets.${index}.status`] = 'CHECKED_IN';
         update[`pets.${index}.checkInPhotos`] = entry.photoIds.map(id => ({ storageRef: `private-image:${id}` }));
@@ -707,25 +714,51 @@ export function createGroomingStaffResolution({
         update[`pets.${index}.assignmentWindow`] = { startAt: win.start, endAt: win.end };
         const surcharge = resolvedSurcharges.get(entry.petId);
         if (surcharge) {
+          const basePrice = Number.isSafeInteger(pet.finalPriceVnd) ? pet.finalPriceVnd : 0;
           update[`pets.${index}.surchargeRuleCode`] = surcharge.surchargeRuleCode;
           update[`pets.${index}.surchargeRuleCodes`] = surcharge.surchargeRuleCodes;
           update[`pets.${index}.surchargeLabel`] = surcharge.surchargeLabel;
           update[`pets.${index}.surchargeVnd`] = surcharge.surchargeVnd;
           update[`pets.${index}.surchargeConsent`] = true;
+          if (Number.isSafeInteger(surcharge.policyVersion)) {
+            update[`pets.${index}.surchargePolicyVersion`] = surcharge.policyVersion;
+          }
+          if (Number.isSafeInteger(surcharge.priceVersion)) {
+            update[`pets.${index}.surchargePriceVersion`] = surcharge.priceVersion;
+          }
+          update[`pets.${index}.surchargeBeforeVnd`] = basePrice;
+          update[`pets.${index}.surchargeAfterVnd`] = basePrice + surcharge.surchargeVnd;
+          if (entry.surchargeReason) update[`pets.${index}.surchargeReason`] = entry.surchargeReason;
+          if (entry.surchargeConsentMethod) update[`pets.${index}.surchargeConsentMethod`] = entry.surchargeConsentMethod;
+          update[`pets.${index}.surchargeConsentAt`] = at;
+          update[`pets.${index}.surchargeConsentRecordedBy`] = oid(actor.userId);
         }
       }
 
       for (const entry of refusedEntries) {
-        const { index } = bookedPetIndices.get(entry.petId);
+        const { index, pet } = bookedPetIndices.get(entry.petId);
         const surcharge = resolvedSurcharges.get(entry.petId);
         update[`pets.${index}.status`] = GROOMING_RELEASED_PET_STATUS;
         update[`pets.${index}.surchargeConsent`] = false;
         if (surcharge) {
+          const basePrice = Number.isSafeInteger(pet.finalPriceVnd) ? pet.finalPriceVnd : 0;
           update[`pets.${index}.surchargeRuleCode`] = surcharge.surchargeRuleCode;
           update[`pets.${index}.surchargeRuleCodes`] = surcharge.surchargeRuleCodes;
           update[`pets.${index}.surchargeLabel`] = surcharge.surchargeLabel;
           update[`pets.${index}.surchargeVnd`] = surcharge.surchargeVnd;
+          if (Number.isSafeInteger(surcharge.policyVersion)) {
+            update[`pets.${index}.surchargePolicyVersion`] = surcharge.policyVersion;
+          }
+          if (Number.isSafeInteger(surcharge.priceVersion)) {
+            update[`pets.${index}.surchargePriceVersion`] = surcharge.priceVersion;
+          }
+          update[`pets.${index}.surchargeBeforeVnd`] = basePrice;
+          update[`pets.${index}.surchargeAfterVnd`] = basePrice;
         }
+        if (entry.surchargeReason) update[`pets.${index}.surchargeReason`] = entry.surchargeReason;
+        if (entry.surchargeConsentMethod) update[`pets.${index}.surchargeConsentMethod`] = entry.surchargeConsentMethod;
+        update[`pets.${index}.surchargeConsentAt`] = at;
+        update[`pets.${index}.surchargeConsentRecordedBy`] = oid(actor.userId);
         update[`pets.${index}.cancellation`] = { at, byStaffId: oid(actor.userId), reason: entry.surchargeRefusalReason };
       }
 
@@ -736,6 +769,25 @@ export function createGroomingStaffResolution({
         'checkIn.at': null
       }, { $set: update, $inc: { version: 1 } }, { session });
       if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
+
+      for (const entry of checkedInEntries) {
+        if (!resolvedSurcharges.has(entry.petId)) continue;
+        const surchargeEventId = `surcharge:${appointmentId}:${entry.petId}`;
+        await col('financesourceevents').updateOne(
+          { _id: surchargeEventId },
+          {
+            $setOnInsert: {
+              _id: surchargeEventId,
+              type: 'SURCHARGE_CONFIRMED',
+              bookingId: appointmentId,
+              actorId: actor.userId,
+              resourceId: entry.petId,
+              at
+            }
+          },
+          { session, upsert: true }
+        );
+      }
 
       for (const record of refundRecords) {
         await col('refunds').insertOne({
@@ -1265,5 +1317,231 @@ export function createGroomingStaffResolution({
     };
   }
 
-  return { list, read, findByCode, refunds, markPickedUp, checkIn, candidates, assign, readPhoto, cancelPet, cancelAppointment, markNoShow, listPetNotes };
+  async function listFacilitySchedule(actor, query = {}) {
+    role(actor);
+    const allowed = ['date', 'workflow', 'stage', 'search', 'limit'];
+    if (Object.keys(query).some(key => !allowed.includes(key))) {
+      fail('VALIDATION_FAILED', 'Unknown facility schedule filter', 422);
+    }
+    const currentNow = now();
+    const todayDate = groomingLocalDate(currentNow);
+    let selectedDate = todayDate;
+    if (query.date !== undefined && query.date !== '') {
+      if (!isGroomingDate(query.date)) fail('VALIDATION_FAILED', 'Invalid grooming date filter', 422);
+      selectedDate = query.date;
+    }
+    const workflow = query.workflow === undefined || query.workflow === '' ? 'ALL' : String(query.workflow).toUpperCase();
+    if (!['ALL', 'GROOMING', 'VISIT_BASED'].includes(workflow)) {
+      fail('VALIDATION_FAILED', 'Invalid workflow filter', 422);
+    }
+    const stageFilter = query.stage === undefined || query.stage === '' ? 'ALL' : String(query.stage).toUpperCase();
+    if (!['ALL', 'WAITING', 'IN_PROGRESS', 'READY', 'COMPLETED', 'UNPAID'].includes(stageFilter)) {
+      fail('VALIDATION_FAILED', 'Invalid stage filter', 422);
+    }
+    const searchText = typeof query.search === 'string' ? query.search.trim().toLowerCase() : '';
+    if (searchText.length > 80) fail('VALIDATION_FAILED', 'Search query too long', 422);
+    let limit = 100;
+    if (query.limit !== undefined && query.limit !== '') {
+      if (!/^(?:[1-9]\d?|100)$/.test(String(query.limit))) {
+        fail('VALIDATION_FAILED', 'Limit must be between 1 and 100', 422);
+      }
+      limit = Number(query.limit);
+    }
+
+    const dayStart = new Date(`${selectedDate}T00:00:00+07:00`);
+    const dayEnd = new Date(dayStart.getTime() + 86400000);
+    const [groomingDocs, facilityVisits] = await Promise.all([
+      col('groomingappointments').find(
+        { counterProfileHidden: { $ne: true }, 'slot.localDate': selectedDate },
+        { maxTimeMS: 5000 }
+      ).sort({ 'slot.startAt': 1, _id: 1 }).limit(200).toArray(),
+      col('visits').find(
+        { startAt: { $gte: dayStart, $lt: dayEnd }, location: 'FACILITY', state: { $ne: 'SUPERSEDED' } },
+        {
+          projection: {
+            _id: 1, bookingId: 1, customerId: 1, sitterId: 1, state: 1, location: 1,
+            startAt: 1, endAt: 1, pickedUpAt: 1, returnedAt: 1,
+            'snapshots.serviceName': 1, 'snapshots.careMinutes': 1, 'snapshots.pets.name': 1, 'snapshots.care.pets.name': 1
+          },
+          maxTimeMS: 5000
+        }
+      ).sort({ startAt: 1, _id: 1 }).limit(200).toArray()
+    ]);
+
+    const bookingIds = [...new Set(facilityVisits.map(v => v.bookingId).filter(Boolean).map(String))].filter(validId).map(oid);
+    const bookingDocs = bookingIds.length
+      ? await col('bookings').find(
+        { _id: { $in: bookingIds }, counterProfileHidden: { $ne: true } },
+        {
+          projection: {
+            _id: 1, bookingCode: 1, code: 1, customerId: 1, state: 1,
+            paymentState: 1, paymentMode: 1, createdChannel: 1, 'paymentSnapshot.amountVnd': 1
+          },
+          maxTimeMS: 2000
+        }
+      ).toArray()
+      : [];
+    const bookingById = new Map(bookingDocs.map(doc => [String(doc._id), doc]));
+    const visibleVisits = facilityVisits.filter(v => bookingById.has(String(v.bookingId)));
+
+    const groomingCtx = await loadViewContext(groomingDocs);
+    const visitCustomerIds = [...new Set(visibleVisits.map(v => bookingById.get(String(v.bookingId))?.customerId ?? v.customerId).filter(Boolean).map(String))].filter(validId);
+    const visitSitterIds = [...new Set(visibleVisits.map(v => v.sitterId).filter(Boolean).map(String))].filter(validId);
+    const extraUserIds = [...new Set([...visitCustomerIds, ...visitSitterIds])].filter(uid => !groomingCtx.userNames.has(uid));
+    if (extraUserIds.length) {
+      const extraUsers = await col('users').find(
+        { _id: { $in: extraUserIds.map(oid) } },
+        { projection: { displayName: 1 }, maxTimeMS: 2000 }
+      ).toArray();
+      for (const user of extraUsers) groomingCtx.userNames.set(String(user._id), user.displayName ?? null);
+    }
+
+    const mapGroomingStage = displayStatus => {
+      if (['NOT_ARRIVED', 'CHECKED_IN'].includes(displayStatus)) return 'WAITING';
+      if (displayStatus === 'IN_PROGRESS') return 'IN_PROGRESS';
+      if (displayStatus === 'READY_FOR_HANDBACK') return 'READY';
+      if (['HANDED_BACK_PAID', 'NOT_PAID', 'CLOSED_NO_CHARGE'].includes(displayStatus)) return 'COMPLETED';
+      return 'CANCELLED';
+    };
+    const mapVisitStage = (visitState, bookingState) => {
+      if (['CANCELLED'].includes(visitState) || ['CANCELLED', 'PAYMENT_EXPIRED'].includes(bookingState)) return 'CANCELLED';
+      if (visitState === 'IN_PROGRESS') return 'IN_PROGRESS';
+      if (['COMPLETED', 'STAFF_CLOSED', 'CLOSED'].includes(visitState)) return 'COMPLETED';
+      return 'WAITING';
+    };
+
+    const groomingItems = groomingDocs.map(doc => {
+      const mapped = view(doc, groomingCtx);
+      const payable = mapped.payable;
+      const paymentStatus = (doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT')
+        ? 'AWAITING_PAYMENT'
+        : mapped.displayStatus === 'NOT_PAID' || (payable?.remainingDueVnd ?? 0) > 0
+          ? (payable && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
+          : (mapped.displayStatus === 'CLOSED_NO_CHARGE' || mapped.displayStatus === 'CANCELLED' || mapped.displayStatus === 'NO_SHOW')
+            ? 'NO_CHARGE'
+            : ((payable?.prepaidAppliedVnd ?? 0) + (payable?.paidVnd ?? 0) > 0 ? 'PAID' : 'UNPAID');
+      const primarySitter = mapped.pets.find(p => p.assignedSitterId || p.reservedSitterId);
+      const sitterId = primarySitter?.assignedSitterId ?? primarySitter?.reservedSitterId ?? null;
+      const sitterName = primarySitter?.assignedSitterName ?? primarySitter?.reservedSitterName ?? 'Chưa phân công';
+      const serviceNames = [...new Set(mapped.pets.flatMap(p => (p.services ?? []).map(s => s.name)).filter(Boolean))];
+      const longestMinutes = Math.max(60, ...mapped.pets.map(p => p.services?.reduce((s, x) => s + (x.durationMinutes || 0), 0) || 60));
+      const endAt = doc.slot?.endAt ?? new Date(doc.slot.startAt.getTime() + longestMinutes * 60000);
+      return {
+        id: mapped.id,
+        bookingId: null,
+        code: mapped.code,
+        executionWorkflow: 'GROOMING',
+        serviceLocation: 'FACILITY',
+        bookingChannel: doc.createdChannel ?? 'ONLINE',
+        stage: mapGroomingStage(mapped.displayStatus),
+        displayStatus: mapped.displayStatus,
+        customerName: mapped.customerName ?? null,
+        customerPhone: mapped.customerPhone ?? null,
+        petNames: mapped.pets.map(p => p.name).filter(Boolean),
+        serviceNames,
+        sitterId,
+        sitterName,
+        startAt: doc.slot.startAt.toISOString(),
+        endAt: endAt instanceof Date ? endAt.toISOString() : new Date(endAt).toISOString(),
+        startLocalTime: mapped.startLocalTime,
+        durationMinutes: longestMinutes,
+        paymentStatus,
+        remainingDueVnd: mapped.remainingDueVnd ?? 0,
+        hasPickup: mapped.hasPickup,
+        pickedUpAt: mapped.pickedUpAt ?? null,
+        detailPath: `/staff/grooming?code=${encodeURIComponent(mapped.code)}`
+      };
+    });
+
+    const visitItems = visibleVisits.map(visit => {
+      const booking = bookingById.get(String(visit.bookingId));
+      const bookingCode = booking.bookingCode ?? booking.code ?? `#${String(booking._id).slice(-8).toUpperCase()}`;
+      const customerKey = booking.customerId ? String(booking.customerId) : (visit.customerId ? String(visit.customerId) : null);
+      const sitterId = visit.sitterId ? String(visit.sitterId) : null;
+      const sitterName = sitterId ? (groomingCtx.userNames.get(sitterId) ?? 'Người chăm sóc') : 'Chưa phân công';
+      const petSource = visit.snapshots?.pets?.length ? visit.snapshots.pets : visit.snapshots?.care?.pets ?? [];
+      const durationMinutes = Number.isSafeInteger(visit.snapshots?.careMinutes) && visit.snapshots.careMinutes > 0
+        ? visit.snapshots.careMinutes
+        : Math.max(30, Math.round((new Date(visit.endAt) - new Date(visit.startAt)) / 60000));
+      const paymentStatus = booking.paymentState === 'PAID'
+        ? 'PAID'
+        : booking.state === 'AWAITING_PAYMENT'
+          ? 'AWAITING_PAYMENT'
+          : (booking.state === 'CANCELLED' || booking.state === 'PAYMENT_EXPIRED') ? 'NO_CHARGE' : 'UNPAID';
+      return {
+        id: String(visit._id),
+        bookingId: String(booking._id),
+        code: bookingCode,
+        executionWorkflow: 'VISIT_BASED',
+        serviceLocation: 'FACILITY',
+        bookingChannel: booking.createdChannel ?? 'ONLINE',
+        stage: mapVisitStage(visit.state, booking.state),
+        displayStatus: visit.state,
+        customerName: customerKey ? (groomingCtx.userNames.get(customerKey) ?? null) : null,
+        customerPhone: customerKey ? (groomingCtx.customerPhones.get(customerKey) ?? null) : null,
+        petNames: petSource.map(p => p?.name).filter(Boolean),
+        serviceNames: visit.snapshots?.serviceName ? [visit.snapshots.serviceName] : ['Dịch vụ tại cửa hàng'],
+        sitterId,
+        sitterName,
+        startAt: new Date(visit.startAt).toISOString(),
+        endAt: new Date(visit.endAt).toISOString(),
+        startLocalTime: groomingLocalDate(visit.startAt) === selectedDate
+          ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(visit.startAt))
+          : '00:00',
+        durationMinutes,
+        paymentStatus,
+        remainingDueVnd: paymentStatus === 'PAID' || paymentStatus === 'NO_CHARGE' ? 0 : (booking.paymentSnapshot?.amountVnd ?? 0),
+        hasPickup: Boolean(visit.snapshots?.pickup),
+        pickedUpAt: visit.pickedUpAt ?? null,
+        detailPath: `/staff/bookings/${encodeURIComponent(String(booking._id))}`
+      };
+    });
+
+    const allItems = [...groomingItems, ...visitItems].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+    const counts = {
+      waiting: allItems.filter(item => item.stage === 'WAITING').length,
+      inProgress: allItems.filter(item => item.stage === 'IN_PROGRESS').length,
+      ready: allItems.filter(item => item.stage === 'READY').length,
+      completed: allItems.filter(item => item.stage === 'COMPLETED').length,
+      unpaid: allItems.filter(item => ['UNPAID', 'PARTIAL', 'AWAITING_PAYMENT'].includes(item.paymentStatus) && item.remainingDueVnd > 0).length,
+      groomingTotal: groomingItems.length,
+      visitTotal: visitItems.length,
+      total: allItems.length
+    };
+
+    const filtered = allItems.filter(item => {
+      if (workflow !== 'ALL' && item.executionWorkflow !== workflow) return false;
+      if (stageFilter === 'UNPAID') {
+        if (!['UNPAID', 'PARTIAL', 'AWAITING_PAYMENT'].includes(item.paymentStatus) || item.remainingDueVnd <= 0) return false;
+      } else if (stageFilter !== 'ALL' && item.stage !== stageFilter) {
+        return false;
+      }
+      if (searchText) {
+        const hay = [item.code, item.customerName, item.customerPhone, ...item.petNames, ...item.serviceNames, item.sitterName]
+          .filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(searchText)) return false;
+      }
+      return true;
+    }).slice(0, limit);
+
+    const laneMap = new Map();
+    for (const item of filtered) {
+      const laneKey = item.sitterId ?? 'UNASSIGNED';
+      if (!laneMap.has(laneKey)) {
+        laneMap.set(laneKey, { sitterId: item.sitterId, sitterName: item.sitterName || 'Chưa phân công', items: [] });
+      }
+      laneMap.get(laneKey).items.push(item);
+    }
+
+    return {
+      date: selectedDate,
+      today: todayDate,
+      counts,
+      items: filtered,
+      lanes: [...laneMap.values()],
+      serverNow: currentNow.toISOString()
+    };
+  }
+
+  return { list, listFacilitySchedule, read, findByCode, refunds, markPickedUp, checkIn, candidates, assign, readPhoto, cancelPet, cancelAppointment, markNoShow, listPetNotes };
 }

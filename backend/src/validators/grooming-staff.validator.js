@@ -64,7 +64,10 @@ export function groomingCheckInInput(body) {
     assertObject(entry, `Invalid check-in pet entry at index ${index}`);
     assertAllowedKeys(
       entry,
-      ['petId', 'photoIds', 'condition', 'sitterId', 'surchargeRuleCode', 'surchargeRuleCodes', 'surchargeConsent', 'surchargeRefusalReason'],
+      [
+        'petId', 'photoIds', 'condition', 'sitterId', 'surchargeRuleCode', 'surchargeRuleCodes',
+        'surchargeConsent', 'surchargeRefusalReason', 'surchargeReason', 'surchargeConsentMethod'
+      ],
       'Unexpected check-in pet field'
     );
     if (typeof entry.petId !== 'string' || !OBJECT_ID.test(entry.petId)) {
@@ -109,6 +112,22 @@ export function groomingCheckInInput(body) {
       }
       surchargeRefusalReason = entry.surchargeRefusalReason.trim();
     }
+    let surchargeReason = null;
+    if (entry.surchargeReason !== undefined && entry.surchargeReason !== null && entry.surchargeReason !== '') {
+      if (typeof entry.surchargeReason !== 'string' || entry.surchargeReason.trim().length > 1000
+        || BAD_CONTROL.test(entry.surchargeReason)) {
+        invalid('Invalid surchargeReason', { field: 'surchargeReason', petId: entry.petId });
+      }
+      surchargeReason = entry.surchargeReason.trim();
+    }
+    const ALLOWED_CONSENT_METHODS = ['COUNTER_IN_PERSON', 'COUNTER_PAPER', 'PHONE_VERIFIED', 'CUSTOMER_ONLINE'];
+    let surchargeConsentMethod = null;
+    if (entry.surchargeConsentMethod !== undefined && entry.surchargeConsentMethod !== null && entry.surchargeConsentMethod !== '') {
+      if (!ALLOWED_CONSENT_METHODS.includes(entry.surchargeConsentMethod)) {
+        invalid('Invalid surchargeConsentMethod', { field: 'surchargeConsentMethod', petId: entry.petId });
+      }
+      surchargeConsentMethod = entry.surchargeConsentMethod;
+    }
 
     if (refusedSurcharge) {
       return {
@@ -116,7 +135,9 @@ export function groomingCheckInInput(body) {
         refusedSurcharge: true,
         surchargeRuleCodes,
         surchargeConsent: false,
-        surchargeRefusalReason: surchargeRefusalReason || 'Khách không đồng ý phụ phí lúc check-in.'
+        surchargeRefusalReason: surchargeRefusalReason || 'Khách không đồng ý phụ phí lúc check-in.',
+        surchargeReason,
+        surchargeConsentMethod: surchargeConsentMethod ?? 'COUNTER_IN_PERSON'
       };
     }
 
@@ -150,7 +171,9 @@ export function groomingCheckInInput(body) {
       condition,
       sitterId: entry.sitterId,
       surchargeRuleCodes,
-      surchargeConsent: surchargeRuleCodes.length > 0 ? true : null
+      surchargeConsent: surchargeRuleCodes.length > 0 ? true : null,
+      surchargeReason: surchargeRuleCodes.length > 0 ? surchargeReason : null,
+      surchargeConsentMethod: surchargeRuleCodes.length > 0 ? (surchargeConsentMethod ?? 'COUNTER_IN_PERSON') : null
     };
   });
   return { expectedVersion, pets, pickupTransportState: body.pickupTransportState };

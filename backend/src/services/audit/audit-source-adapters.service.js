@@ -1330,7 +1330,10 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
     'PaymentAttemptFailed',
     'PaymentReconciliationRequired',
     'BookingPaymentExpired',
-    'INCIDENT_REFUND_DECIDED'
+    'INCIDENT_REFUND_DECIDED',
+    'CASH_PAYMENT_RECORDED',
+    'SURCHARGE_CONFIRMED',
+    'BILLING_DOCUMENT_PRINTED'
   ]);
 
   const FIN_INTEGRATION_TYPES = Object.freeze([
