@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ServiceWorkspacePage } from '../../src/pages/admin/ServiceWorkspacePage.jsx';
+import { ApiError } from '../../src/services/api-client.js';
 
 let mockRole = 'ADMIN';
 jest.mock('../../src/contexts/SessionContext.jsx', () => ({ useSession: () => ({ user: { roles: [mockRole] }, getCsrfToken: () => 'synthetic-csrf' }) }));
@@ -182,6 +183,9 @@ test('Admin chỉ thêm tối đa 15 việc và tên trống hiển thị MSG01 
   const add = within(dialog).getByRole('button', { name: '+ Thêm việc' });
   for (let index = 0; index < 15; index++) fireEvent.click(add);
   expect(add).toBeDisabled();
+  const limitHint = within(dialog).getByText('Đã đủ 15 việc, tối đa cho mỗi dịch vụ.');
+  expect(add).toHaveAttribute('aria-describedby', limitHint.id);
+  expect(add).toHaveAccessibleDescription('Đã đủ 15 việc, tối đa cho mỗi dịch vụ.');
   expect(within(dialog).getAllByLabelText(/Tên việc /)).toHaveLength(15);
   fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Bổ sung việc' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
@@ -191,20 +195,37 @@ test('Admin chỉ thêm tối đa 15 việc và tên trống hiển thị MSG01 
   expect(request.mock.calls.some(([, options]) => options?.method)).toBe(false);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xoá việc 15' }));
   expect(add).toBeEnabled();
+  expect(within(dialog).queryByText('Đã đủ 15 việc, tối đa cho mỗi dịch vụ.')).not.toBeInTheDocument();
+  expect(add).not.toHaveAttribute('aria-describedby');
 });
 
-test('Admin chỉnh sửa việc đã có và thấy lỗi thuốc ở đúng dòng', async () => {
-  const request = setup([{ ...services[0], durationMinutes: 60, tasks: [{ taskId: 'service-task-1', label: 'Chải lông', required: false }] }]);
+test.each([
+  ['MEDICATION_TASK_NOT_ALLOWED', 'tasks.1.label', 'Không được thêm việc cho thú cưng dùng thuốc.',
+    'Có việc trong mỗi buổi liên quan đến dùng thuốc. Sửa việc được đánh dấu đỏ rồi lưu lại.'],
+  ['VALIDATION_FAILED', 'tasks.1.label', 'Tên việc không hợp lệ.',
+    'Kiểm tra lại việc trong mỗi buổi được đánh dấu đỏ.'],
+  ['VALIDATION_FAILED', 'scope', 'Phạm vi chăm sóc không hợp lệ.',
+    'Kiểm tra các trường bắt buộc, số nguyên và thời điểm hiệu lực.']
+])('Admin thấy thông báo chung và lỗi riêng đúng với %s tại %s', async (code, field, message, feedback) => {
+  const request = setup([{ ...services[0], durationMinutes: 60, tasks: [
+    { taskId: 'service-task-1', label: 'Chải lông', required: false },
+    { taskId: 'service-task-2', label: 'Chơi cùng bé', required: false }
+  ] }]);
   await action('Chỉnh sửa');
   const dialog = screen.getByRole('dialog');
-  fireEvent.change(within(dialog).getByLabelText(/Tên việc 1/), { target: { value: 'Cho uống thuốc' } });
+  fireEvent.change(within(dialog).getByLabelText(/Tên việc 2/), { target: { value: 'Cho bé uống thuốc sau khi cắt' } });
   fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Cập nhật việc' } });
-  request.mockRejectedValueOnce({ status: 422, code: 'MEDICATION_TASK_NOT_ALLOWED', fieldErrors: { 'tasks.0.label': 'Không được thêm việc cho thú cưng dùng thuốc.' } });
+  request.mockRejectedValueOnce(new ApiError(code, 422, { fieldErrors: { [field]: message } }));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
-  expect(await within(dialog).findByText('Không được thêm việc cho thú cưng dùng thuốc.')).toBeVisible();
-  expect(within(dialog).getByLabelText(/Tên việc 1/)).toHaveAttribute('aria-invalid', 'true');
+  expect(await within(dialog).findByText(feedback)).toBeVisible();
+  expect(within(dialog).getByText(message)).toBeVisible();
+  const input = within(dialog).getByLabelText(field === 'scope' ? /Phạm vi chăm sóc/ : /Tên việc 2/);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  if (field.startsWith('tasks.')) expect(document.getElementById(input.getAttribute('aria-describedby'))).toHaveTextContent(message);
+  expect(within(dialog).getByLabelText(/Tên việc 1/)).not.toHaveAttribute('aria-invalid', 'true');
   expect(request).toHaveBeenLastCalledWith('/services/admin/1', expect.objectContaining({ method: 'PUT',
-    body: expect.objectContaining({ tasks: [{ label: 'Cho uống thuốc', required: false }], expectedVersion: 2 }) }));
+    body: expect.objectContaining({ tasks: [{ label: 'Chải lông', required: false },
+      { label: 'Cho bé uống thuốc sau khi cắt', required: false }], expectedVersion: 2 }) }));
 });
 
 test('Hộp xem dịch vụ hiển thị việc và nhãn bắt buộc', async () => {

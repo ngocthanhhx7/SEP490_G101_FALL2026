@@ -3,7 +3,7 @@ import { ServiceSurchargeEditor } from './ServiceSurchargeEditor.jsx';
 import { SERVICE_LOCATIONS } from '../../constants/service-locations.js';
 import { ServiceWorkflowBuilder } from './ServiceWorkflowBuilder.jsx';
 import { Pagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { MAX_SERVICE_TASKS, MAX_SERVICE_TASK_LABEL_LENGTH } from '../../constants/service-tasks.js';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
@@ -38,6 +38,7 @@ function feedbackText(error) {
 }
 
 function ServiceEditor({ service, mode, request, onSaved, onClose }) {
+  const taskLimitHintId = useId();
   const [form, setForm] = useState(() => service ? {
     name: service.name, description: service.description, scope: service.scope,
     tasks: (service.tasks ?? []).map(({ label, required }) => ({ label, required })),
@@ -120,8 +121,15 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
       const result = await request('/services/admin' + (service ? '/' + service.id : ''), { method: service ? 'PUT' : 'POST', body });
       if (result.pending) setError('Yêu cầu đang xử lý. Tải lại để xác nhận.'); else onSaved();
     } catch (failure) {
-      setFieldErrors(failure.fieldErrors ?? failure.details?.fieldErrors ?? {});
-      setError(feedbackText(failure));
+      const errors = failure.fieldErrors ?? failure.details?.fieldErrors ?? {};
+      setFieldErrors(errors);
+      if (failure.status === 422 && failure.code === 'MEDICATION_TASK_NOT_ALLOWED') {
+        setError('Có việc trong mỗi buổi liên quan đến dùng thuốc. Sửa việc được đánh dấu đỏ rồi lưu lại.');
+      } else if (failure.status === 422 && Object.keys(errors).some(key => key.startsWith('tasks.'))) {
+        setError('Kiểm tra lại việc trong mỗi buổi được đánh dấu đỏ.');
+      } else {
+        setError(feedbackText(failure));
+      }
     } finally { setBusy(false); }
   }
   return <form className="workspace-form" noValidate onSubmit={save}>
@@ -152,7 +160,11 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
         </div>)}
         {fieldErrors.tasks && <p className="pwc-field-error" role="alert">{fieldErrors.tasks}</p>}
         <Button variant="secondary" disabled={form.tasks.length >= MAX_SERVICE_TASKS}
+          aria-describedby={form.tasks.length >= MAX_SERVICE_TASKS ? taskLimitHintId : undefined}
           onClick={() => updateTasks([...form.tasks, { label: '', required: false }])}>+ Thêm việc</Button>
+        {form.tasks.length >= MAX_SERVICE_TASKS && <p id={taskLimitHintId} className="service-visit-tasks__hint">
+          Đã đủ {MAX_SERVICE_TASKS} việc, tối đa cho mỗi dịch vụ.
+        </p>}
       </fieldset>
       <div className="pwc-field">
         <fieldset aria-invalid={fieldErrors.species ? true : undefined}><legend>Loài áp dụng <span aria-hidden="true">*</span></legend>
