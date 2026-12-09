@@ -153,6 +153,9 @@ export const AUDIT_ACTION_CATALOG = Object.freeze({
   PaymentReconciliationRequired: Object.freeze({ label: 'Cần đối soát giao dịch thanh toán', module: 'FINANCE', category: 'CHANGE', defaultOutcome: 'UNKNOWN' }),
   BookingPaymentExpired: Object.freeze({ label: 'Hết hạn thanh toán đơn chăm sóc', module: 'FINANCE', category: 'CHANGE', defaultOutcome: 'SUCCESS' }),
   INCIDENT_REFUND_DECIDED: Object.freeze({ label: 'Quyết định hoàn tiền sự cố', module: 'FINANCE', category: 'CHANGE', defaultOutcome: 'SUCCESS' }),
+  CASH_PAYMENT_RECORDED: Object.freeze({ label: 'Ghi nhận thu tiền mặt', module: 'FINANCE', category: 'CHANGE', defaultOutcome: 'SUCCESS' }),
+  SURCHARGE_CONFIRMED: Object.freeze({ label: 'Xác nhận phụ phí phát sinh', module: 'FINANCE', category: 'CHANGE', defaultOutcome: 'SUCCESS' }),
+  BILLING_DOCUMENT_PRINTED: Object.freeze({ label: 'In lại phiếu xác nhận thanh toán', module: 'FINANCE', category: 'ACCESS', defaultOutcome: 'SUCCESS' }),
 
   // Payroll
   CONTRACT_READ: Object.freeze({ label: 'Xem hợp đồng lao động', module: 'PAYROLL', category: 'ACCESS', defaultOutcome: 'SUCCESS' }),

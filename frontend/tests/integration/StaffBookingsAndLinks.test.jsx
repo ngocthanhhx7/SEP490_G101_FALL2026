@@ -106,8 +106,10 @@ describe('IT-N03: Staff Bookings list page and /staff/bookings route', () => {
     expect(screen.getByText('Milo')).toBeVisible();
     expect(screen.getByText(/Thanh toán trước 10\/12\/2026 09:15/)).toBeVisible();
     expect(screen.getByText('Huỷ không tính phí')).toBeVisible();
-    const viewLinks = screen.getAllByRole('link', { name: 'Xem' });
-    expect(viewLinks[0]).toHaveAttribute('href', `/staff/bookings/${bookingId}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Thao tác BK-2026-0011' }));
+    const viewMenuItem = await screen.findByRole('menuitem', { name: 'Xem chi tiết' });
+    expect(viewMenuItem).toHaveAttribute('href', `/staff/bookings/${bookingId}`);
+    expect(screen.getByRole('menuitem', { name: 'Xem & In phiếu thu' })).toBeVisible();
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'khong-co' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tìm kiếm' }));

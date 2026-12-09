@@ -380,6 +380,21 @@ export function createGroomingHandBack({
         { session }
       );
 
+      await events.updateOne(
+        { _id: `grooming-cash:${paymentId}` },
+        {
+          $setOnInsert: {
+            _id: `grooming-cash:${paymentId}`,
+            type: 'CASH_PAYMENT_RECORDED',
+            bookingId: appointmentId,
+            actorId: actor.userId,
+            resourceId: paymentId,
+            at
+          }
+        },
+        { session, upsert: true }
+      );
+
       return {
         appointmentId: String(doc._id),
         paymentId,

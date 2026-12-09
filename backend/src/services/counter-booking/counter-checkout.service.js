@@ -50,6 +50,19 @@ const paidResult = ({ bookings, appointment, totalVnd, receiptId }) => ({
 const savedBookingIds = intent => intent.bookingIds ?? (intent.bookingId ? [intent.bookingId] : []);
 const bookingTotal = bookings => bookings.reduce((sum, row) => sum + row.totalVnd, 0);
 const allocations = bookings => bookings.map(({ id, totalVnd }) => ({ bookingId: oid(id), amountVnd: totalVnd }));
+const breakdownDigest = lines => digest(lines.map(line => ({
+  kind: line.kind,
+  location: line.location,
+  visitCount: line.visitCount,
+  baseVnd: line.baseVnd,
+  surchargeVnd: line.surchargeVnd,
+  comboDiscountVnd: line.comboDiscountVnd,
+  subtotalVnd: line.subtotalVnd,
+  tierDiscountVnd: line.tierDiscountVnd,
+  pickupFeeVnd: line.pickupFeeVnd,
+  orderFeeVnd: line.orderFeeVnd,
+  totalVnd: line.totalVnd
+})));
 
 export function createCounterCheckout({ connection, clock = Date.now, pricing, checkout, grooming, pickup, provider, webOrigin }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection);
@@ -106,7 +119,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       if (line.location === 'FACILITY' && input.pickup.enabled) pickupCount += line.starts.length * line.petIds.length;
       for (const petId of line.petIds) {
         const key = `${line.serviceId}:${petId}`;
-        const group = groups.get(key) ?? { items: [], visits: [] };
+        const group = groups.get(key) ?? { serviceName: parent.name, location: line.location, items: [], visits: [] };
         const itemIndex = group.items.length;
         group.items.push({ serviceId: line.serviceId, petIds: [petId],
           durationMinutes: parent.presentation.durationMinutes ?? policy.unitMinutes,
@@ -150,13 +163,78 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     const visitQuotes = [];
     for (const { items } of groups) visitQuotes.push(await pricing.basket(customerId, { items }, { session, counter: true }));
     const shopQuote = spaPets.length ? await grooming.pricing.price(customerId, { pets: spaPets }, { session, counter: true }) : null;
+    const baseVnd = visitQuotes.reduce((sum, quote) => sum + (quote.baseVnd ?? quote.subtotalVnd), shopQuote?.subtotalVnd ?? 0);
+    const surchargeVnd = visitQuotes.reduce((sum, quote) => sum + (quote.surchargeVnd ?? 0), 0);
+    const grossVnd = baseVnd + surchargeVnd;
+    const comboDiscountVnd = visitQuotes.reduce((sum, quote) => sum + (quote.discountVnd ?? 0), 0);
+    const orderFeeVnd = visitQuotes.reduce((sum, quote) => sum + (quote.orderFeeVnd ?? 0), 0);
     const subtotalVnd = visitQuotes.reduce((sum, quote) => sum + quote.subtotalVnd, shopQuote?.subtotalVnd ?? 0);
     const tierDiscountVnd = visitQuotes.reduce((sum, quote) => sum + quote.tierDiscountVnd, shopQuote?.tierDiscountVnd ?? 0);
-    const totalVnd = subtotalVnd - tierDiscountVnd + pickupFeeVnd;
-    const totals = { subtotalVnd, tierDiscountVnd, pickupFeeVnd, totalVnd };
+    const totalVnd = subtotalVnd - tierDiscountVnd + pickupFeeVnd + orderFeeVnd;
+    const totals = {
+      baseVnd,
+      surchargeVnd,
+      grossVnd,
+      comboDiscountVnd,
+      subtotalVnd,
+      tierDiscountVnd,
+      pickupFeeVnd,
+      orderFeeVnd,
+      totalVnd
+    };
+    const lineBreakdown = [
+      ...groups.map((group, index) => {
+        const quote = visitQuotes[index];
+        const facilityCount = group.visits.filter(row => row.location === 'FACILITY').length;
+        const petCount = group.items[0]?.petIds?.length ?? 1;
+        const linePickupVnd = selectedPickup ? selectedPickup.expectedFeeVnd * facilityCount * petCount : 0;
+        const lineOrderFeeVnd = quote.orderFeeVnd ?? 0;
+        return {
+          kind: 'VISIT',
+          executionWorkflow: 'VISIT_BASED',
+          serviceIds: group.items.map(item => item.serviceId),
+          label: group.serviceName ?? 'Dịch vụ chăm sóc',
+          location: group.location ?? group.visits[0]?.location ?? 'HOME',
+          visitCount: quote.visitCount ?? group.visits.length,
+          petCount,
+          baseVnd: quote.baseVnd ?? quote.subtotalVnd,
+          surchargeVnd: quote.surchargeVnd ?? 0,
+          comboDiscountVnd: quote.discountVnd ?? 0,
+          subtotalVnd: quote.subtotalVnd,
+          tierDiscountVnd: quote.tierDiscountVnd,
+          pickupFeeVnd: linePickupVnd,
+          orderFeeVnd: lineOrderFeeVnd,
+          totalVnd: quote.subtotalVnd - quote.tierDiscountVnd + linePickupVnd + lineOrderFeeVnd
+        };
+      }),
+      ...(shopQuote ? [{
+        kind: 'GROOMING',
+        executionWorkflow: 'GROOMING',
+        serviceIds: [...new Set(spaPets.flatMap(pet => pet.serviceIds))],
+        label: 'Spa / Grooming tại cửa hàng',
+        location: 'FACILITY',
+        visitCount: 1,
+        petCount: spaPets.length,
+        baseVnd: shopQuote.subtotalVnd,
+        surchargeVnd: 0,
+        comboDiscountVnd: 0,
+        subtotalVnd: shopQuote.subtotalVnd,
+        tierDiscountVnd: shopQuote.tierDiscountVnd,
+        pickupFeeVnd: selectedPickup ? selectedPickup.expectedFeeVnd : 0,
+        orderFeeVnd: 0,
+        totalVnd: shopQuote.totalVnd + (selectedPickup ? selectedPickup.expectedFeeVnd : 0)
+      }] : [])
+    ];
+    const lineTotalsDigest = breakdownDigest(lineBreakdown);
     if (!Number.isSafeInteger(totalVnd) || totalVnd <= 0) fail('PRICE_OVERFLOW', 'Invalid checkout total');
-    if (expected && Object.keys(totals).some(key => totals[key] !== expected[key]))
-      fail('QUOTE_CHANGED', 'Price or pickup fee changed; preview the basket again', 409);
+    if (expected) {
+      const expectedKeys = ['subtotalVnd', 'tierDiscountVnd', 'pickupFeeVnd', 'totalVnd',
+        ...['baseVnd', 'surchargeVnd', 'grossVnd', 'comboDiscountVnd', 'orderFeeVnd'].filter(key => expected[key] !== undefined)];
+      if (expectedKeys.some(key => totals[key] !== expected[key])
+        || (expected.lineTotalsDigest && expected.lineTotalsDigest !== lineTotalsDigest)) {
+        fail('QUOTE_CHANGED', 'Price or pickup fee changed; preview the basket again', 409);
+      }
+    }
     const internal = { session, counter: { staffId, receiptId: receipt.id, method: input.paymentMethod, paidAt: receipt.paidAt,
       phase: receipt.phase ?? 'PAID', ...(receipt.expiresAt ? { expiresAt: receipt.expiresAt } : {}),
       ...(receipt.providerReceipt ? { providerReceipt: receipt.providerReceipt } : {}),
@@ -216,7 +294,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         version: 0, storageContractVersion: 1 }, { session });
     }
     if (receipt.phase !== 'PENDING') await claimCreatedPets(input, staffId, receipt.id, session);
-    return { ...totals, bookings, appointment };
+    return { ...totals, lineBreakdown, lineTotalsDigest, bookings, appointment };
   }
   function instantForShop(input) {
     return Date.parse(input.date + 'T' + input.slot + ':00+07:00');
@@ -443,7 +521,26 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
         ...bookingRefs(bookings.map(row => String(row._id))), appointmentId: appointment ? String(appointment._id) : null,
         receivedBy: staffId, paidAt, method: 'COUNTER_VIETQR',
         bookingAmountVnd,
-        groomingAmountVnd: appointment?.pricing?.totalVnd ?? 0 };
+        groomingAmountVnd: appointment?.pricing?.totalVnd ?? 0,
+        bookingCodes: bookings.map(row => row.bookingCode ?? row.code ?? null).filter(Boolean),
+        appointmentCode: appointment?.code ?? null,
+        ...(intent.counterPreview?.totals ? {
+          breakdown: { ...intent.counterPreview.totals, lineBreakdown: intent.counterPreview.lineBreakdown ?? [] }
+        } : {}),
+        allocations: [
+          ...bookings.map(row => ({
+            kind: 'BOOKING',
+            id: String(row._id),
+            code: row.bookingCode ?? row.code ?? null,
+            amountVnd: row.paymentSnapshot.amountVnd
+          })),
+          ...(appointment ? [{
+            kind: 'GROOMING',
+            id: String(appointment._id),
+            code: appointment.code ?? null,
+            amountVnd: appointment.pricing?.totalVnd ?? 0
+          }] : [])
+        ] };
       const receiptFields = {
         bookingId: booking?._id ?? null,
         state: booking ? 'VERIFIED' : 'COUNTER_VERIFIED',
@@ -775,7 +872,26 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
               ...bookingRefs(bookings.map(row => String(row._id))), appointmentId: appointment ? String(appointment._id) : null,
               receivedBy: staffId, paidAt, method: 'COUNTER_VIETQR',
               bookingAmountVnd,
-              groomingAmountVnd: appointment?.pricing?.totalVnd ?? 0 };
+              groomingAmountVnd: appointment?.pricing?.totalVnd ?? 0,
+              bookingCodes: bookings.map(row => row.bookingCode ?? row.code ?? null).filter(Boolean),
+              appointmentCode: appointment?.code ?? null,
+              ...(intent.counterPreview?.totals ? {
+                breakdown: { ...intent.counterPreview.totals, lineBreakdown: intent.counterPreview.lineBreakdown ?? [] }
+              } : {}),
+              allocations: [
+                ...bookings.map(row => ({
+                  kind: 'BOOKING',
+                  id: String(row._id),
+                  code: row.bookingCode ?? row.code ?? `BK-${String(row._id).slice(-8).toUpperCase()}`,
+                  amountVnd: row.paymentSnapshot.amountVnd
+                })),
+                ...(appointment ? [{
+                  kind: 'GROOMING',
+                  id: String(appointment._id),
+                  code: appointment.code ?? null,
+                  amountVnd: appointment.pricing?.totalVnd ?? 0
+                }] : [])
+              ] };
             await col('payments').insertOne({ _id: new Types.ObjectId(), bookingId: booking?._id ?? null, intentId,
               provider: 'PAYOS', providerEventId: eventId, providerTransactionReference: receipt.providerTransactionReference,
               state: booking ? 'VERIFIED' : 'COUNTER_VERIFIED',
@@ -895,19 +1011,32 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       const staffId = staffOnly(actor), input = counterBookingInput(body);
       await assertFinanceSourceStorage(connection);
       const rollback = new Error('COUNTER_PREVIEW_ROLLBACK');
-      let totals;
+      let totals, lineBreakdown, lineTotalsDigest;
       try {
         await uow.run(async session => {
           const result = await execute(actor, input, { id: digest(['preview', String(new Types.ObjectId())]), paidAt: now() }, session);
-          totals = { subtotalVnd: result.subtotalVnd, tierDiscountVnd: result.tierDiscountVnd, pickupFeeVnd: result.pickupFeeVnd, totalVnd: result.totalVnd };
+          totals = {
+            baseVnd: result.baseVnd,
+            surchargeVnd: result.surchargeVnd,
+            grossVnd: result.grossVnd,
+            comboDiscountVnd: result.comboDiscountVnd,
+            subtotalVnd: result.subtotalVnd,
+            tierDiscountVnd: result.tierDiscountVnd,
+            pickupFeeVnd: result.pickupFeeVnd,
+            orderFeeVnd: result.orderFeeVnd,
+            totalVnd: result.totalVnd
+          };
+          lineBreakdown = result.lineBreakdown;
+          lineTotalsDigest = result.lineTotalsDigest;
           throw rollback; // validate capacity and both domains without retaining any bookings, receipts or codes
         });
       } catch (error) { if (error !== rollback) throw error; }
       const record = await DecisionSnapshot.create({ ownerId: input.customerId, kind: 'COUNTER_BOOKING', requestHash: digest(input),
-        expiresAt: new Date(clock() + PREVIEW_MS), snapshot: { staffId, input, totals } });
+        expiresAt: new Date(clock() + PREVIEW_MS), snapshot: { staffId, input, totals: { ...totals, lineTotalsDigest }, lineBreakdown } });
       const policy = await responsibility.current('booking', null, now());
       return {
         ...totals,
+        lineBreakdown,
         previewId: String(record._id),
         expiresAt: record.expiresAt,
         responsibilityPolicy: policy
@@ -966,9 +1095,53 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
               return result;
             }
             const created = await execute(actor, preview.input, { id: receiptId, paidAt, responsibilityConsent }, session, preview.totals);
-            const result = { ...paidResult({ ...created, receiptId }), receivedBy: staffId, paidAt,
-              method: preview.input.paymentMethod, bookingAmountVnd: bookingTotal(created.bookings),
-              groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0 };
+            const bookingDocs = created.bookings.length
+              ? await col('bookings').find({ _id: { $in: created.bookings.map(row => oid(row.id)) } },
+                { session, projection: { bookingCode: 1, code: 1 } }).toArray()
+              : [];
+            const codeByBookingId = new Map(bookingDocs.map(doc => [
+              String(doc._id),
+              doc.bookingCode ?? doc.code ?? `BK-${String(doc._id).slice(-8).toUpperCase()}`
+            ]));
+            const result = {
+              ...paidResult({ ...created, receiptId }),
+              receivedBy: staffId,
+              paidAt,
+              method: preview.input.paymentMethod,
+              bookingAmountVnd: bookingTotal(created.bookings),
+              groomingAmountVnd: created.appointment?.pricing.totalVnd ?? 0,
+              bookingCodes: created.bookings.map(row => codeByBookingId.get(row.id) ?? null).filter(Boolean),
+              appointmentCode: created.appointment?.code ?? null,
+              breakdown: { ...preview.totals, lineBreakdown: preview.lineBreakdown ?? [] },
+              allocations: [
+                ...created.bookings.map(row => ({
+                  kind: 'BOOKING',
+                  id: row.id,
+                  code: codeByBookingId.get(row.id) ?? null,
+                  amountVnd: row.totalVnd
+                })),
+                ...(created.appointment ? [{
+                  kind: 'GROOMING',
+                  id: created.appointment.id,
+                  code: created.appointment.code,
+                  amountVnd: created.appointment.pricing.totalVnd
+                }] : [])
+              ]
+            };
+            await Event.updateOne(
+              { _id: `cash-pay:${receiptId}` },
+              {
+                $setOnInsert: {
+                  _id: `cash-pay:${receiptId}`,
+                  type: 'CASH_PAYMENT_RECORDED',
+                  bookingId: created.bookings[0]?.id ?? created.appointment?.id ?? null,
+                  actorId: staffId,
+                  resourceId: receiptId,
+                  at: paidAt
+                }
+              },
+              { session, upsert: true }
+            );
             await Command.create([{ _id: receiptId, fingerprint, result, createdAt: paidAt },
               { _id: claim, fingerprint, result: { receiptId }, createdAt: paidAt }], { session, ordered: true });
             return result;

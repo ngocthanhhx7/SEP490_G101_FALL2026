@@ -14,7 +14,15 @@ export const STAFF_BOOKING_STATES = Object.freeze([
   'PAYMENT_EXPIRED'
 ]);
 
-const VALID_STATES = new Set(STAFF_BOOKING_STATES);
+const VALID_STATES = new Set([
+  ...STAFF_BOOKING_STATES,
+  'BOOKED', 'CHECKED_IN', 'HANDED_BACK_PAID', 'NOT_PAID', 'NO_SHOW', 'CLOSED_NO_CHARGE'
+]);
+const VALID_WORKFLOWS = new Set(['ALL', 'VISIT_BASED', 'GROOMING']);
+const VALID_LOCATIONS = new Set(['HOME', 'FACILITY', 'OUTDOOR']);
+const VALID_CHANNELS = new Set(['ONLINE', 'COUNTER']);
+const VALID_PAYMENT_STATES = new Set(['PAID', 'PARTIAL', 'UNPAID', 'AWAITING_PAYMENT', 'NO_CHARGE']);
+const VALID_SORT_BY = new Set(['createdAt', 'startAt']);
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_SEARCH_LENGTH = 100;
 
@@ -32,7 +40,7 @@ export function phoneFromStaffBookingSearch(search) {
 }
 
 export function parseStaffBookingsQuery(query = {}) {
-  exact(query, ['limit', 'cursor', 'search', 'state', 'from', 'to']);
+  exact(query, ['limit', 'cursor', 'search', 'state', 'from', 'to', 'workflow', 'location', 'channel', 'paymentState', 'sortBy']);
 
   const limit = query.limit === undefined || query.limit === '' ? 20 : Number(query.limit);
   number(limit, 1, 50, true);
@@ -73,5 +81,25 @@ export function parseStaffBookingsQuery(query = {}) {
     cursor = query.cursor;
   }
 
-  return Object.freeze({ limit, search, phone, state, from, to, cursor });
+  const optionalEnum = (raw, allowed, codeMessage) => {
+    if (raw === undefined || raw === '') return null;
+    if (typeof raw !== 'string' || !allowed.has(raw.trim().toUpperCase())) {
+      fail('VALIDATION_FAILED', codeMessage, 422);
+    }
+    return raw.trim().toUpperCase();
+  };
+
+  const workflow = optionalEnum(query.workflow, VALID_WORKFLOWS, 'Invalid workflow filter') ?? 'ALL';
+  const location = optionalEnum(query.location, VALID_LOCATIONS, 'Invalid location filter');
+  const channel = optionalEnum(query.channel, VALID_CHANNELS, 'Invalid channel filter');
+  const paymentState = optionalEnum(query.paymentState, VALID_PAYMENT_STATES, 'Invalid paymentState filter');
+  let sortBy = 'createdAt';
+  if (query.sortBy !== undefined && query.sortBy !== '') {
+    if (typeof query.sortBy !== 'string' || !VALID_SORT_BY.has(query.sortBy.trim())) {
+      fail('VALIDATION_FAILED', 'Invalid sortBy filter', 422);
+    }
+    sortBy = query.sortBy.trim();
+  }
+
+  return Object.freeze({ limit, search, phone, state, from, to, cursor, workflow, location, channel, paymentState, sortBy });
 }

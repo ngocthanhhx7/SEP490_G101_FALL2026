@@ -20,6 +20,8 @@ import { assertNoUnpaidGrooming } from './grooming-unpaid.service.js';
 import { assertOnlineGroomingNoShowAllowed } from './grooming-no-show.service.js';
 import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
+import { calculateGroomingPayable } from './grooming-payable.service.js';
+import { GROOMING_DISPLAY_REFUND_SOURCE_TYPES } from '../../constants/grooming.js';
 
 const MAX_ATTEMPTS = 4;
 const CANCEL_LEAD_MS = GROOMING_CANCEL_MIN_LEAD_MINUTES * 60000;
@@ -32,17 +34,61 @@ const cancelTooLate = (startAt, hotline) => new AppError(409, 'GROOMING_CANCEL_T
   ? `Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng theo số ${hotline}.`
   : 'Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng.', { startAt: startAt.toISOString(), hotline });
 
-// What the customer sees: no check-in photos, notes or staff identities.
-export function toGroomingAppointmentView(doc, hotline = null) {
+function deriveCustomerGroomingPaymentStatus(doc, payable) {
+  if (doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT') return 'AWAITING_PAYMENT';
+  if (!payable?.valid) return doc.payment ? 'PAID' : 'UNPAID';
+  if (payable.readyPetCount === 0 && ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(doc.status)) return 'NO_CHARGE';
+  if (payable.remainingDueVnd === 0 && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0)) return 'PAID';
+  if (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) return 'PARTIAL';
+  return 'UNPAID';
+}
+
+// What the customer sees: no check-in photos, internal notes or staff identities.
+export function toGroomingAppointmentView(doc, hotline = null, extra = {}) {
+  const payable = calculateGroomingPayable(doc);
+  const paymentStatus = deriveCustomerGroomingPaymentStatus(doc, payable);
+  const invoiceEligible = paymentStatus === 'PAID' || ['HANDED_BACK_PAID', 'NOT_PAID'].includes(doc.status);
+  const { tipVnd: rawPayableTipVnd, ...customerPayable } = payable;
   return {
     id: String(doc._id), code: doc.code, status: doc.status,
+    createdChannel: doc.createdChannel ?? 'ONLINE',
+    executionWorkflow: 'GROOMING',
+    serviceLocation: 'FACILITY',
     slot: { startAt: doc.slot.startAt.toISOString(), endAt: doc.slot.endAt.toISOString(), localDate: doc.slot.localDate, startLocalTime: doc.slot.startLocalTime },
     pets: doc.pets.map(pet => ({
       petId: String(pet.petId), name: pet.petSnapshot.name, status: pet.status, durationMinutes: pet.durationMinutes, finalPriceVnd: pet.finalPriceVnd,
       services: pet.services.map(service => ({ serviceId: String(service.serviceId), name: service.name, durationMinutes: service.durationMinutes,
-        sizeLabel: service.sizeLabel ?? null, priceVnd: service.priceVnd }))
+        sizeLabel: service.sizeLabel ?? null, priceVnd: service.priceVnd })),
+      ...(Number.isSafeInteger(pet.surchargeVnd) ? { surchargeVnd: pet.surchargeVnd } : {}),
+      ...(pet.surchargeLabel ? { surchargeLabel: pet.surchargeLabel } : {}),
+      ...(Array.isArray(pet.surchargeRuleCodes) && pet.surchargeRuleCodes.length ? { surchargeRuleCodes: pet.surchargeRuleCodes } : {}),
+      ...(typeof pet.surchargeConsent === 'boolean' ? { surchargeConsent: pet.surchargeConsent } : {}),
+      ...(pet.surchargeReason ? { surchargeReason: pet.surchargeReason } : {}),
+      ...(pet.surchargeConsentMethod ? { surchargeConsentMethod: pet.surchargeConsentMethod } : {}),
+      ...(pet.surchargeConsentAt ? { surchargeConsentAt: pet.surchargeConsentAt instanceof Date ? pet.surchargeConsentAt.toISOString() : pet.surchargeConsentAt } : {}),
+      ...(Number.isSafeInteger(pet.surchargeBeforeVnd) ? { surchargeBeforeVnd: pet.surchargeBeforeVnd } : {}),
+      ...(Number.isSafeInteger(pet.surchargeAfterVnd) ? { surchargeAfterVnd: pet.surchargeAfterVnd } : {}),
+      ...(pet.startedAt ? { startedAt: pet.startedAt instanceof Date ? pet.startedAt.toISOString() : pet.startedAt } : {}),
+      ...(pet.readyAt ? { readyAt: pet.readyAt instanceof Date ? pet.readyAt.toISOString() : pet.readyAt } : {}),
+      ...(pet.stoppedAt ? { stoppedAt: pet.stoppedAt instanceof Date ? pet.stoppedAt.toISOString() : pet.stoppedAt } : {}),
+      ...(pet.stopReason ? { stopReason: pet.stopReason } : {}),
+      handedBack: Boolean(pet.handedBack),
+      ...(pet.handedBackAt ? { handedBackAt: pet.handedBackAt instanceof Date ? pet.handedBackAt.toISOString() : pet.handedBackAt } : {})
     })),
     pricing: { subtotalVnd: doc.pricing.subtotalVnd, tierDiscountVnd: doc.pricing.tierDiscountVnd, totalVnd: doc.pricing.totalVnd, currency: doc.pricing.currency },
+    ...(payable.valid ? { payable: { ...customerPayable, gratuityVnd: rawPayableTipVnd } } : {}),
+    billingStatus: paymentStatus,
+    invoiceStatus: invoiceEligible ? 'PENDING_PROVIDER_CONFIG' : 'NOT_DUE',
+    shopPayments: (doc.shopPayments ?? []).map(item => ({
+      entryId: item.paymentId,
+      method: item.method,
+      amountVnd: item.amountVnd,
+      gratuityVnd: item.tipVnd ?? 0,
+      paidAt: item.paidAt instanceof Date ? item.paidAt.toISOString() : item.paidAt,
+      ...(item.payosOrderCode ? { payosOrderCode: item.payosOrderCode } : {}),
+      ...(item.providerTransactionReference ? { providerTransactionReference: item.providerTransactionReference } : {})
+    })),
+    refunds: Array.isArray(extra.refunds) ? extra.refunds : [],
     ...(doc.pickup ? { pickup: { addressText: doc.pickup.addressText, distanceMeters: doc.pickup.distanceMeters, feeVnd: doc.pickup.feeVnd } } : {}),
     ...(doc.prepaid ? { prepaid: { amountVnd: doc.prepaid.amountVnd, method: doc.prepaid.method, paidAt: doc.prepaid.paidAt } } : {}),
     ...(doc.counterPaymentState ? { counterPaymentState: doc.counterPaymentState, counterPaymentDeadlineAt: doc.counterPaymentDeadlineAt ?? null } : {}),
@@ -50,6 +96,9 @@ export function toGroomingAppointmentView(doc, hotline = null) {
     shop: { address: doc.shop.address, hotline },
     depositRequired: false,
     bookedAt: doc.bookedAt.toISOString(),
+    ...(doc.checkIn?.at ? { checkedInAt: doc.checkIn.at instanceof Date ? doc.checkIn.at.toISOString() : doc.checkIn.at } : {}),
+    ...(doc.handedBackAt ? { handedBackAt: doc.handedBackAt instanceof Date ? doc.handedBackAt.toISOString() : doc.handedBackAt } : {}),
+    ...(doc.closedAt ? { closedAt: doc.closedAt instanceof Date ? doc.closedAt.toISOString() : doc.closedAt } : {}),
     ...(doc.cancellation?.at ? { cancellation: { at: doc.cancellation.at.toISOString(), byRole: doc.cancellation.byRole } } : {})
   };
 }
@@ -284,9 +333,30 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
       };
       const sort = upcoming ? { 'slot.startAt': 1, _id: 1 } : { 'slot.startAt': -1, _id: -1 };
       const result = await paginate(GroomingAppointment, { filter, page, limit, sort });
+      const appointmentIds = result.items.map(doc => doc._id);
+      const refundRows = appointmentIds.length
+        ? await connection.db.collection('refunds').find(
+          { appointmentId: { $in: appointmentIds }, sourceType: { $in: GROOMING_DISPLAY_REFUND_SOURCE_TYPES } },
+          { projection: { _id: 1, appointmentId: 1, kind: 1, amountVnd: 1, state: 1, sourceType: 1, reason: 1, recordedAt: 1 }, maxTimeMS: 2000 }
+        ).sort({ recordedAt: -1, _id: -1 }).limit(200).toArray()
+        : [];
+      const refundsByAppt = new Map();
+      for (const row of refundRows) {
+        const key = String(row.appointmentId);
+        if (!refundsByAppt.has(key)) refundsByAppt.set(key, []);
+        refundsByAppt.get(key).push({
+          id: String(row._id),
+          kind: row.kind ?? null,
+          amountVnd: row.amountVnd ?? 0,
+          state: row.state ?? 'RECORDED',
+          sourceType: row.sourceType ?? null,
+          reason: row.reason ?? null,
+          recordedAt: row.recordedAt ?? null
+        });
+      }
       return {
         ...result,
-        items: result.items.map(doc => toGroomingAppointmentView(doc, contact)),
+        items: result.items.map(doc => toGroomingAppointmentView(doc, contact, { refunds: refundsByAppt.get(String(doc._id)) ?? [] })),
         ...(upcoming ? { serverNow: new Date(now).toISOString() } : {})
       };
     },
@@ -294,7 +364,21 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
       const id = groomingAppointmentId(appointmentId);
       const doc = id && await GroomingAppointment.findOne({ _id: id, customerId: new Types.ObjectId(String(customerId)), counterProfileHidden: { $ne: true } }).lean();
       if (!doc) throw notFound();
-      return toGroomingAppointmentView(doc, contact);
+      const refundRows = await connection.db.collection('refunds').find(
+        { appointmentId: doc._id, sourceType: { $in: GROOMING_DISPLAY_REFUND_SOURCE_TYPES } },
+        { projection: { _id: 1, kind: 1, amountVnd: 1, state: 1, sourceType: 1, reason: 1, recordedAt: 1 }, maxTimeMS: 2000 }
+      ).sort({ recordedAt: -1, _id: -1 }).limit(100).toArray();
+      return toGroomingAppointmentView(doc, contact, {
+        refunds: refundRows.map(row => ({
+          id: String(row._id),
+          kind: row.kind ?? null,
+          amountVnd: row.amountVnd ?? 0,
+          state: row.state ?? 'RECORDED',
+          sourceType: row.sourceType ?? null,
+          reason: row.reason ?? null,
+          recordedAt: row.recordedAt ?? null
+        }))
+      });
     }
   };
 }

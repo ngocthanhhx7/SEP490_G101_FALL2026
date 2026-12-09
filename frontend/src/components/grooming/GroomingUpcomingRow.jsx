@@ -19,7 +19,7 @@ function summarizeGrooming(appointment) {
   };
 }
 
-export function GroomingUpcomingRow({ appointment, variant = 'desktop', busy = false, inlineError = '', onCancel }) {
+export function GroomingUpcomingRow({ appointment, variant = 'desktop', busy = false, inlineError = '', onCancel, onInspect = null }) {
   const { serviceLabel, petLabel, timeLabel, statusLabel } = summarizeGrooming(appointment);
   const canTryCancel = appointment.status === 'BOOKED';
 
@@ -31,10 +31,13 @@ export function GroomingUpcomingRow({ appointment, variant = 'desktop', busy = f
         <time dateTime={appointment.slot.startAt}>{timeLabel}</time> · {statusLabel}
       </p>
       <p className="grooming-upcoming__code">Mã lịch {appointment.code}</p>
-      {canTryCancel && <div className="grooming-upcoming-mobile-row__actions">
-        <Button variant="secondary" type="button" disabled={busy} onClick={() => onCancel(appointment)}>
+      {(onInspect || canTryCancel) && <div className="grooming-upcoming-mobile-row__actions">
+        {onInspect && <Button variant="secondary" type="button" onClick={() => onInspect(appointment)}>
+          Xem chi tiết &amp; chứng từ
+        </Button>}
+        {canTryCancel && <Button variant="secondary" type="button" disabled={busy} onClick={() => onCancel(appointment)}>
           Huỷ lịch
-        </Button>
+        </Button>}
       </div>}
       {inlineError && <p className="grooming-upcoming__inline-error" role="alert">{inlineError}</p>}
     </li>;
@@ -53,6 +56,9 @@ export function GroomingUpcomingRow({ appointment, variant = 'desktop', busy = f
     </div>
     <span className={`customer-home__status customer-home__status--${appointment.status}`}>{statusLabel}</span>
     <div className="customer-home__grooming-actions">
+      {onInspect && <Button variant="secondary" type="button" onClick={() => onInspect(appointment)}>
+        Xem chi tiết &amp; chứng từ
+      </Button>}
       {canTryCancel && <Button variant="secondary" type="button" disabled={busy} onClick={() => onCancel(appointment)}>
         Huỷ lịch
       </Button>}

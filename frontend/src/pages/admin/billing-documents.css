@@ -1,0 +1,329 @@
+.billing-docs-page {
+  font-family: var(--pwc-font-body, 'Nunito', sans-serif);
+  color: #111827;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 16px 36px;
+}
+
+.billing-docs-page h1 {
+  margin: 4px 0 6px;
+  font-family: var(--pwc-font-body, 'Nunito', sans-serif);
+  font-size: 1.55rem;
+  font-weight: 800;
+}
+
+.billing-docs-page__eyebrow {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #6d28d9;
+}
+
+.billing-docs-page__subtitle {
+  margin: 0;
+  color: #4b5563;
+  font-size: 0.94rem;
+  max-width: 72ch;
+}
+
+.billing-docs-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.billing-docs-page__refresh {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.billing-docs-page__compliance-banner {
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+  color: #78350f;
+}
+
+.billing-docs-page__compliance-banner p {
+  margin: 4px 0 0;
+}
+
+.billing-docs-page__scope-pill {
+  background: #ffffff;
+  border: 1px solid #d97706;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.billing-docs-page__kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.billing-docs-kpi {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.billing-docs-kpi span {
+  font-size: 0.82rem;
+  color: #6b7280;
+}
+
+.billing-docs-kpi strong {
+  font-size: 1.18rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-docs-kpi--warn strong {
+  color: #b45309;
+}
+
+.billing-docs-page__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 18px;
+}
+
+.billing-docs-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.billing-docs-filter label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #374151;
+}
+
+.billing-docs-filter input,
+.billing-docs-filter select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 0.92rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.billing-docs-filter select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+
+.billing-docs-filter select::-ms-expand {
+  display: none;
+}
+
+.billing-docs-page__error {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  margin-bottom: 16px;
+}
+
+.billing-docs-page__empty {
+  padding: 28px 16px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px dashed #d1d5db;
+  text-align: center;
+  color: #6b7280;
+}
+
+.billing-docs-table-wrap {
+  overflow-x: auto;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+.billing-docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.billing-docs-table th,
+.billing-docs-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #f3f4f6;
+  text-align: left;
+  vertical-align: top;
+}
+
+.billing-docs-table th {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #4b5563;
+  background: #f9fafb;
+}
+
+.billing-docs-table__sub {
+  font-size: 0.78rem;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
+.billing-docs-table__money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.billing-docs-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.billing-docs-badge--paid {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.billing-docs-badge--partial,
+.billing-docs-badge--awaiting_payment {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.billing-docs-badge--reconciliation_required {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.billing-docs-badge--invoice {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.billing-docs-action {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #6d28d9;
+  background: #ffffff;
+  color: #5b21b6;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.billing-docs-action:hover {
+  background: #f5f3ff;
+}
+
+.billing-docs-action--full {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.billing-docs-cards {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.billing-docs-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.billing-docs-card__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.billing-docs-card__title {
+  margin: 8px 0 4px;
+  font-weight: 700;
+}
+
+.billing-docs-card__meta {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  color: #4b5563;
+}
+
+.billing-docs-card__money {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-docs-page__scope-note {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+.billing-docs-page__scope-warning {
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 760px) {
+  .billing-docs-table-wrap {
+    display: none;
+  }
+  .billing-docs-cards {
+    display: flex;
+  }
+}

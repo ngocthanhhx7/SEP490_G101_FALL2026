@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { BookingDetailsContent } from '../../components/common/BookingDetailsContent.jsx';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
@@ -19,6 +19,13 @@ export function StaffBookingDetailPage() {
 }
 
 function StaffBookingDetail({ bookingId, reportVisitId }) {
+  const location = useLocation();
+  const backTo = typeof location.state?.from === 'string' && location.state.from.startsWith('/')
+    ? location.state.from
+    : '/staff/dispatch';
+  const backLabel = typeof location.state?.fromLabel === 'string' && location.state.fromLabel.trim()
+    ? location.state.fromLabel.trim()
+    : 'Điều phối ca';
   const { getCsrfToken } = useSession();
   const request = useMemo(() => createApiClient({ getCsrfToken }), [getCsrfToken]);
   const images = useMemo(() => createPrivateImageApi({ getCsrfToken }), [getCsrfToken]);
@@ -45,7 +52,7 @@ function StaffBookingDetail({ bookingId, reportVisitId }) {
     } finally { pickupLock.current = false; setPendingPickup(null); }
   };
   return <section className="staff-booking-detail">
-    <Link className="staff-booking-detail__back" to="/staff/dispatch">Quay lại Điều phối ca</Link>
+    <Link className="staff-booking-detail__back" to={backTo}>Quay lại {backLabel}</Link>
     <h1>Chi tiết lịch đặt</h1>
     <StaffBookingChangeRequests bookingId={bookingId} enabled={resource.status === 'success'} onDecision={resource.retry} />
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải lịch đặt" />}

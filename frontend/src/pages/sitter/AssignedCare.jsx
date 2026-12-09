@@ -63,33 +63,12 @@ function renderFullPetProfile(pet, traitCatalog) {
 function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true, addressSection = null }) {
   const load = useCallback(({ signal }) => api.care(visitId, { signal }), [api, visitId]);
   const care = useApiResource(load);
-  const [notesState, setNotesState] = useState(null);
-  const [error, setError] = useState('');
   const [showFullProfile, setShowFullProfile] = useState(false);
-  const [clockSync, setClockSync] = useState(null);
-  const [windowTick, setWindowTick] = useState(0);
   const lastCareRef = useRef(null);
-  const accessAutoLoadedRef = useRef(null);
-  const accessRequestSeqRef = useRef(0);
-  const accessGrantRef = useRef({ permitted: false, key: null });
 
   useEffect(() => {
     lastCareRef.current = null;
-    accessAutoLoadedRef.current = null;
-    accessRequestSeqRef.current += 1;
-    setNotesState(null);
-    setError('');
   }, [visitId]);
-
-  const serverNowRaw = care.data?.serverNow ?? care.meta?.serverNow ?? null;
-  useEffect(() => {
-    const parsed = Date.parse(serverNowRaw ?? '');
-    if (!Number.isFinite(parsed)) {
-      setClockSync(null);
-      return;
-    }
-    setClockSync({ raw: serverNowRaw, capturedAt: Date.now() });
-  }, [serverNowRaw]);
 
   const command = useSchedulingCommand(() => {
     care.retry();
@@ -97,14 +76,23 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   });
 
   useEffect(() => {
-    if (care.status !== 'success' || !care.data) return;
-    const ci = care.data.careInstructions;
+    if (care.status === 'loading') return;
+    const ci = care.data?.careInstructions;
     onCareData?.({
-      pendingAck: ci?.requiresAcknowledgement === true || care.data.acknowledged === false,
+      visitId,
+      retry: care.retry,
+      status: care.status,
+      code: care.code,
+      pendingAck: ci?.requiresAcknowledgement === true || care.data?.acknowledged === false,
       requiresNewAck: ci?.requiresAcknowledgement === true,
-      pets: Array.isArray(care.data.pets) ? care.data.pets : []
+      pets: Array.isArray(care.data?.pets) ? care.data.pets : [],
+      version: care.data?.version,
+      instructionVersion: ci?.version,
+      accessOpensAt: care.data?.accessOpensAt,
+      accessExpiresAt: care.data?.accessExpiresAt,
+      serverNow: care.data?.serverNow ?? care.meta?.serverNow
     });
-  }, [care.status, care.data, onCareData]);
+  }, [care.status, care.data, care.meta, care.code, care.retry, visitId, onCareData]);
 
   useEffect(() => {
     const timer = globalThis.setInterval(() => {
@@ -112,42 +100,6 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
     }, 30000);
     return () => globalThis.clearInterval(timer);
   }, [care.retry]);
-
-  const loadAccessNotes = useCallback(async (grantKey) => {
-    if (typeof api.accessNotes !== 'function' || !grantKey) return;
-    if (!accessGrantRef.current.permitted || accessGrantRef.current.key !== grantKey) return;
-    const requestId = ++accessRequestSeqRef.current;
-    setError('');
-    try {
-      const result = await api.accessNotes(visitId);
-      if (
-        requestId !== accessRequestSeqRef.current ||
-        !accessGrantRef.current.permitted ||
-        accessGrantRef.current.key !== grantKey
-      ) {
-        return;
-      }
-      setNotesState({ grantKey, data: result.data });
-    } catch (failure) {
-      if (
-        requestId !== accessRequestSeqRef.current ||
-        !accessGrantRef.current.permitted ||
-        accessGrantRef.current.key !== grantKey
-      ) {
-        return;
-      }
-      setNotesState(null);
-      setError(
-        failure.code === 'ACCESS_WINDOW_CLOSED'
-          ? 'Chưa trong thời gian xem ghi chú. Chỉ mở từ 1 giờ trước ca đến khi check-out.'
-          : failure.code === 'CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED'
-            ? 'Cần xác nhận đã đọc hồ sơ chăm sóc hiện tại trước khi mở ghi chú.'
-            : failure.code === 'HANDOVER_REQUIRED'
-              ? 'HANDOVER_REQUIRED'
-              : 'Chưa mở được ghi chú ra vào. Hãy tải lại hồ sơ hoặc liên hệ điều phối.'
-      );
-    }
-  }, [api, visitId]);
 
   if (care.status === 'success' && care.data) {
     lastCareRef.current = care.data;
@@ -157,70 +109,6 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   const careData = care.status === 'success' ? care.data : care.status === 'loading' ? lastCareRef.current : null;
   const ci = careData?.careInstructions;
   const needsNewVersionAck = ci?.requiresAcknowledgement === true;
-  const opensAtMs = Date.parse(careData?.accessOpensAt ?? '');
-  const expiresAtMs = Date.parse(careData?.accessExpiresAt ?? '');
-  const parsedServerNow = Date.parse(serverNowRaw ?? '');
-  const nowMs = windowTick >= 0 && Number.isFinite(parsedServerNow)
-    ? (clockSync?.raw === serverNowRaw ? parsedServerNow + Math.max(0, Date.now() - clockSync.capturedAt) : parsedServerNow)
-    : Date.now();
-  const hasAccessWindow = Number.isFinite(opensAtMs);
-  const inAccessWindow = hasAccessWindow && nowMs >= opensAtMs;
-  const accessWindowExpired = Number.isFinite(expiresAtMs) && nowMs >= expiresAtMs;
-  const accessGrantKey = careData
-    ? `${visitId}:${careData.version ?? ''}:${ci?.version ?? ''}:${careData.accessOpensAt ?? ''}:${careData.accessExpiresAt ?? ''}`
-    : null;
-  const accessPermitted = Boolean(
-    visible &&
-    careData &&
-    careData.acknowledged === true &&
-    !needsNewVersionAck &&
-    (!hasAccessWindow || inAccessWindow) &&
-    !accessWindowExpired
-  );
-  accessGrantRef.current = { permitted: accessPermitted, key: accessGrantKey };
-  const notes = accessPermitted && notesState?.grantKey === accessGrantKey ? notesState.data : null;
-
-  async function access() {
-    if (!accessPermitted || !accessGrantKey) return;
-    setNotesState(null);
-    await loadAccessNotes(accessGrantKey);
-  }
-
-  useEffect(() => {
-    if (!accessPermitted) {
-      accessRequestSeqRef.current += 1;
-      accessAutoLoadedRef.current = null;
-      setNotesState(null);
-      setError('');
-      return;
-    }
-    setNotesState(current => (current && current.grantKey !== accessGrantKey ? null : current));
-  }, [accessPermitted, accessGrantKey]);
-
-  useEffect(() => {
-    if (!notes?.expiresAt) return undefined;
-    const expiry = Date.parse(notes.expiresAt);
-    if (!Number.isFinite(expiry)) return undefined;
-    const timer = setTimeout(() => setNotesState(null), Math.max(0, expiry - Date.now()));
-    return () => clearTimeout(timer);
-  }, [notes]);
-
-  useEffect(() => {
-    if (!visible || !careData?.acknowledged || needsNewVersionAck || !hasAccessWindow || accessWindowExpired) return undefined;
-    if (!inAccessWindow) {
-      const waitMs = opensAtMs - nowMs;
-      if (waitMs > 0 && waitMs <= 2147483647) {
-        const timer = globalThis.setTimeout(() => setWindowTick(value => value + 1), waitMs);
-        return () => globalThis.clearTimeout(timer);
-      }
-      return undefined;
-    }
-    if (!accessGrantKey || accessAutoLoadedRef.current === accessGrantKey) return undefined;
-    accessAutoLoadedRef.current = accessGrantKey;
-    void loadAccessNotes(accessGrantKey);
-    return undefined;
-  }, [visible, careData?.acknowledged, needsNewVersionAck, hasAccessWindow, inAccessWindow, accessWindowExpired, opensAtMs, nowMs, accessGrantKey, loadAccessNotes]);
-
   if (!visible) return null;
   if (!careData && care.status === 'loading') return <p role="status">Đang tải hướng dẫn chăm sóc…</p>;
   const handoverLink = (
@@ -232,7 +120,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
     return (
       <Notice
         state="warning"
-        title="Bạn cần xác nhận bàn giao trước khi xem ghi chú."
+        title="Bạn cần xác nhận bàn giao trước khi xem hồ sơ chăm sóc."
         action={handoverLink}
       />
     );
@@ -385,38 +273,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
         careData.pets.map((pet) => renderFullPetProfile(pet, careData.traitCatalog))
       )}
 
-      <div className="assigned-care__access">
-        <h3>Ghi chú vào nhà</h3>
-        <p id="care-access-help">
-          Ghi chú ra vào là hướng dẫn riêng của khách về cách vào nhà hoặc điểm chăm sóc.
-          {!careData.acknowledged &&
-            (needsNewVersionAck
-              ? ' Bấm “Tôi đã đọc bản mới” để mở khóa ghi chú.'
-              : ' Bấm “Xác nhận đã đọc hồ sơ” để mở khóa ghi chú.')}
-          {careData.accessOpensAt &&
-            ' Chỉ xem từ ' + formatDateTime(careData.accessOpensAt) + ' đến khi check-out (giờ Việt Nam).'}
-        </p>
-        {notes && <p className="assigned-care__access-note">{notes.privateAccessNotes || 'Không có ghi chú ra vào.'}</p>}
-        {!notes && (!hasAccessWindow || Boolean(error)) && (
-          <Button
-            variant="secondary"
-            aria-describedby="care-access-help"
-            disabled={!careData.acknowledged || needsNewVersionAck || accessWindowExpired}
-            onClick={access}
-          >
-            Mở ghi chú ra vào
-          </Button>
-        )}
-        {error === 'HANDOVER_REQUIRED' ? (
-          <Notice
-            state="warning"
-            title="Bạn cần xác nhận bàn giao trước khi xem ghi chú."
-            action={handoverLink}
-          />
-        ) : (
-          error && <Notice state="error" title={error} />
-        )}
-      </div>
+
     </section>
   );
 }

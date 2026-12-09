@@ -51,7 +51,7 @@ test.each([
   const link = navigation.getByRole('link', { name: 'Tất cả lịch đặt' });
   expect(link).toHaveAttribute('href', '/staff/bookings');
   fireEvent.click(link);
-  expect(await screen.findByRole('heading', { name: 'Lịch đặt' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Tất cả lịch đặt' })).toBeVisible();
   expect(await screen.findByText('BK-2026-0001')).toBeVisible();
   expect(screen.getByText(/Chăm sóc tại nhà/)).toBeVisible();
   expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/staff\/bookings\?/),

@@ -215,13 +215,14 @@ describe('FE-20 UC-90 - View Audit Log', () => {
     });
   });
 
-  test('IT-FE20-UC90-02 records an assigned Pet Sitter access inside the allowed window and care refreshes record none', async () => {
+  test('IT-FE20-UC90-02 ghi nhật ký khi mở ghi chú chưa xác nhận đọc trong giờ, làm mới hồ sơ không ghi thêm', async () => {
     const visit = await seedAssignedVisit({
       customer: customerA,
       sitter: sitterA,
       bookingCode: 'PWC-AUD-003',
       startAt: new Date(nowMs + 45 * 60000),
-      privateAccessNotes: 'Chìa khóa để trong hộp điện'
+      privateAccessNotes: 'Chìa khóa để trong hộp điện',
+      acknowledged: false
     });
 
     await request(app)

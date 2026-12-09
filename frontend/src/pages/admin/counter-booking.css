@@ -567,3 +567,169 @@
   .cb-add-button, .cb-added-button { padding: .5rem .7rem; font-size: .8rem; }
   .cb-payment-method label { font-size: .9rem; }
 }
+
+
+.cb-stepper {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cb-stepper li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  font-size: 0.86rem;
+  color: #6b7280;
+}
+
+.cb-stepper li span {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f3f4f6;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cb-stepper li.is-active {
+  border-color: #6d28d9;
+  color: #5b21b6;
+  background: #f5f3ff;
+}
+
+.cb-stepper li.is-active span {
+  background: #6d28d9;
+  color: #ffffff;
+}
+
+.cb-stepper li.is-done {
+  border-color: #10b981;
+  color: #065f46;
+  background: #ecfdf5;
+}
+
+.cb-stepper li.is-done span {
+  background: #059669;
+  color: #ffffff;
+}
+
+.cb-intake-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cb-intake-tab {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cb-intake-tab.is-active {
+  border-color: #6d28d9;
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.cb-intake-guidance,
+.cb-prereq-note {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+.cb-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.cb-category-pill {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cb-category-pill.is-active {
+  border-color: #6d28d9;
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.cb-service-table {
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.cb-unit-suffix {
+  font-weight: 500;
+  color: #6b7280;
+  font-size: 0.8em;
+}
+
+.cb-chip--workflow {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.cb-checkout-breakdown {
+  margin: 12px 0;
+}
+
+.cb-completion-card {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #10b981;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 0.88rem;
+}
+
+.cb-completion-card p {
+  margin: 6px 0 10px;
+}
+
+.cb-completion-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cb-receipt-open-btn {
+  min-height: 44px;
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .cb-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

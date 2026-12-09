@@ -523,7 +523,7 @@ test('travel access is scoped, location is ordered, stop invalidates in-flight u
   expect(indexes.some(index => index.key.expiresAt === 1 && index.expireAfterSeconds === 0)).toBe(true);
 });
 
-test('care snapshot is assigned-only, excludes access notes, requires acknowledgement and revokes reassigned access', async () => {
+test('Hồ sơ chỉ dành cho người được giao, ghi chú vào nhà không cần xác nhận đã đọc và thu hồi quyền khi đổi người', async () => {
   const sitter = await employee(), other = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' });
   const visitId = String(row._id), root = `/api/v1/employee-scheduling/visits/${visitId}`;
   const trait = { code: 'inactive-snapshot-trait', label: 'Cần làm quen chậm', active: false };
@@ -532,21 +532,22 @@ test('care snapshot is assigned-only, excludes access notes, requires acknowledg
     pets: [{ id: String(oid()), name: 'Synthetic dog', weightKg: 4, traits: [trait.code], careProfile: { allergies: { status: 'UNKNOWN' } } }] };
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId), 'snapshots.care': care } });
   const get = (actor, path = '/care') => request(app).get(root + path).set('x-test-actor', actor.userId);
-  await get(other).expect(404); await get(customer).expect(403); await get(staff).expect(403);
+  await get(other).expect(404); await get(other, '/access-notes').expect(404); await get(customer).expect(403); await get(staff).expect(403);
   const result = await get(sitter).expect(200);
   expect(result.body.data).toMatchObject({ source: 'OWNER_DECLARED_AT_CHECKOUT', acknowledged: false, pets: care.pets });
   expect(result.body.data.traitCatalog).toEqual([{ code: trait.code, label: trait.label }]);
   expect(JSON.stringify(result.body)).not.toContain('Synthetic private entry');
-  await get(sitter, '/access-notes').expect(403);
+  expect((await get(sitter, '/access-notes').expect(200)).body.data.privateAccessNotes).toBe('Synthetic private entry');
   const acknowledge = () => request(app).post(root + '/care/acknowledgements').set('x-test-actor', sitter.userId).set('Host', 'localhost')
     .set('Origin', 'http://localhost').set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'snapshot-ack-001').send({ version: result.body.data.version });
   await acknowledge().expect(200); await acknowledge().expect(200);
-  expect((await get(sitter, '/access-notes').expect(200)).body.data.privateAccessNotes).toBe('Synthetic private entry');
+  expect((await get(sitter).expect(200)).body.data.acknowledged).toBe(true);
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { sitterId: new mongoose.Types.ObjectId(other.userId) } });
   await get(sitter).expect(404); await get(sitter, '/access-notes').expect(404);
-  await get(other, '/access-notes').expect(403);
+  expect((await get(other).expect(200)).body.data.acknowledged).toBe(false);
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { handoverRequired: true, handoverAccepted: false } });
   await get(other).expect(403);
+  expect((await get(other, '/access-notes').expect(403)).body.error.code).toBe('HANDOVER_REQUIRED');
   await connection.collection('visits').updateOne({ _id: row._id }, { $set: { handoverRequired: false, state: 'COMPLETED' } });
   await get(other).expect(404);
   const early = await visit({ start: '2026-11-03T03:30:00Z' });

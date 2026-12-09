@@ -8,6 +8,13 @@ import { PetGroomingNotesHistory } from '../../components/grooming/PetGroomingNo
 
 const MAX_CHECK_IN_PHOTOS = 10;
 
+const SURCHARGE_CONSENT_METHODS = [
+  ['COUNTER_IN_PERSON', 'Xác nhận trực tiếp tại quầy'],
+  ['COUNTER_PAPER', 'Phiếu xác nhận ký tại quầy'],
+  ['PHONE_VERIFIED', 'Gọi điện / tin nhắn xác nhận với khách'],
+  ['CUSTOMER_ONLINE', 'Khách xác nhận trực tuyến']
+];
+
 function emptyDraft() {
   return {
     photos: [],
@@ -17,6 +24,8 @@ function emptyDraft() {
     sitterId: '',
     differs: false,
     surchargeRuleCode: '',
+    surchargeReason: '',
+    surchargeConsentMethod: 'COUNTER_IN_PERSON',
     surchargeConsent: null
   };
 }
@@ -183,7 +192,9 @@ export function StaffGroomingCheckInForm({
           payloadPets.push({
             petId: pet.id,
             surchargeRuleCode: draft.surchargeRuleCode,
-            surchargeConsent: false
+            surchargeConsent: false,
+            ...(draft.surchargeReason.trim() ? { surchargeReason: draft.surchargeReason.trim() } : {}),
+            ...(draft.surchargeConsentMethod ? { surchargeConsentMethod: draft.surchargeConsentMethod } : {})
           });
         }
         continue;
@@ -201,12 +212,18 @@ export function StaffGroomingCheckInForm({
       if (Object.keys(petErr).length) {
         errors[pet.id] = petErr;
       } else {
+        const surchargeExtras = hasSurcharge ? {
+          surchargeRuleCode: draft.surchargeRuleCode,
+          surchargeConsent: true,
+          ...(draft.surchargeReason.trim() ? { surchargeReason: draft.surchargeReason.trim() } : {}),
+          ...(draft.surchargeConsentMethod ? { surchargeConsentMethod: draft.surchargeConsentMethod } : {})
+        } : {};
         payloadPets.push({
           petId: pet.id,
           photoIds: draft.photos.map(item => item.id),
           condition: draft.condition.trim(),
           sitterId: draft.sitterId,
-          ...(hasSurcharge ? { surchargeRuleCode: draft.surchargeRuleCode, surchargeConsent: true } : {})
+          ...surchargeExtras
         });
       }
     }
@@ -335,8 +352,36 @@ export function StaffGroomingCheckInForm({
 
               {selectedSurcharge && <div className="staff-grooming__consent-box">
                 <p className="staff-grooming__consent-summary">
-                  Phụ phí dự kiến: <strong>+{formatStaffVnd(selectedSurcharge.amountVnd)}</strong> (thanh toán lúc trả thú, chỉ tính khi bé làm xong).
+                  Phụ phí dự kiến: <strong>+{formatStaffVnd(selectedSurcharge.amountVnd)}</strong>
+                  {Number.isSafeInteger(pet.finalPriceVnd) && (
+                    <> · Giá bé từ {formatStaffVnd(pet.finalPriceVnd)} lên <strong>{formatStaffVnd(pet.finalPriceVnd + selectedSurcharge.amountVnd)}</strong></>
+                  )}
+                  {' '}(thanh toán lúc trả thú, chỉ tính khi bé làm xong).
                 </p>
+                <label className="staff-grooming__field">
+                  <span className="staff-grooming__field-label">Lý do phát sinh phụ phí (tuỳ chọn)</span>
+                  <input
+                    type="text"
+                    aria-label={`Lý do phụ phí cho ${pet.name}`}
+                    value={draft.surchargeReason}
+                    placeholder="Ví dụ: Lông rối dày, cần gỡ rối thêm 20 phút"
+                    maxLength={240}
+                    disabled={busy || submitting}
+                    onChange={event => updateDraft(pet.id, { surchargeReason: event.target.value })}
+                  />
+                </label>
+                <label className="staff-grooming__field">
+                  <span className="staff-grooming__field-label">Phương thức xác nhận với khách</span>
+                  <select
+                    aria-label={`Phương thức xác nhận phụ phí cho ${pet.name}`}
+                    value={draft.surchargeConsentMethod}
+                    disabled={busy || submitting}
+                    onChange={event => updateDraft(pet.id, { surchargeConsentMethod: event.target.value })}>
+                    {SURCHARGE_CONSENT_METHODS.map(([methodCode, methodLabel]) => (
+                      <option key={methodCode} value={methodCode}>{methodLabel}</option>
+                    ))}
+                  </select>
+                </label>
                 <div className="staff-grooming__consent-actions" role="group" aria-label={`Khách đồng ý phụ phí cho ${pet.name}`}>
                   <span className="staff-grooming__field-label">Khách đồng ý?</span>
                   <button
