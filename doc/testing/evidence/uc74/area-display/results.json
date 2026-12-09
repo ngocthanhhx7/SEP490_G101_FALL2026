@@ -1,0 +1,94 @@
+{
+  "base": "0c5314409eab8a04d4d63e6c4454327bc799a7ff",
+  "sourceDiffSha256": "6a047206c6716038fa1fe528c6d6124ba312d5bf58d38a76925e59d88ac2aa3f",
+  "fixture": "Read-only local HTTP; synthetic sitter rows, no database or provider",
+  "rows": [
+    {
+      "width": 1440,
+      "collapsed": {
+        "text": "Hà Nội, Khu vực Bắc Từ Liêm\n+20 khu vực",
+        "button": "+20 khu vực",
+        "expanded": "false",
+        "targetHeight": 44,
+        "viewport": 1440,
+        "scroll": 1425,
+        "componentFits": true,
+        "technicalCodes": false,
+        "ratings": "★★★★★\n★★★★★\n 5.0 / 5 (1 đánh giá)\n\nXem đánh giá (1)",
+        "asset": "/assets/index-DIYUMzGG.js"
+      },
+      "expanded": {
+        "text": "Hà Nội, Khu vực Bắc Từ Liêm, Khu vực Ba Đình, Khu vực Cầu Giấy, Khu vực Đan Phượng, Khu vực Đông Anh, Khu vực Đống Đa, Khu vực Gia Lâm, Khu vực Hai Bà Trưng, Khu vực Hà Đông, Khu vực Hoài Đức, Khu vực Hoàng Mai, Khu vực Hoàn Kiếm, Khu vực Long Biên, Khu vực Nam Từ Liêm, Khu vực Sóc Sơn, Khu vực Sơn Tây, Khu vực Tây Hồ, Khu vực Thạch Thất, Khu vực Thanh Oai, Khu vực Thanh Trì, Khu vực Thanh Xuân\nThu gọn",
+        "button": "Thu gọn",
+        "expanded": "true",
+        "targetHeight": 44,
+        "viewport": 1440,
+        "scroll": 1425,
+        "componentFits": true,
+        "technicalCodes": false,
+        "ratings": "★★★★★\n★★★★★\n 5.0 / 5 (1 đánh giá)\n\nXem đánh giá (1)",
+        "asset": "/assets/index-DIYUMzGG.js"
+      },
+      "collapseAgain": true,
+      "ratingDisclosurePreserved": true
+    },
+    {
+      "width": 390,
+      "collapsed": {
+        "text": "Hà Nội, Khu vực Bắc Từ Liêm\n+20 khu vực",
+        "button": "+20 khu vực",
+        "expanded": "false",
+        "targetHeight": 44,
+        "viewport": 390,
+        "scroll": 390,
+        "componentFits": true,
+        "technicalCodes": false,
+        "ratings": "★★★★★\n★★★★★\n 5.0 / 5 (1 đánh giá)\n\nXem đánh giá (1)",
+        "asset": "/assets/index-DIYUMzGG.js"
+      },
+      "expanded": {
+        "text": "Hà Nội, Khu vực Bắc Từ Liêm, Khu vực Ba Đình, Khu vực Cầu Giấy, Khu vực Đan Phượng, Khu vực Đông Anh, Khu vực Đống Đa, Khu vực Gia Lâm, Khu vực Hai Bà Trưng, Khu vực Hà Đông, Khu vực Hoài Đức, Khu vực Hoàng Mai, Khu vực Hoàn Kiếm, Khu vực Long Biên, Khu vực Nam Từ Liêm, Khu vực Sóc Sơn, Khu vực Sơn Tây, Khu vực Tây Hồ, Khu vực Thạch Thất, Khu vực Thanh Oai, Khu vực Thanh Trì, Khu vực Thanh Xuân\nThu gọn",
+        "button": "Thu gọn",
+        "expanded": "true",
+        "targetHeight": 44,
+        "viewport": 390,
+        "scroll": 390,
+        "componentFits": true,
+        "technicalCodes": false,
+        "ratings": "★★★★★\n★★★★★\n 5.0 / 5 (1 đánh giá)\n\nXem đánh giá (1)",
+        "asset": "/assets/index-DIYUMzGG.js"
+      },
+      "collapseAgain": true,
+      "ratingDisclosurePreserved": true
+    },
+    {
+      "width": 320,
+      "collapsed": {
+        "text": "Hà Nội, Khu vực Bắc Từ Liêm\n+20 khu vực",
+        "button": "+20 khu vực",
+        "expanded": "false",
+        "targetHeight": 44,
+        "viewport": 320,
+        "scroll": 320,
+        "componentFits": true,
+        "technicalCodes": false,
+        "ratings": "★★★★★\n★★★★★\n 5.0 / 5 (1 đánh giá)\n\nXem đánh giá (1)",
+        "asset": "/assets/index-DIYUMzGG.js"
+      },
+      "expanded": {
+        "text": "Hà Nội, Khu vực Bắc Từ Liêm, Khu vực Ba Đình, Khu vực Cầu Giấy, Khu vực Đan Phượng, Khu vực Đông Anh, Khu vực Đống Đa, Khu vực Gia Lâm, Khu vực Hai Bà Trưng, Khu vực Hà Đông, Khu vực Hoài Đức, Khu vực Hoàng Mai, Khu vực Hoàn Kiếm, Khu vực Long Biên, Khu vực Nam Từ Liêm, Khu vực Sóc Sơn, Khu vực Sơn Tây, Khu vực Tây Hồ, Khu vực Thạch Thất, Khu vực Thanh Oai, Khu vực Thanh Trì, Khu vực Thanh Xuân\nThu gọn",
+        "button": "Thu gọn",
+        "expanded": "true",
+        "targetHeight": 44,
+        "viewport": 320,
+        "scroll": 320,
+        "componentFits": true,
+        "technicalCodes": false,
+        "ratings": "★★★★★\n★★★★★\n 5.0 / 5 (1 đánh giá)\n\nXem đánh giá (1)",
+        "asset": "/assets/index-DIYUMzGG.js"
+      },
+      "collapseAgain": true,
+      "ratingDisclosurePreserved": true
+    }
+  ]
+}

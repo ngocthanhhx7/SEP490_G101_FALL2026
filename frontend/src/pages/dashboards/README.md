@@ -29,6 +29,11 @@ rows containing the server-authorized recentRatings field can expand anonymous
 stars, date and comment; the shared projection preserves search and pagination.
 Expansion resets with a new snapshot or account, and no reviews are persisted.
 
+The Customer sitter directory opts into compact service areas using the existing
+StaffServiceAreas component and public service-area catalog. Current labels take
+priority over the legacy label formatter; unknown codes are not shown as names.
+The optional area renderer does not change other projection pages or rating data.
+
 `SaleStaffDashboardPage` is the Sale Staff overview (UC-94). Five compact task
 counts retain their existing tab links. A bounded action queue opens individual
 online orders and faulty-product claims through their detail query parameters;
