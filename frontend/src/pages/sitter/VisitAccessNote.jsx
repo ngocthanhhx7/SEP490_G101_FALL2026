@@ -63,7 +63,16 @@ export function VisitAccessNote({ api, visitId, careData, nowMs, startAt, handov
 
   let content;
   if (pendingHandover || activeResult?.code === 'HANDOVER_REQUIRED') {
-    content = <><p>Xác nhận bàn giao để xem ghi chú vào nhà.</p><Link className="pwc-button pwc-button--secondary" to={'/sitter/visits/' + visitId + '/handover'}>Xác nhận bàn giao</Link></>;
+    content = (
+      <>
+        <p>Cần xác nhận bàn giao trước khi xem ghi chú vào nhà.</p>
+        {handoverPending !== true && (
+          <Link className="pwc-button pwc-button--secondary" to={'/sitter/visits/' + visitId + '/handover'}>
+            Xác nhận bàn giao
+          </Link>
+        )}
+      </>
+    );
   } else if (closed || noteExpired || (activeResult?.code === 'ACCESS_WINDOW_CLOSED' && currentTime >= startMs)) {
     content = <p>Ghi chú vào nhà đã đóng sau khi check-out.</p>;
   } else if (future || activeResult?.code === 'ACCESS_WINDOW_CLOSED') {

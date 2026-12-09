@@ -86,14 +86,28 @@ test('chưa tới giờ hiện giờ Việt Nam và không gọi API, đến gi�
   } finally { jest.useRealTimers(); }
 });
 
-test('chờ bàn giao ưu tiên link bàn giao và không có nút xem', async () => {
+test('chờ bàn giao hiện thông báo trong khối ghi chú, không lặp link và không có nút xem', async () => {
   const api = makeApi({ row: { handoverPending: true, checkOutAt: serverNow } });
   renderPage(api);
   const region = await screen.findByRole('region', { name: 'Ghi chú vào nhà' });
-  expect(within(region).getByText('Xác nhận bàn giao để xem ghi chú vào nhà.')).toBeVisible();
+  expect(within(region).getByText('Cần xác nhận bàn giao trước khi xem ghi chú vào nhà.')).toBeVisible();
+  expect(within(region).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+  const handoverLinks = screen.getAllByRole('link', { name: 'Xác nhận bàn giao' });
+  expect(handoverLinks).toHaveLength(1);
+  expect(handoverLinks[0]).toHaveAttribute('href', `/sitter/visits/${visitId}/handover`);
+  expect(api.accessNotes).not.toHaveBeenCalled();
+});
+
+test('backend báo HANDOVER_REQUIRED khi bấm xem thì khối ghi chú hiện link bàn giao', async () => {
+  const api = makeApi({ row: { handoverPending: false } });
+  api.accessNotes.mockRejectedValueOnce({ code: 'HANDOVER_REQUIRED' });
+  renderPage(api);
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem ghi chú vào nhà' }));
+  const region = screen.getByRole('region', { name: 'Ghi chú vào nhà' });
+  expect(await within(region).findByText('Cần xác nhận bàn giao trước khi xem ghi chú vào nhà.')).toBeVisible();
   expect(within(region).getByRole('link', { name: 'Xác nhận bàn giao' })).toHaveAttribute('href', `/sitter/visits/${visitId}/handover`);
   expect(within(region).queryByRole('button')).not.toBeInTheDocument();
-  expect(api.accessNotes).not.toHaveBeenCalled();
 });
 
 test('ghi chú trống hiện thông báo ngắn', async () => {
