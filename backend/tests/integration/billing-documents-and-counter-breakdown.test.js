@@ -3,6 +3,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
+import { createBillingDocumentsService } from '../../src/services/billing/billing-documents.service.js';
 import { createSessionService } from '../../src/services/session.service.js';
 import { provisionDeploymentStorage } from '../../src/services/deployment-storage.service.js';
 import { BOOKING_OWNER_INDEX } from '../../src/services/booking-read-storage.service.js';
@@ -863,5 +864,218 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
     expect(print1.body.data.eventId).toBe(print2.body.data.eventId);
     const printEvents = await db.collection('financesourceevents').find({ type: 'BILLING_DOCUMENT_PRINTED' }).toArray();
     expect(printEvents).toHaveLength(1);
+  });
+
+  test('finds older PAID records across >80 same-day UNPAID records before limiting and preserves full-scope summary', async () => {
+    const adminSess = await issue(adminUser);
+    const custUser = customerUser;
+    const dayStart = new Date(`${TODAY}T01:00:00.000Z`);
+
+    // 1. Seed 1 older PAID booking (with _id-derived BK-... code), 1 older PAID grooming, 1 older PAID product order
+    const olderBookingId = oid();
+    const olderBookingCode = `BK-${String(olderBookingId).slice(-8).toUpperCase()}`;
+    const olderGroomingId = oid();
+    const olderOrderId = oid();
+    const serviceId = services['pet-care-basic'] ?? oid();
+
+    await db.collection('bookings').insertOne({
+      _id: olderBookingId,
+      customerId: custUser._id,
+      quoteId: oid(),
+      quoteVersion: 1,
+      originalVisitCount: 1,
+      careVisitCount: 1,
+      visitIds: [oid()],
+      state: 'COMPLETED',
+      paymentMode: 'PREPAY',
+      paymentState: 'PAID',
+      paymentSnapshot: { amountVnd: 200000, currency: 'VND' },
+      paidAt: dayStart,
+      createdAt: dayStart,
+      completedAt: new Date(dayStart.getTime() + 3600000),
+      checkoutSnapshot: {
+        quote: { baseVnd: 200000, surchargeVnd: 0, discountVnd: 0, tierDiscountVnd: 0, pickupFeeVnd: 0, orderFeeVnd: 0, totalVnd: 200000 },
+        customerVisits: [{ location: 'HOME', startAt: dayStart, snapshots: { serviceName: 'Chăm sóc tại gia', pets: [{ name: 'Milo' }] } }]
+      },
+      version: 1,
+      storageContractVersion: 1
+    });
+
+    await db.collection('groomingappointments').insertOne({
+      _id: olderGroomingId,
+      code: 'GR-HIST-001',
+      customerId: custUser._id,
+      createdChannel: 'COUNTER',
+      counterPaymentState: 'PAID',
+      slot: {
+        startAt: new Date(dayStart.getTime() + 1000),
+        endAt: new Date(dayStart.getTime() + 3601000),
+        localDate: TODAY,
+        startLocalTime: '08:00'
+      },
+      status: 'HANDED_BACK_PAID',
+      pets: [{
+        petId: oid(),
+        petSnapshot: { name: 'Miu', species: 'CAT', weightKg: 4 },
+        services: [{ serviceId, name: 'Tắm và vệ sinh thú cưng', durationMinutes: 60, priceVnd: 150000 }],
+        durationMinutes: 60,
+        finalPriceVnd: 150000,
+        status: 'READY',
+        handedBack: true
+      }],
+      tier: { code: 'MEMBER', discountBps: 0 },
+      pricing: { subtotalVnd: 150000, tierDiscountVnd: 0, totalVnd: 150000, currency: 'VND' },
+      prepaid: { amountVnd: 150000, method: 'COUNTER_CASH', paidAt: dayStart },
+      shopPayments: [],
+      shop: { address: ADDRESS },
+      bookedAt: new Date(dayStart.getTime() + 1000),
+      handedBackAt: new Date(dayStart.getTime() + 3601000),
+      requestReceipt: { key: 'idem-hist-gr-1', digest: 'd1' },
+      version: 1
+    });
+
+    await db.collection('productorders').insertOne({
+      _id: olderOrderId,
+      code: 'DH-HIST-001',
+      idempotencyKey: 'idem-order-hist-001',
+      channel: 'ONLINE',
+      receiveMethod: 'PICKUP',
+      customerId: custUser._id,
+      status: 'PICKED_UP',
+      paid: true,
+      total: 350000,
+      payment: { paidAt: new Date(dayStart.getTime() + 2000), receipts: [] },
+      createdAt: new Date(dayStart.getTime() + 2000)
+    });
+
+    // 2. Seed 85 newer UNPAID bookings, 85 newer UNPAID grooming appointments, and 85 newer UNPAID product orders on the SAME Vietnam day
+    const unpaidBookings = [];
+    const unpaidGrooming = [];
+    const unpaidOrders = [];
+    for (let idx = 1; idx <= 85; idx += 1) {
+      const ts = new Date(dayStart.getTime() + (idx + 10) * 60000);
+      unpaidBookings.push({
+        _id: oid(),
+        customerId: custUser._id,
+        bookingCode: `BK-UNP-${String(idx).padStart(3, '0')}`,
+        quoteId: oid(),
+        quoteVersion: 1,
+        originalVisitCount: 1,
+        careVisitCount: 1,
+        visitIds: [oid()],
+        state: 'DISPATCH_PENDING',
+        paymentMode: 'POSTPAY',
+        paymentState: 'UNPAID',
+        paymentSnapshot: { amountVnd: 100000, currency: 'VND' },
+        createdAt: ts,
+        checkoutSnapshot: {
+          quote: { baseVnd: 100000, surchargeVnd: 0, discountVnd: 0, tierDiscountVnd: 0, pickupFeeVnd: 0, orderFeeVnd: 0, totalVnd: 100000 },
+          customerVisits: [{ location: 'HOME', startAt: ts, snapshots: { serviceName: 'Chăm sóc tại gia', pets: [{ name: 'Bé' }] } }]
+        },
+        version: 1,
+        storageContractVersion: 1
+      });
+      unpaidGrooming.push({
+        _id: oid(),
+        code: `GR-UNP-${String(idx).padStart(3, '0')}`,
+        customerId: custUser._id,
+        slot: { startAt: ts, endAt: new Date(ts.getTime() + 3600000), localDate: TODAY, startLocalTime: '10:00' },
+        status: 'BOOKED',
+        pets: [{
+          petId: oid(),
+          petSnapshot: { name: 'Bé', species: 'DOG', weightKg: 6 },
+          services: [{ serviceId, name: 'Cắt móng', durationMinutes: 30, priceVnd: 50000 }],
+          durationMinutes: 30,
+          finalPriceVnd: 50000,
+          status: 'BOOKED',
+          handedBack: false
+        }],
+        tier: { code: 'MEMBER', discountBps: 0 },
+        pricing: { subtotalVnd: 50000, tierDiscountVnd: 0, totalVnd: 50000, currency: 'VND' },
+        shop: { address: ADDRESS },
+        bookedAt: ts,
+        requestReceipt: { key: `idem-unp-gr-${idx}`, digest: `du-${idx}` },
+        version: 0
+      });
+      unpaidOrders.push({
+        _id: oid(),
+        code: `DH-UNP-${String(idx).padStart(3, '0')}`,
+        idempotencyKey: `idem-order-unp-${idx}`,
+        channel: 'ONLINE',
+        receiveMethod: 'DELIVERY',
+        customerId: custUser._id,
+        status: 'PLACED',
+        paid: false,
+        total: 90000,
+        createdAt: ts
+      });
+    }
+    await db.collection('bookings').insertMany(unpaidBookings);
+    await db.collection('groomingappointments').insertMany(unpaidGrooming);
+    await db.collection('productorders').insertMany(unpaidOrders);
+
+    // Exact code search finds the older PAID _id-derived booking beyond >80 newer UNPAID records
+    const searchBookingRes = await request(app)
+      .get(`/api/v1/billing-documents?search=${encodeURIComponent(olderBookingCode)}&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchBookingRes.body.data.items).toHaveLength(1);
+    expect(searchBookingRes.body.data.items[0].referenceCode).toBe(olderBookingCode);
+    expect(searchBookingRes.body.data.summary.totalCollectedVnd).toBe(200000);
+
+    const directBookingRes = await request(app)
+      .get(`/api/v1/billing-documents/BOOKING/${olderBookingId}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchBookingRes.body.data.summary.totalCollectedVnd).toBe(directBookingRes.body.data.summary.totalCollectedVnd);
+
+    // Exact code search for older PAID grooming & product order beyond 85 newer UNPAID records
+    const searchGroomingRes = await request(app)
+      .get(`/api/v1/billing-documents?search=PT-GR-HIST-001&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchGroomingRes.body.data.items).toHaveLength(1);
+    expect(searchGroomingRes.body.data.summary.totalCollectedVnd).toBe(150000);
+
+    const searchOrderRes = await request(app)
+      .get(`/api/v1/billing-documents?search=DH-HIST-001&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(searchOrderRes.body.data.items).toHaveLength(1);
+    expect(searchOrderRes.body.data.summary.totalCollectedVnd).toBe(350000);
+
+    // Filter paymentState=PAID returns all 3 older PAID docs across all 3 collections with exact summary
+    const paidFilterRes = await request(app)
+      .get(`/api/v1/billing-documents?paymentState=PAID&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(paidFilterRes.body.data.items.map(r => r.referenceCode).sort()).toEqual([olderBookingCode, 'DH-HIST-001', 'GR-HIST-001'].sort());
+    expect(paidFilterRes.body.data.summary.matchedCount).toBe(3);
+    expect(paidFilterRes.body.data.summary.totalCollectedVnd).toBe(700000);
+    expect(paidFilterRes.body.data.summary.truncated).toBe(false);
+
+    // Unfiltered query with small page limit still aggregates full filtered scope accurately
+    const unfilteredRes = await request(app)
+      .get(`/api/v1/billing-documents?limit=20&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(unfilteredRes.body.data.items).toHaveLength(20);
+    expect(unfilteredRes.body.data.summary.matchedCount).toBe(258);
+    expect(unfilteredRes.body.data.summary.displayedCount).toBe(20);
+    expect(unfilteredRes.body.data.summary.totalCollectedVnd).toBe(700000);
+    expect(unfilteredRes.body.data.summary.truncated).toBe(false);
+
+    // Tight scanOptions triggers bounded scan truncation flag transparently
+    const boundedSvc = createBillingDocumentsService({
+      connection,
+      clock: () => currentNow,
+      scanOptions: { batchSize: 10, maxScanBatches: 2 }
+    });
+    const boundedRes = await boundedSvc.list(
+      { userId: String(adminUser._id), state: 'ACTIVE', roles: ['ADMIN'] },
+      { from: TODAY, to: TODAY }
+    );
+    expect(boundedRes.summary.truncated).toBe(true);
+    expect(boundedRes.summary.truncatedSources).toEqual(expect.arrayContaining(['BOOKING', 'GROOMING', 'PRODUCT_ORDER']));
   });
 });

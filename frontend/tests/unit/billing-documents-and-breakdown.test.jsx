@@ -170,7 +170,9 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
           totalRefundedVnd: 0,
           netCollectedVnd: 240000,
           reconciliationCount: 0,
-          pendingInvoiceCount: 1
+          pendingInvoiceCount: 1,
+          matchedCount: 95,
+          truncated: true
         }
       }),
       read: jest.fn().mockResolvedValue(sampleReceiptDoc),
@@ -186,6 +188,8 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
     expect(await screen.findByRole('heading', { name: 'Hóa đơn & chứng từ' })).toBeVisible();
     expect(await screen.findByText('GR-0901')).toBeVisible();
     expect(screen.getByText('Chờ cấu hình ĐT')).toBeVisible();
+    expect(screen.getByText(/Đang hiển thị 1 \/ 95 chứng từ mới nhất/)).toBeVisible();
+    expect(screen.getByText(/Phạm vi quét lịch sử đã chạm ngưỡng tối đa/)).toBeVisible();
 
     const table = screen.getByRole('table');
     fireEvent.click(within(table).getByRole('button', { name: 'Xem & In phiếu' }));

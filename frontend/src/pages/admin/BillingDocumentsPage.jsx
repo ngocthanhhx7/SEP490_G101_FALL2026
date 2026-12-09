@@ -256,6 +256,16 @@ export function BillingDocumentsPage({ api: customApi = null }) {
         </div>
       ) : (
         <>
+          {summary.truncated && (
+            <p className="billing-docs-page__scope-warning" role="status">
+              Phạm vi quét lịch sử đã chạm ngưỡng tối đa cho bộ lọc hiện tại; hãy thu hẹp khoảng ngày hoặc mã phiếu để xem kết quả đầy đủ hơn.
+            </p>
+          )}
+          {(summary.matchedCount ?? 0) > items.length && (
+            <p className="billing-docs-page__scope-note">
+              Đang hiển thị {items.length} / {summary.matchedCount} chứng từ mới nhất; các ô tổng tiền phía trên phản ánh toàn bộ {summary.matchedCount} chứng từ khớp bộ lọc.
+            </p>
+          )}
           <div className="billing-docs-table-wrap">
             <table className="billing-docs-table">
               <thead>
