@@ -58,3 +58,10 @@ test('configured facility address is displayed from the API', () => {
   expect(screen.getByText(`Cửa hàng: ${address}.`)).toBeVisible();
   expect(screen.queryByText(/Địa chỉ chưa được công bố/)).not.toBeInTheDocument();
 });
+
+test('SDP-03 switches heading to Ưu đãi đặt lịch when 1 visit already reaches combo max cap', () => {
+  const capped = { ...pricing, comboPerVisitBps: 1000, comboMaxBps: 1000 };
+  render(<ServicePriceDetails service={{ pricingDetails: { approvedPricing: capped, tierRates } }} generalBooking grooming={false} />);
+  expect(screen.getByRole('heading', { name: 'Ưu đãi đặt lịch' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Giảm giá nhiều buổi' })).not.toBeInTheDocument();
+});
