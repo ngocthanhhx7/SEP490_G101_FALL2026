@@ -37,6 +37,8 @@ import { createDayOffRequestController } from '../controllers/day-off-request.co
 import { createBookingCancellationService } from '../services/booking-proposals/booking-cancellation.service.js';
 import { createBookingCheckoutController } from '../controllers/booking-checkout.controller.js';
 
+const STAFF_CANDIDATE_READ_LIMIT_PER_MINUTE = 30;
+
 export function employeeSchedulingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, coverageAreas }) {
   if (env.EMPLOYEE_SCHEDULING_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_SCHEDULING_ENABLED)) throw new TypeError('Invalid EMPLOYEE_SCHEDULING_ENABLED');
   if (env.EMPLOYEE_SCHEDULING_ENABLED !== 'true' || !config.auth?.enabled || !connection?.db) return null;
@@ -99,9 +101,9 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
     requeue: env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true' ? dispatch.requeueWithdrawal : undefined }));
   router.get('/visits/:id/withdrawal-review', staff, withdrawalReview.details);
   router.post('/visits/:id/withdrawal-decisions', staff, csrf, withdrawalReview.decide);
-  router.get('/visits/:id/candidates', staff, rateLimit({ windowMs: 60000, limit: 6, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.candidates);
+  router.get('/visits/:id/candidates', staff, rateLimit({ windowMs: 60000, limit: STAFF_CANDIDATE_READ_LIMIT_PER_MINUTE, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.candidates);
   router.post('/visits/:id/invitations', staff, csrf, c.invite);
-  router.get('/visits/:id/reassignment', staff, rateLimit({ windowMs: 60000, limit: 6, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.reassignmentDetails);
+  router.get('/visits/:id/reassignment', staff, rateLimit({ windowMs: 60000, limit: STAFF_CANDIDATE_READ_LIMIT_PER_MINUTE, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.reassignmentDetails);
   router.post('/visits/:id/reassignments', staff, csrf, c.reassign);
   const closures = createVisitClosureController(createVisitClosureService({ repository, clock }));
   router.get('/closable-visits', staff, closures.list);
