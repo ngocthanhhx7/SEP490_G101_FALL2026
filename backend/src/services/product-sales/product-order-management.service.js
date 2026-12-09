@@ -2,7 +2,7 @@ import { checkPickupCashPayment, checkProductPayment, requireUnpaidProductOutcom
 import { productSalesModels } from '../../models/product.model.js';
 import { userModel } from '../../models/user.model.js';
 import {
-  DEFAULT_PRODUCT_PICKUP_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS, PRODUCT_ORDER_TAB_STATUSES
+  DEFAULT_PRODUCT_PICKUP_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS
 } from '../../constants/product-fields.js';
 import { COUNTER_CHANNEL } from '../../constants/counter-sale-fields.js';
 import {
@@ -11,7 +11,7 @@ import {
 import { parseObjectId, parseOrderListQuery } from '../../validators/product-order.validator.js';
 import { createDeliveryCompletion, createOrderTransition, deliveryCompletionChanges, productOrderRefundChanges } from './product-order-transition.js';
 import { toOrderView } from './product-order.service.js';
-import { readProductOrderTabCounts } from './product-order-tab-counts.js';
+import { productOrderTabFilter, readProductOrderTabCounts } from './product-order-tab-counts.js';
 import { productSalesErrors, requireOnlineOrderCanceller, requireOrderHandler } from './product-sales-errors.js';
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -222,8 +222,7 @@ export function createProductOrderManagementService({
     async list(actor, query) {
       requireOrderHandler(actor);
       const { tab, search, phone, limit, page } = parseManagementListQuery(query);
-      const filter = { channel: { $ne: COUNTER_CHANNEL } };
-      if (tab !== 'ALL') filter.status = { $in: PRODUCT_ORDER_TAB_STATUSES[tab] };
+      const filter = tab === 'ALL' ? { channel: { $ne: COUNTER_CHANNEL } } : productOrderTabFilter(tab);
       if (search) {
         // D-217: by order code, by part of the customer's name, or by the customer's whole phone number.
         const pattern = escapeRegex(search);

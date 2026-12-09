@@ -170,7 +170,8 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   managementRouter.post('/:orderId/cancel', requireRoles(...PRODUCT_PERMISSIONS.CANCEL_ONLINE_ORDERS), csrf, management.cancel);
 
   const saleStaffDashboardRouter = Router();
-  const saleStaffDashboard = createSaleStaffDashboardController(createSaleStaffDashboardService({ connection, clock }));
+  const saleStaffDashboard = createSaleStaffDashboardController(createSaleStaffDashboardService({ connection, clock,
+    lowStockThreshold: config.lowStockThreshold }));
   saleStaffDashboardRouter.get('/', noStore, requireSession(session, { clock }),
     requireRoles(...PRODUCT_PERMISSIONS.VIEW_SALE_STAFF_DASHBOARD), saleStaffDashboard);
 
@@ -233,7 +234,8 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   receiptRouter.post('/', csrf, goodsReceipts.create);
   receiptRouter.get('/:code', goodsReceipts.read);
 
-  const stock = createStockListController(createStockListService({ connection, cursorSecret: config.auth.tokenSecret, clock }));
+  const stock = createStockListController(createStockListService({ connection, cursorSecret: config.auth.tokenSecret, clock,
+    lowStockThreshold: config.lowStockThreshold }));
   const stockRouter = Router();
   stockRouter.use(noStore, requireSession(session, { clock }), requireRoles(...PRODUCT_PERMISSIONS.VIEW_STOCK));
   stockRouter.get('/', stock.list);
