@@ -178,15 +178,15 @@ Rules (R3 AC-30). Every wrong field is reported in one `422 VALIDATION_FAILED` a
 
 | Field | Rule | Reason, R3 message |
 | --- | --- | --- |
-| `name` | needed, at most 200 characters; spaces trimmed and collapsed | `REQUIRED` (MSG01), `TOO_LONG`, `INVALID` |
+| `name` | needed, at most 200 characters; characters that show nothing (Unicode format characters such as zero-width spaces, the byte-order mark and soft hyphens) are dropped, then spaces trimmed and collapsed, so a name of only such characters is `REQUIRED` | `REQUIRED` (MSG01), `TOO_LONG`, `INVALID` |
 | `name` | not used by another supplier, **stopped ones included**: `409 SUPPLIER_NAME_TAKEN` (MSG116) | see below |
-| `phone` | ten digits starting with 0; spaces, dots and hyphens are dropped and the ten digits are saved. `+84` forms, eleven-digit landline numbers and anything else are refused | `INVALID` (MSG03) |
+| `phone` | ten digits starting with 0, or an eleven-digit landline starting with 02; a leading `+84` stands for the 0. Spaces, dots, hyphens and brackets are dropped and the domestic form is saved (`+84 28 3812 3456` is saved as `02838123456`). `84` without `+`, `+84` followed by 0 and anything else are refused. Landlines and `+84` were allowed by the project owner on 2026-12-10; R3 MSG03 still says ten digits | `INVALID` (MSG03) |
 | `email` | a valid address of at most 254 characters | `INVALID` (MSG02) |
 | `phone` and `email` | at least one of them. Judged on what would be saved, so an edit may clear one but not both | `CONTACT_REQUIRED` on both fields (MSG125); not reported when the phone or email given was itself wrong |
-| `contactName` | optional, at most 100 characters | `TOO_LONG` |
+| `contactName` | optional, at most 100 characters; characters that show nothing are dropped as for `name` | `TOO_LONG`, `INVALID` |
 | `productIds` | at most 200 products, repeats saved once; every one must be in the catalog, hidden or not: `422 PRODUCT_NOT_FOUND` with `productIds` of the missing ones | `TOO_MANY`, `INVALID` |
 
-Two names are the same when they match after the **name key** (`utils/supplier-name.js`): spaces trimmed and collapsed, one letter case, and the tone mark in `oa`, `oe`, `uy` written in one place (`Hoà` = `Hòa`, `Hoè` = `Hòe`, `Thuỷ` = `Thủy`). Letters and diacritics otherwise count, so `Mai` and `Mãi` are different names. The key is saved with the supplier under a unique index, so two Admins saving the same name at once cannot both succeed. A supplier keeps its name after it stops.
+Two names are the same when they match after the **name key** (`utils/supplier-name.js`): characters that show nothing left out, spaces trimmed and collapsed, one letter case, and the tone mark in `oa`, `oe`, `uy` written in one place (`Hoà` = `Hòa`, `Hoè` = `Hòe`, `Thuỷ` = `Thủy`). Letters and diacritics otherwise count, so `Mai` and `Mãi` are different names. The key is saved with the supplier under a unique index, so two Admins saving the same name at once cannot both succeed. A supplier keeps its name after it stops.
 
 Stopping and resuming only change `status` and `version`; the supplier, its products and its history stay. A step that does not fit the state (stopping a stopped supplier, resuming an active one) is `409 SUPPLIER_STATE_CONFLICT` with the current `status`.
 

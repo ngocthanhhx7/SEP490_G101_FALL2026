@@ -63,16 +63,23 @@ describe('parseSupplierQuery', () => {
 });
 
 describe('parseSupplierPhone (MSG03)', () => {
-  test('ten digits starting with 0, with spaces, dots and hyphens dropped', () => {
+  test('ten digits starting with 0, with spaces, dots, hyphens and brackets dropped', () => {
     for (const [raw, value] of [['0936452118', '0936452118'], ['0936 452 118', '0936452118'], [' 0936.452.118 ', '0936452118'],
-      ['0936-452-118', '0936452118'], ['0 9 3 6 4 5 2 1 1 8', '0936452118'], ['0243825123', '0243825123']]) {
+      ['0936-452-118', '0936452118'], ['0 9 3 6 4 5 2 1 1 8', '0936452118'], ['0243825123', '0243825123'], ['(0936) 452 118', '0936452118']]) {
       expect(parseSupplierPhone(raw)).toEqual({ value });
     }
   });
 
-  test('+84 forms, eleven-digit landlines, wrong lengths and other characters are INVALID', () => {
-    for (const raw of ['+84936452118', '+84 936 452 118', '84936452118', '936452118', '09364521180', '024 3825 1234', '02438251234', '1936452118',
-      '0936 452 11a', 'abc', '(0936) 452 118', '0936/452/118', '0936,452,118', 5, true, {}, []]) {
+  test('owner decision 2026-12-10: an eleven-digit landline starting with 02 and a +84 number are accepted, saved with 0', () => {
+    for (const [raw, value] of [['02438251234', '02438251234'], ['024 3825 1234', '02438251234'], ['(028) 3812-3456', '02838123456'],
+      ['+84936452118', '0936452118'], ['+84 936 452 118', '0936452118'], ['+84 28 3812 3456', '02838123456']]) {
+      expect(parseSupplierPhone(raw)).toEqual({ value });
+    }
+  });
+
+  test('84 without +, +84 followed by 0, other eleven-digit numbers, wrong lengths and other characters are INVALID', () => {
+    for (const raw of ['84936452118', '+840936452118', '+84', '+85936452118', '936452118', '09364521180', '03438251234', '024382512345',
+      '1936452118', '0936 452 11a', 'abc', '0936/452/118', '0936,452,118', 5, true, {}, []]) {
       expect(parseSupplierPhone(raw)).toEqual({ error: 'INVALID' });
     }
   });

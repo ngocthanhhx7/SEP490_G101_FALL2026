@@ -173,6 +173,21 @@ describe('create (AC-30)', () => {
     expect(await models.Supplier.countDocuments()).toBe(0);
   });
 
+  test('AC-30 MSG01 and MSG116: characters that show nothing (zero-width space, byte-order mark) cannot make a name or hide a duplicate', async () => {
+    for (const name of ['​', ' ​﻿ ', '⁠­']) {
+      expect(fieldsOf(await create(valid({ name })).expect(422))).toEqual({ name: 'REQUIRED' });
+    }
+    const first = await made({ name: 'Công ty Thức Ăn A' });
+    expect((await create(valid({ name: 'Công ty​ Thức Ăn A' })).expect(409)).body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    expect((await create(valid({ name: '﻿CÔNG TY THỨC ĂN A' })).expect(409)).body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    const other = await made({ name: 'Synthetic Other' });
+    const rename = await admin.patch(`${SUPPLIERS}/${other.id}`).send({ version: 0, name: 'Công​ ty Thức Ăn A' }).expect(409);
+    expect(rename.body.error.code).toBe('SUPPLIER_NAME_TAKEN');
+    const cleaned = await admin.patch(`${SUPPLIERS}/${first.id}`).send({ version: 0, name: 'Công ty​ Thức Ăn A​', contactName: '​Chị Tư' }).expect(200);
+    expect(cleaned.body.data).toMatchObject({ name: 'Công ty Thức Ăn A', contactName: 'Chị Tư' });
+    expect(await models.Supplier.countDocuments()).toBe(2);
+  });
+
   test('IT-FE25-UC69-04 rejects a supplier without phone and email', async () => {
     const res = await create(valid({ phone: '', email: '' })).expect(422);
     expect(fieldsOf(res)).toEqual({ phone: 'CONTACT_REQUIRED', email: 'CONTACT_REQUIRED' });
@@ -198,8 +213,17 @@ describe('create (AC-30)', () => {
       const res = await create(valid({ name: `Synthetic ${phone}`, phone })).expect(201);
       expect(res.body.data.phone).toBe(phone.replace(/[\s.-]/g, ''));
     }
-    for (const phone of ['+84936452118', '84936452118', '936452118', '09364521180', '024 3825 1234', '02438251234', '0936 452 11a', 'abc', '(0936) 452 118', 5, {}]) {
+    for (const phone of ['84936452118', '+840936452118', '936452118', '09364521180', '03438251234', '0936 452 11a', 'abc', '0936/452/118', 5, {}]) {
       expect(fieldsOf(await create(valid({ name: 'Synthetic Bad Phone', phone })).expect(422))).toEqual({ phone: 'INVALID' });
+    }
+  });
+
+  test('owner decision 2026-12-10: a landline or a +84 number is accepted and saved in the domestic form', async () => {
+    for (const [phone, saved] of [['(028) 3812 3456', '02838123456'], ['024.3825.1234', '02438251234'], ['+84 936 452 118', '0936452118'],
+      ['+84 28 3812 3457', '02838123457']]) {
+      const res = await create(valid({ name: `Synthetic ${phone}`, phone, email: '' })).expect(201);
+      expect(res.body.data.phone).toBe(saved);
+      expect((await models.Supplier.findById(res.body.data.id).lean()).phone).toBe(saved);
     }
   });
 
@@ -295,7 +319,7 @@ describe('edit (AC-30)', () => {
     const { id } = await made();
     const patch = (body) => admin.patch(`${SUPPLIERS}/${id}`).send({ version: 0, ...body });
     expect(fieldsOf(await patch({ name: '  ' }).expect(422))).toEqual({ name: 'REQUIRED' });
-    expect(fieldsOf(await patch({ phone: '+84936452118' }).expect(422))).toEqual({ phone: 'INVALID' });
+    expect(fieldsOf(await patch({ phone: '84936452118' }).expect(422))).toEqual({ phone: 'INVALID' });
     expect(fieldsOf(await patch({ email: 'nope' }).expect(422))).toEqual({ email: 'INVALID' });
     expect(fieldsOf(await patch({ name: '', phone: 'x', email: 'y' }).expect(422))).toEqual({ name: 'REQUIRED', phone: 'INVALID', email: 'INVALID' });
     expect((await models.Supplier.findById(id).lean()).version).toBe(0);
