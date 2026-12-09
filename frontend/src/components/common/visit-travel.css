@@ -1,0 +1,13 @@
+.pwc-dog-walk-location { display: grid; gap: 8px; min-width: 0; }
+.pwc-dog-walk-location__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pwc-dog-walk-location__status { display: inline-flex; align-items: center; gap: 8px; color: var(--pwc-ink); font-size: 14px; font-weight: 700; }
+.pwc-dog-walk-location__status > span { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: #8a9099; }
+.pwc-dog-walk-location[data-state='live'] .pwc-dog-walk-location__status > span { background: #16845b; box-shadow: 0 0 0 3px #16845b20; }
+.pwc-dog-walk-location[data-state='waiting'] .pwc-dog-walk-location__status > span { background: #b57900; }
+.pwc-dog-walk-location__meta, .pwc-dog-walk-location__message, .pwc-dog-walk-location__error { margin: 0; color: var(--pwc-ink-muted); font-size: 13px; line-height: 1.5; }
+.pwc-dog-walk-location__error { color: var(--pwc-error); }
+.pwc-dog-walk-location .pwc-vietmap__canvas { height: 300px; max-height: 48vh; min-height: 220px; border-radius: 8px; }
+
+@media (max-width: 600px) {
+  .pwc-dog-walk-location .pwc-vietmap__canvas { height: 260px; max-height: 45vh; min-height: 200px; }
+}
