@@ -1511,6 +1511,7 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
       if (filters.resource) return false;
       if (filters.module && filters.module !== 'FINANCE') return false;
       if (filters.outcome && filters.outcome !== 'SUCCESS') return false;
+      if (filters.actorType === 'INTEGRATION') return false;
       if (!matchesCategoryFilter(filters.category, 'CHANGE')) return false;
       return true;
     },
@@ -1563,16 +1564,8 @@ export function createAuditSourceAdapters({ db, compensationProfile = 'EMPLOYEE'
         cursorBound,
         sourceKey: 'settle_evt'
       });
-      if (filters.module || filters.outcome) {
-        const allowedTypes = matchingFinTypes(filters);
-        if (!allowedTypes.length) return [];
-        conditions.push({ type: { $in: allowedTypes } });
-      } else if (filters.action) {
-        conditions.push({ type: filters.action });
-      }
-      if (filters.actorType === 'INTEGRATION') {
-        conditions.push({ $or: [{ actorId: null }, { actorId: { $exists: false } }] });
-      } else if (filters.actorType === 'USER') {
+      if (filters.action) conditions.push({ type: filters.action });
+      if (filters.actorType === 'USER') {
         conditions.push({ actorId: { $ne: null } });
       }
       if (filters.actorId) conditions.push({ actorId: filters.actorId });

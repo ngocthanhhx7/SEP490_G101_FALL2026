@@ -148,7 +148,8 @@ describe('Centralized Admin Audit Trail Integration', () => {
       'sitterapplications',
       'financesourceevents',
       'refunds',
-      'payrollevents'
+      'payrollevents',
+      'settlementevents'
     ]) {
       await connection.collection(colName).deleteMany({});
     }
@@ -711,5 +712,38 @@ describe('Centralized Admin Audit Trail Integration', () => {
     );
     expect(paged.items).toHaveLength(5);
     expect(decryptCalls).toBeLessThanOrEqual(5);
+  });
+
+  test('returns settlementevents when filtering module=FINANCE and outcome=SUCCESS under LEGACY_PARTNER', async () => {
+    await connection.collection('settlementevents').insertOne({
+      _id: oid(),
+      type: 'SETTLEMENT_APPROVED',
+      requestId: 'STL-LEGACY-01',
+      amountVnd: 450000,
+      fromBucket: 'PENDING',
+      toBucket: 'AVAILABLE',
+      actorId: String(adminUser._id),
+      reason: 'Duyệt đối soát hợp tác cũ',
+      occurredAt: new Date(baseMs)
+    });
+
+    const legacyService = createAdminAuditService({
+      connection,
+      contactCrypto,
+      cursorSecret: TEST_CONFIG.auth.tokenSecret,
+      compensationProfile: 'LEGACY_PARTNER'
+    });
+
+    const res = await legacyService.list(
+      { userId: adminUser.userId, state: 'ACTIVE', roles: ['ADMIN'], synthetic: false },
+      { module: 'FINANCE', outcome: 'SUCCESS' }
+    );
+    expect(res.items.map(i => i.action)).toContain('SETTLEMENT_APPROVED');
+
+    const integrationOnly = await legacyService.list(
+      { userId: adminUser.userId, state: 'ACTIVE', roles: ['ADMIN'], synthetic: false },
+      { actorType: 'INTEGRATION' }
+    );
+    expect(integrationOnly.items).toHaveLength(0);
   });
 });
