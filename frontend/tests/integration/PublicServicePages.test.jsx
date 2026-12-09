@@ -284,9 +284,9 @@ test('service details return a not-found state for an unpublished service', asyn
     await screen.findByRole('heading', { name: 'Không tìm thấy dịch vụ' })
   ).toBeVisible();
   expect(
-    screen.getByRole('link', { name: 'Xem danh mục dịch vụ' })
+    screen.getByRole('link', { name: 'Quay lại' })
   ).toHaveAttribute('href', '/services');
-  expect(screen.getByRole('link', { name: 'Xem danh mục dịch vụ' })).toHaveClass('pwc-action-link');
+  expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveClass('pwc-action-link');
 });
 
 test('UC-09 separates published service areas and policies with working navigation', async () => {

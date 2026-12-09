@@ -49,8 +49,11 @@ Missing configurations remain explicitly unavailable; booking computes the perso
 quote. Customer-visible execution steps supply the standard activities. The separate service-benefits and policy sections are omitted on desktop
 and mobile; safety notices, service scope and the published care workflow remain.
 Legacy pricing prose is not displayed. `service-detail.css` is scoped to the
-detail template. Service details begin with the hero across breakpoints. The
-mobile app shell owns the Back control and safe-area navigation.
+detail template. Service details and the selected-service booking page use
+`ServiceBackLink` for Quay lại: return through the current router history when
+available, otherwise fall back to the catalog (detail) or selected service
+(booking). The mobile app shell uses the same behavior and hides page-level
+Back controls. Existing catalog query and scroll restoration is preserved.
 The "Dịch vụ khác" links use published catalog entries and mark the current service.
 UC-09 has two public pages: `/service-areas` lists published open area names in a compact multi-column grid without repeating boilerplate descriptions, while `/service-policies` displays the five R3 booking policy blocks using numbers from `GET /api/v1/service-areas/booking-policy`, reads the responsibility text from `GET /api/v1/public/public-policies` (slug `booking`), and links to `/services`.
 The separate `/policies/purchase` page displays the five R3 purchase rules from current operational configuration. The `/policies` library continues to serve approved legal documents.

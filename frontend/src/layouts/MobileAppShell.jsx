@@ -4,6 +4,7 @@ import { ArrowLeft, Bell, CalendarDays, ClipboardList, HeartHandshake, House, Pa
 import { useNotifications } from '../contexts/NotificationContext.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { SiteBrandMark } from '../components/ui/SiteBrandMark.jsx';
+import { ServiceBackLink } from '../components/ui/ServiceBackLink.jsx';
 import { bookingPaymentBackPath, readBookingPaymentBack } from '../utils/booking-presentation.js';
 import { purchasePolicyProductBack } from '../utils/purchase-policy-navigation.js';
 import { primaryRole } from '../utils/role-access.js';
@@ -118,7 +119,9 @@ export function MobileAppShell({ route, children, lookupRoute }) {
 
   return <div className={enabled ? 'pwc-phone-app' : 'pwc-phone-app-pass-through'} data-tabs={showTabs || undefined} data-route={route?.id} data-keyboard={keyboard || undefined}>
     {enabled && <header className="pwc-mobile-header">
-      {back && route.kind !== 'root' && <Link to={back} state={fromServiceList ? { restoreServiceScroll: true } : undefined} replace aria-label="Quay lại"><ArrowLeft aria-hidden="true" /></Link>}
+      {back && route.kind !== 'root' && (['M35', 'M36', 'M36B'].includes(route.id)
+        ? <ServiceBackLink fallback={back} header />
+        : <Link to={back} state={fromServiceList ? { restoreServiceScroll: true } : undefined} replace aria-label="Quay lại"><ArrowLeft aria-hidden="true" /></Link>)}
       {route.id === 'M31' || route.id === 'M04' ? <SiteBrandMark /> : <strong>{orderDetail ? 'Chi tiết đơn mua' : route.title}</strong>}
       {role && route.id !== 'M03' && <Link className="pwc-mobile-header__bell" to="/account/notifications"
         state={{ mobileTab: active, mobileBack: pathname + search }} aria-label={count ? `Thông báo, ${count} chưa đọc` : 'Thông báo'}>

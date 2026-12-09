@@ -5,6 +5,7 @@ import { serviceDetailPath } from '../../components/public/service-catalog/servi
 import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
+import { ServiceBackLink } from '../../components/ui/ServiceBackLink.jsx';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { MISSING_HOME_DURATION_MESSAGE, bookingActions, isMissingHomeDuration, isShopGrooming } from '../../utils/shop-grooming.js';
@@ -243,6 +244,7 @@ function ServiceDetails({ service, services }) {
   const showAreas = !service.details?.locations || service.details.locations.some(location => location !== 'FACILITY');
   return (
     <div className="pwc-page pwc-service-details-page">
+      <ServiceBackLink fallback="/services" className="pwc-action-link pwc-service-detail-back" />
       <ServiceHero service={service} actions={actions} price={price} showAreas={showAreas} />
       <OtherServices service={service} services={services} navigationState={state} />
       {service.details?.locations?.some(location => location !== 'FACILITY') && <section className="pwc-detail-section" aria-labelledby="pwc-detail-tasks-title">
@@ -312,7 +314,7 @@ function ServiceDetailsResource({ serviceId, loadCatalog }) {
           <p>{catalog.data?.available ? 'Dịch vụ này không nằm trong danh mục đang được công bố.' : 'Thông tin dịch vụ hiện chưa sẵn sàng.'}</p>
         </div>
       )}
-      <p><Link className="pwc-action-link" data-page-back to="/services">Xem danh mục dịch vụ</Link></p>
+      <p><ServiceBackLink fallback="/services" className="pwc-action-link" /></p>
     </div>
   );
 }

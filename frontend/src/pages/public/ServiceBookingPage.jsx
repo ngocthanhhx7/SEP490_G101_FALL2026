@@ -11,6 +11,7 @@ import { formatCatalogPrice } from '../../utils/catalog-format.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
 import { canBookOnline, groomingPath, homeLocations, onlineLocations, isShopGrooming } from '../../utils/shop-grooming.js';
 import { Button, Dialog, Select } from '../../components/ui/index.js';
+import { ServiceBackLink } from '../../components/ui/ServiceBackLink.jsx';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
@@ -1136,20 +1137,18 @@ export function ServiceBookingPage({ loadCatalog = loadPublicCatalog }) {
     <p role="alert" className="booking-error">{serviceId
       ? 'Dịch vụ: Trường này là bắt buộc hoặc dịch vụ không còn khả dụng.'
       : 'Hiện chưa có dịch vụ khả dụng để đặt trực tuyến.'}</p>
-    <Link className="pwc-action-link" data-page-back to="/services">Về danh mục</Link><button onClick={catalog.retry}>Tải lại</button></main>;
+    <ServiceBackLink className="pwc-action-link" fallback="/services" /><button onClick={catalog.retry}>Tải lại</button></main>;
   // After every hook. A shop-only service has no home visit to book here; `?booking=` is the confirmation of a booking just made.
   if (isShopGrooming(service) && !canBookOnline(service) && !params.get('booking')) return service.groomingBookingEnabled === false
-    ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><Link className="pwc-action-link" to={'/services/' + service.id}>Xem dịch vụ</Link></main>
+    ? <main className="pwc-page"><h1>Đặt lịch tại cửa hàng chưa mở</h1><ServiceBackLink className="pwc-action-link" fallback={'/services/' + service.id} /></main>
     : <Navigate to={groomingPath(service)} replace />;
   if (!params.get('booking') && !canBookOnline(service))
     return <main className="pwc-page"><h1>Dịch vụ này chưa hỗ trợ đặt lịch online</h1>
       <p role="alert" className="booking-error">Đặt online chỉ áp dụng cho dịch vụ có địa điểm chăm sóc đã công bố. Dịch vụ tắm và làm đẹp tại cửa hàng dùng luồng đặt lịch riêng.</p>
-      <Link className="pwc-action-link" to="/services">Về danh mục</Link></main>;
+      <ServiceBackLink className="pwc-action-link" fallback="/services" /></main>;
   const visual = serviceVisual(service);
   return <main className="pwc-page service-booking">
-    <Link className="pwc-service-page-back pwc-action-link" data-page-back to={serviceId ? '/services/' + service.id : '/services'}>
-      {serviceId ? '← Chi tiết dịch vụ' : '← Danh mục dịch vụ'}
-    </Link>
+    <ServiceBackLink className="pwc-service-page-back pwc-action-link" fallback={serviceId ? '/services/' + service.id : '/services'} />
     {!serviceId && bookableServices.length > 0 && (
       <div className="booking-service-picker">
         <Select
