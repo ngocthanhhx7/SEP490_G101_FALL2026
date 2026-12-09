@@ -5,6 +5,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { formatVietnamTime, formatVietnamTimeRange, vietnamDate } from '../../utils/calendar-date.js';
 import { googleMapsDirections } from '../../utils/maps.js';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
+import { VisitAccessNote } from './VisitAccessNote.jsx';
 import { AssignedCare } from './AssignedCare.jsx';
 import { VisitExecution } from './VisitExecution.jsx';
 import { VisitWithdrawalDialog } from './VisitWithdrawalDialog.jsx';
@@ -53,13 +54,12 @@ export function SitterVisitPage({ api, visitId }) {
   }, []);
 
   const handleCareData = useCallback((next) => {
-    setCareData((prev) =>
-      prev.pendingAck === next.pendingAck &&
-      prev.requiresNewAck === next.requiresNewAck &&
-      JSON.stringify(prev.pets) === JSON.stringify(next.pets)
-        ? prev
-        : next
-    );
+    setCareData((prev) => {
+      const updated = next.status !== 'success' && prev.visitId === next.visitId
+        ? { ...prev, status: next.status, code: next.code, retry: next.retry }
+        : next;
+      return JSON.stringify(prev) === JSON.stringify(updated) ? prev : updated;
+    });
   }, []);
 
   const handleExecutionSummary = useCallback((next) => {
@@ -319,6 +319,18 @@ export function SitterVisitPage({ api, visitId }) {
           </div>
         </div>
         {showAddressInHeader && addressBlock}
+        {showAddressInHeader && (
+          <VisitAccessNote
+            key={'access-' + visitId}
+            api={api}
+            visitId={visitId}
+            careData={careData.visitId === visitId ? careData : null}
+            nowMs={nowMs}
+            startAt={row.startAt}
+            handoverPending={row.handoverPending}
+            checkOutAt={row.checkOutAt}
+          />
+        )}
       </header>
 
       {row.withdrawalPending && <Notice state="success" title={VISIT_WITHDRAWAL_MESSAGES.MSG56} />}
@@ -336,6 +348,7 @@ export function SitterVisitPage({ api, visitId }) {
 
       {showAssignedCare && (
         <AssignedCare
+          key={'care-' + visitId}
           api={api}
           visitId={visitId}
           controlledOpen={careIsOpen}

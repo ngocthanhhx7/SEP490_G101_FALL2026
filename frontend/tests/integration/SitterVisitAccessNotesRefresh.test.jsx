@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { SitterVisitPage } from '../../src/pages/sitter/SitterVisitPage.jsx';
 
-test('opening Visit Details records access notes at most once and 30s care refreshes do not re-request access notes', async () => {
+test('chỉ bấm xem mới tải ghi chú một lần, làm mới hồ sơ mỗi 30 giây không gọi lại API', async () => {
   jest.useFakeTimers();
   try {
     const visitId = '507f1f77bcf86cd799439099';
@@ -63,20 +63,15 @@ test('opening Visit Details records access notes at most once and 30s care refre
     );
 
     await screen.findByRole('heading', { name: /Chăm sóc tại nhà/ });
-    const manualButton = screen.queryByRole('button', { name: 'Mở ghi chú ra vào' });
-    if (manualButton) {
-      fireEvent.click(manualButton);
-    }
+    const manualButton = await screen.findByRole('button', { name: 'Xem ghi chú vào nhà' });
+    expect(api.accessNotes).not.toHaveBeenCalled();
+    fireEvent.click(manualButton);
     expect(await screen.findByText('Cổng sau mã 2468')).toBeVisible();
     expect(api.accessNotes).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      jest.advanceTimersByTime(31000);
-    });
-    await act(async () => {
-      jest.advanceTimersByTime(31000);
-    });
+    await act(async () => { jest.advanceTimersByTime(31000); });
+    await act(async () => { jest.advanceTimersByTime(31000); });
     await waitFor(() => expect(api.care.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(screen.getByText('Cổng sau mã 2468')).toBeVisible();
     expect(api.accessNotes).toHaveBeenCalledTimes(1);
   } finally {
     jest.useRealTimers();
