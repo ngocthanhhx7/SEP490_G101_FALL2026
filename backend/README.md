@@ -1,5 +1,8 @@
 # Backend — Paw World Care
 
+Xem [quy trình phát hành chính sách tài khoản và OTP](../doc/deployment/account-policy-otp.md)
+khi cập nhật nội dung dùng chung cho trang chính sách và các URL HTML công khai.
+
 Các SOP hiện hành và căn cứ theo từng dịch vụ ở [care workflow sources](../doc/care-workflow-sources.md).
 `src/constants/service-workflow-drafts.js` chứa 15 mẫu và URL nguồn theo bước;
 `services/care/catalog-workflows.service.js` lập kế hoạch/publish qua domain service,
