@@ -1,5 +1,7 @@
 # P11 / WBS-053 handoff
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Ngày14/10/2026. Phạm vi Email Service Integration, UC-01/02/04/05 theo P11/P01; UI_NOT_IN_SCOPE. User chọn SMTP thay Resend. Quy tắc OTP6số/5phút giữ P01; adapter không triển khai auth hoặc thay contract API.
 
 Code owner/contributor/author/committer/push/PR dự kiến Phạm Thành Chung (Chunggrizzy11); reviewer được giao Đoàn Tiến Đạt (doantd11); merger Nguyễn Ngọc Thành (ngocthanhhx7). Danh tính thực/approval/head/merge cần đối chiếu Git và PR sau publish; bảng phân công không tự là approval.

@@ -1,5 +1,7 @@
 # P46 applicant tracking integration
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 - Work item: WBS-N01 / UC-N01; PR #30, feature/wbs-n01-applicant-status-and-scoped-verification → develop.
 - Owner/author: Đặng Văn Hải; reviewer: Nguyễn Hữu Anh Nhật; final merger: Nguyễn Ngọc Thành.
 - Leader explicitly approved EXT-25/APPLICANT-ACCESS on 14/10/2026: secret application receipt code + OTP to the submitted contact; no applicant account. Five-minute expiry, 60-second resend, five sends per rolling hour per application, five wrong attempts lock for 15 minutes.

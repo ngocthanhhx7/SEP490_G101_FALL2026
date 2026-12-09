@@ -1,5 +1,7 @@
 # Bàn giao P51-A — 14/10/2026
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Pxx/task/WBS: P51-A, EXT-FINANCIAL, hợp đồng financial cancellation và settlement. Đây là phạm vi nền được giao riêng, không tự gán thành dòng WBS nguồn. Contributor/author/committer được ủy quyền: Nguyễn Hữu Anh Nhật; push/PR account dự kiến đã xác minh anhnhat432. Reviewer được giao Đoàn Tiến Đạt (doantd11), thay Hải theo chỉ định người dùng; merge cuối Nguyễn Ngọc Thành (ngocthanhhx7). Không coi IT owner downstream là approval GitHub.
 
 Branch: feature/p51-a-financial-cancellation-and-settlement-contracts. Worktree: D:/WW/SEP490_G101_FALL2026-p51-a. Base origin/develop: 0c19ba04dccd55670da3c134befb7ca14c23e5d8; dependency P00/PR3 và P49/PR4 đã merged qua GitHub API tại phiên này. P50/PR5 cũng merged trước base. Checkout chính có README đang sửa được giữ nguyên; không reset/clean/switch.

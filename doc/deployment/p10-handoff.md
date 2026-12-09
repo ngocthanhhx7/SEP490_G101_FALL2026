@@ -1,5 +1,7 @@
 # P10 — Admin user account management handoff
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Date: 14/10/2026. Work items: WBS-006 User List and WBS-007 User Details, UC-10. Branch: `feature/wbs-006-user-list`, based on `origin/develop` at `3596155`. Local work is not committed.
 
 ## Delivered

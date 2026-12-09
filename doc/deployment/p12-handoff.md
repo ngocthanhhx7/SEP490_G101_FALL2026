@@ -1,5 +1,7 @@
 # P12 / WBS-066 handoff
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Ngày 14/10/2026. Phạm vi: SMS OTP Integration; UC-01/02/04/05; EXT-26; UI_NOT_IN_SCOPE. P06 sở hữu OTP generation/verification/quota/session. P01 yêu cầu phone E.164 theo quốc gia. P02 backend đã merge `798a795`; P11 email đã merge trước khi tạo nhánh P12.
 
 Chọn eSMS làm provider nội địa ưu tiên chi phí; đơn giá chưa chốt vì cần báo giá theo nhà mạng, segment, sản lượng và thủ tục Brandname/template. eSMS yêu cầu Brandname/template được đăng ký; `RequestId` chống trùng 24 giờ. Không dùng API auto-generated OTP vì P06 quản lý mã. Adapter chuyển `operationId` thành `RequestId`, không retry timeout/ambiguous response và không khẳng định giao SMS khi eSMS trả `100`.

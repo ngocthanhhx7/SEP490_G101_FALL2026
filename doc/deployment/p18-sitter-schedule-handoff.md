@@ -1,5 +1,7 @@
 # P18 - Sitter work schedule, service areas, and days off
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Date: 2026-10-14. Scope: UC-33, UC-34, UC-N02 / EXT-AREA; WBS-022, WBS-023, and WBS-N02.
 
 This handoff records the implementation state and its integration gates. It does not claim that the Paw World Care application is runnable or that fixture tests prove a live flow.

@@ -1,3 +1,5 @@
+> **Phạm vi snapshot:** Nội dung thiết kế này thuộc bộ SDS 95 UC tại mốc 06/11/2026. Report 3 gốc hiện có 98 UC (change log 03/12/2026); tra [danh mục hiện hành](../../requirements/current-use-case-catalog.md). Chưa đối chiếu đầy đủ nội dung và sơ đồ với báo cáo mới.
+
 ## 4. Identity, Authentication and Account Management
 
 This subsystem owns the operations below. Class roles map to source module factories/ports; the schema dictionary holds complete field/index definitions. Runtime/provider acceptance is stated separately for each interaction.

@@ -1,5 +1,7 @@
 # Report 4 — Software Design Specification
 
+> **Phạm vi snapshot:** Bộ SDS trong repo ghi nhận 95 UC tại mốc 06/11/2026. Report 3 gốc hiện có 98 UC (change log 03/12/2026); tra [danh mục hiện hành](../../requirements/current-use-case-catalog.md). Các nội dung/diagram và kết quả kiểm tra dưới đây chưa phải bản đối chiếu đầy đủ với báo cáo gốc mới.
+
 Thiết kế đối chiếu ngày 06/11/2026 với develop `5381c62` và production main
 `f6a6dca`. Hai nhánh có cùng cây nguồn frontend/backend tại lần kiểm tra.
 [Report trên Google Docs](https://docs.google.com/document/d/1uKvLla8Bx-R46vO_NSDGfhxhgylYA3UMm8umdKMx-GE/edit?tab=t.0)

@@ -1,5 +1,7 @@
 # P31 — Thanh toán payOS, webhook và đối soát
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 **Ngày:** 14/10/2026 · **Phạm vi:** WBS-043, WBS-044, WBS-045, WBS-064, WBS-065; UC-59, UC-60; mở rộng EXT-PREPAY. · **Trạng thái:** triển khai cục bộ và kiểm tra theo work item; tích hợp tổng thể `INTEGRATION_PENDING`.
 
 Tham chiếu: [P51 financial contract](../requirements/p51-financial-contract-v1.md), [P51 ledger contract](../database/p51-financial-ledger-v1.md), [payOS docs](https://payos.vn/docs/), [payOS webhook signature guide](https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/).

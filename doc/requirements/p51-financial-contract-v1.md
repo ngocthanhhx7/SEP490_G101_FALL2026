@@ -1,5 +1,7 @@
 # P51-A — Hợp đồng tài chính và chính sách hủy v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 > Cập nhật 30/10/2026: [quyết định FIN-07/FIN-08](finance-decisions-2026-10-30.md)
 > đã chốt điều kiện eligibility, hold, adjustment sau payout và giới hạn sửa/rút
 > request. Các mục bên dưới là lịch sử hợp đồng; source/payment/allocation và

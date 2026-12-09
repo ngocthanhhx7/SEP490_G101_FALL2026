@@ -1,5 +1,7 @@
 # P32 handoff — Refund and financial adjustments
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 **Work item:** WBS-046 — Refund Processing
 **Related UC:** UC-61
 **Date:** 14 October 2026 (Asia/Ho_Chi_Minh)

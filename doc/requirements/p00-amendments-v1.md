@@ -1,5 +1,7 @@
 # P00 — Bổ khuyết UC/WBS v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Ngày 14/10/2026. LOCAL_DRAFT: bản sửa có version, không ghi lên báo cáo Drive; canonical IDs 09/10 giữ nguyên. UC-N/WBS-N là provisional, chưa cộng máy móc thành 74 UC/86 WBS chính thức. Owner P00: Thành theo chỉ định phiên; các owner module dưới là đề xuất, chưa thay cột Q/N của nguồn. Không thực hiện gói P01/P37/P51 hay code module trong phiên P00.
 
 Crosswalk nền và provenance: [66 UC/70 WBS](p00-source-crosswalk-v1.md). Các nhóm dưới chỉ bổ khuyết nghiệp vụ bị ảnh hưởng; UC còn lại giữ yêu cầu SRS không xung đột. Actor, precondition, main/exception flow và rule của 66 UC nằm trong SRS; bảng này là patch yêu cầu, không sao chép toàn bộ 20 đặc tả nguồn.

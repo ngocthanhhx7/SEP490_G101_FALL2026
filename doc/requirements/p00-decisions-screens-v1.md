@@ -1,5 +1,7 @@
 # P00 — Quyết định, thuật ngữ và màn hình v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Ngày 14/10/2026. Draft cục bộ, chưa áp dụng lên Drive. Nguồn SRC-01–05, hash/locator và 66 UC/70 WBS ở [crosswalk](p00-source-crosswalk-v1.md); delta SRC-06 được tổng hợp từ bộ prompt cục bộ có sẵn. Không tự chọn một phương án đang mở.
 
 ## Quyết định và mâu thuẫn

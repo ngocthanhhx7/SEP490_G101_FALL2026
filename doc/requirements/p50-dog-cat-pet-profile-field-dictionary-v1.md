@@ -1,5 +1,7 @@
 # P50-A — Từ điển trường intake hồ sơ chó/mèo v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 - **Ngày nghiên cứu:** 14/10/2026 (Asia/Saigon)
 - **Trạng thái:** Đề xuất yêu cầu/dữ liệu để P01 và P15 chốt; chưa phải schema, DTO, Figma hay chức năng đã triển khai.
 - **Phạm vi:** EXT-27, liên quan UC-13–15 và WBS-014/015.

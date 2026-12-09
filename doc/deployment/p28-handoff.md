@@ -1,5 +1,7 @@
 # P28 handoff — role dashboards, sitter profiles and earnings
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 ## Current Update, 30 October 2026
 
 This section supersedes the historical implementation and open-decision notes below.

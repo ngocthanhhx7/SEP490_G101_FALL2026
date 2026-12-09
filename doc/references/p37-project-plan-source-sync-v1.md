@@ -1,5 +1,7 @@
 # P37-D — Đồng bộ kế hoạch, WBS và nguồn v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 **Ngày:** 15/10/2026 (Asia/Saigon)
 **Trạng thái:** kế hoạch và source register cục bộ để nhóm review; không ghi nhận đã sửa workbook/SRS/diagram trên Drive.
 

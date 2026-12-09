@@ -1,5 +1,7 @@
 # P00 — Kiểm kê nguồn và crosswalk v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Ngày kiểm tra: 14/10/2026 (Asia/Saigon). Owner P00: Nguyễn Ngọc Thành, theo chỉ định người dùng trong phiên. Trạng thái tài liệu: draft cục bộ có kiểm chứng nguồn; chưa sửa DOCX/XLSX Drive. Không chứa toàn văn báo cáo hoặc dữ liệu khách hàng.
 
 Nguồn gốc tại `G:/My Drive/SEP490_G101_FALL2026/report/`. Locator tNrM là table/hàng DOCX, không phải trang PDF; rN là hàng Excel 1-based. Hash dưới đây khóa bytes đã đọc, không dùng mtime làm quyết định nghiệp vụ.

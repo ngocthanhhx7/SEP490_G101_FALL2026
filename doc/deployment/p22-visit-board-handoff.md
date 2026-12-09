@@ -1,5 +1,7 @@
 # P22 / WBS-029 Visit Board handoff
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 15/10/2026 · UC-35 View Unassigned Visits / UC-37 View All Bookings / UC-38 Monitor Today's Visits; workbook aliases UC-36/38/39. EXT-NOSITTER follows user delta; no finance decision or shared schema is silently changed.
 
 Assigned contributor/author/committer/push/PR: Nguyễn Hữu Anh Nhật (anhnhat432). Assigned independent reviewer: Phạm Thành Chung (Chunggrizzy11); merger Nguyễn Ngọc Thành (ngocthanhhx7). Accounts are verified through the local helper before publication; assignment is not proof of approval. Git/PR records hold the final SHA and actual review/merge states.

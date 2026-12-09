@@ -1,5 +1,7 @@
 # P37-A — Đồng bộ SRS và use case v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 **Ngày kiểm tra:** 15/10/2026 (Asia/Saigon)
 **Phạm vi:** SRS 09/10, crosswalk UC/WBS 08/10, delta người dùng 14/10, mã nguồn và test đang có trong workspace.
 **Trạng thái:** bản đồng bộ cục bộ để review; chưa ghi đè DOCX/XLSX trên Drive.

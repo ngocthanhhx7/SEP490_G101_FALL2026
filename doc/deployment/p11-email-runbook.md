@@ -1,5 +1,7 @@
 # P11 — SMTP email adapter
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 WBS-053 / UC-01, UC-02, UC-04, UC-05. User chọn SMTP/provider khác thay Resend ngày 14/10/2026. Adapter dùng cùng delivery service cho OTP và thông báo hệ thống. P06 chịu trách nhiệm sinh/lưu/xác minh OTP, purpose binding, quota và session; P11 không cung cấp route public hoặc tạo mã.
 
 ## Cấu hình

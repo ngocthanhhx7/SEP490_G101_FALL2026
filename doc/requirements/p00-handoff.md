@@ -1,5 +1,7 @@
 # Bàn giao P00 — 14/10/2026
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Pxx / task / WBS: P00 — chốt nguồn, phạm vi và truy vết; cross-cut 66 UC/70 WBS nguồn, 8 UC-N và 16 WBS-N provisional; EXT-01–28 được phân loại ở bản quyết định/bổ khuyết. 66/70 là kiểm kê, không giới hạn sản phẩm.
 
 Người chịu trách nhiệm P00 và contributor được chỉ định: Nguyễn Ngọc Thành, theo trả lời người dùng “thành đi”. Owner IT module giữ provenance cột N; P00 không có IT owner WBS riêng được giao. Không coi việc đối chiếu nguồn là approval GitHub.

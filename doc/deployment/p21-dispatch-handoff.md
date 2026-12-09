@@ -1,9 +1,11 @@
 # P21 dispatch handoff
 
+This is a historical P21 implementation handoff. Implementation, checks and integration-pending statements below describe that handoff's workspace, not current runtime acceptance. For current requirement IDs, use the [current UC catalog](../requirements/current-use-case-catalog.md), sourced from the [root report baseline](../references/root-report-baseline.md).
+
 ## Scope
 
 - Work items: WBS-030 Assign Pet Sitter and WBS-063 Auto Assignment Job
-- UC: UC-36 (Assign Sitter to Visit)
+- UC: UC-31 (Assign Sitter to Visit) in the current root SRS; UC-36 was the ID in the historical SRS 09/10/2026 namespace used by this handoff.
 - Extension: EXT-AI deterministic candidate ranking and provider fallback
 - Planned owner/reviewer: Đặng Văn Hải / Nguyễn Hữu Anh Nhật
 - Integration owner: P34 (route registration and runtime composition)

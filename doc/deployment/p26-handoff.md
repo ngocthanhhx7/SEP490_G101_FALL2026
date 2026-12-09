@@ -1,5 +1,7 @@
 # Bàn giao P26 — Hướng dẫn chăm sóc và bàn giao
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 ## Phạm vi
 
 | WBS | UC | Phạm vi đã triển khai | Owner theo kế hoạch | Reviewer được giao |

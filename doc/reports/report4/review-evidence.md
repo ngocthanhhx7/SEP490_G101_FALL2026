@@ -1,5 +1,7 @@
 # Đối chiếu và kiểm tra Report 4 — 06/11/2026
 
+> **Phạm vi snapshot:** Bộ SDS trong repo ghi nhận 95 UC tại mốc 06/11/2026. Report 3 gốc hiện có 98 UC (change log 03/12/2026); tra [danh mục hiện hành](../../requirements/current-use-case-catalog.md). Các nội dung/diagram và kết quả kiểm tra dưới đây chưa phải bản đối chiếu đầy đủ với báo cáo gốc mới.
+
 ## Nguồn đã đọc
 
 Skill `paw-world-care-project`, operations/approved decisions; handoff/prompt và

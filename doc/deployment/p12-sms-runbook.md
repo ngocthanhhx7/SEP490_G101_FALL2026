@@ -1,5 +1,7 @@
 # P12 — eSMS OTP adapter runbook
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 Ngày kiểm tra nguồn: 14/10/2026. WBS-066 / UC-01, UC-02, UC-04, UC-05. Adapter gửi OTP do P06 tạo; P06 vẫn sở hữu sinh mã, purpose binding, xác minh, quota, khóa và session. P12 không thêm route hoặc tự xác minh mã.
 
 ## Chọn nhà cung cấp và giá

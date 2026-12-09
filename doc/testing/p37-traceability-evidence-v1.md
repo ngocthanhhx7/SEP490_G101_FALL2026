@@ -1,5 +1,7 @@
 # P37-C — Truy vết kiểm thử và bằng chứng v1.0
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 **Ngày kiểm tra:** 15/10/2026 (Asia/Saigon)
 **Workspace:** `feature/p36-a-system-security-performance-and-mobile-qa`, HEAD `9dfe6ed`, có thay đổi chưa commit.
 **Ý nghĩa:** kết quả dưới đây là kiểm tra cục bộ thật; không phải bằng chứng provider, staging, UAT hoặc production.

@@ -2,6 +2,10 @@
 
 Tài liệu kỹ thuật và quy trình dùng chung của Paw World Care được quản lý tại `doc/`.
 
+Khi đối chiếu yêu cầu, ưu tiên các báo cáo trong thư mục gốc **Đồ Án Tốt Nghiệp**, bên ngoài repository. [Baseline báo cáo gốc](references/root-report-baseline.md) ghi tên tệp, phiên bản và nguồn đã kiểm tra. [Danh mục UC hiện hành](requirements/current-use-case-catalog.md) được đối chiếu với Report 3 SRS v1.2, change log cuối 03/12/2026: 98 UC và 85 màn hình. Report 4 dùng để đối chiếu thiết kế; mã nguồn dùng để xác minh màn hình và hành vi thực tế.
+
+Các crosswalk P00/P37 và bằng chứng kiểm thử cũ là snapshot theo mốc nguồn ghi trong từng tài liệu. Không dùng mã UC trong các snapshot đó thay cho danh mục hiện hành, hoặc suy ra trạng thái tích hợp hiện tại từ kết quả kiểm tra lịch sử.
+
 | Thư mục | Nội dung |
 | --- | --- |
 | [source-code-management](source-code-management/README.md) | Gitflow, commit, review, quy ước đặt tên và cấu hình GitHub |

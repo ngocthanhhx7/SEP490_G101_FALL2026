@@ -1,5 +1,7 @@
 # P23 — Offer expiry and operational sweep handoff
 
+> **Nguồn lịch sử:** Nội dung, mã UC và kết quả kiểm tra bên dưới thuộc mốc/nguồn ghi trong tài liệu này, không mặc nhiên là đặc tả hoặc trạng thái hiện tại. Khi tra mã UC hiện hành, dùng [danh mục từ Report 3 ở thư mục gốc](../requirements/current-use-case-catalog.md); đối chiếu theo tên nghiệp vụ, không đổi số hàng loạt.
+
 ## Scope
 
 - Work item: WBS-061 Offer Expiry Job / JOB-02 operational expiry contracts.
