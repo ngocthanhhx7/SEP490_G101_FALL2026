@@ -60,7 +60,7 @@ export function VisitWithdrawalDialog({ visitId, api, onClose, onSuccess }) {
     </>}>
     {options.status === 'loading' && <p role="status">Đang kiểm tra giờ bắt đầu…</p>}
     {!data && options.status !== 'loading' && <p role="alert">{options.code === 'WITHDRAWAL_ALREADY_REQUESTED'
-      ? 'Buổi này đã có yêu cầu rút đang chờ nhân viên.' : 'Chưa tải được thông tin rút buổi. Hãy tải lại ca đã nhận.'}</p>}
+      ? 'Buổi này đã có yêu cầu rút đang chờ nhân viên.' : 'Chưa tải được thông tin rút buổi. Hãy tải lại buổi chăm sóc hoặc quay về Ca làm.'}</p>}
     {data && <form id={formId} onSubmit={submit} noValidate>
       {late ? <p className="visit-withdrawal-dialog__notice visit-withdrawal-dialog__notice--late">
         <CircleAlert size={17} aria-hidden="true" />

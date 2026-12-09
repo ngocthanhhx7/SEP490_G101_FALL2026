@@ -10,6 +10,7 @@ import { createVisitWorkflowService } from '../care/visit-workflow.service.js';
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
+import { serviceAreaModels } from '../../models/service-area.model.js';
 import { sitterApplicationModels } from '../../models/sitter-application.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createMongoEarningSources } from './mongo-earning-sources.repository.js';
@@ -63,6 +64,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
     ? createEarningAccrualService({ connection, unitOfWork, sources: createMongoEarningSources({ connection }), clock })
     : null;
   const statuses = sitterApplicationModels(connection).SitterStatus;
+  const ServiceArea = connection?.models ? serviceAreaModels(connection).ServiceArea : null;
   const col = name => connection.db.collection(name);
   const now = () => { const value = new Date(clock()); if (!Number.isFinite(value.getTime())) throw new TypeError('Invalid source clock'); return value; };
 
@@ -354,15 +356,42 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
     async readAssignedVisitSummary(current, visitId) {
       actor(current, 'PET_SITTER');
       return unitOfWork.run(async session => {
-        const { visit } = await visitContext(current, visitId, session);
+        const { visit, booking } = await visitContext(current, visitId, session);
+        const isActiveVisit = ['ASSIGNED', 'IN_PROGRESS'].includes(visit.state);
         const address = visit.snapshots?.serviceAddress;
-        const canSeeAddress = ['ASSIGNED', 'IN_PROGRESS'].includes(visit.state) && typeof address === 'string';
+        const canSeeAddress = isActiveVisit && typeof address === 'string';
+        let customerDisplayName = null;
+        let serviceAreaLabel = null;
+        if (isActiveVisit) {
+          const customerRef = visit.customerId ?? booking?.customerId ?? null;
+          const customerFilterId = customerRef && typeof customerRef === 'string' && /^[a-f0-9]{24}$/i.test(customerRef)
+            ? oid(customerRef) : customerRef;
+          if (customerFilterId) {
+            const customerUser = await col('users').findOne(
+              { _id: customerFilterId },
+              { projection: { displayName: 1, _id: 0 }, session, maxTimeMS: 2000 }
+            );
+            if (typeof customerUser?.displayName === 'string' && customerUser.displayName.trim()) {
+              customerDisplayName = customerUser.displayName.trim();
+            }
+          }
+          if (typeof visit.areaCode === 'string' && visit.areaCode.trim()) {
+            const area = ServiceArea
+              ? await ServiceArea.findOne({ _id: visit.areaCode }).select('label -_id').session(session).maxTimeMS(2000).lean()
+              : await col('serviceareas').findOne({ _id: visit.areaCode }, { projection: { label: 1, _id: 0 }, session, maxTimeMS: 2000 });
+            if (typeof area?.label === 'string' && area.label.trim()) {
+              serviceAreaLabel = area.label.trim();
+            }
+          }
+        }
         const serviceDisplayName = visitServiceDisplayName({ ...visit.snapshots, location: visit.location });
         return { visitId, state: visit.state, startAt: visit.startAt, endAt: visit.endAt,
           ...(visit.state === 'ASSIGNED' && !visit.checkInAt && handoverPending(visit) && { handoverPending: true }),
           ...(visit.state === 'ASSIGNED' && hasPendingWithdrawal(visit) && { withdrawalPending: true }),
           ...(serviceDisplayName && { serviceDisplayName }),
           ...(visit.location && { location: visit.location }),
+          customerDisplayName,
+          serviceAreaLabel,
           serviceName: visit.snapshots?.serviceName ?? null, serviceAddress: canSeeAddress ? address.slice(0, 500) : null };
       });
     },

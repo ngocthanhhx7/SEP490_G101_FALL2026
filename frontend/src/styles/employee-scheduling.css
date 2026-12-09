@@ -86,7 +86,7 @@
 }
 .visit-execution__extra-banner span { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; color: #3f2a6b; }
 .visit-execution__preview-list { padding: 0.85rem 1rem; border: 1px solid #e4daf0; border-radius: 0.85rem; background: #ffffff; }
-.visit-execution__preview-list summary { list-style: none; cursor: pointer; font-weight: 700; color: #2c164d; min-height: 36px; display: flex; align-items: center; }
+.visit-execution__preview-list summary { list-style: none; cursor: pointer; font-weight: 700; color: #2c164d; min-height: 44px; display: flex; align-items: center; }
 .visit-execution__preview-list summary::-webkit-details-marker { display: none; }
 .visit-execution fieldset { min-width: 0; }
 .visit-execution legend { font-weight: 800; color: #2c164d; padding: 0.1rem 0.5rem; background: #ffffff; border-radius: 0.35rem; }

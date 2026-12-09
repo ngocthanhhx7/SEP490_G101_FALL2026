@@ -196,7 +196,9 @@ test('customer confirmation to sitter acceptance, private evidence, checklist an
   expect(summary.body.data).toMatchObject({ visitId: String(row._id), state: 'ASSIGNED', serviceAddress: 'Synthetic private facility' });
   expect(summary.headers['cache-control']).toBe('private, no-store');
   expect(summary.body.data.location).toBe(row.location);
-  expect(Object.keys(summary.body.data).sort()).toEqual(['endAt', 'location', 'serviceAddress', 'serviceName', 'startAt', 'state', 'visitId']);
+  expect(Object.keys(summary.body.data).sort()).toEqual([
+    'customerDisplayName', 'endAt', 'location', 'serviceAddress', 'serviceAreaLabel', 'serviceName', 'startAt', 'state', 'visitId'
+  ]);
   await request(server).get(endpoint + '/assigned-summary').set(headers(customer, 'synthetic-summary-denied')).expect(403);
   let current = (await request(server).get(`${endpoint}/execution`).set(headers(sitter, 'synthetic-read-care')).expect(200)).body.data;
   const upload = async key => (await request(server).post(images.mount).set(headers(sitter, key)).set('Content-Type', 'image/png').send(bytes).expect(201)).body.data.id;
@@ -3055,4 +3057,85 @@ test('UC-29 atomically saves hours and areas, replays the same command and rolls
   await expect(save({ ...command, expectedVersion: saved.expectedVersion, areas: [],
     idempotencyKey: 'uc29-accepted-area-conflict' })).rejects.toMatchObject({ code: 'CONFIRMED_VISIT_CONFLICT' });
   expect(await module.repository.availability.getMine({ actor: sitter })).toEqual(retained);
+});
+
+test('UC-36 assigned-summary returns customerDisplayName and serviceAreaLabel only for ASSIGNED/IN_PROGRESS without contact fields', async () => {
+  const namedCustomer = actor('CUSTOMER');
+  const customerOid = new mongoose.Types.ObjectId(namedCustomer.userId);
+  await connection.collection('users').insertOne({
+    _id: customerOid,
+    ...namedCustomer,
+    displayName: 'Nguyễn Minh Anh',
+    email: 'hidden-customer@example.com',
+    phone: '0901234567',
+    emergencyContact: { name: 'Người thân', phone: '0909999999', relationship: 'Anh' }
+  });
+  const sitter = await employee();
+  const row = await visit({ areaCode: 'DISTRICT_CAU_GIAY' });
+  await connection.collection('serviceareas').updateOne(
+    { _id: 'DISTRICT_CAU_GIAY' },
+    { $setOnInsert: { level: 'DISTRICT', label: 'Quận Cầu Giấy', enabled: true } },
+    { upsert: true }
+  );
+  try {
+    await connection.collection('visits').updateOne(
+      { _id: row._id },
+      { $set: { customerId: customerOid, sitterId: new mongoose.Types.ObjectId(sitter.userId), state: 'ASSIGNED' } }
+    );
+    await connection.collection('bookings').updateOne(
+      { _id: row.bookingId },
+      { $set: { customerId: customerOid, state: 'ASSIGNED' } }
+    );
+
+    const finance = createBookingFinanceSourceService({ connection, clock: () => new Date(clock()) });
+
+    const assigned = await finance.readAssignedVisitSummary(sitter, String(row._id));
+    expect(assigned).toMatchObject({
+      visitId: String(row._id),
+      state: 'ASSIGNED',
+      customerDisplayName: 'Nguyễn Minh Anh',
+      serviceAreaLabel: 'Quận Cầu Giấy',
+      serviceAddress: 'Synthetic private facility'
+    });
+    const serialized = JSON.stringify(assigned);
+    expect(serialized).not.toContain('0901234567');
+    expect(serialized).not.toContain('0909999999');
+    expect(serialized).not.toContain('hidden-customer@example.com');
+    expect(assigned).not.toHaveProperty('phone');
+    expect(assigned).not.toHaveProperty('email');
+    expect(assigned).not.toHaveProperty('emergencyContact');
+
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'IN_PROGRESS', checkInAt: new Date(clock()) } });
+    const inProgress = await finance.readAssignedVisitSummary(sitter, String(row._id));
+    expect(inProgress).toMatchObject({
+      state: 'IN_PROGRESS',
+      customerDisplayName: 'Nguyễn Minh Anh',
+      serviceAreaLabel: 'Quận Cầu Giấy',
+      serviceAddress: 'Synthetic private facility'
+    });
+
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'COMPLETED', checkOutAt: new Date(clock()) } });
+    const completed = await finance.readAssignedVisitSummary(sitter, String(row._id));
+    expect(completed).toMatchObject({
+      state: 'COMPLETED',
+      customerDisplayName: null,
+      serviceAreaLabel: null,
+      serviceAddress: null
+    });
+
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { state: 'CANCELLED' } });
+    const cancelled = await finance.readAssignedVisitSummary(sitter, String(row._id));
+    expect(cancelled).toMatchObject({
+      state: 'CANCELLED',
+      customerDisplayName: null,
+      serviceAreaLabel: null,
+      serviceAddress: null
+    });
+  } finally {
+    await connection.collection('serviceareas').deleteOne({ _id: 'DISTRICT_CAU_GIAY' });
+    await connection.collection('users').deleteOne({ _id: customerOid });
+    await connection.collection('visits').deleteOne({ _id: row._id });
+    await connection.collection('bookings').deleteOne({ _id: row.bookingId });
+    await connection.collection('pets').deleteMany({ _id: { $in: row.petIds } });
+  }
 });

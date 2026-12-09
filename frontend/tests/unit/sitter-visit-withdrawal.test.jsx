@@ -40,7 +40,7 @@ async function withdrawFromDetail(mode, reviewRequired = true) {
     </Routes>
   </MemoryRouter>);
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra điều kiện rút khỏi buổi' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rút khỏi buổi' }));
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(await dialog.findByRole('combobox', { name: /Lý do/ }), { target: { value: 'SCHEDULE_CONFLICT' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Gửi cho nhân viên' }));
@@ -66,6 +66,7 @@ test.each(['EARLY', 'LATE'])('%s withdrawal stays on the visit and shows its pen
   const message = await screen.findByText('Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.');
   expect(message.closest('[role="status"]')).toBeVisible();
   expect(message.closest('.pwc-toast')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Đã gửi yêu cầu' })).toBeDisabled();
   expect(screen.getByRole('heading', { name: 'Chăm sóc tại gia' })).toBeVisible();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Ca đã nhận' })).not.toBeInTheDocument();
@@ -92,7 +93,7 @@ test.each(['EARLY', 'LATE'])('IT-N08 / IT-WDV-02 (%s): VisitWithdrawalDialog sho
     </Routes>
   </MemoryRouter>);
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra điều kiện rút khỏi buổi' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rút khỏi buổi' }));
   const dialog = within(screen.getByRole('dialog'));
   const select = await dialog.findByRole('combobox', { name: /Lý do/ });
   const submit = dialog.getByRole('button', { name: 'Gửi cho nhân viên' });
