@@ -1,4 +1,15 @@
 const labels = {
+  ACTION_CHANGED: 'Điều kiện giao ca đã thay đổi. Hãy kiểm tra lại danh sách rồi xác nhận.',
+  VERSION_CONFLICT: 'Dữ liệu đã thay đổi. Hãy kiểm tra lại danh sách.',
+  SITTER_ALREADY_INVITED: 'Người này đã được mời cho ca này. Hãy chọn người khác.',
+  SITTER_WITHDREW: 'Người chăm sóc này vừa rút khỏi buổi.',
+  RESOURCE_NOT_FOUND: 'Buổi chăm sóc không còn khả dụng.',
+  VISIT_UNAVAILABLE: 'Ca chưa sẵn sàng nhận việc. Kiểm tra thanh toán và kế hoạch chăm sóc.',
+  PAYMENT_REQUIRED: 'Cần xác minh đủ thanh toán trước khi gửi lời mời.',
+  SHIFT_START_REACHED: 'Ca đã đến giờ. Cần khách xác nhận lịch mới trước khi mời người nhận ca.',
+  DIRECTED_SITTER_MISMATCH: 'Chỉ có thể mời người chăm sóc khách đã chọn.',
+  SYSTEM_DISPATCH_IN_PROGRESS: 'Hệ thống đang tìm người nhận ca. Chỉ điều phối thủ công khi ca cần hỗ trợ.',
+  STAY_CHANGE_REQUIRES_REVIEW: 'Ca lưu trú cần xem lại toàn bộ kỳ lưu trú trước khi đổi lịch.',
   SITTER_NOT_ELIGIBLE: 'Tài khoản hoặc trạng thái nhân viên chưa hoạt động',
   SERVICE_CAPABILITY_REQUIRED: 'Chưa có năng lực dịch vụ đã xác minh',
   PET_CAPABILITY_MISMATCH: 'Năng lực chưa đáp ứng thú cưng',
@@ -428,3 +439,16 @@ export function summarizeCandidateStrengths(candidate) {
   const maxStrengths = notes.length > 0 ? 2 : 3;
   return [...strengths.slice(0, maxStrengths), ...notes.slice(0, 2)].slice(0, 3);
 }
+
+// Codes emitted by invite/propose and their authoritative repository eligibility checks.
+const STALE_CANDIDATE_CODES = new Set([
+  'ACTION_CHANGED', 'VERSION_CONFLICT', 'SITTER_ALREADY_INVITED', 'SITTER_WITHDREW',
+  'RESOURCE_NOT_FOUND', 'VISIT_UNAVAILABLE', 'PAYMENT_REQUIRED', 'SHIFT_START_REACHED',
+  'DIRECTED_SCHEDULE_REVIEW_REQUIRED', 'DIRECTED_SITTER_MISMATCH', 'SYSTEM_DISPATCH_IN_PROGRESS',
+  'STAFF_REVIEW_REQUIRED', 'INSUFFICIENT_DISPATCH_CANDIDATES', 'NO_ELIGIBLE_SITTER',
+  'SITTER_NOT_ELIGIBLE', 'CONTRACT_REQUIRED', 'SERVICE_CAPABILITY_REQUIRED', 'PET_CAPABILITY_MISMATCH',
+  'WORK_AREA_MISMATCH', 'DAY_OFF', 'SLOT_UNAVAILABLE', 'OUTSIDE_WORKING_HOURS',
+  'SHIFT_REVIEW_REQUIRED', 'DAY_ORIGIN_MISSING', 'TRAVEL_REVIEW_REQUIRED',
+  'TRAVEL_TIME_CONFLICT', 'CONTRACT_HOURS_EXCEEDED', 'STAY_CHANGE_REQUIRES_REVIEW'
+]);
+export const isDispatchCandidateConflict = failure => STALE_CANDIDATE_CODES.has(failure?.code);
