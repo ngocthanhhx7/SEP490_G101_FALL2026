@@ -24,11 +24,13 @@ function enumFilter(raw, allowed, fallback, message) {
 }
 
 export function parseBillingListQuery(query = {}) {
-  exact(query, ['sourceType', 'channel', 'paymentState', 'invoiceState', 'search', 'from', 'to', 'limit']);
+  exact(query, ['sourceType', 'channel', 'paymentState', 'invoiceState', 'search', 'from', 'to', 'page', 'limit']);
   const sourceType = enumFilter(query.sourceType, VALID_LIST_SOURCE_TYPES, 'ALL', 'Invalid billing sourceType');
   const channel = enumFilter(query.channel, VALID_CHANNELS, 'ALL', 'Invalid billing channel');
   const paymentState = enumFilter(query.paymentState, VALID_PAYMENT_STATES, 'ALL', 'Invalid billing paymentState');
   const invoiceState = enumFilter(query.invoiceState, VALID_INVOICE_STATES, 'ALL', 'Invalid billing invoiceState');
+  const page = query.page === undefined || query.page === '' ? 1 : Number(query.page);
+  number(page, 1, 200, true);
   const limit = query.limit === undefined || query.limit === '' ? 30 : Number(query.limit);
   number(limit, 1, 50, true);
 
@@ -45,7 +47,7 @@ export function parseBillingListQuery(query = {}) {
     fail('VALIDATION_FAILED', 'Invalid date range', 422);
   }
 
-  return Object.freeze({ sourceType, channel, paymentState, invoiceState, search, from, to, limit });
+  return Object.freeze({ sourceType, channel, paymentState, invoiceState, search, from, to, page, limit });
 }
 
 export function parseBillingDocumentParams(params = {}) {

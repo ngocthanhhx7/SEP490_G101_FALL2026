@@ -57,16 +57,12 @@ function compareBillingRows(a, b) {
   return b.sourceId > a.sourceId ? 1 : -1;
 }
 
-function pushTopBillingRow(topItems, row, limit) {
-  if (topItems.length < limit) {
-    topItems.push(row);
+function pushTopBillingRow(topItems, row, keepTop) {
+  topItems.push(row);
+  const trimThreshold = Math.max(keepTop * 2, 200);
+  if (topItems.length >= trimThreshold) {
     topItems.sort(compareBillingRows);
-    return;
-  }
-  const tail = topItems[topItems.length - 1];
-  if (compareBillingRows(row, tail) < 0) {
-    topItems[topItems.length - 1] = row;
-    topItems.sort(compareBillingRows);
+    topItems.length = keepTop;
   }
 }
 
@@ -258,6 +254,8 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
       taxProfileConfigured: false
     };
     const topItems = [];
+    const offset = (parsed.page - 1) * parsed.limit;
+    const keepTop = parsed.page * parsed.limit;
     const deadlineMs = Date.now() + scanTimeBudgetMs;
 
     function recordRow(row) {
@@ -273,7 +271,7 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
       summary.netCollectedVnd += row.collectedVnd - row.refundedVnd;
       if (row.reconciliationCount > 0) summary.reconciliationCount += 1;
       if (row.invoiceStatus === 'PENDING_PROVIDER_CONFIG') summary.pendingInvoiceCount += 1;
-      pushTopBillingRow(topItems, row, parsed.limit);
+      pushTopBillingRow(topItems, row, keepTop);
     }
 
     async function scanInBatches(collectionName, sourceLabel, clauses, findOptions, onBatch) {
@@ -597,15 +595,24 @@ export function createBillingDocumentsService({ connection, clock = Date.now, sc
 
     await Promise.all(scanTasks);
     topItems.sort(compareBillingRows);
+    const total = summary.matchedCount;
+    const totalPages = total > 0 ? Math.ceil(total / parsed.limit) : 1;
+    const pageItems = topItems.slice(offset, offset + parsed.limit);
 
     return {
       summary: {
         ...summary,
-        displayedCount: topItems.length,
+        displayedCount: pageItems.length,
         truncated,
         truncatedSources
       },
-      items: topItems
+      pagination: {
+        page: parsed.page,
+        limit: parsed.limit,
+        total,
+        totalPages
+      },
+      items: pageItems
     };
   }
 
