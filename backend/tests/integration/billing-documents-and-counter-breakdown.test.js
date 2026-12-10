@@ -1082,16 +1082,49 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
     expect(paidFilterRes.body.data.summary.totalCollectedVnd).toBe(700000);
     expect(paidFilterRes.body.data.summary.truncated).toBe(false);
 
-    // Unfiltered query with small page limit still aggregates full filtered scope accurately
-    const unfilteredRes = await request(app)
-      .get(`/api/v1/billing-documents?limit=20&from=${TODAY}&to=${TODAY}`)
+    // Unfiltered query with small page limit still aggregates full filtered scope accurately & supports full pagination
+    const page1Res = await request(app)
+      .get(`/api/v1/billing-documents?page=1&limit=20&from=${TODAY}&to=${TODAY}`)
       .set(as(adminSess, { csrf: false }))
       .expect(200);
-    expect(unfilteredRes.body.data.items).toHaveLength(20);
-    expect(unfilteredRes.body.data.summary.matchedCount).toBe(258);
-    expect(unfilteredRes.body.data.summary.displayedCount).toBe(20);
-    expect(unfilteredRes.body.data.summary.totalCollectedVnd).toBe(700000);
-    expect(unfilteredRes.body.data.summary.truncated).toBe(false);
+    expect(page1Res.body.data.items).toHaveLength(20);
+    expect(page1Res.body.data.summary.matchedCount).toBe(258);
+    expect(page1Res.body.data.summary.displayedCount).toBe(20);
+    expect(page1Res.body.data.summary.totalCollectedVnd).toBe(700000);
+    expect(page1Res.body.data.summary.truncated).toBe(false);
+    expect(page1Res.body.data.pagination).toEqual({ page: 1, limit: 20, total: 258, totalPages: 13 });
+
+    const page2Res = await request(app)
+      .get(`/api/v1/billing-documents?page=2&limit=20&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(page2Res.body.data.items).toHaveLength(20);
+    expect(page2Res.body.data.summary.totalCollectedVnd).toBe(700000);
+    expect(page2Res.body.data.pagination).toEqual({ page: 2, limit: 20, total: 258, totalPages: 13 });
+    const page1Ids = new Set(page1Res.body.data.items.map(r => `${r.sourceType}:${r.sourceId}`));
+    const page2Ids = new Set(page2Res.body.data.items.map(r => `${r.sourceType}:${r.sourceId}`));
+    expect([...page2Ids].some(id => page1Ids.has(id))).toBe(false);
+    expect(Date.parse(page1Res.body.data.items[19].occurredAt))
+      .toBeGreaterThanOrEqual(Date.parse(page2Res.body.data.items[0].occurredAt));
+
+    const lastPageRes = await request(app)
+      .get(`/api/v1/billing-documents?page=13&limit=20&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(200);
+    expect(lastPageRes.body.data.items).toHaveLength(18);
+    expect(lastPageRes.body.data.pagination).toEqual({ page: 13, limit: 20, total: 258, totalPages: 13 });
+    expect(lastPageRes.body.data.items.map(r => r.referenceCode).sort())
+      .toEqual(expect.arrayContaining([olderBookingCode, 'DH-HIST-001']));
+
+    // Out-of-range page parameter returns 422 validation failure
+    await request(app)
+      .get(`/api/v1/billing-documents?page=0&limit=20&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(422);
+    await request(app)
+      .get(`/api/v1/billing-documents?page=201&limit=20&from=${TODAY}&to=${TODAY}`)
+      .set(as(adminSess, { csrf: false }))
+      .expect(422);
 
     // Tight scanOptions triggers bounded scan truncation flag transparently
     const boundedSvc = createBillingDocumentsService({
