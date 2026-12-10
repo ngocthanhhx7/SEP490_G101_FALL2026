@@ -1,6 +1,6 @@
 import { AppError } from '../utils/app-error.js';
 import { isMailbox } from '../utils/mailbox.js';
-import { supplierNameKey } from '../utils/supplier-name.js';
+import { supplierNameKey, withoutInvisibleCharacters } from '../utils/supplier-name.js';
 import { SUPPLIER_TABS, SUPPLIER_LIMITS } from '../constants/supplier-fields.js';
 import { PAGE_QUERY_KEYS, parsePageQuery } from './pagination.validator.js';
 import { parseObjectId, requireOnlyKeys } from './product.validator.js';
@@ -26,17 +26,29 @@ export function parseSupplierQuery(query = {}) {
 }
 
 // Each parser returns `{ value }` or `{ error }`.
-const PHONE = /^0\d{9}$/u;
+// A supplier phone is saved in the domestic form: ten digits starting with 0, or an eleven-digit landline starting with 02.
+const TEN_DIGITS = /^0\d{9}$/u;
+const LANDLINE = /^02\d{9}$/u;
 
-// MSG03: ten digits starting with 0. Spaces, dots and hyphens between the digits are dropped, so "0936 452 118" is fine;
-// +84 forms and eleven-digit landlines are not. Empty means "not given" (MSG125 decides whether that is allowed).
+// MSG03 for suppliers. The project owner decided on 2026-12-10 that a supplier may also give a landline or a +84 number,
+// which R3 MSG03 (ten digits starting with 0) does not cover yet. Spaces, dots, hyphens and brackets are dropped, so
+// "0936 452 118", "(028) 3812 3456" and "+84 936 452 118" are fine; +84 is saved as 0.
+// Empty means "not given" (MSG125 decides whether that is allowed).
 export function parseSupplierPhone(raw) {
   if (raw === undefined || raw === null) return { value: '' };
   if (typeof raw !== 'string') return { error: 'INVALID' };
-  const digits = raw.trim().replace(/[\s.-]/gu, '');
-  if (!digits) return { value: '' };
-  return PHONE.test(digits) ? { value: digits } : { error: 'INVALID' };
+  const compact = raw.trim().replace(/[\s.()-]/gu, '');
+  if (!compact) return { value: '' };
+  // +84 takes the place of the leading 0, so a number written +84 0… is refused before the 0 is put back.
+  const international = compact.startsWith('+84') ? compact.slice(3) : null;
+  if (international?.startsWith('0')) return { error: 'INVALID' };
+  const domestic = international === null ? compact : `0${international}`;
+  return TEN_DIGITS.test(domestic) || LANDLINE.test(domestic) ? { value: domestic } : { error: 'INVALID' };
 }
+
+// Characters that show nothing (zero-width spaces, joiners, the byte-order mark, soft hyphens, direction marks) are dropped
+// before a name is checked, so a name made only of them is REQUIRED (MSG01) and one cannot slip past MSG116.
+const visibleText = (raw) => (typeof raw === 'string' ? withoutInvisibleCharacters(raw) : raw);
 
 // MSG02. Empty means "not given".
 export function parseSupplierEmail(raw) {
@@ -62,10 +74,10 @@ function parseProductIds(raw) {
 
 const parsers = {
   name: (raw) => {
-    const result = parseText(raw, { max: SUPPLIER_LIMITS.nameMax, required: true });
+    const result = parseText(visibleText(raw), { max: SUPPLIER_LIMITS.nameMax, required: true });
     return result.error ? result : { value: result.value.replace(/\s+/gu, ' ') };
   },
-  contactName: (raw) => parseText(raw, { max: SUPPLIER_LIMITS.contactNameMax, required: false }),
+  contactName: (raw) => parseText(visibleText(raw), { max: SUPPLIER_LIMITS.contactNameMax, required: false }),
   phone: parseSupplierPhone,
   email: parseSupplierEmail,
   productIds: parseProductIds
