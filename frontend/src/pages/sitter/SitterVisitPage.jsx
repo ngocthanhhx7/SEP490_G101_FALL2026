@@ -14,9 +14,9 @@ import { VISIT_WITHDRAWAL_MESSAGES } from '../../constants/visit-withdrawal-mess
 import './sitter-workspace.css';
 
 const STATE_LABELS = {
-  ASSIGNED: 'Chưa check-in',
-  IN_PROGRESS: 'Đang chăm sóc',
-  COMPLETED: 'Đã hoàn thành',
+  ASSIGNED: 'Đã nhận',
+  IN_PROGRESS: 'Đang làm',
+  COMPLETED: 'Đã xong',
   STAFF_CLOSED: 'Đã đóng',
   CANCELLED: 'Đã hủy'
 };

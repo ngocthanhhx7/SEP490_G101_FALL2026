@@ -87,7 +87,7 @@ test('shows MSG49 under the invalid identity side without disclosing the selecte
   const page = await fillApplication();
   const input = page.getByLabelText(/^Mặt sau CCCD/);
   fireEvent.change(input, { target: { files: [new globalThis.File(['invalid'], 'private-filename.pdf', { type: 'application/pdf' })] } });
-  expect(await page.findByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+  expect(await page.findByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.')).toBeVisible();
   expect(page.queryByText(/private-filename\.pdf/)).not.toBeInTheDocument();
   fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
   expect(api.uploadDocument).not.toHaveBeenCalled();
@@ -221,7 +221,7 @@ test('file and required-field validation happens before any upload', async () =>
   const api = view();
   const page = await fillApplication();
   fireEvent.change(page.getByLabelText(/^Ảnh mặt trước CCCD/), { target: { files: [new globalThis.File(['fake'], 'not-supported.pdf', { type: 'application/pdf' })] } });
-  expect(await screen.findByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+  expect(await screen.findByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.')).toBeVisible();
   fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
   expect(api.uploadDocument).not.toHaveBeenCalled();
 });
@@ -250,7 +250,7 @@ test('a rejected supporting image identifies that file without marking the ident
   fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
   await waitFor(() => expect(page.getByLabelText(/^Ảnh chứng chỉ/)).toHaveFocus());
   expect(page.getByLabelText(/^Ảnh mặt trước CCCD/)).toHaveAttribute('aria-invalid', 'false');
-  expect(page.getAllByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.').length).toBeGreaterThan(0);
+  expect(page.getAllByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.').length).toBeGreaterThan(0);
   expect(api.submit).not.toHaveBeenCalled();
 });
 
@@ -261,7 +261,7 @@ test('oversize pixel count blocks upload and server field errors focus their fie
   const image = page.getByRole('img', { name: 'Ảnh đã chọn: identity.png' });
   Object.defineProperties(image, { naturalWidth: { value: 3840, configurable: true }, naturalHeight: { value: 2160, configurable: true } });
   fireEvent.load(image);
-  expect(await page.findByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và tối đa 4 megapixel.')).toBeVisible();
+  expect(await page.findByText('Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.')).toBeVisible();
   expect(page.queryByRole('img', { name: 'Ảnh đã chọn: identity.png' })).not.toBeInTheDocument();
   fireEvent.click(page.getByRole('button', { name: 'Gửi hồ sơ ứng tuyển →' }));
   expect(api.uploadDocument).not.toHaveBeenCalled();

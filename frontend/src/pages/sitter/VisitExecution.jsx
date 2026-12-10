@@ -15,9 +15,9 @@ const date = (value) => formatVietnamTimeDate(value) ?? 'Chưa ghi nhận';
 const timeVietnam = (value) => formatVietnamTime(value);
 const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Kiểm tra tình trạng thú cưng' };
 const states = {
-  ASSIGNED: 'Đã nhận ca',
-  IN_PROGRESS: 'Đang chăm sóc',
-  COMPLETED: 'Đã hoàn thành',
+  ASSIGNED: 'Đã nhận',
+  IN_PROGRESS: 'Đang làm',
+  COMPLETED: 'Đã xong',
   STAFF_CLOSED: 'Buổi đã được điều phối đóng',
   CANCELLED: 'Buổi đã hủy'
 };

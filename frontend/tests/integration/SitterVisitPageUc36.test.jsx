@@ -118,9 +118,10 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
       travel: jest.fn().mockResolvedValue({ data: { available: false } })
     };
 
-    const { rerender } = renderVisit(api);
+    const { rerender, container } = renderVisit(api);
 
     expect(await screen.findByText('09:00 – 10:30 · 10/12/2026 · Giờ Việt Nam')).toBeVisible();
+    expect(container.querySelector('.sitter-workspace__visit-head .sitter-visit-card__status')).toHaveTextContent('Đã nhận');
     expect(screen.getByText('Khách: Nguyễn Minh Anh · Khu vực: Quận Hai Bà Trưng')).toBeVisible();
     expect(await screen.findByText('Milo · Chó · Poodle tiêu chuẩn · 8 kg')).toBeVisible();
     expect(screen.getByText('Dị ứng: Dị ứng thịt gà')).toBeVisible();
@@ -140,6 +141,7 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
 
     expect(await screen.findByText('12 Bà Triệu, Hai Bà Trưng, Hà Nội')).toBeVisible();
     expect(await screen.findByText('Bước tiếp theo: Thực hiện: Vệ sinh khay ăn (còn 1 bước chăm sóc)')).toBeVisible();
+    expect(container.querySelector('.sitter-workspace__visit-head .sitter-visit-card__status')).toHaveTextContent('Đang làm');
     fireEvent.click(screen.getByRole('button', { name: 'Hướng dẫn chăm sóc' }));
     expect(await screen.findByRole('region', { name: 'Hướng dẫn chăm sóc' })).toBeVisible();
     expect(screen.getAllByText('12 Bà Triệu, Hai Bà Trưng, Hà Nội')).toHaveLength(1);

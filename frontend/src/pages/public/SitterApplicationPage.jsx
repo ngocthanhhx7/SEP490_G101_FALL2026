@@ -22,8 +22,7 @@ const ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png']);
 const MSG40_EMAIL = 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.';
 const MSG40_PHONE = 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.';
 const MSG39 = 'Bạn phải đủ 18 tuổi để trở thành người chăm sóc thú cưng.';
-const MSG49 = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.';
-const MSG49_DIMENSIONS = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và tối đa 4 megapixel.';
+const MSG49 = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.';
 const CONFLICT_FIELD_LABELS = {
   phone: 'số điện thoại',
   email: 'email',
@@ -322,7 +321,7 @@ export function SitterApplicationPage({
     setSupportingFiles(selectedFiles);
   }
 
-  function handlePreviewValidation(field, inputRef, setFile, file, message, kind) {
+  function handlePreviewValidation(field, inputRef, setFile, file, message) {
     if (!message) {
       setImageIssues(previous => {
         const next = new Map(previous);
@@ -331,11 +330,10 @@ export function SitterApplicationPage({
       });
       return;
     }
-    const text = kind === 'dimensions' ? MSG49_DIMENSIONS : MSG49;
     if (inputRef.current) inputRef.current.value = '';
     if (field === 'supportingFiles') {
       setSupportingFiles(previous => previous.filter(item => item !== file));
-      setSupportingFileRejection(text);
+      setSupportingFileRejection(MSG49);
     } else {
       setFile(null);
     }
@@ -346,7 +344,7 @@ export function SitterApplicationPage({
       next.delete(file);
       return next;
     });
-    if (field !== 'supportingFiles') setErrors(previous => ({ ...previous, [field]: text, files: undefined }));
+    if (field !== 'supportingFiles') setErrors(previous => ({ ...previous, [field]: MSG49, files: undefined }));
   }
 
   function update(field, value) {
@@ -435,10 +433,8 @@ export function SitterApplicationPage({
           let uploaded;
           try { uploaded = await api.uploadDocument(item.file, { documentType: item.documentType }); }
           catch (failure) {
-            const message = failure.code === 'IMAGE_DIMENSIONS_EXCEEDED'
-              ? MSG49_DIMENSIONS
-              : failure.code === 'VALIDATION_FAILED' || failure.code === 'INVALID_DOCUMENT'
-                ? MSG49 : errorMessage(failure);
+            const message = ['IMAGE_DIMENSIONS_EXCEEDED', 'VALIDATION_FAILED', 'INVALID_DOCUMENT'].includes(failure.code)
+              ? MSG49 : errorMessage(failure);
             failure.fieldErrors = { [({ IDENTITY_FRONT: 'identityFile', IDENTITY_BACK: 'identityBackFile', PORTRAIT: 'portraitFile' })[item.documentType] ?? 'supportingFiles']: message };
             throw failure;
           }
@@ -655,7 +651,7 @@ export function SitterApplicationPage({
             <small>Ảnh rõ nét, đầy đủ thông tin trên giấy tờ</small>
             <input ref={identityInput} id="sitter-applicant-id-file" type="file" accept="image/jpeg,image/png" required aria-invalid={!!(errors.identityFile || errors.files)}
               onChange={event => handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, event.target.files?.[0] ?? null)} />
-            {identityFile && <ApplicationImagePreview documentLabel="Mặt trước CCCD" key={identityFile.name + identityFile.lastModified} file={identityFile} disabled={busy} onValidation={(message, kind) => handlePreviewValidation('identityFile', identityInput, setIdentityFile, identityFile, message, kind)} onRemove={() => { if (identityInput.current) identityInput.current.value = ''; handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null); }} />}
+            {identityFile && <ApplicationImagePreview documentLabel="Mặt trước CCCD" key={identityFile.name + identityFile.lastModified} file={identityFile} disabled={busy} onValidation={message => handlePreviewValidation('identityFile', identityInput, setIdentityFile, identityFile, message)} onRemove={() => { if (identityInput.current) identityInput.current.value = ''; handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null); }} />}
             {errors.identityFile && <small className="sitter-application__error" role="alert">{errors.identityFile}</small>}
           </div>
           {[['IDENTITY_BACK', 'sitter-applicant-back-file', identityBackInput, identityBackFile, setIdentityBackFile, 'identityBackFile'], ['PORTRAIT', 'sitter-applicant-portrait-file', portraitInput, portraitFile, setPortraitFile, 'portraitFile']].map(([type, id, inputRef, file, setFile, errorKey]) => <div className="sitter-application__upload" key={type}>
@@ -664,7 +660,7 @@ export function SitterApplicationPage({
             <input ref={inputRef} id={id} type="file" required accept="image/jpeg,image/png" aria-invalid={!!errors[errorKey]} onChange={event => {
               handleSingleFile(errorKey, inputRef, setFile, file, event.target.files?.[0] ?? null);
             }} />
-            {file && <ApplicationImagePreview documentLabel={APPLICATION_DOCUMENT_LABELS[type]} key={file.name + file.lastModified} file={file} disabled={busy} onValidation={(message, kind) => handlePreviewValidation(errorKey, inputRef, setFile, file, message, kind)} onRemove={() => {
+            {file && <ApplicationImagePreview documentLabel={APPLICATION_DOCUMENT_LABELS[type]} key={file.name + file.lastModified} file={file} disabled={busy} onValidation={message => handlePreviewValidation(errorKey, inputRef, setFile, file, message)} onRemove={() => {
               if (inputRef.current) inputRef.current.value = '';
               handleSingleFile(errorKey, inputRef, setFile, file, null);
             }} />}
@@ -675,7 +671,7 @@ export function SitterApplicationPage({
             <input ref={supportingInput} id="sitter-applicant-supporting-files" type="file" accept="image/jpeg,image/png" multiple aria-invalid={!!(supportingFileRejection || errors.supportingFiles)}
               onChange={event => handleSupportingFiles(Array.from(event.target.files ?? []))} />
             {supportingFiles.length > 0 && <small>Đã chọn {supportingFiles.length} ảnh</small>}
-            {supportingFiles.map((file, index) => <ApplicationImagePreview documentLabel={`Giấy tờ bổ sung ${index + 1}`} key={index + file.name + file.lastModified} file={file} disabled={busy} onValidation={(message, kind) => handlePreviewValidation('supportingFiles', supportingInput, setSupportingFiles, file, message, kind)} onRemove={() => {
+            {supportingFiles.map((file, index) => <ApplicationImagePreview documentLabel={`Giấy tờ bổ sung ${index + 1}`} key={index + file.name + file.lastModified} file={file} disabled={busy} onValidation={message => handlePreviewValidation('supportingFiles', supportingInput, setSupportingFiles, file, message)} onRemove={() => {
               if (supportingInput.current) supportingInput.current.value = '';
               handleSupportingFiles(supportingFiles.filter((_, i) => i !== index), { replaceSelection: false });
             }} />)}
