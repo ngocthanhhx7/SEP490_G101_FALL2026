@@ -1,7 +1,7 @@
 import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays } from 'lucide-react';
+import { Award, CalendarDays, Crown, Medal } from 'lucide-react';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { Button, Input, Notice } from '../../components/ui/index.js';
@@ -9,7 +9,7 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { primaryRole, roleLabel } from '../../utils/role-access.js';
-import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
+import { normalizeNamePart, resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 import { formatVnd } from '../../utils/product-format.js';
 import { vietnamDate } from '../../utils/calendar-date.js';
 import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
@@ -38,6 +38,24 @@ function tierLabel(code) {
   return PRODUCT_TIER_LABELS[code] ?? code ?? '';
 }
 
+const tierIcons = { MEMBER: Award, SILVER: Medal, GOLD: Crown };
+
+function validateEmergencyContact(contact) {
+  const name = typeof contact.name === 'string' ? normalizeNamePart(contact.name) : '';
+  const phone = typeof contact.phone === 'string' ? contact.phone.trim() : '';
+  const relationship = typeof contact.relationship === 'string' ? contact.relationship.trim() : '';
+  const empty = !name && !phone && !relationship;
+  const errors = {};
+  if (!empty) {
+    if (!name) errors.name = 'Nhập tên người liên hệ.';
+    else if (name.length < 2 || name.length > 50 || /[^\p{L} ]/u.test(name) || /[\u0000-\u001f\u007f]/u.test(contact.name)) errors.name = 'Tên gồm 2–50 chữ cái và khoảng trắng.';
+    if (!/^(?:0\d{9}|\+84\d{9})$/.test(phone)) errors.phone = 'Nhập số điện thoại Việt Nam hợp lệ.';
+    if (!relationship) errors.relationship = 'Nhập mối quan hệ.';
+    else if (relationship.length > 40 || /[\u0000-\u001f\u007f]/u.test(relationship)) errors.relationship = 'Mối quan hệ không được quá 40 ký tự.';
+  }
+  return { errors, valid: Object.keys(errors).length === 0, value: empty ? null : { name, phone, relationship } };
+}
+
 function formatDiscountPercent(discountBps) {
   if (!Number.isSafeInteger(discountBps) || discountBps < 0) return '0%';
   return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(discountBps / 100)}%`;
@@ -47,6 +65,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   const session = useSession();
   const phone = usePhoneApp();
   const role = primaryRole(session.user) ?? 'CUSTOMER';
+  const customer = role === 'CUSTOMER';
   const operational = !['CUSTOMER', 'PET_SITTER'].includes(role);
   const compact = phone && !operational;
   const api = useMemo(() => apiRequest ?? createApiClient({
@@ -69,7 +88,11 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     () => validateStructuredName({ familyAndMiddleName: family, givenName: given }, { maxTotal: 50, lettersOnly: true }),
     [family, given]
   );
-  const canSave = Boolean(hasPersonalDraft && (!namesChanged || nameValidation.valid));
+  const emergencyContact = personal.emergencyContact ?? profile.data?.emergencyContact ?? { name: '', phone: '', relationship: '' };
+  const emergencyValidation = validateEmergencyContact(emergencyContact);
+  const emergencyChanged = Object.hasOwn(personal, 'emergencyContact');
+  const canSave = Boolean(hasPersonalDraft && (!namesChanged || nameValidation.valid)
+    && (!customer || !emergencyChanged || emergencyValidation.valid));
   const [savePending, setSavePending] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [savePendingNotice, setSavePendingNotice] = useState(false);
@@ -80,6 +103,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   const birthDateInput = useRef(null);
   const birthDateValue = Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : profile.data?.birthDate ?? '';
   const birthDateError = birthDateValue && birthDateValue > vietnamDate() ? 'Ngày sinh không thể là ngày trong tương lai.' : '';
+  const CurrentTierIcon = tierIcons[profile.data?.tier?.code] ?? Award;
 
   useEffect(() => {
     if (!saved) return undefined;
@@ -103,6 +127,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
           givenName: nameValidation.givenName
         })
       };
+      if (emergencyChanged) fields.emergencyContact = emergencyValidation.value;
       const result = await profileAdapter.update({ ...fields, expectedVersion: profile.data.version });
       if (result.pending) {
         setSavePendingNotice(true);
@@ -125,6 +150,13 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     setPersonal(previous => ({ ...previous, [key]: value }));
     setSaved(false);
     setSaveError('');
+  }
+
+  function cancelDraft() {
+    setPersonal({});
+    setSaveError('');
+    setSavePendingNotice(false);
+    setSaved(false);
   }
 
   async function toggleContact(channel, contact) {
@@ -189,7 +221,8 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     </Notice>}
 
     {profile.status === 'success' && <div className="customer-profile-grid">
-      <section className="customer-profile-card" aria-labelledby="customer-profile-title">
+      <section className="customer-profile-card" aria-labelledby="customer-personal-title">
+        <h2 id="customer-personal-title">Thông tin cá nhân</h2>
         {operational && <p className="customer-profile-hint">Vai trò: <strong>{roleLabel(role)}</strong></p>}
         <AvatarEditor personal fallback={profile.data.displayName?.trim().split(/\s+/).slice(-2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('vi') || 'PW'} onSaved={profile.retry} onBusyChange={setAvatarBusy} />
         <form className="customer-profile-form" data-structured="true" onSubmit={submit}>
@@ -200,9 +233,24 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
             autoComplete="family-name" maxLength={50} error={namesChanged ? nameValidation.errors.familyAndMiddleName : ''} />
           <Input label="Tên" value={given} onChange={event => editPersonal('givenName', event.target.value)}
             autoComplete="given-name" maxLength={50} error={namesChanged ? nameValidation.errors.givenName : ''} />
-          {contactField('Email', 'EMAIL', emailContact)}
-          {contactField('Số điện thoại', 'PHONE', phoneContact)}
-          <div className="pwc-field customer-profile-birth-date">
+          {!customer && contactField('Email', 'EMAIL', emailContact)}
+          {!customer && contactField('Số điện thoại', 'PHONE', phoneContact)}
+          {customer && <fieldset className="customer-profile-emergency">
+            <legend>Liên hệ khẩn cấp</legend>
+            <div className="customer-profile-emergency__fields">
+              <Input label="Họ tên" value={emergencyContact.name ?? ''} maxLength={50}
+                onChange={event => editPersonal('emergencyContact', { ...emergencyContact, name: event.target.value })}
+                error={emergencyChanged ? emergencyValidation.errors.name : ''} />
+              <Input label="Số điện thoại" type="tel" autoComplete="tel" value={emergencyContact.phone ?? ''} maxLength={13}
+                onChange={event => editPersonal('emergencyContact', { ...emergencyContact, phone: event.target.value })}
+                error={emergencyChanged ? emergencyValidation.errors.phone : ''} />
+              <Input label="Mối quan hệ" value={emergencyContact.relationship ?? ''} maxLength={40}
+                onChange={event => editPersonal('emergencyContact', { ...emergencyContact, relationship: event.target.value })}
+                error={emergencyChanged ? emergencyValidation.errors.relationship : ''} />
+            </div>
+            <p className="customer-profile-hint">Thông tin này chỉ dùng để liên hệ khi Paw World Care không thể liên lạc với bạn trong lúc cung cấp dịch vụ.</p>
+          </fieldset>}
+          {!customer && <div className="pwc-field customer-profile-birth-date">
             <span className="pwc-label">Ngày sinh</span>
             <div className="customer-profile-birth-date__control">
               <span>{formatBirthDate(birthDateValue) || 'DD/MM/YYYY'}</span>
@@ -217,19 +265,19 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
                 onChange={event => editPersonal('birthDate', event.target.value || null)} autoComplete="bday" />
             </div>
             {birthDateError && <p className="pwc-field-error" id="customer-birth-date-error">{birthDateError}</p>}
-          </div>
-          <label className="pwc-field">Giới tính
+          </div>}
+          {!customer && <label className="pwc-field">Giới tính
             <select className="pwc-control" value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
               onChange={event => editPersonal('gender', event.target.value || null)}>
               <option value="">Chưa cung cấp</option><option value="MALE">Nam</option><option value="FEMALE">Nữ</option>
               <option value="OTHER">Khác</option><option value="UNDISCLOSED">Không muốn chia sẻ</option>
             </select>
-          </label>
-          <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>
-          <Button type="submit" loading={savePending} loadingLabel="Đang lưu…"
-            disabled={avatarBusy || !canSave}>
-            Lưu thay đổi
-          </Button>
+          </label>}
+          {!customer && <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>}
+          <div className="customer-profile-actions">
+            <Button type="submit" loading={savePending} loadingLabel="Đang lưu…" disabled={avatarBusy || !canSave}>Lưu thay đổi</Button>
+            {customer && <Button type="button" variant="ghost" onClick={cancelDraft} disabled={avatarBusy || savePending || !hasPersonalDraft}>Hủy</Button>}
+          </div>
         </form>
         {saveError && <Notice state="error" title="Chưa xác nhận thay đổi"
           action={<Button variant="secondary" onClick={() => { setSaveError(''); profile.retry(); }}>Tải lại hồ sơ</Button>}>
@@ -241,30 +289,40 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
         </Notice>}
       </section>
 
+      {renderContactSettings && <section className="customer-profile-card customer-profile-contact-card" aria-labelledby="customer-contact-security-title">
+        <div className="customer-profile-card-heading"><h2 id="customer-contact-security-title">Liên hệ &amp; bảo mật</h2></div>
+        <div className="customer-profile-contact-values">
+          {contactField('Email', 'EMAIL', emailContact)}
+          {contactField('Số điện thoại', 'PHONE', phoneContact)}
+        </div>
+        {renderContactSettings(() => { setRevealedContacts({}); profile.retry(); })}
+      </section>}
+
       {role === 'CUSTOMER' && <section className="customer-profile-card" aria-labelledby="profile-tier-title">
         <div className="customer-profile-card-heading">
           <h2 id="profile-tier-title">Hạng thành viên</h2>
         </div>
         {profile.data.tier && Array.isArray(profile.data.tier.tiers) && profile.data.tier.tiers.length > 0 ? <>
           <div className="customer-profile-tier-current">
-            <strong>{tierLabel(profile.data.tier.code)} · giảm {formatDiscountPercent(profile.data.tier.discountBps)}</strong>
+            <strong><CurrentTierIcon data-tier-icon={profile.data.tier.code} size={18} aria-hidden="true" />{tierLabel(profile.data.tier.code)} · giảm {formatDiscountPercent(profile.data.tier.discountBps)}</strong>
             {profile.data.tier.discountBlocked && <p className="customer-profile-tier-blocked">Tạm thời chưa được giảm theo hạng</p>}
           </div>
           <ul className="customer-profile-tiers">
-            {profile.data.tier.tiers.map(item => <li key={item.code} data-tier-code={item.code}
-              aria-current={item.code === profile.data.tier.code ? 'true' : undefined}>
-              <span>
-                <strong>{tierLabel(item.code)}</strong>
-                <small>Từ {formatVnd(item.minSpendVnd)}</small>
-              </span>
-              <b>Giảm {formatDiscountPercent(item.discountBps)}</b>
-            </li>)}
+            {profile.data.tier.tiers.map(item => {
+              const Icon = tierIcons[item.code] ?? Award;
+              return <li key={item.code} data-tier-code={item.code}
+                aria-current={item.code === profile.data.tier.code ? 'true' : undefined}>
+                <span>
+                  <strong><Icon data-tier-icon={item.code} size={16} aria-hidden="true" />{tierLabel(item.code)}</strong>
+                  <small>Từ {formatVnd(item.minSpendVnd)}</small>
+                </span>
+                <b>Giảm {formatDiscountPercent(item.discountBps)}</b>
+              </li>;
+            })}
           </ul>
           <p className="customer-profile-hint">Hạng được cập nhật mỗi đêm theo số tiền bạn đã thanh toán trong 12 tháng gần nhất.</p>
         </> : <p className="customer-profile-hint">Chưa có thông tin hạng thành viên.</p>}
       </section>}
-
-      {renderContactSettings?.(() => { setRevealedContacts({}); profile.retry(); })}
 
     </div>}
   </section>;

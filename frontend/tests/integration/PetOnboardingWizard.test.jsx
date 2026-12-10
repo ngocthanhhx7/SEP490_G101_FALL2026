@@ -44,8 +44,41 @@ test('photo is asked after name/sex; review creates pet once and retries uncerta
   await waitFor(()=>expect(x.onSaved).toHaveBeenCalledWith({id,version:0},true));
   expect(x.api.save).toHaveBeenCalledTimes(1);expect(photoApi.get).toHaveBeenCalledTimes(1);
   expect(photoApi.save.mock.calls[1]).toEqual(photoApi.save.mock.calls[0]);
-  expect(x.api.save.mock.calls[0][2]).toMatchObject({name:'Mây',sex:'FEMALE',traits:['SHY'],careNeedsConfirmed:true,careProfile:{health:{status:'NOT_PROVIDED'}}});
+  expect(x.api.save.mock.calls[0][2]).toMatchObject({name:'Mây',sex:'FEMALE',traits:['SHY'],careNeedsConfirmed:true,careProfile:{health:{status:'UNKNOWN'}}});
   x.view.unmount();expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-photo');
+});
+test('zero-year age requires a positive month and care fields omit the defer status',async()=>{
+  setup();await screen.findByRole('heading',{name:'Chào bạn nhỏ! Bé tên là gì?'});identity();fireEvent.click(screen.getByRole('button',{name:'Để ảnh sau, tiếp tục'}));
+  await screen.findByRole('heading',{name:/thuộc giống nào/});fireEvent.change(screen.getByLabelText(/Giống/),{target:{value:'dog-test'}});
+  fireEvent.change(screen.getAllByRole('combobox')[1],{target:{value:'0'}});next();
+  expect(screen.getByRole('alert')).toHaveTextContent('ít nhất 1 tháng');
+  fireEvent.change(screen.getByLabelText('Số tháng lẻ'),{target:{value:'1'}});next();
+  expect(screen.getByLabelText(/Cân nặng/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText(/Cân nặng/),{target:{value:'4.5'}});next();
+  expect(screen.queryByRole('option',{name:'Để bổ sung sau'})).not.toBeInTheDocument();
+  expect(screen.getAllByRole('option',{name:'Tôi chưa biết'})).toHaveLength(2);
+});
+test('weight must be greater than zero',async()=>{
+  setup();await screen.findByRole('heading',{name:'Chào bạn nhỏ! Bé tên là gì?'});identity();fireEvent.click(screen.getByRole('button',{name:'Để ảnh sau, tiếp tục'}));
+  fireEvent.change(screen.getByLabelText(/Giống/),{target:{value:'dog-test'}});next();next();
+  fireEvent.change(screen.getByLabelText(/Cân nặng/),{target:{value:'0'}});next();
+  expect(screen.getByRole('alert')).toHaveTextContent('Cân nặng phải lớn hơn 0 kg.');
+  expect(screen.getByLabelText(/Cân nặng/)).toBeVisible();
+});
+test('known care details show inline validation when left empty',async()=>{
+  setup();await screen.findByRole('heading',{name:'Chào bạn nhỏ! Bé tên là gì?'});identity();fireEvent.click(screen.getByRole('button',{name:'Để ảnh sau, tiếp tục'}));
+  fireEvent.change(screen.getByLabelText(/Giống/),{target:{value:'dog-test'}});next();next();
+  fireEvent.change(screen.getByLabelText(/Cân nặng/),{target:{value:'4.5'}});next();
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Thức ăn, lượng và giờ cho ăn'),{target:{value:'KNOWN'}});
+  next();expect(screen.getByRole('alert')).toHaveTextContent('Vui lòng nhập thông tin.');
+  expect(screen.getByLabelText(/Chi tiết thức ăn/)).toBeVisible();
+});
+test('known vaccine information shows its error below the vaccine textbox',async()=>{
+  setup();await screen.findByRole('heading',{name:'Chào bạn nhỏ! Bé tên là gì?'});identity();fireEvent.click(screen.getByRole('button',{name:'Để ảnh sau, tiếp tục'}));restToHealth();
+  fireEvent.click(screen.getByRole('button',{name:/Mình sẽ tự điền/}));
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Vaccine và ngày tiêm'),{target:{value:'KNOWN'}});
+  next();expect(screen.getByText('Vui lòng nhập tên vaccine.')).toHaveAttribute('role','alert');
+  expect(screen.getByLabelText(/Tên vaccine 1/)).toBeVisible();
 });
 test('manual health supports several vaccine/date rows, unknown date and review without guessing absence of risk',async()=>{
   const x=setup();await screen.findByRole('heading',{name:'Chào bạn nhỏ! Bé tên là gì?'});identity();fireEvent.click(screen.getByRole('button',{name:'Để ảnh sau, tiếp tục'}));restToHealth();
@@ -60,7 +93,7 @@ test('manual health supports several vaccine/date rows, unknown date and review 
   fireEvent.click(screen.getByRole('checkbox',{name:/Mình đã xem lại thông tin của bé/}));
   fireEvent.click(screen.getByRole('button',{name:'Lưu hồ sơ của bé'}));
   await waitFor(()=>expect(x.onSaved).toHaveBeenCalled());
-  expect(x.api.save.mock.calls[0][2].careProfile).toMatchObject({vaccination:{status:'KNOWN',value:'Dại — 2026-10-01\nMũi trên sổ — Chưa rõ ngày tiêm'},allergies:{status:'UNKNOWN'},health:{status:'NOT_PROVIDED'}});
+  expect(x.api.save.mock.calls[0][2].careProfile).toMatchObject({vaccination:{status:'KNOWN',value:'Dại — 2026-10-01\nMũi trên sổ — Chưa rõ ngày tiêm'},allergies:{status:'UNKNOWN'},health:{status:'UNKNOWN'}});
   expect(x.photoApi.save).not.toHaveBeenCalled();
 });
 test('a known photo failure can finish saved profile and defer its photo without recreating the pet',async()=>{

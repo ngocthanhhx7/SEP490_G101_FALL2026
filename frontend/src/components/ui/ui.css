@@ -50,6 +50,7 @@
   position: fixed; bottom: 1.5rem; right: 1.25rem; z-index: 1150;
   width: min(24rem, calc(100vw - 2rem)); pointer-events: none;
 }
+.pwc-toast-region--top-right { top: 1.5rem; bottom: auto; }
 .pwc-toast {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: start;
   padding: .85rem 1rem; border: 1px solid #cfe6da; border-left: 4px solid #2b7654; border-radius: .75rem;

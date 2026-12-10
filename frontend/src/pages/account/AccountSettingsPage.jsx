@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Dialog, Input, Notice } from '../../components/ui/index.js';
+import { Button, Dialog, Input, Notice, Toast } from '../../components/ui/index.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { primaryRole } from '../../utils/role-access.js';
@@ -70,6 +70,7 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [channelChooserOpen, setChannelChooserOpen] = useState(false);
   const [activeChannel, setActiveChannel] = useState(null);
   const [contactInput, setContactInput] = useState('');
   const [code, setCode] = useState('');
@@ -103,6 +104,14 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
     return () => window.clearInterval(timer);
   }, [flow]);
 
+  useEffect(() => {
+    if (notice?.title !== 'Đã hủy bước xác minh') return undefined;
+    const timer = window.setTimeout(() => setNotice(current => (
+      current?.title === 'Đã hủy bước xác minh' ? null : current
+    )), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   function closeFlow() {
     setActiveChannel(null);
     setContactInput('');
@@ -110,6 +119,14 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
     setFlow(null);
     setFieldError('');
     setNotice({ state: 'info', title: 'Đã hủy bước xác minh', message: 'Liên hệ hiện tại không thay đổi.' });
+  }
+
+  function chooseChannel(channel) {
+    setChannelChooserOpen(false);
+    setActiveChannel(channel.id);
+    setContactInput('');
+    setFieldError('');
+    setNotice(null);
   }
 
   async function sendCode(channel, value, { underInput = false } = {}) {
@@ -212,14 +229,18 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
     </form>}
   </>;
 
-  return <section className="account-settings" aria-labelledby={embedded ? 'account-settings-contacts-title' : 'account-settings-title'}>
+  return <section className={`account-settings${embedded ? ' account-settings--embedded' : ''}`}
+    aria-label={embedded ? 'Đổi email hoặc số điện thoại' : undefined}
+    aria-labelledby={embedded ? undefined : 'account-settings-title'}>
     {!embedded && <header className="account-settings-heading">
       <span className="account-settings-eyebrow">BẢO MẬT TÀI KHOẢN</span>
       <h1 id="account-settings-title" data-duplicate-title>Cài đặt tài khoản</h1>
       <p>Quản lý các kênh liên hệ có thể dùng để đăng nhập Paw World Care.</p>
     </header>}
 
-    {notice && (!compact || !activeChannel) && <Notice state={notice.state} title={notice.title}>{notice.message}</Notice>}
+    {notice?.title === 'Đã hủy bước xác minh' ? <Toast message={notice.message} durationMs={0} placement="top-right"
+      onClose={() => setNotice(null)} /> : notice && (!compact || !activeChannel)
+      && <Notice state={notice.state} title={notice.title}>{notice.message}</Notice>}
     {!canChangeContacts && <Notice state="pending" title="Đang chờ kết nối phiên an toàn">
       Bạn vẫn có thể xem liên hệ đã xác minh. Thêm hoặc đổi liên hệ sẽ khả dụng sau khi phiên đăng nhập và CSRF được tích hợp.
     </Notice>}
@@ -239,37 +260,56 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
       <p className="account-settings-caption">Bạn có thể cập nhật tên trong hồ sơ cá nhân. Cài đặt này không thay đổi tên hoặc vai trò.</p>
     </section>}
 
-    <section className="account-settings-card" aria-labelledby="account-settings-contacts-title">
-      <div className="account-settings-card-heading">
-        <div><span className="account-settings-eyebrow">LIÊN HỆ</span><h2 id="account-settings-contacts-title">{embedded ? 'Cập nhật email và số điện thoại' : 'Email và số điện thoại'}</h2></div>
+    <section className="account-settings-card" aria-label={embedded ? 'Cập nhật email và số điện thoại' : undefined}
+      aria-labelledby={embedded ? undefined : 'account-settings-contacts-title'}>
+      {!embedded && <div className="account-settings-card-heading">
+        <div><span className="account-settings-eyebrow">LIÊN HỆ</span><h2 id="account-settings-contacts-title">Email và số điện thoại</h2></div>
         <span className="account-settings-readonly">OTP bắt buộc</span>
-      </div>
-      <p className="account-settings-caption">Liên hệ mới chỉ thay thế cùng kênh sau khi mã OTP hợp lệ. Kênh khác vẫn được giữ lại.</p>
-      <p className="account-settings-caption">Nếu bạn chỉ có một email hoặc số điện thoại đã xác minh và không còn truy cập được, hãy liên hệ Paw World Care. Phiên bản này chưa hỗ trợ khôi phục tài khoản.</p>
+      </div>}
+      {!embedded && <>
+        <p className="account-settings-caption">Liên hệ mới chỉ thay thế cùng kênh sau khi mã OTP hợp lệ. Kênh khác vẫn được giữ lại.</p>
+        <p className="account-settings-caption">Nếu bạn chỉ có một email hoặc số điện thoại đã xác minh và không còn truy cập được, hãy liên hệ Paw World Care. Phiên bản này chưa hỗ trợ khôi phục tài khoản.</p>
+      </>}
       {loading && <p className="account-settings-state" role="status">Đang tải liên hệ…</p>}
       {loadError && <Notice state={loadError.status === 403 ? 'forbidden' : 'error'} title="Không tải được liên hệ">
         {errorMessage(loadError)}
         <div className="account-settings-retry"><Button variant="secondary" onClick={() => loadContacts()}>Thử lại</Button></div>
       </Notice>}
-      {!loading && !loadError && contacts.length === 0 && <p className="account-settings-state">Chưa có liên hệ đã xác minh.</p>}
+      {!embedded && !loading && !loadError && contacts.length === 0 && <p className="account-settings-state">Chưa có liên hệ đã xác minh.</p>}
 
-      <div className="account-settings-contact-list">
+      {embedded ? <Button className="account-settings-embedded-trigger" variant="secondary"
+        disabled={!canChangeContacts || pending || Boolean(flow)} onClick={() => setChannelChooserOpen(true)}>
+        Thay đổi Email/SĐT
+      </Button> : <div className="account-settings-contact-list">
         {CHANNELS.map(channel => {
           const current = verifiedContact(contacts, channel.id);
           return <article className="account-settings-contact" key={channel.id}>
-            {!embedded && <div className="account-settings-contact-copy">
+            <div className="account-settings-contact-copy">
               <span className="account-settings-label">{channel.label}</span>
               {current
                 ? <><strong>{current.value}</strong><span className="account-settings-verified"><span aria-hidden="true" />Đã xác minh</span></>
                 : <span className="account-settings-unlinked">Chưa thêm</span>}
-            </div>}
+            </div>
             <Button variant="secondary" disabled={!canChangeContacts || pending || Boolean(flow)}
-              onClick={() => { setActiveChannel(channel.id); setFieldError(''); setNotice(null); }}>
+              onClick={() => chooseChannel(channel)}>
               {current ? `Đổi ${channel.label.toLocaleLowerCase('vi-VN')}` : `Thêm ${channel.label.toLocaleLowerCase('vi-VN')}`}
             </Button>
           </article>;
         })}
-      </div>
+      </div>}
+
+      {embedded && <Dialog open={channelChooserOpen} onClose={() => setChannelChooserOpen(false)}
+        title="Chọn thông tin cần thay đổi" description="Chọn email hoặc số điện thoại để tiếp tục xác minh bằng OTP.">
+        <div className="account-settings-channel-choice">
+          {CHANNELS.map(channel => {
+            const current = verifiedContact(contacts, channel.id);
+            return <Button key={channel.id} variant="secondary" disabled={!canChangeContacts || pending || Boolean(flow)}
+              onClick={() => chooseChannel(channel)}>
+              {current ? `Đổi ${channel.label.toLocaleLowerCase('vi-VN')}` : `Thêm ${channel.label.toLocaleLowerCase('vi-VN')}`}
+            </Button>;
+          })}
+        </div>
+      </Dialog>}
 
       {compact ? <Dialog open={Boolean(activeChannel)} onClose={closeFlow} title="Xác minh liên hệ"
         className="mobile-flow-dialog" dismissible={!pending}>

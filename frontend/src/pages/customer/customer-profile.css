@@ -5,11 +5,17 @@
 .customer-profile-grid { display: grid; gap: 32px; max-width: 680px; }
 .customer-profile-card { display: grid; gap: 20px; min-width: 0; }
 .customer-profile-card-heading h2 { margin: 0; font: 700 16px/1.5 var(--pwc-font-body); }
+.customer-profile-card > h2 { margin: 0; font: 700 18px/1.5 var(--pwc-font-body); }
+.customer-profile-contact-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .customer-profile-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 16px; }
 .customer-profile-form > * { min-width: 0; }
 .customer-profile-form[data-structured] { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-.customer-profile-form[data-structured] > :is(p, button) { grid-column: 1 / -1; }
-.customer-profile-form[data-structured] > button { justify-self: start; }
+.customer-profile-form[data-structured] > :is(p, .customer-profile-actions, .customer-profile-emergency) { grid-column: 1 / -1; }
+.customer-profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.customer-profile-emergency { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid #e6e4ea; border-radius: 10px; }
+.customer-profile-emergency legend { padding-inline: 6px; font-size: 14px; font-weight: 700; }
+.customer-profile-emergency__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.customer-profile-emergency__fields > .pwc-field { grid-template-rows: minmax(1.5em, auto) 44px minmax(1.25em, auto); align-content: start; }
 .customer-profile-form :is(.pwc-control, .customer-profile-birth-date__control) { width: 100%; height: 44px; }
 .pwc-control.customer-profile-readonly { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; background: #f7f7f8; }
 .customer-profile-readonly > span { min-width: 0; overflow-x: auto; white-space: nowrap; }
@@ -21,13 +27,13 @@
 .customer-profile-hint { margin: 0; color: var(--pwc-ink-muted); font-size: .875rem; }
 .customer-profile-form > .pwc-button { min-height: 44px; margin-bottom: 0; }
 .customer-profile-tier-current { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid #d9d0ea; border-radius: 10px; background: #f8f5fc; }
-.customer-profile-tier-current strong { font-size: 16px; color: #3f2d63; }
+.customer-profile-tier-current strong { display: inline-flex; align-items: center; gap: 7px; font-size: 16px; color: #3f2d63; }
 .customer-profile-tier-blocked { margin: 0; font-size: 13px; font-weight: 500; color: #9a3412; }
 .customer-profile-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0; margin: 0; list-style: none; }
 .customer-profile-tiers li { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid #eae8ee; border-radius: 10px; background: #fff; font-size: 13px; }
 .customer-profile-tiers li[aria-current="true"] { border-color: #655091; background: #f2eff6; }
 .customer-profile-tiers li > span { display: grid; gap: 2px; min-width: 0; }
-.customer-profile-tiers strong { font-size: 14px; color: var(--pwc-ink); }
+.customer-profile-tiers strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--pwc-ink); }
 .customer-profile-tiers small { font-size: 12px; color: var(--pwc-ink-muted); }
 .customer-profile-tiers b { font-weight: 600; color: #655091; }
 .customer-profile-loading { display: grid; gap: 16px; max-width: 42rem; }
@@ -39,7 +45,9 @@
 
 @media (max-width: 600px) {
   .customer-profile-form, .customer-profile-form[data-structured] { grid-template-columns: minmax(0, 1fr); }
-  .customer-profile-form > .pwc-button { justify-self: start; }
+  .customer-profile-emergency__fields { grid-template-columns: minmax(0, 1fr); }
+  .customer-profile-emergency__fields > .pwc-field { grid-template-rows: auto; }
+  .customer-profile-contact-values { grid-template-columns: minmax(0, 1fr); }
   .customer-profile-tiers { grid-template-columns: minmax(0, 1fr); }
 }
 

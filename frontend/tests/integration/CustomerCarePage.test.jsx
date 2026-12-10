@@ -475,6 +475,10 @@ test('owned profile preserves customer notes and unknown health; contextual edit
   fireEvent.click(screen.getByRole('button',{name:'Sửa sức khỏe và an toàn'}));
   expect(screen.getByLabelText('Tình trạng thông tin: Dị ứng')).toBeVisible();
   expect(screen.getByLabelText('Tình trạng thông tin: Dị ứng')).toHaveValue('UNKNOWN');
+  const vaccinationStatus = screen.getByLabelText('Tình trạng thông tin: Vaccine và ngày tiêm');
+  expect(vaccinationStatus).toHaveValue('NOT_PROVIDED');
+  expect(vaccinationStatus.querySelector('option[value="NOT_PROVIDED"]')).toBeDisabled();
+  expect(screen.queryByRole('option',{name:'Để bổ sung sau'})).not.toBeInTheDocument();
   expect(screen.getByLabelText('Tên thú cưng',{exact:false})).not.toBeVisible();
   expect(api.save).not.toHaveBeenCalled();
 });
@@ -494,4 +498,7 @@ test('existing profile edit still preserves hidden-group text and reveals an inv
   fireEvent.click(screen.getByRole('button',{name:'Cơ bản',exact:true}));
   expect(note).not.toBeVisible();fireEvent.invalid(note);
   await waitFor(()=>expect(note).toBeVisible());expect(note).toHaveValue('Ghi chú mẫu');
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'),{target:{value:'KNOWN'}});
+  const emptyNote=screen.getByLabelText('Chi tiết dị ứng');fireEvent.invalid(emptyNote);
+  expect(screen.getByText('Vui lòng nhập thông tin.')).toHaveAttribute('role', 'alert');
 });

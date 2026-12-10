@@ -17,6 +17,8 @@ const initialProfile = {
 };
 
 function renderProfile(apiRequest, sessionResult = { status: 'authenticated', user: { role: 'CUSTOMER' } }, contactApi = { getContacts: async () => [] }) {
+  window.HTMLDialogElement.prototype.showModal ??= function showModal() { this.open = true; };
+  window.HTMLDialogElement.prototype.close ??= function close() { this.open = false; };
   const sessionAdapter = { resolve: async () => sessionResult, getCsrfToken: () => 'synthetic-csrf' };
   return render(<MemoryRouter><SessionProvider adapter={sessionAdapter}>
     <CustomerProfilePage apiRequest={apiRequest} renderContactSettings={onContactSaved =>
@@ -48,9 +50,11 @@ test('loads the self profile with masked contacts and saves using the current ve
   renderProfile(apiRequest);
 
   expect(await screen.findByRole('heading', { name: 'Thông tin cá nhân' })).toBeVisible();
-  expect(screen.queryByRole('heading', { name: 'Thông tin liên hệ' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Liên hệ & bảo mật' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Cập nhật email và số điện thoại' })).not.toBeInTheDocument();
   expect(screen.getByText('l•••@example.test')).toBeVisible();
   expect(screen.getByText('Chưa cập nhật')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Thay đổi Email/SĐT' })).toBeVisible();
   expect(screen.queryByText('linh@example.test')).not.toBeInTheDocument();
   const family = await screen.findByRole('textbox', { name: 'Họ và tên đệm' });
   const given = screen.getByRole('textbox', { name: 'Tên' });
@@ -116,13 +120,13 @@ test('hides the saved profile notice after five seconds', async () => {
   }
 });
 
-test('selects birth date from the calendar, displays DD/MM/YYYY and sends YYYY-MM-DD', async () => {
+test('keeps birth date editing available on other role profiles', async () => {
   let current = { ...initialProfile, birthDate: '1998-04-12' };
   const apiRequest = jest.fn(async (_path, options = {}) => {
     if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
     return { data: current, meta: { schemaVersion: 1 } };
   });
-  renderProfile(apiRequest);
+  renderProfile(apiRequest, { status: 'authenticated', user: { roles: ['PET_SITTER'] } });
 
   const birthDate = await screen.findByLabelText('Ngày sinh');
   expect(birthDate).toHaveAttribute('type', 'date');
@@ -138,14 +142,14 @@ test('selects birth date from the calendar, displays DD/MM/YYYY and sends YYYY-M
   expect(screen.getByText('01/02/2000')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
 
-  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/sitter-personal-profile', {
     method: 'PATCH', body: { birthDate: '2000-02-01', expectedVersion: 0 }
   }));
 });
 
-test('shows a field error for a future birth date without the general save error', async () => {
+test('shows a field error for a future birth date on other role profiles', async () => {
   const apiRequest = jest.fn(async () => ({ data: initialProfile, meta: { schemaVersion: 1 } }));
-  renderProfile(apiRequest);
+  renderProfile(apiRequest, { status: 'authenticated', user: { roles: ['PET_SITTER'] } });
   const birthDate = await screen.findByLabelText('Ngày sinh');
   expect(birthDate).not.toHaveAttribute('max');
   fireEvent.change(birthDate, { target: { value: '9999-12-31' } });
@@ -171,7 +175,8 @@ test('mobile profile shows the masked email and contact actions', async () => {
   }, meta: { schemaVersion: 1 } }));
   try {
     expect(await screen.findByText('la•••an@example.test')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Cập nhật email và số điện thoại' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Cập nhật email và số điện thoại' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thay đổi Email/SĐT' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Xác minh OTP' })).not.toBeInTheDocument();
   } finally {
     view.unmount();
@@ -192,6 +197,7 @@ test('verifies a changed email in the personal profile and refreshes its masked 
   };
   renderProfile(async () => ({ data: { ...initialProfile, contacts }, meta: { schemaVersion: 1 } }), undefined, contactApi);
   await screen.findByText('l•••@example.test');
+  fireEvent.click(await screen.findByRole('button', { name: 'Thay đổi Email/SĐT' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Đổi email' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'new@example.test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Gửi mã xác minh' }));
@@ -200,6 +206,69 @@ test('verifies a changed email in the personal profile and refreshes its masked 
   fireEvent.click(screen.getByRole('button', { name: 'Xác minh và lưu' }));
   await waitFor(() => expect(contactApi.verifyContact).toHaveBeenCalled());
   expect(await screen.findByText('n•••@example.test')).toBeVisible();
+});
+
+test('UC-11 edits only full name and emergency contact while keeping contact updates in Contact & Security', async () => {
+  let current = { ...initialProfile, emergencyContact: { name: 'Mai Lan', phone: '0912345678', relationship: 'Mẹ' } };
+  const apiRequest = jest.fn(async (_path, options = {}) => {
+    if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
+    return { data: current, meta: { schemaVersion: 1 } };
+  });
+  const contactApi = { getContacts: async () => [
+    { id: 'email-1', channel: 'EMAIL', value: 'l•••@example.test', state: 'VERIFIED' },
+    { id: 'phone-1', channel: 'PHONE', value: '••••••••5678', state: 'VERIFIED' }
+  ] };
+  renderProfile(apiRequest, undefined, contactApi);
+
+  expect(await screen.findByRole('heading', { name: 'Liên hệ & bảo mật' })).toBeVisible();
+  expect(screen.queryByLabelText('Ngày sinh')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Giới tính')).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Số điện thoại' })).toHaveValue('0912345678');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '+84987654321' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
+    method: 'PATCH', body: { emergencyContact: { name: 'Mai Lan', phone: '+84987654321', relationship: 'Mẹ' }, expectedVersion: 0 }
+  }));
+  expect(screen.getByRole('button', { name: 'Thay đổi Email/SĐT' })).toBeVisible();
+});
+
+test('validates emergency contact fields and preserves the draft until corrected or cancelled', async () => {
+  const apiRequest = jest.fn(async () => ({ data: initialProfile, meta: { schemaVersion: 1 } }));
+  renderProfile(apiRequest);
+  const phone = await screen.findByRole('textbox', { name: 'Số điện thoại' });
+  const family = screen.getByRole('textbox', { name: 'Họ và tên đệm' });
+  fireEvent.change(family, { target: { value: 'Nguyễn' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Mai Lan' } });
+  fireEvent.change(phone, { target: { value: '123' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Mối quan hệ' }), { target: { value: 'Mẹ' } });
+  expect(screen.getByText('Nhập số điện thoại Việt Nam hợp lệ.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+  expect(apiRequest.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+  expect(family).toHaveValue('Linh');
+  expect(screen.getByRole('textbox', { name: 'Họ tên' })).toHaveValue('');
+  expect(phone).toHaveValue('');
+  expect(screen.queryByText('Nhập số điện thoại Việt Nam hợp lệ.')).not.toBeInTheDocument();
+});
+
+test('keeps a valid emergency contact draft after a recoverable server error', async () => {
+  const failure = Object.assign(new Error('invalid profile'), { status: 422, code: 'VALIDATION_FAILED' });
+  const apiRequest = jest.fn(async (_path, options = {}) => {
+    if (options.method === 'PATCH') throw failure;
+    return { data: initialProfile, meta: { schemaVersion: 1 } };
+  });
+  renderProfile(apiRequest);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Mai Lan' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0912345678' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Mối quan hệ' }), { target: { value: 'Mẹ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+  expect(await screen.findByRole('heading', { name: 'Chưa xác nhận thay đổi' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Họ tên' })).toHaveValue('Mai Lan');
+  expect(screen.getByRole('textbox', { name: 'Số điện thoại' })).toHaveValue('0912345678');
+  expect(screen.getByRole('textbox', { name: 'Mối quan hệ' })).toHaveValue('Mẹ');
 });
 
 test('shows forbidden and server-pending states without fake profile data', async () => {
@@ -305,6 +374,9 @@ test('UC-11 displays the customer tier, discount, all three policy tiers and nig
   expect(section).toHaveTextContent('Hạng được cập nhật mỗi đêm theo số tiền bạn đã thanh toán trong 12 tháng gần nhất.');
   expect(section).not.toHaveTextContent('Tạm thời chưa được giảm theo hạng');
   expect(section.querySelectorAll('button')).toHaveLength(0);
+  expect(section.querySelector('[data-tier-icon="SILVER"]')).toBeVisible();
+  expect(section.querySelector('[data-tier-icon="MEMBER"]')).toBeVisible();
+  expect(section.querySelector('[data-tier-icon="GOLD"]')).toBeVisible();
   expect(section).not.toHaveTextContent(/điểm|voucher/i);
 
   const items = section.querySelectorAll('[data-tier-code]');

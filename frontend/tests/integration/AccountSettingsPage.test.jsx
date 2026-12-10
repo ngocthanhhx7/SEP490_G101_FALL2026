@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AccountSettingsPage } from '../../src/pages/account/AccountSettingsPage.jsx';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
@@ -7,13 +7,33 @@ const user = { id: '507f1f77bcf86cd799439011', displayName: 'Synthetic Customer'
 const adapter = { resolve: async () => ({ status: 'authenticated', user }) };
 const oldEmail = { id: 'contact-1', channel: 'EMAIL', value: 'p*****@example.test', state: 'VERIFIED', verifiedAt: '2026-10-14T00:00:00.000Z' };
 
-function renderPage(api) {
+function renderPage(api, embedded = false) {
+  window.HTMLDialogElement.prototype.showModal ??= function showModal() { this.open = true; };
+  window.HTMLDialogElement.prototype.close ??= function close() { this.open = false; };
   return render(<MemoryRouter initialEntries={['/account/settings']}>
-    <SessionProvider adapter={adapter}><AccountSettingsPage api={api} /></SessionProvider>
+    <SessionProvider adapter={adapter}><AccountSettingsPage api={api} embedded={embedded} /></SessionProvider>
   </MemoryRouter>);
 }
 
 describe('account settings page', () => {
+  test.each([
+    ['EMAIL', 'Đổi email', 'Đổi email', 'Email'],
+    ['PHONE', 'Thêm số điện thoại', 'Thêm số điện thoại', 'Số điện thoại']
+  ])('embedded profile uses one contact button then opens the %s flow', async (_channel, action, title, fieldLabel) => {
+    const api = { getContacts: async () => [oldEmail], requestContactOtp: jest.fn(), verifyContact: jest.fn() };
+    renderPage(api, true);
+    await screen.findByRole('button', { name: 'Thay đổi Email/SĐT' });
+    expect(screen.queryByRole('button', { name: 'Đổi email' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thêm số điện thoại' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thay đổi Email/SĐT' }));
+    expect(await screen.findByRole('heading', { name: 'Chọn thông tin cần thay đổi' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    expect(await screen.findByRole('heading', { name: title })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: fieldLabel })).toBeVisible();
+    expect(api.requestContactOtp).not.toHaveBeenCalled();
+  });
+
   test('UC-04 explains what to do after losing the only verified contact', async () => {
     renderPage({ getContacts: async () => [oldEmail] });
     await screen.findByText('p*****@example.test');
@@ -87,9 +107,31 @@ describe('account settings page', () => {
     await screen.findByRole('textbox', { name: 'Mã OTP gồm 6 chữ số' });
     fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
 
-    expect(await screen.findByText('Đã hủy bước xác minh')).toBeVisible();
+    expect(await screen.findByText('Liên hệ hiện tại không thay đổi.')).toBeVisible();
+    expect(screen.getByText('Liên hệ hiện tại không thay đổi.').closest('.pwc-toast-region'))
+      .toHaveClass('pwc-toast-region--top-right');
     expect(screen.getByText('p*****@example.test')).toBeVisible();
     expect(api.verifyContact).not.toHaveBeenCalled();
+  });
+
+  test('hides the cancel-verification notice after five seconds', async () => {
+    renderPage({ getContacts: async () => [oldEmail] });
+    await screen.findByText('p*****@example.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm số điện thoại' }));
+
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+      const message = screen.getByText('Liên hệ hiện tại không thay đổi.');
+      expect(message).toBeVisible();
+      expect(message.closest('.pwc-toast-region')).toHaveClass('pwc-toast-region--top-right');
+      act(() => { jest.advanceTimersByTime(4999); });
+      expect(screen.getByText('Liên hệ hiện tại không thay đổi.')).toBeVisible();
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(screen.queryByText('Liên hệ hiện tại không thay đổi.')).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('UC-04 MSG05: a contact of another account is refused under the input and never merges accounts', async () => {

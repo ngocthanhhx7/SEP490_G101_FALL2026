@@ -9,7 +9,7 @@ export const PET_CARE_GROUPS = Object.freeze([
 ]);
 export const petCareStatus = value => value?.status === 'KNOWN' ? value.value : value?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp';
 export function newCustomerPet(row) {
-  const careProfile = Object.fromEntries(Object.keys(PET_CARE_LABELS).map(key => [key, { status: 'NOT_PROVIDED', value: '' }]));
+  const careProfile = Object.fromEntries(Object.keys(PET_CARE_LABELS).map(key => [key, { status: row ? 'NOT_PROVIDED' : 'UNKNOWN', value: '' }]));
   return { name: '', species: 'DOG', breedCode: '', weightKg: '', ageMonths: '', sex: 'UNKNOWN', traits: [], ...row,
     ageMonths: row?.ageMonths ?? '', careProfile: { ...careProfile, ...row?.careProfile }, careNeedsConfirmed: false };
 }
