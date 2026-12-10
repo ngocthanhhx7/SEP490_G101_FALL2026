@@ -1,0 +1,13 @@
+.workspace-form .service-visit-tasks { display: grid; gap: 16px; min-width: 0; font-family: var(--pwc-font-body), sans-serif; }
+.service-visit-tasks__row { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: start; gap: 12px; }
+.service-visit-tasks__row > .pwc-field { min-width: 0; }
+.service-visit-tasks__row > button { min-width: 44px; min-height: 44px; margin-top: 25px; padding: 8px; }
+.service-visit-tasks .service-visit-tasks__required { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 25px; cursor: pointer; }
+.service-visit-tasks__required input { width: 20px; height: 20px; }
+.service-visit-tasks :is(input, button):focus-visible { outline: 2px solid var(--pwc-ink, #45236b); outline-offset: 3px; }
+.service-visit-tasks__hint { margin: 4px 0 0; font-size: 14px; }
+@media (max-width: 540px) {
+  .service-visit-tasks__row { grid-template-columns: minmax(0, 1fr) 44px; }
+  .service-visit-tasks__row > .pwc-field { grid-column: 1 / -1; }
+  .service-visit-tasks .service-visit-tasks__required, .service-visit-tasks__row > button { margin-top: 0; }
+}

@@ -12,6 +12,31 @@ const VISIT_2 = '66f333333333333333333333';
 const VISIT_3 = '66f444444444444444444444';
 const PET_ID = '66f555555555555555555555';
 
+test('Khách thấy đúng nhãn và cờ bắt buộc của việc khoá bắt buộc và tuỳ chọn', async () => {
+  const visit = { visitId: VISIT_1, version: 0, state: 'SCHEDULED', instructionVersion: 1,
+    startAt: '2026-12-15T02:00:00.000Z', pets: [{ petId: PET_ID, name: 'Milo' }],
+    tasks: [
+      { itemId: 'service-task-1', label: 'Chải lông', locked: true, required: true },
+      { itemId: 'service-task-2', label: 'Chơi cùng bé', locked: true, required: false },
+      { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', locked: true, required: true }
+    ] };
+  const api = { getBookingCareInstructions: jest.fn().mockResolvedValue({ data: { visits: [visit] } }),
+    confirmVisitCareInstructions: jest.fn().mockResolvedValue({ pending: true }) };
+  withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
+  await screen.findByText('Chơi cùng bé');
+  const optional = screen.getByRole('checkbox', { name: 'Mặc định', exact: true });
+  expect(optional).not.toBeChecked();
+  expect(optional).toBeDisabled();
+  for (const required of screen.getAllByRole('checkbox', { name: 'Bắt buộc · Mặc định' })) {
+    expect(required).toBeChecked();
+    expect(required).toBeDisabled();
+  }
+  expect(screen.queryByRole('button', { name: 'Xoá việc 2' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
+  await waitFor(() => expect(api.confirmVisitCareInstructions).toHaveBeenCalledWith(BOOKING_ID, VISIT_1,
+    expect.objectContaining({ tasks: expect.arrayContaining([{ itemId: 'service-task-2', label: 'Chơi cùng bé', required: false }]) })));
+});
+
 function withSession(ui, route = `/account/bookings/${BOOKING_ID}/care-instructions`) {
   return render(
     <SessionProvider adapter={{

@@ -1,5 +1,25 @@
 # Persistence models
 
+`service-version.model.js` giữ `ServiceVersion.tasks` trong collection
+`serviceversions`: tối đa 15 việc theo `SERVICE_TASK_LIMITS`, mỗi việc có mã
+`service-task-<n>` duy nhất trong phiên bản, nhãn đã trim dài 1–200 ký tự và
+`required` boolean. `service-catalog.service.js` là writer, sinh mã và tạo phiên
+bản mới khi Admin sửa; cả mảng và từng trường con bất biến qua Mongoose.
+Guard trước `save` từ chối document đã lưu bị sửa `tasks`, gồm push/splice
+hoặc thay trực tiếp phần tử mà thuộc tính immutable của mảng không chặn.
+Phiên bản cũ thiếu `tasks` được đọc như `[]`, không migration. Admin đọc đủ mã;
+danh mục công khai chỉ xuất nhãn và cờ bắt buộc.
+
+Checkout chốt bản sao `{ itemId, label, required }` vào
+`visits.snapshots.serviceTasks`, gắn với `snapshots.serviceVersion`. Các reader
+hướng dẫn chăm sóc lấy bản sao này làm nguồn khoá việc; `checklistItems` và
+`checklistItemIds` là dữ liệu dẫn xuất, có thể đổi khi khách thêm việc. Writer
+hướng dẫn không ghi đè `serviceTasks`; buổi đã đặt không cập nhật theo danh mục
+mới. Collection `visits` dùng raw driver với native validator chỉ kiểm các
+counter, nên nhận trường snapshot mới mà không đổi schema, index hay tên
+collection. Giới hạn mảng do validator/model danh mục và service hướng dẫn
+thực thi, không phải ràng buộc mới của native validator.
+
 SitterApplication retains the existing collection and primary contact fields.
 Its private encrypted applicant particulars contain document gender, residence, identity number, issue date and issuer for contract draft hints. These values are not added as plaintext model fields or exposed in the Admin application list/detail.
 Guest intake adds encrypted phone/lookup fields and a sparse unique multikey

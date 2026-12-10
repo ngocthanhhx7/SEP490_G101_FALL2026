@@ -53,6 +53,36 @@ const services = [
 ];
 const catalog = { available: true, services };
 
+test('Trang dịch vụ hiện việc đã cấu hình khi chưa có bước EXECUTION', async () => {
+  const service = { ...services[1], tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi cùng bé', required: false }] };
+  renderAt('/services/cat-care-1', { available: true, services: [service] });
+  const tasks = await screen.findByRole('region', { name: 'Việc trong mỗi buổi' });
+  expect(within(tasks).getByText('Chải lông').closest('li')).toHaveTextContent('Bắt buộc');
+  expect(within(tasks).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
+  expect(screen.getByRole('region', { name: 'Phạm vi dịch vụ và giới hạn' })).toBeVisible();
+});
+
+test('Trang dịch vụ không hiện mục việc khi dịch vụ chưa có việc', async () => {
+  renderAt('/services/cat-care-1');
+  expect(await screen.findByRole('region', { name: 'Phạm vi dịch vụ và giới hạn' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+});
+
+test('Trang dịch vụ không hiện việc dịch vụ cho dịch vụ chỉ làm tại cửa hàng', async () => {
+  const service = { ...services[1], tasks: [{ label: 'Chải lông', required: true }], details: { ...services[1].details, locations: ['FACILITY'] } };
+  renderAt('/services/cat-care-1', { available: true, services: [service] });
+  expect(await screen.findByRole('region', { name: 'Phạm vi dịch vụ và giới hạn' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+});
+
+test('Trang dịch vụ dùng quy trình chăm sóc thay cho việc dịch vụ khi có bước EXECUTION', async () => {
+  renderAt('/services/dog-walk-1', { available: true, services: [{ ...services[0], tasks: [{ label: 'Việc dịch vụ dự phòng', required: true }] }] });
+  const workflow = await screen.findByRole('region', { name: 'Quy trình chăm sóc của dịch vụ' });
+  expect(within(workflow).getByText('Kiểm tra dây dắt')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Việc dịch vụ dự phòng')).not.toBeInTheDocument();
+});
+
 test('service details show its published care steps and source separately from booking', async () => {
   renderAt('/services/dog-walk-1');
   const workflow = await screen.findByRole('region', { name: 'Quy trình chăm sóc của dịch vụ' });

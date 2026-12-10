@@ -13,7 +13,7 @@ const MSG85 = 'Checklist đã được lưu.';
 const pendingToastByVisit = new Map();
 const date = (value) => formatVietnamTimeDate(value) ?? 'Chưa ghi nhận';
 const timeVietnam = (value) => formatVietnamTime(value);
-const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Kiểm tra tình trạng thú cưng' };
+const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Ghi nhận tình trạng thú cưng sau chăm sóc' };
 const states = {
   ASSIGNED: 'Đã nhận',
   IN_PROGRESS: 'Đang làm',

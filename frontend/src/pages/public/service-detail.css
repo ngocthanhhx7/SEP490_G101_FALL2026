@@ -508,6 +508,51 @@
   font-size: 0.93rem;
 }
 
+/* Per-visit service tasks */
+.pwc-detail-task-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pwc-detail-task-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 14px;
+  border: 1px solid #cbe7d7;
+  background: #f4fbf7;
+  line-height: 1.5;
+  font-size: 0.93rem;
+}
+
+.pwc-detail-task-list li > svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: #1f7a4d;
+}
+
+.pwc-detail-task-list li > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pwc-detail-task-badge {
+  flex: none;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgb(53 16 79 / 0.16);
+  color: var(--pwc-cat-brand, #35104f);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
 /* Safety Alert Banner */
 .pwc-detail-safety {
   display: flex;

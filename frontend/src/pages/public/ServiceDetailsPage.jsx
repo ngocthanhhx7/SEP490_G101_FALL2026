@@ -319,6 +319,23 @@ function ServiceScope({ service, exclusions }) {
   );
 }
 
+function ServiceTasks({ tasks }) {
+  return (
+    <section className="pwc-detail-section pwc-detail-tasks" aria-labelledby="pwc-detail-tasks-title">
+      <h2 id="pwc-detail-tasks-title">Việc trong mỗi buổi</h2>
+      <ul className="pwc-detail-task-list">
+        {tasks.map((task, index) => (
+          <li key={index}>
+            <CheckCircle2 size={18} aria-hidden="true" />
+            <span>{task.label}</span>
+            {task.required && <span className="pwc-detail-task-badge"><span className="pwc-visually-hidden"> · </span>Bắt buộc</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ServicePricing({ price, service, actions, generalBooking }) {
   return (
     <section className="pwc-detail-section pwc-detail-pricing" id="pricing" tabIndex={-1} aria-labelledby="pwc-detail-pricing-title">
@@ -377,6 +394,9 @@ function ServiceDetails({ service, services }) {
   const shopBooking = actions[0]?.kind === 'SHOP' && actions.length === 1;
   const generalBooking = canBookOnline(service);
   const showAreas = !service.details?.locations || service.details.locations.some(location => location !== 'FACILITY');
+  const hasExecutionSteps = Boolean(service.careWorkflow?.steps.some(step => step.phase === 'EXECUTION'));
+  const showTasks = !hasExecutionSteps && service.tasks?.length > 0
+    && Boolean(service.details?.locations?.some(location => location !== 'FACILITY'));
   return (
     <div className="pwc-page pwc-service-details-page pwc-cat-surface">
       <ServiceBackLink fallback="/services" className="pwc-action-link pwc-cat-back pwc-service-detail-back" />
@@ -386,6 +406,7 @@ function ServiceDetails({ service, services }) {
       <div className="pwc-svc-detail-layout">
         <div className="pwc-svc-main-flow">
           <ServiceScope service={service} exclusions={exclusions} />
+          {showTasks && <ServiceTasks tasks={service.tasks} />}
           {safety.length > 0 && (
             <section className="pwc-detail-section pwc-detail-safety" aria-labelledby="pwc-detail-safety-title">
               <span className="pwc-detail-safety-icon" aria-hidden="true"><ShieldAlert size={24} /></span>

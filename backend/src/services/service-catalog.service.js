@@ -2,11 +2,12 @@ import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { catalogVersionRecord } from '../utils/catalog-version-record.js';
 import { AppError } from '../utils/app-error.js';
+import { parseServiceTasks } from '../validators/service-tasks.validator.js';
 import { normalizeServiceCategory } from '../utils/shop-grooming.js';
 import { GROOMING_SLOT_MINUTES } from '../constants/grooming.js';
 import { workflowHash } from './care/workflow-snapshot.service.js';
 
-const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state'];
+const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state', 'tasks'];
 const SPECIES = new Set(['DOG', 'CAT']);
 const SERVICE_LOCATIONS = new Set(['HOME', 'FACILITY', 'OUTDOOR']);
 const SERVICE_STATES = new Set(['DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED']);
@@ -76,7 +77,7 @@ function serviceInput(value, creating = false) {
     ...(creating ? ['code'] : ['expectedVersion'])
   ]);
   const required = new Set([
-    ...SERVICE_FIELDS,
+    ...SERVICE_FIELDS.filter(field => field !== 'tasks'),
     'effectiveAt',
     'reason',
     ...(creating ? ['code'] : ['expectedVersion'])
@@ -98,6 +99,7 @@ function serviceInput(value, creating = false) {
     name,
     description,
     scope,
+    tasks: parseServiceTasks(value.tasks),
     species: [...value.species].sort(),
     state: value.state,
     effectiveAt: effectiveDate(value.effectiveAt),
@@ -298,6 +300,7 @@ export function createServiceCatalogService({
                 name: input.name,
                 description: input.description,
                 scope: input.scope,
+                tasks: input.tasks.map((task, index) => ({ ...task, taskId: `service-task-${index + 1}` })),
                 species: input.species,
                 state: input.state,
                 effectiveAt: input.effectiveAt,
@@ -354,6 +357,9 @@ export function createServiceCatalogService({
                 name: input.name,
                 description: input.description,
                 scope: input.scope,
+                tasks: Object.hasOwn(body, 'tasks')
+                  ? input.tasks.map((task, index) => ({ ...task, taskId: `service-task-${index + 1}` }))
+                  : (previous?.tasks ?? []),
                 species: input.species,
                 state: input.state,
                 effectiveAt: input.effectiveAt,
@@ -540,6 +546,7 @@ export function createServiceCatalogService({
         name: version.name,
         description: version.description,
         scope: version.scope,
+        tasks: version.tasks ?? [],
         species: version.species,
         state: version.state,
         effectiveAt: version.effectiveAt.toISOString(),
@@ -653,6 +660,7 @@ export function createServiceCatalogService({
         name: version.name,
         description: version.description,
         scope: version.scope,
+        tasks: (version.tasks ?? []).map(({ label, required }) => ({ label, required })),
         species: version.species,
         ...(details ? { details } : {}),
         policy: {
@@ -731,6 +739,7 @@ export function createServiceCatalogService({
       name: version.name,
       description: version.description,
       scope: version.scope,
+      tasks: Object.freeze((version.tasks ?? []).map(({ taskId, label, required }) => Object.freeze({ taskId, label, required }))),
       species: Object.freeze([...version.species])
     });
     const policySnapshot = Object.freeze({

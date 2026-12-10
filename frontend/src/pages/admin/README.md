@@ -1,5 +1,7 @@
 # Admin pages
 
+`ServiceWorkspacePage.jsx` cho Admin cấu hình “Việc trong mỗi buổi”, cờ bắt buộc và lỗi từng dòng; kiểu hiển thị riêng nằm trong `service-visit-tasks.css`. Danh sách gửi vào phiên bản dịch vụ, còn snapshot và khoá việc của buổi do backend quản lý.
+
 `PayrollContractDirectory.jsx` renders UC-21 in the contract section of
 `EmployeePayrollAdminPage.jsx` beside its form on wide screens and above it on
 narrow screens. It uses the Admin payroll

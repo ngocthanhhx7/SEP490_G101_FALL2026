@@ -338,8 +338,16 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               ...(row.matchId ? { recommendationRef: { matchId: row.matchId, selectedAt: at, advisory: true, ...matchReference } } : {}),
               location: row.location, ...(row.addressId ? { addressId: oid(row.addressId) } : {}), startAt: row.startAt, endAt,
               evidenceRefs: [], snapshots: { ...amounts[index], ...(pickupSnapshot ? { pickup: pickupSnapshot } : {}), ...(workflow ? { workflow } : {}), boarding, serviceName: version.name, serviceAddress, ...(point ? { point } : {}),
-                serviceScope: version.scope, checklistItemIds: ['service-scope', 'pet-condition'],
-                checklistItems: [{ itemId: 'service-scope', label: version.scope }, { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }],
+                serviceScope: version.scope,
+                ...(version.tasks?.length ? {
+                  serviceTasks: version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
+                  checklistItemIds: [...version.tasks.filter(task => task.required).map(task => task.taskId), 'pet-condition'],
+                  checklistItems: [...version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
+                    { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true }]
+                } : {
+                  checklistItemIds: ['service-scope', 'pet-condition'],
+                  checklistItems: [{ itemId: 'service-scope', label: version.scope }, { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }]
+                }),
                 serviceVersion: version.version, servicePolicyVersion: policy.version, priceVersion: price.version, pricingPolicyVersion: pricing.version,
                 careMinutes: selection.durationMinutes, ...(selection.dayCount ? { dayCount: selection.dayCount } : {}),
                 care: { schemaVersion: 1, capturedAt: at, privateAccessNotes,

@@ -1,5 +1,16 @@
 # Care instructions and handover
 
+UC-44: `visit-care-instructions.service.js` khoá các việc trong
+`snapshots.serviceTasks` cùng `pet-condition`; tên và cờ bắt buộc lấy từ bản sao
+chốt lúc đặt, kể cả việc dịch vụ không bắt buộc. Buổi cũ hoặc dịch vụ chưa có
+việc giữ `service-scope` rồi `pet-condition`. Mã `service-*` hay `pet-condition`
+không thuộc danh sách khoá của buổi bị từ chối với `VALIDATION_FAILED`.
+Khách chỉ bổ sung việc, tổng số sau khi khôi phục việc khoá không quá 30.
+Áp dụng cho buổi sau chỉ sao chép việc khách thêm; từng buổi giữ bản sao dịch
+vụ riêng. Lưu hướng dẫn cập nhật checklist dẫn xuất nhưng không ghi đè
+`snapshots.serviceTasks`. Với VERSIONED, `additionalCareChecklist` loại toàn
+bộ việc khoá, giữ quy trình và danh sách việc khách dặn thêm tách biệt.
+
 `assigned-care.service.js` reads immutable checkout care snapshots for the
 current active assigned employee. When projecting `pets`, it enriches each
 entry in memory with `breedName` resolved from `Pet` and `PetBreed` without

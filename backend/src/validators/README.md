@@ -1,5 +1,13 @@
 # Input validators
 
+`service-tasks.validator.js` kiểm `tasks` tuỳ chọn của dịch vụ: tối đa 15 việc,
+nhãn đã trim dài 1–200 ký tự, `required` boolean và không nhận mã việc do client
+đặt. Lỗi theo dòng nằm ở `fieldErrors["tasks.<index>.label"]`.
+Hàm thuần `utils/medication-task.js:isMedicationTask` dùng chung quy tắc LI-03
+cho danh mục và hướng dẫn chăm sóc, trả `MEDICATION_TASK_NOT_ALLOWED` với câu
+chỉ dẫn dùng thuốc. Việc khoá được miễn kiểm câu chữ ở DTO hướng dẫn; service
+phải xác thực mã thuộc snapshot của buổi trước khi nhận dữ liệu.
+
 `stock-list.validator.js` checks stock tab/search/page filters and bounded history
 cursor queries. Decoded history positions are validated before entering model queries.
 History kind is optional for legacy receipt cursors and restricted to known sources.
