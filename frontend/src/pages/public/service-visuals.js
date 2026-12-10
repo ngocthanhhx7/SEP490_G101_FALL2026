@@ -1,1 +1,1 @@
-export { serviceVisual } from '../../utils/service-visuals.js';
+export { serviceGallery, serviceVisual } from '../../utils/service-visuals.js';

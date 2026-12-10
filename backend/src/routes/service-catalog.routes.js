@@ -1,6 +1,11 @@
+import express, { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { privateResponse } from '../middlewares/private-response.js';
 import { createServiceCatalogController } from '../controllers/service-catalog.controller.js';
-import { Router } from 'express';
+import { createServicePhotoController } from '../controllers/service-photo.controller.js';
+import { SERVICE_PHOTO_LIMITS, SERVICE_PHOTO_TYPES } from '../constants/service-photos.js';
+import { errorPayload } from '../utils/app-error.js';
+import { createMediaAdmission, createAdmissionMiddleware, parseBody } from './private-image.routes.js';
 import {
   requireCsrf,
   requireRoles,
@@ -11,6 +16,7 @@ import { serviceVersionModel } from '../models/service-version.model.js';
 import { servicePolicyVersionModel } from '../models/service-policy-version.model.js';
 import { createSessionService } from '../services/session.service.js';
 import { createServiceCatalogService } from '../services/service-catalog.service.js';
+import { createServicePhotoService } from '../services/service-photo.service.js';
 import { createServiceLocationManagement } from '../services/counter-booking/service-location-management.service.js';
 import { controllerAction } from '../controllers/controller-action.js';
 import { createPublicServicePricing } from '../services/pricing/public-service-pricing.service.js';
@@ -45,6 +51,7 @@ export function serviceCatalogModule({
     groomingBookingEnabled: env.GROOMING_BOOKING_ENABLED === 'true' && config.auth?.enabled === true,
     clock
   });
+  const photos = createServicePhotoController(createServicePhotoService({ connection, clock }));
   const router = Router();
   router.get('/', createServiceCatalogController({ service }).getRoot);
 
@@ -95,7 +102,36 @@ export function serviceCatalogModule({
       csrf,
       createServiceCatalogController({ service }).createAdminByIdPolicies
     );
+    const photoRate = rateLimit({
+      windowMs: 60000,
+      limit: 30,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      keyGenerator: (req) => req.auth.userId
+    });
+    const photoAdmission = createMediaAdmission({ limit: 2 });
+    const parsePhoto = express.raw({ type: SERVICE_PHOTO_TYPES, limit: SERVICE_PHOTO_LIMITS.maxBytes });
+    const uploadPhoto = createAdmissionMiddleware({
+      admission: photoAdmission,
+      work: async (req, res) => {
+        await parseBody(parsePhoto, req, res);
+        return photos.upload(req, res);
+      }
+    });
+    router.post('/admin/:serviceId/photos', ...admin, csrf, photoRate, uploadPhoto);
+    router.put('/admin/:serviceId/photos/:photoIndex', ...admin, csrf, photoRate, uploadPhoto);
+    router.delete('/admin/:serviceId/photos/:photoIndex', ...admin, csrf, photoRate, photos.remove);
+    router.get('/admin/:serviceId/photos/:digest', ...staff, photos.readAdmin);
   }
+
+  const publicPhotoRate = rateLimit({
+    windowMs: 60000,
+    limit: 600,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res) => res.status(429).json(errorPayload(req, 'RATE_LIMITED', 'Too many requests'))
+  });
+  router.get('/:serviceId/photos/:digest', publicPhotoRate, photos.read);
 
   return {
     name: 'service-catalog',

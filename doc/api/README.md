@@ -11,6 +11,7 @@ Thư mục chứa hợp đồng REST, DTO/events, quyền và lỗi để review
 - [Employee scheduling, checkout and dispatch](employee-scheduling-checkout.md).
 - [Google Maps / Goong setup](../deployment/google-goong-maps.md).
 - [Product sales API v1: catalog, cart and Customer product orders](product-sales-v1.md).
+- [Service photos DB storage & media API](service-photos.md).
 
 ## Hồ sơ cá nhân và lịch hẹn
 

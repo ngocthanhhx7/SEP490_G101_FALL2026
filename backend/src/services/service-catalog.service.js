@@ -489,7 +489,7 @@ export function createServiceCatalogService({
   }
 
   async function listAdmin({ includePolicyText = false } = {}) {
-    const services = await Service.find({}).select('code presentation').sort({ code: 1 }).limit(1001).lean();
+    const services = await Service.find({}).select('code presentation photos photosVersion').sort({ code: 1 }).limit(1001).lean();
     if (services.length > 1000) throw new AppError(503, 'CATALOG_SOURCE_LIMIT', 'Catalog exceeds the bounded read budget');
     const ids = services.map((service) => service._id);
     const at = new Date(clock());
@@ -553,6 +553,13 @@ export function createServiceCatalogService({
         latestPolicyVersion: latestPolicyVersion?.version ?? 0,
         locations: service.presentation?.locations ?? [],
         durationMinutes: service.presentation?.durationMinutes ?? null,
+        photosVersion: service.photosVersion ?? 0,
+        photos: (service.photos ?? []).map(({ url, alt, role, position }) => ({
+          url,
+          ...(alt ? { alt } : {}),
+          role,
+          ...(position ? { position } : {})
+        })),
         policy,
         ...(prices ? { price: prices.get(key) ?? null } : {})
       });
@@ -565,7 +572,7 @@ export function createServiceCatalogService({
       invalid('Invalid service workflow selection');
     if (!(await catalogSettings.isEnabledAt(at)))
       return { available: false, services: [] };
-    const serviceDetails = await Service.find({}).select('code presentation').limit(1001).lean();
+    const serviceDetails = await Service.find({}).select('code presentation photos').limit(1001).lean();
     if (serviceDetails.length > 1000) throw new AppError(503, 'CATALOG_SOURCE_LIMIT', 'Catalog exceeds the bounded read budget');
     const parentIds = serviceDetails.map(service => service._id);
     // Select the effective state before filtering ACTIVE so retirement cannot
@@ -595,7 +602,7 @@ export function createServiceCatalogService({
     if (unknownParents.length) {
       // A parent may have been created after the initial read; preserve the
       // existing non-snapshot read contract before classifying it as missing.
-      serviceDetails.push(...await Service.find({ _id: { $in: unknownParents } }).select('code presentation').limit(1001).lean());
+      serviceDetails.push(...await Service.find({ _id: { $in: unknownParents } }).select('code presentation photos').limit(1001).lean());
       if (serviceDetails.length > 1000) throw new AppError(503, 'CATALOG_SOURCE_LIMIT', 'Catalog exceeds the bounded read budget');
     }
     const codes = new Map(
@@ -603,6 +610,19 @@ export function createServiceCatalogService({
     );
     const presentations = serviceDetails.filter(service => service.presentation)
       .map(service => ({ ...service.presentation, serviceId: service._id }));
+    const photoMap = new Map(
+      serviceDetails
+        .filter(service => Array.isArray(service.photos) && service.photos.length > 0)
+        .map(service => [
+          service._id.toString(),
+          service.photos.map(({ url, alt, role, position }) => ({
+            url,
+            ...(alt ? { alt } : {}),
+            role,
+            ...(position ? { position } : {})
+          }))
+        ])
+    );
     const detailMap = new Map(
       presentations.map((item) => {
         const category = normalizeServiceCategory(item.category);
@@ -641,13 +661,18 @@ export function createServiceCatalogService({
         : await priceProvider.getActivePrice(version.serviceId.toString(), at);
       if (!price) continue;
       const rawDetails = detailMap.get(version.serviceId.toString());
+      const servicePhotos = photoMap.get(version.serviceId.toString());
       const unit = String(price.unitLabel ?? '').trim().toLowerCase();
       const needsHomeDuration = rawDetails?.locations?.some(loc => loc === 'HOME' || loc === 'OUTDOOR')
         && unit !== 'ngày' && unit !== 'km';
-      const details = rawDetails
+      const details = (rawDetails || servicePhotos)
         ? {
-            ...rawDetails,
-            ...(needsHomeDuration && !Number.isSafeInteger(rawDetails.durationMinutes)
+            preparation: [],
+            exclusions: [],
+            faq: [],
+            ...(rawDetails ?? {}),
+            ...(servicePhotos ? { photos: servicePhotos } : {}),
+            ...(needsHomeDuration && !Number.isSafeInteger(rawDetails?.durationMinutes)
               ? { durationMinutes: null }
               : {})
           }

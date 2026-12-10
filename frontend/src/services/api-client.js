@@ -51,7 +51,8 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
     }
   }, timeoutMs = 15000 } = {}) {
   return async function request(path, { method = 'GET', body, signal,
-    idempotencyKey, expectedVersion, csrfBootstrap = false, binaryBody, productVersion } = {}) {
+    idempotencyKey, expectedVersion, csrfBootstrap = false, binaryBody, productVersion,
+    servicePhotosVersion, servicePhotoMeta } = {}) {
     if (!/^\/[a-zA-Z0-9]/.test(path) || /[\\#]/.test(path)
       || path.split(/[/?]/).includes('..') || /%2e|%2f|%5c/i.test(path)) {
       throw new ApiError('INVALID_API_PATH');
@@ -69,6 +70,17 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
     if (productVersion !== undefined) {
       if (!Number.isSafeInteger(productVersion) || productVersion < 0) throw new ApiError('INVALID_PRODUCT_VERSION', 422);
       headers.set('X-Product-Version', String(productVersion));
+    }
+    if (servicePhotosVersion !== undefined) {
+      if (!Number.isSafeInteger(servicePhotosVersion) || servicePhotosVersion < 0) {
+        throw new ApiError('INVALID_SERVICE_PHOTOS_VERSION', 422);
+      }
+      headers.set('X-Service-Photos-Version', String(servicePhotosVersion));
+    }
+    if (servicePhotoMeta && typeof servicePhotoMeta === 'object') {
+      if (servicePhotoMeta.role) headers.set('X-Service-Photo-Role', String(servicePhotoMeta.role));
+      if (servicePhotoMeta.alt) headers.set('X-Service-Photo-Alt', encodeURIComponent(String(servicePhotoMeta.alt)));
+      if (servicePhotoMeta.position) headers.set('X-Service-Photo-Position', String(servicePhotoMeta.position));
     }
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     const bootstrapAllowed = csrfBootstrap && method === 'POST' && ['/otp-challenges', '/sessions'].includes(path);
