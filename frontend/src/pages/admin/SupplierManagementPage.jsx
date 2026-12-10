@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiResource } from '../../hooks/useApiResource.js';
-import { Button, Dialog, Notice, Pagination } from '../../components/ui/index.js';
+import { Button, Dialog, Notice, Pagination, Toast } from '../../components/ui/index.js';
 import { ProductPicker } from '../../components/product/ProductPicker.jsx';
 import {
   SUPPLIER_FORM_LIMITS, SUPPLIER_MANAGEMENT_TEXT as TEXT, SUPPLIER_PHONE_INPUT_MAX_LENGTH, SUPPLIER_STATUS_LABELS, SUPPLIER_TABS
 } from '../../constants/supplier-management.js';
 import { PRODUCT_PAGE_SIZE } from '../../constants/product-management.js';
-import { formatPhone, isUncertainOutcome, productErrorText, productMessage } from '../../utils/product-format.js';
-import { parseSupplierEmailInput, parseSupplierPhoneInput, validateSupplierForm } from '../../utils/supplier-validation.js';
+import { isUncertainOutcome, productErrorText, productMessage } from '../../utils/product-format.js';
+import {
+  formatSupplierPhone, parseSupplierEmailInput, parseSupplierPhoneInput, stripSupplierInvisibleChars, validateSupplierForm
+} from '../../utils/supplier-validation.js';
 import '../../components/product/product-shop.css';
 import './product-management.css';
+import './supplier-management.css';
 
 const LIMIT_OF = { name: SUPPLIER_FORM_LIMITS.nameMax, contactName: SUPPLIER_FORM_LIMITS.contactNameMax };
+const NARROW_LAYOUT_QUERY = '(max-width: 74.999rem)';
 
 // The text for a field the API or the form rejected. MSG125 is shown once, under the phone number, for both fields.
 function reasonText(field, reason) {
   if (reason === 'CONTACT_REQUIRED') return field === 'phone' ? productMessage('MSG125') : undefined;
-  if (field === 'phone') return productMessage('MSG03');
+  if (field === 'phone') return TEXT.invalidPhone;
   if (field === 'email') return productMessage('MSG02');
-  if (field === 'productIds') return TEXT.tooManyProducts;
+  if (field === 'productIds') return reason === 'TOO_MANY' ? TEXT.tooManyProducts : TEXT.productNotFound;
   if (field === 'name' && reason === 'DUPLICATE') return productMessage('MSG116');
   if (reason === 'TOO_LONG') return `Tối đa ${LIMIT_OF[field]} ký tự.`;
+  if (reason === 'INVALID') return TEXT.invalidControlChars;
   return productMessage('MSG01');
 }
 
@@ -42,14 +47,14 @@ function Field({ id, label, error, children }) {
 }
 
 const initialValues = (supplier) => ({
-  name: supplier?.name ?? '', contactName: supplier?.contactName ?? '', phone: supplier?.phone ? formatPhone(supplier.phone) : '',
+  name: supplier?.name ?? '', contactName: supplier?.contactName ?? '', phone: supplier?.phone ? formatSupplierPhone(supplier.phone) : '',
   email: supplier?.email ?? '', products: supplier?.products ?? []
 });
 const sameProducts = (a, b) => a.length === b.length && a.every((product, index) => product.id === b[index].id);
 
 // Create and edit share one form. The backend owns the name check, the contact rule and the status.
-function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload, onRefresh, onClose,
-  sessionRevalidation, sessionRecoveryKey }) {
+function SupplierForm({ supplier, api, productApi, onSaved, onStopped, onResumed, onReload, onRefresh, onClose,
+  onDirtyChange, focusToken, sessionRevalidation, sessionRecoveryKey }) {
   const creating = !supplier;
   const sessionUnavailable = sessionRevalidation === 'checking' || sessionRevalidation === 'error';
   const [values, setValues] = useState(() => initialValues(supplier));
@@ -58,12 +63,40 @@ function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload,
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const lock = useRef(false);
+  const panelRef = useRef(null);
+  const nameInputRef = useRef(null);
   const start = initialValues(supplier);
   const dirty = values.name !== start.name || values.contactName !== start.contactName || values.phone !== start.phone
     || values.email !== start.email || !sameProducts(values.products, start.products);
   const change = (field) => (event) => setValues((current) => ({ ...current, [field]: event.target.value }));
   const errorOf = (field) => (errors[field] ? reasonText(field, errors[field]) : undefined);
-  const invalidProps = (field) => (errors[field] ? { 'aria-invalid': true, 'aria-describedby': `supplier-${field}-error` } : {});
+  const errorIdOf = (field) => {
+    if (errorOf(field)) return `supplier-${field}-error`;
+    if (field === 'email' && errors.email === 'CONTACT_REQUIRED' && errorOf('phone')) return 'supplier-phone-error';
+    return undefined;
+  };
+  const invalidProps = (field) => {
+    if (!errors[field]) return {};
+    const describedBy = errorIdOf(field);
+    return describedBy ? { 'aria-invalid': true, 'aria-describedby': describedBy } : { 'aria-invalid': true };
+  };
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
+
+  useEffect(() => {
+    if (!focusToken) return;
+    const isNarrow = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia(NARROW_LAYOUT_QUERY).matches;
+    if (!isNarrow) return;
+    panelRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    nameInputRef.current?.focus?.({ preventScroll: true });
+  }, [focusToken]);
 
   // Runs one call at a time; resolves to nothing, putting the reason on the form when the call fails.
   async function run(operation, done) {
@@ -91,21 +124,24 @@ function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload,
     setErrors(found); setFailure(null);
     if (Object.keys(found).length > 0) return;
     const fields = {
-      name: values.name, contactName: values.contactName, phone: parseSupplierPhoneInput(values.phone).value,
-      email: parseSupplierEmailInput(values.email).value, productIds: values.products.map((product) => product.id)
+      name: stripSupplierInvisibleChars(values.name),
+      contactName: stripSupplierInvisibleChars(values.contactName),
+      phone: parseSupplierPhoneInput(values.phone).value,
+      email: parseSupplierEmailInput(values.email).value,
+      productIds: values.products.map((product) => product.id)
     };
     run(() => (creating ? api.createSupplier(fields) : api.updateSupplier(supplier.id, { version: supplier.version, ...fields })),
       (saved) => onSaved(saved, { created: creating }));
   }
 
-  return <aside className="pwc-shop-panel pwc-pm-form" aria-label={creating ? 'Thêm nhà cung cấp' : 'Sửa nhà cung cấp'}>
+  return <aside ref={panelRef} className="pwc-shop-panel pwc-pm-form pwc-sm-form" aria-label={creating ? 'Thêm nhà cung cấp' : 'Sửa nhà cung cấp'}>
     <div className="pwc-pm-form-header">
       <h2>{creating ? 'Thêm nhà cung cấp' : 'Sửa nhà cung cấp'}</h2>
       <Button variant="ghost" onClick={onClose}>Đóng</Button>
     </div>
     <form onSubmit={submit} noValidate>
       <Field id="supplier-name" label="Tên nhà cung cấp" error={errorOf('name')}>
-        <input id="supplier-name" className="pwc-shop-field" value={values.name} maxLength={SUPPLIER_FORM_LIMITS.nameMax} autoComplete="off"
+        <input ref={nameInputRef} id="supplier-name" className="pwc-shop-field" value={values.name} maxLength={SUPPLIER_FORM_LIMITS.nameMax} autoComplete="off"
           onChange={change('name')} {...invalidProps('name')} />
       </Field>
       <Field id="supplier-contactName" label="Người liên hệ" error={errorOf('contactName')}>
@@ -137,14 +173,14 @@ function SupplierForm({ supplier, api, productApi, onSaved, onChanged, onReload,
     </>}
     {!creating && supplier.status === 'STOPPED' && <>
       <button type="button" className="pwc-shop-outline-button pwc-pm-status" disabled={busy || dirty || sessionUnavailable}
-        onClick={() => run(() => api.resumeSupplier(supplier.id, supplier.version), onChanged)}>Hợp tác lại</button>
+        onClick={() => run(() => api.resumeSupplier(supplier.id, supplier.version), onResumed)}>Hợp tác lại</button>
       {dirty && <p className="pwc-shop-hint">{TEXT.saveFirst}</p>}
     </>}
     {confirmStop && <Dialog open onClose={() => setConfirmStop(false)} title="Ngừng hợp tác" intent="destructive"
       description={productMessage('MSG118', { supplier: supplier.name })}
       footer={<>
         <Button variant="secondary" onClick={() => setConfirmStop(false)}>Không ngừng</Button>
-        <Button variant="danger" onClick={() => run(() => api.stopSupplier(supplier.id, supplier.version), onChanged)}>Ngừng hợp tác</Button>
+        <Button variant="danger" onClick={() => run(() => api.stopSupplier(supplier.id, supplier.version), onStopped)}>Ngừng hợp tác</Button>
       </>} />}
   </aside>;
 }
@@ -156,15 +192,32 @@ export function SupplierManagementPage({ api, productApi, sessionRevalidation = 
   const [editing, setEditing] = useState(null);
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState(null);
-  const [createFormRevision, setCreateFormRevision] = useState(0);
+  const [toast, setToast] = useState(null);
+  const [formDirty, setFormDirty] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const [lastCounts, setLastCounts] = useState(null);
   const [sessionRecoveryKey, setSessionRecoveryKey] = useState(0);
+  const formRevisionRef = useRef(0);
   const previousRevalidation = useRef(sessionRevalidation);
 
-  const load = useCallback(({ signal }) => api.listSuppliers({ status: tab, page, limit: PRODUCT_PAGE_SIZE }, { signal }), [api, tab, page]);
-  const resource = useApiResource(load);
+  const load = useCallback(async ({ signal }) => {
+    const result = await api.listSuppliers({ status: tab, page, limit: PRODUCT_PAGE_SIZE }, { signal });
+    return { ...result, meta: { ...result.meta, tab } };
+  }, [api, tab, page]);
+  const resource = useApiResource(load, { keepPreviousData: true });
+  const refreshing = Boolean(resource.refreshing);
+  const switchingTab = Boolean(resource.meta?.tab && resource.meta.tab !== tab);
+  const showLoadingNotice = resource.status === 'loading' || switchingTab;
+  const sameTabRefreshing = Boolean(refreshing && !switchingTab);
   const suppliers = resource.data ?? [];
   const pageMeta = resource.meta?.page;
-  const counts = resource.meta?.counts;
+  const counts = resource.meta?.counts ?? lastCounts;
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  useEffect(() => {
+    if (resource.meta?.counts) setLastCounts(resource.meta.counts);
+  }, [resource.meta?.counts]);
+
   useEffect(() => {
     if (previousRevalidation.current !== 'idle' && sessionRevalidation === 'idle') {
       resource.retry();
@@ -173,23 +226,78 @@ export function SupplierManagementPage({ api, productApi, sessionRevalidation = 
     previousRevalidation.current = sessionRevalidation;
   }, [sessionRevalidation, resource.retry]);
 
+  useEffect(() => {
+    if (refreshing || switchingTab || resource.status !== 'empty' || !pageMeta || pageMeta.page !== page) return;
+    if (page > 1 && pageMeta.total > 0) {
+      const lastPage = Math.max(1, Math.ceil(pageMeta.total / pageMeta.limit));
+      if (lastPage < page) setPage(lastPage);
+    }
+  }, [resource.status, refreshing, switchingTab, pageMeta, page]);
+
   async function open(id) {
     setOpening(true); setNotice(null);
     try {
-      setEditing({ supplier: await api.readSupplier(id) });
+      const loaded = await api.readSupplier(id);
+      const revision = ++formRevisionRef.current;
+      setFormDirty(false);
+      setEditing({ supplier: loaded, revision, focusToken: revision });
     } catch (error) {
       setNotice({ kind: 'error', text: failureText(error) });
       if (error?.code === 'RESOURCE_NOT_FOUND') resource.retry();
     } finally { setOpening(false); }
   }
-  function saved(supplier) {
-    setEditing({ supplier });
-    setNotice({ kind: 'ok', text: productMessage('MSG117', { name: supplier.name }) });
+
+  function runAction(action) {
+    setPendingAction(null);
+    if (action.type === 'open') {
+      if (opening || refreshing) return;
+      open(action.id);
+      return;
+    }
+    setFormDirty(false);
+    if (action.type === 'create') {
+      const revision = ++formRevisionRef.current;
+      setEditing({ supplier: null, revision, focusToken: revision });
+      setNotice(null);
+    } else if (action.type === 'close') {
+      setEditing(null);
+    }
+  }
+
+  function guardUnsaved(action) {
+    if (editing && formDirty) {
+      setPendingAction(action);
+      return;
+    }
+    runAction(action);
+  }
+
+  function onRowClick(event, id) {
+    if (opening || refreshing) return;
+    if (typeof event.target?.closest === 'function' && event.target.closest('button, a, input, select, textarea')) return;
+    if (typeof window !== 'undefined' && window.getSelection?.()?.toString()) return;
+    guardUnsaved({ type: 'open', id });
+  }
+
+  function finishMutation(supplier, toastText) {
+    const revision = ++formRevisionRef.current;
+    setFormDirty(false);
+    setEditing({ supplier, revision, focusToken: 0 });
+    setNotice(null);
+    setToast((previous) => ({ id: (previous?.id ?? 0) + 1, text: toastText }));
     resource.retry();
   }
+
+  const saved = (supplier) => finishMutation(supplier, productMessage('MSG117', { name: supplier.name }));
+  const stopped = (supplier) => finishMutation(supplier, TEXT.stopped.replace('{name}', supplier.name));
+  const resumed = (supplier) => finishMutation(supplier, TEXT.resumed.replace('{name}', supplier.name));
+
   async function reload() {
     try {
-      setEditing({ supplier: await api.readSupplier(editing.supplier.id) });
+      const loaded = await api.readSupplier(editing.supplier.id);
+      const revision = ++formRevisionRef.current;
+      setFormDirty(false);
+      setEditing({ supplier: loaded, revision, focusToken: 0 });
       setNotice(null);
       resource.retry();
     } catch (error) {
@@ -197,15 +305,15 @@ export function SupplierManagementPage({ api, productApi, sessionRevalidation = 
     }
   }
 
-  return <section className="pwc-shop" aria-labelledby="supplier-management-title">
+  const listBusy = opening || sameTabRefreshing || showLoadingNotice;
+
+  return <section className="pwc-shop pwc-sm-page" aria-labelledby="supplier-management-title">
     <div className="pwc-pm-header">
       <div>
         <h1 id="supplier-management-title">Nhà cung cấp</h1>
         <p className="pwc-shop-lead">Thêm, sửa và ngừng hợp tác với các nhà cung cấp hàng cho cửa hàng.</p>
       </div>
-      <button type="button" className="pwc-shop-primary-button pwc-pm-add" onClick={() => {
-        setCreateFormRevision((value) => value + 1); setEditing({ supplier: null }); setNotice(null);
-      }}>+ Thêm nhà cung cấp</button>
+      <button type="button" className="pwc-shop-primary-button pwc-pm-add" onClick={() => guardUnsaved({ type: 'create' })}>+ Thêm nhà cung cấp</button>
     </div>
     <div className="pwc-shop-chip-row" role="group" aria-label="Lọc nhà cung cấp theo trạng thái hợp tác">
       {SUPPLIER_TABS.map(([key, label]) => <button key={key} type="button" className="pwc-shop-chip" aria-pressed={tab === key}
@@ -213,32 +321,64 @@ export function SupplierManagementPage({ api, productApi, sessionRevalidation = 
     </div>
     {notice && <p className={`pwc-shop-alert pwc-shop-alert--${notice.kind}`} style={{ marginTop: '1rem' }}
       role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
-    <div className="pwc-shop-split" style={{ marginTop: '1rem' }}>
-      <div>
-        {resource.status === 'loading' && <Notice state="loading" title="Đang tải nhà cung cấp…" />}
-        {resource.status === 'forbidden' && <Notice state="forbidden" title={TEXT.noPermission} />}
-        {resource.status === 'error' && <Notice state="error" title={TEXT.loadFailed}
+    <Toast key={toast?.id ?? 0} message={toast?.text ?? ''} onClose={dismissToast} />
+    <div className={`pwc-shop-split pwc-sm-split${editing ? ' has-editor' : ''}`}>
+      <div className={`pwc-sm-list-region${sameTabRefreshing ? ' is-refreshing' : ''}`} aria-busy={showLoadingNotice || sameTabRefreshing}>
+        {sameTabRefreshing && <p className="pwc-sm-refreshing" role="status">
+          <span className="pwc-sm-spinner" aria-hidden="true" />
+          {TEXT.refreshing}
+        </p>}
+        {showLoadingNotice && <Notice state="loading" title="Đang tải nhà cung cấp…" />}
+        {!showLoadingNotice && resource.status === 'forbidden' && <Notice state="forbidden" title={TEXT.noPermission} />}
+        {!showLoadingNotice && resource.status === 'error' && <Notice state="error" title={TEXT.loadFailed}
           action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
-        {resource.status === 'empty' && <Notice state="empty" title={TEXT.empty} />}
-        {resource.status === 'success' && <div className="pwc-shop-panel pwc-shop-table-wrap">
-          <table className="pwc-shop-table pwc-shop-table--wide">
-            <thead><tr><th>Nhà cung cấp</th><th>Số điện thoại</th><th>Sản phẩm</th><th>Trạng thái</th><th><span className="pwc-visually-hidden">Sửa</span></th></tr></thead>
-            <tbody>{suppliers.map((supplier) => <tr key={supplier.id} className={supplier.id === editing?.supplier?.id ? 'is-selected' : undefined}>
-              <td><strong>{supplier.name}</strong>{supplier.contactName && <><br /><small>Người liên hệ: {supplier.contactName}</small></>}</td>
-              <td>{supplier.phone ? formatPhone(supplier.phone) : '—'}</td>
-              <td>{supplier.productCount} sản phẩm</td>
-              <td><span className={`pwc-shop-status ${supplier.status === 'ACTIVE' ? 'pwc-shop-status--done' : 'pwc-shop-status--muted'}`}>{SUPPLIER_STATUS_LABELS[supplier.status]}</span></td>
-              <td><button type="button" className="pwc-shop-link-button" disabled={opening} aria-label={`Sửa nhà cung cấp ${supplier.name}`}
-                onClick={() => open(supplier.id)}>Sửa</button></td>
-            </tr>)}</tbody>
+        {!showLoadingNotice && resource.status === 'empty' && <Notice state="empty" title={TEXT.empty} />}
+        {!showLoadingNotice && resource.status === 'success' && <div className="pwc-shop-panel pwc-shop-table-wrap pwc-sm-table-wrap">
+          <table className="pwc-shop-table pwc-sm-table" role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader">Nhà cung cấp</th><th role="columnheader">Số điện thoại / Email</th><th role="columnheader">Sản phẩm</th><th role="columnheader">Trạng thái</th><th role="columnheader"><span className="pwc-visually-hidden">Sửa</span></th></tr></thead>
+            <tbody role="rowgroup">{suppliers.map((supplier) => {
+              const rowClass = ['pwc-sm-row', supplier.id === editing?.supplier?.id ? 'is-selected' : '', listBusy ? 'is-disabled' : '']
+                .filter(Boolean).join(' ');
+              return <tr key={supplier.id} role="row" className={rowClass} onClick={(event) => onRowClick(event, supplier.id)}>
+                <td role="cell">
+                  <strong>{supplier.name}</strong>
+                  {supplier.contactName && <><br /><small className="pwc-sm-contact-person">Người liên hệ: {supplier.contactName}</small></>}
+                </td>
+                <td role="cell">
+                  <span className="pwc-sm-contact-label">Liên hệ: </span>
+                  {supplier.phone
+                    ? <span className="pwc-sm-phone">{formatSupplierPhone(supplier.phone)}</span>
+                    : supplier.email
+                      ? <span className="pwc-sm-contact-email">{supplier.email}</span>
+                      : <span>—</span>}
+                </td>
+                <td role="cell">{supplier.productCount} sản phẩm</td>
+                <td role="cell"><span className={`pwc-shop-status ${supplier.status === 'ACTIVE' ? 'pwc-shop-status--done' : 'pwc-shop-status--muted'}`}>{SUPPLIER_STATUS_LABELS[supplier.status]}</span></td>
+                <td role="cell">
+                  <button type="button" className="pwc-shop-link-button pwc-sm-edit-button" disabled={listBusy}
+                    aria-label={`Sửa nhà cung cấp ${supplier.name}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (!listBusy) guardUnsaved({ type: 'open', id: supplier.id });
+                    }}>Sửa</button>
+                </td>
+              </tr>;
+            })}</tbody>
           </table>
         </div>}
-        {(resource.status === 'success' || resource.status === 'empty') && pageMeta && <Pagination {...pageMeta} itemLabel="nhà cung cấp"
-          onPageChange={(next) => { setPage(next); setNotice(null); }} />}
+        {!showLoadingNotice && (resource.status === 'success' || resource.status === 'empty') && pageMeta && <Pagination {...pageMeta} itemLabel="nhà cung cấp"
+          disabled={sameTabRefreshing} onPageChange={(next) => { setPage(next); setNotice(null); }} />}
       </div>
-      {editing && <SupplierForm key={editing.supplier ? `${editing.supplier.id}:${editing.supplier.version}` : `new:${createFormRevision}`} supplier={editing.supplier}
-        api={api} productApi={productApi} onSaved={saved} onChanged={saved} onReload={reload} onRefresh={resource.retry}
-        onClose={() => setEditing(null)} sessionRevalidation={sessionRevalidation} sessionRecoveryKey={sessionRecoveryKey} />}
+      {editing && <SupplierForm key={editing.supplier ? `${editing.supplier.id}:${editing.supplier.version}:${editing.revision}` : `new:${editing.revision}`} supplier={editing.supplier}
+        api={api} productApi={productApi} onSaved={saved} onStopped={stopped} onResumed={resumed} onReload={reload} onRefresh={resource.retry}
+        onClose={() => guardUnsaved({ type: 'close' })} onDirtyChange={setFormDirty} focusToken={editing.focusToken}
+        sessionRevalidation={sessionRevalidation} sessionRecoveryKey={sessionRecoveryKey} />}
     </div>
+    {pendingAction && <Dialog open onClose={() => setPendingAction(null)} title={TEXT.discardTitle}
+      description={TEXT.discardDescription} intent="destructive"
+      footer={<>
+        <Button variant="secondary" onClick={() => setPendingAction(null)}>{TEXT.keepEditing}</Button>
+        <Button variant="danger" onClick={() => runAction(pendingAction)}>{TEXT.discardChanges}</Button>
+      </>} />}
   </section>;
 }
