@@ -39,14 +39,14 @@ function ActionQueue({ items }) {
     <div className="pwc-sales-dashboard__section-heading"><div><h2 id="sales-actions-title">Cần xử lý tiếp</h2>
       <p>Mở đúng đơn hoặc phiếu để tiếp tục xử lý.</p></div></div>
     {items.length === 0 ? <p className="pwc-sales-dashboard__empty">Hiện chưa có đơn hoặc phiếu chờ xử lý.</p>
-      : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table">
+      : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table pwc-sales-dashboard__table--actions">
         <thead><tr><th scope="col">Mã</th><th scope="col">Việc cần làm</th><th scope="col">Thời điểm cần chú ý</th><th scope="col"><span className="pwc-visually-hidden">Thao tác</span></th></tr></thead>
         <tbody>{items.map(item => { const [timeLabel, time] = actionTime(item); return <tr key={`${item.kind}-${item.id}`}>
-          <td><strong>{item.code}</strong></td>
-          <td>{ACTIONS[item.kind].label}<small>{ACTIONS[item.kind].status}</small></td>
-          <td>{timeLabel}<small>{time ? formatOrderDateTime(time) : 'Chưa ghi nhận'}
+          <td className="pwc-sales-dashboard__code" data-label="Mã"><strong>{item.code}</strong></td>
+          <td className="pwc-sales-dashboard__detail-cell" data-label="Việc cần làm"><span className="pwc-sales-dashboard__cell-primary">{ACTIONS[item.kind].label}</span><small>{ACTIONS[item.kind].status}</small></td>
+          <td className="pwc-sales-dashboard__detail-cell" data-label="Thời điểm cần chú ý"><span className="pwc-sales-dashboard__cell-primary">{timeLabel}</span><small className="pwc-sales-dashboard__time-detail"><span>{time ? formatOrderDateTime(time) : 'Chưa ghi nhận'}</span>
             {item.isOverdue && <span className="pwc-sales-dashboard__overdue">Quá hạn lấy hàng</span>}</small></td>
-          <td><Link className="pwc-sales-dashboard__action-link" to={actionPath(item)} aria-label={`Mở ${item.code}`}>
+          <td className="pwc-sales-dashboard__action-cell"><Link className="pwc-sales-dashboard__action-link" to={actionPath(item)} aria-label={`Mở ${item.code}`}>
             Mở <ArrowRight size={16} aria-hidden="true" />
           </Link></td>
         </tr>; })}</tbody>
@@ -61,11 +61,15 @@ function LowStockItems({ items }) {
         Mở Tồn kho <ArrowRight size={16} aria-hidden="true" />
       </Link></div>
     {items.length === 0 ? <p className="pwc-sales-dashboard__empty">Không có sản phẩm nào dưới ngưỡng cảnh báo.</p>
-      : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table">
+      : <div className="pwc-sales-dashboard__table-wrap"><table className="pwc-sales-dashboard__table pwc-sales-dashboard__table--stock">
         <thead><tr><th scope="col">Mã SP</th><th scope="col">Sản phẩm</th><th scope="col">Tồn thực tế</th><th scope="col">Đang giữ</th><th scope="col">Có thể bán</th></tr></thead>
-        <tbody>{items.map(item => <tr key={item.id}><td>{item.code}</td><td><strong>{item.name}</strong></td>
-          <td>{item.stockOnHand.toLocaleString('vi-VN')}</td><td>{item.quantityHeld.toLocaleString('vi-VN')}</td>
-          <td><strong>{item.available.toLocaleString('vi-VN')}</strong></td></tr>)}</tbody>
+        <tbody>{items.map(item => <tr key={item.id}>
+          <td className="pwc-sales-dashboard__code" data-label="Mã SP">{item.code}</td>
+          <td className="pwc-sales-dashboard__product-name" data-label="Sản phẩm"><strong>{item.name}</strong></td>
+          <td className="pwc-sales-dashboard__stock-metric pwc-sales-dashboard__stock-metric--onhand" data-label="Tồn thực tế">{item.stockOnHand.toLocaleString('vi-VN')}</td>
+          <td className="pwc-sales-dashboard__stock-metric pwc-sales-dashboard__stock-metric--held" data-label="Đang giữ">{item.quantityHeld.toLocaleString('vi-VN')}</td>
+          <td className="pwc-sales-dashboard__stock-metric pwc-sales-dashboard__stock-metric--available" data-label="Có thể bán"><strong>{item.available.toLocaleString('vi-VN')}</strong></td>
+        </tr>)}</tbody>
       </table></div>}
   </section>;
 }
@@ -73,7 +77,7 @@ function LowStockItems({ items }) {
 export function SaleStaffDashboardPage() {
   const resource = useApiResource(readSaleStaffDashboard);
 
-  return <section className="workspace-page">
+  return <section className="workspace-page pwc-sales-dashboard">
     <header className="pwc-sales-dashboard__heading">
       <h1>Tổng quan</h1>
       <p>Việc cần làm ở cửa hàng. Bấm vào từng ô để mở danh sách.</p>
@@ -88,7 +92,7 @@ export function SaleStaffDashboardPage() {
           <span className="pwc-sales-dashboard__icon"><Icon size={20} aria-hidden="true" /></span>
           <h2>{label}</h2>
           <span className="pwc-sales-dashboard__count">{resource.data.counts[key].toLocaleString('vi-VN')}</span>
-          <span className="pwc-sales-dashboard__link">{linkLabel} <ArrowRight size={16} aria-hidden="true" /></span>
+          <span className="pwc-sales-dashboard__link">{linkLabel}<ArrowRight className="pwc-sales-dashboard__link-arrow" size={15} aria-hidden="true" /></span>
         </Link>)}
       </div>
       <ActionQueue items={resource.data.actionQueue} />
