@@ -1,11 +1,9 @@
 import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, CalendarDays, Crown, Medal } from 'lucide-react';
+import { Award, CalendarDays, Crown, Mail, Medal, Phone, ShieldCheck } from 'lucide-react';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import { Button, Input, Notice } from '../../components/ui/index.js';
-import { Mail, Phone, ShieldCheck } from 'lucide-react';
 import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -80,22 +78,6 @@ function tierLabel(code) {
 
 const tierIcons = { MEMBER: Award, SILVER: Medal, GOLD: Crown };
 
-function validateEmergencyContact(contact) {
-  const name = typeof contact.name === 'string' ? normalizeNamePart(contact.name) : '';
-  const phone = typeof contact.phone === 'string' ? contact.phone.trim() : '';
-  const relationship = typeof contact.relationship === 'string' ? contact.relationship.trim() : '';
-  const empty = !name && !phone && !relationship;
-  const errors = {};
-  if (!empty) {
-    if (!name) errors.name = 'Nhập tên người liên hệ.';
-    else if (name.length < 2 || name.length > 50 || /[^\p{L} ]/u.test(name) || /[\u0000-\u001f\u007f]/u.test(contact.name)) errors.name = 'Tên gồm 2–50 chữ cái và khoảng trắng.';
-    if (!/^(?:0\d{9}|\+84\d{9})$/.test(phone)) errors.phone = 'Nhập số điện thoại Việt Nam hợp lệ.';
-    if (!relationship) errors.relationship = 'Nhập mối quan hệ.';
-    else if (relationship.length > 40 || /[\u0000-\u001f\u007f]/u.test(relationship)) errors.relationship = 'Mối quan hệ không được quá 40 ký tự.';
-  }
-  return { errors, valid: Object.keys(errors).length === 0, value: empty ? null : { name, phone, relationship } };
-}
-
 function formatDiscountPercent(discountBps) {
   if (!Number.isSafeInteger(discountBps) || discountBps < 0) return '0%';
   return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(discountBps / 100)}%`;
@@ -146,9 +128,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     () => validateStructuredName({ familyAndMiddleName: family, givenName: given }, { maxTotal: 50, lettersOnly: true }),
     [family, given]
   );
-  const emergencyContact = personal.emergencyContact ?? profile.data?.emergencyContact ?? { name: '', phone: '', relationship: '' };
-  const emergencyValidation = validateEmergencyContact(emergencyContact);
-  const emergencyChanged = Object.hasOwn(personal, 'emergencyContact');
   const canSave = Boolean(hasPersonalDraft && (!namesChanged || nameValidation.valid)
     && (!customer || !emergencyChanged || emergencyValidation.valid));
   const [savePending, setSavePending] = useState(false);
@@ -274,6 +253,8 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
       </span>
       {revealError[channel] && <span className="pwc-field-error" role="alert">{revealError[channel]}</span>}
     </div>;
+  }
+
   function editEmergency(field, value) {
     setPersonal(previous => ({
       ...previous,
@@ -459,17 +440,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     </Button>
   )}
 </div>
-            <select className="pwc-control" value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
-              onChange={event => editPersonal('gender', event.target.value || null)}>
-              <option value="">Chưa cung cấp</option><option value="MALE">Nam</option><option value="FEMALE">Nữ</option>
-              <option value="OTHER">Khác</option><option value="UNDISCLOSED">Không muốn chia sẻ</option>
-            </select>
-          </label>}
-          {!customer && <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>}
-          <div className="customer-profile-actions">
-            <Button type="submit" loading={savePending} loadingLabel="Đang lưu…" disabled={avatarBusy || !canSave}>Lưu thay đổi</Button>
-            {customer && <Button type="button" variant="ghost" onClick={cancelDraft} disabled={avatarBusy || savePending || !hasPersonalDraft}>Hủy</Button>}
-          </div>
         </form>
         {saveError && <Notice state="error" title="Chưa xác nhận thay đổi"
           action={<Button variant="secondary" onClick={() => { setSaveError(''); profile.retry(); }}>Tải lại hồ sơ</Button>}>

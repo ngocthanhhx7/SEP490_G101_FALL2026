@@ -51,8 +51,6 @@ const complaintTx = {
   bookingComplaints: async () => complaintState.records,
   bookingIncidents: async bookingId => complaintIncidents.get(bookingId) ?? [],
   getComplaint: async id => complaintState.records.find(record => record.id === id) ?? null,
-  getCustomerName: async () => 'Khách hàng thử',
-  getPhone: async () => null,
   assertEvidence: async () => undefined,
   changeHold: async (_booking, complaintId) => complaintState.holds.push(complaintId),
   createComplaint: async record => { complaintState.records.push(record); return record; },

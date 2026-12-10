@@ -8,7 +8,7 @@ export function PetCareFields({ fields, draft, change, disabled, errors = {} }) 
     const value = draft.careProfile[key], label = PET_CARE_LABELS[key], error = errors[key];
     const update = next => change({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, [key]: next } });
     return <div className={`pet-care-field ${key === 'vaccination' ? 'pet-care-field--vaccines' : ''}`} key={key}>
-      <Select label={label} aria-label={`Tình trạng thông tin: ${label}`} value={value.status} disabled={disabled} onChange={e => { setErrors(current => ({ ...current, [key]: '' })); update({ status: e.target.value, value: '' }); }}>
+      <Select label={label} aria-label={`Tình trạng thông tin: ${label}`} value={value.status} disabled={disabled} onChange={e => update({ status: e.target.value, value: '' })}>
         {value.status === 'NOT_PROVIDED' && <option value="NOT_PROVIDED" disabled>Chưa cung cấp</option>}
         <option value="UNKNOWN">Tôi chưa biết</option><option value="KNOWN">Tôi có thông tin</option>
       </Select>

@@ -52,7 +52,7 @@ beforeAll(async () => {
   models = identityModels(connection);
   await Promise.all(Object.values(models).map(model => model.syncIndexes()));
   contactCrypto = createContactCrypto({ lookupSecret: SECRETS.lookup, encryptionKey: SECRETS.encryption });
-  const config = loadConfig({ NODE_ENV: 'test', MONGO_URI: replica.getUri(), MONGO_DB: 'pwc_customer_profile_test' });
+  const config = loadConfig({ NODE_ENV: 'test', MONGO_URI: replica.getUri(), MONGO_DB: 'pwc_customer_profile_test', RATE_LIMIT_MAX: '1000' });
   app = createApp({ config, connection, lifecycle: { draining: false },
     portOverrides: { session: {
       authenticate: async req => sessions.get(req.get('X-Synthetic-User')) ?? null,
