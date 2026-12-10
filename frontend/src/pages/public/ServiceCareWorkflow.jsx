@@ -1,10 +1,11 @@
-import { CheckCheck, ClipboardList, HeartHandshake } from 'lucide-react';
+import { useState } from 'react';
 import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
+import { PwcServiceIcon } from '../../components/ui/PwcServiceIcon.jsx';
 
 const PHASES = [
-  ['CHECK_IN', 'Tiếp nhận', ClipboardList],
-  ['EXECUTION', 'Chăm sóc', HeartHandshake],
-  ['CHECK_OUT', 'Bàn giao', CheckCheck]
+  ['CHECK_IN', 'Tiếp nhận', 'phase-checkin'],
+  ['EXECUTION', 'Chăm sóc', 'phase-care'],
+  ['CHECK_OUT', 'Bàn giao', 'phase-checkout']
 ];
 const LABELS = {
   ...SERVICE_LOCATION_LABELS,
@@ -19,6 +20,28 @@ function isHttpsSource(value) {
   } catch {
     return false;
   }
+}
+
+function PhaseVisual({ photo, stageNumber, label, iconName }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="pwc-care-phase-visual">
+      {photo?.src && !failed ? (
+        <img
+          src={photo.src}
+          alt={photo.alt || label}
+          style={photo.position ? { objectPosition: photo.position } : undefined}
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="pwc-care-phase-fallback" aria-hidden="true">
+          <PwcServiceIcon name={iconName} size={40} />
+        </div>
+      )}
+      <span className="pwc-care-phase-pill">Bước {stageNumber}</span>
+    </div>
+  );
 }
 
 function Step({ step, stepNumber }) {
@@ -53,21 +76,30 @@ function Step({ step, stepNumber }) {
   );
 }
 
-export function ServiceCareWorkflow({ workflow }) {
+export function ServiceCareWorkflow({ workflow, stepPhotos = {} }) {
   return (
     <section className="pwc-detail-section pwc-service-care-workflow" id="care-workflow" tabIndex={-1} aria-labelledby="pwc-service-care-title">
-      <h2 id="pwc-service-care-title">Quy trình chăm sóc của dịch vụ</h2>
+      <div className="pwc-section-heading-row">
+        <h2 id="pwc-service-care-title">Quy trình chăm sóc của dịch vụ</h2>
+        <span className="pwc-section-sub">Chạm từng mục để xem hướng dẫn chi tiết</span>
+      </div>
       <div className="pwc-detail-care-phases">
-        {PHASES.map(([phase, label, PhaseIcon], phaseIndex) => {
+        {PHASES.map(([phase, label, iconName], phaseIndex) => {
           const steps = workflow.steps.filter(step => step.phase === phase);
           return steps.length > 0 && (
             <article key={phase} className="pwc-care-phase-card">
+              <PhaseVisual
+                photo={stepPhotos[phase]}
+                stageNumber={phaseIndex + 1}
+                label={label}
+                iconName={iconName}
+              />
               <div className="pwc-care-phase-head">
                 <span className="pwc-care-phase-icon" aria-hidden="true">
-                  <PhaseIcon size={18} />
+                  <PwcServiceIcon name={iconName} size={22} />
                 </span>
                 <div>
-                  <span className="pwc-care-phase-stage">Bước {phaseIndex + 1}</span>
+                  <span className="pwc-care-phase-stage">Bước {phaseIndex + 1} · {steps.length} đầu việc</span>
                   <h3>{label}</h3>
                 </div>
               </div>

@@ -93,5 +93,13 @@
     "artist": "Jocelyn Augustino",
     "license": "Public domain",
     "changes": "Resized and converted to WebP; displayed with object-fit cover."
+  },
+  {
+    "file": "brand-media/*.webp",
+    "title": "PawWorldCare branded service and care-workflow illustration set (25 WebP images)",
+    "source": "Generated in-repo / AI-assisted studio media set for PawWorldCare service catalog details and care steps",
+    "artist": "PawWorldCare team asset",
+    "license": "Project asset (illustrative only; depicts PawWorldCare uniform styling for service clarity)",
+    "changes": "Encoded to WebP (1200x900 heroes/galleries and 960x600 workflow steps) and provisioned into MongoDB servicephotos."
   }
 ]

@@ -1,0 +1,539 @@
+{
+  "version": 1,
+  "brand": "PawWorldCare",
+  "description": "Ảnh minh họa đội ngũ nhân viên PawWorldCare người Việt Nam trong đồng phục áo polo kem và tạp dề tím logo chân cam phục vụ 14 dịch vụ chăm sóc thú cưng.",
+  "services": {
+    "pet-bathing": [
+      {
+        "file": "hero-pet-bathing.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare tắm gội và tạo bọt dịu nhẹ cho cún cưng tại khu spa",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-spa-result.webp",
+        "role": "GALLERY",
+        "alt": "Thú cưng sạch thơm, lông bồng bềnh sau buổi tắm spa cùng nhân viên PawWorldCare",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-grooming-tools.webp",
+        "role": "GALLERY",
+        "alt": "Khăn sạch, lược chải và dụng cụ spa chuyên dụng chuẩn bị trước buổi tắm",
+        "position": "50% 50%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Quầy lễ tân PawWorldCare tiếp nhận thú cưng và kiểm tra tình trạng lông da trước khi tắm",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Chuyên viên PawWorldCare chăm sóc, sấy chải nhẹ nhàng trong không gian sáng sạch",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Nhân viên PawWorldCare bàn giao thú cưng và ghi nhận sau buổi chăm sóc với khách hàng",
+        "position": "50% 25%"
+      }
+    ],
+    "hair-trimming": [
+      {
+        "file": "hero-hair-trimming.webp",
+        "role": "HERO",
+        "alt": "Chuyên viên PawWorldCare cắt tỉa tạo kiểu lông gọn gàng cho thú cưng trên bàn grooming",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-grooming-tools.webp",
+        "role": "GALLERY",
+        "alt": "Bộ kéo, tông đơ và lược chải lông được vệ sinh sạch sẽ tại trạm làm đẹp PawWorldCare",
+        "position": "50% 50%"
+      },
+      {
+        "file": "gallery-spa-result.webp",
+        "role": "GALLERY",
+        "alt": "Thành quả bộ lông cắt tỉa gọn đẹp, thông thoáng của thú cưng sau khi hoàn tất",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Tiếp nhận và thống nhất kiểu cắt tỉa phù hợp với khách hàng tại PawWorldCare",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Thực hiện chải gỡ rối và cắt tỉa tỉ mỉ theo quy trình an toàn",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Kiểm tra tổng thể bộ lông và bàn giao thú cưng cho chủ nuôi tại quầy",
+        "position": "50% 25%"
+      }
+    ],
+    "nail-trimming": [
+      {
+        "file": "hero-nail-trimming.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare nhẹ nhàng cắt và kiểm tra móng cho cún trên bàn chăm sóc",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-grooming-tools.webp",
+        "role": "GALLERY",
+        "alt": "Kềm cắt móng, giũa mịn và khăn sạch được chuẩn bị sẵn trước khi chăm sóc móng",
+        "position": "50% 50%"
+      },
+      {
+        "file": "gallery-hygiene-care.webp",
+        "role": "GALLERY",
+        "alt": "Kiểm tra và vệ sinh bàn chân, kẽ móng sạch sẽ giúp thú cưng vận động thoải mái",
+        "position": "50% 35%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Kiểm tra độ dài móng và phản ứng chân khi tiếp nhận thú cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Cắt tỉa gọn phần đầu móng và giũa mịn an toàn trên bàn chống trượt",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Hoàn tất chăm sóc móng, vệ sinh chân và bàn giao lại cho chủ nuôi",
+        "position": "50% 25%"
+      }
+    ],
+    "ear-eye-cleaning": [
+      {
+        "file": "hero-ear-eye-cleaning.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare dùng bông mềm vệ sinh vùng mắt và tai ngoài cho bé Corgi",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-hygiene-care.webp",
+        "role": "GALLERY",
+        "alt": "Bàn chăm sóc vệ sinh tai mắt sạch sẽ với bông y tế và dung dịch dịu nhẹ",
+        "position": "50% 35%"
+      },
+      {
+        "file": "gallery-spa-result.webp",
+        "role": "GALLERY",
+        "alt": "Thú cưng thoải mái, vùng mắt và vành tai sạch sẽ sau khi vệ sinh",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Quan sát vùng mắt, tai ngoài và trao đổi tình trạng trước buổi chăm sóc",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Chuyên viên thao tác chậm rãi với bông gòn mềm theo đúng quy trình ngoài tai và lông mắt",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Tổng kết tình trạng sau vệ sinh và hướng dẫn chăm sóc tại nhà khi bàn giao",
+        "position": "50% 25%"
+      }
+    ],
+    "coat-brushing": [
+      {
+        "file": "hero-coat-brushing.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare chải lông và gỡ rối nhẹ nhàng cho mèo cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-grooming-tools.webp",
+        "role": "GALLERY",
+        "alt": "Bộ lược gỡ rối và lược chải lông mượt phù hợp từng chất lông chó mèo",
+        "position": "50% 50%"
+      },
+      {
+        "file": "gallery-spa-result.webp",
+        "role": "GALLERY",
+        "alt": "Bộ lông suôn mượt, giảm rụng rối sau buổi chải dưỡng chuyên nghiệp",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Đánh giá tình trạng rối lông, lông rụng và độ nhạy cảm da khi tiếp nhận",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Gỡ rối từng lớp lông nhỏ và chải đều toàn thân bằng lược chuyên dụng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Kiểm tra độ mượt của lông và bàn giao bé cho khách hàng tại quầy",
+        "position": "50% 25%"
+      }
+    ],
+    "pet-boarding": [
+      {
+        "file": "hero-pet-boarding.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare chăm sóc thú cưng trong phòng lưu trú sạch sẽ, ấm áp",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-boarding-suite.webp",
+        "role": "GALLERY",
+        "alt": "Không gian lưu trú PawWorldCare với đệm êm, bát ăn uống sạch sẽ và giám sát hằng ngày",
+        "position": "50% 35%"
+      },
+      {
+        "file": "gallery-outdoor-walk.webp",
+        "role": "GALLERY",
+        "alt": "Hoạt động vận động thư giãn có dây dắt an toàn trong kỳ lưu trú",
+        "position": "50% 30%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Làm thủ tục nhận phòng, ghi nhận khẩu phần ăn và thói quen sinh hoạt của bé",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Theo dõi sức khỏe, ăn uống và giữ vệ sinh khu vực nghỉ ngơi suốt thời gian lưu trú",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Tổng hợp nhật ký lưu trú và bàn giao bé khỏe mạnh về với chủ nuôi",
+        "position": "50% 25%"
+      }
+    ],
+    "home-care": [
+      {
+        "file": "hero-home-care.webp",
+        "role": "HERO",
+        "alt": "Pet sitter PawWorldCare đến chăm sóc cho thú cưng ăn uống và chơi tại nhà khách hàng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-home-kit.webp",
+        "role": "GALLERY",
+        "alt": "Túi đồ nghề chăm sóc tại nhà gọn gàng với khử khuẩn, khăn sạch và nhật ký thăm",
+        "position": "50% 45%"
+      },
+      {
+        "file": "gallery-outdoor-walk.webp",
+        "role": "GALLERY",
+        "alt": "Hỗ trợ dắt đi vệ sinh hoặc vận động nhẹ quanh khu vực nhà theo thỏa thuận",
+        "position": "50% 30%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Xác nhận thông tin lưu ý bữa ăn, cửa ra vào và tình trạng bé trước ca thăm nhà",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Cho ăn, thay nước sạch, dọn khu vực vệ sinh và bầu bạn cùng thú cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Kiểm tra an toàn cửa nẻo, gửi ảnh và ghi nhận hoàn tất ca chăm sóc tại nhà",
+        "position": "50% 25%"
+      }
+    ],
+    "dog-walking": [
+      {
+        "file": "hero-dog-walking.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare dắt cún cưng đi dạo buổi sáng với dây dắt đôi an toàn",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-outdoor-walk.webp",
+        "role": "GALLERY",
+        "alt": "Kiểm tra dây dắt chắc chắn và cho bé nghỉ uống nước trên tuyến đi dạo",
+        "position": "50% 30%"
+      },
+      {
+        "file": "gallery-home-kit.webp",
+        "role": "GALLERY",
+        "alt": "Trang bị túi thu gom vệ sinh, bình nước và khăn lau chân sau khi dạo phố",
+        "position": "50% 45%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Kiểm tra vòng cổ, yếm dắt và nhận bé trước giờ xuất phát",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Vận động theo nhịp phù hợp thể trạng, giữ khoảng cách an toàn trên lộ trình",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Lau sạch chân, tiếp nước và bàn giao bé kèm cập nhật lộ trình đi dạo",
+        "position": "50% 25%"
+      }
+    ],
+    "pet-massage": [
+      {
+        "file": "hero-pet-massage.webp",
+        "role": "HERO",
+        "alt": "Chuyên viên PawWorldCare thực hiện massage thư giãn nhẹ nhàng cho thú cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-spa-result.webp",
+        "role": "GALLERY",
+        "alt": "Không gian thư giãn yên tĩnh giúp thú cưng thả lỏng cơ thể và thoải mái tinh thần",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-boarding-suite.webp",
+        "role": "GALLERY",
+        "alt": "Khu vực đệm êm sạch sẽ hỗ trợ thú cưng nghỉ ngơi sau buổi massage thư giãn",
+        "position": "50% 35%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Thăm hỏi vùng cơ nhạy cảm và mức độ thoải mái khi tiếp xúc của thú cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Xoa bóp chậm rãi vùng vai gáy và lưng giúp bé thư giãn nhịp nhàng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Để bé nghỉ hồi nhịp và bàn giao kèm ghi nhận phản ứng thư giãn",
+        "position": "50% 25%"
+      }
+    ],
+    "pet-transport": [
+      {
+        "file": "hero-pet-transport.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare kiểm tra lồng vận chuyển an toàn trước khi đưa đón thú cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-transport-carrier.webp",
+        "role": "GALLERY",
+        "alt": "Lồng vận chuyển thông thoáng có lót thấm và dây cố định an toàn trên xe",
+        "position": "50% 35%"
+      },
+      {
+        "file": "gallery-home-kit.webp",
+        "role": "GALLERY",
+        "alt": "Bộ vật dụng vệ sinh, khăn sạch và nước uống dự phòng theo chuyến đưa đón",
+        "position": "50% 45%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Đối chiếu điểm đón, tình trạng thú cưng và khóa chốt lồng vận chuyển",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Giữ ổn định nhiệt độ, lót lồng và theo dõi bé trong suốt quãng đường di chuyển",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Bàn giao thú cưng tận tay người nhận tại điểm đến đúng hẹn",
+        "position": "50% 25%"
+      }
+    ],
+    "post-operative-care": [
+      {
+        "file": "hero-post-operative-care.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare theo dõi và chăm sóc thú cưng sau giai đoạn hồi phục",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-hygiene-care.webp",
+        "role": "GALLERY",
+        "alt": "Không gian sạch sẽ hỗ trợ giữ vệ sinh vùng chăm sóc và thay lót êm cho bé",
+        "position": "50% 35%"
+      },
+      {
+        "file": "gallery-boarding-suite.webp",
+        "role": "GALLERY",
+        "alt": "Khu vực nghỉ ngơi yên tĩnh, ít tiếng ồn giúp thú cưng hồi phục nhẹ nhàng",
+        "position": "50% 35%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Tiếp nhận hướng dẫn chăm sóc từ chủ nuôi hoặc bác sĩ thú y điều trị",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Theo dõi sinh hoạt, giữ sạch vùng ngoài và hỗ trợ vận động nhẹ theo chỉ dẫn",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Ghi chép tình trạng ăn uống, nghỉ ngơi và bàn giao lại cho gia đình",
+        "position": "50% 25%"
+      }
+    ],
+    "basic-health-check": [
+      {
+        "file": "hero-basic-health-check.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare kiểm tra thể trạng tổng quát và lắng nghe nhịp tim cho cún",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-hygiene-care.webp",
+        "role": "GALLERY",
+        "alt": "Quan sát tai, mắt, răng và da lông trên bàn kiểm tra được khử khuẩn sạch",
+        "position": "50% 35%"
+      },
+      {
+        "file": "gallery-grooming-tools.webp",
+        "role": "GALLERY",
+        "alt": "Dụng cụ kiểm tra cơ bản và sổ ghi nhận chỉ số ban đầu tại PawWorldCare",
+        "position": "50% 50%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Ghi nhận cân nặng, tiền sử sinh hoạt và các dấu hiệu chủ nuôi quan tâm",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Kiểm tra tổng quát bên ngoài vùng tai, mắt, da lông và nhịp vận động",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Trao đổi bảng ghi nhận tình trạng cơ bản và khuyến nghị chăm sóc hằng ngày",
+        "position": "50% 25%"
+      }
+    ],
+    "basic-training": [
+      {
+        "file": "hero-basic-training.webp",
+        "role": "HERO",
+        "alt": "Huấn luyện viên PawWorldCare hướng dẫn kỹ năng ngồi chờ cơ bản cho cún cưng",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-training-rewards.webp",
+        "role": "GALLERY",
+        "alt": "Phương pháp khích lệ tích cực với bánh thưởng nhỏ và hiệu lệnh nhất quán",
+        "position": "50% 30%"
+      },
+      {
+        "file": "gallery-outdoor-walk.webp",
+        "role": "GALLERY",
+        "alt": "Thực hành đi cạnh dây dắt và giữ bình tĩnh ở không gian mở",
+        "position": "50% 30%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Đánh giá phản xạ, thói quen hiện tại và mục tiêu huấn luyện cơ bản",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Thực hành từng hiệu lệnh ngắn, thưởng kịp thời và giữ nhịp luyện tập vui vẻ",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Hướng dẫn chủ nuôi lặp lại hiệu lệnh đồng bộ tại nhà khi bàn giao",
+        "position": "50% 25%"
+      }
+    ],
+    "vet-escort": [
+      {
+        "file": "hero-vet-escort.webp",
+        "role": "HERO",
+        "alt": "Nhân viên PawWorldCare hỗ trợ đưa thú cưng đến phòng khám thú y theo lịch hẹn",
+        "position": "50% 25%"
+      },
+      {
+        "file": "gallery-transport-carrier.webp",
+        "role": "GALLERY",
+        "alt": "Chuẩn bị lồng vận chuyển êm ái và hồ sơ thú cưng trước giờ đi khám",
+        "position": "50% 35%"
+      },
+      {
+        "file": "gallery-home-kit.webp",
+        "role": "GALLERY",
+        "alt": "Túi hỗ trợ gồm sổ theo dõi, khăn sạch và vật dụng cần thiết khi đồng hành",
+        "position": "50% 45%"
+      },
+      {
+        "file": "step-check-in.webp",
+        "role": "STEP_CHECK_IN",
+        "alt": "Nhận thú cưng, giấy hẹn phòng khám và dặn dò từ gia đình trước chuyến đi",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-execution.webp",
+        "role": "STEP_EXECUTION",
+        "alt": "Đồng hành giữ bình tĩnh cho thú cưng trong lúc chờ và tiếp nhận thông tin từ bác sĩ",
+        "position": "50% 25%"
+      },
+      {
+        "file": "step-check-out.webp",
+        "role": "STEP_CHECK_OUT",
+        "alt": "Đưa bé về an toàn và bàn giao đầy đủ ghi chú sau buổi khám thú y",
+        "position": "50% 25%"
+      }
+    ]
+  }
+}

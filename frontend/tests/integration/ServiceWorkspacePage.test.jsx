@@ -266,3 +266,60 @@ test('combo editor shows live 1/2/5/10-visit preview, warns and blocks 10/10 sin
     expect.objectContaining({ method: 'POST', body: expect.objectContaining({ comboPerVisitBps: 0, comboMaxBps: 0 }) })
   ));
 });
+
+test('Admin opens service photo dialog, uploads with CAS version, and deletes photo without FC DK Cool Crayon', async () => {
+  const catalog = [{
+    ...services[0],
+    photosVersion: 1,
+    photos: [{ url: '/api/v1/services/1/photos/' + 'a'.repeat(64), alt: 'Ảnh chính ban đầu', role: 'HERO', position: '50% 35%' }]
+  }];
+  const request = setup(catalog);
+  request.mockImplementation(async (path, options = {}) => {
+    if (options.method === 'POST' && path === '/services/admin/1/photos') {
+      return {
+        status: 200,
+        data: {
+          serviceId: '1',
+          photosVersion: 2,
+          photos: [
+            ...catalog[0].photos,
+            { url: '/api/v1/services/1/photos/' + 'b'.repeat(64), alt: 'Ảnh thư viện mới', role: 'GALLERY', position: '50% 35%' }
+          ]
+        }
+      };
+    }
+    if (options.method === 'DELETE' && path.startsWith('/services/admin/1/photos/')) {
+      return { status: 200, data: { serviceId: '1', photosVersion: 3, photos: [catalog[0].photos[0]] } };
+    }
+    return { data: catalog, status: 200 };
+  });
+
+  await action('Hình ảnh');
+  const dialog = screen.getByRole('dialog', { name: 'Hình ảnh dịch vụ' });
+  expect(within(dialog).getByText('Ảnh chính ban đầu')).toBeVisible();
+  expect(within(dialog).getByRole('img', { name: 'Ảnh chính ban đầu' }))
+    .toHaveAttribute('src', '/api/v1/services/admin/1/photos/' + 'a'.repeat(64));
+
+  const file = new window.File([new Uint8Array([137, 80, 78, 71])], 'sample.png', { type: 'image/png' });
+  fireEvent.change(within(dialog).getByLabelText(/Mô tả ảnh/), { target: { value: 'Ảnh thư viện mới' } });
+  fireEvent.change(within(dialog).getByLabelText(/Chọn tệp ảnh/), { target: { files: [file] } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tải ảnh lên' }));
+
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/services/admin/1/photos',
+    expect.objectContaining({
+      method: 'POST',
+      binaryBody: file,
+      servicePhotosVersion: 1,
+      servicePhotoMeta: expect.objectContaining({ role: 'GALLERY', alt: 'Ảnh thư viện mới' })
+    })
+  ));
+  expect(await within(dialog).findByText('Ảnh thư viện mới')).toBeVisible();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xóa ảnh 2' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/services/admin/1/photos/1',
+    expect.objectContaining({ method: 'DELETE', servicePhotosVersion: 2 })
+  ));
+  expect(within(dialog).queryByText('Ảnh thư viện mới')).not.toBeInTheDocument();
+});
