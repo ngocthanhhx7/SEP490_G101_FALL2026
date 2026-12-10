@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { createAiRepository } from './matching.repository.js';
 import { scoreSitter } from './scoring.service.js';
+import { roundBreakdownToTotal } from '../../utils/score-breakdown.js';
 import { cachedMatrix } from './routing.service.js';
 import { planInsertion, precheckInsertion, requiredPoints, localDay } from './scheduling.service.js';
 
@@ -187,6 +188,8 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
         return [sitterId, unavailableEvaluation(unavailableReasons.get(sitterId) ?? 'MATCHING_PROFILE_MISSING', policyVersion, decisionAt)];
       }
       const inputs = buildInputs({ plan: entry.plan, statistics: entry.statistics, fallbackAsOf: decisionAt });
+      const shownPoints = roundBreakdownToTotal(entry.scored.breakdown.map(item => item.points), entry.scored.score,
+        entry.scored.breakdown.map(item => item.weight));
       return [sitterId, {
         status: 'SCORED',
         score: entry.scored.score,
@@ -200,12 +203,12 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
         modelVersion: null,
         evaluatedAt: decisionAt,
         unavailableReason: null,
-        breakdown: entry.scored.breakdown.map(item => ({
+        breakdown: entry.scored.breakdown.map((item, index) => ({
           key: item.key,
           normalized: item.normalized,
           weight: item.weight,
           maximum: item.weight,
-          points: item.points,
+          points: shownPoints[index],
           explanation: item.explanation
         })),
         inputs
