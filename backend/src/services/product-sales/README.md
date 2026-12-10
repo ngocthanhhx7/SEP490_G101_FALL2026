@@ -3,8 +3,10 @@
 The Sale Staff dashboard reads bounded online-order and faulty-claim work queues
 beside the existing tab counts. READY pickup deadlines determine urgency; a
 returning order uses its last update only as a reference until a dedicated return
-transition timestamp exists. The low-stock preview reuses `STOCK_LOW_FILTER` and
-the shared availability expression, so it follows Stock List's temporary threshold.
+transition timestamp exists. The low-stock preview uses `createStockLowFilters` with
+the same configured threshold (`LOW_STOCK_THRESHOLD`) as Stock List. The prepare
+queue and every To prepare count use `productOrderTabFilter('PREPARE')`, which leaves
+out prepaid orders that are not paid yet (UC-64).
 No dashboard read changes order, claim or stock state.
 
 `product-order-pricing.js` calculates totals in integer VND. It floors the

@@ -54,10 +54,9 @@ function ActionQueue({ items }) {
   </section>;
 }
 
-function LowStockItems({ items, threshold }) {
+function LowStockItems({ items }) {
   return <section className="pwc-sales-dashboard__section" aria-labelledby="sales-stock-title">
-    <div className="pwc-sales-dashboard__section-heading"><div><h2 id="sales-stock-title">Sản phẩm sắp hết hàng</h2>
-      <p>Ngưỡng cảnh báo hiện tại: còn bán được tối đa {threshold} đơn vị mỗi sản phẩm (cấu hình tạm).</p></div>
+    <div className="pwc-sales-dashboard__section-heading"><div><h2 id="sales-stock-title">Sản phẩm sắp hết hàng</h2></div>
       <Link className="pwc-sales-dashboard__action-link" to="/admin/stock?tab=LOW_STOCK">
         Mở Tồn kho <ArrowRight size={16} aria-hidden="true" />
       </Link></div>
@@ -93,7 +92,7 @@ export function SaleStaffDashboardPage() {
         </Link>)}
       </div>
       <ActionQueue items={resource.data.actionQueue} />
-      <LowStockItems items={resource.data.lowStockItems} threshold={resource.data.lowStockThreshold} />
+      <LowStockItems items={resource.data.lowStockItems} />
     </>}
   </section>;
 }

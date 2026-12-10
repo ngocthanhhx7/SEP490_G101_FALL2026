@@ -47,7 +47,7 @@ Checkout applies the cart's `deliveryFee` tariff only to a delivery address in a
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/v1/admin/product-orders` | Orders for the Order Management screen. Query: `tab` (`PREPARE` = `PLACED`, `AWAITING_PICKUP` = `READY`, `IN_TRANSIT` = `HANDED_TO_CARRIER`, `RETURNING` = `BEING_RETURNED`, `ALL`), `search` (order code prefix, part of the customer name case-insensitively, or the customer's whole phone number as `0912345678`, `0912 345 678`, `84912345678` or `+84912345678`; a part of a number matches nothing), `limit` (1-50). Response: `{ items, counts }`, `counts` holding the size of every tab. `PREPARE` and `AWAITING_PICKUP` list oldest first, the others newest first. Each item is the Customer order DTO plus `customer: { id, displayName, phone }` (`phone` is the customer's verified number as `0912345678`, or `null`) and `updatedAt`. The order management DTO includes the phone for Admin and Sale Staff. Order management items also carry `deliveredAt`, `carrierReturnReason`, `returnReason`, `returnNote`, `returnedAt` and `refundMarked` (all `null`/`false` until set) and `resellableQuantity` on each line (`null` until the return is confirmed); none of these is in the Customer DTO |
+| `GET /api/v1/admin/product-orders` | Orders for the Order Management screen. Query: `tab` (`PREPARE` = `PLACED` except prepaid orders not paid yet, which only `ALL` lists (UC-64), `AWAITING_PICKUP` = `READY`, `IN_TRANSIT` = `HANDED_TO_CARRIER`, `RETURNING` = `BEING_RETURNED`, `ALL`), `search` (order code prefix, part of the customer name case-insensitively, or the customer's whole phone number as `0912345678`, `0912 345 678`, `84912345678` or `+84912345678`; a part of a number matches nothing), `limit` (1-50). Response: `{ items, counts }`, `counts` holding the size of every tab. `PREPARE` and `AWAITING_PICKUP` list oldest first, the others newest first. Each item is the Customer order DTO plus `customer: { id, displayName, phone }` (`phone` is the customer's verified number as `0912345678`, or `null`) and `updatedAt`. The order management DTO includes the phone for Admin and Sale Staff. Order management items also carry `deliveredAt`, `carrierReturnReason`, `returnReason`, `returnNote`, `returnedAt` and `refundMarked` (all `null`/`false` until set) and `resellableQuantity` on each line (`null` until the return is confirmed); none of these is in the Customer DTO |
 | `GET /api/v1/admin/product-orders/:orderId` | One order, any customer |
 | `POST .../:orderId/hand-to-carrier` | Delivery order `PLACED` to `HANDED_TO_CARRIER`. Body `{ trackingCode }` (3-64 of letters, digits, `.`, `_`, `-`; trimmed). Missing or blank is `422 TRACKING_CODE_REQUIRED` (MSG103) |
 | `POST .../:orderId/mark-ready` | Pickup order `PLACED` to `READY`, stores the pickup deadline from this action and notifies the customer of it in-app. No stock change |
@@ -84,7 +84,7 @@ not a dedicated timestamp of the transition into `BEING_RETURNED`.
 `lowStockItems` use the Stock List availability expression and include `id`, `code`,
 `name`, `stockOnHand`, `quantityHeld`, and `available`. Backend DTOs contain no UI
 labels or route URLs; the Sale Staff page maps them to the existing management views.
-The order counts use the same status aggregation as the Order Management list
+The order counts and the prepare queue use the same tab filters as the Order Management list
 and are independent of search and pagination; `LOW_STOCK` uses the same
 available-stock expression and threshold as Stock List (UC-71), including out-of-stock
 products. Before the first order or product, all counts are zero even if MongoDB
@@ -294,7 +294,7 @@ variable or stock write.
 Each stock product is `{id,code,name,category,petType,visible,stockOnHand,quantityHeld,available,status,version,updatedAt}`.
 Hidden products remain included. Deleted products are excluded from list, counts
 and history. `available` is computed as on-hand minus held, never persisted.
-With the common backend threshold `{T}` (`STOCK_LOW_THRESHOLD = 5`), status is `OUT_OF_STOCK` at zero or below,
+With the common threshold `{T}` (`LOW_STOCK_THRESHOLD`, default `5`, D-209), status is `OUT_OF_STOCK` at zero or below,
 `LOW_STOCK` from one through `{T}`, and `IN_STOCK` from `{T}+1`. `LOW_STOCK` ("Cần bổ sung")
 includes `LOW_ONLY` plus `OUT_OF_STOCK` for backward compatibility with Sale Staff dashboard links;
 `LOW_ONLY` selects strictly `1..T`, `OUT_OF_STOCK` selects `<= 0`, and `IN_STOCK` selects `> T`.

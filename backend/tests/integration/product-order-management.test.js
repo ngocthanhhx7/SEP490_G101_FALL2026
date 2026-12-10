@@ -82,12 +82,13 @@ const returning = async (order, carrierReason = 'Customer not at home') => {
 const returnLines = async (entries) => Promise.all(entries.map(async ([code, resellableQuantity]) => ({ productId: await idOf(code), resellableQuantity })));
 const confirmBody = async (entries, extra = {}) => ({ reason: 'CUSTOMER_REFUSED', lines: await returnLines(entries), ...extra });
 
-function salesApp({ connection, enabled = true, includeCommonDashboard = false, commonFirst = false, pickupDeadlineHours, clock = Date.now }) {
+function salesApp({ connection, enabled = true, includeCommonDashboard = false, commonFirst = false, pickupDeadlineHours, lowStockThreshold,
+  clock = Date.now }) {
   const sessionService = { authenticate: async (req) => {
     const actor = actors[req.get('x-test-actor')];
     return actor ? { ...actor, expiresAt: clock() + 60000 } : null;
   }, verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
-  const config = { auth: { enabled: true, ...CONTACT_KEYS }, pickupDeadlineHours };
+  const config = { auth: { enabled: true, ...CONTACT_KEYS }, pickupDeadlineHours, lowStockThreshold };
   const env = { PRODUCT_SALES_ENABLED: String(enabled) };
   const options = { config, connection, env, sessionService, clock };
   const sales = productSalesRuntimeModules(options);
@@ -209,6 +210,39 @@ describe('UC-94 Sale Staff dashboard', () => {
     });
   });
 
+
+  test('UC-64 / UC-94 leaves a prepaid order that is not paid out of To prepare until it is paid', async () => {
+    const cod = await placeDelivery('a', 'SP-0012', 1);
+    const prepaid = await placeDelivery('a', 'SP-0020', 1);
+    await models.ProductOrder.updateOne({ _id: prepaid.id }, { $set: { paymentMethod: 'PREPAID', paid: false } });
+    const codes = (res) => res.body.data.items.map((order) => order.code);
+
+    const prepare = await api('saleStaff').get(MANAGE + '?tab=PREPARE').expect(200);
+    expect(codes(prepare)).toEqual([cod.code]);
+    expect(prepare.body.data).toMatchObject({ total: 1, counts: { PREPARE: 1 } });
+    expect(codes(await api('saleStaff').get(MANAGE + '?tab=ALL').expect(200))).toEqual(expect.arrayContaining([cod.code, prepaid.code]));
+    const dashboard = (await api('saleStaff').get(DASHBOARD).expect(200)).body.data;
+    expect(dashboard.counts.PREPARE).toBe(1);
+    expect(dashboard.actionQueue.filter((item) => item.kind === 'ORDER_PREPARE').map((item) => item.code)).toEqual([cod.code]);
+
+    await models.ProductOrder.updateOne({ _id: prepaid.id }, { $set: { paid: true } });
+    expect(codes(await api('saleStaff').get(MANAGE + '?tab=PREPARE').expect(200))).toEqual([cod.code, prepaid.code]);
+    expect((await api('saleStaff').get(DASHBOARD).expect(200)).body.data.counts.PREPARE).toBe(2);
+  });
+
+  test('UC-71 / UC-94 Stock List and the dashboard read the configured LOW_STOCK_THRESHOLD', async () => {
+    await models.Product.updateMany({}, { $set: { stockOnHand: 100, quantityHeld: 0 } });
+    await models.Product.updateOne({ code: 'SP-0012' }, { $set: { stockOnHand: 2 } });
+    await models.Product.updateOne({ code: 'SP-0020' }, { $set: { stockOnHand: 3 } });
+    const app = salesApp({ connection, lowStockThreshold: 2 });
+    const get = (path) => request(app).get(path).set('x-test-actor', 'saleStaff').expect(200);
+    const stock = (await get('/api/v1/admin/stock-levels?tab=LOW_STOCK')).body.data;
+    expect(stock).toMatchObject({ lowStockThreshold: 2, total: 1, counts: { LOW_STOCK: 1 } });
+    expect(stock.items).toEqual([expect.objectContaining({ code: 'SP-0012', status: 'LOW_STOCK' })]);
+    const dashboard = (await get(DASHBOARD)).body.data;
+    expect(dashboard).toMatchObject({ lowStockThreshold: 2, counts: { LOW_STOCK: 1 } });
+    expect(dashboard.lowStockItems.map((item) => item.code)).toEqual(['SP-0012']);
+  });
 
   test.each([[null, 401], ['a', 403], ['sitter', 403], ['staff', 403], ['admin', 403]])(
     'restricts dashboard access for %s to HTTP %s', async (actor, status) => {
