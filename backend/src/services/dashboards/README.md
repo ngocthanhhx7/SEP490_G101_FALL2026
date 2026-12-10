@@ -41,7 +41,11 @@ Profile/directory readers join APPROVED profiles with active users and status,
 then aggregate only PUBLISHED CUSTOMER_TO_SITTER ratings. An absent `reviews`
 moderation collection gives unknown ratings (`reviewsAvailable: false`, null
 rating/count) while approved eligible profiles remain visible. Signed directory/review cursors bind scope.
-No application text, review comment, customer identity or private document appears.
+No application text, customer identity or private document appears. UC-87 directory
+rows optionally contain up to ten recent role-scoped published reviews (stars,
+date, comment only), after checking an active Customer owns a booking with a
+current eligible assigned visit for that sitter. Legacy bookings without current
+visit IDs do not grant this directory disclosure. Other rows remain aggregate-only.
 
 Dashboard routes now wire an HTTP controller; the service imports role rules from
 utils rather than middleware. Shared composition retains current pricing, matching,
@@ -88,5 +92,24 @@ is exposed. No P28 endpoint performs a mutation, payout, settlement or replay.
 
 Sitter profile/list consume approved profiles and moderated aggregate ratings from
 P16/P30. Profile is self-only. The directory is Customer/Staff/Admin only until P01
-approves public discovery. No private documents, contacts, home access or customer
-review text are returned. P42 owns the separate directed booking proposal flow.
+approves public discovery. No private documents, contacts or home access are
+returned. Only assigned Customers receive the bounded anonymous review details
+described above; sitter self-profile and other directory readers remain unchanged.
+P42 owns the separate directed booking proposal flow.
+
+UC-89 uses a separate Admin-only operational report reader, not workspace
+analytics. See [report API](../../../../doc/api/operational-reports.md).
+The read uses a MongoDB snapshot and date-bounded source projections;
+financial totals are calculated from recorded receipts/refunds, not prices.
+UC-60 shop collections are projected per shopPayments entry and its own paidAt;
+the report adds that entry's tip once, without reusing the appointment summary,
+separate tips array or prepaid counter amount. Legacy aggregate-only records
+retain the documented legacy fallback.
+
+`overview-dashboard-queries.js` supplies the read-only R3 UC-81 (Staff Dashboard)
+and UC-54 (Admin Dashboard) overview totals and GBR-26 cases open more than 3 days
+inside the existing snapshot transaction. Monthly service revenue reuses
+`operational-report-sources.js` (paid service receipts minus recorded service refunds
+in integer VND); monthly product sales aggregates paid/fulfilled online and counter
+product orders with unit counts from `productorders`. All database operations run
+sequentially on the snapshot session and project allowlisted fields only.

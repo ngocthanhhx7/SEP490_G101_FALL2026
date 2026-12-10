@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
-import { Pagination } from '../../components/ui/Pagination.jsx';
+import { Pagination } from '../../components/ui/index.js';
 import {
   AppliedFilterChips,
   BookingMethodSelector,
@@ -23,9 +23,10 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { apiErrorFeedback } from '../../utils/api-error-feedback.js';
+import '../../styles/public-catalog-system.css';
 import './service-catalog.css';
 
-const DESKTOP_PAGE_SIZE = 12;
+const DESKTOP_PAGE_SIZE = 18;
 const MOBILE_PAGE_STEP = 6;
 
 const validSpecies = new Set(SPECIES_OPTIONS.map((item) => item.value));
@@ -163,29 +164,35 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
 
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [methodSelection, setMethodSelection] = useState(null);
-  const previousPage = useRef(page);
+  const previousPage = useRef(null);
   const currentUrl = locationState.pathname + locationState.search;
   const restoredScrollRef = useRef(false);
-
-  useLayoutEffect(() => {
-    if (previousPage.current === page) return;
-    previousPage.current = page;
-    // Scroll after the new cards render, before the browser paints their layout.
-    window.scrollTo(0, 0);
-  }, [page]);
 
   useEffect(() => {
     if (catalog.status !== 'success' || restoredScrollRef.current) return;
     const shouldRestore =
       navigationType === 'POP' || Boolean(locationState.state?.restoreServiceScroll);
     if (!shouldRestore) return;
-    restoredScrollRef.current = true;
     try {
-      const saved = window.sessionStorage?.getItem('pwc:svc:scroll:' + currentUrl);
+      const key = 'pwc:svc:scroll:' + currentUrl;
+      const saved = window.sessionStorage?.getItem(key);
       if (saved && /^\d{1,6}$/.test(saved)) {
-        window.sessionStorage.removeItem('pwc:svc:scroll:' + currentUrl);
-        window.requestAnimationFrame?.(() => window.scrollTo(0, Number(saved)));
+        const restore = () => {
+          restoredScrollRef.current = true;
+          try {
+            window.sessionStorage?.removeItem(key);
+          } catch {
+            /* Storage restrictions must not prevent restoring the position. */
+          }
+          window.scrollTo(0, Number(saved));
+        };
+        if (window.requestAnimationFrame) {
+          const frame = window.requestAnimationFrame(restore);
+          return () => window.cancelAnimationFrame(frame);
+        }
+        restore();
       }
+      restoredScrollRef.current = true;
     } catch {
       /* Ignore storage access restrictions. */
     }
@@ -303,6 +310,18 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
   const isCatalogAvailable = Boolean(catalog.data?.available);
   const hasPublishedServices = isCatalogReady && isCatalogAvailable && services.length > 0;
 
+  useLayoutEffect(() => {
+    if (compact || !isCatalogReady || !isCatalogAvailable) {
+      previousPage.current = null;
+      return;
+    }
+    const previous = previousPage.current;
+    previousPage.current = safePage;
+    // Only scroll for a different rendered page, not the initial load or a
+    // redundant click on the current page. Back navigation can restore its position.
+    if (previous !== null && previous !== safePage) window.scrollTo(0, 0);
+  }, [compact, isCatalogReady, isCatalogAvailable, safePage]);
+
   const renderResultsArea = () => {
     if (catalog.status === 'loading') {
       return <ServiceCatalogSkeleton compact={compact} />;
@@ -408,24 +427,16 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
     <div
       className={
         compact
-          ? 'pwc-svc-page pwc-svc-page--mobile'
-          : 'pwc-svc-page pwc-svc-page--desktop'
+          ? 'pwc-cat-surface pwc-svc-page pwc-svc-page--mobile'
+          : 'pwc-cat-surface pwc-svc-page pwc-svc-page--desktop'
       }
     >
-      <div className={compact ? undefined : 'pwc-svc-container'}>
-        {!compact && (
-          <nav className="pwc-svc-breadcrumb" aria-label="Đường dẫn">
-            <Link to="/">Trang chủ</Link>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Dịch vụ</span>
-          </nav>
-        )}
-
-        <header className={compact ? undefined : 'pwc-svc-hero'}>
+      <div className={compact ? undefined : 'pwc-cat-container pwc-svc-container'}>
+        <header className={compact ? undefined : 'pwc-cat-hero pwc-svc-hero'}>
           <h1 id="pwc-service-list-title" data-duplicate-title>
             Dịch vụ chăm sóc thú cưng
           </h1>
-          <p className={compact ? 'pwc-svc-mobile-lead' : 'pwc-svc-lead'}>
+          <p className={compact ? 'pwc-svc-mobile-lead' : 'pwc-cat-lead pwc-svc-lead'}>
             {compact
               ? 'Tìm dịch vụ phù hợp với thú cưng của bạn.'
               : 'Tìm dịch vụ phù hợp với nhu cầu chăm sóc của bé. Giá hiển thị là giá cơ bản theo đơn vị của từng dịch vụ.'}
@@ -482,6 +493,7 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
                   <label htmlFor={sortId}>Sắp xếp</label>
                   <select
                     id={sortId}
+                    className="pwc-cat-select"
                     value={sort}
                     onChange={(event) => updateParams({ sort: event.target.value }, true)}
                   >
@@ -559,6 +571,7 @@ export function ServiceListPage({ loadCatalog = loadPublicCatalog }) {
                       <label htmlFor={sortId}>Sắp xếp</label>
                       <select
                         id={sortId}
+                        className="pwc-cat-select"
                         value={sort}
                         onChange={(event) => updateParams({ sort: event.target.value }, true)}
                       >

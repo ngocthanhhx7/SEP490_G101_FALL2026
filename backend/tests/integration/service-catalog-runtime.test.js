@@ -7,6 +7,7 @@ import { loadConfig } from '../../src/config/environment.js';
 import { provisionInitialCatalog } from '../../src/services/initial-catalog-provisioning.service.js';
 import { provisionServiceDetails } from '../../src/services/service-details-provisioning.service.js';
 import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
+import { demoPricingPolicy } from '../../src/constants/demo-service-catalog.js';
 let replica, connection, app;
 beforeAll(async () => {
   replica = await MongoMemoryReplSet.create({ binary: { version: '8.0.34' }, replSet: { count: 1 } });
@@ -70,4 +71,30 @@ test('provisions the three real offerings once with migration provenance and pre
     expect(actual.find(item => item.code === 'vet-escort').details.exclusions.join(' ')).toContain('điều trị');
     expect(actual.find(item => item.code === 'home-visit').details.faq).toHaveLength(2);
   });
+});
+
+test('detail-only pricing is effective, approved, bounded and contains no private audit fields', async () => {
+  const service = await connection.models.Service.findOne({ code: 'synthetic-walk' });
+  const serviceId = service._id;
+  const now = Date.now(), past = new Date(now - 60000), future = new Date(now + 86400000);
+  const policy = demoPricingPolicy({ billingMode: 'PER_VISIT', durationMinutes: 60 });
+  const base = { ...policy, serviceId, reason: 'Private audit', approvedBy: new mongoose.Types.ObjectId(), approvedAt: past };
+  await connection.models.PricingPolicy.create([
+    { ...base, version: 1, effectiveAt: past, status: 'APPROVED' },
+    { ...base, version: 2, effectiveAt: future, status: 'APPROVED', comboPerVisitBps: 200 },
+    { ...base, version: 3, effectiveAt: past, status: 'DRAFT', comboPerVisitBps: 300 }
+  ]);
+  const list = await request(app).get('/api/v1/services').expect(200);
+  expect(list.body.data.services.find(row => row.id === String(serviceId))).not.toHaveProperty('pricingDetails');
+  const detail = await request(app).get('/api/v1/services').query({ workflowFor: String(serviceId) }).expect(200);
+  const data = detail.body.data.services.find(row => row.id === String(serviceId)).pricingDetails;
+  expect(data.approvedPricing).toMatchObject({ comboPerVisitBps: 100, comboMaxBps: 1000 });
+  expect(data.approvedPricing.rules.some(rule => rule.when.species === 'DOG' && rule.bps === 1000)).toBe(true);
+  expect(data.approvedPricing.rules.some(rule => rule.when.species === 'CAT')).toBe(false);
+  expect(JSON.stringify(data)).not.toMatch(/Private audit|approvedBy|approvalSource|reason/);
+  expect(data.tierRates).toBeNull();
+  expect(data.pickupConfigured).toBe(false);
+  await connection.models.PricingPolicy.deleteMany({ serviceId });
+  const unapproved = await request(app).get('/api/v1/services').query({ workflowFor: String(serviceId) }).expect(200);
+  expect(unapproved.body.data.services.find(row => row.id === String(serviceId)).pricingDetails.approvedPricing).toBeNull();
 });

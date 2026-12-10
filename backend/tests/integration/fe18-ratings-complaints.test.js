@@ -15,10 +15,13 @@ const sessionPort = {
       : req.get('x-test-role') === 'ADMIN' ? admin : null,
   verifyCsrf: async (_actor, token) => token === 'synthetic-csrf'
 };
-const visits = new Map([['visit-fe18', {
+const eligibleVisit = {
   id: 'visit-fe18', visitId: 'visit-fe18', customerId: 'customer-fe18', sitterId: 'sitter-fe18',
-  state: 'COMPLETED', version: 0
-}]]);
+  bookingId: 'booking-rating-fe18', state: 'COMPLETED', version: 0,
+  completedAt: new Date('2026-11-20T00:00:00Z'),
+  bookingEndedAt: new Date('2026-11-21T00:00:00Z')
+};
+const visits = new Map();
 const reviews = new Map();
 const repository = {
   async runForVisitActor(_actor, visitId, work) {
@@ -48,6 +51,8 @@ const complaintTx = {
   bookingComplaints: async () => complaintState.records,
   bookingIncidents: async bookingId => complaintIncidents.get(bookingId) ?? [],
   getComplaint: async id => complaintState.records.find(record => record.id === id) ?? null,
+  getCustomerName: async () => 'Khách hàng thử',
+  getPhone: async () => null,
   assertEvidence: async () => undefined,
   changeHold: async (_booking, complaintId) => complaintState.holds.push(complaintId),
   createComplaint: async record => { complaintState.records.push(record); return record; },
@@ -141,7 +146,11 @@ const createStaffClosedVisit = () => {
 };
 
 describe('FE-18 UC-87 - Rate Visit', () => {
-  beforeEach(() => reviews.clear());
+  beforeEach(() => {
+    reviews.clear();
+    visits.clear();
+    visits.set(eligibleVisit.id, { ...eligibleVisit });
+  });
   test('IT-FE18-UC87-01 Customer rates a completed Visit with a valid score and comment', async () => {
     const response = await csrf('fe18-rating-01').send({ rating: 5, comment: 'Great care' }).expect(201);
     expect(response.body.data.review).toMatchObject({ rating: 5, comment: 'Great care', state: 'SUBMITTED' });
@@ -159,22 +168,19 @@ describe('FE-18 UC-87 - Rate Visit', () => {
   });
 
   test('IT-FE18-UC87-03 rejects rating after the seven-day review window', async () => {
-    visits.set('expired-visit-fe18', { ...visits.get('visit-fe18'), id: 'expired-visit-fe18', visitId: 'expired-visit-fe18',
-      completedAt: new Date('2026-11-01T00:00:00.000Z') });
-    await request(app).post('/api/v1/reviews/visits/expired-visit-fe18/ratings').set('x-test-role', 'CUSTOMER')
-      .set('Origin', 'http://localhost').set('Host', 'localhost').set('X-CSRF-Token', 'synthetic-csrf')
-      .set('Idempotency-Key', 'fe18-rating-03').send({ rating: 5 }).expect(409);
-    visits.delete('expired-visit-fe18');
+    visits.set(eligibleVisit.id, { ...eligibleVisit, completedAt: new Date('2026-11-16T00:00:00Z'),
+      bookingEndedAt: new Date('2026-11-17T00:00:00Z') });
+    const response = await csrf('fe18-rating-expired').send({ rating: 5 }).expect(409);
+    expect(response.body.error.code).toBe('REVIEW_WINDOW_EXPIRED');
+    expect(reviews.size).toBe(0);
   });
   test('IT-FE18-UC87-05 rejects a sitter with no completed Visit in the Booking', async () => {
-    visits.set('open-visit-fe18', { ...visits.get('visit-fe18'), id: 'open-visit-fe18', visitId: 'open-visit-fe18', state: 'IN_PROGRESS' });
-    await request(app).post('/api/v1/reviews/visits/open-visit-fe18/ratings').set('x-test-role', 'CUSTOMER')
-      .set('Origin', 'http://localhost').set('Host', 'localhost').set('X-CSRF-Token', 'synthetic-csrf')
-      .set('Idempotency-Key', 'fe18-rating-05').send({ rating: 5 }).expect(409);
-    visits.delete('open-visit-fe18');
+    visits.set(eligibleVisit.id, { ...eligibleVisit, state: 'CANCELLED', completedAt: null });
+    const response = await csrf('fe18-rating-cancelled').send({ rating: 5 }).expect(409);
+    expect(response.body.error.code).toBe('VISIT_NOT_ELIGIBLE');
+    expect(reviews.size).toBe(0);
   });
-  test.todo('IT-FE18-UC87-06 publishes the new rating on the Pet Sitter Profile');
-  test.todo('IT-FE18-UC87-07 updates the Pet Sitter List rating aggregate');
+  // UC87-06/07 use the real Mongo review and profile/list projections in employee-scheduling.test.js.
 });
 
 describe('FE-18 UC-52 - Submit Complaint', () => {
@@ -372,7 +378,6 @@ describe('FE-18 UC-53 - Handle Complaint', () => {
     expect(response.body.data).toMatchObject({ state: 'RESOLVED', complaint: { isFinal: true, customerResult: 'Final Admin decision' } });
     expect(complaintState.holds).toHaveLength(2);
   });
-  test.todo('IT-FE18-UC53-12 marks complaints open for more than three days for the Admin Dashboard');
   test('IT-FE18-UC53-13 keeps Escalated complaints in the Admin decision flow', async () => {
     const id = await openComplaint('fe18-complaint-53-13');
     await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-13',
@@ -388,5 +393,29 @@ describe('FE-18 UC-53 - Handle Complaint', () => {
     await complaintCommand('STAFF', `/${id}/resolution`, 'fe18-resolution-53-14-again',
       { expectedVersion: 1, handlingNotes: 'Reviewed again', customerResult: 'Second proposal' }).expect(409);
     expect(complaintState.records[0]).toMatchObject({ state: 'OPEN', proposal: { status: 'PENDING' } });
+  });
+  test('IT-FE18-UC53-12 marks complaints open for more than three days for Staff and Admin Dashboards', async () => {
+    const oldId = 'complaint-over-3-days';
+    const freshId = 'complaint-fresh';
+    complaintState.records.push(
+      {
+        id: oldId, kind: 'COMPLAINT', code: 'KN-OVER3D', state: 'OPEN', version: 0,
+        bookingId: complaintBooking.id, visitId: complaintVisit.id, customerId: customer.userId,
+        description: 'Open for four days', createdAt: new Date('2026-11-20T00:00:00.000Z'),
+        openedAt: new Date('2026-11-20T00:00:00.000Z')
+      },
+      {
+        id: freshId, kind: 'COMPLAINT', code: 'KN-FRESH2D', state: 'OPEN', version: 0,
+        bookingId: complaintBooking.id, visitId: complaintVisit.id, customerId: customer.userId,
+        description: 'Open for two days', createdAt: new Date('2026-11-23T00:00:00.000Z'),
+        openedAt: new Date('2026-11-23T00:00:00.000Z')
+      }
+    );
+
+    const oldDetail = await request(app).get(`/api/v1/complaints/${oldId}`).set('x-test-role', 'STAFF').expect(200);
+    expect(oldDetail.body.data).toMatchObject({ id: oldId, state: 'OPEN', openDays: 5 });
+
+    const freshDetail = await request(app).get(`/api/v1/complaints/${freshId}`).set('x-test-role', 'STAFF').expect(200);
+    expect(freshDetail.body.data).toMatchObject({ id: freshId, state: 'OPEN', openDays: null });
   });
 });

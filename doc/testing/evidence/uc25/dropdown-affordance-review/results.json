@@ -1,0 +1,721 @@
+{
+  "sourceCommit": "ac18783b1c714539d88e7864f916d767d7f9ef56",
+  "assets": [
+    "index-BwY_-1D8.js",
+    "index-Cw_yjORo.css"
+  ],
+  "identity": {
+    "status": 200,
+    "roles": [
+      "CUSTOMER"
+    ]
+  },
+  "fixture": "isolated MongoMemoryReplSet; actual UI and API; no booking submitted",
+  "results": [
+    {
+      "mode": "desktop",
+      "initial": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Chọn thú cưng",
+        "action": "Chọn",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "open": {
+        "expanded": "true",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Chọn thú cưng",
+        "action": "Đóng",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "chosen": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Miu Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": true,
+        "outline": "solid",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "opened": {
+        "expanded": "true",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Miu Demo · Chó · 4 kg",
+        "action": "Đóng",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "closed": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": true,
+        "outline": "solid",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "home": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "6b137a475f1cbc82298e0f7c",
+            "focusVisible": true
+          }
+        ]
+      },
+      "homeAddress": {
+        "value": "6b137a475f1cbc82298e0f7c",
+        "focused": true
+      },
+      "pickup": {
+        "value": "6b137a475f1cbc82298e0f7c",
+        "focused": true
+      },
+      "facility": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 44,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 1440,
+        "scrollWidth": 1425,
+        "selects": [
+          {
+            "label": "Địa chỉ đón",
+            "appearance": "none",
+            "background": "none",
+            "height": 44,
+            "value": "6b137a475f1cbc82298e0f7c",
+            "focusVisible": true
+          }
+        ]
+      },
+      "pickupText": "Khoảng cách\n2,0 km\nPhí đón (cả hai chiều)\n20.000 đ",
+      "keyboard": {
+        "first": "Milo Demo · Chó · 4 kg",
+        "last": "Miu Demo · Chó · 4 kg",
+        "optionFocus": {
+          "visible": true,
+          "outline": "solid",
+          "width": "2.4px"
+        },
+        "escapeRestoredFocus": true,
+        "selectionAfterEndByClick": true
+      },
+      "interaction": "Chromium DOM click/change and synthetic keydown; mobile viewport/touch emulation, not physical device input",
+      "selectedCheckPreserved": true
+    },
+    {
+      "mode": "mobile",
+      "initial": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Chọn thú cưng",
+        "action": "Chọn",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "open": {
+        "expanded": "true",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Chọn thú cưng",
+        "action": "Đóng",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "chosen": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Miu Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": true,
+        "outline": "solid",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "opened": {
+        "expanded": "true",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Miu Demo · Chó · 4 kg",
+        "action": "Đóng",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "closed": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": true,
+        "outline": "solid",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "home": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "6b137a475f1cbc82298e0f7c",
+            "focusVisible": true
+          }
+        ]
+      },
+      "homeAddress": {
+        "value": "6b137a475f1cbc82298e0f7c",
+        "focused": true
+      },
+      "pickup": {
+        "value": "6b137a475f1cbc82298e0f7c",
+        "focused": true
+      },
+      "facility": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 390,
+        "scrollWidth": 390,
+        "selects": [
+          {
+            "label": "Địa chỉ đón",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "6b137a475f1cbc82298e0f7c",
+            "focusVisible": true
+          }
+        ]
+      },
+      "pickupText": "Khoảng cách\n2,0 km\nPhí đón (cả hai chiều)\n20.000 đ",
+      "keyboard": {
+        "first": "Milo Demo · Chó · 4 kg",
+        "last": "Miu Demo · Chó · 4 kg",
+        "optionFocus": {
+          "visible": true,
+          "outline": "solid",
+          "width": "2.4px"
+        },
+        "escapeRestoredFocus": true,
+        "selectionAfterEndByClick": true
+      },
+      "interaction": "Chromium DOM click/change and synthetic keydown; mobile viewport/touch emulation, not physical device input",
+      "selectedCheckPreserved": true
+    },
+    {
+      "mode": "mobile-320",
+      "initial": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Chọn thú cưng",
+        "action": "Chọn",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "open": {
+        "expanded": "true",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Chọn thú cưng",
+        "action": "Đóng",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "chosen": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Miu Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 68.80000305175781,
+        "focusVisible": true,
+        "outline": "solid",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "opened": {
+        "expanded": "true",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Miu Demo · Chó · 4 kg",
+        "action": "Đóng",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 48,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "closed": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 68.80000305175781,
+        "focusVisible": true,
+        "outline": "solid",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "",
+            "focusVisible": false
+          }
+        ]
+      },
+      "home": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 68.80000305175781,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đã xác nhận",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "6b137a475f1cbc82298e0f7c",
+            "focusVisible": true
+          }
+        ]
+      },
+      "homeAddress": {
+        "value": "6b137a475f1cbc82298e0f7c",
+        "focused": true
+      },
+      "pickup": {
+        "value": "6b137a475f1cbc82298e0f7c",
+        "focused": true
+      },
+      "facility": {
+        "expanded": "false",
+        "label": "_r_4_-label _r_4_-value",
+        "labelText": "Milo Demo · Chó · 4 kg",
+        "action": "Thay đổi",
+        "actionColor": "rgb(48, 29, 91)",
+        "actionFits": true,
+        "hasPopup": "listbox",
+        "svgCount": 0,
+        "afterContent": "none",
+        "afterDisplay": "block",
+        "afterBackground": "none",
+        "afterTransform": "none",
+        "height": 68.80000305175781,
+        "focusVisible": false,
+        "outline": "none",
+        "outlineWidth": "2.4px",
+        "viewport": 320,
+        "scrollWidth": 320,
+        "selects": [
+          {
+            "label": "Địa chỉ đón",
+            "appearance": "none",
+            "background": "none",
+            "height": 48,
+            "value": "6b137a475f1cbc82298e0f7c",
+            "focusVisible": true
+          }
+        ]
+      },
+      "pickupText": "Khoảng cách\n2,0 km\nPhí đón (cả hai chiều)\n20.000 đ",
+      "keyboard": {
+        "first": "Milo Demo · Chó · 4 kg",
+        "last": "Miu Demo · Chó · 4 kg",
+        "optionFocus": {
+          "visible": true,
+          "outline": "solid",
+          "width": "2.4px"
+        },
+        "escapeRestoredFocus": true,
+        "selectionAfterEndByClick": true
+      },
+      "interaction": "Chromium DOM click/change and synthetic keydown; mobile viewport/touch emulation, not physical device input",
+      "selectedCheckPreserved": true
+    }
+  ]
+}

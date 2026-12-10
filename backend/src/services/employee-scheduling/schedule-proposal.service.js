@@ -4,6 +4,7 @@ import { exact, id, instant, number, fail, digest } from '../../validators/pet-c
 import { schedulingKey } from '../../validators/employee-scheduling.validator.js';
 import { assertEmployeeSchedulingStorage } from './scheduling-storage.service.js';
 import { createSchedulingNotifications } from '../notifications/scheduling-notifications.service.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const view = row => row && ({ ...row, id: String(row._id), expiresAt: row.expiresAt.toISOString() });
@@ -91,16 +92,26 @@ export function createEmployeeScheduleProposalService({ repository, dispatch, cl
       const visit = await dispatch.readContext(proposal.visitId, session), sitterId = proposal.sitterId;
       const booking = await col('bookings').findOne({ _id: visit.bookingId, customerId: oid(input.customerId) }, { session });
       if (!booking || (visit.requestedSitterId && String(visit.requestedSitterId) !== (proposal.previousSitterId ?? sitterId)) || visit.version !== proposal.visitVersion) fail('VERSION_CONFLICT', 'Visit changed since proposal', 409);
+      for (const petId of [...new Set((visit.petIds ?? []).map(String))].sort()) {
+        const guarded = await col('pets').updateOne({ _id: oid(petId), ownerId: user._id, state: 'ACTIVE' },
+          { $inc: { bookingGuard: 1 } }, { session });
+        if (!guarded.matchedCount) fail('VERSION_CONFLICT', 'Pet profile changed since proposal', 409);
+      }
       await employeeGuard(sitterId, session);
       const revised = { ...visit, areaCode: proposal.areaCode ?? visit.areaCode, startAt: new Date(input.selectedSlot.startAt), endAt: new Date(input.selectedSlot.endAt) };
       await eligible(sitterId, revised, session, { requireOrigin: !visit.requestedSitterId });
-      if (await col('visits').findOne({ _id: { $ne: visit._id }, bookingId: visit.bookingId, state: { $ne: 'SUPERSEDED' },
-        petIds: { $in: visit.petIds }, startAt: { $lt: revised.endAt }, endAt: { $gt: revised.startAt } }, { session }))
+      const interval = { petIds: visit.petIds ?? [], startAt: revised.startAt, endAt: revised.endAt, session };
+      if (await findOverlappingPetVisit(col, { ...interval, excludeVisitIds: [visit._id] })
+        || await findOverlappingGroomingPet(col, interval))
         fail('VISIT_SCHEDULE_OVERLAP', 'The pet already has a service at this time', 409);
       await models.EmployeeVisitOffer.updateMany({ visitId: visit._id, state: 'PENDING' }, { $set: { state: 'REVOKED' }, $inc: { version: 1 } }, { session });
+      const timeChanged = visit.startAt instanceof Date && visit.endAt instanceof Date
+        && (revised.startAt.getTime() !== visit.startAt.getTime() || revised.endAt.getTime() !== visit.endAt.getTime());
       const changed = await col('visits').updateOne({ _id: visit._id, state: 'SCHEDULED', version: proposal.visitVersion },
         { $set: { startAt: revised.startAt, endAt: revised.endAt, areaCode: revised.areaCode,
-          requestedSitterId: oid(sitterId), customerScheduleConsent: proposal._id }, $unset: { dispatchReview: 1 }, $inc: { version: 1 } }, { session });
+          requestedSitterId: oid(sitterId), customerScheduleConsent: proposal._id,
+          ...(timeChanged ? { previousStartAt: visit.startAt, previousEndAt: visit.endAt } : {}) },
+        $unset: { dispatchReview: 1 }, $inc: { version: 1 } }, { session });
       if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Visit changed', 409);
       await col('bookings').updateOne({ _id: booking._id, version: booking.version }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
       const at = new Date(clock());

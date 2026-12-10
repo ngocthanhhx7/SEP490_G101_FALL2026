@@ -13,11 +13,20 @@ rules.
 
 `payment-expiry.service.js` is only a compatibility re-export of the canonical
 `booking-payment-expiry.service.js`; it has no separate worker or financial path.
-JOB-03 follows the finalized checkout implementation: never-submitted intents
+JOB-03 runs every 60 seconds (R3 2026-12-03). Never-submitted intents
 can expire locally; attempted links require recorded terminal-unpaid evidence
-or a signed provider lookup for each attempt. Money received, partial payment,
-open links or unavailable evidence defer expiry to webhook/reconciliation;
-a lookup alone never marks a booking paid. No provider means no expiry worker.
+or a signed provider lookup for each attempt. For ordinary online PREPAY bookings still held (`AWAITING_PAYMENT`) after the
+15-minute deadline, JOB-03 settles verified API-02 `PAID` evidence once per R3
+26.3 and GBR-18 when `orderCode`, `amount`, `amountPaid`, `amountRemaining === 0`,
+`paymentLinkId`, and `paidTransaction` (`reference` + full `amountVnd`) all match,
+transitioning the booking to `DISPATCH_PENDING` (`paymentState: 'PAID'`) without
+sending `MSG67` and treating any subsequent matching webhook as `DUPLICATE`. A
+terminal non-paid link with a positive amount received
+can expire only after the sum of its distinct verified late webhook receipts
+matches that amount exactly. The same transaction records one refund obligation
+per transfer for its actual VND amount and releases the booking. Missing,
+inconsistent, ambiguous, open or unavailable evidence defers.
+No provider means no expiry worker.
 The transaction rechecks intent state and provider binding, existing receipts
 and visit states. Batches cap attempts and use a stable ID cursor so deferred
 bookings cannot starve later bookings. Expiry, visit release, one domain event
@@ -64,6 +73,15 @@ Booking details resolve saved area codes through a bounded `_id` lookup in the e
 
 `booking-cancellation.service.js` handles customer preview and transactional cancellation of a whole booking or a single unstarted visit (`startAt > now`) under GBR-15, GBR-17 and GBR-19: late fees (30% of pre-discount visit price when `< 24h` and accepted by a pet sitter), multi-visit combo discount recalculation on remaining visits using the snapshotted `pricingPolicyVersion`, offer revocation, pending booking-change reconciliation, `finalizeExceptionalBooking`, `refunds` (`RECORDED`, `BOOKING_CANCELLATION`) with GBR-30 cap enforcement, in-app sitter notifications, and Admin read listing for booking cancellation refunds.
 
+Boarding cancellation reconciles the checkout customer visit against all its
+operational shifts, including shifts already cancelled. It allocates the rounded
+commercial fee by pre-discount shift shares, then applies the existing notice and
+assignment conditions to each selected shift. Combo eligibility counts the parent
+customer visit once and retains its count after a partial shift cancellation.
+Legacy shift snapshots and their existing paid net allocations remain the source
+for each shift's paid basis. A missing or inconsistent split requires reconciliation
+before preview or commit can produce refund amounts.
+
 GBR-09 allows up to 30 Vietnam calendar days between the first and last occupied
 day. For example, 01/12 to 31/12 is allowed, and 01/12 to 01/01 fails with
 `MSG20`. Both checkout and rescheduling use `booking-span-policy.js` with the
@@ -88,9 +106,12 @@ reconciled; all other attempted or legacy intents require a fresh authenticated
 payOS terminal-unpaid result. This covers a cancelled old link followed by a
 new pending intent that the Customer never opened. The service checks intent
 state, version, provider reference, money and submission markers again inside
-the guarded transaction, rejects verified or reconciliation-required payments,
-then expires the booking and releases visits. Missing or ambiguous evidence
-defers expiry rather than inferring payment failure from a payOS 404.
+the guarded expiry transaction. Verified payments and unresolved receipts block
+expiry except for the exact terminal late-receipt reconciliation described above.
+An already expired booking is never reopened; late payments arriving after
+`PAYMENT_EXPIRED` record one full refund obligation. Incomplete or mismatched
+PAID evidence, missing or ambiguous evidence defers expiry
+rather than inferring payment failure from a payOS 404.
 
 `paymentLink` preserves `linkRequestedAt` when payOS reports a missing link. A `CREATING`
 intent is still in flight and returns `COMMAND_PENDING` on a concurrent retry:
@@ -114,7 +135,24 @@ checkout and availability. The checkout stores the applied policy version in its
 snapshot. Counter booking, changes to existing bookings and financial policy keep
 their own business rules.
 
-Owner decision 2026-12-01: general online booking follows the current Admin-selected HOME/OUTDOOR locations of active, published services, instead of a service-code whitelist. FACILITY grooming keeps its dedicated flow. Published duration is rechecked; approved PER_DAY/PER_KM quantities and prices are preserved. Existing published-visit pricing for home-care/dog-walking/vet-escort remains compatible. No collection or index is introduced.
+UC-25 scope in PR #719 (R3 revision 2026-12-03): general online booking follows
+the current Admin-selected locations of active, published services, instead of
+a service-code whitelist. The 2026-12-01 decision limited this to HOME/OUTDOOR;
+the proposed revision also admits FACILITY for non-grooming services. R3 UC-25
+normal flow step 4 (p. 136) specifies “at home, at the shop or outdoor” and
+optional pick-up and return for a shop visit (GBR-52/53). Screen 7.1.1 (p. 246)
+requires configured per-visit locations and rejects services with none. The
+scope revision remains subject to independent PR review.
+
+Shop grooming in the Vệ sinh/Làm đẹp categories keeps its dedicated UC-58
+flow. FACILITY describes a visit location, not the UC-96 counter channel.
+For UC-25, the server resolves the facility address and rechecks any optional
+pickup quote against the approved policy and road distance before persisting.
+An unavailable or changed pickup can be removed or requoted; it must not
+silently change the confirmed amount. See the [checkout API contract](../../../../doc/api/employee-scheduling-checkout.md).
+Published duration is rechecked; approved PER_DAY/PER_KM quantities and
+prices remain unchanged. Existing published-visit pricing for home-care,
+dog-walking and vet-escort remains compatible. No collection or index is introduced.
 
 Website multi-pet selection is a convenience for independent one-pet bookings
 (GBR-20), not multi-pet pricing. `POST /checkout/booking-batches` accepts 2–10

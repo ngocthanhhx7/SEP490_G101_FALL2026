@@ -6,6 +6,16 @@ const careField = sub({
   status: { type: String, enum: ['KNOWN', 'UNKNOWN', 'NOT_PROVIDED'], required: true },
   value: { type: String, maxlength: 2000 }
 });
+const groomingNote = sub({
+  text: { type: String, required: true, maxlength: 1000 },
+  kind: { type: String, enum: ['NOTE', 'SAFETY_STOP'], required: true },
+  appointmentId: { type: oid, required: true },
+  appointmentCode: { type: String, maxlength: 40 },
+  clientNoteId: { type: String, maxlength: 200 },
+  createdBy: { type: oid, required: true },
+  createdByName: { type: String, maxlength: 120 },
+  createdAt: { type: Date, required: true }
+});
 export function petCareModels(connection, { referenceCatalog } = {}) {
   referenceCatalog = selectReferenceCatalogSource(connection, referenceCatalog);
   const models = registerModels(connection, {
@@ -22,7 +32,10 @@ export function petCareModels(connection, { referenceCatalog } = {}) {
         careNeedsConfirmed: { type: Boolean, default: false },
         ageMonths: { type: Number, min: 0, max: 600 },
         sex: { type: String, enum: ['MALE', 'FEMALE', 'UNKNOWN'], default: 'UNKNOWN' },
+        vaccinationStatus: { type: String, enum: ['UNKNOWN', 'COMPLETE', 'NOT_COMPLETE'], default: 'UNKNOWN' },
+        lastVaccinationDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/, default: null },
         careProfile: { type: Map, of: careField, default: {} },
+        groomingNotes: { type: [groomingNote], default: [], select: false },
         state: {
           type: String,
           enum: ['ACTIVE', 'ARCHIVED'],

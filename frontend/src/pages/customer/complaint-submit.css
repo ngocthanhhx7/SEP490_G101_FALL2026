@@ -328,6 +328,9 @@
   color: var(--cs-ink-strong);
   font-size: 1rem;
   font-weight: 800;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .complaint-result__pill {

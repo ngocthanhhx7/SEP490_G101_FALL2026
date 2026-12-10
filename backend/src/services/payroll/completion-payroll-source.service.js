@@ -16,7 +16,7 @@ export async function recordEmployeeServiceCompletion({ connection, visits, sess
     const completedAt = verification ? verification.actualEndedAt : visit.completedAt;
     if (!Number.isSafeInteger(basis) || basis < 0 || !(visit.checkInAt instanceof Date) || !(actualEnd instanceof Date) ||
       actualEnd < visit.checkInAt || !(completedAt instanceof Date) || !(visit.startAt instanceof Date) || !Number.isSafeInteger(visit.version)
-      || verification && (!verification.byUserId || !verification.evidenceReference || !(verification.at instanceof Date)))
+      || verification && (!verification.byUserId || !(verification.at instanceof Date)))
       throw new AppError(409, 'PAYROLL_SOURCE_RECONCILIATION_REQUIRED', 'Visit price/times require reconciliation');
     const careMinutes = Math.floor((actualEnd - visit.checkInAt) / 60000);
     if (careMinutes > 1440) throw new AppError(409, 'PAYROLL_SOURCE_RECONCILIATION_REQUIRED', 'Visit duration out of bounds');

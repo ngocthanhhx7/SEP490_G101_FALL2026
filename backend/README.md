@@ -1,5 +1,8 @@
 # Backend — Paw World Care
 
+Xem [quy trình phát hành chính sách tài khoản và OTP](../doc/deployment/account-policy-otp.md)
+khi cập nhật nội dung dùng chung cho trang chính sách và các URL HTML công khai.
+
 Các SOP hiện hành và căn cứ theo từng dịch vụ ở [care workflow sources](../doc/care-workflow-sources.md).
 `src/constants/service-workflow-drafts.js` chứa 15 mẫu và URL nguồn theo bước;
 `services/care/catalog-workflows.service.js` lập kế hoạch/publish qua domain service,
@@ -12,8 +15,8 @@ Không có startup seed, collection nguồn riêng hoặc backfill lượt cũ.
 Counter Sale (UC-68) dùng `/api/v1/admin/counter-orders`, chỉ Admin với session/CSRF hiện có. Hằng/giới hạn ở `src/constants/counter-sale-fields.js`, input ở `src/validators/counter-sale.validator.js`; route chỉ ghép controller và services. Xem [hợp đồng API](../doc/api/product-sales-v1.md#counter-sale-uc-68). Test gồm `tests/integration/counter-sale.test.js` và `tests/unit/counter-sale-validator.test.js`. Không cần biến môi trường hoặc provider mới.
 Stock List (UC-71) adds read-only Admin stock/history endpoints composed in
 `src/routes/product-sales.routes.js`. `src/constants/product-permissions.js` owns
-`VIEW_STOCK`; `src/constants/stock-list-fields.js` owns tab keys and the temporary
-common threshold. Domain queries stay in `src/services/product-sales/stock-list.service.js`;
+`VIEW_STOCK`; `src/constants/stock-list-fields.js` owns tab keys and the default of the
+common low-stock threshold, which `LOW_STOCK_THRESHOLD` sets (D-209). Domain queries stay in `src/services/product-sales/stock-list.service.js`;
 stock writes belong to the separate adjustment service below.
 `tests/integration/stock-list.test.js` covers AC-32/AC-34, threshold boundaries,
 hidden/deleted products, actual order holds, search/paging, receipt projection/day/order,

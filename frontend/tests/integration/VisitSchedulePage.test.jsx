@@ -108,12 +108,15 @@ describe('UC-28 Visit Schedule page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Lịch các buổi · BK-0042' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' })).toHaveAttribute('href', `/account/bookings/${bookingId}`);
+    expect(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' })).toHaveClass('pwc-action-link');
+    expect(screen.getByRole('link', { name: 'Quay lại Lịch đặt BK-0042' })).toHaveAttribute('data-page-back');
     expect(screen.getByText(/Dắt chó đi dạo · 03\/11 – 08\/11\/2026 · .* · 7 buổi/)).toBeVisible();
     expect(screen.getByText(/Mỗi buổi có khung giờ và trạng thái riêng/)).toBeVisible();
 
     const day03 = screen.getByRole('region', { name: 'Thứ Ba 03/11' });
     expect(within(day03).getByText('23:30 – 00:00')).toBeVisible();
     expect(within(day03).getByRole('link')).toHaveAttribute('href', `/account/bookings/${bookingId}/visits/v-late-night`);
+    expect(within(day03).getByRole('link')).not.toHaveClass('pwc-action-link');
 
     const day04 = screen.getByRole('region', { name: 'Thứ Tư · hôm nay 04/11' });
     expect(day04).toHaveClass('visit-schedule-day--today');
@@ -131,14 +134,14 @@ describe('UC-28 Visit Schedule page', () => {
     const day07 = screen.getByRole('region', { name: 'Thứ Bảy 07/11' });
     expect(within(day07).getByText('Đang chờ trả lời')).toBeVisible();
     expect(within(day07).getByText('Đang mời người')).toBeVisible();
-    expect(within(day07).getByText('Đã đổi giờ từ 17:00')).toBeVisible();
+    expect(within(day07).getByText('Đã đổi giờ từ 17:00 – 17:30')).toBeVisible();
     expect(within(day07).getAllByRole('link').map(el => el.getAttribute('href'))).toEqual([
       `/account/bookings/${bookingId}/visits/v-offering`,
       `/account/bookings/${bookingId}/visits/v-moved-same-day`
     ]);
 
     const day08 = screen.getByRole('region', { name: 'Chủ Nhật 08/11' });
-    expect(within(day08).getByText('Đã đổi giờ từ 17:00 05/11')).toBeVisible();
+    expect(within(day08).getByText('Đã đổi giờ từ 17:00 – 17:30 05/11')).toBeVisible();
   });
 
   test('renders consistent daily time pattern and disables all cards when the whole booking is cancelled', async () => {

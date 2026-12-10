@@ -1,5 +1,5 @@
 .sitter-assignments { max-width: var(--pwc-content-width); margin: auto; padding: var(--pwc-space-6); color: var(--pwc-ink); }
-.sitter-assignments h1 { font-family: var(--pwc-font-display); font-size: var(--pwc-text-heading); font-weight: 400; }
+.sitter-assignments h1 { font-family: var(--pwc-font-body); font-size: var(--pwc-text-heading); font-weight: 800; }
 .sitter-assignments h2 { font-size: var(--pwc-text-large); }
 .sitter-assignments__header { display: grid; gap: var(--pwc-space-2); margin-bottom: var(--pwc-space-6); }
 .sitter-assignments__header h1, .sitter-assignments__header p { margin: 0; }
@@ -11,6 +11,10 @@
 .sitter-assignments__list, .sitter-assignments__schedule-list { display: grid; gap: var(--pwc-space-3); margin: 0; padding: 0; list-style: none; }
 .sitter-assignments__card { display: grid; width: 100%; gap: var(--pwc-space-2); min-height: var(--pwc-target); padding: var(--pwc-space-4); border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-panel); background: var(--pwc-surface); color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .sitter-assignments__card:hover, .sitter-assignments__card.is-selected { border-color: var(--pwc-ink); box-shadow: 0 0 0 2px var(--pwc-lavender-soft); }
+.sitter-assignments__card.is-urgent,
+.sitter-assignments__card.is-urgent:hover,
+.sitter-assignments__card.is-urgent.is-selected { border: 2px solid var(--pwc-error); background: #fff5f5; }
+.sitter-assignments__cared-badge { display: inline-flex; justify-self: start; padding: .15rem .55rem; border-radius: 999px; background: #ede3fa; color: #4a2370; font-size: var(--pwc-text-small); font-weight: 700; }
 .sitter-assignments__card-title { font-weight: 800; }
 .sitter-assignments__detail { align-self: start; display: grid; gap: var(--pwc-space-4); padding: var(--pwc-space-4); border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-panel); background: var(--pwc-surface); }
 .sitter-assignments__detail h2, .sitter-assignments__detail p { margin: 0; }

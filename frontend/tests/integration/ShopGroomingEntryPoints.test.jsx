@@ -70,7 +70,7 @@ describe('Service Details', () => {
       expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=bath-1');
     }
     expect(screen.queryByRole('link', { name: 'Đặt tại nhà' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ', exact: true })).not.toBeInTheDocument();
   });
 
   test('nail trimming exposes both published locations', async () => {
@@ -80,13 +80,13 @@ describe('Service Details', () => {
     expect(shop).toHaveLength(2);
     for (const action of screen.getAllByRole('link', { name: 'Đặt tại nhà' })) expect(action).toHaveAttribute('href', '/booking/nail-2');
     for (const action of shop) expect(action).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
-    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ này' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Đặt dịch vụ', exact: true })).not.toBeInTheDocument();
   });
 
-  test('a service that is not shop grooming keeps the label "Đặt dịch vụ này" and its destination', async () => {
+  test('a service that is not shop grooming uses the R3 label "Đặt dịch vụ" and keeps its destination', async () => {
     renderAt('/services/walk-3');
     await screen.findByRole('heading', { name: 'Dắt chó đi dạo' });
-    for (const action of screen.getAllByRole('link', { name: 'Đặt dịch vụ này' })) {
+    for (const action of screen.getAllByRole('link', { name: 'Đặt dịch vụ' })) {
       expect(action).toHaveAttribute('href', '/booking/walk-3');
     }
     expect(screen.queryByRole('link', { name: 'Đặt lịch tại cửa hàng' })).not.toBeInTheDocument();
@@ -101,14 +101,14 @@ describe('service cards', () => {
     await screen.findByRole('heading', { name: 'Cắt móng' });
 
     const bath = within(card('Tắm và vệ sinh thú cưng'));
-    expect(bath.getAllByRole('link', { name: 'Đặt lịch' })).toHaveLength(1);
-    expect(bath.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/grooming-booking?serviceId=bath-1');
+    expect(bath.getAllByRole('link', { name: 'Đặt dịch vụ' })).toHaveLength(1);
+    expect(bath.getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/grooming-booking?serviceId=bath-1');
 
     const walk = within(card('Dắt chó đi dạo'));
-    expect(walk.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/walk-3');
+    expect(walk.getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/booking/walk-3');
 
     const nail = within(card('Cắt móng'));
-    fireEvent.click(nail.getByRole('button', { name: 'Đặt lịch' }));
+    fireEvent.click(nail.getByRole('button', { name: 'Đặt dịch vụ' }));
     const methods = within(screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' }));
     expect(methods.getByRole('link', { name: /^Tại cửa hàng/ })).toHaveAttribute('href', '/grooming-booking?serviceId=nail-2');
     expect(methods.getByRole('link', { name: /^Tại nhà/ })).toHaveAttribute('href', '/booking/nail-2');
@@ -147,10 +147,10 @@ describe('service cards', () => {
     const bath = within(card('Tắm và vệ sinh thú cưng'));
     expect(bath.getByText('Đặt lịch tại cửa hàng chưa mở')).toBeVisible();
     expect(bath.getByRole('link', { name: 'Xem chi tiết' })).toHaveAttribute('href', '/services/bath-1');
-    expect(bath.queryByRole('link', { name: 'Đặt lịch' })).not.toBeInTheDocument();
+    expect(bath.queryByRole('link', { name: 'Đặt dịch vụ' })).not.toBeInTheDocument();
 
     const nail = within(card('Cắt móng'));
-    expect(nail.getByRole('link', { name: 'Đặt lịch' })).toHaveAttribute('href', '/booking/nail-2');
+    expect(nail.getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/booking/nail-2');
 
     const escort = within(card('Đưa thú cưng đến lịch hẹn thú y'));
     expect(escort.getByText('Chưa mở đặt lịch trực tuyến')).toBeVisible();
@@ -177,7 +177,7 @@ describe('the old booking page', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/booking/nail-2');
     expect(screen.queryByRole('navigation', { name: 'Dịch vụ đặt lịch online' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Dắt chó đi dạo' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Chi tiết dịch vụ/ })).toHaveAttribute('href', '/services/nail-2');
+    expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/services/nail-2');
   });
 });
 

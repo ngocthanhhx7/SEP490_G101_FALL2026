@@ -212,6 +212,25 @@ describe('payOS provider adapter', () => {
     expect(link.checkoutUrl).toBe(status === 'PENDING' ? `https://pay.payos.vn/web/${id}` : undefined);
   });
 
+  test('API-02 projects only a signed full transfer and never private bank fields', async () => {
+    const data = { id: '124c33293c934a85be5b7f8761a27a07', orderCode: paymentRequest.orderCode,
+      amount: paymentRequest.amount, amountPaid: paymentRequest.amount, amountRemaining: 0, status: 'PAID',
+      transactions: [{ amount: paymentRequest.amount, counterAccountNumber: 'PRIVATE_TEST', reference: 'BANK-SYNTHETIC' }] };
+    const provider = createPayosProvider({ ...config, fetchImpl: async () => responseFor(data) });
+    const result = await provider.getPaymentLink(paymentRequest.orderCode);
+    expect(result.paidTransaction).toEqual({ reference: 'BANK-SYNTHETIC', amountVnd: paymentRequest.amount });
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_TEST');
+    for (const transactions of [[], [{ amount: 1, reference: 'partial' }], [
+      { amount: 1, reference: 'a' }, { amount: paymentRequest.amount - 1, reference: 'b' }
+    ]]) {
+      const ambiguous = createPayosProvider({ ...config, fetchImpl: async () => responseFor({ ...data, transactions }) });
+      expect(await ambiguous.getPaymentLink(paymentRequest.orderCode)).not.toHaveProperty('paidTransaction');
+    }
+    const invalid = createPayosProvider({ ...config, fetchImpl: async () => ({ ok: true, status: 200,
+      json: async () => ({ code: '00', data, signature: '0'.repeat(64) }) }) });
+    await expect(invalid.getPaymentLink(paymentRequest.orderCode)).rejects.toMatchObject({ code: 'PAYOS_RESPONSE_SIGNATURE_INVALID' });
+  });
+
   test('distinguishes a missing payment code from generic HTTP and business failures', async () => {
     const missing = { code: '101', desc: 'Mã thanh toán không tồn tại' };
     const provider = createPayosProvider({ ...config, fetchImpl: jest.fn()

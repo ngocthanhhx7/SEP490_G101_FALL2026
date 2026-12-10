@@ -47,7 +47,17 @@ function show(api, { path = '/grooming-booking', adapter = customer } = {}) {
   const createApi = () => api;
   render(<MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><GroomingBookingPage createApi={createApi} /></SessionProvider></MemoryRouter>);
 }
-const check = async name => fireEvent.click(await screen.findByRole('checkbox', { name }));
+const petTrigger = () => screen.getByRole('button', { name: /^Thú cưng / });
+const openPets = async () => {
+  const trigger = await screen.findByRole('button', { name: /^Thú cưng / });
+  if (trigger.getAttribute('aria-expanded') === 'false') fireEvent.click(trigger);
+  return screen.getByRole('listbox', { name: 'Thú cưng' });
+};
+const check = async name => {
+  const list = await openPets();
+  fireEvent.click(within(list).getByRole('option', { name }));
+  fireEvent.click(petTrigger());
+};
 const pickServices = (pet, ...names) => names.forEach(name => fireEvent.click(within(screen.getByRole('group', { name: `Dịch vụ cho ${pet}` })).getByRole('checkbox', { name })));
 const answerAll = (index = 0, bite = 'Không', skin = 'Không') => {
   fireEvent.click(within(screen.getAllByRole('group', { name: questions[0].text })[index]).getByRole('radio', { name: bite }));
@@ -75,7 +85,10 @@ test('UC-58 shows Chó Corgi · 12 kg on Milo’s pet card using the breed catal
   });
 
   show(createGroomingBookingApi({ fetchImpl }));
-  expect(await screen.findByRole('checkbox', { name: /Milo/ })).toBeVisible();
+  const list = await openPets();
+  expect(within(list).getByRole('option', { name: 'Milo · Chó Corgi · 12 kg' })).toBeVisible();
+  fireEvent.click(within(list).getByRole('option', { name: /Milo/ }));
+  fireEvent.click(petTrigger());
   expect(screen.getByText('Chó Corgi · 12 kg')).toBeVisible();
 });
 
@@ -124,8 +137,36 @@ test('"Đặt lịch khác" starts a new booking', async () => {
   fireEvent.click(confirmButton());
   fireEvent.click(await screen.findByRole('button', { name: 'Đặt lịch khác' }));
   expect(await screen.findByRole('heading', { name: '1. Thú cưng và dịch vụ' })).toBeVisible();
-  expect(screen.getByRole('checkbox', { name: /Milo/ })).not.toBeChecked();
+  expect(petTrigger()).toHaveTextContent('Chọn thú cưng');
+  expect(within(await openPets()).getByRole('option', { name: /Milo/ })).toHaveAttribute('aria-selected', 'false');
   expect(confirmButton()).toBeDisabled();
+});
+
+test('pet dropdown supports multi-selection, removal and Escape without changing the other pet services', async () => {
+  const api = fixture();
+  show(api, { path: '/grooming-booking?serviceId=bath' });
+  const list = await openPets();
+  expect(list).toHaveAttribute('aria-multiselectable', 'true');
+  expect(within(list).getByRole('option', { name: /Milo/ })).toHaveFocus();
+  fireEvent.click(within(list).getByRole('option', { name: /Milo/ }));
+  fireEvent.keyDown(within(list).getByRole('option', { name: /Milo/ }), { key: 'ArrowDown' });
+  const bo = within(list).getByRole('option', { name: /Bơ/ });
+  expect(bo).toHaveFocus();
+  fireEvent.click(bo);
+  expect(petTrigger()).toHaveTextContent('Đã chọn 2 thú cưng');
+  expect(bo).toHaveAttribute('aria-selected', 'true');
+  expect(within(list).getByRole('option', { name: /Milo/ })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(bo, { key: 'Escape' });
+  expect(petTrigger()).toHaveFocus();
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  pickServices('Milo', 'Cắt móng');
+  await check(/Bơ/);
+  expect(screen.queryByRole('group', { name: 'Dịch vụ cho Bơ' })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('group', { name: 'Dịch vụ cho Milo' })).getByRole('checkbox', { name: 'Cắt móng' })).toBeChecked();
+  expect(petTrigger()).toHaveTextContent('Milo');
+  expect(within(await openPets()).getByRole('option', { name: /Bơ/ })).toHaveAttribute('aria-selected', 'false');
+  fireEvent.pointerDown(screen.getByRole('heading', { name: '2. Câu hỏi về từng thú' }));
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 });
 
 test('the appointment panel names the tier of the discount like the price panel', async () => {
@@ -218,6 +259,8 @@ test('requires fresh availability when the chosen services change', async () => 
 });
 
 
+const pickupUnavailable = 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
+
 test('explains the first missing confirmation requirement and lets the customer continue without pickup', async () => {
   const addressId = 'f'.repeat(24);
   const api = fixture({
@@ -246,14 +289,16 @@ test('explains the first missing confirmation requirement and lets the customer 
   await waitFor(() => reason('Chưa tính được phí đón và trả.'));
   const address = screen.getByRole('combobox', { name: /Địa chỉ đón/ });
   fireEvent.change(address, { target: { value: addressId } });
-  const alert = await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' });
+  const alert = await screen.findByRole('status', { name: pickupUnavailable });
   expect(alert).toHaveClass('pwc-notice--warning');
   expect(self).toBeChecked();
   expect(pickup).toBeDisabled();
-  expect(pickup).toHaveAccessibleDescription('Chưa tính được khoảng cách');
+  expect(pickup).toHaveAccessibleDescription(pickupUnavailable);
   expect(confirmButton()).toBeEnabled();
-  expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
+  expect(address).toHaveValue(addressId);
+  expect(address.compareDocumentPosition(alert) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(within(alert).getByRole('button', { name: 'Thử lại' }));
+  expect(api.pickupQuote).toHaveBeenNthCalledWith(2, { addressId }, expect.objectContaining({ signal: expect.anything() }));
   expect(await within(summary()).findByText('Phí đón (cả hai chiều)')).toBeVisible();
   expect(pickup).toBeChecked();
   expect(confirmButton()).toBeEnabled();
@@ -281,7 +326,9 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   await fillMilo(api);
   const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
   expect(pickup).toBeDisabled();
-  expect(pickup).toHaveAccessibleDescription('Hiện chưa nhận đón tận nhà qua web. Bạn vẫn có thể mang bé đến cửa hàng.');
+  expect(pickup).toHaveAccessibleDescription(pickupUnavailable);
+  const alert = screen.getByRole('status', { name: pickupUnavailable });
+  expect(within(alert).queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   await waitFor(() => expect(confirmButton()).toBeEnabled());
@@ -292,11 +339,29 @@ test('maps disabled locks pickup only and the default shop booking can be confir
   expect(api.book.mock.calls[0][0]).not.toHaveProperty('pickup');
 });
 
-test('an address beyond the maximum distance disables pickup and returns to shop drop-off', async () => {
+test.each([[4, 30000], [10, 50000]])('TN-UC58-06 accepts pickup at %s km', async (distanceKm, feeVnd) => {
   const addressId = 'f'.repeat(24);
   const api = fixture({
     addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
-    pickupQuote: jest.fn(async () => ({ allowed: false, distanceKm: 12, maxKm: 10 }))
+    pickupQuote: jest.fn(async () => ({ allowed: true, distanceKm, feeVnd, maxKm: 10, policyVersion: 1 }))
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  fireEvent.click(pickup);
+  fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
+  expect(await within(summary()).findByText('Phí đón (cả hai chiều)')).toBeVisible();
+  expect(pickup).toBeChecked();
+  expect(confirmButton()).toBeEnabled();
+  fireEvent.click(confirmButton());
+  await screen.findByRole('heading', { name: 'Lịch hẹn GR-0001' });
+  expect(api.book.mock.calls[0][0].pickup).toEqual({ addressId, expectedFeeVnd: feeVnd, policyVersion: 1 });
+});
+
+test('TN-UC58-06 gives the measured distance and pickup limit before falling back to shop drop-off', async () => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
+    pickupQuote: jest.fn(async () => ({ allowed: false, distanceKm: 11, maxKm: 10 }))
   });
   await fillMilo(api);
   const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
@@ -304,10 +369,26 @@ test('an address beyond the maximum distance disables pickup and returns to shop
   fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
 
   await waitFor(() => expect(pickup).toBeDisabled());
-  expect(pickup).toHaveAccessibleDescription('Địa chỉ đón vượt giới hạn 10 km.');
+  expect(pickup).toHaveAccessibleDescription(/Địa chỉ này cách cửa hàng 11 km, quá 10 km/);
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(screen.queryByRole('combobox', { name: /Địa chỉ đón/ })).not.toBeInTheDocument();
   expect(confirmButton()).toBeEnabled();
+});
+
+test('TN-UC58-06 displays the new distance if the address becomes too far at confirmation', async () => {
+  const addressId = 'f'.repeat(24);
+  const api = fixture({
+    addresses: async () => ({ data: [{ id: addressId, label: 'Nhà riêng' }] }),
+    pickupQuote: jest.fn(async () => ({ allowed: true, distanceKm: 2.5, feeVnd: 30000, policyVersion: 1 })),
+    book: jest.fn().mockRejectedValueOnce(new ApiError('PICKUP_DISTANCE_EXCEEDED', 422, { distanceKm: 11, maxKm: 10 }))
+  });
+  await fillMilo(api);
+  const pickup = screen.getByRole('radio', { name: /Cửa hàng đón và trả tận nhà/ });
+  fireEvent.click(pickup);
+  fireEvent.change(await screen.findByRole('combobox', { name: /Địa chỉ đón/ }), { target: { value: addressId } });
+  await waitFor(() => expect(confirmButton()).toBeEnabled());
+  fireEvent.click(confirmButton());
+  await waitFor(() => expect(pickup).toHaveAccessibleDescription(/cách cửa hàng 11 km, quá 10 km/));
 });
 
 test('an unavailable distance at confirmation falls back to shop drop-off', async () => {
@@ -324,7 +405,10 @@ test('an unavailable distance at confirmation falls back to shop drop-off', asyn
   await waitFor(() => expect(confirmButton()).toBeEnabled());
   fireEvent.click(confirmButton());
 
-  await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' });
+  const alert = await screen.findByRole('status', { name: pickupUnavailable });
+  const address = screen.getByRole('combobox', { name: /Địa chỉ đón/ });
+  expect(address).toHaveValue(addressId);
+  expect(address.compareDocumentPosition(alert) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(pickup).toBeDisabled();
   expect(screen.getByRole('radio', { name: 'Tôi tự mang bé đến cửa hàng' })).toBeChecked();
   expect(confirmButton()).toBeEnabled();
@@ -563,8 +647,9 @@ describe('the page around the form', () => {
 
   test('the pet line names the breed when the pet record has a breed name, and only kind and weight when it has a code', async () => {
     show(fixture({ pets: jest.fn(async () => [{ ...pets[0], breedName: 'Corgi' }, { ...pets[1], breedCode: 'dog-mixed' }]) }));
-    expect(await screen.findByText('Chó Corgi · 12 kg')).toBeVisible();
-    expect(screen.getByText('Chó · 4 kg')).toBeVisible();
+    const list = await openPets();
+    expect(within(list).getByRole('option', { name: 'Milo · Chó Corgi · 12 kg' })).toBeVisible();
+    expect(within(list).getByRole('option', { name: 'Bơ · Chó · 4 kg' })).toBeVisible();
   });
 
   test('a service the shop has paused is listed but cannot be chosen', async () => {
@@ -622,5 +707,37 @@ describe('the page around the form', () => {
     await fillMilo(api);
     expect(await within(summary()).findByText('chưa áp dụng')).toBeVisible();
     expect(within(summary()).getByText('Ưu đãi hạng Vàng')).toBeVisible();
+  });
+
+  test('UC-58 MSG160 is shown once at the top of the form and blocks saving when no-show limit is exceeded', async () => {
+    const api = fixture({
+      options: jest.fn(async () => ({ ...makeOptions('024-7300-8899'), noShowLimitExceeded: true, noShowCount: 3, noShowLimit: 2, noShowWindowMonths: 12 }))
+    });
+    show(api);
+    const msg = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg);
+    expect(screen.getAllByText(msg)).toHaveLength(1);
+    expect(screen.getByRole('group', { name: 'Thông tin lịch hẹn' })).toBeDisabled();
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
+    expect(api.book).not.toHaveBeenCalled();
+  });
+
+  test('UC-58 MSG160 is shown once and blocks further saving if confirmation returns GROOMING_NO_SHOW_LIMIT_EXCEEDED', async () => {
+    const msg = 'Bạn đã vắng mặt nhiều lần. Vui lòng gọi cửa hàng theo số 024-7300-8899 để đặt lịch tắm và cắt tỉa.';
+    const err = new ApiError('GROOMING_NO_SHOW_LIMIT_EXCEEDED', 409);
+    err.serverMessage = msg;
+    err.details = { messageCode: 'MSG160', hotline: '024-7300-8899' };
+    const api = fixture({
+      options: jest.fn(async () => makeOptions('024-7300-8899')),
+      book: jest.fn().mockRejectedValue(err)
+    });
+    await fillMilo(api);
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    fireEvent.click(confirmButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(msg);
+    expect(screen.getAllByText(msg)).toHaveLength(1);
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).not.toHaveAttribute('aria-describedby');
   });
 });

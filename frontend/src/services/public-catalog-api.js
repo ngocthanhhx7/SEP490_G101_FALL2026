@@ -1,4 +1,6 @@
 import { ApiError, createApiClient } from './api-client.js';
+import { normalizeServiceCategory } from '../utils/shop-grooming.js';
+import { MAX_SERVICE_TASKS, MAX_SERVICE_TASK_LABEL_LENGTH } from '../constants/service-tasks.js';
 
 const PET_SPECIES = new Set(['DOG', 'CAT']);
 
@@ -19,6 +21,49 @@ function nonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function normalizePricingDetails(value) {
+  const rate = (number, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(number) && number >= 0 && number <= max;
+  const distance = number => typeof number === 'number' && Number.isFinite(number) && number >= 0;
+  const validRange = (min, max) => distance(min) && (max === null || (distance(max) && max >= min));
+  if (!value || typeof value !== 'object' || typeof value.pickupConfigured !== 'boolean'
+    || !(value.facilityAddress === null || typeof value.facilityAddress === 'string')) invalidResponse();
+  const { approvedPricing: pricing, tierRates, pickupFees } = value;
+  if (pricing !== null) {
+    if (!pricing || !Array.isArray(pricing.rules) || pricing.rules.length > 50
+      || !rate(pricing.maxSurchargeBps, 50000) || !rate(pricing.comboPerVisitBps, 1000)
+      || !rate(pricing.comboMaxBps, 1000) || !['MAX', 'REJECT'].includes(pricing.groupStrategy)
+      || !(pricing.groomingSizes === null || Array.isArray(pricing.groomingSizes))) invalidResponse();
+    for (const rule of pricing.rules) {
+      if (!rule || !nonEmptyString(rule.label) || !(rule.group === null || typeof rule.group === 'string')
+        || !rate(rule.bps, 20000) || !rate(rule.flatVnd) || !rule.when || typeof rule.when !== 'object') invalidResponse();
+      const when = rule.when;
+      if ((when.species !== undefined && !PET_SPECIES.has(when.species))
+        || (when.minWeightKg !== undefined && !distance(when.minWeightKg))
+        || (when.maxWeightKg !== undefined && !distance(when.maxWeightKg))
+        || (when.traitCode !== undefined && !nonEmptyString(when.traitCode))
+        || (when.breedCodes !== undefined && (!Array.isArray(when.breedCodes) || !when.breedCodes.every(nonEmptyString)))
+        || ['minWeightExclusive', 'maxWeightInclusive'].some(key => when[key] !== undefined && typeof when[key] !== 'boolean')) invalidResponse();
+    }
+    for (const size of pricing.groomingSizes ?? []) {
+      if (!size || !PET_SPECIES.has(size.species) || !validRange(size.minKg, size.maxKg)
+        || typeof size.minInclusive !== 'boolean' || typeof size.maxInclusive !== 'boolean'
+        || !(size.amountVnd === null || rate(size.amountVnd))) invalidResponse();
+    }
+  }
+  if (tierRates !== null && (!Array.isArray(tierRates) || tierRates.length !== 3
+    || new Set(tierRates.map(row => row?.code)).size !== 3
+    || tierRates.some(row => !['MEMBER', 'SILVER', 'GOLD'].includes(row?.code) || !rate(row.discountBps, 10000)))) invalidResponse();
+  if (pickupFees !== null && (!pickupFees || !distance(pickupFees.maxKm) || pickupFees.maxKm <= 0
+    || !Array.isArray(pickupFees.tiers) || !pickupFees.tiers.length
+    || pickupFees.tiers.some((row, index) => !row || !validRange(row.fromKm, row.toKm)
+      || row.toKm === null || row.toKm <= row.fromKm || !rate(row.feeVnd)
+      || row.fromKm !== (index ? pickupFees.tiers[index - 1].toKm : 0))
+    || pickupFees.tiers.at(-1).toKm !== pickupFees.maxKm)) invalidResponse();
+  if (value.pickupConfigured && !pickupFees) invalidResponse();
+  return { approvedPricing: pricing, tierRates, pickupFees, pickupConfigured: value.pickupConfigured,
+    facilityAddress: value.facilityAddress };
+}
+
 function normalizeService(service) {
   if (
     !service ||
@@ -34,6 +79,10 @@ function normalizeService(service) {
     new Set(service.species).size !== service.species.length
   )
     invalidResponse();
+
+  const tasks = service.tasks ?? [];
+  if (!Array.isArray(tasks) || tasks.length > MAX_SERVICE_TASKS || tasks.some(task =>
+    !task || !nonEmptyString(task.label) || task.label.trim().length > MAX_SERVICE_TASK_LABEL_LENGTH || typeof task.required !== 'boolean')) invalidResponse();
 
   const price = service.price;
   if (
@@ -79,9 +128,24 @@ function normalizeService(service) {
       )
     )
       invalidResponse();
+    const hasCategory = value.category !== undefined;
+    const hasLocations = value.locations !== undefined;
+    const hasDurationNumber = value.durationMinutes !== undefined && value.durationMinutes !== null;
+    const hasExplicitNullDuration = value.durationMinutes === null;
+    if (
+      (hasCategory && (!normalizeServiceCategory(value.category) || value.category.length > 80)) ||
+      (hasLocations && (
+        !Array.isArray(value.locations) ||
+        value.locations.length > 3 ||
+        value.locations.some(x => !['FACILITY', 'HOME', 'OUTDOOR'].includes(x)) ||
+        new Set(value.locations).size !== value.locations.length
+      )) ||
+      (hasDurationNumber && (!Number.isSafeInteger(value.durationMinutes) || value.durationMinutes < 1 || value.durationMinutes > 1440))
+    ) invalidResponse();
     details = {
-      ...(value.category !== undefined ? { category: value.category, locations: value.locations,
-        ...(value.durationMinutes !== undefined ? { durationMinutes: value.durationMinutes } : {}) } : {}),
+      ...(hasCategory ? { category: value.category } : {}),
+      ...(hasLocations ? { locations: [...value.locations] } : {}),
+      ...(hasDurationNumber ? { durationMinutes: value.durationMinutes } : hasExplicitNullDuration ? { durationMinutes: null } : {}),
       preparation: [...value.preparation],
       exclusions: [...value.exclusions],
       faq: value.faq.map((item) => ({
@@ -89,9 +153,6 @@ function normalizeService(service) {
         answer: item.answer
       }))
     };
-    if (value.category !== undefined && (!nonEmptyString(value.category) || value.category.length > 80 ||
-      !Array.isArray(value.locations) || !value.locations.length || value.locations.some(x => !['FACILITY', 'HOME', 'OUTDOOR'].includes(x)) ||
-      (value.durationMinutes !== undefined && (!Number.isSafeInteger(value.durationMinutes) || value.durationMinutes < 1 || value.durationMinutes > 1440)))) invalidResponse();
   }
 
   return Object.freeze({
@@ -100,9 +161,11 @@ function normalizeService(service) {
     ...(typeof service.code === 'string' ? { code: service.code } : {}),
     ...(details ? { details } : {}),
     ...(service.careWorkflow ? { careWorkflow: normalizeCareWorkflow(service.careWorkflow) } : {}),
+    ...(service.pricingDetails !== undefined ? { pricingDetails: normalizePricingDetails(service.pricingDetails) } : {}),
     name: service.name.trim(),
     description: service.description.trim(),
     scope: service.scope.trim(),
+    tasks: Object.freeze(tasks.map(task => Object.freeze({ label: task.label.trim(), required: task.required }))),
     species: Object.freeze([...service.species]),
     price: Object.freeze({
       amountVnd: price.amountVnd,

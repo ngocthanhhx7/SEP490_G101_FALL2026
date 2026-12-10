@@ -4,6 +4,8 @@ import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { ProductCartProvider } from '../../src/contexts/ProductCartContext.jsx';
 import { ProductListPage } from '../../src/pages/public/ProductListPage.jsx';
 import { ProductDetailsPage } from '../../src/pages/public/ProductDetailsPage.jsx';
+import { PurchasePolicyPage } from '../../src/pages/public/policies/PurchasePolicyPage.jsx';
+import { PublicFooter } from '../../src/components/public/PublicFooter.jsx';
 import { ShoppingCartPage } from '../../src/pages/customer/ShoppingCartPage.jsx';
 import { ProductCheckoutPage } from '../../src/pages/customer/ProductCheckoutPage.jsx';
 import { MyProductOrdersPage } from '../../src/pages/customer/MyProductOrdersPage.jsx';
@@ -25,13 +27,18 @@ function fakeApi(over = {}) {
     addresses: jest.fn().mockResolvedValue({ data: [{ id: 'a1', label: 'Nhà', areaOpen: true }] }), placeOrder: jest.fn(), listOrders: jest.fn().mockResolvedValue({ data: [] }), ...over };
 }
 const customer = { id: 'customer-1', roles: ['CUSTOMER'] };
+const loadPurchasePolicyFixture = async () => ({ data: {
+  deliveryFeeVnd: 25000, paymentDeadlineHours: 1, pickupDeadlineHours: 72,
+  refusalLimit: 2, faultyProductReportDays: 7, ratingWindowDays: 30
+} });
 function Where() { const location = useLocation(); return <p data-testid="where">{location.pathname}|{location.state?.from ?? ''}|{location.state?.placed ?? ''}</p>; }
 function show(api, path, user = customer) {
   const adapter = { resolve: async () => (user ? { status: 'authenticated', user } : { status: 'guest' }), getCsrfToken: () => 'csrf' };
   const view = (currentApi) => <MemoryRouter initialEntries={[path]}><SessionProvider adapter={adapter}><ProductCartProvider api={currentApi}>
     <Routes>
       <Route path="/products" element={<ProductListPage />} />
-      <Route path="/products/:productId" element={<ProductDetailsPage />} />
+      <Route path="/products/:productId" element={<><ProductDetailsPage /><PublicFooter /></>} />
+      <Route path="/policies/purchase" element={<PurchasePolicyPage loadPolicy={loadPurchasePolicyFixture} />} />
       <Route path="/customer/cart" element={<ShoppingCartPage />} />
       <Route path="/customer/product-checkout" element={<ProductCheckoutPage />} />
       <Route path="/customer/product-orders" element={<><MyProductOrdersPage /><Where /></>} />
@@ -42,6 +49,19 @@ function show(api, path, user = customer) {
 }
 
 describe('Product List', () => {
+  test('UC55 displays category/pet tag on product card without inline description toggles or photo-credits link', async () => {
+    const long = 'Mô tả dài của sản phẩm. '.repeat(8);
+    const api = fakeApi({ listProducts: jest.fn().mockResolvedValue({ data: [
+      product({ description: long }),
+      product({ id: 'p2', name: 'Pate', category: 'ACCESSORY', petType: 'CAT', description: 'Mô tả ngắn.' })
+    ] }) });
+    show(api, '/products', null);
+    expect(await screen.findByText('Thức ăn · Chó')).toBeVisible();
+    expect(screen.getByText('Phụ kiện · Mèo')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Xem mô tả đầy đủ/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
+    expect(api.getProduct).not.toHaveBeenCalled();
+  });
   test('quick add on the card requires login for guests and preserves the selected product', async () => {
     const api = fakeApi(); show(api, '/products', null);
     fireEvent.click(await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ }));
@@ -49,17 +69,72 @@ describe('Product List', () => {
     expect(api.addToCart).not.toHaveBeenCalled();
   });
   test('quick add reports the confirmed cart update and blocks another add after a lost acknowledgement', async () => {
-    const api = fakeApi(); show(api, '/products');
+    const api = fakeApi({ addToCart: jest.fn().mockResolvedValue(cartOf([line({ quantity: 1, lineTotal: 250000 })])) }); show(api, '/products');
     const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
     await waitFor(() => expect(api.getCart).toHaveBeenCalled());
     fireEvent.click(add);
     await waitFor(() => expect(api.addToCart).toHaveBeenCalledWith('p1', 1));
-    expect(await screen.findByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/customer/cart');
+    const cartLink = await screen.findByRole('link', { name: 'Xem giỏ hàng' });
+    expect(cartLink).toHaveAttribute('href', '/customer/cart');
+    expect(cartLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-list-toast__cart');
+    expect(screen.getByRole('status')).toHaveTextContent('Đã thêm sản phẩm vào giỏ hàng.');
     api.addToCart.mockRejectedValueOnce(Object.assign(new Error('lost reply'), { code: 'NETWORK_ERROR', status: 0 }));
     fireEvent.click(add);
     await waitFor(() => expect(add).toBeDisabled());
     expect(await screen.findByText(/Kiểm tra giỏ hàng hoặc tải lại/)).toBeVisible();
+    const errorCartLink = screen.getByRole('link', { name: 'Xem giỏ hàng' });
+    expect(errorCartLink).toHaveClass('pwc-action-link');
+    expect(errorCartLink).toHaveAttribute('href', '/customer/cart');
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
     expect(api.addToCart).toHaveBeenCalledTimes(2);
+  });
+  test('UC55 cart toast CTA navigates to the cart without submitting another add', async () => {
+    const addedCart = cartOf([line({ quantity: 1, lineTotal: 250000 })]);
+    const api = fakeApi({ addToCart: jest.fn(async () => {
+      api.getCart.mockResolvedValue({ data: addedCart });
+      return addedCart;
+    }) });
+    show(api, '/products');
+    const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    const cartLink = await screen.findByRole('link', { name: 'Xem giỏ hàng' });
+    expect(cartLink).toHaveAttribute('href', '/customer/cart');
+    fireEvent.click(cartLink);
+    expect(await screen.findByRole('heading', { level: 1, name: /Giỏ hàng của bạn/i })).toBeVisible();
+    expect(api.addToCart).toHaveBeenCalledTimes(1);
+  });
+  test('UC55 MSG99 appears only after confirmed add, and can be dismissed', async () => {
+    let resolve;
+    const api = fakeApi({ addToCart: jest.fn(() => new Promise(done => { resolve = done; })) });
+    show(api, '/products');
+    const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    await waitFor(() => expect(api.addToCart).toHaveBeenCalledWith('p1', 1));
+    expect(add).toBeDisabled();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
+    fireEvent.click(add);
+    expect(api.addToCart).toHaveBeenCalledTimes(1);
+    resolve(cartOf([line({ quantity: 1, lineTotal: 250000 })]));
+    expect(await screen.findByText('Đã thêm sản phẩm vào giỏ hàng.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }));
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
+  });
+  test('UC55 displays no success for out-of-stock rejection or unknown acknowledgement', async () => {
+    const api = fakeApi({ addToCart: jest.fn()
+      .mockRejectedValueOnce({ code: 'PRODUCT_OUT_OF_STOCK', status: 409 })
+      .mockRejectedValueOnce({ code: 'INVALID_RESPONSE', status: 200 }) });
+    show(api, '/products');
+    const add = await screen.findByRole('button', { name: /Thêm Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    expect(await screen.findByText('Sản phẩm này đã hết hàng.')).toBeVisible();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
+    fireEvent.click(add);
+    expect(await screen.findByText(/Kiểm tra giỏ hàng hoặc tải lại/)).toBeVisible();
+    expect(add).toBeDisabled();
+    expect(screen.queryByText('Đã thêm sản phẩm vào giỏ hàng.')).not.toBeInTheDocument();
   });
   test('notification links open the owner-scoped order even when it is outside the current list page', async () => {
     const id = 'a'.repeat(24), api = fakeApi({ getOrder: jest.fn().mockResolvedValue({ data: order({ id, code: 'DH-0099' }) }) });
@@ -128,6 +203,43 @@ describe('Product List', () => {
 });
 
 describe('Product Details', () => {
+  test.each([null, customer])('UC56 purchase policy returns to the exact product for guest/customer (%j)', async user => {
+    const id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ id }) }) });
+    show(api, '/products/' + id, user);
+    fireEvent.click(await screen.findByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' }));
+    expect(await screen.findByRole('heading', { name: 'Chính sách mua hàng', level: 1 })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Tất cả chính sách' })).not.toBeInTheDocument();
+    const back = screen.getByRole('link', { name: 'Quay lại chi tiết sản phẩm' });
+    expect(back).toHaveAttribute('href', '/products/' + id);
+    fireEvent.click(back);
+    expect(await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/, level: 1 })).toBeVisible();
+    expect(api.getProduct).toHaveBeenLastCalledWith(id, expect.any(Object));
+    // Even from the same detail screen, the footer is the general policy entry.
+    fireEvent.click(screen.getByRole('link', { name: 'Chính sách mua hàng', exact: true }));
+    expect(await screen.findByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
+    expect(screen.queryByRole('link', { name: 'Quay lại chi tiết sản phẩm' })).not.toBeInTheDocument();
+  });
+  test('UC56 displays customer-friendly stock status and sold quantity, and links to the existing purchase policy', async () => {
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 35, soldQuantity: 128 }) }) });
+    show(api, '/products/p1', null);
+    expect(await screen.findByText('Đã bán: 128')).toBeVisible();
+    expect(screen.getByText('Còn hàng')).toBeVisible();
+    expect(screen.getByText('Sẵn sàng giao hoặc nhận tại cửa hàng')).toBeVisible();
+    expect(screen.queryByText(/Khả dụng:/)).not.toBeInTheDocument();
+    const policyLink = screen.getByRole('link', { name: 'Xem chính sách mua hàng đầy đủ' });
+    expect(policyLink).toHaveAttribute('href', '/policies/purchase');
+    expect(policyLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-policy-link');
+    expect(screen.getByRole('link', { name: 'Tất cả sản phẩm' })).toHaveClass('pwc-action-link');
+    expect(screen.getByRole('heading', { name: 'Chính sách mua hàng' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Ảnh minh họa sản phẩm và nguồn ảnh' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gửi đánh giá' })).not.toBeInTheDocument();
+  });
+  test('UC56 does not invent a sold count from legacy details without that field', async () => {
+    show(fakeApi(), '/products/p1', null);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    expect(screen.queryByText(/Đã bán:/)).not.toBeInTheDocument();
+  });
   test('locks the add button with the out-of-stock message', async () => {
     show(fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 0, inStock: false }) }) }), '/products/p1');
     expect(await screen.findByText('Sản phẩm này đã hết hàng.')).toBeVisible();
@@ -162,7 +274,9 @@ describe('Product Details', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }));
     expect(await screen.findByText(/Đã thêm sản phẩm vào giỏ hàng/)).toBeVisible();
     expect(api.addToCart).toHaveBeenCalledWith('p1', 2);
-    expect(screen.getByRole('link', { name: 'Xem giỏ hàng' })).toHaveAttribute('href', '/customer/cart');
+    const cartLink = screen.getByRole('link', { name: 'Xem giỏ hàng' });
+    expect(cartLink).toHaveAttribute('href', '/customer/cart');
+    expect(cartLink).toHaveClass('pwc-button', 'pwc-button--secondary', 'pwc-product-detail-toast-cart');
   });
 
   test.each([2, 100])('AC-13 pressing + at %i sellable units shows MSG58 (D-219)', async (available) => {
@@ -173,7 +287,7 @@ describe('Product Details', () => {
     const increase = screen.getByRole('button', { name: 'Tăng số lượng' });
     for (let value = 1; value < available; value++) fireEvent.click(increase);
     expect(quantity()).toHaveTextContent(String(available));
-    expect(screen.queryByText(/Chỉ còn/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Vui lòng giảm số lượng/)).not.toBeInTheDocument();
     fireEvent.click(increase);
     expect(screen.getByText('Chỉ còn ' + available + ' sản phẩm. Vui lòng giảm số lượng.')).toBeVisible();
     expect(quantity()).toHaveTextContent(String(available));
@@ -182,7 +296,7 @@ describe('Product Details', () => {
     expect(api.addToCart).not.toHaveBeenCalled();
     // The warning is about the old number, so it goes once the customer lowers it.
     fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }));
-    expect(screen.queryByText(/Chỉ còn/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Vui lòng giảm số lượng/)).not.toBeInTheDocument();
     expect(quantity()).toHaveTextContent(String(available - 1));
   });
 
@@ -252,6 +366,8 @@ describe('Shopping Cart', () => {
       removeCartLines: jest.fn().mockResolvedValue(cartOf([rows[1]])) });
     show(api, '/customer/cart');
     const all = await screen.findByRole('checkbox', { name: 'Chọn tất cả' });
+    expect(screen.getByRole('link', { name: 'Tiếp tục mua sắm' })).toHaveClass('pwc-action-link');
+    expect(screen.getByRole('link', { name: 'Pate' })).not.toHaveClass('pwc-action-link');
     expect(all).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Xóa đã chọn (0)' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /^Chọn Thức ăn/ }));
@@ -627,5 +743,55 @@ describe('My Orders', () => {
     expect(detail).toHaveTextContent('Đã giao hàng');
     expect(detail).toHaveTextContent('Đã thanh toán');
     expect(within(detail).getByText('12 Nguyễn Trãi, Thanh Xuân, Hà Nội')).toBeVisible();
+  });
+});
+
+describe('Catalog Redesign Regressions', () => {
+  test('ProductListPage sends pre-pagination price, stock, minRating, sort filters and supports removable filter chips', async () => {
+    const api = fakeApi();
+    show(api, '/products', null);
+    await screen.findByRole('link', { name: /^Thức ăn hạt cho chó/ });
+    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'price_asc' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Chỉ hiện còn hàng' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Từ 4 sao trở lên' }));
+    fireEvent.click(screen.getByRole('button', { name: '100k – 300k' }));
+    await waitFor(() => expect(api.listProducts).toHaveBeenLastCalledWith(expect.objectContaining({
+      minPrice: '100000', maxPrice: '300000', inStock: true, minRating: '4', sort: 'price_asc'
+    }), expect.any(Object)));
+    expect(screen.getByRole('button', { name: /Bỏ lọc Chỉ còn hàng/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /Bỏ lọc Từ 4 sao/ })).toBeVisible();
+  });
+
+  test('ProductDetailsPage preserves selected quantity across /sign-in redirect and restores clamped ?qty= on return', async () => {
+    const api = fakeApi({ getProduct: jest.fn().mockResolvedValue({ data: product({ available: 3 }) }) });
+    show(api, '/products/p1', null);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm vào giỏ hàng' }));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/sign-in|/products/p1?qty=3|');
+
+    show(api, '/products/p1?qty=5', customer);
+    await screen.findByRole('heading', { name: /^Thức ăn hạt cho chó/ });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Số lượng' })).toHaveTextContent('3'));
+  });
+
+  test('ProductDetailsPage renders verified 5-star breakdown and hides 1-page review pagination', async () => {
+    const api = fakeApi({
+      getProduct: jest.fn().mockResolvedValue({ data: product({ ratingAverage: 4.7, ratingCount: 3 }) }),
+      listProductRatings: jest.fn().mockResolvedValue({
+        data: {
+          summary: { average: 4.7, count: 3 },
+          distribution: { 5: 2, 4: 1, 3: 0, 2: 0, 1: 0 },
+          items: [{ id: 'r1', reviewerName: 'Lan', rating: 5, comment: 'Rất tốt', submittedAt: '2026-11-01T00:00:00.000Z' }]
+        },
+        meta: { page: { page: 1, limit: 10, total: 3 } }
+      })
+    });
+    show(api, '/products/p1', null);
+    const breakdown = await screen.findByLabelText('Phân bố đánh giá theo số sao');
+    expect(within(breakdown).getByText('5 sao')).toBeVisible();
+    expect(within(breakdown).getByText('2')).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: /Phân trang/ })).not.toBeInTheDocument();
   });
 });

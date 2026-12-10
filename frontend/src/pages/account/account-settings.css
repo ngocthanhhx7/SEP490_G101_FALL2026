@@ -2,7 +2,7 @@
 .account-settings--embedded { max-width: none; margin: 0; gap: 0; }
 .account-settings--embedded .account-settings-card { gap: var(--pwc-space-3); padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .account-settings-heading { display: grid; gap: var(--pwc-space-2); }
-.account-settings-heading h1 { margin: 0; font-family: var(--pwc-font-display); font-size: var(--pwc-text-heading); font-weight: 400; line-height: 1.15; }
+.account-settings-heading h1 { margin: 0; font-family: var(--pwc-font-body); font-size: var(--pwc-text-heading); font-weight: 800; line-height: 1.15; }
 .account-settings-heading p, .account-settings-caption { margin: 0; color: var(--pwc-ink-muted); line-height: var(--pwc-leading); }
 .account-settings-eyebrow { color: var(--pwc-ink-muted); font-size: var(--pwc-text-small); font-weight: 800; letter-spacing: .06em; }
 .account-settings-card { display: grid; gap: var(--pwc-space-4); min-width: 0; padding: clamp(1rem, 4vw, 1.5rem); border: 1px solid var(--pwc-border); border-radius: var(--pwc-radius-panel); background: var(--pwc-surface); box-shadow: 0 8px 28px rgb(63 42 107 / 8%); }

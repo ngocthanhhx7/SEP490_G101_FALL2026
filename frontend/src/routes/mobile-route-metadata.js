@@ -14,6 +14,7 @@ const metadata = [
   ["M11","/customer/product-orders","Đơn mua hàng","account","detail",["CUSTOMER"]],
   ["M12","/account/bookings/:bookingId","Chi tiết đơn","bookings","detail",["CUSTOMER"]],
   ["M12B","/account/bookings/:bookingId/visits","Lịch các buổi","bookings","detail",["CUSTOMER"]],
+  ["M12C","/account/bookings/:bookingId/care-instructions","Hướng dẫn chăm sóc","bookings","detail",["CUSTOMER"]],
   ["M13","/account/bookings/:bookingId/visits/:visitId","Theo dõi buổi chăm sóc","bookings","detail",["CUSTOMER"]],
   ["M14","/account/bookings/:bookingId/complaints/new","Gửi khiếu nại","bookings","task",["CUSTOMER"]],
   ["M15","/account/schedule-proposals/:proposalId","Đề nghị đổi lịch","bookings","detail",["CUSTOMER"]],
@@ -37,6 +38,7 @@ const metadata = [
   ["M34","/services","Dịch vụ","services","root",["GUEST","CUSTOMER"]],
   ["M35","/services/:serviceId","Chi tiết dịch vụ","services","detail",["GUEST","CUSTOMER"]],
   ["M36","/booking/:serviceId","Đặt dịch vụ","services","task",["CUSTOMER"]],
+  ["M36B","/booking","Đặt dịch vụ","services","task",["CUSTOMER"]],
   ["M37","/grooming-booking","Đặt lịch grooming","services","task",["CUSTOMER"]],
   ["M38","/products","Cửa hàng","shop","root",["GUEST","CUSTOMER"]],
   ["M39","/products/:productId","Chi tiết sản phẩm","shop","detail",["GUEST","CUSTOMER"]],
@@ -55,6 +57,8 @@ const metadata = [
   ["N01","/sitter/schedule","Ca làm","schedule","root",["PET_SITTER"]],
   ["N02","/sitter/visits/:visitId","Buổi chăm sóc","schedule","task",["PET_SITTER"]],
   ["N03","/sitter/visits/:visitId/handover","Xác nhận bàn giao","schedule","task",["PET_SITTER"]],
+  ["N04","/sitter/grooming-work","Công việc spa","schedule","detail",["PET_SITTER"]],
+  ["N05","/sitter/day-off","Ngày nghỉ của tôi","account","detail",["PET_SITTER"]],
 ];
 
 export const mobileRoutes = metadata.map(([id, path, title, tab, kind, roles]) =>

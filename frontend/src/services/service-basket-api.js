@@ -45,6 +45,9 @@ export function createServiceBasketApi(options) {
     async paymentLink(id, idempotencyKey) {
       return (await request(`/checkout/bookings/${encodeURIComponent(id)}/payment-link`, { method: 'POST', body: {}, idempotencyKey })).data;
     },
+    async simulatedPayment(id, idempotencyKey) {
+      return (await request(`/checkout/bookings/${encodeURIComponent(id)}/simulated-payment`, { method: 'POST', body: {}, idempotencyKey })).data;
+    },
     async previewCancellation(id, body, { signal } = {}) {
       const response = await request(`/checkout/bookings/${encodeURIComponent(id)}/cancellation-preview`, { method: 'POST', body, signal });
       if (response.pending) throw new ApiError('COMMAND_PENDING', 202);

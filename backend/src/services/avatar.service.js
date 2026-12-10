@@ -11,8 +11,10 @@ const missing = () => new AppError(404, 'RESOURCE_NOT_FOUND', 'Avatar not found'
 const conflict = () => new AppError(409, 'AVATAR_VERSION_CONFLICT', 'Avatar changed; reload before editing');
 export function createAvatarService({ connection }) {
   const Avatar = avatarModel(connection), User = userModel(connection), { Pet } = petCareModels(connection);
-  async function scope(actor, petId, session, write = false) {
+  async function scope(actor, petId, session, write = false, kind = 'avatar') {
     if (!Types.ObjectId.isValid(actor?.userId) || actor.state !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
+    if (kind !== 'avatar' && kind !== 'vaccination-book') throw missing();
+    if (kind === 'vaccination-book' && !petId) throw missing();
     if (petId && !Types.ObjectId.isValid(petId)) throw missing();
     const user = { _id: actor.userId, state: 'ACTIVE' };
     if (petId) user.roles = 'CUSTOMER';
@@ -21,10 +23,11 @@ export function createAvatarService({ connection }) {
       : Model.findOne(query).session(session ?? null).lean();
     if (!await check(User, user)) throw missing();
     if (petId && !await check(Pet, { _id: petId, ownerId: actor.userId, ...(write ? { state: 'ACTIVE' } : {}) })) throw missing();
+    if (kind === 'vaccination-book') return `pet-vaccination:${petId}`;
     return petId ? `pet:${petId}` : `user:${actor.userId}`;
   }
-  async function get({ actor, petId, content = false }) {
-    const id = await scope(actor, petId);
+  async function get({ actor, petId, kind = 'avatar', content = false }) {
+    const id = await scope(actor, petId, null, false, kind);
     const row = await Avatar.findById(id).select(content ? '+body' : '').lean();
     if (content) {
       return avatarBytes(row);
@@ -42,8 +45,8 @@ export function createAvatarService({ connection }) {
     const id = `user:${new Types.ObjectId(userId)}`;
     return avatarBytes(await Avatar.findById(id).select('+body').lean());
   }
-  async function change({ actor, petId, body, contentType, expectedVersion, idempotencyKey, remove = false }) {
-    const resource = await scope(actor, petId);
+  async function change({ actor, petId, kind = 'avatar', body, contentType, expectedVersion, idempotencyKey, remove = false }) {
+    const resource = await scope(actor, petId, null, false, kind);
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || expectedVersion >= Number.MAX_SAFE_INTEGER
       || !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey ?? '')) throw invalid();
     if (!remove && (!Buffer.isBuffer(body) || !body.length || body.length > 5 * 1024 * 1024
@@ -59,8 +62,11 @@ export function createAvatarService({ connection }) {
         const decoder = sharp(body, { failOn: 'warning', limitInputPixels: 4_000_000 });
         const meta = await decoder.metadata();
         if ((meta.pages ?? 1) !== 1 || `image/${meta.format}` !== contentType) throw invalid();
-        normalized = await decoder.rotate().resize(512, 512, { fit: 'cover', withoutEnlargement: true })
-          .flatten({ background: '#ffffff' }).jpeg({ quality: 85 }).timeout({ seconds: 5 }).toBuffer();
+        const resized = kind === 'vaccination-book'
+          ? decoder.rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+          : decoder.rotate().resize(512, 512, { fit: 'cover', withoutEnlargement: true });
+        normalized = await resized
+          .flatten({ background: '#ffffff' }).jpeg({ quality: kind === 'vaccination-book' ? 82 : 85 }).timeout({ seconds: 5 }).toBuffer();
         if (!normalized.length || normalized.length > 512 * 1024) throw invalid();
       } catch { throw invalid(); }
     }
@@ -70,7 +76,7 @@ export function createAvatarService({ connection }) {
           const current = await Avatar.findById(resource).select('+fingerprint').session(session).lean();
           if (current?.fingerprint === fingerprint) return { version: current.version, present: current.present, replayed: true };
           if ((current?.version ?? 0) !== expectedVersion) throw conflict();
-          await scope(actor, petId, session, true);
+          await scope(actor, petId, session, true, kind);
           const values = { version: expectedVersion + 1, present: !remove, fingerprint };
           if (current) await Avatar.updateOne({ _id: resource, version: expectedVersion },
             { $set: { ...values, ...(remove ? {} : { body: normalized }) }, ...(remove ? { $unset: { body: 1 } } : {}) }, { session });

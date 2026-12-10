@@ -19,6 +19,7 @@ import { errorPayload } from './utils/app-error.js';
 import { healthModule } from './routes/health.routes.js';
 import { authenticationModule } from './routes/auth.module.js';
 import { userAdminModule } from './routes/user-admin.routes.js';
+import { adminAuditRuntimeModule } from './routes/admin-audit.routes.js';
 import { registerModules } from './routes/module-registry.js';
 import { createProviderPortOverrides } from './config/provider-ports.js';
 import { publicPolicyModule } from './routes/public-policy.routes.js';
@@ -32,6 +33,7 @@ import { adminSettlementRuntimeModule } from './routes/admin-settlement-runtime.
 import { sitterPublicProfileModule } from './routes/sitter-public-profile.routes.js';
 import { sitterManagementModule } from './routes/sitter-management.routes.js';
 import { financeSourceRuntime } from './routes/finance-source-runtime.js';
+import { refundLifecycleModule } from './routes/refunds.routes.js';
 import { payrollRuntimeModule } from './routes/employee-payroll.routes.js';
 import { bookingCheckoutRuntimeModule } from './routes/booking-checkout.routes.js';
 import { employeeSchedulingRuntimeModule } from './routes/employee-scheduling.routes.js';
@@ -40,6 +42,7 @@ import { mapsRuntimeModule } from './routes/maps.routes.js';
 import { productSalesRuntimeModules } from './routes/product-sales.routes.js';
 import { groomingRuntimeModule } from './routes/grooming.routes.js';
 import { counterBookingRuntimeModule } from './routes/counter-booking.routes.js';
+import { billingDocumentsRuntimeModule } from './routes/billing-documents.routes.js';
 import { customerReadRuntime } from './routes/customer-read-runtime.js';
 import { storageProfile, assertProfileModels } from './config/storage-profile.js';
 import { selectReferenceCatalogSource, assertReferenceCatalogModels } from './models/reference-catalog-source.js';
@@ -81,7 +84,7 @@ export function createApp({
       limit: config.rateLimitMax,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
-      skip: (req) => req.path === '/health',
+      skip: (req) => req.path === '/health' || (req.method === 'GET' && /^\/api\/v1\/products\/[0-9a-f]{24}\/photos\/[0-9a-f]{64}$/i.test(req.path)),
       handler: (req, res) =>
         res
           .status(429)
@@ -105,7 +108,13 @@ export function createApp({
     app.locals.webPush = customerRead.webPush;
   }
   let counterBooking;
-  const financeSources = financeSourceRuntime({ ...context, getCounterCheckout: () => counterBooking?.checkout });
+  let grooming;
+  const financeSources = financeSourceRuntime({
+    ...context,
+    sessionService: auth?.sessionService,
+    getCounterCheckout: () => counterBooking?.checkout,
+    getGroomingHandBack: () => grooming?.handBackService
+  });
   if (auth && financeSources) auth.router.use(financeSources.router);
   app.locals.financeSources = financeSources?.service ?? null;
   app.locals.complaintBilling = financeSources ? { readBookingComplaintHold: financeSources.complaints.readBookingComplaintHold } : null;
@@ -115,6 +124,9 @@ export function createApp({
   const petRecordImport = petRecordImportRuntimeModule(context);
   const applicationStatus = applicationStatusModule(context);
   const userAdmin = config.auth?.enabled ? userAdminModule(context) : null;
+  const adminAudit = config.auth?.enabled && typeof connection?.db === 'object'
+    ? adminAuditRuntimeModule({ ...context, sessionService: auth?.sessionService, compensationProfile })
+    : null;
   const privateImages = privateImageRuntimeModule(context);
   const applicantDocuments = applicantDocumentRuntimeModule(context);
   const publicProfiles = auth && typeof connection?.model === 'function'
@@ -122,7 +134,7 @@ export function createApp({
   const sitterManagement = auth && typeof connection?.model === 'function'
     ? sitterManagementModule({ ...context, sessionService: auth.sessionService }) : null;
   const payroll = payrollRuntimeModule(context);
-  const checkout = bookingCheckoutRuntimeModule(context);
+  const checkout = bookingCheckoutRuntimeModule({ ...context, settlePaidBooking: financeSources?.settlePaidBooking });
   app.locals.bookingPaymentExpiry = checkout?.paymentExpiry ?? null;
   const employeeScheduling = employeeSchedulingRuntimeModule(context);
   const bookingChange = auth && checkout && employeeScheduling
@@ -137,7 +149,7 @@ export function createApp({
   const serviceAreas = serviceAreaRuntimeModule(context);
   const maps = mapsRuntimeModule(context);
   const productSales = productSalesRuntimeModules({ ...context, sessionService: auth?.sessionService });
-  const grooming = groomingRuntimeModule({ ...context, sessionService: auth?.sessionService });
+  grooming = groomingRuntimeModule({ ...context, sessionService: auth?.sessionService });
   if (env.EMPLOYEE_DISPATCH_AGENT_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_DISPATCH_AGENT_ENABLED)) throw new TypeError('Invalid EMPLOYEE_DISPATCH_AGENT_ENABLED');
   if (env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true' && !employeeScheduling) throw new TypeError('Employee dispatch agent requires employee scheduling');
   app.locals.employeeDispatch = env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true' ? employeeScheduling.dispatch : null;
@@ -156,6 +168,10 @@ export function createApp({
     catalog: catalogModules.find(module => module.name === 'service-catalog')?.catalog,
     bookingCheckout: checkout?.service, grooming
   });
+  const billingDocuments = billingDocumentsRuntimeModule({
+    ...context,
+    sessionService: auth?.sessionService
+  });
   if (counterBooking?.checkout) {
     const onlinePaymentExpiry = app.locals.bookingPaymentExpiry;
     app.locals.bookingPaymentExpiry = { async runBatch() {
@@ -164,13 +180,17 @@ export function createApp({
         counterBooking.checkout.expireBatch()
       ]);
       return { expired: (online.expired ?? 0) + counter.expired,
-        deferred: (online.deferred ?? 0) + counter.deferred };
+        deferred: (online.deferred ?? 0) + counter.deferred, settled: online.settled ?? 0 };
     } };
   }
   const settlement = suppliedModules.some(module => module.name === 'settlement-requests')
     ? null : settlementRequestRuntimeModule(context);
   const adminSettlement = suppliedModules.some(module => module.name === 'admin-settlements')
     ? null : adminSettlementRuntimeModule(context);
+  const refundLifecycle = financeSources?.refunds && auth?.sessionService
+    && !suppliedModules.some(module => module.name === 'refund-lifecycle')
+    ? refundLifecycleModule({ refundService: financeSources.refunds, sessionService: auth.sessionService })
+    : null;
   const dashboards = suppliedModules.some(module => module.name === 'dashboard-read')
     ? null : dashboardReadRuntimeModule({ ...context, sessionService: auth?.sessionService });
   const suppliedDashboards = suppliedModules.filter(module => module.name === 'dashboard-read');
@@ -194,6 +214,7 @@ export function createApp({
     ...(petRecordImport ? [petRecordImport] : []),
     ...(applicationStatus ? [applicationStatus] : []),
     ...(userAdmin ? [userAdmin] : []),
+    ...(adminAudit ? [adminAudit] : []),
     ...(privateImages ? [privateImages] : []),
     ...(applicantDocuments ? [applicantDocuments] : []),
     ...(sitterApplications ? [sitterApplications] : []),
@@ -206,9 +227,11 @@ export function createApp({
     ...productSales,
     ...(grooming ? [grooming] : []),
     ...(counterBooking ? [counterBooking] : []),
+    ...(billingDocuments ? [billingDocuments] : []),
     ...(settlement ? [settlement] : []),
     ...(dashboards && !auth ? [dashboards] : []),
     ...(adminSettlement ? [adminSettlement] : []),
+    ...(refundLifecycle ? [refundLifecycle] : []),
     ...catalogModules,
     ...(pricing ? [pricing] : []),
     ...(petCare ? [petCare] : []),

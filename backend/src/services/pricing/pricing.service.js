@@ -6,7 +6,8 @@ import {
   digest,
   exact
 } from '../../validators/pet-care.validator.js';
-import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
+import { onlineVisitLocations } from '../service-presentation.service.js';
 import { calculateQuote } from './pricing-calculation.service.js';
 export function createPricingService({ repository, clock = Date.now }) {
   async function save(ownerId, kind, input, snapshot, ttl, session = null) {
@@ -28,9 +29,11 @@ export function createPricingService({ repository, clock = Date.now }) {
     const input = validatePricingSelection(body, { maxPets: counter ? 10 : 1 }),
       context = await repository.context(ownerId, input, ...(session ? [{ session }] : []));
     const fixedVisitDuration = !counter && onlineBooking;
-    if (fixedVisitDuration && !context.service.presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+    if (fixedVisitDuration && !onlineVisitLocations(context.service.presentation).length)
       fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
     const serviceMinutes = fixedVisitDuration ? (context.service.presentation?.durationMinutes ?? (context.policy.billingMode === 'PER_KM' ? 60 : null)) : null;
+    if (fixedVisitDuration && context.policy.billingMode !== 'PER_DAY' && !Number.isSafeInteger(serviceMinutes))
+      fail('SERVICE_DURATION_REQUIRED', 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.', 409);
     if (fixedVisitDuration && context.policy.billingMode !== 'PER_DAY' && input.durationMinutes !== serviceMinutes)
       fail('BOOKING_DURATION_CHANGED', 'Dùng đúng thời lượng của dịch vụ cho mỗi buổi.', 422);
     const policy = fixedVisitDuration && PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes(context.service.code) && context.policy.billingMode === 'PER_UNIT'
@@ -90,6 +93,7 @@ export function createPricingService({ repository, clock = Date.now }) {
     const maxPets = counter ? 10 : 1;
     const selections = body.items.map(item => validatePricingSelection(item, { maxPets }));
     if (!counter) assertSingleBookingPet(selections);
+    if (!counter && onlineBooking) assertSingleBookingService(selections);
     const computed = [];
     for (const item of body.items) computed.push(await calculate(ownerId, item, true, session, { counter, onlineBooking }));
     const policies = computed.map(item => item.context.policy), policy = policies[0];

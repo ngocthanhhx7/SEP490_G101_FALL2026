@@ -1,8 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { CustomerBookingDetailPage } from '../../src/pages/customer/CustomerBookingDetailPage.jsx';
 import { StaffBookingDetailPage } from '../../src/pages/staff/StaffBookingDetailPage.jsx';
+
+const customerBookingsCss = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/pages/customer/customer-bookings.css'),
+  'utf8'
+);
 
 const bookingId = '6b047c55e0b45d5aa4513c01';
 const visitActiveId = '6b047c55e0b45d5aa4513d01';
@@ -114,6 +122,7 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
     expect(within(table).getByRole('columnheader', { name: 'Thao tác' })).toBeVisible();
     const scheduleLink = screen.getByRole('link', { name: 'Xem cả 2 buổi' });
     expect(scheduleLink).toHaveAttribute('href', `/account/bookings/${bookingId}/visits`);
+    expect(scheduleLink).toHaveClass('pwc-action-link');
 
     const rows = within(table).getAllByRole('row');
     const activeCells = within(rows[1]).getAllByRole('cell');
@@ -247,18 +256,18 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       </MemoryRouter>);
     }
     const payment = within((await screen.findByRole('heading', { name: 'Giá và thanh toán' })).parentElement);
-    expect(payment.getAllByRole('term').filter(term => term.textContent.startsWith('Giảm'))).toHaveLength(1);
-    expect(payment.getByText('Giảm giá', { selector: 'dt' }).nextElementSibling).toHaveTextContent('− 10.800 ₫');
+    expect(payment.getByText('Giảm giá nhiều buổi', { selector: 'dt' }).nextElementSibling).toHaveTextContent('−3.000 đ');
+    expect(payment.getByText('Ưu đãi hạng thành viên', { selector: 'dt' }).nextElementSibling).toHaveTextContent('−7.800 đ');
     expect(payment.getByText('Tổng', { selector: 'dt' }).nextElementSibling).toHaveTextContent('385.200 ₫');
   });
 
-  test.each([[0, null, '0 ₫'], [null, null, '—'], [null, 7800, '− 7.800 ₫']])(
+  test.each([[0, null, '0 đ'], [null, null, '0 đ'], [null, 7800, '−7.800 đ']])(
     'UC-27 displays the discount when saved amounts are %s and %s', async (discountVnd, tierDiscountVnd, expected) => {
       const payload = bookingPayload();
       payload.details.price = { ...payload.details.price, discountVnd, tierDiscountVnd };
       mountCustomer({ [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload) });
-      const label = await screen.findByText('Giảm giá', { selector: 'dt' });
-      expect(label.nextElementSibling).toHaveTextContent(expected);
+      const tierLabel = await screen.findByText('Ưu đãi hạng thành viên', { selector: 'dt' });
+      expect(tierLabel.nextElementSibling).toHaveTextContent(expected);
     }
   );
 
@@ -350,17 +359,23 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       const reportButtons = within(table).getAllByRole('button', { name: 'Xem' });
       expect(reportButtons).toHaveLength(1);
       const firstCells = within(rows[1]).getAllByRole('cell');
-      expect(firstCells[3]).toHaveTextContent('Có báo cáo');
-      expect(firstCells[3].querySelector('.booking-details__status')).toHaveAttribute('data-state', 'REPORT_READY');
+      expect(firstCells[3]).toHaveTextContent('Đã xong');
+      expect(firstCells[3].querySelector('.booking-details__status')).toHaveAttribute('data-state', 'COMPLETED');
       const noReportStatusCell = within(rows[6]).getAllByRole('cell')[3];
       expect(noReportStatusCell).toHaveTextContent('Đã xong');
       expect(noReportStatusCell.querySelector('.booking-details__status')).toHaveAttribute('data-state', 'COMPLETED');
       const firstReportCell = firstCells[4];
       const viewButton = within(firstReportCell).getByRole('button', { name: 'Xem' });
 
-      for (const rowIndex of [2, 3, 4, 5, 6]) {
+      for (const [rowIndex, expectedText] of [
+        [2, 'Chưa có báo cáo'],
+        [3, 'Chưa có báo cáo'],
+        [4, 'Chưa có báo cáo'],
+        [5, 'Không áp dụng'],
+        [6, 'Chưa có báo cáo']
+      ]) {
         const cell = within(rows[rowIndex]).getAllByRole('cell')[4];
-        expect(cell).toHaveTextContent('—');
+        expect(cell).toHaveTextContent(expectedText);
         expect(within(cell).queryByRole('button')).toBeNull();
       }
 
@@ -375,4 +390,161 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
       }
     }
   );
+
+  test('UC-27 places Google Maps link inside Địa chỉ row, removes bottom refresh button and groups Thay đổi lịch hẹn actions with separated outline-danger cancel button', async () => {
+    const payload = bookingPayload({
+      state: 'DISPATCH_PENDING',
+      visits: [
+        { id: visitActiveId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED', sitterName: null, location: 'OUTDOOR' }
+      ]
+    });
+    payload.paymentMode = 'PREPAY';
+    payload.paymentState = 'PAID';
+    payload.visits = [{ id: visitActiveId, serviceAddress: '12 Cầu Giấy, Hà Nội' }];
+    mountCustomer({
+      [`/checkout/bookings/${bookingId}`]: () => jsonReply(payload),
+      [`/bookings/${bookingId}/change-options`]: () => jsonReply({
+        bookingId,
+        canChangeBooking: true,
+        serverNow: '2026-11-24T02:00:00.000Z',
+        slotNumbers: [1, 2],
+        visits: [{
+          id: visitActiveId,
+          customerVisitId: visitActiveId,
+          startAt: '2026-11-26T02:00:00.000Z',
+          endAt: '2026-11-26T03:00:00.000Z',
+          canSelect: true,
+          keepsOldTime: false
+        }]
+      }),
+      [`/complaints/eligibility/bookings/${bookingId}`]: () => jsonReply({
+        booking: { id: bookingId, state: 'DISPATCH_PENDING' },
+        wholeBooking: { eligible: false, aboveVisitTable: false },
+        visits: []
+      })
+    });
+
+    const table = await screen.findByRole('table', { name: 'Các buổi chăm sóc' });
+    expect(within(table).getByText('Ngoài trời')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Hỗ trợ lịch hẹn' })).toHaveClass('booking-details__action-link');
+
+    // Only one Maps link on the page, located inside Thông tin lịch đặt Địa chỉ row.
+    const allMapsLinks = screen.getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
+    expect(allMapsLinks).toHaveLength(1);
+    expect(allMapsLinks[0]).toHaveClass('pwc-action-link');
+    expect(allMapsLinks[0]).toHaveAttribute('target', '_blank');
+    const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
+    const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
+    expect(within(addressCell).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');
+
+    expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Cập nhật trạng thái/ })).toBeNull();
+
+    // Action button grouping: Đổi giờ + Hướng dẫn chăm sóc in primary group, Huỷ lịch đặt separated below.
+    const actionsSection = screen.getByRole('heading', { name: 'Thay đổi lịch hẹn' }).closest('section');
+    const changeButton = await within(actionsSection).findByRole('button', { name: 'Đổi giờ cho cả lịch đặt' });
+    const careLink = within(actionsSection).getByRole('link', { name: 'Hướng dẫn chăm sóc' });
+    const cancelButton = within(actionsSection).getByRole('button', { name: 'Huỷ lịch đặt' });
+    const primaryGroup = actionsSection.querySelector('.customer-booking-detail__primary-actions');
+    const dangerGroup = actionsSection.querySelector('.customer-booking-detail__danger-actions');
+    expect(primaryGroup).not.toBeNull();
+    expect(dangerGroup).not.toBeNull();
+    expect(primaryGroup.contains(changeButton)).toBe(true);
+    expect(primaryGroup.contains(careLink)).toBe(true);
+    expect(primaryGroup.contains(cancelButton)).toBe(false);
+    expect(dangerGroup.contains(cancelButton)).toBe(true);
+    expect(primaryGroup.compareDocumentPosition(dangerGroup) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    expect(customerBookingsCss).toMatch(/\.customer-booking-detail__primary-actions\s*\{[^}]*gap:\s*12px/i);
+    expect(customerBookingsCss).toMatch(/\.customer-booking-detail__danger-actions\s*\{[^}]*margin-top:\s*(?:16px|1rem|var\(--pwc-space-4\))/i);
+    expect(customerBookingsCss).toMatch(/customer-booking-detail__cancel-button[\s\S]*--pwc-error/i);
+  });
+
+  test('UC-27 silent auto-refresh on CustomerBookingDetailPage does not flash loading, close open dialogs or wipe typed input', async () => {
+    window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    try {
+      const payload = bookingPayload({
+        state: 'DISPATCH_PENDING',
+        visits: [
+          { id: visitActiveId, startAt: '2026-11-26T02:00:00.000Z', endAt: '2026-11-26T03:00:00.000Z', state: 'SCHEDULED', sitterName: null, location: 'OUTDOOR' }
+        ]
+      });
+      payload.paymentMode = 'PREPAY';
+      payload.paymentState = 'PAID';
+      let bookingCalls = 0;
+      let changeOptionCalls = 0;
+      mountCustomer({
+        [`/checkout/bookings/${bookingId}`]: () => {
+          bookingCalls += 1;
+          return jsonReply(payload);
+        },
+        [`/bookings/${bookingId}/change-options`]: () => {
+          changeOptionCalls += 1;
+          return jsonReply({
+            bookingId,
+            canChangeBooking: true,
+            serverNow: '2026-11-24T02:00:00.000Z',
+            slotNumbers: [1, 2],
+            visits: [{
+              id: visitActiveId,
+              customerVisitId: visitActiveId,
+              startAt: '2026-11-26T02:00:00.000Z',
+              endAt: '2026-11-26T03:00:00.000Z',
+              canSelect: true,
+              keepsOldTime: false
+            }]
+          });
+        },
+        [`/complaints/eligibility/bookings/${bookingId}`]: () => jsonReply({
+          booking: { id: bookingId, state: 'DISPATCH_PENDING' },
+          wholeBooking: { eligible: false, aboveVisitTable: false },
+          visits: []
+        })
+      });
+
+      const changeButton = await screen.findByRole('button', { name: 'Đổi giờ cho cả lịch đặt' });
+      expect(bookingCalls).toBe(1);
+      expect(changeOptionCalls).toBe(1);
+      fireEvent.click(changeButton);
+
+      const dialog = within(await screen.findByRole('dialog', { name: 'Gửi yêu cầu đổi giờ' }));
+      const timeInput = dialog.getByLabelText(/Giờ mới/);
+      fireEvent.change(timeInput, { target: { value: '18:30' } });
+      expect(timeInput).toHaveValue('18:30');
+
+      await act(async () => {
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        await Promise.resolve();
+      });
+
+      expect(bookingCalls).toBe(2);
+      expect(changeOptionCalls).toBe(1);
+      expect(screen.queryByText('Đang tải đơn…')).toBeNull();
+      expect(screen.queryByText('Đang kiểm tra điều kiện đổi giờ…')).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Gửi yêu cầu đổi giờ' })).toBeVisible();
+      expect(dialog.getByLabelText(/Giờ mới/)).toHaveValue('18:30');
+    } finally {
+      if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+      else delete document.visibilityState;
+    }
+  });
+
+  test('IT-N02 renders full-page MSG15 without booking chrome or data when signed-in customer receives 404', async () => {
+    mountCustomer({
+      [`/checkout/bookings/${bookingId}`]: () => ({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: 'RESOURCE_NOT_FOUND', message: 'Booking unavailable' } })
+      })
+    });
+
+    expect(await screen.findByText('Bạn không có quyền mở trang này.')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Chi tiết đơn chăm sóc' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Thanh toán lịch đặt' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lịch đã đặt, người chăm sóc/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/BK-/)).not.toBeInTheDocument();
+  });
 });

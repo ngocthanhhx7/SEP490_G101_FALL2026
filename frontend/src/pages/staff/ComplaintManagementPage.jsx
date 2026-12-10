@@ -66,6 +66,29 @@ function Evidence({ complaintId, items, label, getCsrfToken }) {
   </div>;
 }
 
+function ComplaintRowMeta({ item }) {
+  const parts = [];
+  if (item.scope === 'VISIT' && item.booking?.code) {
+    parts.push({ key: 'booking', node: <span className="complaint-management__code">{item.booking.code}</span> });
+  }
+  if (item.scope === 'BOOKING' && item.booking?.code) {
+    parts.push({ key: 'subject', node: <>Lịch đặt <span className="complaint-management__code">{item.booking.code}</span></> });
+  } else if (item.scope === 'ORDER' && item.order?.code) {
+    parts.push({ key: 'subject', node: <>Đơn hàng <span className="complaint-management__code">{item.order.code}</span></> });
+  } else {
+    parts.push({ key: 'subject', node: complaintSubject(item) });
+  }
+  if (item.createdAt) {
+    parts.push({ key: 'created', node: 'Gửi ' + complaintDeadline(item.createdAt) });
+  }
+  return <span className="complaint-management__muted complaint-management__row-meta">
+    {parts.map((part, index) => <span key={part.key} className="complaint-management__meta-part">
+      {index > 0 && ' · '}
+      {part.node}
+    </span>)}
+  </span>;
+}
+
 function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplete, focus }) {
   const heading = useRef(null);
   useEffect(() => {
@@ -74,32 +97,40 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
   const bookingCode = item.booking?.code;
   const bookingTime = complaintVisitTime(item.booking);
   const visitTime = complaintVisitTime(item.visit);
-  const bookingLabel = [bookingCode ?? item.bookingId, item.booking?.serviceName, bookingTime].filter(Boolean).join(' · ');
+  const bookingExtra = [item.booking?.serviceName, bookingTime].filter(Boolean).join(' · ');
+  const bookingRef = bookingCode ?? item.bookingId;
   const visitLabel = item.scope === 'ORDER' ? 'Chưa nhận được hàng' : item.scope === 'VISIT'
     ? [visitTime ? 'Buổi ' + visitTime : 'Buổi chăm sóc', item.visit?.sitterName].filter(Boolean).join(' · ')
-    : 'Cả lịch đặt' + (bookingCode ? ' ' + bookingCode : '');
+    : bookingCode
+      ? <>Cả lịch đặt <span className="complaint-management__code">{bookingCode}</span></>
+      : 'Cả lịch đặt';
   const pending = item.proposal?.status === 'PENDING';
   const open = item.state === 'OPEN' && !pending;
   const finalDecision = isAdmin && item.state === 'ESCALATED';
   const hasBookingRoute = typeof item.bookingId === 'string' && /^[a-f0-9]{24}$/i.test(item.bookingId);
+  const visitRouteId = typeof item.visitId === 'string' && /^[a-f0-9]{24}$/i.test(item.visitId) ? item.visitId : null;
+  const hasVisitReportRoute = hasBookingRoute && item.scope === 'VISIT' && Boolean(visitRouteId);
   return <>
     <header className="complaint-management__detail-header">
-      <h2 tabIndex={-1} ref={heading}>{item.code ?? item.id}</h2>
+      <h2 tabIndex={-1} ref={heading} className="complaint-management__code">{item.code ?? item.id}</h2>
       <Status item={item} />
     </header>
     <dl className="complaint-management__facts">
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
       {item.scope === 'ORDER' ? <>
-        <div><dt>Đơn hàng</dt><dd>{item.order?.code ?? item.orderId}</dd></div>
-        <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ?? '—'}</dd></div>
+        <div><dt>Đơn hàng</dt><dd><span className="complaint-management__code">{item.order?.code ?? item.orderId}</span></dd></div>
+        <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ? <span className="complaint-management__code">{item.order.trackingCode}</span> : '—'}</dd></div>
         <div><dt>Xác nhận giao</dt><dd>{complaintDeadline(item.order?.deliveredAt) ?? '—'} · {item.order?.deliveredBy === 'SYSTEM' ? 'Hệ thống' : 'Nhân viên bán hàng'}</dd></div>
-      </> : <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>}
+      </> : <div><dt>Lịch đặt</dt><dd>
+        {bookingRef ? <><span className="complaint-management__code">{bookingRef}</span>{bookingExtra ? ' · ' + bookingExtra : ''}</> : (bookingExtra || '—')}
+      </dd></div>}
       <div><dt>Khiếu nại về</dt><dd>{visitLabel}</dd></div>
       <div><dt>Gửi lúc</dt><dd>{complaintDeadline(item.createdAt) ?? '—'}</dd></div>
     </dl>
     <section className="complaint-management__statement"><h3>Khách viết</h3><p>{item.description || '—'}</p></section>
     <div className="complaint-management__links">
       <Evidence complaintId={item.id} items={item.evidenceRefs} label="Ảnh của khách" getCsrfToken={getCsrfToken} />
+      {hasVisitReportRoute && <Link to={'/staff/bookings/' + item.bookingId + '?reportVisit=' + encodeURIComponent(visitRouteId)}>Xem báo cáo chăm sóc</Link>}
       {hasBookingRoute && <Link to={'/staff/bookings/' + item.bookingId}>Xem lịch đặt</Link>}
     </div>
     {item.handlingNotes && <section className="complaint-management__statement"><h3>Ghi chú đã lưu</h3><p>{item.handlingNotes}</p></section>}
@@ -216,13 +247,16 @@ export function ComplaintManagementPage({ api: suppliedApi, imageApi: suppliedIm
             <button type="button" aria-current={selectedId === item.id || undefined}
               onClick={() => { setMessage(null); select(item.id); }}>
               <span className="complaint-management__row-title">
-                <strong>{[item.code ?? item.id, item.customer?.displayName].filter(Boolean).join(' · ')}</strong>
+                <strong className="complaint-management__row-heading">
+                  <span className="complaint-management__code">{item.code ?? item.id}</span>
+                  {item.customer?.displayName && <>
+                    {' · '}
+                    <span className="complaint-management__customer-name">{item.customer.displayName}</span>
+                  </>}
+                </strong>
                 <Status item={item} />
               </span>
-              <span className="complaint-management__muted">
-                {[item.scope === 'VISIT' ? item.booking?.code : null, complaintSubject(item),
-                  item.createdAt ? 'Gửi ' + complaintDeadline(item.createdAt) : null].filter(Boolean).join(' · ')}
-              </span>
+              <ComplaintRowMeta item={item} />
             </button>
           </li>)}</ul>
           : <p className="complaint-management__empty">Không tìm thấy khiếu nại.</p>)}

@@ -1,0 +1,144 @@
+{
+  "source": "f8039194",
+  "backend": "real local Express/Mongo via preview proxy; normal Staff session; read-only",
+  "results": [
+    {
+      "width": 1440,
+      "role": "STAFF",
+      "count": 2,
+      "tabCounts": {
+        "all": 2,
+        "partTime": 1,
+        "fullTime": 1
+      },
+      "columns": [
+        [
+          "Sitter An Demo\nNV-DEMO-01",
+          "Bán thời gian",
+          "Khu vực Hai Bà Trưng",
+          "5 khung tại nhà khách",
+          "Không có",
+          "★ 4,4",
+          "0",
+          "0",
+          "Xem"
+        ],
+        [
+          "Sitter Bình Demo\nNV-DEMO-02",
+          "Toàn thời gian",
+          "Khu vực Hai Bà Trưng",
+          "5 khung tại nhà khách",
+          "Không có",
+          "★ 4,4",
+          "0",
+          "0",
+          "Xem"
+        ]
+      ],
+      "tabs": true,
+      "nameSearch": true,
+      "emptySearch": true,
+      "areaFilter": true,
+      "sortRatingLate": true,
+      "sortWithdrawals": true,
+      "profile": true,
+      "capabilityRead": true,
+      "schedule": true,
+      "activity": true,
+      "back": true,
+      "pagination": "single-page"
+    },
+    {
+      "width": 390,
+      "role": "STAFF",
+      "count": 2,
+      "tabCounts": {
+        "all": 2,
+        "partTime": 1,
+        "fullTime": 1
+      },
+      "columns": [
+        [
+          "Sitter An Demo\nNV-DEMO-01",
+          "Bán thời gian",
+          "Khu vực Hai Bà Trưng",
+          "5 khung tại nhà khách",
+          "Không có",
+          "★ 4,4",
+          "0",
+          "0",
+          "Xem"
+        ],
+        [
+          "Sitter Bình Demo\nNV-DEMO-02",
+          "Toàn thời gian",
+          "Khu vực Hai Bà Trưng",
+          "5 khung tại nhà khách",
+          "Không có",
+          "★ 4,4",
+          "0",
+          "0",
+          "Xem"
+        ]
+      ],
+      "tabs": true,
+      "nameSearch": true,
+      "emptySearch": true,
+      "areaFilter": true,
+      "sortRatingLate": true,
+      "sortWithdrawals": true,
+      "profile": true,
+      "capabilityRead": true,
+      "schedule": true,
+      "activity": true,
+      "back": true,
+      "pagination": "single-page"
+    },
+    {
+      "width": 320,
+      "role": "STAFF",
+      "count": 2,
+      "tabCounts": {
+        "all": 2,
+        "partTime": 1,
+        "fullTime": 1
+      },
+      "columns": [
+        [
+          "Sitter An Demo\nNV-DEMO-01",
+          "Bán thời gian",
+          "Khu vực Hai Bà Trưng",
+          "5 khung tại nhà khách",
+          "Không có",
+          "★ 4,4",
+          "0",
+          "0",
+          "Xem"
+        ],
+        [
+          "Sitter Bình Demo\nNV-DEMO-02",
+          "Toàn thời gian",
+          "Khu vực Hai Bà Trưng",
+          "5 khung tại nhà khách",
+          "Không có",
+          "★ 4,4",
+          "0",
+          "0",
+          "Xem"
+        ]
+      ],
+      "tabs": true,
+      "nameSearch": true,
+      "emptySearch": true,
+      "areaFilter": true,
+      "sortRatingLate": true,
+      "sortWithdrawals": true,
+      "profile": true,
+      "capabilityRead": true,
+      "schedule": true,
+      "activity": true,
+      "back": true,
+      "pagination": "single-page"
+    }
+  ]
+}

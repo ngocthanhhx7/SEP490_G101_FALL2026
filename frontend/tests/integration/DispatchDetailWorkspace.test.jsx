@@ -1,5 +1,5 @@
 import { beforeAll, jest } from '@jest/globals';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DispatchDetailWorkspace } from '../../src/pages/staff/dispatch-detail/DispatchDetailWorkspace.jsx';
 
@@ -115,6 +115,64 @@ function makeProps(overrides = {}) {
   };
 }
 
+test('837: ten tab round trips preserve candidates, selection, filter and scroll with one read', async () => {
+  const props = makeProps();
+  const { container } = render(<MemoryRouter><DispatchDetailWorkspace {...props} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('radio', { name: /Nguyễn Minh An/ }));
+  const search = screen.getByLabelText('Tìm người chăm sóc');
+  fireEvent.change(search, { target: { value: 'Minh An' } });
+  const scroll = container.querySelector('.ddw-picker__scroll');
+  scroll.scrollTop = 120;
+  for (let index = 0; index < 10; index++) {
+    fireEvent.click(screen.getByRole('tab', { name: 'Phân tích điều phối' }));
+    expect(screen.queryByRole('radio', { name: /Nguyễn Minh An/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Chọn người chăm sóc' }));
+  }
+  expect(props.api.candidates).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('radio', { name: /Nguyễn Minh An/ })).toBeChecked();
+  expect(screen.getByLabelText('Tìm người chăm sóc')).toHaveValue('Minh An');
+  expect(scroll.scrollTop).toBe(120);
+  expect(screen.getByText(/Danh sách cập nhật lúc \d{2}:\d{2}/)).toBeVisible();
+});
+
+test('837: revisiting picker refreshes only after two minutes, using time of last successful read', async () => {
+  jest.useFakeTimers();
+  try {
+    const props = makeProps();
+    render(<MemoryRouter><DispatchDetailWorkspace {...props} /></MemoryRouter>);
+    await act(async () => {});
+    expect(props.api.candidates).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Phân tích điều phối' }));
+    act(() => jest.advanceTimersByTime(120000));
+    fireEvent.click(screen.getByRole('tab', { name: 'Chọn người chăm sóc' }));
+    expect(props.api.candidates).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Phân tích điều phối' }));
+    act(() => jest.advanceTimersByTime(1));
+    fireEvent.click(screen.getByRole('tab', { name: 'Chọn người chăm sóc' }));
+    await act(async () => {});
+    expect(props.api.candidates).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
+});
+
+test('837: manual refresh and visit/time/mode changes each load the new key', async () => {
+  const props = makeProps();
+  const view = active => <MemoryRouter><DispatchDetailWorkspace {...props} active={active} /></MemoryRouter>;
+  const { rerender } = render(view(props.active));
+  await screen.findByRole('radio', { name: /Nguyễn Minh An/ });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Kiểm tra lại danh sách' })[0]);
+  await waitFor(() => expect(props.api.candidates).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText('Đang kiểm tra lịch, năng lực và hợp đồng…')).not.toBeInTheDocument());
+  const other = { ...props.active, id: '9'.repeat(24) };
+  rerender(view(other));
+  await waitFor(() => expect(props.api.candidates).toHaveBeenLastCalledWith(other.id, { startAt: other.startAt, mode: 'MANUAL' }));
+  const later = { ...other, startAt: '2026-12-02T03:00:00Z' };
+  rerender(view(later));
+  await waitFor(() => expect(props.api.candidates).toHaveBeenLastCalledWith(later.id, { startAt: later.startAt, mode: 'MANUAL' }));
+  rerender(view({ ...later, requestedSitterId: sitterB }));
+  await waitFor(() => expect(props.api.candidates).toHaveBeenLastCalledWith(later.id, { startAt: later.startAt, mode: 'REPLACEMENT' }));
+  expect(props.api.candidates).toHaveBeenCalledTimes(5);
+});
+
 test('shows 0/17 auto vs 13/17 manual divergence, switches tabs via keyboard, and supports non-persisting simulator', async () => {
   render(<MemoryRouter><DispatchDetailWorkspace {...makeProps()} /></MemoryRouter>);
   const dialog = screen.getByRole('dialog');
@@ -125,6 +183,9 @@ test('shows 0/17 auto vs 13/17 manual divergence, switches tabs via keyboard, an
   expect(within(analysis).getByText(/0 \/ 17/)).toBeInTheDocument();
   expect(within(analysis).getByText(/13 \/ 17/)).toBeInTheDocument();
 
+  // Weight simulator is collapsed under "Nâng cao" by default
+  expect(within(dialog).queryByLabelText('Mô phỏng trọng số chỉ xem trước')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: /Nâng cao: Mô phỏng trọng số thử nghiệm/ }));
   const simulator = within(dialog).getByLabelText('Mô phỏng trọng số chỉ xem trước');
   expect(within(simulator).getByText(/Tổng trọng số hiện tại:/)).toBeInTheDocument();
   const fitInput = within(simulator).getByLabelText(/Phù hợp dịch vụ/);
@@ -139,7 +200,7 @@ test('shows 0/17 auto vs 13/17 manual divergence, switches tabs via keyboard, an
   fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
   expect(tabs[2]).toHaveAttribute('aria-selected', 'true');
   expect(tabs[2]).toHaveFocus();
-  expect(await within(dialog).findByText(/Bản ghi lịch sử · Chính sách v1/)).toBeInTheDocument();
+  expect(within(dialog.querySelector('.ddw-history')).getByText(/Bản ghi lịch sử · Chính sách v1/)).toBeVisible();
 
   fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
@@ -200,9 +261,36 @@ test('handles malformed timestamps safely across score detail, analysis, and his
   render(<MemoryRouter><DispatchDetailWorkspace {...base} api={malformedApi} /></MemoryRouter>);
   const dialog = screen.getByRole('dialog');
   expect(await within(dialog).findByLabelText(/Chi tiết điểm của Nguyễn Minh An/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: /Cách tính điểm/ }));
   fireEvent.click(within(dialog).getAllByRole('button', { name: 'Công thức & dữ liệu' })[0]);
   fireEvent.click(within(dialog).getByRole('tab', { name: 'Phân tích điều phối' }));
   expect(within(dialog).getByText(/Kiểm tra tự động đã ghi nhận/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('tab', { name: 'Lịch sử điều phối' }));
-  expect(within(dialog).getByText(/Xếp hạng tự động gần nhất/)).toBeInTheDocument();
+  expect(within(dialog.querySelector('.ddw-history')).getByText(/Xếp hạng tự động gần nhất/)).toBeVisible();
+});
+
+test('shows petNames, location, unified time format in dialog summary and customer/pet in direct assign confirm', async () => {
+  const defaults = makeProps();
+  const props = makeProps({
+    active: {
+      ...defaults.active,
+      serviceName: 'Chăm sóc thú cưng tại nhà',
+      petNames: ['Milo'],
+      location: 'HOME',
+      startAt: '2026-12-10T02:00:00Z',
+      endAt: '2026-12-10T03:00:00Z'
+    }
+  });
+  render(<MemoryRouter><DispatchDetailWorkspace {...props} /></MemoryRouter>);
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('Thứ Năm, 10/12/2026 · 09:00–10:00')).toBeVisible();
+  expect(within(dialog).getByText('Milo')).toBeVisible();
+  expect(within(dialog).getByText(/Tại nhà · Huyện Thạch Thất/)).toBeVisible();
+  expect(within(dialog).queryByText('v4')).not.toBeInTheDocument();
+
+  fireEvent.click(await within(dialog).findByRole('radio', { name: /Nguyễn Minh An/ }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Giao buổi', exact: true }));
+  const confirmModal = screen.getByRole('alertdialog');
+  expect(within(confirmModal).getByText('Dat Doan')).toBeVisible();
+  expect(within(confirmModal).getByText('Milo')).toBeVisible();
 });

@@ -1,5 +1,12 @@
 # Domain services
 
+`pet-schedule-occupancy.service.js` reads the existing `visits` and
+`groomingappointments` stores for half-open pet interval overlaps. Checkout,
+booking change and schedule proposal services read under their existing
+transactions and serialize scheduling writes with `Pet.bookingGuard`. The
+reader accepts string and ObjectId references. Released pets and terminal
+grooming appointments do not occupy time.
+
 `product-sales/stock-list.service.js` provides read-only Admin stock levels and scoped
 history for `PRODUCT_PERMISSIONS.VIEW_STOCK`. It includes hidden products,
 excludes deleted ones, and computes availability/status without stock or order writes.
@@ -25,6 +32,12 @@ The save transaction rechecks eligibility and returns the existing
 creating a LOGIN challenge. Unknown/replaced contacts return
 `409 REGISTRATION_REQUIRED` without OTP persistence or delivery. Verification
 still rechecks authoritative contact/account state before issuing a session.
+A value the customer gave as the second contact at sign-up is a `SECONDARY_UNVERIFIED`
+Contact (see `constants/contact-states.js`): it owns nothing and blocks no one; the first
+LOGIN with it, when no account owns the value, signs in to that customer and makes it
+VERIFIED. Registration, contact change and approved-sitter provisioning end other claims
+on a value they prove. `customer-registration.service.js` stores birth date, gender and
+the second contact with the new Customer.
 
 `single-account-role.service.js` owns bounded existing-user inspection, the
 explicitly confirmed operator migration and validator-only recovery. It never
@@ -103,6 +116,13 @@ the photo; Admin has a separate authenticated reader for hidden products.
 `user-admin.service.js` owns role decisions, transactionally rechecks the acting
 Admin, prevents self role changes and preserves Pet Sitter review boundaries.
 Changes increment authEpoch/version, revoke sessions and audit old/new roles.
+The same service handles `POST /api/v1/users/:id/name-corrections` and
+`POST /api/v1/users/staff`. Admin staff creation creates `STAFF` or `SALE_STAFF`
+with `UNVERIFIED` email and phone contacts (each verified independently on first
+OTP login per GBR-27) and enforces global contact uniqueness with per-field errors. An Admin
+with CSRF protection can submit `fullName` and `expectedVersion` for Pet Sitter,
+Staff or Sale Staff. Saving checks the target's current role and version in the
+transaction and replaces the displayed name without revoking the target's session.
 
 Services own domain decisions, data access orchestration and provider interactions. They import models/config/validators/utils/constants; never routes/controllers/middleware. Pricing is deterministic in `pricing/`; AI only recommends sitters in `sitter-matching/`. Shared owned-pet/service context has no pricing prerequisite. Private provider/default ports fail closed if unconfigured.
 
@@ -169,6 +189,14 @@ returns only its three order counts and maps source query failures to 503.
 
 `customer-tier.service.js` evaluates JOB-05 and exposes the internal tier read.
 `mongo-customer-tier.repository.js` reads spend snapshots and fences tier writes.
+The 12-month total reads verified booking allocations, recorded grooming
+payments, and identified product sales. Booking and grooming refunds reduce
+their own sources. The grooming appointment records the prepaid counter
+allocation and any later cumulative collection, so only the increase counts at
+the later payment date.
+Legacy grooming payment totals include the recorded tip. JOB-05 removes that
+tip. When the shop records itemized payments, the cumulative service total
+already excludes tips and is used as recorded.
 `customer-tier-profile.service.js` reads the authenticated customer's tier from `customer_tiers`, the approved tier thresholds/rates from `customer_tier_policies` (returning `null` when absent or `DRAFT`), and the GBR-42 discount-blocked flag from GBR-36 prepayment-only status and GBR-11 unpaid shop grooming.
 The storage provisioner creates the tier collections and an unapproved DRAFT sample policy. Read/run and resumed writes require an explicitly approved policy with approval metadata and the same version. The worker remains disabled until owner policy approval and spend-source acceptance; no sample discount is applied automatically.
 
@@ -193,3 +221,16 @@ Staff-initiated cancellation retains its separate cancellation behavior.
 `system-setting-storage.service.js` inspects and performs dry-run-by-default
 additive enum expansion on `systemsettingversions`'s native provenance validator
 without altering runtime startup or dropping existing documents/indexes.
+
+`fixture-isolation.service.js` centralizes cohort detection (`fixtureKey`,
+`synthetic`, `@pawworld-demo.example` / `.invalid` contacts, and
+`COURSEWORK_SIMULATION_ONLY:` payment/payroll references) so production runtime
+adapters never invoke PayOS, SMTP/eSMS, Web Push, customer tier progression, or
+real operator inboxes for simulated coursework fixtures while keeping authentication,
+authorization and domain validation intact for real accounts.
+
+`unified-production-migration.service.js` owns signed, transactional,
+CAS/idempotent, rollback-capable Batches 3–9 fixture deployment into `paw_world_care`
+using the existing `demopopulationruns` journal without creating collections or
+indexes, while `coursework-customer-name-batch.service.js` owns the Batch A 21-user
+Vietnamese display-name update. Both require live operator authentication and never run at startup.

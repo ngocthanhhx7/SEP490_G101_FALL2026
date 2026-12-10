@@ -36,6 +36,7 @@ test('only Admin can verify a real signed contract; owner sees no private contra
   const saved = await service.recordContract(admin, contract(), 'contract-test-001'); expect(saved.version).toBe(1);
   expect(await service.recordContract(admin, contract(), 'contract-test-001')).toEqual(saved);
   expect((await service.own(sitter)).contracts[0]).not.toHaveProperty('contractReference');
+  expect((await service.own(sitter)).currentMonth).toBe('2026-10');
   expect((await service.own(other)).contracts).toEqual([]);
 });
 test('parallel submissions create one pending advance; rejection reason required; rejection restores allowance', async () => {
@@ -162,7 +163,11 @@ test('payroll supplement requires Admin assessment, approval, unique transfer an
   const results = await Promise.all([service.decideAdjustment(admin, saved.id, payment, 'adjust-pay-001'), service.decideAdjustment(admin, saved.id, payment, 'adjust-pay-001')]);
   expect(results[0]).toEqual(results[1]); expect(results[0].status).toBe('PAID');
   expect(await service.models.PayrollStatement.findById(original._id).lean()).toEqual(original);
-  expect((await service.own(sitter)).adjustments).toHaveLength(1);
+  const own = await service.own(sitter, { limit: 1 });
+  expect(own.adjustments).toHaveLength(1);
+  expect(own.adjustments[0]).toMatchObject({ statementReference: original.reference,
+    statementPeriodStart: original.periodStart, statementPeriodEnd: original.periodEnd });
+  expect(own.adjustments[0]).not.toHaveProperty('assessmentReference');
   expect((await service.own(other)).adjustments).toEqual([]);
   expect(await service.models.PayrollEvent.countDocuments({ resourceId: saved.id, type: 'ADJUSTMENT_RECORD_PAYMENT' })).toBe(1);
 });
@@ -226,28 +231,23 @@ test('ST-ONB-14 returns structured contract date validation details without bloc
     { $set: { displayName: 'Synthetic Sitter' } }
   );
   const latest = await service.models.EmploymentContract.findOne({ employeeId: sitter.userId }).sort({ version: -1 }).lean();
-  const priorConflict = await request(app).post('/api/v1/payroll/contracts')
+  // Manual recording over HTTP is gone (UC-21 contracts are drafted, printed and confirmed as signed).
+  await request(app).post('/api/v1/payroll/contracts')
     .set('x-test-actor', 'admin').set('X-CSRF-Token', 'test-csrf')
     .set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
-    .set('Idempotency-Key', 'st-onb-14-prior-date')
-    .send({ ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z', effectiveAt: latest.effectiveAt.toISOString() })
-    .expect(422);
-  expect(priorConflict.body.error).toMatchObject({
+    .set('Idempotency-Key', 'st-onb-14-manual-route')
+    .send({ ...contract(), expectedVersion: latest.version }).expect(404);
+  await expect(service.recordContract(admin, { ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z',
+    effectiveAt: latest.effectiveAt.toISOString() }, 'st-onb-14-prior-date')).rejects.toMatchObject({
+    status: 422,
     code: 'VALIDATION_FAILED',
-    reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR',
-    sitterName: 'Synthetic Sitter',
-    effectiveAt: latest.effectiveAt.toISOString()
+    details: { reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR', sitterName: 'Synthetic Sitter', effectiveAt: latest.effectiveAt.toISOString() }
   });
-  const reversed = await request(app).post('/api/v1/payroll/contracts')
-    .set('x-test-actor', 'admin').set('X-CSRF-Token', 'test-csrf')
-    .set('Origin', 'http://127.0.0.1').set('Host', '127.0.0.1')
-    .set('Idempotency-Key', 'st-onb-14-reversed-end')
-    .send({ ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z',
-      effectiveAt: '2026-11-02T00:00:00Z', endsAt: '2026-11-01T00:00:00Z' })
-    .expect(422);
-  expect(reversed.body.error).toMatchObject({
+  await expect(service.recordContract(admin, { ...contract(), expectedVersion: latest.version, signedAt: '2026-10-30T00:00:00Z',
+    effectiveAt: '2026-11-02T00:00:00Z', endsAt: '2026-11-01T00:00:00Z' }, 'st-onb-14-reversed-end')).rejects.toMatchObject({
+    status: 422,
     code: 'VALIDATION_FAILED',
-    fieldErrors: { endsAt: 'Ngày kết thúc phải sau ngày bắt đầu.' }
+    details: { fieldErrors: { endsAt: 'Ngày kết thúc phải sau ngày bắt đầu.' } }
   });
 });
 
@@ -333,8 +333,10 @@ test.each([
     expect(before.contracts.find(row => row.version === 1)).toMatchObject({ endsOn: expectedEndDay, endsAt: original.endsAt ?? null });
     at = boundary;
     const { body: { data: directory } } = await request(app).get('/api/v1/payroll/contracts')
-      .set('x-test-actor', 'admin').query({ userId: employeeId, tab: 'ENDED' }).expect(200);
-    expect(directory.items.find(row => row.id === String(original._id))).toMatchObject({ status: 'ENDED', endsOn: expectedEndDay });
+      .set('x-test-actor', 'admin').query({ userId: employeeId, tab: 'ALL' }).expect(200);
+    // One row per sitter: the replaced contract is listed in the row history with its display end day.
+    expect(directory.items).toHaveLength(1);
+    expect(directory.items[0].history.find(row => row.id === String(original._id))).toMatchObject({ status: 'ENDED', endsOn: expectedEndDay });
     const after = await service.own(owner);
     expect(after.activeContractId).toBe(String(replacement._id));
     expect(after.contracts.find(row => row.version === 1)).toMatchObject({ endsOn: expectedEndDay });
@@ -363,25 +365,33 @@ test('ST-ONB-23 lists all sitter contracts for Admin with status counts, filters
   const savedAt = at;
   try {
     at = new Date(history[21].effectiveAt.getTime() - 1);
+    // One row per pet sitter; counts and pages count pet sitters, not signings.
     const { body: { data: all } } = await get({ tab: 'ALL', search: 'ONB23' });
-    expect(all).toMatchObject({ asOf: at.toISOString(), counts: { all: 22, active: 2, ended: 19 }, page: 1, pageSize: 20 });
-    expect(all.items).toHaveLength(20);
-    expect(all.items[0]).toMatchObject({ status: 'UPCOMING', employeeId, employmentType: 'FULL_TIME', monthlyBaseVnd: 3000000 });
-    expect(all.items[1]).toMatchObject({ status: 'ACTIVE', endsOn: '2026-11-02' });
-    expect(all.items[2]).toMatchObject({ status: 'ENDED', endsOn: '2026-11-01' });
-    expect((await get({ tab: 'ALL', search: 'ONB23', page: 2 })).body.data.items).toHaveLength(2);
+    expect(all).toMatchObject({ asOf: at.toISOString(), counts: { all: 2, active: 2, ended: 0 }, page: 1, pageSize: 20 });
+    expect(all.items).toHaveLength(2);
+    // The row shows the contract in force; the signed replacement that starts later and the ended ones are history.
+    expect(all.items[0]).toMatchObject({ employeeId, status: 'ACTIVE', version: 21, employmentType: 'PART_TIME', monthlyBaseVnd: 3000000, endsOn: '2026-11-02' });
+    expect(all.items[0].history).toHaveLength(20);
+    expect(all.items[0].history[0]).toMatchObject({ version: 22, status: 'UPCOMING', employmentType: 'FULL_TIME' });
+    expect(all.items[0].history[1]).toMatchObject({ version: 20, status: 'ENDED', endsOn: '2026-11-01' });
+    expect(all.items[1]).toMatchObject({ employeeId: otherEmployeeId, status: 'ACTIVE', history: [] });
+    expect((await get({ tab: 'ALL', search: 'ONB23', page: 2 })).body.data.items).toHaveLength(0);
     for (const search of ['Direct', 'T-ONB23-A', '0901 234 567', '+84901234567']) {
-      const { data } = (await get({ search, tab: 'ALL', employmentType: 'FULL_TIME' })).body;
-      expect(data.counts).toEqual({ all: 1, active: 0, ended: 0 });
+      const { data } = (await get({ search, tab: 'ALL', employmentType: 'PART_TIME' })).body;
+      expect(data.counts).toEqual({ all: 1, active: 1, ended: 0 });
       expect(data.items[0]).toMatchObject({ employeeId });
       expect(data.items[0]).not.toHaveProperty('phone');
     }
+    // The type filter applies to the contract shown on the row.
+    expect((await get({ search: 'Direct', tab: 'ALL', employmentType: 'FULL_TIME' })).body.data.counts.all).toBe(0);
     expect((await get({ search: '0901234', tab: 'ALL' })).body.data.counts.all).toBe(0);
-    expect((await get({ userId: employeeId, tab: 'ALL' })).body.data.counts.all).toBe(21);
+    expect((await get({ userId: employeeId, tab: 'ALL' })).body.data.counts.all).toBe(1);
     at = history[21].effectiveAt;
-    const { data: ended } = (await get({ userId: employeeId, tab: 'ENDED' })).body;
-    expect(ended.counts).toEqual({ all: 21, active: 1, ended: 20 });
-    expect(ended.items[0]).toMatchObject({ status: 'ENDED', endsOn: '2026-11-02' });
+    const { data: current } = (await get({ userId: employeeId, tab: 'ALL' })).body;
+    expect(current.counts).toEqual({ all: 1, active: 1, ended: 0 });
+    expect(current.items[0]).toMatchObject({ version: 22, status: 'ACTIVE', employmentType: 'FULL_TIME' });
+    expect(current.items[0].history[0]).toMatchObject({ version: 21, status: 'ENDED', endsOn: '2026-11-02' });
+    expect((await get({ userId: employeeId, tab: 'ENDED' })).body.data.items).toEqual([]);
     await request(app).get(path).set('x-test-actor', 'staff').expect(403);
     await request(app).get(path).expect(401);
     await request(app).get(path).set('x-test-actor', 'admin').query({ page: 0 }).expect(422);

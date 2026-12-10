@@ -8,6 +8,7 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import './customer-care.css';
 
 const newAddress = () => ({ label: '', location: '', areaCode: '', coordinates: ['', ''], pointConfirmed: false, privateAccessNotes: '', contactName: '', contactPhone: '' });
@@ -20,10 +21,12 @@ const errorMessage = error => ({ VERSION_CONFLICT: 'Thông tin đã thay đổi.
 
 function AddressForm({ draft, change, catalog, api, disabled, submitted, selectionState, onSelectionState }) {
   const generation = useRef(0);
+  const [mapPending, setMapPending] = useState(false);
   const [mapError, setMapError] = useState('');
   useEffect(() => () => { generation.current++; }, []);
   const selectAddress = item => {
     generation.current++;
+    setMapPending(false);
     setMapError(item.commune ? '' : 'Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.');
     change(previous => ({ ...previous, location: item.label, coordinates: item.coordinates,
       commune: item.commune ?? '', areaCode: item.areaCode ?? '', pointConfirmed: false }));
@@ -31,19 +34,31 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
   const selectPoint = async coordinates => {
     const ticket = ++generation.current;
     onSelectionState('pending');
-    setMapError('Đang xác định địa chỉ và xã/phường…');
+    setMapPending(true);
+    setMapError('');
     change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false }));
     try {
       const result = await api.reverseAddress(coordinates);
       if (ticket !== generation.current) return;
       selectAddress(result.data); onSelectionState('resolved');
     } catch {
-      if (ticket === generation.current) { setMapError('Chưa xác định được địa chỉ từ vị trí ghim. Hãy tìm hoặc chọn lại địa chỉ.'); onSelectionState('failed'); }
+      if (ticket === generation.current) {
+        setMapPending(false);
+        setMapError('Chưa xác định được địa chỉ từ vị trí ghim. Hãy tìm hoặc chọn lại địa chỉ.');
+        onSelectionState('failed');
+      }
     }
   };
   return <>
     <div className="customer-care__wide"><AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={disabled}
-      selectionGeneration={generation} onSelectionPending={state => { onSelectionState(state); if (state === 'pending') change(previous => ({ ...previous, pointConfirmed: false })); }} onSelect={selectAddress} />
+      selectionGeneration={generation} onSelectionPending={state => {
+        onSelectionState(state);
+        if (state === 'pending') {
+          setMapPending(false);
+          setMapError('');
+          change(previous => ({ ...previous, pointConfirmed: false }));
+        }
+      }} onSelect={selectAddress} />
       <VietmapView coordinates={draft.coordinates.every(value => value !== '' && Number.isFinite(Number(value))) ? draft.coordinates.map(Number) : null}
         onSelect={selectPoint} disabled={disabled} />
     </div>
@@ -53,9 +68,9 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
       error={submitted ? !draft.contactPhone.trim() ? 'Vui lòng nhập số điện thoại.' : !/^(?:0|\+84)[35789]\d{8}$/.test(draft.contactPhone.trim()) ? 'Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.' : '' : ''}
       disabled={disabled} onChange={e => change({ ...draft, contactPhone: e.target.value })} /></div>
     <Input label="Tên người liên hệ" required value={draft.contactName} maxLength={100} autoComplete="name" error={submitted && !draft.contactName.trim() ? 'Vui lòng nhập tên người liên hệ.' : ''} disabled={disabled} onChange={e => change({ ...draft, contactName: e.target.value })} />
-    <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : ''} />
+    <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={mapError || (submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : '')} />
     <Input label="Ghi chú ra vào riêng (tầng, căn hộ, cách liên hệ)" value={draft.privateAccessNotes} maxLength={1000} disabled={disabled} onChange={e => change({ ...draft, privateAccessNotes: e.target.value })} />
-    {mapError && <p className="customer-care__wide" role="status">{mapError}</p>}
+    {mapPending && <p className="customer-care__wide" role="status">Đang xác định địa chỉ và xã/phường…</p>}
     <label className="customer-care__check customer-care__wide"><input type="checkbox" required checked={draft.pointConfirmed} disabled={disabled || selectionState !== 'resolved' || !draft.areaCode || !draft.location}
       onChange={e => change({ ...draft, pointConfirmed: e.target.checked })} />Tôi xác nhận địa chỉ, khu vực và vị trí ghim chính xác.</label>
   </>;
@@ -147,20 +162,38 @@ function CustomerAddressPage({ api: suppliedApi }) {
       Lưu địa chỉ để dùng lại khi đặt dịch vụ tại nhà.
     </Notice>}
     {catalog && !catalog.workAreas.length && <Notice state="warning" title="Chưa có khu vực phục vụ">Chưa thể lưu địa chỉ cho lịch mới. Vui lòng thử lại sau.</Notice>}
-    <ul className="customer-care__list">{visible.map(row => <li key={row.id}>
-      <h2><MapPin size={18} aria-hidden="true" />{'\u00a0\u00a0'}{row.label}</h2>
-      <p>Địa chỉ: {row.location}</p>
-      <p>Người liên hệ: {row.contactName || 'Chưa cung cấp'}</p>
-      <p>Số điện thoại: {row.contactPhone || 'Chưa cung cấp'}</p>
-      <p>Ghi chú: {row.privateAccessNotes || 'Không có'}</p>
-      <div className="customer-care__actions"><Button variant="secondary" onClick={() => edit(row)} disabled={busy || uncertain}><Pencil size={16} />Sửa hồ sơ</Button>
-        <Button variant="ghost" onClick={() => { setArchive(row); setError(''); }} disabled={busy || uncertain}><Archive size={16} />Xóa {noun}</Button></div>
-    </li>)}</ul>
+    <ul className="customer-care__list">{visible.map(row => {
+      const areaLabel = row.areaLabel || catalog.workAreas.find(area => area.code === row.areaCode)?.label || '';
+      const notServed = row.served === false;
+      const activeBookings = Array.isArray(row.activeBookings) ? row.activeBookings : [];
+      const inActiveBooking = row.hasActiveBooking === true || activeBookings.length > 0;
+      const bookingCodes = activeBookings
+        .map(item => bookingDisplayCode({ id: item?.id, bookingCode: item?.code }))
+        .filter(Boolean);
+      return <li key={row.id}>
+        <div className="customer-care__card-head">
+          <h2><MapPin size={18} aria-hidden="true" />{'\u00a0\u00a0'}{row.label}</h2>
+          <div className="customer-care__badges">
+            {notServed && <span className="customer-care__badge customer-care__badge--unserved">Ngoài khu vực phục vụ</span>}
+            {inActiveBooking && <span className="customer-care__badge customer-care__badge--booking">Đang dùng trong lịch đặt</span>}
+          </div>
+        </div>
+        {inActiveBooking && bookingCodes.length > 0 && <p className="customer-care__booking-codes">Mã lịch đặt chưa kết thúc: <strong>{bookingCodes.join(', ')}</strong></p>}
+        <p>Địa chỉ: {row.location}</p>
+        <p>Khu vực phục vụ: {notServed ? 'Ngoài khu vực phục vụ' : (areaLabel || 'Chưa xác định')}</p>
+        <p>Người liên hệ: {row.contactName || 'Chưa cung cấp'}</p>
+        <p>Số điện thoại: {row.contactPhone || 'Chưa cung cấp'}</p>
+        <p>Ghi chú: {row.privateAccessNotes || 'Không có'}</p>
+        <div className="customer-care__actions"><Button variant="secondary" onClick={() => edit(row)} disabled={busy || uncertain}><Pencil size={16} />Sửa hồ sơ</Button>
+          <Button variant="ghost" onClick={() => { setArchive(row); setError(''); }} disabled={busy || uncertain || inActiveBooking}><Archive size={16} />Xóa {noun}</Button></div>
+        {inActiveBooking && <p className="customer-care__delete-note">Không thể xóa địa chỉ đang dùng trong lịch đặt chưa kết thúc.</p>}
+      </li>;
+    })}</ul>
     {editor && <Dialog open title={editor.id ? 'Cập nhật địa chỉ' : 'Thêm địa chỉ'} className="customer-care__dialog" onClose={close} dismissible={!busy && !uncertain}>
       {addressEditor}
     </Dialog>}
-    <Dialog open={Boolean(archive)} title={`Xóa ${noun} này?`} onClose={() => { if (!busy && !uncertain) setArchive(null); }} dismissible={!busy && !uncertain}>
-      <p>Không thể xóa khi còn buổi chăm chưa kết thúc. Hồ sơ đã xóa không dùng cho lịch mới; lịch sử đã đặt được giữ nguyên.</p>
+    <Dialog open={Boolean(archive)} title={archive ? `Xoá ${archive.label}? Thao tác này không thể hoàn tác.` : ''} onClose={() => { if (!busy && !uncertain) setArchive(null); }} dismissible={!busy && !uncertain}>
+      <p>Địa chỉ đã xóa sẽ không dùng cho lịch đặt mới; lịch sử các đơn trước đây vẫn được giữ nguyên.</p>
       <Button variant="danger" disabled={busy || uncertain} onClick={() => start({ type: 'archive', id: archive.id, version: archive.version })}>Xác nhận xóa</Button>
       {archive && error && <Notice state="error" title={error} />}
       {archive && uncertain && <Notice state="pending" title="Chưa xác định kết quả"><Button disabled={busy} onClick={() => execute(attempt.current)}>Kiểm tra lại cùng yêu cầu</Button></Notice>}

@@ -132,26 +132,35 @@ describe('P14 customer profile service against isolated MongoDB', () => {
     expect(data).toMatchObject({ displayName: 'Sitter demo', birthDate: '1998-07-03', version: 1 });
   });
   test.each([
-    ['admin', 'ADMIN', 'staff'], ['staff', 'STAFF', 'admin'], ['sale-staff', 'SALE_STAFF', 'staff']
-  ])('%s can only read and edit its own personal profile', async (name, role, wrongRole) => {
+    ['admin', 'ADMIN', 'staff'], ['staff', 'STAFF', 'admin'],
+    ['sale-staff', 'SALE_STAFF', 'staff'], ['sitter', 'PET_SITTER', 'staff']
+  ])('%s can edit other personal fields but cannot change its name', async (name, role, wrongRole) => {
     const actorId = sessions.get(name).userId;
     if (role !== 'STAFF') await User.create({ _id: actorId, displayName: 'Legacy Name', roles: [role], state: 'ACTIVE' });
     const path = '/api/v1/me/' + name + '-personal-profile';
     await request(app).get(path).expect(401);
     await request(app).get(path).set(customerRequest(wrongRole)).expect(403);
-    const fields = { familyAndMiddleName: 'Nguyễn', givenName: 'An', birthDate: '2000-02-29', gender: 'OTHER', expectedVersion: 0 };
+    const fields = { birthDate: '2000-02-29', gender: 'OTHER', expectedVersion: 0 };
+    await request(app).patch(path).send(fields).expect(401);
     await request(app).patch(path).set(customerRequest(wrongRole)).send(fields).expect(403);
     const withCsrf = customerRequest(name);
     const withoutCsrf = { ...withCsrf, 'X-CSRF-Token': 'invalid' };
     await request(app).patch(path).set(withoutCsrf).send(fields).expect(403);
     await request(app).patch(path).set(withCsrf).send({ ...fields, userId: sessions.get('customer-a').userId }).expect(422);
     await request(app).patch(path).set(withCsrf).send({ ...fields, roles: ['ADMIN'] }).expect(422);
+    const readStoredProfile = () => User.findById(actorId).select('+familyAndMiddleName +givenName +birthDate +gender').lean();
+    const before = await readStoredProfile();
+    for (const nameFields of [{ familyAndMiddleName: 'Nguyễn' }, { givenName: 'An' },
+      { familyAndMiddleName: 'Nguyễn', givenName: 'An' }, { displayName: 'Nguyễn An' }]) {
+      await request(app).patch(path).set(withCsrf).send({ ...fields, ...nameFields }).expect(403);
+      expect(await readStoredProfile()).toEqual(before);
+    }
     await request(app).patch(path).set(withCsrf).send(fields).expect(200);
     await request(app).patch(path).set(withCsrf).send(fields).expect(409);
     const result = await request(app).get(path).set(withCsrf).expect(200);
     expect(result.headers['cache-control']).toBe('private, no-store');
     expect(result.body.data).toMatchObject({
-      id: actorId, displayName: 'Nguyễn An', version: 1, birthDate: fields.birthDate, gender: fields.gender
+      id: actorId, displayName: before.displayName, version: 1, birthDate: fields.birthDate, gender: fields.gender
     });
     expect(result.body.data).not.toHaveProperty('roles');
     expect(await User.findById(actorId).select('roles').lean()).toMatchObject({ roles: [role] });
@@ -337,6 +346,66 @@ describe('P14 customer profile service against isolated MongoDB', () => {
 
       const staffProfile = await request(app).get('/api/v1/me/staff-personal-profile').set(customerRequest('staff')).expect(200);
       expect(staffProfile.body.data).not.toHaveProperty('tier');
+    });
+  });
+
+  describe('UC-11 emergency contact validation and persistence', () => {
+    test('saves valid emergency contact, validates partial or malformed input, and clears when emptied', async () => {
+      const path = '/api/v1/me/profile';
+
+      const partial = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'Nguyễn Minh', phone: '', relationship: '' }, expectedVersion: 0 })
+        .expect(422);
+      expect(partial.body.error.fieldErrors).toEqual({
+        'emergencyContact.phone': 'MSG01',
+        'emergencyContact.relationship': 'MSG01'
+      });
+
+      const badPhone = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'Nguyễn Minh', phone: '+84912345678', relationship: 'SPOUSE' }, expectedVersion: 0 })
+        .expect(422);
+      expect(badPhone.body.error.fieldErrors).toEqual({ 'emergencyContact.phone': 'MSG03' });
+
+      const badName = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'A1', phone: '0912345678', relationship: 'PARENT' }, expectedVersion: 0 })
+        .expect(422);
+      expect(badName.body.error.fieldErrors).toEqual({ 'emergencyContact.name': 'MSG12' });
+
+      const badRel = await request(app).patch(path).set(customerRequest())
+        .send({ emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'UNKNOWN_REL' }, expectedVersion: 0 })
+        .expect(422);
+      expect(badRel.body.error.fieldErrors).toEqual({ 'emergencyContact.relationship': 'INVALID' });
+
+      const saved = await request(app).patch(path).set(customerRequest())
+        .send({
+          familyAndMiddleName: 'Nguyễn Thị',
+          givenName: 'Linh',
+          emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'SPOUSE' },
+          expectedVersion: 0
+        })
+        .expect(200);
+      expect(saved.body.data).toMatchObject({
+        displayName: 'Nguyễn Thị Linh',
+        emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'SPOUSE' },
+        version: 1
+      });
+
+      const unchanged = await request(app).patch(path).set(customerRequest())
+        .send({
+          emergencyContact: { name: 'Nguyễn Minh', phone: '0912345678', relationship: 'SPOUSE' },
+          expectedVersion: 1
+        })
+        .expect(200);
+      expect(unchanged.body.data.version).toBe(1);
+
+      const cleared = await request(app).patch(path).set(customerRequest())
+        .send({
+          emergencyContact: { name: '', phone: '', relationship: '' },
+          expectedVersion: 1
+        })
+        .expect(200);
+      expect(cleared.body.data.emergencyContact).toBeNull();
+      expect(cleared.body.data.version).toBe(2);
     });
   });
 });

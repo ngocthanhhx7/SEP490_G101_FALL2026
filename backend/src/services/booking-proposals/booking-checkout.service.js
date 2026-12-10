@@ -3,13 +3,22 @@ import { DEFAULT_BOOKING_LIMITS, PUBLISHED_VISIT_PRICING_SERVICE_CODES } from '.
 import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
-import { randomInt } from 'node:crypto';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
+import { createHash, randomInt } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { bookingCheckoutInput, bookingCheckoutBatchInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 import { AppError } from '../../utils/app-error.js';
+import {
+  FIXTURE_PAYMENT_SIMULATED_CODE,
+  SIMULATED_PAYMENT_PREFIX,
+  hasSimulatedPaymentData,
+  isFixtureAccount,
+  isFixtureKey
+} from '../fixture-isolation.service.js';
+import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
@@ -18,7 +27,7 @@ import { serviceModel } from '../../models/service.model.js';
 import { serviceVersionModel } from '../../models/service-version.model.js';
 import { servicePolicyVersionModel } from '../../models/service-policy-version.model.js';
 import { servicePriceVersionModel } from '../../models/service-price-version.model.js';
-import { readServicePresentation } from '../service-presentation.service.js';
+import { readServicePresentation, onlineVisitLocations } from '../service-presentation.service.js';
 import { systemSettingVersionModel } from '../../models/system-setting-version.model.js';
 import { pricingModels } from '../../models/pricing.model.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -32,7 +41,7 @@ import { createBookingDetailsService } from './booking-details.service.js';
 import { createProductPricingEligibility } from '../product-sales/product-pricing-eligibility.service.js';
 import { assertNoUnpaidGrooming, hasUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 import { assertBookingSpan } from './booking-span-policy.js';
-import { bookingEndedAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
+import { bookingEndedAt, isRatingTerminalVisit, ratingCompletionAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
 import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
 import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
@@ -70,21 +79,33 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       { session, projection: { _id: 1, startAt: 1, endAt: 1, state: 1, version: 1, checkInAt: 1, checkOutAt: 1, sitterId: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(200).toArray();
     const proposals = await col('employeescheduleproposals').find({ bookingId: String(booking._id), customerId: String(booking.customerId) }, { session,
       projection: { _id: 1, state: 1, expiresAt: 1 } }).sort({ _id: -1 }).limit(20).toArray();
-    const sitterIds = [...new Set(careShifts.filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
+    const endedAt = bookingEndedAt(booking);
+    const ratingVisits = endedAt ? await col('visits').find({ bookingId: booking._id, _id: { $in: booking.visitIds ?? [] } },
+      { session, projection: { _id: 1, sitterId: 1, state: 1, version: 1, completedAt: 1, closureVerification: 1,
+        customerVisitId: 1, startAt: 1, endAt: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(61).toArray() : [];
+    const ratingReady = Boolean(endedAt && ratingVisits.length && ratingVisits.length <= 60 &&
+      ratingVisits.length === booking.visitIds?.length && ratingVisits.every(isRatingTerminalVisit));
+    const ratingCandidates = ratingReady ? ratingVisits.filter(row => row.sitterId && ratingCompletionAt(row)) : [];
+    const sitterIds = [...new Set([...careShifts, ...ratingCandidates].filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
     const sitterUsers = sitterIds.length ? await col('users').find({ _id: { $in: sitterIds.map(oid) } }, { session, projection: { displayName: 1 } }).limit(200).toArray() : [];
     const existingRatings = sitterIds.length ? await col('reviews').find({ direction: 'CUSTOMER_TO_SITTER',
       customerId: String(booking.customerId), sitterId: { $in: sitterIds },
       $or: [{ bookingId: String(booking._id) }, { visitId: { $in: (booking.visitIds ?? []).map(String) } }] },
     { session, projection: { sitterId: 1 } }).limit(200).toArray() : [];
-    const endedAt = bookingEndedAt(booking);
-    const unfinished = endedAt && await col('visits').countDocuments({ _id: { $in: booking.visitIds ?? [] },
-      state: { $nin: ['COMPLETED', 'CANCELLED'] } }, { session });
+    const attempt = booking.state === 'AWAITING_PAYMENT'
+      ? await col('paymentintents').findOne({ bookingId: booking._id, provider: 'PAYOS' },
+        { session, sort: { createdAt: -1, _id: -1 }, projection: { state: 1 } }) : null;
     return { id: String(booking._id), state: booking.state, version: booking.version,
-      ratingDeadlineAt: endedAt && !unfinished ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
+      ratingDeadlineAt: ratingReady ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
+      ratingSitterVisits: ratingCandidates.map(row => ({ id: String(row._id), sitterId: String(row.sitterId),
+        sitterName: sitterUsers.find(user => String(user._id) === String(row.sitterId))?.displayName ?? null,
+        version: row.version, customerVisitId: row.customerVisitId ? String(row.customerVisitId) : String(row._id),
+        startAt: row.startAt, endAt: row.endAt, serviceName: row.snapshots?.serviceName })),
       paymentState: booking.paymentState, paymentMode: booking.paymentMode, totalVnd: booking.paymentSnapshot.amountVnd,
       currency: 'VND', createdAt: booking.createdAt ?? null, completedAt: booking.completedAt ?? null,
       ratedSitterIds: [...new Set(existingRatings.map(row => row.sitterId))],
       paymentDeadlineAt: booking.paymentDeadlineAt, quoteId: String(booking.quoteId),
+      ...(['FAILED', 'CANCELLED'].includes(attempt?.state) ? { paymentAttemptState: attempt.state } : {}),
       scheduleProposals: proposals.map(row => ({ id: String(row._id), state: row.state, expiresAt: row.expiresAt })),
       careShifts: careShifts.map(row => ({ id: String(row._id), sitterId: row.sitterId ? String(row.sitterId) : null,
         state: row.state, version: row.version,
@@ -181,13 +202,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         if (!selections || !Array.isArray(result.items) || selections.length !== result.items.length || result.currency !== 'VND')
           fail('QUOTE_REVIEW_REQUIRED', 'Use a current basket quote', 409);
         if (!counter) assertSingleBookingPet(selections);
-        let responsibilityConsent;
+        if (onlineCheckout && !counter) assertSingleBookingService(selections);
+        let responsibilityConsent = counter?.responsibilityConsent ?? undefined;
         if (responsibility && !counter) {
-          const policy = await responsibility.current('booking', session, at);
-          if (!policy) fail('RESPONSIBILITY_POLICY_UNAVAILABLE', 'Chính sách trách nhiệm chưa được xuất bản.', 409);
-          if (policy.versionId !== input.responsibilityPolicyVersionId)
-            fail('RESPONSIBILITY_POLICY_CHANGED', 'Vui lòng đọc và xác nhận phiên bản hiện hành của Chính sách trách nhiệm.', 409);
-          responsibilityConsent = { versionId: policy.versionId, contentHash: policy.contentHash, effectiveAt: policy.effectiveAt, consentedAt: at };
+          responsibilityConsent = await responsibility.confirmBookingResponsibility(
+            { versionId: input.responsibilityPolicyVersionId }, session, at
+          );
         }
         if (result.tier) {
           const currentTier = await tierEligibility.read(actor.userId, { session, includeReason: true });
@@ -222,9 +242,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (version?.state !== 'ACTIVE' || version.version !== quoted.serviceVersion || price?.version !== quoted.priceVersion ||
             pricing?.version !== quoted.policyVersion || policy?.state !== 'PUBLISHED' || policy.version !== quoted.servicePolicyVersion)
             fail('QUOTE_CHANGED', 'Service, price or policy changed; quote again', 409);
-          if (onlineCheckout && !counter && !presentation?.locations?.some(location => ['HOME', 'OUTDOOR'].includes(location)))
+          if (onlineCheckout && !counter && !onlineVisitLocations(presentation).length)
             fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Dịch vụ này không hỗ trợ đặt lịch online.', 422);
           const durationMinutes = presentation?.durationMinutes ?? (pricing.billingMode === 'PER_KM' ? 60 : null);
+          if (onlineCheckout && !counter && pricing.billingMode !== 'PER_DAY' && !Number.isSafeInteger(durationMinutes))
+            fail('SERVICE_DURATION_REQUIRED', 'Dịch vụ chưa cấu hình thời lượng mỗi buổi nên chưa thể đặt lịch.', 409);
           if (onlineCheckout && !counter &&
             (pricing.billingMode !== 'PER_DAY' && selection.durationMinutes !== durationMinutes
               || PUBLISHED_VISIT_PRICING_SERVICE_CODES.includes((await serviceModel(connection).findById(selection.serviceId).select('code').session(session).lean())?.code) && pricing.billingMode === 'PER_UNIT' && quoted.lines?.[0]?.amountVnd !== price.amountVnd * quoted.visitCount))
@@ -251,8 +273,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               const caredBefore = await hasPreviousPetSitter(connection.db, actor.userId, row.requestedSitterId, selection.petIds, session);
               if (!caredBefore) fail('PREFERRED_SITTER_HISTORY_REQUIRED', 'Preferred pet sitter must have previously cared for one of the chosen pets', 409);
             }
-            if (onlineCheckout && !counter && !['HOME', 'OUTDOOR'].includes(row.location))
-              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm tại nhà hoặc ngoài trời đã được công bố.', 422);
+            if (onlineCheckout && !counter && !onlineVisitLocations(presentation).includes(row.location))
+              fail('ONLINE_BOOKING_SERVICE_UNSUPPORTED', 'Chọn địa điểm đã được công bố cho dịch vụ đặt lịch online.', 422);
             if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
             if (row.startAt <= deadline) fail('VALIDATION_FAILED', 'Visit must start after payment window');
             if (counter && (row.startAt.getTime() < at.getTime() + noticeMs ||
@@ -266,21 +288,21 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             let privateAccessNotes = '', selectedAddress;
             let serviceAddress = facilityAddress, areaCode = 'DISTRICT_HAI_BA_TRUNG', point = facilityCoordinates ? { type: 'Point', coordinates: [...facilityCoordinates] } : undefined;
             if (row.location !== 'FACILITY') {
-              const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null },
+              const address = await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE',
                 ...(counter ? {} : { profileHidden: { $ne: true } }) }).select('+location +point +privateAccessNotes').session(session).lean();
               if (!address) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
               serviceAddress = address.location;
               areaCode = address.areaCode;
               try { await createServiceAreaCatalog(connection).assertOpen(areaCode, session); }
               catch (error) {
-                if (counter && error.code === 'WORK_AREA_CLOSED')
+                if (error.code === 'WORK_AREA_CLOSED') {
                   throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', {
                     fields: { addressId: row.addressId }
                   });
-                if (error.code === 'WORK_AREA_CLOSED') fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'ADDRESS_OUT_OF_SERVICE_AREA',
-                  'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
+                }
                 throw error;
               }
+              if (!address.pointConfirmedAt) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
               point = address.point;
               privateAccessNotes = address.privateAccessNotes ?? '';
               selectedAddress = address;
@@ -294,8 +316,20 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             const boarding = pricing.billingMode === 'PER_DAY';
             const endAt = new Date(row.startAt.getTime() + (boarding ? selection.dayCount * 1440 : selection.durationMinutes) * 60000);
             const matchReference = await assertMatchSelection({ DecisionSnapshot, actor, row, selection, pets, address: selectedAddress, endAt, at, session });
-            if (row.pickup && !pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
-            const pickupSnapshot = row.pickup ? await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) }) : null;
+            let pickupSnapshot = null;
+            if (row.pickup) {
+              try {
+                if (!pickup) fail('PICKUP_DISTANCE_UNAVAILABLE', 'Pickup distance unavailable', 503);
+                pickupSnapshot = await pickup.confirm(actor.userId, row.pickup, session, { counter: Boolean(counter) });
+              } catch (error) {
+                if (onlineCheckout && !counter && ['PICKUP_QUOTE_CHANGED', 'PICKUP_DISTANCE_EXCEEDED',
+                  'PICKUP_DISTANCE_UNAVAILABLE', 'ADDRESS_CONFIRMATION_REQUIRED'].includes(error.code))
+                  throw new AppError(error.status, error.code, error.message, {
+                    ...error.details, lineFields: { [input.visits.indexOf(row)]: { pickup: error.code } }
+                  });
+                throw error;
+              }
+            }
             visitInputs.push(row);
             visits.push({ _id: new Types.ObjectId(), bookingId, customerId: oid(actor.userId), serviceId: oid(selection.serviceId),
               petIds: pets.map(p => p._id), sitterId: null, state: 'SCHEDULED', version: 0, sequence: visits.length,
@@ -304,15 +338,26 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               ...(row.matchId ? { recommendationRef: { matchId: row.matchId, selectedAt: at, advisory: true, ...matchReference } } : {}),
               location: row.location, ...(row.addressId ? { addressId: oid(row.addressId) } : {}), startAt: row.startAt, endAt,
               evidenceRefs: [], snapshots: { ...amounts[index], ...(pickupSnapshot ? { pickup: pickupSnapshot } : {}), ...(workflow ? { workflow } : {}), boarding, serviceName: version.name, serviceAddress, ...(point ? { point } : {}),
-                serviceScope: version.scope, checklistItemIds: ['service-scope', 'pet-condition'],
-                checklistItems: [{ itemId: 'service-scope', label: version.scope }, { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }],
+                serviceScope: version.scope,
+                ...(version.tasks?.length ? {
+                  serviceTasks: version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
+                  checklistItemIds: [...version.tasks.filter(task => task.required).map(task => task.taskId), 'pet-condition'],
+                  checklistItems: [...version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
+                    { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true }]
+                } : {
+                  checklistItemIds: ['service-scope', 'pet-condition'],
+                  checklistItems: [{ itemId: 'service-scope', label: version.scope }, { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }]
+                }),
                 serviceVersion: version.version, servicePolicyVersion: policy.version, priceVersion: price.version, pricingPolicyVersion: pricing.version,
                 careMinutes: selection.durationMinutes, ...(selection.dayCount ? { dayCount: selection.dayCount } : {}),
                 care: { schemaVersion: 1, capturedAt: at, privateAccessNotes,
                   ...(row.careRequirements ? { customerInstructions: row.careRequirements } : {}),
                   pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg,
                     ageMonths: p.ageMonths ?? null, sex: p.sex ?? 'UNKNOWN', traits: p.traits, version: p.version,
-                    careNeedsConfirmed: p.careNeedsConfirmed === true, careProfile: p.careProfile ?? {} })) },
+                    careNeedsConfirmed: p.careNeedsConfirmed === true,
+                    vaccinationStatus: p.vaccinationStatus ?? 'UNKNOWN',
+                    lastVaccinationDate: p.lastVaccinationDate ?? null,
+                    careProfile: p.careProfile ?? {} })) },
                 ...(selection.distanceMeters ? { distanceMeters: selection.distanceMeters } : {}),
                 pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg, traits: p.traits, version: p.version })) } });
           }
@@ -326,23 +371,17 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         }
         // Each selected Pet was written through bookingGuard above. Competing
         // checkouts for that pet retry their snapshot before checking persisted
-        // visits, so two different quotes cannot both reserve the same time.
+        // visits and grooming appointments, so either booking channel can
+        // retry against the other channel's committed reservation.
         for (const visit of visits) {
-          const conflict = await col('visits').findOne({
-            petIds: { $in: visit.petIds.flatMap(petId => [petId, String(petId)]) },
-            state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
-            startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
-          }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
+          const conflict = await findOverlappingPetVisit(col, { ...visit, session });
           if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', {
             ...(counter ? {} : { fieldErrors: { petName: visit.snapshots.pets[0].name } })
           });
-          if (counter) {
-            const shop = await col('groomingappointments').findOne({
-              status: { $in: ['BOOKED', 'CHECKED_IN'] }, 'slot.startAt': { $lt: visit.endAt }, 'slot.endAt': { $gt: visit.startAt },
-              pets: { $elemMatch: { petId: { $in: visit.petIds }, status: { $ne: 'CANCELLED_NO_CHARGE' } } }
-            }, { session, projection: { _id: 1 } });
-            if (shop) fail('VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping grooming appointment', 409);
-          }
+          const shop = await findOverlappingGroomingPet(col, { ...visit, session });
+          if (shop) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping grooming appointment', {
+            ...(counter ? {} : { fieldErrors: { petName: visit.snapshots.pets.find(pet => pet.id === shop)?.name } })
+          });
         }
         const unavailableVisits = {};
         for (const [index, visit] of visits.entries()) {
@@ -350,10 +389,13 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (!selectionGuard) fail('SCHEDULING_UNAVAILABLE', 'Employee eligibility must be checked before directed checkout', 503);
           try { await selectionGuard(actor, visit, session); }
           catch (error) {
-            if (error.status !== 409 || !['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'].includes(error.code)) throw error;
+            const reviewable = ['DAY_OFF', 'OUTSIDE_WORKING_HOURS', 'SLOT_UNAVAILABLE', 'WORK_AREA_MISMATCH'];
+            if (onlineCheckout && !counter) reviewable.push('TRAVEL_TIME_CONFLICT', 'TRAVEL_REVIEW_REQUIRED', 'CONTRACT_REQUIRED',
+              'CONTRACT_HOURS_EXCEEDED', 'SERVICE_CAPABILITY_REQUIRED', 'PET_CAPABILITY_MISMATCH');
+            if (error.status !== 409 || !reviewable.includes(error.code)) throw error;
             if (visitInputs[index].acceptUnavailableSitter === true) {
               visit.sitterAvailabilityConsentAt = at;
-              if (error.code === 'WORK_AREA_MISMATCH') visit.dispatchReview = {
+              if (error.code === 'WORK_AREA_MISMATCH' || (onlineCheckout && !counter)) visit.dispatchReview = {
                 code: 'DIRECTED_SCHEDULE_REVIEW_REQUIRED', reason: error.code, at
               };
             } else unavailableVisits[inputIndex.get(visitInputs[index])] = { acceptUnavailableSitter: error.code };
@@ -440,6 +482,9 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       );
       if (!intent) fail('RESOURCE_NOT_FOUND', 'Payment intent unavailable', 404);
       if (!provider || !webOrigin) fail('PAYMENT_PROVIDER_UNAVAILABLE', 'Payment link provider is unavailable', 503);
+      if (isFixtureKey(booking.fixtureKey) || hasSimulatedPaymentData(intent) || await isFixtureAccount(connection, actor.userId)) {
+        fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không sử dụng cổng thanh toán PayOS thật.', 409);
+      }
       let claimedRetry = false;
       if (intent.state !== 'FAILED' && intent.linkState === 'FAILED' && !intent.checkoutUrl && !intent.paymentLinkId) {
         // A deterministic rejection occurred before the provider accepted the
@@ -528,8 +573,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         try {
           const link = await provider.createPaymentLink({ orderCode: Number(intent.providerReference), amount: intent.amountVnd,
             description: 'PAWWORLD', expiredAt: Math.floor(intent.expiresAt.getTime() / 1000),
-            returnUrl: new URL(`/services?booking=${bookingId}&payment=returned`, webOrigin).href,
-            cancelUrl: new URL(`/services?booking=${bookingId}&payment=cancelled`, webOrigin).href });
+            returnUrl: new URL(`/account/bookings/${bookingId}?view=payment&payment=returned`, webOrigin).href,
+            cancelUrl: new URL(`/account/bookings/${bookingId}?view=payment&payment=cancelled`, webOrigin).href });
           providerResponded = true;
           const url = new URL(link.checkoutUrl);
           if (url.origin !== 'https://pay.payos.vn' || !url.pathname.startsWith('/web/') || link.orderCode !== Number(intent.providerReference) || link.amount !== intent.amountVnd || link.currency !== 'VND')
@@ -549,6 +594,118 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
             { $set: { linkState: deterministicRefusal ? 'FAILED' : 'RECONCILIATION_REQUIRED' } });
           throw error;
         }
+      });
+    },
+    async simulatedPayment(actor, bookingId, key) {
+      customer(actor); id(bookingId); await assertFinanceSourceStorage(connection);
+      if (typeof key !== 'string' || !/^[A-Za-z0-9_:-]{8,128}$/.test(key)) fail('VALIDATION_FAILED', 'Idempotency key required');
+      const notifications = createDomainNotifications({ connection, clock });
+      return transact(async session => {
+        const isFixtureUser = await isFixtureAccount(connection, actor.userId, { session });
+        if (!isFixtureUser) {
+          fail('SIMULATED_PAYMENT_FIXTURE_ONLY', 'Thanh toán mô phỏng chỉ áp dụng cho tài khoản mô phỏng đồ án.', 403);
+        }
+        const booking = await owned(actor, bookingId, session);
+        if (booking.counterPaymentBookingId || booking.paymentMode !== 'PREPAY') {
+          fail('INVALID_STATE', 'Booking is not payable', 409);
+        }
+        const commandKey = `sim-booking:${String(booking._id)}:${key}`;
+        if (await commands.findById(commandKey).session(session).lean()) {
+          return view(booking, session);
+        }
+        const simRef = `${SIMULATED_PAYMENT_PREFIX}booking:${String(booking._id)}`;
+        if (booking.paymentState === 'PAID') {
+          const existingSim = await col('payments').findOne(
+            { bookingId: booking._id, providerTransactionReference: simRef, state: 'VERIFIED' },
+            { session, projection: { _id: 1 } }
+          );
+          if (existingSim) return view(booking, session);
+          fail('INVALID_STATE', 'Booking is already paid', 409);
+        }
+        const at = now();
+        if (booking.state !== 'AWAITING_PAYMENT' || booking.paymentState !== 'UNPAID') {
+          fail('INVALID_STATE', 'Booking is not payable', 409);
+        }
+        if (!(booking.paymentDeadlineAt instanceof Date) || booking.paymentDeadlineAt <= at) {
+          fail('BOOKING_PAYMENT_EXPIRED', 'Đã quá hạn thanh toán đơn.', 409);
+        }
+        let intent = await col('paymentintents').findOne(
+          { bookingId: booking._id, provider: 'PAYOS', state: { $in: ['PENDING', 'FAILED'] } },
+          { session, sort: { createdAt: -1, _id: -1 } }
+        );
+        const amountVnd = booking.paymentSnapshot?.amountVnd ?? intent?.amountVnd;
+        if (!Number.isSafeInteger(amountVnd) || amountVnd <= 0) {
+          fail('INVALID_STATE', 'Booking payment amount is missing', 409);
+        }
+        if (intent && booking.paymentSnapshot?.amountVnd !== undefined && intent.amountVnd !== amountVnd) {
+          fail('INVALID_STATE', 'Booking payment amount does not match payment intent', 409);
+        }
+        if (intent) {
+          const changed = await col('paymentintents').updateOne(
+            { _id: intent._id, version: intent.version },
+            { $set: { state: 'PAID', paidAt: at, providerTransactionReference: simRef, simulated: true }, $inc: { version: 1 } },
+            { session }
+          );
+          if (!changed.matchedCount) fail('COMMAND_PENDING', 'Payment intent changed concurrently', 409);
+        } else {
+          intent = { _id: new Types.ObjectId() };
+          await col('paymentintents').insertOne({
+            _id: intent._id,
+            bookingId: booking._id,
+            customerId: oid(actor.userId),
+            provider: 'PAYOS',
+            providerReference: String(randomInt(1000000000000, 200000000000000)),
+            providerTransactionReference: simRef,
+            simulated: true,
+            amountVnd,
+            currency: 'VND',
+            state: 'PAID',
+            paidAt: at,
+            version: 0,
+            expiresAt: booking.paymentDeadlineAt,
+            createdAt: at
+          }, { session });
+        }
+        const eventId = `sim-pay:${createHash('sha256').update(simRef).digest('hex')}`;
+        const paymentId = new Types.ObjectId();
+        await col('payments').insertOne({
+          _id: paymentId,
+          bookingId: booking._id,
+          intentId: intent._id,
+          provider: 'PAYOS',
+          providerEventId: eventId,
+          providerTransactionReference: simRef,
+          state: 'VERIFIED',
+          simulated: true,
+          ...(isFixtureKey(booking.fixtureKey) ? { fixtureKey: booking.fixtureKey } : {}),
+          receiptMoney: { amountVnd, currency: 'VND' },
+          verifiedAt: at,
+          receivedAt: at,
+          version: 0,
+          storageContractVersion: 1
+        }, { session });
+        const updated = await col('bookings').findOneAndUpdate(
+          { _id: booking._id, version: booking.version, state: 'AWAITING_PAYMENT', paymentState: 'UNPAID' },
+          { $set: { paymentState: 'PAID', state: 'DISPATCH_PENDING' }, $inc: { version: 1, financeGuardVersion: 1 } },
+          { session, returnDocument: 'after' }
+        );
+        if (!updated) fail('COMMAND_PENDING', 'Booking state changed concurrently', 409);
+        await events.create([{
+          _id: eventId,
+          type: 'PaymentVerified',
+          bookingId: String(booking._id),
+          resourceId: String(paymentId),
+          actorId: actor.userId,
+          at
+        }], { session });
+        await commands.create([{
+          _id: commandKey,
+          fingerprint: digest([booking._id, simRef]),
+          result: { bookingId: String(booking._id), status: 'PAID' },
+          createdAt: at
+        }], { session });
+        await notifications.payment({ eventId, booking: updated, reconciliation: false }, session);
+        return view(updated, session);
       });
     }
   };

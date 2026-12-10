@@ -2,30 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, CheckCircle2, ClipboardCheck, LogIn, LogOut, Scissors, Flag } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
-import { Button, Toast } from '../../components/ui/index.js';
+import { Button, Notice, Toast } from '../../components/ui/index.js';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
+import { formatVietnamTime, formatVietnamTimeDate } from '../../utils/calendar-date.js';
 import { createEmptyTaskDraft, VisitWorkflowExecution } from './VisitWorkflowExecution.jsx';
 
 const MSG01 = 'Trường này là bắt buộc.';
 const MSG85 = 'Checklist đã được lưu.';
 const pendingToastByVisit = new Map();
-const date = (value) => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-const timeVietnam = (value) => {
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return null;
-  return new Intl.DateTimeFormat('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  }).format(new Date(timestamp));
-};
-const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Kiểm tra tình trạng thú cưng' };
+const date = (value) => formatVietnamTimeDate(value) ?? 'Chưa ghi nhận';
+const timeVietnam = (value) => formatVietnamTime(value);
+const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Ghi nhận tình trạng thú cưng sau chăm sóc' };
 const states = {
-  ASSIGNED: 'Đã nhận ca',
-  IN_PROGRESS: 'Đang chăm sóc',
-  COMPLETED: 'Đã hoàn thành',
+  ASSIGNED: 'Đã nhận',
+  IN_PROGRESS: 'Đang làm',
+  COMPLETED: 'Đã xong',
   STAFF_CLOSED: 'Buổi đã được điều phối đóng',
   CANCELLED: 'Buổi đã hủy'
 };
@@ -62,12 +54,14 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const prevExecDoneRef = useRef(false);
   const careAckBaseDataRef = useRef(null);
   const workflowUploadedRef = useRef({});
+  const stageTabRefs = useRef({});
 
   const [file, setFile] = useState(null);
   const [items, setItems] = useState({});
   const [fileError, setFileError] = useState('');
   const [customerNote, setCustomerNote] = useState(null);
   const [noteError, setNoteError] = useState('');
+  const [noteTouched, setNoteTouched] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [clockReading, setClockReading] = useState(null);
   const [stage, setStage] = useState(null);
@@ -89,6 +83,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     setItems({});
     setCustomerNote(null);
     setNoteError('');
+    setNoteTouched(false);
     setToastMessage('');
     setStage(null);
     setSelectedTaskKey(null);
@@ -188,6 +183,78 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       .filter((task) => task.step.phase === 'EXECUTION')
       .every((task) => isWorkflowTaskComplete(task) && ['COMPLETED', 'SKIPPED'].includes(task.status));
 
+  const serverTime = Date.parse(row?.serverNow);
+  const time =
+    clockReading && clockReading.row === row
+      ? clockReading.time
+      : Number.isFinite(serverTime)
+        ? serverTime
+        : Date.now();
+  const opensAt =
+    row?.checkInOpensAt ??
+    (Number.isFinite(Date.parse(row?.startAt)) ? new Date(Date.parse(row.startAt) - 1800000).toISOString() : null);
+  const early = row?.state === 'ASSIGNED' && opensAt && time < Date.parse(opensAt);
+  const expiresAt = row?.state === 'ASSIGNED' ? row?.checkInClosesAt ?? row?.endAt : row?.checkOutClosesAt;
+  const expired = Boolean(expiresAt && time > Date.parse(expiresAt));
+
+  const summaryRequired = row?.checklistItemIds;
+  const summaryChecklistSaved = row
+    ? row.checklistSaved ??
+      (Boolean(row.checklist?.length) &&
+        Array.isArray(summaryRequired) &&
+        summaryRequired.every((id) =>
+          row.checklist.some(
+            (item) => item.itemId === id && (item.status === 'DONE' || (item.status === 'SKIPPED' && item.reason?.trim()))
+          )
+        ))
+    : false;
+  const summaryChecklistReady =
+    summaryChecklistSaved || (versioned && Array.isArray(summaryRequired) && !summaryRequired.length);
+  const summaryHasCustomerNote = Boolean((customerNote ?? row?.customerNote ?? '').trim());
+  const checkOutTasksDone =
+    !versioned || workflowTasks.filter((task) => task.step.phase === 'CHECK_OUT').every(isWorkflowTaskComplete);
+
+  let nextStep = null;
+  if (row?.state === 'IN_PROGRESS') {
+    if (expired) {
+      nextStep = { text: 'Đã quá hạn check-out. Liên hệ hỗ trợ công việc để đối chiếu.', stage: 'CHECK_OUT' };
+    } else if (versioned && hasExecutionTasks && !executionPhaseDone) {
+      const remaining = workflowTasks.filter(
+        (task) => task.step.phase === 'EXECUTION' && !isWorkflowTaskComplete(task)
+      );
+      if (remaining.length > 0) {
+        nextStep = {
+          text: `Thực hiện: ${remaining[0].step.title} (còn ${remaining.length} bước chăm sóc)`,
+          stage: 'EXECUTION',
+          taskKey: remaining[0].taskKey
+        };
+      }
+    } else if (versioned && hasCheckOutTasks && !checkOutTasksDone) {
+      const firstOut = workflowTasks.find(
+        (task) => task.step.phase === 'CHECK_OUT' && !isWorkflowTaskComplete(task)
+      );
+      nextStep = {
+        text: firstOut ? `Hoàn tất bước bàn giao: ${firstOut.step.title}` : 'Hoàn tất các bước bàn giao trong quy trình',
+        stage: 'CHECK_OUT',
+        taskKey: firstOut?.taskKey
+      };
+    } else if (!Array.isArray(summaryRequired) && (!versioned || (row.checklistItems?.length ?? 0) > 0)) {
+      nextStep = null;
+    } else if (!summaryChecklistReady) {
+      nextStep = { text: 'Lưu nội dung chăm sóc ở mục Bàn giao', stage: 'CHECK_OUT' };
+    } else if (!summaryHasCustomerNote) {
+      nextStep = { text: 'Viết ghi chú cho khách và chụp ảnh check-out', stage: 'CHECK_OUT' };
+    } else {
+      nextStep = {
+        text: file
+          ? 'Kiểm tra ảnh và bấm Check-out hoàn tất ca'
+          : 'Chụp ảnh bằng chứng và bấm Check-out hoàn tất ca',
+        stage: 'CHECK_OUT'
+      };
+    }
+  }
+  const nextStepKey = nextStep ? `${nextStep.stage}:${nextStep.taskKey ?? ''}:${nextStep.text}` : '';
+
   useEffect(() => {
     if (!row) return;
     const pets = [];
@@ -198,8 +265,13 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
         pets.push({ id: t.petId, name: t.petName });
       }
     }
-    onSummary?.({ state: row.state, pets, careInstructionsPendingAck: row.careInstructionsPendingAck === true });
-  }, [row, onSummary]);
+    onSummary?.({
+      state: row.state,
+      pets,
+      careInstructionsPendingAck: row.careInstructionsPendingAck === true,
+      nextStep
+    });
+  }, [row, onSummary, nextStepKey]);
 
   useEffect(() => {
     if (!row) return;
@@ -313,27 +385,20 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   if (!row && resource.status === 'loading') return <p role="status">Đang tải tiến độ ca…</p>;
   if (!row) {
     return (
-      <p role="alert">
-        Chưa tải được tiến độ ca. <button type="button" onClick={resource.retry}>Tải lại tiến độ</button>
-      </p>
+      <Notice
+        state="error"
+        title="Chưa tải được tiến độ ca."
+        action={
+          <Button variant="secondary" onClick={resource.retry}>
+            Tải lại tiến độ
+          </Button>
+        }
+      />
     );
   }
 
   const locked = command.busy || command.pending || workflowCommand.busy || workflowCommand.pending;
   const workflowLocked = command.busy || command.pending;
-  const serverTime = Date.parse(row?.serverNow);
-  const time =
-    clockReading && clockReading.row === row
-      ? clockReading.time
-      : Number.isFinite(serverTime)
-        ? serverTime
-        : Date.now();
-  const opensAt =
-    row?.checkInOpensAt ??
-    (Number.isFinite(Date.parse(row?.startAt)) ? new Date(Date.parse(row.startAt) - 1800000).toISOString() : null);
-  const early = row?.state === 'ASSIGNED' && opensAt && time < Date.parse(opensAt);
-  const expiresAt = row?.state === 'ASSIGNED' ? row?.checkInClosesAt ?? row?.endAt : row?.checkOutClosesAt;
-  const expired = expiresAt && time > Date.parse(expiresAt);
 
   function evidence(action) {
     if (!file || fileError || locked || early || expired) return;
@@ -411,6 +476,10 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const workflowReady =
     !versioned || (row.state === 'ASSIGNED' ? phaseComplete('CHECK_IN') : ['CHECK_IN', 'EXECUTION', 'CHECK_OUT'].every(phaseComplete));
   const checkoutChecklistReady = checklistSaved || (versioned && Array.isArray(required) && !required.length);
+  const currentCustomerNote = customerNote ?? row.customerNote ?? '';
+  const hasCustomerNote = Boolean(currentCustomerNote.trim());
+  const otherCheckoutReady = row.state === 'IN_PROGRESS' && workflowReady && checkoutChecklistReady && Boolean(file) && !fileError;
+  const displayedNoteError = noteError || (row.state === 'IN_PROGRESS' && !hasCustomerNote && (noteTouched || otherCheckoutReady) ? MSG01 : '');
 
   const missingBeforeHandover = versioned
     ? workflowTasks.filter((task) => ['CHECK_IN', 'EXECUTION'].includes(task.step.phase) && !isWorkflowTaskComplete(task))
@@ -457,48 +526,70 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   }
 
   const noteField = (
-    <label>
-      Ghi chú cho khách
-      <textarea
-        ref={noteInput}
-        rows={3}
-        maxLength={2000}
-        value={customerNote ?? row.customerNote ?? ''}
-        aria-invalid={Boolean(noteError)}
-        aria-describedby={noteError ? 'visit-customer-note-error' : undefined}
-        onChange={(event) => {
-          setCustomerNote(event.target.value);
-          if (noteError) setNoteError('');
-        }}
-      />
-      {noteError && (
+    <div className="visit-execution__note-field">
+      <label>
+        Ghi chú cho khách
+        <textarea
+          ref={noteInput}
+          rows={3}
+          maxLength={2000}
+          value={currentCustomerNote}
+          aria-invalid={Boolean(displayedNoteError)}
+          aria-describedby={displayedNoteError ? 'visit-customer-note-error' : undefined}
+          onBlur={() => setNoteTouched(true)}
+          onChange={(event) => {
+            setCustomerNote(event.target.value);
+            if (noteError) setNoteError('');
+          }}
+        />
+      </label>
+      {displayedNoteError && (
         <small id="visit-customer-note-error" className="visit-execution__field-error" role="alert">
-          {noteError}
+          {displayedNoteError}
         </small>
       )}
-    </label>
+    </div>
   );
 
   const stageTabs = [
     {
       id: 'CHECK_IN',
+      tabId: 'visit-stage-tab-CHECK_IN',
+      panelId: 'visit-check-in-step',
       label: row.state === 'ASSIGNED' ? 'Check-in' : 'Đã check-in',
       icon: row.state === 'ASSIGNED' ? LogIn : CheckCircle2,
       done: row.state !== 'ASSIGNED'
     },
     {
       id: 'EXECUTION',
+      tabId: 'visit-stage-tab-EXECUTION',
+      panelId: 'visit-stage-panel-EXECUTION',
       label: 'Chăm sóc',
       icon: Scissors,
       done: row.state === 'COMPLETED' || (row.state === 'IN_PROGRESS' && executionPhaseDone)
     },
     {
       id: 'CHECK_OUT',
+      tabId: 'visit-stage-tab-CHECK_OUT',
+      panelId: 'visit-stage-panel-CHECK_OUT',
       label: 'Bàn giao',
       icon: Flag,
       done: row.state === 'COMPLETED'
     }
   ];
+
+  function handleStageTabKeyDown(event, index) {
+    let targetIndex = null;
+    if (event.key === 'ArrowRight') targetIndex = (index + 1) % stageTabs.length;
+    else if (event.key === 'ArrowLeft') targetIndex = (index - 1 + stageTabs.length) % stageTabs.length;
+    else if (event.key === 'Home') targetIndex = 0;
+    else if (event.key === 'End') targetIndex = stageTabs.length - 1;
+    if (targetIndex === null) return;
+    event.preventDefault();
+    const targetTab = stageTabs[targetIndex];
+    setStage(targetTab.id);
+    stageTabRefs.current[targetTab.id]?.focus();
+  }
 
   const extraChecklistCount =
     row.state === 'IN_PROGRESS' && allChecklistItems.length > 0 && !checklistSaved ? allChecklistItems.length : 0;
@@ -526,18 +617,25 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
 
       <div className="visit-execution__top-bar">
         <div className="visit-execution__stage-tabs" role="tablist" aria-label="Giai đoạn buổi chăm sóc">
-          {stageTabs.map((tab) => {
+          {stageTabs.map((tab, index) => {
             const Icon = tab.icon;
             const activeTab = currentStage === tab.id;
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  stageTabRefs.current[tab.id] = el;
+                }}
+                id={tab.tabId}
                 type="button"
                 role="tab"
                 aria-selected={activeTab}
+                aria-controls={tab.panelId}
+                tabIndex={activeTab ? 0 : -1}
                 className="visit-execution__stage-tab"
                 data-done={tab.done || undefined}
                 onClick={() => setStage(tab.id)}
+                onKeyDown={(event) => handleStageTabKeyDown(event, index)}
               >
                 <Icon size={16} aria-hidden="true" />
                 <span>{tab.label}</span>
@@ -557,41 +655,62 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
         <VisitTravel api={api.dogWalk} visitId={visitId} employee available dogWalk />
       )}
       {row.completionAttention === 'COMPLETION_REVIEW_REQUIRED' && (
-        <p className="visit-execution__notice visit-execution__notice--alert" role="alert">
-          Cần xác minh kết thúc. Buổi đã quá hạn check-out; điều phối và quản trị đã được thông báo để hỗ trợ.
-        </p>
+        <Notice state="error" title="Cần xác minh kết thúc">
+          Buổi đã quá hạn check-out; điều phối và quản trị đã được thông báo để hỗ trợ.
+        </Notice>
       )}
       {row.completionAttention === 'COMPLETION_VERIFICATION_PENDING' && (
-        <p className="visit-execution__notice" role="status">
+        <Notice state="info" title="Đang chờ xác minh">
           Đang chờ quản trị đối chiếu bằng chứng và giờ kết thúc thực tế.
-        </p>
+        </Notice>
       )}
       {row.closureOutcome && (
-        <p className="visit-execution__notice" role="status">
-          Kết quả đối chiếu:{' '}
+        <Notice state="info" title="Kết quả đối chiếu">
           {row.closureOutcome === 'SERVICE_PERFORMED'
-            ? 'Đã xác minh dịch vụ thực hiện'
-            : 'Không thực hiện dịch vụ, cần đối soát tài chính'}
-          .
-        </p>
+            ? 'Đã xác minh dịch vụ thực hiện.'
+            : 'Không thực hiện dịch vụ, cần đối soát tài chính.'}
+        </Notice>
       )}
       {expired && (
-        <p className="visit-execution__notice visit-execution__notice--alert" role="alert">
-          Đã hết thời gian {row.state === 'ASSIGNED' ? 'check-in' : 'check-out'} cho ca này. Liên hệ điều phối để đối
-          chiếu.
-        </p>
+        <Notice
+          state="error"
+          title={`Đã hết thời gian ${row.state === 'ASSIGNED' ? 'check-in' : 'check-out'} cho ca này.`}
+        >
+          Liên hệ điều phối để đối chiếu.
+        </Notice>
       )}
-      {!toastMessage && command.message && <p role="status">{command.message}</p>}
-      {command.pending && (
-        <Button disabled={command.busy} onClick={command.retry}>
-          Kiểm tra lại thao tác ca
-        </Button>
+      {!toastMessage && command.message && (
+        <Notice
+          state={
+            command.messageTone === 'error'
+              ? 'error'
+              : command.messageTone === 'success'
+                ? 'success'
+                : command.pending || command.messageTone === 'pending'
+                  ? 'warning'
+                  : 'info'
+          }
+          title={command.message}
+          action={
+            command.pending ? (
+              <Button disabled={command.busy} onClick={command.retry}>
+                Kiểm tra lại thao tác ca
+              </Button>
+            ) : undefined
+          }
+        />
       )}
 
       {row.workflow?.mode === 'LEGACY' && <p>Buổi này dùng danh sách việc đã lưu.</p>}
 
       {currentStage === 'CHECK_IN' && (
-        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn tiếp nhận và check-in">
+        <div
+          id="visit-check-in-step"
+          className="visit-execution__stage-panel"
+          role="tabpanel"
+          aria-labelledby="visit-stage-tab-CHECK_IN"
+          aria-label="Giai đoạn tiếp nhận và check-in"
+        >
           {row.state === 'ASSIGNED' ? (
             <>
               <div className="visit-execution__window-banner">
@@ -648,32 +767,50 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                 {checkInBlockedByInstructions && (
                   <p role="alert">Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.</p>
                 )}
-                <label>
-                  <Camera size={18} aria-hidden="true" />
-                  Ảnh tại ca chăm sóc
-                  <input
-                    ref={input}
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    capture="environment"
-                    onChange={(event) => {
-                      const selected = event.target.files?.[0] ?? null;
-                      upload.current = null;
-                      if (
-                        selected &&
-                        (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                          selected.size < 1 ||
-                          selected.size > 5 * 1024 * 1024)
-                      ) {
-                        setFile(null);
-                        setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
-                        return;
-                      }
-                      setFileError('');
-                      setFile(selected);
-                    }}
-                  />
-                </label>
+                <div className="sitter-file-picker">
+                  <label className="sitter-file-picker__label" htmlFor="visit-check-in-photo">
+                    <Camera size={18} aria-hidden="true" />
+                    <span>Chụp hoặc chọn ảnh</span>
+                  </label>
+                  <div className="sitter-file-picker__control">
+                    <input
+                      id="visit-check-in-photo"
+                      ref={input}
+                      className="sitter-file-picker__input"
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      capture="environment"
+                      aria-label="Chụp hoặc chọn ảnh"
+                      onChange={(event) => {
+                        const selected = event.target.files?.[0] ?? null;
+                        upload.current = null;
+                        if (
+                          selected &&
+                          (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                            selected.size < 1 ||
+                            selected.size > 5 * 1024 * 1024)
+                        ) {
+                          setFile(null);
+                          setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
+                          return;
+                        }
+                        setFileError('');
+                        setFile(selected);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={locked}
+                      onClick={() => input.current?.click()}
+                    >
+                      {file ? 'Đổi ảnh' : 'Chọn ảnh'}
+                    </Button>
+                    <span className="sitter-file-picker__filename">
+                      {file ? file.name : 'Chưa chọn ảnh nào'}
+                    </span>
+                  </div>
+                </div>
                 <p className="visit-execution__hint">
                   JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
                 </p>
@@ -736,7 +873,13 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       )}
 
       {currentStage === 'EXECUTION' && (
-        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn thực hiện dịch vụ">
+        <div
+          id="visit-stage-panel-EXECUTION"
+          className="visit-execution__stage-panel"
+          role="tabpanel"
+          aria-labelledby="visit-stage-tab-EXECUTION"
+          aria-label="Giai đoạn thực hiện dịch vụ"
+        >
           {row.state === 'ASSIGNED' ? (
             <div className="visit-execution__notice">
               <p>Hãy hoàn thành Check-in để mở các bước thực hiện dịch vụ.</p>
@@ -777,7 +920,13 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       )}
 
       {currentStage === 'CHECK_OUT' && (
-        <div className="visit-execution__stage-panel" role="tabpanel" aria-label="Giai đoạn bàn giao và check-out">
+        <div
+          id="visit-stage-panel-CHECK_OUT"
+          className="visit-execution__stage-panel"
+          role="tabpanel"
+          aria-labelledby="visit-stage-tab-CHECK_OUT"
+          aria-label="Giai đoạn bàn giao và check-out"
+        >
           {row.state === 'ASSIGNED' ? (
             <div className="visit-execution__notice">
               <p>Cần hoàn thành Check-in và các bước thực hiện trước khi bàn giao.</p>
@@ -823,7 +972,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                   <legend>
                     {versioned ? 'Việc khách dặn thêm (ngoài quy trình dịch vụ)' : 'Nội dung chăm sóc'}
                   </legend>
-                  {checklistSaved && <p role="status">Đã lưu checklist</p>}
+                  {checklistSaved && <p role="status">Đã lưu nội dung chăm sóc</p>}
                   {!Array.isArray(required) ? (
                     <p role="alert">Thiếu nội dung bàn giao. Cần điều phối kiểm tra trước khi hoàn tất ca.</p>
                   ) : (
@@ -925,32 +1074,50 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                     </p>
                   )}
                   {!checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
-                  <label>
-                    <Camera size={18} aria-hidden="true" />
-                    Ảnh tại ca chăm sóc
-                    <input
-                      ref={input}
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      capture="environment"
-                      onChange={(event) => {
-                        const selected = event.target.files?.[0] ?? null;
-                        upload.current = null;
-                        if (
-                          selected &&
-                          (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                            selected.size < 1 ||
-                            selected.size > 5 * 1024 * 1024)
-                        ) {
-                          setFile(null);
-                          setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
-                          return;
-                        }
-                        setFileError('');
-                        setFile(selected);
-                      }}
-                    />
-                  </label>
+                  <div className="sitter-file-picker">
+                    <label className="sitter-file-picker__label" htmlFor="visit-check-out-photo">
+                      <Camera size={18} aria-hidden="true" />
+                      <span>Chụp hoặc chọn ảnh</span>
+                    </label>
+                    <div className="sitter-file-picker__control">
+                      <input
+                        id="visit-check-out-photo"
+                        ref={input}
+                        className="sitter-file-picker__input"
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        capture="environment"
+                        aria-label="Chụp hoặc chọn ảnh"
+                        onChange={(event) => {
+                          const selected = event.target.files?.[0] ?? null;
+                          upload.current = null;
+                          if (
+                            selected &&
+                            (!['image/jpeg', 'image/png'].includes(selected.type) ||
+                              selected.size < 1 ||
+                              selected.size > 5 * 1024 * 1024)
+                          ) {
+                            setFile(null);
+                            setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
+                            return;
+                          }
+                          setFileError('');
+                          setFile(selected);
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={locked}
+                        onClick={() => input.current?.click()}
+                      >
+                        {file ? 'Đổi ảnh' : 'Chọn ảnh'}
+                      </Button>
+                      <span className="sitter-file-picker__filename">
+                        {file ? file.name : 'Chưa chọn ảnh nào'}
+                      </span>
+                    </div>
+                  </div>
                   <p className="visit-execution__hint">
                     JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
                   </p>
@@ -975,7 +1142,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                       early ||
                       expired ||
                       !api.uploadEvidence ||
-                      !checkoutChecklistReady
+                      !checkoutChecklistReady ||
+                      !hasCustomerNote
                     }
                     onClick={() => evidence('check-outs')}
                   >

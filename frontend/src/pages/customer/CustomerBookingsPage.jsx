@@ -13,6 +13,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { useUpcomingGrooming } from '../../hooks/useUpcomingGrooming.js';
 import { GroomingUpcomingRow } from '../../components/grooming/GroomingUpcomingRow.jsx';
 import { GroomingCancelDialog } from '../../components/grooming/GroomingCancelDialog.jsx';
+import { CustomerGroomingDetailDialog } from '../../components/grooming/CustomerGroomingDetailDialog.jsx';
 import { BookingPaymentAction, canPayBooking } from '../../components/common/BookingPaymentAction.jsx';
 import { Button, Input, Notice } from '../../components/ui/index.js';
 import { VISIT_LATE_NOTICE } from '../../constants/visit-late-notice.js';
@@ -28,14 +29,31 @@ const GROUPS = [
 ];
 const VALID_GROUPS = new Set(GROUPS.map(([id]) => id));
 
-function CareOverview({ api, groomingApi, createGroomingApi, getCsrfToken, onRefresh }) {
+function filterGroomingByGroup(items, group) {
+  if (!Array.isArray(items)) return [];
+  if (group === 'upcoming') return items.filter(item => item.status === 'BOOKED');
+  if (group === 'ongoing') return items.filter(item => item.status === 'CHECKED_IN');
+  if (group === 'payment') {
+    return items.filter(item =>
+      (Number.isSafeInteger(item.payable?.remainingDueVnd) && item.payable.remainingDueVnd > 0)
+      || (!item.paymentRecorded && item.status === 'BOOKED')
+    );
+  }
+  if (group === 'history') {
+    return items.filter(item => ['HANDED_BACK_PAID', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(item.status));
+  }
+  return items;
+}
+
+function CareOverview({ api, grooming, onRefresh, group = 'all', onInspectGrooming }) {
   const load = useCallback(({ signal }) => api.read({ signal, group: 'next', limit: 1 }), [api]);
   const summary = useApiResource(load);
-  const grooming = useUpcomingGrooming({ enabled: true, getCsrfToken, api: groomingApi, createApi: createGroomingApi });
   const next = summary.data?.items?.[0];
   const upcoming = summary.data?.metrics?.find(item => item.key === 'upcomingVisits');
   const payment = summary.data?.metrics?.find(item => item.key === 'awaitingPaymentBookings');
   const nextHref = next?.bookingId ? `/account/bookings/${next.bookingId}/visits/${next.id}` : '/account/bookings';
+  const upcomingGroomingCount = (grooming.items ?? []).filter(item => ['BOOKED', 'CHECKED_IN'].includes(item.status)).length;
+  const visibleGrooming = filterGroomingByGroup(grooming.items, group);
   return <section className="customer-bookings__overview" aria-label="Tổng quan chăm sóc">
     <div className="customer-bookings__overview-heading">
       <div><h2>Lịch chăm sóc của bạn</h2><p>Những việc cần chú ý trước buổi chăm sóc tiếp theo.</p></div>
@@ -49,7 +67,7 @@ function CareOverview({ api, groomingApi, createGroomingApi, getCsrfToken, onRef
       <Link to="/account/bookings?group=payment"><CreditCard size={19} aria-hidden="true" />
         <span>Chờ thanh toán</span><strong>{payment?.value ?? '—'}</strong></Link>
       <div><Scissors size={19} aria-hidden="true" />
-        <span>Lịch grooming sắp tới</span><strong>{grooming.status === 'success' ? grooming.items.length : '—'}</strong></div>
+        <span>Lịch grooming sắp tới</span><strong>{grooming.status === 'success' ? upcomingGroomingCount : '—'}</strong></div>
     </div>}
     {['error', 'pending', 'forbidden'].includes(summary.status) && <p role="status" className="customer-bookings__muted">
       Chưa tải được số liệu tổng quan. Danh sách đơn bên dưới vẫn có thể sử dụng.
@@ -64,10 +82,11 @@ function CareOverview({ api, groomingApi, createGroomingApi, getCsrfToken, onRef
       <Link to={nextHref}>Xem buổi <ArrowRight size={16} aria-hidden="true" /></Link>
     </div>}
     {grooming.toastMessage && <p role="status" className="grooming-upcoming__toast">{grooming.toastMessage}</p>}
-    {grooming.items.length > 0 && <div className="customer-bookings__grooming">
-      <h3>Lịch grooming tại cửa hàng</h3>
-      <ul className="customer-home__visits">{grooming.items.slice(0, 3).map(appointment =>
+    {visibleGrooming.length > 0 && <div className="customer-bookings__grooming">
+      <h3>Lịch grooming tại cửa hàng ({visibleGrooming.length})</h3>
+      <ul className="customer-home__visits">{visibleGrooming.map(appointment =>
         <GroomingUpcomingRow key={appointment.id} appointment={appointment} onCancel={grooming.requestCancel}
+          onInspect={onInspectGrooming}
           busy={grooming.cancellingId === appointment.id} inlineError={grooming.inlineErrors[appointment.id] ?? ''} />)}</ul>
     </div>}
     <GroomingCancelDialog appointment={grooming.pendingCancel} busy={Boolean(grooming.cancellingId)}
@@ -119,6 +138,15 @@ export function CustomerBookingsPage({ request: suppliedRequest, overviewApi = c
   const [draft, setDraft] = useState({ from, to });
   const [cursor, setCursor] = useState(null);
   const [history, setHistory] = useState([]);
+  const [inspectedGrooming, setInspectedGrooming] = useState(null);
+  const grooming = useUpcomingGrooming({
+    enabled: showOverview,
+    upcoming: false,
+    getCsrfToken,
+    api: groomingApi,
+    createApi: createGroomingApi,
+    limit: 50
+  });
   // Links from the overview and browser back can change filters without pressing a filter button.
   // Never reuse a cursor signed for an old group/date query.
   useEffect(() => {
@@ -158,10 +186,10 @@ export function CustomerBookingsPage({ request: suppliedRequest, overviewApi = c
     <header className="customer-bookings__header">
       <div><h1 id="customer-bookings-title" data-duplicate-title>Đơn chăm sóc</h1>
         <p>Quản lý lịch hẹn, tên thú cưng, thanh toán và tiến độ từng buổi tại một nơi.</p></div>
-      <Link className="customer-bookings__book" to="/services"><CalendarDays size={18} aria-hidden="true" />Đặt dịch vụ</Link>
+      <Link className="customer-bookings__book" to="/booking"><CalendarDays size={18} aria-hidden="true" />Đặt dịch vụ</Link>
     </header>
-    {showOverview && <CareOverview api={overviewApi} groomingApi={groomingApi} createGroomingApi={createGroomingApi}
-      getCsrfToken={getCsrfToken} onRefresh={resource.retry} />}
+    {showOverview && <CareOverview api={overviewApi} grooming={grooming} group={group}
+      onRefresh={resource.retry} onInspectGrooming={setInspectedGrooming} />}
     <section className="customer-bookings__orders" aria-label="Danh sách đơn chăm sóc">
       <div className="customer-bookings__section-heading"><div>
         <h2>Danh sách đơn chăm sóc</h2><p>Xem tất cả đơn hoặc chọn nhóm cần theo dõi.</p></div>
@@ -204,5 +232,10 @@ export function CustomerBookingsPage({ request: suppliedRequest, overviewApi = c
     </section>
     <div className="customer-bookings__footer-links"><Link to="/account/pets"><PawPrint size={18} />Thú cưng của tôi</Link>
       <Link to="/services"><ArrowRight size={18} />Khám phá dịch vụ</Link></div>
+    <CustomerGroomingDetailDialog
+      open={Boolean(inspectedGrooming)}
+      appointment={inspectedGrooming}
+      onClose={() => setInspectedGrooming(null)}
+    />
   </section>;
 }

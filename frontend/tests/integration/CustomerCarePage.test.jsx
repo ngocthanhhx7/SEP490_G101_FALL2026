@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { CustomerCarePage } from '../../src/pages/customer/CustomerCarePage.jsx';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
+import * as avatarImage from '../../src/services/avatar-image.js';
 
 jest.mock('../../src/components/common/VietmapView.jsx', () => ({ VietmapView: ({ onSelect }) => <button type="button" onClick={() => onSelect([105.85, 21.03])}>Synthetic map pin</button> }));
 beforeAll(() => { window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); }; });
@@ -241,6 +242,38 @@ test('map lookup clears stale address data and blocks saving on lookup failure',
   expect(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ })).toBeDisabled();
   fireEvent.submit(screen.getByRole('button', { name: 'Lưu địa chỉ' }).closest('form'));
   expect(api.save).not.toHaveBeenCalled();
+});
+
+test('ST-BKG-54: shows missing ward error in red right under the address input and clears after valid selection', async () => {
+  const api = setup('addresses');
+  let finishPending;
+  api.reverseAddress
+    .mockImplementationOnce(() => new Promise(resolve => { finishPending = resolve; }))
+    .mockResolvedValueOnce({ data: { label: 'Địa chỉ có xã', coordinates: [105.85, 21.03], commune: 'Xã Mẫu', areaCode: 'HN-TEST' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  const addressInput = screen.getByLabelText(/Địa chỉ đầy đủ/);
+  const addressField = addressInput.closest('.pwc-field');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  const pendingStatus = await screen.findByRole('status');
+  expect(pendingStatus).toHaveTextContent('Đang xác định địa chỉ và xã/phường…');
+  expect(pendingStatus).not.toHaveClass('pwc-field-error');
+  expect(addressInput).not.toHaveAttribute('aria-invalid', 'true');
+
+  await act(async () => {
+    finishPending({ data: { label: 'Địa chỉ thiếu xã', coordinates: [105.85, 21.03], commune: '', areaCode: '' } });
+  });
+
+  const errorText = await within(addressField).findByText('Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.');
+  expect(errorText).toBeVisible();
+  expect(errorText).toHaveClass('pwc-field-error');
+  expect(addressInput).toHaveAttribute('aria-invalid', 'true');
+  expect(addressInput).toHaveAttribute('aria-describedby', errorText.id);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(addressInput).toHaveValue('Địa chỉ có xã'));
+  expect(within(addressField).queryByText('Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.')).not.toBeInTheDocument();
+  expect(addressInput).not.toHaveAttribute('aria-invalid', 'true');
 });
 
 test('a resolved commune with legacy city coverage clears the submitted area error', async () => {
@@ -501,4 +534,322 @@ test('existing profile edit still preserves hidden-group text and reveals an inv
   fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'),{target:{value:'KNOWN'}});
   const emptyNote=screen.getByLabelText('Chi tiết dị ứng');fireEvent.invalid(emptyNote);
   expect(screen.getByText('Vui lòng nhập thông tin.')).toHaveAttribute('role', 'alert');
+});
+
+test('GBR-10 displays Not served label on saved addresses whose service area was paused', async () => {
+  const rows = [
+    { id: 'c'.repeat(24), label: 'Nhà đang phục vụ', location: '12 Phố Huế', areaCode: 'HN-TEST', areaLabel: 'Quận Hai Bà Trưng', served: true, version: 0 },
+    { id: 'd'.repeat(24), label: 'Nhà tạm dừng', location: '99 Đường Tạm Dừng', areaCode: 'HN-PAUSED', areaLabel: null, served: false, version: 0 }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Nhà đang phục vụ', exact: true })).toBeVisible();
+  expect(screen.getByText('Khu vực phục vụ: Quận Hai Bà Trưng')).toBeVisible();
+  const pausedHeading = screen.getByRole('heading', { name: 'Nhà tạm dừng', exact: true });
+  const pausedCard = pausedHeading.closest('li');
+  expect(within(pausedCard).getByText('Khu vực phục vụ: Ngoài khu vực phục vụ')).toBeVisible();
+  expect(within(pausedCard).getByText('Ngoài khu vực phục vụ')).toBeVisible();
+});
+
+test('UC-12 shows booking codes, disables address removal while booked, and uses MSG73 for removable addresses', async () => {
+  const rows = [
+    {
+      id: 'c'.repeat(24), label: 'Nhà đang đặt', location: '12 Phố Huế', areaCode: 'HN-TEST',
+      areaLabel: 'Quận Hai Bà Trưng', served: true, version: 0,
+      hasActiveBooking: true,
+      activeBookings: [
+        { id: '112233445566778899aabbcc', code: null },
+        { id: 'aabbccddeeff001122334455', code: 'GR-1001' }
+      ]
+    },
+    {
+      id: 'd'.repeat(24), label: 'Nhà trống', location: '34 Phố Mới', areaCode: 'HN-TEST',
+      areaLabel: 'Quận Hai Bà Trưng', served: true, version: 0,
+      hasActiveBooking: false, activeBookings: []
+    }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), archive: jest.fn() };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="addresses" api={api} /></SessionProvider></MemoryRouter>);
+
+  const busyCard = (await screen.findByRole('heading', { name: 'Nhà đang đặt', exact: true })).closest('li');
+  expect(within(busyCard).getByText(/#99AABBCC, GR-1001/)).toBeVisible();
+  expect(within(busyCard).getByRole('button', { name: 'Xóa địa chỉ' })).toBeDisabled();
+  expect(within(busyCard).getByText('Không thể xóa địa chỉ đang dùng trong lịch đặt chưa kết thúc.')).toBeVisible();
+
+  const freeCard = screen.getByRole('heading', { name: 'Nhà trống', exact: true }).closest('li');
+  fireEvent.click(within(freeCard).getByRole('button', { name: 'Xóa địa chỉ' }));
+  expect(screen.getByRole('dialog', { name: 'Xoá Nhà trống? Thao tác này không thể hoàn tác.' })).toBeVisible();
+});
+
+test('UC-13 shows Has a booking badge, disables pet removal with note, and uses MSG73 when removable', async () => {
+  const rows = [
+    { id: 'b'.repeat(24), name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0, hasActiveBooking: true, activeBookings: [{ id: '112233445566778899aabbcc', code: null }] },
+    { id: 'e'.repeat(24), name: 'Mây', species: 'CAT', breedCode: 'cat-test', weightKg: 3.5, version: 0, hasActiveBooking: false, activeBookings: [] }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), archive: jest.fn() };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+
+  const miloCard = (await screen.findByRole('heading', { name: 'Milo' })).closest('li');
+  expect(within(miloCard).getByText('Đang có lịch đặt')).toBeVisible();
+  expect(within(miloCard).getByRole('button', { name: 'Xóa thú cưng Milo' })).toBeDisabled();
+  expect(within(miloCard).getByText('Không thể xóa khi thú cưng đang có lịch đặt chưa kết thúc.')).toBeVisible();
+
+  const mayCard = screen.getByRole('heading', { name: 'Mây' }).closest('li');
+  fireEvent.click(within(mayCard).getByRole('button', { name: 'Xóa thú cưng Mây' }));
+  expect(screen.getByRole('alertdialog', { name: 'Xoá Mây? Thao tác này không thể hoàn tác.' })).toBeVisible();
+});
+
+test('UC-14/UC-15 collects and edits optional Care requirements in wizard and edit form', async () => {
+  const api = setup('pets');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Thêm thú cưng' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm thú cưng' }));
+  fireEvent.change(screen.getByLabelText('Tên thú cưng', { exact: false }), { target: { value: 'Bông' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Để ảnh sau, tiếp tục' }));
+  fireEvent.change(screen.getByLabelText('Giống', { exact: false }), { target: { value: 'dog-test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.change(screen.getByLabelText('Cân nặng gần nhất (kg)', { exact: false }), { target: { value: '6.0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Yêu cầu chăm sóc'), { target: { value: 'KNOWN' } });
+  fireEvent.change(screen.getByLabelText('Chi tiết yêu cầu chăm sóc'), { target: { value: 'Chải lông sau khi đi dạo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('button', { name: /Bổ sung sau nhé/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mình đã xem lại thông tin của bé/ }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Hồ sơ thú cưng từng bước' }));
+
+  await screen.findByRole('heading', { name: /Đã lưu thú cưng/ });
+  expect(api.save).toHaveBeenCalledWith('pets', undefined, expect.objectContaining({
+    careProfile: expect.objectContaining({
+      careRequirements: { status: 'KNOWN', value: 'Chải lông sau khi đi dạo' }
+    })
+  }), expect.any(String));
+});
+
+test('UC-14/UC-15 renders vaccination status on pet cards and allows setting status and last date while keeping vaccine rows', async () => {
+  const rows = [
+    { id: 'b'.repeat(24), name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0 },
+    { id: 'e'.repeat(24), name: 'Mây', species: 'CAT', breedCode: 'cat-test', weightKg: 3.5, version: 0, vaccinationStatus: 'COMPLETE', lastVaccinationDate: '2026-10-15' },
+    { id: 'f'.repeat(24), name: 'Cà phê', species: 'DOG', breedCode: 'dog-test', weightKg: 7, version: 0, vaccinationStatus: 'NOT_COMPLETE' }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), save: jest.fn(async () => ({ data: { id: rows[0].id, version: 1 } })) };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+
+  const miloCard = (await screen.findByRole('heading', { name: 'Milo' })).closest('li');
+  expect(within(miloCard).getByText('Không rõ')).toBeVisible();
+  const mayCard = screen.getByRole('heading', { name: 'Mây' }).closest('li');
+  expect(within(mayCard).getByText('Đủ mũi')).toBeVisible();
+  const cafeCard = screen.getByRole('heading', { name: 'Cà phê' }).closest('li');
+  expect(within(cafeCard).getByText('Chưa đủ mũi')).toBeVisible();
+
+  fireEvent.click(within(miloCard).getByRole('button', { name: 'Sửa hồ sơ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+  fireEvent.change(screen.getByLabelText('Tình trạng tiêm chủng'), { target: { value: 'COMPLETE' } });
+  fireEvent.change(screen.getByLabelText('Ngày tiêm gần nhất'), { target: { value: '2026-10-15' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('pets', rows[0].id, expect.objectContaining({
+    vaccinationStatus: 'COMPLETE',
+    lastVaccinationDate: '2026-10-15',
+    expectedVersion: 0
+  }), expect.any(String)));
+});
+
+test('UC-14/UC-15 blocks future vaccination dates in both last date and vaccine rows without submitting', async () => {
+  const rows = [
+    { id: 'b'.repeat(24), name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0, vaccinationStatus: 'COMPLETE', lastVaccinationDate: '2026-10-15' }
+  ];
+  const api = { load: jest.fn(async () => ({ data: { ...catalog, items: rows } })), save: jest.fn() };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+  fireEvent.change(screen.getByLabelText('Ngày tiêm gần nhất'), { target: { value: '2099-01-01' } });
+  expect(screen.getByText('Ngày tiêm không được sau ngày hôm nay.')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+  expect(api.save).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('Ngày tiêm gần nhất'), { target: { value: '2026-10-15' } });
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Vaccine và ngày tiêm'), { target: { value: 'KNOWN' } });
+  fireEvent.change(screen.getByLabelText('Tên vaccine 1', { exact: false }), { target: { value: '5in1' } });
+  fireEvent.change(screen.getByLabelText('Ngày tiêm 1'), { target: { value: '2099-01-01' } });
+  expect(screen.getByText('Ngày tiêm không được sau ngày hôm nay.')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+test('UC-14/UC-15 provides a dedicated vaccination book photo section alongside AI record import', async () => {
+  setupOwnedProfile();
+  expect(await screen.findByRole('heading', { name: 'Ảnh sổ tiêm' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Đọc sổ bằng AI' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Quản lý ảnh sổ tiêm' }));
+  expect(await screen.findByText('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.')).toBeVisible();
+});
+
+test('saving vaccination photo inside edit modal preserves mounted form, active tab, toast, import state, and blocks Escape from closing parent dialog', async () => {
+  const petId = 'b'.repeat(24);
+  let petVersion = 0;
+  let avatarMeta = { version: 0, present: false };
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic-book');
+  URL.revokeObjectURL = jest.fn();
+  const prepareSpy = jest.spyOn(avatarImage, 'prepareVaccinationBookImage').mockImplementation(async file => file);
+  const okJson = body => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => ({ ...body, meta: { schemaVersion: 1 } }) });
+  const okJpeg = () => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'image/jpeg' }), blob: async () => new globalThis.Blob(['jpg'], { type: 'image/jpeg' }) });
+  globalThis.fetch = jest.fn(async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/pet-record-import')) return okJson({ data: { enabled: true } });
+    if (target.endsWith('/vaccination-book/content')) return okJpeg();
+    if (target.includes('/vaccination-book') && options.method === 'PUT') {
+      avatarMeta = { version: avatarMeta.version + 1, present: true };
+      petVersion += 1;
+      return okJson({ data: avatarMeta });
+    }
+    if (target.includes('/vaccination-book')) return okJson({ data: avatarMeta });
+    return okJson({ data: { version: 0, present: false } });
+  });
+  let resolveReload;
+  const api = {
+    load: jest.fn()
+      .mockResolvedValueOnce({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: 0, careNeedsConfirmed: true }] } })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveReload = resolve; })),
+    save: jest.fn(async (_kind, id, body) => ({ data: { id, version: body.expectedVersion + 1 } }))
+  };
+  let view;
+  try {
+    view = render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } }), getCsrfToken: () => 'synthetic-csrf' }}><CustomerCarePage kind="pets" api={api} /></SessionProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+    const editDialog = document.querySelector('dialog.pet-editor-dialog');
+    expect(editDialog).toHaveAttribute('open');
+    const importDetails = editDialog.querySelector('details');
+    if (importDetails) importDetails.open = true;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+    const input = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+    await waitFor(() => expect(input).not.toBeDisabled());
+    fireEvent.change(input, { target: { files: [new globalThis.File(['book'], 'book.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+
+    await screen.findByText('Đã lưu ảnh sổ tiêm.');
+    // Even while background reload is still pending, modal form stays mounted on Sức khỏe tab and import details stays open
+    expect(screen.getByRole('button', { name: 'Sức khỏe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    if (importDetails) expect(importDetails.open).toBe(true);
+
+    await act(async () => {
+      resolveReload({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: petVersion, careNeedsConfirmed: true }] } });
+    });
+    expect(screen.getByText('Đã lưu ảnh sổ tiêm.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sức khỏe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    // Escape (cancel event) on nested delete-photo dialog must not close the outer edit-pet modal
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh sổ tiêm' }));
+    const innerDeleteDialog = screen.getByRole('alertdialog');
+    fireEvent(innerDeleteDialog, new window.Event('cancel', { bubbles: true, cancelable: true }));
+    expect(innerDeleteDialog).not.toHaveAttribute('open');
+    expect(editDialog).toHaveAttribute('open');
+    expect(screen.getByText('Bỏ thay đổi chưa lưu?').closest('dialog')).not.toHaveAttribute('open');
+  } finally {
+    view?.unmount();
+    prepareSpy.mockRestore();
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
+});
+
+test('syncs editor.version after 504 + idempotent replay and after 504 + reload so saving pet avoids 409', async () => {
+  const petId = 'b'.repeat(24);
+  const origFetch = globalThis.fetch;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:synthetic-book');
+  URL.revokeObjectURL = jest.fn();
+  const prepareSpy = jest.spyOn(avatarImage, 'prepareVaccinationBookImage').mockImplementation(async file => file);
+  const okJson = body => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => ({ ...body, meta: { schemaVersion: 1 } }) });
+  const fail504 = () => ({ ok: false, status: 504, headers: new Headers({ 'Content-Type': 'application/json' }), text: async () => JSON.stringify({ error: { code: 'GATEWAY_TIMEOUT' } }), json: async () => ({ error: { code: 'GATEWAY_TIMEOUT' } }) });
+  const okJpeg = () => ({ ok: true, status: 200, headers: new Headers({ 'Content-Type': 'image/jpeg' }), blob: async () => new globalThis.Blob(['jpg'], { type: 'image/jpeg' }) });
+
+  try {
+    // Path A: 504 on first PUT (server wrote & bumped pet version 0 -> 1), then idempotent replay returns replayed: true
+    let serverPetVersion = 0;
+    let putCalls = 0;
+    globalThis.fetch = jest.fn(async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('/pet-record-import')) return okJson({ data: { enabled: false } });
+      if (target.endsWith('/vaccination-book/content')) return okJpeg();
+      if (target.includes('/vaccination-book') && options.method === 'PUT') {
+        putCalls += 1;
+        if (putCalls === 1) { serverPetVersion = 1; return fail504(); }
+        return okJson({ data: { version: 1, present: true, replayed: true } });
+      }
+      return okJson({ data: { version: 0, present: false } });
+    });
+    const apiA = {
+      load: jest.fn(async () => ({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: serverPetVersion, careNeedsConfirmed: true }] } })),
+      save: jest.fn(async (_kind, id, body) => ({ data: { id, version: body.expectedVersion + 1 } }))
+    };
+    const viewA = render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } }), getCsrfToken: () => 'synthetic-csrf' }}><CustomerCarePage kind="pets" api={apiA} /></SessionProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+    const inputA = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+    await waitFor(() => expect(inputA).not.toBeDisabled());
+    fireEvent.change(inputA, { target: { files: [new globalThis.File(['book'], 'book.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' }));
+    await screen.findByText('Đã lưu ảnh sổ tiêm.');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thú cưng' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+    await waitFor(() => expect(apiA.save).toHaveBeenCalledWith('pets', petId, expect.objectContaining({ expectedVersion: 1 }), expect.any(String)));
+    viewA.unmount();
+
+    // Path B: 504 on first PUT (server wrote & bumped pet version 0 -> 1), then user clicks "Tải lại ảnh"
+    serverPetVersion = 0;
+    let avatarVersion = 0;
+    globalThis.fetch = jest.fn(async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('/pet-record-import')) return okJson({ data: { enabled: false } });
+      if (target.endsWith('/vaccination-book/content')) return okJpeg();
+      if (target.includes('/vaccination-book') && options.method === 'PUT') {
+        serverPetVersion = 1;
+        avatarVersion = 1;
+        return fail504();
+      }
+      if (target.includes('/vaccination-book')) return okJson({ data: { version: avatarVersion, present: avatarVersion > 0 } });
+      return okJson({ data: { version: 0, present: false } });
+    });
+    const apiB = {
+      load: jest.fn(async () => ({ data: { ...catalog, items: [{ id: petId, name: 'Milo', species: 'DOG', breedCode: 'dog-test', weightKg: 5, version: serverPetVersion, careNeedsConfirmed: true }] } })),
+      save: jest.fn(async (_kind, id, body) => ({ data: { id, version: body.expectedVersion + 1 } }))
+    };
+    const viewB = render(<MemoryRouter><SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } }), getCsrfToken: () => 'synthetic-csrf' }}><CustomerCarePage kind="pets" api={apiB} /></SessionProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sức khỏe', exact: true }));
+    const inputB = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+    await waitFor(() => expect(inputB).not.toBeDisabled());
+    fireEvent.change(inputB, { target: { files: [new globalThis.File(['book'], 'book.png', { type: 'image/png' })] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+    await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại ảnh' }));
+    await screen.findByText('Đã tải lại ảnh hiện tại.');
+    await waitFor(() => expect(apiB.load).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thú cưng' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+    await waitFor(() => expect(apiB.save).toHaveBeenCalledWith('pets', petId, expect.objectContaining({ expectedVersion: 1 }), expect.any(String)));
+    viewB.unmount();
+  } finally {
+    prepareSpy.mockRestore();
+    globalThis.fetch = origFetch;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+  }
 });

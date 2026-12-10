@@ -8,6 +8,7 @@
 - Use Conventional Commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, or `chore:` followed by a space and a concise description.
 - After the initial repository bootstrap, changes to `main` and `develop` go through PR review. At least one team member other than the author must approve, and the Project Leader performs the final merge. Never invent approval or bypass protection.
 - Run the applicable configured checks and report actual results. For documentation-only changes, check links, paths, and whitespace; do not add meaningless tests.
+- On PRs targeting `develop`, run CI checks for the packages affected by the complete PR diff, including downstream consumers of changed shared code or API contracts. Run the architecture check for changes to either application package. Documentation-only PRs run the applicable documentation checks. Run the full CI suite for changes to shared configuration or CI, for paths whose impact is uncertain, for PRs targeting `main`, and on pushes to `develop` or `main`. Keep the `application` check reporting on every PR and require each selected job to pass. Update the scope rules when adding a cross-package dependency.
 - Never commit secrets, `.env` values, private customer data, generated dependencies, or build output. Use synthetic fixtures.
 - Never track `.env` or `.env.*` files at any depth. Only `.env.example` may be committed, with placeholders/sample values and no real credentials. Check ignore rules and the staged file list before every commit; never force-add environment files.
 - Do not track IDE/editor directories such as `.vscode/`, `.idea/`, `.vs/`, workspace files, or local AI tool directories at any depth. Do not force-add ignored files. Before committing, inspect the staged file list and ensure only project source, required assets, documentation, and shared project configuration are included. `.github/` is shared repository configuration and may contain required review templates, CODEOWNERS, and future workflows.
@@ -15,6 +16,8 @@
 - Keep folder responsibilities documented in the component READMEs when introducing or moving code. Remove a `.gitkeep` only when its directory has real tracked content.
 
 ## Mandatory package and AI boundaries (all agents)
+
+- Khi thay model/store, truy vấn, index, validator, migration hoặc nghiệp vụ ghi database, đọc [quy tắc kỹ thuật database](doc/database/database-engineering-rules.md).
 
 - Read `doc/source-code-management/package-architecture.md` and affected folder READMEs. These rules apply to every agent working in any checkout of this repository, including delegated agents. The optional local `paw-world-care-project` skill supplements these tracked rules; it does not replace them.
 - Routes wire middleware and controllers; controllers translate HTTP; services own domain decisions; validators check input; models define persistence. Route composition may construct dependencies, but must not query data or calculate business results. Lower layers must not import routes/controllers/middlewares.
@@ -24,6 +27,12 @@
 - Preserve legacy MongoDB collection names during renames. Add regression coverage for domain independence and existing API status/auth/error behavior when moving logic.
 - Run the configured architecture checker, lint, affected tests and frontend build before pushing. Update the checker when an explicitly justified composition exception is introduced; do not weaken it merely to silence a violation.
 - Verify the task's assigned GitHub identities before mutations. A reviewer must inspect the final SHA independently and must not be its author/contributor. Deployment uses a reviewed main SHA; do not publish unfinished local refactors. Keep secrets and database volumes outside release artifacts.
+
+## UI rules (all agents)
+
+- Chỉ dùng font `FC DK Cool Crayon` cho tiêu đề trang trí trên giao diện thương hiệu hướng đến khách hàng (như trang chủ công khai và khu vực Customer). **Cấm tuyệt đối** dùng `FC DK Cool Crayon` hoặc biến trang trí trên màn hình quản lý / vận hành của bất kỳ vai trò nào (`Admin`, `Staff`, `Sale Staff`, `Pet Sitter` và mọi vai trò vận hành mới), kể cả trang dùng chung (`/account/*`, `/incidents`, `/notifications`), hộp thoại, trạng thái lỗi/rỗng và các tiêu đề chức năng. Chỉ khai báo `'FC DK Cool Crayon'` tại `--pwc-font-display` trong `.pwc-customer-typography`; không hardcode tên font này ở CSS thành phần hay trang khác, và mọi màn quản lý phải dùng `var(--pwc-font-body)` (Nunito / sans-serif).
+
+- `<select>`: tắt mũi tên native bằng CSS scoped (`appearance: none` kèm `-webkit-`, `-moz-`, `::-ms-expand { display: none }`). Không vẽ mũi tên thay thế. Giữ `<select>` thật, nhãn, viền focus, thao tác bàn phím, chiều cao tối thiểu 44 px. Ví dụ: `.staff-grooming__pay-fields select` trong `frontend/src/pages/staff/staff-grooming-resolution.css`.
 
 ## Review writing (all agents)
 

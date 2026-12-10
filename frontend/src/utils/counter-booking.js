@@ -44,14 +44,17 @@ export function normalizeCounterBookingService(service) {
   const locations = service.locations ?? service.details?.locations ?? [];
   const priceVnd = service.priceVnd ?? service.price?.amountVnd ?? service.priceFromVnd;
   const category = service.category ?? service.details?.category ?? '';
+  const spa = service.spa === true || (service.spa === undefined
+    && ['Vệ sinh', 'Làm đẹp'].includes(category) && locations.includes('FACILITY'));
   return {
     id: service.id,
     name: service.name,
+    category: category || (spa ? 'Vệ sinh / Làm đẹp' : 'Chăm sóc'),
     priceVnd: Number.isSafeInteger(priceVnd) ? priceVnd : null,
     unitLabel: service.unitLabel ?? service.price?.unitLabel ?? null,
     locations: locations.filter(location => Object.hasOwn(COUNTER_BOOKING_LOCATION_LABELS, location)),
-    spa: service.spa === true || (service.spa === undefined
-      && ['Vệ sinh', 'Làm đẹp'].includes(category) && locations.includes('FACILITY'))
+    spa,
+    executionWorkflow: service.executionWorkflow ?? (spa ? 'GROOMING' : 'VISIT_BASED')
   };
 }
 

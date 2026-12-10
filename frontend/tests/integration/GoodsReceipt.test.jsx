@@ -129,7 +129,7 @@ describe('the new receipt form', () => {
     const api = show();
     await ready(api);
     save();
-    expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(screen.getByText('Chọn ít nhất một sản phẩm.')).toBeVisible();
     expect(supplierBox()).toHaveAttribute('aria-invalid', 'true');
     expect(api.createReceipt).not.toHaveBeenCalled();

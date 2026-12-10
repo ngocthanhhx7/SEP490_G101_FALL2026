@@ -1,5 +1,25 @@
 # Persistence models
 
+`service-version.model.js` giữ `ServiceVersion.tasks` trong collection
+`serviceversions`: tối đa 15 việc theo `SERVICE_TASK_LIMITS`, mỗi việc có mã
+`service-task-<n>` duy nhất trong phiên bản, nhãn đã trim dài 1–200 ký tự và
+`required` boolean. `service-catalog.service.js` là writer, sinh mã và tạo phiên
+bản mới khi Admin sửa; cả mảng và từng trường con bất biến qua Mongoose.
+Guard trước `save` từ chối document đã lưu bị sửa `tasks`, gồm push/splice
+hoặc thay trực tiếp phần tử mà thuộc tính immutable của mảng không chặn.
+Phiên bản cũ thiếu `tasks` được đọc như `[]`, không migration. Admin đọc đủ mã;
+danh mục công khai chỉ xuất nhãn và cờ bắt buộc.
+
+Checkout chốt bản sao `{ itemId, label, required }` vào
+`visits.snapshots.serviceTasks`, gắn với `snapshots.serviceVersion`. Các reader
+hướng dẫn chăm sóc lấy bản sao này làm nguồn khoá việc; `checklistItems` và
+`checklistItemIds` là dữ liệu dẫn xuất, có thể đổi khi khách thêm việc. Writer
+hướng dẫn không ghi đè `serviceTasks`; buổi đã đặt không cập nhật theo danh mục
+mới. Collection `visits` dùng raw driver với native validator chỉ kiểm các
+counter, nên nhận trường snapshot mới mà không đổi schema, index hay tên
+collection. Giới hạn mảng do validator/model danh mục và service hướng dẫn
+thực thi, không phải ràng buộc mới của native validator.
+
 SitterApplication retains the existing collection and primary contact fields.
 Its private encrypted applicant particulars contain document gender, residence, identity number, issue date and issuer for contract draft hints. These values are not added as plaintext model fields or exposed in the Admin application list/detail.
 Guest intake adds encrypted phone/lookup fields and a sparse unique multikey
@@ -9,8 +29,10 @@ The deployment index command provisions the additive index before rollout;
 runtime does not backfill historical applications or replace native validators.
 
 `product.model.js` also registers `StockAdjustment` in `stockadjustments`: immutable
-DC number/code, product and recorder snapshots, type, quantity, reason, timestamps
-and private idempotency key/fingerprint. Unique indexes guard code, number and
+DC number/code, product and recorder snapshots, type, quantity, reason, optional
+before/after/held stock snapshots, note, reference voucher code, timestamps
+and private idempotency key/fingerprint. Legacy records without snapshot/note/reference
+fields remain compatible and readable. Unique indexes guard code, number and
 recorder/key; creation/id and product/creation/id indexes support lists/history.
 Its separate `ProductCounter` key is `STOCK_ADJUSTMENT`. Provision these indexes
 through the existing deployment index command; runtime startup does not migrate data.
@@ -117,7 +139,7 @@ SitterApplication.applicantParticularsCiphertext optionally retains submitted DO
 
 SitterApplicationAudit supports APPLICATION_UPDATED, retaining original submission fingerprint separately from versioned owner-edit replay. No collection name changes.
 
-`avatar.model.js` stores bounded JPEG blobs/version/tombstones in `profileavatars`; User/Pet collection names and projections remain unchanged. Sitter application document types add IDENTITY_FRONT/IDENTITY_BACK/PORTRAIT while preserving legacy IDENTITY.
+`avatar.model.js` stores bounded JPEG blobs/version/tombstones in `profileavatars` (`user:<userId>`, `pet:<petId>`, and `pet-vaccination:<petId>` for owner-only pet vaccination book photos); User/Pet collection names and projections remain unchanged. Sitter application document types add IDENTITY_FRONT/IDENTITY_BACK/PORTRAIT while preserving legacy IDENTITY.
 
 `ProductOrder` giữ collection `productorders`, thêm channel ONLINE/COUNTER; legacy thiếu channel vẫn đọc như online. Quầy cho phép customerId vắng, snapshot người tạo/tên khách, audit cashPayment, completedAt/cancelledAt, tierDiscount=0. Index unique theo counterCreatedBy/key riêng kênh quầy và index hàng đợi channel/status/date cần provision bằng lệnh deployment hiện có trước writers. Không đổi index customer/key cũ; key quầy được namespace/hash riêng, DH dùng chung ProductCounter.
 
@@ -129,6 +151,8 @@ Goods receipt stock history uses the additive multikey compound index `lines.pro
 
 `user.model.js` embeds the optional hidden (`select: false`) `emergencyContact` subdocument (`name`, `phone`, `relationship`) directly inside the existing `users` collection for one-to-one customer profile reads/updates without adding a separate collection.
 
+`pet-care.model.js` adds additive `vaccinationStatus` (`UNKNOWN` default, `COMPLETE`, `NOT_COMPLETE`) and optional `lastVaccinationDate` (`YYYY-MM-DD`, Vietnam calendar date) fields directly on `Pet` in the existing `pets` collection while preserving `careProfile` entries for legacy records.
+
 `service-workflow-version.model.js` defines only immutable history in serviceworkflowversions, unique serviceId/revision. Bounded draft/current live on services; snapshots/results live on visits. Existing caremediabindings accepts namespaced workflow kinds without changing its primary and visit/kind uniqueness. No execution/task/evidence collection is introduced.
 
 
@@ -137,6 +161,12 @@ Two partial indexes support sole endpoint ownership and worker claims.
 See [Web Push storage plan](../../../doc/database/pwa-web-push.md).
 
 `product.model.js` also registers `FaultyProductClaim` in `faultyproductclaims` (`KN-0001` via `ProductCounter` `FAULTY_CLAIM_CODE`): customer faulty/wrong-product claims with private image IDs, Sale Staff inspection notes, Admin exchange/refund/reject decisions, and single-use `EXCHANGE_SENT` audit fields. `SystemSettingVersion` (`system-setting-version.model.js`) adds optional `valueDays` for `FAULTY_PRODUCT_REPORT_DAYS`.
+
+New faulty-product claims can snapshot the order line's `unitDiscountVnd`. An
+Admin refund decision persists `refundAmountVnd` and `compensationAmountVnd`
+under the existing order and claim guards. Both fields use integer VND. Old
+approved claims keep their stored amounts. Older pending claims are checked
+against the order line at decision time.
 
 Visit withdrawal requests, reviews and customer cancellations use the existing
 `employeescheduleevents` audit history. Each cancelled visit has a row for lookup
@@ -163,3 +193,9 @@ via `upgrade-system-setting-validator.js`; see
 `SitterApplication` (`sitterapplications` in `sitter-application.model.js`) adds optional `familyAndMiddleName` and `givenName` string fields (`maxlength: 100`) alongside `displayName` so Option 2 split names persist without adding collections or indexes, keeping legacy records intact.
 
 Embedded `Service.presentation` permits Admin-entered locations without a provisioningRunId; serviceversions owns the Admin provenance. Legacy provisioning tooling retains its required run identifier. See [the location entry contract](../../../doc/architecture/service-location-admin-entry.md).
+
+`product.model.js` also registers `ProductRating` in `productratings`: one rating per delivered or picked-up online order line, enforced by the unique compound index `{ orderId: 1, productId: 1 }`. Ratings have lifecycle `SHOWN -> HIDDEN -> SHOWN`; hidden ratings record `hiddenReason`, `hiddenBy`, `hiddenByName` and `hiddenAt`. Compound indexes support public shown ratings and summaries (`{ productId: 1, status: 1, submittedAt: -1, _id: -1 }`), Admin moderation queues (`{ submittedAt: -1, _id: -1 }`, `{ status: 1, rating: 1, submittedAt: -1, _id: -1 }`), and customer order-line lookups (`{ customerId: 1, orderId: 1 }`). Provision via the deployment index command.
+
+`finance-source.model.js` also registers `ComplaintCounter` in `complaintcounters` (`_id: 'complaint-code:<YYMM>'`, integer `value`) for atomic monthly complaint codes (`KN-YYMM-NNN`, Vietnam timezone). `source-provisioning.js` provisions the partial unique index `unique_complaint_code` on `cases` (`{ kind: 1, code: 1 }`, `partialFilterExpression: { kind: 'COMPLAINT', code: { $type: 'string' } }`) so newly created complaints cannot collide while legacy complaints without a stored `code` remain intact.
+
+`identity.model.js` `Contact.state` takes its values from `constants/contact-states.js`. `SECONDARY_UNVERIFIED` (added 2026-12-07) is the second contact given at Customer sign-up; it is outside both unique partial indexes, so several customers may name the same unproven value. The partial index `contact_secondary_claims` (`{ channel: 1, lookupKey: 1, createdAt: -1, _id: -1 }`, `partialFilterExpression: { state: 'SECONDARY_UNVERIFIED' }`) serves the two claim queries: the newest claim on a value at first OTP login (sorted by `createdAt`, `_id`) and releasing the claims on a value (`updateMany` by `channel` and `lookupKey`); releasing an account's own claim uses the `userId` index. `services/secondary-contact-claims.service.js` keeps the invariant that a live claim never exists beside, or older than, a record owning the value: every writer that creates or verifies an owning contact (sign-up, counter, Admin staff accounts, LOGIN, sitter provisioning, contact change including the replaced value) releases the claims, and a claim is first written as `UNVERIFIED` inside its transaction so a concurrent owner conflicts on `contact_active_unique`. The index is additive and is created by the deployment index command; no data migration is needed because the state is new.

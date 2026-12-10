@@ -114,8 +114,10 @@
 }
 
 .care-workflow-pet-chip {
-  min-height: 36px;
-  padding: 0.35rem 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.85rem;
   border: 1.5px solid #d5c8e6;
   border-radius: 999px;
   background: #faf7ff;
@@ -434,6 +436,64 @@
   margin: 0;
   font-size: 0.875rem;
   color: #5e5170;
+}
+
+.sitter-file-picker {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.visit-execution label.sitter-file-picker__label,
+.sitter-file-picker__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  font-weight: 700;
+  color: #2c164d;
+  cursor: pointer;
+}
+
+.sitter-file-picker__control {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid #c9b8df;
+  border-radius: 0.65rem;
+  background: #ffffff;
+}
+
+.sitter-file-picker__control .pwc-button {
+  min-height: 44px;
+}
+
+.sitter-file-picker__control input.sitter-file-picker__input[type='file'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.sitter-file-picker__control:focus-within {
+  outline: 2px solid #583188;
+  outline-offset: 2px;
+}
+
+.sitter-file-picker__filename {
+  font-size: 0.9rem;
+  color: #5e5170;
+  word-break: break-word;
 }
 
 .care-workflow-actions {

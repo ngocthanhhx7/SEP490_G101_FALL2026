@@ -196,13 +196,51 @@ afterEach(() => {
   window.scrollTo = originalScrollTo;
 });
 
+test.each([['desktop', renderDesktop], ['mobile', renderMobile]])(
+  '%s cards display catalog descriptions, reference prices and only permitted actions',
+  async (_layout, renderCatalog) => {
+    const services = buildServices();
+    delete services[1].description;
+    renderCatalog('/services', async () => ({ data: { available: true, services } }));
+    await screen.findByRole('heading', { name: 'Cắt móng' });
+
+    const card = name => screen.getByRole('heading', { name }).closest('article');
+    const nail = within(card('Cắt móng'));
+    expect(nail.getByText(services[0].description)).toBeVisible();
+    expect(nail.getByText('Giá tham khảo')).toBeVisible();
+    expect(nail.getByText('55.000 ₫')).toBeVisible();
+    expect(nail.getByText('/ lần')).toBeVisible();
+    expect(nail.getByRole('link', { name: 'Xem chi tiết' })).toHaveAttribute('href', '/services/svc-nail-01');
+    expect(nail.getByRole('button', { name: 'Đặt dịch vụ' })).toHaveAttribute('aria-haspopup', 'dialog');
+
+    const bathCard = card('Cắt tỉa lông');
+    expect(bathCard.querySelector('.pwc-svc-card__desc')).toBeNull();
+    expect(within(bathCard).getByRole('link', { name: 'Đặt dịch vụ' }))
+      .toHaveAttribute('href', '/grooming-booking?serviceId=svc-bath-02');
+    expect(within(bathCard).getByRole('link', { name: 'Xem chi tiết' }))
+      .toHaveAttribute('href', '/services/svc-bath-02');
+
+    const walk = within(card('Dắt chó đi dạo'));
+    expect(walk.getByText('80.000 ₫')).toBeVisible();
+    expect(walk.getByText('/ 30 phút')).toBeVisible();
+    expect(walk.getByRole('link', { name: 'Đặt dịch vụ' })).toHaveAttribute('href', '/booking/svc-walk-03');
+
+    const closed = within(card(/Đưa thú cưng đến lịch hẹn thú y/));
+    expect(closed.getByText('Giá tham khảo')).toBeVisible();
+    expect(closed.getByText('Chưa công bố giá')).toBeVisible();
+    expect(closed.getAllByRole('link', { name: 'Xem chi tiết' })).toHaveLength(1);
+    expect(closed.queryByRole('link', { name: 'Đặt dịch vụ' })).not.toBeInTheDocument();
+    expect(closed.queryByRole('button', { name: 'Đặt dịch vụ' })).not.toBeInTheDocument();
+  }
+);
+
 describe('Service catalog desktop redesign states', () => {
-  test('renders breadcrumb, category chips from data, missing duration, unpublished price and image fallback', async () => {
+  test('omits breadcrumb on list page, renders category chips from data, missing duration, unpublished price and image fallback', async () => {
     const services = buildServices();
     renderDesktop('/services', () => Promise.resolve({ data: { available: true, services } }));
 
     expect(await screen.findByRole('heading', { name: 'Cắt móng' })).toBeVisible();
-    expect(screen.getByRole('navigation', { name: 'Đường dẫn' })).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Đường dẫn' })).not.toBeInTheDocument();
     expect(screen.getByText('7 dịch vụ')).toBeVisible();
 
     const chipsNav = screen.getByRole('group', { name: 'Nhóm dịch vụ' });
@@ -359,13 +397,13 @@ describe('Service catalog mobile PWA redesign', () => {
     expect(screen.getByText('2 dịch vụ')).toBeVisible();
 
     const nailCard = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
-    expect(within(nailCard).getByRole('button', { name: 'Đặt lịch' })).toHaveAttribute('aria-haspopup', 'dialog');
-    fireEvent.click(within(nailCard).getByRole('link', { name: 'Cắt móng', exact: true }));
+    expect(within(nailCard).getByRole('button', { name: 'Đặt dịch vụ' })).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(within(nailCard).getByRole('link', { name: 'Xem chi tiết' }));
     await waitFor(() => {
       expect(screen.getByTestId('where')).toHaveTextContent('/services/svc-nail-01');
     });
 
-    const backLink = screen.getByRole('link', { name: 'Quay lại' });
+    const backLink = within(document.querySelector('.pwc-mobile-header')).getByRole('link', { name: 'Quay lại' });
     expect(backLink.getAttribute('href')).toMatch(/^\/services\?/);
     expect(backLink.getAttribute('href')).toContain('species=CAT');
     expect(backLink.getAttribute('href')).toContain('category=L');
@@ -374,10 +412,10 @@ describe('Service catalog mobile PWA redesign', () => {
 
 
 describe('Service detail navigation restores the catalog position', () => {
-  test.each(['card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
+  test.each(['card CTA', 'bookable card CTA', 'method dialog'])('records scroll before leaving through %s', async (entry) => {
     const services = buildServices().map(service => service.code === 'vet-escort'
       ? { ...service, details: { ...service.details, locations: [] } } : service);
-    const initialPath = '/services?shown=12&sort=NAME';
+    const initialPath = '/services?shown=12&sort=NAME&species=CAT';
     const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 840 });
     try {
@@ -386,17 +424,22 @@ describe('Service detail navigation restores the catalog position', () => {
       if (entry === 'card CTA') {
         const card = screen.getByRole('heading', { name: /Đưa thú cưng đến lịch hẹn thú y/ }).closest('article');
         fireEvent.click(within(card).getByRole('link', { name: 'Xem chi tiết' }));
+      } else if (entry === 'bookable card CTA') {
+        const card = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
+        fireEvent.click(within(card).getByRole('link', { name: 'Xem chi tiết' }));
       } else {
         const card = screen.getByRole('heading', { name: 'Cắt móng' }).closest('article');
-        fireEvent.click(within(card).getByRole('button', { name: 'Đặt lịch' }));
+        fireEvent.click(within(card).getByRole('button', { name: 'Đặt dịch vụ' }));
         fireEvent.click(within(screen.getByRole('dialog', { name: 'Chọn hình thức đặt lịch' }))
           .getByRole('link', { name: 'Xem chi tiết dịch vụ' }));
       }
       expect(window.sessionStorage.getItem('pwc:svc:scroll:' + initialPath)).toBe('840');
-      fireEvent.click(await screen.findByRole('link', { name: 'Quay lại' }));
+      fireEvent.click(await within(document.querySelector('.pwc-mobile-header')).findByRole('link', { name: 'Quay lại' }));
       await screen.findByRole('heading', { name: 'Cắt móng' });
       await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 840));
       expect(screen.getByTestId('where')).toHaveTextContent(initialPath);
+      expect(window.sessionStorage.getItem('pwc:svc:scroll:' + initialPath)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Bộ lọc (2)' })).toBeVisible();
     } finally {
       if (originalScrollY) Object.defineProperty(window, 'scrollY', originalScrollY);
       else delete window.scrollY;

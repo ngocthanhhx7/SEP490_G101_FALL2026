@@ -1,5 +1,17 @@
 import { ApiError } from './api-client.js';
 
+const renewalPath = employeeId => {
+  if (typeof employeeId !== 'string' || !/^[a-f0-9]{24}$/i.test(employeeId)) throw new ApiError('VALIDATION_FAILED', 422);
+  return `/payroll/contracts/${encodeURIComponent(employeeId)}/renewal`;
+};
+const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
+const validPrefill = value => isObject(value) && isObject(value.terms) && Object.values(value.terms).every(item => typeof item === 'string')
+  && isObject(value.sources) && Array.isArray(value.warnings) && value.warnings.every(item => typeof item === 'string');
+const checkedDocument = result => {
+  if (result.pending || !result.data?.id || !isObject(result.data.terms)) throw new ApiError('INVALID_RESPONSE');
+  return result.data;
+};
+
 export function createEmployeePayrollApi(request) {
   const query = values => {
     const params = new globalThis.URLSearchParams();
@@ -17,12 +29,30 @@ export function createEmployeePayrollApi(request) {
   return Object.freeze({
     overview: ({signal}={})=>get('/overview',signal),
     own: ({ signal, advanceCursor, statementCursor, adjustmentCursor, limit } = {}) => get('/me' + query({ advanceCursor, statementCursor, adjustmentCursor, limit }), signal),
-    adjustments: ({ signal, cursor, limit } = {}) => get('/adjustments' + query({ cursor, limit }), signal),
-    submitAdjustment: (body, key) => post('/adjustments', body, key),
+    employees: ({ signal } = {}) => get('/employees', signal),
+    advanceBalances: ({ signal, employeeId, month }) => get('/advances/balances' + query({ employeeId, month }), signal),
+    adjustments: ({ signal, cursor, limit, employeeId, month, status } = {}) => get('/adjustments' + query({ cursor, limit, employeeId, month, status }), signal),
+    submitAdjustment: async (body, key) => {
+      const result = await request('/payroll/adjustments', { method: 'POST', body, idempotencyKey: key });
+      const data = result.data;
+      if (result.pending || !/^[a-f0-9]{24}$/i.test(data?.id ?? '') || data.status !== 'SUBMITTED' ||
+        data.version !== 0 || data.statementId !== body.statementId || data.amountVnd !== body.amountVnd || data.direction !== body.direction)
+        throw new ApiError('INVALID_RESPONSE');
+      return data;
+    },
     adjustmentDecision: (id, body, key) => decide(`/adjustments/${encodeURIComponent(id)}/decisions`,id,body,key,({APPROVE:'APPROVED',REJECT:'REJECTED',RECORD_PAYMENT:'PAID',RECONCILE:'RECONCILED'})[body.action]),
-    advances: ({ signal, cursor, view, limit } = {}) => get('/advances' + query({ cursor, view, limit }), signal),
-    statements: ({ signal, cursor, limit } = {}) => get('/statements' + query({ cursor, limit }), signal),
-    submit: (body, key) => post('/advances', body, key),
+    advances: ({ signal, cursor, view, limit, employeeId, month, status } = {}) => get('/advances' + query({ cursor, view, limit, employeeId, month, status }), signal),
+    statements: ({ signal, cursor, limit, employeeId, month, status } = {}) => get('/statements' + query({ cursor, limit, employeeId, month, status }), signal),
+    submit: async (body, key) => {
+      const result = await request('/payroll/advances', { method: 'POST', body, idempotencyKey: key });
+      const data = result.data;
+      if (result.pending || !/^[a-f0-9]{24}$/i.test(data?.id ?? '') ||
+        data.status !== 'SUBMITTED' || data.version !== 0 || data.amountVnd !== body.amountVnd ||
+        data.settlementPeriod !== body.settlementPeriod || data.consentAccepted !== true ||
+        typeof data.settlementConsentReference !== 'string' || !data.settlementConsentReference.trim())
+        throw new ApiError('INVALID_RESPONSE');
+      return data;
+    },
     listContracts: async ({ signal, tab, search, employmentType, page, userId } = {}) => {
       const result = await request('/payroll/contracts' + query({ tab, search, employmentType, page, userId }), { signal });
       const data = result.data;
@@ -32,13 +62,26 @@ export function createEmployeePayrollApi(request) {
         throw new ApiError('INVALID_RESPONSE');
       return data;
     },
-    contract: async (body, key) => {
-      const result = await request('/payroll/contracts', { method: 'POST', body, idempotencyKey: key });
-      if (result.pending || !/^[a-f0-9]{24}$/i.test(result.data?.id ?? '') || result.data?.version !== body.expectedVersion + 1)
+    // Replacement contract workflow (UC-21): same shape as the onboarding document API so the editor is shared.
+    renewal: {
+      get: async (employeeId, signal) => {
+        const result = await request(renewalPath(employeeId), { signal });
+        const data = result.data;
+        if (result.pending || data?.subject?.id !== employeeId || !Array.isArray(data.history) || !validPrefill(data.prefill))
+          throw new ApiError('INVALID_RESPONSE');
+        return data;
+      },
+      save: async (employeeId, body, key) =>
+        checkedDocument(await request(renewalPath(employeeId), { method: 'POST', body, idempotencyKey: key })),
+      decide: async (employeeId, documentId, body, key) =>
+        checkedDocument(await request(`${renewalPath(employeeId)}/${encodeURIComponent(documentId)}/decisions`, { method: 'POST', body, idempotencyKey: key }))
+    },
+    prepare: async (body, key) => {
+      const result = await request('/payroll/statements', { method: 'POST', body, idempotencyKey: key });
+      if (result.pending || !/^[a-f0-9]{24}$/i.test(result.data?.id ?? '') || result.data?.status !== 'PREPARED' || result.data.version !== 0)
         throw new ApiError('INVALID_RESPONSE');
       return result.data;
     },
-    prepare: (body, key) => post('/statements', body, key),
     advanceDecision: (id, body, key) => decide(`/advances/${encodeURIComponent(id)}/decisions`,id,body,key,({APPROVE:'APPROVED',REJECT:'REJECTED',WITHDRAW:'WITHDRAWN',RECORD_PAYMENT:'PAID'})[body.action]),
     statementDecision: (id, body, key) => decide(`/statements/${encodeURIComponent(id)}/decisions`,id,body,key,({APPROVE:'APPROVED',REJECT:'VOIDED',VOID_UNPAID:'VOIDED',RECORD_PAYMENT:'PAID'})[body.action])
   });

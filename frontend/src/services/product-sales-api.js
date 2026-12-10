@@ -6,6 +6,7 @@ const PET_TYPES = ['DOG', 'CAT'];
 const RECEIVE_METHODS = ['DELIVERY', 'PICKUP'];
 const PAYMENT_METHODS = ['COD', 'PAY_AT_SHOP', 'PREPAID'];
 const DELIVERED_BY_VALUES = ['CUSTOMER', 'STAFF', 'SYSTEM'];
+const ORDER_REFUND_SOURCES = ['ORDER', 'FAULTY_PRODUCT_CLAIM', 'ORDER_COMPLAINT'];
 // The only page a payment link may open: payOS's own checkout (GBR-36). Anything else is not followed.
 const PAYOS_CHECKOUT = /^https:\/\/pay\.payos\.vn\/web\//u;
 const money = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -16,7 +17,31 @@ function checkProduct(row) {
   if (!row || !text(row.id) || !text(row.code) || !text(row.name) || !CATEGORIES.includes(row.category)
     || !PET_TYPES.includes(row.petType) || !money(row.sellingPrice) || !money(row.available)
     || typeof row.inStock !== 'boolean' || !Array.isArray(row.photos)) invalid();
+  if (row.ratingCount !== undefined && !money(row.ratingCount)) invalid();
+  if (row.ratingAverage !== undefined && row.ratingAverage !== null
+    && (typeof row.ratingAverage !== 'number' || !Number.isFinite(row.ratingAverage)
+      || row.ratingAverage < 1 || row.ratingAverage > 5)) invalid();
   return row;
+}
+function checkPublicRating(row) {
+  if (!row || !text(row.id) || !text(row.reviewerName)
+    || !Number.isSafeInteger(row.rating) || row.rating < 1 || row.rating > 5
+    || typeof row.comment !== 'string' || !text(row.submittedAt)) invalid();
+  return row;
+}
+function checkRatingSummary(summary) {
+  if (!summary || !money(summary.count)
+    || (summary.average !== null && (typeof summary.average !== 'number' || !Number.isFinite(summary.average)
+      || summary.average < 1 || summary.average > 5))) invalid();
+  return summary;
+}
+function checkRatingDistribution(distribution) {
+  if (distribution === undefined) return null;
+  if (!distribution || typeof distribution !== 'object' || Array.isArray(distribution)) invalid();
+  for (const star of [1, 2, 3, 4, 5]) {
+    if (!money(distribution[star] ?? 0)) invalid();
+  }
+  return distribution;
 }
 function checkCart(cart) {
   if (!cart || !Array.isArray(cart.lines) || !money(cart.lineCount) || !money(cart.subtotal) || !money(cart.total)
@@ -50,11 +75,16 @@ export function createProductSalesApi(options) {
   const request = createApiClient(options);
   const id = encodeURIComponent;
   return {
-    async listProducts({ search, category, petType, page, limit } = {}, { signal } = {}) {
+    async listProducts({ search, category, petType, minPrice, maxPrice, inStock, minRating, sort, page, limit } = {}, { signal } = {}) {
       const params = new globalThis.URLSearchParams();
       if (search) params.set('search', search);
       if (category) params.set('category', category);
       if (petType) params.set('petType', petType);
+      if (minPrice !== undefined && minPrice !== '') params.set('minPrice', String(minPrice));
+      if (maxPrice !== undefined && maxPrice !== '') params.set('maxPrice', String(maxPrice));
+      if (inStock !== undefined && inStock !== '') params.set('inStock', String(inStock));
+      if (minRating !== undefined && minRating !== '') params.set('minRating', String(minRating));
+      if (sort && sort !== 'default') params.set('sort', sort);
       if (page !== undefined) params.set('page', page);
       if (limit !== undefined) params.set('limit', limit);
       const query = params.toString();
@@ -69,8 +99,30 @@ export function createProductSalesApi(options) {
     async getProduct(productId, { signal } = {}) {
       const response = await request(`/products/${id(productId)}`, { signal });
       checkProduct(response.data);
-      if (typeof response.data.description !== 'string') invalid();
+        if (typeof response.data.description !== 'string'
+          || (response.data.soldQuantity !== undefined && !money(response.data.soldQuantity))) invalid();
       return response;
+    },
+    async listProductRatings(productId, { page = 1, limit = 10 } = {}, { signal } = {}) {
+      const response = await request(`/products/${id(productId)}/ratings?page=${page}&limit=${limit}`, { signal });
+      if (!response.data || !Array.isArray(response.data.items)) invalid();
+      const summary = checkRatingSummary(response.data.summary);
+      const distribution = checkRatingDistribution(response.data.distribution);
+      const items = response.data.items.map(checkPublicRating);
+      return {
+        ...response,
+        data: { summary, ...(distribution ? { distribution } : {}), items },
+        meta: { ...response.meta, page: readPagination(response.data) }
+      };
+    },
+    async submitProductRating(orderId, { productId, rating, comment = '' }) {
+      const response = notPending(await request(`/product-orders/${id(orderId)}/ratings`, {
+        method: 'POST',
+        body: { productId, rating, comment }
+      }));
+      const row = response.data;
+      if (!row || !text(row.id) || !text(row.productId) || !Number.isSafeInteger(row.rating)) invalid();
+      return row;
     },
     async getProductCustomerPrice(productId, { signal } = {}) {
       const response = await request(`/products/${id(productId)}/customer-price`, { signal });
@@ -123,6 +175,10 @@ export function createProductSalesApi(options) {
       if (!PAYOS_CHECKOUT.test(response.data?.checkoutUrl ?? '')) invalid();
       return response.data;
     },
+    async confirmSimulatedPayment(orderId) {
+      const response = notPending(await request(`/product-orders/${encodeURIComponent(orderId)}/simulated-payment`, { method: 'POST', body: {} }));
+      return response.data;
+    },
     async getOrder(orderId, { signal } = {}) {
       return { data: checkOrder((await request(`/product-orders/${encodeURIComponent(orderId)}`, { signal })).data) };
     },
@@ -144,13 +200,16 @@ export function createProductSalesApi(options) {
       const response = notPending(await request(`/product-orders/${id(orderId)}/confirm-received`, { method: 'POST', body: {} }));
       return checkOrder(response.data);
     },
-    // Admin "Order refunds" tab on Refund Processing (online orders marked for accounting refund).
+    // Admin "Order refunds" tab on Refund Processing (cancelled/returned orders, faulty claims, order complaints).
     async listOrderRefunds({ signal, page = 1, limit = 20 } = {}) {
       const response = await request(`/admin/product-orders/refunds?page=${page}&limit=${limit}`, { signal });
       if (!Array.isArray(response.data?.items)) invalid();
       const items = response.data.items.map((item) => {
         checkOrder(item);
         if (item.refundMarked !== true || !money(item.refundAmountVnd)) invalid();
+        if (item.refundSource !== undefined && !ORDER_REFUND_SOURCES.includes(item.refundSource)) invalid();
+        if (item.sourceCode !== undefined && !text(item.sourceCode)) invalid();
+        if (item.recordedAt !== undefined && item.recordedAt !== null && !text(item.recordedAt)) invalid();
         return item;
       });
       return {

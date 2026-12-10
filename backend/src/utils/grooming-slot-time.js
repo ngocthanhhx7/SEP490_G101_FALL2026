@@ -1,4 +1,7 @@
-import { GROOMING_SLOT_MINUTES, GROOMING_UTC_OFFSET_MINUTES, GROOMING_WINDOW_DAYS } from '../constants/grooming.js';
+import {
+  GROOMING_NO_SHOW_GRACE_MINUTES, GROOMING_NO_SHOW_WINDOW_MONTHS, GROOMING_PICKUP_LEAD_MINUTES,
+  GROOMING_SLOT_MINUTES, GROOMING_UTC_OFFSET_MINUTES, GROOMING_WINDOW_DAYS
+} from '../constants/grooming.js';
 
 const MINUTE = 60000;
 const DAY = 86400000;
@@ -33,4 +36,30 @@ export const groomingSlotsNeeded = durationMinutes => Math.max(1, Math.ceil(dura
 export function groomingCoveredSlots(startAt, durationMinutes) {
   const start = new Date(startAt).getTime();
   return Array.from({ length: groomingSlotsNeeded(durationMinutes) }, (_, index) => new Date(start + index * GROOMING_SLOT_MINUTES * MINUTE));
+}
+
+export function groomingNoShowAvailableAt(startAt) {
+  return new Date(new Date(startAt).getTime() + GROOMING_NO_SHOW_GRACE_MINUTES * MINUTE);
+}
+
+export function groomingPickupAvailableAt(startAt) {
+  return new Date(new Date(startAt).getTime() - GROOMING_PICKUP_LEAD_MINUTES * MINUTE);
+}
+
+// Rolling calendar-month window in Vietnam local time (UTC+7, no DST).
+// Leap-day dates (e.g. Feb 29 -> Feb 28) clamp to the end of the target month.
+export function groomingNoShowWindowStart(now, months = GROOMING_NO_SHOW_WINDOW_MONTHS) {
+  const instant = new Date(now);
+  const local = new Date(instant.getTime() + OFFSET);
+  const year = local.getUTCFullYear();
+  const month = local.getUTCMonth() - months;
+  const day = local.getUTCDate();
+  const targetYear = year + Math.floor(month / 12);
+  const targetMonth = ((month % 12) + 12) % 12;
+  const maxDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, maxDay);
+  return new Date(Date.UTC(
+    targetYear, targetMonth, clampedDay,
+    local.getUTCHours(), local.getUTCMinutes(), local.getUTCSeconds(), local.getUTCMilliseconds()
+  ) - OFFSET);
 }

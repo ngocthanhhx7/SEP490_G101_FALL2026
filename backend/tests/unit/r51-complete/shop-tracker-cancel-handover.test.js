@@ -142,6 +142,7 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
             discountsBps: { MEMBER: 0, SILVER: 500, GOLD: 1000 }
           };
           if (name === 'bookings') return overdue;
+          if (name === 'groomingappointments') return grooming[0] ?? null;
           return null;
         }
       })
@@ -330,7 +331,12 @@ describe('Visit Tracker, Booking Cancellation & Visit Handover', () => {
       visits: { findOne: async () => visit },
       pets: { find: () => ({ toArray: async () => [] }) },
       users: { findOne: async () => ({ _id: new Types.ObjectId(SITTER_ID), displayName: 'Sitter An', state: 'ACTIVE', roles: ['PET_SITTER'] }) },
-      reviews: { aggregate: () => ({ toArray: async () => [{ rating: 4.8, reviewCount: 5 }] }) },
+      reviews: {
+        aggregate: () => ({ toArray: async () => [{ rating: 4.8, reviewCount: 5 }] }),
+        find: jest.fn(() => ({ sort: () => ({ limit: () => ({
+          toArray: async () => [{ rating: 5, createdAt: checkOutAt, comment: 'Chăm sóc chu đáo' }]
+        }) }) }))
+      },
       sitterstatuses: { findOne: async () => ({ _id: 1 }) },
       sitterpublicprofiles: { findOne: async () => ({ bio: 'Yêu thú cưng', areas: ['HN'] }) }
     };
@@ -348,6 +354,10 @@ describe('Visit Tracker, Booking Cancellation & Visit Handover', () => {
     expect(out.visit.status).toBe('REPORT_READY');
     expect(out.actions.careReport).toBe(true);
     expect(out.sitter).toMatchObject({ name: 'Sitter An', reviewCount: 5 });
+    expect(out.sitter.profile.recentRatings).toEqual([{ rating: 5, createdAt: checkOutAt, comment: 'Chăm sóc chu đáo' }]);
+    expect(dbCols.reviews.find).toHaveBeenCalledWith(expect.objectContaining({
+      state: 'PUBLISHED', direction: 'CUSTOMER_TO_SITTER', visibility: 'ROLE_SCOPED'
+    }), expect.objectContaining({ projection: { _id: 0, rating: 1, createdAt: 1, comment: 1 } }));
 
     await expect(svc.read({ userId: CID, roles: ['STAFF'] }, { bookingId: BID, visitId: VID }))
       .rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });

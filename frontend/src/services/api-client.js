@@ -14,7 +14,12 @@ export class ApiError extends Error {
     this.noticeHours = Number.isSafeInteger(details.noticeHours) && details.noticeHours >= 2 && details.noticeHours <= 24 ? details.noticeHours : undefined;
     this.noticeMinutes = Number.isSafeInteger(details.noticeMinutes) && details.noticeMinutes >= 1 && details.noticeMinutes <= 1440 ? details.noticeMinutes : undefined;
     this.maxSpanDays = Number.isSafeInteger(details.maxSpanDays) && details.maxSpanDays >= 1 && details.maxSpanDays <= 30 ? details.maxSpanDays : undefined;
+    this.distanceKm = Number.isFinite(details.distanceKm) && details.distanceKm >= 0 ? details.distanceKm : undefined;
+    this.maxKm = Number.isFinite(details.maxKm) && details.maxKm >= 0 ? details.maxKm : undefined;
     this.available = Number.isSafeInteger(details.available) && details.available >= 0 ? details.available : undefined;
+    this.stockOnHand = Number.isSafeInteger(details.stockOnHand) && details.stockOnHand >= 0 ? details.stockOnHand : undefined;
+    this.quantityHeld = Number.isSafeInteger(details.quantityHeld) && details.quantityHeld >= 0 ? details.quantityHeld : undefined;
+    this.version = Number.isSafeInteger(details.version) && details.version >= 0 ? details.version : undefined;
     this.productId = /^[a-f\d]{24}$/i.test(details.productId ?? '') ? details.productId : undefined;
     this.time = typeof details.time === 'string' && Number.isFinite(Date.parse(details.time)) ? details.time : undefined;
     this.pet = typeof details.pet === 'string' && details.pet.length <= 120 ? details.pet : undefined;
@@ -37,8 +42,13 @@ export const SESSION_INVALIDATED_EVENT = 'pwc:session-invalidated';
 
 // Same-origin only. P34 must amend the auth ADR before cross-site deployment.
 export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
-  onUnauthorized = () => {
-    if (typeof window !== 'undefined') window.dispatchEvent(new window.Event(SESSION_INVALIDATED_EVENT));
+  onUnauthorized = (reason) => {
+    if (typeof window !== 'undefined') {
+      const event = reason && typeof window.CustomEvent === 'function'
+        ? new window.CustomEvent(SESSION_INVALIDATED_EVENT, { detail: { reason } })
+        : new window.Event(SESSION_INVALIDATED_EVENT);
+      window.dispatchEvent(event);
+    }
   }, timeoutMs = 15000 } = {}) {
   return async function request(path, { method = 'GET', body, signal,
     idempotencyKey, expectedVersion, csrfBootstrap = false, binaryBody, productVersion } = {}) {
@@ -82,20 +92,30 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
         redirect: 'error', signal: controller.signal,
         body: binaryBody ?? (payload === undefined ? undefined : JSON.stringify(payload)),
       });
-      if (response.status === 401) onUnauthorized();
       if (response.status === 204 && response.ok) return { data: null, status: 204 };
       let envelope;
       try { envelope = await response.json(); }
-      catch { throw new ApiError(response.ok ? 'INVALID_RESPONSE' : 'HTTP_ERROR', response.status, {
-        retryAfterSeconds: Number(response.headers?.get('Retry-After')), correlationId: response.headers?.get('X-Request-ID')
-      }); }
+      catch {
+        if (response.status === 401) onUnauthorized();
+        throw new ApiError(response.ok ? 'INVALID_RESPONSE' : 'HTTP_ERROR', response.status, {
+          retryAfterSeconds: Number(response.headers?.get('Retry-After')), correlationId: response.headers?.get('X-Request-ID')
+        });
+      }
+      if (response.status === 401) {
+        const reason = typeof envelope?.error?.reason === 'string' ? envelope.error.reason : undefined;
+        onUnauthorized(reason);
+      }
       if (!response.ok) {
         throw new ApiError(envelope?.error?.code || 'HTTP_ERROR', response.status, {
           missingTasks: envelope?.error?.missingTasks, fieldErrors: envelope?.error?.fieldErrors, fields: envelope?.error?.fields, lineFields: envelope?.error?.lineFields, decisionIds: envelope?.error?.decisionIds,
           reasonCode: envelope?.error?.reasonCode, state: envelope?.error?.state, sitterName: envelope?.error?.sitterName,
           noticeHours: envelope?.error?.noticeHours, noticeMinutes: envelope?.error?.noticeMinutes,
-          maxSpanDays: envelope?.error?.maxSpanDays,
-          available: envelope?.error?.available, productId: envelope?.error?.productId,
+          maxSpanDays: envelope?.error?.maxSpanDays, distanceKm: envelope?.error?.distanceKm, maxKm: envelope?.error?.maxKm,
+          available: envelope?.error?.available,
+          stockOnHand: envelope?.error?.stockOnHand,
+          quantityHeld: envelope?.error?.quantityHeld,
+          version: envelope?.error?.version,
+          productId: envelope?.error?.productId,
           time: envelope?.error?.time, pet: envelope?.error?.pet,
           retryAfterSeconds: envelope?.error?.retryAfterSeconds ?? Number(response.headers?.get('Retry-After')),
           retryAfterAt: envelope?.error?.retryAfterAt,

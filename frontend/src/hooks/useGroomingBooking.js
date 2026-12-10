@@ -24,6 +24,8 @@ export function useGroomingBooking({ api, serviceId }) {
   const [slotRevision, setSlotRevision] = useState(0), [quoteRevision, setQuoteRevision] = useState(0);
   const [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [booked, setBooked] = useState(null);
   const [pending, setPending] = useState(false);
+  const [noShowBlocked, setNoShowBlocked] = useState(false);
+  const [noShowHotline, setNoShowHotline] = useState(null);
   const command = useRef(null), locked = useRef(false);
 
   useEffect(() => { if (options && !date) setDate(options.window.firstDate); }, [options, date]);
@@ -98,9 +100,14 @@ export function useGroomingBooking({ api, serviceId }) {
         command.current = null; answer(error.details.petId, 'biteOrScratch', 'YES');
       } else if (error.code === 'GROOMING_PAYMENT_OUTSTANDING') {
         command.current = null; setNotice(GROOMING_DEBT_BLOCKS_BOOKING);
+      } else if (error.code === 'GROOMING_NO_SHOW_LIMIT_EXCEEDED') {
+        const contact = error.details?.hotline ?? options?.shop?.hotline ?? null;
+        command.current = null; setNoShowBlocked(true); setNoShowHotline(contact);
       } else if (error.code === 'PICKUP_DISTANCE_UNAVAILABLE' || error.code === 'PICKUP_DISTANCE_EXCEEDED') {
         command.current = null;
-        onPickupBlocked(error.code === 'PICKUP_DISTANCE_UNAVAILABLE' ? 'error' : 'exceeded');
+        onPickupBlocked(error.code === 'PICKUP_DISTANCE_UNAVAILABLE' ? 'error' : 'exceeded', {
+          distanceKm: error.distanceKm, maxKm: error.maxKm
+        });
       } else if (error.code === 'PICKUP_QUOTE_CHANGED') {
         command.current = null;
         setNotice(error.serverMessage || 'Phí đón vừa thay đổi. Vui lòng chọn lại địa chỉ đón.');
@@ -113,6 +120,7 @@ export function useGroomingBooking({ api, serviceId }) {
   }
 
   return { setup, options, pets, picked, date, time, slots, quote, priceReady, selectedSlot, orderIssue, canConfirm, notice, busy, pending, booked,
+    noShowBlocked, noShowHotline,
     togglePet, toggleService, answer, chooseDate, chooseTime, confirm,
     reloadSlots: () => setSlotRevision(value => value + 1), reloadQuote: () => setQuoteRevision(value => value + 1) };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Info, Lock, Plus, Trash2 } from 'lucide-react';
 import { Button, Notice, Toast } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -13,11 +13,25 @@ function formatVietnamDateTime(value) {
   if (!value) return 'Chưa có';
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) return 'Chưa có';
-  return new Intl.DateTimeFormat('vi-VN', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-    timeZone: 'Asia/Ho_Chi_Minh'
-  }).format(parsed);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    hourCycle: 'h23', timeZone: 'Asia/Ho_Chi_Minh'
+  }).formatToParts(parsed);
+  const part = type => parts.find(row => row.type === type)?.value;
+  return `${part('day')}/${part('month')}/${part('year')} · ${part('hour')}:${part('minute')}`;
+}
+
+function formatVisitTime(visit) {
+  const start = formatVietnamDateTime(visit.startAt);
+  const end = formatVietnamDateTime(visit.endAt);
+  if (end === 'Chưa có' || start === 'Chưa có') return start;
+  const [startDay] = start.split(' · '), [endDay, endTime] = end.split(' · ');
+  return startDay === endDay ? `${start}–${endTime}` : `${start} – ${end}`;
+}
+
+const petSet = visit => JSON.stringify((visit?.pets ?? []).map(pet => String(pet.petId)).sort());
+function samePets(left, right) {
+  return Boolean(left?.pets?.length) && petSet(left) === petSet(right);
 }
 
 function buildDraftFromVisit(visit) {
@@ -27,7 +41,8 @@ function buildDraftFromVisit(visit) {
       name: pet.name,
       feeding: pet.feeding ?? '',
       medicine: pet.medicine ?? '',
-      behavior: pet.behavior ?? ''
+      behavior: pet.behavior ?? '',
+      careRequirements: pet.careRequirements ?? ''
     })),
     tasks: (visit?.tasks ?? []).map(task => ({
       itemId: task.itemId ?? null,
@@ -41,6 +56,8 @@ function buildDraftFromVisit(visit) {
 }
 
 function errorMessage(error) {
+  if (error?.code === 'MEDICATION_TASK_NOT_ALLOWED') return 'Người chăm sóc không được cho thú cưng dùng thuốc. Hãy bỏ việc này và ghi thông tin cần biết vào mục Thuốc.';
+  if (error?.code === 'CARE_PET_MISMATCH') return 'Thú cưng không thuộc buổi chăm đã chọn. Vui lòng tải lại hướng dẫn.';
   if (error?.code === 'CARE_INSTRUCTIONS_CUTOFF') {
     return 'Buổi này còn dưới 2 giờ trước khi bắt đầu và không còn buổi sau chưa bắt đầu để áp dụng thay đổi.';
   }
@@ -116,16 +133,18 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
         !row.cancelled &&
         !row.locked &&
         !row.withinTwoHours &&
+        samePets(selectedVisit, row) &&
         Date.parse(row.startAt) > selectedStart
     );
   }, [selectedVisit, visits]);
 
-  const readOnly = !selectedVisit
+  const readOnly = ['CANCELLED', 'CLOSED', 'PAYMENT_EXPIRED'].includes(data?.bookingState) || !selectedVisit
     || selectedVisit.cancelled
     || selectedVisit.locked
     || (selectedVisit.withinTwoHours && laterEligibleVisits.length === 0);
 
   function selectVisit(visit) {
+    if (saving || !visit) return;
     setSelectedVisitId(visit.visitId);
     setDraft(buildDraftFromVisit(visit));
     setFormError('');
@@ -174,7 +193,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
       const savedVersions = new Map(visits.map(row => [row.visitId, row.version]));
       const affected = result.data.visits.filter(row => row.visitId === selectedVisit.visitId
         || (Date.parse(row.startAt) > Date.parse(refreshed?.startAt)
-          && !row.withinTwoHours && !row.locked && !row.cancelled));
+          && samePets(refreshed, row) && !row.withinTwoHours && !row.locked && !row.cancelled));
       const canKeepDraft = saveBlocked === 'CARE_INSTRUCTIONS_SCOPE_CHANGED'
         && refreshed && affected.every(row => savedVersions.get(row.visitId) === row.version);
       setDataOverride(result.data);
@@ -207,12 +226,13 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
           petId: pet.petId,
           feeding: pet.feeding,
           medicine: pet.medicine,
-          behavior: pet.behavior
+          behavior: pet.behavior,
+          careRequirements: pet.careRequirements
         })),
         tasks: draft.tasks.map(task => ({
           ...(task.itemId ? { itemId: task.itemId } : {}),
           label: task.label.trim(),
-          required: task.locked ? true : task.required
+          required: task.required
         })),
         homeAccessNote: draft.homeAccessNote,
         applyToLater,
@@ -220,10 +240,18 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
         ...(applyToLater ? { targetVersions: laterEligibleVisits.map(({ visitId, version }) => ({ visitId, version })) } : {})
       };
       const result = await api.confirmVisitCareInstructions(bookingId, selectedVisit.visitId, payload);
+      if (result?.pending || !result?.data) {
+        setSaveBlocked('VERSION_CONFLICT');
+        setFormError('Chưa xác nhận được kết quả lưu. Vui lòng tải lại hướng dẫn trước khi tiếp tục.');
+        return;
+      }
       if (result?.data) {
         setDataOverride(result.data);
         const refreshed = result.data.visits.find(row => row.visitId === selectedVisit.visitId);
-        if (refreshed) setDraft(buildDraftFromVisit(refreshed));
+        const next = result.data.appliedFromNextVisit
+          ? result.data.visits.find(row => result.data.updatedVisitIds?.includes(row.visitId))
+          : refreshed;
+        if (next) { setSelectedVisitId(next.visitId); setDraft(buildDraftFromVisit(next)); }
       }
       setToastMessage(MSG51_SAVED);
     } catch (error) {
@@ -265,7 +293,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
 
   return (
     <main className="booking-care-page" aria-labelledby="care-instructions-title">
-      <Link className="booking-care-page__back" data-page-back to={`/account/bookings/${encodeURIComponent(bookingId)}`}>
+      <Link className="booking-care-page__back pwc-action-link" data-page-back to={`/account/bookings/${encodeURIComponent(bookingId)}`}>
         <ArrowLeft size={17} /> Quay lại chi tiết lịch đặt
       </Link>
       <header className="booking-care-page__header">
@@ -280,6 +308,15 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
         <div className="booking-care-page__layout">
           <aside className="booking-care-page__visits" aria-label="Danh sách các buổi">
             <h2>Các buổi ({visits.length})</h2>
+            <div className="booking-care-page__mobile-picker">
+              <label htmlFor="care-visit-picker">Chọn buổi chăm sóc</label>
+              <select id="care-visit-picker" value={selectedVisit?.visitId ?? ''} disabled={saving}
+                onChange={event => selectVisit(visits.find(row => row.visitId === event.target.value))}>
+                {visits.map((visit, index) => <option key={visit.visitId} value={visit.visitId}>
+                  { `Buổi ${index + 1} · ${formatVietnamDateTime(visit.startAt)} · V${visit.instructionVersion}${visit.cancelled ? ' · Đã huỷ' : visit.locked ? ' · Đã khoá' : visit.withinTwoHours ? ' · Dưới 2 giờ' : visit.requiresAcknowledgement && visit.sitterAssigned ? ' · Chưa đọc' : ''}` }
+                </option>)}
+              </select>
+            </div>
             <ul className="booking-care-page__visit-list">
               {visits.map((visit, index) => (
                 <li key={visit.visitId}>
@@ -287,6 +324,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                     type="button"
                     className={`booking-care-page__visit-btn${visit.visitId === selectedVisit?.visitId ? ' is-selected' : ''}`}
                     aria-pressed={visit.visitId === selectedVisit?.visitId}
+                    disabled={saving}
                     onClick={() => selectVisit(visit)}
                   >
                     <strong>Buổi {index + 1} · {formatVietnamDateTime(visit.startAt)}</strong>
@@ -309,6 +347,12 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
 
           {selectedVisit && draft && (
             <form className="booking-care-page__editor" onSubmit={handleConfirm}>
+              <div className="booking-care-page__selected">
+                <span>Buổi {visits.indexOf(selectedVisit) + 1}/{visits.length}</span>
+                <h2>{selectedVisit.serviceName || 'Buổi chăm sóc'}</h2>
+                <p>{formatVisitTime(selectedVisit)}</p>
+                <p>Người chăm sóc: {selectedVisit.sitterName || (selectedVisit.sitterAssigned ? 'Đã phân công' : 'Chưa phân công')}</p>
+              </div>
               <dl className="booking-care-page__version-box" aria-label="Thông tin phiên bản">
                 <div>
                   <dt>Phiên bản đang giữ</dt>
@@ -339,8 +383,8 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
               {!selectedVisit.cancelled && !selectedVisit.locked && selectedVisit.withinTwoHours && (
                 <Notice state="warning" title="Còn dưới 2 giờ trước buổi">
                   {laterEligibleVisits.length > 0
-                    ? `Buổi này còn dưới 2 giờ trước giờ bắt đầu. Thay đổi sẽ giữ nguyên phiên bản hiện tại của buổi này và áp dụng từ buổi sau (${laterEligibleVisits.length} buổi sau chưa bắt đầu).`
-                    : 'Buổi này còn dưới 2 giờ trước giờ bắt đầu và không còn buổi sau chưa bắt đầu để áp dụng thay đổi.'}
+                    ? `Buổi này còn dưới 2 giờ trước giờ bắt đầu. Hướng dẫn buổi này giữ nguyên; chỉ cập nhật ${laterEligibleVisits.length} buổi sau đủ điều kiện của cùng thú cưng.`
+                    : 'Buổi này còn dưới 2 giờ trước giờ bắt đầu và không còn buổi sau đủ điều kiện của cùng thú cưng để cập nhật.'}
                 </Notice>
               )}
               {formError && <Notice state={saveBlocked ? 'error' : 'warning'} title={saveBlocked ? 'Chưa lưu được thay đổi' : 'Hướng dẫn chăm sóc'}
@@ -374,7 +418,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                         value={pet.medicine}
                         onChange={event => updatePet(pet.petId, 'medicine', event.target.value)}
                       />
-                      <p className="booking-care-page__hint">Thuốc chỉ để người chăm sóc biết thông tin, không tạo thành việc cần làm.</p>
+                      <p className="booking-care-page__hint">Chỉ để tham khảo. Người chăm sóc không cho thú cưng dùng thuốc.</p>
                     </div>
                     <div className="booking-care-page__field">
                       <label htmlFor={`care-behavior-${pet.petId}`}>Hành vi ({pet.name})</label>
@@ -387,31 +431,43 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                         onChange={event => updatePet(pet.petId, 'behavior', event.target.value)}
                       />
                     </div>
+                    <div className="booking-care-page__field">
+                      <label htmlFor={`care-requirements-${pet.petId}`}>Yêu cầu chăm sóc ({pet.name})</label>
+                      <textarea
+                        id={`care-requirements-${pet.petId}`}
+                        rows={2}
+                        maxLength={1000}
+                        disabled={readOnly || saving}
+                        value={pet.careRequirements}
+                        onChange={event => updatePet(pet.petId, 'careRequirements', event.target.value)}
+                      />
+                    </div>
                   </div>
                 ))}
               </section>
 
               <section className="booking-care-page__tasks" aria-label="Việc cần làm trong buổi">
                 <h2>Việc cần làm trong buổi</h2>
+                <p className="booking-care-page__hint">Việc mặc định của dịch vụ không thể sửa hoặc xoá. Không thêm nhiệm vụ cho thú cưng dùng thuốc.</p>
                 {draft.tasks.map((task, index) => (
                   <div key={task.itemId ?? `new-${index}`} className="booking-care-page__task-row">
-                    <input
-                      type="text"
+                    {task.locked ? <div className="booking-care-page__locked-task"><Lock size={16} aria-hidden="true" /><span>{task.label}</span></div> : <textarea
                       aria-label={`Việc cần làm ${index + 1}`}
+                      rows={2}
                       maxLength={200}
                       disabled={readOnly || saving || task.locked}
                       value={task.label}
                       placeholder="Nhập việc cần làm..."
                       onChange={event => updateTask(index, { label: event.target.value })}
-                    />
+                    />}
                     <label className="booking-care-page__check">
                       <input
                         type="checkbox"
-                        checked={task.locked ? true : task.required}
+                        checked={task.required}
                         disabled={readOnly || saving || task.locked}
                         onChange={event => updateTask(index, { required: event.target.checked })}
                       />
-                      Bắt buộc
+                      {task.locked ? (task.required ? 'Bắt buộc · Mặc định' : 'Mặc định') : 'Bắt buộc'}
                     </label>
                     {!task.locked && (
                       <Button
@@ -428,7 +484,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                 ))}
                 {!readOnly && (
                   <div>
-                    <Button type="button" variant="secondary" disabled={saving} onClick={addTask}>
+                    <Button type="button" variant="secondary" disabled={saving || draft.tasks.length >= 30} onClick={addTask}>
                       <Plus size={16} /> Thêm việc
                     </Button>
                   </div>
@@ -449,23 +505,30 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
               </section>
 
               {laterEligibleVisits.length > 0 && !selectedVisit.cancelled && !selectedVisit.locked && (
+                <section className="booking-care-page__scope">
                 <label className="booking-care-page__check">
                   <input
                     type="checkbox"
                     checked={selectedVisit.withinTwoHours ? true : draft.applyToLater}
-                    disabled={saving || selectedVisit.withinTwoHours}
+                    disabled={readOnly || saving || selectedVisit.withinTwoHours}
                     onChange={event => setDraft(current => ({ ...current, applyToLater: event.target.checked }))}
                   />
-                  Áp dụng cho các buổi sau ({laterEligibleVisits.length} buổi chưa bắt đầu)
+                  Áp dụng cho các buổi sau ({laterEligibleVisits.length} buổi đủ điều kiện)
                 </label>
+                <p className="booking-care-page__hint">Chỉ áp dụng cho buổi của cùng nhóm thú cưng, chưa bắt đầu và còn ít nhất 2 giờ.</p>
+                {(draft.applyToLater || selectedVisit.withinTwoHours) && <ul aria-label="Các buổi sẽ cập nhật">
+                  {laterEligibleVisits.map(visit => <li key={visit.visitId}>Buổi {visits.indexOf(visit) + 1} · {formatVisitTime(visit)}{visit.serviceName ? ' · ' + visit.serviceName : ''}</li>)}
+                </ul>}
+                </section>
               )}
 
               <div className="booking-care-page__actions">
-                <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={readOnly || saving || !!saveBlocked}>
-                  Xác nhận hướng dẫn
-                </Button>
+                <div className="booking-care-page__save-note"><Info size={18} aria-hidden="true" /><p>Thay đổi dưới 2 giờ trước buổi chăm chỉ áp dụng từ buổi sau đủ điều kiện. Nếu đã phân công, người chăm sóc phải đọc bản mới trước khi check-in.</p></div>
                 <Button type="button" variant="secondary" disabled={readOnly || saving || !!saveBlocked} onClick={discardChanges}>
                   Huỷ thay đổi
+                </Button>
+                <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={readOnly || saving || !!saveBlocked}>
+                  Xác nhận hướng dẫn
                 </Button>
               </div>
             </form>

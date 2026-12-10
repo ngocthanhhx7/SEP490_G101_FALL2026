@@ -4,7 +4,9 @@ import { ArrowLeft, Bell, CalendarDays, ClipboardList, HeartHandshake, House, Pa
 import { useNotifications } from '../contexts/NotificationContext.jsx';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { SiteBrandMark } from '../components/ui/SiteBrandMark.jsx';
+import { ServiceBackLink } from '../components/ui/ServiceBackLink.jsx';
 import { bookingPaymentBackPath, readBookingPaymentBack } from '../utils/booking-presentation.js';
+import { purchasePolicyProductBack } from '../utils/purchase-policy-navigation.js';
 import { primaryRole } from '../utils/role-access.js';
 import './phone-app-shell.css';
 
@@ -21,7 +23,7 @@ const backRoutes = {
   M05: '/services', M09: '/account/pets', M12: '/account/bookings', M15: '/account/bookings',
   M16: '/services', M20: '/sitter/payroll', M21: '/sitter/payroll', M22: '/sitter/schedule',
   M23: '/sitter/payroll', M28: '/incidents', M29: '/account', M35: '/services',
-  M37: '/services', M39: '/products', M40: '/products', M41: '/customer/cart', M44: '/sign-in',
+  M36B: '/services', M37: '/services', M39: '/products', M40: '/products', M41: '/customer/cart', M44: '/sign-in',
   M49: '/policies', M50: '/policies', N02: '/sitter/schedule'
 };
 
@@ -52,7 +54,7 @@ export function MobileAppShell({ route, children, lookupRoute }) {
   const path = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   const serviceBooking = route?.id === 'M36' && /^\/booking\/([a-f0-9]{24})$/i.exec(path);
   const parent = route?.id === 'M36' ? (serviceBooking ? '/services/' + serviceBooking[1] : '/services')
-    : ['M13', 'M14', 'N03'].includes(route?.id) ? pathname.split('/').slice(0, 4).join('/')
+    : ['M12B', 'M12C', 'M13', 'M14', 'N03'].includes(route?.id) ? pathname.split('/').slice(0, 4).join('/')
     : backRoutes[route?.id] ?? (role && !['M30', 'M43'].includes(route?.id) ? '/account' : home);
   const fallback = parent === path ? home : parent;
   const bookingId = route?.id === 'M12' && /^\/account\/bookings\/([a-f0-9]{24})$/i.exec(path)?.[1];
@@ -79,7 +81,10 @@ export function MobileAppShell({ route, children, lookupRoute }) {
     && /^\/(?:account|(?:contact|policies)(?:\?[^#]*)?)?$/.test(fromPolicy) && fromPolicy !== pathname;
   const fromServiceList = route?.id === 'M35' && typeof source === 'string'
     && /^\/services(?:\?[^#]*)?$/.test(source);
-  const candidate = bookingPaymentBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
+  const fromProductList = route?.id === 'M40' && typeof source === 'string'
+    && /^\/products(?:\?[^#]*)?$/.test(source);
+  const productPolicyBack = route?.id === 'M49' ? purchasePolicyProductBack(pathname, state) : null;
+  const candidate = bookingPaymentBack ?? productPolicyBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromProductList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
     : orderDetail ? pathname + (/^[1-9]\d*$/.test(orderPage ?? '') ? '?page=' + orderPage : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback);
   const queryIndex = candidate.indexOf('?');
   const candidatePath = queryIndex === -1 ? candidate : candidate.slice(0, queryIndex);
@@ -116,7 +121,9 @@ export function MobileAppShell({ route, children, lookupRoute }) {
 
   return <div className={enabled ? 'pwc-phone-app' : 'pwc-phone-app-pass-through'} data-tabs={showTabs || undefined} data-route={route?.id} data-keyboard={keyboard || undefined}>
     {enabled && <header className="pwc-mobile-header">
-      {back && route.kind !== 'root' && <Link to={back} state={fromServiceList ? { restoreServiceScroll: true } : undefined} replace aria-label="Quay lại"><ArrowLeft aria-hidden="true" /></Link>}
+      {back && route.kind !== 'root' && (['M35', 'M36', 'M36B', 'M40'].includes(route.id)
+        ? <ServiceBackLink fallback={back} header />
+        : <Link to={back} state={fromServiceList ? { restoreServiceScroll: true } : fromProductList ? { restoreProductScroll: true } : undefined} replace aria-label="Quay lại"><ArrowLeft aria-hidden="true" /></Link>)}
       {route.id === 'M31' || route.id === 'M04' ? <SiteBrandMark /> : <strong>{orderDetail ? 'Chi tiết đơn mua' : route.title}</strong>}
       {role && route.id !== 'M03' && <Link className="pwc-mobile-header__bell" to="/account/notifications"
         state={{ mobileTab: active, mobileBack: pathname + search }} aria-label={count ? `Thông báo, ${count} chưa đọc` : 'Thông báo'}>

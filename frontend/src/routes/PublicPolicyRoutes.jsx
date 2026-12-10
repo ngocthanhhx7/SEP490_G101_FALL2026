@@ -2,6 +2,7 @@ import {
   PolicyIndexPage,
   PolicyArticlePage
 } from '../pages/public/policies/PolicyPages.jsx';
+import { PurchasePolicyPage } from '../pages/public/policies/PurchasePolicyPage.jsx';
 import { Link, Navigate, Route, useLocation, useParams } from 'react-router-dom';
 
 function CurrentPolicyRedirect() {
@@ -56,6 +57,7 @@ export const publicPolicyFallbackRoutes = (
 export const publicPolicyRouteElements = (
   <>
     <Route path="/policies" element={<PolicyIndexPage />} />
+    <Route path="/policies/purchase" element={<PurchasePolicyPage />} />
     <Route path="/policies/:slug" element={<PolicyArticlePage />} />
     <Route path="/policies/:slug/:version" element={<CurrentPolicyRedirect />} />
   </>

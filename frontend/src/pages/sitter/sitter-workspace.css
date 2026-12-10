@@ -26,6 +26,8 @@
 .sitter-visit-card__status[data-state="COMPLETED"] { color: #16653d; background: #dff5e8; }
 .sitter-visit-card__status[data-state="IN_PROGRESS"] { color: #1553a8; background: #dceeff; }
 .sitter-visit-card__status[data-state="ASSIGNED"] { color: #705100; background: #fdf0c6; }
+.sitter-visit-card__status[data-state="CANCELLED"] { color: var(--pwc-error); background: var(--pwc-error-surface); }
+.sitter-visit-card__status[data-state="STAFF_CLOSED"] { color: #493f57; background: #efedf3; }
 .sitter-visit-card__meta { display: flex; align-items: flex-start; gap: .55rem; color: var(--pwc-compact-muted, #62586b); }
 .sitter-visit-card__meta svg { flex: 0 0 auto; margin-top: .18rem; }
 .sitter-visit-card__footer { margin-top: .25rem; }
@@ -34,7 +36,29 @@
 .sitter-workspace-link:hover, .sitter-availability__jump a:hover { background: #e8daf6; }
 .employee-invitations > header > div { min-width: 0; }
 .employee-invitations .sitter-workspace__refresh { flex: 0 0 auto; }
-.employee-invitations .ops-table { min-width: 0; }
+.employee-invitations .ops-table { min-width: 0; border-collapse: separate; border-spacing: 0; }
+.employee-invitations .ops-table tbody tr.sitter-offer-row--urgent {
+  border: 2px solid var(--pwc-error);
+  background: #fff5f5;
+}
+.employee-invitations .ops-table tbody tr.sitter-offer-row--urgent td {
+  border-top: 2px solid var(--pwc-error);
+  border-bottom: 2px solid var(--pwc-error);
+}
+.employee-invitations .ops-table tbody tr.sitter-offer-row--urgent td:first-child {
+  border-left: 2px solid var(--pwc-error);
+}
+.employee-invitations .ops-table tbody tr.sitter-offer-row--urgent td:last-child {
+  border-right: 2px solid var(--pwc-error);
+}
+.sitter-offer-card__service { display: grid; gap: .3rem; justify-items: start; }
+.sitter-offer-card__cared-badge {
+  display: inline-flex; align-items: center; padding: .15rem .55rem;
+  border-radius: 999px; background: #ede3fa; color: #4a2370; font-size: .78rem; font-weight: 700;
+}
+.sitter-offer-card__deadline { display: grid; gap: .2rem; }
+.sitter-offer-card__remaining { color: #5e5170; font-size: .82rem; font-weight: 600; }
+.sitter-offer-card__remaining--urgent { color: var(--pwc-error); font-weight: 700; }
 .employee-invitations :is(th,td) { overflow-wrap: anywhere; }
 .employee-invitations > details > summary { min-height: 48px; padding: .65rem .8rem; background: var(--pwc-surface); border: 1px solid #e8def0; border-radius: .75rem; cursor: pointer; font-weight: 800; }
 .sitter-workspace__empty-note { color: var(--pwc-compact-muted, #62586b); }
@@ -45,6 +69,10 @@
   .employee-invitations .ops-table :is(thead, caption) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .employee-invitations .ops-table-scroll { overflow: visible; border: 0; background: transparent; }
   .employee-invitations .ops-table tr { display: grid; padding: .85rem; gap: .35rem; margin-bottom: .65rem; border-radius: .875rem; border: 1px solid #e8def0; background: var(--pwc-surface); }
+  .employee-invitations .ops-table tbody tr.sitter-offer-row--urgent { border: 2px solid var(--pwc-error); background: #fff5f5; }
+  .employee-invitations .ops-table tbody tr.sitter-offer-row--urgent td,
+  .employee-invitations .ops-table tbody tr.sitter-offer-row--urgent td:first-child,
+  .employee-invitations .ops-table tbody tr.sitter-offer-row--urgent td:last-child { border: 0; }
   .employee-invitations .ops-table td { display: block; max-width: none; padding: .15rem 0; border: 0; }
   .employee-invitations .ops-table td:nth-child(n+2):not(:last-child)::before { content: attr(data-column) ": "; font-weight: 700; }
   .employee-invitations .employee-scheduling__actions { flex-wrap: wrap; }
@@ -57,6 +85,10 @@
   padding: 1.15rem; margin-block-end: 1rem;
   box-shadow: 0 6px 20px rgb(51 28 92 / 5%);
 }
+.employee-scheduling > header.sitter-workspace__visit-summary {
+  display: grid;
+  align-items: stretch;
+}
 .sitter-workspace__visit-head {
   display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .85rem;
 }
@@ -64,13 +96,41 @@
 .sitter-workspace__visit-summary h1 { margin: 0; font-size: clamp(1.35rem, 2.5vw, 1.75rem); color: #19112b; }
 .sitter-workspace__badges { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .sitter-workspace__visit-time { margin: 0; color: #5e5170; font-size: .95rem; font-weight: 600; }
+.sitter-workspace__visit-context { margin: 0; color: #2f1f48; font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; }
+.sitter-workspace__pets-summary { display: grid; gap: .4rem; margin-top: .15rem; }
+.sitter-workspace__pet-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
+.sitter-workspace__pet-alert {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .2rem .6rem; border-radius: 999px; font-size: .82rem; font-weight: 700;
+  background: var(--pwc-warning-surface); color: var(--pwc-warning); border: 1px solid #e6c665;
+  overflow-wrap: anywhere;
+}
+.sitter-workspace__pet-alert--allergy {
+  background: var(--pwc-error-surface); color: var(--pwc-error); border-color: #f0b6bc;
+}
+.sitter-workspace__controls-wrap { display: grid; gap: .45rem; justify-items: start; }
+.sitter-workspace__action-hint {
+  margin: 0; font-size: .875rem; font-weight: 700; color: #49216a;
+  overflow-wrap: anywhere;
+}
 .sitter-visit-address {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem;
   padding-top: .75rem; border-top: 1px solid #efe8f6;
 }
-.sitter-visit-address__text { display: flex; align-items: flex-start; gap: .45rem; margin: 0; color: #2f1f48; font-weight: 600; }
+.sitter-visit-address__text { display: flex; align-items: flex-start; gap: .45rem; margin: 0; color: #2f1f48; font-weight: 600; min-width: 0; }
+.employee-scheduling p.sitter-visit-address__text { overflow-wrap: break-word; }
 .sitter-visit-address__text svg { flex: 0 0 auto; margin-top: .2rem; color: #583188; }
-.sitter-workspace__secondary-footer { margin-top: 1rem; display: flex; justify-content: flex-start; }
+.sitter-visit-address .sitter-visit-address__directions { min-height: 44px; overflow-wrap: normal; word-break: normal; }
+.sitter-visit-access {
+  display: grid; justify-items: start; gap: .65rem; width: 100%; min-width: 0;
+  box-sizing: border-box; padding: 1rem; border: 1px solid #d8c7e6; border-radius: .75rem;
+  background: #faf7fd; color: #281f35; font-family: inherit; overflow-wrap: anywhere;
+}
+.sitter-workspace .sitter-visit-access h2 { margin: 0; font: inherit; font-weight: 800; font-size: 1.1rem; }
+.sitter-visit-access p { margin: 0; font-size: 1rem; max-width: 100%; }
+.sitter-visit-access .pwc-button { min-height: 44px; max-width: 100%; white-space: normal; }
+.sitter-visit-access .sitter-visit-access__note { white-space: pre-wrap; user-select: text; color: #281f35; font-size: 1rem; }
+.sitter-workspace__secondary-footer { margin-top: 1rem; display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; }
 
 .sitter-payroll .sitter-availability__jump { margin-block: .75rem; }
 .sitter-payroll h2[id] { scroll-margin-top: 5rem; }
@@ -102,7 +162,17 @@
 .sitter-offer-decline__error { margin: 0; color: #b42318; font-size: .875rem; font-weight: 600; }
 .sitter-offer-decline__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 768px) {
-  .sitter-workspace__visit-summary { padding: .95rem; }
+  .employee-scheduling > header.sitter-workspace__visit-summary {
+    padding: .95rem;
+  }
+  .sitter-workspace__visit-head { width: 100%; min-width: 0; }
+  .sitter-workspace__visit-summary .sitter-visit-address {
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sitter-visit-address .sitter-visit-address__directions { width: 100%; }
   .sitter-offer-card__controls { margin-top: .3rem; }
   .employee-invitations .sitter-offer-card__details { width: 100%; padding-inline: .15rem; border-radius: 0; border-bottom: 1px solid #e8def0; }
   .sitter-offer-actions > .pwc-button { flex: 1 1 6rem; justify-content: center; }

@@ -1,4 +1,4 @@
-import { financeSourceModels } from '../../models/finance-source.model.js';
+import { complaintCounterModel, financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { rawOperationalCollectionOptions } from '../../models/raw-operational.storage.js';
 
@@ -8,7 +8,9 @@ const primaryIndexes = [
   ['payments', { provider: 1, providerTransactionReference: 1 }, { name: 'one_verified_bank_reference', unique: true,
     partialFilterExpression: { state: 'VERIFIED', providerTransactionReference: { $type: 'string' } } }],
   ['taxassessments', { bookingId: 1 }, { name: 'one_confirmed_booking_assessment', unique: true, partialFilterExpression: { state: 'CONFIRMED' } }],
-  ['paymentintents', { providerReference: 1 }, { name: 'payment_intent_provider_reference', unique: true }]
+  ['paymentintents', { providerReference: 1 }, { name: 'payment_intent_provider_reference', unique: true }],
+  ['cases', { kind: 1, code: 1 }, { name: 'unique_complaint_code', unique: true,
+    partialFilterExpression: { kind: 'COMPLAINT', code: { $type: 'string' } } }]
 ];
 const lookupIndexes = [
   ...['cases', 'refunds', 'visits'].map(name => [name, { bookingId: 1 }, { name: 'booking_source_lookup' }]),
@@ -21,10 +23,12 @@ const counterRefundIndex = ['refunds', { counterReceiptId: 1, providerTransactio
     providerTransactionReference: { $type: 'string' } }
 }];
 // Shared with the read-only metadata inspector; provisioning remains explicit.
-export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes, counterRefundIndex];
+export const financeSourceIndexes = [...primaryIndexes, ...lookupIndexes, counterRefundIndex,
+  ['visits', { petIds: 1, endAt: 1 }, { name: 'pet_schedule_overlap' }],
+  ['visits', { customerId: 1, state: 1 }, { name: 'visit_customer_state' }]];
 
 export async function provisionFinanceSources(connection, { legacyTasks = false } = {}) {
-  for (const model of Object.values(financeSourceModels(connection, { legacyTasks }))) {
+  for (const model of [...Object.values(financeSourceModels(connection, { legacyTasks })), complaintCounterModel(connection)]) {
     await model.createCollection(); await model.createIndexes();
   }
   for (const name of ['bookings', 'visits', 'payments', 'taxassessments', 'paymentintents', 'cases', 'refunds']) {
@@ -40,8 +44,7 @@ export async function assertFinanceSourceStorage(connection, { legacyTasks = fal
     for (const [name, keys, options] of [...primaryIndexes, counterRefundIndex]) {
       const indexes = await connection.db.collection(name).listIndexes().toArray();
       const index = indexes.find(row => row.name === options.name);
-      if (!index?.unique || JSON.stringify(index.key) !== JSON.stringify(keys)
-        || JSON.stringify(index.partialFilterExpression) !== JSON.stringify(options.partialFilterExpression)) throw new Error('Missing source index');
+      if (!matchesUniqueIndex(index, keys, options.partialFilterExpression)) throw new Error('Missing source index');
     }
     for (const [name, keys, options] of lookupIndexes) {
       const index = (await connection.db.collection(name).listIndexes().toArray()).find(row => row.name === options.name);
@@ -51,8 +54,17 @@ export async function assertFinanceSourceStorage(connection, { legacyTasks = fal
     for (const model of Object.values(financeSourceModels(connection, { legacyTasks }))) {
       const indexes = await model.collection.listIndexes().toArray();
       if (!indexes.some(row => row.name === '_id_' && row.key._id === 1)) throw new Error('Missing source collection');
-      if (model.modelName === 'CareMediaBinding' && !indexes.some(row => row.unique
-        && JSON.stringify(row.key) === JSON.stringify({ visitId: 1, kind: 1 }))) throw new Error('Missing media binding index');
+      if (model.modelName === 'CareMediaBinding'
+        && !indexes.some(row => matchesUniqueIndex(row, { visitId: 1, kind: 1 }))) throw new Error('Missing media binding index');
     }
+    const counterIndexes = await connection.db.collection('complaintcounters').listIndexes().toArray();
+    if (!counterIndexes.some(row => row.name === '_id_' && row.key._id === 1)) throw new Error('Missing complaint counter collection');
   } catch { throw new AppError(503, 'FINANCE_SOURCE_STORAGE_NOT_READY', 'Finance source storage is not provisioned'); }
+}
+
+function matchesUniqueIndex(index, keys, partialFilterExpression) {
+  return index?.unique === true && !index.hidden && !index.sparse && index.expireAfterSeconds === undefined
+    && (!index.collation || index.collation.locale === 'simple')
+    && JSON.stringify(index.key) === JSON.stringify(keys)
+    && JSON.stringify(index.partialFilterExpression) === JSON.stringify(partialFilterExpression);
 }

@@ -72,9 +72,31 @@
   padding: 0.55rem 0.95rem;
   border: 1px solid var(--vb-input-border);
   border-radius: var(--pwc-radius-control);
-  background: var(--pwc-surface);
+  background-color: var(--pwc-surface);
   color: var(--vb-ink-strong);
   font: 600 0.9rem/1.3 var(--pwc-font-body);
+}
+
+.visit-board__filters select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: var(--pwc-surface);
+  background-image: none;
+  cursor: pointer;
+}
+
+.visit-board__filters select::-ms-expand {
+  display: none;
+}
+
+.visit-board__filters select:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+}
+
+.visit-board__filters select:disabled {
+  cursor: not-allowed;
 }
 
 .visit-board__filters input[type="search"] {
@@ -99,19 +121,37 @@
 .visit-board .ops-table thead th {
   background: var(--pwc-lavender-soft);
   color: var(--pwc-ink-muted);
-  font-size: 0.8125rem;
+  font-size: 0.8rem;
   font-weight: 800;
-  padding: 0.85rem 0.95rem;
+  padding: 0.7rem 0.6rem;
   border-bottom: 1px solid var(--vb-divider);
   white-space: nowrap;
 }
 
 .visit-board .ops-table tbody td {
-  padding: 0.95rem;
+  padding: 0.75rem 0.6rem;
   border-bottom: 1px solid var(--vb-divider);
   color: var(--vb-ink-strong);
-  font-size: 0.9rem;
+  font-size: 0.86rem;
   vertical-align: middle;
+  max-width: none;
+}
+
+@container visit-board (min-width: 720px) {
+  .visit-board .ops-table td[data-column="Buổi chăm sóc"] {
+    min-width: 13.5rem;
+  }
+
+  .visit-board .ops-table td[data-column="Khu vực"],
+  .visit-board .ops-table td[data-column="Người chăm sóc"],
+  .visit-board .ops-table td[data-column="Thao tác"] {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .visit-board .ops-table .visit-board__summary > small {
+    white-space: nowrap;
+  }
 }
 
 .visit-board .ops-table tbody tr:last-child td {
@@ -121,11 +161,12 @@
 .visit-board .ops-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.25rem 0.7rem;
+  padding: 0.22rem 0.65rem;
   border-radius: 999px;
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   font-weight: 700;
   line-height: 1.35;
+  white-space: nowrap;
 }
 
 .visit-board .ops-badge--danger,
@@ -163,6 +204,18 @@
   text-decoration: none;
 }
 
+.visit-board__customer {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.ops-workspace .visit-board__booking-ref,
+.visit-board .visit-board__booking-ref {
+  display: inline-block;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
 .visit-board__booking-link {
   display: inline-flex;
   align-items: center;
@@ -186,6 +239,46 @@
 .visit-board__late {
   color: var(--pwc-error);
   font-weight: 800;
+}
+
+.visit-board__time-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--pwc-error);
+  white-space: nowrap;
+}
+
+.visit-board__time-urgent {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 700;
+  color: var(--vb-badge-waiting-ink);
+}
+
+.visit-board__urgent-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--vb-badge-waiting-bg);
+  color: var(--vb-badge-waiting-ink);
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.visit-board__unassigned {
+  color: var(--pwc-ink-muted);
+  font-size: 0.825rem;
+  white-space: nowrap;
+}
+
+.visit-board__area {
+  white-space: nowrap;
 }
 
 .visit-board__others {
@@ -221,7 +314,7 @@
 .visit-board__summary {
   display: grid;
   gap: var(--pwc-space-1);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .visit-board__summary > small {
@@ -305,14 +398,94 @@
     grid-column: 1 / -1;
   }
 
+  .visit-board .ops-table td[data-column="Thao tác"] {
+    grid-column: 1 / -1;
+    padding-top: 0.25rem;
+  }
+
+  .visit-board .ops-table td[data-column="Thao tác"]::before {
+    display: none;
+  }
+
+  .visit-board .ops-table td[data-column="Thao tác"] .visit-board__actions {
+    width: 100%;
+  }
+
+  .visit-board .ops-table td[data-column="Thao tác"] .visit-board__action-btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+    width: 100%;
+  }
+
   .visit-board .ops-table td.ops-empty {
     font-size: inherit;
   }
 
-  .visit-board__filters input[type="search"] {
+  .visit-board__filters input[type="search"],
+  .visit-board__filters select {
+    width: 100%;
+    max-width: none;
     min-width: 0;
+    flex: 1 1 100%;
   }
 }
 
-.visit-board__actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--pwc-space-1) var(--pwc-space-3); }
-.visit-board__reassign { display: inline-block; text-decoration: none; }
+.visit-board__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pwc-space-2); }
+.visit-board .ops-table .pwc-button.visit-board__action-btn,
+.visit-board td a.pwc-button.visit-board__action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.4rem 0.8rem;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.visit-board .ops-table button.pwc-button--secondary.visit-board__action-btn,
+.visit-board td a.pwc-button--secondary.visit-board__action-btn {
+  background: var(--pwc-surface);
+  color: var(--vb-link);
+  border: 1px solid #c6b7df;
+}
+.visit-board .ops-table button.pwc-button--secondary.visit-board__action-btn:hover:not(:disabled),
+.visit-board td a.pwc-button--secondary.visit-board__action-btn:hover {
+  background: #f5effc;
+  border-color: #9e86ca;
+  text-decoration: none;
+}
+.visit-board .ops-table button.pwc-button--secondary.visit-board__action-btn:disabled {
+  background: #f4f2f7;
+  color: var(--pwc-ink-muted);
+  border-color: #dfd7ec;
+}
+.visit-board__reassign { display: inline-flex; text-decoration: none; }
+.visit-board .ops-table button.visit-board__cancel-btn { color: var(--vb-badge-danger-ink); font-weight: 800; }
+.visit-board .ops-table tbody tr.visit-board__row--urgent {
+  background: #fffcf3;
+}
+.visit-board .ops-table tbody tr.visit-board__row--urgent td:first-child {
+  border-left: 4px solid #d99b16;
+}
+.visit-board .ops-table tbody tr.visit-board__row--late {
+  background: #fff1f3;
+}
+.visit-board .ops-table tbody tr.visit-board__row--late td:first-child {
+  border-left: 4px solid var(--vb-badge-danger-ink);
+}
+@container visit-board (max-width: 719px) {
+  .visit-board .ops-table tbody tr.visit-board__row--urgent {
+    border-left: 4px solid #d99b16;
+  }
+  .visit-board .ops-table tbody tr.visit-board__row--urgent td:first-child {
+    border-left: 0;
+  }
+  .visit-board .ops-table tbody tr.visit-board__row--late {
+    border-left: 4px solid var(--vb-badge-danger-ink);
+  }
+  .visit-board .ops-table tbody tr.visit-board__row--late td:first-child {
+    border-left: 0;
+  }
+}

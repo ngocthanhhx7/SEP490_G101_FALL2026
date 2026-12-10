@@ -17,8 +17,24 @@ const tabs = [
   ['ORDER_REFUNDS', 'Hoàn tiền đơn hàng']
 ];
 const orderStatusLabels = {
+  PLACED: 'Đã đặt',
+  PREPARING: 'Đang chuẩn bị',
+  READY: 'Sẵn sàng nhận',
+  HANDED_TO_CARRIER: 'Đang giao hàng',
+  DELIVERED: 'Đã giao',
+  PICKED_UP: 'Đã nhận tại cửa hàng',
+  RETURNING: 'Đang hoàn hàng',
   CANCELLED: 'Đã huỷ',
   RETURNED: 'Đã hoàn hàng'
+};
+const orderPaymentLabels = {
+  COD: 'Thanh toán khi nhận hàng (COD)',
+  PREPAID: 'Trả trước',
+  PAY_AT_SHOP: 'Thanh toán tại cửa hàng'
+};
+const orderRefundSourceLabels = {
+  FAULTY_PRODUCT_CLAIM: 'Khiếu nại sản phẩm lỗi',
+  ORDER_COMPLAINT: 'Khiếu nại đơn hàng'
 };
 const sourceLabels = {
   COMPLAINT: 'Khiếu nại',
@@ -29,11 +45,22 @@ const proposalStatusLabels = {
   APPROVED: 'Đã duyệt',
   REDUCED: 'Đã hạ số tiền',
   REJECTED: 'Đã từ chối',
-  RECORDED: 'Đã ghi nhận'
+  RECORDED: 'Đã ghi nhận',
+  TRANSFER_PENDING: 'Chờ đối soát chuyển khoản',
+  PAID: 'Đã chi trả hoàn tiền',
+  FAILED: 'Chuyển khoản thất bại'
 };
+const transferOutcomeOptions = [
+  ['CONFIRMED', 'Đã chuyển khoản thành công'],
+  ['UNKNOWN', 'Chưa xác định / Chờ đối soát'],
+  ['FAILED', 'Chuyển khoản thất bại']
+];
 const successMessages = {
   MSG134: 'Đã duyệt số tiền hoàn. Nhân viên và khách hàng đã được thông báo.',
-  MSG135: 'Đã từ chối đề xuất hoàn tiền. Nhân viên đã được thông báo.'
+  MSG135: 'Đã từ chối đề xuất hoàn tiền. Nhân viên đã được thông báo.',
+  TRANSFER_PAID: 'Đã ghi nhận chứng từ chi trả hoàn tiền.',
+  TRANSFER_PENDING: 'Đã ghi nhận trạng thái chờ đối soát chuyển khoản.',
+  TRANSFER_FAILED: 'Đã ghi nhận chuyển khoản hoàn tiền thất bại.'
 };
 
 function StatusBadge({ status }) {
@@ -267,13 +294,186 @@ function ProposalDetail({ item, api, getCsrfToken, onDecided, focus }) {
   </>;
 }
 
-function BookingRefundDetail({ item }) {
+function bookingRefundLabel(item) {
+  if (item.sourceType === 'PAYOS_LATE_PAYMENT') return 'Thanh toán đến sau hạn';
+  if (item.sourceType === 'VISIT_NO_SERVICE') return 'Buổi Không làm';
+  return item.lateFeeVnd > 0 ? 'Phí huỷ muộn ' + bookingMoney(item.lateFeeVnd) : 'Huỷ miễn phí';
+}
+
+function defaultLocalPaidAtInput() {
+  const safePast = new Date(Date.now() - 60_000);
+  const pad = n => String(n).padStart(2, '0');
+  return `${safePast.getFullYear()}-${pad(safePast.getMonth() + 1)}-${pad(safePast.getDate())}T${pad(safePast.getHours())}:${pad(safePast.getMinutes())}`;
+}
+
+function transferRecordError(error) {
+  switch (error?.code) {
+    case 'SIMULATED_REFUND_FIXTURE_ONLY':
+      return 'Không được dùng mã đối soát mô phỏng cho hoàn tiền thật.';
+    case 'SIMULATED_TRANSFER_REFERENCE_REQUIRED':
+      return 'Khoản hoàn mô phỏng bắt buộc mã chuyển khoản bắt đầu bằng COURSEWORK_SIMULATION_ONLY:.';
+    case 'TRANSFER_RECONCILIATION_REQUIRED':
+      return 'Giao dịch đang chờ đối soát chưa thể đánh dấu thất bại trực tiếp; hãy xác nhận kết quả đối soát cuối.';
+    case 'VERSION_CONFLICT':
+      return 'Thông tin khoản hoàn đã thay đổi. Hãy tải lại danh sách và thử lại.';
+    default:
+      return complaintError(error, 'Chưa lưu được đối soát hoàn tiền. Hãy kiểm tra chứng từ và thử lại.');
+  }
+}
+
+function BookingRefundTransferForm({ item, api, onTransferRecorded }) {
+  const [outcome, setOutcome] = useState('CONFIRMED');
+  const [amountText, setAmountText] = useState(() => String(item.amountVnd ?? ''));
+  const [transferReference, setTransferReference] = useState(() =>
+    item.transfer?.reference ?? (item.simulated ? 'COURSEWORK_SIMULATION_ONLY:refund:' + item.id.replace(/[^a-zA-Z0-9._:/-]/g, '-').slice(0, 64) : '')
+  );
+  const [evidenceReference, setEvidenceReference] = useState(() => item.transfer?.evidenceReference ?? '');
+  const [paidAtInput, setPaidAtInput] = useState(defaultLocalPaidAtInput);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(null), locked = useRef(false);
+
+  async function submitTransfer(event) {
+    event.preventDefault();
+    if (locked.current) return;
+    const nextErrors = {};
+    let payload = pending.current?.payload;
+
+    if (!payload) {
+      const refValue = transferReference.trim();
+      const evValue = evidenceReference.trim();
+      const parsedAmount = Number(amountText.trim());
+      let paidAtIso;
+      if (outcome === 'CONFIRMED') {
+        if (!amountText.trim() || !/^\d+$/.test(amountText.trim()) || !Number.isSafeInteger(parsedAmount) || parsedAmount < 1) {
+          nextErrors.amountVnd = 'Nhập số tiền hoàn là số nguyên đồng dương.';
+        } else if (parsedAmount !== item.amountVnd) {
+          nextErrors.amountVnd = 'Số tiền đối soát phải khớp đúng ' + bookingMoney(item.amountVnd) + '.';
+        }
+        if (!refValue) {
+          nextErrors.transferReference = 'Trường này là bắt buộc.';
+        } else if (item.simulated && !refValue.startsWith('COURSEWORK_SIMULATION_ONLY:')) {
+          nextErrors.transferReference = 'Khoản hoàn mô phỏng bắt buộc mã bắt đầu bằng COURSEWORK_SIMULATION_ONLY:.';
+        } else if (!item.simulated && (refValue.startsWith('COURSEWORK_SIMULATION_ONLY:') || evValue.startsWith('COURSEWORK_SIMULATION_ONLY:'))) {
+          nextErrors.transferReference = 'Không được dùng mã đối soát mô phỏng cho hoàn tiền thật.';
+        }
+        if (!evValue) nextErrors.evidenceReference = 'Trường này là bắt buộc.';
+        const parsedTime = Date.parse(paidAtInput);
+        if (!paidAtInput || !Number.isFinite(parsedTime)) {
+          nextErrors.paidAt = 'Chọn thời điểm chuyển khoản hợp lệ.';
+        } else if (parsedTime > Date.now() + 30_000) {
+          nextErrors.paidAt = 'Thời điểm chi trả không được ở tương lai.';
+        } else {
+          paidAtIso = new Date(parsedTime).toISOString();
+        }
+      } else if (outcome === 'FAILED') {
+        if (!evValue) nextErrors.evidenceReference = 'Chuyển khoản thất bại cần ghi nhận mã chứng từ hoặc biên nhận lỗi.';
+      }
+      setErrors(nextErrors);
+      if (Object.keys(nextErrors).length) return;
+
+      payload = {
+        refundId: item.id,
+        expectedVersion: Number.isSafeInteger(item.version) ? item.version : 0,
+        outcome,
+        ...(outcome === 'CONFIRMED' ? {
+          amountVnd: parsedAmount,
+          transferReference: refValue,
+          evidenceReference: evValue,
+          paidAt: paidAtIso
+        } : {
+          ...(Number.isSafeInteger(parsedAmount) && parsedAmount > 0 ? { amountVnd: parsedAmount } : {}),
+          ...(refValue ? { transferReference: refValue } : {}),
+          ...(evValue ? { evidenceReference: evValue } : {})
+        })
+      };
+    }
+
+    locked.current = true;
+    setBusy(true);
+    setErrors({});
+    let attempted = false;
+    try {
+      const idempotencyKey = retryKey(pending, payload);
+      pending.current.payload = payload;
+      attempted = true;
+      const response = await api.recordBookingRefundTransfer({ ...payload, idempotencyKey });
+      pending.current = null;
+      onTransferRecorded(response.data);
+    } catch (error) {
+      if (!attempted || !uncertainComplaint(error)) pending.current = null;
+      setErrors({ form: transferRecordError(error) });
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <form className="refund-processing__form" onSubmit={submitTransfer} noValidate aria-busy={busy || undefined}>
+    <h3>Đối soát chứng từ chuyển khoản hoàn tiền</h3>
+    <div>
+      <label htmlFor="refund-transfer-outcome">Kết quả đối soát</label>
+      <select id="refund-transfer-outcome" value={outcome} disabled={busy}
+        onChange={event => { setOutcome(event.target.value); setErrors({}); }}>
+        {transferOutcomeOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </div>
+    <div>
+      <label htmlFor="refund-transfer-amount">Số tiền đã chi (đ)</label>
+      <input id="refund-transfer-amount" inputMode="numeric" maxLength={16} value={amountText} disabled={busy}
+        aria-invalid={Boolean(errors.amountVnd)}
+        onChange={event => { setAmountText(event.target.value); setErrors(prev => ({ ...prev, amountVnd: null })); }} />
+      {errors.amountVnd && <p className="refund-processing__error" role="alert">{errors.amountVnd}</p>}
+    </div>
+    <div>
+      <label htmlFor="refund-transfer-reference">Mã giao dịch chuyển khoản</label>
+      <input id="refund-transfer-reference" type="text" maxLength={160} value={transferReference} disabled={busy}
+        aria-invalid={Boolean(errors.transferReference)}
+        onChange={event => { setTransferReference(event.target.value); setErrors(prev => ({ ...prev, transferReference: null })); }} />
+      <p className="refund-processing__muted">
+        {item.simulated
+          ? 'Khoản hoàn mô phỏng đồ án bắt buộc dùng tiền tố COURSEWORK_SIMULATION_ONLY:.'
+          : 'Nhập mã tham chiếu chuyển khoản ngân hàng thực tế của kế toán.'}
+      </p>
+      {errors.transferReference && <p className="refund-processing__error" role="alert">{errors.transferReference}</p>}
+    </div>
+    <div>
+      <label htmlFor="refund-evidence-reference">Mã chứng từ / sao kê</label>
+      <input id="refund-evidence-reference" type="text" maxLength={160} value={evidenceReference} disabled={busy}
+        aria-invalid={Boolean(errors.evidenceReference)}
+        onChange={event => { setEvidenceReference(event.target.value); setErrors(prev => ({ ...prev, evidenceReference: null })); }} />
+      {errors.evidenceReference && <p className="refund-processing__error" role="alert">{errors.evidenceReference}</p>}
+    </div>
+    {outcome === 'CONFIRMED' && <div>
+      <label htmlFor="refund-transfer-paid-at">Thời điểm chuyển khoản</label>
+      <input id="refund-transfer-paid-at" type="datetime-local" value={paidAtInput} disabled={busy}
+        aria-invalid={Boolean(errors.paidAt)}
+        onChange={event => { setPaidAtInput(event.target.value); setErrors(prev => ({ ...prev, paidAt: null })); }} />
+      {errors.paidAt && <p className="refund-processing__error" role="alert">{errors.paidAt}</p>}
+    </div>}
+    {errors.form && <p className="refund-processing__error" role="alert">{errors.form}</p>}
+    <div className="refund-processing__actions">
+      <Button type="submit" loading={busy}>Ghi nhận đối soát hoàn tiền</Button>
+    </div>
+  </form>;
+}
+
+function BookingRefundDetail({ item, api, onTransferRecorded }) {
   const hasBookingRoute = typeof item.bookingId === 'string' && /^[a-f0-9]{24}$/i.test(item.bookingId);
   const latePayment = item.sourceType === 'PAYOS_LATE_PAYMENT';
+  const noService = item.sourceType === 'VISIT_NO_SERVICE';
+  const currentState = item.state || 'RECORDED';
+  const canReconcile = typeof api?.recordBookingRefundTransfer === 'function'
+    && ['RECORDED', 'APPROVED', 'TRANSFER_PENDING'].includes(currentState);
+  const title = latePayment ? 'Hoàn tiền payOS đến sau hạn'
+    : noService ? 'Hoàn tiền buổi Không làm' : item.booking?.serviceName || 'Hoàn tiền huỷ lịch đặt';
   return <>
     <header className="refund-processing__detail-header">
-      <h2>{latePayment ? 'Hoàn tiền payOS đến sau hạn' : item.booking?.serviceName || 'Hoàn tiền huỷ lịch đặt'}</h2>
-      <StatusBadge status={item.state || 'RECORDED'} />
+      <h2>{title}</h2>
+      <div className="refund-processing__badges">
+        {item.simulated && <span className="refund-processing__badge-simulated">Dữ liệu mô phỏng đồ án</span>}
+        <StatusBadge status={currentState} />
+      </div>
     </header>
     <dl className="refund-processing__facts">
       <div><dt>Khách hàng</dt><dd>{item.customer?.displayName || '—'}</dd></div>
@@ -286,12 +486,23 @@ function BookingRefundDetail({ item }) {
       {item.lateFeeVnd > 0 && <div><dt>Phí huỷ muộn (30%)</dt><dd>{bookingMoney(item.lateFeeVnd)}</dd></div>}
       {item.comboDiscountAdjustmentVnd > 0 && <div><dt>Điều chỉnh giảm giá combo</dt><dd>− {bookingMoney(item.comboDiscountAdjustmentVnd)}</dd></div>}
       <div><dt>Ghi nhận lúc</dt><dd>{item.recordedAt ? complaintDeadline(item.recordedAt) : '—'}</dd></div>
-      <div><dt>{latePayment ? 'Lý do hoàn tiền' : 'Lý do huỷ'}</dt><dd>{item.reason || 'Không ghi nhận lý do'}</dd></div>
+      <div><dt>{latePayment || noService ? 'Lý do hoàn tiền' : 'Lý do huỷ'}</dt><dd>{item.reason || 'Không ghi nhận lý do'}</dd></div>
     </dl>
+    {item.transfer && <section className="refund-processing__statement">
+      <h3>Thông tin đối soát chuyển khoản</h3>
+      <p>Kết quả: <strong>{item.transfer.outcome}</strong>
+        {Number.isSafeInteger(item.transfer.amountVnd) ? ` · ${bookingMoney(item.transfer.amountVnd)}` : ''}</p>
+      {item.transfer.reference && <p>Mã giao dịch: <code>{item.transfer.reference}</code></p>}
+      {item.transfer.evidenceReference && <p>Chứng từ: <code>{item.transfer.evidenceReference}</code></p>}
+      {item.transfer.paidAt && <p className="refund-processing__muted">Chi lúc {complaintDeadline(item.transfer.paidAt)}</p>}
+    </section>}
     <p className="refund-processing__note">
       {latePayment ? 'Kế toán Paw World hoàn đủ khoản đã nhận bằng chuyển khoản ngoài hệ thống.'
-        : 'Khoản hoàn tiền từ huỷ lịch đặt đã được ghi nhận tự động theo GBR-15/GBR-17 để kế toán Paw World chi trả ngoài hệ thống.'}
+        : 'Kế toán Paw World chi trả khoản hoàn này ngoài hệ thống.'}
     </p>
+    {canReconcile && <BookingRefundTransferForm
+      key={item.id + ':' + String(item.version ?? 0) + ':' + currentState}
+      item={item} api={api} onTransferRecorded={onTransferRecorded} />}
     <div className="refund-processing__links">
       {hasBookingRoute && <Link to={'/staff/bookings/' + item.bookingId}>Xem lịch đặt</Link>}
     </div>
@@ -299,24 +510,40 @@ function BookingRefundDetail({ item }) {
 }
 
 function OrderRefundDetail({ item }) {
-  const markedAt = item.cancelledAt || item.returnedAt || item.updatedAt;
+  const markedAt = item.recordedAt || item.cancelledAt || item.returnedAt || item.updatedAt;
+  const isFaultyClaim = item.refundSource === 'FAULTY_PRODUCT_CLAIM';
+  const isOrderComplaint = item.refundSource === 'ORDER_COMPLAINT';
+  const heading = isFaultyClaim
+    ? `Khiếu nại sản phẩm lỗi ${item.sourceCode || item.code}`
+    : isOrderComplaint
+      ? `Khiếu nại đơn hàng ${item.sourceCode || item.code}`
+      : `Đơn ${item.code}`;
+  const note = isFaultyClaim
+    ? 'Khoản hoàn từ khiếu nại sản phẩm lỗi đã được Admin duyệt để kế toán Paw World chi trả ngoài hệ thống.'
+    : isOrderComplaint
+      ? 'Khoản hoàn từ khiếu nại đơn hàng đã được Admin duyệt để kế toán Paw World chi trả ngoài hệ thống.'
+      : 'Đơn hàng trả trước đã được đánh dấu hoàn tiền để kế toán Paw World chi trả ngoài hệ thống.';
   return <>
     <header className="refund-processing__detail-header">
-      <h2>Đơn {item.code}</h2>
+      <h2>{heading}</h2>
       <StatusBadge status="RECORDED" />
     </header>
     <dl className="refund-processing__facts">
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
+      {(isFaultyClaim || isOrderComplaint) && <div><dt>Mã đơn hàng</dt><dd>{item.code}</dd></div>}
+      {(isFaultyClaim || isOrderComplaint) && <div><dt>Nguồn hoàn tiền</dt><dd>{orderRefundSourceLabels[item.refundSource]}</dd></div>}
+      {isFaultyClaim && item.productName && <div><dt>Sản phẩm khiếu nại</dt><dd>{item.productName}{item.quantity ? ` (SL: ${item.quantity})` : ''}</dd></div>}
       <div><dt>Trạng thái đơn</dt><dd>{orderStatusLabels[item.status] ?? item.status}</dd></div>
+      {item.paymentMethod && (isFaultyClaim || isOrderComplaint) && <div><dt>Thanh toán</dt><dd>{orderPaymentLabels[item.paymentMethod] ?? item.paymentMethod}</dd></div>}
       <div><dt>Tổng đơn hàng</dt><dd>{bookingMoney(item.total)}</dd></div>
       <div><dt>Số tiền hoàn</dt><dd><strong>{bookingMoney(item.refundAmountVnd)}</strong></dd></div>
       <div><dt>Thời điểm ghi nhận</dt><dd>{markedAt ? complaintDeadline(markedAt) : '—'}</dd></div>
     </dl>
-    <p className="refund-processing__note">
-      Đơn hàng trả trước đã được đánh dấu hoàn tiền để kế toán Paw World chi trả ngoài hệ thống.
-    </p>
+    <p className="refund-processing__note">{note}</p>
     <div className="refund-processing__links">
       <Link to="/admin/product-orders">Xem quản lý đơn hàng</Link>
+      {isFaultyClaim && <Link to="/admin/faulty-product-claims">Xem khiếu nại sản phẩm</Link>}
+      {isOrderComplaint && item.sourceId && <Link to={'/admin/complaints?complaint=' + encodeURIComponent(item.sourceId)}>Xem khiếu nại</Link>}
     </div>
   </>;
 }
@@ -404,6 +631,14 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
     detail.retry();
   }
 
+  function onTransferRecorded(refund) {
+    const key = refund?.status === 'PAID'
+      ? 'TRANSFER_PAID'
+      : refund?.status === 'FAILED' ? 'TRANSFER_FAILED' : 'TRANSFER_PENDING';
+    setMessage(successMessages[key]);
+    bookingRefunds.retry();
+  }
+
   function tabLabel(tabKey, label) {
     if (tabKey === 'BOOKING_REFUNDS') {
       return Number.isSafeInteger(bookingRefunds.data?.total) && isBookingRefundTab
@@ -421,7 +656,7 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
   return <section className="refund-processing" aria-labelledby="refund-processing-title">
     <header className="refund-processing__header">
       <h1 id="refund-processing-title">Hoàn tiền</h1>
-      <p>Xem và quyết định các khoản hoàn tiền từ sự cố, khiếu nại, theo dõi hoàn tiền huỷ lịch đặt và hoàn tiền đơn hàng.</p>
+        <p>Xem và quyết định các khoản hoàn tiền từ sự cố, khiếu nại. Theo dõi hoàn tiền lịch đặt và đơn hàng.</p>
     </header>
     {message && <Notice state="success" title={message} />}
     <div className="refund-processing__tabs" role="tablist" aria-label="Trạng thái đề xuất hoàn tiền">
@@ -438,22 +673,29 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
         {orderRefunds.status !== 'success' && <ResourceNotice resource={orderRefunds}
           title={orderRefunds.status === 'loading' ? 'Đang tải hoàn tiền đơn hàng…' : 'Chưa tải được danh sách hoàn tiền đơn hàng'} />}
         {orderRefunds.status === 'success' && (orderRefundItems.length
-          ? <ul>{orderRefundItems.map(item => <li key={item.id}>
+          ? <ul>{orderRefundItems.map(item => {
+            const sourceLabel = orderRefundSourceLabels[item.refundSource];
+            const rowTitle = sourceLabel
+              ? [item.sourceCode, `Đơn ${item.code}`, item.customer?.displayName || 'Khách hàng'].filter(Boolean).join(' · ')
+              : [item.code, item.customer?.displayName || 'Khách hàng'].join(' · ');
+            const rowTime = item.recordedAt || item.cancelledAt || item.returnedAt;
+            return <li key={item.id}>
             <button type="button" aria-current={activeOrderRefund?.id === item.id || undefined}
               onClick={() => setSelectedOrderRefundId(item.id)}>
               <span className="refund-processing__row-title">
-                <strong>{[item.code, item.customer?.displayName || 'Khách hàng'].join(' · ')}</strong>
+                <strong>{rowTitle}</strong>
                 <StatusBadge status="RECORDED" />
               </span>
               <span className="refund-processing__muted">
                 {[
                   'Hoàn ' + bookingMoney(item.refundAmountVnd),
-                  orderStatusLabels[item.status] ?? item.status,
-                  (item.cancelledAt || item.returnedAt) ? complaintDeadline(item.cancelledAt || item.returnedAt) : null
+                  sourceLabel ?? (orderStatusLabels[item.status] ?? item.status),
+                  rowTime ? complaintDeadline(rowTime) : null
                 ].filter(Boolean).join(' · ')}
               </span>
             </button>
-          </li>)}</ul>
+          </li>;
+          })}</ul>
           : <p className="refund-processing__empty">Chưa có đơn hàng nào được đánh dấu hoàn tiền.</p>)}
       </section>
       {activeOrderRefund && <section className="refund-processing__detail" aria-label="Chi tiết hoàn tiền đơn hàng">
@@ -475,8 +717,7 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
               <span className="refund-processing__muted">
                 {[
                   item.booking?.serviceName || item.bookingId || item.counterReceiptId,
-                  item.sourceType === 'PAYOS_LATE_PAYMENT' ? 'Thanh toán đến sau hạn'
-                    : item.lateFeeVnd > 0 ? 'Phí huỷ muộn ' + bookingMoney(item.lateFeeVnd) : 'Huỷ miễn phí',
+                  bookingRefundLabel(item),
                   item.recordedAt ? complaintDeadline(item.recordedAt) : null
                 ].filter(Boolean).join(' · ')}
               </span>
@@ -485,7 +726,7 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
           : <p className="refund-processing__empty">Chưa có khoản hoàn tiền lịch đặt nào.</p>)}
       </section>
       {activeBookingRefund && <section className="refund-processing__detail" aria-label="Chi tiết hoàn tiền lịch đặt">
-        <BookingRefundDetail item={activeBookingRefund} />
+        <BookingRefundDetail item={activeBookingRefund} api={api} onTransferRecorded={onTransferRecorded} />
       </section>}
     </div> : <div className="refund-processing__columns">
       <section id="refund-tab-panel" role="tabpanel" aria-labelledby={'refund-tab-' + status}

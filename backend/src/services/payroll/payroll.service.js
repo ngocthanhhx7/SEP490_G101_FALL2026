@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { payrollModels } from '../../models/payroll.model.js';
 import { sitterApplicationModels } from '../../models/sitter-application.model.js';
 import { userModel } from '../../models/user.model.js';
-import { contractInput, advanceInput, advanceDecisionInput, statementDecisionInput, payrollAssessmentInput, payrollPageInput } from '../../validators/payroll.validator.js';
+import { contractInput, advanceInput, advanceDecisionInput, statementDecisionInput, payrollAssessmentInput, payrollPageInput, payrollAdminMatch, payrollAdvanceBalancesInput } from '../../validators/payroll.validator.js';
+import { dueAdvanceBalances } from './payroll-advance-balances.js';
 import { AppError } from '../../utils/app-error.js';
 import { fail, id } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
@@ -19,6 +20,7 @@ import { createContractDirectory } from './contract-directory.service.js';
 import { contractDisplayEndDate, readNextContractStarts } from './contract-display.service.js';
 import { cleanEmployeeCode, findActiveEmployeeCodes, resolveOrCreateEmployeeCode } from './employee-code.service.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
+import { loadFixtureUserIds } from '../fixture-isolation.service.js';
 
 const DAY_MS = 86400000;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -135,6 +137,58 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       fail('PAYROLL_POLICY_REQUIRED', 'Employee payroll policy awaits confirmation', 409);
     return value;
   }
+  async function recordContractVersion(actor, body, key, link) {
+    role(actor, 'ADMIN'); const input = { ...contractInput(body, { checkPolicyBase: false }), ...(link?.fields ?? {}) };
+    const approved = await policyFor('CONTRACT');
+    const policyBaseKey = input.employmentType === 'FULL_TIME' ? 'fullTimeMonthlyBaseVnd' : 'partTimeMonthlyBaseVnd';
+    const expectedBaseVnd = approved[policyBaseKey];
+    if (!Number.isSafeInteger(expectedBaseVnd) || expectedBaseVnd < 1) {
+      fail('PAYROLL_POLICY_REQUIRED', 'Employee payroll policy awaits confirmation', 409);
+    }
+    if (input.monthlyBaseVnd !== expectedBaseVnd) {
+      fail('VALIDATION_FAILED', input.employmentType === 'FULL_TIME' ? 'Full-time agreement mismatch' : 'Part-time agreement mismatch');
+    }
+    if (input.salaryBasis !== approved.salaryBasis) fail('PAYROLL_POLICY_REQUIRED', 'Salary basis mismatch', 409);
+    if (input.employmentType === 'PART_TIME' && input.weeklyMinutes !== 1200) fail('VALIDATION_FAILED', 'Part-time contract is twenty hours per week');
+    if (input.signedAt > now()) fail('VALIDATION_FAILED', 'Contract signature cannot be future dated');
+    const minMonthly = [5310000, 4730000, 4140000, 3700000][input.workplaceRegion - 1];
+    const minHourly = [25500, 22700, 20000, 17800][input.workplaceRegion - 1];
+    if (input.salaryBasis === 'GROSS' && ((input.employmentType === 'FULL_TIME' && input.monthlyBaseVnd < minMonthly) ||
+      BigInt(input.monthlyBaseVnd) * 12n * 60n < BigInt(minHourly) * BigInt(input.weeklyMinutes) * 52n)) fail('BELOW_MINIMUM_WAGE', 'Contract hours exceed supported salary', 422);
+    return command(actor, 'CONTRACT', key, input, async session => {
+      await employeeGuard(input.employeeId, session);
+      const user = await User.findOne({ _id: input.employeeId, state: 'ACTIVE', roles: 'PET_SITTER' }).session(session).lean();
+      const application = await SitterApplication.exists({ provisionedUserId: input.employeeId, state: 'APPROVED' }).session(session);
+      if (!user || !application) fail('APPROVED_EMPLOYEE_REQUIRED', 'Approved employee required', 409);
+      const prior = await models.EmploymentContract.findOne({ employeeId: input.employeeId }).sort({ version: -1 }).session(session).lean();
+      if ((prior?.version ?? 0) !== input.expectedVersion) fail('VERSION_CONFLICT', 'Contract changed', 409);
+      if (prior && input.effectiveAt <= prior.effectiveAt) {
+        throw new AppError(422, 'VALIDATION_FAILED', 'Contract versions must progress in time', {
+          reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR',
+          sitterName: user.displayName,
+          effectiveAt: prior.effectiveAt.toISOString()
+        });
+      }
+      const shopReservations = await groomingOccupancy({ connection, sitterIds: [input.employeeId], from: input.effectiveAt, session });
+      if (shopReservations.some(row => input.employmentType !== 'FULL_TIME' || input.endsAt && row.endAt > input.endsAt
+        || prior && input.weeklyMinutes < prior.weeklyMinutes))
+        fail('CONFIRMED_VISIT_CONFLICT', 'Review reserved shop appointments before reducing contract coverage', 409);
+      const preceding = prior?.supersededAt
+        ? await models.EmploymentContract.findOne({ employeeId: input.employeeId, supersededAt: null })
+          .sort({ effectiveAt: -1, version: -1 }).session(session).lean()
+        : prior;
+      if (preceding && (!preceding.endsAt || preceding.endsAt >= input.effectiveAt)) {
+        const endsOn = vietnamDate(new Date(input.effectiveAt.getTime() - DAY_MS));
+        await models.EmploymentContract.updateOne({ _id: preceding._id }, { $set: { endsOn, endsAt: input.effectiveAt } }, { session });
+      }
+      const { expectedVersion, ...fields } = input;
+      const employeeCode = await resolveOrCreateEmployeeCode({ connection, employeeId: input.employeeId, clock: () => now().getTime(), session });
+      const [record] = await models.EmploymentContract.create([{ ...fields, employeeCode, version: expectedVersion + 1, verifiedBy: actor.userId, recordedAt: now() }], { session });
+      if (link) await link.onRecorded(record, session);
+      await event(actor, input.employeeId, record._id, 'CONTRACT_RECORDED', 'Admin verified signed contract', session);
+      return { id: String(record._id), version: record.version };
+    });
+  }
   return {
     ...createPayrollAdjustmentService({ connection, models, role, command, employeeGuard, claimTransfer, event, page, now }),
     models,
@@ -143,6 +197,12 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       return listContracts(query, now());
     },
     payrollEmployees: actor => draftService.employees(actor),
+    async advanceBalances(actor, query) {
+      role(actor, 'ADMIN');
+      const input = payrollAdvanceBalancesInput(query);
+      await assertPayrollStorage(connection);
+      return { items: await dueAdvanceBalances(models, input.employeeId, input.month) };
+    },
     previewStatement: (actor, body) => draftService.preview(actor, body),
     async prepareAutomaticStatement(actor, body, key) {
       role(actor, 'ADMIN');
@@ -152,58 +212,20 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       if (replay) { if (replay.sourceRequestHash !== hash(body)) fail('IDEMPOTENCY_KEY_REUSED', 'Operation key reused', 409); return replay.result; }
       const preview = await draftService.preview(actor, body.input);
       if (preview.sourceHash !== body.sourceHash) fail('PAYROLL_SOURCE_CHANGED', 'Sources changed; preview again', 409);
+      if (preview.reviewRequired) fail('PAYROLL_RECONCILIATION_REQUIRED', 'Complete KPI and advance review before preparing', 409);
       return this.prepareStatement(actor, preview.assessment, key, { input: body.input, sourceHash: body.sourceHash });
     },
-    async recordContract(actor, body, key) {
-      role(actor, 'ADMIN'); const input = contractInput(body, { checkPolicyBase: false });
-      const approved = await policyFor('CONTRACT');
-      const policyBaseKey = input.employmentType === 'FULL_TIME' ? 'fullTimeMonthlyBaseVnd' : 'partTimeMonthlyBaseVnd';
-      const expectedBaseVnd = approved[policyBaseKey];
-      if (!Number.isSafeInteger(expectedBaseVnd) || expectedBaseVnd < 1) {
-        fail('PAYROLL_POLICY_REQUIRED', 'Employee payroll policy awaits confirmation', 409);
-      }
-      if (input.monthlyBaseVnd !== expectedBaseVnd) {
-        fail('VALIDATION_FAILED', input.employmentType === 'FULL_TIME' ? 'Full-time agreement mismatch' : 'Part-time agreement mismatch');
-      }
-      if (input.salaryBasis !== approved.salaryBasis) fail('PAYROLL_POLICY_REQUIRED', 'Salary basis mismatch', 409);
-      if (input.employmentType === 'PART_TIME' && input.weeklyMinutes !== 1200) fail('VALIDATION_FAILED', 'Part-time contract is twenty hours per week');
-      if (input.signedAt > now()) fail('VALIDATION_FAILED', 'Contract signature cannot be future dated');
-      const minMonthly = [5310000, 4730000, 4140000, 3700000][input.workplaceRegion - 1];
-      const minHourly = [25500, 22700, 20000, 17800][input.workplaceRegion - 1];
-      if (input.salaryBasis === 'GROSS' && ((input.employmentType === 'FULL_TIME' && input.monthlyBaseVnd < minMonthly) ||
-        BigInt(input.monthlyBaseVnd) * 12n * 60n < BigInt(minHourly) * BigInt(input.weeklyMinutes) * 52n)) fail('BELOW_MINIMUM_WAGE', 'Contract hours exceed supported salary', 422);
-      return command(actor, 'CONTRACT', key, input, async session => {
-        await employeeGuard(input.employeeId, session);
-        const user = await User.findOne({ _id: input.employeeId, state: 'ACTIVE', roles: 'PET_SITTER' }).session(session).lean();
-        const application = await SitterApplication.exists({ provisionedUserId: input.employeeId, state: 'APPROVED' }).session(session);
-        if (!user || !application) fail('APPROVED_EMPLOYEE_REQUIRED', 'Approved employee required', 409);
-        const prior = await models.EmploymentContract.findOne({ employeeId: input.employeeId }).sort({ version: -1 }).session(session).lean();
-        if ((prior?.version ?? 0) !== input.expectedVersion) fail('VERSION_CONFLICT', 'Contract changed', 409);
-        if (prior && input.effectiveAt <= prior.effectiveAt) {
-          throw new AppError(422, 'VALIDATION_FAILED', 'Contract versions must progress in time', {
-            reasonCode: 'CONTRACT_EFFECTIVE_DATE_NOT_AFTER_PRIOR',
-            sitterName: user.displayName,
-            effectiveAt: prior.effectiveAt.toISOString()
-          });
-        }
-        const shopReservations = await groomingOccupancy({ connection, sitterIds: [input.employeeId], from: input.effectiveAt, session });
-        if (shopReservations.some(row => input.employmentType !== 'FULL_TIME' || input.endsAt && row.endAt > input.endsAt
-          || prior && input.weeklyMinutes < prior.weeklyMinutes))
-          fail('CONFIRMED_VISIT_CONFLICT', 'Review reserved shop appointments before reducing contract coverage', 409);
-        const preceding = prior?.supersededAt
-          ? await models.EmploymentContract.findOne({ employeeId: input.employeeId, supersededAt: null })
-            .sort({ effectiveAt: -1, version: -1 }).session(session).lean()
-          : prior;
-        if (preceding && (!preceding.endsAt || preceding.endsAt >= input.effectiveAt)) {
-          const endsOn = vietnamDate(new Date(input.effectiveAt.getTime() - DAY_MS));
-          await models.EmploymentContract.updateOne({ _id: preceding._id }, { $set: { endsOn, endsAt: input.effectiveAt } }, { session });
-        }
-        const { expectedVersion, ...fields } = input;
-        const employeeCode = await resolveOrCreateEmployeeCode({ connection, employeeId: input.employeeId, clock: () => now().getTime(), session });
-        const [record] = await models.EmploymentContract.create([{ ...fields, employeeCode, version: expectedVersion + 1, verifiedBy: actor.userId, recordedAt: now() }], { session });
-        await event(actor, input.employeeId, record._id, 'CONTRACT_RECORDED', 'Admin verified signed contract', session);
-        return { id: String(record._id), version: record.version };
-      });
+    recordContract(actor, body, key) {
+      return recordContractVersion(actor, body, key, null);
+    },
+    /**
+     * Records the next contract version from a replacement document that both parties signed.
+     * `link.fields` are stored on the contract and fingerprinted; `link.onRecorded(record, session)` runs in the same
+     * transaction so the document can only reach its recorded state together with the contract version.
+     */
+    recordSignedReplacement(actor, body, key, link) {
+      if (!link?.fields?.documentId || typeof link.onRecorded !== 'function') throw new TypeError('Signed document link required');
+      return recordContractVersion(actor, body, key, link);
     },
     async own(actor, query) {
       role(actor, 'PET_SITTER'); const input = payrollPageInput(query, true);
@@ -220,12 +242,21 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         { limit: input.limit, cursor: input.statementCursor }, 'periodEnd', 'own-statements', publicStatement);
       const adjustments = await page(models.PayrollAdjustment, { employeeId: actor.userId }, actor,
         { limit: input.limit, cursor: input.adjustmentCursor }, 'requestedAt', 'own-adjustments', publicPayrollAdjustment);
+      // Resolve only the bounded page's owned statement references, independently of statement pagination.
+      const adjustmentStatements = adjustments.items.length ? await models.PayrollStatement.find({
+        employeeId: actor.userId, _id: { $in: adjustments.items.map(row => row.statementId) }
+      }).select('reference periodStart periodEnd').maxTimeMS(5000).lean() : [];
+      const statementById = new Map(adjustmentStatements.map(row => [String(row._id), row]));
       return { contracts: contracts.map(c => ({ id: String(c._id), version: c.version, employmentType: c.employmentType, salaryBasis: c.salaryBasis,
         monthlyBaseVnd: c.monthlyBaseVnd, payCycle: c.payCycle, weeklyMinutes: c.weeklyMinutes, workScheduleMode: c.workScheduleMode, minimumWeeklyMinutes: c.minimumWeeklyMinutes, signedAt: c.signedAt, effectiveAt: c.effectiveAt, endsAt: c.endsAt ?? null,
         endsOn: contractDisplayEndDate(c, nextStarts.get(String(c._id))) })),
-        activeContractId: active ? String(active._id) : null, advances: advances.items, statements: statements.items,
+        currentMonth: payrollMonth(asOf), activeContractId: active ? String(active._id) : null, advances: advances.items, statements: statements.items,
         advanceNextCursor: advances.nextCursor, statementNextCursor: statements.nextCursor,
-        adjustments: adjustments.items, adjustmentNextCursor: adjustments.nextCursor };
+        adjustments: adjustments.items.map(row => {
+          const statement = statementById.get(row.statementId);
+          return { ...row, statementReference: statement?.reference ?? null,
+            statementPeriodStart: statement?.periodStart ?? null, statementPeriodEnd: statement?.periodEnd ?? null };
+        }), adjustmentNextCursor: adjustments.nextCursor };
     },
     async submitAdvance(actor, body, key) {
       role(actor, 'PET_SITTER'); const input = advanceInput(body);
@@ -287,10 +318,12 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
     },
     async overview(actor) {
       role(actor, 'ADMIN');
-      const [statements, advances] = await Promise.all([
+      const [statements, advances, fixtureEmployees] = await Promise.all([
         models.PayrollStatement.aggregate([{ $group: { _id: '$status', count: { $sum: 1 }, amountVnd: { $sum: '$breakdown.payableVnd' } } }]).option({ maxTimeMS: 5000 }),
-        models.SalaryAdvance.aggregate([{ $match: { status: 'SUBMITTED' } }, { $group: { _id: null, count: { $sum: 1 } } }]).option({ maxTimeMS: 5000 })
+        models.SalaryAdvance.aggregate([{ $match: { status: 'SUBMITTED' } }, { $group: { _id: null, count: { $sum: 1 } } }]).option({ maxTimeMS: 5000 }),
+        models.PayrollStatement.distinct('employeeId').catch(() => [])
       ]);
+      const fixtureIds = await loadFixtureUserIds(connection, fixtureEmployees);
       const summary = { total: 0, prepared: 0, awaitingPaymentVnd: 0, pendingAdvances: advances[0]?.count ?? 0 };
       for (const row of statements) {
         summary.total += row.count;
@@ -305,7 +338,7 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
         fullTimeMonthlyBaseVnd: Number.isSafeInteger(rawPolicy?.fullTimeMonthlyBaseVnd) && rawPolicy.fullTimeMonthlyBaseVnd >= 1 ? rawPolicy.fullTimeMonthlyBaseVnd : null,
         partTimeMonthlyBaseVnd: Number.isSafeInteger(rawPolicy?.partTimeMonthlyBaseVnd) && rawPolicy.partTimeMonthlyBaseVnd >= 1 ? rawPolicy.partTimeMonthlyBaseVnd : null
       };
-      return { summary, payPolicy, asOf: now() };
+      return { summary, payPolicy, ...(fixtureIds.size > 0 ? { hasSimulatedDemo: true } : {}), asOf: now() };
     },
     async prepareStatement(actor, body, key, sourceDraft) {
       role(actor, 'ADMIN'); const input = payrollAssessmentInput(body); await policyFor('STATEMENT');
@@ -316,7 +349,11 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       if (input.periodEnd > monthEnd) fail('VALIDATION_FAILED', 'Split cross-month work into separate assessments');
       return command(actor, 'STATEMENT', key, { ...input, ...(sourceDraft ? { sourceDraft } : {}) }, async session => {
         await employeeGuard(input.employeeId, session);
-        if (sourceDraft && (await draftService.preview(actor, sourceDraft.input, session)).sourceHash !== sourceDraft.sourceHash) fail('PAYROLL_SOURCE_CHANGED', 'Sources changed; preview again', 409);
+        if (sourceDraft) {
+          const verified = await draftService.preview(actor, sourceDraft.input, session);
+          if (verified.sourceHash !== sourceDraft.sourceHash) fail('PAYROLL_SOURCE_CHANGED', 'Sources changed; preview again', 409);
+          if (verified.reviewRequired) fail('PAYROLL_RECONCILIATION_REQUIRED', 'Complete KPI and advance review before preparing', 409);
+        }
         const contract = await currentContract(input.employeeId, session, input.periodStart);
         if (contract.payCycle !== 'MONTHLY') fail('PAYROLL_CONTRACT_CYCLE_REVIEW_REQUIRED', 'Verify a signed monthly-pay contract before preparing payroll', 409);
         if (contract.endsAt && contract.endsAt < input.periodEnd) fail('CONTRACT_REQUIRED', 'Split period at contract end', 409);
@@ -343,13 +380,14 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
             reportBps: monthlyCredits.length ? Math.floor(monthlyCredits.filter(c => c.reportsComplete).length * 10000 / monthlyCredits.length) : 0,
             seriousViolationConfirmed: input.seriousViolationConfirmed } };
         const repayments = [];
+        const advanceBalances = input.advanceRepayments.length
+          ? new Map((await dueAdvanceBalances(models, input.employeeId, monthKey, session)).map(row => [row.id, row]))
+          : new Map();
         for (const installment of input.advanceRepayments) {
-          const advance = await models.SalaryAdvance.findOne({ _id: installment.advanceId, employeeId: input.employeeId, status: 'PAID', settlementPeriod: { $lte: monthKey } }).session(session).lean();
+          const advance = advanceBalances.get(installment.advanceId.toLowerCase());
           if (!advance) fail('RESOURCE_NOT_FOUND', 'Paid advance unavailable for agreed settlement', 404);
-          const related = await models.PayrollStatement.find({ employeeId: input.employeeId, advanceIds: advance._id, status: { $ne: 'VOIDED' } }).session(session).lean();
-          const already = related.reduce((sum, s) => sum + (s.breakdown.advanceAllocations ?? []).filter(a => a.advanceId === installment.advanceId).reduce((n, a) => n + a.amountVnd, 0), 0);
-          if (already + installment.amountVnd > advance.amountVnd) fail('ADVANCE_RECONCILIATION_REQUIRED', 'Advance repayment exceeds amount paid', 409);
-          repayments.push({ advanceId: installment.advanceId, amountVnd: installment.amountVnd });
+          if (installment.amountVnd > advance.remainingVnd) fail('ADVANCE_RECONCILIATION_REQUIRED', 'Advance repayment exceeds amount paid', 409);
+          repayments.push({ advanceId: advance.id, amountVnd: installment.amountVnd });
         }
         const breakdown = { ...calculateEmployeePayroll({ ...baseInput, paidAdvanceVnd: repayments.reduce((sum, a) => sum + a.amountVnd, 0) }), advanceAllocations: repayments };
         if (existing.reduce((sum, s) => sum + s.breakdown.baseVnd, 0) + breakdown.baseVnd > contract.monthlyBaseVnd)
@@ -391,15 +429,31 @@ export function createPayrollService({ connection, policy, clock = () => new Dat
       });
     },
     async listStatements(actor, query) {
-      role(actor, 'ADMIN'); const input = payrollPageInput(query);
+      role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'statements');
       await assertPayrollStorage(connection);
-      return page(models.PayrollStatement, {}, actor, input, 'periodEnd', 'admin-statements', publicStatement);
+      const result = await page(models.PayrollStatement, payrollAdminMatch(input, 'statements'), actor, input, 'periodEnd', 'admin-statements', publicStatement);
+      const fixtureIds = await loadFixtureUserIds(connection, result.items.map(row => row.employeeId));
+      if (!fixtureIds.size) return result;
+      return {
+        ...result,
+        hasSimulatedDemo: true,
+        items: result.items.map(row => (fixtureIds.has(String(row.employeeId)) ? { ...row, simulatedDemo: true } : row))
+      };
     },
     async listAdvances(actor, query) {
-      role(actor, 'ADMIN'); const input = payrollPageInput(query);
+      role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'advances');
       await assertPayrollStorage(connection);
-      return page(models.SalaryAdvance, input.view === 'HISTORY' ? {} : { status: { $in: ['SUBMITTED', 'APPROVED'] } }, actor,
+      const match = payrollAdminMatch(input, 'advances');
+      if (input.view !== 'HISTORY') match.status = input.status ? { $in: ['SUBMITTED', 'APPROVED'].filter(status => status === input.status) } : { $in: ['SUBMITTED', 'APPROVED'] };
+      const result = await page(models.SalaryAdvance, match, actor,
         input, 'requestedAt', 'admin-advances', row => ({ ...publicAdvance(row), employeeId: String(row.employeeId) }), advanceConsentSelect);
+      const fixtureIds = await loadFixtureUserIds(connection, result.items.map(row => row.employeeId));
+      if (!fixtureIds.size) return result;
+      return {
+        ...result,
+        hasSimulatedDemo: true,
+        items: result.items.map(row => (fixtureIds.has(String(row.employeeId)) ? { ...row, simulatedDemo: true } : row))
+      };
     }
   };
 }

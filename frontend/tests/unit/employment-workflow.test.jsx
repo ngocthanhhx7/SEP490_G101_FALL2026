@@ -55,6 +55,30 @@ test('automatic payroll chooses employees by name, derives preview and preserves
   const writes=request.mock.calls.filter(([path])=>path.endsWith('/from-sources'));expect(writes[0]).toEqual(writes[1]);
 });
 
+test('UC76 blocks saving incomplete review and re-previews confirmed KPI and advances before save',async()=>{
+  const base={sourceHash:'a'.repeat(64),breakdown:{baseVnd:10000000,payableVnd:10000000},scheduledMonthMinutes:10400,plannedPeriodMinutes:10400,paidPeriodMinutes:10400,serviceCredits:1,contract:{},warnings:[],calendar:[],
+    kpiReview:{required:true,completedMinutes:60,onTimeBps:10000,reportBps:10000,targetMinutes:0},
+    advanceReview:{required:true,items:[{id:'d'.repeat(24),agreementReference:'TU-202611-000001',settlementPeriod:'2026-11',amountVnd:1000000,allocatedVnd:0,remainingVnd:1000000}]},reviewRequired:true};
+  const request=jest.fn(async(path,options)=>{
+    if(path==='/payroll/employees')return {data:{items:[{id:application.id,displayName:'Synthetic employee',automaticReady:true}]}};
+    if(path.endsWith('/preview'))return {data:options.body.advancesReviewed?{...base,sourceHash:'b'.repeat(64),reviewRequired:false,kpiReview:{...base.kpiReview,required:false,targetMinutes:60},advanceReview:{...base.advanceReview,required:false},breakdown:{...base.breakdown,bonusVnd:1000000,paidAdvanceVnd:1000000}}:base};
+    return {data:{id:'b'.repeat(24),status:'PREPARED'}};
+  });
+  render(<AutomaticPayrollForm request={request}/>);
+  await screen.findByRole('option',{name:/Synthetic employee/});
+  fireEvent.submit(screen.getByRole('button',{name:'Tạo bản nháp và xem cách tính'}).closest('form'));
+  const save=await screen.findByRole('button',{name:'Lập phiếu chờ duyệt từ bản này'});
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Mục tiêu phút chăm sóc tháng đã duyệt'),{target:{value:'60'}});
+  fireEvent.change(screen.getByLabelText('Kết luận vi phạm nghiêm trọng trong tháng'),{target:{value:'no'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:/đồng ý đưa toàn bộ khoản đến hạn/}));
+  fireEvent.click(screen.getByRole('button',{name:'Cập nhật bản nháp sau đối chiếu'}));
+  await waitFor(()=>expect(save).toBeEnabled());
+  fireEvent.click(save);
+  await screen.findByText('Đã lập phiếu chờ duyệt từ nguồn đã kiểm tra.');
+  expect(request.mock.calls.find(([path])=>path.endsWith('/from-sources'))[1].body).toMatchObject({sourceHash:'b'.repeat(64),input:{kpiReviewed:true,kpiTargetMinutes:60,seriousViolationConfirmed:false,advancesReviewed:true}});
+});
+
 test.each([['FULL_TIME',2400,'40'],['PART_TIME',1200,'20']])('minimum contract %s prints hours without a fixed daily calendar', (employmentType,minimumWeeklyMinutes,hours)=>{
   const {container}=render(<EmploymentContractPrint document={{reference:'HDLD-SYNTHETIC',employeeCode:'NV-SYNTHETIC',termsHash:'c'.repeat(64),state:'ISSUED',terms:{...terms,weekdays:undefined,dailyMinutes:undefined,employmentType,workScheduleMode:'SELF_REGISTERED',minimumWeeklyMinutes}}}/>);
   expect(container.textContent).toContain(hours+' giờ/tuần');
@@ -226,9 +250,11 @@ test('legal entity fields have no invented defaults and must be supplied before 
  fireEvent.click(await screen.findByRole('button',{name:'Soạn hợp đồng'}));
  for(const label of ['Tên pháp lý bên Paw World Care','Mã đăng ký/MST bên sử dụng lao động','Địa chỉ đăng ký','Căn cứ thẩm quyền / ủy quyền','Địa điểm ký']){
    expect(screen.getByLabelText(label)).toHaveValue('');
-   expect(screen.getByLabelText(label)).toHaveAttribute('required');
+   expect(screen.getByLabelText(label)).not.toHaveAttribute('required');
  }
  fireEvent.submit(screen.getByRole('button',{name:'Lưu bản nháp hợp đồng'}).closest('form'));
+ expect(screen.getAllByText('Trường này là bắt buộc.').length).toBeGreaterThan(0);
+ expect(screen.queryByText(/Vui lòng bổ sung thông tin/)).not.toBeInTheDocument();
  expect(api.save).not.toHaveBeenCalled();
 });
 
@@ -291,5 +317,117 @@ test('adjusted effective date is visible without rewriting signed printable term
   const api = {get:jest.fn().mockResolvedValue({current:doc,history:[],recordedContract:{version:2,effectiveOn:'2026-11-12'}})};
   render(<EmploymentContractEditor application={{...application,state:'APPROVED'}} api={api}/>);
   expect(await screen.findByText(/Ngày hiệu lực đã điều chỉnh trên hệ thống: 2026-11-12/)).toBeVisible();
-  expect(screen.getAllByText(/2026-11-13/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/13\/11\/2026/).length).toBeGreaterThan(0);
+});
+
+test('contract form uses noValidate with custom Vietnamese errors and no native required/min/max attributes', async () => {
+  const api = {
+    get: jest.fn().mockResolvedValue({
+      current: null,
+      history: [],
+      prefill: { terms: { ...terms, signingPlace: '', effectiveOn: '', workplaceRegion: undefined }, sources: {}, warnings: [] }
+    }),
+    save: jest.fn()
+  };
+  const { container } = render(<EmploymentContractEditor application={application} api={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Soạn hợp đồng' }));
+  const form = container.querySelector('form');
+  expect(form).toHaveAttribute('novalidate');
+  expect(form.querySelectorAll('[required], [min], [max]')).toHaveLength(0);
+  expect(screen.getByText('Lấy theo chính sách lương đã duyệt cho loại hợp đồng, không nhập tay. Muốn đổi mức lương, cập nhật chính sách lương rồi soạn lại hợp đồng.')).toBeVisible();
+  expect(screen.queryByText(/GBR-31/)).not.toBeInTheDocument();
+
+  // Empty required fields (text, date, select, term months) -> MSG01
+  fireEvent.submit(form);
+  const summary = await screen.findByRole('alert');
+  expect(summary).toHaveTextContent('Thời hạn (tháng): Trường này là bắt buộc.');
+  expect(summary).toHaveTextContent('Địa điểm ký: Trường này là bắt buộc.');
+  expect(summary).toHaveTextContent('Ngày bắt đầu hiệu lực: Trường này là bắt buộc.');
+  expect(summary).toHaveTextContent('Vùng lương nơi hoạt động: Trường này là bắt buộc.');
+  expect(screen.queryByText(/Vui lòng bổ sung thông tin/)).not.toBeInTheDocument();
+  expect(api.save).not.toHaveBeenCalled();
+
+  // Whitespace-only input counts as empty -> MSG01
+  fireEvent.change(screen.getByLabelText('Địa điểm ký'), { target: { value: '   ' } });
+  fireEvent.change(screen.getByLabelText('Ngày bắt đầu hiệu lực'), { target: { value: '2026-12-15' } });
+  fireEvent.change(screen.getByLabelText('Vùng lương nơi hoạt động'), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText('Thời hạn (tháng)'), { target: { value: '12' } });
+  fireEvent.submit(form);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Địa điểm ký: Trường này là bắt buộc.');
+  expect(document.getElementById('contract-error-signingPlace')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(api.save).not.toHaveBeenCalled();
+
+  // Out-of-range term months (0, -2, 1.5, 37) -> Vietnamese range message
+  fireEvent.change(screen.getByLabelText('Địa điểm ký'), { target: { value: 'Hà Nội' } });
+  for (const invalidMonths of ['0', '-2', '1.5', '37']) {
+    fireEvent.change(screen.getByLabelText('Thời hạn (tháng)'), { target: { value: invalidMonths } });
+    fireEvent.submit(form);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Thời hạn (tháng): Thời hạn hợp đồng phải từ 1 đến 36 tháng.');
+    expect(document.getElementById('contract-error-endsOn')).toHaveTextContent('Thời hạn hợp đồng phải từ 1 đến 36 tháng.');
+  }
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+test('signed verification form uses noValidate and shows MSG01 without native required attributes', async () => {
+  const doc = { id: 'b'.repeat(24), terms, reference: 'HDLD-SYNTHETIC', employeeCode: 'NV-SYNTHETIC', revision: 1, termsHash: 'c'.repeat(64), templateVersion: 'PWC-VN-LABOUR-2026-11-05-v2', state: 'ISSUED' };
+  const api = { get: jest.fn().mockResolvedValue({ current: doc, history: [] }), decide: jest.fn() };
+  const { container } = render(<EmploymentContractEditor application={application} api={api} />);
+  await screen.findByRole('button', { name: 'Xác nhận hợp đồng hai bên đã ký' });
+  const form = container.querySelector('form');
+  expect(form).toHaveAttribute('novalidate');
+  expect(form.querySelectorAll('[required], [min], [max]')).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText('Vị trí lưu bản gốc / hồ sơ ký'), { target: { value: '   ' } });
+  fireEvent.submit(form);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ngày hai bên đã ký: Trường này là bắt buộc.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Vị trí lưu bản gốc: Trường này là bắt buộc.');
+  expect(document.getElementById('contract-error-archiveReference')).toHaveTextContent('Trường này là bắt buộc.');
+  expect(api.decide).not.toHaveBeenCalled();
+});
+
+test('EmploymentContractPrint formats all dates as dd/mm/yyyy, localizes schedule/salary, removes double dots, and preserves replacement/footer lines', () => {
+  const doc = {
+    reference: 'HDLD-2026-000001-02',
+    employeeCode: 'NV-2026-000001',
+    replacesReference: 'HDLD-2026-000001',
+    templateVersion: 'PWC-VN-LABOUR-2026-11-05-v2',
+    revision: 2,
+    termsHash: 'a'.repeat(64),
+    state: 'ISSUED',
+    terms: {
+      ...terms,
+      dateOfBirth: '1996-05-15',
+      identityIssuedOn: '2022-03-10',
+      effectiveOn: '2026-12-15',
+      endsOn: '2027-12-15',
+      plannedSigningOn: '2026-12-08',
+      termType: 'FIXED',
+      employmentType: 'PART_TIME',
+      workScheduleMode: 'SELF_REGISTERED',
+      minimumWeeklyMinutes: 1200,
+      monthlyBaseVnd: 3000000,
+      monthlyAllowanceVnd: 500000,
+      payMethod: 'Chuyển khoản vào tài khoản do người lao động đăng ký; bên sử dụng lao động chịu phí mở tài khoản và chuyển lương theo luật.',
+      paySchedule: 'Ngày 15 hàng tháng.',
+      employerAddress: 'Số 18 Nguyễn Trãi, Hà Nội.',
+      authorityBasis: 'Giấy chứng nhận đăng ký doanh nghiệp.'
+    }
+  };
+  const { container, rerender } = render(<EmploymentContractPrint document={doc} />);
+  const text = container.textContent;
+  expect(text).toContain('Ngày sinh: 15/05/1996.');
+  expect(text).toContain('cấp ngày 10/03/2022');
+  expect(text).toContain('từ 15/12/2026 đến trước ngày 15/12/2027');
+  expect(text).toContain('ngày 08/12/2026.');
+  expect(text).toContain('20 giờ/tuần (không trọn thời gian)');
+  expect(text).not.toContain('part time');
+  expect(text).not.toContain('full time');
+  expect(text).not.toContain('(GROSS)');
+  expect(text).not.toContain('..');
+  expect(text).toContain('chuyển lương theo luật. Kỳ trả: hằng tháng.');
+  expect(text).toContain('Hợp đồng này thay thế hợp đồng số HDLD-2026-000001 kể từ ngày hiệu lực ghi tại Điều 1.');
+  expect(container.querySelector('footer')).toHaveTextContent(`Mẫu PWC-VN-LABOUR-2026-11-05-v2 · Bản 2 · Đối chiếu: ${'a'.repeat(64)}`);
+
+  rerender(<EmploymentContractPrint document={{ ...doc, terms: { ...doc.terms, employmentType: 'FULL_TIME', minimumWeeklyMinutes: 2400 } }} />);
+  expect(container.textContent).toContain('40 giờ/tuần (toàn thời gian)');
+  expect(container.textContent).not.toContain('full time');
 });

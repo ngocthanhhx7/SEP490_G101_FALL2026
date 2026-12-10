@@ -1,0 +1,50 @@
+{
+  "fixture": "existing local demo, actual API, guest browser; no mutations; UC08 only",
+  "results": [
+    {
+      "width": 1440,
+      "detail": {
+        "count": 1,
+        "header": false,
+        "label": "Quay lại",
+        "height": 44,
+        "hidden": 0,
+        "idx": 1,
+        "path": "/services/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js"
+      },
+      "detailBackToFilteredList": true,
+      "hairBackToList": true
+    },
+    {
+      "width": 390,
+      "detail": {
+        "count": 1,
+        "header": true,
+        "label": "",
+        "height": 48,
+        "hidden": 1,
+        "idx": 1,
+        "path": "/services/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js"
+      },
+      "detailBackToFilteredList": true,
+      "hairBackToList": true
+    },
+    {
+      "width": 320,
+      "detail": {
+        "count": 1,
+        "header": true,
+        "label": "",
+        "height": 48,
+        "hidden": 1,
+        "idx": 1,
+        "path": "/services/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js"
+      },
+      "detailBackToFilteredList": true,
+      "hairBackToList": true
+    }
+  ]
+}

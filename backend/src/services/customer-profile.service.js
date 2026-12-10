@@ -1,6 +1,7 @@
 import { AppError } from '../utils/app-error.js';
 import { isSingleRole } from '../utils/roles.js';
 import { ACCOUNT_ROLES } from '../constants/account-roles.js';
+import { EMERGENCY_CONTACT_ALLOWED_RELATIONSHIPS } from '../constants/customer-profile.js';
 
 const VERSION = Number.MAX_SAFE_INTEGER;
 const USER_ID = /^[a-f\d]{24}$/i;
@@ -54,18 +55,42 @@ function normalizeNamePart(value, { min = 2, max = 50 } = {}) {
   return normalized;
 }
 
+const EMERGENCY_RELATIONSHIP_SET = new Set(EMERGENCY_CONTACT_ALLOWED_RELATIONSHIPS);
+
 function normalizeEmergencyContact(value) {
-  if (value === null) return null;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  if (value === null) return { value: null };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: invalidProfile() };
   const keys = Object.keys(value);
-  if (keys.length !== 3 || keys.some(k => !['name', 'phone', 'relationship'].includes(k))) return undefined;
-  const name = normalizeNamePart(value.name, { min: 2, max: 50 });
-  const phone = typeof value.phone === 'string' ? value.phone.trim() : '';
-  const relationship = typeof value.relationship === 'string' ? value.relationship.trim() : '';
-  if (!name || !/^(?:0\d{9}|\+84\d{9})$/.test(phone) || !relationship || relationship.length > 40 || /[\x00-\x1f\x7f]/.test(relationship)) {
-    return undefined;
+  if (keys.some(k => !['name', 'phone', 'relationship'].includes(k))) return { error: invalidProfile() };
+  const rawName = typeof value.name === 'string' ? value.name : '';
+  const rawPhone = typeof value.phone === 'string' ? value.phone.trim() : '';
+  const rawRelationship = typeof value.relationship === 'string' ? value.relationship.trim() : '';
+  if (!rawName.trim() && !rawPhone && !rawRelationship) return { value: null };
+
+  const fieldErrors = {};
+  const name = rawName.trim() ? normalizeNamePart(rawName, { min: 2, max: 50 }) : null;
+  if (!rawName.trim()) fieldErrors['emergencyContact.name'] = 'MSG01';
+  else if (!name) fieldErrors['emergencyContact.name'] = 'MSG12';
+
+  if (!rawPhone) fieldErrors['emergencyContact.phone'] = 'MSG01';
+  else if (!/^0\d{9}$/.test(rawPhone)) fieldErrors['emergencyContact.phone'] = 'MSG03';
+
+  if (!rawRelationship) fieldErrors['emergencyContact.relationship'] = 'MSG01';
+  else if (!EMERGENCY_RELATIONSHIP_SET.has(rawRelationship)) fieldErrors['emergencyContact.relationship'] = 'INVALID';
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { error: new AppError(422, 'VALIDATION_FAILED', 'Profile update is invalid', { fieldErrors }) };
   }
-  return { name, phone, relationship };
+  return { value: { name, phone: rawPhone, relationship: rawRelationship } };
+}
+
+function sameProfileFieldValue(key, nextValue, currentValue) {
+  if (key !== 'emergencyContact') return nextValue === (currentValue ?? null);
+  const current = currentValue ?? null;
+  if (nextValue === null || current === null) return nextValue === current;
+  return nextValue.name === current.name
+    && nextValue.phone === current.phone
+    && nextValue.relationship === current.relationship;
 }
 
 const allowedKeys = new Set(['displayName', 'expectedVersion', 'familyAndMiddleName', 'givenName', 'birthDate', 'gender', 'emergencyContact']);
@@ -106,8 +131,8 @@ function fieldsFor(input, now) {
   }
   if (Object.hasOwn(input, 'emergencyContact')) {
     const emergency = normalizeEmergencyContact(input.emergencyContact);
-    if (emergency === undefined) throw invalidProfile();
-    values.emergencyContact = emergency;
+    if (emergency.error) throw emergency.error;
+    values.emergencyContact = emergency.value;
   }
   if (Object.keys(values).length === 0) throw invalidProfile();
   return values;
@@ -158,6 +183,9 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
     },
     update: async (actor, input) => {
       const userId = actorId(actor, role);
+      if (role !== 'CUSTOMER' && input && ['displayName', 'familyAndMiddleName', 'givenName'].some(key => Object.hasOwn(input, key))) {
+        throw new AppError(403, 'FORBIDDEN', 'Only customers can change their own full name');
+      }
       if (!input || typeof input !== 'object' || Array.isArray(input)
         || Object.keys(input).some(key => !allowedKeys.has(key))
         || !Object.hasOwn(input, 'expectedVersion')
@@ -173,7 +201,7 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
       if (current.version !== input.expectedVersion) {
         throw new AppError(409, 'PROFILE_VERSION_CONFLICT', 'Customer profile has changed');
       }
-      if (Object.entries(values).some(([key, value]) => value !== (current[key] ?? null))) {
+      if (Object.entries(values).some(([key, value]) => !sameProfileFieldValue(key, value, current[key]))) {
         if (Object.hasOwn(input, 'displayName') && values.displayName !== current.displayName) {
           values.familyAndMiddleName = null;
           values.givenName = null;

@@ -5,6 +5,7 @@ export const publicPolicies = Object.freeze([]);
 const pendingPolicySlugs = new Set([
   'terms',
   'privacy',
+  'purchase',
   'contact-verification',
   'service-areas',
   'booking',

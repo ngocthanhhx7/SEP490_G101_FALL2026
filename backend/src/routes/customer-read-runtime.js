@@ -2,6 +2,10 @@ import { Router } from 'express';
 import { requireSession, requireRoles, requireCsrf } from '../middlewares/session.js';
 import { createCustomerBookingsController } from '../controllers/customer-bookings.controller.js';
 import { createCustomerBookingsService } from '../services/customer-bookings.service.js';
+import { createStaffBookingsController } from '../controllers/staff-bookings.controller.js';
+import { createStaffBookingsService } from '../services/staff-bookings.service.js';
+import { createContactCrypto } from '../services/contact-crypto.service.js';
+import { createCustomerPhoneDirectory } from '../services/product-sales/customer-phone-directory.service.js';
 import { createWebPushService } from '../services/notifications/web-push.service.js';
 import { createNotificationService } from '../services/notifications/notification.service.js';
 import { createMongoNotificationRepository } from '../services/notifications/mongo-notification.repository.js';
@@ -16,10 +20,31 @@ import { createVisitPickupService } from '../services/pickup/visit-pickup.servic
 
 export function customerReadRuntime({ config, connection, sessionService, env, clock }) {
   const router = Router();
+  const bookingReadEnabled = env.BOOKING_CHECKOUT_ENABLED === 'true' || env.FINANCE_SOURCES_ENABLED === 'true';
   const bookings = createCustomerBookingsService({ connection, clock, cursorSecret: config.auth.tokenSecret,
-    enabled: env.BOOKING_CHECKOUT_ENABLED === 'true' || env.FINANCE_SOURCES_ENABLED === 'true' });
+    enabled: bookingReadEnabled });
   router.get('/bookings', requireSession(sessionService, { clock }), requireRoles('CUSTOMER'),
     (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); }, createCustomerBookingsController(bookings).list);
+  const phones = config.auth.contactLookupSecret && config.auth.contactEncryptionKey && connection?.db
+    ? createCustomerPhoneDirectory({
+      connection,
+      contactCrypto: createContactCrypto({
+        lookupSecret: config.auth.contactLookupSecret,
+        encryptionKey: config.auth.contactEncryptionKey
+      })
+    })
+    : null;
+  const staffBookings = createStaffBookingsService({
+    connection,
+    clock,
+    cursorSecret: config.auth.tokenSecret,
+    phones,
+    enabled: bookingReadEnabled
+  });
+  router.get('/staff/bookings',
+    (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); },
+    requireSession(sessionService, { clock }), requireRoles('STAFF', 'ADMIN'),
+    createStaffBookingsController(staffBookings).list);
   if (config.auth.enabled && env.BOOKING_CHECKOUT_ENABLED === 'true' && connection?.db) {
     const details = createBookingDetailsController(createBookingDetailsService({ connection, clock }), createVisitPickupService({ connection, clock }));
     router.get('/staff/bookings/:id',

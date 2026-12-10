@@ -412,7 +412,10 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     purpose: 'REGISTER',
     code: '123456',
     displayName: '  Nguyễn   Văn A  ',
-    policyVersions: { terms: 'terms-v1', privacy: 'privacy-v1' }
+    policyVersions: { terms: 'terms-v1', privacy: 'privacy-v1' },
+    birthDate: '1995-09-05',
+    gender: 'MALE',
+    secondaryContact: { channel: 'PHONE', contact: '+84912345678' }
   };
 
   const session = {
@@ -492,7 +495,8 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     const phoneRegistration = {
       ...registrationVerification,
       channel: 'PHONE',
-      contact: '+84912345678'
+      contact: '+84912345678',
+      secondaryContact: { channel: 'EMAIL', contact: 'new-customer@example.test' }
     };
     const { controller, otpService, response, req, sessionService } = setup(phoneRegistration);
     otpService.verify.mockResolvedValue({ status: 'VERIFIED', authenticated: true, session });
@@ -664,6 +668,32 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     });
     expect(otpService.verify).not.toHaveBeenCalled();
     expect(response.status).not.toHaveBeenCalled();
+  });
+
+  test('IT-FE01-UC01-04 attaches MSG12 fieldErrors when registration name has digits or invalid total length', async () => {
+    const withDigits = setup({
+      ...registrationVerification,
+      familyAndMiddleName: 'Nguyễn 123',
+      givenName: 'An',
+      displayName: 'Nguyễn 123 An'
+    });
+    await expect(withDigits.controller.createOtpVerifications(withDigits.req, withDigits.response)).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_FAILED',
+      details: { fieldErrors: { familyAndMiddleName: 'MSG12' } }
+    });
+
+    const tooLong = setup({
+      ...registrationVerification,
+      familyAndMiddleName: 'Nguyễn'.repeat(5),
+      givenName: 'Hoàng'.repeat(5),
+      displayName: `${'Nguyễn'.repeat(5)} ${'Hoàng'.repeat(5)}`
+    });
+    await expect(tooLong.controller.createOtpVerifications(tooLong.req, tooLong.response)).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_FAILED',
+      details: { fieldErrors: { fullName: 'MSG12' } }
+    });
   });
 });
 
@@ -864,12 +894,12 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
     return { controller, otpService, response, req };
   }
 
-  async function expectValidationError(controller, otpService, response, req) {
+  async function expectValidationError(controller, otpService, response, req, code = 'VALIDATION_FAILED') {
     await expect(
       controller.createMeContactChanges(req, response)
     ).rejects.toMatchObject({
       status: 422,
-      code: 'VALIDATION_FAILED'
+      code
     });
     expect(otpService.begin).not.toHaveBeenCalled();
     expect(response.status).not.toHaveBeenCalled();
@@ -913,13 +943,13 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
     await expectValidationError(controller, otpService, response, req);
   });
 
-  test('TC06 rejects an empty contact', async () => {
+  test('TC06 rejects an empty contact with MSG01', async () => {
     const { controller, otpService, response, req } = setup({
       channel: 'EMAIL',
       contact: ''
     });
 
-    await expectValidationError(controller, otpService, response, req);
+    await expectValidationError(controller, otpService, response, req, 'MSG01');
   });
 
   test('TC07 rejects a null request body safely', async () => {

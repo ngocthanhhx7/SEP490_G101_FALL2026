@@ -64,7 +64,7 @@ export function MobileCareHome({ api = customerDashboardApi, loadCatalog, groomi
         />))}</ul>
     </section>}
     {typeof awaitingPayment === 'number' && awaitingPayment > 0 &&
-      <p><Link to="/account/bookings?group=payment">{awaitingPayment} đơn đang chờ thanh toán</Link></p>}
+      <p><Link className="pwc-action-link" to="/account/bookings?group=payment">{awaitingPayment} đơn đang chờ thanh toán</Link></p>}
     {['success', 'empty'].includes(result.status) && !hasAny && !['loading', 'error'].includes(grooming.status) && <CompactEmpty icon={CalendarDays} title="Chưa có lịch hẹn sắp tới"
       action={<Link className="pwc-compact-cta pwc-compact-cta--quiet" to="/account/bookings">Xem đơn chăm sóc</Link>}>
       Lịch chăm sóc sẽ xuất hiện ở đây sau khi bạn đặt dịch vụ.

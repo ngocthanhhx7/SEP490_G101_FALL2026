@@ -47,8 +47,18 @@ belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
 - `BookingPaymentAction` is shared by list cards (including mobile) and the detail
   price panel. It reuses the checkout `paymentLink` command with an idempotency key,
   validates the HTTPS payOS URL and blocks uncertain retries until read refresh.
-  Only the backend-verified booking state/webhook can confirm successful payment;
+  Only the backend-verified booking state can confirm successful payment;
   POSTPAY, already-paid and expired bookings have no prepay button.
+  UC-49 uses a responsive payment summary with saved visit prices, separate
+  multi-visit and tier discounts, original total and original payment deadline.
+  PayOS return/cancel redirects reopen the owner-scoped booking with
+  `view=payment`; the browser never confirms payment. Missing snapshot fields
+  remain unknown rather than being recalculated from current policies.
+  The payment summary uses available content width for its column layout.
+  On narrow layouts the bill and payment action precede the schedule;
+  schedules above three visits use a native disclosure with all saved visit
+  dates and amounts still available. The payment notice is inline rather
+  than covering the mobile screen.
 - `CustomerProfilePage` uses `/me/profile` and session/CSRF. The separate
   `CustomerUnpaidBookingsPage` displays unpaid projections/payment intents;
   browser return URLs cannot establish payment success.
@@ -63,7 +73,11 @@ the ordinary quote/checkout API with a MATCH reference. Specialized clinic,
 distance and boarding plans retain Staff review. `BookingSitterRatings.jsx` shows one
 rating button per pet sitter who finished a visit while the server returns a
 `ratingDeadlineAt` for the booking, and opens `VerifiedVisitRating.jsx` in a dialog.
-That form uses the verified completed-visit command and preserves uncertain retry payloads.
+The owner checkout read supplies `ratingSitterVisits` separately from operational
+care shifts, including Admin-verified Work done visits (GBR-24/48). The dialog
+shows service, booking dates, sitter and distinct booked-visit count, requires
+an explicit 1–5 star choice, accepts optional comments and shows MSG138 as a toast
+after a confirmed save. That form preserves uncertain retry payloads.
 
 `SitterRecommendationsPage` displays an advisory shortlist from shared owned
 pets/confirmed addresses; it never sets prices or sends offers.
@@ -102,8 +116,16 @@ PetRecordImport presents untrusted Gemini suggestions with excerpts, editable fi
 
 Submission and objection preserve body/key and freeze edits after uncertain replies. Shared detail uses operational IDs and legacy customerVisitId for complaint actions.
 
-`GroomingBookingPage.jsx` is the Customer-only shop grooming booking page (route `/grooming-booking`, optional `?serviceId=` preselects a service for each pet that offers it). It shows three steps (pets and services, one set of questions per pet, hourly slot) and a final-price panel with the tier discount. The page loads options, the customer's pets, slots and quotes through `services/grooming-booking-api.js`; state, request ordering and the Idempotency-Key per request live in `hooks/useGroomingBooking.js`, and the sections in `components/grooming/`. A pet that bites or scratches is shown the call-the-shop message (MSG63) in place and leaves slots, price and booking. A full slot is greyed out, a taken slot shows MSG64 and reloads the slots, and a created appointment shows MSG65. The sentences for a changed price or a pet that already has an appointment come from the API reply. Shop services are recognized by the category names Vệ sinh and Làm đẹp (`utils/shop-grooming.js`). The pickup card defaults to customer drop-off and collection at the shop. When available, opting in shows confirmed addresses and the pickup quote. The form switches back to drop-off when the pickup distance cannot be quoted or is out of range. The price panel explains why confirmation is disabled.
+`GroomingBookingPage.jsx` is the Customer-only shop grooming booking page (route `/grooming-booking`, optional `?serviceId=` preselects a service for each pet that offers it). It shows three steps (pets and services, one set of questions per pet, hourly slot) and a final-price panel with the tier discount. Step 1 uses an overlay multi-select pet dropdown; opening it does not reflow the steps, and selected pets retain their own service choices below it. The page loads options, the customer's pets, slots and quotes through `services/grooming-booking-api.js`; state, request ordering and the Idempotency-Key per request live in `hooks/useGroomingBooking.js`, and the sections in `components/grooming/`. A pet that bites or scratches is shown the call-the-shop message (MSG63) in place and leaves slots, price and booking. A full slot is greyed out, a taken slot shows MSG64 and reloads the slots, and a created appointment shows MSG65. The sentences for a changed price or a pet that already has an appointment come from the API reply. Shop services are recognized by the category names Vệ sinh and Làm đẹp (`utils/shop-grooming.js`). The pickup card defaults to customer drop-off and collection at the shop. When available, opting in shows confirmed addresses and the pickup quote. The form switches back to drop-off when the pickup distance cannot be quoted or is out of range. The price panel explains why confirmation is disabled.
 
 For UC-58, the questions show per-pet completion, and the price panel lists all unfinished confirmation requirements. An empty or fully occupied roster is distinguished from loading or request failure. Slot and quote results are bound to the current request and revision; confirmation never uses availability or pricing from an outdated selection. A customer may reload an empty slot list after the shop roster changes. Phones retain all the same fields and controls in a single-column layout with compact cards, wrapping price labels and touch-sized options.
 
 `BookingChangeDialog` uses the Customer booking-change options on Booking Details. It offers one visit or the remaining eligible visits of the booking, shows near visits that keep their old time, and uses the same request body and key when retrying an uncertain submission. Boarding and visits below the lead-time threshold follow server eligibility. Transport is in `services/booking-change-api.js`.
+
+`BookingCareInstructionsPage` (UC-40) retains the desktop visit list and uses a
+compact visit picker on mobile. It shows the selected service, time and sitter,
+and lists eligible same-pet later visits before confirmation. The server
+validates the two-hour cutoff, versions and ownership; an uncertain save must
+be refreshed before another confirmation.
+
+`CustomerBookingsPage.jsx` loads all shop grooming appointments (`upcoming: false`) alongside visit-based bookings, filters grooming items consistently with the active group filter (`all`/`upcoming`/`ongoing`/`payment`/`history`), and opens `CustomerGroomingDetailDialog` (`Thanh toán`, `Tiến độ`, `Chứng từ` with `<PriceBreakdown />`, surcharge approval evidence, payment/refund history, honest e-invoice state, and `<PaymentReceiptModal />`).

@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { isMedicationTask } from '../utils/medication-task.js';
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_:-]{8,128}$/;
@@ -83,7 +84,7 @@ export function parseVisitCareInstructionsInput(body) {
   const seenPets = new Set();
   const pets = body.pets.map((row, index) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) invalid(`pets.${index} is invalid`);
-    const petAllowed = new Set(['petId', 'feeding', 'medicine', 'behavior']);
+    const petAllowed = new Set(['petId', 'feeding', 'medicine', 'behavior', 'careRequirements']);
     if (Object.keys(row).some(key => !petAllowed.has(key))) invalid(`pets.${index} has unsupported fields`);
     const petId = parseCareObjectId(row.petId, `pets.${index}.petId`);
     if (seenPets.has(petId)) invalid(`Duplicate petId ${petId}`);
@@ -92,7 +93,10 @@ export function parseVisitCareInstructionsInput(body) {
       petId,
       feeding: cleanText(row.feeding, `pets.${index}.feeding`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false),
       medicine: cleanText(row.medicine, `pets.${index}.medicine`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false),
-      behavior: cleanText(row.behavior, `pets.${index}.behavior`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false)
+      behavior: cleanText(row.behavior, `pets.${index}.behavior`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false),
+      ...(Object.hasOwn(row, 'careRequirements')
+        ? { careRequirements: cleanText(row.careRequirements, `pets.${index}.careRequirements`, CARE_INSTRUCTIONS_LIMITS.petNoteMax, false) }
+        : {})
     };
   });
 
@@ -109,10 +113,17 @@ export function parseVisitCareInstructionsInput(body) {
       : cleanText(row.itemId, `tasks.${index}.itemId`, 80, false);
     if (itemId) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(itemId)) invalid(`tasks.${index}.itemId is invalid`);
+      if (itemId.startsWith('service-') && itemId !== 'service-scope' && !itemId.startsWith('service-task-')) {
+        invalid(`tasks.${index}.itemId is reserved`);
+      }
       if (seenTaskIds.has(itemId)) invalid(`Duplicate task itemId ${itemId}`);
       seenTaskIds.add(itemId);
     }
     const label = cleanText(row.label, `tasks.${index}.label`, CARE_INSTRUCTIONS_LIMITS.taskLabelMax, true);
+    // Service kiểm tra mã khoá theo snapshot trước khi nhận các việc khách thêm.
+    if (!['service-scope', 'pet-condition'].includes(itemId) && !itemId?.startsWith('service-task-') && isMedicationTask(label)) {
+      throw new AppError(422, 'MEDICATION_TASK_NOT_ALLOWED', 'Medication is informational only');
+    }
     if (row.required !== undefined && typeof row.required !== 'boolean') {
       invalid(`tasks.${index}.required must be a boolean`);
     }

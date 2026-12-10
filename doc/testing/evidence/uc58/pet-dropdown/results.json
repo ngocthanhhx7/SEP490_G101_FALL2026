@@ -1,0 +1,408 @@
+{
+  "base": "348b8951",
+  "source": "9f0e0a10706fbcca177110bcd679fb1b60a4bb46",
+  "fixture": "HTTP local demo, browser viewport emulation; no booking write",
+  "results": [
+    {
+      "width": 1440,
+      "closed": {
+        "viewport": 1440,
+        "scroll": 1425,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 122.4000015258789,
+            "y": 238.4250030517578,
+            "w": 780,
+            "h": 209.1750030517578
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 122.4000015258789,
+            "y": 471.6000061035156,
+            "w": 780,
+            "h": 244.41250610351562
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 122.4000015258789,
+            "y": 740.0125122070312,
+            "w": 780,
+            "h": 294.2749938964844
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 122.4000015258789,
+            "y": 1058.2874755859375,
+            "w": 780,
+            "h": 197.4375
+          },
+          ".grooming-summary": {
+            "x": 926.4000244140625,
+            "y": 238.4250030517578,
+            "w": 376,
+            "h": 539.7374877929688
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 153.60000610351562,
+            "y": 372.3999938964844,
+            "w": 717.6000366210938,
+            "h": 44
+          }
+        },
+        "menu": null
+      },
+      "opened": {
+        "viewport": 1440,
+        "scroll": 1425,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 122.4000015258789,
+            "y": 238.4250030517578,
+            "w": 780,
+            "h": 209.1750030517578
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 122.4000015258789,
+            "y": 471.6000061035156,
+            "w": 780,
+            "h": 244.41250610351562
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 122.4000015258789,
+            "y": 740.0125122070312,
+            "w": 780,
+            "h": 294.2749938964844
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 122.4000015258789,
+            "y": 1058.2874755859375,
+            "w": 780,
+            "h": 197.4375
+          },
+          ".grooming-summary": {
+            "x": 926.4000244140625,
+            "y": 238.4250030517578,
+            "w": 376,
+            "h": 539.7374877929688
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 153.60000610351562,
+            "y": 372.3999938964844,
+            "w": 717.6000366210938,
+            "h": 44
+          }
+        },
+        "menu": {
+          "x": 153.60000610351562,
+          "y": 425.20001220703125,
+          "w": 717.6000366210938,
+          "h": 123.20000457763672,
+          "position": "absolute",
+          "clientHeight": 122,
+          "scrollHeight": 122,
+          "options": 2
+        }
+      },
+      "escapeFocus": true
+    },
+    {
+      "width": 390,
+      "closed": {
+        "viewport": 390,
+        "scroll": 390,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 32,
+            "y": 199.25,
+            "w": 326.3999938964844,
+            "h": 200.1875
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 32,
+            "y": 411.4375,
+            "w": 326.3999938964844,
+            "h": 277.4250183105469
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 32,
+            "y": 700.8624877929688,
+            "w": 326.3999938964844,
+            "h": 319.8000183105469
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 32,
+            "y": 1032.6624755859375,
+            "w": 326.3999938964844,
+            "h": 183.7375030517578
+          },
+          ".grooming-summary": {
+            "x": 32,
+            "y": 1228.4000244140625,
+            "w": 326.3999938964844,
+            "h": 507.8125
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 48.79999923706055,
+            "y": 338.63751220703125,
+            "w": 292.8000183105469,
+            "h": 44
+          }
+        },
+        "menu": null
+      },
+      "opened": {
+        "viewport": 390,
+        "scroll": 390,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 32,
+            "y": 199.25,
+            "w": 326.3999938964844,
+            "h": 200.1875
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 32,
+            "y": 411.4375,
+            "w": 326.3999938964844,
+            "h": 277.4250183105469
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 32,
+            "y": 700.8624877929688,
+            "w": 326.3999938964844,
+            "h": 319.8000183105469
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 32,
+            "y": 1032.6624755859375,
+            "w": 326.3999938964844,
+            "h": 183.7375030517578
+          },
+          ".grooming-summary": {
+            "x": 32,
+            "y": 1228.4000244140625,
+            "w": 326.3999938964844,
+            "h": 507.8125
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 48.79999923706055,
+            "y": 338.63751220703125,
+            "w": 292.8000183105469,
+            "h": 44
+          }
+        },
+        "menu": {
+          "x": 48.79999923706055,
+          "y": 391.4375,
+          "w": 292.8000183105469,
+          "h": 172.8000030517578,
+          "position": "absolute",
+          "clientHeight": 171,
+          "scrollHeight": 171,
+          "options": 2
+        }
+      },
+      "escapeFocus": true
+    },
+    {
+      "width": 320,
+      "closed": {
+        "viewport": 320,
+        "scroll": 320,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 32,
+            "y": 254.47500610351562,
+            "w": 256,
+            "h": 200.1875
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 32,
+            "y": 466.6625061035156,
+            "w": 256,
+            "h": 343.0625
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 32,
+            "y": 821.7250366210938,
+            "w": 256,
+            "h": 392.95001220703125
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 32,
+            "y": 1226.675048828125,
+            "w": 256,
+            "h": 225.875
+          },
+          ".grooming-summary": {
+            "x": 32,
+            "y": 1464.550048828125,
+            "w": 256,
+            "h": 615.6124877929688
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 48.79999923706055,
+            "y": 393.8625183105469,
+            "w": 222.40000915527344,
+            "h": 44
+          }
+        },
+        "menu": null
+      },
+      "opened": {
+        "viewport": 320,
+        "scroll": 320,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 32,
+            "y": 254.47500610351562,
+            "w": 256,
+            "h": 200.1875
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 32,
+            "y": 466.6625061035156,
+            "w": 256,
+            "h": 343.0625
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 32,
+            "y": 821.7250366210938,
+            "w": 256,
+            "h": 392.95001220703125
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 32,
+            "y": 1226.675048828125,
+            "w": 256,
+            "h": 225.875
+          },
+          ".grooming-summary": {
+            "x": 32,
+            "y": 1464.550048828125,
+            "w": 256,
+            "h": 615.6124877929688
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 48.79999923706055,
+            "y": 393.8625183105469,
+            "w": 222.40000915527344,
+            "h": 44
+          }
+        },
+        "menu": {
+          "x": 48.79999923706055,
+          "y": 446.6625061035156,
+          "w": 222.40000915527344,
+          "h": 172.8000030517578,
+          "position": "absolute",
+          "clientHeight": 171,
+          "scrollHeight": 171,
+          "options": 2
+        }
+      },
+      "escapeFocus": true
+    },
+    {
+      "width": 320,
+      "stressPets": 20,
+      "closed": {
+        "viewport": 320,
+        "scroll": 320,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 32,
+            "y": 254.47500610351562,
+            "w": 256,
+            "h": 200.1875
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 32,
+            "y": 466.6625061035156,
+            "w": 256,
+            "h": 343.0625
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 32,
+            "y": 821.7250366210938,
+            "w": 256,
+            "h": 392.95001220703125
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 32,
+            "y": 1226.675048828125,
+            "w": 256,
+            "h": 225.875
+          },
+          ".grooming-summary": {
+            "x": 32,
+            "y": 1464.550048828125,
+            "w": 256,
+            "h": 615.6124877929688
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 48.79999923706055,
+            "y": 393.8625183105469,
+            "w": 222.40000915527344,
+            "h": 44
+          }
+        },
+        "menu": null
+      },
+      "opened": {
+        "viewport": 320,
+        "scroll": 320,
+        "rects": {
+          "section[aria-labelledby=grooming-pets]": {
+            "x": 32,
+            "y": 254.47500610351562,
+            "w": 256,
+            "h": 200.1875
+          },
+          "section[aria-labelledby=grooming-questions]": {
+            "x": 32,
+            "y": 466.6625061035156,
+            "w": 256,
+            "h": 343.0625
+          },
+          "section[aria-labelledby=grooming-slots]": {
+            "x": 32,
+            "y": 821.7250366210938,
+            "w": 256,
+            "h": 392.95001220703125
+          },
+          "section[aria-labelledby=grooming-pickup]": {
+            "x": 32,
+            "y": 1226.675048828125,
+            "w": 256,
+            "h": 225.875
+          },
+          ".grooming-summary": {
+            "x": 32,
+            "y": 1464.550048828125,
+            "w": 256,
+            "h": 615.6124877929688
+          },
+          ".grooming-pet-dropdown__trigger": {
+            "x": 48.79999923706055,
+            "y": 393.8625183105469,
+            "w": 222.40000915527344,
+            "h": 44
+          }
+        },
+        "menu": {
+          "x": 48.79999923706055,
+          "y": 446.6625061035156,
+          "w": 222.40000915527344,
+          "h": 288,
+          "position": "absolute",
+          "clientHeight": 286,
+          "scrollHeight": 1611,
+          "options": 20
+        }
+      }
+    },
+    {
+      "multiSelect": true,
+      "quote": true,
+      "remove": true
+    }
+  ]
+}

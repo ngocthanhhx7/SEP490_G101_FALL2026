@@ -2,11 +2,14 @@
 
 `mongo-customer-review.repository.js` now supplies the Customer direction when
 finance sources and employee scheduling are enabled. It requires an ended booking, a
-current completed visit and an immutable employee service credit before writing a
+current completed visit (including Admin-verified Staff closure with
+`SERVICE_PERFORMED`) and an immutable employee service credit before writing a
 PUBLISHED review and one sourced `aivisitoutcomes` record in a transaction. A booking
 that completed also needs its completion event; a booking closed after a cancelled
-visit is proven by its `closedAt`. A Staff-closed visit in the booking still blocks
-rating. Current ownership, actor state, source versions, future timestamps and retry
+visit or a verified Staff closure is proven by its `closedAt`. An unverified Staff
+closure blocks rating; verified `NO_SERVICE` closes the visit without making its
+sitter eligible. Work done uses the verified actual end and matching credit, not a
+fabricated checkout. Current ownership, actor state, source versions, future timestamps and retry
 conflicts are checked. The rating counts in the pet sitter's average as soon as it is
 saved (GBR-48); the comment stays role scoped. Reviews saved as SUBMITTED before this
 rule are left unchanged. Existing imported outcomes require reconciliation rather than
@@ -25,11 +28,12 @@ legacy per-visit reviews of the same sitter, preserving their historical IDs.
 The review schema adds a partial unique booking/sitter/direction index for new
 Customer records; no historical reviews are overwritten.
 
-The Sitter direction is implemented by `sitter-review.service.js`. It only
-accepts an assigned `COMPLETED` or `STAFF_CLOSED` visit, writes a distinct
-`SITTER_TO_CUSTOMER` review, and requires the injected SITTER-FEEDBACK policy
-port before accepting a rating. P34 still owns runtime route/provider wiring.
+GBR-48 permits only Customer-to-Sitter ratings. The former Sitter-to-Customer
+POST route and controller are removed. The old service import is retained as
+a fail-closed compatibility shim for historical callers and rejects every
+write without accessing a repository or policy. Historical records are not
+deleted or reclassified; only published Customer-to-Sitter ratings count.
 
 The domain repository remains injected. The Customer Mongo adapter above supplies
-Visit/Review/replay/audit/outbox; Sitter policy wiring remains separate. Isolated
+Visit/Review/replay/audit/outbox using existing collections. Isolated
 Mongo tests do not establish actual Customer satisfaction collected on production.

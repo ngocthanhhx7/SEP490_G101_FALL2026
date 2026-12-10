@@ -1,6 +1,21 @@
 import { PRODUCT_MESSAGES, PRODUCT_ERROR_MESSAGE_KEYS } from '../constants/product-messages.js';
 import { PRODUCT_FORM_LIMITS } from '../constants/product-management.js';
 
+export const LOW_STOCK_THRESHOLD = 5;
+
+export function productStockStatus(product) {
+  if (!product || typeof product.available !== 'number' || !Number.isFinite(product.available)) {
+    return { tone: 'unknown', label: 'Chưa thể kiểm tra tình trạng hàng', detail: '' };
+  }
+  if (!product.inStock || product.available <= 0) {
+    return { tone: 'out', label: 'Hết hàng', detail: 'Tạm thời hết hàng' };
+  }
+  if (product.available <= LOW_STOCK_THRESHOLD) {
+    return { tone: 'low', label: `Chỉ còn ${product.available.toLocaleString('vi-VN')} sản phẩm`, detail: 'Số lượng còn ít' };
+  }
+  return { tone: 'in', label: 'Còn hàng', detail: 'Sẵn sàng giao hoặc nhận tại cửa hàng' };
+}
+
 export function formatVnd(amount) {
   if (!Number.isSafeInteger(amount)) return '';
   return `${new Intl.NumberFormat('vi-VN').format(amount)} đ`;
@@ -47,6 +62,17 @@ export function formatDay(value) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : (typeof value === 'string' ? value : '');
 }
 
+const RATING_AVERAGE_FORMAT = new Intl.NumberFormat('vi-VN', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
+
+// Formats a product average rating with one decimal digit in Vietnamese style, e.g. 4.6 -> "4,6".
+export function formatRatingAverage(average) {
+  if (typeof average !== 'number' || !Number.isFinite(average) || average < 1 || average > 5) return '';
+  return RATING_AVERAGE_FORMAT.format(average);
+}
+
 export function productMessage(key, values = {}) {
   const template = PRODUCT_MESSAGES[key] ?? '';
   return template.replace(/\{(\w+)\}/g, (_match, name) => String(values[name] ?? ''));
@@ -63,9 +89,13 @@ export function productErrorText(error, { available } = {}) {
   if (error?.code === 'ADDRESS_NOT_FOUND') return 'Không tìm thấy địa chỉ đã chọn. Vui lòng chọn lại.';
   if (error?.code === 'IDEMPOTENCY_CONFLICT') return 'Yêu cầu đặt hàng đã thay đổi. Vui lòng thử lại.';
   if (error?.code === 'ORDER_PAYMENT_EXPIRED') return 'Đơn hàng đã quá hạn thanh toán.';
+  if (error?.code === 'FIXTURE_PAYMENT_SIMULATED_ONLY') return 'Tài khoản mô phỏng dùng thanh toán mô phỏng nội bộ, không mở cổng payOS thật.';
   if (error?.code === 'ORDER_PAYMENT_IN_PROGRESS') return 'Thanh toán của bạn đã được nhận và đang được ghi nhận. Vui lòng tải lại sau ít phút.';
   if (error?.code === 'ORDER_STATE_CONFLICT') return 'Đơn hàng đã đổi trạng thái. Danh sách sẽ được tải lại.';
   if (error?.code === 'ORDER_STOCK_MISMATCH') return 'Tồn kho của đơn này không khớp nên chưa thay đổi gì. Vui lòng kiểm tra lại kho.';
+  if (error?.code === 'PRODUCT_RATING_COUNTER_ORDER') return 'Đơn mua tại quầy không hỗ trợ đánh giá.';
+  if (error?.code === 'PRODUCT_RATING_ORDER_NOT_ELIGIBLE') return 'Chỉ đơn đã giao hàng hoặc đã nhận hàng mới được đánh giá.';
+  if (error?.code === 'PRODUCT_RATING_STATE_CONFLICT') return 'Trạng thái đánh giá đã thay đổi. Danh sách sẽ được tải lại.';
   if (error?.code === 'FORBIDDEN') return 'Bạn không có quyền xử lý đơn hàng.';
   return 'Chưa thể hoàn tất. Vui lòng thử lại sau.';
 }

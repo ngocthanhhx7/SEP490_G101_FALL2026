@@ -1,9 +1,11 @@
 import { ServiceLocationsEditor } from './ServiceLocationsEditor.jsx';
+import { ServiceSurchargeEditor } from './ServiceSurchargeEditor.jsx';
 import { SERVICE_LOCATIONS } from '../../constants/service-locations.js';
 import { ServiceWorkflowBuilder } from './ServiceWorkflowBuilder.jsx';
 import { Pagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin } from 'lucide-react';
+import { useCallback, useId, useMemo, useState } from 'react';
+import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { MAX_SERVICE_TASKS, MAX_SERVICE_TASK_LABEL_LENGTH } from '../../constants/service-tasks.js';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -11,12 +13,23 @@ import { createApiClient } from '../../services/api-client.js';
 import { Button, Dialog, Input, Notice, Select } from '../../components/ui/index.js';
 import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.jsx';
 import '../../styles/workspaces.css';
+import './service-visit-tasks.css';
 
+const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
 const states = { ACTIVE: 'Đang cung cấp', INACTIVE: 'Tạm ngừng', DRAFT: 'Bản nháp', ARCHIVED: 'Đã lưu trữ' };
+const LOCATION_GROUPS = [
+  { key: 'HOME', title: 'Dịch vụ tại nhà', test: row => row.locations?.includes('HOME') },
+  { key: 'FACILITY', title: 'Dịch vụ tại cửa hàng', test: row => row.locations?.includes('FACILITY') },
+  { key: 'OUTDOOR', title: 'Dịch vụ ngoài trời', test: row => row.locations?.includes('OUTDOOR') },
+  { key: 'NONE', title: 'Chưa cấu hình nơi thực hiện', test: row => !row.locations?.length }
+];
 const localTime = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const money = value => Number.isSafeInteger(value) ? value.toLocaleString('vi-VN') + ' ₫' : 'Chưa có giá';
 const date = value => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-const blank = () => ({ code: '', name: '', description: '', scope: '', species: ['DOG', 'CAT'], state: 'DRAFT', effectiveAt: localTime(), reason: '' });
+const blank = () => ({
+  code: '', name: '', description: '', scope: '', tasks: [], species: ['DOG', 'CAT'],
+  locations: [], durationMinutes: '', state: 'ACTIVE', effectiveAt: localTime(), reason: ''
+});
 function feedbackText(error) {
   if (error.status === 409) return 'Dữ liệu đã thay đổi hoặc chưa có chính sách được duyệt. Tải lại để kiểm tra.';
   if (error.status === 422) return 'Kiểm tra các trường bắt buộc, số nguyên và thời điểm hiệu lực.';
@@ -25,32 +38,165 @@ function feedbackText(error) {
 }
 
 function ServiceEditor({ service, mode, request, onSaved, onClose }) {
-  const [form, setForm] = useState(() => service ? { name: service.name, description: service.description, scope: service.scope,
-    species: [...service.species], state: mode === 'archive' ? 'ARCHIVED' : service.state, effectiveAt: localTime(), reason: '' } : blank());
+  const taskLimitHintId = useId();
+  const [form, setForm] = useState(() => service ? {
+    name: service.name, description: service.description, scope: service.scope,
+    tasks: (service.tasks ?? []).map(({ label, required }) => ({ label, required })),
+    species: [...service.species],
+    locations: [...(service.locations ?? [])],
+    durationMinutes: Number.isSafeInteger(service.durationMinutes) ? String(service.durationMinutes) : '',
+    state: mode === 'archive' ? 'ARCHIVED' : service.state,
+    effectiveAt: localTime(), reason: ''
+  } : blank());
+  const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const field = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
+  const needsDuration = mode !== 'archive' && form.locations.some(value => value === 'HOME' || value === 'OUTDOOR');
+  const field = (key, value) => {
+    setForm(previous => ({ ...previous, [key]: value }));
+    setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
+  };
+  const updateTasks = tasks => {
+    field('tasks', tasks);
+    setFieldErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('tasks.'))));
+  };
   async function save(event) {
-    event.preventDefault(); if (busy) return; setBusy(true); setError('');
+    event.preventDefault();
+    if (busy) return;
+    const nextErrors = {};
+    if (mode !== 'archive') {
+      if (!service) {
+        const code = form.code.trim();
+        if (!code) nextErrors.code = REQUIRED_MESSAGE;
+        else if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(code) || code.length < 2 || code.length > 48) {
+          nextErrors.code = 'Mã dịch vụ chỉ gồm chữ thường, số và dấu gạch nối (2–48 ký tự).';
+        }
+      }
+      const name = form.name.trim();
+      if (!name) nextErrors.name = REQUIRED_MESSAGE;
+      else if (name.length < 2 || name.length > 120) nextErrors.name = 'Tên dịch vụ từ 2 đến 120 ký tự.';
+      const scope = form.scope.trim();
+      if (!scope) nextErrors.scope = REQUIRED_MESSAGE;
+      else if (scope.length < 3 || scope.length > 2000) nextErrors.scope = 'Phạm vi chăm sóc từ 3 đến 2000 ký tự.';
+      if (form.tasks.length > MAX_SERVICE_TASKS) nextErrors.tasks = `Tối đa ${MAX_SERVICE_TASKS} việc trong mỗi buổi.`;
+      form.tasks.forEach((task, index) => {
+        if (!task.label.trim()) nextErrors[`tasks.${index}.label`] = REQUIRED_MESSAGE;
+        else if (task.label.trim().length > MAX_SERVICE_TASK_LABEL_LENGTH) nextErrors[`tasks.${index}.label`] = `Tên việc tối đa ${MAX_SERVICE_TASK_LABEL_LENGTH} ký tự.`;
+      });
+      if (!form.species.length) nextErrors.species = REQUIRED_MESSAGE;
+      if (!form.locations.length) nextErrors.locations = REQUIRED_MESSAGE;
+      if (needsDuration) {
+        const rawDuration = String(form.durationMinutes ?? '').trim();
+        if (!rawDuration) nextErrors.durationMinutes = REQUIRED_MESSAGE;
+        else if (!/^[1-9]\d*$/.test(rawDuration) || Number(rawDuration) > 1440) {
+          nextErrors.durationMinutes = 'Nhập thời lượng nguyên từ 1 đến 1440 phút.';
+        }
+      }
+    }
+    if (!form.effectiveAt) nextErrors.effectiveAt = REQUIRED_MESSAGE;
+    const reason = form.reason.trim();
+    if (!reason) nextErrors.reason = REQUIRED_MESSAGE;
+    else if (reason.length < 3 || reason.length > 500) nextErrors.reason = 'Nhập lý do từ 3 đến 500 ký tự.';
+    if (Object.keys(nextErrors).length) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+    setFieldErrors({});
+    setBusy(true); setError('');
     try {
-      const body = { ...form, effectiveAt: new Date(form.effectiveAt).toISOString(), ...(service ? { expectedVersion: service.version } : {}) };
+      const body = mode === 'archive'
+        ? {
+            name: form.name, description: form.description, scope: form.scope, tasks: form.tasks,
+            species: form.species, state: 'ARCHIVED',
+            effectiveAt: new Date(form.effectiveAt).toISOString(),
+            reason, expectedVersion: service.version
+          }
+        : {
+            ...(service ? { expectedVersion: service.version } : { code: form.code.trim() }),
+            name: form.name.trim(), description: form.description.trim(), scope: form.scope.trim(),
+            tasks: form.tasks.map(task => ({ label: task.label.trim(), required: task.required })),
+            species: form.species, locations: form.locations,
+            ...(needsDuration ? { durationMinutes: Number(form.durationMinutes) } : {}),
+            state: form.state, effectiveAt: new Date(form.effectiveAt).toISOString(), reason
+          };
       const result = await request('/services/admin' + (service ? '/' + service.id : ''), { method: service ? 'PUT' : 'POST', body });
       if (result.pending) setError('Yêu cầu đang xử lý. Tải lại để xác nhận.'); else onSaved();
-    } catch (failure) { setError(feedbackText(failure)); } finally { setBusy(false); }
+    } catch (failure) {
+      const errors = failure.fieldErrors ?? failure.details?.fieldErrors ?? {};
+      setFieldErrors(errors);
+      if (failure.status === 422 && failure.code === 'MEDICATION_TASK_NOT_ALLOWED') {
+        setError('Có việc trong mỗi buổi liên quan đến dùng thuốc. Sửa việc được đánh dấu đỏ rồi lưu lại.');
+      } else if (failure.status === 422 && Object.keys(errors).some(key => key.startsWith('tasks.'))) {
+        setError('Kiểm tra lại việc trong mỗi buổi được đánh dấu đỏ.');
+      } else {
+        setError(feedbackText(failure));
+      }
+    } finally { setBusy(false); }
   }
-  return <form className="workspace-form" onSubmit={save}>
+  return <form className="workspace-form" noValidate onSubmit={save}>
     {mode === 'archive' ? <p>Dịch vụ <strong>{service.name}</strong> sẽ ngừng nhận booking mới. Lịch sử và các booking hiện có được giữ lại.</p> : <>
-      {!service && <Input label="Mã dịch vụ" required pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={48} value={form.code} onChange={e => field('code', e.target.value)} />}
-      <Input label="Tên dịch vụ" required minLength={2} maxLength={120} value={form.name} onChange={e => field('name', e.target.value)} />
-      <label>Mô tả<textarea rows={3} maxLength={2000} value={form.description} onChange={e => field('description', e.target.value)} /></label>
-      <label>Phạm vi chăm sóc<textarea required minLength={3} rows={3} maxLength={2000} value={form.scope} onChange={e => field('scope', e.target.value)} /></label>
-      <fieldset><legend>Loài áp dụng</legend>{[['DOG', 'Chó'], ['CAT', 'Mèo']].map(([value, label]) => <label key={value}><input type="checkbox" checked={form.species.includes(value)}
-        onChange={e => field('species', e.target.checked ? [...form.species, value] : form.species.filter(item => item !== value))} />{label}</label>)}</fieldset>
+      {!service && <Input label="Mã dịch vụ" required pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={48}
+        value={form.code} error={fieldErrors.code} onChange={e => field('code', e.target.value)} />}
+      <Input label="Tên dịch vụ" required minLength={2} maxLength={120}
+        value={form.name} error={fieldErrors.name} onChange={e => field('name', e.target.value)} />
+      <label className="pwc-field"><span>Mô tả</span><textarea rows={3} maxLength={2000} value={form.description} onChange={e => field('description', e.target.value)} /></label>
+      <div className="pwc-field">
+        <label><span>Phạm vi chăm sóc <span aria-hidden="true">*</span></span>
+          <textarea required minLength={3} rows={3} maxLength={2000} aria-invalid={fieldErrors.scope ? true : undefined}
+            value={form.scope} onChange={e => field('scope', e.target.value)} />
+        </label>
+        {fieldErrors.scope && <p className="pwc-field-error" role="alert">{fieldErrors.scope}</p>}
+        <p className="service-visit-tasks__hint">Khi dịch vụ chưa có việc trong mỗi buổi, phạm vi chăm sóc là việc đầu tiên của checklist.</p>
+      </div>
+      <fieldset className="service-visit-tasks" disabled={busy}>
+        <legend>Việc trong mỗi buổi</legend>
+        {form.tasks.map((task, index) => <div className="service-visit-tasks__row" key={index}>
+          <Input label={`Tên việc ${index + 1}`} required maxLength={MAX_SERVICE_TASK_LABEL_LENGTH}
+            value={task.label} error={fieldErrors[`tasks.${index}.label`]}
+            onChange={event => updateTasks(form.tasks.map((item, position) => position === index ? { ...item, label: event.target.value } : item))} />
+          <label className="service-visit-tasks__required"><input type="checkbox" checked={task.required}
+            onChange={event => updateTasks(form.tasks.map((item, position) => position === index ? { ...item, required: event.target.checked } : item))} />Bắt buộc</label>
+          <Button variant="ghost" aria-label={`Xoá việc ${index + 1}`}
+            onClick={() => updateTasks(form.tasks.filter((_, position) => position !== index))}><Trash2 size={18} aria-hidden="true" /></Button>
+        </div>)}
+        {fieldErrors.tasks && <p className="pwc-field-error" role="alert">{fieldErrors.tasks}</p>}
+        <Button variant="secondary" disabled={form.tasks.length >= MAX_SERVICE_TASKS}
+          aria-describedby={form.tasks.length >= MAX_SERVICE_TASKS ? taskLimitHintId : undefined}
+          onClick={() => updateTasks([...form.tasks, { label: '', required: false }])}>+ Thêm việc</Button>
+        {form.tasks.length >= MAX_SERVICE_TASKS && <p id={taskLimitHintId} className="service-visit-tasks__hint">
+          Đã đủ {MAX_SERVICE_TASKS} việc, tối đa cho mỗi dịch vụ.
+        </p>}
+      </fieldset>
+      <div className="pwc-field">
+        <fieldset aria-invalid={fieldErrors.species ? true : undefined}><legend>Loài áp dụng <span aria-hidden="true">*</span></legend>
+          {[['DOG', 'Chó'], ['CAT', 'Mèo']].map(([value, label]) => <label key={value}><input type="checkbox" checked={form.species.includes(value)}
+            onChange={e => field('species', e.target.checked ? [...form.species, value] : form.species.filter(item => item !== value))} />{label}</label>)}
+        </fieldset>
+        {fieldErrors.species && <p className="pwc-field-error" role="alert">{fieldErrors.species}</p>}
+      </div>
+      <div className="pwc-field">
+        <fieldset className="service-location-options" aria-invalid={fieldErrors.locations ? true : undefined}><legend>Nơi thực hiện <span aria-hidden="true">*</span></legend>
+          {SERVICE_LOCATIONS.map(item => <label key={item.value}><input type="checkbox" checked={form.locations.includes(item.value)}
+            onChange={e => {
+              const next = e.target.checked ? [...form.locations, item.value] : form.locations.filter(value => value !== item.value);
+              field('locations', next);
+              if (!next.some(value => value === 'HOME' || value === 'OUTDOOR')) {
+                setFieldErrors(previous => ({ ...previous, durationMinutes: undefined }));
+              }
+            }} />{item.label}</label>)}
+        </fieldset>
+        {fieldErrors.locations && <p className="pwc-field-error" role="alert">{fieldErrors.locations}</p>}
+      </div>
+      {needsDuration && <Input label="Thời lượng mỗi buổi (phút)" required inputMode="numeric" placeholder="Ví dụ: 60"
+        value={form.durationMinutes} error={fieldErrors.durationMinutes}
+        onChange={e => field('durationMinutes', e.target.value)} />}
       <Select label="Trạng thái" value={form.state} onChange={e => field('state', e.target.value)}>{Object.entries(states).map(([key, value]) => <option value={key} key={key}>{value}</option>)}</Select>
     </>}
-    <Input label="Thời điểm hiệu lực" type="datetime-local" required value={form.effectiveAt} onChange={e => field('effectiveAt', e.target.value)} />
-    <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={form.reason} onChange={e => field('reason', e.target.value)} />
+    <Input label="Thời điểm hiệu lực" type="datetime-local" required value={form.effectiveAt}
+      error={fieldErrors.effectiveAt} onChange={e => field('effectiveAt', e.target.value)} />
+    <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={form.reason}
+      error={fieldErrors.reason} onChange={e => field('reason', e.target.value)} />
     {error && <Notice state="error" title="Chưa lưu thay đổi">{error}</Notice>}
-    <div className="workspace-heading-actions"><Button type="submit" loading={busy} variant={mode === 'archive' ? 'danger' : 'primary'} disabled={!form.species.length}>{mode === 'archive' ? 'Xác nhận lưu trữ' : service ? 'Lưu thay đổi' : 'Tạo dịch vụ'}</Button><Button variant="ghost" disabled={busy} onClick={onClose}>Hủy</Button></div>
+    <div className="workspace-heading-actions"><Button type="submit" loading={busy} variant={mode === 'archive' ? 'danger' : 'primary'} disabled={busy}>{mode === 'archive' ? 'Xác nhận lưu trữ' : service ? 'Lưu thay đổi' : 'Tạo dịch vụ'}</Button><Button variant="ghost" disabled={busy} onClick={onClose}>Hủy</Button></div>
   </form>;
 }
 
@@ -64,13 +210,30 @@ function VersionEditor({ service, mode, request, onSaved }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const rows = mode === 'combo' ? resource.data?.policies ?? [] : resource.data?.prices ?? [];
   const latest = rows.find(row => row.version === resource.data?.latestVersion);
+  const toBps = value => (/^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN);
+  const comboPerVisitBps = perVisit === '' ? (latest?.comboPerVisitBps ?? 0) : toBps(perVisit);
+  const comboMaxBps = maximum === '' ? (latest?.comboMaxBps ?? 0) : toBps(maximum);
+  const validComboInputs = Number.isSafeInteger(comboPerVisitBps) && comboPerVisitBps >= 0 && comboPerVisitBps <= 1000
+    && Number.isSafeInteger(comboMaxBps) && comboMaxBps >= 0 && comboMaxBps <= 1000;
+  const comboExceedsMax = mode === 'combo' && validComboInputs && comboPerVisitBps > comboMaxBps;
+  const comboReachesCapInOneVisit = mode === 'combo' && validComboInputs && comboPerVisitBps > 0 && comboPerVisitBps >= comboMaxBps;
+  const comboPreview = [1, 2, 5, 10].map(visits => ({
+    visits,
+    pct: validComboInputs ? (Math.min(visits * comboPerVisitBps, comboMaxBps) / 100).toLocaleString('vi-VN') + '%' : '—'
+  }));
   async function save(event) {
     event.preventDefault(); if (busy || resource.status !== 'success') return;
-    const toBps = value => /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN;
-    const comboPerVisitBps = perVisit === '' ? latest?.comboPerVisitBps : toBps(perVisit);
-    const comboMaxBps = maximum === '' ? latest?.comboMaxBps : toBps(maximum);
-    if (mode === 'combo' ? !Number.isSafeInteger(comboPerVisitBps) || !Number.isSafeInteger(comboMaxBps)
-      : !/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(Number(amount))) { setError('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.'); return; }
+    if (mode === 'combo') {
+      if (!validComboInputs) { setError('Nhập tỷ lệ hợp lệ từ 0% đến 10%, tối đa 2 chữ số thập phân.'); return; }
+      if (comboExceedsMax) { setError('Mức giảm mỗi lượt không được lớn hơn mức giảm tối đa.'); return; }
+      if (comboReachesCapInOneVisit) {
+        setError('Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa để ưu đãi tăng dần theo số buổi (nhập 0 và 0 để tắt ưu đãi).');
+        return;
+      }
+    } else if (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(Number(amount))) {
+      setError('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const body = { expectedVersion: resource.data.latestVersion, effectiveAt: new Date(effectiveAt).toISOString(), reason,
@@ -88,7 +251,25 @@ function VersionEditor({ service, mode, request, onSaved }) {
       <form className="workspace-form" onSubmit={save}><h3>{mode === 'combo' ? 'Điều chỉnh ưu đãi nhiều buổi' : 'Cập nhật giá'}</h3>
         {mode === 'combo' ? <><Input label="Giảm mỗi lượt (%)" type="number" min="0" max="10" step="0.01" value={perVisit || (perVisit === '0' ? '0' : '')} placeholder={String((latest?.comboPerVisitBps ?? 0) / 100)} onChange={e => setPerVisit(e.target.value)} />
           <Input label="Giảm tối đa (%)" type="number" min="0" max="10" step="0.01" value={maximum} placeholder={String((latest?.comboMaxBps ?? 0) / 100)} onChange={e => setMaximum(e.target.value)} />
-          <p>Áp dụng trên tiền dịch vụ trước phụ phí. Booking đã tạo giữ giá và ưu đãi đã xác nhận.</p></>
+          <div className="pwc-combo-preview" aria-label="Xem trước mức giảm theo số buổi">
+            <p className="pwc-combo-preview__title">Xem trước mức giảm theo số buổi</p>
+            <dl className="pwc-combo-preview__grid">
+              {comboPreview.map(item => (
+                <div key={item.visits}>
+                  <dt>{item.visits} buổi</dt>
+                  <dd>{item.pct}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="pwc-combo-preview__note">Công thức: min(số buổi × giảm mỗi lượt, giảm tối đa) trên tiền dịch vụ trước phụ phí (áp dụng từ buổi đầu tiên). Booking đã tạo giữ giá và ưu đãi đã xác nhận.</p>
+          </div>
+          {(comboExceedsMax || comboReachesCapInOneVisit) && (
+            <Notice state="warning" title="Mức giảm mỗi lượt cần nhỏ hơn trần tối đa">
+              {comboExceedsMax
+                ? 'Mức giảm mỗi lượt đang vượt quá mức giảm tối đa.'
+                : 'Nếu giữ mức này, khách đặt 1 buổi đã đạt mức giảm tối đa. Hãy đặt giảm mỗi lượt nhỏ hơn trần tối đa (hoặc nhập 0 và 0 để tắt).'}
+            </Notice>
+          )}</>
           : <><Input label="Giá (VND)" required inputMode="numeric" pattern="(0|[1-9][0-9]*)" value={amount} onChange={e => setAmount(e.target.value)} />
             <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unit} onChange={e => setUnit(e.target.value)} /></>}
         <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />
@@ -128,7 +309,7 @@ export function ServiceWorkspacePage({ apiRequest }) {
   const load = useCallback(options => request('/services/admin', options), [request]);
   const resource = useApiResource(load);
   const [search, setSearch] = useState(''), [state, setState] = useState(''), [species, setSpecies] = useState('');
-  const [page, setPage] = useState(1), [size, setSize] = useState(10), [sort, setSort] = useState('name');
+  const [page, setPage] = useState(1), [groupPages, setGroupPages] = useState({}), [size, setSize] = useState(10), [sort, setSort] = useState('name');
   const [dialog, setDialog] = useState(null), [success, setSuccess] = useState(false);
   const [locationsBusy, setLocationsBusy] = useState(false);
   const [workflowDirty, setWorkflowDirty] = useState(false);
@@ -138,6 +319,10 @@ export function ServiceWorkspacePage({ apiRequest }) {
   const filtered = services.filter(row => (!state || row.state === state) && (!species || row.species.includes(species))
     && `${row.name} ${row.code}`.toLocaleLowerCase('vi-VN').includes(search.trim().toLocaleLowerCase('vi-VN')))
     .sort((a, b) => sort === 'price' ? (a.price?.amountVnd ?? Infinity) - (b.price?.amountVnd ?? Infinity) : a.name.localeCompare(b.name, 'vi'));
+  const groups = LOCATION_GROUPS
+    .map(group => ({ ...group, items: filtered.filter(group.test) }))
+    .filter(group => group.items.length > 0);
+  const resetPages = () => { setPage(1); setGroupPages({}); };
   const pages = Math.max(1, Math.ceil(filtered.length / size)), current = Math.min(page, pages);
   const open = (mode, service = null) => {
     setWorkflowDirty(false);
@@ -158,31 +343,67 @@ export function ServiceWorkspacePage({ apiRequest }) {
     close();
   };
   const saved = () => { close(); setSuccess(true); setAnalyticsRevision(value => value + 1); resource.retry(); };
-  const titles = { locations: 'Nơi thực hiện dịch vụ', workflow: 'Quy trình thực hiện', create: 'Tạo dịch vụ', edit: 'Chỉnh sửa dịch vụ', archive: 'Lưu trữ dịch vụ', detail: 'Chi tiết dịch vụ', price: 'Giá dịch vụ', combo: 'Ưu đãi nhiều buổi', policy: 'Chính sách dịch vụ' };
+  const titles = {
+    locations: 'Nơi thực hiện dịch vụ', surcharges: 'Phụ phí bảng giá', workflow: 'Quy trình thực hiện',
+    create: 'Tạo dịch vụ', edit: 'Chỉnh sửa dịch vụ', archive: 'Lưu trữ dịch vụ',
+    detail: 'Chi tiết dịch vụ', price: 'Giá dịch vụ', combo: 'Ưu đãi nhiều buổi', policy: 'Chính sách dịch vụ'
+  };
+  const renderRows = rows => rows.map(row => <tr key={row.id}>
+    <td><strong>{row.name}</strong><small>{row.code}</small></td>
+    <td>{row.species.map(value => value === 'DOG' ? 'Chó' : 'Mèo').join(', ')}</td>
+    <td><strong>{money(row.price?.amountVnd)}</strong><small>{row.price?.unitLabel}</small></td>
+    <td><span className={'workspace-status workspace-status--' + row.state}>{states[row.state]}</span></td>
+    <td><RowActionMenu label={'Thao tác ' + row.name}
+      actions={[
+        ['detail', Eye, 'Xem chi tiết'],
+        ['edit', Pencil, 'Chỉnh sửa'],
+        ...(isAdmin ? [['locations', MapPin, 'Nơi thực hiện']] : []),
+        ['price', CircleDollarSign, 'Cập nhật giá'],
+        ...(isAdmin ? [['surcharges', SlidersHorizontal, 'Phụ phí bảng giá']] : []),
+        ['combo', Percent, 'Ưu đãi nhiều buổi'],
+        ['policy', FileText, 'Chính sách'],
+        ['workflow', FileText, 'Quy trình thực hiện'],
+        ['archive', Archive, 'Lưu trữ']
+      ].map(([mode, icon, label]) =>
+        ({ label, icon, disabled: mode === 'archive' && row.state === 'ARCHIVED', onClick: () => open(mode, row) }))} /></td>
+  </tr>);
   return <div className="workspace-page">
     <header className="workspace-page-heading"><div><h1>Dịch vụ và giá</h1><p>Danh mục chăm sóc, giá áp dụng và ưu đãi nhiều buổi.</p></div>
       <div className="workspace-heading-actions"><Button variant="secondary" onClick={resource.retry}><RefreshCw size={17} />Tải lại</Button><Button onClick={() => open('create')}><Plus size={18} />Tạo dịch vụ</Button></div></header>
     <WorkspaceAnalytics key={analyticsRevision} kind="services" />
-    {success && <Notice state="success" title="Đã lưu thay đổi">Máy chủ đã ghi nhận phiên bản mới.</Notice>}
+    {success && <Notice state="success" title="Đã lưu thay đổi">Thay đổi của bạn đã được lưu.</Notice>}
     <section aria-label="Danh mục dịch vụ"><div className="workspace-table-toolbar">
-      <Input type="search" label="Tìm dịch vụ" placeholder="Tên hoặc mã dịch vụ" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-      <Select label="Trạng thái" value={state} onChange={e => { setState(e.target.value); setPage(1); }}><option value="">Tất cả trạng thái</option>{Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
-      <Select label="Loài áp dụng" value={species} onChange={e => { setSpecies(e.target.value); setPage(1); }}><option value="">Tất cả loài</option><option value="DOG">Chó</option><option value="CAT">Mèo</option></Select>
-      <Select label="Sắp xếp" value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}><option value="name">Tên A–Z</option><option value="price">Giá tăng dần</option></Select>
+      <Input type="search" label="Tìm dịch vụ" placeholder="Tên hoặc mã dịch vụ" value={search} onChange={e => { setSearch(e.target.value); resetPages(); }} />
+      <Select label="Trạng thái" value={state} onChange={e => { setState(e.target.value); resetPages(); }}><option value="">Tất cả trạng thái</option>{Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
+      <Select label="Loài áp dụng" value={species} onChange={e => { setSpecies(e.target.value); resetPages(); }}><option value="">Tất cả loài</option><option value="DOG">Chó</option><option value="CAT">Mèo</option></Select>
+      <Select label="Sắp xếp" value={sort} onChange={e => { setSort(e.target.value); resetPages(); }}><option value="name">Tên A–Z</option><option value="price">Giá tăng dần</option></Select>
     </div>
       {['loading', 'error', 'forbidden', 'pending'].includes(resource.status) && <Notice state={resource.status} title={resource.status === 'loading' ? 'Đang tải dịch vụ' : 'Chưa tải được danh mục'} action={resource.status === 'error' ? <Button onClick={resource.retry}>Thử lại</Button> : undefined} />}
       {['success', 'empty'].includes(resource.status) && <>
-        <div className="workspace-table-wrap"><table className="workspace-table workspace-table--services"><thead><tr><th>Dịch vụ</th><th>Loài áp dụng</th><th>Giá hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-          <tbody>{filtered.slice((current - 1) * size, current * size).map(row => <tr key={row.id}>
-            <td><strong>{row.name}</strong><small>{row.code}</small></td><td>{row.species.map(value => value === 'DOG' ? 'Chó' : 'Mèo').join(', ')}</td>
-            <td><strong>{money(row.price?.amountVnd)}</strong><small>{row.price?.unitLabel}</small></td><td><span className={'workspace-status workspace-status--' + row.state}>{states[row.state]}</span></td>
-            <td><RowActionMenu label={'Thao tác ' + row.name}
-              actions={[[ 'detail', Eye, 'Xem chi tiết'], ['edit', Pencil, 'Chỉnh sửa'], ...(isAdmin ? [['locations', MapPin, 'Nơi thực hiện']] : []), ['price', CircleDollarSign, 'Cập nhật giá'], ['combo', Percent, 'Ưu đãi nhiều buổi'], ['policy', FileText, 'Chính sách'], ['workflow', FileText, 'Quy trình thực hiện'], ['archive', Archive, 'Lưu trữ']].map(([mode, icon, label]) =>
-                ({ label, icon, disabled: mode === 'archive' && row.state === 'ARCHIVED', onClick: () => open(mode, row) }))} /></td></tr>)}
-            {!filtered.length && <tr><td colSpan={5} className="workspace-empty">Không có dịch vụ phù hợp</td></tr>}
-          </tbody></table></div>
-        <label className="workspace-page-size">Số dòng <select aria-label="Số dòng" value={size} onChange={e => { setSize(Number(e.target.value)); setPage(1); }}>{[10,20,50].map(value => <option key={value}>{value}</option>)}</select></label>
-        <Pagination page={current} limit={size} total={filtered.length} itemLabel="dịch vụ" onPageChange={setPage} />
+        {groups.length <= 1 ? <>
+          <section aria-label={groups[0]?.title ?? 'Danh sách dịch vụ'} className="service-location-group">
+            {groups[0] && <div className="service-location-group__heading"><h2>{groups[0].title}</h2><span>{groups[0].items.length} dịch vụ</span></div>}
+            <div className="workspace-table-wrap"><table className="workspace-table workspace-table--services"><thead><tr><th>Dịch vụ</th><th>Loài áp dụng</th><th>Giá hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+              <tbody>{renderRows((groups[0]?.items ?? []).slice((current - 1) * size, current * size))}
+                {!filtered.length && <tr><td colSpan={5} className="workspace-empty">Không có dịch vụ phù hợp</td></tr>}
+              </tbody></table></div>
+          </section>
+          <label className="workspace-page-size">Số dòng <select aria-label="Số dòng" value={size} onChange={e => { setSize(Number(e.target.value)); resetPages(); }}>{[10,20,50].map(value => <option key={value}>{value}</option>)}</select></label>
+          <Pagination page={current} limit={size} total={filtered.length} itemLabel="dịch vụ" onPageChange={setPage} />
+        </> : <div className="service-location-groups">
+          {groups.map(group => {
+            const groupTotalPages = Math.max(1, Math.ceil(group.items.length / size));
+            const groupCurrent = Math.min(groupPages[group.key] ?? 1, groupTotalPages);
+            return <section key={group.key} aria-label={group.title} className="service-location-group">
+              <div className="service-location-group__heading"><h2>{group.title}</h2><span>{group.items.length} dịch vụ</span></div>
+              <div className="workspace-table-wrap"><table className="workspace-table workspace-table--services"><thead><tr><th>Dịch vụ</th><th>Loài áp dụng</th><th>Giá hiệu lực</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                <tbody>{renderRows(group.items.slice((groupCurrent - 1) * size, groupCurrent * size))}</tbody></table></div>
+              {group.items.length > size && <Pagination page={groupCurrent} limit={size} total={group.items.length} itemLabel="dịch vụ"
+                onPageChange={nextPage => setGroupPages(previous => ({ ...previous, [group.key]: nextPage }))} />}
+            </section>;
+          })}
+          <label className="workspace-page-size">Số dòng mỗi nhóm <select aria-label="Số dòng" value={size} onChange={e => { setSize(Number(e.target.value)); resetPages(); }}>{[10,20,50].map(value => <option key={value}>{value}</option>)}</select></label>
+        </div>}
       </>}
     </section>
     <Dialog open={Boolean(dialog && dialog.mode !== 'workflow')} onClose={close} dismissible={!locationsBusy} title={titles[dialog?.mode] ?? 'Dịch vụ'} className="workspace-dialog" intent={dialog?.mode === 'archive' ? 'destructive' : 'default'}>
@@ -190,8 +411,14 @@ export function ServiceWorkspacePage({ apiRequest }) {
         {['create', 'edit', 'archive'].includes(dialog.mode) && <ServiceEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} onClose={close} />}
         {['price', 'combo'].includes(dialog.mode) && <VersionEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} />}
         {dialog.mode === 'locations' && <ServiceLocationsEditor service={dialog.service} request={request} onSaved={saved} onBusyChange={setLocationsBusy} />}
+        {dialog.mode === 'surcharges' && <ServiceSurchargeEditor service={dialog.service} request={request} onSaved={saved} />}
         {dialog.mode === 'policy' && <PolicyEditor service={dialog.service} request={request} onSaved={saved} />}
-        {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Nơi thực hiện</h4><p>{SERVICE_LOCATIONS.filter(item => dialog.service.locations?.includes(item.value)).map(item => item.label).join(', ') || 'Chưa cấu hình'}</p><h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
+        {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Nơi thực hiện</h4><p>{SERVICE_LOCATIONS.filter(item => dialog.service.locations?.includes(item.value)).map(item => item.label).join(', ') || 'Chưa cấu hình'}</p>
+          {Number.isSafeInteger(dialog.service.durationMinutes) && <><h4>Thời lượng mỗi buổi</h4><p>{dialog.service.durationMinutes} phút</p></>}
+          <h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
+          <h4>Việc trong mỗi buổi</h4>
+          {dialog.service.tasks?.length ? <ul>{dialog.service.tasks.map((task, index) => <li key={index}>{task.label}{task.required && <strong> · Bắt buộc</strong>}</li>)}</ul>
+            : <p>Chưa có việc trong mỗi buổi.</p>}
           <h4>{dialog.service.policy?.title ?? 'Chưa xuất bản chính sách'}</h4><p>{dialog.service.policy?.body}</p><p>Giá hiệu lực: {money(dialog.service.price?.amountVnd)}</p>
           <Button variant="secondary" onClick={() => open('workflow', dialog.service)}>Xem quy trình chăm sóc</Button></div>}
       </div>}

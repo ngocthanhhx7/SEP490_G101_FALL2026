@@ -147,7 +147,7 @@ describe('Product Management edit', () => {
     type('Tên sản phẩm', '   ');
     type('Giá bán (đ)', '12,5');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-    expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(screen.getByText('Vui lòng nhập số nguyên lớn hơn 0.')).toBeVisible();
     expect(screen.getByLabelText('Tên sản phẩm')).toHaveAttribute('aria-invalid', 'true');
     expect(api.updateProduct).not.toHaveBeenCalled();
@@ -174,7 +174,7 @@ describe('Product Management edit', () => {
     const api = fakeApi({ updateProduct: jest.fn().mockRejectedValue(new ApiError('VALIDATION_FAILED', 422, { fields: { name: 'REQUIRED', sellingPrice: 'TOO_LARGE' } })) });
     await open(api);
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
-    expect(await screen.findByText('Vui lòng nhập thông tin này.')).toBeVisible();
+    expect(await screen.findByText('Trường này là bắt buộc.')).toBeVisible();
     expect(screen.getByText('Giá bán tối đa 100.000.000 đ.')).toBeVisible();
   });
 
@@ -262,7 +262,7 @@ describe('Product Management create', () => {
     await screen.findByText('Dây dắt chó');
     fireEvent.click(screen.getByRole('button', { name: '+ Thêm sản phẩm' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu sản phẩm' }));
-    expect(await screen.findAllByText('Vui lòng nhập thông tin này.')).toHaveLength(3);
+    expect(await screen.findAllByText('Trường này là bắt buộc.')).toHaveLength(3);
     expect(screen.getByText('Vui lòng nhập số nguyên lớn hơn 0.')).toBeVisible();
     expect(api.createProduct).not.toHaveBeenCalled();
   });

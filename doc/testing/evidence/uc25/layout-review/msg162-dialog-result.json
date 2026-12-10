@@ -1,0 +1,37 @@
+{
+  "mode": "desktop",
+  "before": 4,
+  "after": 4,
+  "state": {
+    "sitter": "Người chăm sóc mong muốn\n\nKhông bắt buộc. Chỉ liệt kê người chăm sóc đã từng chăm thú cưng bạn chọn.\n\nPaw World sắp xếp\nSitter Demo UC25\nKhông rảnh ở Buổi 1 (14/12/2026 10:15) · Chưa được xác nhận năng lực cho dịch vụ này.",
+    "options": [
+      {
+        "value": "",
+        "disabled": false,
+        "checked": true
+      },
+      {
+        "value": "6b12f8ea5cc8ef6e47c6f4e5",
+        "disabled": false,
+        "checked": false
+      }
+    ]
+  },
+  "dialog": {
+    "text": "Người chăm sóc mong muốn không rảnh\nĐóng\n\nSitter Demo UC25 không thể nhận Buổi 1 (14/12/2026 10:15): Chưa được xác nhận năng lực cho dịch vụ này.. Nhân viên sẽ đề xuất người chăm sóc khác cho các buổi này. Bạn có thể đổi ngày giờ hoặc vẫn đặt lịch.\n\nĐổi ngày giờ\nVẫn đặt",
+    "buttons": [
+      {
+        "text": "Đóng",
+        "cls": "pwc-button pwc-button--ghost "
+      },
+      {
+        "text": "Đổi ngày giờ",
+        "cls": "pwc-button pwc-button--secondary "
+      },
+      {
+        "text": "Vẫn đặt",
+        "cls": "pwc-button pwc-button--primary "
+      }
+    ]
+  }
+}

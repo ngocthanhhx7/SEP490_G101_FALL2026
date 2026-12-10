@@ -1,0 +1,126 @@
+.pwc-price-breakdown {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--pwc-surface, #ffffff);
+  border: 1px solid var(--pwc-border, #e5e7eb);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.pwc-price-breakdown--compact {
+  padding: 10px 12px;
+}
+
+.pwc-price-breakdown__list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pwc-price-breakdown .pwc-price-breakdown__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 0.92rem;
+  color: var(--pwc-ink, #1f2937);
+}
+
+.pwc-price-breakdown .pwc-price-breakdown__row dt {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: break-word;
+  color: var(--pwc-muted, #4b5563);
+  font-weight: 500;
+}
+
+.pwc-price-breakdown .pwc-price-breakdown__row dd {
+  margin: 0;
+  flex: 0 0 auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.pwc-price-breakdown__row--subtle {
+  border-top: 1px dashed #e5e7eb;
+  padding-top: 6px;
+}
+
+.pwc-price-breakdown__row--discount dd {
+  color: #047857;
+}
+
+.pwc-price-breakdown__row--surcharge dd {
+  color: #b45309;
+}
+
+.pwc-price-breakdown__surcharges {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.pwc-price-breakdown__surcharge-note {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #78350f;
+}
+
+.pwc-price-breakdown__surcharge-note strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pwc-price-breakdown__row--total {
+  border-top: 1px solid #d1d5db;
+  padding-top: 10px;
+  margin-top: 2px;
+  font-size: 1rem;
+}
+
+.pwc-price-breakdown__row--total dt,
+.pwc-price-breakdown__row--total dd {
+  color: var(--pwc-ink, #111827);
+  font-weight: 700;
+}
+
+.pwc-price-breakdown__row--due dd {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.pwc-price-breakdown__row--settled dd {
+  color: #047857;
+  font-weight: 700;
+}
+
+.pwc-price-breakdown__row--tip {
+  border-top: 1px dashed #e5e7eb;
+  padding-top: 6px;
+  font-size: 0.86rem;
+}
+
+.pwc-price-breakdown__row--tip dd {
+  color: #4338ca;
+}
+
+.pwc-price-breakdown__footnote {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--pwc-muted, #6b7280);
+}

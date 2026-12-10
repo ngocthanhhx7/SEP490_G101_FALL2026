@@ -1,5 +1,5 @@
 import { INITIAL_CUSTOMER_TIER_POLICY } from '../config/customer-tier-policy.js';
-import { CUSTOMER_TIER_COLLECTIONS, CUSTOMER_TIER_LEASE_ID } from '../models/customer-tier.model.js';
+import { CUSTOMER_TIER_COLLECTIONS, CUSTOMER_TIER_LEASE_ID, customerTierResultIndexes } from '../models/customer-tier.model.js';
 
 export async function provisionCustomerTierStorage(connection) {
   const db = connection.db;
@@ -7,8 +7,7 @@ export async function provisionCustomerTierStorage(connection) {
     if (!(await db.listCollections({ name }, { nameOnly: true }).hasNext())) await db.createCollection(name);
   }
   const results = db.collection(CUSTOMER_TIER_COLLECTIONS.results);
-  await results.createIndex({ runId: 1, customerId: 1 }, { unique: true, name: 'customer_tier_run_customer' });
-  await results.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'customer_tier_result_expiry' });
+  for (const [key, options] of customerTierResultIndexes) await results.createIndex(key, options);
   await db.collection(CUSTOMER_TIER_COLLECTIONS.policies).updateOne({ _id: 'current' },
     { $setOnInsert: INITIAL_CUSTOMER_TIER_POLICY }, { upsert: true });
   await db.collection(CUSTOMER_TIER_COLLECTIONS.runs).updateOne({ _id: CUSTOMER_TIER_LEASE_ID },

@@ -1,8 +1,18 @@
 import { Schema } from 'mongoose';
 
+const modelOptions = { strict: 'throw', versionKey: false, bufferCommands: false, autoIndex: false };
+
+export function complaintCounterModel(connection) {
+  const complaintCounter = new Schema({
+    _id: String,
+    value: { type: Number, required: true, min: 0, validate: Number.isSafeInteger }
+  }, modelOptions);
+  return connection.models.ComplaintCounter ?? connection.model('ComplaintCounter', complaintCounter);
+}
+
 export function financeSourceModels(connection, { legacyTasks = false } = {}) {
   if (typeof legacyTasks !== 'boolean') throw new TypeError('Invalid legacy task storage option');
-  const options = { strict: 'throw', versionKey: false, bufferCommands: false, autoIndex: false };
+  const options = modelOptions;
   const command = new Schema({ _id: String, fingerprint: { type: String, required: true },
     result: { type: Schema.Types.Mixed, required: true }, createdAt: { type: Date, required: true } }, options);
   const event = new Schema({ _id: String, type: { type: String, required: true }, bookingId: String,

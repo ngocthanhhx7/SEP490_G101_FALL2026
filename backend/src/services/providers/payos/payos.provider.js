@@ -318,13 +318,22 @@ export function createPayosProvider(options = {}) {
     const checkoutUrl = suppliedUrl && new URL(suppliedUrl).origin === 'https://pay.payos.vn'
       && new URL(suppliedUrl).pathname.startsWith('/web/') ? suppliedUrl
       : (data.status === 'PENDING' && lookupLinkId ? `https://pay.payos.vn/web/${lookupLinkId}` : undefined);
-    // This signed lookup is for reconciliation only; WBS-045 owns payment confirmation.
+      // Project only the real bank reference and money from a signed, fully paid
+      // single-transfer result. Never expose counterparty/bank account fields.
+      // Missing, split or ambiguous evidence remains reconciliation-only.
+      const transaction = Array.isArray(data.transactions) && data.transactions.length === 1 ? data.transactions[0] : null;
+      const paidTransaction = data.status === 'PAID' && data.amountPaid === data.amount && data.amountRemaining === 0
+        && (data.currency === undefined || data.currency === 'VND') && isRecord(transaction)
+        && transaction.amount === data.amount && typeof transaction.reference === 'string'
+        && transaction.reference.trim().length > 0 && transaction.reference.trim().length <= 256
+        ? { reference: transaction.reference.trim(), amountVnd: transaction.amount } : null;
     return Object.freeze({
       orderCode: data.orderCode,
       amount: data.amount,
       amountPaid: data.amountPaid,
       amountRemaining: data.amountRemaining,
       providerStatus: data.status,
+        ...(paidTransaction ? { paidTransaction } : {}),
       ...(paymentLinkId ? { paymentLinkId } : {}),
       ...(checkoutUrl ? { checkoutUrl } : {}),
       ...(typeof data.createdAt === 'string' ? { createdAt: data.createdAt } : {})

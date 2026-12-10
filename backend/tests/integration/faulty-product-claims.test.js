@@ -174,8 +174,8 @@ beforeEach(async () => {
   }
 });
 
-async function oneItemClaim({ deliveredAt = new Date(nowMs), orderedQuantity = 1 } = {}) {
-  const product = await seedProduct();
+async function oneItemClaim({ deliveredAt = new Date(nowMs), orderedQuantity = 1, unitPrice } = {}) {
+  const product = await seedProduct({ sellingPrice: unitPrice });
   const order = await seedDeliveredOrder({
     customerId: customerSession.user.id, product, quantity: orderedQuantity, deliveredAt
   });
@@ -188,17 +188,18 @@ async function oneItemClaim({ deliveredAt = new Date(nowMs), orderedQuantity = 1
 }
 
 test.each([
-  ['uncollected delivered COD without a complaint', false, 120000, 0, 0, 0, 422],
-  ['discounted paid total below the claim without a complaint', true, 100000, 0, 0, 0, 422],
-  ['prior faulty refund without a complaint', true, 200000, 0, 100000, 0, 422],
-  ['prior order refund without a complaint', true, 200000, 0, 0, 100000, 422],
-  ['refunds from order, complaint and faulty-item flows exceed the paid total', true, 300000, 40000, 80000, 70000, 422],
-  ['all refund flows exactly reach the discounted paid total', true, 300000, 30000, 80000, 70000, 200],
-  ['first refund exactly reaches the collected total', true, 120000, 0, 0, 0, 200]
-])('refund cap: %s', async (_label, paid, total, complaintVnd, faultyVnd, orderRefundVnd, status) => {
-  const { order, submit } = await oneItemClaim({ orderedQuantity: 4 });
+  ['uncollected delivered COD without a complaint', false, 4, 0, 0, 0, 0, 422],
+  ['paid total below the gross claim but equal to the net amount', true, 1, 20000, 0, 0, 0, 200],
+  ['prior faulty refund without a complaint', true, 4, 0, 0, 370000, 0, 422],
+  ['prior order refund without a complaint', true, 4, 0, 0, 0, 370000, 422],
+  ['refunds from order, complaint and faulty-item flows exceed the paid total', true, 4, 45000, 80000, 80000, 70000, 422],
+  ['all refund flows exactly reach the discounted paid total', true, 4, 45000, 75000, 80000, 70000, 200],
+  ['first undiscounted refund exactly reaches the collected total', true, 1, 0, 0, 0, 0, 200]
+])('refund cap: %s', async (_label, paid, orderedQuantity, unitDiscount, complaintVnd, faultyVnd, orderRefundVnd, status) => {
+  const { order, submit } = await oneItemClaim({ orderedQuantity });
+  const tierDiscount = unitDiscount * orderedQuantity;
   await models.ProductOrder.updateOne({ _id: order._id }, { $set: {
-    paid, total, tierDiscount: order.subtotal - total, 'lines.0.unitDiscount': (order.subtotal - total) / 4,
+    paid, total: order.subtotal - tierDiscount, tierDiscount, 'lines.0.unitDiscount': unitDiscount,
     deliveredBy: 'SYSTEM', refundMarked: orderRefundVnd > 0, refundAmountVnd: orderRefundVnd
   } });
   const created = await submit('refund-cap-claim').expect(201);
@@ -221,22 +222,83 @@ test.each([
     expect(await models.ProductOrder.findById(order._id).lean()).toEqual(beforeOrder);
     expect(await col('notifications').countDocuments()).toBe(beforeNotifications);
   } else {
-    expect(result.body.data).toMatchObject({ status: 'REFUND_APPROVED', refundAmountVnd: 120000, version: 2 });
+    expect(result.body.data).toMatchObject({
+      status: 'REFUND_APPROVED', refundAmountVnd: 120000 - unitDiscount, compensationAmountVnd: unitDiscount, version: 2
+    });
   }
 });
 
 test('a claim may cover all 150 units of an online order', async () => {
   const { order, submit } = await oneItemClaim({ orderedQuantity: 150 });
-  await submit('synthetic-claim-oversize', 151).expect(422);
+  const oversize = await submit('synthetic-claim-oversize', 151).expect(422);
+  expect(oversize.body.error.fieldErrors.quantity).toBe('Số lượng tối đa là 150.');
+  const zero = await submit('synthetic-claim-zero', 0).expect(422);
+  expect(zero.body.error.fieldErrors.quantity).toBeDefined();
   await submit('synthetic-claim-full-line', 150).expect(201);
   expect(await models.FaultyProductClaim.findOne({ orderId: order._id }).lean())
     .toMatchObject({ orderedQuantity: 150, quantity: 150 });
 });
 
+test('legacy partial pickup claim uses the purchased unit discount and records compensation separately', async () => {
+  const { order, submit } = await oneItemClaim({ orderedQuantity: 3, unitPrice: 120019 });
+  const unitDiscount = 12001;
+  const other = await seedProduct({ code: 'SP-002', sellingPrice: 50000 });
+  await models.ProductOrder.updateOne({ _id: order._id }, {
+    $set: {
+      receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP', status: 'PICKED_UP',
+      subtotal: order.subtotal + 50000, total: order.subtotal + 50000 - unitDiscount * 3,
+      tierDiscount: unitDiscount * 3, 'lines.0.unitDiscount': unitDiscount
+    }
+  });
+  await models.ProductOrder.updateOne({ _id: order._id }, { $push: { lines: {
+    productId: other._id, productCode: other.code, productName: other.name,
+    quantity: 1, sellingPriceWhenOrdered: 50000, unitDiscount: 0
+  } } });
+  const key = 'legacy-discount-pickup-partial';
+  const created = await submit(key, 2).expect(201);
+  expect(created.body.data.refundEstimateVnd).toBe(216036);
+  const claimId = new mongoose.Types.ObjectId(created.body.data.id);
+  await models.FaultyProductClaim.collection.updateOne({ _id: claimId }, { $unset: { unitDiscountVnd: 1 } });
+  const path = `/api/v1/admin/faulty-product-claims/${claimId}`;
+  await request(app).post(path + '/inspect').set(authHeaders(saleSession))
+    .send({ expectedVersion: 0, inspectionResult: 'Synthetic inspection confirms faulty goods' }).expect(200);
+  const decide = () => request(app).post(path + '/decide').set(authHeaders(adminSession))
+    .send({ expectedVersion: 1, decision: 'REFUND' });
+  await decide().expect(200);
+  await decide().expect(409);
+
+  const replay = await submit(key, 2).expect(201);
+  expect(replay.body.data).toMatchObject({
+    id: String(claimId), status: 'REFUND_APPROVED', refundAmountVnd: 216036, compensationAmountVnd: 24002
+  });
+  const stored = await models.FaultyProductClaim.findById(claimId).lean();
+  expect(stored).toMatchObject({ refundAmountVnd: 216036, compensationAmountVnd: 24002, version: 2 });
+  expect(stored.unitDiscountVnd).toBeUndefined();
+});
+
+test('a legacy discounted order with a missing unit allocation needs reconciliation', async () => {
+  const { order, submit } = await oneItemClaim();
+  await models.ProductOrder.collection.updateOne({ _id: order._id }, {
+    $set: { tierDiscount: 20000, total: 100000 }, $unset: { 'lines.0.unitDiscount': 1 }
+  });
+  const created = await submit('legacy-missing-unit-discount').expect(201);
+  expect(created.body.data.refundEstimateVnd).toBeNull();
+  const path = `/api/v1/admin/faulty-product-claims/${created.body.data.id}`;
+  await request(app).post(path + '/inspect').set(authHeaders(saleSession))
+    .send({ expectedVersion: 0, inspectionResult: 'Synthetic inspection confirms faulty goods' }).expect(200);
+  const result = await request(app).post(path + '/decide').set(authHeaders(adminSession))
+    .send({ expectedVersion: 1, decision: 'REFUND' }).expect(422);
+  expect(result.body.error.code).toBe('REFUND_BASIS_UNAVAILABLE');
+  expect(await models.ProductOrder.findById(order._id).lean()).toMatchObject({ version: order.version });
+  const stored = await models.FaultyProductClaim.findById(created.body.data.id).lean();
+  expect(stored).toMatchObject({ status: 'WAITING_ADMIN', version: 1 });
+  expect(stored.compensationAmountVnd).toBeUndefined();
+});
+
 test('concurrent faulty refunds share the paid cap even without a complaint', async () => {
   const { order, submit } = await oneItemClaim({ orderedQuantity: 2 });
   await models.ProductOrder.updateOne({ _id: order._id }, { $set: {
-    total: 200000, tierDiscount: 40000, 'lines.0.unitDiscount': 20000
+    total: 200000, tierDiscount: 40000, 'lines.0.unitDiscount': 20000, refundMarked: true, refundAmountVnd: 50000
   } });
   const claims = [];
   for (const key of ['refund-cap-concurrent-a', 'refund-cap-concurrent-b']) {
@@ -300,7 +362,7 @@ test('customer submit, replay and eligibility return a customer claim view witho
   const { order, photoId, submit } = await oneItemClaim();
   const key = 'synthetic-claim-view-scope';
   const { body: { data: customerClaim } } = await submit(key).expect(201);
-  const customerFields = ['code', 'createdAt', 'description', 'exchangeSentAt', 'id', 'orderCode', 'orderId',
+  const customerFields = ['code', 'compensationAmountVnd', 'createdAt', 'description', 'exchangeSentAt', 'id', 'orderCode', 'orderId',
     'photoIds', 'problemType', 'productId', 'productName', 'quantity', 'refundAmountVnd', 'refundEstimateVnd', 'status'];
   expect(Object.keys(customerClaim).sort()).toEqual(customerFields);
   expect(customerClaim.photoIds).toEqual([photoId]);

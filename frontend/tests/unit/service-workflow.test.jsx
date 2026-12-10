@@ -457,3 +457,25 @@ test('workflow execution preserves unsaved drafts across step switches and suppo
   await waitFor(() => expect(api.saveWorkflowTask).toHaveBeenCalledTimes(1));
   expect(screen.getByText(/Bước 2 · Milo/)).toBeVisible();
 });
+
+test('workflow photo picker shows Vietnamese trigger and filename status', () => {
+  render(<VisitWorkflowExecution row={row} api={{}} visitId={visitId} />);
+  const fileInput = screen.getByLabelText('Chụp hoặc chọn ảnh');
+  expect(fileInput).toHaveAttribute('accept', 'image/jpeg,image/png');
+  expect(fileInput).toHaveAttribute('capture', 'environment');
+  expect(fileInput).toHaveAttribute('aria-label', 'Chụp hoặc chọn ảnh');
+  expect(screen.getByRole('button', { name: 'Chọn ảnh' })).toBeEnabled();
+  expect(screen.getByText('Chưa chọn ảnh nào')).toBeVisible();
+
+  const clickSpy = jest.spyOn(fileInput, 'click').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn ảnh' }));
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  clickSpy.mockRestore();
+
+  fireEvent.change(fileInput, {
+    target: { files: [new globalThis.File(['synthetic'], 'ear-left.png', { type: 'image/png' })] }
+  });
+  expect(screen.getByRole('button', { name: 'Đổi ảnh' })).toBeVisible();
+  expect(screen.getByText('ear-left.png')).toBeVisible();
+  expect(screen.queryByText('Chưa chọn ảnh nào')).not.toBeInTheDocument();
+});

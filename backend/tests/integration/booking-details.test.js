@@ -73,8 +73,17 @@ test.each(['staff', 'admin'])('UC-27 / GBR-02 / GBR-20: %s reads safe saved term
     details: {
       terms: [{ serviceAddress: 'Địa chỉ lúc đặt', startAt: originalTime.toISOString(), requestedSitterName: 'Lê Văn Minh' },
         { serviceAddress: 'Địa chỉ lúc đặt' }],
-      visits: [{ id: String(visitId), startAt: newTime.toISOString(), endAt: '2026-11-11T02:30:00.000Z', sitterName: 'Lê Văn Minh', state: 'COMPLETED' },
-        { id: String(nextId), state: 'SCHEDULED' }],
+      visits: [{
+        id: String(visitId),
+        startAt: newTime.toISOString(),
+        endAt: '2026-11-11T02:30:00.000Z',
+        sitterName: 'Lê Văn Minh',
+        sitterId: String(sitterId),
+        serviceName: 'Dắt chó đi dạo',
+        pets: [{ name: 'Milo' }],
+        state: 'COMPLETED'
+      },
+      { id: String(nextId), state: 'SCHEDULED' }],
       price: { visitCount: 2, visitPricesVnd: [90000], discountVnd: 9000, totalVnd: 171000 }
     }
   });
@@ -316,4 +325,170 @@ test('UC-27 exposes reportReady only for checked-out visits with a saved care re
       expect(byId.get(String(_id))).toMatchObject({ checkOutAt: expected, reportReady: expected !== null });
     }
   }
+});
+
+test('UC-27 exposes each visit location for customer and staff reads and returns null for legacy visits without location', async () => {
+  const locBookingId = oid();
+  const outdoorId = oid();
+  const homeId = oid();
+  const facilityId = oid();
+  const legacyId = oid();
+  const baseSnapshot = {
+    serviceName: 'Dắt chó đi dạo',
+    serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội',
+    careMinutes: 30,
+    baseVnd: 80000,
+    surchargeVnd: 10000,
+    pets: [{ name: 'Milo' }],
+    care: { pets: [] }
+  };
+  const slot = hour => ({
+    startAt: new Date(`2026-11-18T0${hour}:00:00Z`),
+    endAt: new Date(`2026-11-18T0${hour}:30:00Z`)
+  });
+  const customerVisits = [
+    { _id: outdoorId, bookingId: locBookingId, addressId, areaCode: 'DISTRICT_DONG_DA', location: 'OUTDOOR', ...slot(1), state: 'SCHEDULED', snapshots: baseSnapshot },
+    { _id: homeId, bookingId: locBookingId, addressId, areaCode: 'DISTRICT_DONG_DA', location: 'HOME', ...slot(2), state: 'SCHEDULED', snapshots: baseSnapshot },
+    { _id: facilityId, bookingId: locBookingId, areaCode: 'DISTRICT_HAI_BA_TRUNG', location: 'FACILITY', ...slot(3), state: 'SCHEDULED', snapshots: baseSnapshot },
+    { _id: legacyId, bookingId: locBookingId, addressId, areaCode: 'DISTRICT_DONG_DA', ...slot(4), state: 'SCHEDULED', snapshots: baseSnapshot }
+  ];
+  await connection.db.collection('bookings').insertOne({
+    _id: locBookingId,
+    customerId: owner,
+    state: 'DISPATCH_PENDING',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    paymentSnapshot: { amountVnd: 360000, currency: 'VND' },
+    visitIds: [outdoorId, homeId, facilityId, legacyId],
+    originalVisitCount: 4,
+    checkoutSnapshot: {
+      consentAt: originalTime,
+      customerVisits,
+      quote: { visitCount: 4, discountVnd: 0, totalVnd: 360000 }
+    }
+  });
+  await connection.db.collection('visits').insertMany(customerVisits.map(v => ({
+    ...v,
+    customerVisitId: String(v._id),
+    sitterId: null
+  })));
+
+  const instance = app();
+  for (const [scope, actor] of [['checkout', 'owner'], ['staff', 'staff'], ['staff', 'admin']]) {
+    const response = await request(instance).get(`/api/v1/${scope}/bookings/${locBookingId}`).set('x-test-actor', actor).expect(200);
+    const byId = new Map(response.body.data.details.visits.map(v => [v.id, v]));
+    expect(byId.get(String(outdoorId)).location).toBe('OUTDOOR');
+    expect(byId.get(String(homeId)).location).toBe('HOME');
+    expect(byId.get(String(facilityId)).location).toBe('FACILITY');
+    expect(byId.get(String(legacyId)).location).toBeNull();
+  }
+});
+
+test('IT-N26: returns previousStartAt and previousEndAt for schedule-proposal reschedules and approved changes missing bookingChangeRequestId', async () => {
+  const itN26BookingId = oid();
+  const proposalMovedId = oid();
+  const proposalExplicitPrevId = oid();
+  const approvedBackfillId = oid();
+  const untouchedId = oid();
+  const approvedChangeId = oid();
+  const proposalIdA = oid();
+  const proposalIdB = oid();
+
+  const origStartA = new Date('2026-11-20T01:00:00Z');
+  const origEndA = new Date('2026-11-20T02:00:00Z');
+  const newStartA = new Date('2026-11-20T03:00:00Z');
+  const newEndA = new Date('2026-11-20T04:00:00Z');
+
+  const origStartB = new Date('2026-11-21T01:00:00Z');
+  const origEndB = new Date('2026-11-21T02:00:00Z');
+  const prevStartB = new Date('2026-11-21T02:00:00Z');
+  const prevEndB = new Date('2026-11-21T03:00:00Z');
+  const newStartB = new Date('2026-11-21T05:00:00Z');
+  const newEndB = new Date('2026-11-21T06:00:00Z');
+
+  const origStartC = new Date('2026-11-22T01:00:00Z');
+  const origEndC = new Date('2026-11-22T02:00:00Z');
+  const newStartC = new Date('2026-11-22T04:00:00Z');
+  const newEndC = new Date('2026-11-22T05:00:00Z');
+
+  const stayStart = new Date('2026-11-23T01:00:00Z');
+  const stayEnd = new Date('2026-11-23T02:00:00Z');
+
+  const baseSnapshot = {
+    serviceName: 'Chăm sóc tại nhà',
+    serviceAddress: '28 Thái Hà, Đống Đa, Hà Nội',
+    careMinutes: 60,
+    baseVnd: 100000,
+    surchargeVnd: 0,
+    pets: [{ name: 'Milo' }],
+    care: { pets: [] }
+  };
+  const makeOrig = (_id, startAt, endAt) => ({
+    _id, bookingId: itN26BookingId, addressId, areaCode: 'DISTRICT_DONG_DA',
+    location: 'HOME', startAt, endAt, state: 'SCHEDULED', snapshots: baseSnapshot
+  });
+
+  await connection.db.collection('bookings').insertOne({
+    _id: itN26BookingId,
+    bookingCode: 'BK-ITN26',
+    customerId: owner,
+    state: 'ASSIGNED',
+    paymentMode: 'PREPAY',
+    paymentState: 'PAID',
+    paymentSnapshot: { amountVnd: 400000, currency: 'VND' },
+    visitIds: [proposalMovedId, proposalExplicitPrevId, approvedBackfillId, untouchedId],
+    originalVisitCount: 4,
+    checkoutSnapshot: {
+      consentAt: originalTime,
+      customerVisits: [
+        makeOrig(proposalMovedId, origStartA, origEndA),
+        makeOrig(proposalExplicitPrevId, origStartB, origEndB),
+        makeOrig(approvedBackfillId, origStartC, origEndC),
+        makeOrig(untouchedId, stayStart, stayEnd)
+      ],
+      quote: { visitCount: 4, discountVnd: 0, totalVnd: 400000 }
+    }
+  });
+  await connection.db.collection('bookingchangerequests').insertOne({
+    _id: approvedChangeId,
+    bookingId: itN26BookingId,
+    customerId: owner,
+    scope: 'VISIT',
+    state: 'APPROVED',
+    resolvedAt: new Date('2026-11-19T10:00:00Z'),
+    items: [
+      { visitId: String(approvedBackfillId), oldVersion: 0, oldStartAt: origStartC, oldEndAt: origEndC, newStartAt: newStartC, newEndAt: newEndC }
+    ]
+  });
+  await connection.db.collection('visits').insertMany([
+    { ...makeOrig(proposalMovedId, newStartA, newEndA), customerVisitId: String(proposalMovedId), sitterId, state: 'ASSIGNED', customerScheduleConsent: proposalIdA },
+    { ...makeOrig(proposalExplicitPrevId, newStartB, newEndB), customerVisitId: String(proposalExplicitPrevId), sitterId, state: 'ASSIGNED', customerScheduleConsent: proposalIdB, previousStartAt: prevStartB, previousEndAt: prevEndB },
+    { ...makeOrig(approvedBackfillId, newStartC, newEndC), customerVisitId: String(approvedBackfillId), sitterId, state: 'ASSIGNED' },
+    { ...makeOrig(untouchedId, stayStart, stayEnd), customerVisitId: String(untouchedId), sitterId, state: 'ASSIGNED' }
+  ]);
+
+  const instance = app();
+  const response = await request(instance).get(`/api/v1/checkout/bookings/${itN26BookingId}`).set('x-test-actor', 'owner').expect(200);
+  const byId = new Map(response.body.data.details.visits.map(v => [v.id, v]));
+
+  expect(byId.get(String(proposalMovedId))).toMatchObject({
+    startAt: newStartA.toISOString(),
+    endAt: newEndA.toISOString(),
+    previousStartAt: origStartA.toISOString(),
+    previousEndAt: origEndA.toISOString()
+  });
+  expect(byId.get(String(proposalExplicitPrevId))).toMatchObject({
+    startAt: newStartB.toISOString(),
+    endAt: newEndB.toISOString(),
+    previousStartAt: prevStartB.toISOString(),
+    previousEndAt: prevEndB.toISOString()
+  });
+  expect(byId.get(String(approvedBackfillId))).toMatchObject({
+    startAt: newStartC.toISOString(),
+    endAt: newEndC.toISOString(),
+    previousStartAt: origStartC.toISOString(),
+    previousEndAt: origEndC.toISOString()
+  });
+  expect(byId.get(String(untouchedId))).not.toHaveProperty('previousStartAt');
+  expect(byId.get(String(untouchedId))).not.toHaveProperty('previousEndAt');
 });

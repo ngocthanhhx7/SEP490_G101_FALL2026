@@ -10,8 +10,10 @@ import { exact, id, number, fail } from '../../validators/pet-care.validator.js'
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { cleanEmployeeCode, nextEmploymentNumber, resolveOrCreateEmployeeCode } from './employee-code.service.js';
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const TEMPLATE = 'PWC-VN-LABOUR-2026-11-05-v2';
-function formatPayPolicy(value) {
+export const TEMPLATE = 'PWC-VN-LABOUR-2026-11-05-v2';
+// Replacement contracts live in the same collection; every onboarding read must skip them.
+const ONBOARDING = { kind: { $exists: false } };
+export function formatPayPolicy(value) {
   const fullTimeMonthlyBaseVnd = Number.isSafeInteger(value?.fullTimeMonthlyBaseVnd) && value.fullTimeMonthlyBaseVnd >= 1
     ? value.fullTimeMonthlyBaseVnd : null;
   const partTimeMonthlyBaseVnd = Number.isSafeInteger(value?.partTimeMonthlyBaseVnd) && value.partTimeMonthlyBaseVnd >= 1
@@ -23,7 +25,7 @@ function formatPayPolicy(value) {
     partTimeMonthlyBaseVnd
   };
 }
-function policyBaseFor(approved, employmentType) {
+export function policyBaseFor(approved, employmentType) {
   const key = employmentType === 'FULL_TIME' ? 'fullTimeMonthlyBaseVnd' : 'partTimeMonthlyBaseVnd';
   const amount = approved?.[key];
   if (!approved?.ready || !approved.version || !Number.isSafeInteger(amount) || amount < 1) {
@@ -67,7 +69,7 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
       admin(actor); id(applicationId);
       const application = await Application.findById(applicationId).select('+applicantParticularsCiphertext +identityLookupKey +contactCiphertext +phoneCiphertext').lean();
       if (!application) fail('RESOURCE_NOT_FOUND', 'Application unavailable', 404);
-      const rows = await Document.find({ applicationId }).sort({ revision: -1 }).limit(20).select('+encryptedTerms +archiveReference').lean();
+      const rows = await Document.find({ applicationId, ...ONBOARDING }).sort({ revision: -1 }).limit(20).select('+encryptedTerms +archiveReference').lean();
       await payrollModels(connection).PayrollEvent.create({ actorId: actor.userId, resourceId: applicationId, type: 'CONTRACT_READ', at: new Date(clock()) });
       const defaults = application.state === 'INTERVIEW' && !['SIGNED','ACTIVATED'].includes(rows[0]?.state) ? await prefill.get(actor, application) : { terms: {}, sources: {}, warnings: [] };
       const recorded = rows[0]?.state === 'ACTIVATED' && application.provisionedUserId
@@ -90,7 +92,7 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
         }
         if (createHmac('sha256', lookupSecret).update('applicant-identity\0' + terms.identityNumber.toUpperCase()).digest('hex') !== application.identityLookupKey) fail('CONTRACT_IDENTITY_MISMATCH', 'Identity must match the application verified by Admin', 409);
         if (application.version !== body.applicationVersion) fail('VERSION_CONFLICT', 'Application changed', 409);
-        const prior = await Document.findOne({ applicationId }).sort({ revision: -1 }).session(session).lean();
+        const prior = await Document.findOne({ applicationId, ...ONBOARDING }).sort({ revision: -1 }).session(session).lean();
         if ((prior?.revision ?? 0) !== body.expectedRevision || prior?.state === 'SIGNED') fail('VERSION_CONFLICT', 'Reload contract state', 409);
         const issued = await nextEmploymentNumber({ connection, clock, session });
         const [row] = await Document.create([{ applicationId, applicationVersion: application.version, revision: body.expectedRevision + 1,
@@ -105,15 +107,17 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
       let signedAt;
       if (body.action === 'SIGN') {
         const fields = {};
-        try { signedAt = contractDate(body.signedOn); } catch { fields.signedOn = 'CALENDAR_DATE'; }
+        if (typeof body.signedOn !== 'string' || !body.signedOn.trim()) fields.signedOn = 'REQUIRED';
+        else { try { signedAt = contractDate(body.signedOn); } catch { fields.signedOn = 'CALENDAR_DATE'; } }
         if (signedAt > clock()) fields.signedOn = 'SIGNING_DATE';
         if (body.bothPartiesSigned !== true) fields.bothPartiesSigned = 'REQUIRED_SIGNATURES';
-        if (typeof body.archiveReference !== 'string' || !body.archiveReference.trim() || body.archiveReference.length > 160 || /[\x00-\x1f\x7f]/.test(body.archiveReference)) fields.archiveReference = 'ARCHIVE_REQUIRED';
+        if (typeof body.archiveReference !== 'string' || !body.archiveReference.trim()) fields.archiveReference = 'REQUIRED';
+        else if (body.archiveReference.length > 160 || /[\x00-\x1f\x7f]/.test(body.archiveReference)) fields.archiveReference = 'ARCHIVE_REQUIRED';
         if (Object.keys(fields).length) contractFieldError(fields);
       } else if (body.signedOn || body.archiveReference || body.bothPartiesSigned !== undefined) fail('VALIDATION_FAILED', 'Unexpected signing data');
       return command(actor, applicationId, { documentId, ...body }, key, async (application, session) => {
-        const row = await Document.findOne({ _id: documentId, applicationId }).select('+encryptedTerms +archiveReference').session(session).lean();
-        const latest = await Document.findOne({ applicationId }).sort({ revision: -1 }).session(session).lean();
+        const row = await Document.findOne({ _id: documentId, applicationId, ...ONBOARDING }).select('+encryptedTerms +archiveReference').session(session).lean();
+        const latest = await Document.findOne({ applicationId, ...ONBOARDING }).sort({ revision: -1 }).session(session).lean();
         if (!row || String(latest._id) !== documentId || row.applicationVersion !== application.version || row.termsHash !== body.termsHash || row.state !== (body.action === 'ISSUE' ? 'DRAFT' : 'ISSUED')) fail('VERSION_CONFLICT', 'Current contract revision required', 409);
         const terms = view(row).terms;
         if (!normalizeContractGender(terms.gender)) contractFieldError({ gender: 'INVALID_GENDER' });
@@ -123,7 +127,7 @@ export function createEmploymentDocumentService({ connection, crypto, lookupSecr
       });
     },
     async activate(application, employeeId, actor, session) {
-      const row = await Document.findOne({ applicationId: application._id }).sort({ revision: -1 }).select('+encryptedTerms +archiveReference').session(session).lean();
+      const row = await Document.findOne({ applicationId: application._id, ...ONBOARDING }).sort({ revision: -1 }).select('+encryptedTerms +archiveReference').session(session).lean();
       if (!row || row.state !== 'SIGNED' || row.applicationVersion !== application.version) fail('SIGNED_CONTRACT_REQUIRED', 'Prepare, print and verify signed contract before approval', 409);
       const terms = view(row).terms;
       if (await Contract.exists({ employeeId }).session(session)) fail('VERSION_CONFLICT', 'Employee already has a contract', 409);

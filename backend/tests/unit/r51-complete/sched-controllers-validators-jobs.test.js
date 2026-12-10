@@ -214,8 +214,8 @@ describe('Scheduling Validators', () => {
   });
 
   // CLOSE-IN-02
-  test('CLOSE-IN-02-UTCID01 [N] validates SERVICE_PERFORMED with ISO UTC actualEndedAt and boolean reportsComplete', () => {
-    const out = visitClosureVerificationInput({
+  test('CLOSE-IN-02-UTCID01 [N] validates SERVICE_PERFORMED with ISO UTC actualEndedAt and optional evidenceReference, reason, reportsComplete', () => {
+    const withOptional = visitClosureVerificationInput({
       expectedVersion: 2,
       reason: 'Đã đối chiếu camera',
       outcome: 'SERVICE_PERFORMED',
@@ -223,10 +223,24 @@ describe('Scheduling Validators', () => {
       actualEndedAt: '2026-11-26T09:00:00.000Z',
       reportsComplete: true
     });
-    expect(out.actualEndedAt).toBeInstanceOf(Date);
-    expect(out.reportsComplete).toBe(true);
+    expect(withOptional.actualEndedAt).toBeInstanceOf(Date);
+    expect(withOptional.reportsComplete).toBe(true);
+    expect(withOptional.evidenceReference).toBe('CAM-2026-11-26');
+    expect(withOptional.reason).toBe('Đã đối chiếu camera');
+
+    const minimal = visitClosureVerificationInput({
+      expectedVersion: 2,
+      outcome: 'SERVICE_PERFORMED',
+      actualEndedAt: '2026-11-26T09:00:00.000Z'
+    });
+    expect(minimal).toEqual({
+      expectedVersion: 2,
+      outcome: 'SERVICE_PERFORMED',
+      actualEndedAt: new Date('2026-11-26T09:00:00.000Z'),
+      reportsComplete: false
+    });
   });
-  test('CLOSE-IN-02-UTCID02 [N] validates NO_SERVICE without worked-time fields and rejects actualEndedAt on NO_SERVICE', () => {
+  test('CLOSE-IN-02-UTCID02 [N] validates NO_SERVICE with or without optional fields and rejects invalid types or worked-time fields', () => {
     expect(visitClosureVerificationInput({
       expectedVersion: 1,
       reason: 'Không thực hiện dịch vụ',
@@ -238,12 +252,33 @@ describe('Scheduling Validators', () => {
       outcome: 'NO_SERVICE',
       evidenceReference: 'CALL-LOG-01'
     });
+    expect(visitClosureVerificationInput({
+      expectedVersion: 1,
+      outcome: 'NO_SERVICE'
+    })).toEqual({
+      expectedVersion: 1,
+      outcome: 'NO_SERVICE'
+    });
     expect(() => visitClosureVerificationInput({
       expectedVersion: 1,
-      reason: 'Không thực hiện',
       outcome: 'NO_SERVICE',
-      evidenceReference: 'CALL-LOG-01',
       reportsComplete: false
+    })).toThrow();
+    expect(() => visitClosureVerificationInput({
+      expectedVersion: 1,
+      outcome: 'SERVICE_PERFORMED',
+      actualEndedAt: '2026-11-26T09:00:00.000Z',
+      reportsComplete: 'yes'
+    })).toThrow();
+    expect(() => visitClosureVerificationInput({
+      expectedVersion: 1,
+      outcome: 'NO_SERVICE',
+      evidenceReference: '   '
+    })).toThrow();
+    expect(() => visitClosureVerificationInput({
+      expectedVersion: 1,
+      outcome: 'NO_SERVICE',
+      reason: '   '
     })).toThrow();
   });
 

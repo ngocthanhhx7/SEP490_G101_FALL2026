@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock3, MapPin, PawPrint } from 'lucide-react';
-import { bookingActions, isShopGrooming } from '../../../utils/shop-grooming.js';
+import { MISSING_HOME_DURATION_MESSAGE, bookingActions, isMissingHomeDuration, isShopGrooming } from '../../../utils/shop-grooming.js';
 import { BookingCTA } from './BookingCTA.jsx';
 import { ServicePrice } from './ServicePrice.jsx';
 import { ServiceThumbnail } from './ServiceThumbnail.jsx';
@@ -27,11 +27,14 @@ export function DesktopServiceCard({
   const durationText = durationMinutes > 0 ? `${durationMinutes} phút` : '';
   const actions = bookingActions(service, 'Đặt lịch');
   const isClosedShop = service.groomingBookingEnabled === false && isShopGrooming(service);
+  const missingHomeDuration = isMissingHomeDuration(service);
   const statusNote =
     actions.length === 0
       ? isClosedShop
         ? 'Đặt lịch tại cửa hàng chưa mở'
-        : 'Chưa mở đặt lịch trực tuyến'
+        : missingHomeDuration
+          ? MISSING_HOME_DURATION_MESSAGE
+          : 'Chưa mở đặt lịch trực tuyến'
       : isClosedShop
         ? 'Đặt lịch tại cửa hàng chưa mở · hỗ trợ tại nhà'
         : '';

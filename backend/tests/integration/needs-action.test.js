@@ -44,7 +44,7 @@ beforeAll(async () => {
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 beforeEach(async () => {
   now = NOW;
-  await Promise.all([col('visits').deleteMany({}), col('bookings').deleteMany({})]);
+  await Promise.all([col('visits').deleteMany({}), col('bookings').deleteMany({}), col('bookingchangerequests').deleteMany({}), col('employeevisitoffers').deleteMany({})]);
   await col('users').deleteMany({ displayName: /^Trùng Tên/u });
 });
 
@@ -164,6 +164,8 @@ describe('Needs action reasons (R3 10.1.1)', () => {
     expect(await ids('lê văn')).toEqual([a.visitId]);
     expect(await ids('bk-0051')).toEqual([a.visitId]);
     expect(await ids(b.bookingId.slice(-6))).toEqual([b.visitId]);
+    expect(await ids(`#${b.bookingId.slice(-8).toUpperCase()}`)).toEqual([b.visitId]);
+    expect(await ids(b.bookingId.slice(-8).toUpperCase())).toEqual([b.visitId]);
     expect(await ids(b.bookingId)).toEqual([b.visitId]);
     expect(await ids('không có')).toEqual([]);
     expect((await list({ search: 'thanh tâm' })).items[0].bookingId).toBe(a.bookingId);
@@ -201,6 +203,122 @@ describe('Needs action reasons (R3 10.1.1)', () => {
     [{ tab: 'weekly' }], [{ search: 'a' }], [{ search: 'x'.repeat(51) }], [{ reason: 'DEBT' }], [{ areaCode: 'cau giay' }], [{ cursor: 'abc' }], [{ unknown: '1' }], [{ search: ['a', 'b'] }]
   ])('rejects the invalid query %j with 422', async query => {
     await expect(list(query)).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED' });
+  });
+
+  async function seedBookingChange({ bookingId, visitIds, items, customer = customerUser, scope = 'VISIT', state = 'PENDING', expiresAt, removedVisitIds = [] }) {
+    const id = oid();
+    const pendingVisitIds = visitIds.map(String);
+    const computedExpires = expiresAt ?? new Date(Math.min(...items.map(item => +item.oldStartAt)) - 6 * HOUR);
+    await col('bookingchangerequests').insertOne({
+      _id: id, bookingId: new mongoose.Types.ObjectId(bookingId), customerId: customer._id, scope,
+      items, pendingVisitIds, keptVisitIds: [], removedVisitIds, state, version: 0,
+      sentAt: new Date(NOW - HOUR), expiresAt: computedExpires, recheckAt: new Date(NOW)
+    });
+    return String(id);
+  }
+
+  test('UC-84/UC-85 includes pending booking change requests in Needs action, counts, search, area and reason filters', async () => {
+    const v1 = await seed({ state: 'ASSIGNED', sitter: sitterUser, customer: customer2, areaCode: 'DISTRICT_DONG_DA',
+      start: NOW + 16 * HOUR, end: NOW + 17 * HOUR, code: 'BK-5740' });
+    const v2 = await seed({ state: 'ASSIGNED', sitter: sitter2, customer: customerUser, areaCode: 'DISTRICT_CAU_GIAY',
+      start: NOW + 5 * HOUR, withdrawal: true, code: 'BK-5730' });
+    const changeId = await seedBookingChange({
+      bookingId: v1.bookingId, visitIds: [v1.visitId], customer: customer2, scope: 'VISIT',
+      items: [{ visitId: v1.visitId, oldVersion: 3, oldStartAt: new Date(NOW + 16 * HOUR), oldEndAt: new Date(NOW + 17 * HOUR),
+        newStartAt: new Date(NOW + 40 * HOUR), newEndAt: new Date(NOW + 41 * HOUR) }]
+    });
+
+    const board = await list();
+    expect(board.counts).toEqual({ needsAction: 2, needsActionLimited: false });
+    expect(board.items.map(item => item.id)).toEqual([v2.visitId, changeId]);
+    const changeRow = board.items[1];
+    expect(changeRow).toMatchObject({
+      id: changeId, itemKind: 'BOOKING_CHANGE', bookingChangeRequestId: changeId, changeScope: 'VISIT', changeVisitCount: 1,
+      bookingId: v1.bookingId, bookingCode: 'BK-5740', customerName: 'Ngô Minh Đức', sitterName: 'Lê Văn Minh',
+      areaCode: 'DISTRICT_DONG_DA',
+      reasons: [{ code: 'BOOKING_CHANGE_PENDING', late: false, ms: 10 * HOUR }]
+    });
+
+    const filteredReason = await list({ reason: 'BOOKING_CHANGE_PENDING' });
+    expect(filteredReason.counts.needsAction).toBe(2);
+    expect(filteredReason.items.map(item => item.id)).toEqual([changeId]);
+
+    expect((await list({ areaCode: 'DISTRICT_DONG_DA', reason: 'BOOKING_CHANGE_PENDING' })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ areaCode: 'DISTRICT_CAU_GIAY', reason: 'BOOKING_CHANGE_PENDING' })).items).toEqual([]);
+    expect((await list({ search: 'bk-5740' })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ search: `#${v1.bookingId.slice(-8).toUpperCase()}` })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ search: v1.bookingId.slice(-8).toUpperCase() })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ search: 'ngô minh' })).items.map(item => item.id)).toEqual([changeId]);
+    expect((await list({ search: 'lê văn minh' })).items.map(item => item.id)).toEqual([changeId]);
+  });
+
+  test('expired booking change requests (earliest oldStartAt - 6h <= now) are excluded from list and counts', async () => {
+    const expiredExact = await seed({ state: 'ASSIGNED', sitter: sitterUser, start: NOW + 6 * HOUR, code: 'BK-EXP1' });
+    const expiredPast = await seed({ state: 'ASSIGNED', sitter: sitterUser, start: NOW + 5 * HOUR, code: 'BK-EXP2' });
+    const staleFutureExpiry = await seed({ state: 'ASSIGNED', sitter: sitterUser, start: NOW + 4 * HOUR, code: 'BK-EXP3' });
+    const valid = await seed({ state: 'ASSIGNED', sitter: sitterUser, start: NOW + 6 * HOUR + MIN, code: 'BK-VAL1' });
+
+    await seedBookingChange({
+      bookingId: expiredExact.bookingId, visitIds: [expiredExact.visitId],
+      items: [{ visitId: expiredExact.visitId, oldVersion: 3, oldStartAt: new Date(NOW + 6 * HOUR), oldEndAt: new Date(NOW + 7 * HOUR),
+        newStartAt: new Date(NOW + 30 * HOUR), newEndAt: new Date(NOW + 31 * HOUR) }]
+    });
+    await seedBookingChange({
+      bookingId: expiredPast.bookingId, visitIds: [expiredPast.visitId],
+      items: [{ visitId: expiredPast.visitId, oldVersion: 3, oldStartAt: new Date(NOW + 5 * HOUR), oldEndAt: new Date(NOW + 6 * HOUR),
+        newStartAt: new Date(NOW + 30 * HOUR), newEndAt: new Date(NOW + 31 * HOUR) }]
+    });
+    await seedBookingChange({
+      bookingId: staleFutureExpiry.bookingId, visitIds: [staleFutureExpiry.visitId],
+      expiresAt: new Date(NOW + 2 * HOUR),
+      items: [{ visitId: staleFutureExpiry.visitId, oldVersion: 3, oldStartAt: new Date(NOW + 4 * HOUR), oldEndAt: new Date(NOW + 5 * HOUR),
+        newStartAt: new Date(NOW + 30 * HOUR), newEndAt: new Date(NOW + 31 * HOUR) }]
+    });
+    const validId = await seedBookingChange({
+      bookingId: valid.bookingId, visitIds: [valid.visitId],
+      items: [{ visitId: valid.visitId, oldVersion: 3, oldStartAt: new Date(NOW + 6 * HOUR + MIN), oldEndAt: new Date(NOW + 7 * HOUR + MIN),
+        newStartAt: new Date(NOW + 30 * HOUR), newEndAt: new Date(NOW + 31 * HOUR) }]
+    });
+
+    const board = await list();
+    expect(board.counts.needsAction).toBe(1);
+    expect(board.items.map(item => item.id)).toEqual([validId]);
+  });
+
+  test('cursor pagination across page 2 merges visits and booking changes without duplicates or omissions', async () => {
+    const expectedIds = [];
+    for (let index = 0; index < 30; index++) {
+      const deadlineOffset = (index + 1) * 10 * MIN;
+      const v = await seed({ state: 'SCHEDULED', start: NOW + deadlineOffset, code: `BK-V${index}` });
+      expectedIds.push({ id: v.visitId, at: NOW + deadlineOffset, kind: 0 });
+      const changeVisit = await seed({ state: 'ASSIGNED', sitter: sitterUser, start: NOW + 6 * HOUR + deadlineOffset, code: `BK-C${index}` });
+      const cId = await seedBookingChange({
+        bookingId: changeVisit.bookingId, visitIds: [changeVisit.visitId],
+        items: [{ visitId: changeVisit.visitId, oldVersion: 3,
+          oldStartAt: new Date(NOW + 6 * HOUR + deadlineOffset), oldEndAt: new Date(NOW + 7 * HOUR + deadlineOffset),
+          newStartAt: new Date(NOW + 30 * HOUR + deadlineOffset), newEndAt: new Date(NOW + 31 * HOUR + deadlineOffset) }]
+      });
+      expectedIds.push({ id: cId, at: NOW + deadlineOffset, kind: 1 });
+    }
+    expectedIds.sort((a, b) => (a.at - b.at) || (a.kind - b.kind));
+
+    const first = await list();
+    expect(first.counts.needsAction).toBe(60);
+    expect(first.items).toHaveLength(50);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBeTruthy();
+
+    now += MIN;
+    const second = await list({ cursor: first.nextCursor });
+    expect(+second.asOf).toBe(NOW);
+    expect(second.items).toHaveLength(10);
+    expect(second.hasMore).toBe(false);
+    expect(second.nextCursor).toBeNull();
+
+    const combined = [...first.items, ...second.items].map(item => item.id);
+    expect(combined).toHaveLength(60);
+    expect(new Set(combined).size).toBe(60);
+    expect(combined).toEqual(expectedIds.map(entry => entry.id));
   });
 });
 
@@ -281,5 +399,30 @@ describe('All visits', () => {
     await expect(list({}, staff, bare)).resolves.toMatchObject({ tab: 'needs-action' });
     await seedToday(48);
     await expect(list({ tab: 'all' }, staff, bare)).rejects.toMatchObject({ status: 503, code: 'VISIT_BOARD_UNAVAILABLE' });
+  });
+
+  test('tab=all includes pendingInvitationCount for SCHEDULED visits and supports filtering by BOOKING_CHANGE_PENDING', async () => {
+    const scheduled = await seed({ state: 'SCHEDULED', start: NOW + 30 * HOUR, code: 'BK-INV1' });
+    const assigned = await seed({ state: 'ASSIGNED', sitter: sitterUser, start: NOW + 32 * HOUR, code: 'BK-CHG1' });
+    const visitOid = new mongoose.Types.ObjectId(scheduled.visitId);
+    await col('employeevisitoffers').insertMany([
+      { _id: oid(), visitId: visitOid, sitterId: String(sitterUser._id), state: 'PENDING', deadline: new Date(NOW + HOUR) },
+      { _id: oid(), visitId: visitOid, sitterId: String(sitter2._id), state: 'PENDING', deadline: new Date(NOW + 2 * HOUR) },
+      { _id: oid(), visitId: visitOid, sitterId: String(oid()), state: 'PENDING', deadline: new Date(NOW - MIN) },
+      { _id: oid(), visitId: visitOid, sitterId: String(oid()), state: 'DECLINED', deadline: new Date(NOW + HOUR) }
+    ]);
+    await col('bookingchangerequests').insertOne({
+      _id: oid(), bookingId: new mongoose.Types.ObjectId(assigned.bookingId), customerId: customerUser._id, scope: 'VISIT',
+      items: [{ visitId: assigned.visitId, oldVersion: 3, oldStartAt: new Date(NOW + 32 * HOUR), oldEndAt: new Date(NOW + 33 * HOUR),
+        newStartAt: new Date(NOW + 50 * HOUR), newEndAt: new Date(NOW + 51 * HOUR) }],
+      pendingVisitIds: [assigned.visitId], keptVisitIds: [], removedVisitIds: [], state: 'PENDING', version: 0,
+      sentAt: new Date(NOW - HOUR), expiresAt: new Date(NOW + 26 * HOUR), recheckAt: new Date(NOW)
+    });
+
+    const all = await list({ tab: 'all' });
+    expect(all.items.find(row => row.id === scheduled.visitId)).toMatchObject({ state: 'SCHEDULED', pendingInvitationCount: 2 });
+    expect(all.items.find(row => row.id === assigned.visitId)).toMatchObject({ state: 'ASSIGNED', pendingInvitationCount: 0 });
+    const filtered = await list({ tab: 'all', reason: 'BOOKING_CHANGE_PENDING' });
+    expect(filtered.items.map(row => row.id)).toEqual([assigned.visitId]);
   });
 });

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { visitEmailFields } from './visit-email.service.js';
 import { digest } from '../../validators/pet-care.validator.js';
+import { fixtureOperatorFilter, hasAnyFixtureAccount, isFixtureKey, loadFixtureUserIds } from '../fixture-isolation.service.js';
 
 const pickupDeadlineFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Ho_Chi_Minh', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
@@ -13,19 +14,24 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
   const col = name => connection.db.collection(name);
   async function write(eventId, eventType, recipients, title, message, session, { email = false } = {}) {
     const createdAt = new Date(clock());
-    for (const recipient of recipients.filter(row => row.id)) {
+    const visibleRecipients = recipients.filter(row => row.id);
+    const fixtureIds = email
+      ? await loadFixtureUserIds(connection, visibleRecipients.map(row => row.id), { session })
+      : new Set();
+    for (const recipient of visibleRecipients) {
       const bookingRef = /^\/account\/bookings\/([a-f0-9]{24})(?:\/|[?#]|$)/u.exec(recipient.to ?? '')?.[1];
       if (recipient.role === 'CUSTOMER' && bookingRef && await col('bookings').findOne({
         _id: new Types.ObjectId(bookingRef), counterProfileHidden: true
       }, { session, projection: { _id: 1 } })) continue;
+      const includeEmail = email && !fixtureIds.has(String(recipient.id));
       await col('notifications').updateOne({ _id: digest([eventId, String(recipient.id), recipient.role ?? null]) }, { $setOnInsert: {
         eventId, eventType, recipientId: String(recipient.id), role: recipient.role ?? null,
-        title, message, channel: 'IN_APP', deepLink: recipient.to, createdAt, readAt: null, ...(email && visitEmailFields(createdAt))
+        title, message, channel: 'IN_APP', deepLink: recipient.to, createdAt, readAt: null, ...(includeEmail && visitEmailFields(createdAt))
       } }, { upsert: true, session });
     }
   }
-  async function operators(roles, to, session) {
-    const rows = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, synthetic: { $ne: true } },
+  async function operators(roles, to, session, { fixtureOnly = false } = {}) {
+    const rows = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, ...fixtureOperatorFilter({ fixtureOnly }) },
       { session, projection: { _id: 1, roles: 1 }, maxTimeMS: 5000 }).toArray();
     return rows.map(row => ({ id: row._id, to, roles: row.roles }));
   }
@@ -61,12 +67,16 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       await write(eventId, placed ? 'ProductOrderPlaced' : 'ProductOrderUpdated',
         [{ id: order.customerId, role: 'CUSTOMER', to: `/customer/product-orders?order=${id}` }],
         placed ? 'Đặt hàng thành công' : 'Cập nhật đơn mua sản phẩm', message, session);
-      if (placed) await write(eventId, 'ProductOrderPlaced', await operators(['ADMIN'], '/admin/product-orders', session),
-        'Có đơn mua sản phẩm mới', `Đơn ${order.code} đang chờ cửa hàng chuẩn bị.`, session);
+      if (placed) {
+        const fixtureOnly = await hasAnyFixtureAccount(connection, [order.customerId], { session });
+        await write(eventId, 'ProductOrderPlaced', await operators(['ADMIN'], '/admin/product-orders', session, { fixtureOnly }),
+          'Có đơn mua sản phẩm mới', `Đơn ${order.code} đang chờ cửa hàng chuẩn bị.`, session);
+      }
     },
     async payment({ eventId, booking, reconciliation }, session) {
       const type = reconciliation ? 'PaymentReconciliationRequired' : 'PaymentVerified';
-      const recipients = reconciliation ? await operators(['ADMIN', 'STAFF'], '/staff/dispatch', session)
+      const fixtureOnly = reconciliation ? await hasAnyFixtureAccount(connection, [booking?.customerId], { session }) : false;
+      const recipients = reconciliation ? await operators(['ADMIN', 'STAFF'], '/staff/dispatch', session, { fixtureOnly })
         : [{ id: booking?.customerId, to: booking?._id ? '/account/bookings/' + String(booking._id) : '/account/bookings' }];
       await write(eventId, type, recipients,
         reconciliation ? 'Thanh toán cần đối soát' : 'Đã xác nhận thanh toán',
@@ -74,7 +84,8 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
     },
     async payroll({ eventId, employeeId, type }, session) {
       const submitted = type.endsWith('_SUBMITTED');
-      const recipients = submitted ? await operators(['ADMIN'], '/admin/payroll', session)
+      const fixtureOnly = submitted ? await hasAnyFixtureAccount(connection, [employeeId], { session }) : false;
+      const recipients = submitted ? await operators(['ADMIN'], '/admin/payroll', session, { fixtureOnly })
         : [{ id: employeeId, to: '/sitter/payroll' }];
       await write(eventId, type, recipients, submitted ? 'Yêu cầu nhân sự chờ xử lý' : 'Cập nhật lương và tạm ứng',
         submitted ? 'Có yêu cầu mới cần quản trị viên kiểm tra.' : 'Hồ sơ lương hoặc tạm ứng của bạn vừa được cập nhật. Mở chi tiết để xem trạng thái đã ghi nhận.', session);
@@ -86,9 +97,22 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
     },
     async applicationSubmitted({ applicationId, applicationCode, adminIds }, session) {
       const to = `/admin/sitter-applications/${applicationId}`;
-      const recipients = Array.isArray(adminIds)
-        ? adminIds.map(id => ({ id, role: 'ADMIN', to }))
-        : (await operators(['ADMIN'], to, session)).map(row => ({ ...row, role: 'ADMIN' }));
+      let recipients;
+      const app = applicationId
+        ? await col('sitterapplications').findOne(
+          { _id: Types.ObjectId.isValid(String(applicationId)) ? new Types.ObjectId(String(applicationId)) : applicationId },
+          { session, projection: { fixtureKey: 1, ownerUserId: 1 } }
+        )
+        : null;
+      const fixtureOnly = isFixtureKey(app?.fixtureKey) || await hasAnyFixtureAccount(connection, [app?.ownerUserId], { session });
+      if (Array.isArray(adminIds)) {
+        const fixtureAdminIds = await loadFixtureUserIds(connection, adminIds, { session });
+        recipients = adminIds
+          .filter(adminId => (fixtureOnly ? fixtureAdminIds.has(String(adminId)) : !fixtureAdminIds.has(String(adminId))))
+          .map(id => ({ id, role: 'ADMIN', to }));
+      } else {
+        recipients = (await operators(['ADMIN'], to, session, { fixtureOnly })).map(row => ({ ...row, role: 'ADMIN' }));
+      }
       await write(`application-submitted:${applicationId}`, 'ApplicationSubmitted', recipients,
         'Có hồ sơ ứng tuyển mới',
         `Hồ sơ ứng tuyển ${applicationCode} đang chờ xét duyệt.`, session);
@@ -108,7 +132,8 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
         const to = event === 'ComplaintRefundProposed'
           ? '/admin/refunds?complaint=' + encodeURIComponent(record.id)
           : '/' + area + '/complaints?complaint=' + encodeURIComponent(record.id);
-        await write(eventId, event, await operators(roles, to, session), title, message, session);
+        const fixtureOnly = await hasAnyFixtureAccount(connection, [record?.customerId], { session });
+        await write(eventId, event, await operators(roles, to, session, { fixtureOnly }), title, message, session);
       }
       if (['ComplaintResolved', 'ComplaintRefundDecided', 'ComplaintDecided'].includes(event)) {
         const final = event === 'ComplaintDecided';
@@ -131,7 +156,8 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       } else if (outcome === 'REJECT') {
         staffMessage = `Quản trị viên đã từ chối đề xuất hoàn tiền cho sự cố ${code}.${record.moneyDecision?.reason ? ' Lý do: ' + record.moneyDecision.reason : ''}`;
       }
-      await write(eventId, 'IncidentRefundDecided', await operators(['STAFF'], to, session),
+      const incidentFixture = await hasAnyFixtureAccount(connection, [record?.customerId, record?.sitterId], { session });
+      await write(eventId, 'IncidentRefundDecided', await operators(['STAFF'], to, session, { fixtureOnly: incidentFixture }),
         'Đã có quyết định về khoản hoàn sự cố', staffMessage, session);
       const customerMessage = outcome === 'REJECT'
         ? `Sự cố ${code} đã được giải quyết. Xem kết quả xử lý trong chi tiết sự cố.`
@@ -157,9 +183,9 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
       const labels = { CHECK_IN: ['Đã bắt đầu chăm sóc', 'Người chăm sóc đã ghi nhận bắt đầu buổi chăm sóc.'],
         CHECK_OUT: ['Đã hoàn thành buổi chăm sóc', 'Người chăm sóc đã ghi nhận hoàn thành. Bạn có thể xem chi tiết trong đơn chăm sóc.'] };
       if (!labels[operation]) return;
-      const to = /^[a-f0-9]{24}$/.test(bookingId ?? '') && /^[a-f0-9]{24}$/.test(visitId ?? '')
+      const to = /^[a-f0-9]{24}$/i.test(bookingId ?? '') && /^[a-f0-9]{24}$/i.test(visitId ?? '')
         ? '/account/bookings/' + bookingId + '/visits/' + visitId : '/account/bookings';
-      await write(`visit:${visitId}:${version}`, `Visit${operation}`, [{ id: customerId, to }], ...labels[operation], session);
+      await write(`visit:${visitId}:${version}`, `Visit${operation}`, [{ id: customerId, role: 'CUSTOMER', to }], ...labels[operation], session);
     },
     async faultyProductClaim({ event, claim }, session) {
       const claimId = String(claim._id);
@@ -196,15 +222,16 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
         }
       };
 
+      const claimFixture = await hasAnyFixtureAccount(connection, [claim?.customerId], { session });
       if (event === 'FaultyProductClaimSubmitted') {
-        const staff = await operators(['SALE_STAFF'], adminLink, session);
+        const staff = await operators(['SALE_STAFF'], adminLink, session, { fixtureOnly: claimFixture });
         await writeClaim(
           staff.map(row => ({ ...row, role: 'SALE_STAFF' })),
           'Có báo sản phẩm lỗi mới',
           `Khách vừa gửi báo sản phẩm lỗi ${claim.code} cho đơn ${claim.orderCode}.`
         );
       } else if (event === 'FaultyProductClaimInspected') {
-        const admins = await operators(['ADMIN'], adminLink, session);
+        const admins = await operators(['ADMIN'], adminLink, session, { fixtureOnly: claimFixture });
         await writeClaim(
           admins.map(row => ({ ...row, role: 'ADMIN' })),
           'Khiếu nại sản phẩm chờ duyệt',
@@ -215,8 +242,11 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
         if (claim.decision === 'EXCHANGE') {
           message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã được duyệt đổi hàng mới.`;
         } else if (claim.decision === 'REFUND') {
-          const formatted = `${new Intl.NumberFormat('vi-VN').format(claim.refundAmountVnd ?? 0)} đ`;
-          message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã được duyệt hoàn tiền ${formatted}. Kế toán sẽ hoàn tiền ngoài hệ thống.`;
+          const formatter = new Intl.NumberFormat('vi-VN');
+          const refund = `${formatter.format(claim.refundAmountVnd ?? 0)} đ`;
+          const compensation = claim.compensationAmountVnd > 0
+            ? ` và bồi thường ${formatter.format(claim.compensationAmountVnd)} đ` : '';
+          message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã được duyệt hoàn tiền ${refund}${compensation}. Kế toán sẽ chi trả ngoài hệ thống.`;
         } else if (claim.decision === 'REJECT') {
           message = `Khiếu nại ${claim.code} cho đơn ${claim.orderCode} đã bị từ chối.`;
         }
@@ -271,11 +301,75 @@ export function createDomainNotifications({ connection, clock = Date.now }) {
         add({ id: row.sitterId, role: 'PET_SITTER', to: '/sitter/schedule' },
           count > 1 ? `Khách hàng đã hủy ${count} buổi chăm sóc liên quan đến bạn.` : 'Khách hàng đã hủy một buổi chăm sóc liên quan đến bạn.');
       }
-      const staff = await operators(['STAFF', 'ADMIN'], '/staff/bookings/' + bookingId, session);
+      const fixtureOnly = await hasAnyFixtureAccount(connection, [customerId, ...(sitters ?? []).map(row => row.sitterId)], { session });
+      const staff = await operators(['STAFF', 'ADMIN'], '/staff/bookings/' + bookingId, session, { fixtureOnly });
       for (const row of staff) add({ ...row, role: row.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF' },
         scope === 'BOOKING' ? 'Khách hàng đã hủy lịch chăm sóc. Mở đơn để xem cập nhật.' : 'Khách hàng đã hủy một buổi chăm sóc. Mở đơn để xem cập nhật.');
       for (const { recipient, message } of recipients.values()) {
         await write(eventId, 'VisitCancelledByCustomer', [recipient], title, message, session, { email: true });
+      }
+    },
+    async visitCancelledByStaff({ eventId, bookingId, visitId, customerId, customerMessage, sitters = [] }, session) {
+      const createdAt = new Date(clock());
+      const meta = { visitId: String(visitId), bookingId: String(bookingId) };
+      const allRecipientIds = [customerId, ...(sitters ?? []).map(row => row?.sitterId)].filter(Boolean);
+      const fixtureIds = await loadFixtureUserIds(connection, allRecipientIds, { session });
+      const upsertNotice = async ({ id, role, to, title, message, email = false }) => {
+        if (!id) return;
+        const bookingRef = /^\/account\/bookings\/([a-f0-9]{24})(?:\/|[?#]|$)/u.exec(to ?? '')?.[1];
+        if (role === 'CUSTOMER' && bookingRef && await col('bookings').findOne({
+          _id: new Types.ObjectId(bookingRef), counterProfileHidden: true
+        }, { session, projection: { _id: 1 } })) return;
+        const includeEmail = email && !fixtureIds.has(String(id));
+        await col('notifications').updateOne(
+          { _id: digest([eventId, String(id), role ?? null]) },
+          {
+            $setOnInsert: {
+              eventId,
+              eventType: 'VisitCancelledByStaff',
+              recipientId: String(id),
+              role: role ?? null,
+              title,
+              message,
+              channel: 'IN_APP',
+              deepLink: to,
+              metadata: meta,
+              createdAt,
+              readAt: null,
+              ...(includeEmail && visitEmailFields(createdAt))
+            }
+          },
+          { upsert: true, session }
+        );
+      };
+
+      const customerTo = /^[a-f0-9]{24}$/i.test(String(bookingId)) && /^[a-f0-9]{24}$/i.test(String(visitId))
+        ? `/account/bookings/${bookingId}/visits/${visitId}`
+        : `/account/bookings/${bookingId}`;
+      await upsertNotice({
+        id: customerId,
+        role: 'CUSTOMER',
+        to: customerTo,
+        title: 'Buổi chăm sóc đã bị huỷ',
+        message: customerMessage,
+        email: true
+      });
+
+      const seenSitters = new Set();
+      for (const sitter of sitters) {
+        const sid = sitter?.sitterId ? String(sitter.sitterId) : null;
+        if (!sid || seenSitters.has(sid)) continue;
+        seenSitters.add(sid);
+        await upsertNotice({
+          id: sid,
+          role: 'PET_SITTER',
+          to: sitter.assigned ? `/sitter/visits/${visitId}` : '/sitter/schedule',
+          title: 'Buổi chăm sóc đã bị huỷ',
+          message: sitter.assigned
+            ? 'Nhân viên đã huỷ buổi chăm sóc được phân công cho bạn.'
+            : 'Lời mời buổi chăm sóc đã được thu hồi vì buổi đã bị huỷ.',
+          email: true
+        });
       }
     }
   };

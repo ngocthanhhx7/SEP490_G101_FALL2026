@@ -185,7 +185,9 @@ describe('Frontend Grooming & Visit Format Utils', () => {
     expect(actionFor({ reasons: [{ code: 'HANDOVER_NOT_CONFIRMED_1H' }] }))
       .toEqual({ kind: 'call', label: 'Gọi người chăm sóc', party: 'sitter' });
     expect(actionFor({ reasons: [{ code: 'WITHDRAWAL_UNDER_12H' }] }))
-      .toEqual({ kind: 'withdrawal', label: 'Xem yêu cầu rút' });
+      .toEqual({ kind: 'withdrawal', label: 'Xử lý yêu cầu rút' });
+    expect(actionFor({ reasons: [{ code: 'BOOKING_CHANGE_PENDING' }] }))
+      .toEqual({ kind: 'booking-change', label: 'Xem yêu cầu' });
     expect(actionFor({ reasons: [{ code: 'NOT_CHECKED_OUT_2H' }] }))
       .toEqual({ kind: 'close', label: 'Đóng buổi' });
     expect(actionFor({ reasons: [{ code: 'COMPLETION_VERIFICATION_PENDING' }] }))
@@ -206,12 +208,12 @@ describe('Frontend Grooming & Visit Format Utils', () => {
     expect(formatClosureTime('2026-11-26T02:05:00.000Z')).toBe('09:05');
   });
 
-  test('FE-CLOSE-FMT-03-UTCID01 [N] formats UTC timestamp across midnight into Vietnam DD/MM', () => {
-    expect(formatClosureDay('2026-11-25T18:30:00.000Z')).toBe('26/11');
+  test('FE-CLOSE-FMT-03-UTCID01 [N] formats UTC timestamp across midnight into Vietnam DD/MM/YYYY', () => {
+    expect(formatClosureDay('2026-11-25T18:30:00.000Z')).toBe('26/11/2026');
   });
 
-  test('FE-CLOSE-FMT-04-UTCID01 [N] formats closure slot DD/MM · HH:mm – HH:mm', () => {
-    expect(formatClosureSlot('2026-11-26T01:00:00.000Z', '2026-11-26T03:00:00.000Z')).toBe('26/11 · 08:00 – 10:00');
+  test('FE-CLOSE-FMT-04-UTCID01 [N] formats closure slot DD/MM/YYYY · HH:mm – HH:mm', () => {
+    expect(formatClosureSlot('2026-11-26T01:00:00.000Z', '2026-11-26T03:00:00.000Z')).toBe('26/11/2026 · 08:00 – 10:00');
   });
 
   test('FE-CLOSE-FMT-05-UTCID01 [N] formats overdue duration under and over 1 hour', () => {

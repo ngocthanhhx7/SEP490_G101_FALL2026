@@ -38,7 +38,10 @@ const base = () => ({
     pointConfirmedAt: '2026-11-28T04:00:00.000Z' }),
   slots: jest.fn().mockResolvedValue({ slots: ['08:00', '09:00', '10:00'] }),
   pickupQuote: jest.fn().mockResolvedValue({ allowed: true, distanceKm: 6.8, feeVnd: 40000 }),
-  preview: jest.fn().mockResolvedValue({ previewId: 'synthetic-preview', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 40000, totalVnd: 182500 }),
+  preview: jest.fn().mockResolvedValue({
+    previewId: 'synthetic-preview', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 40000, totalVnd: 182500,
+    responsibilityPolicy: { versionId: 'booking-v1', contentHash: 'hash-v1', effectiveAt: '2026-12-01T00:00:00.000Z' }
+  }),
   checkout: jest.fn().mockResolvedValue({ paid: true })
 });
 async function initialize(api = base()) {
@@ -116,9 +119,15 @@ test('counter booking mockup: search customer, pick pet, add services and choose
   await waitFor(() => expect(api.pickupQuote).toHaveBeenCalledWith({ customerId: customer.id, addressId: 'address-1' }));
   expect(await screen.findByText('6,8 km')).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
   await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(1));
-  expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'synthetic-preview' });
+  expect(api.checkout.mock.calls[0][0]).toEqual({
+    previewId: 'synthetic-preview',
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v1',
+    responsibilityPolicyContentHash: 'hash-v1'
+  });
   expect(api.preview.mock.calls.at(-1)[0]).toMatchObject({
     customerId: customer.id, petIds: ['pet-1'], paymentMethod: 'COUNTER_CASH',
     pickup: { enabled: true, addressId: 'address-1' }
@@ -140,6 +149,7 @@ test('VietQR keeps cart and both pending orders until verified or cancelled', as
     { target: { value: 'NO' } });
   fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo mã VietQR' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Tạo mã VietQR' }));
   expect(await screen.findByText('Đã giữ chỗ trong 15 phút. Đang chờ payOS xác nhận thanh toán.')).toBeInTheDocument();
   expect(screen.getByText('1 dịch vụ')).toBeInTheDocument();
@@ -177,7 +187,7 @@ test('new phone reveals customer creation form with exact message', async () => 
 });
 test.each([
   ['distance is unavailable', 'Chưa tính được khoảng cách'],
-  ['address is out of range', 'Địa chỉ đón vượt giới hạn 10 km.']
+  ['address is out of range', 'Địa chỉ này cách cửa hàng 12,2 km, quá 10 km. Không thể đón tận nhà; vui lòng mang thú cưng đến cửa hàng.']
 ])('counter pickup falls back to drop-off when %s', async (scenario, message) => {
   const api = base();
   if (scenario === 'distance is unavailable') {
@@ -225,8 +235,9 @@ test.each([
     await waitFor(() => expect(checkout).toBeEnabled());
   }
 
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(checkout);
-  await waitFor(() => expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'without-pickup' }));
+  await waitFor(() => expect(api.checkout.mock.calls[0][0]).toEqual({ previewId: 'without-pickup', acceptResponsibilityPolicy: true }));
 });
 test.each(['preview', 'checkout'])('counter pickup can fall back after a distance recheck in %s', async stage => {
   const api = base();
@@ -243,6 +254,7 @@ test.each(['preview', 'checkout'])('counter pickup can fall back after a distanc
   const checkout = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
   fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: 'address-1' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   if (stage === 'checkout') {
     await waitFor(() => expect(checkout).toBeEnabled());
     fireEvent.click(checkout);
@@ -252,7 +264,7 @@ test.each(['preview', 'checkout'])('counter pickup can fall back after a distanc
   await waitFor(() => expect(checkout).toBeEnabled());
   expect(api.checkout).toHaveBeenCalledTimes(stage === 'checkout' ? 1 : 0);
   fireEvent.click(checkout);
-  await waitFor(() => expect(api.checkout.mock.calls.at(-1)[0]).toEqual({ previewId: 'without-pickup' }));
+  await waitFor(() => expect(api.checkout.mock.calls.at(-1)[0]).toEqual({ previewId: 'without-pickup', acceptResponsibilityPolicy: true }));
   if (stage === 'checkout') expect(api.checkout.mock.calls[0][1]).not.toBe(api.checkout.mock.calls[1][1]);
 });
 
@@ -318,6 +330,7 @@ test.each(['FAILED', 'CANCELLED', 'EXPIRED'])('UC-96 T12 shows MSG32 for a %s Vi
   fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
   const qr = screen.getByRole('button', { name: 'Tạo mã VietQR' });
   await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(qr);
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra thanh toán VietQR' }));
   expect(await screen.findByText('Thanh toán chưa thành công. Vui lòng thử lại.')).toBeInTheDocument();
@@ -347,6 +360,7 @@ test('UC-96 T11 draws provider QR text locally with the cart amount and countdow
     fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
     const button = screen.getByRole('button', { name: 'Tạo mã VietQR' });
     await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
     fireEvent.click(button);
     expect(await screen.findByRole('img', { name: 'Mã VietQR thanh toán tại quầy' })).toHaveAttribute('src', 'data:image/png;base64,c3ludGhldGlj');
     expect(QRCode.toDataURL).toHaveBeenCalledWith(qrCode, expect.any(Object));
@@ -376,6 +390,7 @@ test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirma
   fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
   const qr = screen.getByRole('button', { name: 'Tạo mã VietQR' });
   await waitFor(() => expect(qr).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: /Khách đồng ý chính sách trách nhiệm/ }));
   fireEvent.click(qr);
   fireEvent.click(await screen.findByRole('button', { name: 'Đổi sang tiền mặt' }));
   expect(api.cancelPayment).toHaveBeenCalledWith('c'.repeat(64), { switchToCash: true });
@@ -391,4 +406,255 @@ test('UC-96 T13 keeps the old QR out of view and requires explicit cash confirma
   expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
   expect(screen.queryByText(/Đã nhận chuyển khoản VietQR cho mã cũ/)).not.toBeInTheDocument();
   expect(api.checkout).toHaveBeenCalledTimes(2);
+});
+
+test('ST-BKG-57 shows MSG172 with both distance and max km when preview recheck rejects pickup distance', async () => {
+  const api = base();
+  api.preview.mockImplementation(async ({ pickup }) => {
+    if (pickup.enabled) {
+      throw { status: 422, code: 'PICKUP_DISTANCE_EXCEEDED', distanceKm: 11.4, maxKm: 8 };
+    }
+    return { previewId: 'without-pickup', subtotalVnd: 100000, tierDiscountVnd: 0, pickupFeeVnd: 0, totalVnd: 100000 };
+  });
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+  fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Địa chỉ đón' }), { target: { value: 'address-1' } });
+  const expected = 'Địa chỉ này cách cửa hàng 11,4 km, quá 8 km. Không thể đón tận nhà; vui lòng mang thú cưng đến cửa hàng.';
+  expect(await screen.findByRole('status', { name: expected })).toBeVisible();
+});
+
+test('ST3-25 / UC-96 shows MSG21 when customer has an unpaid grooming appointment', async () => {
+  const api = base();
+  api.preview.mockRejectedValue({ status: 409, code: 'GROOMING_PAYMENT_OUTSTANDING' });
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+  expect(await screen.findByText('Bạn còn khoản chưa thanh toán cho lịch spa. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.')).toBeVisible();
+});
+
+test('CounterBookingPage uses noValidate and inline MSG01 on phone lookup, new customer, and add pet forms', async () => {
+  const api = base();
+  api.lookup.mockResolvedValueOnce({ customer: null }).mockResolvedValueOnce({ customer });
+  render(<CounterBookingPage api={api} initialDate="2026-11-28" initialPhone="" />);
+  await screen.findByText('Tắm và vệ sinh thú cưng');
+
+  // Form 1: customer phone search
+  const phoneInput = screen.getByLabelText('Số điện thoại');
+  const lookupForm = phoneInput.closest('form');
+  expect(lookupForm).toHaveAttribute('novalidate');
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm khách' }));
+  const phoneError = await screen.findByText('Trường này là bắt buộc.');
+  expect(phoneInput).toHaveAttribute('aria-invalid', 'true');
+  expect(phoneInput).toHaveAttribute('aria-describedby', phoneError.id);
+  expect(api.lookup).not.toHaveBeenCalled();
+
+  // Form 2: create new customer
+  fireEvent.change(phoneInput, { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm khách' }));
+  const familyInput = await screen.findByLabelText('Họ và tên đệm');
+  const givenInput = screen.getByLabelText('Tên');
+  const createCustomerForm = familyInput.closest('form');
+  expect(createCustomerForm).toHaveAttribute('novalidate');
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo hồ sơ khách' }));
+  const nameErrors = await within(createCustomerForm).findAllByText('Trường này là bắt buộc.');
+  expect(nameErrors).toHaveLength(2);
+  expect(familyInput).toHaveAttribute('aria-invalid', 'true');
+  expect(givenInput).toHaveAttribute('aria-invalid', 'true');
+  expect(api.createCustomer).not.toHaveBeenCalled();
+
+  // Form 3: add pet dialog
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm khách' }));
+  await screen.findByText(/T\*\*\* T\*\* Lan/);
+  fireEvent.click(screen.getByRole('button', { name: /Thêm thú cưng/ }));
+  const modal = await screen.findByRole('dialog', { name: 'Thêm thú cưng' });
+  const petForm = modal.querySelector('form');
+  expect(petForm).toHaveAttribute('novalidate');
+  fireEvent.click(within(modal).getByRole('checkbox', { name: 'Đã xác nhận nhu cầu chăm sóc' }));
+  fireEvent.click(within(modal).getByRole('button', { name: 'Lưu thú cưng' }));
+  const petErrors = await within(modal).findAllByText('Trường này là bắt buộc.');
+  expect(petErrors).toHaveLength(3);
+  expect(within(modal).getByRole('textbox', { name: 'Tên thú cưng' })).toHaveAttribute('aria-invalid', 'true');
+  expect(within(modal).getByRole('combobox', { name: 'Giống' })).toHaveAttribute('aria-invalid', 'true');
+  expect(within(modal).getByRole('spinbutton', { name: 'Cân nặng (kg)' })).toHaveAttribute('aria-invalid', 'true');
+  expect(api.createPet).not.toHaveBeenCalled();
+});
+
+test('ST-BKG-56: CounterBookingPage requires responsibility policy tick before Cash or VietQR checkout, opens /policies/booking in new tab, and shows generic error on 409', async () => {
+  const api = base();
+  api.checkout
+    .mockRejectedValueOnce({ status: 409, code: 'RESPONSIBILITY_POLICY_UNAVAILABLE' })
+    .mockResolvedValueOnce({ status: 'PAID', paid: true });
+  const { container } = render(<CounterBookingPage api={api} initialDate="2026-11-28" initialPhone="0912345678" />);
+  await screen.findByText('Tắm và vệ sinh thú cưng');
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm khách' }));
+  await screen.findByText(/T\*\*\* T\*\* Lan · hạng Bạc/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Mít/ }));
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const checkbox = screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' });
+  expect(checkbox).not.toBeChecked();
+  const policyLink = screen.getByRole('link', { name: 'chính sách trách nhiệm' });
+  expect(policyLink).toHaveAttribute('href', '/policies/booking');
+  expect(policyLink).toHaveAttribute('target', '_blank');
+  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+
+  // Unticked + Cash -> blocked with inline MSG01 under checkbox.
+  const cashButton = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  fireEvent.click(cashButton);
+  const errorNode = await screen.findByText('Trường này là bắt buộc.');
+  expect(checkbox).toHaveAttribute('aria-invalid', 'true');
+  expect(checkbox).toHaveAttribute('aria-describedby', errorNode.id);
+  expect(api.checkout).not.toHaveBeenCalled();
+
+  // Unticked + VietQR -> still blocked without calling API.
+  fireEvent.click(screen.getByRole('radio', { name: 'VietQR' }));
+  const qrButton = screen.getByRole('button', { name: 'Tạo mã VietQR' });
+  await waitFor(() => expect(qrButton).toBeEnabled());
+  fireEvent.click(qrButton);
+  expect(api.checkout).not.toHaveBeenCalled();
+
+  // Tick checkbox -> clears MSG01; backend 409 RESPONSIBILITY_POLICY_UNAVAILABLE unchecks and shows shared policy error.
+  fireEvent.click(checkbox);
+  expect(screen.queryByText('Trường này là bắt buộc.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiền mặt' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
+  expect(await screen.findByText('Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.')).toBeVisible();
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByText('1 dịch vụ')).toBeInTheDocument();
+  expect(api.checkout).toHaveBeenCalledWith({
+    previewId: 'synthetic-preview',
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v1',
+    responsibilityPolicyContentHash: 'hash-v1'
+  }, expect.any(String));
+
+  // Re-ticking and succeeding checkout clears cart and resets checkbox.
+  fireEvent.click(checkbox);
+  fireEvent.click(screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' }));
+  expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' })).not.toBeChecked();
+});
+
+test('ST-BKG-56: 409 RESPONSIBILITY_POLICY_CHANGED unchecks consent, refreshes preview to V2, and re-submits with V2 identity and fresh idempotency key', async () => {
+  const api = base();
+  api.preview
+    .mockResolvedValueOnce({
+      previewId: 'preview-v1', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 0, totalVnd: 142500,
+      responsibilityPolicy: { versionId: 'booking-v1', contentHash: 'hash-v1', effectiveAt: '2026-12-01T00:00:00.000Z' }
+    })
+    .mockResolvedValue({
+      previewId: 'preview-v2', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 0, totalVnd: 142500,
+      responsibilityPolicy: { versionId: 'booking-v2', contentHash: 'hash-v2', effectiveAt: '2026-12-08T00:00:00.000Z' }
+    });
+  api.checkout
+    .mockRejectedValueOnce({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' })
+    .mockResolvedValueOnce({ status: 'PAID', paid: true });
+
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const cashButton = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  const checkbox = screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' });
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+
+  expect(await screen.findByText('Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.')).toBeVisible();
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  expect(checkbox).not.toBeChecked();
+
+  // Re-confirm with V2 policy identity.
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+  expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(api.checkout).toHaveBeenCalledTimes(2);
+  expect(api.checkout.mock.calls[0][0]).toEqual({
+    previewId: 'preview-v1', acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v1', responsibilityPolicyContentHash: 'hash-v1'
+  });
+  expect(api.checkout.mock.calls[1][0]).toEqual({
+    previewId: 'preview-v2', acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v2', responsibilityPolicyContentHash: 'hash-v2'
+  });
+  expect(api.checkout.mock.calls[1][1]).not.toBe(api.checkout.mock.calls[0][1]);
+});
+
+test('ST-BKG-56: 409 RESPONSIBILITY_POLICY_CHANGED blocks paying at stale preview total and shows updated total and time slot before re-consent', async () => {
+  const api = base();
+  let resolveRefreshedPreview;
+  api.slots
+    .mockResolvedValueOnce({ slots: ['09:00', '10:00'] })
+    .mockResolvedValue({ slots: ['10:00', '11:00'] });
+  api.preview
+    .mockResolvedValueOnce({
+      previewId: 'preview-stale-v1', subtotalVnd: 150000, tierDiscountVnd: 7500, pickupFeeVnd: 40000, totalVnd: 182500,
+      responsibilityPolicy: { versionId: 'booking-v1', contentHash: 'hash-v1', effectiveAt: '2026-12-01T00:00:00.000Z' }
+    })
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRefreshedPreview = resolve; }));
+  api.checkout
+    .mockRejectedValueOnce({ status: 409, code: 'RESPONSIBILITY_POLICY_CHANGED' })
+    .mockResolvedValueOnce({ status: 'PAID', paid: true });
+
+  await initialize(api);
+  fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
+  fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
+
+  const cashButton = screen.getByRole('button', { name: 'Đã nhận đủ tiền mặt · Đặt lịch' });
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  expect(screen.getByText('182.500 đ')).toBeVisible();
+
+  const checkbox = screen.getByRole('checkbox', { name: 'Khách đồng ý chính sách trách nhiệm' });
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+
+  // While the refreshed preview is still loading, stale preview is cleared and payment cannot be triggered.
+  await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(resolveRefreshedPreview).toBeDefined());
+  expect(cashButton).toBeDisabled();
+  expect(checkbox).toBeDisabled();
+  expect(checkbox).not.toBeChecked();
+
+  // Resolve refreshed preview with updated total (210.000 đ), shifted slot (10:00), and V2 policy.
+  await act(async () => {
+    resolveRefreshedPreview({
+      previewId: 'preview-fresh-v2', subtotalVnd: 180000, tierDiscountVnd: 10000, pickupFeeVnd: 40000, totalVnd: 210000,
+      responsibilityPolicy: { versionId: 'booking-v2', contentHash: 'hash-v2', effectiveAt: '2026-12-08T00:00:00.000Z' }
+    });
+  });
+
+  await waitFor(() => expect(cashButton).toBeEnabled());
+  expect(checkbox).toBeEnabled();
+  expect(checkbox).not.toBeChecked();
+  expect(screen.getByText('210.000 đ')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại. Tổng tiền mới là 210.000 đ (trước đó 182.500 đ), khung giờ mới là 10:00 (trước đó 09:00).'
+  );
+
+  // Staff cannot submit without re-ticking after seeing the updated price/slot.
+  fireEvent.click(cashButton);
+  expect(api.checkout).toHaveBeenCalledTimes(1);
+
+  // Re-tick and submit -> uses fresh previewId and V2 policy identity, never stale preview-stale-v1.
+  fireEvent.click(checkbox);
+  fireEvent.click(cashButton);
+  expect(await screen.findByText(/Đã đặt lịch và thu tiền/)).toBeVisible();
+  expect(api.checkout).toHaveBeenCalledTimes(2);
+  expect(api.checkout.mock.calls[1][0]).toEqual({
+    previewId: 'preview-fresh-v2',
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: 'booking-v2',
+    responsibilityPolicyContentHash: 'hash-v2'
+  });
 });

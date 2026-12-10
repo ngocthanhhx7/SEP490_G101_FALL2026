@@ -85,7 +85,10 @@ test('UC-94 signs Sale Staff into the dashboard and shows the three order counts
   expect(screen.getByLabelText('Đường dẫn hiện tại')).toHaveTextContent(DASHBOARD);
   expect(screen.getByText('Việc cần làm ở cửa hàng. Bấm vào từng ô để mở danh sách.')).toBeVisible();
   const menu = screen.getByRole('navigation', { name: 'Điều hướng bán hàng' });
-  expect(within(menu).getAllByRole('link').map(link => link.textContent)).toEqual(['Tổng quan', 'Bán tại quầy', 'Đặt dịch vụ tại quầy', 'Đơn hàng', 'Khiếu nại sản phẩm', 'Nhập hàng', 'Tồn kho']);
+  expect(within(menu).getAllByRole('link').map(link => link.textContent)).toEqual([
+    'Tổng quan', 'Bán tại quầy', 'Đơn hàng', 'Khiếu nại sản phẩm', 'Nhập hàng', 'Tồn kho',
+    'Đặt dịch vụ tại quầy', 'Hóa đơn & chứng từ'
+  ]);
   for (const [label, key] of CARDS) {
     const card = await screen.findByRole('link', { name: new RegExp(label) });
     expect(within(card).getByText(String(COUNTS[key]))).toBeVisible();
@@ -133,7 +136,7 @@ test.each(CARDS)('UC-94 opens %s in the matching Order Management tab', async (l
 test('UC-94 opens Sản phẩm sắp hết hàng in the Stock List Low Stock tab', async () => {
   open(DASHBOARD);
   fireEvent.click(await screen.findByRole('link', { name: /Sản phẩm sắp hết hàng/ }));
-  expect(await screen.findByRole('button', { name: 'Sắp hết hàng (' + COUNTS.LOW_STOCK + ')' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByRole('button', { name: 'Cần bổ sung (' + COUNTS.LOW_STOCK + ')' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByLabelText('Đường dẫn hiện tại')).toHaveTextContent(STOCK + '?tab=LOW_STOCK');
 });
 

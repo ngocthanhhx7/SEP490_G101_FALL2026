@@ -12,6 +12,31 @@ const VISIT_2 = '66f333333333333333333333';
 const VISIT_3 = '66f444444444444444444444';
 const PET_ID = '66f555555555555555555555';
 
+test('Khách thấy đúng nhãn và cờ bắt buộc của việc khoá bắt buộc và tuỳ chọn', async () => {
+  const visit = { visitId: VISIT_1, version: 0, state: 'SCHEDULED', instructionVersion: 1,
+    startAt: '2026-12-15T02:00:00.000Z', pets: [{ petId: PET_ID, name: 'Milo' }],
+    tasks: [
+      { itemId: 'service-task-1', label: 'Chải lông', locked: true, required: true },
+      { itemId: 'service-task-2', label: 'Chơi cùng bé', locked: true, required: false },
+      { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', locked: true, required: true }
+    ] };
+  const api = { getBookingCareInstructions: jest.fn().mockResolvedValue({ data: { visits: [visit] } }),
+    confirmVisitCareInstructions: jest.fn().mockResolvedValue({ pending: true }) };
+  withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
+  await screen.findByText('Chơi cùng bé');
+  const optional = screen.getByRole('checkbox', { name: 'Mặc định', exact: true });
+  expect(optional).not.toBeChecked();
+  expect(optional).toBeDisabled();
+  for (const required of screen.getAllByRole('checkbox', { name: 'Bắt buộc · Mặc định' })) {
+    expect(required).toBeChecked();
+    expect(required).toBeDisabled();
+  }
+  expect(screen.queryByRole('button', { name: 'Xoá việc 2' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
+  await waitFor(() => expect(api.confirmVisitCareInstructions).toHaveBeenCalledWith(BOOKING_ID, VISIT_1,
+    expect.objectContaining({ tasks: expect.arrayContaining([{ itemId: 'service-task-2', label: 'Chơi cùng bé', required: false }]) })));
+});
+
 function withSession(ui, route = `/account/bookings/${BOOKING_ID}/care-instructions`) {
   return render(
     <SessionProvider adapter={{
@@ -54,7 +79,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
         confirmedAt: '2026-11-27T01:00:00.000Z',
         acknowledgedAt: null,
         requiresAcknowledgement: false,
-        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền' }],
+        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền', careRequirements: 'Chải lông nhẹ' }],
         tasks: [
           { itemId: 'service-scope', label: 'Cho ăn và vệ sinh', required: true, locked: true },
           { itemId: 'pet-condition', label: 'Ghi nhận tình trạng', required: true, locked: true }
@@ -76,7 +101,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
         confirmedAt: '2026-11-27T01:00:00.000Z',
         acknowledgedAt: null,
         requiresAcknowledgement: false,
-        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền' }],
+        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền', careRequirements: 'Chải lông nhẹ' }],
         tasks: [
           { itemId: 'service-scope', label: 'Cho ăn và vệ sinh', required: true, locked: true },
           { itemId: 'pet-condition', label: 'Ghi nhận tình trạng', required: true, locked: true }
@@ -98,7 +123,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
         confirmedAt: '2026-11-27T01:00:00.000Z',
         acknowledgedAt: null,
         requiresAcknowledgement: false,
-        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền' }],
+        pets: [{ petId: PET_ID, name: 'Milo', feeding: 'Ăn hạt', medicine: '', behavior: 'Hiền', careRequirements: 'Chải lông nhẹ' }],
         tasks: [
           { itemId: 'service-scope', label: 'Cho ăn và vệ sinh', required: true, locked: true },
           { itemId: 'pet-condition', label: 'Ghi nhận tình trạng', required: true, locked: true }
@@ -124,7 +149,12 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
 
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
   const feedingBox = await screen.findByLabelText('Cho ăn (Milo)');
+  const back = screen.getByRole('link', { name: 'Quay lại chi tiết lịch đặt' });
+  expect(back).toHaveClass('pwc-action-link');
+  expect(back).toHaveAttribute('href', `/account/bookings/${BOOKING_ID}`);
+  expect(back).toHaveAttribute('data-page-back');
   expect(feedingBox).toHaveValue('Ăn hạt');
+  expect(screen.getByLabelText('Yêu cầu chăm sóc (Milo)')).toHaveValue('Chải lông nhẹ');
   expect(screen.getByText('Đã huỷ')).toBeInTheDocument();
 
   fireEvent.change(feedingBox, { target: { value: 'Bản nháp không lưu' } });
@@ -141,8 +171,17 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
   expect(await screen.findByText('Đã lưu thay đổi.')).toBeInTheDocument();
 
   // Switch to under-2h visit and verify notice
-  fireEvent.click(screen.getByRole('button', { name: /Buổi 2/i }));
+  const picker = screen.getByLabelText('Chọn buổi chăm sóc');
+  expect(picker.tagName).toBe('SELECT');
+  expect(picker).toHaveValue(VISIT_1);
+  picker.focus();
+  expect(picker).toHaveFocus();
+  fireEvent.change(picker, { target: { value: VISIT_2 } });
+  expect(picker).toHaveValue(VISIT_2);
+  expect(picker).toHaveFocus();
   expect(await screen.findByText(/dưới 2 giờ trước giờ bắt đầu/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Buổi 1/i }));
+  expect(picker).toHaveValue(VISIT_1);
 });
 
 test('crossing the cutoff requires rereading the affected visits and confirming a second time', async () => {
@@ -190,7 +229,7 @@ test('a finished workflow still needs the saved customer checklist before checko
   };
   withSession(<VisitExecution api={api} visitId={VISIT_1} />);
   const field = await screen.findByLabelText(task.label);
-  const attachPhoto = () => fireEvent.change(screen.getByLabelText(/Ảnh tại ca chăm sóc/i), {
+  const attachPhoto = () => fireEvent.change(screen.getByLabelText(/Chụp hoặc chọn ảnh/i), {
     target: { files: [new globalThis.File(['synthetic'], 'out.jpg', { type: 'image/jpeg' })] }
   });
   attachPhoto();
@@ -204,7 +243,37 @@ test('a finished workflow still needs the saved customer checklist before checko
   }, expect.any(String)));
   await waitFor(() => expect(screen.getByLabelText(task.label)).toHaveValue('DONE'));
   attachPhoto();
+  expect(checkOut()).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Ghi chú cho khách'), { target: { value: 'Bé đã ăn đủ và ngoan.' } });
   expect(checkOut()).toBeEnabled();
+});
+
+test('UC-40 shows the selected visit, lists matching-pet targets and keeps other pets out of the payload', async () => {
+  const visit = { version: 0, state: 'SCHEDULED', instructionVersion: 1,
+    pets: [{ petId: PET_ID, name: 'Milo', feeding: '', medicine: '', behavior: '' }],
+    tasks: [{ itemId: 'service-scope', label: 'Thực hiện dịch vụ chăm sóc đầy đủ', locked: true, required: true }] };
+  const visits = [
+    { ...visit, visitId: VISIT_1, serviceName: 'Dắt chó đi dạo', sitterName: 'Sitter A', sitterAssigned: true,
+      startAt: '2026-12-04T02:00:00.000Z', endAt: '2026-12-04T02:30:00.000Z' },
+    { ...visit, visitId: VISIT_2, startAt: '2026-12-05T02:00:00.000Z' },
+    { ...visit, visitId: VISIT_3, startAt: '2026-12-06T02:00:00.000Z',
+      pets: [{ petId: '66f666666666666666666666', name: 'Bơ' }] }
+  ];
+  const api = { getBookingCareInstructions: jest.fn().mockResolvedValue({ data: { visits } }),
+    confirmVisitCareInstructions: jest.fn().mockResolvedValue({ pending: true }) };
+  withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
+  expect(await screen.findByRole('heading', { name: 'Dắt chó đi dạo' })).toBeVisible();
+  expect(screen.getByText('04/12/2026 · 09:00–09:30')).toBeVisible();
+  expect(screen.getByText('Người chăm sóc: Sitter A')).toBeVisible();
+  expect(screen.getByText('Thực hiện dịch vụ chăm sóc đầy đủ')).toBeVisible();
+  fireEvent.click(screen.getByLabelText(/Áp dụng cho các buổi sau/));
+  expect(screen.getByRole('list', { name: 'Các buổi sẽ cập nhật' })).toHaveTextContent('05/12/2026');
+  expect(screen.getByRole('list', { name: 'Các buổi sẽ cập nhật' })).not.toHaveTextContent('06/12/2026');
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
+  await waitFor(() => expect(api.confirmVisitCareInstructions).toHaveBeenCalledWith(BOOKING_ID, VISIT_1,
+    expect.objectContaining({ targetVersions: [{ visitId: VISIT_2, version: 0 }] })));
+  expect(await screen.findByText(/Chưa xác nhận được kết quả lưu/)).toBeVisible();
+  expect(screen.queryByText('Đã lưu thay đổi.')).not.toBeInTheDocument();
 });
 
 test('sitter sees unread MSG80 and Check-in disabled until clicking Tôi đã đọc bản mới', async () => {
@@ -287,7 +356,7 @@ test('sitter sees unread MSG80 and Check-in disabled until clicking Tôi đã đ
   expect(screen.getByText('Pate gà mới')).toBeInTheDocument();
 
   // Attach a valid photo: Check-in button MUST remain disabled while unread
-  const fileInput = screen.getByLabelText(/Ảnh tại ca chăm sóc/i);
+  const fileInput = screen.getByLabelText(/Chụp hoặc chọn ảnh/i);
   const photo = new globalThis.File([new Uint8Array([0xff, 0xd8, 0xff])], 'checkin.jpg', { type: 'image/jpeg' });
   fireEvent.change(fileInput, { target: { files: [photo] } });
   const checkInBtn = screen.getByRole('button', { name: /Check-in bắt đầu ca/i });
@@ -299,7 +368,7 @@ test('sitter sees unread MSG80 and Check-in disabled until clicking Tôi đã đ
   await waitFor(() => expect(screen.queryByText('chưa đọc')).not.toBeInTheDocument());
 
   // Re-attach photo on refreshed VisitExecution and verify Check-in button is now enabled
-  const refreshedFileInput = screen.getByLabelText(/Ảnh tại ca chăm sóc/i);
+  const refreshedFileInput = screen.getByLabelText(/Chụp hoặc chọn ảnh/i);
   fireEvent.change(refreshedFileInput, { target: { files: [photo] } });
   expect(screen.getByRole('button', { name: /Check-in bắt đầu ca/i })).toBeEnabled();
 });

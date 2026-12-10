@@ -1,6 +1,8 @@
 // R3 messages in Vietnamese. {n} and {code} are filled by utils/product-format.js.
+import { COMMON_MESSAGES } from './common-messages.js';
+
 export const PRODUCT_MESSAGES = Object.freeze({
-  MSG01: 'Vui lòng nhập thông tin này.',
+  MSG01: COMMON_MESSAGES.MSG01,
   MSG02: 'Vui lòng nhập địa chỉ email hợp lệ.',
   MSG03: 'Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).',
   MSG18: 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.',
@@ -48,7 +50,11 @@ export const PRODUCT_MESSAGES = Object.freeze({
   MSG155: 'Đơn hàng {code} đã được huỷ.',
   MSG156: 'Đơn này không thể huỷ nữa.',
   MSG166: 'Bạn đã nhận đủ đơn {code}? Sau khi xác nhận, đơn chuyển sang Đã giao hàng.',
-  MSG167: 'Đã xác nhận nhận đơn {code}.'
+  MSG167: 'Đã xác nhận nhận đơn {code}.',
+  MSG184: 'Cảm ơn bạn. Đánh giá cho {product} đã được lưu.',
+  MSG185: 'Sản phẩm này không thể đánh giá nữa: bạn đã đánh giá hoặc đã quá hạn đánh giá.',
+  MSG186: 'Không có đánh giá nào khớp với bộ lọc.',
+  MSG187: 'Đánh giá đã được {action}.'
 });
 
 // Backend error code -> message key.
@@ -63,5 +69,7 @@ export const PRODUCT_ERROR_MESSAGE_KEYS = Object.freeze({
   TRACKING_CODE_REQUIRED: 'MSG103',
   ORDER_NOT_PAID: 'MSG105',
   ORDER_NOT_CANCELLABLE: 'MSG156',
-  RESELLABLE_QUANTITY_INVALID: 'MSG104'
+  RESELLABLE_QUANTITY_INVALID: 'MSG104',
+  PRODUCT_RATING_ALREADY_SUBMITTED: 'MSG185',
+  PRODUCT_RATING_WINDOW_EXPIRED: 'MSG185'
 });

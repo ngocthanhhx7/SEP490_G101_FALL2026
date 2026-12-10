@@ -10,6 +10,7 @@ import { requestId, errorHandler } from '../../src/middlewares/http.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const NOW = Date.parse('2026-11-04T01:40:00Z');
+const REVIEWABLE_VISIT_START = NOW + 60 * 60000;
 const clock = () => NOW;
 const person = (role, displayName) => ({ _id: oid(), state: 'ACTIVE', roles: [role], displayName, authEpoch: 0 });
 const users = { staff: person('STAFF', 'Đặng Thu Trang'), admin: person('ADMIN', 'Quản trị'), customer: person('CUSTOMER', 'Ngô Minh Đức'),
@@ -25,11 +26,11 @@ async function addPhone(user, local) {
   const { canonicalValue, lookupKey } = crypto.lookup('PHONE', `+84${local.slice(1)}`);
   await col('contacts').insertOne({ userId: user._id, channel: 'PHONE', canonicalCiphertext: crypto.encrypt(canonicalValue), lookupKey, state: 'VERIFIED', verifiedAt: new Date(NOW) });
 }
-async function seedVisit({ sitter = users.sitter } = {}) {
+async function seedVisit({ sitter = users.sitter, startsAt = NOW - 40 * 60000 } = {}) {
   const visitId = oid(), bookingId = oid();
   await col('bookings').insertOne({ _id: bookingId, customerId: users.customer._id, state: 'ASSIGNED', carePlanState: 'APPROVED', paymentMode: 'POSTPAY', visitIds: [visitId] });
   await col('visits').insertOne({ _id: visitId, bookingId, customerId: users.customer._id, sitterId: sitter?._id ?? null, state: sitter ? 'ASSIGNED' : 'SCHEDULED', version: 1,
-    areaCode: 'DISTRICT_CAU_GIAY', startAt: new Date(NOW - 40 * 60000), endAt: new Date(NOW - 10 * 60000), snapshots: { serviceName: 'Chăm sóc tại nhà' } });
+    areaCode: 'DISTRICT_CAU_GIAY', startAt: new Date(startsAt), endAt: new Date(startsAt + 30 * 60000), snapshots: { serviceName: 'Chăm sóc tại nhà' } });
   return String(visitId);
 }
 const call = (target, method, path, who, { csrf = true } = {}) => {
@@ -84,6 +85,26 @@ describe('visit board routes', () => {
     const response = await call(app, 'get', '/visit-board?reason=DEBT', 'staff').expect(422);
     expect(response.body.error?.code ?? response.body.code).toBe('VALIDATION_FAILED');
     await call(app, 'get', '/visit-board?tab=all&search=a', 'staff').expect(422);
+  });
+
+  test('reason=BOOKING_CHANGE_PENDING returns pending booking change requests over HTTP without phone numbers', async () => {
+    const visitId = await seedVisit({ startsAt: NOW + 20 * 3600000 });
+    const visitDoc = await col('visits').findOne({ _id: new mongoose.Types.ObjectId(visitId) });
+    const changeId = oid();
+    await col('bookingchangerequests').insertOne({
+      _id: changeId, bookingId: visitDoc.bookingId, customerId: users.customer._id, scope: 'VISIT',
+      items: [{ visitId, oldVersion: 1, oldStartAt: visitDoc.startAt, oldEndAt: visitDoc.endAt,
+        newStartAt: new Date(+visitDoc.startAt + 24 * 3600000), newEndAt: new Date(+visitDoc.endAt + 24 * 3600000) }],
+      pendingVisitIds: [visitId], keptVisitIds: [], removedVisitIds: [], state: 'PENDING', version: 0,
+      sentAt: new Date(NOW - 3600000), expiresAt: new Date(+visitDoc.startAt - 6 * 3600000), recheckAt: new Date(NOW)
+    });
+    const res = await call(app, 'get', '/visit-board?reason=BOOKING_CHANGE_PENDING', 'staff').expect(200);
+    expect(res.body.data.items).toHaveLength(1);
+    expect(res.body.data.items[0]).toMatchObject({
+      id: String(changeId), itemKind: 'BOOKING_CHANGE', bookingChangeRequestId: String(changeId),
+      reasons: [{ code: 'BOOKING_CHANGE_PENDING', late: false, ms: 14 * 3600000 }]
+    });
+    expect(res.text).not.toMatch(new RegExp(`${SITTER_PHONE}|${CUSTOMER_PHONE}|phone`, 'iu'));
   });
 });
 
@@ -152,7 +173,7 @@ describe('Call: phone number of one visit', () => {
   });
 
   test('late withdrawal review preserves assignment until an audited decision, with replay and role/CSRF guards', async () => {
-    const visitId = await seedVisit();
+    const visitId = await seedVisit({ startsAt: REVIEWABLE_VISIT_START });
     await col('visits').updateOne({ _id: new mongoose.Types.ObjectId(visitId) }, { $set: {
       withdrawalRequest: { sitterId: users.sitter._id, assignedAt: null, reasonCode: 'SICK', at: new Date(NOW) }
     } });
@@ -181,7 +202,7 @@ describe('Call: phone number of one visit', () => {
   test('a release still works for an employee whose account was locked after requesting withdrawal', async () => {
     const lockedSitter = { ...person('PET_SITTER', 'Nhân viên ngưng hoạt động'), state: 'LOCKED' };
     await col('users').insertOne(lockedSitter);
-    const visitId = await seedVisit({ sitter: lockedSitter });
+    const visitId = await seedVisit({ sitter: lockedSitter, startsAt: REVIEWABLE_VISIT_START });
     await col('visits').updateOne({ _id: new mongoose.Types.ObjectId(visitId) }, { $set: {
       withdrawalRequest: { sitterId: lockedSitter._id, assignedAt: null, reasonCode: 'SICK', at: new Date(NOW) }
     } });
@@ -192,7 +213,7 @@ describe('Call: phone number of one visit', () => {
   });
 
   test('concurrent review decisions commit once and preserve the customer nominee and financial snapshot', async () => {
-    const visitId = await seedVisit();
+    const visitId = await seedVisit({ startsAt: REVIEWABLE_VISIT_START });
     const visit = await col('visits').findOne({ _id: new mongoose.Types.ObjectId(visitId) });
     await col('visits').updateOne({ _id: visit._id }, { $set: { requestedSitterId: users.sitter._id,
       snapshots: { serviceName: 'Dịch vụ đã đặt', employeeServiceNetVnd: 123456 },
@@ -207,6 +228,19 @@ describe('Call: phone number of one visit', () => {
     expect(after.requestedSitterId).toEqual(users.sitter._id);
     expect(after.snapshots.employeeServiceNetVnd).toBe(123456);
     expect(await col('employeescheduleevents').countDocuments({ visitId, type: { $in: ['VisitWithdrawalApproved', 'VisitWithdrawalRejected'] } })).toBe(1);
+  });
+
+  test('TN-UC82-05 refuses a manual release once the visit reaches its scheduled start', async () => {
+    const visitId = await seedVisit({ startsAt: NOW });
+    const filter = { _id: new mongoose.Types.ObjectId(visitId) };
+    await col('visits').updateOne(filter, { $set: {
+      withdrawalRequest: { sitterId: users.sitter._id, assignedAt: null, reasonCode: 'SICK', at: new Date(NOW - 60000) }
+    } });
+    const response = await call(app, 'post', `/visits/${visitId}/withdrawal-decisions`, 'staff')
+      .set('Idempotency-Key', 'synthetic-review-at-visit-start')
+      .send({ expectedVersion: 1, decision: 'RELEASE', reason: 'Đã đối chiếu yêu cầu.' }).expect(409);
+    expect(response.body.error.code).toBe('INVALID_STATE');
+    expect(await col('visits').findOne(filter)).toMatchObject({ sitterId: users.sitter._id, state: 'ASSIGNED', version: 1 });
   });
 
   test('Call is limited to 30 requests a minute for each user', async () => {

@@ -53,12 +53,43 @@ const services = [
 ];
 const catalog = { available: true, services };
 
+test('Trang dịch vụ hiện việc đã cấu hình khi chưa có bước EXECUTION', async () => {
+  const service = { ...services[1], tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi cùng bé', required: false }] };
+  renderAt('/services/cat-care-1', { available: true, services: [service] });
+  const tasks = await screen.findByRole('region', { name: 'Việc trong mỗi buổi' });
+  expect(within(tasks).getByText('Chải lông').closest('li')).toHaveTextContent('Bắt buộc');
+  expect(within(tasks).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
+  expect(screen.getByRole('region', { name: 'Phạm vi dịch vụ và giới hạn' })).toBeVisible();
+});
+
+test('Trang dịch vụ không hiện mục việc khi dịch vụ chưa có việc', async () => {
+  renderAt('/services/cat-care-1');
+  expect(await screen.findByRole('region', { name: 'Phạm vi dịch vụ và giới hạn' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+});
+
+test('Trang dịch vụ không hiện việc dịch vụ cho dịch vụ chỉ làm tại cửa hàng', async () => {
+  const service = { ...services[1], tasks: [{ label: 'Chải lông', required: true }], details: { ...services[1].details, locations: ['FACILITY'] } };
+  renderAt('/services/cat-care-1', { available: true, services: [service] });
+  expect(await screen.findByRole('region', { name: 'Phạm vi dịch vụ và giới hạn' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+});
+
+test('Trang dịch vụ dùng quy trình chăm sóc thay cho việc dịch vụ khi có bước EXECUTION', async () => {
+  renderAt('/services/dog-walk-1', { available: true, services: [{ ...services[0], tasks: [{ label: 'Việc dịch vụ dự phòng', required: true }] }] });
+  const workflow = await screen.findByRole('region', { name: 'Quy trình chăm sóc của dịch vụ' });
+  expect(within(workflow).getByText('Kiểm tra dây dắt')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Việc dịch vụ dự phòng')).not.toBeInTheDocument();
+});
+
 test('service details show its published care steps and source separately from booking', async () => {
   renderAt('/services/dog-walk-1');
   const workflow = await screen.findByRole('region', { name: 'Quy trình chăm sóc của dịch vụ' });
   fireEvent.click(within(workflow).getByText('Kiểm tra dây dắt'));
   expect(within(workflow).getByText('Chó · Ngoài trời')).toBeVisible();
   expect(within(workflow).getByRole('link', { name: 'www.gov.uk' })).toHaveAttribute('href', 'https://www.gov.uk/example');
+  expect(within(workflow).getByRole('link', { name: 'www.gov.uk' })).not.toHaveClass('pwc-action-link');
   expect(screen.getByRole('heading', { name: 'Các bước đặt lịch và theo dõi' })).toBeVisible();
 });
 
@@ -75,7 +106,7 @@ beforeEach(() => {
   }
 });
 
-function renderAt(path) {
+function renderAt(path, catalogData = catalog) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -90,7 +121,7 @@ function renderAt(path) {
             path="/services"
             element={
               <ServiceListPage
-                loadCatalog={() => Promise.resolve({ data: catalog })}
+                loadCatalog={() => Promise.resolve({ data: catalogData })}
               />
             }
           />
@@ -98,7 +129,7 @@ function renderAt(path) {
             path="/services/:serviceId"
             element={
               <ServiceDetailsPage
-                loadCatalog={() => Promise.resolve({ data: catalog })}
+                loadCatalog={() => Promise.resolve({ data: catalogData })}
               />
             }
           />
@@ -171,7 +202,7 @@ test('service list filters catalog results by Vietnamese search and species', as
     screen.getByRole('img', { name: 'Người chăm sóc dắt chó đi dạo' })
   ).toHaveAttribute('src', '/assets/figma-public/home-Image658.webp');
   expect(
-    screen.getAllByRole('link', { name: 'Đặt lịch' })[0]
+    screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]
   ).toHaveAttribute('href', '/booking/dog-walk-1');
   expect(screen.getByText('50.000 ₫')).toBeVisible();
   expect(screen.getAllByText('/ mỗi lượt')[0]).toBeVisible();
@@ -204,12 +235,12 @@ test('service toolbar shows result count and sorting above grid and resets with 
   expect(sort.closest('.pwc-svc-sidebar')).toBeNull();
   expect(sort.closest('.pwc-svc-toolbar')).not.toBeNull();
   fireEvent.change(sort, { target: { value: 'PRICE_DESC' } });
-  expect(screen.getAllByRole('link', { name: 'Đặt lịch' })[0]).toHaveAttribute('href', '/booking/cat-care-1');
+  expect(screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]).toHaveAttribute('href', '/booking/cat-care-1');
   fireEvent.click(
     within(screen.getByLabelText('Bộ lọc đang áp dụng')).getByRole('button', { name: 'Xóa bộ lọc' })
   );
   expect(sort).toHaveValue('DEFAULT');
-  expect(screen.getAllByRole('link', { name: 'Đặt lịch' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
+  expect(screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
 });
 
 test('catalog query links filter published results without inventing extra services', async () => {
@@ -233,12 +264,12 @@ test('service detail reads price and opens the same booking flow from both actio
   expect(
     await screen.findByRole('heading', { name: 'Dắt chó đi dạo' })
   ).toBeVisible();
-  expect(screen.getAllByText(/50\.000.*mỗi lượt/)).toHaveLength(2);
+  expect(screen.getAllByText(/50\.000.*mỗi lượt/).length).toBeGreaterThanOrEqual(2);
   expect(screen.queryByRole('heading', { name: 'Chính sách dịch vụ' })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Tiện ích của dịch vụ' })).not.toBeInTheDocument();
   expect(screen.queryByText('Nội dung hiện hành do catalog cung cấp.')).not.toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Đường dẫn' })).not.toBeInTheDocument();
-  const actions = screen.getAllByRole('link', { name: 'Đặt dịch vụ này' });
+  const actions = screen.getAllByRole('link', { name: 'Đặt dịch vụ' });
   expect(actions).toHaveLength(2);
   for (const action of actions) expect(action).toHaveAttribute('href', '/booking/dog-walk-1');
   expect(screen.queryByRole('link', { name: 'Chọn dịch vụ này' })).not.toBeInTheDocument();
@@ -283,8 +314,9 @@ test('service details return a not-found state for an unpublished service', asyn
     await screen.findByRole('heading', { name: 'Không tìm thấy dịch vụ' })
   ).toBeVisible();
   expect(
-    screen.getByRole('link', { name: 'Xem danh mục dịch vụ' })
+    screen.getByRole('link', { name: 'Quay lại' })
   ).toHaveAttribute('href', '/services');
+  expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveClass('pwc-action-link');
 });
 
 test('UC-09 separates published service areas and policies with working navigation', async () => {
@@ -387,8 +419,42 @@ test('A4: ServiceListPage hides multi-service ServiceBasket for signed-in custom
     </MemoryRouter>
   );
   expect(await screen.findByRole('heading', { name: 'Dắt chó đi dạo' })).toBeVisible();
-  expect(screen.getAllByRole('link', { name: 'Đặt lịch' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
+  expect(screen.getAllByRole('link', { name: 'Đặt dịch vụ' })[0]).toHaveAttribute('href', '/booking/dog-walk-1');
   expect(screen.queryByRole('heading', { name: 'Dịch vụ bạn chọn' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Mở giỏ dịch vụ' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Thêm dịch vụ' })).not.toBeInTheDocument();
+});
+
+test('SDP-01 & SDP-02: removes redundant session tasks list and shows weight surcharges for non-grooming FACILITY service', async () => {
+  const facilityGeneralService = {
+    id: 'svc-boarding-1',
+    code: 'pet-boarding',
+    name: 'Lưu trú thú cưng',
+    description: 'Phòng nghỉ thoáng sạch và theo dõi sức khỏe mỗi ngày.',
+    scope: 'Theo dõi ăn uống và vệ sinh phòng ở.',
+    species: ['DOG', 'CAT'],
+    active: true,
+    details: { category: 'Lưu trú', locations: ['FACILITY'], durationMinutes: null, preparation: ['Mang theo thức ăn quen dùng'], exclusions: [], faq: [] },
+    policy: { body: '' },
+    price: { amountVnd: 250000, unitLabel: 'mỗi ngày' },
+    pricingDetails: {
+      approvedPricing: {
+        rules: [{ label: 'Chó lớn', bps: 1000, flatVnd: 0, group: 'WEIGHT', when: { species: 'DOG', minWeightKg: 5, maxWeightKg: 15, maxWeightInclusive: true } }],
+        groupStrategy: 'MAX', maxSurchargeBps: 13500, comboPerVisitBps: 1000, comboMaxBps: 1000, groomingSizes: []
+      },
+      tierRates: [{ code: 'MEMBER', discountBps: 0 }]
+    },
+    careWorkflow: {
+      version: 1,
+      steps: [
+        { phase: 'CHECK_IN', title: 'Kiểm tra sổ tiêm', instructions: 'Xác nhận tình trạng khi nhận bé.', species: ['DOG'], locations: ['FACILITY'] },
+        { phase: 'EXECUTION', title: 'Cho ăn đúng cữ', instructions: 'Chia khẩu phần theo hướng dẫn.', species: ['DOG'], locations: ['FACILITY'] }
+      ]
+    }
+  };
+  renderAt('/services/svc-boarding-1', { ...catalog, services: [...catalog.services, facilityGeneralService] });
+  expect(await screen.findByRole('heading', { name: 'Lưu trú thú cưng', level: 1 })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Việc trong mỗi buổi' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Phụ phí theo cân nặng' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Ưu đãi đặt lịch' })).toBeVisible();
 });

@@ -1,0 +1,297 @@
+{
+  "sourceCommit": "d40088ddeee8a44388305f465d3d4ed83a03176a",
+  "results": [
+    {
+      "mode": "desktop",
+      "kind": "system",
+      "bookingId": "6b1386db5f1cbc82298e0f8d",
+      "before": {
+        "state": "AWAITING_PAYMENT",
+        "paymentState": "UNPAID",
+        "amount": 235200,
+        "shifts": [
+          {
+            "id": "6b1386db5f1cbc82298e0f90",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          },
+          {
+            "id": "6b1386db5f1cbc82298e0f91",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          }
+        ]
+      },
+      "outcome": {
+        "status": "PAYMENT_VERIFIED"
+      },
+      "after": {
+        "state": "DISPATCH_PENDING",
+        "paymentState": "PAID",
+        "amount": 235200,
+        "shifts": [
+          {
+            "id": "6b1386db5f1cbc82298e0f90",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "review": {
+              "code": "NO_ELIGIBLE_SITTER",
+              "at": "2026-12-05T03:40:06.947Z",
+              "retryAt": "2026-12-05T03:41:06.947Z",
+              "diagnostics": {
+                "registered": 1,
+                "eligible": 0,
+                "rejected": {
+                  "SERVICE_CAPABILITY_REQUIRED": 1
+                }
+              }
+            },
+            "pickup": null,
+            "queue": [
+              "NEEDS_STAFF"
+            ],
+            "offers": 0
+          },
+          {
+            "id": "6b1386db5f1cbc82298e0f91",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "review": {
+              "code": "NO_ELIGIBLE_SITTER",
+              "at": "2026-12-05T03:40:06.967Z",
+              "retryAt": "2026-12-05T03:41:06.967Z",
+              "diagnostics": {
+                "registered": 1,
+                "eligible": 0,
+                "rejected": {
+                  "SERVICE_CAPABILITY_REQUIRED": 1
+                }
+              }
+            },
+            "pickup": null,
+            "queue": [
+              "NEEDS_STAFF"
+            ],
+            "offers": 0
+          }
+        ]
+      },
+      "customerConfirmed": true
+    },
+    {
+      "mode": "mobile",
+      "kind": "system",
+      "bookingId": "6b1387505f1cbc82298e0f94",
+      "before": {
+        "state": "AWAITING_PAYMENT",
+        "paymentState": "UNPAID",
+        "amount": 235200,
+        "shifts": [
+          {
+            "id": "6b1387505f1cbc82298e0f97",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          },
+          {
+            "id": "6b1387505f1cbc82298e0f98",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          }
+        ]
+      },
+      "outcome": {
+        "status": "PAYMENT_VERIFIED"
+      },
+      "after": {
+        "state": "DISPATCH_PENDING",
+        "paymentState": "PAID",
+        "amount": 235200,
+        "shifts": [
+          {
+            "id": "6b1387505f1cbc82298e0f97",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "review": {
+              "code": "NO_ELIGIBLE_SITTER",
+              "at": "2026-12-05T03:40:07.687Z",
+              "retryAt": "2026-12-05T03:41:07.687Z",
+              "diagnostics": {
+                "registered": 1,
+                "eligible": 0,
+                "rejected": {
+                  "SERVICE_CAPABILITY_REQUIRED": 1
+                }
+              }
+            },
+            "pickup": null,
+            "queue": [
+              "NEEDS_STAFF"
+            ],
+            "offers": 0
+          },
+          {
+            "id": "6b1387505f1cbc82298e0f98",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": null,
+            "consent": false,
+            "review": {
+              "code": "NO_ELIGIBLE_SITTER",
+              "at": "2026-12-05T03:40:07.707Z",
+              "retryAt": "2026-12-05T03:41:07.707Z",
+              "diagnostics": {
+                "registered": 1,
+                "eligible": 0,
+                "rejected": {
+                  "SERVICE_CAPABILITY_REQUIRED": 1
+                }
+              }
+            },
+            "pickup": null,
+            "queue": [
+              "NEEDS_STAFF"
+            ],
+            "offers": 0
+          }
+        ]
+      },
+      "customerConfirmed": true
+    },
+    {
+      "mode": "desktop",
+      "kind": "directed",
+      "bookingId": "6b13879a5f1cbc82298e0fa1",
+      "before": {
+        "state": "AWAITING_PAYMENT",
+        "paymentState": "UNPAID",
+        "amount": 118800,
+        "shifts": [
+          {
+            "id": "6b13879a5f1cbc82298e0fa3",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": "6b137a445f1cbc82298e0ef3",
+            "consent": true,
+            "review": {
+              "code": "DIRECTED_SCHEDULE_REVIEW_REQUIRED",
+              "reason": "SERVICE_CAPABILITY_REQUIRED",
+              "at": "2026-12-05T03:40:10.036Z"
+            },
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          }
+        ]
+      },
+      "outcome": {
+        "status": "PAYMENT_VERIFIED"
+      },
+      "after": {
+        "state": "DISPATCH_PENDING",
+        "paymentState": "PAID",
+        "amount": 118800,
+        "shifts": [
+          {
+            "id": "6b13879a5f1cbc82298e0fa3",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": "6b137a445f1cbc82298e0ef3",
+            "consent": true,
+            "review": {
+              "code": "DIRECTED_SCHEDULE_REVIEW_REQUIRED",
+              "reason": "SERVICE_CAPABILITY_REQUIRED",
+              "at": "2026-12-05T03:40:10.036Z"
+            },
+            "pickup": null,
+            "queue": [
+              "NEEDS_STAFF"
+            ],
+            "offers": 0
+          }
+        ]
+      },
+      "customerConfirmed": true
+    },
+    {
+      "mode": "mobile",
+      "kind": "directed",
+      "bookingId": "6b13879e5f1cbc82298e0fa7",
+      "before": {
+        "state": "AWAITING_PAYMENT",
+        "paymentState": "UNPAID",
+        "amount": 118800,
+        "shifts": [
+          {
+            "id": "6b13879e5f1cbc82298e0fa9",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": "6b137a445f1cbc82298e0ef3",
+            "consent": true,
+            "review": {
+              "code": "DIRECTED_SCHEDULE_REVIEW_REQUIRED",
+              "reason": "SERVICE_CAPABILITY_REQUIRED",
+              "at": "2026-12-05T03:40:14.947Z"
+            },
+            "pickup": null,
+            "queue": [],
+            "offers": 0
+          }
+        ]
+      },
+      "outcome": {
+        "status": "PAYMENT_VERIFIED"
+      },
+      "after": {
+        "state": "DISPATCH_PENDING",
+        "paymentState": "PAID",
+        "amount": 118800,
+        "shifts": [
+          {
+            "id": "6b13879e5f1cbc82298e0fa9",
+            "state": "SCHEDULED",
+            "location": "HOME",
+            "requestedSitterId": "6b137a445f1cbc82298e0ef3",
+            "consent": true,
+            "review": {
+              "code": "DIRECTED_SCHEDULE_REVIEW_REQUIRED",
+              "reason": "SERVICE_CAPABILITY_REQUIRED",
+              "at": "2026-12-05T03:40:14.947Z"
+            },
+            "pickup": null,
+            "queue": [
+              "NEEDS_STAFF"
+            ],
+            "offers": 0
+          }
+        ]
+      },
+      "customerConfirmed": true
+    }
+  ]
+}

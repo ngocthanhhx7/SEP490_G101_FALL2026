@@ -39,9 +39,13 @@ function errorMessage(error) {
 }
 
 const CHANNEL_NAMES = { EMAIL: 'email', PHONE: 'số điện thoại' };
+const MAX_CONTACT_CHANGE_EMAIL_LENGTH = 100;
+const REQUIRED_CONTACT_MESSAGE = 'Trường này là bắt buộc.';
 
 // MSG04 and MSG05: shown in red under the input before any code is sent.
 function contactFieldError(error, channel) {
+  if (error?.code === 'MSG01') return REQUIRED_CONTACT_MESSAGE;
+  if (error?.code === 'MSG02' && channel === 'EMAIL') return 'Nhập email hợp lệ.';
   const name = CHANNEL_NAMES[channel];
   if (error?.code === 'CONTACT_UNCHANGED') return `Đây đã là ${name} hiện tại của bạn.`;
   if (error?.code === 'CONTACT_UNAVAILABLE') return `${name[0].toLocaleUpperCase('vi-VN')}${name.slice(1)} này đã được tài khoản khác sử dụng.`;
@@ -156,7 +160,16 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
   async function submitContact(event) {
     event.preventDefault();
     if (!activeChannel) return;
-    const contact = normalizeRegistrationContact(activeChannel, contactInput);
+    const value = contactInput.trim();
+    if (!value) {
+      setFieldError(REQUIRED_CONTACT_MESSAGE);
+      return;
+    }
+    if (activeChannel === 'EMAIL' && value.length > MAX_CONTACT_CHANGE_EMAIL_LENGTH) {
+      setFieldError('Nhập email hợp lệ.');
+      return;
+    }
+    const contact = normalizeRegistrationContact(activeChannel, value);
     if (!contact) {
       setFieldError(activeChannel === 'EMAIL' ? 'Nhập email hợp lệ.' : 'Nhập số điện thoại hợp lệ, ví dụ +84912345678.');
       return;
@@ -199,7 +212,7 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
   const contactEditor = <>
     {activeChannel && !flow && (() => {
       const channel = CHANNELS.find(item => item.id === activeChannel);
-      return <form className="account-settings-form" onSubmit={submitContact}>
+      return <form className="account-settings-form" onSubmit={submitContact} noValidate>
         <h3>{verifiedContact(contacts, activeChannel) ? `Đổi ${channel.label.toLocaleLowerCase('vi-VN')}` : `Thêm ${channel.label.toLocaleLowerCase('vi-VN')}`}</h3>
         <Input label={channel.label} type={channel.type} autoComplete={channel.autocomplete} inputMode={channel.id === 'PHONE' ? 'tel' : undefined}
           placeholder={channel.placeholder} value={contactInput} onChange={event => { setContactInput(event.target.value); setFieldError(''); }}

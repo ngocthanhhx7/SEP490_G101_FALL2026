@@ -88,6 +88,26 @@ test('analytics enforce roles, aggregate all rows and retain zero Vietnam days',
   await request(app).get('/api/v1/workspaces/services/analytics').set(headers(admin)).expect(503);
   await connection.models.ServiceVersion.createCollection();
   await connection.models.ServiceVersion.createIndexes();
+
+  // R3 10.2.1 Staff Dashboard summary counts completed, cancelled and no-show grooming appointments in period.
+  await connection.db.createCollection('groomingappointments').catch(() => {});
+  const nowDate = new Date();
+  const oldDate = new Date(nowDate.getTime() - 20 * 86400000);
+  await connection.db.collection('groomingappointments').insertMany([
+    { status: 'HANDED_BACK_PAID', slot: { startAt: nowDate } },
+    { status: 'CLOSED_NO_CHARGE', slot: { startAt: nowDate } },
+    { status: 'CANCELLED', slot: { startAt: nowDate } },
+    { status: 'NO_SHOW', slot: { startAt: nowDate } },
+    { status: 'NO_SHOW', slot: { startAt: nowDate } },
+    { status: 'NO_SHOW', slot: { startAt: oldDate } },
+    { status: 'NO_SHOW', counterProfileHidden: true, slot: { startAt: nowDate } }
+  ]);
+  const staffAnalytics = await request(app).get('/api/v1/workspaces/staff/analytics?days=7').set(headers(staff)).expect(200);
+  expect(staffAnalytics.body.data.metrics).toEqual(expect.arrayContaining([
+    { label: 'Lịch spa đã xong', value: 2 },
+    { label: 'Lịch spa đã huỷ', value: 1 },
+    { label: 'Lịch spa không đến (No-show)', value: 2 }
+  ]));
 });
 
 test('combo revisions preserve the complete prior policy, reject stale edits and bound discounts', async () => {
@@ -104,6 +124,12 @@ test('combo revisions preserve the complete prior policy, reject stale edits and
   await request(app).post(path).set(headers(admin)).send(body).expect(409);
   await request(app).post(path).set(headers(staff)).send(body).expect(403);
   await request(app).post(path).set(headers(admin)).send({ ...body, expectedVersion: 2, comboMaxBps: 1001 }).expect(422);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 2, comboPerVisitBps: 1000, comboMaxBps: 1000
+  }).expect(422);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 2, comboPerVisitBps: 500, comboMaxBps: 500
+  }).expect(422);
   const rows = await connection.models.PricingPolicy.find({ serviceId }).sort({ version: 1 }).lean();
   expect(rows).toHaveLength(2); expect(rows[0].comboPerVisitBps).toBe(100); expect(rows[1].comboPerVisitBps).toBe(200);
   expect(rows[1].rules).toEqual(policy.toObject().rules); expect(rows[1].billingMode).toBe(policy.billingMode);
@@ -111,6 +137,12 @@ test('combo revisions preserve the complete prior policy, reject stale edits and
   const quote = calculateQuote({ baseAmountVnd: 100000, priceVersion: 1, policy: rows[1],
     pets: [{ species: 'DOG', weightKg: 3, traits: [], breedCode: 'synthetic-dog' }], durationMinutes: rows[1].unitMinutes, visitCount: 3 });
   expect(quote.lines.find(row => row.code === 'COMBO_DISCOUNT').bps).toBe(600);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 2, comboPerVisitBps: 0, comboMaxBps: 0
+  }).expect(201);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 3, comboPerVisitBps: 100, comboMaxBps: 1000
+  }).expect(201);
 });
 
 test('transactional scheduling messages are private, idempotent and rollback with the event', async () => {

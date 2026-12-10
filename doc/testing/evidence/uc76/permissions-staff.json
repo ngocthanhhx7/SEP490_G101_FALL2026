@@ -1,0 +1,59 @@
+{
+  "identity": {
+    "status": 200,
+    "roles": [
+      "STAFF"
+    ]
+  },
+  "page": {
+    "url": "/admin/payroll",
+    "heading": "Không có quyền truy cập",
+    "description": "Tài khoản hiện tại không có quyền mở khu vực này.",
+    "hasPayrollForm": false,
+    "hasPayrollTable": false
+  },
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/overview",
+      "status": 403,
+      "code": "FORBIDDEN",
+      "hasData": false
+    },
+    {
+      "method": "GET",
+      "path": "/employees",
+      "status": 403,
+      "code": "FORBIDDEN",
+      "hasData": false
+    },
+    {
+      "method": "GET",
+      "path": "/statements",
+      "status": 403,
+      "code": "FORBIDDEN",
+      "hasData": false
+    },
+    {
+      "method": "GET",
+      "path": "/advances",
+      "status": 403,
+      "code": "FORBIDDEN",
+      "hasData": false
+    },
+    {
+      "method": "GET",
+      "path": "/adjustments",
+      "status": 403,
+      "code": "FORBIDDEN",
+      "hasData": false
+    },
+    {
+      "method": "GET",
+      "path": "/contracts",
+      "status": 403,
+      "code": "FORBIDDEN",
+      "hasData": false
+    }
+  ]
+}

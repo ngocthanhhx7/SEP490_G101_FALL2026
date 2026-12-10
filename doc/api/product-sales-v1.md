@@ -17,7 +17,7 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | Method and path | Access | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/products` | public | Shown products. Query: `search`, `category` (`FOOD`/`ACCESSORY`), `petType` (`DOG`/`CAT`), `limit` (1-50) |
-| `GET /api/v1/products/:productId` | public | One Shown product with `description`; Hidden or unknown ids return 404 |
+| `GET /api/v1/products/:productId` | public | One Shown product with full `description` and `soldQuantity`; Hidden or unknown ids return 404 |
 | `GET /api/v1/product-cart` | Customer | Cart with `available`, `purchasable`, `exceedsAvailable` per line, `subtotal`, goods-only `total`, and the demo `deliveryFee` tariff |
 | `GET /api/v1/pet-care/addresses` | Customer | Existing saved-address list. Checkout matches each `areaCode` to the current coverage catalog |
 | `GET /api/v1/pet-care/catalog` | Signed in | Existing catalog. Checkout uses `workAreas` for the Admin's active delivery areas |
@@ -31,6 +31,12 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 
 Delivery needs the `addressId` of one of the caller's active addresses and accepts `COD` or `PREPAID`. The order service checks the Admin's current coverage before reserving stock. A closed or outside area returns `422 ADDRESS_OUT_OF_SERVICE_AREA` (MSG18). That response creates no order and holds no stock. A missing address returns `422 ADDRESS_REQUIRED` (MSG101). Pickup needs no address and accepts `PAY_AT_SHOP` or `PREPAID`.
 
+UC-56's supplemental `soldQuantity` is a nonnegative count of units in current
+DELIVERED/PICKED_UP online orders (including legacy online channel) and paid
+COMPLETED counter orders. It is a gross fulfilled-unit statistic, not net
+revenue: partial faulty-product refunds do not subtract units. Cancelled,
+returning, returned and unfinished orders are excluded. The list DTO is unchanged.
+
 Customers whose recorded refusals exceed `PRODUCT_REFUSAL_LIMIT` (default `2`) must order with `PREPAID`. Both `COD` and `PAY_AT_SHOP` return `409 PRODUCT_ORDER_PREPAY_REQUIRED` (MSG60 at checkout).
 
 Checkout applies the cart's `deliveryFee` tariff only to a delivery address in an active area. The delivery quote uses area membership independently of map pin confirmation. Pickup, a missing address and an unserved address have no fee in the preview. The placed order carries the authoritative `subtotal`, `shippingFee`, `total` and each line's price at the time of ordering.
@@ -41,7 +47,7 @@ Checkout applies the cart's `deliveryFee` tariff only to a delivery address in a
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/v1/admin/product-orders` | Orders for the Order Management screen. Query: `tab` (`PREPARE` = `PLACED`, `AWAITING_PICKUP` = `READY`, `IN_TRANSIT` = `HANDED_TO_CARRIER`, `RETURNING` = `BEING_RETURNED`, `ALL`), `search` (order code prefix, part of the customer name case-insensitively, or the customer's whole phone number as `0912345678`, `0912 345 678`, `84912345678` or `+84912345678`; a part of a number matches nothing), `limit` (1-50). Response: `{ items, counts }`, `counts` holding the size of every tab. `PREPARE` and `AWAITING_PICKUP` list oldest first, the others newest first. Each item is the Customer order DTO plus `customer: { id, displayName, phone }` (`phone` is the customer's verified number as `0912345678`, or `null`) and `updatedAt`. The order management DTO includes the phone for Admin and Sale Staff. Order management items also carry `deliveredAt`, `carrierReturnReason`, `returnReason`, `returnNote`, `returnedAt` and `refundMarked` (all `null`/`false` until set) and `resellableQuantity` on each line (`null` until the return is confirmed); none of these is in the Customer DTO |
+| `GET /api/v1/admin/product-orders` | Orders for the Order Management screen. Query: `tab` (`PREPARE` = `PLACED` except prepaid orders not paid yet, which only `ALL` lists (UC-64), `AWAITING_PICKUP` = `READY`, `IN_TRANSIT` = `HANDED_TO_CARRIER`, `RETURNING` = `BEING_RETURNED`, `ALL`), `search` (order code prefix, part of the customer name case-insensitively, or the customer's whole phone number as `0912345678`, `0912 345 678`, `84912345678` or `+84912345678`; a part of a number matches nothing), `limit` (1-50). Response: `{ items, counts }`, `counts` holding the size of every tab. `PREPARE` and `AWAITING_PICKUP` list oldest first, the others newest first. Each item is the Customer order DTO plus `customer: { id, displayName, phone }` (`phone` is the customer's verified number as `0912345678`, or `null`) and `updatedAt`. The order management DTO includes the phone for Admin and Sale Staff. Order management items also carry `deliveredAt`, `carrierReturnReason`, `returnReason`, `returnNote`, `returnedAt` and `refundMarked` (all `null`/`false` until set) and `resellableQuantity` on each line (`null` until the return is confirmed); none of these is in the Customer DTO |
 | `GET /api/v1/admin/product-orders/:orderId` | One order, any customer |
 | `POST .../:orderId/hand-to-carrier` | Delivery order `PLACED` to `HANDED_TO_CARRIER`. Body `{ trackingCode }` (3-64 of letters, digits, `.`, `_`, `-`; trimmed). Missing or blank is `422 TRACKING_CODE_REQUIRED` (MSG103) |
 | `POST .../:orderId/mark-ready` | Pickup order `PLACED` to `READY`, stores the pickup deadline from this action and notifies the customer of it in-app. No stock change |
@@ -50,7 +56,7 @@ Checkout applies the cart's `deliveryFee` tariff only to a delivery address in a
 | `POST .../:orderId/mark-delivered` | Delivery order `HANDED_TO_CARRIER` to `DELIVERED`, sets `deliveredAt`. A cash-on-delivery order becomes `paid`; an advance payment (`PREPAID`) is left as it was. No stock change |
 | `POST .../:orderId/mark-returning` | Delivery order `HANDED_TO_CARRIER` to `BEING_RETURNED`. Body `{ carrierReason }` (required, trimmed, at most 300 characters, no control characters; missing is `422 VALIDATION_FAILED`, R3 has no message for it). No stock change |
 | `POST .../:orderId/confirm-returned` | `BEING_RETURNED` to `RETURNED`, once. Body `{ reason, note?, lines }`: `reason` is `CUSTOMER_REFUSED`, `CARRIER_UNDELIVERABLE` or `SHOP_FAULT`; `note` at most 500 characters; `lines` holds every line of the order exactly once as `{ productId, resellableQuantity }`. A quantity that is not a whole number from 0 to the ordered quantity is `422 RESELLABLE_QUANTITY_INVALID` (MSG104) and nothing changes. Only the resellable quantity is added back to `stockOnHand`. `CUSTOMER_REFUSED` also writes one `ProductCustomerRefusal` record in the same transaction. A paid `PREPAID` order is marked `refundMarked`; accounting pays the refund outside PWC |
-| `POST .../:orderId/cancel` | Admin only. Order in `PLACED` or `READY` to `CANCELLED` |
+| `POST .../:orderId/cancel` | Admin only. Order in `PLACED` or `READY` to `CANCELLED`. A cancelled online pickup with recorded `PAY_AT_SHOP` collection (cash or verified VietQR) is listed for accounting at the stored order total. This also applies to customer cancellations allowed in `PLACED`. The amount is an obligation paid outside Paw World Care. |
 
 Any other combination of receive method and status is `409 ORDER_STATE_CONFLICT` with the current `status`. The step bodies other than `hand-to-carrier` must be empty. The customer sees the new status and the tracking code through `GET /api/v1/product-orders`.
 
@@ -78,7 +84,7 @@ not a dedicated timestamp of the transition into `BEING_RETURNED`.
 `lowStockItems` use the Stock List availability expression and include `id`, `code`,
 `name`, `stockOnHand`, `quantityHeld`, and `available`. Backend DTOs contain no UI
 labels or route URLs; the Sale Staff page maps them to the existing management views.
-The order counts use the same status aggregation as the Order Management list
+The order counts and the prepare queue use the same tab filters as the Order Management list
 and are independent of search and pagination; `LOW_STOCK` uses the same
 available-stock expression and threshold as Stock List (UC-71), including out-of-stock
 products. Before the first order or product, all counts are zero even if MongoDB
@@ -172,15 +178,17 @@ Rules (R3 AC-30). Every wrong field is reported in one `422 VALIDATION_FAILED` a
 
 | Field | Rule | Reason, R3 message |
 | --- | --- | --- |
-| `name` | needed, at most 200 characters; spaces trimmed and collapsed | `REQUIRED` (MSG01), `TOO_LONG`, `INVALID` |
+| `name` | needed, at most 200 characters; characters that show nothing (Unicode format characters such as zero-width spaces, the byte-order mark and soft hyphens) are dropped, then spaces trimmed and collapsed, so a name of only such characters is `REQUIRED` | `REQUIRED` (MSG01), `TOO_LONG`, `INVALID` |
 | `name` | not used by another supplier, **stopped ones included**: `409 SUPPLIER_NAME_TAKEN` (MSG116) | see below |
-| `phone` | ten digits starting with 0; spaces, dots and hyphens are dropped and the ten digits are saved. `+84` forms, eleven-digit landline numbers and anything else are refused | `INVALID` (MSG03) |
+| `phone` | ten digits starting with 0, or an eleven-digit landline starting with 02; a leading `+84` stands for the 0. Spaces, dots, hyphens and brackets are dropped and the domestic form is saved (`+84 28 3812 3456` is saved as `02838123456`). `84` without `+`, `+84` followed by 0 and anything else are refused. Landlines and `+84` were allowed by the project owner on 2026-12-10; R3 MSG03 still says ten digits | `INVALID` (MSG03) |
 | `email` | a valid address of at most 254 characters | `INVALID` (MSG02) |
 | `phone` and `email` | at least one of them. Judged on what would be saved, so an edit may clear one but not both | `CONTACT_REQUIRED` on both fields (MSG125); not reported when the phone or email given was itself wrong |
-| `contactName` | optional, at most 100 characters | `TOO_LONG` |
+| `contactName` | optional, at most 100 characters; characters that show nothing are dropped as for `name` | `TOO_LONG`, `INVALID` |
 | `productIds` | at most 200 products, repeats saved once; every one must be in the catalog, hidden or not: `422 PRODUCT_NOT_FOUND` with `productIds` of the missing ones | `TOO_MANY`, `INVALID` |
 
-Two names are the same when they match after the **name key** (`utils/supplier-name.js`): spaces trimmed and collapsed, one letter case, and the tone mark in `oa`, `oe`, `uy` written in one place (`Hoà` = `Hòa`, `Hoè` = `Hòe`, `Thuỷ` = `Thủy`). Letters and diacritics otherwise count, so `Mai` and `Mãi` are different names. The key is saved with the supplier under a unique index, so two Admins saving the same name at once cannot both succeed. A supplier keeps its name after it stops.
+Two names are the same when they match after the **name key** (`utils/supplier-name.js`): characters that show nothing left out, spaces trimmed and collapsed, one letter case, and the tone mark in `oa`, `oe`, `uy` written in one place (`Hoà` = `Hòa`, `Hoè` = `Hòe`, `Thuỷ` = `Thủy`). Letters and diacritics otherwise count, so `Mai` and `Mãi` are different names. The key is saved with the supplier under a unique index, so two Admins saving the same name at once cannot both succeed. A supplier keeps its name after it stops.
+
+Suppliers saved before characters that show nothing were left out of the key keep the name and key they were saved with; no data is rewritten. Their name holds such a character, so a create or rename also compares the new name with those names by the current key and answers MSG116 on a match. An edit that sends such a supplier's name back unchanged (the form sends every field) moves it to the current key; if another supplier the old rules allowed holds that key already, the name and the old key stay as they were and the other fields are saved. Neither supplier is merged or removed.
 
 Stopping and resuming only change `status` and `version`; the supplier, its products and its history stay. A step that does not fit the state (stopping a stopped supplier, resuming an active one) is `409 SUPPLIER_STATE_CONFLICT` with the current `status`.
 
@@ -271,34 +279,33 @@ The API returns codes and English text; the frontend shows the Vietnamese wordin
 
 ## Stock List (Admin, UC-71)
 
-Both endpoints are read-only, enabled with the product-sales runtime, and require
-`PRODUCT_PERMISSIONS.VIEW_STOCK`. Guest: `401 UNAUTHENTICATED`; Customer, Staff and
-Pet Sitter: `403 FORBIDDEN`; Admin: 200. Responses use `Cache-Control: private, no-store`.
-These reads introduce no new role, setting, environment variable or stock write.
+All endpoints below are read-only, enabled with the product-sales runtime, and require
+`PRODUCT_PERMISSIONS.VIEW_STOCK` (`ADMIN` and `SALE_STAFF`). Guest: `401 UNAUTHENTICATED`;
+Customer, Staff and Pet Sitter: `403 FORBIDDEN`; Admin / Sale Staff: 200. Responses use
+`Cache-Control: private, no-store`. These reads introduce no new role, setting, environment
+variable or stock write.
 
 | Endpoint | Query and result |
 | --- | --- |
-| `GET /api/v1/admin/stock-levels` | `tab=ALL\|LOW_STOCK` (default ALL), optional `search` (part of name/code, case-insensitive literal, NFC/whitespace normalized, max 100 characters), `page` (default 1), `limit` (default 20, max 50). Result `{items,page,limit,total,counts:{ALL,LOW_STOCK}}`, sorted by code then `_id` ascending. |
+| `GET /api/v1/admin/stock-levels` | `tab=ALL\|LOW_STOCK\|IN_STOCK\|LOW_ONLY\|OUT_OF_STOCK` (default `ALL`), optional `search` (part of name/code, case-insensitive literal, NFC/whitespace normalized, max 100 characters), `category` (`FOOD`/`ACCESSORY`), `visible` (`true`/`false`), `sort` (`code_asc`/`name_asc`/`stock_asc`/`stock_desc`/`available_asc`/`available_desc`, default `code_asc`), `page` (default 1), `limit` (default 20, max 50). Result `{items,page,limit,total,counts:{ALL,LOW_STOCK,IN_STOCK,LOW_ONLY,OUT_OF_STOCK},lowStockThreshold}`. |
+| `GET /api/v1/admin/stock-levels/history` | Cross-voucher inventory transaction log across `GoodsReceipt`, `StockAdjustment` and sent `FaultyProductClaim` exchanges. Query: `kind` (`ALL`/`GOODS_RECEIPT`/`STOCK_ADJUSTMENT`/`ADJUSTMENT_INCREASE`/`ADJUSTMENT_DECREASE`/`FAULTY_EXCHANGE`), `search`, `from`/`to` (inclusive `YYYY-MM-DD` in Vietnam time), `page` (1–50), `limit` (default 20, max 50). Result `{items,page,limit,total}`, newest first (`occurredAt DESC, _id DESC, kind DESC`). |
 | `GET /api/v1/admin/stock-levels/:productId/history` | Optional `limit` (default 20, max 50) and signed `cursor`. Result `{product,items,nextCursor}`; null cursor means no more entries. Sort: `createdAt DESC, _id DESC, kind DESC`. |
 
-Each stock product is `{id,code,name,stockOnHand,quantityHeld,available,status}`.
+Each stock product is `{id,code,name,category,petType,visible,stockOnHand,quantityHeld,available,status,version,updatedAt}`.
 Hidden products remain included. Deleted products are excluded from list, counts
 and history. `available` is computed as on-hand minus held, never persisted.
-With the common backend threshold `{T}`, status is `OUT_OF_STOCK` at zero,
-`LOW_STOCK` from one through `{T}`, and `IN_STOCK` from `{T}+1`. The low-stock tab
-includes zero. The temporary policy lives only in `STOCK_LOW_THRESHOLD`; the team
-has yet to confirm its value. Global tab counts ignore search, selected tab and page.
+With the common threshold `{T}` (`LOW_STOCK_THRESHOLD`, default `5`, D-209), status is `OUT_OF_STOCK` at zero or below,
+`LOW_STOCK` from one through `{T}`, and `IN_STOCK` from `{T}+1`. `LOW_STOCK` ("Cần bổ sung")
+includes `LOW_ONLY` plus `OUT_OF_STOCK` for backward compatibility with Sale Staff dashboard links;
+`LOW_ONLY` selects strictly `1..T`, `OUT_OF_STOCK` selects `<= 0`, and `IN_STOCK` selects `> T`.
+Global tab counts ignore search, selected tab, category/visibility filters and page.
 
-Receipt history entries remain `{id,kind:'GOODS_RECEIPT',referenceCode,occurredAt,receivedOn,
-supplierName,quantityChange}`. `quantityChange` is the selected line's accepted
+Receipt history entries in per-product history remain `{id,kind:'GOODS_RECEIPT',referenceCode,occurredAt,receivedOn,
+supplierName,quantityChange}` (and global history adds `recorderName`, `totalReceived`, `totalAccepted`, `totalRejected`, `productCode`, `productName`, `lineCount`, `lines`). `quantityChange` is the accepted
 quantity, including zero. `receivedOn` is the displayed receiving day;
-`occurredAt` is the receipt creation timestamp used for ordering. The response
-does not expose other receipt lines, receipt recorder details, idempotency keys or fingerprints.
-Adjustment entries are `{id,kind:'STOCK_ADJUSTMENT',referenceCode,occurredAt,reason,
-recorderName,quantityChange}`. The delta is negative for decrease and positive for
-increase. The UI shows the lowercase reason, recorder snapshot and Vietnamese day
-of `occurredAt`; it does not invent receipt fields. Orders are not history events.
-Each source reads at most `limit+1` matching records before bounded merging.
+`occurredAt` is the receipt creation timestamp used for ordering.
+Adjustment entries include `{id,kind:'STOCK_ADJUSTMENT',adjustmentType,referenceCode,occurredAt,reason,
+recorderName,quantityChange,stockOnHandBefore,stockOnHandAfter,quantityHeldSnapshot,note,referenceVoucherCode}` (with legacy records returning `null` for snapshot fields and `''` for `note`/`referenceVoucherCode`). Orders are not history events.
 
 Cursors use the existing session token secret and shared signed-cursor utility
 (15-minute expiry), bound to actor and product. Positions include kind to break ties
@@ -307,46 +314,47 @@ A missing/deleted product returns
 `404 RESOURCE_NOT_FOUND`; malformed IDs, unsupported query keys, invalid bounds,
 tampered/expired/wrong-context cursors return `422 VALIDATION_FAILED`.
 Empty search results use existing frontend MSG97; other failures use the shared
-generic retry wording. Admin enters through Cửa hàng → Tồn kho at `/admin/stock`.
-
-Receipt history currently has no product/creation compound index; a later measured
-performance change can add it separately without changing the Goods Receipt schema here.
+generic retry wording. Admin enters through Sản phẩm & kho → Quản lý tồn kho at `/admin/stock`;
+Sale Staff enters through Bán hàng → Tồn kho at `/admin/stock` (read-only).
 
 ## Stock Adjustment (Admin, UC-95)
 
 Enabled with product sales. All endpoints require `PRODUCT_PERMISSIONS.ADJUST_STOCK`
-(Admin only, never Sale Staff): guest 401; Customer, Staff and Pet Sitter 403.
+(Admin only, never Sale Staff): guest 401; Customer, Staff, Sale Staff and Pet Sitter 403.
 Responses are private/no-store. POST additionally requires session CSRF and an
 `Idempotency-Key` using the existing 8–128 character command-key rules.
 
 | Endpoint | Input and result |
 | --- | --- |
-| `GET /api/v1/admin/stock-adjustments/products` | Optional literal case-insensitive name/code `search` (NFC/whitespace normalized, max 100), `page` (1), `limit` (20, max 50). `{items:[{id,code,name,visible}],page,limit,total}`, code/id ascending. Includes hidden products, excludes deleted products. |
-| `GET /api/v1/admin/stock-adjustments/products/:productId` | `{id,code,name,visible,stockOnHand,quantityHeld,available}`. Available is calculated by the backend. Missing/deleted: 404 RESOURCE_NOT_FOUND. |
+| `GET /api/v1/admin/stock-adjustments/products` | Optional literal case-insensitive name/code `search` (NFC/whitespace normalized, max 100), `page` (1), `limit` (20, max 50). `{items:[{id,code,name,category,petType,visible,stockOnHand,quantityHeld,available,version,updatedAt}],page,limit,total}`, code/id ascending. Includes hidden products, excludes deleted products. |
+| `GET /api/v1/admin/stock-adjustments/products/:productId` | `{id,code,name,category,petType,visible,stockOnHand,quantityHeld,available,version,updatedAt}`. Available is calculated by the backend. Missing/deleted: 404 RESOURCE_NOT_FOUND. |
 | `GET /api/v1/admin/stock-adjustments` | `page`/`limit` as above. `{items,page,limit,total}`, createdAt/id descending; includes snapshots of products deleted later. |
-| `POST /api/v1/admin/stock-adjustments` | Only `{productId,type,quantity,reason}`; 201 with the saved adjustment, including replay. |
+| `POST /api/v1/admin/stock-adjustments` | Allowed fields `{productId,type,quantity,reason,note?,referenceCode?,expectedVersion?}`; 201 with the saved adjustment, including replay. |
 
 Type is `INCREASE` or `DECREASE`; quantity is an integer from 1 to the technical
-limit 100000 (the same bound as receipt quantities). Reason is required and one of
-`DAMAGED`, `LOST`, `INTERNAL_USE`, `RECEIPT_CORRECTION`; every reason works with
-either type. Unknown fields and malformed values return 422 VALIDATION_FAILED
-with `fields`. There is no business ceiling for increases; the resulting stock
-must remain a safe integer. Technical overflow uses `fields.quantity: TOO_LARGE`.
+limit 100000 (the same bound as receipt quantities). Reason is required and validated
+against direction compatibility (`STOCK_ADJUSTMENT_REASONS_BY_TYPE`):
+- `DECREASE` allows `DAMAGED`, `LOST`, `INTERNAL_USE`, `RECEIPT_CORRECTION`, `ADJUSTMENT_CORRECTION`.
+- `INCREASE` allows `RECEIPT_CORRECTION`, `ADJUSTMENT_CORRECTION` (incompatible combinations such as `INCREASE` + `DAMAGED` return `422 VALIDATION_FAILED` with `fields.reason = "INCOMPATIBLE_WITH_TYPE"`).
+Optional `note` (max 500 chars), optional `referenceCode` (`PN-xxxx` or `DC-xxxx`), and optional `expectedVersion` (nonnegative integer) are validated server-side. Unknown fields and malformed values return `422 VALIDATION_FAILED`
+with `fields`. Technical overflow uses `fields.quantity: TOO_LARGE`.
 
 An adjustment is `{id,code,productId,productCode,productName,type,quantity,
-quantityChange,reason,recorderId,recorderName,recordedAt}`. Product/recorder names
-are snapshots. The private key/fingerprint are never returned. `DC-0001` grows past
+quantityChange,reason,note,referenceCode,stockOnHandBefore,stockOnHandAfter,quantityHeldSnapshot,recorderId,recorderName,recordedAt}`. Product/recorder names
+are snapshots. Historical records created before snapshot/compatibility enforcement remain immutable and readable; the UI flags legacy incompatible records (e.g., `INCREASE` with `DAMAGED`) with `"Cần đối soát"` and supports creating a compensating adjustment referencing the original voucher. The private key/fingerprint are never returned. `DC-0001` grows past
 four digits, backed by the separate `STOCK_ADJUSTMENT` ProductCounter key.
 
-GBR-50: one transaction rechecks the active Admin and nondeleted product, conditionally
-changes `stockOnHand`, increments stock `version`, allocates the code and inserts
-the immutable record/replay key. It never changes `quantityHeld`, `detailsVersion`
+GBR-50: one transaction rechecks the active Admin, nondeleted product and optional
+`expectedVersion`, conditionally changes `stockOnHand`, increments stock `version`, allocates the code and inserts
+the immutable record/replay key plus before/after stock snapshots. It never changes `quantityHeld`, `detailsVersion`
 or orders. A decrease requires `stockOnHand - quantityHeld >= quantity` in the update,
 so concurrent decreases or an order hold cannot overdraw availability. Failure rolls
-back stock and counter. Missing/deleted product at save is 422 PRODUCT_NOT_FOUND
-with productIds, matching receipt saves. Excess decrease is
-409 STOCK_ADJUSTMENT_EXCEEDS_AVAILABLE with a safe integer `available` for MSG123:
-“Số giảm không được lớn hơn số có thể bán ({n}).”
+back stock and counter. Missing/deleted product at save is `422 PRODUCT_NOT_FOUND`
+with `productIds`, matching receipt saves. Excess decrease is
+`409 STOCK_ADJUSTMENT_EXCEEDS_AVAILABLE` with `{available,stockOnHand,quantityHeld,version}` for MSG123:
+“Số giảm không được lớn hơn số có thể bán ({n}).” A stale `expectedVersion` when
+available stock still suffices returns `409 STOCK_VERSION_CONFLICT` with `{available,stockOnHand,quantityHeld,version}`
+so the Admin reloads and confirms the updated quantities before saving.
 
 Same actor/key/content returns the original record without applying stock twice,
 even if the product was deleted later. Changed content with that key is
@@ -355,12 +363,15 @@ an unresolved code race returns 409 STOCK_ADJUSTMENT_CODE_CONFLICT and the same
 command may be retried. No failed command consumes a number. There are no PATCH,
 PUT or DELETE routes for adjustments.
 
-The Admin screen at `/admin/stock-adjustments` starts with Decrease selected and
-blank quantity/reason (placeholder “Chọn lý do”). Required quantity uses MSG113;
-required reason uses existing MSG01, with errors at their fields and no request.
-Success shows MSG124 “Phiếu điều chỉnh {code} đã được lưu.”, retains product/type,
-clears quantity/reason and refreshes stock and page one. Unchanged content keeps
-its command key after a lost response; inputs are locked while saving.
+The unified Inventory Management workspace at `/admin/stock` combines the Stock List,
+Global Transaction History tab, and contextual Product Detail / Stock Adjustment /
+Transaction Detail Drawer (`?action=adjust` opens the adjustment drawer directly,
+and legacy `/admin/stock-adjustments` redirects Admins to `/admin/stock?action=adjust`).
+The adjustment drawer starts with no direction preselected, filters reasons by
+selected direction, keeps the save button disabled until all required inputs are
+valid, renders a 3-row Before / Change / After preview (`Tồn thực tế`, `Đang giữ`,
+`Có thể bán`), locks inputs on uncertain replies with the same command key, and
+refreshes stock counts and history immediately on acknowledgement.
 
 ## Demo data
 

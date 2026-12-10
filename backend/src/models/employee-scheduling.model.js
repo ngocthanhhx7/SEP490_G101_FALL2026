@@ -16,7 +16,9 @@ export function employeeSchedulingModels(connection) {
     featureSnapshot: { type: Schema.Types.Mixed, select: false } }, options);
   offer.index({ sitterId: 1, _id: -1 });
   offer.index({ visitId: 1, state: 1, deadline: 1 });
-  const event = new Schema({ type: String, actorId: String, sitterId: String, visitId: String,
+  const event = new Schema({ type: String, actorId: String,
+    actorRole: { type: String, enum: ['PET_SITTER', 'STAFF', 'ADMIN'] },
+    sitterId: String, visitId: String,
     offerId: String, at: Date, detail: Schema.Types.Mixed }, options);
   event.index({ type: 1, sitterId: 1, at: -1 });
   event.index({ type: 1, _id: -1 }, {
@@ -41,10 +43,12 @@ export function employeeSchedulingModels(connection) {
     sitterId: { type: String, required: true }, requestedBy: { type: String, required: true },
     startDate: { type: String, required: true }, endDate: { type: String, required: true },
     reason: { type: String, required: true, maxlength: 1000 },
-    state: { type: String, required: true, enum: ['PENDING', 'APPROVED', 'REJECTED'] },
+    state: { type: String, required: true, enum: ['PENDING', 'APPROVED', 'REJECTED', 'WITHDRAWN'] },
     sentAt: { type: Date, required: true }, decidedAt: Date, decidedBy: String,
     staffNote: { type: String, maxlength: 1000 }, version: { type: Number, default: 0 },
     affectedVisitCount: Number, affectedGroomingCount: Number,
+    visitImpact: { type: [new Schema({ visitId: { type: String, required: true },
+      startAt: Date, endAt: Date, serviceName: String, version: Number }, { _id: false, strict: 'throw' })], default: undefined },
     groomingImpact: [new Schema({ appointmentId: { type: String, required: true },
       petIds: { type: [String], required: true } }, { _id: false, strict: 'throw' })]
   }, options);

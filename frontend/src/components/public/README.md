@@ -4,6 +4,8 @@
 
 The fourth footer column contains policy links, replacing newsletter signup as requested. Facebook/TikTok/Instagram remain visual marks until official destination URLs are provided. The brand tagline covers care and shopping.
 
+UC-06 (R3 03/12/2026) links to the dedicated UC-09 purchase-policy page at `/policies/purchase`. The page reads the current operational policy from the backend; the approved-only legal policy reader remains separate.
+
 The complete Home is in `pages/public/HomePage.jsx`. Catalog data and prices remain server-owned. Static service illustrations link to catalog exploration and are distinguished from bookable published offers; the supplied community stories are marked illustrative.
 
 `CatalogLayout` shares the collapsible filter sidebar and results column for product listings (`ProductListPage`). Service catalog presentation lives under `service-catalog/` (`ServiceSearch`, `CategoryChips`, `ServiceFilters`, `DesktopServiceCard`, `MobileServiceCard`, `ServicePrice`, `BookingCTA`, `BookingMethodSelector`). Pages own their filter state and data; these components only arrange and present content.

@@ -9,7 +9,7 @@ function fixture({ ids = [], pending = [], existing = null, found = customer, cr
   const session = { withTransaction: jest.fn(async execute => execute()), endSession: jest.fn() };
   const User = { findOne: jest.fn(() => query(found)), create: jest.fn(async () => [customer]) };
   const Contact = { find: jest.fn(() => query(pending)), findOne: jest.fn(() => query(existing)),
-    create: jest.fn(async () => { if (createError) throw createError; }) };
+    create: jest.fn(async () => { if (createError) throw createError; }), updateMany: jest.fn(async () => ({ modifiedCount: 0 })) };
   const contacts = { userIdsByPhone: jest.fn(async () => ids) };
   const contactCrypto = { lookup: jest.fn(() => ({ lookupKey: 'hash' })), encrypt: jest.fn(() => 'ciphertext') };
   const petCare = { listPets: jest.fn(async () => []), createPet: jest.fn(async () => ({ id: 'pet' })) };
@@ -23,6 +23,9 @@ test('creates an unverified customer/contact atomically using normalized identit
   expect(f.contacts.userIdsByPhone).toHaveBeenCalledWith('+84912345678');
   expect(f.User.create).toHaveBeenCalledWith([expect.objectContaining({ displayName: customer.displayName, roles: ['CUSTOMER'], createdChannel: 'COUNTER', createdBy: staff.userId })], { session: f.session });
   expect(f.Contact.create).toHaveBeenCalledWith([{ userId: customer._id, channel: 'PHONE', lookupKey: 'hash', canonicalCiphertext: 'ciphertext', state: 'UNVERIFIED' }], { session: f.session });
+  // The counter account now owns the number, so sign-up second-contact claims on it end in the same transaction.
+  expect(f.Contact.updateMany).toHaveBeenCalledWith({ channel: 'PHONE', lookupKey: 'hash', state: 'SECONDARY_UNVERIFIED' },
+    { $set: { state: 'REPLACED' } }, { session: f.session });
   expect(f.session.endSession).toHaveBeenCalledTimes(1);
 
   const structured = fixture();

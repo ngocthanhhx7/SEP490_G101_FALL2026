@@ -17,7 +17,7 @@ import { createPickupFeeSettings } from '../services/pickup/pickup-fee-settings.
 import { createCounterPickupService, createPickupDrivingRoute } from '../services/counter-booking/counter-pickup.service.js';
 import { demoBookingWindow } from '../constants/demo-booking-window.js';
 
-export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, provider }) {
+export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, provider, settlePaidBooking }) {
   const demoWindow = demoBookingWindow(env);
   if (env.BOOKING_CHECKOUT_ENABLED !== undefined && !['true', 'false'].includes(env.BOOKING_CHECKOUT_ENABLED)) throw new TypeError('Invalid BOOKING_CHECKOUT_ENABLED');
   if (env.BOOKING_CHECKOUT_ENABLED !== 'true' || !config.auth?.enabled || !connection?.db) return null;
@@ -58,8 +58,9 @@ export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clo
   router.get('/bookings/:id/care-instructions', careInstructions.read);
   router.put('/bookings/:id/visits/:visitId/care-instructions', csrf, careInstructions.confirm);
   router.post('/bookings/:id/payment-link', csrf, c.paymentLink);
+  router.post('/bookings/:id/simulated-payment', csrf, c.simulatedPayment);
   router.post('/bookings/:id/cancellation-preview', csrf, cancel.cancellationPreview);
   router.post('/bookings/:id/cancellations', csrf, cancel.cancelBooking);
   return { name: 'booking-checkout', mount: '/api/v1/checkout', router, service, cancellation,
-    paymentExpiry: paymentProvider?.getPaymentLink ? createBookingPaymentExpiryService({ connection, provider: paymentProvider, clock }) : null };
+    paymentExpiry: paymentProvider?.getPaymentLink ? createBookingPaymentExpiryService({ connection, provider: paymentProvider, settlePaidBooking, clock }) : null };
 }

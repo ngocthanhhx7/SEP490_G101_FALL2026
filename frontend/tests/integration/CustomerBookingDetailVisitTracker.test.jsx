@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { AppRoutes } from '../../src/routes/AppRoutes.jsx';
@@ -68,6 +68,38 @@ async function visitTable() {
   return within(await screen.findByRole('table', { name: 'Các buổi chăm sóc' }));
 }
 
+test.each([['AWAITING_PAYMENT', 'UNPAID'], ['PAYMENT_EXPIRED', 'UNPAID'], ['CANCELLED', 'PAID']])(
+  'TN-UC27-02 hides care progress for %s', async (state, paymentState) => {
+    show({ readBooking: () => ({ ...makeBooking(), state, paymentState }) });
+    await visitTable();
+    expect(screen.queryByRole('list', { name: 'Tiến độ chăm sóc' })).not.toBeInTheDocument();
+  }
+);
+
+test('TN-UC27-08 shows the visit number and date above the active visit steps', async () => {
+  show({ readBooking: () => makeBooking([{ ...first, state: 'ARRIVED' },
+    { ...next, state: 'IN_PROGRESS', checkInAt: next.startAt }]) });
+  const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
+  expect(screen.getByText(/Buổi 2\/2.*07\/11\/2026/)).toBeVisible();
+  expect(within(progress).getByText('Đang chăm sóc').closest('li')).toHaveAttribute('aria-current', 'step');
+});
+
+test('TN-UC27-08 shows the next visit after one is closed by Staff', async () => {
+  show({ readBooking: () => makeBooking([{ ...first, state: 'STAFF_CLOSED' }, { ...next, state: 'ASSIGNED' }]) });
+  const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
+  expect(screen.getByText(/Buổi 2\/2.*07\/11\/2026/)).toBeVisible();
+  expect(within(progress).getByText('Đã nhận ca').closest('li')).toHaveClass('is-complete');
+  expect(within(progress).getByText('Check-in').closest('li')).toHaveAttribute('aria-current', 'step');
+});
+
+test('TN-UC27-08 completes all steps when the last visit is cancelled and the others are finished', async () => {
+  show({ readBooking: () => makeBooking([{ ...first, state: 'STAFF_CLOSED' }, { ...next, state: 'CANCELLED' }]) });
+  const progress = await screen.findByRole('list', { name: 'Tiến độ chăm sóc' });
+  const steps = within(progress).getAllByRole('listitem');
+  expect(steps).toHaveLength(5);
+  for (const step of steps) expect(step).toHaveClass('is-complete');
+});
+
 test('UC-78 displays Thao tác without change options and links each row by its operational ID', async () => {
   show();
   const table = await visitTable();
@@ -92,7 +124,9 @@ test('UC-78 keeps the row actions in tracking, change, complaint order', async (
   const change = await actions.findByRole('button', { name: /^Đổi giờ buổi/ });
   const tracker = actions.getByRole('link', { name: 'Theo dõi buổi' });
   const complaint = actions.getByRole('link', { name: 'Gửi khiếu nại' });
-  expect([...actionsCell.querySelectorAll('a, button')]).toEqual([tracker, change, complaint]);
+  const profile = actions.getByRole('link', { name: 'Xem hồ sơ người chăm sóc' });
+  expect([...actionsCell.querySelectorAll('a, button')]).toEqual([tracker, change, complaint, profile]);
+  expect(profile).toHaveAttribute('href', visitPath);
   expect(complaint).toHaveAttribute('href', detailPath + '/complaints/new?visit=' + visitId);
 });
 
@@ -104,6 +138,7 @@ test.each([
   show({ readBooking: () => makeBooking([visit, next]) });
   const table = await visitTable();
   expect(within(table.getByRole('row', { name: /03\/11/ })).queryByRole('link', { name: 'Theo dõi buổi' })).toBeNull();
+  expect(within(table.getByRole('row', { name: /03\/11/ })).queryByRole('link', { name: 'Xem hồ sơ người chăm sóc' })).toBeNull();
   expect(within(table.getByRole('row', { name: /07\/11/ })).getByRole('link', { name: 'Theo dõi buổi' })).toBeVisible();
 });
 
@@ -138,12 +173,22 @@ test.each([
   ['the same visit is rescheduled', visitId],
   ['the care plan replaces the operational visit', nextVisitId]
 ])('UC-78 uses the refreshed operational ID when %s', async (_label, refreshedId) => {
-  let booking = makeBooking([first]);
-  show({ readBooking: () => booking });
-  expect((await visitTable()).getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', visitPath);
-  booking = makeBooking([{ ...first, id: refreshedId, startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T01:30:00Z' }]);
-  fireEvent.click(screen.getByRole('button', { name: 'Cập nhật trạng thái đơn' }));
-  const table = await visitTable();
-  expect(await table.findByRole('cell', { name: '08:00 – 08:30' })).toBeVisible();
-  expect(table.getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', detailPath + '/visits/' + refreshedId);
+  const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  try {
+    let booking = makeBooking([first]);
+    show({ readBooking: () => booking });
+    expect((await visitTable()).getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', visitPath);
+    booking = makeBooking([{ ...first, id: refreshedId, startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T01:30:00Z' }]);
+    await act(async () => {
+      document.dispatchEvent(new window.Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    const table = await visitTable();
+    expect(await table.findByRole('cell', { name: '08:00 – 08:30' })).toBeVisible();
+    expect(table.getByRole('link', { name: 'Theo dõi buổi' })).toHaveAttribute('href', detailPath + '/visits/' + refreshedId);
+  } finally {
+    if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
+    else delete document.visibilityState;
+  }
 });

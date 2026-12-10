@@ -63,7 +63,7 @@
 .registration-card--success h1 {
   margin: 0;
   color: #3f2a6b;
-  font-family: 'FC DK Cool Crayon', 'Nunito', sans-serif;
+  font-family: var(--pwc-font-display);
   font-size: clamp(2.25rem, 5vw, 3.5rem);
   font-weight: 400;
   line-height: 1.12;
@@ -72,17 +72,17 @@
 }
 
 .registration-intro { margin: .75rem 0 1.5rem; color: #63557b; text-align: center; }
-.registration-role { display: inline-flex; min-height: 3rem; align-items: center; gap: .55rem; padding: .5rem 1.5rem; border: 1px solid #e6d4ff; border-radius: 999px; background: #f8f4ff; color: #3f2a6b; font-weight: 800; }
 .registration-form { display: grid; gap: 1.25rem; margin-top: 2rem; }
-.registration-details-grid { display: grid; gap: 1.25rem; }
+.registration-phase { display: grid; gap: 1.25rem; min-width: 0; }
+.registration-name-group { display: grid; gap: .55rem; min-width: 0; }
 .registration-name-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
 .registration-field { display: grid; gap: .55rem; min-width: 0; }
 .registration-field > label,
-.registration-contact-fieldset legend,
-.registration-otp h2 { color: #3f2a6b; font-size: .875rem; font-weight: 800; letter-spacing: .025em; text-transform: uppercase; }
+.registration-otp-channel legend,
+.registration-otp h3 { color: #3f2a6b; font-size: .875rem; font-weight: 800; letter-spacing: .025em; text-transform: uppercase; }
 
 .registration-field input,
-.registration-contact-fieldset > input,
+.registration-field select,
 .registration-otp-row input {
   width: 100%;
   min-width: 0;
@@ -95,30 +95,63 @@
   font: inherit;
 }
 
-.registration-field input::placeholder,
-.registration-contact-fieldset > input::placeholder { color: #777b8a; opacity: .8; }
-.registration-field input[aria-invalid='true'],
-.registration-contact-fieldset > input[aria-invalid='true'],
-.registration-otp-row input[aria-invalid='true'] { border-color: #a52232; }
-.registration-contact-fieldset > input[readonly] { cursor: default; }
+/* AGENTS.md UI rule: real <select>, native arrow hidden, no replacement arrow. */
+.customer-registration .registration-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+  cursor: pointer;
+}
+.customer-registration .registration-field select::-ms-expand { display: none; }
+.customer-registration .registration-field select:disabled { cursor: not-allowed; }
 
-.registration-contact-fieldset { display: grid; gap: .65rem; min-width: 0; margin: 0; padding: 0; border: 0; }
-.registration-contact-fieldset legend { width: 100%; margin-bottom: .25rem; padding: 0; }
-.registration-contact-options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem 1.25rem; margin-top: -2rem; }
-.registration-contact-options label { display: inline-flex; min-height: 2.75rem; align-items: center; gap: .4rem; color: #3f2a6b; font-size: .875rem; font-weight: 700; cursor: pointer; }
-.registration-contact-options input,
+.registration-field input::placeholder { color: #777b8a; opacity: .8; }
+.registration-field input[aria-invalid='true'],
+.registration-field select[aria-invalid='true'],
+.registration-otp-row input[aria-invalid='true'] { border-color: #a52232; }
+.registration-field input[readonly] { cursor: default; }
 .registration-consent input { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: #3f2a6b; }
-.registration-contact-options input:disabled { opacity: .72; }
+
+.registration-otp-channel { display: grid; gap: .55rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.registration-otp-channel legend { margin-bottom: .55rem; padding: 0; }
+.registration-otp-channel__options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; padding: .25rem; border: 1px solid #e3ddec; border-radius: .9rem; background: #f5f1f8; }
+.registration-otp-channel__options label {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  padding: .5rem .75rem;
+  border-radius: .7rem;
+  color: #5f5367;
+  font-size: .9375rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.registration-otp-channel__options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.registration-otp-channel__options label.is-selected { background: #fff; color: #3f2a6b; box-shadow: 0 1px 5px rgb(63 42 107 / 12%); }
+.registration-otp-channel__options label:has(input:focus-visible) { outline: 3px solid #3f2a6b; outline-offset: 2px; }
+.registration-otp-channel__options label:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+.registration-otp-channel__note { margin: 0; }
+.registration-policy-status { margin: 0; color: #63557b; font-size: .875rem; }
+.registration-policy-status button,
+.registration-consent [role='status'] button { min-height: 2.75rem; padding: 0 .25rem; border: 0; background: transparent; color: #3f2a6b; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
 
 .registration-otp { display: grid; gap: .75rem; padding: 1.25rem; border: 1px solid #eadbfa; border-radius: 1.125rem; background: #fcf8ff; }
 .registration-otp-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
-.registration-otp h2 { margin: 0; }
+.registration-otp h3 { margin: 0; }
 .registration-countdown { color: #c56b00; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
 .registration-otp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 1fr); gap: .75rem; }
 .registration-otp-row input { border-color: #e6d4ff; background: #fff; text-align: center; letter-spacing: .28em; }
 .registration-otp-row input::placeholder { color: #777b8a; opacity: 1; }
 .registration-send,
-.registration-submit {
+.registration-submit,
+.registration-back {
   display: flex;
   min-width: 0;
   min-height: 3.5rem;
@@ -139,9 +172,15 @@
 
 .registration-send:hover:not(:disabled) { background: #dfc4f7; }
 .registration-send:disabled { color: #63557b; cursor: not-allowed; opacity: .82; }
+.registration-back { border-color: #e2d9ec; background: #fff; }
+.registration-back:hover:not(:disabled) { border-color: #cdbfe0; background: #f8f4ff; }
+.registration-back:disabled { cursor: not-allowed; opacity: .6; }
+.registration-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: .75rem; align-items: stretch; }
+.registration-actions--single { grid-template-columns: minmax(0, 1fr); }
+.registration-actions-hint { margin: -.5rem 0 0; text-align: center; }
 .registration-hint { color: #63557b; font-size: .875rem; line-height: 1.55; }
 .registration-field-error { color: #a52232; font-size: .875rem; font-weight: 700; }
-.registration-text-button { justify-self: start; min-height: 2.75rem; padding: .25rem 0; border: 0; background: transparent; color: #3f2a6b; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.registration-field-error a { color: #a52232; font-weight: 800; text-decoration: underline; text-underline-offset: .15em; }
 
 .registration-consent { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .5rem .75rem; color: #63557b; font-size: .875rem; line-height: 1.55; }
 .registration-consent input { margin-top: .18rem; }
@@ -163,7 +202,8 @@
 .customer-registration :focus-visible { outline: 3px solid #3f2a6b; outline-offset: 3px; }
 .customer-registration button,
 .customer-registration a,
-.customer-registration input { font-family: inherit; }
+.customer-registration input,
+.customer-registration select { font-family: inherit; }
 
 @media (max-width: 640px) {
   .registration-name-row { grid-template-columns: 1fr; }
@@ -172,10 +212,12 @@
   .registration-tape { width: 5rem; height: 1.7rem; }
   .registration-tape--top { top: -.65rem; left: -.5rem; }
   .registration-tape--bottom { right: -.5rem; bottom: -.65rem; }
-  .registration-contact-options { justify-content: flex-start; margin-top: 0; }
   .registration-otp { padding: 1rem; }
   .registration-otp-row { grid-template-columns: 1fr; }
   .registration-send { min-height: 3rem; }
+  .registration-actions { grid-template-columns: 1fr; }
+  .registration-actions .registration-submit { order: -1; }
+  .registration-otp-channel__options { grid-template-columns: 1fr 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -19,10 +19,15 @@ export function createDayOffRequestApi(request) {
       const response = await request(root + '/' + encodeURIComponent(id));
       return response.data;
     },
-    async decide(id, action, staffNote, idempotencyKey) {
+    async decide(id, action, staffNote, idempotencyKey, versions) {
       const response = await request(root + '/' + encodeURIComponent(id) + '/' + action,
-        { method: 'POST', body: { staffNote }, idempotencyKey });
-      return response.data;
+        { method: 'POST', body: { staffNote, ...versions }, idempotencyKey });
+      return response.pending ? response : response.data;
+    },
+    async withdraw(id, expectedVersion, idempotencyKey) {
+      const response = await request(root + '/' + encodeURIComponent(id) + '/withdraw',
+        { method: 'POST', body: { expectedVersion }, idempotencyKey });
+      return response.pending ? response : response.data;
     }
   };
 }

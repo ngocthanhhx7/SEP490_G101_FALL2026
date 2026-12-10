@@ -38,4 +38,14 @@ describe('SUP-IN-03 parseCreateSupplier (AC-30)', () => {
       expect(code(() => parseCreateSupplier(extra === undefined || extra === null || Array.isArray(extra) || typeof extra === 'string' ? extra : body(extra)))).toBe('VALIDATION_FAILED');
     }
   });
+
+  test('characters that show nothing are dropped: a name of only them is REQUIRED, and they do not change the name key', () => {
+    for (const name of ['​', ' ​‌‍ ', '﻿', '­⁠']) {
+      expect(fields(() => parseCreateSupplier(body({ name })))).toEqual({ name: 'REQUIRED' });
+    }
+    const hidden = parseCreateSupplier(body({ name: 'Công​ ty ﻿Hoà­ Bình', contactName: '​Lương Thị Hoa⁠' }));
+    expect(hidden).toMatchObject({ name: 'Công ty Hoà Bình', nameKey: supplierNameKey('Công ty Hòa Bình'), contactName: 'Lương Thị Hoa' });
+    expect(supplierNameKey('Công ty​ Hòa Bình')).toBe(supplierNameKey('Công ty Hòa Bình'));
+    expect(parseCreateSupplier(body({ contactName: '​' })).contactName).toBe('');
+  });
 });

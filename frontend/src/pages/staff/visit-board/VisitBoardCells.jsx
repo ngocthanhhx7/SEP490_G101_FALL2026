@@ -14,6 +14,9 @@ export function VisitBoardSummary({ row }) {
   return <div className="visit-board__summary">
     <strong>{row.serviceDisplayName || row.serviceName || 'Chưa rõ dịch vụ'}</strong>
     {slot && <small>{slot}</small>}
+    {row.itemKind === 'BOOKING_CHANGE' && row.changeScope === 'BOOKING' && row.changeVisitCount > 1 && (
+      <small>Đổi cả lịch đặt · {row.changeVisitCount} buổi</small>
+    )}
     {(row.petNames?.length > 0 || location) && <div className="visit-board__visit-meta">
       {row.petNames?.length > 0 && <span>{row.petNames.join(', ')}</span>}
       {location && <OperationsBadge tone="info">{location}</OperationsBadge>}
@@ -23,14 +26,16 @@ export function VisitBoardSummary({ row }) {
 
 export function VisitBoardCustomer({ row }) {
   const ref = formatBookingRef(row);
-  return <><span>{row.customerName ?? 'Chưa có tên'}</span>
-    {(row.bookingCode || row.bookingId) && <small>Mã lịch · {row.bookingId
+  return <div className="visit-board__customer">
+    <span>{row.customerName ?? 'Chưa có tên'}</span>
+    {(row.bookingCode || row.bookingId) && <small className="visit-board__booking-ref">Mã lịch {row.bookingId
       ? <Link className="visit-board__booking-link" to={'/staff/bookings/' + encodeURIComponent(row.bookingId)}>{ref}</Link>
       : <span>{ref}</span>}</small>}
-  </>;
+  </div>;
 }
 
 export function VisitBoardStatus({ row }) {
+  if (row.late) return <OperationsBadge tone="danger">Chưa check-in, cần kiểm tra</OperationsBadge>;
   if (row.state === 'SCHEDULED' && (row.unassignedOverdue ?? row.reviewCode === 'SHIFT_START_REACHED'))
     return <OperationsBadge tone="danger">Quá giờ, chưa phân công</OperationsBadge>;
   const tone = { ASSIGNED: 'info', IN_PROGRESS: 'info', COMPLETED: 'success', SCHEDULED: 'warning' }[row.state];
@@ -41,6 +46,7 @@ export function VisitBoardStatus({ row }) {
 export const canReassign = row => row.state === 'ASSIGNED' && !!row.sitterId && !row.withdrawalRequiresCustomerConfirmation;
 export function ReassignLink({ row, returnTo }) {
   const to = `/staff/visits/${row.id}/reassign`;
-  return useInRouterContext() ? <Link className="ops-link visit-board__reassign" to={to} state={{ returnTo }}>Giao lại</Link>
-    : <a className="ops-link visit-board__reassign" href={to}>Giao lại</a>;
+  const className = 'pwc-button pwc-button--secondary visit-board__action-btn visit-board__reassign';
+  return useInRouterContext() ? <Link className={className} to={to} state={{ returnTo }}>Giao lại</Link>
+    : <a className={className} href={to}>Giao lại</a>;
 }

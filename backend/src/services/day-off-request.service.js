@@ -85,6 +85,8 @@ function safeConflictCount(conflicts) {
     || typeof conflicts.hasMore !== 'boolean') {
     throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Visit conflict information is unavailable');
   }
+  if (conflicts.hasMore || conflicts.items.length > MAX_CONFLICTS)
+    throw new AppError(409, 'STAFF_REVIEW_REQUIRED', 'Too many affected visits; ask Staff to review');
   return { count: Math.min(conflicts.items.length, MAX_CONFLICTS + 1), hasMore: conflicts.hasMore };
 }
 

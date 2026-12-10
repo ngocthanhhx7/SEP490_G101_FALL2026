@@ -3,6 +3,8 @@ import { productSalesModels } from '../../models/product.model.js';
 import { COUNTER_CHANNEL, COUNTER_VIETQR_LINK_TTL_MS } from '../../constants/counter-sale-fields.js';
 import { PRODUCT_PAYMENT_LIMITS } from '../../constants/product-fields.js';
 import { AppError } from '../../utils/app-error.js';
+import { FIXTURE_PAYMENT_SIMULATED_CODE, SIMULATED_PAYMENT_PREFIX, hasSimulatedPaymentData, isFixtureAccount, isFixtureOrder, isSimulatedReference } from '../fixture-isolation.service.js';
+import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { parseObjectId } from '../../validators/product-order.validator.js';
 import { parseNoBody } from '../../validators/product-order-management.validator.js';
 import { productSalesErrors, requireCounterSeller, requireCustomer, requireOrderHandler } from './product-sales-errors.js';
@@ -51,6 +53,9 @@ export function createProductOrderPaymentService({ connection, provider = null, 
 
   async function issueLink({ order, at, guard, expiresAt, returnPath, persistExpiresAt = false }) {
     if (!provider || !webOrigin) throw providerUnavailable();
+    if (hasSimulatedPaymentData(order) || await isFixtureOrder(connection, order)) {
+      throw new AppError(409, FIXTURE_PAYMENT_SIMULATED_CODE, 'Đơn mô phỏng không tạo liên kết thanh toán PayOS thật.');
+    }
 
     const payment = order.payment ?? {};
     const references = payment.providerReferences ?? [];
@@ -159,6 +164,65 @@ export function createProductOrderPaymentService({ connection, provider = null, 
         guard: { channel: { $ne: COUNTER_CHANNEL }, receiveMethod: 'PICKUP', status: 'READY', paymentMethod: 'PAY_AT_SHOP', paid: false },
         returnPath: `/admin/product-orders?tab=AWAITING_PICKUP&order=${String(order._id)}`
       });
+    },
+
+    async confirmSimulatedPayment(actor, orderId) {
+      const customerId = requireCustomer(actor);
+      const id = parseObjectId(orderId, 'orderId');
+      if (!await isFixtureAccount(connection, customerId)) {
+        throw new AppError(403, 'SIMULATED_PAYMENT_FIXTURE_ONLY', 'Thanh toán mô phỏng chỉ áp dụng cho tài khoản mô phỏng đồ án.');
+      }
+      const order = await ProductOrder.findOne({ _id: id, customerId, channel: { $ne: COUNTER_CHANNEL } }).lean();
+      if (!order) throw productSalesErrors.notFound();
+      const simRef = `${SIMULATED_PAYMENT_PREFIX}order:${String(order._id)}`;
+      if (order.paid && (hasSimulatedPaymentData(order) || order.payment?.receipts?.some(row => isSimulatedReference(row?.transactionReference)))) {
+        return { orderId: String(order._id), code: order.code, paid: true, simulated: true, replayed: true };
+      }
+      if (order.paymentMethod !== 'PREPAID' || order.status !== 'PLACED' || order.paid) {
+        throw productSalesErrors.orderStateConflict(order.status);
+      }
+      const at = new Date(clock());
+      if (!order.paymentDeadlineAt || order.paymentDeadlineAt <= at) {
+        throw new AppError(409, 'ORDER_PAYMENT_EXPIRED', 'The payment time of this order has passed.');
+      }
+      const receiptEntry = {
+        eventId: `sim-order:${String(order._id)}`,
+        providerOrderCode: String(order.code ?? order._id),
+        transactionReference: simRef,
+        amountVnd: order.total,
+        state: 'VERIFIED',
+        receivedAt: at
+      };
+      const paid = await ProductOrder.findOneAndUpdate(
+        {
+          _id: order._id,
+          customerId,
+          version: order.version,
+          channel: { $ne: COUNTER_CHANNEL },
+          paymentMethod: 'PREPAID',
+          status: 'PLACED',
+          paid: false,
+          paymentDeadlineAt: { $gt: at }
+        },
+        {
+          $set: {
+            paid: true,
+            'payment.paidAt': at,
+            'payment.linkState': 'PAID'
+          },
+          $push: {
+            'payment.receipts': {
+              $each: [receiptEntry],
+              $slice: -PRODUCT_PAYMENT_LIMITS.maxReceipts
+            }
+          },
+          $inc: { version: 1 }
+        },
+        { returnDocument: 'after' }
+      ).lean();
+      if (!paid) throw productSalesErrors.orderStateConflict(order.status);
+      await createDomainNotifications({ connection, clock }).productOrder({ order: paid, previous: order });
+      return { orderId: String(paid._id), code: paid.code, paid: true, simulated: true, replayed: false };
     }
   });
 }
@@ -189,7 +253,7 @@ export function requireUnpaidProductOutcome(outcome) {
 // R3 JOB-04, step 1: before an unpaid prepaid order is cancelled, payOS is asked whether it was paid after all.
 // `handleVerifiedPayment` is the webhook service's entry for payment data that was not sent by a webhook, so the payment
 // is recorded by the same code, once, whichever of the webhook and this check sees it first.
-export function createProductOrderPaymentSettler({ provider, handleVerifiedPayment }) {
+export function createProductOrderPaymentSettler({ provider, handleVerifiedPayment, connection = null }) {
   if (typeof provider?.getPaymentLink !== 'function' || typeof handleVerifiedPayment !== 'function') {
     throw new TypeError('A payOS provider and a payment handler are required');
   }
@@ -212,6 +276,7 @@ export function createProductOrderPaymentSettler({ provider, handleVerifiedPayme
     // 'PAID': recorded (the order is kept); 'RECONCILE': payOS knows a payment staff must look at (the order is kept for
     // them); 'UNPAID': payOS knows none. A payOS error is thrown so the caller leaves the order alone.
     async settleIfPaid(order) {
+      if (hasSimulatedPaymentData(order) || (connection && await isFixtureOrder(connection, order))) return 'UNPAID';
       if (unresolvedProductPayment(order)) return 'RECONCILE';
       let outcome = 'UNPAID';
       for (const reference of [...(order.payment?.providerReferences ?? [])].reverse()) {
@@ -228,6 +293,7 @@ export function createProductOrderPaymentSettler({ provider, handleVerifiedPayme
       return outcome;
     },
     async settleForPickupCash(order) {
+      if (hasSimulatedPaymentData(order) || (connection && await isFixtureOrder(connection, order))) return 'UNPAID';
       const references = order.payment.providerReferences;
       for (const reference of references) {
         const orderCode = Number(reference);

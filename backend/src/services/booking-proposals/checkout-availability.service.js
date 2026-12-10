@@ -4,10 +4,11 @@ import { listPreviousPetSitters } from '../customer-care-history.service.js';
 import { decisionSnapshotModels } from '../../models/decision-snapshot.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { bookingCheckoutInput } from '../../validators/booking-checkout.validator.js';
-import { validatePricingSelection, assertSingleBookingPet } from '../../validators/pricing-selection.validator.js';
+import { validatePricingSelection, assertSingleBookingPet, assertSingleBookingService } from '../../validators/pricing-selection.validator.js';
 import { exact, fail } from '../../validators/pet-care.validator.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
-import { readServicePresentation } from '../service-presentation.service.js';
+import { readServicePresentation, onlineVisitLocations } from '../service-presentation.service.js';
+import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 
 export function createCheckoutAvailabilityService({ connection, repository, clock = Date.now, facilityAddress, facilityCoordinates, demoWindow = null }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
@@ -43,29 +44,30 @@ export function createCheckoutAvailabilityService({ connection, repository, cloc
       if (!Array.isArray(rawItems) || !rawItems.length || !rawItems[row.itemIndex]) fail('VALIDATION_FAILED', 'Quoted item required');
       const selections = rawItems.map(item => validatePricingSelection(item));
       assertSingleBookingPet(selections);
+      assertSingleBookingService(selections);
       const selection = selections[row.itemIndex], quoted = quote.snapshot.result?.items?.[row.itemIndex];
       const presentation = await readServicePresentation(connection, selection.serviceId);
-      if (!presentation?.locations?.includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
+      if (!onlineVisitLocations(presentation).includes(row.location)) fail('VALIDATION_FAILED', 'Service location unsupported');
       const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).lean();
       if (pets.length !== selection.petIds.length || pets.some(pet => !quoted?.petVersions?.some(p => p.id === String(pet._id) && p.version === pet.version)))
         fail('QUOTE_CHANGED', 'Pet profile changed', 409);
       if (selection.dayCount) return { sitters: [], status: 'STAFF_CARE_PLAN_REQUIRED', complete: true };
-      const address = row.location !== 'FACILITY' && await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', pointConfirmedAt: { $ne: null }, profileHidden: { $ne: true } }).select('+point').lean();
+      const address = row.location !== 'FACILITY' && await CustomerAddress.findOne({ _id: row.addressId, ownerId: actor.userId, state: 'ACTIVE', profileHidden: { $ne: true } }).select('+point').lean();
       if (row.location !== 'FACILITY' && !address) fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Owned confirmed address required', 404);
       if (address) {
         try { await createServiceAreaCatalog(connection).assertOpen(address.areaCode); }
         catch (error) {
-          if (error.code === 'WORK_AREA_CLOSED') fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Address no longer served', 409);
+          if (error.code === 'WORK_AREA_CLOSED') fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
           throw error;
         }
+        if (!address.pointConfirmedAt) fail('CHECKOUT_ADDRESS_UNAVAILABLE', 'Owned confirmed address required', 404);
       }
       const visit = { ...row, serviceId: selection.serviceId, endAt: new Date(row.startAt.getTime() + selection.durationMinutes * 60000),
         areaCode: address?.areaCode ?? 'DISTRICT_HAI_BA_TRUNG', snapshots: { pets, serviceAddress: facilityAddress,
           point: address?.point ?? (facilityCoordinates ? { type: 'Point', coordinates: facilityCoordinates } : undefined) } };
-      const conflict = await connection.db.collection('visits').findOne({
-        petIds: { $in: pets.flatMap(pet => [pet._id, String(pet._id)]) }, state: { $nin: ['CANCELLED', 'SUPERSEDED'] },
-        startAt: { $lt: visit.endAt }, endAt: { $gt: visit.startAt }
-      }, { projection: { _id: 1 }, maxTimeMS: 2000 });
+      const col = name => connection.db.collection(name);
+      const interval = { startAt: visit.startAt, endAt: visit.endAt, petIds: pets.map(pet => pet._id) };
+      const conflict = await findOverlappingPetVisit(col, interval) ?? await findOverlappingGroomingPet(col, interval);
       if (conflict) throw new AppError(409, 'VISIT_SCHEDULE_OVERLAP', 'A pet already has an overlapping visit', { fieldErrors: { petName: pets[0].name } });
       if (row.location === 'FACILITY' && !facilityAddress) fail('FACILITY_ADDRESS_REQUIRED', 'Facility address unavailable', 409);
       const previousSitters = await listPreviousPetSitters(connection.db, actor.userId, selection.petIds);

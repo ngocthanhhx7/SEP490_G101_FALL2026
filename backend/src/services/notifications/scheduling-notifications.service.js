@@ -1,5 +1,6 @@
 import { HANDOVER_WINDOW_MS, lateCheckInExempt } from '../care/visit-handover-policy.service.js';
 import { visitEmailFields } from './visit-email.service.js';
+import { fixtureOperatorFilter, hasAnyFixtureAccount, loadFixtureUserIds } from '../fixture-isolation.service.js';
 import { Types } from 'mongoose';
 import { digest } from '../../validators/pet-care.validator.js';
 import { vietnamTimeDate } from '../../utils/vietnam-date.js';
@@ -57,28 +58,37 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
     const booking = await col('bookings').findOne({ _id: visit.bookingId }, { session });
     const recipients = [];
     const reassignedWithdrawal = event.type === 'VisitWithdrawalApproved' && event.detail?.reassigned === true;
+    const automaticRejection = event.type === 'VisitWithdrawalRejected' && event.detail?.automatic === true;
+    const customerVisitLink = booking?._id
+      ? '/account/bookings/' + String(booking._id) + '/visits/' + String(visit._id)
+      : null;
     if (['VisitPetPickedUp', 'VisitPetReturned'].includes(event.type) && booking?.customerId)
-      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
+      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: customerVisitLink });
     if (!reassignedWithdrawal && ['VisitEndingSoon', 'VisitCheckOutReminder', 'VisitCompletionReviewRequired', 'VisitClosureVerified', 'VisitWithdrawalRequested', 'VisitWithdrawalApproved', 'VisitWithdrawalRejected', 'VisitWithdrawn'].includes(event.type))
       recipients.push({ id: event.sitterId, role: 'PET_SITTER', to: ['VisitWithdrawalApproved', 'VisitWithdrawn'].includes(event.type) ? '/sitter/invitations' : '/sitter/visits/' + String(event.visitId) });
     if (!reassignedWithdrawal && (withdrawalEvents.has(event.type) || event.type === 'VisitWithdrawn') && booking?.customerId)
-      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
+      recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: customerVisitLink });
     if (event.type === 'OfferCreated' || event.type === 'CustomerScheduleConfirmed') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: /^[a-f0-9]{24}$/.test(event.offerId ?? '') ? '/sitter/invitations?offerId=' + event.offerId : '/sitter/invitations' });
     if (['OfferAccepted', 'ScheduleProposed', 'VisitAssignedDirectly'].includes(event.type) && booking?.customerId) recipients.push({ id: String(booking.customerId), role: 'CUSTOMER',
-      to: event.type === 'ScheduleProposed' ? '/account/schedule-proposals/' + event.detail.proposalId : '/account/bookings/' + String(booking._id) });
+      to: event.type === 'ScheduleProposed' ? '/account/schedule-proposals/' + event.detail.proposalId : customerVisitLink });
     if (event.type === 'VisitAssignedDirectly') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: '/sitter/visits/' + String(event.visitId) });
     if (event.type === 'VisitReassigned') {
       if (event.detail?.previousSitterId) recipients.push({ id: String(event.detail.previousSitterId), role: 'PET_SITTER', to: '/sitter/schedule' });
-      if (booking?.customerId) recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: '/account/bookings/' + String(booking._id) });
+      if (booking?.customerId) recipients.push({ id: String(booking.customerId), role: 'CUSTOMER', to: customerVisitLink });
     }
     if (event.type === 'VisitHandoverRequired') recipients.push({ id: event.sitterId, role: 'PET_SITTER',
       to: '/sitter/visits/' + String(visit._id) + '/handover' });
+    const isFixtureVisit = await hasAnyFixtureAccount(
+      { db: { collection: col } },
+      [visit?.customerId, booking?.customerId, visit?.sitterId, event.sitterId, event.detail?.previousSitterId],
+      { session }
+    );
     if (withdrawalEvents.has(event.type) || ['DispatchReviewRequired', 'VisitCompletionReviewRequired', 'VisitClosureVerificationRequired', 'VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type)) {
       const roles = event.type === 'VisitClosureVerificationRequired' ? ['ADMIN']
         : event.type === 'VisitCheckInLate' ? ['STAFF'] : ['STAFF', 'ADMIN'];
-      const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, synthetic: { $ne: true } },
+      const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: roles }, ...fixtureOperatorFilter({ fixtureOnly: isFixtureVisit }) },
         { session, projection: { _id: 1, roles: 1 }, maxTimeMS: 5000 }).toArray();
       for (const user of staff) recipients.push({ id: String(user._id), role: user.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF',
         to: '/staff/dispatch?' + (['VisitHandoverConfirmed', 'VisitCheckInLate'].includes(event.type) ? 'handoverVisitId'
@@ -96,15 +106,23 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       : `Hãy xác nhận bàn giao trước ${dayTime.format(new Date(+visit.startAt - HANDOVER_WINDOW_MS))}.`)
       : event.type === 'VisitCheckInLate' ? await lateCheckInMessage(visit, booking, session)
         : defaultMessage;
-    const sendEmail = withdrawalEvents.has(event.type)
-      || (['VisitReassigned', 'VisitHandoverRequired'].includes(event.type) && event.detail?.withdrawalApproved === true);
+    const sendEmail = !isFixtureVisit && (
+      (!automaticRejection && withdrawalEvents.has(event.type))
+      || (['VisitReassigned', 'VisitHandoverRequired'].includes(event.type) && event.detail?.withdrawalApproved === true)
+    );
+    const fixtureRecipientIds = sendEmail
+      ? await loadFixtureUserIds({ db: { collection: col } }, recipients.map(r => r.id), { session })
+      : new Set();
     const seen = new Set();
     const createdAt = new Date(clock());
     for (const recipient of recipients) {
+      if (automaticRejection && recipient.role !== 'PET_SITTER') continue;
       if (!recipient.id || (booking?.counterProfileHidden && recipient.role === 'CUSTOMER')) continue;
       const firstForAccount = !seen.has(recipient.id);
       seen.add(recipient.id);
-      const noticeMessage = event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
+      const noticeMessage = automaticRejection
+        ? `Yêu cầu rút buổi lúc ${vietnamTimeDate(visit.startAt)} đã bị từ chối. Bạn vẫn phụ trách buổi này.`
+        : event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
         ? 'Yêu cầu rút đã được duyệt và điều phối đã giao buổi cho người chăm sóc thay thế.'
         : event.type === 'VisitWithdrawalRequested' && recipient.role === 'PET_SITTER'
           ? 'Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ nhân viên hoặc quản trị duyệt.'
@@ -116,7 +134,7 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
         message: roleMessages[event.type]?.[recipient.role] ?? (event.type === 'VisitAssignedDirectly' && recipient.role === 'CUSTOMER'
           ? defaultMessage : noticeMessage),
         channel: 'IN_APP', deepLink: recipient.to, metadata: { visitId: String(event.visitId), ...(event.offerId ? { offerId: String(event.offerId) } : {}) }, createdAt, readAt: null,
-        ...(sendEmail && firstForAccount && visitEmailFields(createdAt))
+        ...(sendEmail && firstForAccount && !fixtureRecipientIds.has(String(recipient.id)) && visitEmailFields(createdAt))
       } }, { upsert: true, session });
     }
   } };

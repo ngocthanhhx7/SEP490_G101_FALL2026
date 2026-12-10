@@ -128,6 +128,48 @@ test('minimum-hours payroll pays whole month without registration; partial/unpai
   expect((await payroll.prepareAutomaticStatement(admin,{input,sourceHash:preview.sourceHash},'synthetic-minimum-payroll')).status).toBe('PREPARED');
 });
 
+test('UC76 monthly draft blocks incomplete KPI/advance review and preserves allocations, owner view and filters', async()=>{
+  let at=new Date('2026-11-10T03:00:00Z');
+  const payroll=createPayrollService({connection,clock:()=>at,policy:employeePayrollPolicyResolver,cursorSecret:'synthetic-uc76-cursor-secret-32-characters'});
+  const employeeId=oid(), employee={userId:String(employeeId),state:'ACTIVE',roles:['PET_SITTER']};
+  await connection.collection('users').insertOne({_id:employeeId,roles:['PET_SITTER'],state:'ACTIVE',displayName:'Synthetic UC76'});
+  await connection.collection('sitterstatuses').insertOne({_id:oid(),userId:employeeId,status:'ACTIVE',version:0,changedAt:at});
+  await payroll.models.EmploymentContract.create({employeeId,version:1,employmentType:'FULL_TIME',salaryBasis:'GROSS',monthlyBaseVnd:10000000,monthlyAllowanceVnd:500000,payCycle:'MONTHLY',weeklyMinutes:2400,
+    minimumWeeklyMinutes:2400,workScheduleMode:'SELF_REGISTERED',effectiveAt:new Date('2026-09-30T17:00:00Z'),signedAt:new Date('2026-09-30'),contractReference:'SYNTHETIC-UC76',workplaceRegion:1,workplaceReference:'Synthetic I',verifiedBy:admin.userId,recordedAt:at});
+  const advance=await payroll.submitAdvance(employee,{amountVnd:1000000,reason:'Synthetic advance',settlementPeriod:'2026-11',consentAccepted:true},'uc76-advance');
+  await payroll.decideAdvance(admin,advance.id,{action:'APPROVE',expectedVersion:0,reason:'Synthetic approval'},'uc76-advance-approve');
+  await payroll.decideAdvance(admin,advance.id,{action:'RECORD_PAYMENT',expectedVersion:1,transferReference:'SYNTHETIC-UC76-ADVANCE'},'uc76-advance-pay');
+  await payroll.models.PayrollServiceCredit.create({employeeId,visitId:oid(),bookingId:oid(),completedAt:new Date('2026-11-12'),serviceNetVnd:2000000,careMinutes:60,onTime:true,reportsComplete:true,sourceVersion:1,policyVersion:'synthetic'});
+  at=new Date('2026-12-01T03:00:00Z');
+  const input={employeeId:String(employeeId),periodStart:'2026-11-01',periodEnd:'2026-12-01',dueAt:'2026-12-05',unpaidMinutes:0,attendanceReference:'synthetic-timecard',attendanceConfirmed:true,
+    statutoryReference:'synthetic-statutes',statutoryConfirmed:true,overtimeVnd:100000,employeeInsuranceVnd:1050000,incomeTaxVnd:0,otherLawfulDeductionsVnd:0,deductionConsentReference:'synthetic-none'};
+  const incomplete=await payroll.previewStatement(admin,input);
+  expect(incomplete).toMatchObject({reviewRequired:true,kpiReview:{required:true,completedMinutes:60},advanceReview:{required:true,items:[{id:advance.id,remainingVnd:1000000,allocatedVnd:0}]}});
+  await expect(payroll.prepareAutomaticStatement(admin,{input,sourceHash:incomplete.sourceHash},'uc76-incomplete')).rejects.toMatchObject({code:'PAYROLL_RECONCILIATION_REQUIRED'});
+  expect(await payroll.models.PayrollStatement.countDocuments({employeeId})).toBe(0);
+  const reviewed={...input,kpiTargetMinutes:60,kpiReviewed:true,seriousViolationConfirmed:false,advancesReviewed:true};
+  const draft=await payroll.previewStatement(admin,reviewed);
+  expect(draft).toMatchObject({reviewRequired:false,breakdown:{baseVnd:10000000,allowanceVnd:500000,commissionVnd:100000,bonusVnd:1000000,paidAdvanceVnd:1000000,payableVnd:9650000}});
+  const saved=await payroll.prepareAutomaticStatement(admin,{input:reviewed,sourceHash:draft.sourceHash},'uc76-prepare');
+  expect(saved.breakdown).toMatchObject(draft.breakdown);
+  expect((await payroll.advanceBalances(admin,{employeeId:String(employeeId),month:'2026-11'})).items[0]).toMatchObject({allocatedVnd:1000000,remainingVnd:0});
+  await expect(payroll.advanceBalances(employee,{employeeId:String(employeeId),month:'2026-11'})).rejects.toMatchObject({code:'FORBIDDEN'});
+  expect((await payroll.listStatements(admin,{employeeId:String(employeeId),month:'2026-11',status:'PREPARED'})).items.map(row=>row.id)).toEqual([saved.id]);
+  expect((await payroll.listStatements(admin,{employeeId:String(employeeId),month:'2026-10'})).items).toEqual([]);
+  await payroll.decideStatement(admin,saved.id,{action:'REJECT',expectedVersion:0,reason:'Synthetic review'},'uc76-void');
+  expect((await payroll.advanceBalances(admin,{employeeId:String(employeeId),month:'2026-11'})).items[0]).toMatchObject({allocatedVnd:0,remainingVnd:1000000});
+  const nextDraft=await payroll.previewStatement(admin,reviewed);
+  const replacement=await payroll.prepareAutomaticStatement(admin,{input:reviewed,sourceHash:nextDraft.sourceHash},'uc76-prepare-again');
+  await payroll.decideStatement(admin,replacement.id,{action:'APPROVE',expectedVersion:0},'uc76-approve');
+  await payroll.decideStatement(admin,replacement.id,{action:'RECORD_PAYMENT',expectedVersion:1,transferReference:'SYNTHETIC-UC76-SALARY'},'uc76-pay');
+  const own=await payroll.own(employee);
+  expect(own.statements).toEqual(expect.arrayContaining([expect.objectContaining({id:replacement.id,status:'PAID',breakdown:expect.objectContaining({payableVnd:9650000})})]));
+  const first=await payroll.listStatements(admin,{employeeId:String(employeeId),limit:1});
+  expect(first.nextCursor).toEqual(expect.any(String));
+  await expect(payroll.listStatements(admin,{employeeId:String(employeeId),limit:1,month:'2026-11',cursor:first.nextCursor})).rejects.toMatchObject({code:'VALIDATION_FAILED'});
+  expect(await connection.collection('payments').countDocuments({employeeId})).toBe(0);
+});
+
 test.each([['FULL_TIME', 10_000_000, 2400], ['PART_TIME', 3_000_000, 1200]])(
   '%s legacy WEEKLY contract stays readable but cannot create an automatic statement', async (employmentType, monthlyBaseVnd, weeklyMinutes) => {
     const payroll = createPayrollService({ connection, clock: () => new Date('2026-12-01T03:00:00Z'), policy: employeePayrollPolicyResolver });

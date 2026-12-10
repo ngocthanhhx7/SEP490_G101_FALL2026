@@ -19,6 +19,12 @@
   --bd-status-cancelled-ink: #6b5e7a;
 }
 
+.booking-details__progress > h3 {
+  margin: 0 0 var(--pwc-space-2);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 .customer-booking-detail__back,
 .staff-booking-detail__back {
   display: inline-flex;
@@ -39,12 +45,20 @@
   text-underline-offset: 3px;
 }
 
-.customer-booking-detail.customer-booking-detail > h1,
-.staff-booking-detail.staff-booking-detail > h1 {
+.customer-booking-detail.customer-booking-detail > h1 {
   margin: 0 0 var(--pwc-space-2);
   font-family: var(--pwc-font-display);
   font-size: clamp(1.75rem, 3.2vw, 2.35rem);
   font-weight: 400;
+  line-height: 1.2;
+  color: var(--bd-ink-strong);
+}
+
+.staff-booking-detail.staff-booking-detail > h1 {
+  margin: 0 0 var(--pwc-space-2);
+  font-family: var(--pwc-font-body);
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 800;
   line-height: 1.2;
   color: var(--bd-ink-strong);
 }
@@ -164,28 +178,30 @@
   text-underline-offset: 3px;
 }
 
-.booking-details dl {
+.booking-details__card > dl {
   margin: 0;
 }
 
-.booking-details dl > div {
+.booking-details__card > dl > div {
   display: grid;
   gap: var(--pwc-space-2) var(--pwc-space-4);
   grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
   padding: 0.55rem 0;
 }
 
-.booking-details__payment dl > div {
-  grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 1.2fr);
+.booking-details__payment > dl > div {
+  align-items: center;
+  gap: var(--pwc-space-2) var(--pwc-space-3);
+  grid-template-columns: minmax(5.75rem, max-content) minmax(0, 1fr);
 }
 
-.booking-details dt {
+.booking-details__card > dl > div > dt {
   color: var(--pwc-ink-muted);
   font-size: 0.9rem;
   font-weight: 700;
 }
 
-.booking-details dd {
+.booking-details__card > dl > div > dd {
   color: var(--bd-ink-strong);
   font-size: 0.9375rem;
   margin: 0;
@@ -293,6 +309,97 @@
   color: var(--bd-status-cancelled-ink);
 }
 
+.booking-details__header .booking-details__status[data-state] {
+  background: var(--bd-status-assigned-bg);
+  color: var(--bd-status-assigned-ink);
+}
+
+.booking-details__header .booking-details__status[data-state="PAYMENT_EXPIRED"],
+.booking-details__header .booking-details__status[data-state="CANCELLED"] {
+  background: var(--pwc-status-ended-surface, #f5e9ec);
+  color: var(--pwc-status-ended-ink, #714650);
+}
+
+.booking-details__payment-status {
+  background: var(--pwc-lavender-soft, #f8f4ff);
+  border-radius: 999px;
+  color: var(--pwc-ink-muted, #63557b);
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  max-width: 100%;
+  padding: 0.25rem 0.65rem;
+  white-space: nowrap;
+  width: fit-content;
+}
+
+.booking-details__payment-status[data-payment-state="EXPIRED"] {
+  background: var(--pwc-status-ended-surface, #f5e9ec);
+  color: var(--pwc-status-ended-ink, #714650);
+}
+
+.booking-details__payment-status[data-payment-state="PAID"] {
+  background: var(--pwc-success-surface, #edf8f1);
+  color: var(--pwc-success, #216443);
+}
+
+.booking-details__payment-status[data-payment-state="UNPAID"] {
+  background: var(--pwc-warning-surface, #fff8e0);
+  color: var(--pwc-warning, #705100);
+}
+
+.booking-details__addresses {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.booking-details__address-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.booking-details__maps-link {
+  margin-block: -0.15rem;
+}
+
+.booking-details__visit-location {
+  color: var(--pwc-ink-muted);
+  font-size: 0.8125rem;
+  margin: 0.3rem 0 0;
+}
+
+.booking-details__placeholder {
+  color: var(--pwc-ink-muted);
+  font-weight: 400;
+}
+
+.booking-details__action-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--pwc-target, 44px);
+  color: var(--bd-link, #583188);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 6px;
+}
+
+.booking-details__action-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.booking-details__action-link:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: var(--pwc-focus-offset, 3px);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .booking-details td .pwc-button--secondary,
 .booking-details td .pwc-button--ghost {
   border-radius: 999px;
@@ -331,8 +438,8 @@
 }
 
 @media (max-width: 600px) {
-  .booking-details dl > div,
-  .booking-details__payment dl > div {
+  .booking-details__card > dl > div,
+  .booking-details__payment > dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.2rem;
   }
@@ -344,3 +451,87 @@
 
 .booking-details__saved-policies summary { min-height: 48px; padding-block: .7rem; cursor: pointer; font-weight: 750; }
 .booking-details__policy-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.booking-details__reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.25rem 0;
+}
+
+.booking-details__reference code {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--bd-ink-strong);
+  background: #ffffff;
+  border: 1px solid var(--bd-card-border);
+  border-radius: 6px;
+  padding: 0.15rem 0.5rem;
+}
+
+.booking-details__copy-btn,
+.booking-details__receipt-btn,
+.booking-details__visit-pill {
+  min-height: 38px;
+  padding: 0.3rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #cfc6e2;
+  background: #ffffff;
+  color: var(--bd-link);
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.booking-details__visit-pill--active {
+  background: #f3ecfc;
+  border-color: #583188;
+}
+
+.booking-details__progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.booking-details__visit-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.booking-details__step-timestamps,
+.booking-details__visit-time {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--pwc-ink-muted);
+  font-size: 0.8rem;
+}
+
+.booking-details__receipt-actions {
+  margin-top: 0.75rem;
+}
+
+.booking-details__payments {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--bd-divider);
+}
+
+.booking-details__payments h4 {
+  margin: 0 0 0.4rem;
+  font-size: 0.92rem;
+}
+
+.booking-details__payments ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.86rem;
+}

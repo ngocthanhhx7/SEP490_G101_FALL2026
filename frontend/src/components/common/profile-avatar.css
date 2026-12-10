@@ -1,5 +1,9 @@
 .pwc-profile-avatar{display:inline-flex;width:48px;height:48px;border-radius:50%;overflow:hidden;flex-shrink:0;align-items:center;justify-content:center;background:#efedfa;color:#514769;font-weight:800;vertical-align:middle}
 .pwc-profile-avatar img{width:100%;height:100%;object-fit:cover}
+.pwc-profile-avatar--document{border-radius:12px}
+.pwc-profile-avatar--document img{object-fit:contain;background:#fff}
+.pwc-avatar-editor--document .pwc-avatar-editor__preview{flex:0 0 148px;width:148px;height:148px}
+.pwc-avatar-editor--document .pwc-avatar-editor__preview>.pwc-profile-avatar,.pwc-avatar-editor--document .pwc-avatar-editor__preview>img{width:148px;height:148px;border-radius:12px;object-fit:contain;background:#f7f4fc;border:1px solid #e2daec}
 .pwc-avatar-editor{display:flex;gap:24px;align-items:flex-start;padding:20px 0;min-width:0}
 .pwc-avatar-editor__preview{position:relative;flex:0 0 112px;width:112px;height:112px}
 .pwc-avatar-editor__preview>.pwc-profile-avatar,.pwc-avatar-editor__preview>img{width:112px;height:112px;border-radius:50%;object-fit:cover}

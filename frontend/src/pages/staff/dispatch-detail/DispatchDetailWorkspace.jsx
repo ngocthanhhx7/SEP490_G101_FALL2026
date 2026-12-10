@@ -1,19 +1,28 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button, Dialog, Notice, Toast } from '../../../components/ui/index.js';
-import { formatSafeTime } from '../../../utils/dispatch-format.js';
+import { formatDispatchTimeRange, formatLocationLabel, formatPetSummary } from '../../../utils/dispatch-format.js';
 import { DispatchSitterPicker } from '../DispatchSitterPicker.jsx';
 import { DispatchAnalysisTab } from './DispatchAnalysisTab.jsx';
 import { DispatchHistoryTab } from './DispatchHistoryTab.jsx';
 import './dispatch-detail.css';
 
-const timeFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-});
+function useCompactMedia(query) {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mql = window.matchMedia(query);
+    const update = () => setMatches(mql.matches);
+    update();
+    mql.addEventListener?.('change', update);
+    return () => mql.removeEventListener?.('change', update);
+  }, [query]);
+  return matches;
+}
 
 const STATE_BADGE_MAP = {
   NEEDS_STAFF: { label: 'Cần nhân viên xử lý', tone: 'ddw-badge ddw-badge--warning' },
@@ -46,6 +55,9 @@ export function DispatchDetailWorkspace({
   const setTab = setUserTab;
   const tabRefs = useRef([]);
   const [previewData, setPreviewData] = useState(null);
+  const [reasonOpen, setReasonOpen] = useState(false);
+  const compactHeader = useCompactMedia('(max-width: 899px)');
+  const compactTabs = useCompactMedia('(max-width: 599px)');
 
   const areaLabel = useCallback(
     code => workAreas.find(item => item.code === code)?.label ?? code ?? 'Chưa rõ khu vực',
@@ -63,14 +75,16 @@ export function DispatchDetailWorkspace({
   const manualEligible = previewData?.diagnostics?.eligible;
   const manualRegistered = previewData?.diagnostics?.registered;
   const hasDivergence = Number.isInteger(autoEligible) && Number.isInteger(manualEligible) && autoEligible !== manualEligible;
-  const startLabel = formatSafeTime(timeFormatter, active.startAt);
-  const endLabel = formatSafeTime(timeFormatter, active.endAt);
-  const timeRange = startLabel && endLabel ? `${startLabel} – ${endLabel}` : (startLabel || endLabel);
+  const timeRange = formatDispatchTimeRange(active.startAt, active.endAt);
+  const petSummary = formatPetSummary(active);
+  const locationLabel = formatLocationLabel(active.location);
+  const placeSummary = [active.serviceAddress, locationLabel, areaLabel(active.areaCode)].filter(Boolean).join(' · ');
+  const reasonText = active.reviewCode ? reviewLabel(active.reviewCode) : 'Hệ thống đang điều phối';
 
   const tabs = [
-    { id: 'picker', label: 'Chọn người chăm sóc' },
-    { id: 'analysis', label: 'Phân tích điều phối' },
-    { id: 'history', label: 'Lịch sử điều phối' }
+    { id: 'picker', label: compactTabs ? 'Chọn người' : 'Chọn người chăm sóc' },
+    { id: 'analysis', label: compactTabs ? 'Phân tích' : 'Phân tích điều phối' },
+    { id: 'history', label: compactTabs ? 'Lịch sử' : 'Lịch sử điều phối' }
   ];
 
   function handleTabKeyDown(event, index) {
@@ -99,16 +113,16 @@ export function DispatchDetailWorkspace({
         <div className="ddw-header__title">
           <h2>Chi tiết điều phối</h2>
           <span className={stateBadge.tone}>{stateBadge.label}</span>
-          <span className="ddw-badge ddw-badge--muted">v{active.version}</span>
         </div>
         <div className="ddw-header__actions">
           {!overdue && active.dispatchState === 'NEEDS_STAFF' && !proposal && api.candidates && (
             <Button
               variant="secondary"
+              title="Gửi lời mời tự động đến nhóm người chăm sóc phù hợp"
               disabled={command.busy || command.pending}
               onClick={() => command.execute(key => api.invite(active.id, active.version, key, undefined))}
             >
-              Thử tìm lại
+              Gửi mời tự động
             </Button>
           )}
           <Button variant="secondary" disabled={command.busy || command.pending} onClick={() => onClose('button')}>
@@ -122,11 +136,27 @@ export function DispatchDetailWorkspace({
           <div className="ddw-summary-bar__heading">
             <strong>{active.serviceDisplayName || active.serviceName || 'Chưa rõ dịch vụ'}</strong>
             {timeRange && <span>{timeRange}</span>}
-            <span>· {areaLabel(active.areaCode)}</span>
           </div>
-          <p className="ddw-summary-bar__meta">
-            {active.customerName ?? 'Khách hàng'} · {active.reviewCode ? reviewLabel(active.reviewCode) : 'Hệ thống đang điều phối'}
+          <p className="ddw-summary-bar__details">
+            <span>Khách: <strong>{active.customerName ?? 'Khách hàng'}</strong></span>
+            {petSummary && <span> · Thú cưng: <strong>{petSummary}</strong></span>}
+            {placeSummary && <span> · {placeSummary}</span>}
           </p>
+          {compactHeader ? (
+            <div className="ddw-summary-reason">
+              <button
+                type="button"
+                className="ddw-summary-reason__toggle"
+                aria-expanded={reasonOpen}
+                onClick={() => setReasonOpen(value => !value)}
+              >
+                {reasonOpen ? 'Ẩn lý do cần xử lý' : 'Xem lý do cần xử lý'}
+              </button>
+              {reasonOpen && <p className="ddw-summary-bar__meta">{reasonText}</p>}
+            </div>
+          ) : (
+            <p className="ddw-summary-bar__meta">{reasonText}</p>
+          )}
         </div>
         {hasDivergence && (
           <div className="ddw-divergence-callout">
@@ -168,6 +198,20 @@ export function DispatchDetailWorkspace({
           </div>
         )}
 
+        {!active.pendingInvitation && !overdue && active.dispatchState === 'NEEDS_STAFF' && api.candidates && (
+          <DispatchSitterPicker
+            key={`${active.id}:${active.startAt}:${active.requestedSitterId ? 'REPLACEMENT' : 'MANUAL'}`}
+            active={tab === 'picker'}
+            row={active}
+            workAreas={workAreas}
+            api={api}
+            command={command}
+            selectedSitter={selectedSitter}
+            onProposed={onProposed}
+            onPreviewChange={setPreviewData}
+          />
+        )}
+
         {tab === 'picker' && (
           active.pendingInvitation ? (
             <div className="ddw-panel">
@@ -187,15 +231,7 @@ export function DispatchDetailWorkspace({
               </div>
             </div>
           ) : active.dispatchState === 'NEEDS_STAFF' && api.candidates ? (
-            <DispatchSitterPicker
-              key={`${active.id}:${active.version}`}
-              row={active}
-              api={api}
-              command={command}
-              selectedSitter={selectedSitter}
-              onProposed={onProposed}
-              onPreviewChange={setPreviewData}
-            />
+            null
           ) : active.dispatchState === 'NEEDS_STAFF' ? (
             <div className="ddw-panel">
               <Button
@@ -208,7 +244,7 @@ export function DispatchDetailWorkspace({
                 onClick={() => command.execute(key => api.invite(active.id, active.version, key, selectedSitter || undefined))}
               >
                 <Send size={18} />
-                {selectedSitter ? 'Mời người đã chọn' : 'Thử tìm lại'}
+                {selectedSitter ? 'Mời người đã chọn' : 'Gửi mời tự động'}
               </Button>
             </div>
           ) : (

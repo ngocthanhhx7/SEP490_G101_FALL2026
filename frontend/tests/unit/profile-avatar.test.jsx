@@ -1,6 +1,7 @@
 import { beforeAll } from '@jest/globals';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { AvatarEditor, ProfileAvatar } from '../../src/components/common/ProfileAvatar.jsx';
+import { avatarApi } from '../../src/services/avatar-api.js';
 let mockSession = { user: { id: 'a'.repeat(24) } };
 jest.mock('../../src/contexts/SessionContext.jsx', () => ({ useSession: () => mockSession }));
 beforeAll(() => {
@@ -68,4 +69,49 @@ test('successful HTTP with an invalid acknowledgement remains uncertain and retr
   fireEvent.change(input,{target:{files:[new globalThis.File(['image'],'sample.png',{type:'image/png'})]}});fireEvent.click(await screen.findByRole('button',{name:'Lưu ảnh'}));
   fireEvent.click(await screen.findByRole('button',{name:'Thử lại cùng yêu cầu'}));await screen.findByText('Đã lưu ảnh đại diện.');
   expect(api.save.mock.calls[1][1]).toBe(api.save.mock.calls[0][1]);
+});
+
+test('ProfileAvatar checks metadata before requesting content on default avatarApi so absent avatars emit no 404 request', async () => {
+  const getSpy = jest.spyOn(avatarApi, 'get').mockResolvedValueOnce({ data: { version: 0, present: false } });
+  const contentSpy = jest.spyOn(avatarApi, 'content').mockResolvedValueOnce(content());
+  try {
+    const view = render(<ProfileAvatar fallback="NA" />);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    expect(contentSpy).not.toHaveBeenCalled();
+
+    getSpy.mockResolvedValueOnce({ data: { version: 1, present: true } });
+    mockSession = { user: { id: 'c'.repeat(24) } };
+    view.rerender(<ProfileAvatar label="Đã có ảnh" fallback="CO" />);
+    await screen.findByRole('img', { name: 'Đã có ảnh' });
+    expect(contentSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    getSpy.mockRestore();
+    contentSpy.mockRestore();
+  }
+});
+
+test('reloading avatar after an uncertain write notifies onSaved only once server state has advanced', async () => {
+  const api = {
+    get: jest.fn()
+      .mockResolvedValueOnce({ data: { version: 0, present: false } })
+      .mockResolvedValueOnce({ data: { version: 0, present: false } })
+      .mockResolvedValueOnce({ data: { version: 1, present: true } }),
+    content: jest.fn().mockResolvedValue(content()),
+    save: jest.fn().mockRejectedValueOnce({ status: 504 })
+  };
+  const onSaved = jest.fn();
+  render(<AvatarEditor api={api} kind="vaccination-book" label="Ảnh sổ tiêm" onSaved={onSaved} prepareImage={async file => file} />);
+  const input = screen.getByLabelText('Chọn hoặc thay ảnh sổ tiêm');
+  await waitFor(() => expect(input).not.toBeDisabled());
+  fireEvent.change(input, { target: { files: [new globalThis.File(['img'], 'book.png', { type: 'image/png' })] } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Lưu ảnh sổ tiêm' }));
+  await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại ảnh' }));
+  await screen.findByText(/Máy chủ chưa xác nhận thay đổi/);
+  expect(onSaved).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại ảnh' }));
+  await screen.findByText('Đã tải lại ảnh hiện tại.');
+  expect(onSaved).toHaveBeenCalledWith({ version: 1, present: true, reloaded: true });
 });

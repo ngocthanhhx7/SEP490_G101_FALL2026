@@ -1,4 +1,7 @@
 import { APPLICATION_DOCUMENT_LABELS } from '../../constants/application-documents.js';
+import { COMMON_MESSAGES, MSG01 } from '../../constants/common-messages.js';
+import { normalizeRegistrationContact, normalizeSignUpPhone } from '../../services/customer-registration-api.js';
+import { vietnamToday } from '../../utils/birth-date.js';
 import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Notice } from '../../components/ui/index.js';
@@ -10,21 +13,47 @@ import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { useRegistrationPolicies } from '../../contexts/PublicPolicyContext.jsx';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 import { ApplicationImagePreview } from './ApplicationImagePreview.jsx';
+import { RegistrationStepper } from './registration/RegistrationStepper.jsx';
 import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_SUPPORTING_FILES = 5;
 const ACCEPTED_TYPES = new Set(['image/jpeg', 'image/png']);
-const MSG01 = 'Trường này là bắt buộc.';
 const MSG40_EMAIL = 'Email này đã thuộc về một tài khoản. Vui lòng dùng email khác.';
 const MSG40_PHONE = 'Số điện thoại này đã thuộc về một tài khoản. Vui lòng dùng số điện thoại khác.';
-const MSG49 = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB.';
-const MSG49_DIMENSIONS = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và tối đa 4 megapixel.';
+const MSG39 = 'Bạn phải đủ 18 tuổi để trở thành người chăm sóc thú cưng.';
+const MSG49 = 'Mỗi tệp phải là ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel.';
 const CONFLICT_FIELD_LABELS = {
   phone: 'số điện thoại',
   email: 'email',
   identityNumber: 'số CCCD'
 };
+
+const SITTER_STEPS = ['Thông tin cá nhân', 'Công việc mong muốn', 'Giấy tờ và gửi hồ sơ'];
+// Field order drives which error is focused first; the value is the phase that owns the field.
+const FIELD_TARGETS = [
+  ['familyAndMiddleName', 'sitter-applicant-familyAndMiddleName', 0],
+  ['givenName', 'sitter-applicant-givenName', 0],
+  ['contactValue', 'sitter-applicant-contactValue', 0],
+  ['phone', 'sitter-applicant-phone', 0],
+  ['dateOfBirth', 'sitter-applicant-dateOfBirth', 0],
+  ['gender', 'sitter-applicant-gender', 0],
+  ['residence', 'sitter-applicant-residence', 0],
+  ['identityNumber', 'sitter-applicant-identityNumber', 0],
+  ['identityIssuedOn', 'sitter-applicant-identityIssuedOn', 0],
+  ['identityIssuedBy', 'sitter-applicant-identityIssuedBy', 0],
+  ['employmentType', 'sitter-applicant-employmentType', 1],
+  ['services', 'sitter-applicant-services', 1],
+  ['areas', 'sitter-applicant-areas', 1],
+  ['experience', 'sitter-applicant-experience', 1],
+  ['identityFile', 'sitter-applicant-id-file', 2],
+  ['identityBackFile', 'sitter-applicant-back-file', 2],
+  ['portraitFile', 'sitter-applicant-portrait-file', 2],
+  ['supportingFiles', 'sitter-applicant-supporting-files', 2],
+  ['files', 'sitter-applicant-id-file', 2],
+  ['agreement', 'sitter-agreement', 2]
+];
+const PHASE_FIRST_TARGET = ['sitter-applicant-familyAndMiddleName', 'sitter-applicant-employmentType', 'sitter-applicant-id-file'];
 
 function isValidImageFile(file) {
   return Boolean(file && ACCEPTED_TYPES.has(file.type) && file.size > 0 && file.size <= MAX_FILE_BYTES);
@@ -74,8 +103,7 @@ function errorMessage(error) {
   if (error?.code === 'INVALID_DOCUMENT') return MSG49;
   if (error?.code === 'PROVIDER_UNAVAILABLE')
     return 'Chưa thể tải giấy tờ lên kho riêng tư. Hồ sơ chưa được gửi; vui lòng thử lại sau.';
-  if (error?.code === 'AGE_REQUIREMENT_NOT_MET')
-    return 'Ứng viên cần đủ 18 tuổi tại thời điểm nộp hồ sơ.';
+  if (error?.code === 'AGE_REQUIREMENT_NOT_MET') return MSG39;
   if (error?.code === 'APPLICATION_ALREADY_PENDING') {
     const label = CONFLICT_FIELD_LABELS[error.conflictField];
     return label
@@ -93,6 +121,20 @@ function errorMessage(error) {
     return 'Chưa nhận được phản hồi từ máy chủ. Đừng gửi hồ sơ mới; hãy thử lại với cùng thông tin để đối soát kết quả.';
   }
   return 'Chưa thể gửi hồ sơ. Vui lòng thử lại sau.';
+}
+
+function isRealDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return year >= 1900 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Whole years between a YYYY-MM-DD birth date and today (both Vietnam calendar days). */
+function ageOn(birthDate, today) {
+  const [by, bm, bd] = birthDate.split('-').map(Number);
+  const [ty, tm, td] = today.split('-').map(Number);
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
 }
 
 function validate({
@@ -116,37 +158,42 @@ function validate({
   employmentType
 }) {
   const errors = {};
-  if (!['FULL_TIME', 'PART_TIME'].includes(employmentType)) errors.employmentType = 'Chọn toàn thời gian hoặc bán thời gian.';
+  const today = vietnamToday();
+  if (!employmentType) errors.employmentType = MSG01;
+  else if (!['FULL_TIME', 'PART_TIME'].includes(employmentType)) errors.employmentType = 'Chọn toàn thời gian hoặc bán thời gian.';
   const nameResult = validateStructuredName({ familyAndMiddleName, givenName }, { maxTotal: 100, lettersOnly: false });
-  if (nameResult.errors.familyAndMiddleName) errors.familyAndMiddleName = nameResult.errors.familyAndMiddleName;
-  if (nameResult.errors.givenName) errors.givenName = nameResult.errors.givenName;
-  if (!contactValue.trim())
-    errors.contactValue = MSG01;
-  else if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactValue.trim())
-  )
-    errors.contactValue = 'Email chưa đúng định dạng.';
-  if (!(phone ?? '').trim())
-    errors.phone = MSG01;
-  else if (!/^(?:0[35789]\d{8}|\+84[35789]\d{8})$/.test((phone ?? '').trim()))
-    errors.phone = 'Nhập số điện thoại Việt Nam hợp lệ, ví dụ 0912345678.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))
-    errors.dateOfBirth = 'Chọn ngày sinh hợp lệ.';
-  if (!['Nam', 'Nữ', 'Khác'].includes(gender)) errors.gender = 'Chọn giới tính theo giấy tờ.';
-  if (!residence.trim() || residence.trim().length > 500) errors.residence = 'Nhập nơi cư trú theo giấy tờ, tối đa 500 ký tự.';
-  if (!/^[A-Z0-9]{8,20}$/.test(identityNumber.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase()))
-    errors.identityNumber = 'Nhập số CCCD hoặc giấy tờ định danh.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(identityIssuedOn) || identityIssuedOn < dateOfBirth)
-    errors.identityIssuedOn = 'Chọn ngày cấp giấy tờ hợp lệ, sau ngày sinh.';
-  if (!identityIssuedBy.trim() || identityIssuedBy.trim().length > 500) errors.identityIssuedBy = 'Nhập nơi cấp giấy tờ, tối đa 500 ký tự.';
-  if (experience.trim().length < 10)
-    errors.experience = 'Mô tả ít nhất 10 ký tự về kinh nghiệm chăm sóc.';
+  if (nameResult.errors.familyAndMiddleName) errors.familyAndMiddleName = nameResult.familyAndMiddleName ? nameResult.errors.familyAndMiddleName : MSG01;
+  if (nameResult.errors.givenName) errors.givenName = nameResult.givenName ? nameResult.errors.givenName : MSG01;
+  if (!contactValue.trim()) errors.contactValue = MSG01;
+  else if (!normalizeRegistrationContact('EMAIL', contactValue)) errors.contactValue = COMMON_MESSAGES.MSG02;
+  if (!(phone ?? '').trim()) errors.phone = MSG01;
+  else if (!normalizeSignUpPhone(phone)) errors.phone = COMMON_MESSAGES.MSG03;
+  const birthValid = isRealDate(dateOfBirth);
+  if (!dateOfBirth) errors.dateOfBirth = MSG01;
+  else if (!birthValid) errors.dateOfBirth = 'Ngày sinh không hợp lệ.';
+  else if (dateOfBirth > today) errors.dateOfBirth = 'Ngày sinh không được sau ngày hôm nay.';
+  else if (ageOn(dateOfBirth, today) < 18) errors.dateOfBirth = MSG39;
+  if (!gender) errors.gender = MSG01;
+  else if (!['Nam', 'Nữ', 'Khác'].includes(gender)) errors.gender = 'Chọn giới tính theo giấy tờ.';
+  if (!residence.trim()) errors.residence = MSG01;
+  else if (residence.trim().length > 500 || /[\r\n]/.test(residence.trim())) errors.residence = 'Nơi cư trú tối đa 500 ký tự, trên một dòng.';
+  if (!identityNumber.trim()) errors.identityNumber = MSG01;
+  else if (!/^[A-Z0-9]{8,20}$/.test(identityNumber.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase()))
+    errors.identityNumber = 'Số CCCD hoặc hộ chiếu gồm 8 đến 20 chữ hoặc số.';
+  if (!identityIssuedOn) errors.identityIssuedOn = MSG01;
+  else if (!isRealDate(identityIssuedOn) || identityIssuedOn > today || (birthValid && !errors.dateOfBirth && identityIssuedOn < dateOfBirth))
+    errors.identityIssuedOn = 'Ngày cấp phải hợp lệ, không trước ngày sinh và không sau hôm nay.';
+  if (!identityIssuedBy.trim()) errors.identityIssuedBy = MSG01;
+  else if (identityIssuedBy.trim().length > 500 || /[\r\n]/.test(identityIssuedBy.trim())) errors.identityIssuedBy = 'Nơi cấp tối đa 500 ký tự, trên một dòng.';
+  if (!experience.trim()) errors.experience = MSG01;
+  else if (experience.trim().length < 10 || experience.trim().length > 2000)
+    errors.experience = 'Mô tả kinh nghiệm từ 10 đến 2.000 ký tự.';
   if (!lines(services).length)
-    errors.services = 'Nhập ít nhất một dịch vụ mong muốn.';
+    errors.services = MSG01;
   else if (lines(services).length > 30 || lines(services).some(value => value.length > 80))
     errors.services = 'Chọn tối đa 30 dịch vụ, mỗi mục tối đa 80 ký tự.';
   if (!lines(areas).length)
-    errors.areas = 'Nhập ít nhất một khu vực mong muốn.';
+    errors.areas = MSG01;
   else if (lines(areas).length > 10 || lines(areas).some(value => value.length > 80))
     errors.areas = 'Tối đa 10 khu vực, mỗi khu vực tối đa 80 ký tự.';
   if (!identityFile)
@@ -203,8 +250,19 @@ export function SitterApplicationPage({
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState(false);
+  const [phase, setPhase] = useState(0);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const pendingFocusId = useRef(null);
+  const formRef = useRef(null);
   const idempotencyKey = useRef(null);
   const serverErrorsToFocus = useRef(null);
+  // Focus after the owning phase is shown; hidden phases cannot take focus.
+  useEffect(() => {
+    const id = pendingFocusId.current;
+    if (!focusRequest || !id) return;
+    pendingFocusId.current = null;
+    document.getElementById(id)?.focus();
+  }, [focusRequest]);
   useEffect(() => {
     if (!busy && serverErrorsToFocus.current) {
       focusFirst(serverErrorsToFocus.current);
@@ -263,7 +321,7 @@ export function SitterApplicationPage({
     setSupportingFiles(selectedFiles);
   }
 
-  function handlePreviewValidation(field, inputRef, setFile, file, message, kind) {
+  function handlePreviewValidation(field, inputRef, setFile, file, message) {
     if (!message) {
       setImageIssues(previous => {
         const next = new Map(previous);
@@ -272,11 +330,10 @@ export function SitterApplicationPage({
       });
       return;
     }
-    const text = kind === 'dimensions' ? MSG49_DIMENSIONS : MSG49;
     if (inputRef.current) inputRef.current.value = '';
     if (field === 'supportingFiles') {
       setSupportingFiles(previous => previous.filter(item => item !== file));
-      setSupportingFileRejection(text);
+      setSupportingFileRejection(MSG49);
     } else {
       setFile(null);
     }
@@ -287,7 +344,7 @@ export function SitterApplicationPage({
       next.delete(file);
       return next;
     });
-    if (field !== 'supportingFiles') setErrors(previous => ({ ...previous, [field]: text, files: undefined }));
+    if (field !== 'supportingFiles') setErrors(previous => ({ ...previous, [field]: MSG49, files: undefined }));
   }
 
   function update(field, value) {
@@ -302,33 +359,44 @@ export function SitterApplicationPage({
     setNotice(null);
   }
 
+  function requestFocus(id) {
+    pendingFocusId.current = id;
+    setFocusRequest(value => value + 1);
+  }
+
   function focusFirst(nextErrors) {
-    const ids = {
-      familyAndMiddleName: 'sitter-applicant-familyAndMiddleName',
-      givenName: 'sitter-applicant-givenName',
-      contactValue: 'sitter-applicant-contactValue',
-      phone: 'sitter-applicant-phone',
-      dateOfBirth: 'sitter-applicant-dateOfBirth',
-      gender: 'sitter-applicant-gender',
-      residence: 'sitter-applicant-residence',
-      identityNumber: 'sitter-applicant-identityNumber',
-      identityIssuedOn: 'sitter-applicant-identityIssuedOn',
-      identityIssuedBy: 'sitter-applicant-identityIssuedBy',
-      experience: 'sitter-applicant-experience',
-      services: 'sitter-applicant-services',
-      areas: 'sitter-applicant-areas',
-      identityFile: 'sitter-applicant-id-file',
-      identityBackFile: 'sitter-applicant-back-file', portraitFile: 'sitter-applicant-portrait-file',
-      supportingFiles: 'sitter-applicant-supporting-files', files: 'sitter-applicant-id-file',
-      employmentType: 'sitter-applicant-employmentType', agreement: 'sitter-agreement'
-    };
-    const first = Object.keys(ids).find((field) => nextErrors[field]);
-    if (first) document.getElementById(ids[first])?.focus();
+    const first = FIELD_TARGETS.find(([field]) => nextErrors[field]);
+    if (!first) return;
+    setPhase(first[2]);
+    requestFocus(first[1]);
+  }
+
+  function goToPhase(next) {
+    setPhase(next);
+    setNotice(null);
+    requestFocus(PHASE_FIRST_TARGET[next]);
+  }
+
+  function continueToNextPhase() {
+    const phaseFields = FIELD_TARGETS.filter(([, , owner]) => owner === phase).map(([field]) => field);
+    const allErrors = validate({ ...form, identityFile, identityBackFile, portraitFile, supportingFiles });
+    const phaseErrors = Object.fromEntries(phaseFields.filter(field => allErrors[field]).map(field => [field, allErrors[field]]));
+    setErrors(previous => ({ ...previous, ...Object.fromEntries(phaseFields.map(field => [field, phaseErrors[field]])) }));
+    if (Object.keys(phaseErrors).length) {
+      setNotice(null);
+      focusFirst(phaseErrors);
+      return;
+    }
+    goToPhase(phase + 1);
   }
 
   async function submit(event) {
     event.preventDefault();
     if (busy || reapplyBlocked) return;
+    if (phase < SITTER_STEPS.length - 1) {
+      continueToNextPhase();
+      return;
+    }
     const nextErrors = validate({
       ...form,
       services: form.services,
@@ -339,7 +407,7 @@ export function SitterApplicationPage({
       supportingFiles
     });
     if (imageIssues.size) nextErrors.files = [...imageIssues.values()].join(' ');
-    if (!policies.current().ready || agreementKey !== policies.current().key) nextErrors.agreement = 'Bạn cần đồng ý với các chính sách đang có hiệu lực.';
+    if (!policies.current().ready || agreementKey !== policies.current().key) nextErrors.agreement = MSG01;
     setErrors(nextErrors);
     if (supportingFileRejection || Object.values(nextErrors).some(Boolean)) {
       setNotice(null);
@@ -365,10 +433,8 @@ export function SitterApplicationPage({
           let uploaded;
           try { uploaded = await api.uploadDocument(item.file, { documentType: item.documentType }); }
           catch (failure) {
-            const message = failure.code === 'IMAGE_DIMENSIONS_EXCEEDED'
-              ? MSG49_DIMENSIONS
-              : failure.code === 'VALIDATION_FAILED' || failure.code === 'INVALID_DOCUMENT'
-                ? MSG49 : errorMessage(failure);
+            const message = ['IMAGE_DIMENSIONS_EXCEEDED', 'VALIDATION_FAILED', 'INVALID_DOCUMENT'].includes(failure.code)
+              ? MSG49 : errorMessage(failure);
             failure.fieldErrors = { [({ IDENTITY_FRONT: 'identityFile', IDENTITY_BACK: 'identityBackFile', PORTRAIT: 'portraitFile' })[item.documentType] ?? 'supportingFiles']: message };
             throw failure;
           }
@@ -447,12 +513,13 @@ export function SitterApplicationPage({
         if (error.conflictField === 'phone' && !next.phone) next.phone = MSG40_PHONE;
         if (error.conflictField === 'email' && !next.contactValue) next.contactValue = MSG40_EMAIL;
       }
-      if (error.code === 'AGE_REQUIREMENT_NOT_MET') next.dateOfBirth = 'Bạn cần đủ 18 tuổi để ứng tuyển.';
+      if (error.code === 'AGE_REQUIREMENT_NOT_MET') next.dateOfBirth = MSG39;
       if (error.code === 'INVALID_DOCUMENT' && !next.identityFile && !next.supportingFiles) next.identityFile = MSG49;
       setErrors(previous => ({ ...previous, ...next }));
       serverErrorsToFocus.current = next;
       if (error.code === 'CONTACT_UNAVAILABLE' && (next.contactValue || next.phone)) return;
       const message = Object.values(next).length ? Object.values(next).join(' ') : errorMessage(error);
+      if (!Object.values(next).length) formRef.current?.scrollIntoView?.({ block: 'start' });
       setNotice({
         state: error?.status === 403 ? 'forbidden' : 'error',
         title: 'Chưa gửi được hồ sơ',
@@ -470,7 +537,9 @@ export function SitterApplicationPage({
         <span className="sitter-application__success-icon" aria-hidden="true">{receipt.state === 'REJECTED' ? '!' : '✓'}</span>
         <p className="sitter-application__eyebrow">PawWorld · Hồ sơ của bạn</p>
         <h2 id="sitter-application-receipt-title">{labels[receipt.state] || 'Đã tiếp nhận hồ sơ'}</h2>
-        <p>Hồ sơ đang chờ PawWorld xét duyệt. Tài khoản Pet Sitter chỉ được tạo khi Admin duyệt hồ sơ.</p>
+        <p>{receipt.state === 'PENDING'
+          ? `Cảm ơn bạn! Đơn ứng tuyển ${receipt.applicationCode} của bạn đã được tiếp nhận. Paw World sẽ gọi cho bạn để hẹn phỏng vấn.`
+          : 'Hồ sơ đang chờ PawWorld xét duyệt. Tài khoản người chăm sóc chỉ được tạo khi Admin duyệt hồ sơ.'}</p>
         {receipt.state === 'REJECTED' && <>
           <h3>Lý do từ chối</h3>
           <p>{receipt.rejectionReason || 'Chưa có nội dung lý do được cung cấp.'}</p>
@@ -499,6 +568,8 @@ export function SitterApplicationPage({
   }
   return <section className="sitter-application" aria-labelledby="sitter-application-title">
     <div className="sitter-application__card">
+      <RegistrationStepper steps={SITTER_STEPS} current={phase} label="Các bước điền hồ sơ" disabled={busy}
+        canSelect={index => index < phase} onSelect={goToPhase} />
       <header className="sitter-application__header">
         <p className="sitter-application__eyebrow">PawWorld · Pet Sitter</p>
         <h2 id="sitter-application-title">Kể chúng mình nghe về bạn</h2>
@@ -506,7 +577,7 @@ export function SitterApplicationPage({
         <p>Nhập cả email và số điện thoại. Bạn chưa cần có tài khoản để ứng tuyển.</p>
       </header>
       {!reapplyBlocked && apiUnavailable && <Notice state="pending" title="Chưa mở tiếp nhận giấy tờ">Kho giấy tờ riêng tư hiện chưa sẵn sàng. Bạn có thể chuẩn bị thông tin; hồ sơ chỉ được gửi khi hệ thống tiếp nhận hoạt động.</Notice>}
-      <form className="sitter-application__form" noValidate onSubmit={submit}>
+      <form ref={formRef} className="sitter-application__form" noValidate onSubmit={submit}>
         {reapplyBlocked && <Notice state="warning" title="Chưa đến hạn nộp lại"
           action={<Button type="button" variant="secondary" onClick={onRefreshApplication}>Cập nhật trạng thái hồ sơ</Button>}>
           {reapplyMessage(reapplyDate)}
@@ -514,6 +585,7 @@ export function SitterApplicationPage({
         {notice && <Notice state={notice.state} title={notice.title}>{notice.message}</Notice>}
         <fieldset className="sitter-application__body" disabled={busy || reapplyBlocked}>
           <legend className="pwc-visually-hidden">Thông tin ứng tuyển</legend>
+          <div className="sitter-application__phase" hidden={phase !== 0}>
           <div className="sitter-application__section-heading"><span>01</span><h3>Thông tin cá nhân</h3><small>Cần đủ 18 tuổi để ứng tuyển</small></div>
           <div className="sitter-application__grid">
             {field('familyAndMiddleName', 'Họ và tên đệm', { autoComplete: 'family-name', maxLength: 100, placeholder: 'Nguyễn Văn' })}
@@ -534,6 +606,8 @@ export function SitterApplicationPage({
             {field('identityIssuedOn', 'Ngày cấp giấy tờ', { type: 'date' })}
             {field('identityIssuedBy', 'Nơi cấp giấy tờ', { maxLength: 500, placeholder: 'Nhập cơ quan cấp trên giấy tờ' })}
           </div>
+          </div>
+          <div className="sitter-application__phase" hidden={phase !== 1}>
           <div className="sitter-application__section-heading"><span>02</span><h3>Công việc mong muốn</h3></div>
           <fieldset className="sitter-application__services" id="sitter-applicant-employmentType" tabIndex={-1} aria-describedby={errors.employmentType ? 'sitter-error-employmentType' : undefined}>
             <legend>Hình thức làm việc <b aria-hidden="true">*</b></legend>
@@ -569,13 +643,15 @@ export function SitterApplicationPage({
             <small className="sitter-application__counter">Tối thiểu 10 ký tự · {form.experience.length}/2000</small>
             {errors.experience && <small className="sitter-application__error">{errors.experience}</small>}
           </label>
+          </div>
+          <div className="sitter-application__phase" hidden={phase !== 2}>
           <div className="sitter-application__section-heading"><span>03</span><h3>Giấy tờ ứng tuyển</h3></div>
           <p className="sitter-application__file-hint">Ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel/tệp (ví dụ 2000 × 2000 pixel). Giấy tờ được lưu riêng tư để xét duyệt hồ sơ.</p>
           <div className="sitter-application__upload"><label htmlFor="sitter-applicant-id-file">Ảnh mặt trước CCCD <b aria-hidden="true">*</b></label>
             <small>Ảnh rõ nét, đầy đủ thông tin trên giấy tờ</small>
             <input ref={identityInput} id="sitter-applicant-id-file" type="file" accept="image/jpeg,image/png" required aria-invalid={!!(errors.identityFile || errors.files)}
               onChange={event => handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, event.target.files?.[0] ?? null)} />
-            {identityFile && <ApplicationImagePreview documentLabel="Mặt trước CCCD" key={identityFile.name + identityFile.lastModified} file={identityFile} disabled={busy} onValidation={(message, kind) => handlePreviewValidation('identityFile', identityInput, setIdentityFile, identityFile, message, kind)} onRemove={() => { if (identityInput.current) identityInput.current.value = ''; handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null); }} />}
+            {identityFile && <ApplicationImagePreview documentLabel="Mặt trước CCCD" key={identityFile.name + identityFile.lastModified} file={identityFile} disabled={busy} onValidation={message => handlePreviewValidation('identityFile', identityInput, setIdentityFile, identityFile, message)} onRemove={() => { if (identityInput.current) identityInput.current.value = ''; handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null); }} />}
             {errors.identityFile && <small className="sitter-application__error" role="alert">{errors.identityFile}</small>}
           </div>
           {[['IDENTITY_BACK', 'sitter-applicant-back-file', identityBackInput, identityBackFile, setIdentityBackFile, 'identityBackFile'], ['PORTRAIT', 'sitter-applicant-portrait-file', portraitInput, portraitFile, setPortraitFile, 'portraitFile']].map(([type, id, inputRef, file, setFile, errorKey]) => <div className="sitter-application__upload" key={type}>
@@ -584,7 +660,7 @@ export function SitterApplicationPage({
             <input ref={inputRef} id={id} type="file" required accept="image/jpeg,image/png" aria-invalid={!!errors[errorKey]} onChange={event => {
               handleSingleFile(errorKey, inputRef, setFile, file, event.target.files?.[0] ?? null);
             }} />
-            {file && <ApplicationImagePreview documentLabel={APPLICATION_DOCUMENT_LABELS[type]} key={file.name + file.lastModified} file={file} disabled={busy} onValidation={(message, kind) => handlePreviewValidation(errorKey, inputRef, setFile, file, message, kind)} onRemove={() => {
+            {file && <ApplicationImagePreview documentLabel={APPLICATION_DOCUMENT_LABELS[type]} key={file.name + file.lastModified} file={file} disabled={busy} onValidation={message => handlePreviewValidation(errorKey, inputRef, setFile, file, message)} onRemove={() => {
               if (inputRef.current) inputRef.current.value = '';
               handleSingleFile(errorKey, inputRef, setFile, file, null);
             }} />}
@@ -595,7 +671,7 @@ export function SitterApplicationPage({
             <input ref={supportingInput} id="sitter-applicant-supporting-files" type="file" accept="image/jpeg,image/png" multiple aria-invalid={!!(supportingFileRejection || errors.supportingFiles)}
               onChange={event => handleSupportingFiles(Array.from(event.target.files ?? []))} />
             {supportingFiles.length > 0 && <small>Đã chọn {supportingFiles.length} ảnh</small>}
-            {supportingFiles.map((file, index) => <ApplicationImagePreview documentLabel={`Giấy tờ bổ sung ${index + 1}`} key={index + file.name + file.lastModified} file={file} disabled={busy} onValidation={(message, kind) => handlePreviewValidation('supportingFiles', supportingInput, setSupportingFiles, file, message, kind)} onRemove={() => {
+            {supportingFiles.map((file, index) => <ApplicationImagePreview documentLabel={`Giấy tờ bổ sung ${index + 1}`} key={index + file.name + file.lastModified} file={file} disabled={busy} onValidation={message => handlePreviewValidation('supportingFiles', supportingInput, setSupportingFiles, file, message)} onRemove={() => {
               if (supportingInput.current) supportingInput.current.value = '';
               handleSupportingFiles(supportingFiles.filter((_, i) => i !== index), { replaceSelection: false });
             }} />)}
@@ -616,9 +692,16 @@ export function SitterApplicationPage({
             {!policies.ready && <p role="status">{policies.status === 'loading' ? 'Đang tải các chính sách áp dụng…' : policies.status === 'error' ? <>Chưa tải được chính sách. <button type="button" onClick={policies.retry}>Thử lại</button></> : 'Chính sách đăng ký hiện chưa sẵn sàng. Vui lòng thử lại sau.'}</p>}
             {errors.agreement && <p className="sitter-application__error" role="alert">{errors.agreement}</p>}
           </div>
+          </div>
         </fieldset>
-        <Button className="sitter-application__submit" type="submit" loading={busy} loadingLabel="Đang gửi hồ sơ…" disabled={reapplyBlocked || apiUnavailable || !policies.ready}>Gửi hồ sơ ứng tuyển →</Button>
-        <p className="sitter-application__review-hint">PawWorld sẽ kiểm tra hồ sơ và liên hệ với bạn về bước tiếp theo.</p>
+        <div className={`sitter-application__actions${phase === 0 ? ' sitter-application__actions--single' : ''}`}>
+          {phase > 0 && <Button className="sitter-application__back" type="button" variant="secondary" disabled={busy}
+            onClick={() => goToPhase(phase - 1)}>← Quay lại</Button>}
+          {phase < SITTER_STEPS.length - 1
+            ? <Button className="sitter-application__submit" type="submit" disabled={reapplyBlocked || busy}>Tiếp tục →</Button>
+            : <Button className="sitter-application__submit" type="submit" loading={busy} loadingLabel="Đang gửi hồ sơ…" disabled={reapplyBlocked || apiUnavailable || !policies.ready}>Gửi hồ sơ ứng tuyển →</Button>}
+        </div>
+        {phase === SITTER_STEPS.length - 1 && <p className="sitter-application__review-hint">PawWorld sẽ kiểm tra hồ sơ và liên hệ với bạn về bước tiếp theo.</p>}
       </form>
     </div>
   </section>;

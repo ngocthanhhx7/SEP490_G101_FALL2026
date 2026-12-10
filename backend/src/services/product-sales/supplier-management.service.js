@@ -3,10 +3,15 @@ import {
   parseSupplierQuery, parseCreateSupplier, parseUpdateSupplier, parseSupplierVersion, requireContact
 } from '../../validators/supplier-management.validator.js';
 import { parseObjectId } from '../../validators/product.validator.js';
+import { supplierNameKey } from '../../utils/supplier-name.js';
 import { paginate } from '../pagination.service.js';
 import { productSalesErrors, requireSupplierManager } from './product-sales-errors.js';
 
 const DUPLICATE_KEY = 11000;
+// Before invisible characters were left out of the name key, a name holding one (a zero-width space, a soft hyphen) was
+// saved with a key that still had it. Such a supplier is not rewritten; only a name with one of these characters can have
+// a key that differs from supplierNameKey(name), so these are the names the unique index cannot compare.
+const NAME_WITH_INVISIBLE = Object.freeze({ name: { $regex: '\\p{Cf}' } });
 // Suppliers are listed in Vietnamese letter order: D, then Đ, then E; a, ă, â. Only the order uses it; names are still compared by `nameKey`.
 const NAME_ORDER = Object.freeze({ locale: 'vi' });
 
@@ -54,6 +59,21 @@ export function createSupplierManagementService({ connection }) {
     throw error;
   }
 
+  // MSG116 against a supplier saved with an old key: its name compares the same, but the unique index sees another key.
+  async function requireNameFreeOfOldKeys(nameKey, exceptId) {
+    const filter = exceptId ? { ...NAME_WITH_INVISIBLE, _id: { $ne: exceptId } } : NAME_WITH_INVISIBLE;
+    const names = await Supplier.find(filter, { name: 1 }).lean();
+    if (names.some((doc) => supplierNameKey(doc.name) === nameKey)) throw productSalesErrors.supplierNameTaken();
+  }
+
+  // The edit, guarded by the version the Admin saw.
+  async function saveChanges(id, version, changes) {
+    const updated = await Supplier.findOneAndUpdate({ _id: id, version },
+      { $set: changes, $inc: { version: 1 } }, { returnDocument: 'after' }).lean();
+    if (!updated) throw productSalesErrors.versionConflict('supplier');
+    return withProducts(updated);
+  }
+
   // Stop and resume are the same guarded change in opposite directions.
   async function changeStatus(actor, supplierId, body, { from, to }) {
     requireSupplierManager(actor);
@@ -92,6 +112,7 @@ export function createSupplierManagementService({ connection }) {
       requireSupplierManager(actor);
       const values = parseCreateSupplier(body);
       await requireProducts(values.productIds);
+      await requireNameFreeOfOldKeys(values.nameKey);
       try {
         const doc = await Supplier.create({ ...values, status: 'ACTIVE', version: 0 });
         return withProducts(doc.toObject());
@@ -109,14 +130,19 @@ export function createSupplierManagementService({ connection }) {
       // An edit may clear the phone or the email, but not both.
       requireContact({ phone: changes.phone ?? current.phone, email: changes.email ?? current.email });
       await requireProducts(changes.productIds);
+      // A name that still compares the same is not a rename, even when the form sends it back with the other fields.
+      const renamed = changes.nameKey !== undefined && changes.nameKey !== supplierNameKey(current.name);
+      if (renamed) await requireNameFreeOfOldKeys(changes.nameKey, id);
       try {
-        const updated = await Supplier.findOneAndUpdate({ _id: id, version },
-          { $set: changes, $inc: { version: 1 } }, { returnDocument: 'after' }).lean();
-        if (updated) return withProducts(updated);
+        return await saveChanges(id, version, changes);
       } catch (error) {
-        return translateDuplicate(error);
+        // A supplier saved with an old key takes the current one when its name is sent back unchanged. If another supplier
+        // holds that key already (both were allowed before), the name and its old key stay as they were and the rest is saved.
+        const keepsOldKey = error?.code === DUPLICATE_KEY && !renamed && changes.nameKey !== undefined && current.nameKey !== changes.nameKey;
+        if (!keepsOldKey) return translateDuplicate(error);
+        const others = Object.fromEntries(Object.entries(changes).filter(([field]) => field !== 'name' && field !== 'nameKey'));
+        return saveChanges(id, version, others);
       }
-      throw productSalesErrors.versionConflict('supplier');
     },
     // Stopping keeps the supplier and its history; a goods receipt can no longer choose it (checked there).
     stop: (actor, supplierId, body) => changeStatus(actor, supplierId, body, { from: 'ACTIVE', to: 'STOPPED' }),

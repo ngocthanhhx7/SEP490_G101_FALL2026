@@ -263,6 +263,19 @@ test('UC-51 ST-CAS-04 shows incident refund proposals with Sự cố source labe
   expect(screen.getByRole('link', { name: 'Xem sự cố' })).toHaveAttribute('href', `/cases/${incidentItem.id}`);
 });
 
+test('TN-UC33-04: accounting can identify the full refund for a no-service visit', async () => {
+  const api = { ...createApi(), bookingRefunds: jest.fn(async () => ({
+    data: { total: 1, items: [{ id: 'no-service-1', bookingId, sourceType: 'VISIT_NO_SERVICE',
+      state: 'RECORDED', amountVnd: 81_000, reason: 'Buổi chăm sóc không diễn ra.' }] }
+  })) };
+  show(api);
+  fireEvent.click(await screen.findByRole('tab', { name: /Hoàn tiền lịch đặt/ }));
+  expect(await screen.findByRole('heading', { name: 'Hoàn tiền buổi Không làm' })).toBeVisible();
+  expect(screen.getByText(/^81\.000\s*₫$/)).toBeVisible();
+  expect(screen.getByText('Buổi chăm sóc không diễn ra.')).toBeVisible();
+  expect(screen.queryByText(/Huỷ miễn phí|\bGBR-\d+/)).not.toBeInTheDocument();
+});
+
 test('accounting can identify a late payOS refund for a counter order with no visit booking', async () => {
   const api = { ...createApi(), bookingRefunds: jest.fn(async () => ({
     data: { total: 1, items: [{
@@ -277,4 +290,145 @@ test('accounting can identify a late payOS refund for a counter order with no vi
   expect(screen.getByText('synthetic-bank-1')).toBeVisible();
   expect(screen.getByText(/^140\.000\s*₫$/)).toBeVisible();
   expect(screen.getByText(/hoàn đủ khoản đã nhận/)).toBeVisible();
+});
+
+test('BOOK10 renders simulated fixture badge, validates transfer fields, submits reconciliation and updates state to PAID', async () => {
+  let currentState = 'RECORDED';
+  let currentVersion = 0;
+  let recordedTransfer = null;
+  const refundItem = () => ({
+    id: 'cancel:' + '2'.repeat(24),
+    bookingId,
+    visitId: '2'.repeat(24),
+    sourceType: 'BOOKING_CANCELLATION',
+    state: currentState,
+    version: currentVersion,
+    simulated: true,
+    transfer: recordedTransfer,
+    amountVnd: 150000,
+    lateFeeVnd: 0,
+    comboDiscountAdjustmentVnd: 0,
+    reason: 'Huỷ mô phỏng BOOK10',
+    recordedAt: '2026-12-06T03:05:00.000Z',
+    customer: { id: 'cust-fixture-1', displayName: 'Trần Hải Đăng' },
+    booking: { id: bookingId, state: 'CANCELLED', serviceName: 'Chăm sóc tại nhà', paidTotalVnd: 150000 }
+  });
+  const api = {
+    ...createApi(),
+    bookingRefunds: jest.fn(async () => ({ data: { total: 1, items: [refundItem()] } })),
+    recordBookingRefundTransfer: jest.fn(async (cmd) => {
+      currentState = 'PAID';
+      currentVersion = 1;
+      recordedTransfer = {
+        outcome: cmd.outcome,
+        amountVnd: cmd.amountVnd,
+        reference: cmd.transferReference,
+        evidenceReference: cmd.evidenceReference,
+        paidAt: cmd.paidAt
+      };
+      return { status: 200, pending: false, data: { id: cmd.refundId, status: 'PAID', version: 1, transfer: recordedTransfer } };
+    })
+  };
+  show(api);
+  fireEvent.click(await screen.findByRole('tab', { name: /Hoàn tiền lịch đặt/ }));
+  expect(await screen.findByText('Dữ liệu mô phỏng đồ án')).toBeVisible();
+
+  const refInput = screen.getByLabelText('Mã giao dịch chuyển khoản');
+  fireEvent.change(refInput, { target: { value: 'BANK-NON-SIM' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đối soát hoàn tiền' }));
+  expect(await screen.findByText(/bắt đầu bằng COURSEWORK_SIMULATION_ONLY:/i)).toBeVisible();
+  expect(api.recordBookingRefundTransfer).not.toHaveBeenCalled();
+
+  fireEvent.change(refInput, { target: { value: 'COURSEWORK_SIMULATION_ONLY:refund:book10-test' } });
+  fireEvent.change(screen.getByLabelText('Mã chứng từ / sao kê'), { target: { value: 'stmt-book10-001' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đối soát hoàn tiền' }));
+
+  expect(await screen.findByText('Đã ghi nhận chứng từ chi trả hoàn tiền.')).toBeVisible();
+  expect(api.recordBookingRefundTransfer).toHaveBeenCalledWith(expect.objectContaining({
+    refundId: 'cancel:' + '2'.repeat(24),
+    expectedVersion: 0,
+    outcome: 'CONFIRMED',
+    amountVnd: 150000,
+    transferReference: 'COURSEWORK_SIMULATION_ONLY:refund:book10-test',
+    evidenceReference: 'stmt-book10-001'
+  }));
+  expect(await screen.findAllByText('Đã chi trả hoàn tiền')).toHaveLength(2);
+});
+
+test('IT-N20 (IT-FE17-UC51-16 & IT-FE17-UC51-17): Hoàn tiền đơn hàng displays approved faulty product claim refunds (including COD) and approved order complaint refunds with tab count', async () => {
+  const api = createApi();
+  const productSalesApi = {
+    listOrderRefunds: jest.fn(async () => ({
+      data: {
+        total: 2,
+        items: [
+          {
+            id: 'd'.repeat(24),
+            refundSource: 'FAULTY_PRODUCT_CLAIM',
+            sourceId: 'd'.repeat(24),
+            sourceCode: 'KL-0008',
+            orderId: 'e'.repeat(24),
+            code: 'DH-2026-0108',
+            status: 'DELIVERED',
+            receiveMethod: 'DELIVERY',
+            paymentMethod: 'COD',
+            paid: true,
+            subtotal: 240000,
+            shippingFee: 25000,
+            total: 265000,
+            productName: 'Hạt dinh dưỡng hữu cơ',
+            quantity: 1,
+            refundMarked: true,
+            refundAmountVnd: 120000,
+            recordedAt: '2026-12-06T09:15:00.000Z',
+            customer: { id: 'cust-1', displayName: 'Trần Thu Thảo', phone: '0912345678' },
+            lines: []
+          },
+          {
+            id: 'f'.repeat(24),
+            refundSource: 'ORDER_COMPLAINT',
+            sourceId: 'f'.repeat(24),
+            sourceCode: 'KN-2612-0003',
+            orderId: '1'.repeat(24),
+            code: 'DH-2026-0109',
+            status: 'DELIVERED',
+            receiveMethod: 'DELIVERY',
+            paymentMethod: 'PREPAID',
+            paid: true,
+            subtotal: 180000,
+            shippingFee: 25000,
+            total: 205000,
+            refundMarked: true,
+            refundAmountVnd: 150000,
+            recordedAt: '2026-12-06T08:30:00.000Z',
+            customer: { id: 'cust-2', displayName: 'Lê Minh Khôi', phone: '0987654321' },
+            lines: []
+          }
+        ]
+      }
+    }))
+  };
+
+  render(
+    <MemoryRouter initialEntries={['/admin/refunds']}>
+      <SessionProvider adapter={session('ADMIN')}>
+        <RefundProcessingPage api={api} productSalesApi={productSalesApi} />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+
+  fireEvent.click(await screen.findByRole('tab', { name: /Hoàn tiền đơn hàng/ }));
+  expect(await screen.findByRole('tab', { name: 'Hoàn tiền đơn hàng (2)' })).toBeVisible();
+
+  // First item: Faulty product claim refund (COD)
+  expect(await screen.findByRole('heading', { name: 'Khiếu nại sản phẩm lỗi KL-0008' })).toBeVisible();
+  expect(screen.getAllByText(/DH-2026-0108/).length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByText(/Hạt dinh dưỡng hữu cơ/)).toBeVisible();
+  expect(screen.getAllByText(/120\.000\s*₫/).length).toBeGreaterThanOrEqual(1);
+
+  // Switch to second item: Order complaint refund
+  fireEvent.click(screen.getByRole('button', { name: /KN-2612-0003/ }));
+  expect(await screen.findByRole('heading', { name: 'Khiếu nại đơn hàng KN-2612-0003' })).toBeVisible();
+  expect(screen.getAllByText(/DH-2026-0109/).length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText(/150\.000\s*₫/).length).toBeGreaterThanOrEqual(1);
 });

@@ -34,6 +34,10 @@ import { createDayOffRequestRepository } from '../services/employee-scheduling/d
 import { createDayOffRequestService } from '../services/day-off-request.service.js';
 import { createDayOffReviewService } from '../services/employee-scheduling/day-off-review.service.js';
 import { createDayOffRequestController } from '../controllers/day-off-request.controller.js';
+import { createBookingCancellationService } from '../services/booking-proposals/booking-cancellation.service.js';
+import { createBookingCheckoutController } from '../controllers/booking-checkout.controller.js';
+
+const STAFF_CANDIDATE_READ_LIMIT_PER_MINUTE = 30;
 
 export function employeeSchedulingRuntimeModule({ config, connection, env = {}, clock = Date.now, sessionService, coverageAreas }) {
   if (env.EMPLOYEE_SCHEDULING_ENABLED !== undefined && !['true', 'false'].includes(env.EMPLOYEE_SCHEDULING_ENABLED)) throw new TypeError('Invalid EMPLOYEE_SCHEDULING_ENABLED');
@@ -64,6 +68,7 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/day-off-requests/me', sitter, daysOff.load);
   router.get('/day-off-requests/affected-visits', sitter, daysOff.preview);
   router.post('/day-off-requests', sitter, csrf, daysOff.create);
+  router.post('/day-off-requests/:id/withdraw', sitter, csrf, daysOff.withdraw);
   router.get('/day-off-requests', staff, daysOff.list);
   router.get('/day-off-requests/:id', staff, daysOff.detail);
   router.post('/day-off-requests/:id/approve', staff, csrf, daysOff.approve);
@@ -96,14 +101,16 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
     requeue: env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true' ? dispatch.requeueWithdrawal : undefined }));
   router.get('/visits/:id/withdrawal-review', staff, withdrawalReview.details);
   router.post('/visits/:id/withdrawal-decisions', staff, csrf, withdrawalReview.decide);
-  router.get('/visits/:id/candidates', staff, rateLimit({ windowMs: 60000, limit: 6, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.candidates);
+  router.get('/visits/:id/candidates', staff, rateLimit({ windowMs: 60000, limit: STAFF_CANDIDATE_READ_LIMIT_PER_MINUTE, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.candidates);
   router.post('/visits/:id/invitations', staff, csrf, c.invite);
-  router.get('/visits/:id/reassignment', staff, rateLimit({ windowMs: 60000, limit: 6, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.reassignmentDetails);
+  router.get('/visits/:id/reassignment', staff, rateLimit({ windowMs: 60000, limit: STAFF_CANDIDATE_READ_LIMIT_PER_MINUTE, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), c.reassignmentDetails);
   router.post('/visits/:id/reassignments', staff, csrf, c.reassign);
   const closures = createVisitClosureController(createVisitClosureService({ repository, clock }));
   router.get('/closable-visits', staff, closures.list);
   router.get('/visits/:id/closure', staff, closures.details);
   router.post('/visits/:id/closures', staff, csrf, closures.close);
+  const staffCancellations = createBookingCheckoutController(createBookingCancellationService({ connection, clock }));
+  router.post('/visits/:id/staff-cancellations', staff, csrf, staffCancellations.cancelVisitByStaff);
   // Phone numbers need the contact keys; without them the contact route answers 503 instead of failing at start-up.
   const phones = config.auth.contactLookupSecret && config.auth.contactEncryptionKey ? createCustomerPhoneDirectory({ connection,
     contactCrypto: createContactCrypto({ lookupSecret: config.auth.contactLookupSecret, encryptionKey: config.auth.contactEncryptionKey }) }) : null;

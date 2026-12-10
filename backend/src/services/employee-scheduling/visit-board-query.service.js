@@ -1,4 +1,5 @@
 import { HANDOVER_WINDOW_MS } from '../care/visit-handover-policy.service.js';
+import { stripBookingCodePrefix } from '../../utils/booking-code.js';
 import { NEEDS_ACTION_REASONS } from '../../validators/needs-action.validator.js';
 
 export const VISIT_BOARD_FIELDS = { _id: 1, bookingId: 1, customerId: 1, sitterId: 1, state: 1, version: 1,
@@ -7,6 +8,8 @@ export const VISIT_BOARD_FIELDS = { _id: 1, bookingId: 1, customerId: 1, sitterI
   incidentOpen: 1, workflowProgress: 1, 'dispatchReview.code': 1, 'snapshots.serviceName': 1, 'completionAttention.code': 1 };
 const displayFields = { location: 1, 'snapshots.serviceScope': 1, 'snapshots.pets.name': 1 };
 const MINUTE = 60000, HOUR = 60 * MINUTE;
+const BOOKING_CHANGE_WINDOW_MS = 6 * HOUR;
+const BOOKING_CHANGE_ORDER = NEEDS_ACTION_REASONS.indexOf('BOOKING_CHANGE_PENDING');
 const and = (...conditions) => ({ $and: conditions });
 const eq = (left, right) => ({ $eq: [left, right] });
 const missing = field => eq({ $ifNull: [field, null] }, null);
@@ -44,7 +47,7 @@ export function visitReasonStages(now) {
     eq({ $ifNull: ['$withdrawalRequest.assignedAt', null] }, { $ifNull: ['$assignedAt', null] }));
   return [
     { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: '__booking',
-      pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1 } }] } },
+      pipeline: [{ $project: { carePlanState: 1, state: 1, paymentMode: 1, paymentState: 1, bookingCode: 1, code: 1, createdAt: 1, 'checkoutSnapshot.consentAt': 1 } }] } },
     { $set: { __booking: { $first: '$__booking' } } },
     { $lookup: { from: 'employeevisitoffers', localField: '_id', foreignField: 'visitId',
       let: { unassigned, noProposal: missing('$customerScheduleConsent') }, as: '__openStaffOffers', pipeline: [
@@ -87,9 +90,14 @@ export function visitNeedsCountStages(now) {
 
 function searchStages(search) {
   const expression = { $regex: regex(search), $options: 'i' };
+  const stripped = stripBookingCodePrefix(search);
   const matches = [{ '__customer.displayName': expression }, { '__sitter.displayName': expression },
     { '__booking.bookingCode': expression }, { '__booking.code': expression }];
-  if (/^[a-f0-9]{4,24}$/iu.test(search)) matches.push({ __bookingId: { $regex: regex(search) + '$', $options: 'i' } });
+  if (stripped && stripped !== search) {
+    const strippedExpr = { $regex: regex(stripped), $options: 'i' };
+    matches.push({ '__booking.bookingCode': strippedExpr }, { '__booking.code': strippedExpr });
+  }
+  if (/^[a-f0-9]{4,24}$/iu.test(stripped)) matches.push({ __bookingId: { $regex: regex(stripped) + '$', $options: 'i' } });
   return [
     { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: '__customer', pipeline: [{ $project: { displayName: 1 } }] } },
     { $lookup: { from: 'users', localField: 'sitterId', foreignField: '_id', as: '__sitter', pipeline: [{ $project: { displayName: 1 } }] } },
@@ -99,8 +107,9 @@ function searchStages(search) {
 
 export function visitBoardPageStages({ query, now, position, oid, limit }) {
   const needs = query.tab === 'needs-action', direction = needs || !query.search ? 1 : -1;
+  const bookingChangeFilter = !needs && query.reason === 'BOOKING_CHANGE_PENDING';
   const initial = { startAt: { $type: 'date' }, endAt: { $type: 'date' }, state: { $ne: 'SUPERSEDED' },
-    ...(query.areaCode ? { areaCode: query.areaCode } : {}), ...(needs || query.reason ? candidateFilter(now) : {}) };
+    ...(query.areaCode ? { areaCode: query.areaCode } : {}), ...(needs || (query.reason && !bookingChangeFilter) ? candidateFilter(now) : {}) };
   if (needs) initial.state = { $in: ['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS', 'STAFF_CLOSED'] };
   else if (query.visitId) initial._id = oid(query.visitId);
   else if (!query.search) {
@@ -109,7 +118,28 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
   }
   const stages = [{ $match: initial }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields } }, ...visitReasonStages(now)];
   if (needs) stages.push({ $match: { '__codes.0': { $exists: true } } });
-  if (query.reason) stages.push({ $match: { __codes: query.reason } });
+  if (query.reason && !bookingChangeFilter) stages.push({ $match: { __codes: query.reason } });
+  if (bookingChangeFilter) {
+    const nowDate = new Date(now);
+    stages.push(
+      { $match: { state: { $ne: 'CANCELLED' }, $expr: { $gt: [{ $subtract: ['$startAt', BOOKING_CHANGE_WINDOW_MS] }, nowDate] } } },
+      { $lookup: {
+        from: 'bookingchangerequests',
+        let: { visitIdStr: stringId('$_id') },
+        as: '__pendingChanges',
+        pipeline: [
+          { $match: { state: 'PENDING', expiresAt: { $gt: nowDate },
+            $expr: { $and: [
+              { $in: ['$$visitIdStr', { $ifNull: ['$pendingVisitIds', []] }] },
+              { $not: [{ $in: ['$$visitIdStr', { $ifNull: ['$removedVisitIds', []] }] }] }
+            ] } } },
+          { $limit: 1 },
+          { $project: { _id: 1 } }
+        ]
+      } },
+      { $match: { '__pendingChanges.0': { $exists: true } } }
+    );
+  }
   if (query.search) stages.push(...searchStages(query.search));
   if (position) {
     const date = new Date(position.s), id = oid(position.i), compare = direction === 1 ? '$gt' : '$lt';
@@ -121,6 +151,140 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
     stages.push({ $match: { $or: after } });
   }
   stages.push({ $sort: needs ? { __at: 1, __order: 1, startAt: 1, _id: 1 } : { startAt: direction, _id: direction } },
-    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1 } });
+    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1, __booking: 1 } });
+  return stages;
+}
+
+// Read-only projection of pending UC-84 booking change requests using existing { state, expiresAt, _id } index.
+function bookingChangeActiveStages(now) {
+  const nowDate = new Date(now);
+  const activeIdStrs = {
+    $filter: {
+      input: { $ifNull: ['$pendingVisitIds', []] },
+      as: 'vid',
+      cond: { $not: [{ $in: ['$$vid', { $ifNull: ['$removedVisitIds', []] }] }] }
+    }
+  };
+  return [
+    { $match: { state: 'PENDING', expiresAt: { $gt: nowDate } } },
+    { $project: {
+      _id: 1, bookingId: 1, customerId: 1, scope: 1, version: 1, sentAt: 1, expiresAt: 1,
+      items: 1, pendingVisitIds: 1, removedVisitIds: 1,
+      __pendingIds: activeIdStrs,
+      __pendingOids: {
+        $filter: {
+          input: { $map: { input: activeIdStrs, as: 'vid', in: { $convert: { input: '$$vid', to: 'objectId', onError: null, onNull: null } } } },
+          as: 'visitOid',
+          cond: { $ne: ['$$visitOid', null] }
+        }
+      }
+    } },
+    { $match: { '__pendingOids.0': { $exists: true } } },
+    { $lookup: {
+      from: 'visits', localField: '__pendingOids', foreignField: '_id', as: '__visits',
+      pipeline: [
+        { $match: { state: { $nin: ['CANCELLED', 'SUPERSEDED'] } } },
+        { $project: { _id: 1, bookingId: 1, sitterId: 1, state: 1, version: 1, startAt: 1, endAt: 1, areaCode: 1, location: 1,
+          'snapshots.serviceName': 1, 'snapshots.serviceScope': 1, 'snapshots.pets.name': 1 } }
+      ]
+    } },
+    { $set: { __liveVisitIds: { $map: { input: '$__visits', as: 'visit', in: stringId('$$visit._id') } } } },
+    { $set: {
+      __liveItems: {
+        $filter: {
+          input: { $ifNull: ['$items', []] },
+          as: 'item',
+          cond: and(
+            { $in: ['$$item.visitId', '$__pendingIds'] },
+            { $in: ['$$item.visitId', '$__liveVisitIds'] },
+            eq({ $type: '$$item.oldStartAt' }, 'date'),
+            eq({ $type: '$$item.oldEndAt' }, 'date')
+          )
+        }
+      }
+    } },
+    { $match: { '__liveItems.0': { $exists: true } } },
+    { $set: {
+      __earliestItem: {
+        $reduce: {
+          input: '$__liveItems',
+          initialValue: null,
+          in: {
+            $cond: [
+              { $or: [
+                eq('$$value', null),
+                { $lt: ['$$this.oldStartAt', '$$value.oldStartAt'] },
+                and(eq('$$this.oldStartAt', '$$value.oldStartAt'), { $lt: ['$$this.visitId', '$$value.visitId'] })
+              ] },
+              '$$this',
+              '$$value'
+            ]
+          }
+        }
+      }
+    } },
+    { $set: {
+      __at: { $min: ['$expiresAt', { $subtract: ['$__earliestItem.oldStartAt', BOOKING_CHANGE_WINDOW_MS] }] },
+      __order: BOOKING_CHANGE_ORDER,
+      __startAt: '$__earliestItem.oldStartAt',
+      __endAt: '$__earliestItem.oldEndAt'
+    } },
+    { $match: { __at: { $gt: nowDate } } }
+  ];
+}
+
+export function bookingChangeNeedsCountStages(now) {
+  return [...bookingChangeActiveStages(now), { $count: 'total' }];
+}
+
+function bookingChangeSearchStages(search) {
+  const expression = { $regex: regex(search), $options: 'i' };
+  const stripped = stripBookingCodePrefix(search);
+  const matches = [{ '__customer.displayName': expression }, { '__sitter.displayName': expression },
+    { '__booking.bookingCode': expression }, { '__booking.code': expression }];
+  if (stripped && stripped !== search) {
+    const strippedExpr = { $regex: regex(stripped), $options: 'i' };
+    matches.push({ '__booking.bookingCode': strippedExpr }, { '__booking.code': strippedExpr });
+  }
+  if (/^[a-f0-9]{4,24}$/iu.test(stripped)) matches.push({ __bookingId: { $regex: regex(stripped) + '$', $options: 'i' } });
+  return [
+    { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', as: '__booking',
+      pipeline: [{ $project: { bookingCode: 1, code: 1 } }] } },
+    { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: '__customer', pipeline: [{ $project: { displayName: 1 } }] } },
+    { $lookup: { from: 'users', localField: '__sitterIds', foreignField: '_id', as: '__sitter', pipeline: [{ $project: { displayName: 1 } }] } },
+    { $set: { __bookingId: stringId('$bookingId') } },
+    { $match: { $or: matches } }
+  ];
+}
+
+export function bookingChangePageStages({ query, now, position, oid, limit }) {
+  const stages = [
+    ...bookingChangeActiveStages(now),
+    { $set: {
+      __leadVisit: { $first: { $filter: { input: '$__visits', as: 'visit', cond: eq(stringId('$$visit._id'), '$__earliestItem.visitId') } } },
+      __areaCodes: { $setUnion: [{ $filter: { input: { $map: { input: '$__visits', as: 'visit', in: '$$visit.areaCode' } }, as: 'area', cond: { $ne: ['$$area', null] } } }, []] },
+      __sitterIds: { $setUnion: [{ $filter: { input: { $map: { input: '$__visits', as: 'visit', in: '$$visit.sitterId' } }, as: 'sitter', cond: { $ne: ['$$sitter', null] } } }, []] }
+    } }
+  ];
+  if (query.areaCode) stages.push({ $match: { __areaCodes: query.areaCode } });
+  if (query.search) stages.push(...bookingChangeSearchStages(query.search));
+  if (position) {
+    const date = new Date(position.s), posId = oid(position.i);
+    stages.push({ $match: { $or: [
+      { __at: { $gt: date } },
+      { __at: date, __order: { $gt: position.r } },
+      { __at: date, __order: position.r, __startAt: { $gt: new Date(position.t) } },
+      { __at: date, __order: position.r, __startAt: new Date(position.t), _id: { $gt: posId } }
+    ] } });
+  }
+  stages.push(
+    { $sort: { __at: 1, __order: 1, __startAt: 1, _id: 1 } },
+    { $limit: limit + 1 },
+    { $project: {
+      _id: 1, bookingId: 1, customerId: 1, scope: 1, version: 1, sentAt: 1,
+      __kind: { $literal: 'BOOKING_CHANGE' }, __at: 1, __order: 1, __startAt: 1, __endAt: 1,
+      __visitCount: { $size: '$__liveItems' }, __leadVisit: 1, __sitterIds: 1
+    } }
+  );
   return stages;
 }

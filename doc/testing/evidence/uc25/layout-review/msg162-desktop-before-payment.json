@@ -1,0 +1,27 @@
+{
+  "id": "6b1307115cc8ef6e47c6f59d",
+  "before": 4,
+  "after": 5,
+  "saved": {
+    "state": "AWAITING_PAYMENT",
+    "paymentState": "UNPAID",
+    "amount": 158400,
+    "shifts": [
+      {
+        "id": "6b1307115cc8ef6e47c6f59f",
+        "state": "SCHEDULED",
+        "location": "HOME",
+        "requestedSitterId": "6b12f8ea5cc8ef6e47c6f4e5",
+        "consent": true,
+        "review": {
+          "code": "DIRECTED_SCHEDULE_REVIEW_REQUIRED",
+          "reason": "SERVICE_CAPABILITY_REQUIRED",
+          "at": "2026-12-04T18:31:45.265Z"
+        },
+        "pickup": null,
+        "queue": [],
+        "offers": 0
+      }
+    ]
+  }
+}

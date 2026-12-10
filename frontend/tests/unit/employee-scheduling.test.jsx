@@ -15,13 +15,24 @@ test.each([false, undefined])('dispatch omits travel requests when travel capabi
   render(<EmployeeDispatchPage api={createEmployeeSchedulingApi(withoutClosures(request))} />);
   await waitFor(() => expect(screen.queryByText('Đang tải ca…')).not.toBeInTheDocument());
 
-  expect(screen.getByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Ca đang đến điểm chăm sóc' })).not.toBeInTheDocument();
   expect(screen.queryByText('Chưa tải được các ca di chuyển.')).not.toBeInTheDocument();
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/employee-scheduling/dispatch']);
 });
 
-test('dispatch loads travel rows when travel capability is enabled', async () => {
+test('dispatch hides travel card when travel capability is enabled but empty, and shows it when travel rows exist', async () => {
+  const emptyRequest = jest.fn()
+    .mockResolvedValueOnce({ data: { items: [], visitTravelEnabled: true } })
+    .mockResolvedValueOnce({ data: { items: [], nextCursor: null } });
+  const { unmount } = render(<EmployeeDispatchPage api={createEmployeeSchedulingApi(withoutClosures(emptyRequest))} />);
+  await waitFor(() => expect(emptyRequest.mock.calls.map(([path]) => path)).toEqual([
+    '/employee-scheduling/dispatch', '/employee-scheduling/travel-visits'
+  ]));
+  expect(screen.queryByRole('heading', { name: 'Ca đang đến điểm chăm sóc' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Chưa có ca trong thời gian di chuyển.')).not.toBeInTheDocument();
+  unmount();
+
   const request = jest.fn()
     .mockResolvedValueOnce({ data: { items: [], visitTravelEnabled: true } })
     .mockResolvedValueOnce({ data: { items: [{ id: 'visit', serviceName: 'Synthetic travel row',
@@ -51,19 +62,69 @@ test.each([['HTTP 500', { status: 500 }], ['network', new Error('Offline')]])(
     render(<EmployeeDispatchPage api={createEmployeeSchedulingApi(withoutClosures(request))} />);
 
     expect(await screen.findByText('Chưa tải được các ca di chuyển.')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Hàng đợi tìm người của hệ thống' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Các ca đang di chuyển' })).not.toBeInTheDocument();
   }
 );
 
 test('Staff travel monitor pages assigned visits without exposing employee mutation controls', async () => {
   const api = { travelVisits: jest.fn().mockResolvedValueOnce({ data: { items: [{ id: 'visit', sitterId: 'employee',
-    serviceName: 'Synthetic live care', areaCode: 'HANOI', startAt: new Date(Date.now() + 60000).toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() }], nextCursor: 'next' } })
-    .mockResolvedValue({ data: { items: [] } }) };
+    serviceName: 'Synthetic live care', areaCode: 'HANOI', startAt: '2026-12-05T02:47:00Z', endAt: '2026-12-05T03:47:00Z' }], nextCursor: 'next' } })
+    .mockResolvedValue({ data: { items: [], nextCursor: null } }) };
   render(<StaffTravelMonitor api={api} />);
   expect(await screen.findByText('Synthetic live care')).toBeInTheDocument();
+  expect(screen.getByText('05/12/2026 09:47')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Chia sẻ vị trí' })).not.toBeInTheDocument();
+  const pagination = screen.getByRole('navigation', { name: 'Phân trang ca di chuyển' });
+  const tableRegion = screen.getByRole('region', { name: 'Các ca đang di chuyển' });
+  expect(tableRegion.nextElementSibling).toBe(pagination);
   fireEvent.click(screen.getByRole('button', { name: 'Trang ca di chuyển sau' }));
   await waitFor(() => expect(api.travelVisits).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next' })));
+  expect(screen.getByRole('navigation', { name: 'Phân trang ca di chuyển' })).toBeInTheDocument();
+});
+
+test('Staff travel monitor hides the whole card when empty and hides pagination on a single page', async () => {
+  const emptyApi = { travelVisits: jest.fn().mockResolvedValue({ data: { items: [], nextCursor: null } }) };
+  const { unmount } = render(<StaffTravelMonitor api={emptyApi} />);
+  await waitFor(() => expect(emptyApi.travelVisits).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('heading', { name: 'Ca đang đến điểm chăm sóc' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Chưa có ca trong thời gian di chuyển.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Phân trang ca di chuyển' })).not.toBeInTheDocument();
+  unmount();
+
+  const singlePageApi = { travelVisits: jest.fn().mockResolvedValue({ data: { items: [{ id: 'visit-1', sitterId: 'employee',
+    serviceName: 'Single travel row', areaCode: 'HANOI', startAt: '2026-12-05T02:47:00Z', endAt: '2026-12-05T03:47:00Z' }], nextCursor: null } }) };
+  render(<StaffTravelMonitor api={singlePageApi} />);
+  expect(await screen.findByText('Single travel row')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Ca đang đến điểm chăm sóc' })).toBeVisible();
+  expect(screen.queryByRole('navigation', { name: 'Phân trang ca di chuyển' })).not.toBeInTheDocument();
+});
+
+test('Staff travel monitor maps known areaCode to Vietnamese area name and keeps unknown code as-is', async () => {
+  const workAreas = [{ code: 'DISTRICT_DONG_DA', label: 'Khu vực Đống Đa' }];
+  const api = {
+    travelVisits: jest.fn().mockResolvedValue({
+      data: {
+        items: [
+          { id: 'visit-known', sitterId: 'emp-1', sitterName: 'Lê Hoàng An', serviceName: 'Dắt chó đi dạo', areaCode: 'DISTRICT_DONG_DA', startAt: '2026-12-05T09:00:00Z', endAt: '2026-12-05T09:30:00Z' },
+          { id: 'visit-unknown', sitterId: 'emp-2', sitterName: 'Phạm Thu Hà', serviceName: 'Chăm sóc tại nhà', areaCode: 'UNKNOWN_AREA_99', startAt: '2026-12-05T09:10:00Z', endAt: '2026-12-05T09:40:00Z' }
+        ],
+        nextCursor: null
+      }
+    })
+  };
+  const { unmount } = render(<StaffTravelMonitor api={api} workAreas={workAreas} />);
+  expect(await screen.findByText('Khu vực Đống Đa')).toBeVisible();
+  expect(screen.queryByText('DISTRICT_DONG_DA')).not.toBeInTheDocument();
+  expect(screen.getByText('UNKNOWN_AREA_99')).toBeVisible();
+  unmount();
+
+  const request = jest.fn()
+    .mockResolvedValueOnce({ data: { items: [], visitTravelEnabled: true, workAreas } })
+    .mockResolvedValueOnce({ data: { items: [{ id: 'visit-page', sitterName: 'Lê Hoàng An', serviceName: 'Dắt chó đi dạo', areaCode: 'DISTRICT_DONG_DA', startAt: '2026-12-05T09:00:00Z', endAt: '2026-12-05T09:30:00Z' }] } });
+  render(<EmployeeDispatchPage api={createEmployeeSchedulingApi(withoutClosures(request))} />);
+  expect(await screen.findByText('Khu vực Đống Đa')).toBeVisible();
+  expect(screen.queryByText('DISTRICT_DONG_DA')).not.toBeInTheDocument();
 });
 const fixture = () => ({
   offers: jest.fn().mockResolvedValue({ data: { items: [{ id: 'offer', version: 2, canRespond: true, serviceName: 'Chăm sóc tại gia',
@@ -103,32 +164,35 @@ test('uncertain invitation response freezes other commands and repeats exactly t
   expect(await screen.findByText('Bạn đã nhận buổi ngày 03/11/2026 lúc 09:00.')).toBeVisible();
 });
 
-test('Staff sees automatic search and only intervenes on a dispatch escalation', async () => {
-  const api = fixture(); api.queue.mockResolvedValue({ data: { items: [
-    { id: 'searching', serviceName: 'Ca hệ thống', dispatchState: 'SYSTEM_SEARCHING', startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T02:00:00Z' },
-    { id: 'review', serviceName: 'Ca cần xử lý', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED', startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z' }
-  ] } });
-  render(<EmployeeDispatchPage api={api} />);
-  expect(await screen.findByText('Hệ thống đang tìm người')).toBeInTheDocument();
+test('Staff sees automatic search in Tất cả buổi and only intervenes on a dispatch escalation', async () => {
+  const api = fixture();
+  const searching = { id: 'searching', bookingId: '6720a1b2c3d4e5f6a7b8c801', serviceName: 'Ca hệ thống', state: 'SCHEDULED', dispatchState: 'SYSTEM_SEARCHING', startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T02:00:00Z' };
+  const review = { id: 'review', bookingId: '6720a1b2c3d4e5f6a7b8c802', serviceName: 'Ca cần xử lý', state: 'SCHEDULED', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED', startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z', reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }] };
+  api.queue.mockResolvedValue({ data: { items: [searching, review] } });
+  api.visitBoard = jest.fn(async params => params.tab === 'all'
+    ? { data: { tab: 'all', counts: { needsAction: 1 }, items: [searching, review], hasMore: false } }
+    : { data: { tab: 'needs-action', counts: { needsAction: 1 }, items: [review], hasMore: false } });
+  render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
+  expect(await screen.findByText('Ca cần xử lý')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Xác nhận kế hoạch' })).not.toBeInTheDocument();
   expect(api.plans).not.toHaveBeenCalled(); expect(api.finalize).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', {name:'Xem / xử lý'}));
-  fireEvent.click(screen.getByRole('button', { name: 'Thử tìm lại' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Giao người' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi mời tự động' }));
   await waitFor(() => expect(api.invite).toHaveBeenCalledWith('review', 3, expect.any(String), undefined));
 });
 
 test('Staff sees MSG91 after sending an offer with the server deadline, including after retry', async () => {
   const api = fixture(), sitterId = 'b'.repeat(24);
-  api.queue.mockResolvedValue({ data: { items: [
-    { id: 'review', serviceName: 'Ca cần xử lý', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED',
-      startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z' }
-  ] } });
+  const review = { id: 'review', bookingId: '6720a1b2c3d4e5f6a7b8c802', serviceName: 'Ca cần xử lý', state: 'SCHEDULED', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED',
+    startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z', reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }] };
+  api.queue.mockResolvedValue({ data: { items: [review] } });
+  api.visitBoard = jest.fn().mockResolvedValue({ data: { tab: 'needs-action', counts: { needsAction: 1 }, items: [review], hasMore: false } });
   api.candidates = jest.fn().mockResolvedValue({ data: { items: [{ sitterId, displayName: 'Nhật Hạ', employmentType: 'PART_TIME' }] } });
   api.invite.mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValueOnce({ data: {
     state: 'PENDING', sitterId, invitations: [{ sitterId, deadline: '2026-11-02T05:07:00Z' }]
   } });
   render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Xem / xử lý' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Giao người' }));
   fireEvent.click(await screen.findByRole('radio', { name: /Nhật Hạ/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại yêu cầu' }));
@@ -139,11 +203,11 @@ test('Staff sees MSG91 after sending an offer with the server deadline, includin
 test('legacy dispatch fallback button "Mời người đã chọn" omits DIRECT_ASSIGN', async () => {
   const api = fixture();
   const sitterId = 'a'.repeat(24);
-  api.queue.mockResolvedValue({ data: { items: [
-    { id: 'review', serviceName: 'Ca cần xử lý', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED', startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z' }
-  ] } });
+  const review = { id: 'review', bookingId: '6720a1b2c3d4e5f6a7b8c802', serviceName: 'Ca cần xử lý', state: 'SCHEDULED', version: 3, dispatchState: 'NEEDS_STAFF', reviewCode: 'STAFF_REVIEW_REQUIRED', startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z', reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }] };
+  api.queue.mockResolvedValue({ data: { items: [review] } });
+  api.visitBoard = jest.fn().mockResolvedValue({ data: { tab: 'needs-action', counts: { needsAction: 1 }, items: [review], hasMore: false } });
   render(<MemoryRouter><EmployeeDispatchPage api={api} selectedSitter={sitterId} /></MemoryRouter>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Xem / xử lý' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Giao người' }));
   fireEvent.click(screen.getByRole('button', { name: 'Mời người đã chọn' }));
   await waitFor(() => expect(api.invite).toHaveBeenCalledWith('review', 3, expect.any(String), sitterId));
 });
@@ -153,11 +217,14 @@ test.each([
   ['PAYMENT_REQUIRED', 'Chưa xác nhận được khoản thanh toán của lịch đặt nên chưa gửi được lời mời.'],
   ['VISIT_UNAVAILABLE', 'Lịch đặt chưa ở trạng thái gửi được lời mời.']
 ])('Staff reads why a released visit could not be offered again (%s)', async (reviewCode, text) => {
-  const api = fixture(); api.queue.mockResolvedValue({ data: { items: [
-    { id: 'released', serviceName: 'Ca được trả ra', version: 2, dispatchState: 'NEEDS_STAFF', reviewCode, startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z' }
-  ] } });
-  render(<EmployeeDispatchPage api={api} />);
-  expect(await screen.findByText(text)).toBeInTheDocument();
+  const api = fixture();
+  const released = { id: 'released', bookingId: '6720a1b2c3d4e5f6a7b8c803', serviceName: 'Ca được trả ra', state: 'SCHEDULED', version: 2, dispatchState: 'NEEDS_STAFF', reviewCode, startAt: '2026-11-03T03:00:00Z', endAt: '2026-11-03T04:00:00Z', reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }] };
+  api.queue.mockResolvedValue({ data: { items: [released] } });
+  api.visitBoard = jest.fn().mockResolvedValue({ data: { tab: 'needs-action', counts: { needsAction: 1 }, items: [released], hasMore: false } });
+  render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Giao người' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent(text);
 });
 
 test('two registration adapters use separate endpoints, cookie transport, shared expected versions and stable keys', async () => {
@@ -197,14 +264,14 @@ test('customer confirmation keeps the same slot and key after an unknown acknowl
 
 test('overdue system visit proposes precise area and future time without inviting an expired shift', async () => {
   const api = fixture(), sitterId = '123456789012345678901234';
-  api.queue.mockResolvedValue({ data: { workAreas: [{ code: 'CITY_HANOI', label: 'Hà Nội' }, { code: 'DISTRICT_HAI_BA_TRUNG', label: 'Hai Bà Trưng', parentCode: 'CITY_HANOI' }], items: [
-    { id: 'past', serviceName: 'Ca quá hạn', version: 4, areaCode: 'CITY_HANOI', location: 'HOME', dispatchState: 'NEEDS_STAFF', reviewCode: 'SHIFT_START_REACHED', startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T02:00:00Z' }
-  ] } });
+  const past = { id: 'past', bookingId: '6720a1b2c3d4e5f6a7b8c804', serviceName: 'Ca quá hạn', state: 'SCHEDULED', version: 4, areaCode: 'CITY_HANOI', location: 'HOME', dispatchState: 'NEEDS_STAFF', reviewCode: 'SHIFT_START_REACHED', startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T02:00:00Z', reasons: [{ code: 'NO_SITTER_24H', late: true, ms: 60000 }] };
+  api.queue.mockResolvedValue({ data: { workAreas: [{ code: 'CITY_HANOI', label: 'Hà Nội' }, { code: 'DISTRICT_HAI_BA_TRUNG', label: 'Hai Bà Trưng', parentCode: 'CITY_HANOI' }], items: [past] } });
+  api.visitBoard = jest.fn().mockResolvedValue({ data: { tab: 'needs-action', counts: { needsAction: 1 }, items: [past], hasMore: false } });
   api.candidates = jest.fn().mockResolvedValue({ data: { items: [{ sitterId, displayName: 'Nhân viên phù hợp' }], startAt: '2026-11-10T02:00:00.000Z', areaCode: 'DISTRICT_HAI_BA_TRUNG' } });
   api.propose = jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { id: 'proposal' } });
   render(<MemoryRouter><EmployeeDispatchPage api={api} /></MemoryRouter>);
   expect(await screen.findByText('Ca quá hạn')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Thử tìm lại' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Gửi mời tự động' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', {name:'Đổi lịch với khách'}));
   fireEvent.click(screen.getByText('Đề xuất lịch hoặc người thay thế'));
   fireEvent.change(screen.getByLabelText(/Bắt đầu đề xuất/), { target: { value: '2026-11-10T09:00' } });

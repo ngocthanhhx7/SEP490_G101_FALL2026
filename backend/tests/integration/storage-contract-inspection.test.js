@@ -10,6 +10,8 @@ import { catalogProvenanceValidator } from '../../src/models/catalog-change-prov
 import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config/environment.js';
 import { provisionDeploymentStorage } from '../../src/services/deployment-storage.service.js';
+import { provisionCustomerTierStorage } from '../../src/services/customer-tier-storage.service.js';
+import { CUSTOMER_TIER_COLLECTIONS } from '../../src/models/customer-tier.model.js';
 import { rawOperationalCollectionOptions } from '../../src/models/raw-operational.storage.js';
 
 let replica, connection;
@@ -158,4 +160,24 @@ test('selected EMPLOYEE target runtime is inspected without jobs, providers, pro
   expect(report.checkedIndexes).toBeGreaterThan(100);
   expect(commands.every(name => ['listCollections', 'listIndexes', 'getMore', 'killCursors'].includes(name))).toBe(true);
   expect(Object.values(connection.models).some(model => model.collection.name === 'earningaccrualtasks')).toBe(false);
+});
+
+test('inspects native tier job uniqueness and expiry only when its storage profile enables the job', async () => {
+  const manifest = buildStorageContractManifest({ connection, env: { CUSTOMER_TIER_JOB_ENABLED: 'true' } });
+  expect(manifest.collections.map(row => row.name)).toEqual(Object.values(CUSTOMER_TIER_COLLECTIONS).sort());
+  expect((await inspect(manifest)).critical.filter(row => row.code === 'COLLECTION_MISSING')).toHaveLength(4);
+
+  await provisionCustomerTierStorage(connection);
+  const results = connection.db.collection(CUSTOMER_TIER_COLLECTIONS.results);
+  await results.insertOne({ runId: 'synthetic-run', customerId: 'synthetic-customer' });
+  const before = await results.findOne();
+  expect(await inspect(manifest)).toMatchObject({ state: 'READY', checkedCollections: 4, checkedIndexes: 2 });
+  await connection.db.command({ collMod: results.collectionName, index: { name: 'customer_tier_result_expiry', expireAfterSeconds: 30 } });
+  expect(await inspect(manifest)).toMatchObject({ state: 'NOT_READY',
+    critical: expect.arrayContaining([
+      expect.objectContaining({ collection: results.collectionName, code: 'INDEX_OPTIONS_DRIFT', differences: ['expireAfterSeconds'] }),
+      expect.objectContaining({ collection: results.collectionName, code: 'UNMATCHED_INDEX' })
+    ]) });
+  expect(await results.findOne()).toEqual(before);
+  expect(buildStorageContractManifest({ connection }).collections).toEqual([]);
 });

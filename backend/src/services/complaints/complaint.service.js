@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { hasRole, isSingleRole } from '../../utils/roles.js';
+import { hasRole } from '../../utils/roles.js';
 import { AppError } from '../../utils/app-error.js';
 import {
   complaintId, commandKey, invalid, MEDIA_ID, normalizeDecision, normalizeList,
@@ -9,6 +9,7 @@ import {
   APPEAL_WINDOW_MS, COMPLAINT_SCHEMA_VERSION, COMPLAINT_WINDOW_MS, complaintFinalAt, complaintState,
   instant, visitCompletion
 } from './complaint-lifecycle.js';
+import { complaintCodeMonth } from './complaint-code.service.js';
 import { bookingSummary, complaintCode, safeComplaint, visitSummary } from './complaint-projection.js';
 import { legacyCommandFingerprint, legacySubmitFingerprint } from './complaint-legacy-replay.js';
 
@@ -31,11 +32,15 @@ function authorizeRole(actor, role) {
   if (!hasRole(actor.roles, role)) fail(403, 'FORBIDDEN', 'Complaint action is forbidden');
 }
 
-function authorizeRead(actor, record, booking, visit) {
+function authorizeReader(actor) {
+  if (!hasRole(actor.roles, 'STAFF') && !hasRole(actor.roles, 'CUSTOMER')) {
+    fail(403, 'FORBIDDEN', 'Complaint action is forbidden');
+  }
+}
+
+function authorizeRead(actor, record, booking) {
   if (hasRole(actor.roles, 'STAFF')) return;
   if (hasRole(actor.roles, 'CUSTOMER') && !booking.counterProfileHidden && !record.counterProfileHidden && booking.customerId === actor.userId) return;
-  if (hasRole(actor.roles, 'PET_SITTER') && visit?.sitterId === actor.userId
-    && (!record.sitterId || record.sitterId === actor.userId)) return;
   notFound();
 }
 
@@ -155,13 +160,13 @@ export function createComplaintService({ repository, billing, readImage, clock =
     if (record.orderId) {
       const order = await tx.getOrder(record.orderId);
       if (!order || order.customerId !== record.customerId) notFound();
-      authorizeRead(actor, record, order, null);
+      authorizeRead(actor, record, order);
       return { record, order, booking: null, visit: null };
     }
     const visit = record.visitId ? await tx.getVisit(record.visitId) : null;
     if (record.visitId && (!visit || visit.bookingId !== record.bookingId)) notFound();
     const booking = await loadBooking(tx, record.bookingId);
-    authorizeRead(actor, record, booking, visit);
+    authorizeRead(actor, record, booking);
     return { record, booking, visit };
   }
 
@@ -192,6 +197,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     const operation = target.scope === 'BOOKING' ? 'COMPLAINT_SUBMIT_BOOKING' : 'COMPLAINT_SUBMIT';
     const identity = { actorRef: actor.userId, resourceRef: target.visitId ?? target.bookingId, operation, key };
     const legacyFingerprint = legacySubmitFingerprint(input, expected);
+    let allocated = null;
     return run(async tx => {
       const asOf = now();
       const visit = target.visitId ? await tx.getVisit(target.visitId) : null;
@@ -214,8 +220,13 @@ export function createComplaintService({ repository, billing, readImage, clock =
       await tx.assertEvidence(payload.evidenceRefs, actor.userId);
       const id = randomUUID();
       await tx.changeHold(booking, id, actor.userId);
+      const yymm = complaintCodeMonth(asOf);
+      if (!allocated || allocated.yymm !== yymm) {
+        const code = typeof tx.nextComplaintCode === 'function' ? await tx.nextComplaintCode(asOf) : complaintCode(id);
+        allocated = { yymm, code };
+      }
       const record = await tx.createComplaint({
-        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: complaintCode(id),
+        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: allocated.code,
         ...payload, bookingId: booking.id, customerId: actor.userId, sitterId: visit?.sitterId ?? null,
         state: 'OPEN', billState: 'ON_HOLD', version: 0, objectionCount: 0,
         createdAt: asOf, updatedAt: asOf, openedAt: asOf
@@ -236,6 +247,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
     const payload = normalizeSubmission(input);
     const fingerprint = hash(payload);
     const identity = { actorRef: actor.userId, resourceRef: orderRef, operation: 'COMPLAINT_SUBMIT_ORDER', key: commandKey(idempotencyKey) };
+    let allocated = null;
     return run(async tx => {
       const asOf = now();
       const order = await tx.getOrder(orderRef);
@@ -249,8 +261,13 @@ export function createComplaintService({ repository, billing, readImage, clock =
       enforceEligibility(deadline(instant(order.deliveredAt), asOf, isOpen(records, null, asOf), null, 'ORDER_DELIVERED'));
       await tx.assertEvidence(payload.evidenceRefs, actor.userId);
       const id = randomUUID();
+      const yymm = complaintCodeMonth(asOf);
+      if (!allocated || allocated.yymm !== yymm) {
+        const code = typeof tx.nextComplaintCode === 'function' ? await tx.nextComplaintCode(asOf) : complaintCode(id);
+        allocated = { yymm, code };
+      }
       const record = await tx.createComplaint({
-        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: complaintCode(id),
+        id, kind: 'COMPLAINT', complaintSchemaVersion: COMPLAINT_SCHEMA_VERSION, code: allocated.code,
         ...payload, scope: 'ORDER', orderId: orderRef, customerId: actor.userId, state: 'OPEN', version: 0,
         objectionCount: 0, createdAt: asOf, updatedAt: asOf, openedAt: asOf
       });
@@ -284,6 +301,7 @@ export function createComplaintService({ repository, billing, readImage, clock =
 
   async function get({ actor, complaintId: id, proposalOnly = false }) {
     authenticate(actor, now());
+    authorizeReader(actor);
     if (proposalOnly) authorizeRole(actor, 'ADMIN');
     return run(async tx => {
       const { record, booking, visit, order } = await loadCase(tx, actor, complaintId(id), { includeIncident: proposalOnly });
@@ -312,10 +330,9 @@ export function createComplaintService({ repository, billing, readImage, clock =
 
   async function list({ actor, query = {}, proposals = false }) {
     authenticate(actor, now());
+    authorizeReader(actor);
     if (proposals) authorizeRole(actor, 'ADMIN');
-    if (!isSingleRole(actor.roles)) fail(403, 'FORBIDDEN', 'Complaint action is forbidden');
-    const sitter = hasRole(actor.roles, 'PET_SITTER');
-    const options = normalizeList(query, { sitter, proposals });
+    const options = normalizeList(query, { proposals });
     const asOf = now();
     try {
       const result = await repository.listComplaints({ actor, asOf, ...options });

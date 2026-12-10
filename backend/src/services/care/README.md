@@ -1,10 +1,25 @@
 # Care instructions and handover
 
+UC-44: `visit-care-instructions.service.js` khoá các việc trong
+`snapshots.serviceTasks` cùng `pet-condition`; tên và cờ bắt buộc lấy từ bản sao
+chốt lúc đặt, kể cả việc dịch vụ không bắt buộc. Buổi cũ hoặc dịch vụ chưa có
+việc giữ `service-scope` rồi `pet-condition`. Mã `service-*` hay `pet-condition`
+không thuộc danh sách khoá của buổi bị từ chối với `VALIDATION_FAILED`.
+Khách chỉ bổ sung việc, tổng số sau khi khôi phục việc khoá không quá 30.
+Áp dụng cho buổi sau chỉ sao chép việc khách thêm; từng buổi giữ bản sao dịch
+vụ riêng. Lưu hướng dẫn cập nhật checklist dẫn xuất nhưng không ghi đè
+`snapshots.serviceTasks`. Với VERSIONED, `additionalCareChecklist` loại toàn
+bộ việc khoá, giữ quy trình và danh sách việc khách dặn thêm tách biệt.
+
 `assigned-care.service.js` reads immutable checkout care snapshots for the
-current active assigned employee. It stores an acknowledgement bound to employee
-and snapshot hash; private access notes require that acknowledgement, an active
-booking/assignment, confirmed replacement handover and the window from one hour
-before the visit until check-out. The scheduled end alone does not revoke access.
+current active assigned employee. When projecting `pets`, it enriches each
+entry in memory with `breedName` resolved from `Pet` and `PetBreed` without
+altering `visit.snapshots.care` or its snapshot version digest. It stores an acknowledgement bound to employee
+and snapshot hash. Home access notes open only to the Pet Sitter assigned to an
+`ASSIGNED` or `IN_PROGRESS` visit of an active booking, after a replacement has
+confirmed the handover, from one hour before the visit until check-out. The
+acknowledgement is not required to read the notes; it still gates check-in.
+The scheduled end alone does not revoke access.
 It does not rebuild legacy visits from mutable owner profiles. Owner
 declarations remain unverified medical information. This read/acknowledgement
 runtime does not replace the legacy instruction-revision adapter below.
@@ -46,6 +61,11 @@ Bulk care-instruction updates carry the selected visit's version and the exact
 IDs/versions of the later visits shown to the customer. A changed target or
 crossed two-hour cutoff requires a fresh view and confirmation before writes.
 Each target keeps the locked task labels from its own visit snapshot.
+Bulk UC-40 revisions apply only to later eligible visits with the same set of
+pet IDs; the server rejects a mismatched target list or a foreign pet ID.
+Medication notes remain informational (LI-03); explicit administration task
+wording is rejected by the input validator. Free-text validation is not clinical
+or semantic verification of every possible instruction.
 
 For a visit with a published workflow, the execution checklist contains only
 customer-added tasks. Checkout verifies their required items along with the
@@ -53,9 +73,20 @@ published workflow gates. A replacement sitter sees the additional tasks before
 the handover acknowledgement applies to the current instruction version.
 
 `assigned-care.service.js` records successful opens of nonempty home access notes
-as `VisitAccessNotesViewed` in existing scheduling events. `access-note-audit.service.js`
-lists the event metadata for Admin. No note text is written to the event or returned
-by the audit reader.
+as `VisitAccessNotesViewed` in existing scheduling events with `actorRole`
+(`PET_SITTER`, while schema enum reserves `STAFF` and `ADMIN`), rejecting reads
+before the one-hour window, before confirmed handover, or once `checkOutAt` is
+recorded. `access-note-audit.service.js` lists the newest-first event metadata
+for Admin with `search` (booking code, customer name, or accessor name),
+inclusive Vietnam-date `from`/`to`, `role` (`PET_SITTER` including legacy rows
+without `actorRole`, or `STAFF`), `visitId`, `cursor`, and `kind`. No note text
+is written to the event or returned by the audit reader, and no update/delete
+endpoints are exposed.
 
-Audit display resolves the actor name and current visit/booking context by ID for
-the current page only. The event remains the source of who opened and when.
+Audit display resolves the actor name, customer name, and current visit/booking
+context by ID. When `search` is supplied, `access-note-audit.service.js` joins
+`visits`, `bookings`, and `users` inside MongoDB aggregation before applying
+`$limit: limit + 1` so cursor pagination never truncates candidates. Explicit
+`bookingCode`/`code` values are preserved, and bookings without one format as
+`#<last8Upper>` consistently with customer/staff booking views. The event
+remains the source of who opened, with what role, and when.

@@ -1,7 +1,7 @@
 import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
+import { RECORDED_REFUND_STATES } from '../../constants/booking-policy.js';
 
-const ACTIVE_REFUND_STATES = new Set(['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID']);
 const oid = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value) ? new Types.ObjectId(value) : null;
 const money = value => Number.isSafeInteger(value) && value >= 0;
 
@@ -31,12 +31,14 @@ export function createBookingRefundBilling({ connection }) {
     if (receipt.receiptMoney?.currency !== 'VND' || !money(receipt.receiptMoney?.amountVnd)) return null;
     const paidAmountVnd = receipt.receiptMoney.amountVnd;
 
-    const refunds = await col('refunds').find({ bookingId: id }, options).limit(1001).toArray();
+    // A late transfer was never applied to this booking's verified receipt.
+    const refunds = await col('refunds').find({ bookingId: { $in: [id, bookingId] }, sourceType: { $ne: 'PAYOS_LATE_PAYMENT' } },
+      options).limit(1001).toArray();
     if (refunds.length > 1000) return null;
     let approvedTotalVnd = 0;
     for (const row of refunds) {
       const status = row.state ?? row.status;
-      if (!ACTIVE_REFUND_STATES.has(status)) continue;
+      if (!RECORDED_REFUND_STATES.includes(status)) continue;
       if (!money(row.amountVnd)) return null;
       approvedTotalVnd += row.amountVnd;
       if (!Number.isSafeInteger(approvedTotalVnd)) return null;
@@ -115,5 +117,43 @@ export function createBookingRefundBilling({ connection }) {
     return { applied: true, refundId: null };
   }
 
-  return Object.freeze({ read, applyAdjustment });
+  async function recordNoService({ visit, actorId, reason, at, session }) {
+    const booking = await col('bookings').findOne({ _id: visit.bookingId }, { session });
+    if (!booking) return false;
+    const basis = await read({ bookingId: String(booking._id), session });
+    if (!basis) return false;
+
+    const visitPriceVnd = booking.visitIds?.length === 1
+      ? basis.basisAmountVnd
+      : visit.snapshots?.employeeServiceNetVnd;
+    if (!money(visitPriceVnd) || visitPriceVnd > basis.basisAmountVnd) return false;
+
+    const visitId = String(visit._id);
+    const refundId = `no-service:${visitId}`;
+    const prior = await col('refunds').findOne({ _id: refundId }, { session, projection: { amountVnd: 1 } });
+    if (prior) return prior.amountVnd === visitPriceVnd;
+
+    const amountVnd = Math.min(visitPriceVnd, basis.billTotalVnd);
+    if (amountVnd > 0) {
+      await col('refunds').insertOne({
+        _id: refundId,
+        bookingId: booking._id,
+        visitId: visit._id,
+        customerId: booking.customerId,
+        sourceType: 'VISIT_NO_SERVICE',
+        sourceRef: { type: 'VISIT_NO_SERVICE', id: visitId },
+        currency: 'VND',
+        amountVnd,
+        state: 'RECORDED',
+        disposition: 'ACCOUNTING_REFUND',
+        reason,
+        decidedBy: actorId,
+        recordedAt: at,
+        version: 0
+      }, { session });
+    }
+    return amountVnd === visitPriceVnd;
+  }
+
+  return Object.freeze({ read, applyAdjustment, recordNoService });
 }

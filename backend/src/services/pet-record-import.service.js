@@ -46,7 +46,7 @@ export function createPetRecordImport({ config, fetchImpl = globalThis.fetch, ti
       if (candidate?.finishReason !== 'STOP') fail(502, 'INVALID_PET_RECORD_RESULT');
       let result;
       try { result = JSON.parse(candidate.content.parts.map(part => part.text || '').join('')); } catch { fail(502, 'INVALID_PET_RECORD_RESULT'); }
-      if (!Array.isArray(result.entries) || result.entries.length > 8 || !Array.isArray(result.warnings) || result.warnings.length > 8) fail(502, 'INVALID_PET_RECORD_RESULT');
+      if (!Array.isArray(result.entries) || result.entries.length > fields.length || !Array.isArray(result.warnings) || result.warnings.length > 8) fail(502, 'INVALID_PET_RECORD_RESULT');
       const seen = new Set();
       const entries = result.entries.map(entry => {
         if (!fields.includes(entry.field) || seen.has(entry.field) || !['KNOWN', 'UNKNOWN'].includes(entry.status) || typeof entry.value !== 'string' || (entry.status === 'KNOWN' ? !entry.value.trim() : entry.value !== '') || entry.value.length > 2000 || typeof entry.sourceText !== 'string' || !entry.sourceText.trim() || entry.sourceText.length > 400 || !Number.isSafeInteger(entry.page) || entry.page < 1 || entry.page > 1000) fail(502, 'INVALID_PET_RECORD_RESULT');

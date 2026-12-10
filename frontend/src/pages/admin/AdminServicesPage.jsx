@@ -8,34 +8,56 @@ import './admin-services.css';
 const SPECIES = [{ value: 'DOG', label: 'Chó' }, { value: 'CAT', label: 'Mèo' }];
 const LOCATIONS = [{ value: 'HOME', label: 'Tại nhà' }, { value: 'FACILITY', label: 'Tại cửa hàng' }, { value: 'OUTDOOR', label: 'Ngoài trời' }];
 const serviceLocations = service => service?.presentation?.locations ?? service?.locations ?? [];
+const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
 function ServiceLocationsForm({ service, apiRequest, onSaved }) {
   const [locations, setLocations] = useState(() => serviceLocations(service));
   const [reason, setReason] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const save = async event => {
     event.preventDefault();
-    if (!locations.length || pending) return;
+    if (pending) return;
+    const nextErrors = {};
+    const trimmedReason = reason.trim();
+    if (!locations.length) nextErrors.locations = REQUIRED_MESSAGE;
+    if (!trimmedReason) nextErrors.reason = REQUIRED_MESSAGE;
+    else if (trimmedReason.length < 3 || trimmedReason.length > 500) nextErrors.reason = 'Nhập lý do từ 3 đến 500 ký tự.';
+    if (Object.keys(nextErrors).length) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+    setFieldErrors({});
     setPending(true); setFeedback(null);
     try {
       const response = await apiRequest('/services/admin/' + service.id + '/locations', {
-        method: 'PUT', body: { locations, expectedVersion: service.latestVersion ?? service.version, reason: reason.trim() }
+        method: 'PUT', body: { locations, expectedVersion: service.latestVersion ?? service.version, reason: trimmedReason }
       });
       if (response.pending) setFeedback('Yêu cầu đang xử lý. Tải lại để xác nhận.');
       else { setReason(''); onSaved(); }
     } catch (error) { setFeedback(getErrorMessage(error)); }
     finally { setPending(false); }
   };
-  return <form className="admin-service-form" onSubmit={save}>
-    <fieldset className="admin-service-species"><legend>Nơi làm</legend>
-      {LOCATIONS.map(item => <label key={item.value}><input type="checkbox" checked={locations.includes(item.value)}
-        onChange={event => setLocations(previous => event.target.checked ? [...previous, item.value] : previous.filter(value => value !== item.value))} />{item.label}</label>)}
-    </fieldset>
+  return <form className="admin-service-form" noValidate onSubmit={save}>
+    <div className="pwc-field">
+      <fieldset className="admin-service-species" aria-invalid={fieldErrors.locations ? true : undefined}><legend>Nơi làm <span aria-hidden="true">*</span></legend>
+        {LOCATIONS.map(item => <label key={item.value}><input type="checkbox" checked={locations.includes(item.value)}
+          onChange={event => {
+            setLocations(previous => event.target.checked ? [...previous, item.value] : previous.filter(value => value !== item.value));
+            if (fieldErrors.locations) setFieldErrors(previous => ({ ...previous, locations: undefined }));
+          }} />{item.label}</label>)}
+      </fieldset>
+      {fieldErrors.locations && <p className="pwc-field-error" role="alert">{fieldErrors.locations}</p>}
+    </div>
     <p>Khách đặt online tại nhà hoặc ngoài trời theo nơi làm đã chọn, khi dịch vụ, chính sách và giá đã công bố. Lịch tại cửa hàng tiếp tục theo luồng chuyên biệt.</p>
-    {!locations.length && <p>Chọn ít nhất một nơi làm.</p>}
-    <Input label="Lý do thay đổi nơi làm" required minLength={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
+    <Input label="Lý do thay đổi nơi làm" required minLength={3} maxLength={500} value={reason}
+      error={fieldErrors.reason}
+      onChange={event => {
+        setReason(event.target.value);
+        if (fieldErrors.reason) setFieldErrors(previous => ({ ...previous, reason: undefined }));
+      }} />
     {feedback && <Notice state="error" title="Chưa hoàn tất">{feedback}</Notice>}
-    <Button type="submit" disabled={!locations.length} loading={pending}>Lưu nơi làm</Button>
+    <Button type="submit" loading={pending}>Lưu nơi làm</Button>
   </form>;
 }
 const STATES = [

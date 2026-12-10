@@ -59,7 +59,11 @@ function makeReceipt({ data, eventId, orderCode, receivedAt }) {
 // A prepaid product order is paid through the same webhook as a booking. Its intent says `kind: 'PRODUCT_ORDER'` and
 // reports `orderState` instead of `bookingState`; a booking intent has no kind and is handled exactly as before.
 const isOrderIntent = intent => intent?.kind === 'PRODUCT_ORDER';
-const kindOf = intent => (isOrderIntent(intent) || intent?.kind === 'COUNTER_BOOKING' ? { kind: intent.kind } : {});
+const kindOf = intent => (
+  isOrderIntent(intent) || intent?.kind === 'COUNTER_BOOKING' || intent?.kind === 'GROOMING_PAYMENT'
+    ? { kind: intent.kind }
+    : {}
+);
 
 function reconcile(reason, intent) {
   return {
@@ -78,8 +82,8 @@ function classifyReceipt({ data, orderCode, receipt, intent, receivedAt }) {
   if (!Number.isSafeInteger(data.amount) || data.amount <= 0) return reconcile('INVALID_AMOUNT', intent);
   if (data.currency !== EXPECTED_CURRENCY) return reconcile('CURRENCY_MISMATCH', intent);
   const successful = data.code === SUCCESS_CODE;
-  const regularBooking = !isOrderIntent(intent) && intent.kind !== 'COUNTER_BOOKING';
-  if (!successful && (!regularBooking || !/^\d{2}$/u.test(receipt.providerCode ?? '')))
+  const allowsFailedAttempt = !isOrderIntent(intent) && intent.kind !== 'COUNTER_BOOKING';
+  if (!successful && (!allowsFailedAttempt || !/^\d{2}$/u.test(receipt.providerCode ?? '')))
     return reconcile('PROVIDER_PAYMENT_NOT_SUCCESSFUL', intent);
   if (successful && !receipt.providerTransactionReference) return reconcile('TRANSACTION_REFERENCE_MISSING', intent);
   if (intent.state !== 'PENDING') {
@@ -161,7 +165,10 @@ function formatRepositoryResult(result, decision) {
       reason: typeof result.reason === 'string' ? result.reason : decision.reason ?? 'INTENT_CHANGED_DURING_WEBHOOK'
     };
   }
-  if (result.status === 'APPLIED' && decision.type === 'MARK_PAID') return { status: 'PAYMENT_VERIFIED' };
+  if (result.status === 'APPLIED' && (decision.type === 'MARK_PAID'
+    || (decision.kind === 'COUNTER_BOOKING' && decision.type === 'RECONCILE' && decision.reason === 'INTENT_EXPIRED'))) {
+    return { status: 'PAYMENT_VERIFIED' };
+  }
   if (result.status === 'APPLIED' && decision.type === 'MARK_FAILED') return { status: 'PAYMENT_FAILED' };
   throw new TypeError('Webhook repository returned an unsupported outcome');
 }

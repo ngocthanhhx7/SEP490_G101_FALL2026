@@ -1,4 +1,4 @@
-import { payrollAdjustmentInput, payrollAdjustmentDecisionInput, payrollPageInput } from '../../validators/payroll.validator.js';
+import { payrollAdjustmentInput, payrollAdjustmentDecisionInput, payrollPageInput, payrollAdminMatch } from '../../validators/payroll.validator.js';
 import { id, fail } from '../../validators/pet-care.validator.js';
 import { assertPayrollStorage } from './payroll-storage.service.js';
 
@@ -60,8 +60,8 @@ export function createPayrollAdjustmentService({ connection, models, role, comma
       });
     },
     async listAdjustments(actor, query) {
-      role(actor, 'ADMIN'); const input = payrollPageInput(query); await assertPayrollStorage(connection);
-      return page(models.PayrollAdjustment, {}, actor, input, 'requestedAt', 'admin-adjustments', row => ({
+      role(actor, 'ADMIN'); const input = payrollPageInput(query, false, 'adjustments'); await assertPayrollStorage(connection);
+      return page(models.PayrollAdjustment, payrollAdminMatch(input, 'adjustments'), actor, input, 'requestedAt', 'admin-adjustments', row => ({
         ...publicPayrollAdjustment(row), assessmentReference: row.assessmentReference,
         agreementReference: row.agreementReference ?? null, resolutionReference: row.resolutionReference ?? null,
         transferReference: row.transferReference ?? null

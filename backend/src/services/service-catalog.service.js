@@ -2,12 +2,21 @@ import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { catalogVersionRecord } from '../utils/catalog-version-record.js';
 import { AppError } from '../utils/app-error.js';
+import { parseServiceTasks } from '../validators/service-tasks.validator.js';
+import { normalizeServiceCategory } from '../utils/shop-grooming.js';
+import { GROOMING_SLOT_MINUTES } from '../constants/grooming.js';
 import { workflowHash } from './care/workflow-snapshot.service.js';
 
-const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state'];
+const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state', 'tasks'];
 const SPECIES = new Set(['DOG', 'CAT']);
+const SERVICE_LOCATIONS = new Set(['HOME', 'FACILITY', 'OUTDOOR']);
 const SERVICE_STATES = new Set(['DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED']);
 const POLICY_STATES = new Set(['PUBLISHED', 'WITHDRAWN']);
+const FACILITY_DEFAULT_DURATION_MINUTES = GROOMING_SLOT_MINUTES;
+const isFacilityOnlyLocations = (locations) =>
+  Array.isArray(locations) && locations.length > 0 && locations.every((item) => item === 'FACILITY');
+const requiresDurationLocations = (locations) =>
+  Array.isArray(locations) && locations.some((item) => item === 'HOME' || item === 'OUTDOOR');
 function invalid(message = 'Service request is invalid') {
   throw new AppError(422, 'VALIDATION_FAILED', message);
 }
@@ -61,12 +70,14 @@ function effectiveDate(value) {
 function serviceInput(value, creating = false) {
   const allowed = new Set([
     ...SERVICE_FIELDS,
+    'locations',
+    'durationMinutes',
     'effectiveAt',
     'reason',
     ...(creating ? ['code'] : ['expectedVersion'])
   ]);
   const required = new Set([
-    ...SERVICE_FIELDS,
+    ...SERVICE_FIELDS.filter(field => field !== 'tasks'),
     'effectiveAt',
     'reason',
     ...(creating ? ['code'] : ['expectedVersion'])
@@ -88,11 +99,37 @@ function serviceInput(value, creating = false) {
     name,
     description,
     scope,
+    tasks: parseServiceTasks(value.tasks),
     species: [...value.species].sort(),
     state: value.state,
     effectiveAt: effectiveDate(value.effectiveAt),
     reason: stringField(value.reason, 3, 500, 'Reason')
   };
+  if (Object.hasOwn(value, 'locations')) {
+    if (
+      !Array.isArray(value.locations) ||
+      value.locations.length === 0 ||
+      value.locations.length > 3 ||
+      value.locations.some((item) => !SERVICE_LOCATIONS.has(item)) ||
+      new Set(value.locations).size !== value.locations.length
+    ) {
+      invalid('Choose one or more unique supported service locations');
+    }
+    parsed.locations = [...value.locations];
+  }
+  if (Object.hasOwn(value, 'durationMinutes')) {
+    if (value.durationMinutes === null) {
+      parsed.durationMinutes = null;
+    } else if (
+      !Number.isSafeInteger(value.durationMinutes) ||
+      value.durationMinutes < 1 ||
+      value.durationMinutes > 1440
+    ) {
+      invalid('Duration must be between 1 and 1440 minutes');
+    } else {
+      parsed.durationMinutes = value.durationMinutes;
+    }
+  }
   if (creating) {
     if (
       typeof value.code !== 'string' ||
@@ -202,6 +239,7 @@ export function createServiceCatalogService({
   PolicyVersion,
   priceProvider,
   catalogSettings,
+  publicServicePricing,
   groomingBookingEnabled,
   clock = Date.now
 }) {
@@ -225,12 +263,30 @@ export function createServiceCatalogService({
       return await connection.transaction(
         async (session) => {
           const now = new Date(clock());
+          const effectiveDurationMinutes = Number.isSafeInteger(input.durationMinutes)
+            ? input.durationMinutes
+            : (isFacilityOnlyLocations(input.locations) ? FACILITY_DEFAULT_DURATION_MINUTES : undefined);
+          const hasPresentation = input.locations !== undefined || Number.isSafeInteger(effectiveDurationMinutes);
           const [service] = await Service.create(
             [
               {
                 code: input.code,
                 createdBy: new Types.ObjectId(actor.userId),
-                createdAt: now
+                createdAt: now,
+                ...(hasPresentation
+                  ? {
+                      presentation: {
+                        locations: input.locations ?? [],
+                        ...(Number.isSafeInteger(effectiveDurationMinutes)
+                          ? { durationMinutes: effectiveDurationMinutes }
+                          : {}),
+                        preparation: [],
+                        exclusions: [],
+                        faq: [],
+                        updatedAt: now
+                      }
+                    }
+                  : {})
               }
             ],
             { session }
@@ -244,6 +300,7 @@ export function createServiceCatalogService({
                 name: input.name,
                 description: input.description,
                 scope: input.scope,
+                tasks: input.tasks.map((task, index) => ({ ...task, taskId: `service-task-${index + 1}` })),
                 species: input.species,
                 state: input.state,
                 effectiveAt: input.effectiveAt,
@@ -300,6 +357,9 @@ export function createServiceCatalogService({
                 name: input.name,
                 description: input.description,
                 scope: input.scope,
+                tasks: Object.hasOwn(body, 'tasks')
+                  ? input.tasks.map((task, index) => ({ ...task, taskId: `service-task-${index + 1}` }))
+                  : (previous?.tasks ?? []),
                 species: input.species,
                 state: input.state,
                 effectiveAt: input.effectiveAt,
@@ -310,6 +370,60 @@ export function createServiceCatalogService({
             ],
             { session }
           );
+          const effectiveLocations = input.locations ?? service.presentation?.locations ?? [];
+          const facilityOnly = isFacilityOnlyLocations(effectiveLocations);
+          const needsDuration = requiresDurationLocations(effectiveLocations);
+          const existingDuration = service.presentation?.durationMinutes;
+          const shouldAutoFillFacilityDuration =
+            input.state !== 'ARCHIVED' && facilityOnly && !Number.isSafeInteger(existingDuration);
+          if (input.locations !== undefined || input.durationMinutes !== undefined || shouldAutoFillFacilityDuration) {
+            if (service.presentation) {
+              const setFields = { 'presentation.updatedAt': now };
+              const unsetFields = {};
+              if (input.locations !== undefined) setFields['presentation.locations'] = input.locations;
+              if (Number.isSafeInteger(input.durationMinutes)) {
+                setFields['presentation.durationMinutes'] = input.durationMinutes;
+              } else if (input.durationMinutes === null) {
+                if (needsDuration) {
+                  unsetFields['presentation.durationMinutes'] = 1;
+                } else if (shouldAutoFillFacilityDuration) {
+                  setFields['presentation.durationMinutes'] = FACILITY_DEFAULT_DURATION_MINUTES;
+                }
+              } else if (shouldAutoFillFacilityDuration) {
+                setFields['presentation.durationMinutes'] = FACILITY_DEFAULT_DURATION_MINUTES;
+              }
+              await Service.updateOne(
+                { _id: id },
+                {
+                  $set: setFields,
+                  ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {})
+                },
+                { session, runValidators: true }
+              );
+            } else {
+              const resolvedDuration = Number.isSafeInteger(input.durationMinutes)
+                ? input.durationMinutes
+                : (shouldAutoFillFacilityDuration ? FACILITY_DEFAULT_DURATION_MINUTES : undefined);
+              await Service.updateOne(
+                { _id: id },
+                {
+                  $set: {
+                    presentation: {
+                      locations: input.locations ?? [],
+                      ...(Number.isSafeInteger(resolvedDuration)
+                        ? { durationMinutes: resolvedDuration }
+                        : {}),
+                      preparation: [],
+                      exclusions: [],
+                      faq: [],
+                      updatedAt: now
+                    }
+                  }
+                },
+                { session, runValidators: true }
+              );
+            }
+          }
           return { ...catalogVersionRecord(version), serviceId: id.toString() };
         },
         {
@@ -432,11 +546,13 @@ export function createServiceCatalogService({
         name: version.name,
         description: version.description,
         scope: version.scope,
+        tasks: version.tasks ?? [],
         species: version.species,
         state: version.state,
         effectiveAt: version.effectiveAt.toISOString(),
         latestPolicyVersion: latestPolicyVersion?.version ?? 0,
         locations: service.presentation?.locations ?? [],
+        durationMinutes: service.presentation?.durationMinutes ?? null,
         policy,
         ...(prices ? { price: prices.get(key) ?? null } : {})
       });
@@ -488,17 +604,20 @@ export function createServiceCatalogService({
     const presentations = serviceDetails.filter(service => service.presentation)
       .map(service => ({ ...service.presentation, serviceId: service._id }));
     const detailMap = new Map(
-      presentations.map((item) => [
-        item.serviceId.toString(),
-        {
-          locations: item.locations ?? [],
-          preparation: item.preparation,
-            ...(item.category ? { category: item.category,
-              ...(item.durationMinutes ? { durationMinutes: item.durationMinutes } : {}) } : {}),
-          exclusions: item.exclusions,
-          faq: item.faq.map(({ question, answer }) => ({ question, answer }))
-        }
-      ])
+      presentations.map((item) => {
+        const category = normalizeServiceCategory(item.category);
+        return [
+          item.serviceId.toString(),
+          {
+            locations: item.locations ?? [],
+            preparation: item.preparation,
+            ...(category ? { category } : {}),
+            ...(item.durationMinutes ? { durationMinutes: item.durationMinutes } : {}),
+            exclusions: item.exclusions,
+            faq: item.faq.map(({ question, answer }) => ({ question, answer }))
+          }
+        ];
+      })
     );
     // Select the effective policy before testing PUBLISHED: a withdrawal must
     // not resurrect an older published version. Fetch once for the whole list.
@@ -521,6 +640,18 @@ export function createServiceCatalogService({
       const price = prices ? prices.get(String(version.serviceId))
         : await priceProvider.getActivePrice(version.serviceId.toString(), at);
       if (!price) continue;
+      const rawDetails = detailMap.get(version.serviceId.toString());
+      const unit = String(price.unitLabel ?? '').trim().toLowerCase();
+      const needsHomeDuration = rawDetails?.locations?.some(loc => loc === 'HOME' || loc === 'OUTDOOR')
+        && unit !== 'ngày' && unit !== 'km';
+      const details = rawDetails
+        ? {
+            ...rawDetails,
+            ...(needsHomeDuration && !Number.isSafeInteger(rawDetails.durationMinutes)
+              ? { durationMinutes: null }
+              : {})
+          }
+        : undefined;
       services.push({
         ...(typeof groomingBookingEnabled === 'boolean' ? { groomingBookingEnabled } : {}),
         id: version.serviceId.toString(),
@@ -529,10 +660,9 @@ export function createServiceCatalogService({
         name: version.name,
         description: version.description,
         scope: version.scope,
+        tasks: (version.tasks ?? []).map(({ label, required }) => ({ label, required })),
         species: version.species,
-        ...(detailMap.has(version.serviceId.toString())
-          ? { details: detailMap.get(version.serviceId.toString()) }
-          : {}),
+        ...(details ? { details } : {}),
         policy: {
           version: policy.version,
           title: policy.title,
@@ -544,6 +674,10 @@ export function createServiceCatalogService({
     }
     const selected = services.find(service => service.id === workflowFor);
     if (selected) {
+      if (publicServicePricing) {
+        selected.pricingDetails = await publicServicePricing(selected, at,
+          { ...selected.price, version: selected.price.priceVersion });
+      }
       const parent = await Service.findById(selected.id).select('workflowPublished').maxTimeMS(2000).lean();
       const published = parent?.workflowPublished;
       if (Array.isArray(published?.definition?.steps) && workflowHash(published.definition) === published.hash) {
@@ -605,6 +739,7 @@ export function createServiceCatalogService({
       name: version.name,
       description: version.description,
       scope: version.scope,
+      tasks: Object.freeze((version.tasks ?? []).map(({ taskId, label, required }) => Object.freeze({ taskId, label, required }))),
       species: Object.freeze([...version.species])
     });
     const policySnapshot = Object.freeze({

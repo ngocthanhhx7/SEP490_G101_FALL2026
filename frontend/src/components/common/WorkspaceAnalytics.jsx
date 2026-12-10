@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, DoughnutController, ArcElement, Tooltip, Legend } from 'chart.js';
-import { Activity, CheckCircle2, Users, CalendarDays } from 'lucide-react';
+import { Activity, Ban, CheckCircle2, Scissors, Users, CalendarDays, UserX } from 'lucide-react';
 import { createWorkspaceApi } from '../../services/workspace-api.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -8,11 +8,11 @@ import { Button, Notice } from '../ui/index.js';
 import '../../styles/workspaces.css';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, DoughnutController, ArcElement, Tooltip, Legend);
-const labels = { ADMIN: 'Quản trị viên', STAFF: 'Nhân viên', SALE_STAFF: 'Nhân viên bán hàng', CUSTOMER: 'Khách hàng', PET_SITTER: 'Người chăm sóc',
+const labels = { ADMIN: 'Quản trị viên', STAFF: 'Nhân viên', SALE_STAFF: 'Nhân viên bán hàng', CUSTOMER: 'Khách hàng', PET_SITTER: 'Pet sitter',
   COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy', SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công',
   IN_PROGRESS: 'Đang chăm sóc', STAFF_CLOSED: 'Đã đóng', UNKNOWN: 'Chưa phân loại' };
 const palette = ['#7351ac', '#168978', '#d69b00', '#4581c4', '#bd527b', '#69717c'];
-const icons = [Users, CheckCircle2, Activity, CalendarDays];
+const icons = [Users, CheckCircle2, Activity, CalendarDays, Scissors, Ban, UserX];
 
 function AnalyticsChart({ type, data, label }) {
   const canvas = useRef(null);
@@ -54,7 +54,6 @@ export function WorkspaceAnalytics({ kind, request }) {
           <details className="workspace-data-details"><summary>Xem số liệu theo ngày</summary><table><thead><tr><th>Ngày</th><th>Số lượng</th></tr></thead>
             <tbody>{data.trend.map(row => <tr key={row.date}><td>{row.date}</td><td>{row.value}</td></tr>)}</tbody></table></details></section>
         <section className="workspace-analysis"><h2>{kind === 'users' ? 'Phân bố vai trò' : kind === 'services' ? 'Lượt chăm sóc theo dịch vụ' : 'Trạng thái buổi chăm sóc'}</h2>
-          {kind === 'users' && <p className="workspace-updated">Một tài khoản có thể có nhiều vai trò.</p>}
           {total ? <AnalyticsChart type="doughnut" data={distribution} label="Phân bố số lượng" /> : <p className="workspace-chart-empty">Chưa có dữ liệu trong kỳ</p>}
           <ul className="workspace-legend">{data.distribution.map((row, i) => <li key={row.key}><span style={{ backgroundColor: palette[i % palette.length] }} />
             <span>{labels[row.key] ?? row.key}</span><strong>{row.value}</strong></li>)}</ul></section>

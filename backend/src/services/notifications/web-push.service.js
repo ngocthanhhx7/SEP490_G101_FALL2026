@@ -4,6 +4,7 @@ import { identityModels } from '../../models/identity.model.js';
 import { notificationModels } from '../../models/notification.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { validateWebPushSubscription } from '../../validators/web-push.validator.js';
+import { isFixtureAccount } from '../fixture-isolation.service.js';
 
 const minute = 60_000;
 const deliveryDelay = 8_000;
@@ -69,7 +70,7 @@ export function createWebPushService({ connection, config, sessionPort, clock = 
     const claimed = { _id, ...active(), 'webPush.subscriptionId': device.subscriptionId, 'webPush.nextAt': leasedUntil };
     const actor = { sessionId, userId: userId.toString() };
     const user = await sessionPort.getCurrentUser(actor);
-    if (!user) {
+    if (!user || await isFixtureAccount(connection, userId)) {
       await AuthSession.updateOne({ _id, 'webPush.subscriptionId': device.subscriptionId }, { $unset: { webPush: 1 } });
       return;
     }

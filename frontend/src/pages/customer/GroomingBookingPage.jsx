@@ -10,7 +10,7 @@ import { GroomingSlotsSection } from '../../components/grooming/GroomingSlotsSec
 import { GroomingPriceSummary } from '../../components/grooming/GroomingPriceSummary.jsx';
 import { GroomingPickupSection } from '../../components/grooming/GroomingPickupSection.jsx';
 import { GROOMING_DEBT_BLOCKS_BOOKING } from '../../constants/booking-messages.js';
-import { GROOMING_TIERS, msg65 } from '../../constants/grooming-messages.js';
+import { GROOMING_TIERS, msg160, msg65 } from '../../constants/grooming-messages.js';
 import { appointmentLabel, isAnswered, orderedPets } from '../../utils/grooming-booking.js';
 import { formatVnd } from '../../utils/product-format.js';
 import { hasRole } from '../../utils/role-access.js';
@@ -37,7 +37,8 @@ function Booked({ appointment, onAnother }) {
   </section>;
 }
 
-function confirmationReason(flow, pickup, unpaid) {
+function confirmationReason(flow, pickup, unpaid, noShowBlocked) {
+  if (noShowBlocked) return null;
   if (unpaid) return 'Thanh toán lịch spa còn nợ tại cửa hàng.';
   if (flow.busy) return 'Vui lòng chờ hệ thống xử lý yêu cầu.';
   if (flow.orderIssue === 'service') return 'Chọn dịch vụ cho từng thú cưng.';
@@ -82,14 +83,20 @@ function GroomingBooking({ api, serviceId, onAnother }) {
   if (flow.booked) return <Booked appointment={flow.booked} onAnother={onAnother} />;
   const pickupBlock = options.pickupMapEnabled === false ? 'map' : ['error', 'exceeded'].includes(pickup?.status) ? pickup.status : null;
   const selectedPickup = pickupBlock ? null : pickup;
-  const canConfirm = flow.canConfirm && (flow.pending || pickupReady(selectedPickup)) && !options.groomingPaymentOutstanding;
-  const setPickupBlocked = status => setPickup(current => current && { addressId: current.addressId, status });
+  const noShowBlocked = Boolean(options.noShowLimitExceeded || flow.noShowBlocked);
+  const noShowMessage = msg160(flow.noShowHotline ?? options.shop?.hotline);
+  const bookingBlocked = Boolean(options.groomingPaymentOutstanding || noShowBlocked);
+  const canConfirm = flow.canConfirm && (flow.pending || pickupReady(selectedPickup)) && !bookingBlocked;
+  const setPickupBlocked = (status, quote) => setPickup(current => current && { addressId: current.addressId, status, quote });
   const hasPets = Object.values(flow.picked).some(choice => choice.answers.biteOrScratch !== 'YES' && choice.serviceIds.length > 0);
-  return <>{options.groomingPaymentOutstanding && <p role="alert" className="grooming-inline">
+  return <>{noShowBlocked && <p role="alert" className="grooming-inline grooming-inline-warn">
+    {noShowMessage}
+  </p>}{options.groomingPaymentOutstanding && <p role="alert" className="grooming-inline">
     {GROOMING_DEBT_BLOCKS_BOOKING}
   </p>}<div className="grooming-layout">
-    <fieldset className="grooming-steps" disabled={flow.busy || flow.pending || options.groomingPaymentOutstanding} aria-label="Thông tin lịch hẹn">
-      <GroomingPetsSection pets={flow.pets} options={options} picked={flow.picked} onTogglePet={flow.togglePet} onToggleService={flow.toggleService} />
+    <fieldset className="grooming-steps" disabled={flow.busy || flow.pending || bookingBlocked} aria-label="Thông tin lịch hẹn">
+      <GroomingPetsSection pets={flow.pets} options={options} picked={flow.picked} onTogglePet={flow.togglePet}
+        onToggleService={flow.toggleService} disabled={flow.busy || flow.pending || bookingBlocked} />
       <GroomingQuestionsSection pets={flow.pets} options={options} picked={flow.picked} hotline={options.shop.hotline} onAnswer={flow.answer} />
       <GroomingSlotsSection options={options} date={flow.date} time={flow.time} slots={flow.slots} hasPets={hasPets}
         onDate={flow.chooseDate} onTime={flow.chooseTime} onRetry={flow.reloadSlots} />
@@ -97,8 +104,8 @@ function GroomingBooking({ api, serviceId, onAnother }) {
     </fieldset>
     <GroomingPriceSummary quote={flow.quote} priceReady={flow.priceReady} date={flow.date} slot={flow.selectedSlot} address={options.shop.address}
       notice={flow.notice} canConfirm={canConfirm}
-      disabledReason={canConfirm ? null : confirmationReason(flow, selectedPickup, options.groomingPaymentOutstanding)}
-      requirements={!canConfirm && !flow.busy && !flow.pending && !options.groomingPaymentOutstanding
+      disabledReason={canConfirm ? null : confirmationReason(flow, selectedPickup, options.groomingPaymentOutstanding, noShowBlocked)}
+      requirements={!canConfirm && !flow.busy && !flow.pending && !bookingBlocked
         ? confirmationRequirements(flow, selectedPickup) : []}
       pickupFeeVnd={selectedPickup?.status === 'ready' ? pickupPrice(selectedPickup) : null} busy={flow.busy}
       onConfirm={() => flow.confirm(pickupInput(selectedPickup), setPickupBlocked)} onRetry={flow.reloadQuote} />

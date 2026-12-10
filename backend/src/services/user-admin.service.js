@@ -3,10 +3,15 @@ import { Types } from 'mongoose';
 import { AppError } from '../utils/app-error.js';
 import { ACCOUNT_ROLES } from '../constants/account-roles.js';
 import { isSingleRole } from '../utils/roles.js';
+import { normalizePersonNamePart } from '../utils/person-name.js';
+import { canonicalizeContact } from './contact-crypto.service.js';
+import { releaseSecondaryClaims } from './secondary-contact-claims.service.js';
 
 const ROLES = new Set(ACCOUNT_ROLES);
+const STAFF_CREATION_ROLES = new Set(['STAFF', 'SALE_STAFF']);
 const STATES = new Set(['ACTIVE', 'LOCKED', 'SUSPENDED']);
 const ACTIONS = new Set(['LOCK', 'UNLOCK']);
+const NAME_CORRECTION_ROLES = new Set(['PET_SITTER', 'STAFF', 'SALE_STAFF']);
 const MAX_LIMIT = 50;
 
 function invalid(message = 'Account query is invalid') {
@@ -91,7 +96,7 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
 
   async function contactViews(users, reveal = false) {
     if (!users.length) return new Map();
-    const state = reveal ? { $in: ['VERIFIED', 'UNVERIFIED'] } : 'VERIFIED';
+    const state = { $in: ['VERIFIED', 'UNVERIFIED'] };
     const contacts = await Contact.find({ userId: { $in: users.map(user => user._id) }, state })
       .select('userId channel state +canonicalCiphertext').sort({ channel: 1, createdAt: 1 }).lean();
     const grouped = new Map(users.map(user => [user._id.toString(), []]));
@@ -125,7 +130,7 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
       const needle = filters.search.toLowerCase();
       const digitsNeedle = filters.search.replace(/\D/g, '');
       const verifiedContacts = typeof Contact.find === 'function'
-        ? await Contact.find({ state: 'VERIFIED' }).select('userId channel +canonicalCiphertext').limit(5000).lean()
+        ? await Contact.find({ state: { $in: ['VERIFIED', 'UNVERIFIED'] } }).select('userId channel +canonicalCiphertext').limit(5000).lean()
         : [];
       const matchedUserIds = [];
       for (const item of verifiedContacts) {
@@ -198,6 +203,50 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
     return { contacts: contacts.get(user._id.toString()) };
   }
 
+  async function correctName({ userId, body, actor }) {
+    if (!actor?.userId || actor.state !== 'ACTIVE' || !isSingleRole(actor.roles) || actor.roles[0] !== 'ADMIN') {
+      throw new AppError(403, 'FORBIDDEN', 'Action is not permitted');
+    }
+    if (!Types.ObjectId.isValid(userId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some(key => key !== 'fullName' && key !== 'expectedVersion') ||
+      !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) invalid('Name correction is invalid');
+    const { expectedVersion } = body;
+    const invalidName = () => { throw new AppError(422, 'MSG12', 'Full name must have 2 to 50 letters and spaces'); };
+    if (typeof body.fullName !== 'string' || /[^\p{L} ]/u.test(body.fullName.normalize('NFC'))) invalidName();
+    const fullName = normalizePersonNamePart(body.fullName, { min: 1, max: 100, onInvalid: invalidName });
+    const length = [...fullName].length;
+    if (length < 2 || length > 50) invalidName();
+
+    return connection.transaction(async session => {
+      const target = { _id: new Types.ObjectId(userId), synthetic: { $ne: true } };
+      const user = await User.findOne(target).select('roles version displayName +familyAndMiddleName +givenName').session(session).lean();
+      if (!user) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
+      if (!isSingleRole(user.roles) || !NAME_CORRECTION_ROLES.has(user.roles[0])) {
+        throw new AppError(403, 'FORBIDDEN', 'Full name is read-only for this account');
+      }
+      if (user.version !== expectedVersion) {
+        throw new AppError(409, 'VERSION_CONFLICT', 'Account changed before the name was saved');
+      }
+      const currentName = [user.familyAndMiddleName, user.givenName].filter(Boolean).join(' ') || user.displayName;
+      if (fullName === currentName && fullName === user.displayName) {
+        return { userId: user._id.toString(), fullName, version: user.version };
+      }
+      // Serialize the correction with any concurrent revocation of the acting Admin's permission.
+      const admin = await User.updateOne({ _id: actor.userId, roles: ['ADMIN'], state: 'ACTIVE', synthetic: { $ne: true } },
+        { $inc: { version: 1 } }, { session });
+      if (admin.matchedCount !== 1) throw new AppError(403, 'FORBIDDEN', 'Administrator permission changed');
+      const updated = await User.updateOne({ ...target, roles: user.roles, version: expectedVersion }, {
+        $set: { displayName: fullName, familyAndMiddleName: null, givenName: null },
+        $inc: { version: 1 }
+      }, { session, runValidators: true });
+      if (updated.matchedCount !== 1) {
+        throw new AppError(409, 'VERSION_CONFLICT', 'Account changed before the name was saved');
+      }
+      return { userId: user._id.toString(), fullName, version: expectedVersion + 1 };
+    }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+  }
+
   async function decide({ userId, body, actor }) {
     if (!body || typeof body !== 'object' || Array.isArray(body)
       || Object.keys(body).length !== 3 || !Object.hasOwn(body, 'action')
@@ -231,7 +280,7 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
       if (action === 'LOCK') {
         const currentTarget = await User.findOne({ _id: targetId, synthetic: { $ne: true } }).session(session);
         if (!currentTarget) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Account not found');
-        if (!self && Array.isArray(currentTarget.roles) && currentTarget.roles.some(r => r === 'PET_SITTER' || r === 'ADMIN')) {
+        if (Array.isArray(currentTarget.roles) && currentTarget.roles.some(r => r === 'PET_SITTER' || r === 'ADMIN')) {
           throw new AppError(409, 'ROLE_LOCK_FORBIDDEN', 'This account role cannot be locked from account administration');
         }
         if (Array.isArray(currentTarget.roles) && currentTarget.roles.includes('CUSTOMER') && typeof connection.db?.collection === 'function') {
@@ -265,6 +314,145 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
       }], { session });
       return user.toObject();
     }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+  }
+
+  async function createStaff({ body, actor }) {
+    if (!actor?.userId || actor.state !== 'ACTIVE' || !isSingleRole(actor.roles) || actor.roles[0] !== 'ADMIN') {
+      throw new AppError(403, 'FORBIDDEN', 'Action is not permitted');
+    }
+    if (typeof contactCrypto?.lookup !== 'function' || typeof contactCrypto?.encrypt !== 'function') {
+      throw new TypeError('Contact crypto lookup and encrypt are required');
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)
+      || Object.keys(body).length !== 4
+      || !['fullName', 'email', 'phone', 'role'].every(key => Object.hasOwn(body, key))) {
+      invalid('Staff account input is invalid');
+    }
+    const invalidName = () => { throw new AppError(422, 'MSG12', 'Full name must have 2 to 50 letters and spaces'); };
+    if (typeof body.fullName !== 'string' || /[^\p{L} ]/u.test(body.fullName.normalize('NFC'))) invalidName();
+    const fullName = normalizePersonNamePart(body.fullName, { min: 1, max: 100, onInvalid: invalidName });
+    const nameLen = [...fullName].length;
+    if (nameLen < 2 || nameLen > 50) invalidName();
+
+    if (typeof body.role !== 'string' || !STAFF_CREATION_ROLES.has(body.role)) {
+      invalid('Role must be STAFF or SALE_STAFF');
+    }
+    if (typeof body.email !== 'string' || typeof body.phone !== 'string') {
+      invalid('Email and phone are required');
+    }
+    const emailRaw = body.email.trim();
+    const compactPhone = body.phone.trim().replace(/[ ()-]/g, '');
+    const normalizedPhone = /^0\d{9}$/.test(compactPhone) ? `+84${compactPhone.slice(1)}` : compactPhone;
+    const canonicalEmail = canonicalizeContact('EMAIL', emailRaw);
+    const canonicalPhone = canonicalizeContact('PHONE', normalizedPhone);
+    const emailLookup = contactCrypto.lookup('EMAIL', canonicalEmail);
+    const phoneLookup = contactCrypto.lookup('PHONE', canonicalPhone);
+    const now = new Date(clock());
+
+    try {
+      const created = await connection.transaction(async session => {
+        const admin = await User.updateOne(
+          { _id: actor.userId, roles: ['ADMIN'], state: 'ACTIVE', synthetic: { $ne: true } },
+          { $inc: { version: 1 } },
+          { session }
+        );
+        if (admin.matchedCount !== 1) throw new AppError(403, 'FORBIDDEN', 'Administrator permission changed');
+
+        const existing = await Contact.find({
+          $or: [
+            { channel: 'EMAIL', lookupKey: emailLookup.lookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] } },
+            { channel: 'PHONE', lookupKey: phoneLookup.lookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }
+          ]
+        }).select('channel').session(session).lean();
+        if (existing.length) {
+          const emailTaken = existing.some(item => item.channel === 'EMAIL');
+          const phoneTaken = existing.some(item => item.channel === 'PHONE');
+          throw new AppError(409, 'CONTACT_ALREADY_LINKED', 'Email or phone number is already in use', {
+            fieldErrors: {
+              ...(emailTaken ? { email: 'Email này đã được tài khoản khác sử dụng.' } : {}),
+              ...(phoneTaken ? { phone: 'Số điện thoại này đã được tài khoản khác sử dụng.' } : {})
+            }
+          });
+        }
+
+        const [user] = await User.create([{
+          displayName: fullName,
+          roles: [body.role],
+          state: 'ACTIVE',
+          authEpoch: 0,
+          version: 0,
+          synthetic: false,
+          createdChannel: 'ADMIN',
+          createdBy: new Types.ObjectId(actor.userId)
+        }], { session });
+
+        // GBR-27: Staff and Sale Staff accounts start with both email and phone UNVERIFIED;
+        // each contact verifies independently on first OTP login via that contact.
+        await Contact.create([
+          {
+            userId: user._id,
+            channel: 'EMAIL',
+            lookupKey: emailLookup.lookupKey,
+            canonicalCiphertext: contactCrypto.encrypt(emailLookup.canonicalValue),
+            state: 'UNVERIFIED'
+          },
+          {
+            userId: user._id,
+            channel: 'PHONE',
+            lookupKey: phoneLookup.lookupKey,
+            canonicalCiphertext: contactCrypto.encrypt(phoneLookup.canonicalValue),
+            state: 'UNVERIFIED'
+          }
+        ], { session, ordered: true });
+        // The staff account now owns both values, so sign-up second-contact claims on them end.
+        await releaseSecondaryClaims(Contact, { channel: 'EMAIL', lookupKey: emailLookup.lookupKey }, session);
+        await releaseSecondaryClaims(Contact, { channel: 'PHONE', lookupKey: phoneLookup.lookupKey }, session);
+
+        await Audit.create([{
+          actorId: new Types.ObjectId(actor.userId),
+          action: 'USER_CREATED',
+          roles: [body.role],
+          resourceType: 'user',
+          resourceId: user._id,
+          reason: 'Tạo tài khoản nhân viên',
+          occurredAt: now
+        }], { session });
+
+        return user.toObject();
+      }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+
+      return {
+        id: created._id.toString(),
+        displayName: created.displayName,
+        roles: [...created.roles],
+        state: created.state,
+        version: created.version,
+        createdAt: new Date(created.createdAt).toISOString(),
+        updatedAt: new Date(created.updatedAt).toISOString(),
+        contacts: [
+          { channel: 'EMAIL', maskedValue: maskContact('EMAIL', emailLookup.canonicalValue) },
+          { channel: 'PHONE', maskedValue: maskContact('PHONE', phoneLookup.canonicalValue) }
+        ]
+      };
+    } catch (error) {
+      if (error?.code === 11000) {
+        const raced = await Contact.find({
+          $or: [
+            { channel: 'EMAIL', lookupKey: emailLookup.lookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] } },
+            { channel: 'PHONE', lookupKey: phoneLookup.lookupKey, state: { $in: ['VERIFIED', 'UNVERIFIED'] } }
+          ]
+        }).select('channel').lean();
+        const emailTaken = raced.some(item => item.channel === 'EMAIL');
+        const phoneTaken = raced.some(item => item.channel === 'PHONE');
+        throw new AppError(409, 'CONTACT_ALREADY_LINKED', 'Email or phone number is already in use', {
+          fieldErrors: {
+            ...(emailTaken ? { email: 'Email này đã được tài khoản khác sử dụng.' } : {}),
+            ...(phoneTaken ? { phone: 'Số điện thoại này đã được tài khoản khác sử dụng.' } : {})
+          }
+        });
+      }
+      throw error;
+    }
   }
 
   async function changeRoles({ userId, body, actor }) {
@@ -306,5 +494,5 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
     }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
   }
 
-  return Object.freeze({ list, getById, getContacts, decide, changeRoles });
+  return Object.freeze({ list, getById, getContacts, createStaff, correctName, decide, changeRoles });
 }

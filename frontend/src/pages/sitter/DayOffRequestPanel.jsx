@@ -27,6 +27,8 @@ function makeIdempotencyKey() {
 }
 
 function safeErrorText(error) {
+  if (error?.code === 'CONTRACT_REQUIRED') return 'Cần có hợp đồng đang hiệu lực và đã xác minh để gửi đơn nghỉ.';
+  if (error?.code === 'STAFF_REVIEW_REQUIRED') return 'Có quá nhiều ca bị ảnh hưởng. Vui lòng liên hệ Staff để kiểm tra trước.';
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã thay đổi. Tải lại dữ liệu trước khi gửi yêu cầu mới.';
   if (error?.code === 'INVALID_STATE') return 'Khoảng ngày này đã có một yêu cầu đang xử lý.';
   if (error?.code === 'WITHDRAWAL_REQUIRED') return 'MSG69: Có buổi chăm sóc hoặc lịch spa sắp bắt đầu trong vòng 12 giờ hoặc đã check-in. Hãy rút ca qua UC-82 hoặc nhờ Staff xử lý spa trước khi gửi đơn.';
@@ -39,6 +41,7 @@ function requestStateLabel(state) {
   if (state === 'PENDING') return 'Chờ nhân viên duyệt';
   if (state === 'APPROVED') return 'Đã duyệt';
   if (state === 'REJECTED') return 'Bị từ chối';
+  if (state === 'WITHDRAWN') return 'Đã rút đơn';
   return 'Đang được xử lý';
 }
 
@@ -63,11 +66,13 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
   const [affected, setAffected] = useState({ status: 'loading', visits: [], grooming: [], withdrawalRequired: false });
   const [fieldErrors, setFieldErrors] = useState({});
   const [submission, setSubmission] = useState({ status: 'idle' });
+  const [withdrawal, setWithdrawal] = useState(null);
+  const withdrawCommand = useRef(null);
   const operation = useRef(null);
   const formRef = useRef(null);
   const loading = submission.status === 'submitting';
   const awaitingAcknowledgement = submission.status === 'awaiting-acknowledgement';
-  const freezeForm = loading || awaitingAcknowledgement;
+  const freezeForm = loading || awaitingAcknowledgement || Boolean(withdrawal?.busy || withdrawal?.uncertain);
   useEffect(() => {
     if (!startIso || !endIso || startIso < today || endIso < startIso) {
       setAffected({ status: 'invalid', visits: [], grooming: [], withdrawalRequired: false });
@@ -100,6 +105,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
 
   async function submit(event) {
     event.preventDefault();
+    if (loading || withdrawal?.busy || withdrawal?.uncertain) return;
     if (resource.status === 'loading' || resource.status === 'pending' || resource.status === 'forbidden') return;
     const errors = {};
     if (!startIso) errors.startDate = 'Nhập ngày hợp lệ theo định dạng dd/mm/yyyy.';
@@ -177,6 +183,43 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
     ? [...savedRequests, confirmedRequest]
     : savedRequests;
 
+  async function withdraw(request) {
+    if (withdrawal?.busy || loading || awaitingAcknowledgement || typeof api.withdraw !== 'function') return;
+    if (!withdrawCommand.current) {
+      if (!Number.isSafeInteger(request.version) || request.state !== 'PENDING') return;
+      try {
+        withdrawCommand.current = { id: request.id, version: request.version, key: makeIdempotencyKey() };
+      } catch {
+        setWithdrawal({ id: request.id, message: 'Không thể tạo mã an toàn cho thao tác rút đơn. Vui lòng tải lại trang.' });
+        return;
+      }
+    }
+    const command = withdrawCommand.current;
+    if (request.id !== command.id) return;
+    setWithdrawal({ id: command.id, busy: true });
+    try {
+      const result = await api.withdraw(command.id, command.version, command.key);
+      if (result?.pending || result?.id !== command.id || result.state !== 'WITHDRAWN') {
+        setWithdrawal({ id: command.id, uncertain: true, message: 'Chưa xác nhận được kết quả rút đơn. Hãy kiểm tra lại cùng yêu cầu.' });
+        return;
+      }
+      withdrawCommand.current = null;
+      setSubmission({ status: 'idle' });
+      setWithdrawal({ id: command.id, confirmed: true, message: 'Đã rút đơn nghỉ. Các ca đã nhận không thay đổi.' });
+      resource.retry();
+    } catch (error) {
+      if (isAcknowledgementUncertain(error)) {
+        setWithdrawal({ id: command.id, uncertain: true, message: 'Chưa xác nhận được kết quả rút đơn. Hãy kiểm tra lại cùng yêu cầu.' });
+      } else {
+        withdrawCommand.current = null;
+        setWithdrawal({ id: command.id, message: error?.code === 'WITHDRAWAL_REQUIRED'
+          ? 'Có ca sắp bắt đầu hoặc đã check-in. Hãy liên hệ Staff để xử lý đơn nghỉ.'
+          : 'Không rút được đơn. Vui lòng tải lại và kiểm tra trạng thái.' });
+        resource.retry();
+      }
+    }
+  }
+
   if (resource.status === 'loading') {
     return <section className="day-off-request" aria-labelledby="day-off-title">
       <h1 id="day-off-title">Ngày nghỉ của tôi</h1>
@@ -238,17 +281,22 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
 
     <section className="day-off-request__history" aria-labelledby="day-off-history-title">
       <h2 id="day-off-history-title">Yêu cầu gần đây</h2>
+      {withdrawal?.message && <p role={withdrawal.confirmed ? 'status' : 'alert'}>{withdrawal.message}</p>}
       {requests.length === 0
         ? <Notice state="empty" title="Chưa có yêu cầu ngày nghỉ"><p>Bạn có thể gửi yêu cầu cho ngày sắp tới bên dưới.</p></Notice>
         : <div className="day-off-request__history-table"><table>
-          <thead><tr><th>Ngày nghỉ</th><th>Lý do</th><th>Gửi lúc</th><th>Trạng thái</th><th>Ghi chú Staff</th></tr></thead>
+          <thead><tr><th>Ngày nghỉ</th><th>Lý do</th><th>Gửi lúc</th><th>Trạng thái</th><th>Ghi chú Staff</th><th>Thao tác</th></tr></thead>
           <tbody>{requests.map(request => <tr key={request.id}>
             <td><strong>{request.startDate === request.endDate ? formatDayOffDate(request.startDate)
               : `${formatDayOffDate(request.startDate)} đến ${formatDayOffDate(request.endDate)}`}</strong></td>
             <td>{request.reason ?? '—'}</td>
             <td>{request.sentAt ? new Date(request.sentAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE }) : '—'}</td>
-            <td>{requestStateLabel(request.state)}</td>
+            <td>{requestStateLabel(withdrawal?.confirmed && withdrawal.id === request.id ? 'WITHDRAWN' : request.state)}</td>
             <td>{request.staffNote || '—'}</td>
+            <td>{typeof api.withdraw === 'function' && request.state === 'PENDING' && Number.isSafeInteger(request.version) &&
+              !(withdrawal?.confirmed && withdrawal.id === request.id) && <Button type="button" variant="secondary"
+              disabled={loading || awaitingAcknowledgement || withdrawal?.busy || (withdrawal?.uncertain && withdrawal.id !== request.id)}
+              onClick={() => withdraw(request)}>{withdrawal?.uncertain && withdrawal.id === request.id ? 'Kiểm tra lại rút đơn' : 'Rút đơn'}</Button>}</td>
           </tr>)}</tbody>
         </table></div>}
     </section>
@@ -279,7 +327,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
         {affected.status === 'success' && affected.visits.length > 0 && <ul>
           {affected.visits.map(visit => <li key={visit.id}>
             Chăm sóc: {visit.serviceName} — {new Date(visit.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
-            {' '}<Link to={`/sitter/visits/${visit.id}`}>Xem buổi / rút ca</Link>
+            {' '}<Link className="pwc-action-link" to={`/sitter/visits/${visit.id}`}>Xem buổi / rút ca</Link>
           </li>)}
         </ul>}
         {affected.status === 'success' && affected.grooming.length > 0 && <ul>

@@ -59,27 +59,35 @@ const errors = {
 };
 export function useSchedulingCommand(onSuccess) {
   const operation = useRef(null), locked = useRef(false);
-  const [busy, setBusy] = useState(false), [pending, setPending] = useState(false), [message, setMessage] = useState(null);
+  const [busy, setBusy] = useState(false), [pending, setPending] = useState(false),
+    [message, setMessage] = useState(null), [messageTone, setMessageTone] = useState(null);
   const execute = async work => {
     if (locked.current) return;
     if (work && pending) return;
     if (work) operation.current = { work, key: `schedule:${globalThis.crypto.randomUUID()}` };
     if (!operation.current) return;
-    locked.current = true; setBusy(true); setMessage(null);
+    locked.current = true; setBusy(true); setMessage(null); setMessageTone(null);
     try {
       const result = await operation.current.work(operation.current.key);
-      if (result?.pending || result?.status === 202) { setPending(true); setMessage('Đang chờ xác nhận.'); return; }
+      if (result?.pending || result?.status === 202) {
+        setPending(true); setMessage('Đang chờ xác nhận.'); setMessageTone('pending'); return;
+      }
       operation.current = null; setPending(false);
       setMessage(result?.data?.state === 'ASSIGNED' && result.data.sitterName
         ? `Đã giao buổi cho ${result.data.sitterName}. Người chăm sóc và khách đã được thông báo.`
         : 'Đã xác nhận.');
+      setMessageTone('success');
       onSuccess?.(result);
     } catch (error) {
       const uncertain = !error.status || error.status >= 500 || ['NETWORK_ERROR', 'TIMEOUT', 'HTTP_ERROR', 'INVALID_RESPONSE'].includes(error.code);
       setPending(uncertain);
       if (!uncertain) operation.current = null;
       setMessage(uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.' : errors[error.code] || 'Chưa thể thực hiện. Kiểm tra dữ liệu và tải lại.');
+      setMessageTone(uncertain ? 'pending' : 'error');
     } finally { locked.current = false; setBusy(false); }
   };
-  return { execute, retry: () => execute(), busy, pending, message };
+  const clearMessage = () => {
+    if (!locked.current && !pending) { setMessage(null); setMessageTone(null); }
+  };
+  return { execute, retry: () => execute(), busy, pending, message, messageTone, clearMessage };
 }

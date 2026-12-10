@@ -1,0 +1,121 @@
+{
+  "source": "7aec5b2e",
+  "api": "actual isolated local demo; existing Customer login; no booking or payment submitted",
+  "interaction": "Chrome viewport emulation and DOM click, not physical touch",
+  "results": [
+    {
+      "width": 1440,
+      "role": "CUSTOMER",
+      "fromDetail": {
+        "count": 1,
+        "header": false,
+        "height": 44,
+        "href": "/services/6b18fe257d2729654dcd8a75",
+        "idx": 2,
+        "path": "/booking/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "picker": {
+        "count": 1,
+        "header": false,
+        "height": 44,
+        "href": "/services",
+        "idx": 0,
+        "path": "/booking",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "direct": {
+        "count": 1,
+        "header": false,
+        "height": 44,
+        "href": "/services/6b18fe257d2729654dcd8a75",
+        "idx": 0,
+        "path": "/booking/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "backToDetail": true,
+      "backToFilteredList": true,
+      "pickerFallback": true,
+      "directFallbackNoLoop": true
+    },
+    {
+      "width": 390,
+      "role": "CUSTOMER",
+      "fromDetail": {
+        "count": 1,
+        "header": true,
+        "height": 48,
+        "href": "/services/6b18fe257d2729654dcd8a75",
+        "idx": 2,
+        "path": "/booking/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "picker": {
+        "count": 1,
+        "header": true,
+        "height": 48,
+        "href": "/services",
+        "idx": 0,
+        "path": "/booking",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "direct": {
+        "count": 1,
+        "header": true,
+        "height": 48,
+        "href": "/services/6b18fe257d2729654dcd8a75",
+        "idx": 0,
+        "path": "/booking/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "backToDetail": true,
+      "backToFilteredList": true,
+      "pickerFallback": true,
+      "directFallbackNoLoop": true
+    },
+    {
+      "width": 320,
+      "role": "CUSTOMER",
+      "fromDetail": {
+        "count": 1,
+        "header": true,
+        "height": 48,
+        "href": "/services/6b18fe257d2729654dcd8a75",
+        "idx": 2,
+        "path": "/booking/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "picker": {
+        "count": 1,
+        "header": true,
+        "height": 48,
+        "href": "/services",
+        "idx": 0,
+        "path": "/booking",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "direct": {
+        "count": 1,
+        "header": true,
+        "height": 48,
+        "href": "/services/6b18fe257d2729654dcd8a75",
+        "idx": 0,
+        "path": "/booking/6b18fe257d2729654dcd8a75",
+        "asset": "/assets/index-Dv9eMq3K.js",
+        "overflow": false
+      },
+      "backToDetail": true,
+      "backToFilteredList": true,
+      "pickerFallback": true,
+      "directFallbackNoLoop": true
+    }
+  ]
+}

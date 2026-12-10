@@ -54,12 +54,11 @@
   },
   {
     "file": "nail-care.webp",
-    "title": "File:Dog nail clipping 20230817.jpg",
-    "source": "https://commons.wikimedia.org/wiki/File:Dog_nail_clipping_20230817.jpg",
-    "artist": "Santeri Viinamäki",
-    "license": "CC BY-SA 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-    "changes": "Resized and converted to WebP; displayed with object-fit cover."
+    "title": "PawWorldCare indoor grooming table nail trimming illustration",
+    "source": "Generated in-repo studio illustration for PawWorldCare",
+    "artist": "PawWorldCare team asset",
+    "license": "Project asset (illustrative only; not an actual facility or staff photograph)",
+    "changes": "Converted to 960x720 WebP; displayed with object-fit cover."
   },
   {
     "file": "ear-care.webp",

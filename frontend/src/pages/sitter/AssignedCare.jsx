@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
 import { Button, Notice } from '../../components/ui/index.js';
+import { formatVietnamTimeDate } from '../../utils/calendar-date.js';
 import { petTraitLabel } from '../../utils/pet-trait-format.js';
 import './assigned-care.css';
 
@@ -10,28 +11,31 @@ const MSG80 = 'Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc v�
 const labels = {
   feeding: 'Cho ăn',
   handling: 'Tiếp cận và thói quen',
+  careRequirements: 'Yêu cầu chăm sóc',
   health: 'Sức khỏe',
   allergies: 'Dị ứng',
-  medication: 'Thuốc theo hướng dẫn thú y',
+  medication: 'Thuốc (chỉ tham khảo)',
   vaccination: 'Vaccine',
   emergencyContact: 'Liên hệ khẩn cấp',
   veterinaryContact: 'Phòng khám thú y'
 };
 
 function formatDateTime(value) {
-  if (!value) return 'Chưa có';
-  const parsed = new Date(value);
-  if (!Number.isFinite(parsed.getTime())) return 'Chưa có';
-  return parsed.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  return formatVietnamTimeDate(value) ?? 'Chưa có';
 }
 
 function renderFullPetProfile(pet, traitCatalog) {
+  const speciesLabel = ({ DOG: 'Chó', CAT: 'Mèo' })[pet.species] ?? null;
+  const profileMeta = [
+    speciesLabel,
+    pet.breedName || null,
+    typeof pet.weightKg === 'number' && Number.isFinite(pet.weightKg) && pet.weightKg > 0 ? `${pet.weightKg} kg` : null,
+    pet.ageMonths === null || pet.ageMonths === undefined ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`
+  ].filter(Boolean).join(' · ');
   return (
     <div key={pet.id} className="assigned-care__pet-block">
       <h4>{pet.name}</h4>
-      <p>
-        {pet.weightKg} kg · {pet.ageMonths === null ? 'Chưa biết tuổi' : `${pet.ageMonths} tháng`}
-      </p>
+      <p>{profileMeta}</p>
       <p>
         Giới tính: {({ MALE: 'Đực', FEMALE: 'Cái' })[pet.sex] ?? 'Chưa biết'}
         {pet.traits?.length
@@ -43,9 +47,9 @@ function renderFullPetProfile(pet, traitCatalog) {
           <div key={key}>
             <dt>{label}</dt>
             <dd>
-              {pet.careProfile[key]?.status === 'KNOWN'
-                ? pet.careProfile[key].value
-                : pet.careProfile[key]?.status === 'UNKNOWN'
+              {pet.careProfile?.[key]?.status === 'KNOWN'
+                ? pet.careProfile?.[key]?.value
+                : pet.careProfile?.[key]?.status === 'UNKNOWN'
                   ? 'Chưa biết'
                   : 'Chưa cung cấp'}
             </dd>
@@ -59,8 +63,6 @@ function renderFullPetProfile(pet, traitCatalog) {
 function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true, addressSection = null }) {
   const load = useCallback(({ signal }) => api.care(visitId, { signal }), [api, visitId]);
   const care = useApiResource(load);
-  const [notes, setNotes] = useState(null);
-  const [error, setError] = useState('');
   const [showFullProfile, setShowFullProfile] = useState(false);
   const lastCareRef = useRef(null);
 
@@ -74,49 +76,30 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   });
 
   useEffect(() => {
-    if (care.status !== 'success' || !care.data) return;
-    const ci = care.data.careInstructions;
+    if (care.status === 'loading') return;
+    const ci = care.data?.careInstructions;
     onCareData?.({
-      pendingAck: ci?.requiresAcknowledgement === true || care.data.acknowledged === false,
+      visitId,
+      retry: care.retry,
+      status: care.status,
+      code: care.code,
+      pendingAck: ci?.requiresAcknowledgement === true || care.data?.acknowledged === false,
       requiresNewAck: ci?.requiresAcknowledgement === true,
-      pets: Array.isArray(care.data.pets) ? care.data.pets : []
+      pets: Array.isArray(care.data?.pets) ? care.data.pets : [],
+      version: care.data?.version,
+      instructionVersion: ci?.version,
+      accessOpensAt: care.data?.accessOpensAt,
+      accessExpiresAt: care.data?.accessExpiresAt,
+      serverNow: care.data?.serverNow ?? care.meta?.serverNow
     });
-  }, [care.status, care.data, onCareData]);
+  }, [care.status, care.data, care.meta, care.code, care.retry, visitId, onCareData]);
 
   useEffect(() => {
     const timer = globalThis.setInterval(() => {
-      setNotes(null);
       care.retry();
     }, 30000);
     return () => globalThis.clearInterval(timer);
   }, [care.retry]);
-
-  async function access() {
-    setNotes(null);
-    setError('');
-    try {
-      const result = await api.accessNotes(visitId);
-      setNotes(result.data);
-    } catch (failure) {
-      setError(
-        failure.code === 'ACCESS_WINDOW_CLOSED'
-          ? 'Chưa trong thời gian xem ghi chú. Chỉ mở từ 1 giờ trước ca đến khi check-out.'
-          : failure.code === 'CARE_INSTRUCTIONS_NOT_ACKNOWLEDGED'
-            ? 'Cần xác nhận đã đọc hồ sơ chăm sóc hiện tại trước khi mở ghi chú.'
-            : failure.code === 'HANDOVER_REQUIRED'
-              ? 'HANDOVER_REQUIRED'
-              : 'Chưa mở được ghi chú ra vào. Hãy tải lại hồ sơ hoặc liên hệ điều phối.'
-      );
-    }
-  }
-
-  useEffect(() => {
-    if (!notes?.expiresAt) return undefined;
-    const expiry = Date.parse(notes.expiresAt);
-    if (!Number.isFinite(expiry)) return undefined;
-    const timer = setTimeout(() => setNotes(null), Math.max(0, expiry - Date.now()));
-    return () => clearTimeout(timer);
-  }, [notes]);
 
   if (care.status === 'success' && care.data) {
     lastCareRef.current = care.data;
@@ -124,7 +107,8 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
     lastCareRef.current = null;
   }
   const careData = care.status === 'success' ? care.data : care.status === 'loading' ? lastCareRef.current : null;
-
+  const ci = careData?.careInstructions;
+  const needsNewVersionAck = ci?.requiresAcknowledgement === true;
   if (!visible) return null;
   if (!careData && care.status === 'loading') return <p role="status">Đang tải hướng dẫn chăm sóc…</p>;
   const handoverLink = (
@@ -134,16 +118,27 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
   );
   if (care.code === 'HANDOVER_REQUIRED') {
     return (
-      <div>
-        <p role="alert">Bạn cần xác nhận bàn giao trước khi xem ghi chú.</p>
-        {handoverLink}
-      </div>
+      <Notice
+        state="warning"
+        title="Bạn cần xác nhận bàn giao trước khi xem hồ sơ chăm sóc."
+        action={handoverLink}
+      />
     );
   }
-  if (!careData) return <p role="alert">Hồ sơ chưa khả dụng cho ca này.</p>;
+  if (!careData) {
+    return (
+      <Notice
+        state="error"
+        title="Hồ sơ chưa khả dụng cho ca này."
+        action={
+          <Button variant="secondary" onClick={care.retry}>
+            Tải lại hồ sơ
+          </Button>
+        }
+      />
+    );
+  }
 
-  const ci = careData.careInstructions;
-  const needsNewVersionAck = ci?.requiresAcknowledgement === true;
   const instructionPets = ci?.pets?.length ? ci.pets : null;
   const instructionTasks = ci?.tasks?.length ? ci.tasks : null;
 
@@ -194,13 +189,19 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
                 {pet.medicine && (
                   <div>
                     <dt>Thuốc (chỉ tham khảo)</dt>
-                    <dd>{pet.medicine}</dd>
+                    <dd>{pet.medicine}<small className="assigned-care__medicine-note">Không thực hiện cho thú cưng dùng thuốc.</small></dd>
                   </div>
                 )}
                 <div>
                   <dt>Hành vi</dt>
                   <dd>{pet.behavior || 'Chưa có ghi chú'}</dd>
                 </div>
+                {pet.careRequirements && (
+                  <div>
+                    <dt>Yêu cầu chăm sóc</dt>
+                    <dd>{pet.careRequirements}</dd>
+                  </div>
+                )}
               </dl>
             </div>
           ))}
@@ -213,7 +214,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
           <ul>
             {instructionTasks.map((task) => (
               <li key={task.itemId}>
-                {task.label} — <span>{task.required ? 'Bắt buộc' : 'Không bắt buộc'}</span>
+                <span>{task.label}</span><strong>{task.required ? 'Bắt buộc' : 'Không bắt buộc'}</strong>
               </li>
             ))}
           </ul>
@@ -238,11 +239,26 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
             </Button>
           )
         )}
-        {command.message && <p role="status">{command.message}</p>}
-        {command.pending && (
-          <Button disabled={command.busy} onClick={command.retry}>
-            Kiểm tra lại xác nhận
-          </Button>
+        {command.message && (
+          <Notice
+            state={
+              command.messageTone === 'error'
+                ? 'error'
+                : command.messageTone === 'success'
+                  ? 'success'
+                  : command.pending || command.messageTone === 'pending'
+                    ? 'warning'
+                    : 'info'
+            }
+            title={command.message}
+            action={
+              command.pending ? (
+                <Button disabled={command.busy} onClick={command.retry}>
+                  Kiểm tra lại xác nhận
+                </Button>
+              ) : undefined
+            }
+          />
         )}
       </div>
 
@@ -257,34 +273,7 @@ function CareDetails({ api, visitId, onAcknowledged, onCareData, visible = true,
         careData.pets.map((pet) => renderFullPetProfile(pet, careData.traitCatalog))
       )}
 
-      <div className="assigned-care__access">
-        <p id="care-access-help">
-          Ghi chú ra vào là hướng dẫn riêng của khách về cách vào nhà hoặc điểm chăm sóc.
-          {!careData.acknowledged &&
-            (needsNewVersionAck
-              ? ' Bấm “Tôi đã đọc bản mới” để mở khóa nút.'
-              : ' Bấm “Xác nhận đã đọc hồ sơ” để mở khóa nút.')}
-          {careData.accessOpensAt &&
-            ' Chỉ xem từ ' + formatDateTime(careData.accessOpensAt) + ' đến khi check-out (giờ Việt Nam).'}
-        </p>
-        <Button
-          variant="secondary"
-          aria-describedby="care-access-help"
-          disabled={!careData.acknowledged}
-          onClick={access}
-        >
-          Mở ghi chú ra vào
-        </Button>
-        {notes && <p className="assigned-care__access-note">{notes.privateAccessNotes || 'Không có ghi chú ra vào.'}</p>}
-        {error === 'HANDOVER_REQUIRED' ? (
-          <div>
-            <p role="alert">Bạn cần xác nhận bàn giao trước khi xem ghi chú.</p>
-            {handoverLink}
-          </div>
-        ) : (
-          error && <p role="alert">{error}</p>
-        )}
-      </div>
+
     </section>
   );
 }

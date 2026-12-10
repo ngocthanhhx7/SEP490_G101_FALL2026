@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import express from 'express';
 import mongoose from 'mongoose';
+import sharp from 'sharp';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import request from 'supertest';
 import { customerReadRuntime } from '../../src/routes/customer-read-runtime.js';
 import { errorHandler, notFound, requestId } from '../../src/middlewares/http.js';
+import { avatarModel } from '../../src/models/avatar.model.js';
 import { financeSourceModels } from '../../src/models/finance-source.model.js';
+import { createAvatarService } from '../../src/services/avatar.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const booking = oid(), owner = oid(), outsider = oid(), sitter = oid(), service = oid();
@@ -77,7 +80,7 @@ test('owner can read only the assigned active sitter approved bio and areas; re-
   await col('sitterpublicprofiles').insertOne({ userId: sitter, state: 'APPROVED', bio: 'Approved bio', areas: ['Hà Nội'], reason: 'INTERNAL_NOTE' });
   try {
     const res = await read(active).expect(200);
-    expect(res.body.data.sitter.profile).toEqual({ bio: 'Approved bio', areas: ['Hà Nội'] });
+    expect(res.body.data.sitter.profile).toEqual({ bio: 'Approved bio', areas: ['Hà Nội'], recentRatings: [] });
     expect(res.body.data.actions.profile).toBe(true);
     expect(res.text).not.toContain('INTERNAL_NOTE');
     await col('sitterpublicprofiles').updateOne({ userId: sitter }, { $set: { state: 'SUBMITTED' } });
@@ -85,6 +88,31 @@ test('owner can read only the assigned active sitter approved bio and areas; re-
     expect(pending.body.data.actions.profile).toBe(false);
     expect(pending.text).not.toContain('Approved bio');
   } finally {
+    await col('sitterpublicprofiles').deleteOne({ userId: sitter });
+  }
+});
+
+test('UC87 assigned customer sees recent rating comments without reviewer identity; outsiders cannot read them', async () => {
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE' } });
+  await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
+  await col('sitterpublicprofiles').insertOne({ userId: sitter, state: 'APPROVED', bio: 'Approved bio', areas: ['Hà Nội'], experience: 'Synthetic experience' });
+  const base = { sitterId: String(sitter), direction: 'CUSTOMER_TO_SITTER', state: 'PUBLISHED', visibility: 'ROLE_SCOPED',
+    customerId: 'PRIVATE_REVIEWER_ID', verifiedSource: { secret: 'PRIVATE_PROOF' }, createdAt: at('08:00') };
+  const ids = [oid(), oid(), oid()];
+  try {
+    await col('reviews').insertMany([
+      { ...base, _id: ids[0], visitId: String(oid()), rating: 4, comment: 'Synthetic recent feedback' },
+      { ...base, _id: ids[1], visitId: String(oid()), rating: 1, state: 'DRAFT', comment: 'DRAFT_PRIVATE' },
+      { ...base, _id: ids[2], visitId: String(oid()), rating: 2, visibility: 'HIDDEN', comment: 'HIDDEN_PRIVATE' }
+    ]);
+    const res = await read(complete).expect(200);
+    expect(res.body.data.sitter.profile.recentRatings).toEqual([{ rating: 4, createdAt: at('08:00').toISOString(), comment: 'Synthetic recent feedback' }]);
+    for (const secret of ['PRIVATE_REVIEWER_ID', 'PRIVATE_PROOF', 'DRAFT_PRIVATE', 'HIDDEN_PRIVATE']) expect(res.text).not.toContain(secret);
+    await read(complete, 'outsider').expect(404);
+    await read(complete, 'staff').expect(404);
+    expect((await read(cancelled).expect(200)).body.data.sitter?.profile).toBeUndefined();
+  } finally {
+    await col('reviews').deleteMany({ _id: { $in: ids } });
     await col('sitterpublicprofiles').deleteOne({ userId: sitter });
   }
 });
@@ -146,12 +174,29 @@ test('UC-46 exposes the map only after dog walk check-in while travel is enabled
   }
 });
 
+test('NFR-02 (ST-SEC-26): keeps dog walkLocation.available true from check-in until check-out even past endAt+2h and with ISO string checkInAt', async () => {
+  const saved = await col('visits').findOne({ _id: active });
+  await col('visits').updateOne({ _id: active }, {
+    $set: {
+      endAt: new Date(at('04:00').getTime()),
+      checkInAt: at('03:30').toISOString()
+    }
+  });
+  try {
+    const { actions } = (await read(active).expect(200)).body.data;
+    expect(actions.walkLocation).toEqual({ eligible: true, available: true });
+  } finally {
+    await col('visits').updateOne({ _id: active }, { $set: { endAt: saved.endAt, checkInAt: saved.checkInAt } });
+  }
+});
+
 test.each([['SCHEDULED', true], ['ASSIGNED awaiting handover', true], ['COMPLETED', true], ['CANCELLED', false]])(
   'ST-CAS-01 reports customer incident eligibility for a %s visit outside live dog walking', async (state, eligible) => {
     const bookingId = oid(), visitId = oid();
     const awaitingHandover = state === 'ASSIGNED awaiting handover';
     await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'IN_PROGRESS', visitIds: [visitId] });
     await col('visits').insertOne({ _id: visitId, bookingId, state: awaitingHandover ? 'ASSIGNED' : state,
+      startAt: at('07:00'), ...(state === 'COMPLETED' && { checkOutAt: at('07:31') }),
       ...(awaitingHandover && { sitterId: sitter, handoverRequired: true, handoverAccepted: false }) });
 
     const { actions } = (await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200)).body.data;
@@ -159,6 +204,21 @@ test.each([['SCHEDULED', true], ['ASSIGNED awaiting handover', true], ['COMPLETE
     expect(actions.incident).toBe(eligible);
   }
 );
+
+test.each([
+  ['scheduled next day', { state: 'SCHEDULED', startAt: new Date('2026-11-05T07:00:00+07:00') }, false],
+  ['scheduled later today', { state: 'SCHEDULED', startAt: at('20:00') }, true],
+  ['exactly two hours after checkout', { state: 'COMPLETED', checkOutAt: at('06:12') }, true],
+  ['two hours one minute after checkout', { state: 'COMPLETED', checkOutAt: at('06:11') }, false],
+  ['exactly two hours after staff closure', { state: 'STAFF_CLOSED', closedAt: at('06:12') }, true],
+  ['two hours one minute after staff closure', { state: 'STAFF_CLOSED', closure: { at: at('06:11') } }, false]
+])('TN-UC78-06 limits the Tracker incident action for %s', async (_name, visit, expected) => {
+  const bookingId = oid(), visitId = oid();
+  await col('bookings').insertOne({ _id: bookingId, customerId: owner, state: 'IN_PROGRESS', visitIds: [visitId] });
+  await col('visits').insertOne({ _id: visitId, bookingId, startAt: at('05:00'), ...visit });
+  const response = await request(app).get(path(visitId, bookingId)).set('x-test-actor', 'owner').expect(200);
+  expect(response.body.data.actions.incident).toBe(expected);
+});
 
 test.each(['CANCELLED', 'EXPIRED'])('ST-CAS-01 hides the customer incident action on a %s booking', async state => {
   const bookingId = oid(), visitId = oid();
@@ -412,4 +472,88 @@ test('UC-78 projects careSummary counts, notes, structured fields, skip reasons,
   expect(explained.executionStats.totalDocsExamined).toBeLessThanOrEqual(1);
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('COLLSCAN');
   expect(JSON.stringify(explained.queryPlanner.winningPlan)).not.toContain('"stage":"SORT"');
+});
+
+test('ST3-11 / IT-N46: serves sitter avatar uploaded via avatar service (profileavatars) to assigned visit customer and refreshes on update', async () => {
+  await avatarModel(connection).createCollection().catch(() => {});
+  const avatars = createAvatarService({ connection });
+  const sitterActor = { userId: String(sitter), roles: ['PET_SITTER'], state: 'ACTIVE' };
+  const makePng = background => sharp({ create: { width: 32, height: 32, channels: 3, background } }).png().toBuffer();
+  const firstUpload = await makePng({ r: 120, g: 80, b: 180 });
+  const secondUpload = await makePng({ r: 40, g: 150, b: 120 });
+
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE', version: 0 } });
+  await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
+  await col('sitterpublicprofiles').updateOne(
+    { userId: sitter },
+    { $set: { state: 'APPROVED', bio: 'Yêu thú cưng', experience: '5 năm kinh nghiệm', areas: ['Hà Nội'] } },
+    { upsert: true }
+  );
+
+  try {
+    await avatars.change({
+      actor: sitterActor,
+      body: firstUpload,
+      contentType: 'image/png',
+      expectedVersion: 0,
+      idempotencyKey: 'sitter-avatar-upload-01'
+    });
+    const selfBytes1 = await avatars.get({ actor: sitterActor, content: true });
+
+    const res1 = await read(complete).expect(200);
+    expect(res1.body.data.sitter.completedVisitsCount).toBeGreaterThanOrEqual(1);
+    expect(res1.body.data.sitter.hasAvatar).toBe(true);
+    expect(res1.body.data.sitter.avatarVersion).toBe(1);
+    expect(res1.body.data.sitter.profile).toMatchObject({
+      bio: 'Yêu thú cưng',
+      experience: '5 năm kinh nghiệm'
+    });
+
+    const avatarPath = `/api/v1/bookings/${booking}/visits/${complete}/sitter-avatar`;
+    const avatarRes1 = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
+    expect(avatarRes1.headers['content-type']).toMatch(/^image\/jpeg/i);
+    expect(avatarRes1.headers['cache-control']).toBe('private, no-store');
+    expect(avatarRes1.headers['x-content-type-options']).toBe('nosniff');
+    expect(avatarRes1.headers['referrer-policy']).toBe('no-referrer');
+    expect(Buffer.from(avatarRes1.body)).toEqual(selfBytes1);
+    expect(res1.text).not.toMatch(/https?:\/\/|avatarUrl|publicUrl|readUrl/i);
+
+    // Sitter replaces photo -> customer receives the new bytes and bumped avatarVersion
+    await avatars.change({
+      actor: sitterActor,
+      body: secondUpload,
+      contentType: 'image/png',
+      expectedVersion: 1,
+      idempotencyKey: 'sitter-avatar-upload-02'
+    });
+    const selfBytes2 = await avatars.get({ actor: sitterActor, content: true });
+    expect(selfBytes2).not.toEqual(selfBytes1);
+
+    const res2 = await read(complete).expect(200);
+    expect(res2.body.data.sitter.hasAvatar).toBe(true);
+    expect(res2.body.data.sitter.avatarVersion).toBe(2);
+    const avatarRes2 = await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(200);
+    expect(Buffer.from(avatarRes2.body)).toEqual(selfBytes2);
+
+    // Access control: guest, unrelated customer, staff, cancelled visit remain denied
+    await request(app).get(avatarPath).expect(401);
+    await request(app).get(avatarPath).set('x-test-actor', 'outsider').expect(404);
+    await request(app).get(avatarPath).set('x-test-actor', 'staff').expect(404);
+    await request(app).get(`/api/v1/bookings/${booking}/visits/${cancelled}/sitter-avatar`).set('x-test-actor', 'owner').expect(404);
+
+    // Sitter removes photo -> hasAvatar becomes false and customer gets 404
+    await avatars.change({
+      actor: sitterActor,
+      expectedVersion: 2,
+      idempotencyKey: 'sitter-avatar-remove-03',
+      remove: true
+    });
+    const res3 = await read(complete).expect(200);
+    expect(res3.body.data.sitter.hasAvatar).toBe(false);
+    expect(res3.body.data.sitter.avatarVersion).toBeNull();
+    await request(app).get(avatarPath).set('x-test-actor', 'owner').expect(404);
+  } finally {
+    await col('profileavatars').deleteOne({ _id: `user:${sitter}` });
+    await col('sitterpublicprofiles').deleteOne({ userId: sitter });
+  }
 });

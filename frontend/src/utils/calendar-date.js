@@ -4,6 +4,18 @@ const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numer
 const displayDay = new Intl.DateTimeFormat('en-GB', {
   timeZone: zone, day: '2-digit', month: '2-digit', year: 'numeric'
 });
+const displayTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+const displayDateTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: zone, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+
+function parseInstant(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const timestamp = value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp) : null;
+}
 
 export function vietnamDate(now = new Date()) {
   const parts = Object.fromEntries(localDay.formatToParts(now).map(({ type, value }) => [type, value]));
@@ -11,10 +23,37 @@ export function vietnamDate(now = new Date()) {
 }
 
 export function formatVietnamDate(value) {
-  if (typeof value !== 'string') return null;
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return null;
-  return displayDay.format(new Date(timestamp));
+  const parsed = parseInstant(value);
+  return parsed ? displayDay.format(parsed) : null;
+}
+
+export function formatVietnamTime(value) {
+  const parsed = parseInstant(value);
+  return parsed ? displayTime.format(parsed) : null;
+}
+
+export function formatVietnamTimeDate(value) {
+  const clock = formatVietnamTime(value);
+  const day = formatVietnamDate(value);
+  return clock && day ? `${clock} · ${day}` : null;
+}
+
+export function formatVietnamTimeRange(startAt, endAt) {
+  const startClock = formatVietnamTime(startAt);
+  const startDay = formatVietnamDate(startAt);
+  if (!startClock || !startDay) return null;
+  const endClock = formatVietnamTime(endAt);
+  const endDay = formatVietnamDate(endAt);
+  if (!endClock || !endDay) return `${startClock} · ${startDay}`;
+  if (startDay === endDay) return `${startClock} – ${endClock} · ${startDay}`;
+  return `${startClock} · ${startDay} – ${endClock} · ${endDay}`;
+}
+
+export function formatVietnamDateTime(value) {
+  const parsed = parseInstant(value);
+  if (!parsed) return null;
+  const parts = Object.fromEntries(displayDateTime.formatToParts(parsed).map(({ type, value: part }) => [type, part]));
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 export function vietnamDateTime(now = new Date()) {

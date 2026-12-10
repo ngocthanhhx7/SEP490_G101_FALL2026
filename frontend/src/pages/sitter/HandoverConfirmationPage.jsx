@@ -12,7 +12,7 @@ const shortDate = value => date(value).slice(0, 5);
 const localTime = value => `${time(value)} ngày ${date(value)}`;
 const reportDateTime = value => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa ghi nhận';
 const interval = row => `${time(row.startAt)} – ${time(row.endAt)}`;
-const careLabels = { feeding: 'Cho ăn', handling: 'Hành vi', health: 'Sức khỏe', allergies: 'Dị ứng',
+const careLabels = { feeding: 'Cho ăn', handling: 'Hành vi', careRequirements: 'Yêu cầu chăm sóc', health: 'Sức khỏe', allergies: 'Dị ứng',
   medication: 'Thuốc theo hướng dẫn thú y', vaccination: 'Vaccine', emergencyContact: 'Liên hệ khẩn cấp', veterinaryContact: 'Phòng khám thú y' };
 const reportHeadings = ['Ngày', 'Giờ', 'Người chăm sóc', 'Tóm tắt', 'Báo cáo'];
 // Reasons the system sets itself. A suspension never shows what the Admin wrote.

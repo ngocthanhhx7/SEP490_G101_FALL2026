@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { getDayOffServiceDate } from '../day-off-request.service.js';
+import { fixtureOperatorFilter, isFixtureAccount, isFixtureKey } from '../fixture-isolation.service.js';
 
 const oid = value => new Types.ObjectId(String(value));
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,7 +32,7 @@ export function dayOffBounds(startDate, endDate) {
 }
 
 export function createDayOffRequestRepository({ repository, clock = Date.now }) {
-  const { models, col, uow, employeeGuard, runGuard } = repository;
+  const { models, col, uow, employeeGuard, runGuard, registrationContract } = repository;
   const { EmployeeDayOffRequest: requests, EmployeeScheduleCommand: commands,
     EmployeeScheduleEvent: events, EmployeeAvailability: availability } = models;
   const now = () => new Date(clock());
@@ -83,6 +84,8 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
             return row ? { payloadHash: row.fingerprint, result: row.result } : null;
           },
           async getAvailabilityForSitter(sitterId) {
+            const contract = await registrationContract(sitterId, session);
+            if (contract.state !== 'ACTIVE') throw new AppError(409, 'CONTRACT_REQUIRED', 'Active verified contract required');
             const row = await availability.findById(sitterId).session(session).lean();
             return row && { sitterId: row._id, version: row.version, dayOffDates: row.dayOffDates ?? [] };
           },
@@ -106,8 +109,10 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
               affectedVisitCount: confirmedVisitConflictCount,
               affectedGroomingCount: grooming.reduce((count, appointment) => count +
                 appointment.pets.filter(pet => groomingPetForSitter(pet, request.sitterId)).length, 0) }], { session });
+            const fixtureOnly = isFixtureKey(request.fixtureKey)
+              || await isFixtureAccount({ db: { collection: col } }, request.sitterId, { session });
             const staff = await col('users').find({ state: 'ACTIVE', roles: { $in: ['STAFF', 'ADMIN'] },
-              synthetic: { $ne: true } }, { session, projection: { _id: 1, roles: 1 } }).limit(500).toArray();
+              ...fixtureOperatorFilter({ fixtureOnly }) }, { session, projection: { _id: 1, roles: 1 } }).limit(500).toArray();
             const eventId = digest(['DayOffRequested', String(rows[0]._id)]);
             for (const user of staff) {
               const recipientId = String(user._id), role = user.roles.includes('ADMIN') ? 'ADMIN' : 'STAFF';
@@ -159,12 +164,10 @@ export function createDayOffRequestRepository({ repository, clock = Date.now }) 
     serverNow: current };
   }
   async function impacted(sitterId, startDate, endDate, session) {
-    const [visits, grooming] = await Promise.all([
-      confirmedVisits(sitterId, startDate, endDate, session, 100),
-      groomingOnDates(sitterId, startDate, endDate, session, 100)
-    ]);
+    const visits = await confirmedVisits(sitterId, startDate, endDate, session, 100);
+    const grooming = await groomingOnDates(sitterId, startDate, endDate, session, 100);
     return { visits, grooming };
   }
   return { servicePort, mine, preview, impacted, requestView, requests, availability,
-    models, col, uow, employeeGuard, now, oid };
+    models, col, uow, employeeGuard, registrationContract, now, oid };
 }

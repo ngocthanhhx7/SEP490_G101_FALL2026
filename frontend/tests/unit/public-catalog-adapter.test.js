@@ -16,6 +16,20 @@ const validService = {
   }
 };
 
+test('DTO danh mục giữ label/required của việc và tương thích phiên bản cũ', () => {
+  const normalize = service => normalizePublicCatalog({ available: true, services: [service] }).services[0];
+  expect(normalize(validService).tasks).toEqual([]);
+  expect(normalize({ ...validService, tasks: [{ taskId: 'service-task-1', label: ' Chải lông ', required: false }] }).tasks)
+    .toEqual([{ label: 'Chải lông', required: false }]);
+});
+
+test.each([
+  {}, [{ label: '', required: true }], [{ label: 'a'.repeat(201), required: true }],
+  [{ label: 'Chải lông', required: 'true' }], Array.from({ length: 16 }, () => ({ label: 'Chải lông', required: true }))
+].map(tasks => [tasks]))('DTO danh mục từ chối danh sách việc không hợp lệ: %j', tasks => {
+  expect(() => normalizePublicCatalog({ available: true, services: [{ ...validService, tasks }] })).toThrow('INVALID_RESPONSE');
+});
+
 test('catalog adapter keeps only public service fields and formats server price with its unit', () => {
   const result = normalizePublicCatalog({
     available: true,
@@ -62,4 +76,41 @@ test('disabled catalog cannot contain publicly visible services', () => {
     available: false,
     services: []
   });
+});
+
+test('IT-N28: catalog adapter keeps locations and durationMinutes even when a new Admin service has no category', () => {
+  const result = normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        locations: ['HOME'],
+        durationMinutes: 45,
+        preparation: [],
+        exclusions: [],
+        faq: []
+      }
+    }]
+  });
+  expect(result.services[0].details).toMatchObject({
+    locations: ['HOME'],
+    durationMinutes: 45
+  });
+});
+
+test('ST3-35: catalog adapter accepts legacy service with empty locations without crashing', () => {
+  const result = normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        category: 'Chăm sóc',
+        locations: [],
+        preparation: [],
+        exclusions: [],
+        faq: []
+      }
+    }]
+  });
+  expect(result.services[0].details.locations).toEqual([]);
 });

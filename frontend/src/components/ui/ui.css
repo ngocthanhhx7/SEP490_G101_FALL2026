@@ -13,6 +13,41 @@
 .pwc-button--danger { background: var(--pwc-error); border-color: var(--pwc-error); color: var(--pwc-surface); }
 .pwc-button--danger:hover:not(:disabled) { outline: 2px solid var(--pwc-error); outline-offset: 2px; }
 .pwc-button:disabled { background: var(--pwc-disabled-surface); color: var(--pwc-disabled-ink); border-color: var(--pwc-border); cursor: not-allowed; }
+
+/* Opt-in navigation actions: preserve anchor semantics and existing router state.
+   Do not style ordinary content links, menu items, cards, or policy consent. */
+a.pwc-action-link[href] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pwc-space-2);
+  box-sizing: border-box;
+  min-height: var(--pwc-target, 44px);
+  min-width: 0;
+  max-width: 100%;
+  padding: .5rem .75rem;
+  border: 1px solid var(--pwc-ink);
+  border-radius: var(--pwc-radius-control);
+  background: var(--pwc-surface);
+  color: var(--pwc-ink);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+a.pwc-action-link svg { flex-shrink: 0; }
+a.pwc-action-link[href]:hover {
+  background: var(--pwc-lavender-soft);
+  color: var(--pwc-ink);
+  text-decoration: none;
+}
+a.pwc-action-link[href]:focus-visible {
+  outline: 2px solid var(--pwc-ink);
+  outline-offset: 2px;
+}
 .pwc-field { display: grid; gap: var(--pwc-space-2); min-width: 0; }
 .pwc-label { font-weight: 700; }
 .pwc-hint, .pwc-field-error { margin: 0; font-size: var(--pwc-text-small); }
@@ -23,6 +58,13 @@
   padding: var(--pwc-space-2) var(--pwc-space-3); border: 2px solid var(--pwc-border);
   border-radius: var(--pwc-radius-control); background: var(--pwc-surface); color: var(--pwc-ink);
 }
+select.pwc-control {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+select.pwc-control::-ms-expand { display: none; }
 .pwc-control::placeholder { color: var(--pwc-ink-muted); opacity: 1; }
 .pwc-control[aria-invalid='true'] { border-color: var(--pwc-error); }
 .pwc-control:disabled { color: var(--pwc-disabled-ink); background: var(--pwc-disabled-surface); opacity: 1; }

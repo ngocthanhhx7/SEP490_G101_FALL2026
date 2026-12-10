@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { BookingVisitReport } from '../../src/components/common/BookingVisitReport.jsx';
+import { ComplaintDetailsPage } from '../../src/pages/customer/ComplaintDetailsPage.jsx';
+import { complaintError } from '../../src/utils/complaint-presentation.js';
 import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { AppRoutes } from '../../src/routes/AppRoutes.jsx';
 
@@ -55,7 +57,7 @@ test('ST-CAS-07 Care Report shows Send complaint and deadline for customer withi
     fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
     const link = screen.getByRole('link', { name: 'Gửi khiếu nại' });
     expect(link).toHaveAttribute('href', `${base}/complaints/new?visit=${visitId}`);
-    expect(screen.getByText(new RegExp(`10:00, 04/12/2026.*${item.expectedCutoff}`))).toBeVisible();
+    expect(screen.getByText(new RegExp(`04/12/2026 10:00.*${item.expectedCutoff}`))).toBeVisible();
     unmount();
   }
 });
@@ -77,7 +79,7 @@ test('ST-CAS-07 Care Report keeps Send complaint when open complaint exists with
   );
   fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
   expect(screen.getByRole('link', { name: 'Gửi khiếu nại' })).toBeVisible();
-  expect(screen.getByText(/10:00, 04\/12\/2026/)).toBeVisible();
+  expect(screen.getByText(/04\/12\/2026 10:00/)).toBeVisible();
 
   rerender(
     <MemoryRouter>
@@ -184,6 +186,46 @@ test('ST-CAS-07 submitting a visit complaint shows it immediately as Open in My 
   expect(await screen.findByText(/Khiếu nại của bạn đã được gửi/)).toBeVisible();
   const card = await screen.findByRole('article', { name: 'KN-STCAS0700001' });
   expect(within(card).getByText('Đang mở')).toBeVisible();
-  expect(within(card).getByText('Buổi 27/11/2026, 09:00')).toBeVisible();
+  expect(within(card).getByText('Buổi 27/11/2026 09:00')).toBeVisible();
   await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+});
+
+test('ST3-11 (ST-BKG-44) Care Report displays service, pets and sitter profile link for customer only', () => {
+  render(
+    <MemoryRouter>
+      <BookingVisitReport
+        visit={{
+          id: visitId,
+          state: 'COMPLETED',
+          serviceName: 'Dắt chó đi dạo',
+          pets: [{ id: 'p1', name: 'Milo' }],
+          sitterName: 'Lê Văn Minh',
+          startAt: '2026-11-27T02:00:00Z',
+          endAt: '2026-11-27T03:00:00Z'
+        }}
+        sitterProfileTo={`${base}/visits/${visitId}`}
+        sitterProfileState={{ openSitterProfile: true }}
+      />
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo cáo và ảnh' }));
+  expect(screen.getByText(/Dịch vụ: Dắt chó đi dạo/)).toBeVisible();
+  expect(screen.getByText(/Thú cưng: Milo/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Xem hồ sơ người chăm sóc' })).toHaveAttribute('href', `${base}/visits/${visitId}`);
+});
+
+test('ST3-18 (ST-CAS-07) ComplaintDetailsPage uses R3 labels for ESCALATED/RESOLVED and maps VALIDATION_FAILED/MSG01', async () => {
+  expect(complaintError({ code: 'VALIDATION_FAILED', messageCode: 'MSG01' }, 'fallback')).toBe('Trường này là bắt buộc.');
+  const api = {
+    get: jest.fn()
+      .mockResolvedValueOnce({ data: { id: 'c1', code: 'KN-2612-001', state: 'ESCALATED', scope: 'VISIT', visitId, category: 'SERVICE_QUALITY', summary: 'Trễ giờ', description: 'Chi tiết', createdAt: '2026-12-01T02:00:00Z' } })
+      .mockResolvedValueOnce({ data: { id: 'c2', code: 'KN-2612-002', state: 'RESOLVED', scope: 'VISIT', visitId, category: 'SERVICE_QUALITY', summary: 'Trễ giờ', description: 'Chi tiết', createdAt: '2026-12-01T02:00:00Z' } }),
+    disagree: jest.fn()
+  };
+  const { unmount } = render(<MemoryRouter><ComplaintDetailsPage api={api} complaintId="c1" /></MemoryRouter>);
+  expect(await screen.findByText('Chuyển quản trị')).toBeVisible();
+  unmount();
+
+  render(<MemoryRouter><ComplaintDetailsPage api={api} complaintId="c2" /></MemoryRouter>);
+  expect(await screen.findByText('Đã có kết quả')).toBeVisible();
 });

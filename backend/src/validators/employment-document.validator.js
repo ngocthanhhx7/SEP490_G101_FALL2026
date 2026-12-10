@@ -1,7 +1,26 @@
 import { fail } from './pet-care.validator.js';
 import { AppError } from '../utils/app-error.js';
+const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
+const FIXED_TERM_MESSAGE = 'Thời hạn hợp đồng phải từ 1 đến 36 tháng.';
+const DEFAULT_CONTRACT_ERROR_MESSAGE = 'Kiểm tra lại thông tin hợp đồng.';
+
+function endAfterMonths(start, count) {
+  const [year, month, day] = start.split('-').map(Number);
+  const first = new Date(Date.UTC(year, month - 1 + count, 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(day, lastDay));
+  return first.toISOString().slice(0, 10);
+}
+
+function contractErrorMessage(fields) {
+  const reasons = Object.values(fields ?? {});
+  if (reasons.some(reason => reason === 'REQUIRED' || reason === 'REQUIRED_TEXT')) return REQUIRED_MESSAGE;
+  if (reasons.includes('FIXED_TERM_RANGE')) return FIXED_TERM_MESSAGE;
+  return DEFAULT_CONTRACT_ERROR_MESSAGE;
+}
+
 export function contractFieldError(fields, code = 'VALIDATION_FAILED') {
-  throw new AppError(422, code, 'Check the indicated contract fields', { fields });
+  throw new AppError(422, code, contractErrorMessage(fields), { fields });
 }
 export const CONTRACT_TEXT_FIELDS = ['employerName', 'employerAddress', 'employerPhone', 'employerEmail', 'registrationNumber', 'representativeName', 'representativeTitle', 'authorityBasis',
   'employeeName', 'employeePhone', 'employeeEmail', 'nationality', 'dateOfBirth', 'gender', 'residence', 'identityNumber', 'identityIssuedOn', 'identityIssuedBy',
@@ -30,6 +49,10 @@ export function employmentTermsInput(value, now) {
   if (!['INDEFINITE', 'FIXED'].includes(value.termType)) fields.termType = 'INVALID';
   const dates = {};
   for (const key of ['effectiveOn', 'plannedSigningOn', 'dateOfBirth', 'identityIssuedOn', ...(value.termType === 'FIXED' ? ['endsOn'] : [])]) {
+    if (typeof value[key] !== 'string' || !value[key].trim()) {
+      if (key === 'endsOn') fields[key] = 'REQUIRED';
+      continue;
+    }
     try { dates[key] = contractDate(value[key]); } catch { fields[key] = 'CALENDAR_DATE'; }
   }
   const adultLimit = new Date(now); adultLimit.setUTCFullYear(adultLimit.getUTCFullYear() - 18);
@@ -37,10 +60,11 @@ export function employmentTermsInput(value, now) {
   if (dates.dateOfBirth > adultLimit || dates.dateOfBirth < new Date('1900-01-01')) fields.dateOfBirth = 'ADULT_REQUIRED';
   if (dates.identityIssuedOn > now || dates.identityIssuedOn < dates.dateOfBirth) fields.identityIssuedOn = 'IDENTITY_DATE';
   if (dates.effectiveOn < new Date('2026-01-01T00:00:00+07:00')) fields.effectiveOn = 'EFFECTIVE_DATE';
-  if (typeof value.identityNumber === 'string' && !/^[A-Za-z0-9]{8,20}$/.test(value.identityNumber.trim())) fields.identityNumber = 'IDENTITY_NUMBER';
+  if (typeof value.identityNumber === 'string' && value.identityNumber.trim() && !/^[A-Za-z0-9]{8,20}$/.test(value.identityNumber.trim())) fields.identityNumber = 'IDENTITY_NUMBER';
   if (value.termType === 'FIXED' && dates.endsOn && dates.effectiveOn) {
-    const maximum = new Date(dates.effectiveOn); maximum.setUTCFullYear(maximum.getUTCFullYear() + 3);
-    if (dates.endsOn <= dates.effectiveOn || dates.endsOn > maximum) fields.endsOn = 'FIXED_TERM_RANGE';
+    const minimum = endAfterMonths(value.effectiveOn, 1);
+    const maximum = endAfterMonths(value.effectiveOn, 36);
+    if (value.endsOn < minimum || value.endsOn > maximum) fields.endsOn = 'FIXED_TERM_RANGE';
   } else if (value.termType === 'INDEFINITE' && value.endsOn) fields.endsOn = 'INDEFINITE_NO_END';
   if (Object.keys(value).some(key => ![...CONTRACT_TEXT_FIELDS, ...numeric, 'employmentType', 'termType', 'endsOn'].includes(key))) fields.terms = 'UNEXPECTED_FIELDS';
   if (Object.keys(fields).length) contractFieldError(fields, !fields.terms && CONTRACT_TEXT_FIELDS.some(key => fields[key] === 'REQUIRED_TEXT') ? 'CONTRACT_INFORMATION_REQUIRED' : 'VALIDATION_FAILED');

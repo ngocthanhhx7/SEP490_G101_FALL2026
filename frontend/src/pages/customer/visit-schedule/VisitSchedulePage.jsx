@@ -45,7 +45,7 @@ function ScheduleView({ bookingId, api: suppliedApi, now }) {
 
   if (resource.status === 'loading' || resource.status === 'empty') {
     return <section className="visit-schedule" aria-labelledby="visit-schedule-title">
-      <Link className="visit-schedule__back" data-page-back to={backPath}>
+      <Link className="visit-schedule__back pwc-action-link" data-page-back to={backPath}>
         <ArrowLeft size={17} aria-hidden="true" />Quay lại Lịch đặt
       </Link>
       <h1 id="visit-schedule-title">Lịch các buổi</h1>
@@ -59,7 +59,7 @@ function ScheduleView({ bookingId, api: suppliedApi, now }) {
       : null;
     const retryable = resource.httpStatus !== 404 && resource.httpStatus !== 403;
     return <section className="visit-schedule" aria-labelledby="visit-schedule-title">
-      <Link className="visit-schedule__back" data-page-back to={backPath}>
+      <Link className="visit-schedule__back pwc-action-link" data-page-back to={backPath}>
         <ArrowLeft size={17} aria-hidden="true" />Quay lại Lịch đặt
       </Link>
       <h1 id="visit-schedule-title">Lịch các buổi</h1>
@@ -80,7 +80,7 @@ function ScheduleView({ bookingId, api: suppliedApi, now }) {
   const summaryLine = formatBookingScheduleSummary(booking, dayColumns);
 
   return <section className="visit-schedule" aria-labelledby="visit-schedule-title">
-    <Link className="visit-schedule__back" data-page-back to={backPath}>
+    <Link className="visit-schedule__back pwc-action-link" data-page-back to={backPath}>
       <ArrowLeft size={17} aria-hidden="true" />Quay lại Lịch đặt{bookingRef ? ` ${bookingRef}` : ''}
     </Link>
 

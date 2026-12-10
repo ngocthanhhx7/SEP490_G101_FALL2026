@@ -88,6 +88,86 @@ test.each([
   ).not.toBeInTheDocument();
 });
 
+test('the footer purchase link opens a dedicated page with five current purchase rules', async () => {
+  const originalFetch = globalThis.fetch;
+  const fetchMock = globalThis.fetch = jest.fn().mockResolvedValue({
+    ok: true, status: 200, json: async () => ({
+      meta: { schemaVersion: 1 }, data: {
+        deliveryFeeVnd: 25000, paymentDeadlineHours: 1, pickupDeadlineHours: 72,
+        refusalLimit: 2, faultyProductReportDays: 9, ratingWindowDays: 30
+      }
+    })
+  });
+  try {
+    render(<MemoryRouter initialEntries={['/']}>
+      <Routes><Route path="/" element={<h1>Trang chủ</h1>} />{publicPolicyRouteElements}</Routes>
+      <PublicFooter />
+    </MemoryRouter>);
+    fireEvent.click(screen.getByRole('link', { name: 'Chính sách mua hàng' }));
+    expect(await screen.findByRole('heading', { name: 'Chính sách mua hàng', level: 1 })).toBeVisible();
+    for (const heading of ['Đặt hàng', 'Giao, nhận và thanh toán', 'Huỷ đơn và hoàn tiền', 'Sản phẩm lỗi', 'Đánh giá sản phẩm']) {
+      expect(await screen.findByRole('heading', { name: heading, level: 2 })).toBeVisible();
+    }
+    expect(screen.getByText(/25\.000 đ/)).toBeVisible();
+    expect(screen.getByText(/trong 72 giờ/)).toBeVisible();
+    expect(screen.getByText(/trong vòng 9 ngày/)).toBeVisible();
+    expect(screen.getByText(/trong vòng 9 ngày/)).toHaveTextContent('(thời hạn hiện hành)');
+    expect(screen.getByText(/Paw World kiểm tra và quyết định đổi đúng cùng sản phẩm/)).toBeVisible();
+    expect(screen.getAllByText(/Paw World chuyển khoản hoàn tiền cho bạn/)).toHaveLength(2);
+    expect(screen.getByText(/trong 1 giờ kể từ khi đặt hàng/)).toBeVisible();
+    expect(screen.getByText(/quá 2 lần, tính từ khi tạo tài khoản/)).toHaveTextContent('chỉ được thanh toán trước');
+    expect(screen.getByText(/hoàn toàn bộ số tiền, bao gồm phí giao hàng/)).toBeVisible();
+    expect(screen.getByText(/nếu khách hàng từ chối nhận hàng không có lý do/)).toHaveTextContent('không hoàn phí giao hàng');
+    expect(screen.getByText(/Nếu không còn cùng sản phẩm để đổi/)).toBeVisible();
+    expect(screen.getByText(/sau giảm giá theo hạng khách hàng/)).toHaveTextContent('không bao gồm phí giao hàng');
+    expect(screen.getByText(/trong 30 ngày/)).toHaveTextContent('Không đánh giá sản phẩm mua tại quầy');
+    const article = screen.getByRole('article', { name: 'Chính sách mua hàng' });
+    expect(article).not.toHaveTextContent(/do Admin thiết lập|ngoài hệ thống PWC|Nhân viên bán hàng kiểm tra báo cáo/);
+    expect(article.querySelector('.policy-back-link')).toHaveTextContent('Tất cả chính sách');
+    expect(article.querySelector('.policy-back-link')).toHaveAttribute('href', '/policies');
+    expect(article.querySelector('.policy-contents')).not.toBeInTheDocument();
+    expect(article.querySelector('.purchase-policy-actions')).not.toBeInTheDocument();
+    expect(article.querySelectorAll('a')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/public/purchase-policy', expect.objectContaining({ cache: 'no-store' }));
+  } finally {
+    if (originalFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = originalFetch;
+  }
+});
+
+test('purchase policy failure does not invent policy values and can retry', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+    .mockResolvedValue({ ok: true, status: 200, json: async () => ({
+      meta: { schemaVersion: 1 }, data: {
+        deliveryFeeVnd: 25000, paymentDeadlineHours: 1, pickupDeadlineHours: 72,
+        refusalLimit: 2, faultyProductReportDays: 7, ratingWindowDays: 30
+      }
+    }) });
+  try {
+    renderPolicyPath('/policies/purchase');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Chưa tải được chính sách mua hàng hiện hành');
+    expect(screen.queryByText(/25\.000 đ/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByRole('heading', { name: 'Đặt hàng', level: 2 })).toBeVisible();
+  } finally {
+    if (originalFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = originalFetch;
+  }
+});
+
+test.each([undefined, {}, { purchasePolicyProductId: 'https://example.invalid' },
+  { purchasePolicyProductId: '../account' }, { purchasePolicyProductId: '/products/aaaaaaaaaaaaaaaaaaaaaaaa' }])(
+  'purchase policy direct/invalid source retains All policies (%j)', state => {
+    render(<MemoryRouter initialEntries={[{ pathname: '/policies/purchase', state }]}>
+      <Routes>{publicPolicyRouteElements}</Routes>
+    </MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Tất cả chính sách' })).toHaveAttribute('href', '/policies');
+    expect(screen.queryByRole('link', { name: 'Quay lại chi tiết sản phẩm' })).not.toBeInTheDocument();
+  }
+);
+
 test.each(['/policies/missing', '/policies/missing/v1'])(
   'unknown policy route %s returns an in-app not-found state',
   async (path) => {
@@ -163,6 +243,10 @@ test('approved article displays purpose, version, effective date and matching co
     screen.getByRole('heading', { name: 'Điều khoản ví dụ', level: 2 })
   ).toBeVisible();
   expect(screen.getByRole('link', { name: 'Điều khoản ví dụ' })).toHaveAttribute('href', '#policy-section-0');
+  expect(screen.getByRole('link', { name: 'Điều khoản ví dụ' })).not.toHaveClass('pwc-action-link');
+  const help = screen.getByRole('link', { name: 'Cần giải thích thêm?' });
+  expect(help).toHaveClass('pwc-action-link');
+  expect(help).toHaveAttribute('href', '/contact');
   expect(screen.getByRole('heading', { name: 'Điều khoản ví dụ', level: 2 })).toHaveFocus();
 });
 

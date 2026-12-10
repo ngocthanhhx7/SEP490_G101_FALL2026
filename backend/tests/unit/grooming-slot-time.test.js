@@ -1,6 +1,7 @@
 import { expect, test } from '@jest/globals';
 import {
-  groomingCoveredSlots, groomingLocalDate, groomingLocalTime, groomingSlotKey, groomingSlotStarts, groomingSlotsNeeded, groomingWindow, isGroomingDate
+  groomingCoveredSlots, groomingLocalDate, groomingLocalTime, groomingNoShowAvailableAt, groomingNoShowWindowStart,
+  groomingSlotKey, groomingSlotStarts, groomingSlotsNeeded, groomingWindow, isGroomingDate
 } from '../../src/utils/grooming-slot-time.js';
 
 test('local date and time follow Vietnam time across the UTC day boundary', () => {
@@ -37,4 +38,14 @@ test('covered slots are consecutive one-hour starts', () => {
 
 test.each([['2026-11-05', true], ['2026-02-29', false], ['2026-13-01', false], ['2026-1-5', false], ['', false], [20261105, false], [null, false]])('date %p is valid: %p', (value, valid) => {
   expect(isGroomingDate(value)).toBe(valid);
+});
+
+test('no-show grace time is 30 minutes after slot start and rolling window subtracts 12 Vietnam months cleanly', () => {
+  const start = new Date('2026-12-03T03:00:00.000Z'); // 10:00 +07:00
+  expect(groomingNoShowAvailableAt(start).toISOString()).toBe('2026-12-03T03:30:00.000Z');
+  expect(groomingNoShowWindowStart(new Date('2026-12-03T03:00:00.000Z')).toISOString())
+    .toBe('2025-12-03T03:00:00.000Z');
+  // Leap-day clamps Feb 29 -> Feb 28 of the previous year in Vietnam local time.
+  expect(groomingNoShowWindowStart(new Date('2028-02-29T03:00:00.000Z')).toISOString())
+    .toBe('2027-02-28T03:00:00.000Z');
 });

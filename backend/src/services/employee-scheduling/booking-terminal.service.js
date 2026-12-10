@@ -12,7 +12,7 @@ export async function finalizeExceptionalBooking({ connection, col, bookingId, s
   if (visits.length !== booking.visitIds.length) fail('SOURCE_RECONCILIATION_REQUIRED', 'Booking visit set is incomplete', 409);
   const terminal = visits.every(row => ['COMPLETED', 'CANCELLED', 'STAFF_CLOSED'].includes(row.state));
   const pending = visits.some(row => row.state === 'STAFF_CLOSED' && !row.closureVerification);
-  const financialReview = visits.some(row => row.closureVerification?.outcome === 'NO_SERVICE')
+  const financialReview = visits.some(row => row.closureVerification?.outcome === 'NO_SERVICE' && row.completionAttention?.code !== 'VERIFIED')
     || visits.some(row => row.state === 'CANCELLED');
   const allCancelled = visits.every(row => row.state === 'CANCELLED');
   const fields = terminal ? { state: allCancelled ? 'CANCELLED' : 'CLOSED', closedAt: booking.closedAt ?? at,

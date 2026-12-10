@@ -64,7 +64,7 @@ beforeEach(async () => {
   command = 0;
   for (const name of ['bookingchangerequests', 'employeeschedulecommands', 'notifications', 'notificationevents', 'employeescheduleproposals',
     'employeevisitoffers', 'bookings', 'visits', 'pets', 'employmentcontracts', 'employeeavailabilities',
-    'employeeavailabilityrevisions', 'aisitterprofiles']) await col(name).deleteMany({});
+    'employeeavailabilityrevisions', 'aisitterprofiles', 'groomingappointments']) await col(name).deleteMany({});
 });
 
 afterAll(async () => {
@@ -220,7 +220,7 @@ describe('UC-84 customer requests', () => {
     await decision(change).expect(200);
 
     for (const [index, visit] of moved.entries()) {
-      const startAt = new Date(Date.parse('2030-01-06T08:00:00+07:00') + index * DAY);
+      const startAt = new Date(Date.parse('2030-01-06T08:00:00+07:00') + (moved[index].startAt - moved[0].startAt));
       expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({ startAt, version: 1 });
     }
     if (keepsOldTime) {
@@ -228,6 +228,26 @@ describe('UC-84 customer requests', () => {
         startAt: firstVisit.startAt, endAt: firstVisit.endAt, version: firstVisit.version
       });
     }
+  });
+
+  test('TN-UC84-08 preserves the 25-hour offset through approval', async () => {
+    const record = await booking([BASE + DAY + 7 * HOUR, BASE + 2 * DAY + 8 * HOUR]);
+    const change = (await submit(record, whole('2030-01-06', '08:00')).expect(201)).body.data;
+    const movedStarts = change.items.map(item => Date.parse(item.newStartAt));
+    expect(movedStarts[1] - movedStarts[0]).toBe(25 * HOUR);
+    await decision(change).expect(200);
+    const updated = await col('visits').find({ bookingId: record._id }).sort({ startAt: 1 }).toArray();
+    expect(updated[1].startAt - updated[0].startAt).toBe(25 * HOUR);
+  });
+
+  test('legacy whole-booking requests keep both explicitly selected slot times through approval', async () => {
+    const record = await booking([BASE + DAY + 2 * HOUR, BASE + DAY + 8 * HOUR]);
+    const expected = ['10:00', '17:00'].map(time => new Date('2030-01-06T' + time + ':00+07:00'));
+    const change = (await submit(record, whole('2030-01-06', '10:00', '17:00')).expect(201)).body.data;
+    expect(change.items.map(item => item.newStartAt)).toEqual(expected.map(value => value.toISOString()));
+    await decision(change).expect(200);
+    const updated = await col('visits').find({ bookingId: record._id }).sort({ startAt: 1 }).toArray();
+    expect(updated.map(visit => visit.startAt)).toEqual(expected);
   });
 
   test('whole booking cannot be changed when every upcoming visit has less than 24 hours of notice', async () => {
@@ -360,6 +380,24 @@ describe('UC-84 customer requests', () => {
 });
 
 describe('UC-85 decisions and expiry', () => {
+  test('rechecks grooming under the pet guard at staff approval and honors a released pet', async () => {
+    const record = await booking([BASE + DAY]);
+    const newStart = BASE + 2 * DAY + 8 * HOUR;
+    const visit = record.visits[0];
+    const change = (await submit(record, single(visit, newStart)).expect(201)).body.data;
+    const shop = await col('groomingappointments').insertOne({
+      status: 'BOOKED',
+      slot: { startAt: new Date(newStart), endAt: new Date(newStart + HOUR) },
+      pets: [{ petId: String(record.petId), status: 'BOOKED', durationMinutes: 30 }]
+    });
+    const failed = await decision(change).expect(422);
+    expect(failed.body.error).toMatchObject({ code: 'MSG151', reasonCode: 'PET_OVERLAP' });
+    expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({ startAt: visit.startAt, version: 0 });
+    await col('groomingappointments').updateOne({ _id: shop.insertedId }, { $set: { 'pets.0.status': 'CANCELLED_NO_CHARGE' } });
+    await decision(change).expect(200);
+    expect(await col('visits').findOne({ _id: visit._id })).toMatchObject({ startAt: new Date(newStart), version: 1 });
+  });
+
   test('approves a request sent at 25 hours when 20 hours remain, retaining a free sitter and prices', async () => {
     const record = await booking([BASE + 25 * HOUR], { assigned: true });
     await readySitter(record.serviceId, [{ weekday: 4, startLocalTime: '06:30', endLocalTime: '19:00' }]);

@@ -329,8 +329,8 @@ describe('FE-SUP-03 validateSupplierForm (13 UTCs)', () => {
     expect(validateSupplierForm({ name: '   ', phone: '0912345678', email: '' })).toEqual({ name: 'REQUIRED' });
   });
 
-  test('FE-SUP-03-UTCID06 [A] returns phone INVALID for +84 format', () => {
-    expect(validateSupplierForm({ name: 'NCC', phone: '+84912345678', email: 'a@b.vn' })).toEqual({ phone: 'INVALID' });
+  test('FE-SUP-03-UTCID06 [N] accepts +84 mobile format', () => {
+    expect(validateSupplierForm({ name: 'NCC', phone: '+84912345678', email: 'a@b.vn' })).toEqual({});
   });
 
   test('FE-SUP-03-UTCID07 [A] returns email INVALID for malformed email', () => {

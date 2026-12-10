@@ -46,8 +46,8 @@ export function NotificationBell({ to = '/account/notifications' }) {
       aria-label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}
       aria-expanded={open} aria-pressed={pinned} aria-controls={id}
       onPointerEnter={event => { if (event.pointerType !== 'touch') show(); }} onPointerLeave={leave}
-      onBlur={blur} onClick={() => { if (pinned) close(); else { setPinned(true); show(); } }}
-      onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); show(); window.setTimeout(() => panel.current?.querySelector('a, button')?.focus(), 0); } }}>
+      onBlur={blur} onClick={() => { if (pinned) close(); else { setPinned(true); show(); if (notifications.sync) notifications.sync(); else if (!notifications.readError && notifications.status === 'success') notifications.refresh?.(); } }}
+      onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); show(); if (notifications.sync) notifications.sync(); else if (!notifications.readError && notifications.status === 'success') notifications.refresh?.(); window.setTimeout(() => panel.current?.querySelector('a, button')?.focus(), 0); } }}>
       <Bell size={21} aria-hidden="true" />{unread > 0 && <span className="pwc-notification-dot" aria-hidden="true" />}
     </button>
     {open && createPortal(<section ref={panel} id={id} className="pwc-notification-panel" style={position}

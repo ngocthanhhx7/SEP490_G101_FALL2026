@@ -24,6 +24,16 @@ change. Suggested paths: `/customer/dashboard`, `/sitter/dashboard`, `/staff/das
 The sitter list does not claim availability or auto-create a booking. Payroll is Admin
 only and all financial commands remain in P41. Visuals are PROVISIONAL without Figma.
 
+UC-87: the sitter directory renders a scoped rating disclosure component. Only
+rows containing the server-authorized recentRatings field can expand anonymous
+stars, date and comment; the shared projection preserves search and pagination.
+Expansion resets with a new snapshot or account, and no reviews are persisted.
+
+The Customer sitter directory opts into compact service areas using the existing
+StaffServiceAreas component and public service-area catalog. Current labels take
+priority over the legacy label formatter; unknown codes are not shown as names.
+The optional area renderer does not change other projection pages or rating data.
+
 `SaleStaffDashboardPage` is the Sale Staff overview (UC-94). Five compact task
 counts retain their existing tab links. A bounded action queue opens individual
 online orders and faulty-product claims through their detail query parameters;
@@ -32,3 +42,8 @@ A second bounded table shows low-stock product availability using the backend's
 current shared threshold. The dashboard reads on entry, shows actual zero counts,
 and provides a retry when the read fails. It does not infer revenue or a claim
 inspection deadline from the customer submission deadline.
+
+`RoleOverviewDashboard` renders the R3 UC-81 Staff Dashboard and UC-54 Admin
+Dashboard without charts: today's operational counts, Admin's monthly service
+revenue and product sales (with units), direct "Xem danh sách" links per tile,
+and the separate read-only "Mở hơn 3 ngày" list (GBR-26) with manual reload.

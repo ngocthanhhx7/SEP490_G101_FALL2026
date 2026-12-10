@@ -1,0 +1,159 @@
+{
+  "baseCommit": "307a63bd59ac8a330d99bd7718208135131ef14e",
+  "sourceDiffSha256": "e89efdbc6e1e2addc98f0a11d9e758642a291ef4fafc3fe5926326e67a5a599f",
+  "cases": [
+    {
+      "width": 1440,
+      "score": 4,
+      "dialog": {
+        "viewport": 1440,
+        "scroll": 1440,
+        "dialogFits": true,
+        "formFits": true,
+        "initiallyBlank": true,
+        "summary": true,
+        "assets": [
+          "index-CC0iLgOX.js",
+          "index-U5Th-ibk.css"
+        ]
+      },
+      "blankRejected": true,
+      "stored": {
+        "bookingId": "6b13a6cd80c69f4357d26a2e",
+        "visitId": "6b13a6cd80c69f4357d26a31",
+        "direction": "CUSTOMER_TO_SITTER",
+        "rating": 4,
+        "state": "PUBLISHED"
+      },
+      "reloadHidden": true,
+      "duplicate": {
+        "status": 409,
+        "code": "REVIEW_ALREADY_EXISTS"
+      },
+      "cancelled": {
+        "status": 409,
+        "code": "VISIT_NOT_ELIGIBLE"
+      },
+      "reviewCount": 1,
+      "average": 4,
+      "unchangedCollections": true
+    },
+    {
+      "width": 390,
+      "score": 5,
+      "dialog": {
+        "viewport": 390,
+        "scroll": 390,
+        "dialogFits": true,
+        "formFits": true,
+        "initiallyBlank": true,
+        "summary": true,
+        "assets": [
+          "index-CC0iLgOX.js",
+          "index-U5Th-ibk.css"
+        ]
+      },
+      "blankRejected": true,
+      "stored": {
+        "bookingId": "6b13a6cd80c69f4357d26a34",
+        "visitId": "6b13a6cd80c69f4357d26a37",
+        "direction": "CUSTOMER_TO_SITTER",
+        "rating": 5,
+        "state": "PUBLISHED"
+      },
+      "reloadHidden": true,
+      "duplicate": {
+        "status": 409,
+        "code": "REVIEW_ALREADY_EXISTS"
+      },
+      "cancelled": {
+        "status": 409,
+        "code": "VISIT_NOT_ELIGIBLE"
+      },
+      "reviewCount": 2,
+      "average": 4.5,
+      "unchangedCollections": true
+    },
+    {
+      "width": 320,
+      "score": 3,
+      "dialog": {
+        "viewport": 320,
+        "scroll": 320,
+        "dialogFits": true,
+        "formFits": true,
+        "initiallyBlank": true,
+        "summary": true,
+        "assets": [
+          "index-CC0iLgOX.js",
+          "index-U5Th-ibk.css"
+        ]
+      },
+      "blankRejected": true,
+      "stored": {
+        "bookingId": "6b13a6cd80c69f4357d26a3a",
+        "visitId": "6b13a6cd80c69f4357d26a3d",
+        "direction": "CUSTOMER_TO_SITTER",
+        "rating": 3,
+        "state": "PUBLISHED"
+      },
+      "reloadHidden": true,
+      "duplicate": {
+        "status": 409,
+        "code": "REVIEW_ALREADY_EXISTS"
+      },
+      "cancelled": {
+        "status": 409,
+        "code": "VISIT_NOT_ELIGIBLE"
+      },
+      "reviewCount": 3,
+      "average": 4,
+      "unchangedCollections": true
+    }
+  ],
+  "roles": {
+    "other": {
+      "status": 404,
+      "code": "RESOURCE_NOT_FOUND"
+    },
+    "forbidden": {
+      "status": 403,
+      "code": "FORBIDDEN"
+    },
+    "reverse": {
+      "status": 404,
+      "code": "RESOURCE_NOT_FOUND"
+    }
+  },
+  "profile": {
+    "reviewCount": 3,
+    "rating": 4
+  },
+  "final": {
+    "reviews": [
+      {
+        "bookingId": "6b13a6cd80c69f4357d26a2e",
+        "visitId": "6b13a6cd80c69f4357d26a31",
+        "direction": "CUSTOMER_TO_SITTER",
+        "rating": 4,
+        "state": "PUBLISHED"
+      },
+      {
+        "bookingId": "6b13a6cd80c69f4357d26a34",
+        "visitId": "6b13a6cd80c69f4357d26a37",
+        "direction": "CUSTOMER_TO_SITTER",
+        "rating": 5,
+        "state": "PUBLISHED"
+      },
+      {
+        "bookingId": "6b13a6cd80c69f4357d26a3a",
+        "visitId": "6b13a6cd80c69f4357d26a3d",
+        "direction": "CUSTOMER_TO_SITTER",
+        "rating": 3,
+        "state": "PUBLISHED"
+      }
+    ],
+    "collectionCount": 85,
+    "unchangedCollections": true
+  }
+}

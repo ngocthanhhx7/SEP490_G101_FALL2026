@@ -18,6 +18,20 @@ const staffRow = value => row(value) && value.accountState === 'ACTIVE' && value
     && Number.isInteger(window.weekday) && window.weekday >= 1 && window.weekday <= 7
     && /^\d{2}:\d{2}$/u.test(window.startLocalTime) && /^\d{2}:\d{2}$/u.test(window.endLocalTime));
 
+const shiftScheduleWindow = value => value
+  && Number.isInteger(value.weekday) && value.weekday >= 1 && value.weekday <= 7
+  && /^\d{2}:\d{2}$/u.test(value.startLocalTime) && /^\d{2}:\d{2}$/u.test(value.endLocalTime)
+  && ['HOME', 'SHOP'].includes(value.workLocation);
+
+const shiftScheduleRow = value => value && ID.test(value.id) && nullableText(value.code)
+  && text(value.displayName) && ['FULL_TIME', 'PART_TIME', 'MISSING'].includes(value.employmentType)
+  && Array.isArray(value.workingWindows) && value.workingWindows.every(shiftScheduleWindow)
+  && Array.isArray(value.approvedDaysOff) && value.approvedDaysOff.every(date => /^\d{4}-\d{2}-\d{2}$/u.test(date));
+
+const shiftScheduleDay = value => value
+  && Number.isInteger(value.weekday) && value.weekday >= 1 && value.weekday <= 7
+  && text(value.label) && /^\d{4}-\d{2}-\d{2}$/u.test(value.date);
+
 export function createSitterManagementApi(request = createApiClient()) {
   function path(query = {}) {
     const params = new globalThis.URLSearchParams();
@@ -40,6 +54,11 @@ export function createSitterManagementApi(request = createApiClient()) {
       && ['total', 'demo', 'real', 'active', 'suspended', 'missingContract'].every(key => count(data.counts[key]))
       && Array.isArray(data.work) && data.work.every(w => text(w.state) && count(w.count))
       && Array.isArray(data.coverage) && data.coverage.every(a => text(a.code) && count(a.count)) && typeof data.visitsAvailable === 'boolean', signal),
+    shiftSchedule: (query, { signal } = {}) => read('/sitter-management/shift-schedule' + path(query), data => /^\d{4}-\d{2}-\d{2}$/u.test(data.weekStart)
+      && /^\d{4}-\d{2}-\d{2}$/u.test(data.weekEnd)
+      && ['', 'HOME', 'SHOP'].includes(data.workLocation)
+      && Array.isArray(data.days) && data.days.length === 7 && data.days.every(shiftScheduleDay)
+      && Array.isArray(data.items) && data.items.every(shiftScheduleRow), signal),
     get: (userId, { signal } = {}) => read(target(userId), data => row(data) && data.id === userId
       && Array.isArray(data.contracts) && Array.isArray(data.audit) && data.permissions
       && typeof data.permissions.manageStatus === 'boolean' && typeof data.permissions.reviewApplication === 'boolean'
