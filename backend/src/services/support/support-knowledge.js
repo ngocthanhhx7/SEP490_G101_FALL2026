@@ -2,7 +2,7 @@
 export const topics = Object.freeze({
   booking: {
     label: 'Đặt dịch vụ',
-    phrases: ['dat dich vu', 'dat lich', 'cham soc tai nha', 'dat hen', 'dat grooming', 'tam tia', 'dua be den lich hen thu y', 'dua thu cung den lich hen thu y'],
+    phrases: ['dat dich vu', 'dat lich', 'cham soc tai nha', 'dat hen', 'dat grooming', 'tam tia', 'dich vu gi', 'co dich vu nao', 'dich vu cham soc', 'dat nguoi cham', 'gui cho', 'cho di dao', 'cat mong', 'tam cho', 'tam meo', 'dua be den lich hen thu y', 'dua thu cung den lich hen thu y'],
     title: 'Đặt lịch chăm sóc',
     text: 'Chọn dịch vụ, xem hình thức phục vụ và yêu cầu chuẩn bị. Đăng nhập để chọn thú cưng và khung giờ, rồi kiểm tra thông tin trước khi xác nhận.',
     note: 'Giá và khung giờ thực tế hiển thị trong quy trình đặt lịch.',
@@ -10,21 +10,21 @@ export const topics = Object.freeze({
   },
   appointments: {
     label: 'Xem lịch hẹn',
-    phrases: ['lich hen cua toi', 'xem lich hen', 'doi lich', 'huy lich', 'don cham soc', 'lich da dat', 'lich su dat'],
+    phrases: ['lich hen cua toi', 'xem lich hen', 'doi lich', 'huy lich', 'don cham soc', 'lich da dat', 'lich su dat', 'lich hen o dau', 'dieu chinh lich'],
     title: 'Quản lý lịch đã đặt',
     text: 'Đăng nhập và mở Lịch hẹn để xem trạng thái, chi tiết và các thao tác đang khả dụng cho lịch của bạn.',
     link: ['/account/bookings', 'Mở lịch hẹn']
   },
   products: {
     label: 'Mua sản phẩm',
-    phrases: ['san pham', 'mua hang', 'do cho thu cung', 'gio hang', 'con hang', 'thuc an'],
+    phrases: ['san pham', 'mua hang', 'do cho thu cung', 'gio hang', 'con hang', 'thuc an', 'mua do', 'mua hat', 'do choi cho', 'do choi meo', 'day dat', 'vong co'],
     title: 'Tìm sản phẩm cho bé',
     text: 'Mở danh mục để tìm theo tên hoặc nhóm sản phẩm. Trang chi tiết hiển thị giá và tình trạng hiện tại. Bạn có thể thêm sản phẩm khả dụng vào giỏ rồi kiểm tra trước khi đặt.',
     link: ['/products', 'Xem sản phẩm']
   },
   orders: {
     label: 'Xem đơn mua hàng',
-    phrases: ['don mua hang', 'don hang', 'theo doi don', 'giao toi dau', 'lich su mua'],
+    phrases: ['don mua hang', 'don hang', 'theo doi don', 'giao toi dau', 'lich su mua', 'kiem tra don', 'bao gio giao', 'tinh trang don'],
     title: 'Theo dõi đơn mua hàng',
     text: 'Đăng nhập và mở Đơn mua hàng để xem trạng thái và phương thức nhận hàng đã chọn.',
     link: ['/customer/product-orders', 'Mở đơn mua hàng']
@@ -52,7 +52,7 @@ export const topics = Object.freeze({
   },
   pets: {
     label: 'Thêm hồ sơ thú cưng',
-    phrases: ['ho so thu cung', 'them thu cung', 'them be', 'sua ho so cua be'],
+    phrases: ['ho so thu cung', 'them thu cung', 'them be', 'sua ho so cua be', 'tao ho so', 'them cho', 'them meo'],
     title: 'Hồ sơ thú cưng',
     text: 'Đăng nhập, mở hồ sơ thú cưng và thêm thông tin của bé. Kiểm tra thông tin chăm sóc trước khi lưu và chọn đúng bé khi đặt lịch.',
     link: ['/account/pets', 'Mở hồ sơ thú cưng']
@@ -67,7 +67,7 @@ export const topics = Object.freeze({
 });
 
 export const fallback = {
-  title: 'Bạn muốn hỏi về việc gì?',
-  text: 'Mình có thể hướng dẫn đặt lịch, mua hàng, xem chính sách hoặc tìm cửa hàng. Bạn có thể nêu rõ việc cần làm hoặc gửi lời nhắn cho đội hỗ trợ.',
+  title: 'Pô chưa rõ ý bạn',
+  text: 'Bạn có thể chọn một gợi ý bên dưới hoặc cho Pô biết bạn đang cần làm gì trên PawWorld nhé.',
   link: ['/contact', 'Xem các cách liên hệ']
 };

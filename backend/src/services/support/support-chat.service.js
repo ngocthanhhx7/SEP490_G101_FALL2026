@@ -1,8 +1,13 @@
 import { fallback, topics } from './support-knowledge.js';
+import { answerConversation, answerFollowUp } from './support-conversation.js';
 
 const entries = Object.entries(topics);
-const vocabulary = new Set(entries.flatMap(([, { phrases }]) => phrases.join(' ').split(' ')));
-const followUp = /^(con |the |vay )?(thi sao|lam sao|nhu the nao|o dau|o muc nao|xem o dau|xem tiep|tiep theo)( vay| a)?$/;
+const vocabulary = new Set([
+  ...entries.flatMap(([, { phrases }]) => phrases.join(' ').split(' ')),
+  // Product vocabulary also helps classify questions phrased without a full FAQ match.
+  'ban', 'day', 'cun', 'vong', 'co', 'deo', 'pate', 'dem', 'long'
+]);
+const followUp = /^(?:(?:con |the |vay )?(?:thi sao|lam sao|nhu the nao|o dau|o muc nao|xem o dau|xem tiep|tiep theo))(?: (?:vay|a|nhi|nao))?$/;
 
 function normalize(message) {
   return message.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replaceAll('đ', 'd')
@@ -29,18 +34,21 @@ export function createSupportChat({ classify, directory }) {
   return async ({ message, previousTopic, useAi }) => {
     const normalized = normalize(message);
     const validPrevious = Object.hasOwn(topics, previousTopic) ? previousTopic : null;
-    const keywords = normalized.split(' ').filter(word => vocabulary.has(word)).slice(0, 40);
-    const continuing = validPrevious && followUp.test(normalized);
-    const topic = (continuing && validPrevious) || matchTopic(normalized)
-      || (useAi && keywords.length >= 2 ? await classify?.(keywords, validPrevious) : null);
+    const contextualReply = answerFollowUp(normalized, validPrevious);
+    const continuing = validPrevious && (contextualReply || followUp.test(normalized));
+    const localTopic = (continuing ? validPrevious : null) || matchTopic(normalized);
+    // Prefer concrete service intent when a greeting opens a substantive question.
+    const conversational = localTopic ? null : answerConversation(normalized);
+    const keywords = normalize(message.replace(/https?:\/\/\S+|[^\s@]+@[^\s@]+/gi, ' '))
+      .split(' ').filter(word => vocabulary.has(word)).slice(0, 40);
+    const topic = localTopic || (!conversational && useAi && keywords.length >= 2
+      ? await classify?.(keywords, validPrevious) : null);
     const selected = Object.hasOwn(topics, topic) ? topic : null;
-    const answer = selected ? topics[selected] : fallback;
+    const answer = selected ? topics[selected] : conversational || fallback;
     const branches = selected === 'location' ? (await directory.readPublic()).branches : [];
     const text = selected === 'location' && !branches.length
       ? 'Địa chỉ cửa hàng chưa được công bố. Bạn có thể gửi lời nhắn cho đội hỗ trợ để hỏi nơi mua hàng hoặc đăng ký dịch vụ trực tiếp.'
-      : continuing && answer.link
-        ? 'Bạn có thể mở mục bên dưới để tiếp tục về chủ đề này.'
-        : answer.text;
+      : contextualReply || answer.text;
     const details = branches.length
       ? branches.map(({ name, address, hours }) => ({ name, address, hours }))
       : [];
