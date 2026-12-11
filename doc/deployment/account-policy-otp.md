@@ -34,3 +34,32 @@ Kiểm tra ở chế độ khách. Catalogue, `/policies/privacy`, `/policies/te
 thị bản mới, kể cả HTML khi tắt JavaScript. Kiểm tra trang đăng ký nhận phiên
 bản hiện hành và từ chối consent cũ. Việc cập nhật nội dung không thay đổi
 điều kiện duyệt loại dự án của eOTP.
+
+## Thử tích hợp eOTP và chuyển provider
+
+- Dùng `EOTP_ENABLED=true`, `EOTP_SANDBOX=true` và cặp khóa trong
+  `backend/.env` trên môi trường cô lập. Backend đặt `sandbox: true` và
+  chỉ gửi tới số thử của nhà cung cấp. Phản hồi sandbox có mã riêng cho
+  từng lượt. Mã cố định của Chế độ thử trên cổng eOTP áp dụng khi gọi
+  ngoài API sandbox. [Tài liệu API eOTP](https://eotp.com.vn/app/docs#sandbox)
+- eOTP ghi nhận yêu cầu trước khi giao tin. Backend lưu mã yêu cầu trên
+  challenge đã có, giữ giới hạn gửi và thử mã, xác minh qua eOTP ngoài
+  Mongo transaction rồi kiểm tra lại challenge khi tiêu thụ và cấp phiên.
+  Đăng ký, đăng nhập và đổi số điện thoại có thể dùng eOTP. Tra cứu hồ sơ
+  giữ cơ chế OTP hiện tại để mã hồ sơ đúng và không tồn tại có cùng thời
+  hạn và cách giới hạn số lần thử. Challenge eSMS/Email cũ tiếp tục dùng
+  digest hiện có. OTP hết hạn theo
+  mốc sớm hơn giữa eOTP và Paw World Care. Timeout lúc xác minh có thể đã
+  tiêu thụ mã ở eOTP. Nếu mã hết hiệu lực, yêu cầu mã mới qua ứng dụng.
+- Callback delivery là tùy chọn. Luồng này chỉ gọi API send và verify,
+  vì vậy chưa cần cấu hình callback URL hay dùng `EOTP_CALLBACK_SECRET`.
+- Thay đổi DB chỉ thêm một trường hợp lệ vào challenge ngắn hạn. Dùng cùng
+  collection, unique index và TTL. Khi diễn tập release, xác nhận bản ghi
+  cũ còn đọc được, index/TTL giữ nguyên và các challenge được tạo trên DB
+  cô lập hết hạn theo chính sách. Không cần backfill hoặc thao tác DDL.
+- Giữ eOTP tắt trên EC2 cho đến khi có chính sách đã công bố và một lần
+  giao SMS thật được người nhận cho phép và xác nhận. Kiểm tra eOTP đặt mã
+  sáu chữ số, hạn mức, số dư và cấu hình SMS. Khi đủ điều kiện, dùng bản
+  main đã review và đặt `EOTP_SANDBOX=false`. Để quay về eSMS, đặt
+  `EOTP_ENABLED=false` với eSMS vẫn cấu hình, tạo lại container và yêu cầu
+  mã mới cho challenge eOTP còn hiệu lực. [Hướng dẫn môi trường EC2](ec2-environment-guide.md)

@@ -236,7 +236,7 @@ test('registration popup links to registration and resend handles a removed cont
 
 test.each([
   ['OTP_INCORRECT', 'Mã OTP không đúng.'],
-  ['OTP_EXPIRED', 'Mã OTP đã hết hạn sau 5 phút.'],
+  ['OTP_EXPIRED', 'Mã OTP đã hết hạn.'],
   ['OTP_ALREADY_USED', 'Mã OTP này đã được sử dụng.'],
   ['OTP_REPLACED', 'Bạn đã yêu cầu mã mới.'],
 ])('shows the server-confirmed %s reason', async (code, message) => {

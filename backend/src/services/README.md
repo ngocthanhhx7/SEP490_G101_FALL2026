@@ -234,3 +234,7 @@ CAS/idempotent, rollback-capable Batches 3–9 fixture deployment into `paw_worl
 using the existing `demopopulationruns` journal without creating collections or
 indexes, while `coursework-customer-name-batch.service.js` owns the Batch A 21-user
 Vietnamese display-name update. Both require live operator authentication and never run at startup.
+
+`eotp-phone-otp.service.js` calls eOTP for server-side phone OTP delivery and
+verification. `otp-verification.service.js` owns challenge binding, throttling
+and consumption in MongoDB. See the [OTP runbook](../../../doc/deployment/account-policy-otp.md).

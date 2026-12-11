@@ -48,7 +48,7 @@ export function authenticationModule({ config, connection, ports, env = {}, logg
     requireAuthenticated: requireSession(sessionService, { clock }),
     requireCsrf: requireCsrf(sessionService),
     secureCookies: config.secureCookies,
-    smsRegistrationEnabled: env.SMS_ENABLED === 'true'
+    smsRegistrationEnabled: env.SMS_ENABLED === 'true' || Boolean(ports.contactDelivery.phoneOtp)
   });
   // Read-only modules share the authenticated session port; exposing it on
   // the module keeps the application registry from creating a second session
