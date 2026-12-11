@@ -330,7 +330,7 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
     };
 
     render(<VisitExecution api={api} visitId={VISIT_ID} />);
-    const checkoutTab = await screen.findByRole('tab', { name: 'Bàn giao' });
+    const checkoutTab = await screen.findByRole('tab', { name: 'Check-out' });
     const checkInTab = screen.getByRole('tab', { name: 'Đã check-in' });
     const executionTab = screen.getByRole('tab', { name: 'Chăm sóc' });
 
