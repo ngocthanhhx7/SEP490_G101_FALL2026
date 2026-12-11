@@ -271,7 +271,7 @@ export function CustomerRegistrationPage({ api = customerRegistrationApi, intent
       setPhase('otp');
       requestFocus('code');
       setNotice({ state: 'pending', title: 'Đang chờ xác nhận gửi mã',
-        message: 'Yêu cầu đã được tiếp nhận. Trạng thái gửi email/tin nhắn chưa được xác nhận; mã có hiệu lực 5 phút nếu nhà cung cấp tiếp nhận.' });
+        message: 'Yêu cầu đã được tiếp nhận. Trạng thái gửi email/tin nhắn chưa được xác nhận. Hãy nhập mã trước khi hết hạn.' });
     } catch (error) {
       const fieldErrors = serverFieldErrors(error);
       if (error?.code === 'CONTACT_ALREADY_LINKED' || error?.code === 'CONTACT_UNAVAILABLE') {
