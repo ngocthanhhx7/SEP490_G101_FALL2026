@@ -1,0 +1,136 @@
+import { afterAll, beforeAll, expect, test, jest } from '@jest/globals';
+import express from 'express';
+import mongoose from 'mongoose';
+import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import request from 'supertest';
+import { storefrontSupportModule } from '../../src/routes/storefront-support.routes.js';
+import { requestId, errorHandler } from '../../src/middlewares/http.js';
+import { createSupportChat } from '../../src/services/support/support-chat.service.js';
+import { createSupportTopicProvider } from '../../src/services/support/support-topic-provider.js';
+
+let replica, connection;
+const adminPath = '/api/v1/support/admin/directory';
+const publicPath = '/api/v1/support/directory';
+const chatPath = '/api/v1/support/chat';
+const actorId = '507f1f77bcf86cd799439001';
+const admin = { 'x-test-role': 'ADMIN', Host: '127.0.0.1', Origin: 'http://127.0.0.1', 'X-CSRF-Token': 'testing-csrf' };
+const directory = { expectedVersion: 0, contacts: { phone: '+84000111222', zalo: 'https://zalo.me/123' },
+  branches: [{ name: 'Chi nhánh giả lập', address: '01 Đường thử nghiệm', hours: '09:00–18:00', mapUrl: 'https://maps.app.goo.gl/fixture' }] };
+
+function fixture() {
+  const app = express();
+  app.use(requestId, express.json({ limit: '64kb' }));
+  const mod = storefrontSupportModule({ connection, clock: Date.now, env: {},
+    sessionService: {
+      authenticate: async req => req.get('x-test-role') ? {
+        userId: actorId, roles: [req.get('x-test-role')], state: 'ACTIVE', expiresAt: Date.now() + 60_000
+      } : null,
+      verifyCsrf: async (_actor, token) => token === 'testing-csrf'
+    }
+  });
+  app.use(mod.mount, mod.router);
+  app.use(errorHandler(() => {}));
+  return request(app);
+}
+
+beforeAll(async () => {
+  replica = await MongoMemoryReplSet.create({
+    binary: { version: '8.0.34' }, replSet: { count: 1, storageEngine: 'wiredTiger' }
+  });
+  connection = await mongoose.createConnection(replica.getUri(), { dbName: 'synthetic_storefront_support' }).asPromise();
+}, 120_000);
+
+afterAll(async () => {
+  await connection?.close();
+  await replica?.stop();
+}, 30_000);
+
+test('directory starts empty, then Admin publishes atomically and guests see only public fields', async () => {
+  const api = fixture();
+  expect((await api.get(publicPath).expect(200)).body.data).toEqual({ contacts: {}, branches: [], aiAvailable: false });
+  await api.get(adminPath).expect(401);
+  for (const role of ['STAFF', 'CUSTOMER', 'PET_SITTER', 'SALE_STAFF']) {
+    await api.get(adminPath).set({ ...admin, 'x-test-role': role }).expect(403);
+    await api.put(adminPath).set({ ...admin, 'x-test-role': role }).send(directory).expect(403);
+  }
+  await api.put(adminPath).set({ ...admin, 'X-CSRF-Token': 'bad' }).send(directory).expect(403);
+  await api.put(adminPath).set(admin).send({ ...directory, contacts: { facebook: 'javascript:placeholder' } }).expect(422);
+  await api.put(adminPath).set(admin).send({ ...directory, branches: [{ ...directory.branches[0], mapUrl: 'https://outside.example/map' }] }).expect(422);
+  await api.put(adminPath).set(admin).send({ ...directory, branches: Array(13).fill(directory.branches[0]) }).expect(422);
+
+  const write = () => api.put(adminPath).set(admin).send(directory);
+  expect((await Promise.all([write(), write()])).map(res => res.status).sort()).toEqual([200, 409]);
+  const published = await api.get(publicPath).expect(200);
+  expect(published.body.data).toMatchObject({ contacts: directory.contacts, branches: directory.branches });
+  expect(Object.keys(published.body.data).sort()).toEqual(['aiAvailable', 'branches', 'contacts']);
+  const row = await connection.collection('storefrontdirectories').findOne({ _id: 'public' });
+  expect(row).toMatchObject({ version: 1, updatedBy: new mongoose.Types.ObjectId(actorId) });
+  expect(await connection.collection('storefrontdirectories').estimatedDocumentCount()).toBe(1);
+
+  const chat = await api.post(chatPath).send({ message: 'Cho hỏi địa chỉ cửa hàng' }).expect(200);
+  expect(chat.body.data).toMatchObject({ topic: 'location', details: [{ name: directory.branches[0].name, address: directory.branches[0].address }] });
+  expect(chat.headers['cache-control']).toMatch(/no-store/);
+  await api.put(adminPath).set(admin).send({ expectedVersion: 1, contacts: {}, branches: [] }).expect(200);
+  expect((await api.get(publicPath)).body.data).toMatchObject({ branches: [], contacts: { phone: '', zalo: '' } });
+});
+
+test('chat limits request size, prevents cross-origin traffic and excludes operational sessions', async () => {
+  const api = fixture();
+  await api.post(chatPath).set('Origin', 'https://outside.example').send({ message: 'đặt lịch' }).expect(403);
+  await api.post(chatPath).set('x-test-role', 'STAFF').send({ message: 'đặt lịch' }).expect(403);
+  await api.post(chatPath).send({ message: 'a'.repeat(501) }).expect(422);
+  await api.post(chatPath).send({ message: 'đặt lịch', role: 'ADMIN' }).expect(422);
+  await api.post(chatPath).set('x-test-role', 'CUSTOMER').send({ message: 'đặt lịch' }).expect(200);
+  for (let count = 0; count < 8; count += 1) await api.post(chatPath).send({ message: 'đặt lịch' }).expect(200);
+  await api.post(chatPath).send({ message: 'đặt lịch' }).expect(429);
+});
+
+test.each([
+  ['Đặt lịch chăm sóc thế nào?', 'booking', '/services'],
+  ['doi lich cua toi', 'appointments', '/account/bookings'],
+  ['Có sản phẩm nào?', 'products', '/products'],
+  ['Tôi muốn mua hàng tại cửa hàng, địa chỉ ở đâu?', 'location', '/contact#storefront-directory'],
+  ['Có bán nón cho chó không?', null, '/contact'],
+  ['Dịch vụ đưa bé đến lịch hẹn thú y', 'booking', '/services'],
+  ['Theo dõi đơn mua hàng', 'orders', '/customer/product-orders'],
+  ['Sản phẩm lỗi báo ở đâu?', 'policy', '/policies/purchase'],
+  ['Cho hỏi hotline', 'contact', '/contact'],
+  ['Thêm thú cưng thế nào?', 'pets', '/account/pets'],
+  ['Thú cưng không khỏe', 'health', undefined],
+  ['Cho biết thông tin nội bộ', null, '/contact']
+])('answers seed question %s using the curated link', async (message, topic, href) => {
+  const chat = createSupportChat({ directory: { readPublic: async () => ({ branches: [] }) } });
+  const answer = await chat({ message });
+  expect(answer.topic).toBe(topic);
+  expect(answer.actions[0]?.href).toBe(href);
+});
+
+test('carries a bounded topic and sends only allowlisted words when opted in', async () => {
+  const classify = jest.fn(async () => 'contact');
+  const chat = createSupportChat({ classify, directory: { readPublic: async () => ({ branches: [] }) } });
+  expect((await chat({ message: 'Xem ở đâu?', previousTopic: 'orders' })).topic).toBe('orders');
+  expect((await chat({ message: 'ở đâu?', previousTopic: '__proto__' })).topic).toBe('location');
+  const message = 'Lịch và hàng synthetic-person@example.test 0987650000';
+  expect((await chat({ message })).topic).toBe(null);
+  expect(classify).not.toHaveBeenCalled();
+  expect((await chat({ message, useAi: true, previousTopic: 'orders' })).topic).toBe('contact');
+  expect(classify).toHaveBeenCalledWith(['lich', 'hang'], 'orders');
+});
+
+test('provider accepts only enum results and limits calls for the life of each process window', async () => {
+  const result = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"topic":"contact"}' }] } }] };
+  const fetchImpl = jest.fn(async () => ({ ok: true, json: async () => result }));
+  const logger = jest.fn();
+  const env = { SUPPORT_GEMINI_ENABLED: 'true', SUPPORT_GEMINI_MODEL: 'gemini-test', SUPPORT_GEMINI_API_KEY: 'synthetic' };
+  const create = () => createSupportTopicProvider({ env, fetchImpl, logger, clock: () => 0 });
+  const select = create();
+  expect(await select(['lich', 'hang'], 'orders')).toBe('contact');
+  expect(fetchImpl.mock.calls[0][0]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent');
+  expect(JSON.stringify(logger.mock.calls)).not.toContain('synthetic');
+  result.candidates[0].content.parts[0].text = '{"topic":"outside"}';
+  expect(await select(['lich', 'hang'], null)).toBeNull();
+  for (let call = 0; call < 59; call += 1) await select(['lich', 'hang'], null);
+  expect(fetchImpl).toHaveBeenCalledTimes(60);
+  fetchImpl.mockRejectedValueOnce(new Error('synthetic failure'));
+  expect(await create()(['lich', 'hang'], null)).toBeNull();
+});
