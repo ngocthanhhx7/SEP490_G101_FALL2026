@@ -85,6 +85,7 @@ function buildMockApi(overrides = {}) {
           {
             id: 'p-1',
             version: 1,
+            canRollback: true,
             status: 'APPROVED',
             weights: { fit: 35, travel: 20, quality: 20, reliability: 15, workload: 10 },
             effectiveAt: '2026-11-01T00:00:00Z',

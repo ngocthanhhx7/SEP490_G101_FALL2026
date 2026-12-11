@@ -40,6 +40,7 @@ export function bookingCheckoutRuntimeModule({ config, connection, env = {}, clo
   const paymentProvider = provider ?? (payos ? createPayosProvider(payos) : null);
   const service = createBookingCheckoutService({ connection, clock, demoWindow, selectionGuard: availability.guard, provider: paymentProvider,
     webOrigin, facilityAddress: env.BOOKING_FACILITY_ADDRESS, facilityCoordinates, onlineCheckout: true,
+    reviewsEnabled: env.FINANCE_SOURCES_ENABLED === 'true' && env.EMPLOYEE_SCHEDULING_ENABLED === 'true',
     pickup: createCounterPickupService({ connection, settings: createPickupFeeSettings({ connection, clock }), facilityCoordinates,
       routeDistance: createPickupDrivingRoute({ baseUrl: config.ai?.routingUrl }) }) });
   const cancellation = createBookingCancellationService({ connection, clock, provider: paymentProvider });
