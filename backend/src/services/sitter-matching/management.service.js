@@ -394,7 +394,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
         approvedAt: new Date(clock()),
         approvalSource: 'ADMIN_ROLLBACK',
         weights: target.weights,
-        reason: `[Khôi phục từ v${targetVersion}] ${reason}`
+        reason: `[Khôi phục từ v${targetVersion}] ${reason}`.slice(0, 2000)
       });
       return { id: String(doc._id), version: doc.version, status: doc.status, rolledBackFrom: targetVersion };
     },

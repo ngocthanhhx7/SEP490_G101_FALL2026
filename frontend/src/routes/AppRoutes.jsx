@@ -571,9 +571,9 @@ const ADMIN_NAVIGATION = [
 
 const SALE_STAFF_NAVIGATION = [
   { label: 'Tổng quan', to: '/sale-staff/dashboard', standalone: true, icon: 'dashboard', keywords: ['dashboard', 'ban hang', 'tong quan'], end: true },
-  { label: 'Bán tại quầy', to: '/admin/counter-sale', group: 'Bán hàng & đơn hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['pos', 'ban tai quay'] },
-  { label: 'Đơn hàng', to: '/admin/product-orders', group: 'Bán hàng & đơn hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['don hang', 'order'] },
-  { label: 'Đặt dịch vụ tại quầy', to: '/sale-staff/counter-booking', group: 'Bán hàng & đơn hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['dat dich vu', 'tai quay'] },
+  { label: 'Bán tại quầy', to: '/admin/counter-sale', group: 'Bán hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['pos', 'ban tai quay'] },
+  { label: 'Đơn hàng', to: '/admin/product-orders', group: 'Bán hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['don hang', 'order'] },
+  { label: 'Đặt dịch vụ tại quầy', to: '/sale-staff/counter-booking', group: 'Bán hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['dat dich vu', 'tai quay'] },
   { label: 'Nhập hàng', to: '/admin/goods-receipts', group: 'Kho hàng', groupId: 'inventory', groupIcon: 'inventory', keywords: ['nhap hang', 'nhap kho'] },
   { label: 'Tồn kho', to: '/admin/stock', group: 'Kho hàng', groupId: 'inventory', groupIcon: 'inventory', keywords: ['ton kho', 'stock'] },
   { label: 'Đánh giá sản phẩm', to: '/sale-staff/product-ratings', group: 'Chất lượng & phản hồi', groupId: 'quality', groupIcon: 'quality', keywords: ['danh gia', 'sao', 'phan hoi'] },
@@ -653,8 +653,8 @@ function Workspace({ role }) {
       key={user?.id}
       role={shellRole}
       notificationTo="/account/notifications"
-      collapsibleNavigation={['ADMIN', 'STAFF', 'SALE_STAFF'].includes(shellRole)}
-      searchableNavigation={['ADMIN', 'STAFF', 'SALE_STAFF'].includes(shellRole)}
+      collapsibleNavigation={shellRole === 'ADMIN'}
+      searchableNavigation={shellRole === 'ADMIN'}
       navigationItems={navigationItems}
     />
   );

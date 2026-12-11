@@ -85,7 +85,7 @@ test('UC-94 signs Sale Staff into the dashboard and shows the three order counts
   expect(screen.getByLabelText('Đường dẫn hiện tại')).toHaveTextContent(DASHBOARD);
   expect(screen.getByText('Việc cần làm ở cửa hàng. Bấm vào từng ô để mở danh sách.')).toBeVisible();
   const menu = screen.getByRole('navigation', { name: 'Điều hướng bán hàng' });
-  expect(within(menu).getAllByRole('link', { hidden: true }).map(link => link.textContent)).toEqual([
+  expect(within(menu).getAllByRole('link').map(link => link.textContent)).toEqual([
     'Tổng quan', 'Bán tại quầy', 'Đơn hàng', 'Đặt dịch vụ tại quầy', 'Nhập hàng', 'Tồn kho',
     'Đánh giá sản phẩm', 'Khiếu nại sản phẩm', 'Hóa đơn & chứng từ'
   ]);

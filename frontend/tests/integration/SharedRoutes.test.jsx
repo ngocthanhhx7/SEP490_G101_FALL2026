@@ -102,19 +102,16 @@ test.each([
     fireEvent.click(navigation.getByRole('button', { name: 'Tài chính' }));
     expect(navigation.getByRole('link', { name: 'Hóa đơn & chứng từ' })).toHaveAttribute('href', '/admin/billing-documents');
   } else {
-    fireEvent.click(navigation.getByRole('button', { name: 'Điều phối & vận hành' }));
     for (const [label, path] of [
       ['Điều phối buổi chăm sóc', '/staff/dispatch'],
       ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
       ['Lịch tại cửa hàng', '/staff/grooming'],
+      ['Đánh giá dịch vụ & Sitter', '/staff/reviews'],
+      ['Hóa đơn & chứng từ', '/admin/billing-documents'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
     }
-    fireEvent.click(navigation.getByRole('button', { name: 'Chất lượng & phản hồi' }));
-    expect(navigation.getByRole('link', { name: 'Đánh giá dịch vụ & Sitter' })).toHaveAttribute('href', '/staff/reviews');
-    fireEvent.click(navigation.getByRole('button', { name: 'Tài chính' }));
-    expect(navigation.getByRole('link', { name: 'Hóa đơn & chứng từ' })).toHaveAttribute('href', '/admin/billing-documents');
   }
 });
 

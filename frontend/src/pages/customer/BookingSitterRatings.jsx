@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { CheckCircle2, Star, UserRound } from 'lucide-react';
 import { Button, Dialog, Toast } from '../../components/ui/index.js';
 import { RATING_SAVED } from '../../constants/booking-messages.js';
@@ -9,6 +9,7 @@ import { VerifiedVisitRating } from './VerifiedVisitRating.jsx';
 // until the rating deadline that the server returns for an ended booking.
 // Separates read history (always kept visible) from submit eligibility (7-day window).
 export function BookingSitterRatings({ api, booking }) {
+  const inRouter = useInRouterContext();
   const [open, setOpen] = useState(null), [rated, setRated] = useState([]), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const deadline = booking.ratingDeadlineAt;
@@ -61,7 +62,9 @@ export function BookingSitterRatings({ api, booking }) {
             <strong>{row.sitterName ?? 'Người chăm sóc'}</strong>
             <span>Đã ghi nhận đánh giá ({row.finishedCount} buổi đã hoàn thành)</span>
           </div>
-          <Link to="/account/reviews" className="pwc-button pwc-button--secondary">Xem trong Đánh giá của tôi</Link>
+          {inRouter
+            ? <Link to="/account/reviews" className="pwc-button pwc-button--secondary">Xem trong Đánh giá của tôi</Link>
+            : <a href="/account/reviews" className="pwc-button pwc-button--secondary">Xem trong Đánh giá của tôi</a>}
         </li>)}
       </ul>
     </div>}

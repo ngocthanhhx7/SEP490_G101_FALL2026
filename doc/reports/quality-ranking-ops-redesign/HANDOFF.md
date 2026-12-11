@@ -28,5 +28,5 @@
 ### Phase 2–3 — Sitter Ranking Governance, Operations Visit Board & 5-Role Navigation IA (Completed BE & FE)
 - Built 6-tab `/admin/sitter-ranking` workspace backed by real `ranking-analytics.service.js`, read-only simulation (`simulate`), and immutable policy draft/approve/rollback lifecycle.
 - Upgraded Visit Board (`/staff/dispatch`) with server-side `limit` (`10..50`) and `+07:00` date filters, cursor-stack Prev/Next pagination (`useVisitBoardCursorPages`), URL param persistence, paginated `today` view, and neutral row surface (`#fffcf3` wash removed).
-- Reorganized 5-role navigation IA (`AppRoutes.jsx`, `RoleDashboardLayout.jsx`, `MobileAccountHub.jsx`) with role-scoped collapse persistence and searchable/collapsible navigation on `ADMIN`, `STAFF`, `SALE_STAFF`.
+- Reorganized 5-role navigation IA (`AppRoutes.jsx`, `RoleDashboardLayout.jsx`, `MobileAccountHub.jsx`) with collapsible/searchable nav on `ADMIN` and always-visible domain groups on `STAFF` & `SALE_STAFF`.
 - Completed design/architecture/audit deliverables (`BUSINESS_RULES.md`, `SITTER_RANKING_ANALYSIS.md`, `DATA_QUALITY_REPORT.md`, `UX_UI_REDESIGN.md`, `API_AND_DATABASE_REVIEW.md`, `RELEASE_READINESS.md`, `TEST_EVIDENCE.md`).
