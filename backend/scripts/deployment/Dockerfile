@@ -13,6 +13,7 @@ COPY scripts/deployment/run-unified-migration.js scripts/deployment/unified-migr
 COPY scripts/deployment/run-delegated-migration.js scripts/deployment/delegated-execution-approval.js ./scripts/deployment/
 COPY scripts/deployment/provision-demo-catalog.js ./scripts/deployment/provision-demo-catalog.js
 COPY scripts/deployment/provision-storefront-catalog.js ./scripts/deployment/provision-storefront-catalog.js
+COPY scripts/deployment/provision-storefront-directory.js ./scripts/deployment/provision-storefront-directory.js
 COPY scripts/seeds/registration-policies.js ./scripts/seeds/registration-policies.js
 COPY scripts/migrations/leash-handling-policy.js ./scripts/migrations/leash-handling-policy.js
 USER node

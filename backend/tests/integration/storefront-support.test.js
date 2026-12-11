@@ -117,6 +117,17 @@ test('carries a bounded topic and sends only allowlisted words when opted in', a
   expect(classify).toHaveBeenCalledWith(['lich', 'hang'], 'orders');
 });
 
+test('Gemini is opt-in and reuses the configured server model and key when overrides are empty', async () => {
+  const env = { GEMINI_MODEL: 'gemini-existing', GEMINI_API_KEY: 'synthetic-shared', SUPPORT_GEMINI_MODEL: '', SUPPORT_GEMINI_API_KEY: '' };
+  const fetchImpl = jest.fn(async () => ({ ok: false, status: 503 }));
+  expect(createSupportTopicProvider({ env, fetchImpl })).toBeNull();
+  await createSupportTopicProvider({ env: { ...env, SUPPORT_GEMINI_ENABLED: 'true' }, fetchImpl })(['lich', 'hang'], null);
+  expect(fetchImpl).toHaveBeenCalledWith(
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-existing:generateContent',
+    expect.objectContaining({ headers: expect.objectContaining({ 'x-goog-api-key': 'synthetic-shared' }) })
+  );
+});
+
 test('provider accepts only enum results and limits calls for the life of each process window', async () => {
   const result = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"topic":"contact"}' }] } }] };
   const fetchImpl = jest.fn(async () => ({ ok: true, json: async () => result }));
