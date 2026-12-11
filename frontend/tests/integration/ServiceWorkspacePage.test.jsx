@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ServiceWorkspacePage } from '../../src/pages/admin/ServiceWorkspacePage.jsx';
+import { ApiError } from '../../src/services/api-client.js';
 
 let mockRole = 'ADMIN';
 jest.mock('../../src/contexts/SessionContext.jsx', () => ({ useSession: () => ({ user: { roles: [mockRole] }, getCsrfToken: () => 'synthetic-csrf' }) }));
@@ -155,6 +156,86 @@ test('Staff cannot find a service location mutation action', async () => {
   expect(screen.queryByRole('menuitem', { name: 'Nơi thực hiện' })).not.toBeInTheDocument();
 });
 
+test('Admin thêm, xoá, đánh dấu bắt buộc và gửi tên việc đã trim khi tạo dịch vụ', async () => {
+  const request = setup();
+  await screen.findByText('Hiển thị 1–10 trên 13 dịch vụ');
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo dịch vụ' }));
+  const dialog = screen.getByRole('dialog');
+  for (const [label, value] of [['Mã dịch vụ', 'new-care'], ['Tên dịch vụ', 'Chăm sóc mới'], ['Phạm vi chăm sóc', 'Chăm sóc tại cửa hàng'], ['Lý do thay đổi', 'Thêm dịch vụ mới']]) {
+    fireEvent.change(within(dialog).getByLabelText(new RegExp(label)), { target: { value } });
+  }
+  fireEvent.click(within(dialog).getByLabelText('Tại cửa hàng / trung tâm'));
+  fireEvent.click(within(dialog).getByRole('button', { name: '+ Thêm việc' }));
+  fireEvent.change(within(dialog).getByLabelText(/Tên việc 1/), { target: { value: '  Chải lông  ' } });
+  fireEvent.click(within(dialog).getByLabelText('Bắt buộc'));
+  fireEvent.click(within(dialog).getByRole('button', { name: '+ Thêm việc' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xoá việc 2' }));
+  expect(within(dialog).queryByLabelText(/Tên việc 2/)).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo dịch vụ' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/services/admin', expect.objectContaining({ method: 'POST',
+    body: expect.objectContaining({ tasks: [{ label: 'Chải lông', required: true }] }) })));
+});
+
+test('Admin chỉ thêm tối đa 15 việc và tên trống hiển thị MSG01 tại ô nhập', async () => {
+  const request = setup([{ ...services[0], durationMinutes: 60 }]);
+  await action('Chỉnh sửa');
+  const dialog = screen.getByRole('dialog');
+  const add = within(dialog).getByRole('button', { name: '+ Thêm việc' });
+  for (let index = 0; index < 15; index++) fireEvent.click(add);
+  expect(add).toBeDisabled();
+  const limitHint = within(dialog).getByText('Đã đủ 15 việc, tối đa cho mỗi dịch vụ.');
+  expect(add).toHaveAttribute('aria-describedby', limitHint.id);
+  expect(add).toHaveAccessibleDescription('Đã đủ 15 việc, tối đa cho mỗi dịch vụ.');
+  expect(within(dialog).getAllByLabelText(/Tên việc /)).toHaveLength(15);
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Bổ sung việc' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+  const input = within(dialog).getByLabelText(/Tên việc 1 \*/);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(document.getElementById(input.getAttribute('aria-describedby'))).toHaveTextContent('Trường này là bắt buộc.');
+  expect(request.mock.calls.some(([, options]) => options?.method)).toBe(false);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xoá việc 15' }));
+  expect(add).toBeEnabled();
+  expect(within(dialog).queryByText('Đã đủ 15 việc, tối đa cho mỗi dịch vụ.')).not.toBeInTheDocument();
+  expect(add).not.toHaveAttribute('aria-describedby');
+});
+
+test.each([
+  ['MEDICATION_TASK_NOT_ALLOWED', 'tasks.1.label', 'Không được thêm việc cho thú cưng dùng thuốc.',
+    'Có việc trong mỗi buổi liên quan đến dùng thuốc. Sửa việc được đánh dấu đỏ rồi lưu lại.'],
+  ['VALIDATION_FAILED', 'tasks.1.label', 'Tên việc không hợp lệ.',
+    'Kiểm tra lại việc trong mỗi buổi được đánh dấu đỏ.'],
+  ['VALIDATION_FAILED', 'scope', 'Phạm vi chăm sóc không hợp lệ.',
+    'Kiểm tra các trường bắt buộc, số nguyên và thời điểm hiệu lực.']
+])('Admin thấy thông báo chung và lỗi riêng đúng với %s tại %s', async (code, field, message, feedback) => {
+  const request = setup([{ ...services[0], durationMinutes: 60, tasks: [
+    { taskId: 'service-task-1', label: 'Chải lông', required: false },
+    { taskId: 'service-task-2', label: 'Chơi cùng bé', required: false }
+  ] }]);
+  await action('Chỉnh sửa');
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText(/Tên việc 2/), { target: { value: 'Cho bé uống thuốc sau khi cắt' } });
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Cập nhật việc' } });
+  request.mockRejectedValueOnce(new ApiError(code, 422, { fieldErrors: { [field]: message } }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await within(dialog).findByText(feedback)).toBeVisible();
+  expect(within(dialog).getByText(message)).toBeVisible();
+  const input = within(dialog).getByLabelText(field === 'scope' ? /Phạm vi chăm sóc/ : /Tên việc 2/);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  if (field.startsWith('tasks.')) expect(document.getElementById(input.getAttribute('aria-describedby'))).toHaveTextContent(message);
+  expect(within(dialog).getByLabelText(/Tên việc 1/)).not.toHaveAttribute('aria-invalid', 'true');
+  expect(request).toHaveBeenLastCalledWith('/services/admin/1', expect.objectContaining({ method: 'PUT',
+    body: expect.objectContaining({ tasks: [{ label: 'Chải lông', required: false },
+      { label: 'Cho bé uống thuốc sau khi cắt', required: false }], expectedVersion: 2 }) }));
+});
+
+test('Hộp xem dịch vụ hiển thị việc và nhãn bắt buộc', async () => {
+  setup([{ ...services[0], tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi cùng bé', required: false }] }]);
+  await action('Xem chi tiết');
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByText('Chải lông').closest('li')).toHaveTextContent('Bắt buộc');
+  expect(within(dialog).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
+});
+
 test('combo editor shows live 1/2/5/10-visit preview, warns and blocks 10/10 single-visit cap, and allows 0/0', async () => {
   const request = setup();
   await action('Ưu đãi nhiều buổi');
@@ -184,4 +265,61 @@ test('combo editor shows live 1/2/5/10-visit preview, warns and blocks 10/10 sin
     '/pricing/services/1/combo',
     expect.objectContaining({ method: 'POST', body: expect.objectContaining({ comboPerVisitBps: 0, comboMaxBps: 0 }) })
   ));
+});
+
+test('Admin opens service photo dialog, uploads with CAS version, and deletes photo without FC DK Cool Crayon', async () => {
+  const catalog = [{
+    ...services[0],
+    photosVersion: 1,
+    photos: [{ url: '/api/v1/services/1/photos/' + 'a'.repeat(64), alt: 'Ảnh chính ban đầu', role: 'HERO', position: '50% 35%' }]
+  }];
+  const request = setup(catalog);
+  request.mockImplementation(async (path, options = {}) => {
+    if (options.method === 'POST' && path === '/services/admin/1/photos') {
+      return {
+        status: 200,
+        data: {
+          serviceId: '1',
+          photosVersion: 2,
+          photos: [
+            ...catalog[0].photos,
+            { url: '/api/v1/services/1/photos/' + 'b'.repeat(64), alt: 'Ảnh thư viện mới', role: 'GALLERY', position: '50% 35%' }
+          ]
+        }
+      };
+    }
+    if (options.method === 'DELETE' && path.startsWith('/services/admin/1/photos/')) {
+      return { status: 200, data: { serviceId: '1', photosVersion: 3, photos: [catalog[0].photos[0]] } };
+    }
+    return { data: catalog, status: 200 };
+  });
+
+  await action('Hình ảnh');
+  const dialog = screen.getByRole('dialog', { name: 'Hình ảnh dịch vụ' });
+  expect(within(dialog).getByText('Ảnh chính ban đầu')).toBeVisible();
+  expect(within(dialog).getByRole('img', { name: 'Ảnh chính ban đầu' }))
+    .toHaveAttribute('src', '/api/v1/services/admin/1/photos/' + 'a'.repeat(64));
+
+  const file = new window.File([new Uint8Array([137, 80, 78, 71])], 'sample.png', { type: 'image/png' });
+  fireEvent.change(within(dialog).getByLabelText(/Mô tả ảnh/), { target: { value: 'Ảnh thư viện mới' } });
+  fireEvent.change(within(dialog).getByLabelText(/Chọn tệp ảnh/), { target: { files: [file] } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tải ảnh lên' }));
+
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/services/admin/1/photos',
+    expect.objectContaining({
+      method: 'POST',
+      binaryBody: file,
+      servicePhotosVersion: 1,
+      servicePhotoMeta: expect.objectContaining({ role: 'GALLERY', alt: 'Ảnh thư viện mới' })
+    })
+  ));
+  expect(await within(dialog).findByText('Ảnh thư viện mới')).toBeVisible();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xóa ảnh 2' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    '/services/admin/1/photos/1',
+    expect.objectContaining({ method: 'DELETE', servicePhotosVersion: 2 })
+  ));
+  expect(within(dialog).queryByText('Ảnh thư viện mới')).not.toBeInTheDocument();
 });

@@ -6,7 +6,7 @@ function normalizeAllowedEmails(list) {
   return new Set(values.map((v) => String(v ?? '').trim().toLowerCase()).filter(Boolean));
 }
 
-export function createContactDelivery({ email, sms, fallback, allowedFixtureOtpEmails } = {}) {
+export function createContactDelivery({ email, sms, phoneOtp, fallback, allowedFixtureOtpEmails } = {}) {
   if (typeof fallback?.send !== 'function'
     || (email !== undefined && typeof email?.send !== 'function')
     || (sms !== undefined && typeof sms?.send !== 'function')) {
@@ -15,6 +15,7 @@ export function createContactDelivery({ email, sms, fallback, allowedFixtureOtpE
   const allowlist = normalizeAllowedEmails(allowedFixtureOtpEmails);
 
   return Object.freeze({
+    ...(phoneOtp ? { phoneOtp } : {}),
     send(command) {
       // Synthetic non-routable fixture contacts never leave the process via SMTP/SMS.
       // Owner-controlled real mailboxes explicitly listed in FIXTURE_OTP_ALLOWED_EMAILS may receive LOGIN OTP emails only.

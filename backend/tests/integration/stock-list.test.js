@@ -7,7 +7,7 @@ import { productSalesRuntimeModules } from '../../src/routes/product-sales.route
 import { productSalesModels } from '../../src/models/product.model.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
-import { STOCK_LOW_THRESHOLD as T } from '../../src/constants/stock-list-fields.js';
+import { DEFAULT_STOCK_LOW_THRESHOLD as T } from '../../src/constants/stock-list-fields.js';
 import { createProductCartService } from '../../src/services/product-sales/product-cart.service.js';
 import { createProductOrderService } from '../../src/services/product-sales/product-order.service.js';
 

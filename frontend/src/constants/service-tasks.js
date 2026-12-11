@@ -1,0 +1,2 @@
+export const MAX_SERVICE_TASKS = 15;
+export const MAX_SERVICE_TASK_LABEL_LENGTH = 200;

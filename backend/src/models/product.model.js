@@ -128,8 +128,9 @@ export function productSalesModels(connection) {
         name: { type: String, required: true, maxlength: SUPPLIER_LIMITS.nameMax },
         nameKey: { type: String, required: true, maxlength: SUPPLIER_LIMITS.nameMax * 2 },
         contactName: { type: String, default: '', maxlength: SUPPLIER_LIMITS.contactNameMax },
-        // Ten digits as saved, e.g. 0936452118; empty when only an email was given.
-        phone: { type: String, default: '', maxlength: 10 },
+        // The domestic form as saved: ten digits (0936452118) or an eleven-digit landline (02838123456); a +84 number is
+        // saved with 0. Empty when only an email was given.
+        phone: { type: String, default: '', maxlength: SUPPLIER_LIMITS.phoneMax },
         email: { type: String, default: '', maxlength: SUPPLIER_LIMITS.emailMax },
         // The products this supplier supplies, for the record. A goods receipt is not limited to them.
         productIds: { type: [oid], default: [], validate: (ids) => ids.length <= SUPPLIER_LIMITS.productsMax },

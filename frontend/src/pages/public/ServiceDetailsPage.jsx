@@ -1,25 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Backpack,
-  Ban,
-  CalendarCheck2,
-  Camera,
   CheckCircle2,
-  ClipboardCheck,
-  Clock3,
-  FileText,
   MapPin,
-  PawPrint,
-  Receipt,
-  ShieldAlert,
-  ShieldCheck
+  PawPrint
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { serviceDetailPath } from '../../components/public/service-catalog/service-catalog-helpers.js';
 import { SERVICE_LOCATION_LABELS } from '../../constants/service-locations.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
+import { PwcServiceIcon } from '../../components/ui/PwcServiceIcon.jsx';
 import { ServiceBackLink } from '../../components/ui/ServiceBackLink.jsx';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { formatCatalogPrice } from '../../utils/catalog-format.js';
@@ -27,7 +18,7 @@ import { MISSING_HOME_DURATION_MESSAGE, bookingActions, canBookOnline, isMissing
 import { CatalogState } from './PublicCatalog.jsx';
 import { ServiceCareWorkflow } from './ServiceCareWorkflow.jsx';
 import { ServicePriceDetails } from './ServicePriceDetails.jsx';
-import { serviceVisual } from './service-visuals.js';
+import { serviceGallery, serviceVisual } from './service-visuals.js';
 import '../../styles/public-catalog-system.css';
 import './service-detail.css';
 
@@ -43,15 +34,21 @@ const SAFETY_SERVICES = new Set(['post-operative-care', 'basic-health-check', 'v
 const LEGACY_CHARGES = /^Phụ phí lấy mức cao nhất trong từng nhóm lông\/da, cân nặng và hành vi\/sức khỏe; các nhóm cộng trên giá cơ bản\. Combo giảm \d+% mỗi lượt, tối đa \d+% tiền dịch vụ trước phụ phí\. Phí bậc giá áp dụng theo chính sách báo giá hiện hành\. (Chăm sóc sức khỏe không thay thế chẩn đoán hoặc điều trị của bác sĩ thú y\.)$/;
 const LEGACY_PRICE_ANSWER = 'Tiền dịch vụ theo đơn vị công bố, trừ combo rồi cộng phụ phí theo nhóm và phí bậc giá. Báo giá được xác nhận trước khi đặt.';
 const BOOKING_STEPS = [
-  ['Chọn thú cưng và lịch', 'Chọn nơi chăm sóc và thời gian phù hợp.', PawPrint],
-  ['Kiểm tra báo giá', 'Xem chi tiết giá và xác nhận điều kiện đặt lịch.', Receipt],
-  ['Theo dõi lịch hẹn', 'Xem trạng thái trong mục lịch hẹn của bạn.', Clock3],
-  ['Xem kết quả chăm sóc', 'Xem checklist, ảnh hoặc ghi chú được chia sẻ.', Camera]
+  ['Chọn thú cưng và lịch', 'Chọn hình thức & giờ phù hợp.', 'booking-pet-time'],
+  ['Kiểm tra báo giá', 'Xác nhận rõ giá trước khi đặt.', 'booking-quote'],
+  ['Theo dõi lịch hẹn', 'Cập nhật trạng thái trực tuyến.', 'booking-track'],
+  ['Xem kết quả chăm sóc', 'Xem ảnh & checklist từng buổi.', 'booking-report']
 ];
 const SHOP_STEPS = [
-  ['Chọn thú cưng và khung giờ', 'Chọn lịch còn trống tại cửa hàng.', PawPrint],
-  ['Kiểm tra báo giá', 'Xem báo giá và xác nhận lịch hẹn.', Receipt],
-  ['Theo dõi lịch hẹn', 'Xem thời gian hẹn để đưa bé tới cửa hàng.', Clock3]
+  ['Chọn thú cưng và khung giờ', 'Chọn khung giờ trống tại cửa hàng.', 'booking-pet-time'],
+  ['Kiểm tra báo giá', 'Xem trước giá và xác nhận lịch.', 'booking-quote'],
+  ['Theo dõi lịch hẹn', 'Nhận nhắc giờ đưa bé tới nơi.', 'booking-track']
+];
+const TRUST_ASSETS = [
+  ['/assets/figma-public/home-Margin.svg', 'tone-lavender'],
+  ['/assets/figma-public/home-Margin1.svg', 'tone-rose'],
+  ['/assets/figma-public/home-Margin2.svg', 'tone-peach'],
+  ['/assets/figma-public/home-Margin3.svg', 'tone-mint']
 ];
 
 function getPublicCopy(service) {
@@ -85,7 +82,7 @@ function BookingActions({ actions, fallback }) {
   ));
 }
 
-function ServicePhoto({ visual, compact = false }) {
+function ServicePhoto({ visual, compact = false, eager = false }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className={compact ? 'pwc-detail-thumb-media' : 'pwc-detail-media'}>
@@ -96,8 +93,8 @@ function ServicePhoto({ visual, compact = false }) {
           alt={compact ? '' : visual.alt}
           style={{ objectPosition: visual.position }}
           onError={() => setFailed(true)}
-          loading={compact ? 'lazy' : undefined}
-          fetchPriority={compact ? undefined : 'high'}
+          loading={eager ? undefined : 'lazy'}
+          fetchPriority={eager ? 'high' : undefined}
         />
       ) : (
         <span className="pwc-detail-placeholder"><PawPrint aria-hidden="true" />{!compact && ' Ảnh dịch vụ chưa có'}</span>
@@ -106,7 +103,61 @@ function ServicePhoto({ visual, compact = false }) {
   );
 }
 
-function ServiceHero({ service, actions, price, showAreas, visual }) {
+function HeroGallery({ gallery, locations, serviceName }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [thumbFailed, setThumbFailed] = useState({});
+  const safeIndex = activeIndex < gallery.length ? activeIndex : 0;
+  const activeVisual = gallery[safeIndex] ?? gallery[0] ?? null;
+
+  return (
+    <div className="pwc-detail-hero-visual">
+      <div className="pwc-hero-stage">
+        <ServicePhoto key={activeVisual?.src || 'empty'} visual={activeVisual} eager />
+        <div className="pwc-hero-brand-chip" aria-hidden="true">
+          <img src="/assets/figma-public/header-Vector.svg" alt="" width={16} height={14} />
+          <span>PawWorldCare</span>
+        </div>
+        {locations && (
+          <div className="pwc-hero-visual-caption" aria-hidden="true">
+            <MapPin size={14} />
+            <span>{locations}</span>
+          </div>
+        )}
+      </div>
+      {gallery.length > 1 && (
+        <div className="pwc-hero-thumbs" role="group" aria-label={`Thư viện ảnh ${serviceName}`}>
+          {gallery.map((item, idx) => {
+            const selected = idx === safeIndex;
+            const broken = Boolean(thumbFailed[idx]);
+            return (
+              <button
+                key={item.src + ':' + idx}
+                type="button"
+                className={'pwc-hero-thumb-btn' + (selected ? ' is-active' : '')}
+                aria-pressed={selected}
+                aria-label={`Xem ảnh ${idx + 1}: ${item.alt || serviceName}`}
+                onClick={() => setActiveIndex(idx)}
+              >
+                {!broken ? (
+                  <img
+                    src={item.src}
+                    alt=""
+                    style={item.position ? { objectPosition: item.position } : undefined}
+                    onError={() => setThumbFailed(prev => ({ ...prev, [idx]: true }))}
+                  />
+                ) : (
+                  <PawPrint size={16} aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ServiceHero({ service, actions, price, showAreas, gallery }) {
   const compact = usePhoneApp();
   const locations = service.details?.locations?.map(code => SERVICE_LOCATION_LABELS[code]).filter(Boolean).join(' / ');
   const duration = service.details?.durationMinutes;
@@ -120,32 +171,35 @@ function ServiceHero({ service, actions, price, showAreas, visual }) {
         pricing?.focus({ preventScroll: true });
         pricing?.scrollIntoView?.({ block: 'start' });
       }}>
-      {compact && <FileText size={22} aria-hidden="true" />}
+      <PwcServiceIcon name="booking-quote" size={compact ? 22 : 18} />
       {compact ? 'Giá và phụ phí' : 'Chi tiết giá và phụ phí'}
     </button>
   );
   const areaAction = showAreas && (
     <Link className={compact ? 'pwc-detail-quick-action' : 'pwc-button pwc-button-light'} to="/service-areas" aria-label="Kiểm tra khu vực phục vụ">
-      <MapPin size={compact ? 22 : 17} aria-hidden="true" />
+      <PwcServiceIcon name="pickup-route" size={compact ? 22 : 18} />
       {compact ? 'Khu vực phục vụ' : 'Kiểm tra khu vực phục vụ'}
     </Link>
   );
   return (
     <section className="pwc-service-detail-hero pwc-svc-hero-card" aria-labelledby="pwc-service-title">
       <div className="pwc-detail-intro">
-        <span className="pwc-svc-hero-badge">{categoryBadge}</span>
+        <span className="pwc-svc-hero-badge">
+          <PwcServiceIcon name={service.code} size={18} />
+          <span>{categoryBadge}</span>
+        </span>
         <h1 id="pwc-service-title">{service.name}</h1>
         {service.description && <p className="pwc-detail-description">{service.description}</p>}
         <ul className="pwc-detail-facts" role="list" aria-label="Thông tin dịch vụ">
-          <li><PawPrint aria-hidden="true" />{service.species.map(code => SPECIES[code]).join(' và ')}</li>
-          {locations && <li><MapPin aria-hidden="true" />{locations}</li>}
-          {duration && <li><Clock3 aria-hidden="true" />{duration} phút</li>}
+          <li><PwcServiceIcon name="default-paw" size={16} /><span>{service.species.map(code => SPECIES[code]).join(' và ')}</span></li>
+          {locations && <li><PwcServiceIcon name="pickup-route" size={16} /><span>{locations}</span></li>}
+          {duration && <li><PwcServiceIcon name="booking-track" size={16} /><span>{duration} phút</span></li>}
         </ul>
         <div className="pwc-detail-rate">
           <div className="pwc-detail-rate-main">
             <span>Giá tham khảo</span>
             <strong>{price ?? 'Chưa công bố'}</strong>
-            <small>Giá cuối cùng được xác nhận rõ theo thông tin của bé trước khi đặt.</small>
+            <small>Xác nhận rõ giá cuối cùng trước khi đặt lịch.</small>
           </div>
           {compact ? <div className="pwc-detail-quick-actions" role="group" aria-label="Thông tin đặt dịch vụ">
             {priceAction}
@@ -161,31 +215,25 @@ function ServiceHero({ service, actions, price, showAreas, visual }) {
           {!compact && areaAction}
         </div>
       </div>
-      <div className="pwc-detail-hero-visual">
-        <ServicePhoto key={visual?.src} visual={visual} />
-        {locations && (
-          <div className="pwc-hero-visual-caption" aria-hidden="true">
-            <ShieldCheck size={16} />
-            <span>{locations}</span>
-          </div>
-        )}
-      </div>
+      <HeroGallery gallery={gallery} locations={locations} serviceName={service.name} />
     </section>
   );
 }
 
 function TrustStrip({ hasWorkflow, generalBooking }) {
   const items = [
-    [ClipboardCheck, 'Quy trình rõ ràng', 'Biết trước các công việc tiếp nhận, chăm sóc và bàn giao cho bé.'],
-    [hasWorkflow || generalBooking ? Camera : ShieldCheck, hasWorkflow || generalBooking ? 'Cập nhật kết quả' : 'Tiếp nhận tận tâm', hasWorkflow || generalBooking ? 'Ghi nhận checklist và hình ảnh chăm sóc khi dịch vụ hỗ trợ.' : 'Trao đổi kỹ tình trạng thực tế của thú cưng trước khi thực hiện.'],
-    [Receipt, 'Minh bạch báo giá', 'Hiển thị chi tiết đơn vị tính, phụ phí và ưu đãi trước khi xác nhận.'],
-    [CalendarCheck2, 'Theo dõi lịch hẹn', 'Kiểm tra tiến độ và trạng thái phục vụ trực tuyến mọi lúc.']
+    ['Quy trình rõ ràng', 'Rõ các bước tiếp nhận, chăm sóc, bàn giao.', TRUST_ASSETS[0]],
+    [hasWorkflow || generalBooking ? 'Cập nhật kết quả' : 'Tiếp nhận tận tâm', hasWorkflow || generalBooking ? 'Có checklist và ảnh sau buổi chăm sóc.' : 'Trao đổi kỹ tình trạng bé trước khi làm.', TRUST_ASSETS[1]],
+    ['Minh bạch báo giá', 'Hiển thị đầy đủ đơn vị, phụ phí, ưu đãi.', TRUST_ASSETS[2]],
+    ['Theo dõi lịch hẹn', 'Kiểm tra tiến độ trực tuyến mọi lúc.', TRUST_ASSETS[3]]
   ];
   return (
     <section className="pwc-svc-trust-strip" aria-label="Cam kết dịch vụ">
-      {items.map(([Icon, title, body]) => (
-        <div key={title} className="pwc-svc-trust-card">
-          <span className="pwc-svc-trust-icon" aria-hidden="true"><Icon size={20} /></span>
+      {items.map(([title, body, [assetSrc, tone]]) => (
+        <div key={title} className={'pwc-svc-trust-card pwc-svc-trust-card--' + tone}>
+          <span className="pwc-svc-trust-icon" aria-hidden="true">
+            <img src={assetSrc} alt="" width={24} height={24} />
+          </span>
           <div>
             <strong>{title}</strong>
             <p>{body}</p>
@@ -205,14 +253,15 @@ function StickyBookingCard({ service, price, actions, visual, hasWorkflow }) {
         <div className="pwc-svc-sticky-head">
           <ServicePhoto visual={visual} compact />
           <div>
+            <span className="pwc-svc-sticky-cat"><PwcServiceIcon name={service.code} size={15} />{service.details?.category || 'Dịch vụ'}</span>
             <strong>{service.name}</strong>
             <span className="pwc-svc-sticky-price">{price ?? 'Chưa công bố'}</span>
           </div>
         </div>
         <ul className="pwc-svc-sticky-meta">
-          <li><PawPrint size={15} aria-hidden="true" /><span>{service.species.map(code => SPECIES[code]).join(' và ')}</span></li>
-          {locations && <li><MapPin size={15} aria-hidden="true" /><span>{locations}</span></li>}
-          {service.details?.durationMinutes && <li><Clock3 size={15} aria-hidden="true" /><span>{service.details.durationMinutes} phút / buổi</span></li>}
+          <li><PwcServiceIcon name="default-paw" size={16} /><span>{service.species.map(code => SPECIES[code]).join(' và ')}</span></li>
+          {locations && <li><PwcServiceIcon name="pickup-route" size={16} /><span>{locations}</span></li>}
+          {service.details?.durationMinutes && <li><PwcServiceIcon name="booking-track" size={16} /><span>{service.details.durationMinutes} phút / buổi</span></li>}
         </ul>
         <div className="pwc-svc-sticky-jumps">
           <a href="#scope-section">Phạm vi</a>
@@ -255,10 +304,13 @@ function OtherServices({ service, services, navigationState }) {
             <li key={target.id} className={'pwc-other-service-card' + (isCurrent ? ' is-current' : '')}>
               <ServicePhoto visual={visual} compact />
               <div className="pwc-other-service-body">
-                <div className="pwc-other-service-title">
-                  <Link to={serviceDetailPath(target.id)} state={navigationState} aria-current={isCurrent ? 'page' : undefined}>
-                    {label}
-                  </Link>
+                <div className="pwc-other-service-title-row">
+                  <PwcServiceIcon name={target.code} size={18} />
+                  <div className="pwc-other-service-title">
+                    <Link to={serviceDetailPath(target.id)} state={navigationState} aria-current={isCurrent ? 'page' : undefined}>
+                      {label}
+                    </Link>
+                  </div>
                 </div>
                 <p className="pwc-other-service-name">{target.name}</p>
                 {cardPrice && <span className="pwc-other-service-price">{cardPrice}</span>}
@@ -271,16 +323,23 @@ function OtherServices({ service, services, navigationState }) {
   );
 }
 
-function DetailCard({ title, icon: Icon, tone, items, emptyText }) {
+function DetailCard({ title, iconName, tone, items, emptyText }) {
   if (!items.length && !emptyText) return null;
   return (
     <article className={'pwc-scope-card pwc-scope-card--' + tone}>
       <div className="pwc-scope-card-head">
-        <span className="pwc-scope-card-icon" aria-hidden="true"><Icon size={18} /></span>
+        <span className="pwc-scope-card-icon" aria-hidden="true"><PwcServiceIcon name={iconName} size={22} /></span>
         <h3>{title}</h3>
       </div>
       {items.length > 0 ? (
-        <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+        <ul className="pwc-scope-checklist">
+          {items.map((item, index) => (
+            <li key={index}>
+              <CheckCircle2 size={15} className="pwc-scope-bullet-icon" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
       ) : (
         <p>{emptyText}</p>
       )}
@@ -288,29 +347,48 @@ function DetailCard({ title, icon: Icon, tone, items, emptyText }) {
   );
 }
 
-function ServiceScope({ service, exclusions }) {
+function ServiceScope({ service, exclusions, previewPhoto }) {
   const scope = service.scope.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const preparation = service.details?.preparation?.filter(text => text.trim()) ?? [];
+  const [previewFailed, setPreviewFailed] = useState(false);
   return (
     <section className="pwc-detail-section" id="scope-section" aria-labelledby="pwc-detail-scope-title">
-      <h2 id="pwc-detail-scope-title">Phạm vi dịch vụ và giới hạn</h2>
+      <div className="pwc-section-heading-row">
+        <h2 id="pwc-detail-scope-title">Phạm vi dịch vụ và giới hạn</h2>
+        <span className="pwc-section-sub">Tóm tắt nhanh hạng mục thực hiện &amp; chuẩn bị</span>
+      </div>
+      {previewPhoto?.src && !previewFailed && (
+        <figure className="pwc-scope-visual-strip">
+          <img
+            src={previewPhoto.src}
+            alt={previewPhoto.alt || service.name}
+            style={previewPhoto.position ? { objectPosition: previewPhoto.position } : undefined}
+            loading="lazy"
+            onError={() => setPreviewFailed(true)}
+          />
+          <figcaption>
+            <PwcServiceIcon name={service.code} size={20} />
+            <span>{previewPhoto.alt || 'Chuẩn bị đầy đủ dụng cụ và không gian sạch sẽ cho bé'}</span>
+          </figcaption>
+        </figure>
+      )}
       <div className="pwc-detail-scope">
         <DetailCard
           title="Công việc thực hiện"
-          icon={CheckCircle2}
+          iconName="scope-included"
           tone="included"
           items={scope}
           emptyText="Phạm vi chi tiết chưa được công bố."
         />
         <DetailCard
           title="Chủ nuôi cần chuẩn bị"
-          icon={Backpack}
+          iconName="scope-prep"
           tone="prep"
           items={preparation}
         />
         <DetailCard
           title="Ngoài phạm vi dịch vụ"
-          icon={Ban}
+          iconName="scope-excluded"
           tone="excluded"
           items={exclusions}
         />
@@ -319,10 +397,30 @@ function ServiceScope({ service, exclusions }) {
   );
 }
 
+function ServiceTasks({ tasks }) {
+  return (
+    <section className="pwc-detail-section pwc-detail-tasks" aria-labelledby="pwc-detail-tasks-title">
+      <h2 id="pwc-detail-tasks-title">Việc trong mỗi buổi</h2>
+      <ul className="pwc-detail-task-list">
+        {tasks.map((task, index) => (
+          <li key={index}>
+            <CheckCircle2 size={18} aria-hidden="true" />
+            <span>{task.label}</span>
+            {task.required && <span className="pwc-detail-task-badge"><span className="pwc-visually-hidden"> · </span>Bắt buộc</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ServicePricing({ price, service, actions, generalBooking }) {
   return (
     <section className="pwc-detail-section pwc-detail-pricing" id="pricing" tabIndex={-1} aria-labelledby="pwc-detail-pricing-title">
-      <h2 id="pwc-detail-pricing-title">Giá và phụ phí</h2>
+      <div className="pwc-section-heading-row">
+        <h2 id="pwc-detail-pricing-title">Giá và phụ phí</h2>
+        <span className="pwc-section-sub">Minh bạch theo kích cỡ, đặc điểm và hạng thành viên</span>
+      </div>
       <dl className="pwc-pricing-summary-grid">
         <div><dt>Giá tham khảo</dt><dd>{price ?? 'Chưa công bố'}</dd></div>
         <div>
@@ -347,18 +445,61 @@ function BookingSteps({ shopBooking, hasWorkflow }) {
   const steps = shopBooking ? SHOP_STEPS : hasWorkflow ? BOOKING_STEPS : BOOKING_STEPS.slice(0, 3);
   return (
     <section className="pwc-detail-section" id="booking-steps" tabIndex={-1} aria-labelledby="pwc-detail-steps-title">
-      <h2 id="pwc-detail-steps-title">Các bước đặt lịch và theo dõi</h2>
+      <div className="pwc-section-heading-row">
+        <h2 id="pwc-detail-steps-title">Các bước đặt lịch và theo dõi</h2>
+        <span className="pwc-section-sub">Đặt nhanh trong vài bước, cập nhật minh bạch</span>
+      </div>
       <ol className="pwc-detail-booking-steps" role="list">
-        {steps.map(([title, description, StepIcon], index) => (
+        {steps.map(([title, description, iconName], index) => (
           <li key={title} id={index === 3 ? 'booking-report' : undefined} tabIndex={index === 3 ? -1 : undefined}>
             <div className="pwc-booking-step-head">
+              <span className="pwc-booking-step-visual" aria-hidden="true">
+                <PwcServiceIcon name={iconName} size={30} />
+              </span>
               <span className="pwc-booking-step-num" aria-hidden="true">{index + 1}</span>
-              <StepIcon className="pwc-booking-step-icon" size={18} aria-hidden="true" />
             </div>
             <div><h3>{title}</h3><p>{description}</p></div>
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+function ShopServicesDirectory({ service, services, state }) {
+  const shopServices = services.filter(isShopGrooming);
+  if (!shopServices.length) return null;
+  return (
+    <section className="pwc-detail-section pwc-shop-services-panel" aria-labelledby="pwc-shop-services-title">
+      <div className="pwc-section-heading-row">
+        <h2 id="pwc-shop-services-title">Dịch vụ tại cửa hàng</h2>
+        <span className="pwc-section-sub">Chuyển nhanh giữa các dịch vụ spa &amp; chăm sóc tại trung tâm</span>
+      </div>
+      <ul className="pwc-shop-services-grid">
+        {shopServices.map(item => {
+          const isCurrent = item.id === service.id;
+          const itemVisual = serviceVisual(item, { allowGeneric: true });
+          const itemPrice = formatCatalogPrice(item.price);
+          return (
+            <li key={item.id} className={'pwc-shop-service-mini' + (isCurrent ? ' is-current' : '')}>
+              <ServicePhoto visual={itemVisual} compact />
+              <div className="pwc-shop-service-mini-body">
+                <div className="pwc-shop-service-mini-head">
+                  <PwcServiceIcon name={item.code} size={18} />
+                  <Link to={serviceDetailPath(item.id)} state={state} aria-current={isCurrent ? 'page' : undefined}>
+                    {item.name}
+                  </Link>
+                </div>
+                <div className="pwc-shop-service-mini-meta">
+                  {itemPrice && <span>{itemPrice}</span>}
+                  {item.details?.durationMinutes && <span>{item.details.durationMinutes} phút</span>}
+                </div>
+              </div>
+              {isCurrent && <span className="pwc-shop-current-tag">Đang xem</span>}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -372,42 +513,51 @@ function ServiceDetails({ service, services }) {
   const { safety, exclusions, faq } = getPublicCopy(service);
   const actions = bookingActions(service, 'Đặt dịch vụ');
   const price = formatCatalogPrice(service.price);
-  const visual = serviceVisual(service, { allowGeneric: false });
+  const galleryInfo = serviceGallery(service, { allowGeneric: false });
+  const visual = galleryInfo.hero;
+  const previewPhoto = galleryInfo.gallery[2] ?? galleryInfo.gallery[1] ?? null;
   const hasWorkflow = Boolean(service.careWorkflow?.steps.length);
   const shopBooking = actions[0]?.kind === 'SHOP' && actions.length === 1;
   const generalBooking = canBookOnline(service);
   const showAreas = !service.details?.locations || service.details.locations.some(location => location !== 'FACILITY');
+  const hasExecutionSteps = Boolean(service.careWorkflow?.steps.some(step => step.phase === 'EXECUTION'));
+  const showTasks = !hasExecutionSteps && service.tasks?.length > 0
+    && Boolean(service.details?.locations?.some(location => location !== 'FACILITY'));
   return (
     <div className="pwc-page pwc-service-details-page pwc-cat-surface">
       <ServiceBackLink fallback="/services" className="pwc-action-link pwc-cat-back pwc-service-detail-back" />
-      <ServiceHero service={service} actions={actions} price={price} showAreas={showAreas} visual={visual} />
+      <ServiceHero service={service} actions={actions} price={price} showAreas={showAreas} gallery={galleryInfo.gallery} />
       <TrustStrip hasWorkflow={hasWorkflow} generalBooking={generalBooking} />
 
       <div className="pwc-svc-detail-layout">
         <div className="pwc-svc-main-flow">
-          <ServiceScope service={service} exclusions={exclusions} />
+          <ServiceScope service={service} exclusions={exclusions} previewPhoto={previewPhoto} />
+          {showTasks && <ServiceTasks tasks={service.tasks} />}
           {safety.length > 0 && (
             <section className="pwc-detail-section pwc-detail-safety" aria-labelledby="pwc-detail-safety-title">
-              <span className="pwc-detail-safety-icon" aria-hidden="true"><ShieldAlert size={24} /></span>
+              <span className="pwc-detail-safety-icon" aria-hidden="true">
+                <PwcServiceIcon name="safety-guard" size={28} />
+              </span>
               <div>
                 <h2 id="pwc-detail-safety-title">Lưu ý an toàn và giới hạn chăm sóc</h2>
                 <ul>{safety.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                {hasWorkflow && <a className="pwc-action-link" href="#care-workflow">Xem hướng dẫn trong quy trình chăm sóc</a>}
+                {hasWorkflow && (
+                  <button
+                    type="button"
+                    className="pwc-button pwc-button-light pwc-safety-jump-btn"
+                    onClick={() => document.getElementById('care-workflow')?.scrollIntoView?.({ block: 'start' })}
+                  >
+                    Xem hướng dẫn trong quy trình chăm sóc
+                  </button>
+                )}
               </div>
             </section>
           )}
-          {hasWorkflow && <ServiceCareWorkflow workflow={service.careWorkflow} />}
+          {hasWorkflow && <ServiceCareWorkflow workflow={service.careWorkflow} stepPhotos={galleryInfo.stepPhotos} />}
           <ServicePricing price={price} service={service} actions={actions} generalBooking={generalBooking} />
           {actions.length > 0 && <BookingSteps shopBooking={shopBooking} hasWorkflow={hasWorkflow} />}
           {isShopGrooming(service) && (
-            <section className="pwc-detail-section pwc-shop-services-panel" aria-labelledby="pwc-shop-services-title">
-              <h2 id="pwc-shop-services-title">Dịch vụ tại cửa hàng</h2>
-              <ul className="pwc-shop-services-pills">{services.filter(isShopGrooming).map(item => (
-                <li key={item.id}>
-                  <Link to={serviceDetailPath(item.id)} state={state} aria-current={item.id === service.id ? 'page' : undefined}>{item.name}</Link>
-                </li>
-              ))}</ul>
-            </section>
+            <ShopServicesDirectory service={service} services={services} state={state} />
           )}
           {faq.length > 0 && (
             <section className="pwc-detail-section pwc-service-faq" aria-labelledby="pwc-detail-faq-title">
@@ -434,6 +584,7 @@ function ServiceDetails({ service, services }) {
       </div>
 
       <section className="pwc-detail-section pwc-detail-next" aria-labelledby="pwc-detail-next-title">
+        <img className="pwc-detail-next-paw" src="/assets/figma-public/home-Frame2147225471.svg" alt="" aria-hidden="true" />
         <div>
           <h2 id="pwc-detail-next-title">{actions.length ? 'Đặt lịch cho bé' : 'Bạn cần tìm lịch phù hợp?'}</h2>
           <p>{actions.length ? 'Chọn thú cưng và thời gian để bắt đầu.' : 'Hỏi PawWorld về lịch phục vụ của dịch vụ này.'}</p>

@@ -31,6 +31,7 @@ export function identityModels(connection) {
     channel: { type: String, enum: ['EMAIL', 'PHONE'], required: true },
     purpose: { type: String, enum: ['REGISTER', 'LOGIN', 'CONTACT_CHANGE', 'APPLICATION_STATUS'], required: true },
     codeDigest: { type: String, required: true, select: false },
+    eotpRequestId: { type: String, match: /^[a-f0-9]{32}$/i, select: false },
     expiresAt: { type: Date, required: true },
     resendAt: { type: Date, required: true },
     failedCount: { type: Number, required: true, min: 0, default: 0 },

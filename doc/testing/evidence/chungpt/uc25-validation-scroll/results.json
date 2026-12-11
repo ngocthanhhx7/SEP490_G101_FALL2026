@@ -1,0 +1,200 @@
+{
+  "type": "Chrome real BookingFlow, fixture API, CDP mouse click, mobile viewport emulation",
+  "results": [
+    {
+      "width": 1440,
+      "name": "pet",
+      "before": 933,
+      "after": {
+        "y": 0,
+        "top": 202.671875,
+        "bottom": 246.671875,
+        "viewport": 900,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 1440,
+      "name": "address",
+      "before": 933,
+      "after": {
+        "y": 56,
+        "top": 427.8125,
+        "bottom": 471.8125,
+        "viewport": 900,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 1440,
+      "name": "schedule",
+      "before": 933,
+      "after": {
+        "y": 0,
+        "top": 304.046875,
+        "bottom": 349.046875,
+        "viewport": 900,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 1440,
+      "name": "count",
+      "before": 954,
+      "after": {
+        "y": 0,
+        "top": 402.828125,
+        "bottom": 446.828125,
+        "viewport": 900,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 1440,
+      "name": "native-count",
+      "before": 933,
+      "after": {
+        "y": 0,
+        "top": 402.828125,
+        "bottom": 446.828125,
+        "viewport": 900,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 390,
+      "name": "pet",
+      "before": 1656,
+      "after": {
+        "y": 0,
+        "top": 221.375,
+        "bottom": 269.375,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 390,
+      "name": "address",
+      "before": 1656,
+      "after": {
+        "y": 113,
+        "top": 397.515625,
+        "bottom": 445.515625,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 390,
+      "name": "schedule",
+      "before": 1656,
+      "after": {
+        "y": 423,
+        "top": 399.4375,
+        "bottom": 444.4375,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 390,
+      "name": "count",
+      "before": 1747,
+      "after": {
+        "y": 28,
+        "top": 397.53125,
+        "bottom": 445.53125,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 390,
+      "name": "native-count",
+      "before": 1656,
+      "after": {
+        "y": 28,
+        "top": 397.53125,
+        "bottom": 445.53125,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 320,
+      "name": "pet",
+      "before": 1773,
+      "after": {
+        "y": 0,
+        "top": 240.5625,
+        "bottom": 288.5625,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 320,
+      "name": "address",
+      "before": 1773,
+      "after": {
+        "y": 132,
+        "top": 397.703125,
+        "bottom": 445.703125,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 320,
+      "name": "schedule",
+      "before": 1773,
+      "after": {
+        "y": 442,
+        "top": 399.625,
+        "bottom": 444.625,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 320,
+      "name": "count",
+      "before": 1865,
+      "after": {
+        "y": 47,
+        "top": 397.71875,
+        "bottom": 445.71875,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    },
+    {
+      "width": 320,
+      "name": "native-count",
+      "before": 1773,
+      "after": {
+        "y": 47,
+        "top": 397.71875,
+        "bottom": 445.71875,
+        "viewport": 844,
+        "overflow": false,
+        "active": true
+      }
+    }
+  ]
+}

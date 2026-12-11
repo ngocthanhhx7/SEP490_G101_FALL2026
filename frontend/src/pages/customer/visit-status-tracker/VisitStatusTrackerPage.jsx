@@ -52,9 +52,9 @@ function heroHeadline(status, petNames, sitter) {
     case 'FINDING_SITTER':
       return 'Đang tìm người chăm sóc phù hợp';
     case 'FINISHED':
-      return 'Người chăm sóc đã check-out · Đang hoàn tất báo cáo';
+      return 'Đã xong · Đang hoàn tất báo cáo';
     case 'REPORT_READY':
-      return 'Buổi chăm sóc đã hoàn thành · Báo cáo đã sẵn sàng';
+      return 'Đã xong · Báo cáo đã sẵn sàng';
     case 'CANCELLED':
       return 'Buổi chăm sóc đã huỷ';
     case 'CLOSED':

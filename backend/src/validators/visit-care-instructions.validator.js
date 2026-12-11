@@ -1,4 +1,5 @@
 import { AppError } from '../utils/app-error.js';
+import { isMedicationTask } from '../utils/medication-task.js';
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_:-]{8,128}$/;
@@ -112,15 +113,15 @@ export function parseVisitCareInstructionsInput(body) {
       : cleanText(row.itemId, `tasks.${index}.itemId`, 80, false);
     if (itemId) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(itemId)) invalid(`tasks.${index}.itemId is invalid`);
+      if (itemId.startsWith('service-') && itemId !== 'service-scope' && !itemId.startsWith('service-task-')) {
+        invalid(`tasks.${index}.itemId is reserved`);
+      }
       if (seenTaskIds.has(itemId)) invalid(`Duplicate task itemId ${itemId}`);
       seenTaskIds.add(itemId);
     }
     const label = cleanText(row.label, `tasks.${index}.label`, CARE_INSTRUCTIONS_LIMITS.taskLabelMax, true);
-    // LI-03: notes about medication are informational, not execution tasks.
-    // Reject explicit administration wording, including unaccented Vietnamese.
-    const normalizedLabel = label.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ');
-    if (!['service-scope', 'pet-condition'].includes(itemId) &&
-        /\b(?:(?:cho|bom|dut|tron|nho|boi|tiem|u[o]ng|dung|cap|phat)\b.{0,50}\bthuoc|thuoc\s+(?:uong|tiem|boi|nho)|(?:administer|give|inject|apply)\b.{0,50}\b(?:medicine|medication|insulin|pills?))\b/u.test(normalizedLabel)) {
+    // Service kiểm tra mã khoá theo snapshot trước khi nhận các việc khách thêm.
+    if (!['service-scope', 'pet-condition'].includes(itemId) && !itemId?.startsWith('service-task-') && isMedicationTask(label)) {
       throw new AppError(422, 'MEDICATION_TASK_NOT_ALLOWED', 'Medication is informational only');
     }
     if (row.required !== undefined && typeof row.required !== 'boolean') {

@@ -11,7 +11,7 @@ import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { createProductCartService } from '../../src/services/product-sales/product-cart.service.js';
 import { createProductOrderService } from '../../src/services/product-sales/product-order.service.js';
 import { createScopedCursor } from '../../src/utils/scoped-cursor.js';
-import { STOCK_LOW_THRESHOLD as T } from '../../src/constants/stock-list-fields.js';
+import { DEFAULT_STOCK_LOW_THRESHOLD as T } from '../../src/constants/stock-list-fields.js';
 
 const oid = () => new mongoose.Types.ObjectId();
 const actors = Object.fromEntries(['ADMIN', 'CUSTOMER', 'STAFF', 'PET_SITTER', 'SALE_STAFF'].map(role =>

@@ -245,7 +245,7 @@ describe('FE-OTP-01 otpFeedback (16 UTCs)', () => {
   });
 
   test('FE-OTP-01-UTCID02 [N] maps OTP_EXPIRED', () => {
-    expect(otpFeedback('OTP_EXPIRED')).toBe('Mã OTP đã hết hạn sau 5 phút. Vui lòng yêu cầu mã mới.');
+    expect(otpFeedback('OTP_EXPIRED')).toBe('Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới.');
   });
 
   test('FE-OTP-01-UTCID03 [N] maps OTP_ALREADY_USED', () => {
@@ -329,8 +329,8 @@ describe('FE-SUP-03 validateSupplierForm (13 UTCs)', () => {
     expect(validateSupplierForm({ name: '   ', phone: '0912345678', email: '' })).toEqual({ name: 'REQUIRED' });
   });
 
-  test('FE-SUP-03-UTCID06 [A] returns phone INVALID for +84 format', () => {
-    expect(validateSupplierForm({ name: 'NCC', phone: '+84912345678', email: 'a@b.vn' })).toEqual({ phone: 'INVALID' });
+  test('FE-SUP-03-UTCID06 [N] accepts +84 mobile format', () => {
+    expect(validateSupplierForm({ name: 'NCC', phone: '+84912345678', email: 'a@b.vn' })).toEqual({});
   });
 
   test('FE-SUP-03-UTCID07 [A] returns email INVALID for malformed email', () => {

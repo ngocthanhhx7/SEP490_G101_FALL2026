@@ -3,8 +3,9 @@ import { ServiceSurchargeEditor } from './ServiceSurchargeEditor.jsx';
 import { SERVICE_LOCATIONS } from '../../constants/service-locations.js';
 import { ServiceWorkflowBuilder } from './ServiceWorkflowBuilder.jsx';
 import { Pagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useId, useMemo, useState } from 'react';
+import { Plus, RefreshCw, Pencil, Eye, Archive, CircleDollarSign, Percent, FileText, MapPin, SlidersHorizontal, Trash2, Image as ImageIcon } from 'lucide-react';
+import { MAX_SERVICE_TASKS, MAX_SERVICE_TASK_LABEL_LENGTH } from '../../constants/service-tasks.js';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -12,6 +13,7 @@ import { createApiClient } from '../../services/api-client.js';
 import { Button, Dialog, Input, Notice, Select } from '../../components/ui/index.js';
 import { WorkspaceAnalytics } from '../../components/common/WorkspaceAnalytics.jsx';
 import '../../styles/workspaces.css';
+import './service-visit-tasks.css';
 
 const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
 const states = { ACTIVE: 'Đang cung cấp', INACTIVE: 'Tạm ngừng', DRAFT: 'Bản nháp', ARCHIVED: 'Đã lưu trữ' };
@@ -25,7 +27,7 @@ const localTime = () => { const now = new Date(); return new Date(now.getTime() 
 const money = value => Number.isSafeInteger(value) ? value.toLocaleString('vi-VN') + ' ₫' : 'Chưa có giá';
 const date = value => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 const blank = () => ({
-  code: '', name: '', description: '', scope: '', species: ['DOG', 'CAT'],
+  code: '', name: '', description: '', scope: '', tasks: [], species: ['DOG', 'CAT'],
   locations: [], durationMinutes: '', state: 'ACTIVE', effectiveAt: localTime(), reason: ''
 });
 function feedbackText(error) {
@@ -36,8 +38,10 @@ function feedbackText(error) {
 }
 
 function ServiceEditor({ service, mode, request, onSaved, onClose }) {
+  const taskLimitHintId = useId();
   const [form, setForm] = useState(() => service ? {
     name: service.name, description: service.description, scope: service.scope,
+    tasks: (service.tasks ?? []).map(({ label, required }) => ({ label, required })),
     species: [...service.species],
     locations: [...(service.locations ?? [])],
     durationMinutes: Number.isSafeInteger(service.durationMinutes) ? String(service.durationMinutes) : '',
@@ -50,6 +54,10 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
   const field = (key, value) => {
     setForm(previous => ({ ...previous, [key]: value }));
     setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
+  };
+  const updateTasks = tasks => {
+    field('tasks', tasks);
+    setFieldErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('tasks.'))));
   };
   async function save(event) {
     event.preventDefault();
@@ -69,6 +77,11 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
       const scope = form.scope.trim();
       if (!scope) nextErrors.scope = REQUIRED_MESSAGE;
       else if (scope.length < 3 || scope.length > 2000) nextErrors.scope = 'Phạm vi chăm sóc từ 3 đến 2000 ký tự.';
+      if (form.tasks.length > MAX_SERVICE_TASKS) nextErrors.tasks = `Tối đa ${MAX_SERVICE_TASKS} việc trong mỗi buổi.`;
+      form.tasks.forEach((task, index) => {
+        if (!task.label.trim()) nextErrors[`tasks.${index}.label`] = REQUIRED_MESSAGE;
+        else if (task.label.trim().length > MAX_SERVICE_TASK_LABEL_LENGTH) nextErrors[`tasks.${index}.label`] = `Tên việc tối đa ${MAX_SERVICE_TASK_LABEL_LENGTH} ký tự.`;
+      });
       if (!form.species.length) nextErrors.species = REQUIRED_MESSAGE;
       if (!form.locations.length) nextErrors.locations = REQUIRED_MESSAGE;
       if (needsDuration) {
@@ -92,7 +105,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
     try {
       const body = mode === 'archive'
         ? {
-            name: form.name, description: form.description, scope: form.scope,
+            name: form.name, description: form.description, scope: form.scope, tasks: form.tasks,
             species: form.species, state: 'ARCHIVED',
             effectiveAt: new Date(form.effectiveAt).toISOString(),
             reason, expectedVersion: service.version
@@ -100,13 +113,24 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
         : {
             ...(service ? { expectedVersion: service.version } : { code: form.code.trim() }),
             name: form.name.trim(), description: form.description.trim(), scope: form.scope.trim(),
+            tasks: form.tasks.map(task => ({ label: task.label.trim(), required: task.required })),
             species: form.species, locations: form.locations,
             ...(needsDuration ? { durationMinutes: Number(form.durationMinutes) } : {}),
             state: form.state, effectiveAt: new Date(form.effectiveAt).toISOString(), reason
           };
       const result = await request('/services/admin' + (service ? '/' + service.id : ''), { method: service ? 'PUT' : 'POST', body });
       if (result.pending) setError('Yêu cầu đang xử lý. Tải lại để xác nhận.'); else onSaved();
-    } catch (failure) { setError(feedbackText(failure)); } finally { setBusy(false); }
+    } catch (failure) {
+      const errors = failure.fieldErrors ?? failure.details?.fieldErrors ?? {};
+      setFieldErrors(errors);
+      if (failure.status === 422 && failure.code === 'MEDICATION_TASK_NOT_ALLOWED') {
+        setError('Có việc trong mỗi buổi liên quan đến dùng thuốc. Sửa việc được đánh dấu đỏ rồi lưu lại.');
+      } else if (failure.status === 422 && Object.keys(errors).some(key => key.startsWith('tasks.'))) {
+        setError('Kiểm tra lại việc trong mỗi buổi được đánh dấu đỏ.');
+      } else {
+        setError(feedbackText(failure));
+      }
+    } finally { setBusy(false); }
   }
   return <form className="workspace-form" noValidate onSubmit={save}>
     {mode === 'archive' ? <p>Dịch vụ <strong>{service.name}</strong> sẽ ngừng nhận booking mới. Lịch sử và các booking hiện có được giữ lại.</p> : <>
@@ -121,7 +145,27 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
             value={form.scope} onChange={e => field('scope', e.target.value)} />
         </label>
         {fieldErrors.scope && <p className="pwc-field-error" role="alert">{fieldErrors.scope}</p>}
+        <p className="service-visit-tasks__hint">Khi dịch vụ chưa có việc trong mỗi buổi, phạm vi chăm sóc là việc đầu tiên của checklist.</p>
       </div>
+      <fieldset className="service-visit-tasks" disabled={busy}>
+        <legend>Việc trong mỗi buổi</legend>
+        {form.tasks.map((task, index) => <div className="service-visit-tasks__row" key={index}>
+          <Input label={`Tên việc ${index + 1}`} required maxLength={MAX_SERVICE_TASK_LABEL_LENGTH}
+            value={task.label} error={fieldErrors[`tasks.${index}.label`]}
+            onChange={event => updateTasks(form.tasks.map((item, position) => position === index ? { ...item, label: event.target.value } : item))} />
+          <label className="service-visit-tasks__required"><input type="checkbox" checked={task.required}
+            onChange={event => updateTasks(form.tasks.map((item, position) => position === index ? { ...item, required: event.target.checked } : item))} />Bắt buộc</label>
+          <Button variant="ghost" aria-label={`Xoá việc ${index + 1}`}
+            onClick={() => updateTasks(form.tasks.filter((_, position) => position !== index))}><Trash2 size={18} aria-hidden="true" /></Button>
+        </div>)}
+        {fieldErrors.tasks && <p className="pwc-field-error" role="alert">{fieldErrors.tasks}</p>}
+        <Button variant="secondary" disabled={form.tasks.length >= MAX_SERVICE_TASKS}
+          aria-describedby={form.tasks.length >= MAX_SERVICE_TASKS ? taskLimitHintId : undefined}
+          onClick={() => updateTasks([...form.tasks, { label: '', required: false }])}>+ Thêm việc</Button>
+        {form.tasks.length >= MAX_SERVICE_TASKS && <p id={taskLimitHintId} className="service-visit-tasks__hint">
+          Đã đủ {MAX_SERVICE_TASKS} việc, tối đa cho mỗi dịch vụ.
+        </p>}
+      </fieldset>
       <div className="pwc-field">
         <fieldset aria-invalid={fieldErrors.species ? true : undefined}><legend>Loài áp dụng <span aria-hidden="true">*</span></legend>
           {[['DOG', 'Chó'], ['CAT', 'Mèo']].map(([value, label]) => <label key={value}><input type="checkbox" checked={form.species.includes(value)}
@@ -237,6 +281,127 @@ function VersionEditor({ service, mode, request, onSaved }) {
   </div>;
 }
 
+const PHOTO_ROLE_LABELS = {
+  HERO: 'Ảnh chính (Hero)',
+  GALLERY: 'Ảnh thư viện (Gallery)',
+  STEP_CHECK_IN: 'Quy trình Bước 1: Tiếp nhận',
+  STEP_EXECUTION: 'Quy trình Bước 2: Chăm sóc',
+  STEP_CHECK_OUT: 'Quy trình Bước 3: Bàn giao'
+};
+
+function ServicePhotosEditor({ service, request, onChanged }) {
+  const [photos, setPhotos] = useState(() => service.photos ?? []);
+  const [photosVersion, setPhotosVersion] = useState(() => service.photosVersion ?? 0);
+  const [role, setRole] = useState('GALLERY');
+  const [alt, setAlt] = useState('');
+  const [position, setPosition] = useState('50% 35%');
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function uploadPhoto(event) {
+    event.preventDefault();
+    if (busy) return;
+    if (!file) { setError('Vui lòng chọn tệp ảnh JPEG, PNG hoặc WebP.'); return; }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Dung lượng ảnh tối đa 5 MB.');
+      return;
+    }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await request(`/services/admin/${service.id}/photos`, {
+        method: 'POST',
+        binaryBody: file,
+        servicePhotosVersion: photosVersion,
+        servicePhotoMeta: { role, alt: alt.trim(), position: position.trim() }
+      });
+      if (result.pending) { setError('Yêu cầu đang xử lý. Tải lại để kiểm tra.'); return; }
+      setPhotos(result.data?.photos ?? []);
+      setPhotosVersion(result.data?.photosVersion ?? photosVersion + 1);
+      setFile(null);
+      setAlt('');
+      setNotice('Đã tải ảnh dịch vụ lên cơ sở dữ liệu.');
+      onChanged();
+    } catch (failure) {
+      setError(feedbackText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removePhoto(index) {
+    if (busy) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await request(`/services/admin/${service.id}/photos/${index}`, {
+        method: 'DELETE',
+        servicePhotosVersion: photosVersion
+      });
+      if (result.pending) { setError('Yêu cầu đang xử lý. Tải lại để kiểm tra.'); return; }
+      setPhotos(result.data?.photos ?? []);
+      setPhotosVersion(result.data?.photosVersion ?? photosVersion + 1);
+      setNotice('Đã xóa ảnh khỏi dịch vụ.');
+      onChanged();
+    } catch (failure) {
+      setError(feedbackText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="workspace-form">
+      <p>Quản lý thư viện ảnh lưu trực tiếp trong cơ sở dữ liệu cho <strong>{service.name}</strong> (tối đa 6 ảnh).</p>
+      {photos.length > 0 ? (
+        <ul className="pwc-admin-service-photos">
+          {photos.map((photo, index) => {
+            const adminSrc = typeof photo.url === 'string'
+              ? (photo.url.startsWith('/api/v1/services/admin/')
+                ? photo.url
+                : photo.url.replace('/api/v1/services/', '/api/v1/services/admin/'))
+              : '';
+            return (
+              <li key={photo.url + ':' + index} className="pwc-admin-service-photo-card">
+                <img src={adminSrc} alt={photo.alt || service.name} />
+                <div className="pwc-admin-service-photo-meta">
+                  <strong>{PHOTO_ROLE_LABELS[photo.role] ?? photo.role}</strong>
+                  <span>{photo.alt || 'Chưa có mô tả alt'}</span>
+                </div>
+                <Button variant="ghost" disabled={busy} aria-label={`Xóa ảnh ${index + 1}`} onClick={() => removePhoto(index)}>
+                  <Trash2 size={16} aria-hidden="true" />
+                  Xóa
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="pwc-combo-preview__note">Dịch vụ chưa có ảnh trong cơ sở dữ liệu.</p>
+      )}
+      <form className="workspace-form" onSubmit={uploadPhoto}>
+        <h3>Thêm ảnh mới ({photos.length}/6)</h3>
+        <Select label="Vai trò ảnh" value={role} onChange={e => setRole(e.target.value)} disabled={busy}>
+          {Object.entries(PHOTO_ROLE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </Select>
+        <Input label="Mô tả ảnh (alt)" maxLength={200} value={alt} onChange={e => setAlt(e.target.value)} disabled={busy} placeholder="Ví dụ: Nhân viên PawWorldCare chăm sóc thú cưng" />
+        <Input label="Vị trí căn khung" maxLength={32} value={position} onChange={e => setPosition(e.target.value)} disabled={busy} placeholder="50% 35%" />
+        <label className="pwc-field">
+          <span>Chọn tệp ảnh (JPEG, PNG, WebP)</span>
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || photos.length >= 6} onChange={e => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+        {error && <Notice state="error" title="Chưa lưu ảnh">{error}</Notice>}
+        {notice && <Notice state="success" title="Thành công">{notice}</Notice>}
+        <Button type="submit" loading={busy} disabled={busy || photos.length >= 6}>Tải ảnh lên</Button>
+      </form>
+    </div>
+  );
+}
+
 function PolicyEditor({ service, request, onSaved }) {
   const [title, setTitle] = useState(service.policy?.title ?? ''), [body, setBody] = useState(service.policy?.body ?? '');
   const [effectiveAt, setEffectiveAt] = useState(localTime), [reason, setReason] = useState('');
@@ -300,6 +465,7 @@ export function ServiceWorkspacePage({ apiRequest }) {
   };
   const saved = () => { close(); setSuccess(true); setAnalyticsRevision(value => value + 1); resource.retry(); };
   const titles = {
+    photos: 'Hình ảnh dịch vụ',
     locations: 'Nơi thực hiện dịch vụ', surcharges: 'Phụ phí bảng giá', workflow: 'Quy trình thực hiện',
     create: 'Tạo dịch vụ', edit: 'Chỉnh sửa dịch vụ', archive: 'Lưu trữ dịch vụ',
     detail: 'Chi tiết dịch vụ', price: 'Giá dịch vụ', combo: 'Ưu đãi nhiều buổi', policy: 'Chính sách dịch vụ'
@@ -313,7 +479,7 @@ export function ServiceWorkspacePage({ apiRequest }) {
       actions={[
         ['detail', Eye, 'Xem chi tiết'],
         ['edit', Pencil, 'Chỉnh sửa'],
-        ...(isAdmin ? [['locations', MapPin, 'Nơi thực hiện']] : []),
+        ...(isAdmin ? [['photos', ImageIcon, 'Hình ảnh'], ['locations', MapPin, 'Nơi thực hiện']] : []),
         ['price', CircleDollarSign, 'Cập nhật giá'],
         ...(isAdmin ? [['surcharges', SlidersHorizontal, 'Phụ phí bảng giá']] : []),
         ['combo', Percent, 'Ưu đãi nhiều buổi'],
@@ -367,11 +533,15 @@ export function ServiceWorkspacePage({ apiRequest }) {
         {['create', 'edit', 'archive'].includes(dialog.mode) && <ServiceEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} onClose={close} />}
         {['price', 'combo'].includes(dialog.mode) && <VersionEditor service={dialog.service} mode={dialog.mode} request={request} onSaved={saved} />}
         {dialog.mode === 'locations' && <ServiceLocationsEditor service={dialog.service} request={request} onSaved={saved} onBusyChange={setLocationsBusy} />}
+        {dialog.mode === 'photos' && <ServicePhotosEditor service={dialog.service} request={request} onChanged={resource.retry} />}
         {dialog.mode === 'surcharges' && <ServiceSurchargeEditor service={dialog.service} request={request} onSaved={saved} />}
         {dialog.mode === 'policy' && <PolicyEditor service={dialog.service} request={request} onSaved={saved} />}
         {dialog.mode === 'detail' && <div className="workspace-form"><h3>{dialog.service.name}</h3><p>{dialog.service.description}</p><h4>Nơi thực hiện</h4><p>{SERVICE_LOCATIONS.filter(item => dialog.service.locations?.includes(item.value)).map(item => item.label).join(', ') || 'Chưa cấu hình'}</p>
           {Number.isSafeInteger(dialog.service.durationMinutes) && <><h4>Thời lượng mỗi buổi</h4><p>{dialog.service.durationMinutes} phút</p></>}
           <h4>Phạm vi chăm sóc</h4><p>{dialog.service.scope}</p>
+          <h4>Việc trong mỗi buổi</h4>
+          {dialog.service.tasks?.length ? <ul>{dialog.service.tasks.map((task, index) => <li key={index}>{task.label}{task.required && <strong> · Bắt buộc</strong>}</li>)}</ul>
+            : <p>Chưa có việc trong mỗi buổi.</p>}
           <h4>{dialog.service.policy?.title ?? 'Chưa xuất bản chính sách'}</h4><p>{dialog.service.policy?.body}</p><p>Giá hiệu lực: {money(dialog.service.price?.amountVnd)}</p>
           <Button variant="secondary" onClick={() => open('workflow', dialog.service)}>Xem quy trình chăm sóc</Button></div>}
       </div>}

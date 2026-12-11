@@ -13,11 +13,11 @@ const MSG85 = 'Checklist đã được lưu.';
 const pendingToastByVisit = new Map();
 const date = (value) => formatVietnamTimeDate(value) ?? 'Chưa ghi nhận';
 const timeVietnam = (value) => formatVietnamTime(value);
-const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Kiểm tra tình trạng thú cưng' };
+const labels = { 'service-scope': 'Thực hiện nội dung dịch vụ', 'pet-condition': 'Ghi nhận tình trạng thú cưng sau chăm sóc' };
 const states = {
-  ASSIGNED: 'Đã nhận ca',
-  IN_PROGRESS: 'Đang chăm sóc',
-  COMPLETED: 'Đã hoàn thành',
+  ASSIGNED: 'Đã nhận',
+  IN_PROGRESS: 'Đang làm',
+  COMPLETED: 'Đã xong',
   STAFF_CLOSED: 'Buổi đã được điều phối đóng',
   CANCELLED: 'Buổi đã hủy'
 };
@@ -241,7 +241,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     } else if (!Array.isArray(summaryRequired) && (!versioned || (row.checklistItems?.length ?? 0) > 0)) {
       nextStep = null;
     } else if (!summaryChecklistReady) {
-      nextStep = { text: 'Lưu nội dung chăm sóc ở mục Bàn giao', stage: 'CHECK_OUT' };
+      nextStep = { text: 'Lưu checklist ở mục Check-out', stage: 'CHECK_OUT' };
     } else if (!summaryHasCustomerNote) {
       nextStep = { text: 'Viết ghi chú cho khách và chụp ảnh check-out', stage: 'CHECK_OUT' };
     } else {
@@ -572,7 +572,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
       id: 'CHECK_OUT',
       tabId: 'visit-stage-tab-CHECK_OUT',
       panelId: 'visit-stage-panel-CHECK_OUT',
-      label: 'Bàn giao',
+      label: 'Check-out',
       icon: Flag,
       done: row.state === 'COMPLETED'
     }
@@ -898,19 +898,20 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                 />
               ) : (
                 <p className="visit-execution__notice">
-                  Buổi này không có bước thực hiện riêng trong quy trình mẫu. Vui lòng chuyển sang mục Bàn giao để lưu
-                  nội dung và hoàn tất ca.
+                  Checklist của buổi nằm ở mục Check-out: đánh dấu từng việc, lưu checklist rồi check-out.
                 </p>
               )}
 
               {extraChecklistCount > 0 && (
                 <div className="visit-execution__extra-banner" role="status">
                   <span>
-                    <ClipboardCheck size={16} aria-hidden="true" /> Còn {extraChecklistCount} việc khách dặn thêm (ngoài
-                    quy trình dịch vụ).
+                    <ClipboardCheck size={16} aria-hidden="true" />{' '}
+                    {versioned
+                      ? `Còn ${extraChecklistCount} việc khách dặn thêm (ngoài quy trình dịch vụ).`
+                      : `Còn ${extraChecklistCount} việc trong checklist chưa ghi nhận.`}
                   </span>
                   <Button variant="secondary" onClick={() => setStage('CHECK_OUT')}>
-                    Đi tới Bàn giao
+                    Đi tới Check-out
                   </Button>
                 </div>
               )}
@@ -925,11 +926,11 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
           className="visit-execution__stage-panel"
           role="tabpanel"
           aria-labelledby="visit-stage-tab-CHECK_OUT"
-          aria-label="Giai đoạn bàn giao và check-out"
+          aria-label="Giai đoạn check-out"
         >
           {row.state === 'ASSIGNED' ? (
             <div className="visit-execution__notice">
-              <p>Cần hoàn thành Check-in và các bước thực hiện trước khi bàn giao.</p>
+              <p>Cần hoàn thành Check-in trước khi check-out.</p>
               <Button variant="secondary" onClick={() => setStage('CHECK_IN')}>
                 Quay lại Check-in
               </Button>
@@ -974,7 +975,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                   </legend>
                   {checklistSaved && <p role="status">Đã lưu nội dung chăm sóc</p>}
                   {!Array.isArray(required) ? (
-                    <p role="alert">Thiếu nội dung bàn giao. Cần điều phối kiểm tra trước khi hoàn tất ca.</p>
+                    <p role="alert">Thiếu checklist của buổi. Cần điều phối kiểm tra trước khi check-out.</p>
                   ) : (
                     allChecklistItems.map((entry) => {
                       const id = entry.itemId;

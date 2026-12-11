@@ -1,12 +1,11 @@
 import { PRODUCT_PERMISSIONS } from '../../constants/product-permissions.js';
 import { productSalesModels } from '../../models/product.model.js';
-import { STOCK_LOW_THRESHOLD } from '../../constants/stock-list-fields.js';
 import { COUNTER_CHANNEL } from '../../constants/counter-sale-fields.js';
 import { AppError } from '../../utils/app-error.js';
 import { hasRole } from '../../utils/roles.js';
 import { productSalesErrors } from './product-sales-errors.js';
-import { readProductOrderTabCounts } from './product-order-tab-counts.js';
-import { STOCK_AVAILABLE_EXPRESSION, STOCK_LOW_FILTER, countLowStockProducts } from './stock-low-filter.js';
+import { productOrderTabFilter, readProductOrderTabCounts } from './product-order-tab-counts.js';
+import { STOCK_AVAILABLE_EXPRESSION, createStockLowFilters } from './stock-low-filter.js';
 
 const ROW_LIMIT = 10;
 const ONLINE_ORDER = { channel: { $ne: COUNTER_CHANNEL } };
@@ -30,8 +29,10 @@ export function sortSaleStaffActions(items) {
     || left.id.localeCompare(right.id)).slice(0, ROW_LIMIT);
 }
 
-export function createSaleStaffDashboardService({ connection, clock = Date.now, models = productSalesModels(connection) }) {
+// lowStockThreshold comes from the system configuration (LOW_STOCK_THRESHOLD, D-209), as for Stock List.
+export function createSaleStaffDashboardService({ connection, clock = Date.now, models = productSalesModels(connection), lowStockThreshold }) {
   const { Product, ProductOrder, FaultyProductClaim } = models;
+  const stockLow = createStockLowFilters(lowStockThreshold);
 
   async function orderRows(filter, sort) {
     return ProductOrder.find({ ...ONLINE_ORDER, ...filter }).select(orderFields).sort(sort).limit(ROW_LIMIT).lean();
@@ -48,16 +49,16 @@ export function createSaleStaffDashboardService({ connection, clock = Date.now, 
         const now = new Date(clock());
         const [orderCounts, LOW_STOCK, CLAIMS_TO_CHECK, ready, undatedReady, returning, placed, claims, lowStock] = await Promise.all([
           readProductOrderTabCounts(ProductOrder),
-          countLowStockProducts(Product),
+          stockLow.countLow(Product),
           FaultyProductClaim.countDocuments({ status: 'WAITING_CHECK' }),
           orderRows({ status: 'READY', pickupDeadlineAt: { $ne: null } }, { pickupDeadlineAt: 1, _id: 1 }),
           orderRows({ status: 'READY', pickupDeadlineAt: null }, { createdAt: 1, _id: 1 }),
           orderRows({ status: 'BEING_RETURNED' }, { updatedAt: 1, _id: 1 }),
-          orderRows({ status: 'PLACED' }, { createdAt: 1, _id: 1 }),
+          orderRows(productOrderTabFilter('PREPARE'), { createdAt: 1, _id: 1 }),
           FaultyProductClaim.find({ status: 'WAITING_CHECK' }).select('_id code status createdAt updatedAt')
             .sort({ createdAt: 1, _id: 1 }).limit(ROW_LIMIT).lean(),
           Product.aggregate([
-            { $match: STOCK_LOW_FILTER },
+            { $match: stockLow.lowFilter },
             { $addFields: { available: STOCK_AVAILABLE_EXPRESSION } },
             { $sort: { available: 1, _id: 1 } },
             { $limit: ROW_LIMIT },
@@ -81,7 +82,7 @@ export function createSaleStaffDashboardService({ connection, clock = Date.now, 
           ]),
           lowStockItems: lowStock.map(row => ({ id: String(row._id), code: row.code, name: row.name,
             stockOnHand: row.stockOnHand, quantityHeld: row.quantityHeld, available: row.available })),
-          lowStockThreshold: STOCK_LOW_THRESHOLD
+          lowStockThreshold: stockLow.threshold
         };
       } catch {
         throw new AppError(503, 'SALES_DASHBOARD_SOURCE_UNAVAILABLE', 'Could not read sale staff dashboard counts');

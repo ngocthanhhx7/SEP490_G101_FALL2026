@@ -14,8 +14,8 @@
 
 ### 2.1 Billing Documents Hub (`/api/v1/billing-documents`)
 - `GET /api/v1/billing-documents`:
-  - Query filters: `sourceType` (`ALL | BOOKING | GROOMING | PRODUCT_ORDER`), `channel` (`ALL | ONLINE | COUNTER`), `paymentState`, `invoiceState`, `from`, `to` (Vietnam `+07:00` date bounds), `search`, `limit`.
-  - Pre-limit filtering & bounded batch scan: pushes channel, date range, payment/invoice predicates, `RECONCILIATION_REQUIRED` target IDs, and text search down to MongoDB before iterating `_id`-sorted cursor batches (`batchSize=200`, `maxScanBatches=25`, `scanTimeBudgetMs=4000`) so older `PAID` records beyond the newest 80 records remain searchable and filterable while `summary` (`totalCollectedVnd`, `totalRefundedVnd`, `netCollectedVnd`, `matchedCount`, `displayedCount`, `truncated`) reflects the full filtered result scope.
+  - Query filters: `sourceType` (`ALL | BOOKING | GROOMING | PRODUCT_ORDER`), `channel` (`ALL | ONLINE | COUNTER`), `paymentState`, `invoiceState`, `from`, `to` (Vietnam `+07:00` date bounds), `search`, `page` (`1..200`, default `1`), `limit` (`1..50`, default `30`).
+  - Pre-limit filtering & bounded batch scan: pushes channel, date range, payment/invoice predicates, `RECONCILIATION_REQUIRED` target IDs, and text search down to MongoDB before iterating `_id`-sorted cursor batches (`batchSize=200`, `maxScanBatches=25`, `scanTimeBudgetMs=4000`) so older `PAID` records beyond the newest 80 records remain searchable and filterable while `summary` (`totalCollectedVnd`, `totalRefundedVnd`, `netCollectedVnd`, `matchedCount`, `displayedCount`, `truncated`) reflects the full filtered result scope and `pagination` (`page`, `limit`, `total`, `totalPages`) slices the requested page cleanly.
   - RBAC enforcement:
     - `PET_SITTER`: denied (`403 FORBIDDEN`).
     - `CUSTOMER`: owner-scoped only (`booking`/`grooming`/`productOrder` owned by caller).

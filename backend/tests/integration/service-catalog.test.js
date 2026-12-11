@@ -184,3 +184,100 @@ test('catalog budget rejects oversized parent sets instead of truncating public 
     visible = previous;
   }
 });
+
+const taskServiceBody = () => ({
+  code: 'visit-tasks', name: 'Chăm sóc có danh sách việc', description: '',
+  scope: 'Cho ăn và vệ sinh', species: ['DOG'], state: 'ACTIVE',
+  effectiveAt: at(-10), reason: 'Cấu hình việc trong mỗi buổi'
+});
+
+test.each([
+  ['nhãn rỗng', [{ label: '  ', required: true }], 'VALIDATION_FAILED'],
+  ['nhãn quá dài', [{ label: 'a'.repeat(201), required: true }], 'VALIDATION_FAILED'],
+  ['quá 15 việc', Array.from({ length: 16 }, () => ({ label: 'Chải lông', required: false })), 'VALIDATION_FAILED'],
+  ['không phải mảng', {}, 'VALIDATION_FAILED'],
+  ['cờ không phải boolean', [{ label: 'Chải lông', required: 'false' }], 'VALIDATION_FAILED'],
+  ['thiếu cờ bắt buộc', [{ label: 'Chải lông' }], 'VALIDATION_FAILED'],
+  ['mã tự đặt', [{ taskId: 'service-task-99', label: 'Chải lông', required: true }], 'VALIDATION_FAILED'],
+  ['cho dùng thuốc', [{ label: 'Cho uống thuốc sau ăn', required: false }], 'MEDICATION_TASK_NOT_ALLOWED'],
+  ['thuốc không dấu', [{ label: 'Boi thuoc vao chan', required: false }], 'MEDICATION_TASK_NOT_ALLOWED']
+])('UC-44 từ chối tạo dịch vụ với %s', async (_name, tasks, code) => {
+  await request(app).post('/api/v1/services/admin').set(headers('ADMIN'))
+    .send({ ...taskServiceBody(), tasks }).expect(422)
+    .expect(({ body }) => expect(body.error.code).toBe(code));
+  expect(await connection.model('Service').countDocuments({ code: 'visit-tasks' })).toBe(0);
+});
+
+test('UC-44 danh sách việc được trim, sinh mã, xuất công khai và tạo phiên bản mới khi sửa', async () => {
+  const tasks = [{ label: '  Chải lông  ', required: true }, { label: 'Chơi bóng', required: false }];
+  const created = await request(app).post('/api/v1/services/admin').set(headers('ADMIN'))
+    .send({ ...taskServiceBody(), tasks }).expect(201);
+  const id = created.body.data.id;
+  const expected = [{ taskId: 'service-task-1', label: 'Chải lông', required: true },
+    { taskId: 'service-task-2', label: 'Chơi bóng', required: false }];
+  expect(created.body.data.tasks).toEqual(expected);
+  const initial = await connection.model('ServiceVersion').findOne({ serviceId: id, version: 1 }).lean();
+  expect(initial.tasks).toEqual(expected);
+  await catalog.setPolicy({ serviceId: id, actor: { userId: actors.ADMIN }, body: {
+    expectedVersion: 0, state: 'PUBLISHED', title: 'Chính sách việc chăm sóc', body: 'Nội dung đã duyệt.',
+    effectiveAt: at(-9), reason: 'Xuất bản chính sách thử nghiệm'
+  } });
+  visible = true;
+  priceVersions.set(id, [{ version: 1, amountVnd: 50000, currency: 'VND', unitLabel: 'mỗi buổi', effectiveAt: at(-9) }]);
+  const published = await request(app).get('/api/v1/services').expect(200);
+  expect(published.body.data.services.find(row => row.id === id).tasks).toEqual(
+    expected.map(({ label, required }) => ({ label, required }))
+  );
+  expect((await catalog.bookableSnapshot(id)).service.tasks).toEqual(expected);
+  const update = taskServiceBody();
+  delete update.code;
+  for (const invalidTasks of [
+    [{ label: '', required: true }], [{ label: 'Cho uống thuốc', required: true }],
+    Array.from({ length: 16 }, () => ({ label: 'Chải lông', required: false }))
+  ]) {
+    await request(app).put(`/api/v1/services/admin/${id}`).set(headers('ADMIN'))
+      .send({ ...update, expectedVersion: 1, effectiveAt: at(-8), tasks: invalidTasks }).expect(422);
+  }
+  const changed = await request(app).put(`/api/v1/services/admin/${id}`).set(headers('ADMIN'))
+    .send({ ...update, expectedVersion: 1, effectiveAt: at(-8), tasks: [{ label: 'Lau chân', required: false }] }).expect(200);
+  expect(changed.body.data.tasks).toEqual([{ taskId: 'service-task-1', label: 'Lau chân', required: false }]);
+  expect(await connection.model('ServiceVersion').countDocuments({ serviceId: id })).toBe(2);
+  expect(await connection.model('ServiceVersion').findOne({ _id: initial._id }).lean()).toEqual(initial);
+});
+
+test.each([
+  ['giữ việc khi thiếu khoá tasks', 'preserve', {}],
+  ['xoá việc khi gửi tasks rỗng', 'clear', { tasks: [] }]
+])('UC-44 cập nhật dịch vụ %s', async (_name, suffix, taskInput) => {
+  const initialTasks = [{ label: 'Chải lông', required: true }];
+  const latestTasks = [{ label: 'Lau chân', required: false }, { label: 'Cho ăn', required: true }];
+  const created = await request(app).post('/api/v1/services/admin').set(headers('ADMIN'))
+    .send({ ...taskServiceBody(), code: `visit-tasks-${suffix}`, tasks: initialTasks }).expect(201);
+  const id = created.body.data.id;
+  const update = taskServiceBody();
+  delete update.code;
+  // Phiên bản mới nhất chưa có hiệu lực vẫn là nguồn giữ lại danh sách việc.
+  const latest = await request(app).put(`/api/v1/services/admin/${id}`).set(headers('ADMIN'))
+    .send({ ...update, expectedVersion: 1, effectiveAt: at(10), tasks: latestTasks }).expect(200);
+  const before = await connection.model('ServiceVersion').find({ serviceId: id }).sort({ version: 1 }).lean();
+  const changed = await request(app).put(`/api/v1/services/admin/${id}`).set(headers('ADMIN'))
+    .send({ ...update, expectedVersion: 2, effectiveAt: at(20), name: 'Đổi tên dịch vụ', ...taskInput }).expect(200);
+  const expectedTasks = suffix === 'preserve' ? latest.body.data.tasks : [];
+  expect(changed.body.data.tasks).toEqual(expectedTasks);
+  const versions = await connection.model('ServiceVersion').find({ serviceId: id }).sort({ version: 1 }).lean();
+  expect(versions).toHaveLength(3);
+  expect(versions[2].tasks).toEqual(expectedTasks);
+  expect(versions.slice(0, 2)).toEqual(before);
+});
+
+test.each(['push', 'splice', 'replace'])('UC-44 không lưu được việc vào phiên bản cũ bằng %s', async operation => {
+  const service = await connection.model('Service').findOne({ code: 'visit-tasks' }).lean();
+  const version = await connection.model('ServiceVersion').findOne({ serviceId: service._id, version: 1 });
+  const before = version.tasks.map(task => task.toObject());
+  if (operation === 'push') version.tasks.push({ taskId: 'service-task-3', label: 'Lau chân', required: true });
+  if (operation === 'splice') version.tasks.splice(0, 1);
+  if (operation === 'replace') version.tasks[0] = { taskId: 'service-task-1', label: 'Nhãn bị thay', required: false };
+  // Hook bất biến vẫn phải chặn khi writer bỏ qua bước validation của Mongoose.
+  await expect(version.save({ validateBeforeSave: false })).rejects.toThrow('Không được sửa việc trong phiên bản dịch vụ đã lưu.');
+  expect((await connection.model('ServiceVersion').findById(version._id).lean()).tasks).toEqual(before);
+});

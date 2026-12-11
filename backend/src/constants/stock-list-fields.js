@@ -1,5 +1,7 @@
-// Temporary shared threshold until the team confirms the stock policy (D-209).
-export const STOCK_LOW_THRESHOLD = 5;
+// D-209 / R3 UC-71: one low-stock threshold for every product, set in the system configuration
+// (LOW_STOCK_THRESHOLD), with no settings screen. This is only its default.
+export const DEFAULT_STOCK_LOW_THRESHOLD = 5;
+export const STOCK_LOW_THRESHOLD_MAX = 10_000;
 export const STOCK_TABS = Object.freeze(['ALL', 'LOW_STOCK', 'IN_STOCK', 'LOW_ONLY', 'OUT_OF_STOCK']);
 export const STOCK_SORT_OPTIONS = Object.freeze([
   'code_asc',

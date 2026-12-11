@@ -4,6 +4,7 @@ import { createBillingDocumentsApi } from '../../services/billing-documents-api.
 import { hasRole } from '../../utils/role-access.js';
 import { formatMoneyVnd } from '../../components/common/PriceBreakdown.jsx';
 import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
+import { Pagination } from '../../components/ui/Pagination.jsx';
 import './billing-documents.css';
 
 const SOURCE_LABELS = Object.freeze({
@@ -28,6 +29,8 @@ const PAYMENT_LABELS = Object.freeze({
   RECONCILIATION_REQUIRED: 'Cần đối soát'
 });
 
+const PAGE_SIZE = 20;
+
 function formatOccurredAt(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -36,6 +39,16 @@ function formatOccurredAt(iso) {
     dateStyle: 'short',
     timeStyle: 'short'
   }).format(d);
+}
+
+function formatOccurredAtParts(iso) {
+  if (!iso) return { time: '—', date: '' };
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return { time: '—', date: '' };
+  return {
+    time: new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(d),
+    date: new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d)
+  };
 }
 
 export function BillingDocumentsPage({ api: customApi = null }) {
@@ -58,6 +71,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -76,16 +90,21 @@ export function BillingDocumentsPage({ api: customApi = null }) {
         from: fromDate || undefined,
         to: toDate || undefined,
         search: search.trim() || undefined,
-        limit: 50
+        page,
+        limit: PAGE_SIZE
       }, signal);
       setData(result);
+      const totalPages = result?.pagination?.totalPages;
+      if (Number.isSafeInteger(totalPages) && totalPages >= 1 && page > totalPages) {
+        setPage(totalPages);
+      }
     } catch (err) {
       if (err?.code === 'ABORTED') return;
       setError('Không tải được danh sách chứng từ thanh toán.');
     } finally {
       setLoading(false);
     }
-  }, [api, sourceType, channel, saleCounterOnly, paymentState, invoiceState, fromDate, toDate, search]);
+  }, [api, sourceType, channel, saleCounterOnly, paymentState, invoiceState, fromDate, toDate, search, page]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,6 +114,13 @@ export function BillingDocumentsPage({ api: customApi = null }) {
 
   const summary = data?.summary ?? {};
   const items = Array.isArray(data?.items) ? data.items : [];
+  const totalMatched = summary.matchedCount ?? data?.pagination?.total ?? items.length;
+  const pagination = {
+    page: data?.pagination?.page ?? page,
+    limit: data?.pagination?.limit ?? PAGE_SIZE,
+    total: data?.pagination?.total ?? totalMatched,
+    totalPages: data?.pagination?.totalPages ?? Math.max(1, Math.ceil(totalMatched / PAGE_SIZE))
+  };
 
   return (
     <div className="billing-docs-page">
@@ -153,14 +179,14 @@ export function BillingDocumentsPage({ api: customApi = null }) {
       </section>
 
       <section className="billing-docs-page__filters" aria-label="Bộ lọc chứng từ">
-        <div className="billing-docs-filter">
+        <div className="billing-docs-filter billing-docs-filter--search">
           <label htmlFor="billing-search">Tìm mã phiếu, mã lịch, khách hàng</label>
           <input
             id="billing-search"
             type="search"
             value={search}
             placeholder="Ví dụ: PT-, GR-, BK-, tên khách..."
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
 
@@ -169,7 +195,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
           <select
             id="billing-source-type"
             value={sourceType}
-            onChange={e => setSourceType(e.target.value)}
+            onChange={e => { setSourceType(e.target.value); setPage(1); }}
           >
             <option value="ALL">Tất cả nguồn</option>
             <option value="BOOKING">Dịch vụ theo buổi</option>
@@ -184,7 +210,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
             id="billing-channel"
             value={saleCounterOnly ? 'COUNTER' : channel}
             disabled={saleCounterOnly}
-            onChange={e => setChannel(e.target.value)}
+            onChange={e => { setChannel(e.target.value); setPage(1); }}
           >
             {!saleCounterOnly && <option value="ALL">Tất cả kênh</option>}
             <option value="COUNTER">Tại quầy</option>
@@ -197,7 +223,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
           <select
             id="billing-payment-state"
             value={paymentState}
-            onChange={e => setPaymentState(e.target.value)}
+            onChange={e => { setPaymentState(e.target.value); setPage(1); }}
           >
             <option value="ALL">Tất cả</option>
             <option value="PAID">Đã thanh toán đủ</option>
@@ -213,7 +239,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
           <select
             id="billing-invoice-state"
             value={invoiceState}
-            onChange={e => setInvoiceState(e.target.value)}
+            onChange={e => { setInvoiceState(e.target.value); setPage(1); }}
           >
             <option value="ALL">Tất cả</option>
             <option value="PENDING_PROVIDER_CONFIG">Chờ cấu hình hóa đơn ĐT</option>
@@ -227,7 +253,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
             id="billing-from-date"
             type="date"
             value={fromDate}
-            onChange={e => setFromDate(e.target.value)}
+            onChange={e => { setFromDate(e.target.value); setPage(1); }}
           />
         </div>
 
@@ -237,7 +263,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
             id="billing-to-date"
             type="date"
             value={toDate}
-            onChange={e => setToDate(e.target.value)}
+            onChange={e => { setToDate(e.target.value); setPage(1); }}
           />
         </div>
       </section>
@@ -262,13 +288,23 @@ export function BillingDocumentsPage({ api: customApi = null }) {
         </div>
       ) : (
         <>
-          {(summary.matchedCount ?? 0) > items.length && (
+          {totalMatched > items.length && (
             <p className="billing-docs-page__scope-note">
-              Đang hiển thị {items.length} / {summary.matchedCount} chứng từ mới nhất; các ô tổng tiền phía trên phản ánh toàn bộ {summary.matchedCount} chứng từ khớp bộ lọc.
+              Trang {pagination.page}/{pagination.totalPages} — đang hiển thị {items.length} / {totalMatched} chứng từ mới nhất; các ô tổng tiền phía trên phản ánh toàn bộ {totalMatched} chứng từ khớp bộ lọc.
             </p>
           )}
           <div className="billing-docs-table-wrap">
             <table className="billing-docs-table">
+              <colgroup>
+                <col className="billing-docs-col--receipt" />
+                <col className="billing-docs-col--customer" />
+                <col className="billing-docs-col--service" />
+                <col className="billing-docs-col--channel" />
+                <col className="billing-docs-col--time" />
+                <col className="billing-docs-col--money" />
+                <col className="billing-docs-col--status" />
+                <col className="billing-docs-col--action" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Số phiếu / Mã gốc</th>
@@ -276,57 +312,67 @@ export function BillingDocumentsPage({ api: customApi = null }) {
                   <th>Nghiệp vụ &amp; Địa điểm</th>
                   <th>Kênh</th>
                   <th>Thời điểm</th>
-                  <th>Giá trị / Đã thu</th>
-                  <th>Thu tiền</th>
-                  <th>Hóa đơn ĐT</th>
-                  <th>Thao tác</th>
+                  <th className="billing-docs-table__money">Giá trị / Đã thu</th>
+                  <th>Trạng thái</th>
+                  <th className="billing-docs-table__actions">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map(row => (
-                  <tr key={`${row.sourceType}:${row.sourceId}`}>
-                    <td>
-                      <strong>{row.receiptNumber}</strong>
-                      <div className="billing-docs-table__sub">{row.referenceCode}</div>
-                    </td>
-                    <td>{row.customerName || 'Khách hàng'}</td>
-                    <td>
-                      <div>{row.title}</div>
-                      <div className="billing-docs-table__sub">
-                        {SOURCE_LABELS[row.sourceType] || row.sourceType} · {LOCATION_LABELS[row.serviceLocation] || row.serviceLocation}
-                      </div>
-                    </td>
-                    <td>{row.bookingChannel === 'COUNTER' ? 'Tại quầy' : 'Online'}</td>
-                    <td>{formatOccurredAt(row.occurredAt)}</td>
-                    <td className="billing-docs-table__money">
-                      <strong>{formatMoneyVnd(row.totalServiceValueVnd)}</strong>
-                      <div className="billing-docs-table__sub">
-                        Đã thu: {formatMoneyVnd(row.collectedVnd)}
-                        {row.remainingDueVnd > 0 ? ` · Còn: ${formatMoneyVnd(row.remainingDueVnd)}` : ''}
-                        {row.tipVnd > 0 ? ` · Tip: ${formatMoneyVnd(row.tipVnd)}` : ''}
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`billing-docs-badge billing-docs-badge--${String(row.paymentStatus).toLowerCase()}`}>
-                        {PAYMENT_LABELS[row.paymentStatus] || row.paymentStatus}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="billing-docs-badge billing-docs-badge--invoice">
-                        {row.invoiceStatus === 'PENDING_PROVIDER_CONFIG' ? 'Chờ cấu hình ĐT' : 'Chưa đến hạn lập'}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="billing-docs-action"
-                        onClick={() => setActiveDoc({ sourceType: row.sourceType, sourceId: row.sourceId })}
-                      >
-                        Xem &amp; In phiếu
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {items.map(row => {
+                  const occurred = formatOccurredAtParts(row.occurredAt);
+                  return (
+                    <tr key={`${row.sourceType}:${row.sourceId}`}>
+                      <td className="billing-docs-table__receipt">
+                        <strong>{row.receiptNumber}</strong>
+                        <div className="billing-docs-table__sub">{row.referenceCode}</div>
+                      </td>
+                      <td className="billing-docs-table__customer">{row.customerName || 'Khách hàng'}</td>
+                      <td className="billing-docs-table__service">
+                        <div className="billing-docs-table__title">{row.title}</div>
+                        <div className="billing-docs-table__sub">
+                          {SOURCE_LABELS[row.sourceType] || row.sourceType} · {LOCATION_LABELS[row.serviceLocation] || row.serviceLocation}
+                        </div>
+                      </td>
+                      <td className="billing-docs-table__channel">{row.bookingChannel === 'COUNTER' ? 'Tại quầy' : 'Online'}</td>
+                      <td className="billing-docs-table__time">
+                        <span>{occurred.time}</span>
+                        {occurred.date && <span className="billing-docs-table__sub">{occurred.date}</span>}
+                      </td>
+                      <td className="billing-docs-table__money">
+                        <strong>{formatMoneyVnd(row.totalServiceValueVnd)}</strong>
+                        <div className="billing-docs-table__sub">
+                          Đã thu: {formatMoneyVnd(row.collectedVnd)}
+                        </div>
+                        {(row.remainingDueVnd > 0 || row.tipVnd > 0) && (
+                          <div className="billing-docs-table__sub">
+                            {row.remainingDueVnd > 0 ? `Còn: ${formatMoneyVnd(row.remainingDueVnd)}` : ''}
+                            {row.remainingDueVnd > 0 && row.tipVnd > 0 ? ' · ' : ''}
+                            {row.tipVnd > 0 ? `Tip: ${formatMoneyVnd(row.tipVnd)}` : ''}
+                          </div>
+                        )}
+                      </td>
+                      <td className="billing-docs-table__status">
+                        <div className="billing-docs-table__status-stack">
+                          <span className={`billing-docs-badge billing-docs-badge--${String(row.paymentStatus).toLowerCase()}`}>
+                            {PAYMENT_LABELS[row.paymentStatus] || row.paymentStatus}
+                          </span>
+                          <span className="billing-docs-badge billing-docs-badge--invoice">
+                            {row.invoiceStatus === 'PENDING_PROVIDER_CONFIG' ? 'Chờ cấu hình ĐT' : 'Chưa đến hạn lập'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="billing-docs-table__actions">
+                        <button
+                          type="button"
+                          className="billing-docs-action"
+                          onClick={() => setActiveDoc({ sourceType: row.sourceType, sourceId: row.sourceId })}
+                        >
+                          Xem &amp; In phiếu
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -362,6 +408,16 @@ export function BillingDocumentsPage({ api: customApi = null }) {
               </article>
             ))}
           </div>
+
+          <Pagination
+            page={pagination.page}
+            limit={pagination.limit}
+            total={pagination.total}
+            itemLabel="chứng từ"
+            onPageChange={setPage}
+            disabled={loading}
+            className="billing-docs-page__pagination"
+          />
         </>
       )}
 

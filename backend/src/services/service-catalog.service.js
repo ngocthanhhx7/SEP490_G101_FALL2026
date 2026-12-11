@@ -2,11 +2,12 @@ import { Types } from 'mongoose';
 import { createCatalogChange } from '../models/catalog-change-provenance.model.js';
 import { catalogVersionRecord } from '../utils/catalog-version-record.js';
 import { AppError } from '../utils/app-error.js';
+import { parseServiceTasks } from '../validators/service-tasks.validator.js';
 import { normalizeServiceCategory } from '../utils/shop-grooming.js';
 import { GROOMING_SLOT_MINUTES } from '../constants/grooming.js';
 import { workflowHash } from './care/workflow-snapshot.service.js';
 
-const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state'];
+const SERVICE_FIELDS = ['name', 'description', 'scope', 'species', 'state', 'tasks'];
 const SPECIES = new Set(['DOG', 'CAT']);
 const SERVICE_LOCATIONS = new Set(['HOME', 'FACILITY', 'OUTDOOR']);
 const SERVICE_STATES = new Set(['DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED']);
@@ -76,7 +77,7 @@ function serviceInput(value, creating = false) {
     ...(creating ? ['code'] : ['expectedVersion'])
   ]);
   const required = new Set([
-    ...SERVICE_FIELDS,
+    ...SERVICE_FIELDS.filter(field => field !== 'tasks'),
     'effectiveAt',
     'reason',
     ...(creating ? ['code'] : ['expectedVersion'])
@@ -98,6 +99,7 @@ function serviceInput(value, creating = false) {
     name,
     description,
     scope,
+    tasks: parseServiceTasks(value.tasks),
     species: [...value.species].sort(),
     state: value.state,
     effectiveAt: effectiveDate(value.effectiveAt),
@@ -298,6 +300,7 @@ export function createServiceCatalogService({
                 name: input.name,
                 description: input.description,
                 scope: input.scope,
+                tasks: input.tasks.map((task, index) => ({ ...task, taskId: `service-task-${index + 1}` })),
                 species: input.species,
                 state: input.state,
                 effectiveAt: input.effectiveAt,
@@ -354,6 +357,9 @@ export function createServiceCatalogService({
                 name: input.name,
                 description: input.description,
                 scope: input.scope,
+                tasks: Object.hasOwn(body, 'tasks')
+                  ? input.tasks.map((task, index) => ({ ...task, taskId: `service-task-${index + 1}` }))
+                  : (previous?.tasks ?? []),
                 species: input.species,
                 state: input.state,
                 effectiveAt: input.effectiveAt,
@@ -483,7 +489,7 @@ export function createServiceCatalogService({
   }
 
   async function listAdmin({ includePolicyText = false } = {}) {
-    const services = await Service.find({}).select('code presentation').sort({ code: 1 }).limit(1001).lean();
+    const services = await Service.find({}).select('code presentation photos photosVersion').sort({ code: 1 }).limit(1001).lean();
     if (services.length > 1000) throw new AppError(503, 'CATALOG_SOURCE_LIMIT', 'Catalog exceeds the bounded read budget');
     const ids = services.map((service) => service._id);
     const at = new Date(clock());
@@ -540,12 +546,20 @@ export function createServiceCatalogService({
         name: version.name,
         description: version.description,
         scope: version.scope,
+        tasks: version.tasks ?? [],
         species: version.species,
         state: version.state,
         effectiveAt: version.effectiveAt.toISOString(),
         latestPolicyVersion: latestPolicyVersion?.version ?? 0,
         locations: service.presentation?.locations ?? [],
         durationMinutes: service.presentation?.durationMinutes ?? null,
+        photosVersion: service.photosVersion ?? 0,
+        photos: (service.photos ?? []).map(({ url, alt, role, position }) => ({
+          url,
+          ...(alt ? { alt } : {}),
+          role,
+          ...(position ? { position } : {})
+        })),
         policy,
         ...(prices ? { price: prices.get(key) ?? null } : {})
       });
@@ -558,7 +572,7 @@ export function createServiceCatalogService({
       invalid('Invalid service workflow selection');
     if (!(await catalogSettings.isEnabledAt(at)))
       return { available: false, services: [] };
-    const serviceDetails = await Service.find({}).select('code presentation').limit(1001).lean();
+    const serviceDetails = await Service.find({}).select('code presentation photos').limit(1001).lean();
     if (serviceDetails.length > 1000) throw new AppError(503, 'CATALOG_SOURCE_LIMIT', 'Catalog exceeds the bounded read budget');
     const parentIds = serviceDetails.map(service => service._id);
     // Select the effective state before filtering ACTIVE so retirement cannot
@@ -588,7 +602,7 @@ export function createServiceCatalogService({
     if (unknownParents.length) {
       // A parent may have been created after the initial read; preserve the
       // existing non-snapshot read contract before classifying it as missing.
-      serviceDetails.push(...await Service.find({ _id: { $in: unknownParents } }).select('code presentation').limit(1001).lean());
+      serviceDetails.push(...await Service.find({ _id: { $in: unknownParents } }).select('code presentation photos').limit(1001).lean());
       if (serviceDetails.length > 1000) throw new AppError(503, 'CATALOG_SOURCE_LIMIT', 'Catalog exceeds the bounded read budget');
     }
     const codes = new Map(
@@ -596,6 +610,19 @@ export function createServiceCatalogService({
     );
     const presentations = serviceDetails.filter(service => service.presentation)
       .map(service => ({ ...service.presentation, serviceId: service._id }));
+    const photoMap = new Map(
+      serviceDetails
+        .filter(service => Array.isArray(service.photos) && service.photos.length > 0)
+        .map(service => [
+          service._id.toString(),
+          service.photos.map(({ url, alt, role, position }) => ({
+            url,
+            ...(alt ? { alt } : {}),
+            role,
+            ...(position ? { position } : {})
+          }))
+        ])
+    );
     const detailMap = new Map(
       presentations.map((item) => {
         const category = normalizeServiceCategory(item.category);
@@ -634,13 +661,18 @@ export function createServiceCatalogService({
         : await priceProvider.getActivePrice(version.serviceId.toString(), at);
       if (!price) continue;
       const rawDetails = detailMap.get(version.serviceId.toString());
+      const servicePhotos = photoMap.get(version.serviceId.toString());
       const unit = String(price.unitLabel ?? '').trim().toLowerCase();
       const needsHomeDuration = rawDetails?.locations?.some(loc => loc === 'HOME' || loc === 'OUTDOOR')
         && unit !== 'ngày' && unit !== 'km';
-      const details = rawDetails
+      const details = (rawDetails || servicePhotos)
         ? {
-            ...rawDetails,
-            ...(needsHomeDuration && !Number.isSafeInteger(rawDetails.durationMinutes)
+            preparation: [],
+            exclusions: [],
+            faq: [],
+            ...(rawDetails ?? {}),
+            ...(servicePhotos ? { photos: servicePhotos } : {}),
+            ...(needsHomeDuration && !Number.isSafeInteger(rawDetails?.durationMinutes)
               ? { durationMinutes: null }
               : {})
           }
@@ -653,6 +685,7 @@ export function createServiceCatalogService({
         name: version.name,
         description: version.description,
         scope: version.scope,
+        tasks: (version.tasks ?? []).map(({ label, required }) => ({ label, required })),
         species: version.species,
         ...(details ? { details } : {}),
         policy: {
@@ -731,6 +764,7 @@ export function createServiceCatalogService({
       name: version.name,
       description: version.description,
       scope: version.scope,
+      tasks: Object.freeze((version.tasks ?? []).map(({ taskId, label, required }) => Object.freeze({ taskId, label, required }))),
       species: Object.freeze([...version.species])
     });
     const policySnapshot = Object.freeze({

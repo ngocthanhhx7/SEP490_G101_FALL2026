@@ -1,6 +1,8 @@
 import { expect, jest, test } from '@jest/globals';
 import { createSaleStaffDashboardService, sortSaleStaffActions } from '../../src/services/product-sales/sale-staff-dashboard.service.js';
-import { STOCK_LOW_FILTER } from '../../src/services/product-sales/stock-low-filter.js';
+import { createStockLowFilters } from '../../src/services/product-sales/stock-low-filter.js';
+
+const STOCK_LOW_FILTER = createStockLowFilters(5).lowFilter;
 
 const at = value => new Date(`2026-11-30T${value}:00.000Z`);
 const row = (id, code, status, createdAt, extra = {}) => ({ _id: id, code, status, createdAt: at(createdAt),
@@ -53,6 +55,23 @@ test('builds one bounded action queue with pickup deadlines, return updates and 
     { $match: STOCK_LOW_FILTER }, { $sort: { available: 1, _id: 1 } }, { $limit: 10 }
   ]));
   expect(ProductOrder.find.mock.calls.every(([filter]) => filter.channel.$ne === 'COUNTER')).toBe(true);
+  expect(ProductOrder.find).toHaveBeenCalledWith(expect.objectContaining({ status: { $in: ['PLACED'] },
+    $nor: [{ paymentMethod: 'PREPAID', paid: { $ne: true } }] }));
+});
+
+test('counts To prepare without unpaid prepaid orders and uses the configured low-stock threshold', async () => {
+  const ProductOrder = {
+    aggregate: jest.fn(() => ({ option: async () => [{ _id: 'PLACED', count: 3, unpaidPrepaid: 1 }, { _id: 'READY', count: 1, unpaidPrepaid: 0 }] })),
+    find: jest.fn(() => query([]))
+  };
+  const Product = { countDocuments: jest.fn(async () => 0), aggregate: jest.fn(() => ({ option: async () => [] })) };
+  const FaultyProductClaim = { countDocuments: jest.fn(async () => 0), find: jest.fn(() => query([])) };
+  const service = createSaleStaffDashboardService({ models: { Product, ProductOrder, FaultyProductClaim }, lowStockThreshold: 2 });
+  const result = await service.read({ state: 'ACTIVE', roles: ['SALE_STAFF'] });
+
+  expect(result.counts).toMatchObject({ PREPARE: 2, AWAITING_PICKUP: 1 });
+  expect(result.lowStockThreshold).toBe(2);
+  expect(Product.countDocuments).toHaveBeenCalledWith(createStockLowFilters(2).lowFilter);
 });
 
 test('queue keeps only the ten most urgent records and places undated pickups last within the pickup group', () => {

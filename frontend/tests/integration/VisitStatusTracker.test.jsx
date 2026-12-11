@@ -187,7 +187,11 @@ test.each([
   expect(steps).toHaveLength(4);
   expect(steps.find(step => step.getAttribute('aria-current') === 'step')).toHaveTextContent(label);
   expect(screen.getByRole('heading', { name: 'Theo dõi buổi chăm sóc' }).parentElement).toHaveTextContent(label);
+  if (status === 'FINISHED') {
+    expect(screen.getByRole('heading', { name: 'Đã xong · Đang hoàn tất báo cáo' })).toBeVisible();
+  }
   if (status === 'REPORT_READY') {
+    expect(screen.getByRole('heading', { name: 'Đã xong · Báo cáo đã sẵn sàng' })).toBeVisible();
     expect(steps[2]).toHaveTextContent('07:30');
     expect(steps[3]).toHaveTextContent('07:30');
   }

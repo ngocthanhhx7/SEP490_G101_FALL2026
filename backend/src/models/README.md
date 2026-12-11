@@ -1,5 +1,25 @@
 # Persistence models
 
+`service-version.model.js` giữ `ServiceVersion.tasks` trong collection
+`serviceversions`: tối đa 15 việc theo `SERVICE_TASK_LIMITS`, mỗi việc có mã
+`service-task-<n>` duy nhất trong phiên bản, nhãn đã trim dài 1–200 ký tự và
+`required` boolean. `service-catalog.service.js` là writer, sinh mã và tạo phiên
+bản mới khi Admin sửa; cả mảng và từng trường con bất biến qua Mongoose.
+Guard trước `save` từ chối document đã lưu bị sửa `tasks`, gồm push/splice
+hoặc thay trực tiếp phần tử mà thuộc tính immutable của mảng không chặn.
+Phiên bản cũ thiếu `tasks` được đọc như `[]`, không migration. Admin đọc đủ mã;
+danh mục công khai chỉ xuất nhãn và cờ bắt buộc.
+
+Checkout chốt bản sao `{ itemId, label, required }` vào
+`visits.snapshots.serviceTasks`, gắn với `snapshots.serviceVersion`. Các reader
+hướng dẫn chăm sóc lấy bản sao này làm nguồn khoá việc; `checklistItems` và
+`checklistItemIds` là dữ liệu dẫn xuất, có thể đổi khi khách thêm việc. Writer
+hướng dẫn không ghi đè `serviceTasks`; buổi đã đặt không cập nhật theo danh mục
+mới. Collection `visits` dùng raw driver với native validator chỉ kiểm các
+counter, nên nhận trường snapshot mới mà không đổi schema, index hay tên
+collection. Giới hạn mảng do validator/model danh mục và service hướng dẫn
+thực thi, không phải ràng buộc mới của native validator.
+
 SitterApplication retains the existing collection and primary contact fields.
 Its private encrypted applicant particulars contain document gender, residence, identity number, issue date and issuer for contract draft hints. These values are not added as plaintext model fields or exposed in the Admin application list/detail.
 Guest intake adds encrypted phone/lookup fields and a sparse unique multikey
@@ -179,3 +199,7 @@ Embedded `Service.presentation` permits Admin-entered locations without a provis
 `finance-source.model.js` also registers `ComplaintCounter` in `complaintcounters` (`_id: 'complaint-code:<YYMM>'`, integer `value`) for atomic monthly complaint codes (`KN-YYMM-NNN`, Vietnam timezone). `source-provisioning.js` provisions the partial unique index `unique_complaint_code` on `cases` (`{ kind: 1, code: 1 }`, `partialFilterExpression: { kind: 'COMPLAINT', code: { $type: 'string' } }`) so newly created complaints cannot collide while legacy complaints without a stored `code` remain intact.
 
 `identity.model.js` `Contact.state` takes its values from `constants/contact-states.js`. `SECONDARY_UNVERIFIED` (added 2026-12-07) is the second contact given at Customer sign-up; it is outside both unique partial indexes, so several customers may name the same unproven value. The partial index `contact_secondary_claims` (`{ channel: 1, lookupKey: 1, createdAt: -1, _id: -1 }`, `partialFilterExpression: { state: 'SECONDARY_UNVERIFIED' }`) serves the two claim queries: the newest claim on a value at first OTP login (sorted by `createdAt`, `_id`) and releasing the claims on a value (`updateMany` by `channel` and `lookupKey`); releasing an account's own claim uses the `userId` index. `services/secondary-contact-claims.service.js` keeps the invariant that a live claim never exists beside, or older than, a record owning the value: every writer that creates or verifies an owning contact (sign-up, counter, Admin staff accounts, LOGIN, sitter provisioning, contact change including the replaced value) releases the claims, and a claim is first written as `UNVERIFIED` inside its transaction so a concurrent owner conflicts on `contact_active_unique`. The index is additive and is created by the deployment index command; no data migration is needed because the state is new.
+
+OTP supports an optional, hidden eOTP request ID in the existing `otpchallenges`
+collection. The OTP service writes it once after provider acceptance. The
+existing unique challenge ID lookup and expiry TTL cover both providers.

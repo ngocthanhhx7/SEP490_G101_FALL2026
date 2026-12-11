@@ -30,9 +30,9 @@ test('checklist requires a reason for skipped work and sends only the current vi
   const api = { execution: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 5, state: 'IN_PROGRESS', checklistItemIds: ['pet-condition'], checklist: [] } }),
     executeVisit: jest.fn().mockResolvedValue({ data: {} }) };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'SKIPPED' } });
+  fireEvent.change(await screen.findByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'SKIPPED' } });
   expect(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Lý do không thực hiện: Kiểm tra tình trạng thú cưng'), { target: { value: 'Cần bác sĩ kiểm tra theo yêu cầu chủ nuôi' } });
+  fireEvent.change(screen.getByLabelText('Lý do không thực hiện: Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'Cần bác sĩ kiểm tra theo yêu cầu chủ nuôi' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' }));
   await waitFor(() => expect(api.executeVisit).toHaveBeenCalledWith('visit', 'checklists', { expectedVersion: 5,
     items: [{ itemId: 'pet-condition', status: 'SKIPPED', reason: 'Cần bác sĩ kiểm tra theo yêu cầu chủ nuôi' }] }, expect.any(String)));
@@ -59,14 +59,14 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
   expect(save()).toBeDisabled();
   fireEvent.change(service, { target: { value: 'DONE' } });
   expect(save()).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'SKIPPED' } });
+  fireEvent.change(screen.getByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'SKIPPED' } });
   expect(save()).toBeDisabled();
   const reason = 'Đã kiểm tra trước đó';
-  const skipReason = () => screen.getByLabelText('Lý do không thực hiện: Kiểm tra tình trạng thú cưng');
+  const skipReason = () => screen.getByLabelText('Lý do không thực hiện: Ghi nhận tình trạng thú cưng sau chăm sóc');
   fireEvent.change(skipReason(), { target: { value: reason } });
   fireEvent.click(save());
   expect(await screen.findByText('Checklist đã được lưu.')).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Đang chăm sóc' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Đang làm' })).toBeVisible();
   expect(screen.getByLabelText('Thực hiện nội dung dịch vụ')).toBeDisabled();
   expect(skipReason()).toBeDisabled();
   expect(skipReason()).toHaveValue(reason);
@@ -97,6 +97,7 @@ test('ST-BKG-43 shows MSG85 and keeps the saved checklist read-only while editin
   await waitFor(() => expect(api.executeVisit).toHaveBeenNthCalledWith(3, 'visit', 'check-outs', {
     expectedVersion: 7, mediaId: 'b'.repeat(64), customerNote: 'Milo uống nước và ăn đủ.'
   }, expect.any(String)));
+  expect(await screen.findByRole('heading', { name: 'Đã xong' })).toBeVisible();
 });
 
 test('ST-BKG-08 preserves an unsaved customer note across checklist save and saves it separately', async () => {
@@ -111,7 +112,7 @@ test('ST-BKG-08 preserves an unsaved customer note across checklist save and sav
   const note = await screen.findByLabelText('Ghi chú cho khách');
   expect(note).toHaveValue('Ghi chú đã lưu');
   fireEvent.change(note, { target: { value: 'Milo uống đủ nước.' } });
-  fireEvent.change(screen.getByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'DONE' } });
+  fireEvent.change(screen.getByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'DONE' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' }));
   expect(await screen.findByText('Checklist đã được lưu.')).toBeVisible();
   expect(api.executeVisit).toHaveBeenNthCalledWith(1, 'visit', 'checklists', { expectedVersion: 5,
@@ -206,7 +207,7 @@ test('check-out stays disabled until the checklist is saved on the server', asyn
   const row = { visitId: 'visit', version: 2, state: 'IN_PROGRESS', checklistItemIds: ['pet-condition'], checklist: [] };
   const api = { execution: jest.fn().mockResolvedValue({ data: row }), uploadEvidence: jest.fn(), executeVisit: jest.fn() };
   render(<VisitExecution api={api} visitId="visit" />);
-  fireEvent.change(await screen.findByLabelText('Kiểm tra tình trạng thú cưng'), { target: { value: 'DONE' } });
+  fireEvent.change(await screen.findByLabelText('Ghi nhận tình trạng thú cưng sau chăm sóc'), { target: { value: 'DONE' } });
   fireEvent.change(screen.getByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
   expect(screen.getByRole('button', { name: 'Check-out hoàn tất ca' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Lưu nội dung chăm sóc' })).toBeEnabled();
@@ -348,7 +349,7 @@ test('ST3-31 keeps check-out disabled until customer note is written and shows M
   }, expect.any(String)));
 });
 
-test('staged execution isolates check-in photo from EXECUTION and early Bàn giao lists missing steps with jump buttons', async () => {
+test('staged execution isolates check-in photo from EXECUTION and early Check-out lists missing steps with jump buttons', async () => {
   const petId = 'c'.repeat(24);
   const versionedRow = {
     visitId: 'visit',
@@ -412,7 +413,7 @@ test('staged execution isolates check-in photo from EXECUTION and early Bàn gia
   expect(screen.queryByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Bản nháp giữa ca' } });
-  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Check-out' }));
   const missingBox = screen.getByText('Chưa thể hoàn tất check-out — còn thiếu các bước sau:').closest('.visit-execution__missing-box');
   expect(missingBox).toBeVisible();
   expect(missingBox).toHaveTextContent('Quan sát móng · Bơ');
@@ -484,8 +485,8 @@ test('workflow command pending state and idempotency key survive switching stage
   await screen.findByText('Chưa xác định kết quả');
   const firstKey = api.saveWorkflowTask.mock.calls[0][2];
 
-  // Switch to Bàn giao and back to Chăm sóc while command is pending
-  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  // Switch to Check-out and back to Chăm sóc while command is pending
+  fireEvent.click(screen.getByRole('tab', { name: 'Check-out' }));
   fireEvent.click(screen.getByRole('tab', { name: 'Chăm sóc' }));
 
   const retryButton = await screen.findByRole('button', { name: 'Kiểm tra lại cùng thao tác' });

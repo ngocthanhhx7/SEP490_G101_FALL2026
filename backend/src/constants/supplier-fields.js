@@ -2,4 +2,5 @@
 export const SUPPLIER_STATUSES = Object.freeze(['ACTIVE', 'STOPPED']);
 // The tabs of the screen: Đang hợp tác, Ngừng hợp tác, Tất cả.
 export const SUPPLIER_TABS = Object.freeze(['ACTIVE', 'STOPPED', 'ALL']);
-export const SUPPLIER_LIMITS = Object.freeze({ nameMax: 200, contactNameMax: 100, emailMax: 254, productsMax: 200 });
+// phoneMax is the saved domestic form: a landline has eleven digits.
+export const SUPPLIER_LIMITS = Object.freeze({ nameMax: 200, contactNameMax: 100, phoneMax: 11, emailMax: 254, productsMax: 200 });

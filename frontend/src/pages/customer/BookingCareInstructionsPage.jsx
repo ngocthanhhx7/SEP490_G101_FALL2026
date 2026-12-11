@@ -232,7 +232,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
         tasks: draft.tasks.map(task => ({
           ...(task.itemId ? { itemId: task.itemId } : {}),
           label: task.label.trim(),
-          required: task.locked ? true : task.required
+          required: task.required
         })),
         homeAccessNote: draft.homeAccessNote,
         applyToLater,
@@ -463,11 +463,11 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                     <label className="booking-care-page__check">
                       <input
                         type="checkbox"
-                        checked={task.locked ? true : task.required}
+                        checked={task.required}
                         disabled={readOnly || saving || task.locked}
                         onChange={event => updateTask(index, { required: event.target.checked })}
                       />
-                      {task.locked ? 'Bắt buộc · Mặc định' : 'Bắt buộc'}
+                      {task.locked ? (task.required ? 'Bắt buộc · Mặc định' : 'Mặc định') : 'Bắt buộc'}
                     </label>
                     {!task.locked && (
                       <Button
