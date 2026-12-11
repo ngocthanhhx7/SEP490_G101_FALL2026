@@ -33,6 +33,7 @@ import {
   ShoppingCart,
   Package,
   Search,
+  Star,
   X,
   ChevronRight,
   PanelLeftClose,
@@ -46,12 +47,15 @@ import '../styles/workspaces.css';
 import './role-dashboard-layout.css';
 import './customer-account-layout.css';
 
-const SIDEBAR_COLLAPSE_STORAGE_KEY = 'pwc.admin.sidebar.collapsed';
+function sidebarCollapseKey(role) {
+  return `pwc.${String(role || 'admin').toLowerCase()}.sidebar.collapsed`;
+}
 
 const GROUP_ICONS = Object.freeze({
   dashboard: LayoutDashboard,
   services: PawPrint,
   operations: ClipboardList,
+  quality: Star,
   people: Users,
   sales: ShoppingCart,
   inventory: Package,
@@ -66,25 +70,25 @@ function GroupIcon({ iconKey, size = 20 }) {
 
 function NavigationIcon({ to }) {
   const Icon = /notification/.test(to) ? Bell : /settings/.test(to) ? Settings : /users|sitters/.test(to) ? Users
-    : /payroll|settlement/.test(to) ? Wallet : /services/.test(to) ? BriefcaseBusiness : /applications|profiles/.test(to) ? FileCheck
+    : /review|rating/.test(to) ? Star : /payroll|settlement/.test(to) ? Wallet : /services/.test(to) ? BriefcaseBusiness : /applications|profiles/.test(to) ? FileCheck
     : /product-orders/.test(to) ? ShoppingBag : /dispatch|invitations/.test(to) ? ClipboardList : /availability|bookings/.test(to) ? CalendarDays
     : /areas|addresses/.test(to) ? MapPin : /pets/.test(to) ? PawPrint : /account|profile/.test(to) ? UserRound : LayoutDashboard;
   return <Icon size={18} aria-hidden="true" />;
 }
 
-function readPersistedCollapse() {
+function readPersistedCollapse(role) {
   if (typeof window === 'undefined') return false;
   try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSE_STORAGE_KEY) === 'true';
+    return window.localStorage.getItem(sidebarCollapseKey(role)) === 'true';
   } catch {
     return false;
   }
 }
 
-function writePersistedCollapse(collapsed) {
+function writePersistedCollapse(role, collapsed) {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, collapsed ? 'true' : 'false');
+    window.localStorage.setItem(sidebarCollapseKey(role), collapsed ? 'true' : 'false');
   } catch {
     // Ignore storage unavailability in constrained browser modes.
   }
@@ -149,7 +153,7 @@ export function RoleDashboardLayout({
   const navBaseId = useId();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
-    (collapsibleNavigation ? readPersistedCollapse() : false));
+    (collapsibleNavigation ? readPersistedCollapse(role) : false));
   const [navSearchQuery, setNavSearchQuery] = useState('');
   const [highlightedSearchIndex, setHighlightedSearchIndex] = useState(0);
   const [isMobile, setIsMobile] = useState(() => (
@@ -257,7 +261,7 @@ export function RoleDashboardLayout({
   function toggleDesktopSidebar() {
     setSidebarCollapsed((previous) => {
       const next = !previous;
-      writePersistedCollapse(next);
+      writePersistedCollapse(role, next);
       return next;
     });
   }
@@ -265,12 +269,12 @@ export function RoleDashboardLayout({
   function handleExpandForSearch() {
     requestFocusSearchRef.current = true;
     setSidebarCollapsed(false);
-    writePersistedCollapse(false);
+    writePersistedCollapse(role, false);
   }
 
   function handleRailGroupClick(groupId) {
     setSidebarCollapsed(false);
-    writePersistedCollapse(false);
+    writePersistedCollapse(role, false);
     setOpenGroupId(groupId);
   }
 

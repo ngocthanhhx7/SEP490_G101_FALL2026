@@ -2,6 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { AppError } from '../../utils/app-error.js';
 import { RATING_WINDOW_MS } from './booking-rating-window.js';
+import {
+  parseAdminReviewListQuery,
+  parseQualityOverviewQuery,
+  parseSitterReviewListQuery
+} from '../../validators/review.validator.js';
 
 export const REVIEW_STATES = Object.freeze([
   'SUBMITTED',
@@ -47,7 +52,7 @@ function active(actor, clock) {
     !Array.isArray(actor.roles) ||
     actor.roles.length === 0 ||
     actor.roles.some(
-      (role) => !['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN'].includes(role)
+      (role) => !['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN', 'SALE_STAFF'].includes(role)
     ) ||
     !Number.isFinite(actor.expiresAt) ||
     actor.expiresAt <= nowValue(clock)
@@ -394,7 +399,7 @@ export function createReviewService({
     active(actor, clock);
     const result = safeReview(record);
     if (!result) fail(404, 'RESOURCE_NOT_FOUND', 'Review not found');
-    if (hasRole(actor.roles, 'STAFF')) return result;
+    if (hasRole(actor.roles, 'STAFF') || hasRole(actor.roles, 'ADMIN')) return result;
     if (
       hasRole(actor.roles, 'CUSTOMER') &&
       idOf(record.customerId) === actor.userId
@@ -408,13 +413,71 @@ export function createReviewService({
     fail(404, 'RESOURCE_NOT_FOUND', 'Review not found');
   }
 
+  async function listMyReviews({ actor } = {}) {
+    active(actor, clock);
+    if (!hasRole(actor.roles, 'CUSTOMER')) {
+      fail(403, 'FORBIDDEN', 'Customer access is required');
+    }
+    if (typeof repository.listByCustomer !== 'function') {
+      fail(503, 'REVIEW_UNAVAILABLE', 'Customer review history is not configured');
+    }
+    return repository.listByCustomer({ customerId: actor.userId });
+  }
+
+  async function listSitterReviews({ actor, query = {} } = {}) {
+    active(actor, clock);
+    if (!hasRole(actor.roles, 'PET_SITTER')) {
+      fail(403, 'FORBIDDEN', 'Pet sitter access is required');
+    }
+    if (typeof repository.listBySitter !== 'function') {
+      fail(503, 'REVIEW_UNAVAILABLE', 'Sitter review list is not configured');
+    }
+    const parsed = parseSitterReviewListQuery(query);
+    return repository.listBySitter({ sitterId: actor.userId, ...parsed });
+  }
+
+  async function listOperationsReviews({ actor, query = {} } = {}) {
+    active(actor, clock);
+    if (!hasRole(actor.roles, 'STAFF') && !hasRole(actor.roles, 'ADMIN')) {
+      fail(403, 'FORBIDDEN', 'Staff or Admin access is required');
+    }
+    if (typeof repository.listForOperations !== 'function') {
+      fail(503, 'REVIEW_UNAVAILABLE', 'Operations review list is not configured');
+    }
+    const parsed = parseAdminReviewListQuery(query);
+    return repository.listForOperations({ actor, ...parsed });
+  }
+
+  async function qualityOverview({ actor, query = {} } = {}) {
+    active(actor, clock);
+    const isAdmin = hasRole(actor.roles, 'ADMIN');
+    const isStaff = !isAdmin && hasRole(actor.roles, 'STAFF');
+    const isSaleStaff = !isAdmin && hasRole(actor.roles, 'SALE_STAFF');
+    if (!isAdmin && !isStaff && !isSaleStaff) {
+      fail(403, 'FORBIDDEN', 'Quality overview access is not permitted');
+    }
+    if (typeof repository.qualityOverview !== 'function') {
+      fail(503, 'REVIEW_UNAVAILABLE', 'Quality overview is not configured');
+    }
+    const { days } = parseQualityOverviewQuery(query);
+    return repository.qualityOverview({
+      days,
+      includeProducts: isAdmin || isSaleStaff,
+      includeSitters: isAdmin || isStaff
+    });
+  }
+
   return Object.freeze({
     rateVisit,
     rate: rateVisit,
     create: rateVisit,
     createRating: rateVisit,
     get,
-    detail: get
+    detail: get,
+    listMyReviews,
+    listSitterReviews,
+    listOperationsReviews,
+    qualityOverview
   });
 }
 

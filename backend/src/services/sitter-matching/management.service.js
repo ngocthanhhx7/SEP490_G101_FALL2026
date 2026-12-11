@@ -8,6 +8,7 @@ import {
   weights
 } from '../../validators/pet-care.validator.js';
 import { localDay } from './scheduling.service.js';
+import { computeRankingAnalytics, simulateRankingPolicy } from './ranking-analytics.service.js';
 
 const text = (value, max = 100) => {
   if (
@@ -320,6 +321,96 @@ export function createAiManagement({ repository, clock = Date.now }) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
       const { policy } = await repository.ranking();
       return { rankingSource: 'EXPLAINABLE_RULES', policyVersion: policy.version, policyWeights: policy.weights };
+    },
+    async listRankingPolicies(actor) {
+      if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      const docs = await models.SitterRankingPolicy.find({}).sort({ version: -1 }).limit(100).lean();
+      let activePolicy = null;
+      try {
+        const res = await repository.ranking();
+        activePolicy = res.policy;
+      } catch {
+        activePolicy = null;
+      }
+      const highestVersion = docs[0]?.version ?? 0;
+      return {
+        activeVersion: activePolicy?.version ?? null,
+        nextVersion: highestVersion + 1,
+        items: docs.map((doc) => ({
+          id: String(doc._id),
+          version: doc.version,
+          status: doc.status,
+          effectiveAt: doc.effectiveAt,
+          approvedBy: doc.approvedBy ? String(doc.approvedBy) : null,
+          approvedAt: doc.approvedAt ?? null,
+          approvalSource: doc.approvalSource ?? null,
+          weights: doc.weights,
+          reason: doc.reason
+        }))
+      };
+    },
+    async approveRankingPolicy(actor, rawVersion, body = {}) {
+      if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      const version = Number(rawVersion);
+      number(version, 1, 1000000, true);
+      exact(body ?? {}, ['effectiveAt'], []);
+      const update = {
+        status: 'APPROVED',
+        approvedBy: actor.userId,
+        approvedAt: new Date(clock()),
+        approvalSource: 'ADMIN_UI_APPROVAL'
+      };
+      if (body?.effectiveAt !== undefined) {
+        update.effectiveAt = new Date(instant(body.effectiveAt));
+      }
+      const updated = await models.SitterRankingPolicy.findOneAndUpdate(
+        { version, status: 'DRAFT' },
+        { $set: update },
+        { returnDocument: 'after' }
+      ).lean();
+      if (!updated) {
+        const existing = await models.SitterRankingPolicy.findOne({ version }).select('status').lean();
+        if (!existing) fail('RESOURCE_NOT_FOUND', 'Ranking policy version not found', 404);
+        fail('POLICY_STATE_CONFLICT', 'Only draft policies can be approved', 409);
+      }
+      return { id: String(updated._id), version: updated.version, status: updated.status, approvedAt: updated.approvedAt };
+    },
+    async rollbackRankingPolicy(actor, rawTargetVersion, body = {}) {
+      if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      const targetVersion = Number(rawTargetVersion);
+      number(targetVersion, 1, 1000000, true);
+      exact(body, ['reason', 'effectiveAt'], ['reason']);
+      const reason = text(body.reason, 2000);
+      const effectiveAt = body.effectiveAt !== undefined ? new Date(instant(body.effectiveAt)) : new Date(clock());
+      const target = await models.SitterRankingPolicy.findOne({ version: targetVersion }).lean();
+      if (!target) fail('RESOURCE_NOT_FOUND', 'Target ranking policy version not found', 404);
+      const latest = await models.SitterRankingPolicy.findOne({}).sort({ version: -1 }).select('version').lean();
+      const nextVersion = (latest?.version ?? 0) + 1;
+      const doc = await models.SitterRankingPolicy.create({
+        version: nextVersion,
+        status: 'APPROVED',
+        effectiveAt,
+        approvedBy: actor.userId,
+        approvedAt: new Date(clock()),
+        approvalSource: 'ADMIN_ROLLBACK',
+        weights: target.weights,
+        reason: `[Khôi phục từ v${targetVersion}] ${reason}`
+      });
+      return { id: String(doc._id), version: doc.version, status: doc.status, rolledBackFrom: targetVersion };
+    },
+    async simulateRanking(actor, body = {}) {
+      if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      exact(body, ['weights', 'extraTravelMinutes', 'busyMinutes', 'historyCounts', 'customCandidate'], ['weights']);
+      return simulateRankingPolicy({ connection, repository, clock, body });
+    },
+    async rankingAnalytics(actor, query = {}) {
+      if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      const rawDays = query?.days ?? '30';
+      if (!['30', '90', '180', 'all'].includes(String(rawDays))) {
+        fail('VALIDATION_FAILED', 'days must be 30, 90, 180 or all');
+      }
+      const days = rawDays === 'all' ? null : Number(rawDays);
+      return computeRankingAnalytics({ connection, clock, days });
     }
   };
 }

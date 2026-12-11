@@ -5,9 +5,10 @@ Idempotency-Key requirements apply to decisions. Customer and sitter cannot read
 operational lists, private contact directories or decision screens.
 
 - `GET /api/v1/employee-scheduling/visit-board`: `tab=needs-action|all`, optional
-  `search` (2–50 characters), `areaCode`, `reason`, `cursor`. Both tabs return up
-  to 50 rows, `nextCursor`, `hasMore`, `asOf` and exact unfiltered Needs action
-  counts. `tab=needs-action` merges visit attention items (`visits`) and pending
+  `search` (2–50 characters), `areaCode`, `reason`, `fromDate` (`YYYY-MM-DD`),
+  `toDate` (`YYYY-MM-DD`), `limit` (integer `10..50`, default `50`), `cursor`.
+  Both tabs return up to `limit` rows, `nextCursor`, `hasMore`, `asOf` and exact
+  unfiltered Needs action counts. `tab=needs-action` merges visit attention items (`visits`) and pending
   customer booking change requests (`bookingchangerequests`, reason
   `BOOKING_CHANGE_PENDING`, with `itemKind: "BOOKING_CHANGE"`,
   `bookingChangeRequestId`, `changeScope`, `changeVisitCount`, `expiresAt`,
@@ -15,9 +16,10 @@ operational lists, private contact directories or decision screens.
   excluding expired or fully cancelled requests). Both sources use the shared
   keyset order `(__at, __order, startAt, _id)` and existing indexes so cursor
   pagination across pages neither duplicates nor omits rows. `tab=all` returns
-  visits from 00:00 Vietnam time today (or past visits when searching), includes
+  visits from 00:00 Vietnam time today (or filtered by `fromDate`/`toDate`, or
+  past visits when searching), includes
   `pendingInvitationCount` on `SCHEDULED` visits for active offers, and supports
-  `reason=BOOKING_CHANGE_PENDING`. Cursors bind actor/tab/search/area/reason and
+  `reason=BOOKING_CHANGE_PENDING`. Cursors bind actor/tab/limit/search/area/reason/fromDate/toDate and
   reference time; expire after 15 minutes. Refresh to include newly actionable
   work. No per-reason 500-row truncation or 20-person search truncation. Query
   deadline failures are errors, never silently partial lists. Each visit row on

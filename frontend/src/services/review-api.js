@@ -58,6 +58,47 @@ export function createReviewApi({ request, fetchImpl, getCsrfToken, onUnauthoriz
     async get(input = {}) {
       const reviewId = requireId(typeof input === 'string' ? input : input.reviewId, 'reviewId');
       return send(`/reviews/${reviewId}`, { signal: typeof input === 'object' ? input.signal : undefined });
+    },
+    async listMyReviews({ signal } = {}) {
+      const result = await send('/reviews/my', { signal });
+      if (result?.pending) return result;
+      if (!result?.data || !Array.isArray(result.data.pending) || !Array.isArray(result.data.submitted) || !Array.isArray(result.data.expired)) {
+        throw new ApiError('INVALID_RESPONSE', result?.status || 0);
+      }
+      return result;
+    },
+    async listSitterReviews({ page = 1, limit = 20, rating = '', signal } = {}) {
+      const params = new globalThis.URLSearchParams({ page: String(page), limit: String(limit) });
+      if (rating) params.set('rating', String(rating));
+      const result = await send(`/reviews/sitter/me?${params.toString()}`, { signal });
+      if (result?.pending) return result;
+      if (!result?.data || !Array.isArray(result.data.items) || !result.data.summary || !result.data.performance) {
+        throw new ApiError('INVALID_RESPONSE', result?.status || 0);
+      }
+      return result;
+    },
+    async listOperationsReviews({ search = '', rating = '', state = '', from = '', to = '', page = 1, limit = 20, signal } = {}) {
+      const params = new globalThis.URLSearchParams({ page: String(page), limit: String(limit) });
+      if (search) params.set('search', search);
+      if (rating) params.set('rating', String(rating));
+      if (state && state !== 'ALL') params.set('state', state);
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      const result = await send(`/reviews/admin?${params.toString()}`, { signal });
+      if (result?.pending) return result;
+      if (!result?.data || !Array.isArray(result.data.items)) {
+        throw new ApiError('INVALID_RESPONSE', result?.status || 0);
+      }
+      return result;
+    },
+    async qualityOverview({ days = '30', signal } = {}) {
+      const params = new globalThis.URLSearchParams({ days: String(days) });
+      const result = await send(`/reviews/quality-overview?${params.toString()}`, { signal });
+      if (result?.pending) return result;
+      if (!result?.data || !result.data.asOf) {
+        throw new ApiError('INVALID_RESPONSE', result?.status || 0);
+      }
+      return result;
     }
   };
   api.rate = api.rateVisit; api.create = api.rateVisit; api.getReview = api.get;

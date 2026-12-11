@@ -474,8 +474,8 @@ describe('Admin Product Ratings screen & route guard (UC-98)', () => {
           </SessionProvider>
         </MemoryRouter>
       );
-      expect(await screen.findByRole('heading', { name: 'Đánh giá sản phẩm' })).toBeVisible();
-      expect(screen.getByRole('link', { name: 'Đánh giá sản phẩm' })).toHaveAttribute('href', '/admin/product-ratings');
+      expect(await screen.findByRole('heading', { name: 'Đánh giá & chất lượng' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Đánh giá & chất lượng' })).toHaveAttribute('href', '/admin/product-ratings');
     } finally {
       globalThis.fetch = previousFetch;
     }

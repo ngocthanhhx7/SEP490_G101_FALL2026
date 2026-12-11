@@ -70,16 +70,23 @@ test('JOB-07: opening the board from a visit notification lists only that visit'
 });
 
 describe('tabs and counts', () => {
-  test('Needs action loads later pages and retains earlier rows', async () => {
+  test('Needs action navigates pages with Trang sau / Trang trước cursor stack', async () => {
     const api = board({ visitBoard: jest.fn(async params => params.cursor
       ? needsPage([{ ...rows.notCheckedIn, id: 'last-visit', bookingCode: 'BK-LAST' }], { nextCursor: null, hasMore: false })
       : needsPage([rows.notCheckedIn], { nextCursor: 'needs-next', hasMore: true })) });
     render(<Harness api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Tải thêm buổi cần xử lý' }));
+    expect(await screen.findByText('Trang 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Trang trước' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
     expect(await screen.findByText('BK-LAST')).toBeInTheDocument();
-    expect(screen.getByText(rows.notCheckedIn.bookingCode)).toBeInTheDocument();
-    expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'needs-action', cursor: 'needs-next' }, expect.objectContaining({ signal: expect.anything() }));
-    expect(screen.queryByRole('button', { name: 'Tải thêm buổi cần xử lý' })).not.toBeInTheDocument();
+    expect(screen.getByText('Trang 2')).toBeInTheDocument();
+    expect(screen.queryByText(rows.notCheckedIn.bookingCode)).not.toBeInTheDocument();
+    expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'needs-action', limit: 20, cursor: 'needs-next' }, expect.objectContaining({ signal: expect.anything() }));
+    expect(screen.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }));
+    expect(await screen.findByText(rows.notCheckedIn.bookingCode)).toBeInTheDocument();
+    expect(screen.getByText('Trang 1')).toBeInTheDocument();
   });
   test('three tabs: the count of Cần xử lý comes from the API, Buổi hôm nay from the page, Tất cả buổi has none', async () => {
     render(<Harness api={board()} />);
@@ -94,7 +101,7 @@ describe('tabs and counts', () => {
     render(<Harness api={api} />);
     await screen.findByRole('tab', { name: 'Cần xử lý (5)' });
     fireEvent.change(screen.getByLabelText('Tìm buổi'), { target: { value: 'Ngô Minh' } });
-    await waitFor(() => expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'needs-action', search: 'Ngô Minh' }, expect.anything()));
+    await waitFor(() => expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'needs-action', limit: 20, search: 'Ngô Minh' }, expect.anything()));
     expect(await screen.findByRole('tab', { name: 'Cần xử lý (5)' })).toBeInTheDocument();
     expect(within(await screen.findByRole('region', { name: 'Buổi cần xử lý' })).getAllByRole('row')).toHaveLength(2);
   });
@@ -191,7 +198,7 @@ describe('search and filters', () => {
     expect(screen.getByText('Nhập ít nhất 2 ký tự để tìm.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Khu vực phục vụ'), { target: { value: 'DISTRICT_DONG_DA' } });
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'NOT_CHECKED_IN_30M' } });
-    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', areaCode: 'DISTRICT_DONG_DA', reason: 'NOT_CHECKED_IN_30M' }, expect.anything()));
+    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', limit: 20, areaCode: 'DISTRICT_DONG_DA', reason: 'NOT_CHECKED_IN_30M' }, expect.anything()));
     expect(api.visitBoard.mock.calls.some(([params]) => 'search' in params)).toBe(false);
   });
 
@@ -225,7 +232,7 @@ describe('search and filters', () => {
     }
     fireEvent.change(areaSelect, { target: { value: 'DISTRICT_DONG_DA' } });
     expect(areaSelect).toHaveValue('DISTRICT_DONG_DA');
-    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', areaCode: 'DISTRICT_DONG_DA' }, expect.anything()));
+    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', limit: 20, areaCode: 'DISTRICT_DONG_DA' }, expect.anything()));
 
     const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/staff/visit-board/visit-board.css'), 'utf8');
     const selectBlocks = [...css.matchAll(/\.visit-board__filters\s+select\s*\{([^}]*)\}/g)].map(match => match[1]);
@@ -313,7 +320,7 @@ describe('actions', () => {
     expect(table.getByText('Yêu cầu đổi giờ chờ duyệt')).toBeVisible();
     expect(table.getByText('Còn 3 ngày')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'BOOKING_CHANGE_PENDING' } });
-    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', reason: 'BOOKING_CHANGE_PENDING' }, expect.anything()));
+    await waitFor(() => expect(api.visitBoard).toHaveBeenLastCalledWith({ tab: 'needs-action', limit: 20, reason: 'BOOKING_CHANGE_PENDING' }, expect.anything()));
     fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Yêu cầu đổi giờ' }));
     expect(await dialog.findByText(/BK-0074/)).toBeVisible();
@@ -404,7 +411,7 @@ describe('Tất cả buổi', () => {
     expect(table.getByText('Chờ phân công')).toBeInTheDocument();
     expect(table.getByText('Đã nhận')).toBeInTheDocument();
     expect(screen.getByText('Các buổi từ 00:00 hôm nay trở đi, theo giờ bắt đầu.')).toBeInTheDocument();
-    expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'all' }, expect.anything());
+    expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'all', limit: 20 }, expect.anything());
   });
 
   test('searching says that past visits are included, newest first', async () => {
@@ -414,34 +421,45 @@ describe('Tất cả buổi', () => {
     await screen.findByRole('region', { name: 'Tất cả buổi' });
     fireEvent.change(screen.getByLabelText('Tìm buổi'), { target: { value: 'Ngô Minh' } });
     expect(await screen.findByText('Kết quả tìm kiếm gồm cả các buổi đã qua, buổi mới nhất trước.')).toBeInTheDocument();
-    expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'all', search: 'Ngô Minh' }, expect.anything());
+    expect(api.visitBoard).toHaveBeenCalledWith({ tab: 'all', limit: 20, search: 'Ngô Minh' }, expect.anything());
     expect(api.visitBoard.mock.calls.filter(([params]) => params.tab === 'needs-action' && params.search)).toEqual([]);
   });
 
-  test('Tải thêm appends the next page with the cursor and disappears at the end', async () => {
+  test('All visits paginates with Trang sau / Trang trước, page size selector, date filters, and Xóa bộ lọc', async () => {
     const visitBoard = jest.fn(async params => (params.cursor
       ? allPage([visit('3')])
       : allPage([visit('1'), visit('2')], { hasMore: true, nextCursor: 'cursor-1' })));
     render(<Harness api={board({ visitBoard })} />);
     fireEvent.click(tabNamed('Tất cả buổi'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Tải thêm' }));
-    await waitFor(() => expect(visitBoard).toHaveBeenCalledWith({ tab: 'all', cursor: 'cursor-1' }, expect.objectContaining({ signal: expect.anything() })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Trang sau' }));
+    await waitFor(() => expect(visitBoard).toHaveBeenCalledWith({ tab: 'all', limit: 20, cursor: 'cursor-1' }, expect.objectContaining({ signal: expect.anything() })));
     expect(await screen.findByText('BK-0003')).toBeInTheDocument();
-    expect(screen.getByText('BK-0001')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Tải thêm' })).not.toBeInTheDocument();
+    expect(screen.queryByText('BK-0001')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-07' } });
+    await waitFor(() => expect(visitBoard).toHaveBeenLastCalledWith({ tab: 'all', limit: 20, fromDate: '2026-12-01', toDate: '2026-12-07' }, expect.anything()));
+    fireEvent.change(await screen.findByLabelText('Số buổi mỗi trang'), { target: { value: '50' } });
+    await waitFor(() => expect(visitBoard).toHaveBeenLastCalledWith({ tab: 'all', limit: 50, fromDate: '2026-12-01', toDate: '2026-12-07' }, expect.anything()));
+    expect(screen.getByText('Trang 1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
+    await waitFor(() => expect(visitBoard).toHaveBeenLastCalledWith({ tab: 'all', limit: 50 }, expect.anything()));
   });
 
-  test('a failed Tải thêm keeps the rows and the button', async () => {
+  test('a failed next page shows an alert with retry and still lets staff go back with Trang trước', async () => {
     const visitBoard = jest.fn(async params => {
       if (params.cursor) throw new ApiError('NETWORK_ERROR');
       return allPage([visit('1')], { hasMore: true, nextCursor: 'cursor-1' });
     });
     render(<Harness api={board({ visitBoard })} />);
     fireEvent.click(tabNamed('Tất cả buổi'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Tải thêm' }));
-    expect(await screen.findByText('Chưa tải thêm được. Thử lại.')).toBeInTheDocument();
-    expect(screen.getByText('BK-0001')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tải thêm' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Trang sau' }));
+    expect(await screen.findByText(/Chưa tải được danh sách buổi/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Trang trước' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }));
+    expect(await screen.findByText('BK-0001')).toBeInTheDocument();
   });
 
   test('an API error shows an alert with a retry', async () => {

@@ -66,7 +66,7 @@ test('account uses the merged P48 shell with only registered destinations', asyn
     user: { id: 'synthetic-admin', displayName: 'Synthetic Admin', roles: ['ADMIN'] } }) } });
   const navigation = await screen.findByRole('navigation', { name: 'Điều hướng quản trị' });
   expect(navigation).toBeVisible();
-  fireEvent.click(within(navigation).getByRole('button', { name: 'Dịch vụ', exact: true }));
+  fireEvent.click(within(navigation).getByRole('button', { name: 'Đặt lịch & dịch vụ', exact: true }));
   expect(screen.getByRole('link', { name: 'Dịch vụ và giá', exact: true })).toHaveAttribute('href', '/admin/services');
   expect(screen.queryByRole('navigation', { name: 'Điều hướng chính' })).not.toBeInTheDocument();
 });
@@ -80,30 +80,41 @@ test.each([
   }) } });
   const navigation = within(await screen.findByRole('navigation', { name }));
   if (role === 'ADMIN') {
-    fireEvent.click(navigation.getByRole('button', { name: 'Vận hành dịch vụ' }));
+    fireEvent.click(navigation.getByRole('button', { name: 'Đặt lịch & dịch vụ' }));
     for (const [label, path] of [
       ['Đặt dịch vụ tại quầy', '/sale-staff/counter-booking'],
       ['Tất cả lịch đặt', '/staff/bookings'],
-      ['Lịch tại cửa hàng', '/staff/grooming'],
-      ['Điều phối ca', '/staff/dispatch'],
+      ['Lịch tại cửa hàng', '/staff/grooming']
+    ]) {
+      expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
+    }
+    fireEvent.click(navigation.getByRole('button', { name: 'Điều phối & vận hành' }));
+    for (const [label, path] of [
+      ['Điều phối buổi chăm sóc', '/staff/dispatch'],
+      ['Phân tích & xếp hạng Sitter', '/admin/sitter-ranking'],
+      ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
     }
+    fireEvent.click(navigation.getByRole('button', { name: 'Chất lượng & phản hồi' }));
+    expect(navigation.getByRole('link', { name: 'Đánh giá & chất lượng' })).toHaveAttribute('href', '/admin/product-ratings');
     fireEvent.click(navigation.getByRole('button', { name: 'Tài chính' }));
     expect(navigation.getByRole('link', { name: 'Hóa đơn & chứng từ' })).toHaveAttribute('href', '/admin/billing-documents');
-    fireEvent.click(navigation.getByRole('button', { name: 'Nhân sự & người dùng' }));
-    expect(navigation.getByRole('link', { name: 'Duyệt đơn nghỉ' })).toHaveAttribute('href', '/staff/day-off-requests');
   } else {
+    fireEvent.click(navigation.getByRole('button', { name: 'Điều phối & vận hành' }));
     for (const [label, path] of [
-      ['Điều phối ca', '/staff/dispatch'],
+      ['Điều phối buổi chăm sóc', '/staff/dispatch'],
       ['Duyệt đơn nghỉ', '/staff/day-off-requests'],
       ['Lịch tại cửa hàng', '/staff/grooming'],
-      ['Hóa đơn & chứng từ', '/admin/billing-documents'],
       ['Sự cố', '/incidents']
     ]) {
       expect(navigation.getByRole('link', { name: label })).toHaveAttribute('href', path);
     }
+    fireEvent.click(navigation.getByRole('button', { name: 'Chất lượng & phản hồi' }));
+    expect(navigation.getByRole('link', { name: 'Đánh giá dịch vụ & Sitter' })).toHaveAttribute('href', '/staff/reviews');
+    fireEvent.click(navigation.getByRole('button', { name: 'Tài chính' }));
+    expect(navigation.getByRole('link', { name: 'Hóa đơn & chứng từ' })).toHaveAttribute('href', '/admin/billing-documents');
   }
 });
 
