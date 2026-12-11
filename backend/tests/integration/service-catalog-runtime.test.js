@@ -17,6 +17,9 @@ beforeAll(async () => {
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
 test('default runtime serves the real catalog with visibility, effective policy and price gates', async () => {
   await request(app).get('/api/v1/services').expect(200).expect(({ body }) => expect(body.data).toEqual({ available: false, services: [] }));
+  const question = { message: 'bên bạn có những dịch vụ gì' };
+  await request(app).post('/api/v1/support/chat').send(question).expect(200)
+    .expect(({ body }) => expect(body.data.text).toMatch(/chưa có danh sách/));
   const actor = new mongoose.Types.ObjectId();
   const effectiveAt = new Date(Date.now() - 60000);
   await connection.models.SystemSettingVersion.create({ key: 'SERVICE_CATALOG_VISIBLE', version: 1, enabled: true,
@@ -35,6 +38,8 @@ test('default runtime serves the real catalog with visibility, effective policy 
     effectiveAt, changedBy: actor, reason: 'Synthetic publish', recordedAt: effectiveAt });
   await request(app).get('/api/v1/services').query({ workflowFor: String(service._id) }).expect(200)
     .expect(({ body }) => expect(body.data.services).toEqual([]));
+  await request(app).post('/api/v1/support/chat').send(question).expect(200)
+    .expect(({ body }) => expect(body.data.serviceGroups).toBeUndefined());
   await connection.models.ServicePolicyVersion.create({ serviceId: service._id, version: 1, state: 'PUBLISHED',
     title: 'Synthetic policy', body: 'Synthetic policy content', effectiveAt, changedBy: actor, reason: 'Synthetic policy', recordedAt: effectiveAt });
   await connection.models.ServicePriceVersion.create({ serviceId: service._id, version: 1, amountVnd: 50000,
@@ -46,6 +51,12 @@ test('default runtime serves the real catalog with visibility, effective policy 
   });
   await request(app).get('/api/v1/services').query({ workflowFor: String(service._id) }).expect(200)
     .expect(({ body }) => expect(body.data.services[0].careWorkflow).toEqual({ steps: [visibleStep] }));
+  await request(app).post('/api/v1/support/chat').send(question).expect(200)
+    .expect(({ body }) => expect(body.data).toMatchObject({
+      topic: 'services', serviceGroups: [{ label: 'Dịch vụ khác', names: ['Synthetic dog walk'] }]
+    }));
+  await request(app).post('/api/v1/support/chat').send({ message: 'Còn mèo thì sao?', previousTopic: 'services' })
+    .expect(200).expect(({ body }) => expect(body.data.text).toMatch(/chưa thấy dịch vụ/));
   await request(app).get('/api/v1/services/admin').expect(404);
 });
 test('provisions the three real offerings once with migration provenance and preserves later price edits', async () => {

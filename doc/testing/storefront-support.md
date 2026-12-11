@@ -20,6 +20,8 @@ npm --prefix frontend run build
 
 ## Hồi quy hội thoại của Pô
 
+Khi khách hỏi “bên bạn có những dịch vụ gì”, Pô hiển thị tên dịch vụ theo nhóm từ danh mục công khai. Thử “Còn mèo thì sao?” sau câu đó, “Có dịch vụ gì tại nhà?” và “Mình muốn đặt lịch tắm cho mèo” để kiểm ngữ cảnh và ý định đặt lịch. Kiểm cả khi tắt danh mục và khi nguồn dữ liệu lỗi. Ca này chạy với Gemini tắt và có đồng ý dùng Gemini.
+
 | Mã | Câu nhập hoặc thao tác | Kỳ vọng |
 | --- | --- | --- |
 | PO-01 | Khách mở trang chủ và mở trợ lý bằng nút hình Corgi | Linh vật Corgi tải được ở nút và đầu hộp thoại. Desktop/mobile không tràn ngang. Escape trả focus về nút mở. |
