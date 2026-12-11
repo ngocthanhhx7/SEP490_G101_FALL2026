@@ -4,6 +4,7 @@ import { avatarRuntimeModule } from './routes/avatar.routes.js';
 import { pricingRuntimeModule } from './routes/pricing.routes.js';
 import { petCareRuntimeModule } from './routes/pet-care.routes.js';
 import { aiRuntimeModule } from './routes/sitter-recommendations.routes.js';
+import { storefrontSupportModule } from './routes/storefront-support.routes.js';
 import { contactModule } from './routes/contact.routes.js';
 import { serviceCatalogRuntimeModules } from './routes/service-catalog-runtime.js';
 import { customerProfileRuntimeModule } from './routes/customer-profile.routes.js';
@@ -204,6 +205,7 @@ export function createApp({
   }
   registerModules(app, [
     contactModule(context),
+    storefrontSupportModule({ ...context, sessionService: auth?.sessionService, logger }),
     healthModule(context),
     publicPolicyModule(context),
     publicServiceAreasModule(context),

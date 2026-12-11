@@ -1,3 +1,4 @@
+import { StorefrontDirectorySettings } from './StorefrontDirectorySettings.jsx';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, History, Plus, Trash2 } from 'lucide-react';
@@ -351,7 +352,8 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
   const tabRefs = useRef([]);
 
   const [searchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'pickup' && isAdmin ? 'pickup' : 'general';
+  const requestedTab = searchParams.get('tab');
+  const initialTab = isAdmin && ['pickup', 'storefront'].includes(requestedTab) ? requestedTab : 'general';
   const [activeTab, setActiveTab] = useState(initialTab);
 
   const [enabled, setEnabled] = useState('');
@@ -517,7 +519,7 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
 
   const tabs = useMemo(() => [
     { id: 'general', label: 'Cấu hình chung' },
-    ...(isAdmin ? [{ id: 'pickup', label: 'Phí đón thú' }] : [])
+    ...(isAdmin ? [{ id: 'pickup', label: 'Phí đón thú' }, { id: 'storefront', label: 'Liên hệ và cửa hàng' }] : [])
   ], [isAdmin]);
 
   const handleTabKeyDown = (event, index) => {
@@ -872,6 +874,7 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
           </section>
         )}
 
+        {activeTab === 'storefront' && isAdmin && <StorefrontDirectorySettings request={apiRequest} />}
         {activeTab === 'pickup' && isAdmin && (
           <section
             id="panel-pickup"

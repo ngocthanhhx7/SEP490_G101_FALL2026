@@ -1,0 +1,13 @@
+.pwc-directory-settings { font-family: var(--pwc-font-body); }
+.pwc-directory-settings form { display: grid; gap: 1.2rem; }
+.pwc-directory-settings fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.pwc-directory-settings legend { color: inherit; font-weight: 850; padding: 0; margin: 0 0 .65rem; }
+.pwc-directory-settings .pwc-directory-branch { border: 1px solid #e6e1ec; border-radius: 12px; padding: .85rem; margin-bottom: .85rem; }
+.pwc-directory-settings .pwc-directory-branch legend { padding-inline: .35rem; overflow-wrap: anywhere; }
+.pwc-directory-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: .8rem 1rem; }
+.pwc-directory-fields label { display: grid; align-content: start; gap: .3rem; font-weight: 700; min-width: 0; }
+.pwc-directory-fields input { width: 100%; min-height: 44px; font: inherit; font-weight: 500; }
+.pwc-directory-fields small, .pwc-directory-actions [role="alert"] { color: #871d3b; }
+.pwc-directory-settings .pwc-directory-branch button { margin-top: .75rem; }
+.pwc-directory-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.pwc-directory-actions p { margin: 0; }
