@@ -1,5 +1,6 @@
 import { fallback, topics } from './support-knowledge.js';
 import { answerConversation, answerFollowUp } from './support-conversation.js';
+import { answerServiceCatalog, asksForServiceCatalog } from './support-service-catalog.js';
 
 const entries = Object.entries(topics);
 const vocabulary = new Set([
@@ -30,13 +31,15 @@ function matchTopic(message) {
   return matched.length === 1 ? matched[0] : null;
 }
 
-export function createSupportChat({ classify, directory }) {
+export function createSupportChat({ classify, directory, readCatalog }) {
   return async ({ message, previousTopic, useAi }) => {
     const normalized = normalize(message);
     const validPrevious = Object.hasOwn(topics, previousTopic) ? previousTopic : null;
     const contextualReply = answerFollowUp(normalized, validPrevious);
     const continuing = validPrevious && (contextualReply || followUp.test(normalized));
-    const localTopic = (continuing ? validPrevious : null) || matchTopic(normalized);
+    const matched = matchTopic(normalized);
+    const localTopic = matched === 'health' ? matched
+      : (continuing ? validPrevious : null) || (asksForServiceCatalog(normalized, validPrevious) ? 'services' : matched);
     // Prefer concrete service intent when a greeting opens a substantive question.
     const conversational = localTopic ? null : answerConversation(normalized);
     const keywords = normalize(message.replace(/https?:\/\/\S+|[^\s@]+@[^\s@]+/gi, ' '))
@@ -44,6 +47,7 @@ export function createSupportChat({ classify, directory }) {
     const topic = localTopic || (!conversational && useAi && keywords.length >= 2
       ? await classify?.(keywords, validPrevious) : null);
     const selected = Object.hasOwn(topics, topic) ? topic : null;
+    if (selected === 'services') return answerServiceCatalog(readCatalog, normalized);
     const answer = selected ? topics[selected] : conversational || fallback;
     const branches = selected === 'location' ? (await directory.readPublic()).branches : [];
     const text = selected === 'location' && !branches.length

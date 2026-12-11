@@ -5,7 +5,7 @@ import { useStorefrontDirectory } from '../../contexts/StorefrontDirectoryContex
 import { sendSupportChat } from '../../services/storefront-support-api.js';
 import './storefront-support.css';
 
-const suggestions = ['Đặt dịch vụ', 'Mua sản phẩm', 'Xem đơn mua hàng', 'Địa chỉ cửa hàng', 'Thú cưng không khỏe'];
+const suggestions = ['Có những dịch vụ gì?', 'Đặt dịch vụ', 'Mua sản phẩm', 'Xem đơn mua hàng', 'Địa chỉ cửa hàng', 'Thú cưng không khỏe'];
 const mascot = '/pwa/chatbot.webp';
 const launcherHints = ['Pô giúp bạn tìm dịch vụ cho bé nhé?', 'Pô giúp bạn xem đơn hàng hoặc tìm cửa hàng.'];
 const actionPaths = new Set(['/services', '/products', '/account/bookings', '/customer/product-orders', '/policies/purchase',
@@ -15,6 +15,8 @@ function AssistantReply({ reply, close }) {
   return <article className="pwc-support-bubble pwc-support-bubble--assistant">
     <strong>{reply.title}</strong>
     <p>{reply.text}</p>
+    {reply.serviceGroups?.length > 0 && <ul>{reply.serviceGroups.map(group =>
+      <li key={group.label}><strong>{group.label}</strong> · {group.names.join(', ')}</li>)}</ul>}
     {reply.details?.length > 0 && <ul>{reply.details.map(location => <li key={location.name}>
       <strong>{location.name}</strong> · {location.address}{location.hours && <><br /><em>{location.hours}</em></>}
     </li>)}</ul>}

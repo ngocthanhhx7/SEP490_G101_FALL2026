@@ -164,9 +164,10 @@ export function createApp({
     (module) =>
       !suppliedModules.some((supplied) => supplied.name === module.name)
   );
+  const publicCatalog = catalogModules.find(module => module.name === 'service-catalog')?.catalog;
   counterBooking = counterBookingRuntimeModule({
     ...context, sessionService: auth?.sessionService,
-    catalog: catalogModules.find(module => module.name === 'service-catalog')?.catalog,
+    catalog: publicCatalog,
     bookingCheckout: checkout?.service, grooming
   });
   const billingDocuments = billingDocumentsRuntimeModule({
@@ -205,7 +206,8 @@ export function createApp({
   }
   registerModules(app, [
     contactModule(context),
-    storefrontSupportModule({ ...context, sessionService: auth?.sessionService, logger }),
+    storefrontSupportModule({ ...context, sessionService: auth?.sessionService, logger,
+      readCatalog: publicCatalog?.publicList }),
     healthModule(context),
     publicPolicyModule(context),
     publicServiceAreasModule(context),
