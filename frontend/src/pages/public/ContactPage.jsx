@@ -7,6 +7,7 @@ import { Button, Dialog } from '../../components/ui/index.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { sendContactMessage } from '../../services/contact-api.js';
 import { ContactMessageForm, useContactMessageForm } from './ContactMessageForm.jsx';
+import { StorefrontLocations } from '../../components/support/StorefrontLocations.jsx';
 import './contact.css';
 
 function HelpPrivacyLink() {
@@ -106,6 +107,7 @@ export function ContactPage({ send = sendContactMessage }) {
         <Button onClick={() => setOpen(true)}>Viết lời nhắn</Button>
       </div>}
     </section>
+    <div id="storefront-directory"><StorefrontLocations /></div>
     <section className="pwc-contact-help pwc-contact-container" aria-labelledby="pwc-contact-help-title">
       <h2 id="pwc-contact-help-title">Danh mục hỗ trợ</h2>
       <div className="pwc-contact-categories">{topics.map(({ key, label, sitterLabel, icon: Icon, description }) =>
