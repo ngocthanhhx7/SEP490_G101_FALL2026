@@ -22,12 +22,14 @@ npm --prefix frontend run build
 
 | Mã | Câu nhập hoặc thao tác | Kỳ vọng |
 | --- | --- | --- |
-| PO-01 | Khách mở trang chủ và mở **Hỏi Pô** | Linh vật Corgi tải được ở nút và đầu hộp thoại. Desktop/mobile không tràn ngang. Escape trả focus về nút mở. |
+| PO-01 | Khách mở trang chủ và mở trợ lý bằng nút hình Corgi | Linh vật Corgi tải được ở nút và đầu hộp thoại. Desktop/mobile không tràn ngang. Escape trả focus về nút mở. |
 | PO-02 | “Xin chào”, “Bạn là ai?”, “Bạn tên gì?” | Pô giới thiệu bằng câu đã duyệt, kể cả khi chưa chọn Gemini. |
 | PO-03 | “bạn có thể làm được gì nào”, “Pô giúp mình được gì?” | Nêu cụ thể các tác vụ. Hiện nút gợi ý để chọn ngay. |
 | PO-04 | “Mình muốn đặt lịch tắm cho chó”, rồi “Vậy giá bao nhiêu?” | Câu sau dùng chủ đề đặt lịch, dẫn về trang dịch vụ và hướng dẫn kiểm giá ở đó. |
 | PO-05 | Hỏi câu mơ hồ khi bỏ chọn và khi chọn Gemini | Chỉ gửi từ khóa đã lọc khi đồng ý. Khi chưa tìm được câu phù hợp thì có nút gợi ý để tiếp tục. |
 | PO-06 | Gửi câu ngoài phạm vi và giả lập mạng lỗi hoặc 429 | Câu ngoài phạm vi có đường quay lại hỗ trợ. Lỗi giữ bản nháp, có thể gửi lại. |
+| PO-07 | Đợi gợi ý cạnh launcher, sau đó mở và đóng Pô | Bong bóng hiện ngắn và tự ẩn. Sau khi đã mở Pô, gợi ý không hiện lại trong phiên giao diện. |
+| PO-08 | Trên màn hình nhỏ, mở **Các kênh liên hệ nhanh** và nhấn Escape | Nhóm liên hệ thu gọn mặc định. Khi mở có thể Tab đến các kênh. Escape thu lại và trả focus về nút. Icon Facebook đủ lớn. |
 
 Trước sửa, Chrome mobile trên production trả HTTP 200 nhưng topic rỗng và cùng câu hỏi lại cho “Bạn là ai?” và “bạn có thể làm được gì nào”, dù đã chọn Gemini. Khi nghiệm thu release, lặp lại hai câu đó trên URL công khai, rồi chạy trọn hội thoại thật cho cả trạng thái chưa đồng ý và đã đồng ý. Ghi riêng phản hồi provider với ca FAQ.
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp, MapPin, Phone, RotateCcw, Send, X } from 'lucide-react';
+import { ArrowUp, Ellipsis, MapPin, Phone, RotateCcw, Send, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useStorefrontDirectory } from '../../contexts/StorefrontDirectoryContext.jsx';
 import { sendSupportChat } from '../../services/storefront-support-api.js';
@@ -7,6 +7,7 @@ import './storefront-support.css';
 
 const suggestions = ['Đặt dịch vụ', 'Mua sản phẩm', 'Xem đơn mua hàng', 'Địa chỉ cửa hàng', 'Thú cưng không khỏe'];
 const mascot = '/pwa/chatbot.webp';
+const launcherHints = ['Pô giúp bạn tìm dịch vụ cho bé nhé?', 'Pô giúp bạn xem đơn hàng hoặc tìm cửa hàng.'];
 const actionPaths = new Set(['/services', '/products', '/account/bookings', '/customer/product-orders', '/policies/purchase',
   '/contact#storefront-directory', '/contact', '/account/pets']);
 
@@ -25,10 +26,12 @@ function AssistantReply({ reply, close }) {
 
 export function StorefrontSupport() {
   const heading = useId();
+  const shortcutsId = useId();
   const { pathname } = useLocation();
   const { contacts = {}, branches = [], aiAvailable } = useStorefrontDirectory();
   const dialog = useRef(null);
   const launcher = useRef(null);
+  const shortcutToggle = useRef(null);
   const log = useRef(null);
   const input = useRef(null);
   const request = useRef(null);
@@ -38,6 +41,28 @@ export function StorefrontSupport() {
   const [error, setError] = useState('');
   const [useAi, setUseAi] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
+  const [hint, setHint] = useState('');
+
+  useEffect(() => {
+    if (hasOpened) return undefined;
+    const timers = launcherHints.flatMap((text, index) => {
+      const start = 7500 + index * 45000;
+      return [
+        setTimeout(() => { if (!document.hidden) setHint(text); }, start),
+        setTimeout(() => setHint(''), start + 7000)
+      ];
+    });
+    function clearHiddenHint() {
+      if (document.hidden) setHint('');
+    }
+    document.addEventListener('visibilitychange', clearHiddenHint);
+    return () => {
+      timers.forEach(timer => clearTimeout(timer));
+      document.removeEventListener('visibilitychange', clearHiddenHint);
+    };
+  }, [hasOpened]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 240);
@@ -92,16 +117,33 @@ export function StorefrontSupport() {
   }
 
   const showSuggestions = !pending && !error && (!turns.length || turns.at(-1).reply.topic === null);
+  const hasShortcuts = Boolean(contacts.phone || contacts.zalo || contacts.facebook || branches.length);
 
   return <div className={'pwc-support' + (pathname === '/contact' ? ' pwc-support--contact' : '')}>
-    <aside className="pwc-support-shortcuts" aria-label="Liên hệ nhanh">
-      {contacts.phone && <a title="Gọi hỗ trợ" aria-label="Gọi hỗ trợ"
-        href={'tel:' + contacts.phone.replace(/[ ()-]/g, '')}><Phone aria-hidden="true" size={20} /></a>}
-      {contacts.zalo && <a title="Zalo" aria-label="Zalo" href={contacts.zalo} target="_blank" rel="noopener noreferrer">Zalo</a>}
-      {contacts.facebook && <a title="Facebook" aria-label="Facebook" href={contacts.facebook} target="_blank" rel="noopener noreferrer">
-        <img src="/assets/figma-public/footer-IcBaselineFacebook.svg" alt="" /></a>}
-      {branches.length > 0 && <Link title="Địa chỉ cửa hàng" aria-label="Địa chỉ cửa hàng" to="/contact#storefront-directory">
-        <MapPin aria-hidden="true" size={21} /></Link>}
+    <aside className="pwc-support-shortcuts" aria-label="Liên hệ nhanh" data-expanded={shortcutsOpen}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setShortcutsOpen(false); }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && shortcutsOpen) {
+          setShortcutsOpen(false);
+          shortcutToggle.current?.focus();
+        }
+      }}>
+      {hasShortcuts && <>
+        <button type="button" className="pwc-support-shortcut-toggle" title="Liên hệ nhanh" aria-label="Các kênh liên hệ nhanh"
+          ref={shortcutToggle} aria-expanded={shortcutsOpen} aria-controls={shortcutsId}
+          onClick={() => setShortcutsOpen(expanded => !expanded)}>
+          {shortcutsOpen ? <X size={22} aria-hidden="true" /> : <Ellipsis size={23} aria-hidden="true" />}
+        </button>
+        <div className="pwc-support-shortcut-links" id={shortcutsId}>
+          {contacts.phone && <a title="Gọi hỗ trợ" aria-label="Gọi hỗ trợ"
+            href={'tel:' + contacts.phone.replace(/[ ()-]/g, '')}><Phone aria-hidden="true" size={20} /></a>}
+          {contacts.zalo && <a title="Zalo" aria-label="Zalo" href={contacts.zalo} target="_blank" rel="noopener noreferrer">Zalo</a>}
+          {contacts.facebook && <a title="Facebook" aria-label="Facebook" href={contacts.facebook} target="_blank" rel="noopener noreferrer">
+            <img src="/assets/figma-public/footer-IcBaselineFacebook.svg" width={34} height={34} alt="" /></a>}
+          {branches.length > 0 && <Link title="Địa chỉ cửa hàng" aria-label="Địa chỉ cửa hàng" to="/contact#storefront-directory"
+            onClick={() => setShortcutsOpen(false)}><MapPin aria-hidden="true" size={21} /></Link>}
+        </div>
+      </>}
       {scrolled && <button type="button" title="Lên đầu trang" aria-label="Lên đầu trang" onClick={() => {
         window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
         const main = document.querySelector('main');
@@ -111,12 +153,16 @@ export function StorefrontSupport() {
         }
       }}><ArrowUp aria-hidden="true" size={21} /></button>}
     </aside>
+    {hint && <div className="pwc-support-hint" aria-hidden="true">{hint}</div>}
     <button type="button" className="pwc-support-launcher" ref={launcher} aria-haspopup="dialog"
       aria-label="Mở trợ lý Pô" onClick={() => {
+        setHasOpened(true);
+        setHint('');
+        setShortcutsOpen(false);
         dialog.current.showModal();
         log.current.focus();
       }}>
-      <img src={mascot} width={52} height={52} alt="" /><span>Hỏi Pô</span>
+      <img src={mascot} width={48} height={48} alt="" />
     </button>
     <dialog className="pwc-support-dialog" ref={dialog} aria-labelledby={heading} onClose={() => launcher.current?.focus()}>
       <header className="pwc-support-heading">
@@ -156,7 +202,7 @@ export function StorefrontSupport() {
         <label className="pwc-visually-hidden" htmlFor={heading + '-message'}>Tin nhắn</label>
         <div className="pwc-support-input">
           <input id={heading + '-message'} ref={input} maxLength={500} value={draft} readOnly={pending}
-            placeholder="Hỏi Pô điều bạn cần…" onChange={event => setDraft(event.target.value)} />
+            placeholder="Bạn cần giúp gì?" onChange={event => setDraft(event.target.value)} />
           <button type="submit" aria-label="Gửi tin nhắn" disabled={!draft.trim() || pending}>
             <Send size={19} aria-hidden="true" /></button>
         </div>
