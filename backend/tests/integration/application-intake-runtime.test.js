@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { employmentTerms } from '../fixtures/employment-terms.js';
 import { assessmentInput } from '../fixtures/application-assessment.js';
 import { afterAll, beforeAll, beforeEach, expect, jest, test } from '@jest/globals';
@@ -95,6 +97,48 @@ beforeEach(async () => {
   })));
 });
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
+
+
+test('public phone tracking uses eOTP with a bounded deadline and the same response window for unknown codes', async () => {
+  const phone = '+84901888484';
+  const applicationCode = 'synthetic-phone-tracking-code';
+  const unknownCode = 'synthetic-unknown-tracking-code';
+  const config = loadConfig(env);
+  const crypto = createContactCrypto({ lookupSecret: env.CONTACT_LOOKUP_SECRET,
+    encryptionKey: env.CONTACT_ENCRYPTION_KEY });
+  const { SitterApplication } = sitterApplicationModels(connection);
+  // Historical PHONE applications can already exist in the catalogue.
+  await SitterApplication.collection.insertOne({ contactChannel: 'PHONE', contactCiphertext: crypto.encrypt(phone),
+    trackingCodeDigest: createHmac('sha256', env.CONTACT_LOOKUP_SECRET).update('application-tracking\0' + applicationCode).digest('hex'),
+    state: 'PENDING', createdAt: new Date() });
+  const upstreamId = 'a3'.repeat(16);
+  const phoneOtp = {
+    send: jest.fn(async () => ({ status: 'ACCEPTED', requestId: upstreamId, expiresInSeconds: 60 })),
+    verify: jest.fn(async () => 'VERIFIED'),
+  };
+  const candidate = createApp({ config, connection, lifecycle: { draining: false }, env, clock: () => clockNow,
+    portOverrides: { contactDelivery: { phoneOtp, send: jest.fn() } } });
+  const measure = async operation => {
+    const start = performance.now();
+    const result = await operation;
+    expect(performance.now() - start).toBeGreaterThanOrEqual(4250);
+    return result;
+  };
+  const begin = code => measure(request(candidate).post('/api/v1/application-status/challenges')
+    .set(base).send({ applicationCode: code }).expect(202));
+  const [known, unknown] = await Promise.all([begin(applicationCode), begin(unknownCode)]);
+  expect(known.body.data).toMatchObject({ expiresInSeconds: 300, resendAfterSeconds: 60 });
+  expect(unknown.body.data).toMatchObject({ expiresInSeconds: 300, resendAfterSeconds: 60 });
+  expect(phoneOtp.send).toHaveBeenCalledTimes(1);
+  expect(phoneOtp.send).toHaveBeenCalledWith({ phone, deadline: expect.objectContaining({ aborted: true }) });
+  const verify = (code, challenge, httpStatus) => measure(request(candidate).post('/api/v1/application-status/verify')
+    .set(base).send({ applicationCode: code, challengeId: challenge.body.data.challengeId, code: '456789' }).expect(httpStatus));
+  const [verified] = await Promise.all([verify(applicationCode, known, 200), verify(unknownCode, unknown, 401)]);
+  expect(verified.body.data.state).toBe('PENDING');
+  expect(phoneOtp.verify).toHaveBeenCalledTimes(1);
+  expect(phoneOtp.verify).toHaveBeenCalledWith({ code: '456789', requestId: upstreamId, phone,
+    deadline: expect.objectContaining({ aborted: true }) });
+}, 20000);
 
 test('registration → private upload → application → scoped OTP status → approval → same-account sitter login', async () => {
   const owner = await register();

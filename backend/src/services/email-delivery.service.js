@@ -30,18 +30,23 @@ export function createEmailDelivery({ from, createAttempt, timeoutMs = 10000, ma
     // Never pass command, recipient, transport response or exception to a logger.
     try { logger({ event: 'EMAIL_ATTEMPT', status: result.status, code: result.code, attempt }); } catch { /* logging cannot affect delivery */ }
   };
-  async function deliver(message) {
+  async function deliver(message, signal) {
     let result;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (signal?.aborted) return { ...failure('TIMEOUT'), attempts: attempt - 1 };
       if (clock() >= message.expiry) return { ...failure('EXPIRED'), attempts: attempt - 1 };
       let transport;
       let timer;
+      let abort;
       try {
         transport = createAttempt();
         const deadline = new Promise((_, reject) => {
-          timer = setTimeout(() => reject({ code: 'ETIMEDOUT' }), timeoutMs);
+          abort = () => reject({ code: 'ETIMEDOUT' });
+          timer = setTimeout(abort, timeoutMs);
+          if (signal?.aborted) abort();
+          else signal?.addEventListener('abort', abort, { once: true });
         });
-        const info = await Promise.race([Promise.resolve().then(() => transport.sendMail({
+        const info = await Promise.race([Promise.resolve().then(() => !signal?.aborted && transport.sendMail({
           from, to: message.to, subject: message.subject, text: message.text, html: message.html,
           messageId: `<pwc.${message.operationId}@${from.split('@')[1]}>`,
           disableFileAccess: true, disableUrlAccess: true
@@ -54,11 +59,17 @@ export function createEmailDelivery({ from, createAttempt, timeoutMs = 10000, ma
         result = mapSmtpError(error);
       } finally {
         clearTimeout(timer);
+        if (abort) signal?.removeEventListener('abort', abort);
         try { transport?.close(); } catch { /* no raw provider error escapes */ }
       }
       safeLog(result, attempt);
       if (!result.retryable || attempt === maxAttempts) return { ...result, attempts: attempt };
-      try { await sleep(retryDelayMs); } catch { return { ...failure('PROVIDER_UNAVAILABLE'), attempts: attempt }; }
+      try {
+        if (signal) await sleep(retryDelayMs, undefined, { signal });
+        else await sleep(retryDelayMs);
+      } catch {
+        return { ...failure(signal?.aborted ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE'), attempts: attempt };
+      }
     }
   }
   return Object.freeze({
@@ -70,7 +81,7 @@ export function createEmailDelivery({ from, createAttempt, timeoutMs = 10000, ma
       if (existing) return existing.fingerprint === fingerprint ? existing.promise
         : Promise.resolve({ ...failure('OPERATION_CONFLICT'), attempts: 0 });
       // Schedule after registering so synchronous concurrent calls cannot both send.
-      const promise = Promise.resolve().then(() => deliver(message)).finally(() => inFlight.delete(message.operationId));
+      const promise = Promise.resolve().then(() => deliver(message, command.deadline)).finally(() => inFlight.delete(message.operationId));
       inFlight.set(message.operationId, { fingerprint, promise });
       return promise;
     }

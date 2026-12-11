@@ -208,7 +208,7 @@ export function AccountSettingsPage({ api: suppliedApi } = {}) {
 
     {flow && <form className="account-settings-form" onSubmit={submitCode}>
       <h3>Xác minh {flow.channel === 'EMAIL' ? 'email' : 'số điện thoại'}</h3>
-      {flow.maskedContact && <p>Mã được gửi đến <strong>{flow.maskedContact}</strong>.</p>}
+      {flow.maskedContact && <p>Yêu cầu gửi mã đến <strong>{flow.maskedContact}</strong> đã được tiếp nhận.</p>}
       <p>Mã có hiệu lực thêm {secondsToExpire} giây. Có thể yêu cầu mã khác sau {secondsToResend} giây.</p>
       <Input label="Mã OTP gồm 6 chữ số" type="text" inputMode="numeric" autoComplete="one-time-code"
         pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}

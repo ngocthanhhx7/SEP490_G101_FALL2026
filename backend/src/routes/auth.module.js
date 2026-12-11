@@ -7,7 +7,7 @@ import { createRegistrationPolicyService } from '../services/registration-policy
 import { requireCsrf, requireSession } from '../middlewares/session.js';
 import { authModule } from './auth.routes.js';
 
-export function authenticationModule({ config, connection, ports, env = {}, logger = () => {}, clock = Date.now, createOtpCode }) {
+export function authenticationModule({ config, connection, ports, logger = () => {}, clock = Date.now, createOtpCode }) {
   if (!config.auth?.enabled) return null;
 
   const sessionService = createSessionService({
@@ -48,7 +48,7 @@ export function authenticationModule({ config, connection, ports, env = {}, logg
     requireAuthenticated: requireSession(sessionService, { clock }),
     requireCsrf: requireCsrf(sessionService),
     secureCookies: config.secureCookies,
-    smsRegistrationEnabled: env.SMS_ENABLED === 'true' || Boolean(ports.contactDelivery.phoneOtp)
+    smsRegistrationEnabled: Boolean(ports.contactDelivery.phoneOtp)
   });
   // Read-only modules share the authenticated session port; exposing it on
   // the module keeps the application registry from creating a second session
