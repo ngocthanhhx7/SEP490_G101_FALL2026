@@ -36,4 +36,3 @@ export async function maybeNotifyCustomerAllFinished(connection, doc, finishedIn
   );
   return { allFinished: true, customerNotified: result.upsertedCount > 0 };
 }
-
