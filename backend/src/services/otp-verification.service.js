@@ -89,7 +89,7 @@ export function createOtpService({ connection, User, models = identityModels(con
     return customer ? { claim, state: customer.state } : null;
   }
 
-  async function begin({ channel, contact, purpose, actor, applicationId, secondaryContact } = {}) {
+  async function begin({ channel, contact, purpose, actor, applicationId, secondaryContact, deadline } = {}) {
     if (!PURPOSES.has(purpose)) throw new AppError(422, 'VALIDATION_FAILED', 'OTP request is invalid');
     if (purpose === 'CONTACT_CHANGE' && (!actor?.sessionId || !Types.ObjectId.isValid(actor?.userId))) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
@@ -182,14 +182,15 @@ export function createOtpService({ connection, User, models = identityModels(con
       }
       if (linked) throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Contact verification could not be started');
     }
-    const usePhoneProvider = channel === 'PHONE' && purpose !== 'APPLICATION_STATUS' && phoneOtp;
+    const tracking = purpose === 'APPLICATION_STATUS';
+    const usePhoneProvider = channel === 'PHONE' && phoneOtp;
     let isFixtureTarget = false;
     try {
       let targetUserId = actor?.userId ?? null;
       if (!targetUserId && typeof models?.Contact?.findOne === 'function') {
         const existingContact = await models.Contact.findOne({
           channel,
-          lookupKey: contactLookup,
+          lookupKey: identity.contactLookup,
           state: { $in: ['VERIFIED', 'UNVERIFIED'] }
         }).select('userId').lean();
         targetUserId = existingContact?.userId ?? null;
@@ -203,7 +204,8 @@ export function createOtpService({ connection, User, models = identityModels(con
         }));
       }
     } catch {
-      if (usePhoneProvider) throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Verification code could not be delivered');
+      if (usePhoneProvider && !tracking) throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Verification code could not be delivered');
+      isFixtureTarget = Boolean(usePhoneProvider);
     }
 
     const useEotp = usePhoneProvider && !isFixtureTarget && !isFixtureContactPhone(canonicalValue);
@@ -253,9 +255,10 @@ export function createOtpService({ connection, User, models = identityModels(con
 
     let delivery;
     try {
-      delivery = useEotp ? await phoneOtp.send({ phone: canonicalValue }) : await contactDelivery.send({
+      delivery = useEotp ? await phoneOtp.send({ phone: canonicalValue, ...(deadline ? { deadline } : {}) }) : await contactDelivery.send({
         kind: 'OTP', channel, to: canonicalValue, purpose, operationId: challengeId,
         code, expiresAt: expiresAt.toISOString(),
+        ...(deadline ? { deadline } : {}),
         ...(isFixtureTarget ? { isFixture: true } : {})
       });
     } catch {
@@ -266,20 +269,20 @@ export function createOtpService({ connection, User, models = identityModels(con
       const deliveredAt = clock();
       const effectiveExpiry = Math.min(expiresAt.getTime(), deliveredAt + delivery.expiresInSeconds * 1000);
       const attached = await models.OtpChallenge.updateOne({ challengeId, usedAt: null, expiresAt: { $gt: new Date(deliveredAt) } }, {
-        $set: { eotpRequestId: delivery.requestId, expiresAt: new Date(effectiveExpiry) }
+        $set: { eotpRequestId: delivery.requestId, ...(tracking ? {} : { expiresAt: new Date(effectiveExpiry) }) }
       }, { runValidators: true, writeConcern: { w: 'majority' } });
       if (attached.modifiedCount !== 1) delivery = { status: 'FAILED', code: 'EOTP_CHALLENGE_INACTIVE' };
-      expiresInSeconds = Math.ceil((effectiveExpiry - deliveredAt) / 1000);
+      if (!tracking) expiresInSeconds = Math.ceil((effectiveExpiry - deliveredAt) / 1000);
     }
     try { logger({ event: 'OTP_DELIVERY', status: delivery?.status ?? 'FAILED', code: delivery?.code ?? 'PROVIDER_ERROR' }); } catch { /* never let logging affect authentication */ }
-    if (delivery?.status !== 'ACCEPTED') {
+    // SMTP can deliver after a network deadline. A tracking code already in transit must stay usable.
+    const uncertainTrackingEmail = tracking && channel === 'EMAIL' && delivery?.uncertain === true;
+    if (delivery?.status !== 'ACCEPTED' && !uncertainTrackingEmail) {
       await models.OtpChallenge.updateOne({ challengeId, usedAt: null }, {
-        $set: { usedAt: new Date(clock()), invalidationReason: 'DELIVERY_FAILED' }
+        $set: { invalidationReason: 'DELIVERY_FAILED', ...(tracking ? {} : { usedAt: new Date(clock()) }) }
       });
-      if (purpose !== 'APPLICATION_STATUS') {
-        throw new AppError(503, 'PROVIDER_UNAVAILABLE',
-          purpose === 'CONTACT_CHANGE' ? 'Contact verification could not be started' : 'Verification code could not be delivered');
-      }
+      if (!tracking) throw new AppError(503, 'PROVIDER_UNAVAILABLE',
+        purpose === 'CONTACT_CHANGE' ? 'Contact verification could not be started' : 'Verification code could not be delivered');
     }
     return Object.freeze({
       status: 'PENDING', challengeId, expiresInSeconds, resendAfterSeconds: 60,
@@ -302,7 +305,8 @@ export function createOtpService({ connection, User, models = identityModels(con
     policyVersions,
     actor,
     applicationId,
-    rememberDevice = false
+    rememberDevice = false,
+    deadline
   } = {}) {
     if (typeof challengeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)
       || !PURPOSES.has(purpose) || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
@@ -328,7 +332,8 @@ export function createOtpService({ connection, User, models = identityModels(con
     const challengeFilter = { challengeId, contactLookup, channel, purpose };
     let providerResult;
     let providerRequestId;
-    if (channel === 'PHONE' && purpose !== 'APPLICATION_STATUS' && phoneOtp) {
+    const tracking = purpose === 'APPLICATION_STATUS';
+    if (channel === 'PHONE' && phoneOtp) {
       const candidate = await models.OtpChallenge.findOne({
         ...challengeFilter, codeDigest: EOTP_DIGEST_MARKER, usedAt: null,
         expiresAt: { $gt: new Date(clock()) },
@@ -341,7 +346,8 @@ export function createOtpService({ connection, User, models = identityModels(con
         if (lockedUntil > checkedAt) limitedOtp(lockedUntil - checkedAt, 'TOO_MANY_WRONG_CODES', checkedAt);
         // Mongo can rerun the transaction, while a successful upstream verification is single-use.
         providerRequestId = candidate.eotpRequestId;
-        providerResult = await phoneOtp.verify({ phone: canonicalValue, requestId: providerRequestId, code });
+        providerResult = await phoneOtp.verify({ phone: canonicalValue, requestId: providerRequestId, code,
+          ...(deadline ? { deadline } : {}) });
       }
     }
     const now = clock();
@@ -368,16 +374,18 @@ export function createOtpService({ connection, User, models = identityModels(con
         return { failure: 'EXPIRED' };
       }
       const external = challenge.codeDigest === EOTP_DIGEST_MARKER;
-      if (external && (!providerResult || challenge.eotpRequestId !== providerRequestId || providerResult === 'UNAVAILABLE')) {
+      const providerBound = Boolean(providerRequestId) && challenge.eotpRequestId === providerRequestId;
+      // Tracking keeps the same public attempt budget even when the upstream code expires or delivery fails.
+      if (external && !tracking && (!providerBound || !providerResult || providerResult === 'UNAVAILABLE')) {
         return { failure: 'DELIVERY_FAILED' };
       }
-      if (external && ['EXPIRED', 'INVALID'].includes(providerResult)) return { failure: providerResult };
-      const verified = external ? providerResult === 'VERIFIED'
+      if (external && !tracking && ['EXPIRED', 'INVALID'].includes(providerResult)) return { failure: providerResult };
+      const verified = external ? providerBound && providerResult === 'VERIFIED'
         : safeEqual(challenge.codeDigest, codeDigest({ challengeId, contactLookup, purpose, code }));
-      if (!verified) {
+      if (!verified || challenge.invalidationReason === 'DELIVERY_FAILED') {
         const priorFailedCount = lockedUntil && lockedUntil <= now ? 0 : (throttle?.failedCount ?? 0);
         const failedCount = priorFailedCount + 1;
-        const locked = failedCount >= MAX_FAILED_ATTEMPTS || (external && providerResult === 'LOCKED');
+        const locked = failedCount >= MAX_FAILED_ATTEMPTS || (external && !tracking && providerResult === 'LOCKED');
         const lockedUntilAt = locked ? new Date(now + CONTACT_LOCK_MS) : null;
         await models.OtpChallenge.updateOne({ _id: challenge._id, usedAt: null }, {
           $set: { failedCount, ...(locked ? { usedAt: new Date(now), invalidationReason: 'LOCKED' } : {}) }

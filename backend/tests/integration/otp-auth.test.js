@@ -138,17 +138,57 @@ describe('eOTP phone challenges using an isolated MongoDB replica set', () => {
 
 
 
-  test('keeps application tracking on local verification and preserves its lifetime', async () => {
+
+
+  test('keeps an email tracking code usable when SMTP delivery is uncertain', async () => {
+    const tracking = { channel: 'EMAIL', contact: 'applicant@example.test', purpose: 'APPLICATION_STATUS',
+      applicationId: 'c'.repeat(24) };
+    const uncertain = fixture({ deliveryResult: { status: 'FAILED', code: 'TIMEOUT', uncertain: true } });
+    const challenge = await uncertain.otpService.begin(tracking);
+    await expect(uncertain.otpService.verify({ ...tracking, ...challenge, code: '004201' }))
+      .resolves.toMatchObject({ verified: true });
+    const rejected = fixture({ deliveryResult: { status: 'FAILED', code: 'INVALID_ADDRESS', uncertain: false } });
+    const other = { ...tracking, applicationId: 'd'.repeat(24) };
+    const otherChallenge = await rejected.otpService.begin(other);
+    await expect(rejected.otpService.verify({ ...other, ...otherChallenge, code: '004201' }))
+      .rejects.toMatchObject({ code: 'OTP_INCORRECT' });
+  });
+
+  test('verifies a tracking challenge through eOTP while retaining the public lifetime', async () => {
     const { phoneOtp, fetchImpl } = provider();
     const { otpService, sent } = fixture({ phoneOtp });
     const tracking = { channel: 'PHONE', contact, purpose: 'APPLICATION_STATUS', applicationId: 'a'.repeat(24) };
     const challenge = await otpService.begin(tracking);
     expect(challenge).toMatchObject({ expiresInSeconds: 300, resendAfterSeconds: 60 });
-    expect(sent[0]).toMatchObject({ channel: 'PHONE', purpose: 'APPLICATION_STATUS' });
-    await expect(otpService.verify({ ...tracking, ...challenge, code: '004201' }))
-      .resolves.toMatchObject({ verified: true });
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+    await expect(otpService.verify({ ...tracking, ...challenge, code: '456789' }))
+      .resolves.toMatchObject({ verified: true, applicationId: tracking.applicationId });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
+
+  test.each(['expired', 'unavailable', 'failed send', 'provider lock'])(
+    'keeps the local tracking attempt budget for %s and synthetic unknown applications', async upstream => {
+      const phoneOtp = {
+        send: jest.fn(async () => upstream === 'failed send' ? { status: 'FAILED' }
+          : { status: 'ACCEPTED', requestId, expiresInSeconds: 60 }),
+        verify: jest.fn(async () => ({ expired: 'EXPIRED', unavailable: 'UNAVAILABLE', 'provider lock': 'LOCKED' })[upstream]),
+      };
+      const { otpService } = fixture({ phoneOtp });
+      const purpose = 'APPLICATION_STATUS';
+      const real = { channel: 'PHONE', contact, purpose, applicationId: 'a'.repeat(24) };
+      const unknown = { channel: 'EMAIL', contact: 'unknown@tracking.invalid', purpose, applicationId: 'b'.repeat(24) };
+      const realChallenge = await otpService.begin(real);
+      const unknownChallenge = await otpService.begin(unknown);
+      expect(realChallenge).toMatchObject({ expiresInSeconds: unknownChallenge.expiresInSeconds, resendAfterSeconds: 60 });
+      clockNow += 61000;
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        for (const [scope, challenge] of [[real, realChallenge], [unknown, unknownChallenge]]) {
+          await expect(otpService.verify({ ...scope, ...challenge, code: '999999' }))
+            .rejects.toMatchObject({ code: attempt === 5 ? 'OTP_RATE_LIMITED' : 'OTP_INCORRECT' });
+        }
+      }
+    }
+  );
 
   test('keeps legacy challenges verifiable and rejects failed upstream issuance without falling back', async () => {
     await createActiveUser(command);

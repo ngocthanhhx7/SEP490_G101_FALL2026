@@ -43,9 +43,9 @@ Giữ nguyên `MONGO_URI`, `MONGO_DB`, các khóa OTP/session/contact đang có.
 | `R2_PUBLIC_BASE_URL` | Adapter private mới không dùng biến này. Có thể để trống; không bật public URL để điền vào đây. |
 | `EMAIL_TIMEOUT_MS` | Giữ `10000` (10 giây). |
 | `EMAIL_MAX_ATTEMPTS` | Giữ `2`. |
-| `ESMS_OTP_TEMPLATE` | `Ma xac nhan cua ban la {code}` nếu đúng mẫu tài khoản đã được duyệt. Backend thay `{code}` bằng OTP; không điền mã thật vào `.env`. |
-| `ESMS_SANDBOX` | `true` để kiểm tra không phát SMS; `false` là có thể gửi thật khi adapter được bật. |
-| `SMS_ENABLED` | Production hiện dùng `true`: release template đã được review, lần gửi thử Viettel đã được người nhận xác nhận. Local giữ `false` nếu không chủ động kiểm tra gửi thật. Provider nhận yêu cầu chưa đồng nghĩa SMS được phát thành công. |
+| `EOTP_ENABLED` | Bật khi release eOTP đã qua điều kiện cutover. |
+| `EOTP_SANDBOX` | `false` trên EC2 khi eOTP bật. Sandbox chạy ở môi trường cô lập. |
+| `EASYOTP_API_KEY`, `EASYOTP_API_SECRET` | Cặp khóa server eOTP, nhập trực tiếp vào env riêng. |
 
 `CONTACT_INBOX_EMAIL` còn cần `EMAIL_ENABLED=true` và SMTP hợp lệ. Chỉ điền
 địa chỉ nhận không tự kích hoạt SMTP. Không đổi `EMAIL_FROM` sang địa chỉ chưa
@@ -111,7 +111,7 @@ không dùng riêng kết quả đó để chứng minh mọi cấu hình public
 Nguyên nhân 403 trước đã hết sau khi người dùng chỉnh token/IP filtering. Đây
 là kiểm tra provider bằng request ký S3; chưa phải end-to-end API/UI của release mới.
 
-Đọc tiếp [R2 acceptance](aws/r2-private-media.md), [SMS](p12-sms-runbook.md)
+Đọc tiếp [R2 acceptance](aws/r2-private-media.md), [OTP qua SMS](account-policy-otp.md)
 và [production](ec2-production.md). UI upload, attachment evidence và retention
 vẫn cần công việc riêng; credentials đầy đủ không tự bổ sung những tính năng đó.
 
