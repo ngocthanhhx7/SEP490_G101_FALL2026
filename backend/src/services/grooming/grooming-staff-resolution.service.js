@@ -1171,7 +1171,8 @@ export function createGroomingStaffResolution({
   //  - allowed only when Not arrived (BOOKED, no check-in, not picked up, no pet started/assigned);
   //  - allowed from 30 minutes after slot.startAt onward;
   //  - releases held pet and employee slots atomically;
-  //  - retains the counter prepayment, including any pickup fee, without creating refunds;
+  //  - retains the counter prepayment (including any pickup fee) minus existing recorded grooming refunds;
+  //  - creates no new refunds;
   //  - never collects money for unpaid online appointments and never notifies the customer.
   async function markNoShow(actor, appointmentId, input = {}) {
     const body = input === undefined || input === null ? {} : input;
@@ -1218,6 +1219,15 @@ export function createGroomingStaffResolution({
         }
         pickupFeeRetainedVnd = doc.pickup ? pickupFee : 0;
       }
+      let retainedVnd = 0;
+      if (isCounterPaid) {
+        const priorRefunds = await col('refunds').find({
+          appointmentId: doc._id,
+          sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES },
+          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
+        }, { session, projection: { amountVnd: 1 } }).toArray();
+        retainedVnd = paid - priorRefunds.reduce((sum, refund) => sum + refund.amountVnd, 0);
+      }
       if (doc.customerId) {
         await col('users').updateOne({ _id: doc.customerId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
       }
@@ -1255,7 +1265,7 @@ export function createGroomingStaffResolution({
         noShow: { at: at.toISOString(), byStaffId: String(actor.userId) },
         version: (doc.version ?? 0) + 1,
         refundRecordedVnd: 0,
-        retainedVnd: isCounterPaid ? paid : 0,
+        retainedVnd,
         pickupFeeRetainedVnd,
         refundIds: [],
         transferMethod: 'OUTSIDE_PWC',

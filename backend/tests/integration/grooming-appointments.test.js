@@ -2775,6 +2775,39 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     expect(options).toMatchObject({ noShowCount: 1, noShowLimitExceeded: false });
   });
 
+  test('subtracts the refund for one cancelled pet when the remaining pet is a counter-paid no-show', async () => {
+    await sitter(); await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
+      { startAt: startOf('11:00') }).expect(201)).body.data;
+    const appointmentId = new mongoose.Types.ObjectId(booked.id);
+    const original = await APPOINTMENTS().findById(appointmentId).lean();
+    const paid = original.pricing.totalVnd;
+    await db.collection('groomingappointments').updateOne({ _id: appointmentId }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID', 'prepaid.amountVnd': paid
+    } });
+
+    const petId = original.pets[0]._id;
+    const cancellation = (await call('post', `/staff/appointments/${booked.id}/pets/${petId}/cancel`, 'STAFF')
+      .send({ customerContacted: true, reason: 'Đã thống nhất huỷ lịch cho một thú', expectedVersion: 0 })
+      .expect(200)).body.data;
+    expect(cancellation).toMatchObject({ appointmentCancelled: false, version: 1 });
+    const priorRefunds = await db.collection('refunds').find({ appointmentId }).toArray();
+    expect(priorRefunds).toEqual([expect.objectContaining({
+      petId, sourceType: 'GROOMING_CANCELLATION', state: 'RECORDED', amountVnd: cancellation.refundRecordedVnd
+    })]);
+    expect(priorRefunds[0].amountVnd).toBeGreaterThan(0);
+
+    currentNow = at(TODAY, '11:30').getTime();
+    const result = (await markNoShow(booked.id, { expectedVersion: cancellation.version }).expect(200)).body.data;
+    expect(result).toMatchObject({
+      status: 'NO_SHOW',
+      refundRecordedVnd: 0,
+      refundIds: [],
+      retainedVnd: paid - priorRefunds[0].amountVnd
+    });
+    expect(await db.collection('refunds').find({ appointmentId }).toArray()).toEqual(priorRefunds);
+  });
+
   test('shows a historical no-show refund and counts it toward the cap when cancelling', async () => {
     await sitter();
     const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('11:00') }).expect(201)).body.data;
