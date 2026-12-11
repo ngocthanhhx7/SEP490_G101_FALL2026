@@ -8,6 +8,12 @@ const discountOf = (subtotalVnd, bps) => Number(BigInt(subtotalVnd) * BigInt(bps
 
 const NON_PAYABLE_STATUSES = new Set(['CLOSED_NO_CHARGE', 'CANCELLED', 'NO_SHOW']);
 
+export function isCounterPaidGroomingNoShow(doc) {
+  const prepaidVnd = doc.prepaid?.amountVnd;
+  return doc.status === 'NO_SHOW' && doc.createdChannel === 'COUNTER'
+    && (doc.counterPaymentState === 'PAID' || (isSafeMoney(prepaidVnd) && prepaidVnd > 0));
+}
+
 const ZERO_SUMMARY = Object.freeze({
   valid: true,
   readyPetCount: 0,

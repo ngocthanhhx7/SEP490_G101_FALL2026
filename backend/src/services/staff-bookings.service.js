@@ -4,7 +4,7 @@ import { createScopedCursor } from '../utils/scoped-cursor.js';
 import { hasRole } from '../utils/roles.js';
 import { fail, id } from '../validators/pet-care.validator.js';
 import { parseStaffBookingsQuery, STAFF_BOOKING_STATES } from '../validators/staff-bookings.validator.js';
-import { calculateGroomingPayable } from './grooming/grooming-payable.service.js';
+import { calculateGroomingPayable, isCounterPaidGroomingNoShow } from './grooming/grooming-payable.service.js';
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -557,13 +557,14 @@ async function listUnifiedBookings({ connection, cursor, parsed, context, phones
     const isBookedOrActiveCounterPaid = ['BOOKED', 'CHECKED_IN'].includes(doc.status)
       && doc.createdChannel === 'COUNTER'
       && (doc.counterPaymentState === 'PAID' || prepaidAmountVnd > 0);
-    const paymentStatus = doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT'
-      ? 'AWAITING_PAYMENT'
-      : ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(doc.status) && (!payable.valid || (payable.prepaidAppliedVnd + payable.paidVnd) === 0)
-        ? 'NO_CHARGE'
-        : doc.status === 'NOT_PAID' || (payable.valid && payable.remainingDueVnd > 0)
-          ? (payable.valid && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
-          : (isBookedOrActiveCounterPaid || (payable.valid && (payable.prepaidAppliedVnd + payable.paidVnd > 0)) ? 'PAID' : 'UNPAID');
+    const paymentStatus = isCounterPaidGroomingNoShow(doc) ? 'PAID'
+      : doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT'
+        ? 'AWAITING_PAYMENT'
+        : ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(doc.status) && (!payable.valid || (payable.prepaidAppliedVnd + payable.paidVnd) === 0)
+          ? 'NO_CHARGE'
+          : doc.status === 'NOT_PAID' || (payable.valid && payable.remainingDueVnd > 0)
+            ? (payable.valid && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
+            : (isBookedOrActiveCounterPaid || (payable.valid && (payable.prepaidAppliedVnd + payable.paidVnd > 0)) ? 'PAID' : 'UNPAID');
     const totalVnd = payable.valid && payable.grossTotalVnd > 0 ? payable.grossTotalVnd : (doc.pricing?.totalVnd ?? null);
     const remainingDueVnd = payable.valid ? payable.remainingDueVnd : 0;
     return {

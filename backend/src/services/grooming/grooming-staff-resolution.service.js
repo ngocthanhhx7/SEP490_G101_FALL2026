@@ -18,7 +18,7 @@ import { schedulingDate } from '../employee-scheduling/schedule-policy.service.j
 import { createEmployeeScheduleRepository } from '../employee-scheduling/employee-schedule.repository.js';
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 import { payrollModels } from '../../models/payroll.model.js';
-import { calculateGroomingPayable } from './grooming-payable.service.js';
+import { calculateGroomingPayable, isCounterPaidGroomingNoShow } from './grooming-payable.service.js';
 import { groomingPetRefundPrices } from './grooming-refund.service.js';
 import {
   groomingUnpaidAmountVnd, groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid
@@ -1226,7 +1226,14 @@ export function createGroomingStaffResolution({
           sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES },
           state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
         }, { session, projection: { amountVnd: 1 } }).toArray();
-        retainedVnd = paid - priorRefunds.reduce((sum, refund) => sum + refund.amountVnd, 0);
+        if (priorRefunds.some(refund => !money(refund.amountVnd))) {
+          fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Cannot reconcile recorded grooming refund amounts');
+        }
+        const refundedVnd = priorRefunds.reduce((sum, refund) => sum + refund.amountVnd, 0);
+        if (refundedVnd > paid) {
+          fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Recorded grooming refunds exceed the amount paid');
+        }
+        retainedVnd = paid - refundedVnd;
       }
       if (doc.customerId) {
         await col('users').updateOne({ _id: doc.customerId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
@@ -1390,13 +1397,14 @@ export function createGroomingStaffResolution({
       const isBookedOrActiveCounterPaid = ['BOOKED', 'CHECKED_IN'].includes(doc.status)
         && doc.createdChannel === 'COUNTER'
         && (doc.counterPaymentState === 'PAID' || prepaidAmountVnd > 0);
-      const paymentStatus = (doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT')
-        ? 'AWAITING_PAYMENT'
-        : mapped.displayStatus === 'NOT_PAID' || (payable?.remainingDueVnd ?? 0) > 0
-          ? (payable && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
-          : (mapped.displayStatus === 'CLOSED_NO_CHARGE' || mapped.displayStatus === 'CANCELLED' || mapped.displayStatus === 'NO_SHOW')
-            ? 'NO_CHARGE'
-            : ((isBookedOrActiveCounterPaid || (payable?.prepaidAppliedVnd ?? 0) + (payable?.paidVnd ?? 0) > 0) ? 'PAID' : 'UNPAID');
+      const paymentStatus = isCounterPaidGroomingNoShow(doc) ? 'PAID'
+        : doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT'
+          ? 'AWAITING_PAYMENT'
+          : mapped.displayStatus === 'NOT_PAID' || (payable?.remainingDueVnd ?? 0) > 0
+            ? (payable && (payable.prepaidAppliedVnd > 0 || payable.paidVnd > 0) ? 'PARTIAL' : 'UNPAID')
+            : (mapped.displayStatus === 'CLOSED_NO_CHARGE' || mapped.displayStatus === 'CANCELLED' || mapped.displayStatus === 'NO_SHOW')
+              ? 'NO_CHARGE'
+              : ((isBookedOrActiveCounterPaid || (payable?.prepaidAppliedVnd ?? 0) + (payable?.paidVnd ?? 0) > 0) ? 'PAID' : 'UNPAID');
       const primarySitter = mapped.pets.find(p => p.assignedSitterId || p.reservedSitterId);
       const sitterId = primarySitter?.assignedSitterId ?? primarySitter?.reservedSitterId ?? null;
       const sitterName = primarySitter?.assignedSitterName ?? primarySitter?.reservedSitterName ?? 'Chưa phân công';
