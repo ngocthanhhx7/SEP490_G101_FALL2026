@@ -153,6 +153,10 @@ test('carries a bounded topic and sends only allowlisted words when opted in', a
   expect(classify).toHaveBeenCalledWith(['lich', 'hang'], 'orders');
   await chat({ message: 'lịch và hàng lich@hang.example https://pawworldvn.shop/lich/hang', useAi: true });
   expect(classify).toHaveBeenLastCalledWith(['lich', 'hang'], null);
+  classify.mockResolvedValueOnce('products');
+  const result = await chat({ message: 'Dây để dắt cún và vòng để đeo cổ có bán không?', useAi: true });
+  expect(result.topic).toBe('products');
+  expect(classify.mock.lastCall[0]).toEqual(expect.arrayContaining(['day', 'cun', 'vong', 'deo', 'co', 'ban']));
 });
 
 test('Gemini is opt-in and reuses the configured server model and key when overrides are empty', async () => {

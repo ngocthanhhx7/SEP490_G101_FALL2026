@@ -17,7 +17,7 @@ export const topics = Object.freeze({
   },
   products: {
     label: 'Mua sản phẩm',
-    phrases: ['san pham', 'mua hang', 'do cho thu cung', 'gio hang', 'con hang', 'thuc an', 'mua do', 'mua hat', 'do choi cho', 'do choi meo'],
+    phrases: ['san pham', 'mua hang', 'do cho thu cung', 'gio hang', 'con hang', 'thuc an', 'mua do', 'mua hat', 'do choi cho', 'do choi meo', 'day dat', 'vong co'],
     title: 'Tìm sản phẩm cho bé',
     text: 'Mở danh mục để tìm theo tên hoặc nhóm sản phẩm. Trang chi tiết hiển thị giá và tình trạng hiện tại. Bạn có thể thêm sản phẩm khả dụng vào giỏ rồi kiểm tra trước khi đặt.',
     link: ['/products', 'Xem sản phẩm']

@@ -2,7 +2,11 @@ import { fallback, topics } from './support-knowledge.js';
 import { answerConversation, answerFollowUp } from './support-conversation.js';
 
 const entries = Object.entries(topics);
-const vocabulary = new Set(entries.flatMap(([, { phrases }]) => phrases.join(' ').split(' ')));
+const vocabulary = new Set([
+  ...entries.flatMap(([, { phrases }]) => phrases.join(' ').split(' ')),
+  // Product vocabulary also helps classify questions phrased without a full FAQ match.
+  'ban', 'day', 'cun', 'vong', 'co', 'deo', 'pate', 'dem', 'long'
+]);
 const followUp = /^(?:(?:con |the |vay )?(?:thi sao|lam sao|nhu the nao|o dau|o muc nao|xem o dau|xem tiep|tiep theo))(?: (?:vay|a|nhi|nao))?$/;
 
 function normalize(message) {

@@ -93,7 +93,7 @@ export function StorefrontSupport() {
 
   const showSuggestions = !pending && !error && (!turns.length || turns.at(-1).reply.topic === null);
 
-  return <div className="pwc-support">
+  return <div className={'pwc-support' + (pathname === '/contact' ? ' pwc-support--contact' : '')}>
     <aside className="pwc-support-shortcuts" aria-label="Liên hệ nhanh">
       {contacts.phone && <a title="Gọi hỗ trợ" aria-label="Gọi hỗ trợ"
         href={'tel:' + contacts.phone.replace(/[ ()-]/g, '')}><Phone aria-hidden="true" size={20} /></a>}

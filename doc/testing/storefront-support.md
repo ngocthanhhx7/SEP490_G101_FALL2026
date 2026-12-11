@@ -51,6 +51,7 @@ Trước sửa, Chrome mobile trên production trả HTTP 200 nhưng topic rỗn
 | LOC-04 | Admin | Nhập hostname khác nền tảng, tên chi nhánh trùng, hoặc hơn 12 địa điểm | Dữ liệu bị từ chối. Bản đã công bố vẫn giữ nguyên. |
 | LOC-05 | Guest / Customer / Staff / Sale Staff / Pet Sitter | Đọc và ghi API Admin hoặc gửi yêu cầu Admin thiếu CSRF | API Admin trả 401 hoặc 403 theo trường hợp. |
 | LOC-06 | Guest | Mở danh bạ trống hoặc khi API không phản hồi | Có trạng thái tương ứng. Biểu mẫu liên hệ và trợ lý cơ bản vẫn có thể dùng khi các API tương ứng hoạt động. |
+| LOC-07 | Guest / Customer | Từ đầu trang Liên hệ, chọn **Xem cửa hàng và chi nhánh**. Thử mở thẳng URL có #storefront-directory trên mobile. | Giữ tìm trợ giúp ở đầu trang, cuộn đúng danh bạ, địa chỉ và kênh trực tiếp tách rõ. Chỉ đường, gọi, email, mạng xã hội và viết lời nhắn hoạt động trên desktop/mobile. |
 
 Các ca tự động dùng fixture tổng hợp và mock provider có trong [bộ tích hợp](../../backend/tests/integration/storefront-support.test.js). Khi chỉnh kho hướng dẫn, bổ sung câu hỏi theo cách nói mới, phiên bản có/không dấu, câu hỏi nối tiếp, câu lạc chủ đề và ghi kỳ vọng mã chủ đề/đường dẫn. Đánh giá Gemini thật trên tập câu hỏi tổng hợp riêng trước khi bật. Bản mô phỏng không đo chất lượng model thật.
 
