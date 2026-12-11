@@ -10,13 +10,13 @@ import { createSupportChat } from '../services/support/support-chat.service.js';
 import { createSupportTopicProvider } from '../services/support/support-topic-provider.js';
 import { AppError } from '../utils/app-error.js';
 
-export function storefrontSupportModule({ connection, sessionService, clock, env, logger }) {
+export function storefrontSupportModule({ connection, sessionService, clock, env, logger, readCatalog }) {
   const router = Router();
   const Model = typeof connection?.model === 'function' ? storefrontDirectoryModel(connection) : null;
   const directory = createStorefrontDirectory({ Model, clock });
   const classify = createSupportTopicProvider({ env, clock, logger });
   const controller = storefrontSupportController({
-    directory, chat: createSupportChat({ directory, classify }), aiAvailable: Boolean(classify)
+    directory, chat: createSupportChat({ directory, classify, readCatalog }), aiAvailable: Boolean(classify)
   });
 
   router.use(privateResponse);

@@ -1,8 +1,9 @@
 // Public help copy. Keep paths aligned with the route manifest and review changes with the help pages.
 export const topics = Object.freeze({
+  services: { label: 'Danh mục dịch vụ, có dịch vụ gì', phrases: [] },
   booking: {
     label: 'Đặt dịch vụ',
-    phrases: ['dat dich vu', 'dat lich', 'cham soc tai nha', 'dat hen', 'dat grooming', 'tam tia', 'dich vu gi', 'co dich vu nao', 'dich vu cham soc', 'dat nguoi cham', 'gui cho', 'cho di dao', 'cat mong', 'tam cho', 'tam meo', 'dua be den lich hen thu y', 'dua thu cung den lich hen thu y'],
+    phrases: ['dat dich vu', 'dat lich', 'cham soc tai nha', 'dat hen', 'dat grooming', 'tam tia', 'dich vu cham soc', 'dat nguoi cham', 'gui cho', 'cho di dao', 'cat mong', 'tam cho', 'tam meo', 'dua be den lich hen thu y', 'dua thu cung den lich hen thu y'],
     title: 'Đặt lịch chăm sóc',
     text: 'Chọn dịch vụ, xem hình thức phục vụ và yêu cầu chuẩn bị. Đăng nhập để chọn thú cưng và khung giờ, rồi kiểm tra thông tin trước khi xác nhận.',
     note: 'Giá và khung giờ thực tế hiển thị trong quy trình đặt lịch.',

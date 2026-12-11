@@ -17,10 +17,10 @@ const admin = { 'x-test-role': 'ADMIN', Host: '127.0.0.1', Origin: 'http://127.0
 const directory = { expectedVersion: 0, contacts: { phone: '+84000111222', zalo: 'https://zalo.me/123' },
   branches: [{ name: 'Chi nhánh giả lập', address: '01 Đường thử nghiệm', hours: '09:00–18:00', mapUrl: 'https://maps.app.goo.gl/fixture' }] };
 
-function fixture() {
+function fixture(readCatalog) {
   const app = express();
   app.use(requestId, express.json({ limit: '64kb' }));
-  const mod = storefrontSupportModule({ connection, clock: Date.now, env: {},
+  const mod = storefrontSupportModule({ connection, clock: Date.now, env: {}, readCatalog,
     sessionService: {
       authenticate: async req => req.get('x-test-role') ? {
         userId: actorId, roles: [req.get('x-test-role')], state: 'ACTIVE', expiresAt: Date.now() + 60_000
@@ -72,6 +72,38 @@ test('directory starts empty, then Admin publishes atomically and guests see onl
   expect(chat.headers['cache-control']).toMatch(/no-store/);
   await api.put(adminPath).set(admin).send({ expectedVersion: 1, contacts: {}, branches: [] }).expect(200);
   expect((await api.get(publicPath)).body.data).toMatchObject({ branches: [], contacts: { phone: '', zalo: '' } });
+});
+
+test('answers service discovery with current public names, options and follow-up filters', async () => {
+  const readCatalog = jest.fn(async () => ({ available: true, services: [
+    { name: 'Dắt chó đi dạo', species: ['DOG'], details: { category: 'Vận động', locations: ['HOME'] } },
+    { name: 'Tắm cho mèo', species: ['CAT'], details: { category: 'Vệ sinh', locations: ['FACILITY'] } },
+    { name: 'Chăm sóc tại nhà', species: ['DOG', 'CAT'], details: { category: 'Chăm sóc', locations: ['HOME'] } }
+  ] }));
+  const api = fixture(readCatalog);
+  const ask = async (message, previousTopic) => (await api.post(chatPath).send({ message, previousTopic }).expect(200)).body.data;
+  for (const message of ['bên bạn có những dịch vụ gì', 'PawWorld có dịch vụ nào?', 'Cho mình xem danh mục dịch vụ']) {
+    const result = await ask(message);
+    expect(result).toMatchObject({ topic: 'services', title: 'Dịch vụ chăm sóc tại PawWorld', serviceGroups: [
+      { label: 'Vận động', names: ['Dắt chó đi dạo'] },
+      { label: 'Vệ sinh', names: ['Tắm cho mèo'] },
+      { label: 'Chăm sóc', names: ['Chăm sóc tại nhà'] }
+    ], actions: [{ href: '/services' }] });
+  }
+  expect((await ask('Còn mèo thì sao?', 'services')).serviceGroups.flatMap(group => group.names))
+    .toEqual(['Tắm cho mèo', 'Chăm sóc tại nhà']);
+  expect((await ask('Có dịch vụ gì tại nhà?')).serviceGroups.flatMap(group => group.names))
+    .toEqual(['Dắt chó đi dạo', 'Chăm sóc tại nhà']);
+  expect((await ask('Có những dịch vụ gì cho mèo?')).serviceGroups.flatMap(group => group.names))
+    .toEqual(['Tắm cho mèo', 'Chăm sóc tại nhà']);
+  expect((await ask('Còn cơ sở thì sao?', 'services')).serviceGroups.flatMap(group => group.names))
+    .toEqual(['Tắm cho mèo']);
+  expect((await ask('Mình muốn đặt lịch tắm cho mèo')).topic).toBe('booking');
+  expect(readCatalog).toHaveBeenCalledTimes(7);
+  readCatalog.mockResolvedValueOnce({ available: false, services: [] });
+  expect((await ask('Có những dịch vụ gì?')).text).toMatch(/chưa có danh sách/);
+  readCatalog.mockRejectedValueOnce(new Error('temporarily unavailable'));
+  expect((await ask('Có những dịch vụ gì?')).text).toMatch(/chưa tải được/);
 });
 
 test('chat limits request size, prevents cross-origin traffic and excludes operational sessions', async () => {
