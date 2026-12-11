@@ -82,6 +82,9 @@ export function CustomerReviewsPage({ api: suppliedApi }) {
         ))}
       </div>
 
+      {resource.data?.truncated && (
+        <p role="status">Số mục trên các tab chỉ tính phần lịch sử đang hiển thị. Bạn có thể xem các đơn và lịch đặt cũ trong Tài khoản.</p>
+      )}
       {resource.status === 'loading' && <Notice state="loading" title="Đang tải danh sách đánh giá…" />}
       {resource.status === 'error' && (
         <Notice state="error" title="Chưa tải được đánh giá của bạn"

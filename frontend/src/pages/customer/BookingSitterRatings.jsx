@@ -25,7 +25,7 @@ export function BookingSitterRatings({ api, booking }) {
     grouped.set(row.sitterId, visits);
   }
   const allSitters = [...grouped.values()].map(rows => ({
-    ...rows.at(-1), finishedCount: new Set(rows.map(row => row.customerVisitId ?? row.id)).size
+    ...rows.at(-1), finishedCount: rows.at(-1).finishedCount ?? new Set(rows.map(row => row.customerVisitId ?? row.id)).size
   }));
   const isRatedSitter = (sitterId) => Boolean(booking.ratedSitterIds?.includes(sitterId) || rated.includes(sitterId));
   const waiting = inWindow ? allSitters.filter(row => !isRatedSitter(row.sitterId)) : [];

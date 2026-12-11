@@ -21,6 +21,11 @@ const text = (value, max = 100) => {
   return value.trim();
 };
 
+const canRestorePolicy = (policy, now) => policy.status === 'APPROVED'
+  && Boolean(policy.approvedBy || policy.approvalSource)
+  && policy.approvedAt instanceof Date && policy.approvedAt <= now
+  && policy.effectiveAt instanceof Date && policy.effectiveAt <= now;
+
 export function createAiManagement({ repository, clock = Date.now }) {
   const { models, connection } = repository;
   return {
@@ -344,6 +349,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
           approvedBy: doc.approvedBy ? String(doc.approvedBy) : null,
           approvedAt: doc.approvedAt ?? null,
           approvalSource: doc.approvalSource ?? null,
+          canRollback: canRestorePolicy(doc, new Date(clock())) && doc.version !== activePolicy?.version,
           weights: doc.weights,
           reason: doc.reason
         }))
@@ -381,9 +387,13 @@ export function createAiManagement({ repository, clock = Date.now }) {
       number(targetVersion, 1, 1000000, true);
       exact(body, ['reason', 'effectiveAt'], ['reason']);
       const reason = text(body.reason, 2000);
-      const effectiveAt = body.effectiveAt !== undefined ? new Date(instant(body.effectiveAt)) : new Date(clock());
+      const now = new Date(clock());
+      const effectiveAt = body.effectiveAt !== undefined ? new Date(instant(body.effectiveAt)) : now;
       const target = await models.SitterRankingPolicy.findOne({ version: targetVersion }).lean();
       if (!target) fail('RESOURCE_NOT_FOUND', 'Target ranking policy version not found', 404);
+      if (!canRestorePolicy(target, now))
+        fail('POLICY_STATE_CONFLICT', 'Only approved and effective policies can be restored', 409);
+      if (effectiveAt < now) fail('POLICY_STATE_CONFLICT', 'A restored policy cannot take effect in the past', 409);
       const latest = await models.SitterRankingPolicy.findOne({}).sort({ version: -1 }).select('version').lean();
       const nextVersion = (latest?.version ?? 0) + 1;
       const doc = await models.SitterRankingPolicy.create({
@@ -391,10 +401,13 @@ export function createAiManagement({ repository, clock = Date.now }) {
         status: 'APPROVED',
         effectiveAt,
         approvedBy: actor.userId,
-        approvedAt: new Date(clock()),
+        approvedAt: now,
         approvalSource: 'ADMIN_ROLLBACK',
         weights: target.weights,
         reason: `[Khôi phục từ v${targetVersion}] ${reason}`.slice(0, 2000)
+      }).catch(error => {
+        if (error.code === 11000) fail('POLICY_STATE_CONFLICT', 'Ranking policy history changed. Retry with the latest history.', 409);
+        throw error;
       });
       return { id: String(doc._id), version: doc.version, status: doc.status, rolledBackFrom: targetVersion };
     },

@@ -106,10 +106,9 @@ export function StaffQualityReviewsPage({ api: suppliedApi }) {
                   detail={`${sitterStats?.count ?? 0} đánh giá hợp lệ`}
                 />
                 <QualityKpiCard
-                  label="Tỷ lệ phản hồi booking"
-                  value={sitterStats?.responseRate !== null && sitterStats?.responseRate !== undefined
-                    ? `${sitterStats.responseRate}%` : 'N/A'}
-                  detail={`${sitterStats?.totalCount ?? 0}/${sitterStats?.eligibleCount ?? 0} booking đã kết thúc`}
+                  label="Lịch đặt đã kết thúc"
+                  value={sitterStats?.endedBookingCount ?? 0}
+                  detail="Trong kỳ đang xem"
                 />
                 <QualityKpiCard
                   label="Đánh giá 1–2 sao cần lưu ý"

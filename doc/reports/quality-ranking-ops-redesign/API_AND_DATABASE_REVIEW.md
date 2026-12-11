@@ -22,3 +22,10 @@
 | `/api/v1/ai/admin/ranking-policies/:version/rollback` | `POST` (`ADMIN`) | Clones historical `:version` weights into a brand-new `APPROVED` policy at `nextVersion` with mandatory `reason`, preserving all historical versions. |
 | `/api/v1/ai/admin/ranking-policies/simulate` | `POST` (`ADMIN`) | Read-only route mounted before parameterized `/:version/*` routes; runs `scoreSitter()` without database writes. |
 | `/api/v1/employee-scheduling/visit-board` | `GET` (`STAFF`, `ADMIN`) | Validates optional `limit` (`10..50`, default `50`) and `fromDate`/`toDate` (`YYYY-MM-DD`, `+07:00`). Binds `limit`, `fromDate`, `toDate`, `actor`, `tab`, `search`, `areaCode`, `reason` into HMAC-signed cursor so changing filters invalidates prior cursors cleanly (`422`). |
+
+
+## Điều kiện đánh giá và cách đếm
+
+Danh sách chờ đánh giá dùng cùng bằng chứng hoàn thành với luồng ghi. Ca không thực hiện dịch vụ vẫn có thể kết thúc lịch đặt, nhưng không tạo lời mời đánh giá. Khi có nhiều ca cùng sitter, hệ thống chọn ca đủ điều kiện gần nhất và đối chiếu cả đánh giá cũ được lưu theo ID ca.
+
+Tổng quan đếm toàn bộ đánh giá trong kỳ. Tỷ lệ sản phẩm lấy các cặp đơn online đã giao và sản phẩm trong kỳ, rồi đếm đánh giá gắn với đúng cặp đó. Tổng số lịch đặt đã kết thúc được hiển thị riêng vì một lịch có thể có nhiều sitter. Phân tích xếp hạng công bố phạm vi mẫu khi vượt giới hạn truy vấn. Lịch sử chính sách chỉ cho khôi phục từ nguồn đã duyệt và đã đến ngày hiệu lực.

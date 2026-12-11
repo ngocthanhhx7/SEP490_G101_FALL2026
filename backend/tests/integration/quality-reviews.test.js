@@ -11,6 +11,8 @@ import { createSitterReviewService } from '../../src/services/reviews/sitter-rev
 import { productSalesRuntimeModules } from '../../src/routes/product-sales.routes.js';
 import { productSalesModels } from '../../src/models/product.model.js';
 import { customerReviewModels } from '../../src/models/customer-review.model.js';
+import { payrollModels } from '../../src/models/payroll.model.js';
+import { financeSourceModels } from '../../src/models/finance-source.model.js';
 import { matchingModels } from '../../src/models/sitter-matching.model.js';
 import { userModel } from '../../src/models/user.model.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
@@ -91,7 +93,9 @@ beforeEach(async () => {
     connection.collection('bookings').deleteMany({}),
     connection.collection('visits').deleteMany({}),
     connection.collection('reviews').deleteMany({}),
-    connection.collection('aivisitoutcomes').deleteMany({})
+    connection.collection('aivisitoutcomes').deleteMany({}),
+    payrollModels(connection).PayrollServiceCredit.deleteMany({}),
+    financeSourceModels(connection).FinanceSourceEvent.deleteMany({})
   ]);
 
   await User.insertMany([
@@ -109,6 +113,22 @@ const call = (who, method, path) => {
   if (method !== 'get') req.set('Origin', 'http://127.0.0.1').set('X-CSRF-Token', 'synthetic-csrf');
   return req;
 };
+
+test('quality counts all delivered pairs and excludes reviews from orders outside the selected cohort', async () => {
+  const customerId = oid(), productId = oid();
+  const sample = Array.from({ length: 501 }, (_, n) => ({
+    _id: oid(), customerId, code: 'QC-' + n, idempotencyKey: 'QC-' + n, channel: 'ONLINE', status: 'DELIVERED',
+    deliveredAt: new Date(BASE_NOW - DAY_MS), lines: [{ productId }]
+  }));
+  sample[0].lines.push({ productId });
+  const old = { ...sample[0], _id: oid(), code: 'QC-old', idempotencyKey: 'QC-old', deliveredAt: new Date(BASE_NOW - 35 * DAY_MS) };
+  await connection.collection('productorders').insertMany([...sample, old]);
+  await connection.collection('productratings').insertOne({
+    orderId: old._id, productId, status: 'SHOWN', rating: 5, submittedAt: new Date(BASE_NOW)
+  });
+  const out = await call('admin', 'get', '/api/v1/reviews/quality-overview?days=30').expect(200);
+  expect(out.body.data.product).toMatchObject({ eligibleCount: 501, totalCount: 1, cohortSubmittedCount: 0, responseRate: 0 });
+});
 
 describe('Phase 1 Quality Management & Multi-role Review Integration', () => {
   test('REV-04 & OWASP BOLA: Sitter self-read succeeds without PII; cross-sitter & cross-customer reads return 404', async () => {
@@ -236,22 +256,34 @@ describe('Phase 1 Quality Management & Multi-role Review Integration', () => {
       rating: 4, comment: 'Tốt', submittedAt: new Date(BASE_NOW - 3 * DAY_MS), status: 'SHOWN', version: 0
     });
 
-    // Ended booking eligible for sitter rating (within 7 days)
-    const bookingId = oid();
-    const visitId = oid();
+    const bookingId = oid(), visitId = oid(), noServiceId = oid(), unverifiedId = oid(), petId = oid();
+    const completedAt = new Date(BASE_NOW - 2 * DAY_MS);
+    const customerId = new mongoose.Types.ObjectId(actors.customerA.userId);
+    const sitterId = new mongoose.Types.ObjectId(actors.sitterA.userId);
     await connection.collection('bookings').insertOne({
-      _id: bookingId, bookingCode: 'BK-1001', customerId: new mongoose.Types.ObjectId(actors.customerA.userId),
-      state: 'COMPLETED', completedAt: new Date(BASE_NOW - 2 * DAY_MS), visitIds: [visitId]
+      _id: bookingId, bookingCode: 'BK-1001', customerId, state: 'COMPLETED', completedAt,
+      visitIds: [visitId, noServiceId, unverifiedId]
     });
-    await connection.collection('visits').insertOne({
-      _id: visitId, bookingId, customerId: new mongoose.Types.ObjectId(actors.customerA.userId),
-      sitterId: new mongoose.Types.ObjectId(actors.sitterA.userId), state: 'COMPLETED',
-      completedAt: new Date(BASE_NOW - 2 * DAY_MS), snapshots: { serviceName: 'Tắm chó' }
+    const visitBase = { bookingId, customerId, sitterId, version: 2,
+      snapshots: { serviceName: 'Tắm chó', pets: [{ species: 'DOG' }] }, serviceId: oid(), petIds: [petId] };
+    await connection.collection('visits').insertMany([
+      { ...visitBase, _id: visitId, state: 'COMPLETED', completedAt },
+      { ...visitBase, _id: unverifiedId, state: 'COMPLETED', completedAt: new Date(BASE_NOW - DAY_MS) },
+      { ...visitBase, _id: noServiceId, state: 'STAFF_CLOSED',
+        closureVerification: { outcome: 'NO_SERVICE', byUserId: oid(), at: completedAt } }
+    ]);
+    await payrollModels(connection).PayrollServiceCredit.create({
+      visitId, bookingId, employeeId: sitterId, completedAt, sourceVersion: 2,
+      serviceNetVnd: 100000, careMinutes: 60, onTime: true, reportsComplete: true, policyVersion: 'fixture'
+    });
+    await financeSourceModels(connection).FinanceSourceEvent.create({
+      _id: 'quality-booking-completed', bookingId: String(bookingId), type: 'BookingCompleted', at: completedAt
     });
 
     const myA = await call('customerA', 'get', '/api/v1/reviews/my').expect(200);
     expect(myA.body.data.counts).toEqual({ pending: 2, submitted: 1, expired: 1 });
     expect(myA.body.data.pending.map((x) => x.orderCode ?? x.bookingCode)).toEqual(expect.arrayContaining([pendingOrder.code, 'BK-1001']));
+    expect(myA.body.data.pending.find(row => row.targetType === 'SITTER').visitId).toBe(String(visitId));
     expect(myA.body.data.expired[0].orderCode).toBe(expiredOrder.code);
     expect(myA.body.data.submitted[0]).toMatchObject({ targetType: 'PRODUCT', orderCode: 'DH-1003', rating: 4 });
 
