@@ -46,7 +46,7 @@ import { createMongoCustomerReviewRepository } from '../reviews/mongo-customer-r
 import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
 import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
-export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false, demoWindow = null }) {
+export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false, demoWindow = null, reviewsEnabled = false }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
   const { Notification } = notificationModels(connection);
   const { FinanceSourceCommand: commands, FinanceSourceEvent: events } = financeSourceModels(connection);
@@ -58,7 +58,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
   const paymentWindowMs = (demoWindow?.paymentWindowMinutes ?? PREPAY_WINDOW_MS / 60000) * 60000;
   const responsibility = onlineCheckout ? createPublicPolicyCatalog({ PolicyVersion: publicPolicyVersionModel(connection), clock }) : null;
   const details = createBookingDetailsService({ connection, clock });
-  const reviewRepository = createMongoCustomerReviewRepository({ connection, clock });
+  let reviewRepository;
   const tierEligibility = createProductPricingEligibility({ connection });
   function customer(actor) {
     if (actor?.state !== 'ACTIVE' || actor.synthetic === true) fail('UNAUTHENTICATED', 'Authentication required', 401);
@@ -88,7 +88,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
     const ratingReady = Boolean(endedAt && ratingVisits.length && ratingVisits.length <= 60 &&
       ratingVisits.length === booking.visitIds?.length && ratingVisits.every(isRatingTerminalVisit));
     const ratingHistory = ratingReady ? ratingVisits.filter(row => row.sitterId && ratingCompletionAt(row)) : [];
-    const ratingCandidates = ratingReady ? await reviewRepository.bookingRatingCandidates(booking, session) : [];
+    if (ratingReady && reviewsEnabled) reviewRepository ??= createMongoCustomerReviewRepository({ connection, clock });
+    const ratingCandidates = ratingReady && reviewRepository ? await reviewRepository.bookingRatingCandidates(booking, session) : [];
     const sitterIds = [...new Set([...careShifts, ...ratingHistory, ...ratingCandidates.map(row => row.visit)].filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
     const sitterUsers = sitterIds.length ? await col('users').find({ _id: { $in: sitterIds.map(oid) } }, { session, projection: { displayName: 1 } }).limit(200).toArray() : [];
     const existingRatings = sitterIds.length ? await col('reviews').find({ direction: 'CUSTOMER_TO_SITTER',
