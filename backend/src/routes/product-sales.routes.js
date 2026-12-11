@@ -267,6 +267,11 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
   adminRatingRouter.post('/:ratingId/hide', csrf, ratings.hide);
   adminRatingRouter.post('/:ratingId/show', csrf, ratings.show);
 
+  // Read-only product ratings quality view for Sale Staff & Admin.
+  const saleStaffRatingRouter = Router();
+  saleStaffRatingRouter.use(noStore, requireSession(session, { clock }), requireRoles(...PRODUCT_PERMISSIONS.VIEW_PRODUCT_RATINGS));
+  saleStaffRatingRouter.get('/', ratings.listForSaleStaff);
+
   return [
     { name: 'products', mount: '/api/v1/products', router: catalogRouter },
     { name: 'product-cart', mount: '/api/v1/product-cart', router: cartRouter },
@@ -280,6 +285,7 @@ export function productSalesRuntimeModules({ config, connection, ports, env = {}
     { name: 'admin-stock-levels', mount: '/api/v1/admin/stock-levels', router: stockRouter },
     { name: 'admin-stock-adjustments', mount: '/api/v1/admin/stock-adjustments', router: adjustmentRouter },
     { name: 'admin-faulty-product-claims', mount: '/api/v1/admin/faulty-product-claims', router: faultyClaimsRouter },
-    { name: 'admin-product-ratings', mount: '/api/v1/admin/product-ratings', router: adminRatingRouter }
+    { name: 'admin-product-ratings', mount: '/api/v1/admin/product-ratings', router: adminRatingRouter },
+    { name: 'sale-staff-product-ratings', mount: '/api/v1/sale-staff/product-ratings', router: saleStaffRatingRouter }
   ];
 }

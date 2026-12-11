@@ -111,8 +111,11 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
   const initial = { startAt: { $type: 'date' }, endAt: { $type: 'date' }, state: { $ne: 'SUPERSEDED' },
     ...(query.areaCode ? { areaCode: query.areaCode } : {}), ...(needs || (query.reason && !bookingChangeFilter) ? candidateFilter(now) : {}) };
   if (needs) initial.state = { $in: ['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS', 'STAFF_CLOSED'] };
-  else if (query.visitId) initial._id = oid(query.visitId);
-  else if (!query.search) {
+  if (!needs && query.visitId) initial._id = oid(query.visitId);
+  else if (query.fromDate || query.toDate) {
+    if (query.fromDate) initial.startAt.$gte = new Date(`${query.fromDate}T00:00:00+07:00`);
+    if (query.toDate) initial.startAt.$lt = new Date(Date.parse(`${query.toDate}T00:00:00+07:00`) + 24 * HOUR);
+  } else if (!needs && !query.search) {
     const local = new Date(now + 7 * HOUR).toISOString().slice(0, 10);
     initial.startAt.$gte = new Date(`${local}T00:00:00+07:00`);
   }
@@ -267,6 +270,13 @@ export function bookingChangePageStages({ query, now, position, oid, limit }) {
     } }
   ];
   if (query.areaCode) stages.push({ $match: { __areaCodes: query.areaCode } });
+  if (query.fromDate || query.toDate) {
+    const dateRange = {
+      ...(query.fromDate ? { $gte: new Date(`${query.fromDate}T00:00:00+07:00`) } : {}),
+      ...(query.toDate ? { $lt: new Date(Date.parse(`${query.toDate}T00:00:00+07:00`) + 24 * HOUR) } : {})
+    };
+    stages.push({ $match: { __startAt: dateRange } });
+  }
   if (query.search) stages.push(...bookingChangeSearchStages(query.search));
   if (position) {
     const date = new Date(position.s), posId = oid(position.i);

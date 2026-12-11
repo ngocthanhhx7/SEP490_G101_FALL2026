@@ -6,7 +6,17 @@ export const VISIT_BOARD_TABS = Object.freeze(['needs-action', 'all']);
 export const SEARCH_MIN_LENGTH = 2;
 export const SEARCH_MAX_LENGTH = 50;
 
-const KNOWN = new Set(['tab', 'search', 'areaCode', 'reason', 'cursor', 'visitId']);
+const KNOWN = new Set(['tab', 'search', 'areaCode', 'reason', 'cursor', 'visitId', 'limit', 'fromDate', 'toDate']);
+
+function parseDateParam(value, name) {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) fail('VALIDATION_FAILED', `Invalid ${name}`);
+  const [year, month, day] = value.split('-').map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) {
+    fail('VALIDATION_FAILED', `Invalid ${name}`);
+  }
+  return value;
+}
 
 // Query of GET /visit-board. Unknown keys and repeated keys are refused so a typo never turns a filter off silently.
 export function visitBoardQuery(query = {}) {
@@ -25,8 +35,19 @@ export function visitBoardQuery(query = {}) {
   if (query.areaCode !== undefined && !/^[A-Z0-9_]{1,64}$/u.test(query.areaCode)) fail('VALIDATION_FAILED', 'Invalid service area');
   if (query.reason !== undefined && !NEEDS_ACTION_REASONS.includes(query.reason)) fail('VALIDATION_FAILED', 'Unsupported reason');
   if (query.cursor !== undefined && (!query.cursor.length || query.cursor.length > 512)) fail('VALIDATION_FAILED', 'Invalid cursor');
+  let limit;
+  if (query.limit !== undefined) {
+    if (!/^[1-9][0-9]?$/u.test(query.limit)) fail('VALIDATION_FAILED', 'Limit must be between 10 and 50');
+    limit = Number(query.limit);
+    if (!Number.isSafeInteger(limit) || limit < 10 || limit > 50) fail('VALIDATION_FAILED', 'Limit must be between 10 and 50');
+  }
+  const fromDate = query.fromDate === undefined ? undefined : parseDateParam(query.fromDate, 'fromDate');
+  const toDate = query.toDate === undefined ? undefined : parseDateParam(query.toDate, 'toDate');
+  if (fromDate && toDate && fromDate > toDate) fail('VALIDATION_FAILED', 'fromDate must be on or before toDate');
   return { tab, ...(search ? { search } : {}), ...(query.areaCode ? { areaCode: query.areaCode } : {}),
-    ...(visitId && { visitId }), ...(query.reason ? { reason: query.reason } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) };
+    ...(visitId && { visitId }), ...(query.reason ? { reason: query.reason } : {}),
+    ...(limit !== undefined && { limit }), ...(fromDate && { fromDate }), ...(toDate && { toDate }),
+    ...(query.cursor ? { cursor: query.cursor } : {}) };
 }
 
 // Query of GET /visits/:id/contact: whose phone number to show.
